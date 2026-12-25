@@ -2,7 +2,7 @@ import type { NoteClue } from "#core/link-notes/plan.ts";
 import type { BatchRow } from "#desktop/batch/modal/dom.ts";
 import type { BatchCounts, BatchManifest } from "#desktop/batch/modal/types.ts";
 
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { LinkScan } from "./scan.ts";
@@ -34,7 +34,10 @@ function sourceOf(clue: NoteClue): string {
   }
 }
 
-const SKIPPED_ICON = { icon: "minus", colorCls: cn("zt:text-(--text-muted)") };
+const SKIPPED_ICON = lazyClasses(() => ({
+  icon: "minus",
+  colorCls: cn("zt:text-(--text-muted)"),
+}));
 
 interface SkipGroup {
   readonly header: (count: number) => string;
@@ -160,14 +163,14 @@ export class LinkManifest implements BatchManifest {
       header: m.link_notes_group_done({ count: done.length }),
       items: done,
       icon: ROW_ICON.done,
-      colorCls: ROW_ICON_CLASS.done,
+      colorCls: ROW_ICON_CLASS().done,
     });
     const aborted = this.tasks.filter((task) => !finalStatus.has(task.id));
     listGroup(parent, {
       header: m.link_notes_group_aborted({ count: aborted.length }),
       items: aborted,
       icon: ROW_ICON.pending,
-      colorCls: ROW_ICON_CLASS.pending,
+      colorCls: ROW_ICON_CLASS().pending,
     });
     this.#renderSkipped(parent);
   }
@@ -177,7 +180,7 @@ export class LinkManifest implements BatchManifest {
       listGroup(parent, {
         header: header(items.length),
         items,
-        ...SKIPPED_ICON,
+        ...SKIPPED_ICON(),
       });
   }
 }

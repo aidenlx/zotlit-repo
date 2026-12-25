@@ -26,6 +26,7 @@ import {
   layerWorkspaceFrom,
   Workspace,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
@@ -252,6 +253,7 @@ it.effect("starts the worker with the loaded folders of the profile", () =>
           Effect.provideService(Workspace, worker.workspace),
           Effect.provideService(SearchTokenizer, noSearchTokenizer),
           Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+          Effect.provide(layerBuiltGraph),
         ),
       ),
       Effect.forkChild,
@@ -290,6 +292,7 @@ it.effect(
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+        Effect.provide(layerBuiltGraph),
         Effect.forkChild,
       );
       const spawned = yield* Queue.take(worker.spawned);
@@ -317,6 +320,7 @@ it.effect(
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+        Effect.provide(layerBuiltGraph),
         Effect.forkChild,
       );
       (yield* Queue.take(worker.spawned)).launch();
@@ -363,6 +367,7 @@ it.effect(
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+        Effect.provide(layerBuiltGraph),
         Effect.forkChild,
       );
       (yield* Queue.take(worker.spawned)).launch();
@@ -412,6 +417,7 @@ it.effect(
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+        Effect.provide(layerBuiltGraph),
         Effect.forkChild,
       );
       (yield* Queue.take(worker.spawned)).launch();
@@ -449,6 +455,7 @@ it.effect(
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+        Effect.provide(layerBuiltGraph),
         Effect.forkChild,
       );
       (yield* Queue.take(worker.spawned)).launch();
@@ -508,6 +515,7 @@ it.effect(
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+        Effect.provide(layerBuiltGraph),
       );
       const refused = yield* Effect.flip(reads.SourceIdentity({}));
       expect(refused).toMatchObject({

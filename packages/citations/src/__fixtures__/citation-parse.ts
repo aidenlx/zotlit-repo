@@ -1,18 +1,20 @@
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { Effect, Layer } from "effect";
 
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
 import type { ParseRequest } from "#core/citation-parse/client.ts";
 import { CitationParse, layerCitationParse } from "#obsidian/citation-parse/service.ts";
 
-function openParseHarness(ready: boolean) {
+function openParseHarness(ready: boolean, graph: Layer.Layer<GraphBuilt>) {
   const stack = new AsyncDisposableStack();
   const workspace = new MemoryWorkspace({ layoutReady: ready });
   const runtime = buildRuntime(
     layerCitationParse(Effect.succeed("")).pipe(
-      Layer.provide(layerWorkspaceFrom(workspace)),
+      Layer.provide([layerWorkspaceFrom(workspace), graph]),
     ),
     stack,
   );
@@ -27,8 +29,9 @@ function openParseHarness(ready: boolean) {
 
 export const makeParseHarness = Effect.fnUntraced(function* (
   ready: boolean = false,
+  graph: Layer.Layer<GraphBuilt> = layerBuiltGraph,
 ) {
-  const harness = openParseHarness(ready);
+  const harness = openParseHarness(ready, graph);
   yield* Effect.promise(() => harness.context());
   return yield* Effect.acquireRelease(
     Effect.succeed({

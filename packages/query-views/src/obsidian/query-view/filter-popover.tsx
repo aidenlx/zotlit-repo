@@ -13,7 +13,7 @@ import { foldFilterTree } from "@zotlit/filter-expression";
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
 import { ghostButton } from "@zotlit/obsidian-kit/components/ghost-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { parseOneAnnotation } from "@zotlit/template-workbench/core/filter-fields/index.ts";
@@ -116,12 +116,14 @@ function samePath(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((value, at) => value === b[at]);
 }
 
-const filterRow = cn(
-  matchRowLayout({ look: "filter" }),
-  "zt:@max-sm/filter:grid-cols-[auto_2.5rem_minmax(0,1fr)]",
+const filterRow = lazyClasses(() =>
+  cn(
+    matchRowLayout()({ look: "filter" }),
+    "zt:@max-sm/filter:grid-cols-[auto_2.5rem_minmax(0,1fr)]",
+  ),
 );
-const filterLook: MatchLook = {
-  button: ghostButton({ variant: "toolbar" }),
+const filterLook = lazyClasses((): MatchLook => ({
+  button: ghostButton()({ variant: "toolbar" }),
   fieldset: cn(
     "zt:@container/filter zt:m-0 zt:flex zt:min-w-0 zt:flex-col zt:border-0 zt:p-0 zt:text-sm",
     "zt:[--icon-size:var(--icon-s)] zt:[--icon-stroke:var(--icon-s-stroke-width)]",
@@ -129,7 +131,7 @@ const filterLook: MatchLook = {
   group: cn(
     "zt:flex zt:w-full zt:min-w-0 zt:flex-col zt:gap-(--size-2-3)",
     "zt:data-[state=nested]:rounded-md zt:data-[state=nested]:border-(length:--table-border-width) zt:data-[state=nested]:border-(--table-border-color) zt:data-[state=nested]:bg-(--background-primary-alt) zt:data-[state=nested]:p-(--size-2-3)",
-    matchRowGroup,
+    matchRowGroup(),
   ),
   actions: cn(
     "zt:flex zt:flex-wrap zt:items-center",
@@ -140,8 +142,8 @@ const filterLook: MatchLook = {
   rows: cn(
     "zt:m-0 zt:flex zt:list-none zt:flex-col zt:gap-(--size-2-3) zt:p-0",
   ),
-  row: filterRow,
-  handle: matchRowHandle,
+  row: filterRow(),
+  handle: matchRowHandle(),
   conjunction: cn(
     "zt:flex zt:min-h-(--input-height) zt:items-center zt:justify-end zt:text-end zt:text-sm zt:[overflow-wrap:anywhere]",
   ),
@@ -153,7 +155,7 @@ const filterLook: MatchLook = {
     "zt:[&>[data-part=actions]]:h-(--input-height) zt:[&>[data-part=actions]]:shrink-0 zt:[&>[data-part=actions]]:flex-nowrap zt:[&>[data-part=actions]]:px-(--size-2-1)",
   ),
   predicate: cn(
-    matchPredicate,
+    matchPredicate(),
     "zt:[&>[role=combobox]~[data-part=wrapper]]:border-s-(length:--border-width) zt:[&>[role=combobox]~[data-part=wrapper]]:border-t-(length:--border-width)",
     "zt:[&>[role=combobox]:first-of-type]:max-w-[14em]",
   ),
@@ -163,7 +165,7 @@ const filterLook: MatchLook = {
   error: cn(
     "zt:pt-(--size-4-1) zt:text-xs zt:leading-normal zt:text-pretty zt:text-(--text-error)",
   ),
-};
+}));
 
 export interface FilterEditorProps {
   run: ViewRun;
@@ -266,7 +268,7 @@ export function FilterEditor({
       </p>
     ) : (
       <MatchEditor
-        look={filterLook}
+        look={filterLook()}
         value={value}
         vocabulary={vocabulary(section)}
         onChange={(next) => onChange(section, next)}

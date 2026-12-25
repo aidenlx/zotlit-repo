@@ -1,9 +1,11 @@
 import type { KeyboardEvent, ReactNode } from "react";
 
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 
-export const TEXT_ACTION_CLASS = cn(
-  "zt:inline-flex zt:cursor-(--cursor) zt:items-center zt:gap-(--size-2-2) zt:rounded-(--radius-s) zt:text-(--text-accent) zt:outline-hidden zt:hover:text-(--text-accent-hover) zt:hover:underline zt:focus-visible:shadow-focus",
+export const TEXT_ACTION_CLASS = lazyClasses(() =>
+  cn(
+    "zt:inline-flex zt:cursor-(--cursor) zt:items-center zt:gap-(--size-2-2) zt:rounded-(--radius-s) zt:text-(--text-accent) zt:outline-hidden zt:hover:text-(--text-accent-hover) zt:hover:underline zt:focus-visible:shadow-focus",
+  ),
 );
 
 export function TextAction({
@@ -21,7 +23,7 @@ export function TextAction({
       {...rest}
       role="button"
       tabIndex={0}
-      className={cn(TEXT_ACTION_CLASS, className)}
+      className={cn(TEXT_ACTION_CLASS(), className)}
       onClick={onActivate}
       onKeyDown={(event: KeyboardEvent) => {
         if (event.key !== "Enter" && event.key !== " ") return;

@@ -9,7 +9,7 @@ import {
   raiseMenu,
 } from "@zotlit/obsidian-kit/menu-events.ts";
 import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
   withLogCategory,
@@ -76,11 +76,11 @@ export interface CitationNavigation extends CitationHover {
 
 export type CitationClickAffordance = "open" | "edit" | "none";
 
-const CLICK_CURSOR_CLASSES = [
+const CLICK_CURSOR_CLASSES = lazyClasses(() => [
   cn("zt:data-[zt-click=open]:cursor-link"),
   cn("zt:data-[zt-click=edit]:cursor-text"),
   cn("zt:data-[zt-click=none]:cursor-text"),
-];
+]);
 
 export function markCitationClick(
   element: HTMLElement,
@@ -88,7 +88,7 @@ export function markCitationClick(
   { cursor = true }: { cursor?: boolean } = {},
 ): void {
   element.dataset.ztClick = click;
-  if (cursor) element.classList.add(...CLICK_CURSOR_CLASSES);
+  if (cursor) element.classList.add(...CLICK_CURSOR_CLASSES());
 }
 
 export function attachCitationHover(

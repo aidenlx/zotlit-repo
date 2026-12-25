@@ -3,12 +3,14 @@ import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { toolbarButtonLook } from "@zotlit/obsidian-kit/components/toolbar-look.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 
 import "./toolbar-button.css";
 
-const toolbarButtonClass = cn(themeHook.queryToolbarButton, toolbarButtonLook);
+const toolbarButtonClass = lazyClasses(() =>
+  cn(themeHook.queryToolbarButton, toolbarButtonLook()),
+);
 
 const labelClass = (keep?: boolean) =>
   cn("zt:truncate zt:pe-(--size-2-1)", !keep && "zt:hidden zt:@xl:block");
@@ -88,7 +90,7 @@ export function ToolbarButton({
       data-active={active ? "" : undefined}
       data-open={open ? "" : undefined}
       {...rest}
-      className={cn(toolbarButtonClass, className)}
+      className={cn(toolbarButtonClass(), className)}
     >
       <ToolbarButtonContent
         icon={icon}

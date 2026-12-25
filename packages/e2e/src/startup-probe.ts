@@ -11,6 +11,7 @@ export interface StartupPageTimes {
   snapshotGone?: number;
   clockSync?: number;
   marks: Record<string, number>;
+  measures: Record<string, number>;
   layoutCallbacks: LayoutCallbackTimes[];
 }
 
@@ -64,7 +65,12 @@ export function startupProbePlugin(
   const path = nodeRequire("node:path") as typeof import("node:path");
 
   const state = (scope.__ztStartup ??= {
-    times: { snapshotShown: false, marks: {}, layoutCallbacks: [] },
+    times: {
+      snapshotShown: false,
+      marks: {},
+      measures: {},
+      layoutCallbacks: [],
+    },
   }) as ProbeState;
   const { times } = state;
   const mark = (name: string): void => {
@@ -198,6 +204,8 @@ export function startupProbePlugin(
     await settled(workspace);
     const startup = await devStartup();
     await sleep(config.settleMs);
+    for (const entry of performance.getEntriesByType("measure"))
+      times.measures[entry.name] = entry.duration;
     const report: unknown = config.report
       ? await (0, eval)(config.report)
       : undefined;

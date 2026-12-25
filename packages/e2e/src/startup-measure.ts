@@ -16,6 +16,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
+import { usableMeasure } from "@zotlit/plugin-shell/obsidian/startup-marks.ts";
 import {
   acquireDesktopSlotOrExit,
   EXIT_ADMISSION_BLOCKED,
@@ -52,9 +53,8 @@ import type {
 import {
   BUSY_LOAD_LIMIT,
   busyReason,
-  GATED_MODES,
-  MODE_BUDGET_NAME,
   pluginStartupMs,
+  STARTUP_BUDGETS,
   STARTUP_MODES,
   startupCheck,
   summarize,
@@ -77,7 +77,7 @@ const MODE_TEXT: Record<StartupMode, string> = {
 function renderReference(): string {
   const budgets = Object.values<PublishedPlugin>(PUBLISHED_PLUGINS).map(
     ({ app, budget }) =>
-      `  ${app}: ${GATED_MODES.map((mode) => `${mode} ${budget[MODE_BUDGET_NAME[mode]] ?? "unset"}`).join(", ")}`,
+      `  ${app}: ${STARTUP_BUDGETS.map(({ name }) => `${name} ${budget[name] ?? "unset"}`).join(", ")}`,
   );
   return [
     `Needs desktop Obsidian ${OBSIDIAN_VERSION} installed and the production builds in`,
@@ -88,8 +88,10 @@ function renderReference(): string {
     "Each plugin is measured alone, in a vault that enables only that plugin and",
     "a probe plugin after it. Modes, in this order:",
     ...STARTUP_MODES.map((mode) => `  ${MODE_TEXT[mode]}`),
-    "Each start reads communityPlugins.<id> from dev:startup and the time from",
-    "layout ready until the start-up snapshot goes.",
+    "Each start reads communityPlugins.<id> from dev:startup, the time from the",
+    "plugin's onload until its shell has started (onload to usable, the User",
+    "Timing measure <id>:onload-to-usable), and the time from layout ready until",
+    "the start-up snapshot goes.",
     "",
     `Refuses with exit ${EXIT_ADMISSION_BLOCKED} while the 1-minute load average is at or above --max-load (${BUSY_LOAD_LIMIT}).`,
     "",
@@ -162,7 +164,7 @@ const budgets: StartupBudgets = Object.fromEntries(
     return [
       id,
       Object.fromEntries(
-        GATED_MODES.map((mode) => [mode, budget?.[MODE_BUDGET_NAME[mode]]]),
+        STARTUP_BUDGETS.map(({ name }) => [name, budget?.[name]]),
       ),
     ];
   }),
@@ -213,6 +215,7 @@ const fixture = getFixtureLayout(join(outDir, "fixture"));
 
 interface Start {
   readonly ms: number;
+  readonly onloadToUsable?: number;
   readonly layoutToSnapshot?: number;
   readonly layoutToCallbacksDone?: number;
   readonly capped: boolean;
@@ -229,6 +232,7 @@ function readStart(id: string, mode: StartupMode, result: ProbeResult): Start {
   }
   return {
     ms,
+    onloadToUsable: result.times.measures[usableMeasure(id)],
     layoutToSnapshot:
       shown && layoutReady !== undefined
         ? snapshotGone - layoutReady
@@ -250,10 +254,12 @@ function modeStartup(starts: readonly Start[]): ModeStartup {
       const value = pick(start);
       return value === undefined ? [] : [Math.round(value * 10) / 10];
     });
+  const usable = values((start) => start.onloadToUsable);
   const snapshot = values((start) => start.layoutToSnapshot);
   const callbacks = values((start) => start.layoutToCallbacksDone);
   return {
     plugin: summarize(starts.map(({ ms }) => ms)),
+    onloadToUsable: usable.length > 0 ? summarize(usable) : undefined,
     layoutToSnapshot: snapshot.length > 0 ? summarize(snapshot) : undefined,
     layoutToCallbacksDone:
       callbacks.length > 0 ? summarize(callbacks) : undefined,

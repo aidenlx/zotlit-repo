@@ -101,8 +101,8 @@ export function GroupEditor({
     <>
       <PopoverSection data-group-editor="">
         <PopoverHeader>{m.query_view_group_by()}</PopoverHeader>
-        <div className={cn(sortRowsClass, "zt:ps-(--size-2-3)")}>
-          <div className={sortRowClass}>
+        <div className={cn(sortRowsClass(), "zt:ps-(--size-2-3)")}>
+          <div className={sortRowClass()}>
             <JoinedSelects
               property={
                 <Select

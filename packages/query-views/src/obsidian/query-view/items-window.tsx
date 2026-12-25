@@ -15,7 +15,7 @@ import {
 } from "react";
 
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 
 import type { QueryView } from "./view.tsx";
 
@@ -68,16 +68,22 @@ interface MountedRows extends VirtualRows {
   readonly box: (el: HTMLElement | null) => void;
 }
 
-const BOX = cn(
-  "zt:min-h-0 zt:flex-1 zt:overflow-auto zt:[overflow-anchor:none]",
+const BOX = lazyClasses(() =>
+  cn("zt:min-h-0 zt:flex-1 zt:overflow-auto zt:[overflow-anchor:none]"),
 );
 
-const HOLD = cn("zt:box-content zt:h-(--zt-virtual-size) zt:overflow-y-clip");
+const HOLD = lazyClasses(() =>
+  cn("zt:box-content zt:h-(--zt-virtual-size) zt:overflow-y-clip"),
+);
 
-const OUTLINES = cn("zt:bg-origin-content zt:bg-clip-content");
+const OUTLINES = lazyClasses(() =>
+  cn("zt:bg-origin-content zt:bg-clip-content"),
+);
 
-const SURFACE = cn(
-  "zt:bg-background zt:in-[.mod-sidedock]:bg-(--background-secondary) zt-query-callout-tint",
+const SURFACE = lazyClasses(() =>
+  cn(
+    "zt:bg-background zt:in-[.mod-sidedock]:bg-(--background-secondary) zt-query-callout-tint",
+  ),
 );
 
 export function ItemsWindow({
@@ -140,7 +146,7 @@ export function ItemsWindow({
     const { props, children } = draw(index);
     const element = {
       ...props,
-      className: cn(props?.className, size !== null && SURFACE),
+      className: cn(props?.className, size !== null && SURFACE()),
       ref: measure,
       "data-index": index,
     };
@@ -156,7 +162,7 @@ export function ItemsWindow({
     );
   });
   const end = after > 0 && spacer(after);
-  const hold = size !== null && HOLD;
+  const hold = size !== null && HOLD();
   let list: ReactNode;
   if (flow.kind === "list") {
     const List = flow.as;
@@ -189,11 +195,11 @@ export function ItemsWindow({
       ref={mountBox}
       {...box}
       className={cn(
-        BOX,
+        BOX(),
         box?.className,
         size !== null && [
-          OUTLINES,
-          flow.kind === "list" ? flow.ghost : TABLE_GHOST,
+          OUTLINES(),
+          flow.kind === "list" ? flow.ghost : TABLE_GHOST(),
         ],
       )}
       style={

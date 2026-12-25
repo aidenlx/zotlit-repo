@@ -39,8 +39,11 @@ import {
 } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
@@ -570,6 +573,7 @@ class CitationIndexStub {
 }
 
 interface FixtureOptions {
+  graph?: Layer.Layer<GraphBuilt>;
   presentation?: boolean;
   labelDatabase?: boolean;
   labelLibraryScope?: number[];
@@ -594,10 +598,12 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   const closers = new Map<WorkspaceLeaf, () => void>();
   const registrations = new Map<WorkspaceLeaf, readonly (() => unknown)[]>();
   let layoutReady: (() => void) | undefined;
+  let layoutDone = false;
   const trigger = vi.fn();
   const workspace = stubService<App["workspace"]>("Workspace", {
     onLayoutReady(cb: () => void) {
-      layoutReady = cb;
+      if (layoutDone) cb();
+      else layoutReady = cb;
     },
     on: ((name: string, cb: (...data: unknown[]) => unknown): EventRef => {
       if (!listeners.has(name)) listeners.set(name, new Set());
@@ -776,6 +782,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
           Layer.mock(ShowInLibrary, { show: showInLibrary }),
           Layer.mock(CitationPopover, citationPopover),
           settings.layer,
+          options.graph ?? layerBuiltGraph,
         ),
       ),
     ),
@@ -873,6 +880,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
       return leaf!.view.getState();
     },
     layoutReady: Effect.gen(function* () {
+      layoutDone = true;
       layoutReady?.();
       yield* settleLookup;
     }),
@@ -894,6 +902,22 @@ afterEach(() => {
 });
 
 describe("GraphCitations installation", () => {
+  it.effect(
+    "installs into an open graph after the plugin has started, not while the graph builds",
+    () =>
+      Effect.gen(function* () {
+        const graph = makeGraphBuilt();
+        const fixture = yield* makeFixture({ graph: graph.layer });
+        const global = fixture.addLeaf("graph");
+        yield* fixture.layoutReady;
+        expect(Object.hasOwn(global, "render")).toBe(false);
+        graph.settle();
+        yield* TestClock.withLive(Effect.sleep("10 millis"));
+        yield* fixture.settleLookup;
+        expect(Object.hasOwn(global, "render")).toBe(true);
+      }),
+  );
+
   it.effect(
     "restores the render of a leaf whose first install the unload interrupts",
     () =>

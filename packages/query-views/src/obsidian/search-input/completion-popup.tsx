@@ -19,7 +19,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { surface } from "@zotlit/obsidian-kit/components/surface.tsx";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SearchKey, YearSpan } from "@zotlit/shared/search-string";
@@ -41,23 +41,31 @@ import {
   yearTicks,
 } from "#core/search-input/year.ts";
 
-const ROW = cn(
-  "zt:flex zt:min-h-7 zt:w-full zt:cursor-(--cursor) zt:items-center zt:gap-2 zt:rounded-sm zt:px-2 zt:text-sm zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:data-active:bg-(--background-modifier-hover) zt:data-reached:shadow-focus-inset zt:[.is-phone_&]:min-h-(--touch-size-s)",
+const ROW = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-h-7 zt:w-full zt:cursor-(--cursor) zt:items-center zt:gap-2 zt:rounded-sm zt:px-2 zt:text-sm zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:data-active:bg-(--background-modifier-hover) zt:data-reached:shadow-focus-inset zt:[.is-phone_&]:min-h-(--touch-size-s)",
+  ),
 );
-const NOTE = cn("zt:text-xs zt:text-(--text-muted)");
-const COUNT = cn(
-  "zt:ms-auto zt:shrink-0 zt:ps-2 zt:text-xs zt:text-(--text-muted) zt:tabular-nums",
+const NOTE = lazyClasses(() => cn("zt:text-xs zt:text-(--text-muted)"));
+const COUNT = lazyClasses(() =>
+  cn(
+    "zt:ms-auto zt:shrink-0 zt:ps-2 zt:text-xs zt:text-(--text-muted) zt:tabular-nums",
+  ),
 );
-const LINE = cn(
-  "zt:px-2 zt:py-1.5 zt:text-xs zt:leading-snug zt:text-(--text-muted)",
+const LINE = lazyClasses(() =>
+  cn("zt:px-2 zt:py-1.5 zt:text-xs zt:leading-snug zt:text-(--text-muted)"),
 );
 /** A short read ends before its line comes into view. */
-const LATE = cn(
-  "zt:transition-opacity zt:delay-300 zt:duration-150 zt:starting:opacity-0",
+const LATE = lazyClasses(() =>
+  cn(
+    "zt:transition-opacity zt:delay-300 zt:duration-150 zt:starting:opacity-0",
+  ),
 );
 /** The height cuts a row, which shows that there are more. */
-const SCROLL = cn(
-  "zt:max-h-61 zt:overflow-y-auto zt:overscroll-contain zt:scroll-py-1 zt:[.is-phone_&]:max-h-56",
+const SCROLL = lazyClasses(() =>
+  cn(
+    "zt:max-h-61 zt:overflow-y-auto zt:overscroll-contain zt:scroll-py-1 zt:[.is-phone_&]:max-h-56",
+  ),
 );
 
 const papersText = (papers: number) =>
@@ -65,7 +73,7 @@ const papersText = (papers: number) =>
 
 function Count({ papers }: { papers: number }) {
   return (
-    <span className={COUNT}>
+    <span className={COUNT()}>
       <span aria-hidden>{papers.toLocaleString()}</span>
       <span className="zt:sr-only">, {papersText(papers)}</span>
     </span>
@@ -97,12 +105,12 @@ const KEY_NOTES: { readonly [Key in SearchKey]: () => string } = {
 
 function KeyRows({ rows, cell }: CellProps & { rows: readonly KeyRow[] }) {
   return rows.map((row) => (
-    <div key={row.id} role="option" {...cell(row)} className={ROW}>
+    <div key={row.id} role="option" {...cell(row)} className={ROW()}>
       <span className="zt:shrink-0">
         {row.excluded ? "-" : ""}
         {row.key === null ? "" : `${row.key}:`}
       </span>
-      <span className={cn(NOTE, "zt:truncate")}>
+      <span className={cn(NOTE(), "zt:truncate")}>
         {row.key === null
           ? m.search_completion_key_exclude()
           : KEY_NOTES[row.key]()}
@@ -130,7 +138,7 @@ function Note({ children }: { children: ReactNode }) {
   return (
     <>
       <span className="zt:sr-only">, </span>
-      <bdi className={cn(NOTE, "zt:ms-2")}>{children}</bdi>
+      <bdi className={cn(NOTE(), "zt:ms-2")}>{children}</bdi>
     </>
   );
 }
@@ -140,13 +148,13 @@ function ValueRows({ rows, cell }: CellProps & { rows: readonly ValueRow[] }) {
     const note = noteText(row);
     if (row.note?._tag === "Paper")
       return (
-        <div key={row.id} role="option" {...cell(row)} className={ROW}>
+        <div key={row.id} role="option" {...cell(row)} className={ROW()}>
           <span className="zt:flex zt:min-w-0 zt:flex-col zt:py-1">
             <bdi className="zt:truncate">{row.label}</bdi>
             {note !== "" && (
               <>
                 <span className="zt:sr-only">, </span>
-                <bdi className={cn(NOTE, "zt:truncate")}>{note}</bdi>
+                <bdi className={cn(NOTE(), "zt:truncate")}>{note}</bdi>
               </>
             )}
           </span>
@@ -154,7 +162,7 @@ function ValueRows({ rows, cell }: CellProps & { rows: readonly ValueRow[] }) {
         </div>
       );
     return (
-      <div key={row.id} role="option" {...cell(row)} className={ROW}>
+      <div key={row.id} role="option" {...cell(row)} className={ROW()}>
         <span className="zt:min-w-0 zt:truncate">
           <bdi>{row.label}</bdi>
           {note !== null && <Note>{note}</Note>}
@@ -190,7 +198,7 @@ function CollectionRows({
         {...attributes}
         onClick={each.pick === null ? () => toggle(each) : attributes.onClick}
         className={cn(
-          ROW,
+          ROW(),
           each.pick === null && "zt:text-(--text-muted)",
           tree && "zt:ps-[calc(var(--zt-depth)*16px)]",
           tree && "zt:gap-0",
@@ -223,8 +231,10 @@ function CollectionRows({
   });
 }
 
-const COLOR_CELL = cn(
-  "zt:flex zt:min-w-0 zt:cursor-(--cursor) zt:flex-col zt:items-center zt:gap-0.5 zt:rounded-sm zt:border zt:border-transparent zt:px-0.5 zt:py-1.5 zt:text-xs zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:aria-selected:border-(--text-accent) zt:aria-selected:bg-primary-soft zt:data-reached:shadow-focus-inset zt:aria-disabled:opacity-50",
+const COLOR_CELL = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-w-0 zt:cursor-(--cursor) zt:flex-col zt:items-center zt:gap-0.5 zt:rounded-sm zt:border zt:border-transparent zt:px-0.5 zt:py-1.5 zt:text-xs zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:aria-selected:border-(--text-accent) zt:aria-selected:bg-primary-soft zt:data-reached:shadow-focus-inset zt:aria-disabled:opacity-50",
+  ),
 );
 
 function ColorCells({
@@ -245,7 +255,7 @@ function ColorCells({
             aria-selected={each.chosen}
             aria-disabled={disabled || undefined}
             onClick={disabled ? undefined : onClick}
-            className={COLOR_CELL}
+            className={COLOR_CELL()}
           >
             <span
               className="zt:flex zt:size-5 zt:items-center zt:justify-center zt:rounded-full zt:bg-(--zt-swatch-color) zt:text-black zt:ring-1 zt:ring-foreground/20 zt:ring-inset"
@@ -502,8 +512,10 @@ function Chart({
   );
 }
 
-const CHIP = cn(
-  "zt:flex zt:h-6 zt:cursor-(--cursor) zt:items-center zt:gap-1.5 zt:rounded-full zt:border zt:border-(--background-modifier-border) zt:px-2 zt:text-xs zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:data-active:border-(--text-accent) zt:data-active:bg-primary-soft zt:[.is-phone_&]:h-(--touch-size-s)",
+const CHIP = lazyClasses(() =>
+  cn(
+    "zt:flex zt:h-6 zt:cursor-(--cursor) zt:items-center zt:gap-1.5 zt:rounded-full zt:border zt:border-(--background-modifier-border) zt:px-2 zt:text-xs zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:data-active:border-(--text-accent) zt:data-active:bg-primary-soft zt:[.is-phone_&]:h-(--touch-size-s)",
+  ),
 );
 
 function YearCells({
@@ -530,7 +542,7 @@ function YearCells({
         />
       ) : (
         only && (
-          <div className={LINE}>
+          <div className={LINE()}>
             {m.search_completion_year_only({ year: year(only.year) })}
           </div>
         )
@@ -541,7 +553,7 @@ function YearCells({
           className="zt:flex zt:flex-wrap zt:gap-1 zt:px-2 zt:pt-1 zt:pb-1.5"
         >
           {quick.map((each) => (
-            <div key={each.id} role="option" {...cell(each)} className={CHIP}>
+            <div key={each.id} role="option" {...cell(each)} className={CHIP()}>
               {quickLabel(each)}
               <span className="zt:text-(--text-muted) zt:tabular-nums">
                 <span aria-hidden>{each.papers.toLocaleString()}</span>
@@ -554,14 +566,14 @@ function YearCells({
       {typed.map((each) => {
         const note = typedNote(each);
         return (
-          <div key={each.id} role="option" {...cell(each)} className={ROW}>
+          <div key={each.id} role="option" {...cell(each)} className={ROW()}>
             <span>{typedLabel(each)}</span>
-            {note !== null && <span className={NOTE}>{note}</span>}
+            {note !== null && <span className={NOTE()}>{note}</span>}
             {each.form !== "open" && <Count papers={each.papers} />}
           </div>
         );
       })}
-      {hint !== null && <div className={LINE}>{YEAR_HINTS[hint]()}</div>}
+      {hint !== null && <div className={LINE()}>{YEAR_HINTS[hint]()}</div>}
     </>
   );
 }
@@ -615,7 +627,7 @@ export function CompletionPopup({
         : m.search_completion_heading_match({ key: place.key });
   const headingId = `${id}-heading`;
   const line = (text: string, className?: string) => (
-    <div role="status" className={cn(LINE, className)}>
+    <div role="status" className={cn(LINE(), className)}>
       {text}
     </div>
   );
@@ -624,7 +636,7 @@ export function CompletionPopup({
       case "Keys":
         return <KeyRows rows={body.rows} cell={cell} />;
       case "Reading":
-        return line(m.search_completion_reading(), LATE);
+        return line(m.search_completion_reading(), LATE());
       case "Failed":
         return line(m.search_completion_failed());
       case "Nothing":
@@ -680,11 +692,11 @@ export function CompletionPopup({
         aria-busy={waiting || body._tag === "Reading" || undefined}
         aria-multiselectable={body._tag === "Colors" || undefined}
         tabIndex={-1}
-        className={cn(SCROLL, waiting && "zt:opacity-60")}
+        className={cn(SCROLL(), waiting && "zt:opacity-60")}
       >
         {content()}
         {"more" in body && body.more && (
-          <div className={LINE}>{m.search_completion_more()}</div>
+          <div className={LINE()}>{m.search_completion_more()}</div>
         )}
       </div>
     </div>

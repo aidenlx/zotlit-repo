@@ -1,13 +1,13 @@
 import type { DragEvent, KeyboardEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 
 import type { RowPath } from "./row-path.ts";
 import { pathStartsWith, samePath } from "./row-path.ts";
 
 const DRAG_TYPE = "application/x-zotlit-reorder";
-const DRAG_IMAGE_LAYER = cn("zt:transform-gpu");
+const DRAG_IMAGE_LAYER = lazyClasses(() => cn("zt:transform-gpu"));
 
 interface DropTarget {
   group: RowPath;
@@ -135,7 +135,7 @@ export function useReorder({
             event.currentTarget.closest<HTMLElement>("[data-reorder-row]");
           if (row) {
             const rect = row.getBoundingClientRect();
-            row.addClass(DRAG_IMAGE_LAYER);
+            row.addClass(DRAG_IMAGE_LAYER());
             event.dataTransfer.setDragImage?.(
               row,
               event.clientX - rect.left,
@@ -143,7 +143,7 @@ export function useReorder({
             );
             // oxlint-disable-next-line zotlit-obsidian/no-timer-yield -- the browser copies the drag image after dragstart returns; one deferral, not a loop.
             row.win.setTimeout(() => {
-              row.removeClass(DRAG_IMAGE_LAYER);
+              row.removeClass(DRAG_IMAGE_LAYER());
             });
           }
         }

@@ -203,7 +203,7 @@ export function ListLayout({ view }: { view: QueryView }) {
           ),
           "data-query-markers": markers,
         },
-        ghost: LIST_GHOST,
+        ghost: LIST_GHOST(),
       }}
       draw={draw}
       drew={read}

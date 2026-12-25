@@ -21,6 +21,7 @@ import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { extractPageStructure } from "@zotlit/pdf-structure/record";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
+import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import { windowFocus } from "@zotlit/plugin-services/obsidian/library-source/focus.ts";
@@ -361,11 +362,12 @@ export const layerPdfTextReading = Layer.effect(
       Stream.changes,
     );
 
-    yield* readers.pipe(
-      Stream.zipLatest(SubscriptionRef.changes(restarts)),
-      Stream.switchMap(([api]) => Stream.fromEffect(follow(api))),
-      Stream.runDrain,
-      Effect.forkScoped,
+    yield* forkAfterGraph(
+      readers.pipe(
+        Stream.zipLatest(SubscriptionRef.changes(restarts)),
+        Stream.switchMap(([api]) => Stream.fromEffect(follow(api))),
+        Stream.runDrain,
+      ),
     );
 
     return PdfTextReading.of({

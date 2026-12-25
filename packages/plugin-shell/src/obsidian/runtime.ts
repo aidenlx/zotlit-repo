@@ -10,6 +10,7 @@ import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { startRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import type {
   FileMenuSegment,
   FolderMenuSegment,
@@ -27,7 +28,6 @@ import type {
   ShellPluginInstance,
 } from "./feature.ts";
 import { shellProvided } from "./feature.ts";
-import { makeGraphBuilt } from "./graph-built.ts";
 
 export interface ShellHandles {
   readonly runtime: ManagedRuntime.ManagedRuntime<never, never>;

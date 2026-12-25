@@ -24,6 +24,7 @@ import { describe, vi } from "vitest";
 import { AccountId } from "@zotlit/cloud-contract";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { unimplementedPlatformTabServices } from "@zotlit/plugin-services/__fixtures__/setting-tab-services.ts";
@@ -208,6 +209,7 @@ const settingTabOver = Effect.fnUntraced(function* (
       Layer.provide(
         Layer.mergeAll(
           unimplementedPlatformTabServices,
+          layerBuiltGraph,
           Layer.succeed(
             PluginHost,
             stubService<PluginHost["Service"]>("PluginHost", {

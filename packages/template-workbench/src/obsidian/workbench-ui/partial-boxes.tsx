@@ -17,7 +17,7 @@ import { createPortal } from "react-dom";
 
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -28,21 +28,29 @@ import { editorChip, templateWorkbenchButton, chipIcon } from "./look.ts";
 import { documentRevision } from "#core/document/atoms.ts";
 import { partialCalls } from "#core/document/index.ts";
 
-const notePanePartialBox = cn(
-  editorChip,
-  "zt:inline-flex zt:max-w-full zt:items-center zt:gap-1 zt:rounded-md zt:p-0.5 zt:ps-2 zt:align-middle zt:data-[state=missing]:border-(--text-error)",
+const notePanePartialBox = lazyClasses(() =>
+  cn(
+    editorChip(),
+    "zt:inline-flex zt:max-w-full zt:items-center zt:gap-1 zt:rounded-md zt:p-0.5 zt:ps-2 zt:align-middle zt:data-[state=missing]:border-(--text-error)",
+  ),
 );
-const notePanePartialProblem = cn(
-  templateWorkbenchButton,
-  // oxlint-disable-next-line zotlit-css/native-control-layout -- the missing-partial button is an underlined chip inside the partial box, and its whole look comes from these utilities.
-  "zt:shrink-0 zt:rounded-sm zt:px-1.5 zt:py-0.5 zt:underline",
+const notePanePartialProblem = lazyClasses(() =>
+  cn(
+    templateWorkbenchButton(),
+    // oxlint-disable-next-line zotlit-css/native-control-layout -- the missing-partial button is an underlined chip inside the partial box, and its whole look comes from these utilities.
+    "zt:shrink-0 zt:rounded-sm zt:px-1.5 zt:py-0.5 zt:underline",
+  ),
 );
-const notePaneAnnotationToggle = chipIcon;
-const notePaneAnnotationEdit = chipIcon;
-const notePaneAnnotationPreview = cn(
-  "zt:mx-2 zt:my-1 zt:cursor-default zt:rounded-md zt:border zt:border-border zt:bg-background zt:p-2 zt:font-sans zt:text-sm zt:whitespace-normal zt:select-text",
+const notePaneAnnotationToggle = lazyClasses(() => chipIcon());
+const notePaneAnnotationEdit = lazyClasses(() => chipIcon());
+const notePaneAnnotationPreview = lazyClasses(() =>
+  cn(
+    "zt:mx-2 zt:my-1 zt:cursor-default zt:rounded-md zt:border zt:border-border zt:bg-background zt:p-2 zt:font-sans zt:text-sm zt:whitespace-normal zt:select-text",
+  ),
 );
-const notePanePending = cn("zt:text-xs zt:text-muted-foreground");
+const notePanePending = lazyClasses(() =>
+  cn("zt:text-xs zt:text-muted-foreground"),
+);
 
 function failureMessage(cause: Cause.Cause<unknown>): string {
   const failure = Cause.squash(cause);
@@ -176,7 +184,7 @@ function PartialPlaceholder({
       data-partial-box
       data-part="partial-box"
       data-state={missing ? "missing" : "known"}
-      className={notePanePartialBox}
+      className={notePanePartialBox()}
     >
       <span
         data-part="partial-name"
@@ -198,7 +206,7 @@ function PartialPlaceholder({
           aria-label={m.workbench_partial_missing_show({ name: site.name })}
           onClick={() => host.onShowProblem(site.name)}
           data-part="partial-problem"
-          className={notePanePartialProblem}
+          className={notePanePartialProblem()}
         >
           {m.workbench_partial_missing()}
         </button>
@@ -213,7 +221,7 @@ function PartialPlaceholder({
               type="button"
               data-part="annotation-toggle"
               data-state={expanded ? "active" : "inactive"}
-              className={notePaneAnnotationToggle}
+              className={notePaneAnnotationToggle()}
               {...previewTooltip}
               aria-pressed={expanded}
               aria-controls={expanded ? previewId : undefined}
@@ -224,7 +232,7 @@ function PartialPlaceholder({
             <button
               type="button"
               data-part="annotation-edit"
-              className={notePaneAnnotationEdit}
+              className={notePaneAnnotationEdit()}
               {...editTooltip}
               onClick={() => host.onEdit(site.name)}
             >
@@ -256,7 +264,7 @@ function PartialPreview({
       id={id}
       data-partial-preview
       data-part="annotation-preview"
-      className={notePaneAnnotationPreview}
+      className={notePaneAnnotationPreview()}
     >
       {state?.kind === "error" && (
         <Notice
@@ -273,7 +281,7 @@ function PartialPreview({
       {state?.kind === "text" && Markdown != null ? (
         <Suspense
           fallback={
-            <p data-part="pending" className={notePanePending}>
+            <p data-part="pending" className={notePanePending()}>
               {m.workbench_result_pending()}
             </p>
           }
@@ -287,7 +295,7 @@ function PartialPreview({
         </Suspense>
       ) : (
         state?.kind !== "error" && (
-          <p data-part="pending" className={notePanePending}>
+          <p data-part="pending" className={notePanePending()}>
             {m.workbench_result_pending()}
           </p>
         )

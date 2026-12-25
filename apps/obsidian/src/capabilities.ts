@@ -16,6 +16,7 @@ import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage
 import type { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import {
@@ -105,6 +106,7 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
             | Workspace
             | FileSystem.FileSystem
             | SearchTokenizer
+            | GraphBuilt
           >(),
           (context) =>
             ZoteroFileSource.of({

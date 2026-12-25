@@ -15,7 +15,7 @@ import { Field } from "@zotlit/obsidian-kit/components/field.tsx";
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -41,41 +41,49 @@ import {
   sliceShownText,
 } from "#core/document/index.ts";
 
-const propertiesEmpty = cn(
-  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
+const propertiesEmpty = lazyClasses(() =>
+  cn("zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty"),
 );
-const propertiesSecondaryAction = templateWorkbenchButton;
-const propertiesActions = cn("zt:flex zt:flex-wrap zt:items-center zt:gap-2");
-const propertiesRow = cn(
-  "zt:min-w-0 zt:rounded-md zt:border zt:border-border zt:bg-background zt:p-2 zt:[--zt-row-border:1px] zt:[&:hover_[data-part=handle]]:opacity-100",
-  dragRow,
+const propertiesSecondaryAction = lazyClasses(() => templateWorkbenchButton());
+const propertiesActions = lazyClasses(() =>
+  cn("zt:flex zt:flex-wrap zt:items-center zt:gap-2"),
 );
-const propertiesHandle = cn(dragHandle, "zt:self-stretch");
-const propertiesLabel = cn(
-  "zt:text-xs zt:font-medium zt:data-[state=problem]:text-(--text-error)",
+const propertiesRow = lazyClasses(() =>
+  cn(
+    "zt:min-w-0 zt:rounded-md zt:border zt:border-border zt:bg-background zt:p-2 zt:[--zt-row-border:1px] zt:[&:hover_[data-part=handle]]:opacity-100",
+    dragRow(),
+  ),
+);
+const propertiesHandle = lazyClasses(() => cn(dragHandle(), "zt:self-stretch"));
+const propertiesLabel = lazyClasses(() =>
+  cn("zt:text-xs zt:font-medium zt:data-[state=problem]:text-(--text-error)"),
 );
 const propertiesRowAction = iconButton();
-const propertiesPrimaryAction = templateWorkbenchButton;
-const propertiesForm = cn(
-  "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
-  "zt:mt-3 zt:px-(--size-2-3)",
+const propertiesPrimaryAction = lazyClasses(() => templateWorkbenchButton());
+const propertiesForm = lazyClasses(() =>
+  cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-3", "zt:mt-3 zt:px-(--size-2-3)"),
 );
-const propertiesHint = cn(
-  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
+const propertiesHint = lazyClasses(() =>
+  cn("zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty"),
 );
-const propertiesFieldGroup = cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-1.5");
-const propertiesExpressionHeader = cn(
-  "zt:flex zt:flex-wrap zt:items-center zt:gap-2",
-  "zt:justify-start",
+const propertiesFieldGroup = lazyClasses(() =>
+  cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-1.5"),
 );
-const propertiesConfirm = cn(
-  "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
-  "zt:rounded-md zt:bg-card zt:p-3",
+const propertiesExpressionHeader = lazyClasses(() =>
+  cn("zt:flex zt:flex-wrap zt:items-center zt:gap-2", "zt:justify-start"),
 );
-const propertiesExpression = cn(
-  editorBox,
-  "zt:flex zt:min-h-28 zt:min-w-0 zt:flex-1 zt:flex-col",
-  "zt:data-[state=problem]:border-(--text-error)",
+const propertiesConfirm = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
+    "zt:rounded-md zt:bg-card zt:p-3",
+  ),
+);
+const propertiesExpression = lazyClasses(() =>
+  cn(
+    editorBox(),
+    "zt:flex zt:min-h-28 zt:min-w-0 zt:flex-1 zt:flex-col",
+    "zt:data-[state=problem]:border-(--text-error)",
+  ),
 );
 
 const MERGE_LABEL: Record<string, () => string> = {
@@ -252,7 +260,7 @@ export function PropertiesPane({
   return (
     <div data-part="pane" className="zt:flex zt:min-w-0 zt:flex-col zt:gap-3">
       {entries.length === 0 && (
-        <p data-part="empty" className={propertiesEmpty}>
+        <p data-part="empty" className={propertiesEmpty()}>
           {m.workbench_properties_empty()}
         </p>
       )}
@@ -261,7 +269,7 @@ export function PropertiesPane({
           role="status"
           data-part="empty"
           data-state={"error"}
-          className={propertiesEmpty}
+          className={propertiesEmpty()}
         >
           {m.workbench_properties_unparsed()}
           {onShowProblem && controller.problems[0] && (
@@ -270,7 +278,7 @@ export function PropertiesPane({
               <button
                 type="button"
                 data-part="secondary-action"
-                className={propertiesSecondaryAction}
+                className={propertiesSecondaryAction()}
                 onClick={() =>
                   onShowProblem(documentDiagnosis(controller.problems[0]!).id)
                 }
@@ -284,13 +292,13 @@ export function PropertiesPane({
       {(exampleMessage ||
         onChooseItem ||
         (example.kind === "error" && onRetry)) && (
-        <div data-part="actions" className={propertiesActions}>
+        <div data-part="actions" className={propertiesActions()}>
           {exampleMessage && (
             <p
               role="status"
               data-part="empty"
               data-state={example.kind}
-              className={propertiesEmpty}
+              className={propertiesEmpty()}
             >
               {exampleMessage}
             </p>
@@ -324,7 +332,7 @@ export function PropertiesPane({
             <li
               key={entry.position}
               data-part="row"
-              className={propertiesRow}
+              className={propertiesRow()}
               {...reorder.row(entry.position - 1, entries.length)}
             >
               <div
@@ -333,7 +341,7 @@ export function PropertiesPane({
               >
                 <span
                   data-part="handle"
-                  className={propertiesHandle}
+                  className={propertiesHandle()}
                   {...tooltipAttrs(m.workbench_drag_to_reorder())}
                   {...reorder.handle(entry.position - 1, entries.length)}
                 >
@@ -364,7 +372,7 @@ export function PropertiesPane({
                       <span
                         data-part="label"
                         data-state={"problem"}
-                        className={propertiesLabel}
+                        className={propertiesLabel()}
                       >
                         {m.workbench_properties_row_problem()}
                       </span>
@@ -453,11 +461,11 @@ export function PropertiesPane({
           );
         })}
       </ul>
-      <div data-part="actions" className={propertiesActions}>
+      <div data-part="actions" className={propertiesActions()}>
         <button
           type="button"
           data-part="primary-action"
-          className={propertiesPrimaryAction}
+          className={propertiesPrimaryAction()}
           disabled={locked}
           onClick={() => add("property")}
         >
@@ -467,7 +475,7 @@ export function PropertiesPane({
         <button
           type="button"
           data-part="secondary-action"
-          className={propertiesSecondaryAction}
+          className={propertiesSecondaryAction()}
           disabled={locked}
           onClick={() => add("spread")}
         >
@@ -538,7 +546,7 @@ function EntryForm({
       id={`${instanceId}-property-${entry.position}`}
       hidden={hidden}
       data-part="form"
-      className={propertiesForm}
+      className={propertiesForm()}
     >
       {entry.key !== undefined && (
         <Field data-part="field" label={m.workbench_properties_name()}>
@@ -571,7 +579,7 @@ function EntryForm({
         </Field>
       )}
       {entry.language === "js" ? (
-        <p data-part="hint" className={propertiesHint}>
+        <p data-part="hint" className={propertiesHint()}>
           {m.workbench_properties_javascript_source()}
           {onOpenSource && (
             <>
@@ -579,7 +587,7 @@ function EntryForm({
               <button
                 type="button"
                 data-part="secondary-action"
-                className={propertiesSecondaryAction}
+                className={propertiesSecondaryAction()}
                 onClick={() => onOpenSource(entry.expression)}
               >
                 {m.workbench_advanced()}
@@ -588,12 +596,12 @@ function EntryForm({
           )}
         </p>
       ) : (
-        <div data-part="field-group" className={propertiesFieldGroup}>
+        <div data-part="field-group" className={propertiesFieldGroup()}>
           <div
             data-part="expression-header"
-            className={propertiesExpressionHeader}
+            className={propertiesExpressionHeader()}
           >
-            <span data-part="label" className={propertiesLabel}>
+            <span data-part="label" className={propertiesLabel()}>
               {m.workbench_properties_expression()}
             </span>
             {!spread && (
@@ -624,7 +632,7 @@ function EntryForm({
               </label>
             )}
           </div>
-          <p data-part="hint" className={propertiesHint}>
+          <p data-part="hint" className={propertiesHint()}>
             {format === "text"
               ? m.workbench_properties_text_hint()
               : entry.language === "expr"
@@ -632,7 +640,7 @@ function EntryForm({
                 : m.workbench_properties_rule_hint()}
           </p>
           {pendingLanguage && pendingLanguage !== format && (
-            <div data-part="confirm" className={propertiesConfirm}>
+            <div data-part="confirm" className={propertiesConfirm()}>
               <p data-part="text">{m.workbench_properties_format_confirm()}</p>
               <div
                 data-part="confirm-actions"
@@ -642,7 +650,7 @@ function EntryForm({
                   type="button"
                   disabled={locked}
                   data-part="primary-action"
-                  className={propertiesPrimaryAction}
+                  className={propertiesPrimaryAction()}
                   onClick={() => {
                     if (
                       controller.editManagedEntry({
@@ -663,7 +671,7 @@ function EntryForm({
                 <button
                   type="button"
                   data-part="secondary-action"
-                  className={propertiesSecondaryAction}
+                  className={propertiesSecondaryAction()}
                   onClick={() => setPendingLanguage(null)}
                 >
                   {m.workbench_cancel()}
@@ -695,7 +703,7 @@ function EntryForm({
             <div
               data-part="expression"
               data-state={diagnostics.length > 0 ? "problem" : "ok"}
-              className={propertiesExpression}
+              className={propertiesExpression()}
             >
               <SliceEditor
                 controller={controller}
@@ -731,7 +739,7 @@ function EntryForm({
           ))}
         </Notice>
       )}
-      <div data-part="field-group" className={propertiesFieldGroup}>
+      <div data-part="field-group" className={propertiesFieldGroup()}>
         <Field data-part="field" label={m.workbench_properties_merge()}>
           <WorkbenchSelect
             disabled={locked}
@@ -752,7 +760,7 @@ function EntryForm({
             ))}
           </WorkbenchSelect>
         </Field>
-        <p data-part="hint" className={propertiesHint}>
+        <p data-part="hint" className={propertiesHint()}>
           {m.workbench_properties_override_hint()}
         </p>
       </div>

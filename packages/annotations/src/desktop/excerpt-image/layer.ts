@@ -26,6 +26,7 @@ import {
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
+import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
 
 import { excerptKey } from "./key.ts";
 import { usableExcerptPng } from "./png.ts";
@@ -613,8 +614,6 @@ export function layerExcerptImages(options: {
   readers: ExcerptReaderDocuments;
 }) {
   return layerExcerptImage(options).pipe(
-    Layer.merge(
-      Layer.effectDiscard(reapExcerptTemps().pipe(Effect.forkScoped)),
-    ),
+    Layer.merge(Layer.effectDiscard(forkAfterGraph(reapExcerptTemps()))),
   );
 }
