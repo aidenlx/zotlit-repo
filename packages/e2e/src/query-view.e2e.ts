@@ -2818,7 +2818,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   }, 180000);
 
-  it("saves a limit typed into a Query Block when its note leaves before the save delay, and preserves a block whose source moved", async () => {
+  it("saves a limit typed into a Query Block when its note leaves before the save delay, also when a line above moved the block", async () => {
     const notePath = "literatures/SAKIMA22.md";
     const layout = await obRun(
       run.vaultId,
@@ -2943,13 +2943,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { block, limit, closeOnLeave: leave, notePath },
       );
-      const expected =
-        leave === "move"
-          ? `Inserted above.\n${original}`
-          : original.replace(
-              "    limit: 100\n```",
-              `    limit: ${limit}\n\`\`\``,
-            );
+      const saved = original.replace(
+        "    limit: 100\n```",
+        `    limit: ${limit}\n\`\`\``,
+      );
+      const expected = leave === "move" ? `Inserted above.\n${saved}` : saved;
       await waitFor(async () => (await read()) === expected);
       outcomes.push({ mode, leave, preserved: (await read()) === expected });
     }
