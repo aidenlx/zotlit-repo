@@ -1,6 +1,7 @@
-import { Effect, FileSystem, Stream } from "effect";
+import { Effect, FileSystem, Layer, Stream } from "effect";
 
 import { ItemQueryStatementMeter } from "@zotlit/db/item-query";
+import { searchSizes } from "@zotlit/db/search";
 import { ItemQueryFieldObserver } from "@zotlit/item-query";
 import type { QueryStop } from "@zotlit/item-query";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
@@ -43,10 +44,19 @@ import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import type { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
-import type { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
+import { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
+import {
+  ItemSearch,
+  layerFullTextItemSearch,
+} from "@zotlit/zotero-reads/worker/item-search.ts";
+import {
+  layerNoPdfTexts,
+  PdfTexts,
+  searchWithPages,
+} from "@zotlit/zotero-reads/worker/pdf-texts.ts";
+import { SEARCH_BUDGET_MIB } from "@zotlit/zotero-reads/worker/replica-driver.ts";
 
 import type { CliAnswer, CliArguments, NoCopyStatus } from "./interface.ts";
-import { QUERY_CAPABILITIES } from "./interface.ts";
 import type { ReadCostRecorder } from "./read-cost.ts";
 
 export interface AnswerSource {
@@ -57,22 +67,31 @@ export interface AnswerSource {
   readonly cost: ReadCostRecorder;
 }
 
-const renderGuide = guideFor(QUERY_CAPABILITIES);
+const HOST = "cloud";
+const renderGuide = guideFor(HOST);
 let jobs = 0;
 const decodeQuery = queryDecoder(() => true);
 const NO_VAULT = { name: "", path: "" };
 const NO_ATTACHMENT_FILES = { dataDir: null, baseAttachmentPath: null };
 const noFileSystem = FileSystem.layerNoop({});
+const layerSearch = Layer.merge(
+  layerFullTextItemSearch({
+    slipTerms: searchSizes(SEARCH_BUDGET_MIB).slipTerms,
+  }),
+  layerNoPdfTexts,
+);
 
 function answerJob(
   command: QueryCommand,
   { connection, budgetBytes, stop, cost }: AnswerSource,
   target: AnswerTarget = { kind: "inline" },
 ): Effect.Effect<CliAnswer> {
-  const runner = makeQueryJobRunner({ meter: {}, stop, ...QUERY_CAPABILITIES });
+  const runner = makeQueryJobRunner({ meter: {}, stop, host: HOST });
   const answer = Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* connection.borrow;
+      const itemSearch = yield* ItemSearch;
+      const pdfTexts = yield* PdfTexts;
       const revision = connection.libraryRevision;
       const recentRows =
         connection.recentRows !== undefined && (yield* connection.recentRows);
@@ -89,6 +108,7 @@ function answerJob(
           client,
           identity: connection.identity(client),
           budgetBytes,
+          search: searchWithPages(itemSearch, pdfTexts),
           ...(revision && {
             libraryRevision: (id: number) => revision(client, id),
           }),
@@ -107,6 +127,9 @@ function answerJob(
       }),
     ),
     Stream.provide(noFileSystem),
+    Stream.provide(
+      Layer.provide(layerSearch, Layer.succeed(Connection)(connection)),
+    ),
   );
   return deliverAnswer({
     command: command.command,
@@ -195,7 +218,7 @@ export const answerCli = {
       Effect.matchEffect({
         onFailure: (rejection) =>
           Effect.map(
-            queryRejection(rejection, QUERY_CAPABILITIES.wordSearch, {
+            queryRejection(rejection, HOST, {
               decodeQuery,
               replay: replayInline((query) => run(query, corrected)),
             }),
@@ -231,7 +254,7 @@ export const answerCli = {
   guide: (args: CliArguments) =>
     decoded(
       QUERY_GUIDE_COMMAND,
-      decodeGuideArguments(cliInput(args), QUERY_CAPABILITIES.wordSearch),
+      decodeGuideArguments(cliInput(args), HOST),
       (topic) => Effect.succeed(renderGuide(topic)),
     ),
 };

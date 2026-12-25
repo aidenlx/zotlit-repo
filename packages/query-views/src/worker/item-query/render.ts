@@ -168,10 +168,7 @@ function reason({
     : "The host could not verify a new request.";
 }
 
-function suggestion(
-  { request, changes, omitSearch }: Correction,
-  code: string,
-) {
+function suggestion({ request, changes }: Correction, code: string) {
   return changes
     .map((key) => {
       if (key === "libraries") {
@@ -183,7 +180,6 @@ function suggestion(
         code !== "unknown-collection" &&
         key === "filter" &&
         changes.length === 1 &&
-        !omitSearch &&
         typeof value === "string"
       )
         return value;
@@ -223,7 +219,7 @@ const capitalized = (text: string) =>
 function stateWords(name: string, state: SearchIndexCoverage["state"]): string {
   switch (state._tag) {
     case "Unavailable":
-      return `The search cannot read ${name} on this device: ${UNAVAILABLE[state.reason]}. The rows have no match of that index.`;
+      return `The search cannot read ${name}: ${UNAVAILABLE[state.reason]}. The rows have no match of that index.`;
     case "Building":
       return `ZotLit builds ${name} now: ${counted.format(state.done)} of ${counted.format(state.total)} records are in it. The rows come only from the records in it, and the same call gives the full answer when the index is complete.`;
     case "Ready":
@@ -445,7 +441,6 @@ type BaseLine =
   | ["cloud-argument"]
   | ["engine", EngineFacts]
   | ["warning", WarningFacts]
-  | ["search-unavailable", Quoted]
   | ["formula-search", Quoted]
   | ["schema-unavailable"]
   | ["similar", readonly Quoted[]]
@@ -457,8 +452,6 @@ type BaseLine =
   | ["unknown-search-value", keyof typeof UNKNOWN, Quoted, boolean]
   | ["unread-paper", Quoted, UnreadPaper]
   | ["operator", Hint]
-  | ["condition-operator", Hint["text"]]
-  | ["conditions-only"]
   | ["no-correction", Parameters<typeof reason>[0]]
   | ["correction", Correction, string]
   | ["reduce-memory"]
@@ -509,8 +502,6 @@ function render({ code, params }: Diagnostic): string {
       return `In formula.${label(params[0])}: ${render(params[1])}`;
     case "formula-search":
       return `Formula ${literal(params[0])} cannot read a search match.`;
-    case "search-unavailable":
-      return `This library cannot use the supplied value of ${label(params[0])}.`;
     case "schema-unavailable":
       return "The source schema is unavailable for this field.";
     case "at":
@@ -535,10 +526,6 @@ function render({ code, params }: Diagnostic): string {
       return `${UNREAD[params[1]]}, so ZotLit cannot tell which papers citedby:${label(params[0])} finds.`;
     case "operator":
       return operator(params[0]);
-    case "condition-operator":
-      return `The search cannot use ${params[0]} as an operator here.`;
-    case "conditions-only":
-      return "This library supports search conditions only. The results can be incomplete.";
     case "no-correction":
       return `No correction. ${reason(params[0])}`;
     case "reduce-memory":
@@ -546,7 +533,7 @@ function render({ code, params }: Diagnostic): string {
     case "narrow-query":
       return LIMIT_HINTS.time;
     case "correction": {
-      const hint = `${params[0].omitSearch ? "Omit search. " : ""}Try: ${suggestion(params[0], params[1])}`;
+      const hint = `Try: ${suggestion(params[0], params[1])}`;
       return hint;
     }
   }

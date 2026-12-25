@@ -22,6 +22,7 @@ import type { QueryAnswerPart } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { QueryJobRunner } from "@zotlit/zotero-reads/worker/handlers.ts";
 
+import type { HostName } from "./advice.ts";
 import type { AnswerSink } from "./answer.ts";
 import {
   encodeCommand,
@@ -33,7 +34,6 @@ import {
 import { makeAttachmentFileResolver } from "./attachment-files.ts";
 import type { QueryIdentity } from "./contract.ts";
 import { LOCAL_QUERY_TIME_LIMIT_MS } from "./contract.ts";
-import type { WordSearch } from "./search-help.ts";
 import type { QueryMeter, WorkerMeasurement } from "./trace.ts";
 import { createTrace, finishTrace } from "./trace.ts";
 import type {
@@ -48,7 +48,7 @@ const oneDeadlineForJob = () => {
 };
 
 export interface QueryJobEnv {
-  readonly wordSearch?: WordSearch;
+  readonly host?: HostName;
   readonly yieldToForeground?: boolean;
   readonly stop?: () => QueryStop;
   readonly budgetBytes?: number;
@@ -109,7 +109,7 @@ export function answerParts(
             job,
             {
               identity: env.identity,
-              wordSearch: env.wordSearch,
+              host: env.host,
               attachmentFiles: env.attachmentFiles,
               instrument: trace?.instrument,
               onAnswerStep: trace && ((ms: number) => answerSteps.push(ms)),
@@ -231,7 +231,7 @@ export function answerStream<E, R>(
 }
 
 export interface QueryJobRoot {
-  readonly wordSearch?: WordSearch;
+  readonly host?: HostName;
   readonly yieldToForeground?: boolean;
   readonly stop?: () => QueryStop;
   readonly meter: QueryMeter;
@@ -239,7 +239,7 @@ export interface QueryJobRoot {
 
 export const makeQueryJobRunner = ({
   meter,
-  wordSearch = "index",
+  host = "plugin",
   yieldToForeground,
   stop,
 }: QueryJobRoot): QueryJobRunner => ({
@@ -265,7 +265,7 @@ export const makeQueryJobRunner = ({
         makeAttachmentFileResolver(job.attachmentPaths),
         (attachmentFiles) =>
           answerParts(job, {
-            wordSearch,
+            host,
             yieldToForeground,
             stop: stop ?? oneDeadlineForJob(),
             budgetBytes,

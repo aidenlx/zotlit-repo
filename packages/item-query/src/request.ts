@@ -350,10 +350,7 @@ function withHit(
 function parseRequest(
   dataset: QueryDataset,
   request: Omit<ItemQueryRequest, "libraries">,
-  {
-    indexed,
-    sourceCheck,
-  }: { indexed: boolean; sourceCheck?: FormulaSourceCheck | undefined },
+  { sourceCheck }: { sourceCheck?: FormulaSourceCheck | undefined } = {},
 ) {
   let context: QueryContext | undefined;
   for (const member of ["item", "attachment"] as const) {
@@ -391,7 +388,7 @@ function parseRequest(
     }
     read = found;
   }
-  const words = indexed && read !== null && read.terms.length > 0;
+  const words = read !== null && read.terms.length > 0;
   if (request.searchKinds !== undefined) {
     const found = searchKindsFault(dataset, request.searchKinds, read);
     if (found)
@@ -619,14 +616,10 @@ export function checkQuery(
   query: Omit<ItemQueryRequest, "libraries"> & {
     customFields?: readonly string[] | undefined;
   },
-  indexed: boolean,
 ) {
-  const parsed = parseRequest(dataset, query, { indexed });
+  const parsed = parseRequest(dataset, query);
   if (isItemQueryError(parsed)) return parsed;
-  if (
-    parsed.read &&
-    ((!indexed && parsed.read.terms.length > 0) || parsed.read.hints.length > 0)
-  )
+  if (parsed.read && parsed.read.hints.length > 0)
     return ItemQueryError.make({
       dataset,
       location: { argument: "search" },
@@ -668,7 +661,6 @@ export function planRequest(
     }
 
     const parsed = parseRequest(dataset, request, {
-      indexed: true,
       sourceCheck,
     });
     if (isItemQueryError(parsed)) return yield* parsed;

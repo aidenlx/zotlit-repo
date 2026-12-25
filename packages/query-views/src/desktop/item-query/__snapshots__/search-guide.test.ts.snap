@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`runs every shared example and the conditions-only examples on known records > cloud commands 1`] = `
+exports[`runs every example outside the search topic on known records > cloud commands 1`] = `
 [
   "obsidian zotlit:query from=items library=personal limit=5 => ART2FULL UNI2CDE2 ALS2CNFL TIE2AAAA TIE2BBBB",
   "obsidian zotlit:query from=items library=all limit=5 => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL",
@@ -47,15 +47,7 @@ exports[`runs every shared example and the conditions-only examples on known rec
 ]
 `;
 
-exports[`runs every shared example and the conditions-only examples on known records > conditions and title filters 1`] = `
-[
-  "obsidian zotlit:query from=items filter='title.icontains("model")' fields=title => ART2FULL BK2MNTH2",
-  "obsidian zotlit:query from=items search=type:journalArticle fields='title,itemType' => ART2FULLg4815 ART2FULL UNI2CDE2 TIE2AAAA TIE2BBBB TIE2CCCC",
-  "obsidian zotlit:query from=items search='year:2000..' filter='title.icontains("model")' fields='title,date.year' => ART2FULL",
-]
-`;
-
-exports[`runs every shared example and the conditions-only examples on known records > shared commands 1`] = `
+exports[`runs every example outside the search topic on known records > shared commands 1`] = `
 [
   "obsidian zotlit:query library=personal limit=5 => ART2FULL UNI2CDE2 ALS2CNFL TIE2AAAA TIE2BBBB",
   "obsidian zotlit:query library=all limit=5 => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL",

@@ -38,7 +38,7 @@ const SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
 const encoder = new TextEncoder();
 const realFetch = globalThis.fetch;
 const MANIFEST: Manifest = {
-  wordSearch: "none",
+  wordSearch: "index",
   mainModule: "worker.mjs",
   modules: [
     { name: "worker.mjs", type: "esm" },
@@ -163,12 +163,9 @@ function checkMode(wordSearch: unknown) {
 }
 
 describe("the check of the consumer", () => {
-  test.each(["index", "none"])("reads wordSearch %s", (mode) => {
-    expect(checkMode(mode).manifest.wordSearch).toBe(mode);
-  });
-
-  test("refuses another wordSearch", () => {
-    expect(() => checkMode("other")).toThrow(/wordSearch/);
+  test("reads wordSearch index, and refuses the build of an engine with no word search", () => {
+    expect(checkMode("index").manifest.wordSearch).toBe("index");
+    expect(() => checkMode("none")).toThrow(/wordSearch/);
   });
 
   test("takes the tar that pack.ts writes and gives its files", () => {

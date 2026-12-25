@@ -92,6 +92,18 @@ test("the cloud recommends only inline results", async () => {
   };
   expect(diagnostic.code).toBe("result-too-large");
   expect(diagnostic.report.join(" ")).not.toMatch(/output|export/iu);
+  expect(await worker.read("library", "guide", { topic: "results" })).toMatch(
+    /result-too-large: Request fewer fields, add a filter or reduce the\s+limit/u,
+  );
+  expect(
+    JSON.parse(
+      await worker.read("library", "query", {
+        sort: "title",
+        limit: "all",
+        fields: "key",
+      }),
+    ),
+  ).toMatchObject({ ok: true });
 });
 
 test("the cloud can run the non-search examples as printed in the guide", async () => {
@@ -106,7 +118,7 @@ test("the cloud can run the non-search examples as printed in the guide", async 
   for (const { line, command, args } of guideCommands(full)) {
     if (args.search !== undefined || search.includes(line)) continue;
     for (const key of Object.keys(args))
-      expect(supportsArgument("none", key), line).toBe(true);
+      expect(supportsArgument("cloud", key), line).toBe(true);
     const method = guideMethods.get(command);
     if (!method) throw new Error(line);
     const text = await worker.read("library", method, args);
@@ -122,51 +134,16 @@ test("the cloud can run the non-search examples as printed in the guide", async 
   expect(ran).toEqual(new Set(["query", "values", "schema"]));
 });
 
-test("the full guide and each topic teach only searches that the cloud query can run", async () => {
+test("each topic is a part of the full guide of the cloud", async () => {
   const guide = (args: CliArguments) => worker.read("library", "guide", args);
   const full = await guide({});
+  expect(full).toBe(guideFor("cloud")(null));
+  expect(unsupportedFeature("cloud", full)).toBeUndefined();
+  for (const topic of guideTopicNames("cloud"))
+    expect(full.includes(await guide({ topic })), topic).toBe(true);
   const search = await guide({ topic: "search" });
-  for (const topic of guideTopicNames("none")) {
-    const section = await guide({ topic });
-    expect(full.includes(section), topic).toBe(true);
-  }
-  expect(full).toBe(guideFor({ wordSearch: "none" })(null));
-  expect(unsupportedFeature("none", full)).toBeUndefined();
   for (const { name } of SEARCH_SCHEMA.keys)
     expect(search.includes(`${name}:`), name).toBe(true);
-  const items = rows(
-    await worker.read("library", "query", {
-      fields: "title,itemType,date.year",
-      limit: "all",
-    }),
-  );
-  const model = ({ values }: (typeof items)[number]) =>
-    /model/iu.test(String(values.title));
-  const expected = [
-    items.filter(model),
-    items.filter(({ values }) => values.itemType === "journalArticle"),
-    items.filter(
-      (item) => model(item) && Number(item.values["date.year"]) >= 2000,
-    ),
-  ];
-  const commands = [...guideCommands(full)].filter(
-    ({ line, args }) => args.search !== undefined || search.includes(line),
-  );
-  expect(commands).toHaveLength(expected.length);
-  for (const [index, { line, args }] of commands.entries()) {
-    const reply = JSON.parse(await worker.read("library", "query", args)) as {
-      rows: { indexedKey: string }[];
-    };
-    expect(reply, line).toMatchObject({
-      ok: true,
-      warnings: [],
-      ...(args.search && { search: { terms: [], indexes: [] } }),
-    });
-    expect(
-      reply.rows.map((row) => row.indexedKey),
-      line,
-    ).toEqual(expected[index]!.slice(0, 100).map((row) => row.indexedKey));
-  }
 });
 
 test.each([
@@ -185,16 +162,6 @@ test.each([
     { fields: "formula.x", formulas: '{"x":"match.colorName"}' },
     "invalid-filter",
     [],
-  ],
-  [
-    { from: "annotations", search: "model" },
-    "search-incomplete",
-    ["filter='item.title.icontains(\"model\")'"],
-  ],
-  [
-    { search: "model" },
-    "search-incomplete",
-    ["filter='title.icontains(\"model\")'"],
   ],
   [
     { search: "type:journalArticle", fields: "title,matches" },
@@ -289,6 +256,47 @@ describe("the cloud copy answers as the Node driver does", () => {
     expect(JSON.parse(expected)).toMatchObject({ ok: true });
     expect(rows(expected).length).toBeGreaterThan(0);
     expect(await worker.read("library", "query", request)).toBe(expected);
+  });
+
+  describe.skipIf(hostLibrary() === null)("with a word search", () => {
+    test("each search example of the guide", async () => {
+      const search = await worker.read("library", "guide", { topic: "search" });
+      const examples = [...guideCommands(search)];
+      expect(examples.length).toBeGreaterThan(20);
+      for (const { line, args } of examples) {
+        const answer = await worker.read("library", "query", args);
+        expect(answer, line).toBe(await node.query(args));
+        const { ok, warnings } = JSON.parse(answer) as {
+          ok: boolean;
+          warnings: { code: string }[];
+        };
+        expect(ok, line).toBe(true);
+        for (const { code } of warnings)
+          expect(code, line).toBe("unknown-search-value");
+      }
+    });
+
+    test.each([
+      ["surveillance", ["abstract", "annotation", "item", "note"]],
+      ["研究", ["annotation", "item", "note"]],
+      ["电子化", ["annotation", "item", "note"]],
+    ])("%s finds a match in each of %j", async (search, kinds) => {
+      const args = {
+        search,
+        library: "all",
+        fields: "matches",
+        limit: "all",
+      };
+      const answer = await worker.read("library", "query", args);
+      expect(answer).toBe(await node.query(args));
+      expect(JSON.parse(answer)).toMatchObject({ ok: true, warnings: [] });
+      const matches = rows(answer).flatMap(
+        ({ values }) => values.matches as { kind: string }[],
+      );
+      expect([...new Set(matches.map(({ kind }) => kind))].toSorted()).toEqual(
+        kinds,
+      );
+    });
   });
 
   test

@@ -14,7 +14,8 @@ import {
   SNIPPET_TEXT,
 } from "@zotlit/item-query";
 
-import type { WordSearch } from "./advice.ts";
+import type { Host } from "./advice.ts";
+import { HOST } from "./advice.ts";
 
 import {
   QUERY_COMMAND,
@@ -43,11 +44,11 @@ const LEVELS = {
   "paper-or-annotation": "It tests the paper, its files and the annotation.",
 } as const;
 
-const keyLines = (indexed: boolean) =>
+const keyLines = () =>
   SEARCH_SCHEMA.keys
     .map(({ forms, description, level, name, values }) =>
       [
-        `    ${(indexed || name !== "collection" ? forms : ["collection:<name>", "collection:Trial"]).join("  ")}`,
+        `    ${forms.join("  ")}`,
         wrapped(
           [
             description,
@@ -88,8 +89,9 @@ function section(
   return { text: render(example), examples };
 }
 
-export const INDEXED_SEARCH = section(
-  (example) => `SEARCH
+const searchSection = (host: Host) =>
+  section(
+    (example) => `SEARCH
 
 DESCRIPTION
   search takes words and conditions, and gives the rows that they match.
@@ -156,7 +158,7 @@ CONDITIONS
   any letter case. A value with a space is in quotes: author:"Ada Lovelace".
   A value with a hyphen needs none: tag:figure-design. An unknown key, and
   a key with no value, are words. The keys:
-${keyLines(true)}
+${keyLines()}
   type, year and color take a list with commas that means one of them:
   color:red,yellow. The same key two times: year, type and color mean one
   of them, and tag, author, collection, cites and citedby mean all of them.
@@ -192,9 +194,13 @@ ${CITATION_LINES}
 
 MATCHES
 ${MATCH_LINES}
-    ${example({ from: "annotations", search: "significance OR power", fields: "text,matches,matchCount" })}
+    ${example({ from: "annotations", search: "significance OR power", fields: "text,matches,matchCount" })}${
+      host.fileExport
+        ? `
   In a CSV or TSV export, a matches cell has one line for each match, such
-  as [annotation, comment, p. 12] and the snippet.
+  as [annotation, comment, p. 12] and the snippet.`
+        : ""
+    }
 
 ORDER
   With a word and no sort, the rows are in the order of relevance, best
@@ -270,7 +276,7 @@ WARNINGS
       more.
     Citations: ZotLit has no text of the PDFs, still reads them, or has no
       text of the paper of citedby. The message tells which.
-    Cannot read: this device cannot read the index, and the message tells
+    Cannot read: ZotLit cannot read the index, and the message tells
       why. A filter still reads the library, such as
       title.icontains("memory").
   unknown-search-value tells that no Target Library has a tag, a
@@ -309,12 +315,12 @@ VALUES OF A KEY
   of the values that hold the part are exact.
   Tags: names with ${QUERY_VALUES_COMMAND} kind=tags match=<part>, or counts:
     ${example({ filter: 'tags.filter(value.icontains("visual")).length > 0', group: "tags[].name", fields: "[]", limit: "1" })}
-  Each tag with its count (a large library needs output=):
+  Each tag with its count${host.fileExport ? " (a large library needs output=)" : ""}:
     ${example({ group: "tags[].name", fields: "[]", limit: "1" })}
   Tags of annotations:
     ${example({ from: "annotations", group: "tags[]", fields: "[]", limit: "1" })}
   Authors, narrowed first; the full list takes some seconds in a library of
-  100,000 papers and needs output=:
+  100,000 papers${host.fileExport ? " and needs output=" : ""}:
     ${example({ filter: 'creators.filter(value.icontains("ioann")).length > 0', group: "creators[].fullName", fields: "[]", limit: "1" })}
   Item types:
     ${example({ group: "itemType", fields: "[]", limit: "1" })}
@@ -324,57 +330,14 @@ VALUES OF A KEY
   Colors: the names are a closed list (CONDITIONS above). The count reads
   each annotation, so it takes some seconds in a large library:
     ${example({ from: "annotations", group: "colorName", fields: "[]", limit: "1" })}`,
-);
-
-export const CONDITIONS_SEARCH = section(
-  (example) => `SEARCH
-
-DESCRIPTION
-  Use search for conditions only. To find text in a title, use filter
-  with icontains(). It ignores letter case and accents. A request can
-  have both a search and a filter. Each row must match both.
-    ${example({ from: "items", filter: 'title.icontains("model")', fields: "title" })}
-    ${example({ from: "items", search: "type:journalArticle", fields: "title,itemType" })}
-    ${example({ from: "items", search: "year:2000..", filter: 'title.icontains("model")', fields: "title,date.year" })}
-
-CONDITIONS
-  Write key:value. Put a value with spaces in double quotes. Put - before
-  a key to exclude the condition. Use only the keys below and give each
-  key a value.
-${keyLines(false)}
-${CITATION_LINES}
-  Use commas for a list of types, years or colors. A row can match any
-  value in the list. Repeating a year, type or color also matches any
-  of the values. Use OR between conditions on the same key to match
-  either condition. Use filter for other combinations.
-  On Attachments and Annotations, author, year, type, collection, cites and
-  citedby test the parent paper. For a tag or collection, use ${QUERY_VALUES_COMMAND}
-  with kind=tags or kind=collections to find the name first.
-  To list authors, see topic=group. It shows the parent path for files
-  and annotations and how to keep the response small.
-
-THE ANSWER
-  Check search.conditions and warnings before you report the rows.
-  For unknown-search-value, check the spelling and the library.
-  If you see search-incomplete, do not report that nothing was found.
-  Use only conditions in search and put text comparisons in filter.
-  For search-hint, check the position of OR and use filter for other logic.`,
-);
+  );
 
 export const SEARCH_GUIDE_EXAMPLES: readonly SearchGuideExample[] =
-  INDEXED_SEARCH.examples;
+  searchSection(HOST.plugin).examples;
 
-interface SearchGuide {
-  readonly section: string;
-  readonly limit: string;
-  readonly group: string;
-  readonly exportMatches: string;
-}
-
-export const SEARCH_GUIDES = {
-  index: {
-    section: INDEXED_SEARCH.text,
-    limit: `
+export const searchGuide = (host: Host) => ({
+  section: searchSection(host).text,
+  limit: `
   A search in a small set of papers (Cut in topic=search) reads each match.
   Another search reads a window of the newest matches of each index. With a
   positive limit, it reads more windows while the rows do not pass the
@@ -383,14 +346,7 @@ export const SEARCH_GUIDES = {
   limit=all, it reads one window, and search.indexes[].cut is true for an
   index that has more matches, or in which the search did not look for all
   the letters inside longer words.`,
-    group: ", and with a search each match of its\n  window",
-    exportMatches: ` matches gives one line for each match in its cell, such as
+  group: ", and with a search each match of its\n  window",
+  exportMatches: ` matches gives one line for each match in its cell, such as
   [annotation, comment, p. 12] and the snippet; the ranges stay in JSON.`,
-  },
-  none: {
-    section: CONDITIONS_SEARCH.text,
-    limit: "",
-    group: "",
-    exportMatches: "",
-  },
-} satisfies Record<WordSearch, SearchGuide>;
+});

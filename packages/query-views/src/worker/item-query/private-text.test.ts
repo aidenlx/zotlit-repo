@@ -79,7 +79,7 @@ const JOBS: Readonly<Record<string, readonly [AnswerJob, shape: object]>> = {
 };
 
 const env = {
-  wordSearch: "none",
+  host: "cloud",
   identity: Effect.succeed({
     vault: { name: "Research", path: "/vaults/research" },
     source: {

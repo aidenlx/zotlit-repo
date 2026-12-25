@@ -32,8 +32,6 @@ import {
   withSums,
 } from "./store.ts";
 
-import { QUERY_CAPABILITIES } from "#interface.ts";
-
 const COMMIT_KEY = '"commit": "';
 const DURABLE_OBJECT_CLASS = "Replica";
 const SCRIPT_LIMIT_BYTES = 5_000_000;
@@ -146,7 +144,7 @@ export async function pack(
       `The modules have ${gzip} B after gzip, more than Cloudflare's limit of ${CLOUDFLARE_GZIP_LIMIT_BYTES} B.`,
     );
   const manifest: Manifest = {
-    ...QUERY_CAPABILITIES,
+    wordSearch: "index",
     mainModule: bundle.mainModule,
     modules: [...modules].map(([name, { type }]) => ({ name, type })),
     ...COMPATIBILITY,

@@ -78,11 +78,10 @@ const answer = (
 });
 
 const mistake = engineReply(
-  checkQuery(
-    ITEMS,
-    { formulas: { year: "date.nope()" }, fields: ["formula.year"] },
-    true,
-  )!,
+  checkQuery(ITEMS, {
+    formulas: { year: "date.nope()" },
+    fields: ["formula.year"],
+  })!,
 );
 
 function loadingView(text: string) {

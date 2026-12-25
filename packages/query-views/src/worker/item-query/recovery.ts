@@ -17,7 +17,7 @@ import {
 import type { LibrarySelector } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
-import type { Advice, Correction, Edit, Replay } from "./advice.ts";
+import type { Advice, Correction, Edit, HostName, Replay } from "./advice.ts";
 import { advice, checkedAdvice, HOST, supportsArgument } from "./advice.ts";
 import type { Diagnostic as FailureDiagnostic } from "./contract.ts";
 import { rejectionDiagnostic } from "./contract.ts";
@@ -32,10 +32,8 @@ import {
   quote,
   reportLines,
 } from "./render.ts";
-import type { WordSearch } from "./search-help.ts";
-import { SEARCH_HELP } from "./search-help.ts";
 
-function describe(error: ItemQueryError, mode: WordSearch) {
+function describe(error: ItemQueryError) {
   if (error.location.argument === "formulas" && indexAdvice(error.fault)) {
     const { excerpt: _excerpt, ...facts } = error.diagnostic;
     return describeReply(
@@ -43,7 +41,7 @@ function describe(error: ItemQueryError, mode: WordSearch) {
       line("formula-search", quote(error.location.path ?? "")),
     );
   }
-  return SEARCH_HELP[mode].recover(error);
+  return engineReply(error);
 }
 
 type Warning = QuerySummary["warnings"][number];
@@ -112,20 +110,18 @@ export function recoverWarning(
 
 export function recoverQuery(
   query: DecodedQuery,
-  mode: WordSearch,
   source:
     | ItemQueryError
     | { diagnostic: FailureDiagnostic; edits: readonly Edit[] },
 ): Advice<FailureDiagnostic> {
   const initial = "_tag" in source ? source : undefined;
-  const first = "_tag" in source ? describe(source, mode) : source.diagnostic;
+  const first = "_tag" in source ? describe(source) : source.diagnostic;
   const edits = "_tag" in source ? [] : source.edits;
   const { dataset } = CLI_DATASETS[query.from];
-  const indexed = mode === "index";
   const names =
     initial?.fault.kind === "unknown" ? initial.fault.customFields : undefined;
   const check = (request: DecodedQuery) =>
-    checkQuery(dataset, { ...request, customFields: names }, indexed);
+    checkQuery(dataset, { ...request, customFields: names });
   let request: DecodedQuery = query;
   let error = initial ?? check(request);
   const faults: Diagnostic[] = initial ? [] : first.report.slice(0, -1);
@@ -134,7 +130,7 @@ export function recoverQuery(
   let complete = initial !== undefined || changes.size > 0;
   while (error) {
     const { argument, index, path } = error.location;
-    const current = describe(error, mode);
+    const current = describe(error);
     if (current.code === "unknown-formula") complete = false;
     if (
       names === undefined &&
@@ -256,7 +252,7 @@ function expressionAdvice(
 
 function decodeProblem(
   rejection: CliRejection,
-  mode: WordSearch,
+  mode: HostName,
 ): FailureDiagnostic {
   const problem = rejectionDiagnostic(rejection);
   if (
@@ -272,7 +268,7 @@ function decodeProblem(
 
 export const queryRejection = Effect.fnUntraced(function* (
   rejection: CliRejection,
-  mode: WordSearch,
+  mode: HostName,
   {
     decodeQuery,
     replay,
@@ -307,7 +303,7 @@ export const queryRejection = Effect.fnUntraced(function* (
       };
       return yield* checkedAdvice(
         mode,
-        recoverQuery(decoded.success, mode, {
+        recoverQuery(decoded.success, {
           diagnostic,
           edits: [...completeRequestEdits],
         }),

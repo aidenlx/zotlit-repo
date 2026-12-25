@@ -1,21 +1,16 @@
-import type { WordSearch } from "#worker/item-query/search-help.ts";
+import type { HostName } from "#worker/item-query/advice.ts";
 
 import { regex } from "@zotlit/config/regex";
 
-const FEATURES = {index:[
-      /\b(?:vault|annotation-image|plugin log|library scope|this[.-](?:item|attachment)|on this device|on this machine|local Zotero)\b/iu,
-      /\b(?:exports?(?!-unavailable:)|cancel\w*|output|csv|tsv|file receipts?)\b/iu,
-      /\b(?:prefix[- ](?:search|match|quer|look)|(?:search|match|word) (?:by )?prefix|start of a longer word|full[- ]text|word search|search for a word|search units?|matched units?|search\.(?:terms|rest|indexes|found)|(?:paper|annotation|unit|word) index\b)/iu,
-      /\b(?:matchCount|relevance(?!-without-search:)|snippets?|ranges|phrases?|words|searchKinds|longPhrase|droppedTerms|atLeast)\b/iu,
-      /\b(?:a|one|second|another|extra|first|last|search|additional|more|new|single|next) word\b/iu,
-      /\b(?:match\.(?:colorName|color|tags)|memory OR attention|search index|index of|windows? of (?:the newest )?matches)\b/iu,
-      /\bmatches (?:cell|gives|holds|field|in fields)|(?:fields?[= ]|,|request |add |include |use |return )matches\b/iu,
-    ],none:[]} satisfies Record<WordSearch,readonly RegExp[]>;
+const FEATURES = {plugin:[
+      /\b(?:vault|annotation-image|plugin log|library scope|this[.-](?:item|attachment)|zotlit:read|on this device|on this machine|local Zotero)\b/iu,
+      /\b(?:exports?(?!-unavailable:)|cancel\w*|output|id(?==)|csv|tsv|file receipts?)\b/iu,
+    ],cloud:[]} satisfies Record<HostName,readonly RegExp[]>;
 
-export function unsupportedFeature(mode: WordSearch, text: string) {
+export function unsupportedFeature(host: HostName, text: string) {
   const normalized = text.replaceAll(/\s+/gu, " ");
   for (const [required, patterns] of Object.entries(FEATURES)) {
-    if (required === mode) continue;
+    if (required === host) continue;
     for (const pattern of patterns) {
       const match = pattern.exec(normalized);
       if (match) return match[0];

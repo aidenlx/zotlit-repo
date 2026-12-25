@@ -9,7 +9,6 @@ import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import type { Advice, Correction } from "./advice.ts";
 import { advice } from "./advice.ts";
-import { CLI_DATASETS } from "./datasets.ts";
 import type { Diagnostic, Reply } from "./render.ts";
 import { problem, line, quote } from "./render.ts";
 import { searchCuts } from "./search-cut.ts";
@@ -222,55 +221,5 @@ export function searchWarnings(
     ...search.indexes.flatMap((coverage) => indexWarnings(coverage, terms)),
     ...valueWarnings(search),
     ...hintWarnings(search, query, (hint) => line("operator", hint)),
-  ];
-}
-
-export const CONDITION_HINTS = {
-  "search-incomplete":
-    "Read the warning. Use only conditions in search. Use a filter to compare text. Do not report that nothing was found.",
-  "unknown-search-value": SEARCH_WARNING_HINTS["unknown-search-value"],
-  "search-hint":
-    "An OR group needs a condition on each side with the same key.",
-} satisfies Record<SearchWarningCode, string>;
-
-function incomplete(search: QuerySearch, query?: DecodedQuery) {
-  const message = line("conditions-only");
-  const base = warning("search-incomplete", { message });
-  const terms = search.terms.flat();
-  const term = terms[0];
-  if (
-    !query ||
-    !term ||
-    terms.length !== 1 ||
-    term.excluded ||
-    search.hints.length > 0 ||
-    search.conditions.length > 0
-  )
-    return base;
-  const { title } = CLI_DATASETS[query.from];
-  const test = `${title}.icontains(${JSON.stringify(term.text)})`;
-  const filter = query.filter ? `(${query.filter}) && ${test}` : test;
-  const { search: _search, ...rest } = query;
-  return warning("search-incomplete", { message }, [
-    { request: { ...rest, filter }, changes: ["filter"], omitSearch: true },
-  ]);
-}
-
-export function conditionWarnings(
-  search: QuerySearch | undefined,
-  query?: DecodedQuery,
-): SearchAdvice[] {
-  if (!search) return [];
-  const { citations = [], words = [] } = Object.groupBy(
-    search.indexes,
-    ({ index }) => (index === "citations" ? "citations" : "words"),
-  );
-  return [
-    ...(words.length > 0 ? [incomplete(search, query)] : []),
-    ...citations.flatMap((coverage) => indexWarnings(coverage, [])),
-    ...valueWarnings(search),
-    ...hintWarnings(search, query, (hint) =>
-      line("condition-operator", hint.text),
-    ),
   ];
 }
