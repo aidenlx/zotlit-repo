@@ -1,18 +1,19 @@
 import { regex } from "@zotlit/config/regex";
 
+import { PAGE_BREAK } from "./page-text.ts";
 import type { PaperLine, PaperText } from "./paper-text.ts";
 import { lineIndexAt } from "./paper-text.ts";
 import type { Range } from "./reference-number.ts";
 
 const NUMBERS = "\\d{1,3}(?:[,;\\s\\u2010-\\u2015\\u2212-]+\\d{1,3})*";
-/** The marker after the full stop belongs to the sentence before it: "of rivers.12 The" and "of rivers. [12] The" */
+/** At a page end, a full stop is enough: the next page can go on with a sentence from above a note or a caption. The marker after the full stop belongs to the sentence before it: "of rivers.12 The" and "of rivers. [12] The" */
 const SENTENCE_END = regex.as<
   string,
   {
     names: { stop: string | undefined; marker: string | undefined };
   }
 >(
-  `(?<stop>[.!?])["”’')\\]]*(?<marker>\\s?\\[${NUMBERS}\\]|(?<!\\d\\.)${NUMBERS})?\\s+(?!\\(\\p{Ll})(?=[^\\s\\p{Ll},;)])|[。！？]["”』」)\\]]*(?:\\[${NUMBERS}\\])?\\s*`,
+  `(?<stop>[.!?])["”’')\\]]*(?<marker>\\s?\\[${NUMBERS}\\]|(?<!\\d\\.)${NUMBERS})?(?:${PAGE_BREAK}|\\s+(?!\\(\\p{Ll})(?=[^\\s\\p{Ll},;)]))|[。！？]["”』」)\\]]*(?:\\[${NUMBERS}\\])?\\s*`,
   "gu",
 );
 /** A dot after one of these, or after an initial, ends no sentence. */
@@ -34,16 +35,23 @@ const widthOf = ({ facts: { box } }: PaperLine) => box[2] - box[0];
 const isShort = (line: PaperLine, next: PaperLine) =>
   widthOf(line) < SHORT_LINE * widthOf(next);
 
+/** In points. A caption, a note or a page head at a page end has another size than the text on the next page. In 30 papers and books, no sentence goes on over a page end with such a change. */
+const OTHER_SIZE = 1;
+const isOtherText = (line: PaperLine, next: PaperLine) =>
+  line.pageIndex !== next.pageIndex &&
+  Math.abs(line.facts.fontSize - next.facts.fontSize) >= OTHER_SIZE;
+
 /** A heading and the lines of an address have no full stop. */
 const isBlockEnd = (line: PaperLine, next: PaperLine): boolean =>
-  !line.facts.hyphenDropped &&
-  !LOWER_CASE_START.test(next.facts.text) &&
-  (line.pageIndex === next.pageIndex
-    ? line.facts.endsParagraph &&
-      (CAPITAL_START.test(next.facts.text) || isShort(line, next))
-    : line.facts.endsParagraph ||
-      CAPITAL_START.test(next.facts.text) ||
-      isShort(line, next));
+  isOtherText(line, next) ||
+  (!line.facts.hyphenDropped &&
+    !LOWER_CASE_START.test(next.facts.text) &&
+    (line.pageIndex === next.pageIndex
+      ? line.facts.endsParagraph &&
+        (CAPITAL_START.test(next.facts.text) || isShort(line, next))
+      : line.facts.endsParagraph ||
+        CAPITAL_START.test(next.facts.text) ||
+        isShort(line, next)));
 
 /** Where a sentence ends, and where the next one starts. */
 interface Break {

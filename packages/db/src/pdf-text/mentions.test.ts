@@ -36,10 +36,12 @@ function linePrinted(marked: string) {
   return { text: printed, raised };
 }
 
-/** Each page is a list of lines. A line that ends with "¶" ends its paragraph. */
+/** Each page is a list of lines. A line that ends with "¶" ends its paragraph, and one that starts with "~" is in small type. */
 function pagesPrinted(...pages: readonly (readonly string[])[]) {
   return pages.map((marked) => {
-    const lines = marked.map((line) => linePrinted(line.replace("¶", "")));
+    const lines = marked.map((line) =>
+      linePrinted(line.replaceAll(/[¶~]/gu, "")),
+    );
     const page = printedPage(lines.map(({ text }) => text));
     return {
       page: {
@@ -49,6 +51,7 @@ function pagesPrinted(...pages: readonly (readonly string[])[]) {
           return {
             ...line,
             endsParagraph: marked[at]!.endsWith("¶"),
+            ...(marked[at]!.startsWith("~") && { fontSize: 8 }),
             ...(raised.length > 0 && { raised }),
           };
         }),
@@ -423,6 +426,26 @@ describe("the text of a mention", () => {
       sentences([OTHERS, "A map of all lakes"], ["Rivers move the land [3]."]),
     ).toEqual(["Rivers move the land [3]."]);
   });
+
+  it.for([
+    {
+      what: "a note in small type",
+      page: ["~Fig. 1 Rivers move the land [3]"],
+      expected: "Fig. 1 Rivers move the land [3]",
+    },
+    {
+      what: "a full stop",
+      page: ["Lakes rest. Rivers move the land [3]."],
+      expected: "Rivers move the land [3].",
+    },
+  ])(
+    "stops at a page end after $what, when the next page goes on with other text",
+    ({ page, expected }) => {
+      expect(
+        sentences([OTHERS, ...page], ["melts in the sun. Hills rest."]),
+      ).toEqual([expected]);
+    },
+  );
 
   it("keeps the part around the marker of a long sentence", () => {
     const [text] = sentences([
