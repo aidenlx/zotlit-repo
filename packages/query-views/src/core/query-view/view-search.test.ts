@@ -1,18 +1,18 @@
 import type { NoReading } from "#core/search-input/citations-text.ts";
 import { describe, expect, it } from "vitest";
 
-import { UNIT_TERMS } from "@zotlit/db/search/limits";
+import { UNIT_PHRASE_TOKENS, UNIT_TERMS } from "@zotlit/db/search/limits";
 import { NO_PDF_TEXT } from "@zotlit/item-query";
 import type { SearchIndexState } from "@zotlit/item-query";
 
 import {
+  coverageGaps,
   matchParts,
   matchPlace,
   readMatches,
   citingCountNote,
   searchCoverageNote,
   searchHasWord,
-  shownCut,
 } from "./view-search.ts";
 
 import {
@@ -177,11 +177,57 @@ describe("searchCoverageNote", () => {
     }
   });
 
-  it("counts the terms of the search, not its OR groups", () => {
+  it("gives each lack: every index that builds with its own progress, and every cut", () => {
     const term = { text: "memory", quoted: false, excluded: false };
-    const units = { index: "units", state: ready, cut: true } as const;
-    expect(
-      shownCut([{ ...units, droppedTerms: true }], [[term, term], [term]]).cut,
-    ).toEqual({ cause: "terms", terms: 3, limit: UNIT_TERMS });
+    const items = { index: "items", cut: false } as const;
+    const units = { index: "units", cut: true } as const;
+    const gaps = (
+      kind: Parameters<typeof coverageGaps>[0],
+      ...indexes: Parameters<typeof coverageGaps>[1]
+    ) =>
+      coverageGaps(kind, indexes, [[term, term], [term]]).map((gap) =>
+        gap.kind === "building"
+          ? [gap.index.index, gap.done, gap.total]
+          : gap.kind === "cut"
+            ? [gap.cut, ...gap.indexes.map(({ index }) => index)]
+            : gap.kind,
+      );
+    expect({
+      "two builds": gaps(
+        "building",
+        { ...items, state: { _tag: "Building", done: 3, total: 9 } },
+        { ...units, state: building, cut: false },
+      ),
+      "a build and a cut": gaps(
+        "building",
+        { ...items, state: ready },
+        { ...units, state: building },
+      ),
+      "no index and a cut": gaps(
+        "unavailable",
+        { ...items, state: unavailable },
+        { ...units, state: ready },
+      ),
+      "two cuts": gaps("cut", {
+        ...units,
+        state: ready,
+        droppedTerms: true,
+        longPhrase: true,
+      }),
+    }).toEqual({
+      "two builds": [
+        ["items", 3, 9],
+        ["units", 1200, 7000],
+      ],
+      "a build and a cut": [
+        ["units", 1200, 7000],
+        [{ cause: "matches" }, "units"],
+      ],
+      "no index and a cut": ["unavailable", [{ cause: "matches" }, "units"]],
+      "two cuts": [
+        [{ cause: "terms", terms: 3, limit: UNIT_TERMS }, "units"],
+        [{ cause: "run", limit: UNIT_PHRASE_TOKENS }, "units"],
+      ],
+    });
   });
 });
