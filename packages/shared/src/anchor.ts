@@ -5,7 +5,7 @@ export interface PdfLocator {
   readonly endPageIndex?: number;
   /** In points from the bottom of the page. */
   readonly top?: number;
-  /** Where the text starts among the text of its page, from 0 to 1. */
+  /** The share of the page text before this text, from 0 to 1, in units of `matchKey`: no white space or hyphens. */
   readonly at?: number;
   /** The MD5 of the file that the text comes from. */
   readonly md5?: string;
@@ -17,11 +17,16 @@ export type LocatorHint =
   | { readonly kind: "epub"; readonly cfi: string }
   | { readonly kind: "snapshot"; readonly selector: string };
 
-/** A TextQuoteSelector of the W3C Web Annotation Data Model, and where the text was. */
-export interface DurableAnchor<Hint extends LocatorHint = LocatorHint> {
+/** A TextQuoteSelector of the W3C Web Annotation Data Model. */
+export interface TextQuote {
   readonly exact: string;
   readonly prefix: string;
   readonly suffix: string;
+}
+
+export interface DurableAnchor<
+  Hint extends LocatorHint = LocatorHint,
+> extends TextQuote {
   readonly hint: Hint;
   /** The words of `exact` that a search found. */
   readonly terms?: readonly string[];

@@ -1,6 +1,7 @@
 import type {
   AnchorResolution,
   DurableAnchor,
+  PageQualityStatus,
   PdfLocator,
   UnresolvableReason,
 } from "@zotlit/shared/anchor";
@@ -8,8 +9,8 @@ import type {
 import { CONTEXT_GATE, CONTEXT_PER_EDIT, fuzzyHits } from "./fuzzy.ts";
 import type { Hit, Quote } from "./match.ts";
 import { hitsOverLines, quoteOf, spanOfHit, textHits } from "./match.ts";
-import type { AnchorPage, PageRun, PdfSpan } from "./page-run.ts";
-import { pageRun, placeOf } from "./page-run.ts";
+import type { AnchorPage, PageRun, PageText, PdfSpan } from "./page-run.ts";
+import { pageRun, pageText, placeOf } from "./page-run.ts";
 import { pageQuality } from "./quality.ts";
 
 import { NO_UNICODE } from "#chars.ts";
@@ -17,6 +18,7 @@ import { NO_UNICODE } from "#chars.ts";
 /** The open file. */
 export interface AnchorDocument {
   readonly pageCount: number;
+  /** Without it, a hint counts as one into this file. */
   readonly md5?: string;
   /** Null for a page that cannot be read. */
   readonly page: (pageIndex: number) => Promise<AnchorPage | null>;
@@ -24,11 +26,19 @@ export interface AnchorDocument {
 
 type PdfResolution = AnchorResolution<PdfSpan>;
 
+interface ReadPage {
+  readonly text: PageText;
+  /** `text` without the furniture: the same object when the page has none. */
+  readonly body: PageText;
+  readonly isFurnitureKnown: boolean;
+  readonly quality: PageQualityStatus;
+}
+
 /** Make one for each file: it keeps the text of the pages. */
 export class PdfAnchorResolver {
   readonly #document: AnchorDocument;
   readonly #pageIndexes: readonly number[];
-  readonly #pages = new Map<number, AnchorPage | null>();
+  readonly #pages = new Map<number, ReadPage | null>();
   readonly #runs = new Map<string, PageRun>();
 
   constructor(document: AnchorDocument) {
@@ -39,16 +49,19 @@ export class PdfAnchorResolver {
     );
   }
 
-  async resolve(anchor: DurableAnchor<PdfLocator>): Promise<PdfResolution> {
+  async resolve(
+    anchor: DurableAnchor<PdfLocator>,
+    signal?: AbortSignal,
+  ): Promise<PdfResolution> {
     const { hint } = anchor;
     const { pageIndex, endPageIndex = pageIndex } = hint;
     const hinted = this.#pageIndexes.slice(pageIndex, endPageIndex + 1);
-    await this.#load(hinted);
+    await this.#load(hinted, signal);
     const quote = quoteOf(anchor);
     if (quote === null) return this.#unresolvable(hinted);
 
-    const isSameFile =
-      hint.md5 !== undefined && hint.md5 === this.#document.md5;
+    const { md5 = hint.md5 } = this.#document;
+    const isSameFile = hint.md5 === undefined || hint.md5 === md5;
     const isOnHintedPages = (place: PdfSpan) =>
       place[0].pageIndex === pageIndex &&
       place.at(-1)!.pageIndex === endPageIndex;
@@ -63,7 +76,7 @@ export class PdfAnchorResolver {
 
     let near = best(quote, this.#textHits(quote, hinted));
     const isFurnitureKnown = hinted.every(
-      (page) => this.#pages.get(page)?.furniture !== undefined,
+      (page) => this.#pages.get(page)?.isFurnitureKnown === true,
     );
     const isAsHinted = (hit: Hit) =>
       isWhole(hit) && isOnHintedPages(spanOfHit(hit, quote));
@@ -73,12 +86,15 @@ export class PdfAnchorResolver {
         ...hitsOverLines(quote, this.#run(hinted, true)),
       ]);
     if (isSameFile && near.some(isWhole)) {
-      near = best(quote, [...near, ...(await this.#hitsNearby(quote, hinted))]);
+      near = best(quote, [
+        ...near,
+        ...(await this.#hitsNearby(quote, hinted, signal)),
+      ]);
       const hit = hitOfHint(hint, near);
       if (hit !== null && isWhole(hit)) return found(hit);
     }
 
-    await this.#load(this.#pageIndexes);
+    await this.#load(this.#pageIndexes, signal);
     let hits = best(quote, [
       ...near,
       ...this.#textHits(quote, this.#pageIndexes),
@@ -97,10 +113,16 @@ export class PdfAnchorResolver {
       : { status: "ambiguous", candidates: [first, second, ...more] };
   }
 
-  async #load(pageIndexes: readonly number[]): Promise<void> {
-    for (const pageIndex of pageIndexes)
-      if (!this.#pages.has(pageIndex))
-        this.#pages.set(pageIndex, await this.#document.page(pageIndex));
+  async #load(
+    pageIndexes: readonly number[],
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    for (const pageIndex of pageIndexes) {
+      if (this.#pages.has(pageIndex)) continue;
+      signal?.throwIfAborted();
+      const page = await this.#document.page(pageIndex);
+      this.#pages.set(pageIndex, page && readPage(page));
+    }
   }
 
   #run(pageIndexes: readonly number[], withFurniture: boolean): PageRun {
@@ -109,12 +131,16 @@ export class PdfAnchorResolver {
       return page ? [{ ...page, pageIndex }] : [];
     });
     const hasEachLine =
-      withFurniture ||
-      pages.every(({ furniture = [] }) => furniture.length === 0);
+      withFurniture || pages.every(({ text, body }) => text === body);
     const id = `${pageIndexes[0]} ${pageIndexes.length} ${hasEachLine}`;
     const known = this.#runs.get(id);
     if (known !== undefined) return known;
-    const run = pageRun(pages, { withFurniture: hasEachLine });
+    const run = pageRun(
+      pages.map(({ pageIndex, text, body }) => ({
+        pageIndex,
+        text: hasEachLine ? text : body,
+      })),
+    );
     this.#runs.set(id, run);
     return run;
   }
@@ -124,7 +150,11 @@ export class PdfAnchorResolver {
     return [...new Set(runs)].flatMap((run) => textHits(quote, run));
   }
 
-  async #hitsNearby(quote: Quote, hinted: readonly number[]): Promise<Hit[]> {
+  async #hitsNearby(
+    quote: Quote,
+    hinted: readonly number[],
+    signal: AbortSignal | undefined,
+  ): Promise<Hit[]> {
     const first = hinted[0]!;
     const hits: Hit[] = [];
     for (let by = -HINT_REACH; by <= HINT_REACH; by++) {
@@ -133,7 +163,7 @@ export class PdfAnchorResolver {
         Math.max(0, first + by + hinted.length),
       );
       if (by === 0 || pages.length === 0) continue;
-      await this.#load(pages);
+      await this.#load(pages, signal);
       hits.push(...this.#textHits(quote, pages));
     }
     return hits;
@@ -141,15 +171,7 @@ export class PdfAnchorResolver {
 
   #unresolvable(hinted: readonly number[]): PdfResolution {
     const reasons = hinted.map((pageIndex): UnresolvableReason => {
-      const chars = this.#pages.get(pageIndex)?.chars;
-      const quality = pageQuality(
-        chars
-          ? {
-              chars: chars.length,
-              noUnicode: chars.filter(({ c }) => NO_UNICODE.test(c)).length,
-            }
-          : null,
-      );
+      const quality = this.#pages.get(pageIndex)?.quality ?? "failed";
       if (quality === "failed") return "page-failed";
       return quality === "read" ? "text-removed" : quality;
     });
@@ -159,6 +181,22 @@ export class PdfAnchorResolver {
         reasons.find((reason) => reason !== "text-removed") ?? "text-removed",
     };
   }
+}
+
+function readPage({ chars, furniture }: AnchorPage): ReadPage {
+  const text = pageText(chars, []);
+  return {
+    text,
+    body:
+      furniture === undefined || furniture.length === 0
+        ? text
+        : pageText(chars, furniture),
+    isFurnitureKnown: furniture !== undefined,
+    quality: pageQuality({
+      chars: chars.length,
+      noUnicode: chars.filter(({ c }) => NO_UNICODE.test(c)).length,
+    }),
+  };
 }
 
 const isWhole = ({ agreement, context, isVerbatim }: Hit): boolean =>

@@ -2,6 +2,7 @@ import type { StructuredChar } from "#chars.ts";
 import { describe, expect, it } from "vitest";
 
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+import { quoteAt } from "@zotlit/shared/anchor-quote";
 
 import type { AnchorPage, PdfSpan } from "./page-run.ts";
 import { PdfAnchorResolver } from "./resolve.ts";
@@ -172,6 +173,71 @@ describe("a link into the same file", () => {
       expect(read.toSorted((a, b) => a - b)).toEqual([6, 7, 8, 9, 10, 11, 12]);
     },
   );
+});
+
+describe("a link that quoteAt wrote", () => {
+  it("opens each copy of a word at its own place, also between long rows of spaces and hyphens", async () => {
+    const lines = [
+      `- - - - - - - - - - - - - -${" ".repeat(60)}x`,
+      ...Array.from({ length: 12 }, () => "wet river and dry river"),
+    ];
+    const page = charsOf(...lines);
+    const text = lines.join("\n");
+    const { resolver } = open([page]);
+    const copies = Array.from(text.matchAll(/river/gu), ({ index }) => index);
+    for (const [copy, start] of copies.entries()) {
+      const { quote, at } = quoteAt(text, start, start + "river".length);
+      const found = await resolver.resolve(link(quote.exact, { ...quote, at }));
+      const before = text.slice(0, start).replaceAll(/\s/gu, "").length;
+      expect(found, `copy ${copy}`).toMatchObject({
+        status: "exact",
+        place: [{ start: before }],
+      });
+    }
+  });
+});
+
+describe("a file whose MD5 the reader does not know", () => {
+  const pages = Array.from({ length: 20 }, () => HILLS);
+  pages[9] = RIVER;
+  pages[19] = COVER;
+  const openUnknown = () => {
+    const read: number[] = [];
+    const resolver = new PdfAnchorResolver({
+      pageCount: pages.length,
+      page: async (at) => {
+        read.push(at);
+        return { chars: pages[at]! };
+      },
+    });
+    return { resolver, read };
+  };
+
+  it("counts as the file of the link, and each page is read one time", async () => {
+    const { resolver, read } = openUnknown();
+    const anchor = link("carry sand to the sea", {
+      prefix: "Rivers ",
+      suffix: " in each environment",
+      pageIndex: 9,
+    });
+    expect(await resolver.resolve(anchor)).toMatchObject({ status: "exact" });
+    expect(await resolver.resolve(anchor)).toMatchObject({ status: "exact" });
+    expect(read.toSorted((a, b) => a - b)).toEqual([6, 7, 8, 9, 10, 11, 12]);
+  });
+
+  it("is read no further after an abort, and again after it", async () => {
+    const { resolver, read } = openUnknown();
+    const anchor = link("cover page of the publisher");
+    const stop = new AbortController();
+    const stopped = resolver.resolve(anchor, stop.signal);
+    stop.abort();
+    await expect(stopped).rejects.toThrow("abort");
+    expect(read).toEqual([0]);
+    expect(await resolver.resolve(anchor)).toMatchObject({
+      status: "relocated",
+      place: [{ pageIndex: 19 }],
+    });
+  });
 });
 
 describe("a link after a page was inserted", () => {

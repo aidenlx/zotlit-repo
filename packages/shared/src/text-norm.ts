@@ -183,3 +183,15 @@ export const foldVariants = (text: string): string =>
     .toLowerCase()
     .replaceAll("ς", "σ")
     .replaceAll(CHINESE_CHARACTER, usualFormOf);
+
+/** The first unit of the key at or after a place in the source. */
+export function unitFrom({ sourceStart }: MatchKey, source: number): number {
+  let low = 0;
+  let high = sourceStart.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (sourceStart[middle]! < source) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
