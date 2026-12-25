@@ -346,7 +346,7 @@ describe("the Account row of the setting tab follows the account", () => {
   );
 
   it.effect(
-    "shows Signed in with No connection and Check again when the settings open on an unsettled sign-in and the read gets no answer again",
+    "shows Signed in with the connection warning and Check again when the settings open on an unsettled sign-in and the read gets no answer again",
     () =>
       Effect.gen(function* () {
         const tab = yield* settingTabOver(

@@ -254,7 +254,7 @@ function cutWords(name: string, cut: SearchCut): string {
     case "phrase":
       return `A phrase of the search has more than ${cut.limit} words, and ${name} reads only its first ${cut.limit}, so the rows can differ from the rows of the whole phrase.`;
     case "matches":
-      return `${capitalized(name)} has more matches than this search read, so rows can be missing.`;
+      return `${capitalized(name)} can have more matches than this search read, so rows can be missing.`;
   }
 }
 

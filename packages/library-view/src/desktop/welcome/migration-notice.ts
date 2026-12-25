@@ -1,5 +1,18 @@
 import type { LiteratureNoteTemplateMigrationResult } from "@zotlit/notes/desktop/template/migration.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { LegacyRenderDifference } from "@zotlit/templates/facade";
+
+const DIFFERENCE_LABELS: Readonly<Record<string, (() => string) | undefined>> =
+  {
+    "create output": m.notice_template_conversion_difference_create,
+    "update output": m.notice_template_conversion_difference_update,
+    "filename output": m.notice_template_conversion_difference_filename,
+    "annotation output": m.notice_template_conversion_difference_annotation,
+    "main citation output":
+      m.notice_template_conversion_difference_main_citation,
+    "alternate citation output":
+      m.notice_template_conversion_difference_alternate_citation,
+  } satisfies Record<LegacyRenderDifference, () => string>;
 
 export function templateMigrationNotice(
   result: LiteratureNoteTemplateMigrationResult,
@@ -22,7 +35,9 @@ export function templateMigrationNotice(
   switch (result.diagnostic.code) {
     case "legacy-render-mismatch":
       return m.notice_literature_note_template_conversion_mismatch({
-        difference: result.diagnostic.difference,
+        difference:
+          DIFFERENCE_LABELS[result.diagnostic.difference]?.() ??
+          result.diagnostic.difference,
         files: result.diagnostic.files.join(", "),
       });
     case "unsupported-legacy-template":

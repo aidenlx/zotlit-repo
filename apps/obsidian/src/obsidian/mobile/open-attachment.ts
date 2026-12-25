@@ -204,6 +204,7 @@ export const ZOTERO_KEYS_URL = "https://www.zotero.org/settings/keys";
 
 const MIB = 1024 * 1024;
 const GB = 1_000_000_000;
+const CLOUD_FILE_LIMIT = 200_000_000;
 
 function overSizeTitle({
   size,
@@ -214,6 +215,14 @@ function overSizeTitle({
     ? m.notice_open_mobile_over_file_limit({ limit: Math.round(limit / GB) })
     : m.notice_open_mobile_over_size({ limit: Math.round(limit / MIB) });
 }
+
+const cloudOffer = (
+  { size }: { readonly size: number | null },
+  { cloud }: RefusalActions,
+): Pick<NoticeContent, "lines"> =>
+  cloud && (size === null || size <= CLOUD_FILE_LIMIT)
+    ? { lines: [m.notice_open_mobile_over_size_cloud()] }
+    : {};
 
 const READER_TITLES: Record<
   Exclude<ReaderStatus, "connected">,
@@ -262,9 +271,7 @@ export function refusalNotice(
     case "over-size-limit":
       return {
         title: overSizeTitle(refusal),
-        ...(actions.cloud && {
-          lines: [m.notice_open_mobile_over_size_cloud()],
-        }),
+        ...cloudOffer(refusal, actions),
         actions: onZotero,
       };
     case "no-file-access":
@@ -326,9 +333,7 @@ export function refusalNotice(
         title: m.notice_open_mobile_webdav_no_range({
           limit: Math.round(refusal.limit / MIB),
         }),
-        ...(actions.cloud && {
-          lines: [m.notice_open_mobile_over_size_cloud()],
-        }),
+        ...cloudOffer(refusal, actions),
         actions: onZotero,
       };
     case "unreadable-zip":

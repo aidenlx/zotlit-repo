@@ -165,9 +165,23 @@ export function searchWithPages(
         return yield* search.find(request);
       const own = yield* search.find(withoutPages(request));
       const found = yield* pages.find({ ...request, kinds: [PAGE_KIND] });
+      // While a next window can bring hits by whole words and word starts, the inside hits stay out.
+      const shown = own.next === null ? [false, true] : [false];
+      const left =
+        own.next !== null && found.hits.some(({ inside }) => inside === true);
       return {
-        hits: [...own.hits, ...found.hits],
-        indexes: [...own.indexes, ...found.indexes],
+        hits: shown.flatMap((inside) =>
+          [own, found].flatMap(({ hits }) =>
+            hits.filter((hit) => (hit.inside === true) === inside),
+          ),
+        ),
+        indexes: [
+          ...own.indexes,
+          ...found.indexes.map((pages) => ({
+            ...pages,
+            cut: pages.cut || left,
+          })),
+        ],
         next: own.next,
       };
     }),

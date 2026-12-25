@@ -27,8 +27,8 @@ export {
   storedText,
   textsOfPart,
 } from "./page-read.ts";
-export type { PageMarks } from "./page-search.ts";
-export { matchingPages, pageMarks } from "./page-search.ts";
+export type { PageMarks, PageRow, PageScope } from "./page-search.ts";
+export { insidePages, matchingPages, pageMarks } from "./page-search.ts";
 export type {
   FileStamp,
   PdfCounter,

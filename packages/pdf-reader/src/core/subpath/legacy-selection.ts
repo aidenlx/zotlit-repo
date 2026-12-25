@@ -1,7 +1,6 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
-import type { LegacyText, ReaderHost } from "#/core/host.ts";
+import type { ReaderHost } from "#/core/host.ts";
 import type { PageView } from "#/core/viewer/viewer.ts";
-import type * as Redacted from "effect/Redacted";
 
 export type TextRange = readonly [
   startItem: number,
@@ -9,6 +8,12 @@ export type TextRange = readonly [
   endItem: number,
   endOffset: number,
 ];
+
+const TEXT_OPTIONS = {
+  includeMarkedContent: true,
+  disableNormalization: true,
+  itemSplit: "pdfjs-5.3",
+} as const;
 
 const SPACE = /\s/;
 const SPACES = /\s/g;
@@ -106,22 +111,15 @@ function forkItems(view: PageView): readonly string[] {
   return view._textHighlighter.textContentItemsStr ?? [];
 }
 
-export class SelectionLinks implements Disposable {
-  readonly #host: ReaderHost;
+export class SelectionLinks {
   readonly #document: ReaderDocument;
-  readonly #password: Redacted.Redacted<string> | undefined;
+  readonly #host: ReaderHost;
+  readonly #pages = new Map<number, Promise<readonly string[] | null>>();
   readonly #loaded = new Map<number, readonly string[] | null>();
-  #source: LegacyText | null = null;
-  #disposed = false;
 
-  constructor(
-    host: ReaderHost,
-    document: ReaderDocument,
-    password: Redacted.Redacted<string> | undefined,
-  ) {
-    this.#host = host;
+  constructor(document: ReaderDocument, host: ReaderHost) {
     this.#document = document;
-    this.#password = password;
+    this.#host = host;
   }
 
   async linkRange(view: PageView, range: TextRange): Promise<TextRange | null> {
@@ -145,7 +143,6 @@ export class SelectionLinks implements Disposable {
   }
 
   async load(pageIndex: number): Promise<void> {
-    this.#loaded.delete(pageIndex);
     this.#loaded.set(pageIndex, await this.#items(pageIndex));
   }
 
@@ -158,21 +155,24 @@ export class SelectionLinks implements Disposable {
     return items ? mapTextRange(items, forkItems(view), range) : null;
   }
 
-  [Symbol.dispose](): void {
-    this.#disposed = true;
-    this.#source?.[Symbol.dispose]();
+  #items(pageIndex: number): Promise<readonly string[] | null> {
+    let items = this.#pages.get(pageIndex);
+    if (!items) {
+      items = this.#read(pageIndex);
+      this.#pages.set(pageIndex, items);
+    }
+    return items;
   }
 
-  async #items(pageIndex: number): Promise<readonly string[] | null> {
-    if (!this.#host.legacyText || this.#disposed) return null;
-    this.#source ??= this.#host.legacyText({
-      password: this.#password,
-      bytes: () => this.#document.bytes(),
-    });
+  async #read(pageIndex: number): Promise<readonly string[] | null> {
     try {
-      return await this.#source.items(pageIndex);
+      const page = await this.#document.page(pageIndex);
+      const content = await page?.getTextContent(TEXT_OPTIONS);
+      return content
+        ? content.items.flatMap((item) => ("str" in item ? [item.str] : []))
+        : null;
     } catch (error) {
-      if (!this.#disposed) {
+      if (this.#document.current()) {
         this.#host.report(error, { phase: "legacy-selection" });
       }
       return null;

@@ -277,7 +277,7 @@ export function ResultBody({
                       className="zt:min-w-0 zt:text-pretty zt:font-medium zt:text-foreground"
                     >
                       {kept === null
-                        ? m.workbench_preview_unavailable()
+                        ? m.workbench_preview_failed()
                         : m.workbench_preview_retained()}{" "}
                       {previewProblem ? null : showProblem(null)}
                     </p>

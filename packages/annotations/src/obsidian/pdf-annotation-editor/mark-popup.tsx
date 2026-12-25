@@ -46,7 +46,7 @@ import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import { commentFrameClass } from "#obsidian/annot-view/editor-sheet.ts";
 import "./style.css";
 
-const CONTENT_CLASSES = [cn("zt:flex"), cn("zt:p-1")];
+const CONTENT_CLASSES = [cn("zt:flex"), cn("zt:overflow-y-auto"), cn("zt:p-1")];
 
 export type MarkPopupVerbId = "color" | "tags" | "copy" | "delete" | "reveal";
 
@@ -274,7 +274,7 @@ export function PopupColumn({
       <div className="zt:relative zt:flex zt:flex-wrap zt:items-center zt:justify-center zt:gap-0.5 zt:self-center">
         {row}
       </div>
-      <div className="zt:flex zt:min-h-0 zt:flex-col zt:gap-1 zt:overflow-x-hidden zt:overflow-y-auto zt:empty:hidden">
+      <div className="zt:-mb-1 zt:flex zt:min-h-7 zt:flex-col zt:gap-1 zt:overflow-x-hidden zt:overflow-y-auto zt:pb-1 zt:after:sticky zt:after:-bottom-1 zt:after:-my-1 zt:after:h-1 zt:after:shrink-0 zt:after:bg-background zt:empty:hidden">
         {children}
       </div>
     </div>
@@ -412,7 +412,7 @@ interface PopupPlace {
   readonly room: number;
 }
 
-export function widerSide(markBottom: number, free: Span): PopupPlace {
+function widerSide(markBottom: number, free: Span): PopupPlace {
   const above = Math.min(markBottom - MARK_GAP, free.bottom);
   const below = Math.max(markBottom + MARK_GAP, free.top);
   const roomAbove = above - free.top;
@@ -420,6 +420,21 @@ export function widerSide(markBottom: number, free: Span): PopupPlace {
   return roomAbove > roomBelow
     ? { side: "above", edge: above, room: roomAbove }
     : { side: "below", edge: below, room: roomBelow };
+}
+
+function wholeArea({ top, bottom }: Span): PopupPlace {
+  return { side: "above", edge: bottom, room: bottom - top };
+}
+
+export function placeByMark(
+  markBottom: number,
+  height: number,
+  free: Span,
+): PopupPlace {
+  const place = widerSide(markBottom, free);
+  return place.room < Math.min(height, MIN_POPUP_HEIGHT)
+    ? wholeArea(free)
+    : place;
 }
 
 export function topAroundText(
@@ -527,7 +542,7 @@ export class MarkPopup extends HoverPopover {
     const { x, y } = this.#anchor;
     // Obsidian lifts the height limit to measure the popover, and that resets
     // each scroll position in it.
-    const scrolled = Array.from(this.#content.querySelectorAll("*"))
+    const scrolled = Array.from(this.hoverEl.querySelectorAll("*"))
       .filter((element) => element.scrollTop > 0)
       .map((element) => ({ element, top: element.scrollTop }));
     if (!this.hoverEl.isConnected) {
@@ -575,8 +590,7 @@ export class MarkPopup extends HoverPopover {
         "max-height": `${room}px`,
       });
     if (this.#dockedAtBottom) {
-      const { top, bottom } = free;
-      place({ side: "above", edge: bottom, room: bottom - top });
+      place(wholeArea(free));
       return;
     }
     if (selection) {
@@ -587,7 +601,8 @@ export class MarkPopup extends HoverPopover {
     }
     const { top, bottom } = hoverEl.getBoundingClientRect();
     if (top >= free.top && bottom <= free.bottom) return;
-    place(widerSide(y, free));
+    hoverEl.setCssProps({ "max-height": "" });
+    place(placeByMark(y, hoverEl.offsetHeight, free));
   }
 
   #inset(side: "top" | "right" | "bottom" | "header"): number {

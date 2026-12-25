@@ -1029,7 +1029,7 @@ export const MATCH_RULE_QUERIES: readonly MatchRuleQuery[] = [
   { query: "network power", row: "M4", level: "need", expect: { first: ["GAZZZZY6"] } },
   { query: "adapt", row: "M4", level: "need", expect: { top: ["GAZZZZY7"] } },
   { query: "cog dissonance", row: "M4", level: "need", expect: { first: ["GAZZZZ2Y"] } },
-  { query: "etwork", row: "M5", level: "need", expect: { absent: ["GAZZZZY6"] } },
+  { query: "etwork", row: "M5", level: "need", expect: { top: ["GAZZZZY6", "GAZZZZY5"] } },
   { query: "covid-19 labour", row: "M10", level: "need", expect: { first: ["GAZZZZY8"] } },
   { query: "京大", row: "M12", level: "need", expect: { top: ["GAZZZZ29"] } },
   { query: "言語処", row: "M12", level: "need", expect: { first: ["GAZZZZ28"] } },

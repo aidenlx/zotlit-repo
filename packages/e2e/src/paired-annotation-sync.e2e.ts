@@ -2057,20 +2057,18 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         ).toBe("true");
 
         await answerEditingConfirmation(true);
-        await noticeShows("Zotero editing is enabled.");
+        await noticeShows(m.notice_zotero_editing_enabled());
         expect(
           await obRun(
             vaultId!,
-            async ({ page: pageHelpers }) => {
+            async ({ page: pageHelpers }, { enabled }: { enabled: string }) => {
               using cleanup = new DisposableStack();
               const notice = pageHelpers
                 .windowDocuments()
                 .flatMap((doc) => [
                   ...doc.querySelectorAll<HTMLElement>(".notice"),
                 ])
-                .find((node) =>
-                  node.textContent.includes("Zotero editing is enabled."),
-                );
+                .find((node) => node.textContent.includes(enabled));
               if (!notice) throw new Error("Editing success notice is missing");
               const dismissed = Promise.withResolvers();
               const observer = cleanup.adopt(
@@ -2097,7 +2095,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               );
               return String(await dismissed.promise);
             },
-            undefined,
+            { enabled: m.notice_zotero_editing_enabled() },
           ),
         ).toBe("dismissed");
         await obRunUntil(

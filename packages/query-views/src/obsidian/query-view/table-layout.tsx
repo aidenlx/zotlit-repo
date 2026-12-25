@@ -28,6 +28,7 @@ import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
 import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { failureWithHelp } from "@zotlit/obsidian-kit/failure-notice.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -411,7 +412,7 @@ function NoteCell({
           notes
             .create(itemKey)
             .pipe(Effect.ensuring(Effect.sync(() => setCreating(false)))),
-          () => m.notice_create_note_failed(),
+          () => failureWithHelp(m.notice_create_note_failed()),
         );
       }}
     >

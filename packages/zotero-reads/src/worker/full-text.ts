@@ -5,7 +5,10 @@ import { resolveIndexedKeyLibraryIn } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import {
   boundedPhrase,
+  hasInsideItems,
   hasTermWithPrefix,
+  insideItems,
+  insideMatch,
   isBroadWord,
   joinedForm,
   nearTerms,
@@ -20,14 +23,18 @@ import {
   searchRecentByKey,
   searchHighlights,
   searchTokens,
+  unitQuery,
 } from "@zotlit/db/search";
 import type {
   FieldMatch,
+  InsideMatch,
   RecentRow,
+  SearchHighlightWords,
   SearchRow,
   SearchScope,
   SearchToken,
 } from "@zotlit/db/search";
+import { PAPER_INSIDE, PAPER_LENGTHS } from "@zotlit/db/search/limits";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { ReadWith } from "./item-scan.ts";
@@ -82,6 +89,16 @@ function tokenizedWords(db: ZoteroDatabase, cleaned: string): QueryWord[] {
 
 const isBroad = (words: readonly QueryWord[]): boolean =>
   words.every(({ tokens }) => isBroadWord(tokens));
+
+/** Null when no word can match inside a longer one, and for a search of more words than one match takes. */
+function insideOf(words: readonly QueryWord[]): InsideMatch | null {
+  const query = unitQuery(
+    words.map(({ text }) => [{ text, quoted: false, excluded: false }]),
+    words.map(({ tokens }) => tokens),
+    { lengths: PAPER_LENGTHS },
+  );
+  return query === null || query.cut ? null : insideMatch(query);
+}
 
 interface Corrected {
   readonly match: string;
@@ -156,7 +173,7 @@ function highlighted(
     keyed,
     ranked,
   }: { keyed: ReadonlyMap<number, CitedRow>; ranked: readonly SearchRow[] },
-  { words, limit }: { words: readonly string[]; limit: number },
+  { limit, ...marked }: SearchHighlightWords & { readonly limit: number },
 ): FullTextHit[] {
   const seen = new Set<number>();
   const rows: SearchRow[] = [];
@@ -169,7 +186,7 @@ function highlighted(
   const marks = searchHighlights(
     db,
     rows.map((row) => row.itemID),
-    words,
+    marked,
   );
   return rows.map((row) => {
     const mark = marks.get(row.itemID);
@@ -264,9 +281,28 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
     .map((word) => (broad ? `"${word.tokens[0]![0]}"*` : wordClause(word)))
     .join(" AND ");
   const within = { libraryIDs, limit: limit + keyed.size };
-  const read = (text: string, used: readonly string[]) => {
-    const finish = (db: ZoteroDatabase, rows: SearchRow[]) =>
-      highlighted(db, { keyed, ranked: rows }, { words: used, limit });
+  const read = (
+    text: string,
+    used: readonly string[],
+    inside: InsideMatch | null = null,
+  ) => {
+    // The papers with the letters inside a word only fill the room that the others leave.
+    const finish = (db: ZoteroDatabase, rows: SearchRow[]) => {
+      const room = within.limit - rows.length;
+      const more =
+        inside !== null && room > 0 && hasInsideItems(db)
+          ? insideItems(
+              db,
+              { ...inside, strict: rows.map(({ itemID }) => itemID) },
+              { within: undefined, libraryIDs, hit: null, limit: room },
+            )
+          : [];
+      return highlighted(
+        db,
+        { keyed, ranked: [...rows, ...more] },
+        { words: used, inside: inside && PAPER_INSIDE, limit },
+      );
+    };
     return Effect.filterOrElse(
       readWith((db) => {
         const rows = broad
@@ -284,6 +320,7 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
   const hits = yield* read(
     match,
     words.map(({ text }) => text),
+    insideOf(words),
   );
   if (hits.length > 0 || broad) return hits;
   const fixed = yield* corrected(readWith, words, request);

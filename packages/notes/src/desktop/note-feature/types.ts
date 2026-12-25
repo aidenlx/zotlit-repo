@@ -18,7 +18,6 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 export interface UpdateResult {
   bodyUpdated: boolean;
   duplicateRegionCount: number;
-  noManagedBlock?: true;
   diagnostic?: NoteOperationDiagnostic;
 }
 

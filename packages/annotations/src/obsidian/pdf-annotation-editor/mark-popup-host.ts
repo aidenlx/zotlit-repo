@@ -101,6 +101,7 @@ export class MarkPopupHost implements Disposable {
     const sync = () => {
       this.sync();
       this.#scrollToText();
+      this.#showField();
     };
     const size = new (windowOf(viewEl).ResizeObserver)(sync);
     size.observe(viewEl);
@@ -139,10 +140,13 @@ export class MarkPopupHost implements Disposable {
       });
       this.sync();
     }
-    if (selectFloatingHead(state).tagging)
-      popup.hoverEl
-        .querySelector("input:focus")
-        ?.scrollIntoView({ block: "nearest" });
+    this.#showField();
+  }
+
+  #showField(): void {
+    this.#popup?.hoverEl
+      .querySelector(":focus")
+      ?.scrollIntoView({ block: "nearest" });
   }
 
   #place(options: { refresh: boolean }): void {

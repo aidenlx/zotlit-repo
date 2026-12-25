@@ -329,8 +329,8 @@ the item has no value for, such as `DOI`, reads "Empty for this item".
 ## Explore an annotation from the Fields popover
 
 1. Choose "Ten Simple Rules for Better Figures", and select **Fields**.
-2. Open the row menu of **Annotations**, and select **Explore as annotation
-   template data**.
+2. Open the row menu of **Annotations**, and select **Show annotation
+   fields**.
 3. Choose "Alpha of the personal library", select **Fields**, and open the
    row menu of **Annotations**.
 
@@ -340,7 +340,7 @@ root. It shows the view's chosen annotation, or the Item's first annotation
 when none is chosen. **Choose annotation** in the view's item row picks
 another, and the back arrow returns to the note root. In step 3, the Item
 has no annotations: **Annotations** shows `(0)` with no chevron, and its menu
-offers no **Explore as annotation template data**.
+offers no **Show annotation fields**.
 
 ## Keep the Fields popover open while inserting
 
@@ -661,7 +661,8 @@ panel. After step 3 the panel stays hidden, and **Fields** shows it again at
    menu again, and select **Save template data as JSON**.
 4. Close the popover, and open the pane menu.
 
-Expected: in step 2 the pane menu offers **Export selected paper data**, as
+Expected: in step 2 the pane menu offers **Save data of the selected item as
+JSON**, as
 the paper has no annotations. In step 3 it offers **Save template data as
 JSON**, and the saved file holds the Note root the popover shows, not the
 editor's Annotation root. With the popover closed (step 4), the entry exports
@@ -729,15 +730,15 @@ position.
 4. Select the **Note** tab and type `{{ zt.title | nofilter }}` in the source,
    so that the render fails.
 
-Expected: after step 1, the row "Note preview", "New note" and "File name:
+Expected: after step 1, the row "Note preview", "New note" and "Note name:
 books-personalAlpha2024" stays at the top of the Preview while the note
 scrolls under it, and a rule marks its bottom edge. The editor's tab row
 (**Note**, **Properties**, …) stands above the template source only, so the
 Preview starts right under the item row and takes the full height beside the
 editor. After step 2, the same row stays at the top of the Preview under the
 editor, and the tab row stays above the source. After step 3, the row reads
-"Annotation example" with no file name and stays at the top. After step 4,
-the row shows no file name, and the problem notice stands below the row.
+"Annotation example" with no note name and stays at the top. After step 4,
+the row shows no note name, and the problem notice stands below the row.
 
 ## A tab moved to its own window
 
@@ -896,7 +897,7 @@ focus on it. The selected call is in view above the Problems area, even when
 the call is on line 4 and the tab is short: the editor area scrolls to it. A
 screen reader reads the call and then why it fails: "The partial
 'missing-partial' isn't in your template folder." Under the explanation, a
-rule separates it from **Go to the call** and the other buttons; a long
+rule separates it from **Show in template** and the other buttons; a long
 explanation scrolls under that rule, and no line of it stands behind the
 buttons. The Preview stays under the editor at its height, and **Show
 preview** stays pressed. In step 3 the editor selects the call again, and the
@@ -983,8 +984,8 @@ and the Zotero `explore` action, open the same standalone explorer.
 3. Open the **All creators** row, and open the row menu of its first item.
 
 Expected: before step 2, the closed **All creators** row shows `(3)` and
-"Ada Personal, Erin Editor, ZotLit Research Collective". In step 2, the menu offers **Copy joined** before **Copy loop**.
-**Copy joined** copies `{{ zt.creators | join: ", " }}`; **Copy loop** copies
+"Ada Personal, Erin Editor, ZotLit Research Collective". In step 2, the menu offers **Copy code for one line** before **Copy code for each item**.
+**Copy code for one line** copies `{{ zt.creators | join: ", " }}`; **Copy code for each item** copies
 the loop with each creator on its own `- ` line. With JavaScript templates
 on, the Eta submenu offers `<%= zt.creators.join(", ") %>` and
 `<% for (const creator of zt.creators) { %>` with `- <%= creator %><% } %>`.

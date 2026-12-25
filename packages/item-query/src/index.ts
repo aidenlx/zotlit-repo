@@ -43,6 +43,7 @@ export { ITEMS } from "./query-items.ts";
 export {
   countAtLeast,
   foundNothing,
+  matchesOfHit,
   ItemQuerySearch,
   NO_PDF_TEXT,
   noCitations,

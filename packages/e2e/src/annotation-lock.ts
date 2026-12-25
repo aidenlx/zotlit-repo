@@ -219,7 +219,7 @@ export async function verifyExternalAnnotationLock({
     ),
   ).toEqual({
     quote: QUOTED_TEXT,
-    lock: m.annot_view_lock_label({ reason }),
+    lock: reason,
   });
 
   await selectCardAlone();
@@ -596,7 +596,7 @@ export async function verifyExternalAnnotationLock({
       },
       { annotationKey },
     ),
-  ).toBe(m.annot_view_lock_label({ reason }));
+  ).toBe(reason);
   await selectCardAlone();
   expect(
     await dimmed(cardVerbs.colour),

@@ -12,6 +12,7 @@ import {
   withFixedPane,
 } from "@zotlit/annotations/obsidian/attachment-open/open-attachments.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
+import { titleOrKey } from "@zotlit/citations/core/item-title.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import type { CitationTemplate } from "@zotlit/citations/obsidian/citation-suggest/register.ts";
 import type { Item } from "@zotlit/db";
@@ -106,7 +107,8 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
         kind: "notice" as const,
         message,
       });
-      if (!citationKey) return notice(m.notice_no_citekey({ key: item.key }));
+      if (!citationKey)
+        return notice(m.notice_no_citekey({ title: titleOrKey(item) }));
       const lookup = yield* CitationLookup;
       if ((yield* lookup.current).status === "pending")
         return notice(m.notice_citekey_not_ready());
@@ -192,7 +194,7 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
             "citationKey" in item.fields ? item.fields.citationKey : null;
           if (!citationKey) {
             yield* Notifier.use((notifier) =>
-              notifier.show(m.notice_no_citekey({ key: item.key })),
+              notifier.show(m.notice_no_citekey({ title: titleOrKey(item) })),
             );
             return;
           }

@@ -172,6 +172,12 @@ body.is-ios.is-phone.has-native-chrome .popover.zt-pdf-mark-popup {
   );
 }
 
+/* On iOS, a short drag that starts on a scroll bar, hidden or not, is also a
+   tap on what is under the bar. */
+body.is-ios .popover.zt-pdf-mark-popup * {
+  scrollbar-width: none;
+}
+
 .popover.zt-pdf-mark-popup[data-zt-covered] {
   display: none;
 }

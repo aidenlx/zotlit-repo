@@ -34,7 +34,10 @@ import {
   sampleItemCitation,
 } from "#core/render/index.ts";
 import { Explorer } from "#desktop/data-explorer/Explorer.tsx";
-import { exportTarget } from "#desktop/data-explorer/export-file.ts";
+import {
+  exportTarget,
+  exportTargetLabel,
+} from "#desktop/data-explorer/export-file.ts";
 import {
   ExplorerModelContext,
   inNoteAnnotations,
@@ -312,10 +315,7 @@ export function makeFieldsActions(
       const shown = target();
       if (shown) exportData(shown);
     },
-    exportLabel: () =>
-      registry.get(fields.root) === "annotation" && target()?.root === "note"
-        ? m.template_data_explorer_export_selected_paper()
-        : m.template_data_explorer_menu_export_json(),
+    exportLabel: () => exportTargetLabel(registry.get(fields.root), target()),
   });
 }
 

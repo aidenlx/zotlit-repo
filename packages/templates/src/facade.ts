@@ -760,8 +760,16 @@ function refuseUnrenderable<T>(render: () => T): T {
   }
 }
 
+export type LegacyRenderDifference =
+  | "create output"
+  | "update output"
+  | "filename output"
+  | "annotation output"
+  | "main citation output"
+  | "alternate citation output";
+
 function assertSameRender(
-  difference: string,
+  difference: LegacyRenderDifference,
   legacy: string,
   converted: string,
 ): void {

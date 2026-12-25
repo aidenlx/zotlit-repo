@@ -236,7 +236,7 @@ export function MatchPane({
     : (exampleMessage ??
       (loading || pending ? m.workbench_loading_item() : null) ??
       (failed
-        ? m.workbench_match_result_unavailable({ reason: failed })
+        ? failed
         : matched
           ? m.workbench_match_result_yes()
           : m.workbench_match_result_no()));

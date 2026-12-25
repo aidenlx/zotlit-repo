@@ -5,6 +5,7 @@ import {
   accountUserID,
   itemQueryStatement,
   keyedReads,
+  matchRowId,
   noDomainCast,
   privateDomainMap,
 } from "./oxlint-plugin-db.ts";
@@ -158,6 +159,34 @@ tester.run("account-user-id", accountUserID, {
     {
       code: "const { userID } = getZoteroIdentity(client);",
       errors: [{ messageId: "userID" }],
+    },
+  ],
+});
+
+const SEARCH = "/repo/packages/db/src/search/inside-rows.ts";
+
+tester.run("match-row-id", matchRowId, {
+  valid: [
+    {
+      code: "sql`select 1 from itemEnds where itemEnds match ${words} and rowid = cast(${id} as integer)`;",
+      filename: SEARCH,
+    },
+    {
+      code: "sql`select 1 from itemEnds as i join u on u.id = i.rowid where itemEnds match ${words} and i.rowid < ${below}`;",
+      filename: SEARCH,
+    },
+    { code: "sql`select 1 from items where rowid = ${id}`;", filename: SEARCH },
+  ],
+  invalid: [
+    {
+      code: "sql`select 1 from itemEnds where itemEnds match ${words} and rowid = ${id}`;",
+      filename: SEARCH,
+      errors: [{ messageId: "real" }],
+    },
+    {
+      code: "db.all(`select 1 from itemEnds where itemEnds match :words and rowid = :id`);",
+      filename: SEARCH,
+      errors: [{ messageId: "real" }],
     },
   ],
 });

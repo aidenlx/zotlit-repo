@@ -497,11 +497,9 @@ const openBatchUpdateModal = Effect.fnUntraced(function* (
                 kept: keptCount,
                 notFound: notFoundCount,
               })
-            : state.aborted
-              ? m.batch_update_aborted(result)
-              : state.cancelled
-                ? m.batch_update_summary_cancelled(result)
-                : m.batch_update_summary(result),
+            : state.aborted || state.cancelled
+              ? m.batch_update_summary_cancelled(result)
+              : m.batch_update_summary(result),
       },
       total: itemIDs.length,
       onClassify: (controls) => run(classify(controls), controls.signal),

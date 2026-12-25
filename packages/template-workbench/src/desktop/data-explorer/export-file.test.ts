@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { exportTarget, exportTargetLabel } from "./export-file.ts";
+import { exportedData, exportTarget } from "./export-file.ts";
 
 import { SAMPLE_ITEM_CHOICES } from "#core/workbench-ui/selection-data.ts";
 
@@ -27,22 +27,23 @@ describe("Template Data export target", () => {
   });
 
   it("falls back to the Item root while no real annotation is selected", () => {
-    const target = exportTarget({ id: "PAPER2345" }, "annotation", null);
-    expect(target).toEqual({
+    expect(exportTarget({ id: "PAPER2345" }, "annotation", null)).toEqual({
       indexedKey: "PAPER2345",
       root: "note",
     });
-    expect(exportTargetLabel("annotation", target)).toBe(
-      "Export selected paper data",
-    );
   });
 
-  it("names a real selected annotation as the exact template data export", () => {
-    const target = exportTarget({ id: "PAPER2345" }, "annotation", "ANNO6789");
-    expect(exportTargetLabel("annotation", target)).toBe(
-      "Save template data as JSON",
-    );
-  });
+  it.each([
+    { shown: "annotation", annotation: null, data: "paper-of-annotation" },
+    { shown: "annotation", annotation: "ANNO6789", data: "shown-root" },
+    { shown: "note", annotation: null, data: "shown-root" },
+  ] as const)(
+    "names $data for the root $shown with the annotation $annotation",
+    ({ shown, annotation, data }) => {
+      const target = exportTarget({ id: "PAPER2345" }, shown, annotation);
+      expect(exportedData(shown, target)).toBe(data);
+    },
+  );
 
   it("offers no export without a real Item", () => {
     expect(exportTarget(null, "note", null)).toBeNull();
