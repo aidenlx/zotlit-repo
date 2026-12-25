@@ -40,6 +40,7 @@ function pluginWithFiles() {
   const plugin = stubService<Plugin>("Plugin", {
     app: stubService<App>("App", {
       vault: stubService<App["vault"]>("Vault", {
+        getName: () => "Thesis",
         adapter: stubService<App["vault"]["adapter"]>("Adapter", adapter),
       }),
       plugins: stubService<App["plugins"]>("Plugins", { loadManifest }),
@@ -64,7 +65,9 @@ it("names the running version in the manifest, rereads it and opens the plugin p
     version: "2.2.6",
   });
   expect(loadManifest).toHaveBeenCalledWith(DIR);
-  expect(open).toHaveBeenCalledWith("obsidian://show-plugin?id=zotlit");
+  expect(open).toHaveBeenCalledWith(
+    "obsidian://show-plugin?vault=Thesis&id=zotlit",
+  );
   expect(files.get(`${DIR}/data.json`)).toBe(DATA);
   expect(touched).not.toContain(`${DIR}/data.json`);
 });

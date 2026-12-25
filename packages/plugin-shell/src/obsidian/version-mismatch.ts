@@ -52,7 +52,7 @@ export async function repairManifest(
     JSON.stringify({ ...stored, version: running }, null, 2),
   );
   await app.plugins.loadManifest(dir);
-  window.open(showPluginPage(manifest.id));
+  window.open(showPluginPage(manifest.id, app.vault.getName()));
 }
 
 export function showVersionMismatch(plugin: Plugin, mismatch: Mismatch): void {
