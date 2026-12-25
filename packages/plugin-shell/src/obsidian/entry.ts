@@ -20,6 +20,8 @@ import { fillWindow } from "./floor.ts";
 import type { HostFloor } from "./host-version.ts";
 import { hostVersion, isAtFloor } from "./host-version.ts";
 import { UnloadAwarePlugin } from "./lifecycle.ts";
+import type { PluginBuild } from "./plugin-version.ts";
+import { versionCheck } from "./plugin-version.ts";
 
 export type ShellEntryPlugin = UnloadAwarePlugin & CliHost;
 
@@ -39,8 +41,9 @@ export type StartShell = (
 
 export type ShellStartTime = "onload" | "layout-ready";
 
-/** `load` gives the body once the host is known to be at `minimum` and `piece` has filled the `floor` APIs that the window lacks. Otherwise `belowFloor` stands in. */
+/** `load` gives the body once the host is known to be at `minimum` and `piece` has filled the `floor` APIs that the window lacks. Otherwise `belowFloor` stands in. A release `build` older than the manifest starts neither. */
 export interface ShellBody {
+  readonly build: PluginBuild;
   readonly minimum: HostFloor;
   readonly floor: Floor;
   readonly piece: () => Promise<string>;
@@ -103,6 +106,12 @@ export function shellEntry(
 
     override async onload(): Promise<void> {
       await super.onload();
+      const check = versionCheck(body.build, this.manifest.version);
+      if (check.kind === "older") {
+        // Before any read of data.json, which a newer version wrote.
+        const { showVersionMismatch } = await import("./version-mismatch.ts");
+        return showVersionMismatch(this, check);
+      }
       const { workspace } = this.app;
       if (when === "onload" || workspace.layoutReady) return this.#start();
       for (const action of linkActions) {

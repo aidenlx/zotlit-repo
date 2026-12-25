@@ -6,6 +6,7 @@ import { sql } from "@zotlit/sqlite";
 
 import type { HitCondition } from "./hit-condition.ts";
 import { hitHolds } from "./hit-condition.ts";
+import { insideRows } from "./inside-rows.ts";
 import { childTypes } from "./records.ts";
 import { countMetaTables } from "./sql/countMetaTables.sql";
 import { unitBuildCounts } from "./sql/unitBuildCounts.sql";
@@ -14,8 +15,9 @@ import { unitRanksBetween } from "./sql/unitRanksBetween.sql";
 import { unitRanksIn } from "./sql/unitRanksIn.sql";
 import { unitsUnderPapers } from "./sql/unitsUnderPapers.sql";
 import type { SearchToken } from "./statements.ts";
+import { UNIT_TEXTS } from "./text-index.ts";
+import type { WordLengths } from "./unit-limits.ts";
 import {
-  PAPER_START,
   UNIT_PHRASE_TOKENS,
   UNIT_PREFIX_OR_TERMS,
   UNIT_TERMS,
@@ -52,6 +54,8 @@ interface UnitPhrase {
   readonly tokens: readonly SearchToken[];
   /** The phrase also matches where its last token is the start of a longer one. */
   readonly prefix: boolean;
+  /** For one word that also matches letters inside a longer word: the least length of the ends in the ends table. */
+  readonly inside: number | null;
   /** The tokens as one word, for a word that an apostrophe or a hyphen joins: o'brien also finds OBrien. */
   readonly joined: string | null;
 }
@@ -65,7 +69,7 @@ export interface UnitQuery {
   readonly cut: boolean;
   readonly longPhrase: boolean;
   readonly droppedTerms: boolean;
-  /** The last token of a word has fewer characters than a word start needs, so the word does not match the start of a longer word. */
+  /** A word has fewer characters than it needs to match each longer word that holds it: those of a match inside a word, or for a word of several tokens, those of a word start in its last token. */
   readonly hasShortWord: boolean;
 }
 
@@ -116,12 +120,12 @@ export function unitQuery(
   groups: readonly SearchGroup<UnitTerm>[],
   tokens: readonly (readonly SearchToken[])[],
   {
+    lengths,
     kinds,
-    start = PAPER_START,
   }: {
+    readonly lengths: WordLengths;
     readonly kinds?: readonly UnitKind[];
-    readonly start?: number;
-  } = {},
+  },
 ): UnitQuery | null {
   if (kinds?.length === 0) return null;
   const found = groups
@@ -138,14 +142,22 @@ export function unitQuery(
     const last = phrase.tokens.at(-1)![0];
     const characters = Array.from(last).length;
     const word = !term.quoted && !term.excluded;
+    const partial = word && fewOrTerms;
     return {
       ...phrase,
       group,
       excluded: term.excluded,
-      prefix: word && fewOrTerms && characters >= start,
+      prefix: partial && characters >= lengths.start,
+      inside:
+        partial && tokens.length === 1 && characters >= lengths.inside
+          ? lengths.inside
+          : null,
       joined: word ? joinedForm(phrase.text, phrase.tokens) : null,
       broad: word && isBroadWord(tokens),
-      short: word && characters < start && !UNSPACED_TOKEN.test(last),
+      short:
+        word &&
+        characters < (tokens.length === 1 ? lengths.inside : lengths.start) &&
+        !UNSPACED_TOKEN.test(last),
       long: phrase.tokens.length < tokens.length,
     };
   });
@@ -176,42 +188,97 @@ export function unitQuery(
 
 const quoted = (text: string): string => `"${text.replaceAll('"', '""')}"`;
 
-const formsOf = ({
-  text,
-  prefix,
-  joined,
-}: Omit<UnitPhrase, "tokens">): string[] =>
+type PhraseForms = Pick<UnitPhrase, "text" | "prefix" | "joined">;
+
+const formsOf = ({ text, prefix, joined }: PhraseForms): string[] =>
   (joined === null ? [text] : [text, joined]).flatMap((form) =>
     prefix ? [quoted(form), `${quoted(form)} *`] : [quoted(form)],
   );
 
-export const phraseForms = (phrase: Omit<UnitPhrase, "tokens">): string =>
+export const phraseForms = (phrase: PhraseForms): string =>
   formsOf(phrase).join(" OR ");
+
+const oneOf = (forms: readonly string[]): string =>
+  forms.length === 1 ? forms[0]! : `(${forms.join(" OR ")})`;
+
+const inColumns = ({ columns }: UnitQuery, expression: string): string =>
+  columns === null ? expression : `${columns} : (${expression})`;
+
+const excludedForms = ({ excluded }: UnitQuery): string | null =>
+  excluded.length === 0 ? null : excluded.map(phraseForms).join(" OR ");
 
 export function unitMatch(query: UnitQuery): string {
   const body = query.positive
-    .map((group) => {
-      const [first, ...others] = group.flatMap(formsOf);
-      return others.length === 0
-        ? first!
-        : `(${[first, ...others].join(" OR ")})`;
-    })
+    .map((group) => oneOf(group.flatMap(formsOf)))
     .join(" AND ");
-  const expression =
-    query.excluded.length === 0
-      ? body
-      : `(${body}) NOT (${query.excluded.map(phraseForms).join(" OR ")})`;
-  return query.columns === null
-    ? expression
-    : `${query.columns} : (${expression})`;
+  const excluded = excludedForms(query);
+  return inColumns(
+    query,
+    excluded === null ? body : `(${body}) NOT (${excluded})`,
+  );
 }
 
-/** The match of a search of one word without the word starts, for the papers that hold the whole word. Null when the search has more words or matches no start. */
-export function wholeWordMatch(query: UnitQuery): string | null {
+/**
+ * The second pass of a search, for its inside hits. A row is an inside hit when each word group of the search matches it by a word, by the start of a word or by letters inside a word, no excluded term matches it, and at least one group matches only by letters inside a word.
+ *
+ * An ends table holds the whole words too, so it answers a group alone when each term of the group can match inside a word.
+ */
+export interface InsideMatch {
+  /** For the ends table: the groups that it answers alone. */
+  readonly ends: string | null;
+  /** For the word index: the groups with no term that can match inside a word. */
+  readonly words: string | null;
+  /** The OR groups with terms of both sorts: a row matches one of the two tables. */
+  readonly either: readonly {
+    readonly ends: string;
+    readonly words: string;
+  }[];
+  /** For the word index: the match of the first pass. Or its row IDs, when that pass read them all: the match is not read again. */
+  readonly strict: string | readonly number[];
+  /** For the word index: the excluded terms. */
+  readonly excluded: string | null;
+}
+
+/** Null when no term can match inside a word. */
+export function insideMatch(query: UnitQuery): InsideMatch | null {
+  const groups = query.positive.map((group) => {
+    const { ends = [], words = [] } = Object.groupBy(group, ({ inside }) =>
+      inside === null ? "words" : "ends",
+    );
+    return {
+      ends: ends.map(({ text }) => `${quoted(text)} *`),
+      words: words.flatMap(formsOf),
+    };
+  });
+  if (groups.every(({ ends }) => ends.length === 0)) return null;
+  const only = (table: "ends" | "words", other: "ends" | "words") => {
+    const alone = groups.filter((group) => group[other].length === 0);
+    return alone.length === 0
+      ? null
+      : alone.map((group) => oneOf(group[table])).join(" AND ");
+  };
+  const inWords = (expression: string | null) =>
+    expression && inColumns(query, expression);
+  return {
+    ends: only("ends", "words"),
+    words: inWords(only("words", "ends")),
+    either: groups
+      .filter(({ ends, words }) => ends.length > 0 && words.length > 0)
+      .map(({ ends, words }) => ({
+        ends: oneOf(ends),
+        words: inWords(oneOf(words))!,
+      })),
+    strict: unitMatch(query),
+    excluded: inWords(excludedForms(query)),
+  };
+}
+
+/** The search of one word without the word starts, for the hits that hold the whole word. Null when the search has more words or matches no start. */
+export function wholeWordQuery(query: UnitQuery): UnitQuery | null {
   const [phrase, ...others] = query.positive.flat();
   return others.length > 0 || !phrase!.prefix
     ? null
-    : unitMatch({ ...query, positive: [[{ ...phrase!, prefix: false }]] });
+    : { ...query, positive: [[{ ...phrase!, prefix: false }]] };
 }
 
 export function unitTokens(
@@ -294,42 +361,75 @@ export function unitSetRanks(
   ) as UnitRank[];
 }
 
+interface UnitScope {
+  readonly libraryIDs: readonly number[];
+  readonly hit: HitCondition | null;
+}
+
+/** The caller defines `s` in a `with` clause: the units to read, with the columns unitID, kind, key, itemID and libraryID. */
+const visibleUnits = (hit: HitCondition | null) =>
+  sql`select s.unitID, s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID, i.dateModified as modified
+    from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
+    left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
+    left join itemAttachments as a on a.itemID = n.parentItemID
+    left join itemNotes as o on s.kind = 'note' and o.itemID = i.itemID
+    cross join items as p on p.itemID = case s.kind when 'annotation' then a.parentItemID when 'note' then o.parentItemID else i.itemID end
+    cross join itemTypesCombined as t on t.itemTypeID = p.itemTypeID
+    where t.typeName not in (${childTypes})
+      and i.itemID not in (select itemID from deletedItems)
+      and p.itemID not in (select itemID from deletedItems)
+      and (s.kind <> 'annotation' or a.itemID not in (select itemID from deletedItems))
+      and ${hitHolds(hit, { unit: sql`s.itemID`, attachment: sql`a.itemID`, paper: sql`p.itemID`, color: sql`n.color` })}`;
+
+type VisibleUnit = Omit<UnitRow, "score"> & { readonly unitID: number };
+
 export function unitWindowRows(
   db: ZoteroDatabase,
   {
     ranks,
     libraryIDs,
     hit,
-  }: {
-    readonly ranks: readonly UnitRank[];
-    readonly libraryIDs: readonly number[];
-    readonly hit: HitCondition | null;
-  },
+  }: UnitScope & { readonly ranks: readonly UnitRank[] },
 ): UnitRow[] {
   const rankOf = new Map(ranks.map(({ unitID, rank }) => [unitID, rank]));
   return db
-    .all<Omit<UnitRow, "score"> & { unitID: number }>(
+    .all<VisibleUnit>(
       sql`with s as materialized (
           select u.unitID, u.kind, u.key, u.itemID, u.libraryID, r.key as place
           from json_each(${JSON.stringify(ranks.map(({ unitID }) => unitID))}) as r
           cross join unitIndexUnits as u on u.unitID = r.value
           cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = u.libraryID
         )
-        select s.unitID, s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID, i.dateModified as modified
-        from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
-        left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
-        left join itemAttachments as a on a.itemID = n.parentItemID
-        left join itemNotes as o on s.kind = 'note' and o.itemID = i.itemID
-        cross join items as p on p.itemID = case s.kind when 'annotation' then a.parentItemID when 'note' then o.parentItemID else i.itemID end
-        cross join itemTypesCombined as t on t.itemTypeID = p.itemTypeID
-        where t.typeName not in (${childTypes})
-          and i.itemID not in (select itemID from deletedItems)
-          and p.itemID not in (select itemID from deletedItems)
-          and (s.kind <> 'annotation' or a.itemID not in (select itemID from deletedItems))
-          and ${hitHolds(hit, { unit: sql`s.itemID`, attachment: sql`a.itemID`, paper: sql`p.itemID`, color: sql`n.color` })}
-        order by s.place`,
+        ${visibleUnits(hit)} order by s.place`,
     )
     .map(({ unitID, ...row }) => ({ ...row, score: -rankOf.get(unitID)! }));
+}
+
+export function insideUnits(
+  db: ZoteroDatabase,
+  match: InsideMatch,
+  {
+    kinds,
+    within,
+    libraryIDs,
+    hit,
+    limit,
+  }: UnitScope & {
+    readonly kinds: readonly UnitKind[];
+    readonly within: readonly number[] | undefined;
+    readonly limit: number;
+  },
+): VisibleUnit[] {
+  return db.all<VisibleUnit>(
+    sql`with s as not materialized (
+        select e.id as unitID, u.kind, u.key, u.itemID, u.libraryID
+        from ${insideRows(UNIT_TEXTS, match)} as e cross join unitIndexUnits as u on u.unitID = e.id
+        where u.kind in (select value from json_each(${JSON.stringify(kinds)}))
+          and u.libraryID in (select value from json_each(${JSON.stringify(libraryIDs)}))
+          and ${within === undefined ? sql`1` : sql`u.parentItemID in (select value from json_each(${JSON.stringify(within)}))`}
+      )
+      ${visibleUnits(hit)} limit ${limit}`,
+  );
 }
 
 export type UnitRange = [start: number, end: number];

@@ -12,12 +12,18 @@ interface FailureLine {
   readonly text: string;
   /** The settings row that can fix the failure. */
   readonly row: string | null;
+  readonly retry: boolean;
 }
 
-const line = (text: string, row: string | null = null): FailureLine => ({
-  text,
-  row,
-});
+const line = (
+  text: string,
+  {
+    row = null,
+    retry = false,
+  }: Partial<Pick<FailureLine, "row" | "retry">> = {},
+): FailureLine => ({ text, row, retry });
+
+const failed = () => line(m.search_view_failed(), { retry: true });
 
 /** The line of a search whose read failed for a cause outside its text, in the language of the UI. */
 export function failureLine(
@@ -25,26 +31,34 @@ export function failureLine(
   library: LibraryRead,
 ): FailureLine {
   const failure = readerFailure(code, library);
-  if (failure.kind === "query-text") return line(m.search_view_failed());
+  if (failure.kind === "query-text") return failed();
   switch (failure.key) {
     case "query_view_failure_database_missing":
     case "query_view_failure_library_unavailable":
+      return line(m.search_view_source_unreadable(), {
+        row: LIBRARY_SOURCE_ROW,
+      });
     case "query_view_failure_read_error":
-      return line(m.search_view_source_unreadable(), LIBRARY_SOURCE_ROW);
+      return line(m.search_view_source_unreadable(), {
+        row: LIBRARY_SOURCE_ROW,
+        retry: true,
+      });
     case "query_view_failure_library_loading":
       return line(m.query_view_failure_library_loading());
     case "query_view_failure_layout":
       return line(m.query_view_failure_layout());
     case "query_view_failure_no_library":
     case "query_view_failure_library_not_found":
-      return line(m.query_view_failure_no_library(), LIBRARY_SCOPE_ROW);
+      return line(m.query_view_failure_no_library(), {
+        row: LIBRARY_SCOPE_ROW,
+      });
     case "online_library_read_queue_full":
-      return line(m.online_library_read_queue_full());
+      return line(m.online_library_read_queue_full(), { retry: true });
     case "online_library_read_large_request":
       return line(m.online_library_read_large_request());
     case "online_library_read_large_record":
     case "query_view_failure_too_large":
     case "query_view_failure_internal":
-      return line(m.search_view_failed());
+      return failed();
   }
 }

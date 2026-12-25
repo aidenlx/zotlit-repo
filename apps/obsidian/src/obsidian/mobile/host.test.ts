@@ -1,7 +1,12 @@
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 // @vitest-environment happy-dom
-import type { App, PluginManifest, WorkspaceLeaf } from "obsidian";
+import type {
+  App,
+  PluginManifest,
+  PluginSettingTab,
+  WorkspaceLeaf,
+} from "obsidian";
 import { Events } from "obsidian";
 import { vi } from "vitest";
 
@@ -295,3 +300,30 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   expect(extensions).toEqual([QUERY_FILE_EXTENSION]);
   expect(embeds).toEqual([QUERY_FILE_EXTENSION]);
 });
+
+it.effect(
+  "gives a phone the settings rows that ask for help and report a bug",
+  () => {
+    const shown: PluginSettingTab[] = [];
+    return Effect.gen(function* () {
+      yield* Layer.build(
+        pluginRegistrations(mobileHost).pipe(
+          Layer.provideMerge(
+            featureServices(
+              mobileFeatures,
+              mobileHostBase(mobileFeatures, testNotifier(), (tab) =>
+                shown.push(tab),
+              ),
+            ),
+          ),
+        ),
+      );
+      const rows = shown[0]!
+        .getSettingDefinitions()
+        .flatMap((item) => ("items" in item ? (item.items ?? []) : [item]))
+        .map(({ id }) => id);
+      expect(rows).toContain("settings_resources_help");
+      expect(rows).toContain("settings_resources_bug_report");
+    }).pipe(Effect.scoped);
+  },
+);

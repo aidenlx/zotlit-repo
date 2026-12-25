@@ -18,6 +18,8 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ExcerptImageOwnership } from "./excerpt-image-state.ts";
 import { excerptImageOwnership } from "./excerpt-image-state.ts";
 
+import { readerStatusCopy } from "#obsidian/reader-connection/status.ts";
+
 export function pageLocator(pageLabel: string): string {
   return isPageNumber(pageLabel)
     ? m.annot_view_page({ page: pageLabel })
@@ -136,6 +138,25 @@ export function ExcerptPicture({
   );
   if (url === null && display.status === "reading")
     return <span aria-busy="true">{m.annot_view_image_loading()}</span>;
+  const action =
+    url === null && display.missingReader
+      ? readerStatusCopy(display.missingReader).action
+      : null;
+  if (action)
+    return (
+      <span className="zt:flex zt:flex-wrap zt:items-center zt:gap-2">
+        <span>{m.annot_view_image_needs_reader()}</span>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            window.open(action.url);
+          }}
+        >
+          {action.label}
+        </button>
+      </span>
+    );
   if (url === null || undecodable === display.image)
     return <span>{m.annot_view_image_unavailable()}</span>;
   return (

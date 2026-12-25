@@ -1,9 +1,9 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type { ExcerptPdfQueue } from "#core/excerpt-image/pdf-queue.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
+import type { ExcerptEngineChoice } from "#obsidian/excerpt-image/engine.ts";
 import type { ExcerptOutcomeScope } from "#obsidian/excerpt-image/outcome-scope.ts";
 import type { ExcerptReaderDocuments } from "#obsidian/excerpt-image/reader-borrow.ts";
-import type { ExcerptEngine } from "#obsidian/excerpt-image/renderer.ts";
 import type {
   ExcerptCache,
   ExcerptEntry,
@@ -23,11 +23,9 @@ import {
   Scope,
   Semaphore,
 } from "effect";
-import { loadPdfJs } from "obsidian";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
-import type { ReaderApi } from "@zotlit/reader-api";
 
 import { excerptKey } from "./key.ts";
 import { usableExcerptPng } from "./png.ts";
@@ -45,8 +43,10 @@ import {
   excerptAnnotationRecord,
   excerptFingerprint,
 } from "#obsidian/excerpt-image/contract.ts";
-import { readerEngine } from "#obsidian/excerpt-image/engine.ts";
-import { obsidianPdfJsEngine } from "#obsidian/excerpt-image/obsidian-pdfjs.ts";
+import {
+  excerptEngine,
+  excerptEngineId,
+} from "#obsidian/excerpt-image/engine.ts";
 import { ExcerptRenderer } from "#obsidian/excerpt-image/renderer.ts";
 import {
   ExcerptImageService,
@@ -126,24 +126,9 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
       let operations = 0;
       let stalled = false;
       const connection = yield* ReaderConnection;
-      const obsidianEngine = obsidianPdfJsEngine(loadPdfJs);
-      let untested: ReaderApi | undefined;
-      const engine = Effect.gen(function* () {
-        const state = yield* connection.current;
-        if (state.status !== "connected") return obsidianEngine;
-        const reader = readerEngine(state.api);
-        if (reader) return reader;
-        if (untested !== state.api) {
-          untested = state.api;
-          yield* Effect.logWarning(
-            "ZotLit Reader's pdf.js build is untested; excerpts draw with Obsidian's pdf.js",
-          ).pipe(
-            Effect.annotateLogs({ pdfjsBuild: state.api.pdfjsBuild }),
-            logged,
-          );
-        }
-        return obsidianEngine;
-      });
+      const engine = connection.current.pipe(
+        Effect.map((state) => excerptEngine(state)),
+      );
       const renderer = deps.render
         ? undefined
         : new ExcerptRenderer({ readers: deps.readers });
@@ -292,7 +277,7 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
           probe: ExcerptProbe;
           identity: ExcerptIdentity;
           evidence: { pdf?: PdfStamp };
-          engine: ExcerptEngine;
+          engine: ExcerptEngineChoice;
         },
       ) {
         const { identity, evidence } = context;
@@ -303,10 +288,15 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
             ? ((yield* stamp(request.pdfPath!, key)) ?? context.probe.pdf)
             : undefined;
           const rendered = { ...identity, pdf: pdf ?? null };
+          const choice = context.engine;
+          if (choice.kind === "unavailable")
+            return yield* ExcerptImageError.make({
+              message: `ZotLit Reader is ${choice.reader.status}`,
+            });
           const image = yield* deps.render
             ? renderHost(request)
             : renderer!
-                .render(request, context.engine)
+                .render(request, choice.engine)
                 .pipe(Effect.provideService(FileSystem.FileSystem, fs));
           evidence.pdf = pdf;
           if (pdf && context.generation === generation && persistent) {
@@ -375,7 +365,11 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
             } satisfies ExcerptOutcome;
           }
         }
-        return { kind: "unavailable" } satisfies ExcerptOutcome;
+        return (
+          context.engine.kind === "unavailable"
+            ? { kind: "unavailable", reader: context.engine.reader }
+            : { kind: "unavailable" }
+        ) satisfies ExcerptOutcome;
       });
       const admit = Effect.fnUntraced(function* (
         pendingKey: string,
@@ -384,7 +378,7 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
           key: string;
           generation: number;
           outcomes: ExcerptOutcomeScope | undefined;
-          engine: ExcerptEngine;
+          engine: ExcerptEngineChoice;
         },
       ) {
         const annotation = excerptAnnotationRecord(request);
@@ -476,7 +470,7 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
         yield* clearing.withPermit(Effect.void);
         if (isScopeClosed(scope)) return yield* Effect.interrupt;
         const chosen = yield* engine;
-        const key = excerptKey(snapshot, chosen.id);
+        const key = excerptKey(snapshot, excerptEngineId(chosen));
         const pendingKey = JSON.stringify([
           currentGeneration,
           key,
@@ -553,7 +547,8 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
         ),
         operation,
         key: Effect.fn("ExcerptImageService.key")(function* (request) {
-          return excerptKey(request, (yield* engine).id);
+          const chosen = yield* engine;
+          return excerptKey(request, excerptEngineId(chosen));
         }),
         stored: Effect.fn("ExcerptImageService.stored")(function* (request) {
           yield* clearing.withPermit(Effect.void);

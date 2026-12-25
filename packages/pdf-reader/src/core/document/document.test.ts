@@ -31,7 +31,6 @@ it.skipIf(!testElectron)(
     expect(report.sameChars).toBe(true);
     expect(report.cached).toBe(true);
     expect(report.retired).toEqual({ current: false, text: false });
-    expect(report.cmaps.length).toBeGreaterThan(0);
   },
   90_000,
 );

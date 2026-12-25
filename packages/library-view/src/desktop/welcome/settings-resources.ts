@@ -5,7 +5,6 @@ import type {
   SettingDefinitionGroup,
 } from "obsidian";
 
-import { communityUrl } from "@zotlit/obsidian-kit/docs-url.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { toastLanguagePackInstall } from "@zotlit/plugin-services/obsidian/language-pack/notices.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
@@ -19,11 +18,8 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 
 import { openWelcomeView } from "#desktop/library/welcome-register.ts";
 import { Release } from "#obsidian/release/service.ts";
-import {
-  BUG_REPORT,
-  docsHomeUrl,
-  migrationGuideUrl,
-} from "#obsidian/welcome/links.ts";
+import { docsHomeUrl, migrationGuideUrl } from "#obsidian/welcome/links.ts";
+import { supportItems } from "#obsidian/welcome/settings-support.ts";
 
 export function migrationReminderItem(
   ctx: SettingTabContext,
@@ -167,30 +163,7 @@ function resourcesItems(
         );
       },
     },
-    {
-      id: "settings_resources_help",
-      name: m.settings_resources_help_name(),
-      desc: m.settings_resources_help_desc(),
-      render: (setting) => {
-        setting.addButton((btn) =>
-          btn
-            .setButtonText(m.settings_resources_help_button())
-            .onClick(() => window.open(communityUrl())),
-        );
-      },
-    },
-    {
-      id: "settings_resources_bug_report",
-      name: m.settings_resources_bug_report_name(),
-      desc: m.settings_resources_bug_report_desc(),
-      render: (setting) => {
-        setting.addButton((btn) =>
-          btn
-            .setButtonText(m.settings_resources_bug_report_button())
-            .onClick(() => window.open(BUG_REPORT)),
-        );
-      },
-    },
+    ...supportItems(),
   ];
 }
 

@@ -15,13 +15,9 @@ import { TestClock } from "effect/testing";
 import { mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, vi } from "vitest";
+import { describe, expect, vi } from "vitest";
 
-import {
-  capturedLogQueue,
-  captureLogRecords,
-} from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
-import type { CapturedLogs } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { capturedLogQueue } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ConnectHandlers } from "@zotlit/reader-api";
 
@@ -49,18 +45,6 @@ import {
   MAX_FALLBACK_BYTES,
 } from "#desktop/excerpt-image/layer.ts";
 import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
-
-let logs: CapturedLogs;
-
-beforeAll(() => {
-  logs = captureLogRecords("debug");
-});
-
-beforeEach(() => {
-  logs.records.length = 0;
-});
-
-afterAll(() => logs.release());
 
 const request: ExcerptRequest = {
   annotation: {
@@ -1597,7 +1581,7 @@ it.effect("an interrupted startup disposes a store that opens later", () =>
 );
 
 it.effect(
-  "keeps the crops of ZotLit Reader's pdf.js and Obsidian's pdf.js apart in the cache",
+  "answers unavailable without ZotLit Reader, then draws through each Reader build and keeps their crops apart",
   () =>
     Effect.gen(function* () {
       const entries = new Map<string, ExcerptEntry>();
@@ -1630,32 +1614,26 @@ it.effect(
       const engine = fakePdfEngine(async () => {
         throw new Error("PDF engine is not available in this test");
       });
+      const drawn = { ...request, zoteroPngPath: null };
 
-      const obsidian = yield* service.resolve(request);
+      const absent = yield* service.resolve(drawn);
       connect!.onAccept(fakeReaderApi(engine));
-      const reader = yield* service.resolve(request);
-      const readerAgain = yield* service.resolve(request);
-      connect!.onAccept(fakeReaderApi(engine, "untested-build"));
-      const untested = yield* service.resolve(request);
-      yield* service.resolve(request);
+      const reader = yield* service.resolve(drawn);
+      const readerAgain = yield* service.resolve(drawn);
+      connect!.onAccept(fakeReaderApi(engine, "other-build"));
+      const other = yield* service.resolve(drawn);
 
-      expect([obsidian, reader, readerAgain, untested]).toMatchObject([
-        { kind: "available", provenance: "rendered" },
+      expect([absent, reader, readerAgain, other]).toMatchObject([
+        { kind: "unavailable", reader: { status: "absent" } },
         { kind: "available", provenance: "rendered" },
         { kind: "available", provenance: "cache" },
-        { kind: "available", provenance: "cache" },
+        { kind: "available", provenance: "rendered" },
       ]);
-      const keys = [obsidian, reader, untested].map((outcome) =>
+      const keys = [reader, other].map((outcome) =>
         outcome.kind === "available" ? outcome.identity.key : null,
       );
       expect(keys[0]).not.toBe(keys[1]);
-      expect(keys[2]).toBe(keys[0]);
       expect(entries.size).toBe(2);
       expect(render).toHaveBeenCalledTimes(2);
-      expect(
-        logs.records.filter(
-          (record) => record.properties.pdfjsBuild === "untested-build",
-        ),
-      ).toHaveLength(1);
     }),
 );

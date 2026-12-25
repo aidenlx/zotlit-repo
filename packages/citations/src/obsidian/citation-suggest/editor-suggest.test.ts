@@ -244,13 +244,21 @@ describe("resolveCitationInsert", async () => {
 
         const outcome = await resolveCitationInsert(
           { ...insertDeps(renderCitation), lookup: reading(item) },
-          makeHit(null),
+          {
+            item: makeItem(
+              { itemType: "book", title: "Read at the pick" },
+              { key: "ABC123", indexedKey: "ABC123" },
+            ),
+          },
           "main",
         );
 
         expect(item).not.toHaveBeenCalled();
         expect(renderCitation).not.toHaveBeenCalled();
-        expect(outcome?.kind).toBe("notice");
+        expect(outcome).toEqual({
+          kind: "notice",
+          message: expect.stringContaining("Read at the pick") as string,
+        });
       }),
   );
 

@@ -17,7 +17,8 @@
         "$TURBO_EXTENDS$",
         "@zotlit/search-tokenizer#libraries",
         "@zotlit/zotero-compat#generate:client-data",
-        "@zotlit/zotero-types#generate:fields"
+        "@zotlit/zotero-types#generate:fields",
+        "@zotlit/pdf-reader#generate"
       ]
     },
     "build:dev": {
@@ -27,7 +28,8 @@
         "$TURBO_EXTENDS$",
         "@zotlit/search-tokenizer#libraries",
         "@zotlit/zotero-compat#generate:client-data",
-        "@zotlit/zotero-types#generate:fields"
+        "@zotlit/zotero-types#generate:fields",
+        "@zotlit/pdf-reader#generate"
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -39,7 +41,11 @@
     },
     "test": {
       "tags": ["ci-shard-3"],
-      "dependsOn": ["$TURBO_EXTENDS$", "@zotlit/search-tokenizer#libraries"],
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "@zotlit/search-tokenizer#libraries",
+        "@zotlit/pdf-reader#generate"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         {

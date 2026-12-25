@@ -796,7 +796,6 @@ const DETAIL_KEYS = new Set([
   "importColoredHighlights",
   "importAnnotationsAsTemplate",
   "language",
-  "sampleItemType",
 ]);
 
 const NOTE_BODY_ERRORS = new Set<LiteratureNoteTemplateErrorCode>([

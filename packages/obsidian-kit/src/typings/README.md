@@ -7,7 +7,7 @@ The declarations were checked against the source of **Obsidian 1.16.2**, which `
 | Declaration          | Source anchor in the reference                                                                        |
 | -------------------- | ----------------------------------------------------------------------------------------------------- |
 | `globals.d.ts`       | `enhance.js:328–417`, window element and fragment factories; `app.js:62972`, `window.TurndownService` |
-| `app.d.ts`           | `app.js:37203`, physical keyboard; `app.js:72079`, hotkey lookup                                      |
+| `app.d.ts`           | `app.js:37203`, physical keyboard; `app.js:72079`, hotkey lookup; `app.js:139101`, `loadManifest`     |
 | `workspace.d.ts`     | `app.js:91086–91394`, view handoff and history                                                        |
 | `vault.d.ts`         | `app.js:83046`, reconcile; `app.js:64058`, lookup; `app.js:69907`, backup; `app.js:131370`, deleted   |
 | `metadata.d.ts`      | `app.js:67387`, property values; `app.js:67673`, property types; `app.js:77972`, date input           |

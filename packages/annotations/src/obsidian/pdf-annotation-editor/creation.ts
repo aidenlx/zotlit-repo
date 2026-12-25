@@ -66,6 +66,7 @@ import type { MarkPopupHost } from "./mark-popup-host.ts";
 import type { PopupAnchor, Span } from "./mark-popup.tsx";
 import type {
   BindingWrites,
+  CreateFailure,
   CreateWrite,
   PlaceOutcome,
   WriteRun,
@@ -314,7 +315,7 @@ export interface MarkCreationDeps {
     options?: Pick<SelectOptions, "commenting">,
   ) => void;
   reportBlockedGesture: () => void;
-  reportCreateFailure: (reason: string) => void;
+  reportCreateFailure: (failure: CreateFailure) => void;
   notifier: Pick<Notifier["Service"], "show">;
   /** The element that scrolls the pages: a press inside it may start a text selection. */
   pagesEl: () => HTMLElement | null;
@@ -950,9 +951,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     const capability = this.#capability();
     if (!editingLive(capability)) {
       update(surface, dropTextDraft);
-      this.#deps.reportCreateFailure(
-        blockedReason(capability, this.#deps.now()),
-      );
+      this.#reportNotCreated(blockedReason(capability, this.#deps.now()));
       return;
     }
     const settle = (key: string | null) => {
@@ -1015,7 +1014,7 @@ export class MarkCreation implements CreationGestures, Disposable {
           "No text structure stands for this PDF; nothing was created",
         ).pipe(withLogCategory("pdf-annotation-editor")),
       );
-      this.#deps.reportCreateFailure(m.pdf_create_reason_no_document());
+      this.#reportNotCreated(m.pdf_create_reason_no_document());
       return null;
     }
     const { disarm } = CREATE_EFFECTS[type];
@@ -1039,7 +1038,7 @@ export class MarkCreation implements CreationGestures, Disposable {
             this.#deps.reveal(annotationKey, reveal);
           if (disarm) this.#arm(null);
         },
-        failed: (reason) => this.#deps.reportCreateFailure(reason),
+        failed: (failure) => this.#deps.reportCreateFailure(failure),
         end: (annotationKey) => {
           if (foreground) {
             this.#foregroundCreate = null;
@@ -1218,9 +1217,11 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   #reportBlocked(): void {
-    this.#deps.reportCreateFailure(
-      blockedReason(this.#capability(), this.#deps.now()),
-    );
+    this.#reportNotCreated(blockedReason(this.#capability(), this.#deps.now()));
+  }
+
+  #reportNotCreated(reason: string): void {
+    this.#deps.reportCreateFailure({ reason, mayHaveArrived: false });
   }
 
   #collapse(): void {
@@ -1690,11 +1691,18 @@ function sheetStatus(
     readOnly: controls.readOnly || saving,
     hint: saving
       ? m.annot_view_card_saving()
-      : (controls.hint ??
-        (Platform.isMacOS
-          ? m.pdf_create_popup_comment_hint_mac()
-          : m.pdf_create_popup_comment_hint())),
+      : (controls.hint ?? saveShortcutHint(Platform)),
   };
+}
+
+export function saveShortcutHint({
+  isMacOS,
+  isMobile,
+}: Pick<typeof Platform, "isMacOS" | "isMobile">): string | null {
+  if (isMobile) return null;
+  return isMacOS
+    ? m.pdf_create_popup_comment_hint_mac()
+    : m.pdf_create_popup_comment_hint();
 }
 
 function selectionDraft(captured: SelectedText) {

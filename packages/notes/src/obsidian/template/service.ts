@@ -556,7 +556,11 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     if (error) throw error;
     const entry = state.literatureNoteDocuments.get(reference);
     if (!entry) return undefined;
-    return coreResolveLiteratureDocument(entry, reference);
+    return coreResolveLiteratureDocument(
+      entry,
+      reference,
+      m.settings_template_inert_eta({ path: entry.path }),
+    );
   }
   function prepareLiteratureNoteTemplateSource(
     source: string,
@@ -566,11 +570,13 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     return coreResolveLiteratureDocument(
       { document, path: "source override" },
       "source override",
+      m.template_inert_profile(),
     );
   }
   function coreResolveLiteratureDocument(
     entry: ReconciledLiteratureNoteTemplate,
     reference: string,
+    inertMessage: string,
   ): ResolvedLiteratureNoteTemplate {
     const { document, path } = entry;
     if (
@@ -580,9 +586,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
         )) &&
       !state.javascriptTemplatesEnabled
     ) {
-      throw InertTemplateError.make({
-        message: m.settings_template_inert_eta({ path }),
-      });
+      throw InertTemplateError.make({ message: inertMessage });
     }
     const facade = document.manifest.partials
       ? new TemplateFacade({

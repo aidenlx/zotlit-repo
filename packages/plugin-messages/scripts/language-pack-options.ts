@@ -14,4 +14,5 @@ export const INCLUDE_MESSAGES = [
 export const TARGET_LOCALE_MESSAGE_PREFIXES = [
   "notice_language_pack_",
   "settings_language_pack_",
+  "notice_version_mismatch_",
 ] as const;

@@ -216,8 +216,8 @@ catalogs:
       specifier: https://packages.zotlit.com/cloud-contract/4a2fa9d7cd55cfadb6828994c34d9cf4f9ef9195.tgz
       version: https://packages.zotlit.com/cloud-contract/4a2fa9d7cd55cfadb6828994c34d9cf4f9ef9195.tgz
     '@zotlit/pdfjs':
-      specifier: https://packages.zotlit.com/pdfjs/6ee3e2866f01608ddcec74ae043c08a6f450fe1a.tgz
-      version: https://packages.zotlit.com/pdfjs/6ee3e2866f01608ddcec74ae043c08a6f450fe1a.tgz
+      specifier: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
+      version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
     ajv:
       specifier: ^8.20.0
       version: 8.20.0
@@ -744,12 +744,21 @@ importers:
       '@zotlit/obsidian-i18n':
         specifier: workspace:*
         version: link:../../packages/obsidian-i18n
+      '@zotlit/pdf-reader':
+        specifier: workspace:*
+        version: link:../../packages/pdf-reader
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/6ee3e2866f01608ddcec74ae043c08a6f450fe1a.tgz
+        version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
       '@zotlit/plugin-messages':
         specifier: workspace:*
         version: link:../../packages/plugin-messages
+      '@zotlit/resource-pack':
+        specifier: workspace:*
+        version: link:../../packages/resource-pack
+      '@zotlit/resources':
+        specifier: workspace:*
+        version: link:../resources
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../../packages/scripts
@@ -792,6 +801,12 @@ importers:
       '@zotlit/pdf-outline':
         specifier: workspace:*
         version: link:../../packages/pdf-outline
+      '@zotlit/pdf-reader':
+        specifier: workspace:*
+        version: link:../../packages/pdf-reader
+      '@zotlit/pdfjs':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack
@@ -1005,7 +1020,7 @@ importers:
         version: link:../pdf-structure
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/6ee3e2866f01608ddcec74ae043c08a6f450fe1a.tgz
+        version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
@@ -1481,7 +1496,7 @@ importers:
         version: link:../pdf-reader
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/6ee3e2866f01608ddcec74ae043c08a6f450fe1a.tgz
+        version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
@@ -2169,6 +2184,9 @@ importers:
       '@zotlit/reader-api':
         specifier: workspace:*
         version: link:../reader-api
+      '@zotlit/resource-pack':
+        specifier: workspace:*
+        version: link:../resource-pack
       '@zotlit/ui':
         specifier: workspace:*
         version: link:../ui
@@ -2205,7 +2223,7 @@ importers:
         version: link:../obsidian-kit
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/6ee3e2866f01608ddcec74ae043c08a6f450fe1a.tgz
+        version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
@@ -2260,7 +2278,7 @@ importers:
         version: link:../pdf-outline
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/6ee3e2866f01608ddcec74ae043c08a6f450fe1a.tgz
+        version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts
@@ -2501,6 +2519,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.0
+      semver:
+        specifier: ^7.8.0
+        version: 7.8.5
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
@@ -2514,6 +2535,9 @@ importers:
       '@types/node-24':
         specifier: 'catalog:'
         version: '@types/node@24.13.3'
+      '@types/semver':
+        specifier: ^7.7.1
+        version: 7.7.1
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
@@ -2756,6 +2780,9 @@ importers:
       '@zotlit/reader-messages':
         specifier: workspace:*
         version: link:../reader-messages
+      '@zotlit/resource-pack':
+        specifier: workspace:*
+        version: link:../resource-pack
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -6512,9 +6539,9 @@ packages:
     peerDependencies:
       effect: ^4.2.0
 
-  '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/6ee3e2866f01608ddcec74ae043c08a6f450fe1a.tgz':
-    resolution: {integrity: sha512-rrLH9+WtjXUMhjAJgSE95ZYq14Rp37pXDLPfOaycR2UGb3+K91uaSKfYWTm07hXj6IZYlmqIcwkRatEffZEvkQ==, tarball: https://packages.zotlit.com/pdfjs/6ee3e2866f01608ddcec74ae043c08a6f450fe1a.tgz}
-    version: 6.5.438-zotlit.11
+  '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz':
+    resolution: {integrity: sha512-ZdUMuqMgQOzCcIGTEEe6Sasp/dpC/iCdPI7wEjCoWW+cx6ED8RgXN1Vaxe1CUuK3rJcDDDo3facBLTMGFvp3/Q==, tarball: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz}
+    version: 6.5.438-zotlit.12
 
   accepts@2.0.0:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
@@ -12775,7 +12802,7 @@ snapshots:
     dependencies:
       effect: 4.2.0
 
-  '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/6ee3e2866f01608ddcec74ae043c08a6f450fe1a.tgz': {}
+  '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz': {}
 
   accepts@2.0.0:
     dependencies:

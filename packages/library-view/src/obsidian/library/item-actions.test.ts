@@ -35,6 +35,7 @@ import { makeLibraryHost } from "#__fixtures__/library.ts";
 import { whenAtom } from "#__fixtures__/welcome.ts";
 
 const KEY = "ABCD2345";
+const NO_CITEKEY = { key: "NQCK2345", title: "A paper with no key" };
 
 let cleanup = new AsyncDisposableStack();
 afterEach(async () => {
@@ -144,7 +145,10 @@ async function setup(
     inProcessReadsService(
       memoryOpener(() =>
         seedWorksSql(
-          [{ itemID: 1, key: KEY, citationKey: "vaswani2017" }],
+          [
+            { itemID: 1, key: KEY, citationKey: "vaswani2017" },
+            { itemID: 2, key: NO_CITEKEY.key, title: NO_CITEKEY.title },
+          ],
           [
             { key: "SNAP2345", path: "storage:page.html" },
             { key: "PDFA2345", path: "storage:vaswani.pdf" },
@@ -309,6 +313,20 @@ it("inserts into a new tab that became active before it opened its note", async 
   await env.actions.insertCitation(KEY);
   expect(fresh.text()).toBe("[@vaswani2017]LEFT RIGHT");
   expect(earlier.text()).toBe("LEFT RIGHT");
+});
+
+it("names a paper without a citation key by its title when its citation is inserted or its key is copied", async () => {
+  const env = await setup();
+  env.activate(env.note("Draft.md"));
+
+  await env.actions.insertCitation(NO_CITEKEY.key);
+  await env.actions.copyCitationKey(NO_CITEKEY.key);
+
+  const named = expect.stringContaining(NO_CITEKEY.title) as string;
+  expect(env.notifier.notices.map(({ messages }) => messages)).toEqual([
+    [named],
+    [named],
+  ]);
 });
 
 it("shows the message of an inert Citation Template and inserts nothing", async () => {

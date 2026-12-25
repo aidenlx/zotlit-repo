@@ -4,6 +4,7 @@ import { sql } from "@zotlit/sqlite";
 
 import type { HitCondition } from "./hit-condition.ts";
 import { hitHolds } from "./hit-condition.ts";
+import { insideRows } from "./inside-rows.ts";
 import { itemRanksBelow } from "./sql/itemRanksBelow.sql";
 import { itemRanksIn } from "./sql/itemRanksIn.sql";
 import { itemsByModified } from "./sql/itemsByModified.sql";
@@ -16,7 +17,10 @@ import type { RankedItemWindowRow } from "./sql/rankedItemWindow.sql";
 import { rankedItemWindow } from "./sql/rankedItemWindow.sql";
 import { recentItems } from "./sql/recentItems.sql";
 import { recentItemsByKey } from "./sql/recentItemsByKey.sql";
+import { tablePresent } from "./sql/tablePresent.sql";
 import { termWithPrefix } from "./sql/termWithPrefix.sql";
+import { PAPER_TEXTS } from "./text-index.ts";
+import type { InsideMatch } from "./unit-search.ts";
 
 export interface SearchRow {
   readonly itemID: number;
@@ -225,6 +229,35 @@ export function itemWindowRows(
     .map((row) => ({ ...row, score: -rankOf.get(row.itemID)! }));
 }
 
+export function insideItems(
+  db: ZoteroDatabase,
+  match: InsideMatch,
+  {
+    within,
+    libraryIDs,
+    hit,
+    limit,
+  }: {
+    readonly within: readonly number[] | undefined;
+    readonly libraryIDs: readonly number[];
+    readonly hit: HitCondition | null;
+    readonly limit: number;
+  },
+): Omit<ItemWindowRow, "score">[] {
+  return db.all(
+    sql`select d.itemID, d.libraryID, d.key, d.modified
+      from ${insideRows(PAPER_TEXTS, match)} as e cross join itemIndexItems as d on d.itemID = e.id
+      where d.libraryID in (select value from json_each(${JSON.stringify(libraryIDs)}))
+        and ${within === undefined ? sql`1` : sql`d.itemID in (select value from json_each(${JSON.stringify(within)}))`}
+        and ${hitHolds(hit, { unit: sql`d.itemID`, attachment: null, paper: sql`d.itemID`, color: null })}
+      limit ${limit}`,
+  );
+}
+
+/** False for a replica until it replaces the Item Index of an earlier build: that index has no ends table, or the first step of the new one drops it. */
+export const hasInsideItems = (db: ZoteroDatabase): boolean =>
+  db.get(tablePresent({ name: PAPER_TEXTS.ends })) !== undefined;
+
 export function searchNewest(
   db: ZoteroDatabase,
   match: string,
@@ -399,13 +432,21 @@ const INDEXED_MATCH_FIELDS = [
   "year",
 ] as const;
 
+export interface SearchHighlightWords {
+  readonly words: readonly string[];
+  /** The fewest letters of a word that are marked inside a longer word. Null marks none there. */
+  readonly inside: number | null;
+}
+
 export function searchHighlights(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
-  words: readonly string[],
+  { words, inside }: SearchHighlightWords,
 ): Map<number, SearchHighlights> {
   if (itemIDs.length === 0 || words.length === 0) return new Map();
   const query = words.join(" ");
+  const ranges = (field: string) =>
+    sql`zot_highlight(s.${sql.identifier(field)}, ${query}, ${inside})`;
   return new Map(
     db
       .all<
@@ -415,11 +456,11 @@ export function searchHighlights(
         > &
           Record<`${(typeof INDEXED_MATCH_FIELDS)[number]}Ranges`, string>
       >(
-        sql`select j.value as itemID, zot_highlight(s.title, ${query}) as title,
-          s.shortTitle, zot_highlight(s.shortTitle, ${query}) as shortTitleRanges,
-          s.creators, zot_highlight(s.creators, ${query}) as creatorsRanges,
-          s.venue, zot_highlight(s.venue, ${query}) as venueRanges,
-          s.year, zot_highlight(s.year, ${query}) as yearRanges
+        sql`select j.value as itemID, ${ranges("title")} as title,
+          s.shortTitle, ${ranges("shortTitle")} as shortTitleRanges,
+          s.creators, ${ranges("creators")} as creatorsRanges,
+          s.venue, ${ranges("venue")} as venueRanges,
+          s.year, ${ranges("year")} as yearRanges
           from json_each(${JSON.stringify(itemIDs)}) as j join itemIndex as s on s.rowid = j.value`,
       )
       .map((row) => [

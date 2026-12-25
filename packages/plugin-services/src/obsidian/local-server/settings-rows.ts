@@ -134,7 +134,7 @@ function liveUpdateDescription(): DocumentFragment {
   const frag = createFragment();
   frag.append(m.settings_live_updates_enabled_desc());
 
-  const hint = createDiv({ cls: cx("zt:mt-2 zt:text-(--text-warning)") });
+  const hint = createDiv({ cls: cx("zt:mt-2 zt:text-(--text-muted)") });
   hint.append(
     m.settings_live_updates_companion_desc({
       section: m["zotero.prefs_notify_section"](),

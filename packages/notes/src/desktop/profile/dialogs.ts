@@ -20,6 +20,7 @@ import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import type { ClosableModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import { portCall } from "@zotlit/obsidian-kit/legacy-port.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import type { NoticeMessage } from "@zotlit/obsidian-kit/notifier.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
@@ -29,6 +30,7 @@ import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { LiteratureNoteTemplateError } from "@zotlit/templates/facade";
 
 import type {
   CreatedProfile,
@@ -282,6 +284,19 @@ export const createProfileDialog = Effect.fn("createProfileDialog")(function* (
   return created;
 });
 
+function importRefusalNotice({
+  message,
+  cause,
+}: ProfileOperationError): NoticeMessage {
+  const title = message || m.profile_import_invalid();
+  return cause instanceof LiteratureNoteTemplateError
+    ? {
+        title,
+        lines: [m.settings_profile_document_invalid({ error: cause.message })],
+      }
+    : title;
+}
+
 export const importProfileDialog = Effect.fn("importProfileDialog")(
   function* (
     app: App,
@@ -296,9 +311,7 @@ export const importProfileDialog = Effect.fn("importProfileDialog")(
       .pipe(
         Effect.catchTag("ProfileOperationError", (error) =>
           Effect.logDebug("Refused Profile import source", error).pipe(
-            Effect.andThen(
-              notifier.show(error.message || m.profile_import_invalid()),
-            ),
+            Effect.andThen(notifier.show(importRefusalNotice(error))),
             Effect.as(undefined),
           ),
         ),

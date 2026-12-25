@@ -1,17 +1,15 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, extname, join, resolve } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { build } from "vite";
 
 import type { ServedFile } from "./bridge.ts";
 
 const root = resolve(import.meta.dirname, "../../../..");
 const page = join(import.meta.dirname, "page");
-const { resolve: resolveModule } = createRequire(import.meta.url);
 const FOLDERS = {
   "/pdf/": join(root, "packages/scripts/lib/fixture/assets"),
-  "/pdfjs/": join(dirname(resolveModule("@zotlit/pdfjs/package.json")), "dist"),
 };
 const TYPES: Record<string, string> = {
   ".css": "text/css",
@@ -32,6 +30,7 @@ export async function pageFiles(): Promise<
     configFile: false,
     root: page,
     logLevel: "error",
+    assetsInclude: ["**/*.bin"],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     resolve: { alias: { react: reader.resolve("preact/compat") } },
     build: {

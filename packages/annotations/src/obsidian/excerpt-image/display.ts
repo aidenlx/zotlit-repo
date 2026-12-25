@@ -1,11 +1,22 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import type { AvailableExcerpt } from "#obsidian/excerpt-image/service.ts";
+import type { ReaderStatus } from "#obsidian/reader-connection/status.ts";
 import type { QueryKey } from "@tanstack/query-core";
 import { hashKey } from "@tanstack/query-core";
-import { Context, Effect, Fiber, FiberSet, Layer, Ref, Schema } from "effect";
+import {
+  Context,
+  Effect,
+  Fiber,
+  FiberSet,
+  Layer,
+  Ref,
+  Schema,
+  Stream,
+} from "effect";
 
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 
@@ -15,6 +26,7 @@ import {
 } from "#obsidian/excerpt-image/contract.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import { supersedes } from "#obsidian/excerpt-image/service.ts";
+import { readerStatusChanges } from "#obsidian/reader-connection/status.ts";
 
 export const EXCERPT_DISPLAY = "excerpt-image-display";
 
@@ -26,6 +38,7 @@ export interface ExcerptImageDisplay {
   readonly image: ExcerptImage | null;
   readonly current: boolean;
   readonly status: "reading" | "failed" | "cleared" | "settled" | "absent";
+  readonly missingReader: Exclude<ReaderStatus, "connected"> | null;
 }
 
 export interface ExcerptDisplayDemand {
@@ -90,17 +103,22 @@ export const layerExcerptDisplays = Layer.effect(
     const refreshes = yield* Ref.make<ReadonlyMap<string, Fiber.Fiber<void>>>(
       new Map(),
     );
+    const reader = yield* Ref.make<ReaderStatus>("connected");
+    const detached = yield* Ref.make<ReadonlySet<Card>>(new Set());
 
     const peek = (slot: Slot) => queries.peek<AvailableExcerpt>(slot.key);
     const snapshot = Effect.fnUntraced(function* (
       card: CardState,
     ): Effect.fn.Return<ExcerptImageDisplay> {
+      const status = yield* Ref.get(reader);
+      const missingReader = status === "connected" ? null : status;
       const slot = card.slot;
       if (!slot || !card.demand)
         return {
           image: null,
           current: false,
           status: card.demand ? "cleared" : card.stated ? "absent" : "reading",
+          missingReader: card.demand ? null : missingReader,
         };
       const held = yield* peek(slot);
       if (!held)
@@ -109,8 +127,10 @@ export const layerExcerptDisplays = Layer.effect(
           current: false,
           status:
             (yield* Ref.get(slot.state)).read === null ? "failed" : "reading",
+          missingReader,
         };
       return {
+        missingReader,
         image: held.value,
         current: held.value.identity.key === (yield* images.key(card.demand)),
         status:
@@ -322,8 +342,10 @@ export const layerExcerptDisplays = Layer.effect(
       const cleared = yield* Ref.getAndSet(slots, new Map());
       for (const slot of cleared.values()) {
         yield* drop(slot);
-        for (const card of (yield* Ref.get(slot.state)).cards)
+        const { cards } = yield* Ref.get(slot.state);
+        for (const card of cards)
           yield* Ref.update(card, (state) => ({ ...state, slot: null }));
+        yield* Ref.update(detached, (held) => new Set([...held, ...cards]));
         yield* notify(slot);
       }
       yield* Fiber.interruptAll((yield* Ref.get(refreshes)).values());
@@ -342,6 +364,19 @@ export const layerExcerptDisplays = Layer.effect(
       (unsubscribe) => Effect.sync(unsubscribe),
     );
     yield* Effect.addFinalizer(() => clear);
+    yield* forkEach(Stream.unwrap(readerStatusChanges), (status) =>
+      Effect.gen(function* () {
+        yield* Ref.set(reader, status);
+        for (const slot of (yield* Ref.get(slots)).values()) {
+          if (status === "connected") yield* read(slot);
+          yield* notify(slot);
+        }
+        for (const card of yield* Ref.getAndSet(detached, new Set())) {
+          const state = yield* Ref.get(card);
+          if (!state.slot && state.demand) yield* demand(card, state.demand);
+        }
+      }),
+    );
     return ExcerptDisplays.of({
       open: Effect.gen(function* (): Effect.fn.Return<ExcerptDisplayDemand> {
         const card = yield* Ref.make<CardState>({

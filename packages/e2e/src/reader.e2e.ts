@@ -1,12 +1,10 @@
 import type { ProbeData } from "#fixtures/reader-probe-plugin/main.ts";
 import type ReaderProbePlugin from "#fixtures/reader-probe-plugin/main.ts";
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { discardFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
@@ -119,6 +117,72 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     await runVaultScript(["remove", vaultPath, "--purge"]);
     await discardFixture(fixture);
   }, 120_000);
+
+  it("asks for the Resource Pack while it is absent, and opens the PDF once the pack is installed (R-0)", async () => {
+    const outcome = await obRun(
+      vaultId,
+      async ({ app, page }, { path, pack }) => {
+        await using cleanup = new AsyncDisposableStack();
+        cleanup.defer(() => {
+          for (const leaf of app.workspace.getLeavesOfType("zotlit-pdf"))
+            leaf.detach();
+        });
+        const { adapter } = app.vault;
+        const dir = app.plugins.manifests[pack]!.dir!;
+        const away = `${app.vault.configDir}/${pack}-away`;
+        const install = async () => {
+          if (!(await adapter.exists(away))) return;
+          await adapter.rename(away, dir);
+          await app.plugins.loadManifests();
+        };
+        cleanup.defer(install);
+        await adapter.rename(dir, away);
+        await app.plugins.loadManifests();
+
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.setViewState({
+          type: "zotlit-pdf",
+          state: { file: path },
+          active: true,
+        });
+        const view = leaf.view as PagePdfReaderView;
+        const reader = await page.until("the reader", () => view.reader);
+        await page.until(
+          "the reader to ask for the pack",
+          () => reader.state.get().status === "failed",
+          20_000,
+        );
+        const { failure } = reader.state.get();
+        const asked = { reason: failure?.reason, page: failure?.page };
+
+        await install();
+        await page.until(
+          "the PDF to open",
+          () => reader.state.get().status === "ready",
+          20_000,
+        );
+        await reader.whenRendered(0);
+        return {
+          asked,
+          opened: {
+            pageCount: reader.state.get().pageCount,
+            text:
+              (reader.pageAt(0)?.textLayer?.querySelectorAll("span").length ??
+                0) > 0,
+          },
+        };
+      },
+      { path: CHROME_PDF, pack: RESOURCE_PACK_ID },
+      { timeoutMs: 60_000 },
+    );
+    expect(outcome).toEqual({
+      asked: {
+        reason: "pack-absent",
+        page: "obsidian://show-plugin?id=zotlit-resources",
+      },
+      opened: { pageCount: 3, text: true },
+    });
+  });
 
   it("starts with no ZotLit and no error, and opens a PDF from the file explorer with text, page labels and zoom (R-1)", async () => {
     const opened = await obRun(
@@ -2988,25 +3052,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
-    it("renders the 14 standard fonts from Obsidian's font files, and JBIG2 and JPX images (E-17, E-22)", async () => {
-      const { resolve } = createRequire(import.meta.url);
-      const digests = Object.fromEntries(
-        await Promise.all(
-          ["FoxitSymbol.pfb", "FoxitDingbats.pfb"].map(
-            async (name) =>
-              [
-                name,
-                createHash("sha256")
-                  .update(
-                    await readFile(
-                      resolve(`@zotlit/pdfjs/standard_fonts/${name}`),
-                    ),
-                  )
-                  .digest("hex"),
-              ] as const,
-          ),
-        ),
-      );
+    it("renders the 14 standard fonts, and JBIG2 and JPX images, with no request for Obsidian's PDF.js files (E-17, E-22)", async () => {
       const rendered = await obRun(
         vaultId,
         async ({ app, page }, { fonts, jbig2, jpx }) => {
@@ -3031,26 +3077,15 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             ))
               leaf.detach();
           });
-          const requests: Record<string, string> = {};
+          const requests: string[] = [];
           const original = window.fetch;
           cleanup.defer(() => {
             window.fetch = original;
           });
-          window.fetch = async (input, init) => {
-            const response = await original(input, init);
+          window.fetch = (input, init) => {
             const url = input instanceof Request ? input.url : input.toString();
-            if (url.includes("/lib/pdfjs/standard_fonts/") && response.ok) {
-              const digest = await crypto.subtle.digest(
-                "SHA-256",
-                await response.clone().arrayBuffer(),
-              );
-              requests[url.slice(url.lastIndexOf("/") + 1)] = [
-                ...new Uint8Array(digest),
-              ]
-                .map((byte) => byte.toString(16).padStart(2, "0"))
-                .join("");
-            }
-            return response;
+            if (url.includes("/lib/pdfjs/")) requests.push(url);
+            return original(input, init);
           };
           const open = async (path: string) => {
             const file = app.vault.getFileByPath(path)!;
@@ -3100,7 +3135,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       );
       expect(rendered).toEqual({
         lines: true,
-        requests: digests,
+        requests: [],
         jbig2: true,
         jpx: true,
       });

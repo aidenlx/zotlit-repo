@@ -122,10 +122,13 @@ const ORACLE_TERMS = 16;
 const ORACLE_PHRASE_TOKENS = 12;
 const ORACLE_PREFIX_OR_TERMS = 12;
 const ORACLE_TEXT_START = 3;
+const ORACLE_PAPER_INSIDE = 3;
+const ORACLE_TEXT_INSIDE = 4;
 
 interface Phrase {
   readonly forms: readonly (readonly string[])[];
   readonly prefix: (kind: OracleKind) => boolean;
+  readonly inside: (kind: OracleKind) => boolean;
 }
 
 export type UnitMatcher =
@@ -147,6 +150,10 @@ function holds(field: readonly string[], tokens: readonly string[], prefix: bool
 
 const inUnit = (unit: OracleUnit, { forms, prefix }: Phrase): boolean =>
   forms.some((form) => unit.fields.some((field) => holds(field, form, prefix(unit.kind))));
+
+const insideUnit = (unit: OracleUnit, { forms, inside }: Phrase): boolean =>
+  inside(unit.kind) &&
+  unit.fields.some((field) => field.some((token) => token.includes(forms[0]![0]!)));
 
 const plain = (term: SearchTerm | undefined): term is SearchTerm =>
   term !== undefined && !term.quoted && !term.excluded;
@@ -225,13 +232,15 @@ export function unitMatcher(
     ({ term, group }) => !term.excluded && groups[group]!.length > 1,
   ).length;
   const phraseOf = (entry: (typeof read)[number]): Phrase => {
-    const long = Array.from(entry.tokens.at(-1)!).length >= ORACLE_TEXT_START;
+    const letters = Array.from(entry.tokens.at(-1)!).length;
+    const partial = plain(entry.term) && inOrGroups <= ORACLE_PREFIX_OR_TERMS;
     return {
       forms: [entry.tokens, ...(plain(entry.term) ? joinedParts(entry.term.text, entry.tokens) : [])],
-      prefix: (kind) =>
-        plain(entry.term) &&
-        inOrGroups <= ORACLE_PREFIX_OR_TERMS &&
-        (kind === "item" || long),
+      prefix: (kind) => partial && (kind === "item" || letters >= ORACLE_TEXT_START),
+      inside: (kind) =>
+        partial &&
+        entry.tokens.length === 1 &&
+        letters >= (kind === "item" ? ORACLE_PAPER_INSIDE : ORACLE_TEXT_INSIDE),
     };
   };
   const positive = grouped.map((group) => group.map(phraseOf));
@@ -242,7 +251,9 @@ export function unitMatcher(
     matches: (unit) =>
       named(unit) ||
       (positive.length > 0 &&
-        positive.every((group) => group.some((phrase) => inUnit(unit, phrase))) &&
+        positive.every((group) =>
+          group.some((phrase) => inUnit(unit, phrase) || insideUnit(unit, phrase)),
+        ) &&
         !excluded.some((phrase) => inUnit(unit, phrase))),
   };
 }

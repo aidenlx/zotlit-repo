@@ -7,10 +7,12 @@ import { expect, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeContentOf } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { communityUrl } from "@zotlit/obsidian-kit/docs-url.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Workspace as WorkspaceTag } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -34,9 +36,14 @@ import {
 } from "./actions-view.ts";
 import { NoteFeature } from "./service.ts";
 import type { BatchUpdatePorts } from "./update-batch.ts";
-import { batchUpdateNotices } from "./update-single.ts";
+import {
+  batchUpdateNotices,
+  createNoteToast,
+  updateNoteToast,
+} from "./update-single.ts";
 
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
+import { InertTemplateError } from "#core/template/errors.ts";
 import { NoteImporter } from "#desktop/note-import/service.ts";
 import { NoteWriteAborted } from "#obsidian/note-feature/errors.ts";
 import { Profile } from "#obsidian/profile/service.ts";
@@ -83,6 +90,54 @@ it.each([
         }),
       }),
     );
+  },
+);
+
+it.each([
+  {
+    name: "create",
+    make: (app: App) => createNoteToast({ app }).error,
+    title: m.notice_create_note_failed,
+  },
+  {
+    name: "update",
+    make: (app: App) => updateNoteToast("full", { app }).error,
+    title: m.notice_update_note_failed,
+  },
+  {
+    name: "overwrite",
+    make: (app: App) => overwriteNoteToast({ app }).error,
+    title: m.notice_overwrite_note_failed,
+  },
+  {
+    name: "reimport",
+    make: (app: App) =>
+      reimportNoteToast({ app, path: "Books/Reading.md" }).error,
+    title: m.notice_reimport_note_failed,
+  },
+  {
+    name: "batch update",
+    make: (app: App) => batchUpdateNotices(app).runFailed,
+    title: m.batch_update_run_failed,
+  },
+])(
+  "names a failed $name, and gives the cause or a way to help",
+  ({ make, title }) => {
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    const error = make(appStub());
+    const notice = (failure: unknown) =>
+      noticeContentOf(typeof error === "function" ? error(failure) : error);
+
+    expect(
+      notice(InertTemplateError.make({ message: "Turn on the templates" })),
+    ).toEqual({ title: title(), lines: ["Turn on the templates"] });
+
+    const unexplained = notice(new Error("EACCES"));
+    expect(unexplained.title).toBe(title());
+    for (const { run } of unexplained.actions ?? []) run();
+    expect(open.mock.calls).toEqual([[communityUrl()]]);
+    vi.unstubAllGlobals();
   },
 );
 

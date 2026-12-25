@@ -1,6 +1,5 @@
 import type {
   DocumentSource,
-  LegacyText,
   LiveExtensions,
   MountOptions,
   PdfEngine,
@@ -15,9 +14,10 @@ import type { FixturePdf } from "#test/fixtures.ts";
 import type { TestHost } from "#test/host.ts";
 
 import { createPdfEngine, mountExtensible } from "#/core/index.ts";
-import { TEST_PLATFORM, testFetchData } from "#test/data.ts";
+import { TEST_PLATFORM } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { testHost } from "#test/host.ts";
+import { TEST_PDFJS_DATA } from "#test/pdfjs-data.ts";
 
 const readerCss = Object.values(
   import.meta.glob<string>("../src/generated/styles.css", {
@@ -48,7 +48,7 @@ export function testEngine(idPrefix = "t"): PdfEngine {
   return createPdfEngine({
     idPrefix,
     platform: TEST_PLATFORM,
-    fetchData: testFetchData,
+    data: TEST_PDFJS_DATA,
   });
 }
 
@@ -64,13 +64,6 @@ export async function forkItems(
   return content.items.flatMap((item) =>
     "str" in item && item.str !== undefined ? [item.str] : [],
   );
-}
-
-export function forkText(reader: () => PdfReader): LegacyText {
-  return {
-    items: (pageIndex) => forkItems(reader(), pageIndex),
-    [Symbol.dispose]: () => {},
-  };
 }
 
 export interface TestSource extends WholeDocumentSource {

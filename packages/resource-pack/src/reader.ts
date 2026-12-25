@@ -28,7 +28,12 @@ export function bytesRange(pack: Uint8Array): ReadRange {
   return async (offset, length) => pack.subarray(offset, offset + length);
 }
 
-const refused = (failure: PackFailure): PackRead => ({ ok: false, failure });
+const refused = (
+  failure: PackFailure,
+): { readonly ok: false; readonly failure: PackFailure } => ({
+  ok: false,
+  failure,
+});
 
 const detailOf = (error: unknown): string =>
   error instanceof Error ? error.message || error.name : String(error);
@@ -96,10 +101,21 @@ function unaccepted(
   };
 }
 
-export async function readPackEntry(
+export type PackReads =
+  | {
+      readonly ok: true;
+      readonly entries: ReadonlyMap<
+        string,
+        { readonly bytes: Uint8Array<ArrayBuffer>; readonly sha256: string }
+      >;
+    }
+  | { readonly ok: false; readonly failure: PackFailure };
+
+/** Reads the index and then, in one more read, every accepted entry. */
+export async function readPackEntries(
   read: ReadRange,
-  accepted: AcceptedEntry,
-): Promise<PackRead> {
+  accepted: readonly AcceptedEntry[],
+): Promise<PackReads> {
   let head: Uint8Array;
   try {
     head = await read(0, PACK_INDEX_BYTES);
@@ -124,31 +140,57 @@ export async function readPackEntry(
       reader: PACK_COMPAT,
     });
   }
-  const { name } = accepted;
-  const entry = index.entries.find((candidate) => candidate.name === name);
-  if (!entry) return refused({ kind: "entry-missing", name });
-
-  let text: Uint8Array;
+  const found: PackIndexEntry[] = [];
+  for (const { name } of accepted) {
+    const entry = index.entries.find((candidate) => candidate.name === name);
+    if (!entry) return refused({ kind: "entry-missing", name });
+    found.push(entry);
+  }
+  const start = Math.min(...found.map(({ offset }) => offset));
+  const end = Math.max(...found.map(({ offset, length }) => offset + length));
+  let span: Uint8Array;
   try {
-    text = await read(entry.offset, entry.length);
+    span = await read(start, end - start);
   } catch (error) {
     return refused({ kind: "pack-unreadable", detail: detailOf(error) });
   }
-  let bytes: Uint8Array<ArrayBuffer>;
-  try {
-    bytes = await decodeEntry(text);
-  } catch (error) {
-    return refused(unaccepted(entry, accepted, detailOf(error)));
-  }
-  const actual = await sha256Hex(bytes);
-  if (actual !== accepted.sha256) {
-    return refused(
-      unaccepted(
-        entry,
-        accepted,
-        `The entry hashes to ${actual}, and ZotLit accepts ${accepted.sha256}`,
-      ),
+  const entries = new Map<
+    string,
+    { readonly bytes: Uint8Array<ArrayBuffer>; readonly sha256: string }
+  >();
+  for (const [at, entry] of found.entries()) {
+    const pin = accepted[at]!;
+    const text = span.subarray(
+      entry.offset - start,
+      entry.offset - start + entry.length,
     );
+    let bytes: Uint8Array<ArrayBuffer>;
+    try {
+      bytes = await decodeEntry(text);
+    } catch (error) {
+      return refused(unaccepted(entry, pin, detailOf(error)));
+    }
+    const actual = await sha256Hex(bytes);
+    if (actual !== pin.sha256) {
+      return refused(
+        unaccepted(
+          entry,
+          pin,
+          `The entry hashes to ${actual}, and ZotLit accepts ${pin.sha256}`,
+        ),
+      );
+    }
+    entries.set(pin.name, { bytes, sha256: actual });
   }
-  return { ok: true, bytes, sha256: actual };
+  return { ok: true, entries };
+}
+
+export async function readPackEntry(
+  read: ReadRange,
+  accepted: AcceptedEntry,
+): Promise<PackRead> {
+  const result = await readPackEntries(read, [accepted]);
+  if (!result.ok) return result;
+  const { bytes, sha256 } = result.entries.get(accepted.name)!;
+  return { ok: true, bytes, sha256 };
 }

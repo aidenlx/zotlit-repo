@@ -1101,6 +1101,7 @@ let platformIsWin: boolean | undefined;
 let platformIsMacOS: boolean | undefined;
 let platformIsDesktopApp: boolean | undefined;
 let platformIsMobile = false;
+let platformIsPhone = false;
 let platformIsIosApp = false;
 let platformIsAndroidApp = false;
 
@@ -1131,6 +1132,9 @@ export const Platform = {
   get isMobile(): boolean {
     return platformIsMobile;
   },
+  get isPhone(): boolean {
+    return platformIsPhone;
+  },
   get isIosApp(): boolean {
     return platformIsIosApp;
   },
@@ -1144,6 +1148,7 @@ export function setMockPlatform(overrides: {
   isMacOS?: boolean;
   isDesktopApp?: boolean;
   isMobile?: boolean;
+  isPhone?: boolean;
   isIosApp?: boolean;
   isAndroidApp?: boolean;
 }): void {
@@ -1152,6 +1157,7 @@ export function setMockPlatform(overrides: {
   if (overrides.isDesktopApp !== undefined)
     platformIsDesktopApp = overrides.isDesktopApp;
   if (overrides.isMobile !== undefined) platformIsMobile = overrides.isMobile;
+  if (overrides.isPhone !== undefined) platformIsPhone = overrides.isPhone;
   if (overrides.isIosApp !== undefined) platformIsIosApp = overrides.isIosApp;
   if (overrides.isAndroidApp !== undefined)
     platformIsAndroidApp = overrides.isAndroidApp;
@@ -1162,6 +1168,7 @@ export function resetMockPlatform(): void {
   platformIsMacOS = undefined;
   platformIsDesktopApp = undefined;
   platformIsMobile = false;
+  platformIsPhone = false;
   platformIsIosApp = false;
   platformIsAndroidApp = false;
 }

@@ -22,19 +22,15 @@ export function currentCallSite(
     };
   }
   if (diagnostic.callSite === undefined) return undefined;
-  const target =
-    diagnostic.code === "missing-partial"
-      ? diagnostic.params?.name
-      : diagnostic.engine?.template;
+  const named = diagnostic.params?.name;
+  const target = named ?? diagnostic.engine?.template;
   if (target === undefined) return undefined;
   const calls = templateCalls(
     caller.source,
     { from: 0, to: caller.source.length },
     caller.language,
   ).filter(({ name }) => name === String(target));
-  return diagnostic.code === "missing-partial" || calls.length === 1
-    ? calls[0]?.call
-    : undefined;
+  return named !== undefined || calls.length === 1 ? calls[0]?.call : undefined;
 }
 
 export function currentSliceSite(

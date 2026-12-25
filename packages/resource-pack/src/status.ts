@@ -5,7 +5,11 @@ export type PackBinaryRefusal =
   | { readonly kind: "pack-outdated" }
   | { readonly kind: "plugin-outdated" }
   | { readonly kind: "pack-damaged" }
-  | { readonly kind: "failed"; readonly detail: string };
+  | {
+      readonly kind: "failed";
+      readonly detail: string;
+      readonly restartable?: true;
+    };
 
 export type PackBinaryStatus =
   | PackBinaryRefusal

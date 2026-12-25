@@ -21,6 +21,7 @@ import { useWorkbenchHost } from "./host.tsx";
 import { templateWorkbenchButton } from "./look.ts";
 import type { WorkbenchDiagnosis } from "./problems.ts";
 import {
+  diagnosisCausedBySetting,
   diagnosisEngineSources,
   diagnosisExplanation,
   diagnosisForOccurrence,
@@ -544,12 +545,14 @@ export function ProblemsFooter({
             <p data-part="problems-text" className={problemsFooterProblemsText}>
               {explanation.condition}
             </p>
-            <p
-              data-part="problems-recovery"
-              className="zt:max-w-[75ch] zt:text-pretty zt:leading-normal zt:text-foreground"
-            >
-              {explanation.suggestion}
-            </p>
+            {explanation.suggestion !== undefined && (
+              <p
+                data-part="problems-recovery"
+                className="zt:max-w-[75ch] zt:text-pretty zt:leading-normal zt:text-foreground"
+              >
+                {explanation.suggestion}
+              </p>
+            )}
             {engineSources.map((sentence) => (
               <p
                 key={sentence}
@@ -559,14 +562,15 @@ export function ProblemsFooter({
                 {sentence}
               </p>
             ))}
-            {!diagnosisLocated(selected) && (
-              <p
-                data-part="problems-location"
-                className={problemsFooterProblemsLocation}
-              >
-                {m.workbench_problems_location_unknown()}
-              </p>
-            )}
+            {!diagnosisLocated(selected) &&
+              !diagnosisCausedBySetting(selected) && (
+                <p
+                  data-part="problems-location"
+                  className={problemsFooterProblemsLocation}
+                >
+                  {m.workbench_problems_location_unknown()}
+                </p>
+              )}
             {reporting(reportText, explanation.evidence ?? null)}
           </div>
           <div

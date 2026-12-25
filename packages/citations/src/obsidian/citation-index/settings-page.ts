@@ -1,10 +1,12 @@
 import type { HoverAction } from "#core/citation-index/settings.ts";
 import type {
+  SettingDefinitionGroup,
   SettingDefinitionItem,
   SettingDefinitionPage,
   SettingGroupItem,
 } from "obsidian";
 
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {} from "@zotlit/plugin-services/core/item-lookup/settings.ts";
 import type {
@@ -148,24 +150,7 @@ export function citationsPageItems(
         },
       ],
     },
-    {
-      type: "group",
-      id: "settings_citation_hover",
-      heading: m.settings_citation_hover_heading(),
-      items: [
-        {
-          id: "settings_citation_hover_action",
-          name: m.settings_citation_hover_action_name(),
-          desc: m.settings_citation_hover_action_desc(),
-          control: {
-            type: "dropdown",
-            key: "citation.hover-action",
-            options: hoverActionOptions(),
-          },
-        },
-        requireModPage(ctx),
-      ],
-    },
+    ...(Platform.isPhone ? [] : [hoverGroup(ctx)]),
     {
       type: "group",
       id: "settings_citation_references",
@@ -189,6 +174,29 @@ export function citationsPageItems(
     ...ctx.slot(citationsPageSlots.citationText),
     ...ctx.slot(citationsPageSlots.nativePandoc),
   ];
+}
+
+function hoverGroup(
+  ctx: SettingTabContext,
+): SettingDefinitionGroup<SettingsKey> {
+  return {
+    type: "group",
+    id: "settings_citation_hover",
+    heading: m.settings_citation_hover_heading(),
+    items: [
+      {
+        id: "settings_citation_hover_action",
+        name: m.settings_citation_hover_action_name(),
+        desc: m.settings_citation_hover_action_desc(),
+        control: {
+          type: "dropdown",
+          key: "citation.hover-action",
+          options: hoverActionOptions(),
+        },
+      },
+      requireModPage(ctx),
+    ],
+  };
 }
 
 function graphCitationsDescription(ctx: SettingTabContext): string {

@@ -1,5 +1,5 @@
 import type { AnnotationColorName } from "@zotlit/db";
-import { UNIT_TERMS } from "@zotlit/db/search/limits";
+import { SHORT_WORD, UNIT_TERMS } from "@zotlit/db/search/limits";
 import { SEARCH_KEYS } from "@zotlit/shared/search-string";
 import type { SearchKey } from "@zotlit/shared/search-string";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
@@ -142,7 +142,7 @@ export const SEARCH_SCHEMA = {
         snippet: `string of ${SNIPPET_TEXT}`,
         ranges: "list of [start, end] UTF-16 offsets in the snippet",
       },
-      description: `The match in the item record, then the first ${OTHER_MATCHES_SHOWN} other matches of the row: the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. Annotations of a paper with the same type, text, comment and position give one match in this list; it needs a word in the search and works only in fields.`,
+      description: `The match in the item record, then the first ${OTHER_MATCHES_SHOWN} other matches of the row: the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. The matches by letters inside a longer word come after the others. For one word of at most ${SHORT_WORD} letters, the matches with the whole word come first. Annotations of a paper with the same type, text, comment and position give one match in this list; it needs a word in the search and works only in fields.`,
     },
     {
       path: "matchCount",

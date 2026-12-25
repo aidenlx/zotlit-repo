@@ -1,8 +1,9 @@
-export { obsidianFetchData } from "#/obsidian/fetch-data.ts";
 export type {
   ObsidianExtension,
   ObsidianHostContext,
 } from "#/obsidian/layer.ts";
+export { readPdfjsPack } from "#/obsidian/pdfjs-pack.ts";
+export type { PdfjsPackRead } from "#/obsidian/pdfjs-pack.ts";
 export { registerPdfReader } from "#/obsidian/register.ts";
 export type {
   OpenOptions,

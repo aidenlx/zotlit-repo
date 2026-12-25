@@ -1,6 +1,7 @@
 import { createPdfEngine } from "#/core/index.ts";
-import { TEST_PLATFORM, testFetchData } from "#test/data.ts";
+import { TEST_PLATFORM } from "#test/data.ts";
 import { layoutPdf } from "#test/layout-pdf.ts";
+import { TEST_PDFJS_DATA } from "#test/pdfjs-data.ts";
 
 export interface RoundTrips {
   readonly headAndTailTogether: boolean;
@@ -28,8 +29,8 @@ export async function run(): Promise<RoundTrips> {
   let together = false;
   using engine = createPdfEngine({
     idPrefix: "r",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
-    fetchData: testFetchData,
   });
   await using document = await engine.load({
     kind: "ranged",

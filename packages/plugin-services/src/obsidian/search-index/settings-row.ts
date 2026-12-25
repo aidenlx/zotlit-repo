@@ -27,7 +27,7 @@ export function searchIndexLine(state: SearchState): SearchIndexLine {
     return { text: m.settings_search_index_waits_for_download(), action: null };
   if (state._tag === "Incomplete")
     return {
-      text: m.settings_resource_pack_status_failed({ detail: state.problem }),
+      text: m.settings_resource_pack_status_restart({ detail: state.problem }),
       action: null,
     };
   const guidance = searchGuidance(state);

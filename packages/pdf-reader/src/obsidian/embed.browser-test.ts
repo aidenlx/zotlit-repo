@@ -67,6 +67,7 @@ function staticEmbed(
       vaultSource(app, vaultFile, async () => false),
     engine: {
       [Symbol.dispose]: () => {},
+      watchData: (onChange: () => void) => engine.watchData(onChange),
       load: async (...args: Parameters<PdfEngine["load"]>) => {
         const document = await engine.load(...args);
         queueMicrotask(loaded);

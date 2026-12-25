@@ -1515,6 +1515,21 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             el.doc.querySelector<HTMLElement>("[data-part=details]");
           await input.click(action);
           await until("the Fields popover", () => search() !== null);
+          const arrow = () =>
+            row("authors")!.querySelector<HTMLElement>("[data-part=chevron]")!;
+          const arrowStates = [arrow().getAttribute("aria-expanded")];
+          for (const [open, what] of [
+            [true, "the fields of the authors"],
+            [false, "the authors closed again"],
+          ] as const) {
+            arrow().focus();
+            await input.key("Return");
+            await until(
+              what,
+              () => (row("authors[].family") !== null) === open,
+            );
+            arrowStates.push(arrow().getAttribute("aria-expanded"));
+          }
           const title = row("title")!;
           const where = title.getBoundingClientRect();
           const hovered = new Promise((resolve) =>
@@ -1618,6 +1633,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               editor.state.doc.toString().endsWith("{{ zt.title }}"),
           );
           return JSON.stringify({
+            arrowStates,
             hover,
             opened,
             copied,
@@ -1630,6 +1646,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
 
     const expected = (wide: boolean) => ({
+      arrowStates: ["false", "true", "false"],
       hover: { details: false },
       opened: {
         state: wide ? "popover" : "bar",

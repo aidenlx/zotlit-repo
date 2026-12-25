@@ -138,10 +138,7 @@ export function importRunSummary(
 ) => string {
   return (result, state) => {
     const { created, updated, skipped, failed } = result;
-    if (state.aborted) {
-      return m.batch_import_aborted({ created, updated, skipped, failed });
-    }
-    if (state.cancelled) {
+    if (state.aborted || state.cancelled) {
       return m.batch_import_summary_cancelled({
         created,
         updated,

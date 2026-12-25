@@ -8,6 +8,7 @@ export const INCLUDE_MESSAGE_PREFIXES = [
   "notice_startup_",
   "notice_below_floor_",
   "notice_installer_update_",
+  "notice_version_mismatch_",
   "notice_language_pack_",
   "settings_language_pack_",
   "settings_log_",
@@ -15,6 +16,7 @@ export const INCLUDE_MESSAGE_PREFIXES = [
 
 export const INCLUDE_MESSAGES = [
   "modal_cancel",
+  "notice_get_help",
   "settings_failed_save",
   "settings_failed_language_pack_reset",
   "settings_page_advanced",

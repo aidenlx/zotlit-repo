@@ -229,6 +229,37 @@ it.effect(
 );
 
 it.effect(
+  "shows the database message, not the message of the note, when the scan fails while the Zotero database is unavailable",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          makeReferencesHost({
+            zoteroState: {
+              state: "degraded",
+              error: null,
+              moved: false,
+              dbFileMissing: false,
+              activeReadMode: null,
+            },
+          }),
+        ),
+        (host) => Effect.promise(() => host.close()),
+      );
+      host.follow("draft.md");
+      const session = yield* open(host);
+      yield* until(host.changed, () => expect(host.scans).toHaveLength(1));
+      host.scans[0]!.reject(new Error("The disk is not readable"));
+      yield* scanFailed(host, session);
+      expect(session.state().content).toBe("db-unavailable");
+      expect(session.state().copy).toEqual({
+        kind: "blocked",
+        reason: "scan-failed",
+      });
+    }),
+);
+
+it.effect(
   "reads the active note from the workspace while Obsidian defers its file-open event",
   () =>
     Effect.gen(function* () {

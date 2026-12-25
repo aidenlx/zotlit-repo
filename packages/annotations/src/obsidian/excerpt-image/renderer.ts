@@ -39,7 +39,6 @@ export type ExcerptDocument = Pick<HeadlessDocument, "page"> & AsyncDisposable;
 
 export interface ExcerptEngine {
   readonly id: string;
-  readonly borrows: boolean;
   load(
     source: WholeDocumentSource,
     options?: Pick<LoadOptions, "signal">,
@@ -454,13 +453,11 @@ export class ExcerptRenderer {
       )
     )
       return yield* ExcerptImageError.make({ message: "Unsupported excerpt" });
-    const borrowed = engine.borrows
-      ? yield* borrowedExcerptPage({
-          readers: this.#host.readers,
-          path: request.pdfPath,
-          pageIndex: position.pageIndex,
-        })
-      : null;
+    const borrowed = yield* borrowedExcerptPage({
+      readers: this.#host.readers,
+      path: request.pdfPath,
+      pageIndex: position.pageIndex,
+    });
     if (borrowed) {
       const image = yield* this.#crop(request, borrowed.page).pipe(
         Effect.catch((error) =>

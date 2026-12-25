@@ -275,9 +275,7 @@ function LockMark({ lock }: { lock: AnnotationLock }) {
         themeHook.annotLock,
         "zt:flex zt:shrink-0 zt:items-center zt:text-muted-foreground",
       )}
-      {...tooltipAttrs(
-        m.annot_view_lock_label({ reason: lockReasonText(lock.reason) }),
-      )}
+      {...tooltipAttrs(lockReasonText(lock.reason))}
     >
       <Icon name="lock" size="xs" />
     </span>
