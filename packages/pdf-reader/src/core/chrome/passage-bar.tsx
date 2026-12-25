@@ -28,7 +28,15 @@ function NoticeText(props: { readonly notice: PassageNotice }): JSX.Element {
     case "searching":
       return <>{host.t("pdf_reader_passage_searching")}</>;
     case "cancelled":
-      return <>{host.t("pdf_reader_passage_cancelled")}</>;
+      return (
+        <>
+          {host.t(
+            notice.pastEnd
+              ? "pdf_reader_passage_cancelled_past_end"
+              : "pdf_reader_passage_cancelled",
+          )}
+        </>
+      );
     case "moved":
       return (
         <>

@@ -4,6 +4,7 @@ import { expect, it, onTestFailed } from "vitest";
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { PassageReport } from "./passage.browser-test.ts";
+import { cancelledNotice } from "./passage.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -60,13 +61,13 @@ it.skipIf(!testElectron)(
         ...nothing,
         firstMarkInView: false,
         pageIndex: 1,
-        said: `The linked passage was not found, so the page from the link is shown. Look for it on this page, or search the PDF for a few of its words. ${replaced}`,
+        said: `The linked passage was not found. Look for it on this page, or search for a few of its words. ${replaced}`,
       },
       pastEnd: {
         ...nothing,
         firstMarkInView: false,
         pageIndex: 8,
-        said: `The link is to page 40, but this PDF has fewer pages (9), and the linked passage was not found in it. ${replaced}`,
+        said: `The link is to page 40, but this PDF only has 9 pages, so the last page is shown. The linked passage was not found. ${replaced}`,
       },
     });
     expect(report.zoomed).toMatchObject(exact);
@@ -89,7 +90,7 @@ it.skipIf(!testElectron)(
     expect(report.cancelled).toMatchObject({
       ...nothing,
       pageIndex: 1,
-      said: "Search canceled. The page from the link is shown.",
+      said: "Search cancelled. The page from the link is shown.",
     });
     expect(report.lowOnPage).toMatchObject({
       passage: ["5: move slowly"],
@@ -108,4 +109,16 @@ it.skipIf(!testElectron)(
     expect(report.errors).toEqual([]);
   },
   90_000,
+);
+
+it.each([
+  { link: "on the last page", pageIndex: 8, pastEnd: false },
+  { link: "after the last page", pageIndex: 9, pastEnd: true },
+])(
+  "a cancelled search says whether the page of a link $link is past the end",
+  ({ pageIndex, pastEnd }) => {
+    const hint = { kind: "pdf" as const, pageIndex };
+    const anchor = { exact: "", prefix: "", suffix: "", hint };
+    expect(cancelledNotice(anchor, 9)).toEqual({ kind: "cancelled", pastEnd });
+  },
 );

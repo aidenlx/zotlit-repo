@@ -54,6 +54,7 @@ import {
 import { parseSubpath } from "#/core/subpath/parse.ts";
 import {
   besidePassage,
+  cancelledNotice,
   foundPassage,
   passageMarks,
 } from "#/core/subpath/passage.ts";
@@ -252,10 +253,12 @@ export class Navigation {
   }
 
   cancelPassageSearch(): boolean {
-    if (this.#landing?.found !== null) return false;
+    const landing = this.#landing;
+    if (landing?.found !== null) return false;
     this.leavePassage();
     const { atoms } = this.#options;
-    atoms.write(atoms.passageAtom, { kind: "cancelled" });
+    const { numPages } = landing.held.headless.proxy;
+    atoms.write(atoms.passageAtom, cancelledNotice(landing.anchor, numPages));
     return true;
   }
 
