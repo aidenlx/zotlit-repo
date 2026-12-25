@@ -2351,6 +2351,9 @@ importers:
       '@zotlit/templates':
         specifier: workspace:*
         version: link:../templates
+      '@zotlit/zotero-types':
+        specifier: workspace:*
+        version: link:../zotero-types
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1

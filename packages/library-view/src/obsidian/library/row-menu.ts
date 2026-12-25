@@ -9,6 +9,7 @@ import {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { noteCellState } from "@zotlit/query-views/obsidian/query-view/table-layout.tsx";
 import type { LiteratureNotes } from "@zotlit/query-views/obsidian/query-view/table-notes.ts";
+import type { PaperMenuItem } from "@zotlit/query-views/obsidian/search-view/paper-menu.ts";
 
 import type { ItemActions } from "./item-actions.ts";
 
@@ -28,18 +29,29 @@ export interface RowMenuDeps {
   workspace: Pick<Workspace, "trigger">;
 }
 
-export interface MenuItem {
-  readonly indexedKey: string;
-  readonly pdf: boolean;
-}
-
 export function rowMenu(
   deps: RowMenuDeps,
-  { indexedKey, pdf }: MenuItem,
+  { indexedKey, pdf, hit }: PaperMenuItem,
 ): Menu {
   const { actions } = deps;
   const menu = new Menu();
-  if (pdf) {
+  const openPlace = hit?.open;
+  if (openPlace) {
+    menu.addItem((item) =>
+      item
+        .setSection(SECTION.open)
+        .setTitle(m.search_view_menu_open_place())
+        .setIcon("file-text")
+        .onClick(() => openPlace(false)),
+    );
+    menu.addItem((item) =>
+      item
+        .setSection(SECTION.open)
+        .setTitle(m.search_view_menu_open_place_right())
+        .setIcon("separator-vertical")
+        .onClick(() => openPlace("split")),
+    );
+  } else if (pdf) {
     menu.addItem((item) =>
       item
         .setSection(SECTION.open)
@@ -75,6 +87,15 @@ export function rowMenu(
       .setIcon("quote")
       .onClick(() => actions.insertCitation(indexedKey)),
   );
+  const link = hit?.link;
+  if (link)
+    menu.addItem((item) =>
+      item
+        .setSection(SECTION.clipboard)
+        .setTitle(m.search_view_menu_copy_link())
+        .setIcon("link")
+        .onClick(() => actions.copyLink(link)),
+    );
   menu.addItem((item) =>
     item
       .setSection(SECTION.clipboard)
