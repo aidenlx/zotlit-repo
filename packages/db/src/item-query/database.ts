@@ -156,6 +156,8 @@ export const ITEM_QUERY_READERS = [
   "max-creator-id",
   "creator-names",
   "creator-use",
+  "visible-papers",
+  "paper-creators",
   "hydrate-chunk",
   "activity-signals",
   "top-papers-by-activity",

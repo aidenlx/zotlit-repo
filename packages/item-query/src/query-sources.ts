@@ -1,7 +1,8 @@
-import { Effect } from "effect";
+import { Array as Arr, Effect } from "effect";
 
 import {
   readCollectionPaths,
+  readCreators,
   readFieldVocabulary,
   readNamedCreators,
   readNamedPapers,
@@ -99,6 +100,38 @@ export const openQuerySources = Effect.sync(() => {
           ),
       );
   });
+  const isAuthorOf = Effect.fnUntraced(function* (
+    itemIDs: readonly number[],
+    value: string,
+  ) {
+    const { scanPageSize } = yield* ItemQueryTuning;
+    for (const chunk of Arr.chunksOf(itemIDs, scanPageSize)) {
+      const creators = yield* readCreators(chunk);
+      if (creators.some((creator) => isNamed(fullName(creator), value)))
+        return true;
+    }
+    return false;
+  });
+  /** Whether a paper of the Libraries has an author that each value names. A value for which the index of papers gives no answer is not in the result. */
+  const authorsInIndex = Effect.fnUntraced(function* (
+    libraries: readonly TargetLibrary[],
+    values: ReadonlySet<string>,
+  ) {
+    const answers = new Map<string, boolean>();
+    const port = yield* ItemQuerySearch;
+    if (!port) return answers;
+    for (const value of values) {
+      const papers = yield* Effect.forEach(
+        libraries,
+        ({ libraryID }) => port.namedPapers({ libraryID, names: [value] }),
+        { concurrency: 1 },
+      );
+      if (!papers.every((own) => own !== null)) continue;
+      const isAuthor = yield* isAuthorOf(papers.flat(), value);
+      answers.set(value, isAuthor);
+    }
+    return answers;
+  });
   const searchVocabulary = (
     libraries: readonly TargetLibrary[],
   ): SearchVocabulary => ({
@@ -122,7 +155,10 @@ export const openQuerySources = Effect.sync(() => {
     creators: (typed) =>
       Effect.gen(function* () {
         const { scanPageSize } = yield* ItemQueryTuning;
-        const values = [...typed];
+        const inIndex = yield* authorsInIndex(libraries, typed);
+        const known = [...typed].filter((value) => inIndex.get(value));
+        const values = [...typed].filter((value) => !inIndex.has(value));
+        if (values.length === 0) return new Set(known);
         const used = yield* readNamedCreators(
           libraries,
           values.map((value) => ({
@@ -131,7 +167,7 @@ export const openQuerySources = Effect.sync(() => {
           })),
           scanPageSize,
         );
-        return new Set(values.filter((_, index) => used[index]));
+        return new Set([...known, ...values.filter((_, index) => used[index])]);
       }),
     papers: (folded) =>
       Effect.gen(function* () {
