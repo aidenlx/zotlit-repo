@@ -3940,6 +3940,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       }[];
       removed: string[];
       delayedReads: number;
+      sends: { frame: number; fades: string[]; loading: string | null }[];
     }
     interface Target {
       view: { kind: "library" } | { kind: "query"; path: string };
@@ -4027,6 +4028,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const post = Worker.prototype.postMessage;
           const pending = new Map<ReturnType<typeof setTimeout>, () => void>();
           let delayedReads = 0;
+          const sends: Expansion["sends"] = [];
           if (delay > 0)
             Worker.prototype.postMessage = new Proxy(post, {
               apply: (
@@ -4055,9 +4057,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                       .querySelector("[data-query-loading]")
                       ?.getAnimations()
                       .map((animation) => animation.finished) ?? [],
-                  ).then(() => {
+                  ).then((fades) => {
                     if (!pending.delete(timer)) return;
                     delayedReads++;
+                    const text = el.querySelector<HTMLElement>(
+                      "[data-query-loading]",
+                    );
+                    sends.push({
+                      frame: frames.length,
+                      fades: fades.map(({ status }) => status),
+                      loading: text ? getComputedStyle(text).opacity : null,
+                    });
                     send();
                   });
                 }, delay);
@@ -4106,7 +4116,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             observer.disconnect();
           }
           press(button, "collapse");
-          return { expanded, frames, removed, delayedReads };
+          return { expanded, frames, removed, delayedReads, sends };
         },
         {
           viewInput: view,
@@ -4154,8 +4164,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       const loading = late.frames.flatMap(({ loading }) =>
         loading === null ? [] : [loading],
       );
+      const fade = late.frames
+        .map(({ loading }, frame) => [frame, loading])
+        .filter(([, loading]) => loading !== null)
+        .slice(-3);
       expect
-        .soft([loading[0], loading.at(-1)], `${what}, slow read`)
+        .soft(
+          [loading[0], loading.at(-1)],
+          `${what}, slow read: last loading samples [frame, opacity] ${JSON.stringify(fade)}, reads sent ${JSON.stringify(late.sends)}`,
+        )
         .toEqual(
           target.item === noteOnly.key ? [undefined, undefined] : ["0", "1"],
         );

@@ -19,31 +19,42 @@ const TABLE_PENDING_KIB = 128;
 const pendingKiB = (table: string, kib: number): string =>
   setting(table, "hashsize", kib * 1024);
 
-const unitPending = (kib: number): readonly string[] => [
+const mergeSettings = (segments: number): readonly string[] => [
+  setting("unitIndex", "automerge", segments),
+  setting("unitEnds", "automerge", segments),
+];
+
+const unitSettings = (kib: number, segments: number): readonly string[] => [
   pendingKiB("unitIndex", kib),
   pendingKiB("unitEnds", kib),
+  ...mergeSettings(segments),
 ];
 
-export const UNIT_PENDING_STATEMENTS = unitPending(TABLE_PENDING_KIB);
-// A step of the unit build writes more terms than a sync. Measured at 100,000
-// papers: with 512 KiB, a build takes 30 % more instructions. With 1.25 MiB, it takes
-// 2 % fewer on the SQLite Engine and 3 % fewer in Node, but the memory peak of the
-// SQLite Engine is 0.55 MiB higher.
-export const UNIT_BUILD_PENDING_STATEMENTS = unitPending(1024);
+// A step of the unit build writes more terms than a sync. By default, FTS5 merges 4
+// segments at a time, so it writes each term again many times. Measured for a build
+// of 100,000 papers:
+// - Pending terms: with 512 KiB, it takes 18 % more instructions on the SQLite
+//   Engine. With 1.25 MiB, it takes 2 % fewer there and 4 % fewer in Node, but the
+//   memory peak of the SQLite Engine is 0.55 MiB higher.
+// - Merge: with 8 segments, it takes 14 % more instructions on the SQLite Engine and
+//   8 % more in Node. With 32, it takes about the same, but the first sync of 5,000
+//   papers takes 5 s in place of 2 s on the SQLite Engine and 4 s in place of 2 s in
+//   Node.
+export const UNIT_BUILD_SETTINGS = unitSettings(1024, 16);
 
-// Most of the time of a unit build is the merge of FTS5 segments. The default
-// merges 4 segments at a time, so it writes each term again many times. A build
-// of 100,000 papers with 8 takes 14 % more instructions than with 16. With 32 it
-// takes about the same, but the first sync of 5,000 papers after it takes 1.5 s in
-// place of 0.8 s.
-// At `crisismerge` segments on one level, FTS5 merges all of them in one
-// statement. With the default of 16, one step of that build stopped the engine for
-// 1.0 s, and one sync of 128 changes after it for 0.3 s. With 32 or 100, FTS5 writes
-// the same pages and no crisis merge runs: the longest sync takes 0.1 s.
-const mergeSettings = (table: string): readonly string[] => [
-  setting(table, "automerge", 16),
-  setting(table, "crisismerge", 100),
-];
+// A build of 100,000 papers leaves 14 to 16 large segments, about 48,000 pages, on
+// one level of unitEnds. A sync that merges at 16 segments soon starts the merge of
+// that level: a sync of 5,000 papers after the build takes 11 to 12 s with 16, and
+// about 2 s with 32 or 64.
+export const UNIT_SYNC_SETTINGS = unitSettings(TABLE_PENDING_KIB, 32);
+
+// FTS5 merges in proportion to the pages that it writes, and it counts each deleted
+// row as a written page. A sync of 128 annotations writes about 32 pages of unitEnds,
+// but counts as 160 to 288. With `automerge` 0, FTS5 does not count the deleted rows.
+// This matters where a build ends in the middle of a large merge, which the next syncs
+// go on with. Measured there, for 80 syncs of 128 annotations: 1.2 s in place of 6.5 s
+// on the SQLite Engine (114,000 papers), 0.8 s in place of 1.6 s in Node (104,000).
+export const UNIT_MERGE_OFF_SETTINGS = mergeSettings(0);
 
 export const SEARCH_TABLE_DDL: readonly string[] = [
   `create virtual table itemIndex using fts5(
@@ -88,9 +99,15 @@ export const UNIT_DDL: readonly string[] = [
     text, comment, abstract, note, tokenize = 'zotlit', content = '', contentless_delete = 1,
     prefix = '${UNIT_PREFIX_LENGTHS.join(" ")}')`,
   endsTable("unitEnds", TEXT_INSIDE),
-  ...UNIT_PENDING_STATEMENTS,
-  ...mergeSettings("unitIndex"),
-  ...mergeSettings("unitEnds"),
+  ...UNIT_SYNC_SETTINGS,
+  // At `crisismerge` segments on one level, FTS5 merges all of them in one
+  // statement. Keep the value well above the `automerge` of a sync, so that FTS5
+  // merges in small parts first. Measured on the SQLite Engine after a build of
+  // 100,000 papers: with the default of 16, one sync of 128 annotations took 4 s in
+  // one run and 21 s in another. With 32, 3 of 400 syncs took 0.1 to 0.2 s. With 64
+  // or 100, no sync took more than 0.05 s.
+  setting("unitIndex", "crisismerge", 100),
+  setting("unitEnds", "crisismerge", 100),
   `create table unitIndexUnits (
     unitID integer primary key autoincrement,
     kind text not null,

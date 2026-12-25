@@ -392,7 +392,6 @@ function removalQuestion(left: UnsentLeft | null): ConfirmOptions {
     ...question,
     content: `${m.modal_online_remove_unsent({ count })} ${question.content}`,
     action: m.modal_online_remove_unsent_action(),
-    cancel: m.modal_online_remove_unsent_cancel(),
   };
 }
 
@@ -585,7 +584,7 @@ export function onlineLibraryDataItems(
       items: [
         {
           id: "settings_online_data_this",
-          name: m.settings_online_data_this_name(),
+          name: m.settings_online_remove_name(),
           desc: m.settings_online_remove_desc(),
           action: () => confirmRemoveData(ctx),
         },
