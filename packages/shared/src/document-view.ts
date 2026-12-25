@@ -1,6 +1,18 @@
 import type { Effect } from "effect";
 
-import type { PdfLocator } from "./anchor.ts";
+import type { DurableAnchor, PageQualityStatus, PdfLocator } from "./anchor.ts";
+
+export interface LogicalBlock {
+  readonly text: string;
+  /** Finds the start of the text. An empty `exact` means the whole page. */
+  readonly anchor: DurableAnchor<PdfLocator>;
+}
+
+export interface LogicalPage {
+  readonly quality: PageQualityStatus;
+  /** The paragraphs, without running heads and page numbers. */
+  readonly blocks: readonly LogicalBlock[];
+}
 
 export interface OutlineNode {
   readonly title: string;

@@ -1,9 +1,12 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { PageFacts } from "#pdf-record/index.ts";
 
+import type { LogicalPage } from "@zotlit/shared/document-view";
+
 import type { PageLabel } from "./page-label.ts";
 import type { PageLines } from "./page-text.ts";
-import { PAGE_RULES_VERSION, pageBodyWithBreaks } from "./page-text.ts";
+import { PAGE_RULES_VERSION } from "./page-text.ts";
+import { pageView } from "./page-view.ts";
 import { labelsOf } from "./sql/labelsOf.sql";
 import { linesIn } from "./sql/linesIn.sql";
 import { partsAt } from "./sql/partsAt.sql";
@@ -116,13 +119,13 @@ function pagesOfPart(
     }));
 }
 
-export const textsOfPart = (
+export const viewsOfPart = (
   db: ZoteroDatabase,
   text: StoredText,
   range: PageRange,
-): string[] =>
-  pagesOfPart(db, text, range).map(({ page, lines }) =>
-    pageBodyWithBreaks(page, lines),
+): LogicalPage[] =>
+  pagesOfPart(db, text, range).map((page, at) =>
+    pageView(page, { pageIndex: range.first + at, md5: text.md5 }),
   );
 
 /** Gives fewer than `pageCount` when another window deletes the text. */

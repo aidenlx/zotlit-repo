@@ -408,7 +408,7 @@ export function pageBodyWithBreaks(
 }
 
 const WORD_REST = regex.as(`^[^\\s${UNSPACED}]*`, "u");
-const WORD = regex.as(`[${UNSPACED}]|[^\\s${UNSPACED}]+`, "gu");
+export const WORD = regex.as(`[${UNSPACED}]|[^\\s${UNSPACED}]+`, "gu");
 const HAS_TOKEN = /[\p{L}\p{N}]/u;
 
 const wordsOf = (text: string) =>

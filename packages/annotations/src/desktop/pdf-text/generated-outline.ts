@@ -12,7 +12,7 @@ import type {
 import type { OutlineNode } from "@zotlit/shared/document-view";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { PdfOutliner } from "./outliner.ts";
+import { generatedOutline, PdfOutliner } from "./outliner.ts";
 
 import { ATTACHMENT_SOURCE_OWNER } from "#obsidian/pdf-reader/attachment-source.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
@@ -66,27 +66,17 @@ export const layerGeneratedOutlines = Layer.effectDiscard(
       Scope.fork(scope),
     );
 
-    const outlineOf = Effect.fnUntraced(
-      function* (attachmentKey: string) {
-        const pdf = yield* reads.UnoutlinedPdf({ attachmentKey });
-        if (pdf === null) return [];
-        const outline = yield* outliner.generate(
-          `${pdf.md5}-${pdf.textID}`,
-          reads.PdfRecordParts({ textID: pdf.textID }),
-        );
-        return outline === null ? [] : treeOf(outline);
-      },
-      (effect, attachmentKey) =>
-        effect.pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("The outline of a PDF could not be made").pipe(
-              Effect.annotateLogs({ problem: error.message, error }),
-              Effect.as([]),
-            ),
+    const outlineOf = (attachmentKey: string) =>
+      generatedOutline({ outliner, reads }, attachmentKey).pipe(
+        Effect.map((outline) => treeOf(outline)),
+        Effect.catch((error) =>
+          Effect.logWarning("The outline of a PDF could not be made").pipe(
+            Effect.annotateLogs({ problem: error.message, error }),
+            Effect.as([]),
           ),
-          Effect.annotateLogs({ attachmentKey }),
         ),
-    );
+        Effect.annotateLogs({ attachmentKey }),
+      );
 
     const offerTo = (
       reader: PdfReader,

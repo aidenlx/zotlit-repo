@@ -29,6 +29,7 @@ import type {
 import type { AnnotationPositionRaw } from "@zotlit/db";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+import type { LogicalPage } from "@zotlit/shared/document-view";
 import { Count, Md5, WEB_API_ORIGIN } from "@zotlit/zotero-api";
 import type { ItemFields } from "@zotlit/zotero-types";
 
@@ -736,6 +737,18 @@ export const PdfAnchorSchema: Schema.Codec<DurableAnchor<PdfLocator>> =
     }),
   });
 
+const LogicalPageSchema: Schema.Codec<LogicalPage> = Schema.Struct({
+  quality: Schema.Literals([
+    "read",
+    "scanned-no-text",
+    "broken-cmap",
+    "failed",
+  ]),
+  blocks: Schema.Array(
+    Schema.Struct({ text: Schema.String, anchor: PdfAnchorSchema }),
+  ),
+});
+
 const placeInPdf = {
   attachmentKey: Schema.String,
   pageIndex: Schema.Int,
@@ -1014,10 +1027,10 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.Array(Transferable.Uint8Array),
     error: DbUnavailable,
   }),
-  /** The lines and paragraphs of each page, without running heads and page numbers. Empty for a PDF that the store does not have. */
-  Rpc.make("PdfPageTexts", {
+  /** Empty for a PDF that the store does not have. */
+  Rpc.make("PdfPages", {
     payload: PdfPagesRequestSchema,
-    success: Schema.Array(Schema.String),
+    success: Schema.Array(LogicalPageSchema),
     error: DbUnavailable,
   }),
   /** How many papers of the scope have a PDF whose text cites each paper. */

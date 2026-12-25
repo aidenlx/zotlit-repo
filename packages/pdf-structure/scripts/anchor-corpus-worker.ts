@@ -34,7 +34,12 @@ import type {
   Sample,
   Truth,
 } from "./anchor-corpus-truth.ts";
-import { corpusPdf, livePages, md5Of } from "./anchor-corpus-truth.ts";
+import {
+  corpusPdf,
+  livePages,
+  md5Of,
+  paragraphStarts,
+} from "./anchor-corpus-truth.ts";
 import { readPdf } from "./reader-pdfjs.ts";
 
 import { PdfAnchorResolver } from "#anchor/resolve.ts";
@@ -419,6 +424,12 @@ async function run(job: CorpusJob): Promise<CorpusResult> {
       name: "A0 furniture itself",
       file: same,
       samples: furnitureTexts(pdf),
+      expected: ["exact"],
+    },
+    {
+      name: "Paragraph of a read answer",
+      file: same,
+      samples: paragraphStarts(pdf),
       expected: ["exact"],
     },
     { name: "Over a page end", file: same, samples: ends, expected: ["exact"] },
