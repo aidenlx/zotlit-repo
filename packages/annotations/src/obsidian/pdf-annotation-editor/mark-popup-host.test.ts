@@ -220,6 +220,28 @@ it("scrolls the pages once for an open field, to the marked text above the keybo
   expect(h.pages.scrollTop).toBe(7);
 });
 
+it("brings the open comment field into view at each step of the keyboard, which leaves the popup less room", async () => {
+  using h = host();
+  const pagesBox = vi.spyOn(h.pages, "getBoundingClientRect");
+  update(h.surface, selectMark("WORD2222"));
+  update(h.surface, setCommenting(true));
+  const field = h.popup()!.hoverEl.createEl("input");
+  field.focus();
+  const intoView = vi.spyOn(field, "scrollIntoView");
+
+  for (const keyboard of [48, 263]) {
+    intoView.mockClear();
+    pagesBox.mockReturnValue(
+      new DOMRect(0, 100, 400, window.innerHeight - keyboard - 100),
+    );
+    document.documentElement.style.setProperty(
+      KEYBOARD_HEIGHT,
+      `${keyboard}px`,
+    );
+    await vi.waitFor(() => expect(intoView).toHaveBeenCalled());
+  }
+});
+
 it("closes the popup of a new highlight with no comment when the keyboard covers its text", () => {
   using h = host();
   update(

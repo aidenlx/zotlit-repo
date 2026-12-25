@@ -802,7 +802,6 @@ const applyManagedUpdate = Effect.fnUntraced(function* (
   const result: UpdateResult = {
     bodyUpdated: replaced,
     duplicateRegionCount: duplicateCount,
-    ...(noManagedBlock && { noManagedBlock: true }),
   };
   return result;
 });

@@ -13,7 +13,6 @@ import {
   answered,
   fixtureSource,
   forkItems,
-  forkText,
   installStyles,
   mountFixture,
   observeFor,
@@ -41,7 +40,6 @@ export interface SubpathReport {
     readonly plain: number;
   };
   readonly selection: { readonly marked: string; readonly expected: string };
-  readonly noSource: { readonly landing: Landing; readonly marked: string };
   readonly annotation: {
     readonly boxes: number;
     readonly textMarks: number;
@@ -152,7 +150,6 @@ async function navigation(engine: PdfEngine) {
   const announced: string[] = [];
   let params: Readonly<Record<string, string>> | null = null;
   const host = testHost();
-  host.legacyText = () => forkText(() => reader);
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/navigation.pdf"),
     host,
@@ -246,19 +243,6 @@ async function navigation(engine: PdfEngine) {
     annotation,
     announced,
     params,
-  };
-}
-
-async function noSource(engine: PdfEngine): Promise<SubpathReport["noSource"]> {
-  using mounted = mountFixture(engine, {
-    source: fixtureSource("pdf-reader/navigation.pdf"),
-  });
-  const { reader } = mounted;
-  await within("ready", reader.whenReady());
-  await within("settled", reader.settled());
-  return {
-    landing: await land(reader, "#page=2&selection=2,5,4,10"),
-    marked: marked(reader, 1),
   };
 }
 
@@ -479,7 +463,6 @@ export async function run(): Promise<SubpathReport> {
   return {
     parsed: Object.fromEntries(PARSED.map((raw) => [raw, parsed(raw)])),
     ...(await navigation(engine)),
-    noSource: await noSource(engine),
     queued: await queued(engine),
     ordered: {
       mountDest: await ordered(engine, {

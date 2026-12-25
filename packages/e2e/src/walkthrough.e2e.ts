@@ -92,7 +92,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     ).toBe(false);
   });
 
-  it("shows Cited by counts only while following a literature note", async () => {
+  it("shows the counts of Notes that cite this only while following a literature note", async () => {
     const m = await import("@zotlit/plugin-messages/messages.ts");
     const result = await obRun(
       vaultId,
@@ -1550,19 +1550,106 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         "Liquid actions after permission is removed",
         async () => {
           const shown = await labels();
-          return shown.includes("Copy output") && !shown.includes("Eta")
-            ? shown
-            : null;
+          return shown.length > 0 && !shown.includes("Eta") ? shown : null;
         },
         5000,
       );
       return { disabled, enabled, revoked };
     });
-    expect(result.disabled).toContain("Copy output");
     expect(result.disabled).not.toContain("Eta");
     expect(result.enabled).toEqual(expect.arrayContaining(["Liquid", "Eta"]));
-    expect(result.revoked).toContain("Copy output");
-    expect(result.revoked).not.toContain("Eta");
+    expect(result.revoked).toEqual(result.disabled);
+  });
+
+  it("names the JavaScript setting for an Eta partial, and previews the partial once the setting is on", async () => {
+    const result = await obRun(
+      vaultId,
+      async ({ app: host, zotlit, page }) => {
+        const app = host as WalkthroughApp;
+        const { services } = zotlit;
+        const template = (await services.runtime.context()).mapUnsafe.get(
+          "zotlit/template/Template",
+        ) as import("@zotlit/plugin-kernel/effect.ts").Context.Service.Shape<
+          typeof import("@zotlit/notes/obsidian/template/service.ts").Template
+        >;
+        const setPermission = (enabled: boolean) =>
+          services.bridge.runPromise(
+            template.setJavascriptTemplatesEnabled(enabled),
+          );
+        await using cleanup = new AsyncDisposableStack();
+        const previous = services.bridge.runSync(
+          template.javascriptTemplatesEnabled,
+        );
+        cleanup.defer(() => setPermission(previous));
+        await setPermission(false);
+        const create = async (path: string, source: string) =>
+          cleanup.adopt(await app.vault.create(path, source), (file) =>
+            app.vault.delete(file),
+          );
+        const partialPath = "templates/zotlit-partial.eta-lines.md";
+        await create(
+          partialPath,
+          "---\nlanguage: eta\n---\nEta title: <%= zt.title %>",
+        );
+        await page.until("the partial that the setting holds back", () =>
+          services.bridge.runSync(template.inertEtaFiles).has("eta-lines"),
+        );
+        const profile = await create(
+          "templates/Calls an Eta partial.md",
+          `---
+id: rp5Cx2Ok7Qv9
+name: Calls an Eta partial
+version: 1.0.0
+contract: 3
+filename: paper
+---
+{% render "eta-lines" with zt as zt %}
+--- zotlit:annotation ---
+Annotation.`,
+        );
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (tab) =>
+          tab.detach(),
+        );
+        await leaf.setViewState({
+          type: "zotlit-template-workbench",
+          active: true,
+          state: { file: profile.path, itemIndexedKey: "DMRGRART" },
+        });
+        await app.workspace.revealLeaf(leaf);
+        const view = await page.until("the Workbench of the profile", () =>
+          page.workbench({ path: profile.path }),
+        );
+        const preview = () =>
+          view.registry.get(view.workbench.scheduler.state).result;
+        const problem = await page.until(
+          "the problem of the partial",
+          () => preview()?.diagnostics[0],
+          20_000,
+        );
+        await setPermission(true);
+        const body = await page.until(
+          "the preview after permission",
+          () => preview()?.creationBody ?? null,
+          20_000,
+        );
+        return {
+          code: problem.code,
+          name: problem.params?.name,
+          namesTheFile: problem.message?.includes(partialPath) ?? false,
+          called: problem.callSite !== undefined,
+          body,
+        };
+      },
+      undefined,
+      { timeoutMs: 60_000 },
+    );
+    expect(result).toMatchObject({
+      code: "javascript-templates-off",
+      name: "eta-lines",
+      namesTheFile: true,
+      called: true,
+    });
+    expect(result.body).toContain("Eta title: ");
   });
 
   it.each(["built-in", "customized"])(

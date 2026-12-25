@@ -348,6 +348,7 @@ function Chevron({
       role="button"
       tabIndex={0}
       aria-label={m.workbench_explorer_toggle_node()}
+      aria-expanded={expanded}
       onClick={onClick}
       onKeyDown={activateOnEnterOrSpace(() => onClick())}
       data-expanded={expanded ? "" : undefined}

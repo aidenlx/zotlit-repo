@@ -71,7 +71,9 @@ describe("watchLibraryScopeInvalid", () => {
 });
 
 function invalidNotice(notifier: ReturnType<typeof testNotifier>) {
-  return notifier.service.show("Library scope is invalid", { duration: 0 });
+  return notifier.service.show("Select your Zotero libraries again", {
+    duration: 0,
+  });
 }
 
 function watch(scope: ReturnType<typeof fakeScope>) {

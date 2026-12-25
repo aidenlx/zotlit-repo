@@ -146,12 +146,12 @@ describe.skipIf(!reachable)("Query View lifecycle", () => {
     });
   });
 
-  it("shows a notice when Literature Note creation fails", async () => {
+  it("opens the help page from a failed Literature Note creation", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(await openQuery());
-    const noticed = await obRun(
+    const opened = await obRun(
       run.vaultId,
-      async ({ app, page }, { EFFECT_MODULE_PATH, message }) => {
+      async ({ app, page }, { EFFECT_MODULE_PATH, message, help }) => {
         const { Effect } = require(
           EFFECT_MODULE_PATH,
         ) as typeof import("@zotlit/plugin-kernel/effect.ts");
@@ -159,6 +159,12 @@ describe.skipIf(!reachable)("Query View lifecycle", () => {
           .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
         const notes = view.query.tableDeps.literatureNotes;
         const original = notes.create.bind(notes);
+        const native = window.open;
+        let url: string | null = null;
+        window.open = (target) => {
+          url = String(target);
+          return null;
+        };
         try {
           notes.create = () => Effect.die(new Error("Zotero is not running"));
           page.press(
@@ -167,22 +173,27 @@ describe.skipIf(!reachable)("Query View lifecycle", () => {
             ),
             "Create Literature Note",
           );
-          await page.until("the failed note creation notice", () =>
-            [...activeDocument.querySelectorAll(".notice")].some((notice) =>
-              notice.textContent?.includes(message),
-            ),
+          const notice = await page.until(
+            "the failed note creation notice",
+            () =>
+              [...activeDocument.querySelectorAll<HTMLElement>(".notice")].find(
+                (shown) => shown.textContent.includes(message),
+              ),
           );
-          return true;
+          page.press(notice.querySelector<HTMLElement>(".notice-cta"), help);
+          return await page.until("the help page opens", () => url);
         } finally {
+          window.open = native;
           notes.create = original;
         }
       },
-      { EFFECT_MODULE_PATH, message: run.m.notice_create_note_failed() },
+      {
+        EFFECT_MODULE_PATH,
+        message: run.m.notice_create_note_failed(),
+        help: run.m.notice_get_help(),
+      },
     );
-    expect(
-      noticed,
-      "the real host shows the note creation failure notice",
-    ).toBe(true);
+    expect(opened).toBe("https://zotlit.com/community");
   });
 
   it("aborts a pending query read when its host closes", async () => {

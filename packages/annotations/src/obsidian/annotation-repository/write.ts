@@ -361,11 +361,12 @@ export function groupFailureMessages(
 export function writeFailureMessage(
   failure: WriteFailure,
   now: CopyInstant,
+  notSaved: (inputs: { reason: string }) => string = m.annot_view_write_failed,
 ): string {
-  if (failure.kind === "locked") return lockReasonText(failure.reason);
-  return m.annot_view_write_failed({
-    reason: writeFailureReason(failure, now),
-  });
+  const reason = writeFailureReason(failure, now);
+  return failure.kind === "locked" || failure.kind === "unknown-outcome"
+    ? reason
+    : notSaved({ reason });
 }
 
 export function writeFailureReason(

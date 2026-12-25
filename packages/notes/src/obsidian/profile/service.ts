@@ -826,7 +826,10 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     const parsed = yield* Effect.try({
       try: () => new TemplateFacade().parseLiteratureNoteTemplate(source),
       catch: (cause) =>
-        operationError(new Error(m.profile_import_invalid(), { cause })),
+        ProfileOperationError.make({
+          message: m.profile_import_invalid(),
+          cause,
+        }),
     });
     if (parsed.manifest.id === DEFAULT_PROFILE)
       return yield* operationError(new Error(m.profile_import_default()));

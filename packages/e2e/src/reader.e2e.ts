@@ -129,7 +129,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         });
         const { adapter } = app.vault;
         const dir = app.plugins.manifests[pack]!.dir!;
-        const away = `${dir}-away`;
+        const away = `${app.vault.configDir}/${pack}-away`;
         const install = async () => {
           if (!(await adapter.exists(away))) return;
           await adapter.rename(away, dir);

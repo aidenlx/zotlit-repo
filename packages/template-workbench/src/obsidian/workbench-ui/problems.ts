@@ -4,6 +4,7 @@ import type {
 } from "#core/document/controller.ts";
 import type { RenderDiagnostic } from "#core/render/result.ts";
 
+import { CITATION_TEMPLATE_NAME } from "@zotlit/notes/core/template/defaults.ts";
 import type { RenderReport } from "@zotlit/notes/core/template/render-report.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -74,24 +75,11 @@ export function problemText(problem: WorkbenchProblem): ProblemText {
 export function diagnosticText(diagnostic: RenderDiagnostic): string {
   const params = diagnostic.params ?? {};
   switch (diagnostic.code) {
-    case "contract-version-mismatch":
-      return m.workbench_diagnostic_contract_mismatch({
-        found: String(params.found),
-        expected: String(params.expected),
-      });
     case "property-error":
       return m.workbench_diagnostic_property_error({
         key: String(params.key),
         message: String(params.detail ?? diagnostic.message ?? ""),
       });
-    case "property-javascript":
-      return params.key === undefined
-        ? m.workbench_diagnostic_property_javascript_unnamed({
-            position: String(diagnostic.position),
-          })
-        : m.workbench_diagnostic_property_javascript({
-            key: String(params.key),
-          });
     case "missing-partial":
       return m.workbench_diagnostic_missing_partial({
         name: String(params.name),
@@ -120,12 +108,12 @@ const PROBLEM_WHERE: Partial<Record<WorkbenchSliceId, () => string>> = {
   note: m.workbench_problems_where_note,
   filename: m.workbench_problems_where_filename,
   details: m.workbench_problems_where_details,
-  annotation: m.workbench_annotation_label,
+  annotation: m.workbench_annotation_edit_format,
 };
 
 export function problemWhere(problem: WorkbenchProblem): string {
   if (problem.code === "missing-annotation-section") {
-    return m.workbench_annotation_label();
+    return m.workbench_annotation_edit_format();
   }
   if (entryPosition(problem.slice) !== null) {
     return m.workbench_problems_where_entry();
@@ -180,10 +168,7 @@ function repairTarget(diagnostic: RenderDiagnostic): string | undefined {
     const { source, from, to, offset } = diagnostic.sourceSite;
     return `source:${source.slice(from - offset, to - offset)}`;
   }
-  if (
-    diagnostic.code === "missing-partial" &&
-    diagnostic.params?.name !== undefined
-  )
+  if (diagnostic.params?.name !== undefined)
     return `partial:${diagnostic.params.name}`;
   const identity = diagnostic.callIdentity;
   if (identity !== undefined) return `call:${identity}`;
@@ -281,7 +266,7 @@ export function diagnosisForOccurrence(
 export interface DiagnosisExplanation {
   readonly object: string;
   readonly condition: string;
-  readonly suggestion: string;
+  readonly suggestion?: string;
   readonly evidence?: string;
 }
 
@@ -308,26 +293,24 @@ function problemObject(problem: WorkbenchProblem): string {
 function diagnosticObject(diagnostic: RenderDiagnostic): string {
   const params = diagnostic.params ?? {};
   switch (diagnostic.code) {
+    case "javascript-templates-off":
     case "missing-partial":
-      return m.workbench_problems_object_partial({ name: String(params.name) });
+      if (params.name === undefined)
+        return m.workbench_problems_object_profile();
+      return params.name === CITATION_TEMPLATE_NAME
+        ? m.workbench_problems_object_citation()
+        : m.workbench_problems_object_partial({ name: String(params.name) });
     case "citation-data-mismatch":
       return m.workbench_problems_object_citation();
     case "property-error":
     case "property-append-conflict":
       return m.workbench_problems_object_property({ key: String(params.key) });
-    case "property-javascript":
-      return params.key === undefined
-        ? m.workbench_tab_properties()
-        : m.workbench_problems_object_property({ key: String(params.key) });
     case "citation-style-error":
       return params.styleId === undefined
         ? m.workbench_problems_object_citation()
         : m.workbench_problems_object_style({
             styleId: String(params.styleId),
           });
-    case "contract-version-mismatch":
-    case "invalid-profile":
-      return m.workbench_problems_object_profile();
     default: {
       if (diagnostic.part === "annotation")
         return m.workbench_annotation_label();
@@ -352,8 +335,12 @@ function diagnosticObject(diagnostic: RenderDiagnostic): string {
   }
 }
 
-function diagnosticSuggestion(diagnostic: RenderDiagnostic): string {
+function diagnosticSuggestion(
+  diagnostic: RenderDiagnostic,
+): string | undefined {
   switch (diagnostic.code) {
+    case "javascript-templates-off":
+      return undefined;
     case "liquid-syntax-error":
       return diagnostic.params?.tag === "for"
         ? m.workbench_diagnostic_liquid_for_suggestion()
@@ -364,16 +351,10 @@ function diagnosticSuggestion(diagnostic: RenderDiagnostic): string {
       return m.workbench_diagnostic_citation_data_suggestion();
     case "property-error":
       return m.workbench_diagnostic_property_error_suggestion();
-    case "property-javascript":
-      return m.workbench_diagnostic_property_javascript_suggestion();
     case "property-append-conflict":
       return m.workbench_diagnostic_property_append_conflict_suggestion();
     case "citation-style-error":
       return m.workbench_diagnostic_citation_style_suggestion();
-    case "contract-version-mismatch":
-      return m.workbench_diagnostic_contract_mismatch_suggestion();
-    case "invalid-profile":
-      return m.workbench_diagnostic_invalid_profile_suggestion();
     default:
       return m.workbench_diagnostic_render_error_suggestion();
   }
@@ -451,6 +432,15 @@ export function diagnosisReport(
   return diagnosis.kind === "render"
     ? (diagnosis.diagnostic.report ?? null)
     : null;
+}
+
+export function diagnosisCausedBySetting(
+  diagnosis: WorkbenchDiagnosis,
+): boolean {
+  return (
+    diagnosis.kind === "render" &&
+    diagnosis.diagnostic.code === "javascript-templates-off"
+  );
 }
 
 export function diagnosisLocated(diagnosis: WorkbenchDiagnosis): boolean {

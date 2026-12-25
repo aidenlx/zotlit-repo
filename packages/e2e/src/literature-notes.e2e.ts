@@ -1,4 +1,4 @@
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { chmod, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -973,12 +973,72 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       {
         messages: [
           run.m.notice_updated_note(),
-          run.m.notice_updated_note_no_region(),
           run.m.notice_updated_note_no_managed_block(),
         ],
       },
       { what: "the notice of the active note's update" },
     );
+  });
+
+  it("opens the help page from an update that cannot write the note", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const path = join(e2eVaultPath, run.booksNotePath);
+    await obRun(
+      run.vaultId,
+      async ({ app, page }, { booksNotePath }) => {
+        const file = app.vault.getFileByPath(booksNotePath)!;
+        await app.workspace.getLeaf(false).openFile(file);
+        await app.fileManager.processFrontMatter(
+          file,
+          (frontmatter: Record<string, unknown>) => {
+            frontmatter["fixture-spread-title"] = "stale";
+          },
+        );
+        await page.until(
+          "the metadata cache to hold the stale property",
+          () =>
+            app.metadataCache.getFileCache(file)?.frontmatter?.[
+              "fixture-spread-title"
+            ] === "stale",
+        );
+      },
+      { booksNotePath: run.booksNotePath },
+    );
+    const stale = await readFile(path, "utf-8");
+    expect(stale).toContain("fixture-spread-title: stale");
+    const { mode } = await stat(path);
+    cleanup.defer(() => chmod(path, mode));
+    await chmod(path, 0o444);
+    await clearNotices(run.vaultId);
+
+    const opened = await obRun(
+      run.vaultId,
+      async ({ app, page }, { help }) => {
+        const native = window.open;
+        let url: string | null = null;
+        window.open = (target) => {
+          url = String(target);
+          return null;
+        };
+        try {
+          app.commands.executeCommandById("zotlit:update-note");
+          page.press(
+            await page.until("the failed update offers help", () =>
+              [
+                ...activeDocument.querySelectorAll<HTMLElement>(".notice-cta"),
+              ].find((button) => button.textContent === help),
+            ),
+            help,
+          );
+          return await page.until("the help page opens", () => url);
+        } finally {
+          window.open = native;
+        }
+      },
+      { help: run.m.notice_get_help() },
+    );
+    expect(opened).toBe("https://zotlit.com/community");
+    expect(await readFile(path, "utf-8")).toBe(stale);
   });
 
   it("links Citations and Zotero Integration notes to Zotero and leaves other notes unchanged", async () => {
