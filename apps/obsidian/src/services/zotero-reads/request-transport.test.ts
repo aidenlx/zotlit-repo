@@ -11,7 +11,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import type { HttpPortSend } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
-import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
 import type { WebApiFetch } from "@zotlit/web-library/fake-zotero-api";
@@ -109,7 +109,7 @@ const hostServices = Layer.mergeAll(
       });
     }),
   ).pipe(Layer.provide(layerZoteroReadsWebWorker)),
-  Layer.mock(ResourcePackPlatform)({}),
+  layerPackDevice({}),
   FileSystem.layerNoop({}),
 );
 
