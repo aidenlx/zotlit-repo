@@ -3,6 +3,7 @@ import type { App, PluginManifest, Workspace } from "obsidian";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import {
+  Notice,
   resetMockPlatform,
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
@@ -10,6 +11,7 @@ import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { shellEntry } from "./entry.ts";
+import type { PluginBuild } from "./plugin-version.ts";
 
 const MINIMUM = {
   minElectronVersion: "43.0.0",
@@ -40,7 +42,12 @@ afterEach(() => {
   resetMockPlatform();
 });
 
-function entryInWindow(scriptFills: Record<string, unknown>) {
+const RELEASE: PluginBuild = { version: "2.2.6", development: false };
+
+function entryInWindow(
+  scriptFills: Record<string, unknown>,
+  { build = RELEASE, manifest = RELEASE.version } = {},
+) {
   const appended = Promise.withResolvers<() => void>();
   const window = {};
   vi.stubGlobal("window", window);
@@ -59,6 +66,7 @@ function entryInWindow(scriptFills: Record<string, unknown>) {
   const belowFloor = vi.fn(() => Promise.resolve(start));
   const Entry = shellEntry(
     {
+      build,
       minimum: MINIMUM,
       floor: { "temporal-polyfill/global": ["Temporal"] },
       piece: () => Promise.resolve(deflateRawSync("").toString("base64")),
@@ -67,11 +75,16 @@ function entryInWindow(scriptFills: Record<string, unknown>) {
     },
     "onload",
   );
+  // A stub with no vault: a read or a write of data.json fails the test.
   const plugin = new Entry(
     stubService<App>("App", {
       workspace: stubService<Workspace>("Workspace", {}),
     }),
-    stubService<PluginManifest>("PluginManifest", { id: "zotlit" }),
+    stubService<PluginManifest>("PluginManifest", {
+      id: "zotlit",
+      name: "ZotLit",
+      version: manifest,
+    }),
   );
   return { plugin, load, belowFloor, runPiece: appended.promise };
 }
@@ -133,3 +146,38 @@ it.each([
     expect(belowFloor).toHaveBeenCalledOnce();
   },
 );
+
+it("starts neither body where the manifest names a newer version than the build", async () => {
+  const { plugin, load, belowFloor } = entryInWindow(FILLED, {
+    manifest: "2.2.7",
+  });
+  Object.assign(window, FILLED);
+  const shown = Notice.instances.length;
+  await plugin.onload();
+  expect(load).not.toHaveBeenCalled();
+  expect(belowFloor).not.toHaveBeenCalled();
+  expect(Notice.instances).toHaveLength(shown + 1);
+  expect(Notice.instances[shown]!.buttons.map(({ text }) => text)).toEqual([
+    "Repair",
+  ]);
+});
+
+it("starts a build that is newer than its manifest", async () => {
+  const { plugin, load } = entryInWindow(FILLED, {
+    build: { version: "2.2.7", development: false },
+    manifest: "2.2.6",
+  });
+  Object.assign(window, FILLED);
+  await plugin.onload();
+  expect(load).toHaveBeenCalledOnce();
+});
+
+it("starts a development build whatever version its manifest names", async () => {
+  const { plugin, load } = entryInWindow(FILLED, {
+    build: { version: "2.2.6", development: true },
+    manifest: "2.2.7-dev",
+  });
+  Object.assign(window, FILLED);
+  await plugin.onload();
+  expect(load).toHaveBeenCalledOnce();
+});

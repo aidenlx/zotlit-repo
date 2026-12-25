@@ -6,7 +6,7 @@ import { shellEntry } from "@zotlit/plugin-shell/obsidian/entry.ts";
 import { linkActions, mobileLinkActions } from "./obsidian/link-actions.ts";
 import "./zt-main.css";
 
-import { obsidian } from "#package-manifest";
+import { obsidian, version } from "#package-manifest";
 
 const body = Platform.isDesktopApp
   ? {
@@ -20,6 +20,7 @@ const body = Platform.isDesktopApp
 
 export default class ZotLitPlugin extends shellEntry(
   {
+    build: { version, development: __DEV__ },
     minimum: obsidian,
     floor: ZOTLIT_FLOOR,
     piece: async () => (await import("virtual:floor-piece")).default(),

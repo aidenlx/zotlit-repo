@@ -2501,6 +2501,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.0
+      semver:
+        specifier: ^7.8.0
+        version: 7.8.5
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
@@ -2514,6 +2517,9 @@ importers:
       '@types/node-24':
         specifier: 'catalog:'
         version: '@types/node@24.13.3'
+      '@types/semver':
+        specifier: ^7.7.1
+        version: 7.7.1
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config

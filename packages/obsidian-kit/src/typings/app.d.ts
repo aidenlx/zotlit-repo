@@ -22,6 +22,7 @@ declare module "obsidian" {
     plugins: {
       plugins: Record<string, unknown>;
       manifests: Record<string, PluginManifest>;
+      loadManifest(dir: string): Promise<void>;
       on(name: "changed", callback: () => unknown): EventRef;
       offref(ref: EventRef): void;
     };
