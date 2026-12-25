@@ -3076,7 +3076,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const typeSearch = async (nth: number, text: string) => {
       const button = { sel: `${block} [data-query-toolbar="search"]`, nth };
       await walk.sees(run.vaultId, button, 30_000);
+      // The rows of a block move the blocks below it.
+      await walk.gone(
+        run.vaultId,
+        { sel: `${block}:not(:has([data-query-table-row="item"]))` },
+        30_000,
+      );
       await walk.click(run.vaultId, button);
+      await walk.sees(run.vaultId, { sel: `${searchField}:focus` });
       await walk.type(run.vaultId, text);
     };
     const saveSearch = async () => {
