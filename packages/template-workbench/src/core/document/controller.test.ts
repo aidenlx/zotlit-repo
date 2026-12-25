@@ -242,6 +242,20 @@ describe("WorkbenchDocumentController", () => {
     });
   });
 
+  it("opens a document that holds the manifest keys no code reads, and keeps them through an edit", () => {
+    const source = HAND_WRITTEN.replace(
+      "contract: 2",
+      "contract: 2\nminAppVersion: 2.3\nsampleItemType: journalArticle",
+    );
+    const controller = new WorkbenchDocumentController(source);
+
+    expect(controller.problems).toEqual([]);
+    expect(controller.setManifestKey("name", "Paper notes")).toBe(true);
+    expect(controller.source).toBe(
+      source.replace("name: Reading notes", "name: Paper notes"),
+    );
+  });
+
   it("names the partials the draft calls, before any bundle resolves them", () => {
     const controller = new WorkbenchDocumentController(
       HAND_WRITTEN.replace(

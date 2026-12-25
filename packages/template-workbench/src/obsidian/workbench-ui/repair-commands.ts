@@ -12,6 +12,7 @@ import { routeDiagnosis, routeProblem } from "./problem-route.ts";
 import type { WorkbenchProblemsState } from "./problems-footer.tsx";
 import type { WorkbenchDiagnosis } from "./problems.ts";
 import {
+  diagnosisCausedBySetting,
   diagnosisExplanation,
   diagnosisForOccurrence,
   diagnosisLocated,
@@ -93,7 +94,11 @@ export function repairCommands({
         ? routeDiagnosis(shown, controller)
         : null;
       const { condition } = diagnosisExplanation(shown);
-      problems.announce(transition ? condition : `${condition} ${unknown}`);
+      problems.announce(
+        transition || diagnosisCausedBySetting(shown)
+          ? condition
+          : `${condition} ${unknown}`,
+      );
       if (transition) route(transition);
     },
     openAnnotationBox: () => goToProblem({ slice: "annotation" }),
