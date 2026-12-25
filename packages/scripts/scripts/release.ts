@@ -132,6 +132,14 @@ for (const app of targets) {
 }
 await addPackForZotLit();
 await addPackForTokenizer();
+if (
+  bumps.some((b) => b.app.name === "resources") &&
+  !bumps.some((b) => b.app.name === "obsidian")
+) {
+  fail(
+    "The Resource Pack holds the worker scripts of the ZotLit build at this commit, under the version of ZotLit. Without a ZotLit release they would not match the released ZotLit: release ZotLit with the pack.",
+  );
+}
 const conflict = lineConflict({
   obsidian: bumps.find((b) => b.app.name === "obsidian")?.next,
   resources: bumps.find((b) => b.app.name === "resources")?.next,
