@@ -56,6 +56,7 @@ export interface MenusReport {
   readonly highlights: readonly (string | null)[];
   readonly copyKey: {
     readonly page: CopyEvent;
+    readonly caret: CopyEvent;
     readonly findInput: CopyEvent;
   };
   readonly offered: {
@@ -348,12 +349,14 @@ async function copyKey(engine: PdfEngine): Promise<MenusReport["copyKey"]> {
     .getSelection()!
     .setBaseAndExtent(first!.firstChild!, 0, second!.firstChild!, 2);
   const page = copyFrom(first!);
+  document.getSelection()!.collapse(first!.firstChild, 1);
+  const caret = copyFrom(first!);
   reader.set({ find: { open: true } });
   const input = () => reader.root.querySelector("input[type='search']");
   await until("the find input", () => input() !== null);
   const findInput = copyFrom(input()!);
   document.getSelection()!.removeAllRanges();
-  return { page, findInput };
+  return { page, caret, findInput };
 }
 
 async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {

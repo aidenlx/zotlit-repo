@@ -94,6 +94,7 @@ it.skipIf(!testElectron)(
     expect(report.highlights).toEqual(["河流记忆", "강과 물이"]);
     expect(report.copyKey).toEqual({
       page: { text: "河流保存记忆", handled: true },
+      caret: { text: "", handled: false },
       findInput: { text: "", handled: false },
     });
     const atTheLine: unknown = expect.closeTo(0, 0);
