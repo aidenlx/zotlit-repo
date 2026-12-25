@@ -91,6 +91,20 @@ const countAwayPdfs = ({ zotlit }: ObsidianContext) =>
     });
   });
 
+const turnReadingOn = () =>
+  obRun(run.vaultId, ({ zotlit }) => {
+    const { bridge, settings } = zotlit.services;
+    bridge.runSync(settings.update({ "search.read-pdfs": true }));
+  });
+
+const clearSharedTextsAndReadPdfs = async () => {
+  await obRun(run.vaultId, ({ zotlit }) => {
+    const { bridge, pdfTextReading } = zotlit.services;
+    return bridge.runPromise(pdfTextReading.deleteTexts);
+  });
+  await turnReadingOn();
+};
+
 const keysOfAnnotated = (
   matches: (annotation: (typeof ANNOTATIONS)[number]) => boolean,
 ) =>
@@ -528,6 +542,7 @@ describe("Search View", () => {
     cleanup.defer(closeViews);
     const word = "methods";
     const path = join(e2eFixture.linkedFilesDir, AWAY_PDF.path!);
+    await clearSharedTextsAndReadPdfs();
     await searchFor(word);
     const away = await obRunUntil(run.vaultId, countAwayPdfs, undefined, {
       ready: (count) => count !== null && count > 0,
@@ -572,11 +587,6 @@ describe("Search View", () => {
       obRun(run.vaultId, ({ zotlit }) => {
         const { bridge, settings } = zotlit.services;
         return bridge.runSync(settings.current)["search.read-pdfs"];
-      });
-    const turnReadingOn = () =>
-      obRun(run.vaultId, ({ zotlit }) => {
-        const { bridge, settings } = zotlit.services;
-        bridge.runSync(settings.update({ "search.read-pdfs": true }));
       });
     cleanup.defer(turnReadingOn);
     await searchFor(PDF_WORD.text);
