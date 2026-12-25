@@ -1353,7 +1353,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   }, 180000);
 
-  it("offers a PDF view's literature note only where its Zotero Attachment has a parent Item, writes the note from the header action through Profile selection for a PDF in Zotero storage, opens it beside the PDF, then names the action Open literature note, brings the same tab forward from the action, the command and More options, and names it Write literature note again once the note is gone", async () => {
+  it("offers a PDF view's literature note only where its Zotero Attachment has a parent Item, writes the note from the header action through Profile selection for a PDF in Zotero storage, opens it beside the PDF, then names the action Open literature note, brings the same tab forward from the action, the command and More options, and names it Create literature note again once the note is gone", async () => {
     const pdf = ATTACHMENTS.find(({ key }) => key === "IANPDF25")!;
     expect(pdf.linkMode).toBe("imported_file");
     const itemKey = ITEMS.find(

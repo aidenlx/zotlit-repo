@@ -1860,7 +1860,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           if (row("creators[].family") === null) {
             await input.click(
               row("creators")!.querySelector<HTMLElement>(
-                '[aria-label="Toggle node"]',
+                '[aria-label="Expand or collapse"]',
               )!,
             );
             await until(

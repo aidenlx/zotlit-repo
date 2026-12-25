@@ -106,7 +106,7 @@ pnpm fixture change <address> user 7700001 add-item NEWAT226 '{"itemType":"attac
 
 Tap the row of A paper whose PDF is not uploaded, then tap **Open PDF** in the Reading Card.
 
-Expected: the Reading Card shows **Open PDF** and no note button. After **Open PDF**, a notice says "Zotero storage does not hold the file of this attachment. It can be a linked file, a file that Zotero syncs through WebDAV, or a file that Zotero has not uploaded yet." and offers **Open on zotero.org**. The notice is the same with or without ZotLit Reader in the vault.
+Expected: the Reading Card shows **Open PDF** and no note button. After **Open PDF**, a notice says that the file is not in Zotero storage, and that linked files do not sync. It offers **Open on zotero.org**. The notice is the same with or without ZotLit Reader in the vault.
 
 4. Run **ZotLit: Open literature note quick switcher**, type `preprint`, and tap A preprint whose Venue is its repository, which has no Literature Note.
 
@@ -126,7 +126,7 @@ Expected: in **Recent**, the row of A paper with five authors shows "Lovelace, B
 
 7. Make a new copy of the phone vault and delete its folder `.obsidian/plugins/zotlit-resources`. Open the copy and run **ZotLit: Open Zotero library**.
 
-Expected: the Library View shows "Online library not available", then "ZotLit Resource Pack is not installed. Install it from Community plugins. You do not need to turn it on.", and **Open settings**. **Open settings** opens **Settings → ZotLit → Zotero**.
+Expected: the Library View shows "Your library is not ready", then "ZotLit Resource Pack is not installed. Install it from Community plugins. You do not need to turn it on.", and **Open settings**. **Open settings** opens **Settings → ZotLit → Zotero**.
 
 ### Manual phone checklist
 
@@ -189,7 +189,7 @@ Start the Mobile Fixture and connect the phone as above. Wait for **Online libra
 
 | Case | Action in the control page | Expected on the phone |
 | --- | --- | --- |
-| Backoff | Select **Backoff (next answer)**. | Zotero asked ZotLit to wait. The sync continues at the specified time, then shows "Up to date". |
+| Backoff | Select **Backoff (next answer)**. | **Online library** shows "The sync is paused, and continues at <time>." The sync continues at that time, then shows "Up to date". |
 | Key rate limit | Select **429 (selected key)**. | **Online library** shows the same wait. ZotLit retries after 30 seconds and finishes the sync. |
 | Address unavailable | Select **503 (any key)**. | **Online library** shows the same wait. ZotLit retries after 30 seconds and finishes the sync. |
 | Held answers | Select **Hold answers**, then select **Sync now**. Wait at least 2 seconds. | Sync progress shows while the server holds the answers. Searches use the last good data. |
@@ -241,7 +241,7 @@ Expected: **Reload to apply** shows with **Reload Obsidian**. **Zotero API key**
 
 3. Select **Reload Obsidian**, and open the page again.
 
-Expected: **Reload to apply** is gone. **Online library** says "Select the secret with your Zotero API key to sync your library." The Zotero database rows and the **Sync with Zotero** group are hidden. `data.json` of the plugin holds no source choice.
+Expected: **Reload to apply** is gone. **Online library** says "Select your Zotero API key to sync your library." The Zotero database rows and the **Sync with Zotero** group are hidden. `data.json` of the plugin holds no source choice.
 
 ## The key is a secret of Obsidian's keychain
 
@@ -251,11 +251,11 @@ Expected: the browser opens `https://www.zotero.org/settings/keys/new`.
 
 2. In the secret control of **Zotero API key**, create a secret and paste the key into it.
 
-Expected: the first build starts. **Online library** shows "Downloading items and collections: … so far…" until each library has counted its items, then "Downloading items and collections: … of …", then "Updating your library: … of … Searches wait until the update is done.", then "Up to date. Last sync: <date and time>." and "Zotero accepted this key for the account <your user name>." `data.json` holds no key and no secret name. **Settings → Keychain** lists the secret.
+Expected: the first build starts. **Online library** shows "Downloading items and collections: … so far…" until each library has counted its items, then "Downloading items and collections: … of …", then "Updating your library: … of … You can search again after the update.", then "Up to date. Last sync: <date and time>." and "Zotero accepted this key for the account <your user name>." `data.json` holds no key and no secret name. **Settings → Keychain** lists the secret.
 
 3. Change the value of the secret in **Settings → Keychain** to an invented key, then select **Sync now**.
 
-Expected: "Zotero did not accept this API key. Check the key, or create a new one. Your notes use the data of the last sync: <date and time>." Search still finds your items.
+Expected: "Zotero did not accept this API key. Check the key, or create a new one. Last successful sync: <date and time>." Search still finds your items.
 
 4. Put the real key back in the secret and select **Sync now**.
 
@@ -277,7 +277,7 @@ Expected: no request goes to `api.zotero.org` while you are away. The sync runs 
 
 4. Turn off the network and select **Sync now**.
 
-Expected: "ZotLit cannot connect to zotero.org. It tries again at the next sync. Your notes use the data of the last sync: <date and time>."
+Expected: "ZotLit cannot connect to zotero.org. Check your internet connection. Last successful sync: <date and time>."
 
 ## A long sync shows its progress
 
@@ -289,7 +289,7 @@ Expected: the sync ends within 2 seconds. No notice shows until "Zotero online l
 
 2. Select **Remove online library data**, select **Remove**, then select the secret with your key again.
 
-Expected: no notice shows while the sync runs. **Online library** shows "Downloading items and collections: … so far…", and its button says **Stop sync**. When each library has counted its items, the line becomes "Downloading items and collections: … of …"; the total does not change after that. The numbers grow until the download ends. During the download, a search in ZotLit (the search dialog, `[@` in the editor, the search box of the Library View) shows "Downloading your Zotero library: … of …. Search starts when the download is complete." where the results would be, with the same numbers as **Online library**, and **Search index** says "Waits for the download of your library.". Then **Online library** shows "Updating your library: … of …" and "Searches wait until the update is done.", and its button says **Sync now** and is dimmed. The button is available again when the sync ends.
+Expected: no notice shows while the sync runs. **Online library** shows "Downloading items and collections: … so far…", and its button says **Stop sync**. When each library has counted its items, the line becomes "Downloading items and collections: … of …"; the total does not change after that. The numbers grow until the download ends. During the download, a search in ZotLit (the search dialog, `[@` in the editor, the search box of the Library View) shows "Downloading your Zotero library: … of …. Search starts when the download is complete." where the results would be, with the same numbers as **Online library**, and **Search index** says "Waits for the download of your library.". Then **Online library** shows "Updating your library: … of …" and "You can search again after the update.", and its button says **Sync now** and is dimmed. The button is available again when the sync ends.
 
 3. Use a key that reads your personal library and a group. Change nothing in your personal library. In the group, add enough items for a sync longer than 2 seconds, then select **Sync now**.
 
@@ -361,7 +361,7 @@ Expected: the download runs again, and the date reads 1 February 2020.
 
 1. Uninstall ZotLit Resource Pack and reload Obsidian. Run **ZotLit: Insert citation** and type the title of an item, then open a literature note of an item.
 
-Expected: on desktop, **Online library** still shows "Up to date", and literature notes, citations and Query Views read your items. The search lists no item. Where the results would be, it says "To search your library on this device, ZotLit needs the search component of ZotLit Resource Pack." with the button **Open in Community plugins**, which opens the pack's page. The notice of the Resource Pack shows once. In the editor, `[@` followed by a title word shows one row with the same sentence and button; select it, or press `Enter`: the pack's page opens and nothing is inserted. The search box of the Library View shows the same sentence and **Open in Community plugins** in place of the list.
+Expected: on desktop, **Online library** still shows "Up to date", and literature notes, citations and Query Views read your items. The search lists no item. Where the results would be, it says "Install ZotLit Resource Pack to search your library on this device." with the button **Open in Community plugins**, which opens the pack's page. The notice of the Resource Pack shows once. In the editor, `[@` followed by a title word shows one row with the same sentence and button; select it, or press `Enter`: the pack's page opens and nothing is inserted. The search box of the Library View shows the same sentence and **Open in Community plugins** in place of the list.
 
 2. Install the pack again (from **Open in Community plugins**, or with `obsidian-vault.ts open`) with no reload, then type the title again in **ZotLit: Insert citation**, and type `[@` with a part of a Chinese title in a note.
 
@@ -373,7 +373,7 @@ Expected: each place says "ZotLit Resource Pack is too new for this version of Z
 
 4. On macOS, quit Obsidian, mark the search component file as downloaded (`resource-pack-search-tokenizer.md`, last case), start Obsidian, and type a title word in **ZotLit: Insert citation**, after `[@`, and in the Library View.
 
-Expected: each place says "Search could not start. The Search component row in ZotLit's settings says why." with **Open settings**, which opens **Settings → ZotLit → Zotero** at the **Search component** row and its reason. Remove the mark afterward.
+Expected: each place says "Search could not start. Open settings to see why." with **Open settings**, which opens **Settings → ZotLit → Zotero** at the **Search component** row and its reason. Remove the mark afterward.
 
 5. In a development build, run `app.saveLocalStorage("zotlit-online-library-root", "web")` in the console and reload Obsidian. This runs the Mobile engine on desktop.
 
@@ -455,13 +455,13 @@ Expected: a dialog "Remove online library data?" says that the copy of the libra
 
 2. Select **Remove**.
 
-Expected: **Online library** says "Select the secret with your Zotero API key to sync your library." The secret control is empty. **Settings → Keychain** still lists the secret. Search finds no item. No request goes to zotero.org until you select a secret again. On desktop, the `zotlit/<vault ID>` folder of this vault is gone, with no replica file left, and the folders of other vaults stay as they were. When you select the secret again, the next sync creates the folder again.
+Expected: **Online library** says "Select your Zotero API key to sync your library." The secret control is empty. **Settings → Keychain** still lists the secret. Search finds no item. No request goes to zotero.org until you select a secret again. On desktop, the `zotlit/<vault ID>` folder of this vault is gone, with no replica file left, and the folders of other vaults stay as they were. When you select the secret again, the next sync creates the folder again.
 
-## Data of other vaults
+## Online library data of other vaults
 
 The **Online library data** group of **Settings → ZotLit → Advanced** removes the data that vaults leave on this device. It shows also while this vault reads Zotero on this computer.
 
-1. Open **Settings → ZotLit → Advanced**, and select **Remove the data of this vault**.
+1. Open **Settings → ZotLit → Advanced**, and select **Remove online library data**.
 
 Expected: the same dialog "Remove online library data?" as on the Zotero page. **Cancel** changes nothing. **Remove** does the same as **Remove online library data**.
 
@@ -475,7 +475,7 @@ Steps 2 to 6 change files in Obsidian's user-data folder, so they run in a dispo
 
    Close and open **Settings → ZotLit → Advanced**.
 
-Expected: **Data of other vaults** says that vaults that you removed from Obsidian can leave their online library data on this device. The list shows only `0e2e00000000dead`, with "2.5 MB, last changed" and the date of the file: the linked `large.bin` adds nothing to the size. `backups` (not a vault ID), `1e2e00000000beef` (no replica file), `3e2e00000000f00d` (its replica file is a link), `2e2e00000000cafe` (a link) and the vault IDs of `P/obsidian.json` do not show.
+Expected: **Online library data of other vaults** says that vaults that you removed from Obsidian can leave their online library data on this device. The list shows only `0e2e00000000dead`, with "2.5 MB, last changed" and the date of the file: the linked `large.bin` adds nothing to the size. `backups` (not a vault ID), `1e2e00000000beef` (no replica file), `3e2e00000000f00d` (its replica file is a link), `2e2e00000000cafe` (a link) and the vault IDs of `P/obsidian.json` do not show.
 
 Next to `0e2e00000000dead`, select the delete button. Expected: a dialog "Remove the online library data of 0e2e00000000dead?" says that ZotLit deletes the copy that a removed vault left. **Cancel** keeps the folder. Select the delete button again and **Remove**: the folder goes away, and the list no longer shows it. `P/large.bin`, the library of this vault and the folder that the link points to stay as they were. To finish the step, delete `P/zotlit/backups`, `P/zotlit/1e2e00000000beef`, `P/zotlit/3e2e00000000f00d`, the link `P/zotlit/2e2e00000000cafe` and `P/large.bin`.
 
@@ -485,11 +485,11 @@ Expected: a notice says that ZotLit did not remove 0e2e00000000dead, because a v
 
 4. Make a copy of `P/obsidian.json` named `P/obsidian.json.step4`, replace the content of `P/obsidian.json` with `{"vaults":[]}`, and close and open **Settings → ZotLit → Advanced**.
 
-Expected: **Data of other vaults** says in a warning color that ZotLit could not read the list of vaults of Obsidian, so it shows no folder to remove. The list shows no folder and has no delete button. The ZotLit log holds the reason. To finish the step, move `P/obsidian.json.step4` back to `P/obsidian.json`.
+Expected: **Online library data of other vaults** says in a warning color that ZotLit could not look for the data of other vaults. The list shows no folder and has no delete button. The ZotLit log holds the reason. To finish the step, move `P/obsidian.json.step4` back to `P/obsidian.json`.
 
 5. In a development build, run `app.saveLocalStorage("zotlit-online-library-root", "web")` in the console of the Fixture Vault, and reload it. This runs the Mobile engine on desktop. In the same Obsidian, create a second vault in `P/second-vault` with **Create new vault**. Copy the folders `.obsidian/plugins/zotlit` and `.obsidian/plugins/zotlit-resources` of the Fixture Vault into `P/second-vault/.obsidian/plugins/`, then in the second vault turn on community plugins and turn on ZotLit and ZotLit Resource Pack. Run `app.saveLocalStorage("zotlit-online-library-root", "web")` in the console of the second vault and reload it. Select the online library with the same key, wait until it is up to date, and close that vault's window. Open **Settings → ZotLit → Advanced** in the Fixture Vault.
 
-Expected: **Data of other vaults** warns that a vault on this device that still uses a folder downloads its online library again at its next sync. The list shows the pool folder of the second vault with the size of its pool files and their newest change, and no other folder of ZotLit such as `language-pack`. The dialog of its delete button says the same warning, and that the vault keeps its Zotero API key. After **Remove**, open the second vault: it downloads its library again at its next sync, with no new question about the account.
+Expected: **Online library data of other vaults** warns that a vault on this device that still uses a folder downloads its online library again at its next sync. The list shows the pool folder of the second vault with the size of its pool files and their newest change, and no other folder of ZotLit such as `language-pack`. The dialog of its delete button says the same warning, and that the vault keeps its Zotero API key. After **Remove**, open the second vault: it downloads its library again at its next sync, with no new question about the account.
 
 6. Run `app.saveLocalStorage("zotlit-online-library-root", null)` in the console of the Fixture Vault and reload it to go back to the desktop engine.
 

@@ -500,7 +500,7 @@ describe("attribution", () => {
     }
   });
 
-  it("says no verified location for a failure the engine reported nowhere", () => {
+  it("names no engine source for a failure the engine reported nowhere", () => {
     expect(
       diagnosisEngineSources(
         renderDiagnosis({ code: "render-error", message: "boom" }),

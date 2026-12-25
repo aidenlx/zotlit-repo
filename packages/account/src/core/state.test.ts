@@ -436,7 +436,8 @@ const OUT_ROW =
 const LOADING_ROW = "'Loading your account' [Sign out]";
 const ENDED_ROW =
   "'ZotLit signed you out of this vault. Sign in again.' [Sign in]";
-const CONNECTION_ROW = "Signed in + 'No connection.' [Check again]";
+const CONNECTION_ROW =
+  "Signed in + 'Cannot connect to ZotLit Cloud. Check your internet connection.' [Check again]";
 
 const viewOf = (state: RowState) => accountStateOf(state, SignOutState.None());
 

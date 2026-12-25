@@ -12,7 +12,7 @@ Run state: the default `configured` Fixture Vault with the `all` Scope Case, bui
 1. Run **ZotLit: Open library view**.
 2. Open `query-files/Reading list.zotquery` in a split to the right of the Library View.
 3. Open `literatures/ahrensHowTakeSmartNotes2017.md` in a split below the Query File, and select it.
-4. Show **References** in the right sidebar and **Cited by** in the left sidebar, each as the selected tab of its group.
+4. Show **References** in the right sidebar and **Notes that cite this** in the left sidebar, each as the selected tab of its group.
 
 Expected: each view shows its content. The layout is saved when Obsidian reloads.
 
@@ -28,10 +28,10 @@ Expected, for each view, in this order:
 | --- | --- | --- |
 | Reading list | "Loading…" | "50 results" and the rows of the list |
 | Library View | the library tree without Libraries | **My Library** with its Item count, and the papers |
-| References | "Open the Zotero database to see references." | Luhmann (1981), "Communicating with Slip Boxes: An Empirical Account" |
-| Cited by | a short message, such as "Resolving citations…" | "4 notes · 4 citations" and the citing notes |
+| References | "Loading references…" | Luhmann (1981), "Communicating with Slip Boxes: An Empirical Account" |
+| Notes that cite this | a short message, such as "Matching citations to your Zotero library…" | "4 notes · 4 citations" and the citing notes |
 
-The Cited by view never shows "Some citations that use citation keys may be unavailable." The developer console shows no ZotLit warning or error from the start-up.
+The view **Notes that cite this** never shows "ZotLit cannot read your Zotero library, so some citations can be missing here." The developer console shows no ZotLit warning or error from the start-up.
 
 ## A ZotLit link that starts Obsidian
 

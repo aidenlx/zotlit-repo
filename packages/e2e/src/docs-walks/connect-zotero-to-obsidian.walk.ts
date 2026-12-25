@@ -1201,7 +1201,7 @@ describe.skipIf(!reachable)(
       });
     }, 1200000);
 
-    it("step 4: type a few words of a title into Search papers and select the paper; a card under the list with the authors, the journal, and the buttons Open PDF and Write literature note", async () => {
+    it("step 4: type a few words of a title into Search papers and select the paper; a card under the list with the authors, the journal, and the buttons Open PDF and Create literature note", async () => {
       const found = await walk.record("step-4", () =>
         obRun(
           walk.vaultId,
@@ -1459,7 +1459,7 @@ describe.skipIf(!reachable)(
       await walk.compose("step-5");
     });
 
-    it("step 6: at the top right of the PDF tab, select Write literature note; the notice Literature note created. and the note beside the PDF", async () => {
+    it("step 6: at the top right of the PDF tab, select Create literature note; the notice Literature note created. and the note beside the PDF", async () => {
       const notice = m.notice_created_note();
       const written = await walk.record(
         "step-6",
@@ -1488,7 +1488,7 @@ describe.skipIf(!reachable)(
               );
               const label = button.getAttribute("aria-label");
               await pointer?.point(button);
-              page.press(button, "Write literature note");
+              page.press(button, "Create literature note");
               await page.until(
                 "note",
                 () => app.workspace.getActiveFile()?.path === note,

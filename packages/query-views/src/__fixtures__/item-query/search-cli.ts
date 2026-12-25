@@ -60,7 +60,7 @@ export const searchService = Effect.fnUntraced(function* (
           Effect.map(Connection, (opened) =>
             Connection.of({
               ...opened,
-              searchIndex: { state: Effect.succeed(itemIndex), changes: Stream.empty },
+              searchIndex: { countRequest: Effect.void, state: Effect.succeed(itemIndex), changes: Stream.empty },
             }),
           ),
         ).pipe(Layer.provide(shared));

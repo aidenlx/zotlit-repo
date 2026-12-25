@@ -5,6 +5,7 @@ import type {
   SearchIndexState,
   ZoteroReads,
 } from "#contract/rpc.ts";
+import type { Scope } from "effect";
 import { Array as Arr, Context, Effect, Layer, Stream } from "effect";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
@@ -53,6 +54,8 @@ export type ItemSearchRequest = Rpc.Payload<
 export class ItemSearch extends Context.Service<
   ItemSearch,
   {
+    /** Counts a search from its message until the scope closes: the build of the index takes no step in that time. */
+    readonly countRequest: Effect.Effect<void, never, Scope.Scope>;
     readonly search: (
       request: ItemSearchRequest,
     ) => Effect.Effect<
@@ -233,6 +236,7 @@ export const layerFullTextItemSearch = (
           indexFailed(request.kinds),
         );
       return ItemSearch.of({
+        countRequest: index?.countRequest ?? Effect.void,
         search: Effect.fn("ItemSearch.fullText.search")(function* (
           request: ItemSearchRequest,
         ) {
@@ -299,6 +303,7 @@ export const layerAbsentItemSearch: Layer.Layer<ItemSearch> = Layer.succeed(
   ItemSearch,
 )(
   ItemSearch.of({
+    countRequest: Effect.void,
     search: Effect.fn("ItemSearch.absent.search")(function* () {
       return yield* SearchComponentMissing.make({
         component: "search-tokenizer",

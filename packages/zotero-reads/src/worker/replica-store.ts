@@ -5,7 +5,6 @@ import type {
   WebSyncProblem,
   WebSyncStatus,
 } from "#contract/web-worker-rpc.ts";
-import type { Duration } from "effect";
 import {
   Clock,
   Deferred,
@@ -50,7 +49,7 @@ import type {
   ReplicaStage,
 } from "@zotlit/web-library";
 
-import type { OpenClient, YieldingBorrow } from "./connection.ts";
+import type { OpenClient, RevocableBorrow } from "./connection.ts";
 import { makeClientRef } from "./connection.ts";
 import { makeReadGate } from "./read-gate.ts";
 import type {
@@ -96,7 +95,6 @@ export interface ReplicaStoreOptions {
   readonly driver: Effect.Effect<ReplicaDriver, DbUnavailable>;
   readonly readable: SubscriptionRef.SubscriptionRef<Readable>;
   readonly onUnavailable?: (problem: WebSyncProblem) => Effect.Effect<void>;
-  readonly holdBack?: Duration.Input;
   readonly sliceMillis?: number;
   readonly betweenSlices?: Effect.Effect<void>;
   readonly observer?: ReplicaObserver;
@@ -157,8 +155,13 @@ export interface ReplicaRebuild {
 export interface ReplicaStore {
   readonly open: Effect.Effect<boolean, WebSyncProblem>;
   readonly borrow: Effect.Effect<ZoteroDatabase, DbUnavailable, Scope.Scope>;
-  readonly borrowYielding: Effect.Effect<
-    YieldingBorrow,
+  readonly borrowWindowPaced: Effect.Effect<
+    ZoteroDatabase,
+    DbUnavailable,
+    Scope.Scope
+  >;
+  readonly borrowRevocable: Effect.Effect<
+    RevocableBorrow,
     DbUnavailable,
     Scope.Scope
   >;
@@ -183,6 +186,7 @@ export interface ReplicaStore {
   ) => object;
   readonly databaseGeneration: (client: ZoteroDatabase) => number;
   readonly searchIndex: {
+    readonly countRequest: Effect.Effect<void, never, Scope.Scope>;
     readonly state: Effect.Effect<SearchIndexState>;
     readonly changes: Stream.Stream<SearchIndexState>;
   };
@@ -449,7 +453,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   const onUnavailable = options.onUnavailable ?? (() => Effect.void);
   const sliceMillis = options.sliceMillis ?? APPLY_SLICE_MILLIS;
   const betweenSlices = options.betweenSlices ?? Effect.yieldNow;
-  const gate = yield* makeReadGate(options.holdBack);
+  const gate = yield* makeReadGate;
   const runFork = yield* FiberSet.makeRuntime();
   let fileGeneration = 0;
   const clientGenerations = new WeakMap<ZoteroDatabase, number>();
@@ -786,7 +790,6 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         }
       }),
     );
-  const admission = admitThrough(gate.enter);
 
   const writeOn = <A>(
     writer: ReplicaHandle,
@@ -842,6 +845,11 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   const serving = (handle: ReplicaHandle) =>
     state.phase._tag === "Open" && state.phase.handle === handle;
 
+  const nextBuildStep = Effect.andThen(
+    options.betweenSlices ?? Effect.void,
+    gate.buildTurn,
+  );
+
   const buildItems = (handle: ReplicaHandle, tokenizerVersion: number) =>
     Effect.gen(function* () {
       const started = yield* storage(
@@ -859,7 +867,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         );
         if (!cleared) break;
         steps++;
-        yield* betweenSlices;
+        yield* nextBuildStep;
       }
       for (;;) {
         if (!serving(handle)) return null;
@@ -869,7 +877,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         );
         if (!queued) break;
         steps++;
-        yield* betweenSlices;
+        yield* nextBuildStep;
       }
       const progress = yield* storage(
         "The replica could not count its item index",
@@ -895,7 +903,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         if (progressStep({ done, total }) !== before)
           yield* setSearch({ _tag: "Building", done, total });
         steps++;
-        yield* betweenSlices;
+        yield* nextBuildStep;
       }
       yield* storage("The replica could not finish its item index", () =>
         stage(finishReplicaSearchIndex),
@@ -922,6 +930,8 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       return;
     const { handle } = phase;
     const { tokenizerVersion } = fullText;
+    yield* gate.buildTurn;
+    if (!serving(handle)) return;
     yield* storage("The replica could not create its unit index", () =>
       stage((db) => {
         if (!isUnitIndexCurrent(db, tokenizerVersion))
@@ -940,7 +950,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       if (written === 0) break;
       if (ranges === 0) yield* unitsUpdating(true);
       ranges++;
-      yield* betweenSlices;
+      yield* nextBuildStep;
     }
     indexComplete = handle;
     if (items + ranges === 0) return;
@@ -1343,9 +1353,16 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
 
   return {
     open,
-    borrow: Effect.andThen(admission, clients.borrow),
-    borrowYielding: Effect.gen(function* () {
-      const revoke = yield* admitThrough(gate.enterYielding);
+    borrow: Effect.andThen(
+      admitThrough(gate.enter("worker-paced")),
+      clients.borrow,
+    ),
+    borrowWindowPaced: Effect.andThen(
+      admitThrough(gate.enter("window-paced")),
+      clients.borrow,
+    ),
+    borrowRevocable: Effect.gen(function* () {
+      const revoke = yield* admitThrough(gate.enterRevocable);
       return { client: yield* clients.borrow, revoked: Deferred.await(revoke) };
     }),
     stage,
@@ -1386,6 +1403,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       return generation;
     },
     searchIndex: {
+      countRequest: gate.countRequest,
       state: SubscriptionRef.get(searchIndex),
       changes: SubscriptionRef.changes(searchIndex).pipe(
         Stream.changesWith(sameSearchIndexState),
