@@ -60,7 +60,7 @@ function onlineEmptyState(status: OnlineLibraryStatus): EmptyState {
 export function packEmptyState(refusal: PackBinaryRefusal): EmptyState {
   return {
     title: m.library_view_online_unavailable(),
-    body: packStatusSentence(refusal),
+    body: packStatusSentence("core", refusal),
     action: openSettings(),
     more: [],
   };
