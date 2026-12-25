@@ -4,7 +4,7 @@ import type { CreatorName } from "./creator-names.ts";
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readRows } from "./database.ts";
 import { paperCreators } from "./sql/paperCreators.sql";
-import { visiblePapers } from "./sql/visiblePapers.sql";
+import { readPapersNewestFirst } from "./top-papers.ts";
 
 import { jsonList } from "#queries/_shared.ts";
 
@@ -35,9 +35,9 @@ export const readLibraryCreators = Effect.fnUntraced(function* (
   libraries: readonly { libraryID: number }[],
   take: (itemID: number, creators: readonly CreatorName[]) => void,
 ): Effect.fn.Return<void, ItemQueryReaderError, ItemQueryDatabase> {
-  const libraryIDs = jsonList(libraries.map(({ libraryID }) => libraryID));
-  const rows = yield* readRows("visible-papers", visiblePapers({ libraryIDs }));
-  const papers = rows.map(({ itemID }) => itemID);
+  const papers = yield* readPapersNewestFirst(
+    libraries.map(({ libraryID }) => libraryID),
+  );
   for (let from = 0; from < papers.length; from += PAPERS_IN_CHUNK) {
     const chunk = papers.slice(from, from + PAPERS_IN_CHUNK);
     const creators = yield* readCreators(chunk);

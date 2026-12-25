@@ -266,7 +266,6 @@ const LOOKUP_READERS: ReadonlySet<string> = new Set([
   "annotation-row-count",
   "field-vocabulary",
   "collection-paths",
-  "visible-papers",
   "tag-values",
   "tag-names",
   "tag-use",
