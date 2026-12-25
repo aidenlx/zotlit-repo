@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it, onTestFailed } from "vitest";
 
+import { binaryAssets } from "@zotlit/pdf-reader/test/vite";
 import { EXCERPT_RENDERING_CASES } from "@zotlit/scripts/fixture/spec";
 import {
   OBSIDIAN_RUNTIME_VERSION,
@@ -44,6 +45,7 @@ it.skipIf(!testElectron)(
       name: "excerptObsidianPdfJsTrial",
       marker: "EXCERPT_OBSIDIAN_PDFJS_RESULT",
       plugins: [
+        binaryAssets,
         {
           name: "excerpt-obsidian-pdfjs-trial-data",
           config: () => ({ define: { __OBSIDIAN_PDFJS_TRIAL__: data } }),
