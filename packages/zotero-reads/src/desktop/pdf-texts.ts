@@ -124,6 +124,7 @@ const inflate = (data: Uint8Array): string =>
 interface Store {
   readonly sqlite: DatabaseSync;
   readonly db: ZoteroWriteDatabase;
+  readonly tokenizer: number;
   readonly counts: PdfCounter;
   readonly unread: UnreadCounter;
 }
@@ -191,8 +192,15 @@ function openStore(
       loadSearchTokenizer(sqlite, searchIndex.library);
       sqlite.exec(PRAGMAS);
       const db = connectClient(sqlite);
-      openPdfTextStore(db, searchIndex.version);
-      return { sqlite, db, counts: pdfCounter(db), unread: unreadCounter(db) };
+      const tokenizer = searchIndex.version;
+      openPdfTextStore(db, tokenizer);
+      return {
+        sqlite,
+        db,
+        tokenizer,
+        counts: pdfCounter(db),
+        unread: unreadCounter(db),
+      };
     },
     onReplaced,
   );
@@ -308,9 +316,10 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       });
 
       const settle = (held: Store) =>
-        runSteps(held, settleTexts(held.db, inflate)).pipe(
-          Effect.ensuring(Queue.offer(citationsDue, undefined)),
-        );
+        runSteps(
+          held,
+          settleTexts(held.db, { tokenizer: held.tokenizer, inflate }),
+        ).pipe(Effect.ensuring(Queue.offer(citationsDue, undefined)));
 
       const index = (held: Store) => settle(held).pipe(indexing.withPermits(1));
 

@@ -63,8 +63,10 @@ export const PAGE_INDEX_DDL: readonly string[] = [
     textID integer not null,
     pageIndex integer not null,
     rules integer not null,
+    tokenizer integer not null,
     printed text,
     fallback text,
     lines text not null)`,
   `create unique index pageUnitPages on pageUnit (textID, pageIndex)`,
+  `create index pageUnitTokenizers on pageUnit (tokenizer)`,
 ];
