@@ -273,6 +273,8 @@ interface Count {
 /** What the status for a screen reader says. */
 type LiveStatus =
   | { readonly _tag: "Silent" }
+  /** No count: that of a download changes with each batch, and each new text is spoken. */
+  | { readonly _tag: "Downloading" }
   | { readonly _tag: "Nothing" }
   /** No count: that of a build changes with each slice, and each new text is spoken. */
   | { readonly _tag: "Building" }
@@ -294,7 +296,9 @@ type LiveStatus =
 export function liveStatus(
   state: SearchViewState,
   unfinished = false,
+  downloading = false,
 ): LiveStatus | null {
+  if (downloading) return { _tag: "Downloading" };
   if (state._tag === "Empty" || failed(state)) return { _tag: "Silent" };
   if (state.shown?.ask !== state.ask) return null;
   if (state._tag === "Asking" && state.previewed) return null;
@@ -332,6 +336,8 @@ export function liveText(status: LiveStatus): string {
   switch (status._tag) {
     case "Silent":
       return "";
+    case "Downloading":
+      return m.query_view_failure_library_loading();
     case "Nothing":
       return m.search_view_live_nothing();
     case "Building":
@@ -455,12 +461,23 @@ export function readingOf(state: SearchViewState): SearchReading | null {
 export const faultOf = (state: SearchViewState): SearchFault | null =>
   state._tag === "Faulted" ? state.fault : null;
 
+/** What the online library says until its first download is complete. No read has an answer before that. */
+interface FirstDownload {
+  readonly text: string;
+  readonly syncing: boolean;
+}
+
 type FieldLine =
+  | { readonly _tag: "Downloading"; readonly download: FirstDownload }
   | { readonly _tag: "Failed"; readonly code: Diagnostic["code"] }
   | { readonly _tag: "Index"; readonly line: IndexLine };
 
-/** The line under the field: the failure of a read, else the state of the indexes, except a cut that the list already says. */
-export function fieldLine(state: SearchViewState): FieldLine | null {
+/** The line under the field: the first download of the library, else the failure of a read, else the state of the indexes, except a cut that the list already says. */
+export function fieldLine(
+  state: SearchViewState,
+  download: FirstDownload | null = null,
+): FieldLine | null {
+  if (download !== null) return { _tag: "Downloading", download };
   if (state._tag === "Unread") return { _tag: "Failed", code: state.code };
   const line = lineOf(shownOf(state));
   if (line === null) return null;

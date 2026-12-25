@@ -13,6 +13,8 @@ import {
 } from "@zotlit/obsidian-kit/menu.ts";
 import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { searchStateAtom } from "@zotlit/plugin-services/obsidian/item-lookup/atoms.ts";
+import { ONLINE_STATUS_ROW } from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import { useUniqueId } from "@zotlit/ui";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
@@ -79,6 +81,11 @@ function SettingsButton({ surface }: { surface: SearchSurface }) {
   );
 }
 
+function useFirstDownload() {
+  const library = useAtomValue(searchStateAtom);
+  return library._tag === "AwaitingCopy" ? library : null;
+}
+
 function StateLine({
   surface,
   state,
@@ -87,8 +94,19 @@ function StateLine({
   state: SearchViewState;
 }) {
   const library = useAtomValue(zoteroStateAtom);
-  const line = fieldLine(state);
+  const line = fieldLine(state, useFirstDownload());
   if (line === null) return null;
+  if (line._tag === "Downloading") {
+    const { text, syncing } = line.download;
+    return (
+      <LineOf
+        surface={surface}
+        text={text}
+        row={syncing ? null : ONLINE_STATUS_ROW}
+        data={{ "data-search-downloading": "" }}
+      />
+    );
+  }
   if (line._tag === "Failed") {
     const { text, row, retry } = failureLine(line.code, library);
     return (
@@ -264,7 +282,8 @@ function LiveRegion({
 }) {
   const el = useRef<HTMLDivElement>(null);
   const [spoken, setSpoken] = useState("");
-  const status = liveStatus(state, unfinished);
+  const downloading = useFirstDownload() !== null;
+  const status = liveStatus(state, unfinished, downloading);
   const text = status && liveText(status);
   useEffect(() => {
     const win = el.current?.win;
