@@ -11,7 +11,6 @@ import type {
 } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { DocsWalk } from "./docs-walk.ts";
@@ -24,6 +23,7 @@ import {
 } from "./docs-walk.ts";
 
 import { obRun } from "#obsidian-cli.ts";
+import { PACK_PLUGINS } from "#resource-pack.ts";
 import { isObsidianReachable } from "#vault-script.ts";
 
 const execFileAsync = promisify(execFile);
@@ -113,7 +113,7 @@ describe.skipIf(!reachable)(
         slug: SLUG,
         collection: `learn/${SLUG}`,
         vaultCase: "docs",
-        install: RESOURCE_PACK_ID,
+        install: PACK_PLUGINS,
       });
       vaultPath = await obRun(walk.vaultId, ({ app }) =>
         (app.vault.adapter as FileSystemAdapter).getBasePath(),

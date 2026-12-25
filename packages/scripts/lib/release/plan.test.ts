@@ -25,6 +25,16 @@ describe("planProduct", () => {
     ).toMatchObject({ publish: false, tag: "resources-1.0.0-beta.0" });
   });
 
+  it("tags a Pandoc Pack version with its own prefix, and holds it while its publish switch is off", () => {
+    expect(
+      planProduct({ product: "pandoc", version: "1.0.0-beta.0", tags }),
+    ).toMatchObject({
+      publish: false,
+      tag: "pandoc-1.0.0-beta.0",
+      reason: "pandoc has its publish switch off.",
+    });
+  });
+
   it("stops once the source repository has the release tag, the last step of a publish", () => {
     expect(
       planProduct({ product: "zotero", version: "2.2.4", tags }),

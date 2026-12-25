@@ -12,18 +12,20 @@ import {
 } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 
+import { PANDOC_ENGINE } from "#obsidian/pandoc/service.ts";
+
 export function engineMissingMessage(
   status: PackBinaryStatus,
   readerId: string,
 ): NoticeContent {
   return {
     title: m.notice_pandoc_export_engine_missing(),
-    lines: [packStatusSentence(status)],
+    lines: [packStatusSentence(PANDOC_ENGINE.pack, status)],
     actions: [
       {
         label: m.settings_resource_pack_open(),
         run: () => {
-          openPackStatusPage(status, readerId);
+          openPackStatusPage(PANDOC_ENGINE.pack, status, readerId);
         },
       },
     ],

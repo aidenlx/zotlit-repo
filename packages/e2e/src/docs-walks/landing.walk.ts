@@ -12,7 +12,6 @@ import type {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { siteCheckout } from "@zotlit/scripts/site-checkout";
@@ -28,6 +27,7 @@ import {
 
 import { obRun } from "#obsidian-cli.ts";
 import { raiseWindow } from "#reader-gestures.ts";
+import { PACK_PLUGINS } from "#resource-pack.ts";
 import { isObsidianReachable } from "#vault-script.ts";
 
 const execFileAsync = promisify(execFile);
@@ -175,7 +175,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
       slug: SLUG,
       collection: SLUG,
       vaultCase: "docs",
-      install: RESOURCE_PACK_ID,
+      install: PACK_PLUGINS,
       window: WINDOW,
       clip: {
         camera: false,

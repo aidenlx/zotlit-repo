@@ -75,7 +75,7 @@ import {
   webClientOf,
 } from "#__fixtures__/library-source.ts";
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
-import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
+import { layerPackDevice } from "#obsidian/managed-binary/__fixtures__.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
 const HIDDEN = { kind: "no-key", hidden: true } as const;
@@ -917,10 +917,7 @@ it.effect(
               current: SubscriptionRef.get(settings),
               changes: SubscriptionRef.changes(settings),
             }),
-            Layer.mock(ResourcePackPlatform)({
-              locate: Effect.succeed(null),
-              changes: Stream.never,
-            }),
+            layerPackDevice({}),
             Layer.succeed(
               ObsidianEnv,
               stubService<ObsidianEnv["Service"]>("ObsidianEnv", {
@@ -1799,10 +1796,7 @@ it.effect(
               current: SubscriptionRef.get(settings),
               changes: SubscriptionRef.changes(settings),
             }),
-            Layer.mock(ResourcePackPlatform)({
-              locate: Effect.succeed(null),
-              changes: Stream.never,
-            }),
+            layerPackDevice({}),
             Layer.succeed(
               ObsidianEnv,
               stubService<ObsidianEnv["Service"]>("ObsidianEnv", {

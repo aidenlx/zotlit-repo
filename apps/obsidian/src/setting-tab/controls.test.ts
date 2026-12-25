@@ -18,7 +18,7 @@ import {
   LIBRARY_SOURCE_KEY,
   WEB_API_KEY_SECRET_KEY,
 } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
-import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ShellSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
@@ -133,10 +133,7 @@ it.effect(
             ),
             layerDeviceStorageFrom(device),
             Layer.succeed(PluginSettings, settings),
-            Layer.mock(ResourcePackPlatform)({
-              locate: Effect.succeed(null),
-              changes: Stream.never,
-            }),
+            layerPackDevice({}),
             Layer.succeed(
               ObsidianEnv,
               stubService<ObsidianEnv["Service"]>("ObsidianEnv", {

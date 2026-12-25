@@ -1,3 +1,4 @@
+import type { PackName } from "#core/managed-binary/resource-pack.ts";
 import type { SettingsKey } from "#obsidian/setting-tab/context.ts";
 import type {
   SettingTabEnv,
@@ -11,13 +12,14 @@ import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 
-import { openResourcePackPage } from "./pack-platform.ts";
+import { openPackPage } from "./pack-platform.ts";
 import type { PackStatusApi } from "./pack-status.ts";
 
+import { PACKS } from "#core/managed-binary/resource-pack.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
 
 export type PackBinaryTag = Effect.Effect<
-  Pick<PackStatusApi, "check" | "changes">,
+  Pick<PackStatusApi, "pack" | "check" | "changes">,
   never,
   SettingTabEnv
 >;
@@ -45,18 +47,25 @@ export function packBinaryDefinition(
   };
 }
 
-export function packStatusSentence(status: PackBinaryStatus): string {
+export function packStatusSentence(
+  pack: PackName,
+  status: PackBinaryStatus,
+): string {
+  const name = PACKS[pack].name;
   switch (status.kind) {
     case "pack-absent":
-      return m.settings_resource_pack_status_absent();
+      return m.settings_resource_pack_status_absent({ pack: name });
     case "pack-outdated":
-      return m.settings_resource_pack_status_pack_outdated();
+      return m.settings_resource_pack_status_pack_outdated({ pack: name });
     case "plugin-outdated":
-      return m.settings_resource_pack_status_plugin_outdated();
+      return m.settings_resource_pack_status_plugin_outdated({ pack: name });
     case "pack-damaged":
-      return m.settings_resource_pack_status_damaged();
+      return m.settings_resource_pack_status_damaged({ pack: name });
     case "ready":
-      return m.settings_resource_pack_status_ready({ version: status.version });
+      return m.settings_resource_pack_status_ready({
+        pack: name,
+        version: status.version,
+      });
     case "failed":
       return status.restartable
         ? m.settings_resource_pack_status_restart({ detail: status.detail })
@@ -78,24 +87,30 @@ export function packStatusTarget(
 }
 
 export function openPackStatusPage(
+  pack: PackName,
   status: Pick<PackBinaryStatus, "kind"> | null,
   readerId: string,
 ): void {
   if (packStatusTarget(status) === "plugin-page")
     window.open(showPluginPage(readerId));
-  else openResourcePackPage();
+  else openPackPage(pack);
 }
 
 export function packRowText(
+  pack: PackName,
   status: PackBinaryStatus | null,
   copy: Pick<PackBinaryCopy, "checking" | "ready" | "fallback">,
 ): string {
   if (status === null)
-    return copy.checking ?? m.settings_resource_pack_status_checking();
-  if (status.kind === "ready") return copy.ready ?? packStatusSentence(status);
+    return (
+      copy.checking ??
+      m.settings_resource_pack_status_checking({ pack: PACKS[pack].name })
+    );
+  const sentence = packStatusSentence(pack, status);
+  if (status.kind === "ready") return copy.ready ?? sentence;
   return copy.fallback === undefined
-    ? packStatusSentence(status)
-    : `${packStatusSentence(status)} ${copy.fallback}`;
+    ? sentence
+    : `${sentence} ${copy.fallback}`;
 }
 
 function renderStatus(
@@ -106,9 +121,10 @@ function renderStatus(
     copy,
   }: { tab: SettingTabShape; binary: PackBinaryTag; copy: PackBinaryCopy },
 ): () => void {
+  const api = tab.sync(binary);
   const statusEl = createDiv({
     attr: { role: "status" },
-    text: packRowText(null, copy),
+    text: packRowText(api.pack, null, copy),
   });
   const desc = createFragment();
   desc.append(copy.desc);
@@ -125,16 +141,15 @@ function renderStatus(
   let shown: PackBinaryStatus | null = null;
   setting.addButton((button) =>
     button.setButtonText(m.settings_resource_pack_open()).onClick(() => {
-      openPackStatusPage(shown, tab.sync(packReaderId));
+      openPackStatusPage(api.pack, shown, tab.sync(packReaderId));
     }),
   );
   return tab.mount(
     Effect.gen(function* () {
-      const api = yield* binary;
       yield* Effect.forkScoped(api.check);
       yield* paintEach(api.changes, (status) => {
         shown = status;
-        statusEl.setText(packRowText(status, copy));
+        statusEl.setText(packRowText(api.pack, status, copy));
       });
     }),
   );

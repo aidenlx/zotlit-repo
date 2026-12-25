@@ -5,13 +5,16 @@ import {
   oldDeclinedKey,
 } from "@zotlit/plugin-services/core/managed-binary/old-store.ts";
 import {
-  PACK_NOTICE_KEY,
+  PACKS,
+  PANDOC_PACK_ID,
   RESOURCE_PACK_ID,
 } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { OldStoreCleanupOutcome } from "@zotlit/plugin-services/obsidian/managed-binary/old-store-cleanup.ts";
 
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { turnZotlitOff } from "./zotlit-restart.ts";
+
+export const PACK_PLUGINS = `${RESOURCE_PACK_ID},${PANDOC_PACK_ID}`;
 
 export async function keepRunPack(
   vaultId: string,
@@ -28,7 +31,11 @@ export async function keepRunPack(
         );
       app.saveLocalStorage(noticeKey, null);
     },
-    { packId: RESOURCE_PACK_ID, noticeKey: PACK_NOTICE_KEY, keepFile: file },
+    {
+      packId: RESOURCE_PACK_ID,
+      noticeKey: PACKS.core.noticeKey,
+      keepFile: file,
+    },
     { timeoutMs: 60_000 },
   );
 }
@@ -60,7 +67,7 @@ export async function restoreRunPack(
         );
       }
     },
-    { noticeKey: PACK_NOTICE_KEY, title: noticeTitle },
+    { noticeKey: PACKS.core.noticeKey, title: noticeTitle },
     { timeoutMs: 60_000 },
   );
 }
@@ -126,7 +133,7 @@ const OLD_DEVICE_DATA = {
   folders: OLD_BINARY_IDS,
   keys: OLD_BINARY_IDS.map(oldDeclinedKey),
   cleanupKey: OLD_STORE_CLEANUP_KEY,
-  noticeKey: PACK_NOTICE_KEY,
+  noticeKey: PACKS.core.noticeKey,
 };
 
 export async function seedDownloadedBinaries(vaultId: string): Promise<void> {

@@ -14,12 +14,8 @@ import { testSettingTab } from "#__fixtures__/setting-tab.ts";
 
 afterEach(() => resetMockPlatform());
 
-it.each([
-  [true, false],
-  [false, true],
-])("with a phone %s, offers the hover settings %s", (isPhone, offered) => {
-  setMockPlatform({ isPhone });
-  const ctx = stubService<SettingTabContext>("SettingTabContext", {
+const pageContext = () =>
+  stubService<SettingTabContext>("SettingTabContext", {
     tab: testSettingTab().tab,
     app: stubService<App>("App", {
       internalPlugins: stubService<App["internalPlugins"]>("InternalPlugins", {
@@ -28,7 +24,32 @@ it.each([
     }),
     slot: () => [],
   });
-  const ids = citationsPageItems(ctx).map(({ id }) => id);
+
+it.each([
+  [true, false],
+  [false, true],
+])("with a phone %s, offers the hover settings %s", (isPhone, offered) => {
+  setMockPlatform({ isPhone });
+  const ids = citationsPageItems(pageContext()).map(({ id }) => id);
   expect(ids).toContain("settings_citation_editor");
   expect(ids.includes("settings_citation_hover")).toBe(offered);
 });
+
+it.each([
+  [true, false],
+  [false, true],
+])(
+  "on a mobile device %s, offers the Pandoc engine row %s, as ZotLit Pandoc Pack is for desktop only",
+  (isMobile, offered) => {
+    setMockPlatform({ isMobile });
+    const references = citationsPageItems(pageContext()).find(
+      ({ id }) => id === "settings_citation_references",
+    );
+    const ids =
+      references && "items" in references
+        ? (references.items ?? []).map(({ id }) => id)
+        : [];
+    expect(ids).toContain("settings_citation_locale");
+    expect(ids.includes("settings_citation_engine")).toBe(offered);
+  },
+);
