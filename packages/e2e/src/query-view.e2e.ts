@@ -3243,6 +3243,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         textIncludes: run.m.query_view_failed(),
       });
       await walk.press(run.vaultId, "Enter");
+      await walk.sees(run.vaultId, {
+        sel: `${block} [data-search-note]`,
+        textIncludes: run.m.query_view_search_unsaved_problem(),
+      });
       await walk.press(run.vaultId, "Escape");
       await fileBecomes(path, `Above.\n\n${text}`);
     }

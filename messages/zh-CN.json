@@ -4078,6 +4078,7 @@
   "query_view_search_field": "搜索此视图",
   "query_view_search_unsaved": "尚未保存。按 Enter 将此搜索保存到视图。",
   "query_view_search_unsaved_no_keyboard": "尚未保存。按搜索键或 Enter，将此搜索保存到视图。",
+  "query_view_search_unsaved_problem": "尚未保存。如需保存此搜索，请先解决下方的问题。",
   "query_view_search_dropped": "搜索“{search}”未保存。如需使用，请在视图中重新输入。",
   "query_view_find": "在当前结果里查找",
   "query_view_property_item": "条目",
