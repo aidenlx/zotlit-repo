@@ -2,6 +2,8 @@ import type { Scope } from "effect";
 import { Effect } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { packDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { resourcePackPorts } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
@@ -29,17 +31,23 @@ import {
   SQLITE_ENGINE_PIN,
 } from "#scripts/__fixtures__/pack-pins.ts";
 
-const texts = vi.hoisted(() => ({ worker: "", floor: "" }));
-vi.mock("virtual:zotero-reads-web-worker", () => ({
-  default: () => texts.worker,
+const INLINE_PACK = resourcePackPorts(packDevice(null), {});
+
+const texts = vi.hoisted(() => ({
+  worker: { kind: "inline" as const, text: "" },
+  floor: "",
 }));
+vi.mock("virtual:zotero-reads-web-worker", () => ({ default: texts.worker }));
 vi.mock("virtual:floor-piece", () => ({ default: () => texts.floor }));
 
 beforeAll(async () => {
+  const [root, piece] = ROOTS;
   const [worker, floor] = await Promise.all(
-    ROOTS.map(async (root) => exported(await builtModule(root))),
+    [{ ...root!, form: "string" as const }, piece!].map(async (built) =>
+      exported(await builtModule(built)),
+    ),
   );
-  texts.worker = worker!;
+  texts.worker.text = worker!;
   texts.floor = floor!;
 }, 120_000);
 
@@ -89,12 +97,16 @@ describe("ZoteroReadsWebWorker", () => {
             "The pack carries the pinned engine, so its wasm reads",
             read.kind,
           );
-        const reads = yield* service.start(read, {
-          config: floorConfig(scenario.key, "https://api.zotero.test"),
-          storage: "memory",
-          spawn: (url) => floorWorker(url, floorOf(), scenario.api),
-          send: fakeRequestUrl(scenario.api),
-        });
+        const reads = yield* service.start(
+          read,
+          {
+            config: floorConfig(scenario.key, "https://api.zotero.test"),
+            storage: "memory",
+            spawn: (url) => floorWorker(url, floorOf(), scenario.api),
+            send: fakeRequestUrl(scenario.api),
+          },
+          INLINE_PACK,
+        );
         yield* reads.Refresh();
         return yield* reads.Libraries({});
       }),
@@ -115,9 +127,9 @@ describe("ZoteroReadsWebWorker", () => {
     expect(read).toEqual({ kind: "pack-outdated" });
   });
 
-  it("fails the start with a typed error when a text of main.js does not inflate", async () => {
-    const worker = texts.worker;
-    texts.worker = "bm90IGRlZmxhdGVk";
+  it("fails the start with a typed error when the floor piece of main.js does not inflate", async () => {
+    const floor = texts.floor;
+    texts.floor = "bm90IGRlZmxhdGVk";
     try {
       const error = await run(
         Effect.gen(function* () {
@@ -132,13 +144,14 @@ describe("ZoteroReadsWebWorker", () => {
                 ),
                 send: fakeRequestUrl({ handle: fetch }),
               },
+              INLINE_PACK,
             ),
           );
         }),
       );
       expect(error._tag).toBe("WebWorkerCodeUnreadable");
     } finally {
-      texts.worker = worker;
+      texts.floor = floor;
     }
   });
 });

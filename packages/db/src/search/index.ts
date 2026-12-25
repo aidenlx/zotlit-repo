@@ -40,6 +40,7 @@ export {
   type UnitQuery,
 } from "./unit-search.ts";
 export { type HitCondition } from "./hit-condition.ts";
+export { PAGE_TEXTS, PAPER_TEXTS, UNIT_TEXTS } from "./text-index.ts";
 export { unitMarks, unitTextLengths, type MarkUnit } from "./unit-marks.ts";
 export {
   finishReplicaSearchIndex,

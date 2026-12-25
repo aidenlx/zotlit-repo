@@ -47,6 +47,7 @@ import {
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+import { readyChanges } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
@@ -167,13 +168,13 @@ it.effect.each(["share", "import"] as const)(
           Stream.drop(1),
           Stream.map(() => undefined),
         ),
-        () => changes.push(profile.bridge.runSync(profile.state)),
+        () => changes.push(profile.bridge.runSync(profile.outcome)),
       );
       const items = [item("alpha")];
       const before = yield* Effect.promise(() =>
         harness.cache.bridge.runPromise(harness.cache.readBibliography(items)),
       );
-      const published = profile.bridge.runSync(profile.state);
+      const published = profile.bridge.runSync(profile.outcome);
       if (operation === "share") yield* profileService.prepareShare("default");
       else
         yield* profileService.prepareImport(
@@ -182,7 +183,7 @@ it.effect.each(["share", "import"] as const)(
             "id: Bk3Qn7XvT2Lp",
           ),
         );
-      expect(profile.bridge.runSync(profile.state)).toBe(published);
+      expect(profile.bridge.runSync(profile.outcome)).toBe(published);
       expect(changes).toEqual([]);
       expect(harness.invalidations).toEqual([]);
       const bibliography = yield* Effect.promise(() =>
@@ -611,20 +612,7 @@ async function openHarness(
       {
         profile: {
           vaultStyleId: defaultProfileStyle,
-          changes:
-            profile?.changes ??
-            profileChanged.stream.pipe(
-              Stream.map(() => ({
-                loaded: true,
-                profiles: [],
-                diagnostics: [],
-                defaultDocumentPath: "",
-                templateStatus: {
-                  state: "loaded" as const,
-                  compileErrors: new Map(),
-                },
-              })),
-            ),
+          changes: profile?.changes ?? readyChanges(profileChanged.stream),
         },
         db,
         pandocEngine,

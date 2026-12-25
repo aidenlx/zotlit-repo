@@ -1,13 +1,18 @@
 import { Effect, FileSystem, Layer } from "effect";
+import pandocFilter from "virtual:pandoc-filter";
 import pdfOutlineWorker from "virtual:pdf-outline-worker";
 
+import { PdfOutliner } from "@zotlit/annotations/desktop/pdf-text/outliner.ts";
 import {
-  layerPdfOutliner,
-  PdfOutliner,
-} from "@zotlit/annotations/desktop/pdf-text/outliner.ts";
+  layerPandocFilter,
+  PandocFilter,
+} from "@zotlit/citations/desktop/pandoc/filter-source.ts";
 import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
+import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import type { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
@@ -26,6 +31,7 @@ import {
 
 import { onlineLibraryCapabilities } from "./obsidian/online-library.ts";
 import { ZoteroReadsWebWorker } from "./obsidian/zotero-reads/web-worker-client.ts";
+import { layerPdfOutliner } from "./services/pdf-outline/outliner.ts";
 import {
   layerDesktopReplicaRoot,
   librarySourcePorts,
@@ -38,6 +44,11 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
       "PdfOutliner",
       { provides: [PdfOutliner], requires: [ResourcePackPlatform] },
       layerPdfOutliner(pdfOutlineWorker),
+    ),
+    serviceGroup(
+      "PandocFilter",
+      { provides: [PandocFilter], requires: [ResourcePackPlatform] },
+      layerPandocFilter(pandocFilter),
     ),
     serviceGroup(
       "ReplicaRoot",
@@ -83,6 +94,9 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
         ZoteroFileSource,
         Effect.map(
           Effect.context<
+            | DeviceStorage
+            | Notifier
+            | PluginHost
             | PluginSettings
             | ZoteroPref
             | ResourcePackPlatform

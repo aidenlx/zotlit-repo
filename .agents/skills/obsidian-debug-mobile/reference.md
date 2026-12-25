@@ -57,6 +57,8 @@ await phone.shot(".scratch/card.png");
 - Build the plugins before the hold: `pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/resources`.
 - For a library of your own, fill a `FakeZoteroApi` of `@zotlit/web-library/fake-zotero-api` and give it to `zotero()`. Change it during the check to test a sync.
 - Points are in the pixels of the page. A real touch reaches the native parts too, so use a point of a screenshot for a part with no name, divided by `devicePixelRatio`.
+- **Soft keyboard (Android):** `type()` taps the keys of the open keyboard, so the text goes through the input method, as for a person. It reads the keys by their names with `uiautomator`, about 3 s for the letters and 3 s more for the signs, one time for each size of the screen. Give `gap` to type slowly. The first Back closes the keyboard, the next one goes to Obsidian.
+- **Above the keyboard:** the window keeps its height under the keyboard, so `elementFromPoint()` and `checkVisibility()` find elements that nobody sees. `boxes()` gives the part above the keyboard in `seen`. It does not know a cover, such as the floating header of a view or a native notice: look at a screenshot too.
 - `touch()` is the base of `tap` and `drag`: each finger is a list of `[ms, x, y]`. On Android, more than one finger needs the full screen, not a smaller `size()`.
 - An iPad window reaches the asked size within some 12 pixels: read `phone.screen()`. Below 600 pixels, Obsidian treats it as a phone.
 - `phone.device` goes to `adb()` or `pymobiledevice3()` of `phone.mjs` for all that has no call here.

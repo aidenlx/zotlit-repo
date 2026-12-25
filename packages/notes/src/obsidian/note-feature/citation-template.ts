@@ -3,7 +3,7 @@ import type { Template } from "#obsidian/template/service.ts";
 import type { Context } from "effect";
 import { Effect, Schema } from "effect";
 
-import type { CitationTemplate } from "@zotlit/citations/obsidian/citation-suggest/register.ts";
+import type { CitationTemplate } from "@zotlit/citations/obsidian/citation-suggest/template-answer.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 
 import { renderCitation } from "./citation.ts";
@@ -26,7 +26,7 @@ export function citationTemplateOf(
       } catch (cause) {
         const error = plainTemplateError(cause);
         if (Schema.is(InertTemplateError)(error))
-          return { inert: error.message };
+          return { kind: "inert", message: error.message };
         throw error;
       }
     },

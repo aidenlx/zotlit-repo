@@ -119,7 +119,8 @@ function samePath(a: readonly number[], b: readonly number[]): boolean {
 const filterRow = lazyClasses(() =>
   cn(
     matchRowLayout()({ look: "filter" }),
-    "zt:@max-sm/filter:grid-cols-[auto_2.5rem_minmax(0,1fr)]",
+    "zt:@max-sm/filter:grid-cols-[auto_minmax(0,1fr)] zt:@max-sm/filter:gap-y-(--size-2-1)",
+    "zt:@max-sm/filter:[&>[data-part=condition]]:col-start-2 zt:@max-sm/filter:[&>[data-part=group]]:col-span-1 zt:@max-sm/filter:[&>[data-part=handle]]:row-span-2",
   ),
 );
 const filterLook = lazyClasses((): MatchLook => ({
@@ -146,18 +147,19 @@ const filterLook = lazyClasses((): MatchLook => ({
   handle: matchRowHandle(),
   conjunction: cn(
     "zt:flex zt:min-h-(--input-height) zt:items-center zt:justify-end zt:text-end zt:text-sm zt:[overflow-wrap:anywhere]",
+    "zt:@max-sm/filter:min-h-0 zt:@max-sm/filter:justify-start zt:@max-sm/filter:text-start",
   ),
   statement: cn(
     "zt:flex zt:min-w-0 zt:items-start zt:overflow-hidden zt:rounded-(--metadata-property-radius) zt:bg-input zt:[corner-shape:var(--metadata-property-corner-shape)]",
     "zt:shadow-outline-hover zt:focus-within:shadow-(--metadata-property-box-shadow-focus) zt:data-[state=error]:shadow-outline-error zt:data-invalid:shadow-outline-error",
     "zt:[--dropdown-background-hover:var(--background-modifier-form-field-hover)] zt:[--dropdown-background:var(--background-modifier-form-field)] zt:[--input-border-width-focus:0px] zt:[--input-border-width:0px] zt:[--input-radius:0px] zt:[--input-shadow:none]",
-    "zt:[&_[data-part=wrapper]>select]:[field-sizing:content] zt:[&_[data-part=wrapper]>select]:w-full",
+    "zt:[&_[data-part=wrapper]>select]:[field-sizing:content] zt:[&_[data-part=wrapper]>select]:w-full zt:[&_[data-part=wrapper]>select]:break-keep zt:[&_[data-part=value]]:min-w-[min(12ch,100%)]",
     "zt:[&>[data-part=actions]]:h-(--input-height) zt:[&>[data-part=actions]]:shrink-0 zt:[&>[data-part=actions]]:flex-nowrap zt:[&>[data-part=actions]]:px-(--size-2-1)",
   ),
   predicate: cn(
     matchPredicate(),
     "zt:[&>[role=combobox]~[data-part=wrapper]]:border-s-(length:--border-width) zt:[&>[role=combobox]~[data-part=wrapper]]:border-t-(length:--border-width)",
-    "zt:[&>[role=combobox]:first-of-type]:max-w-[14em]",
+    "zt:[&>[role=combobox]:first-of-type]:max-w-[min(14em,100%)]",
   ),
   "kind-icon": cn(
     "zt:flex zt:shrink-0 zt:items-center zt:self-stretch zt:ps-(--size-4-2) zt:text-(--icon-color)",

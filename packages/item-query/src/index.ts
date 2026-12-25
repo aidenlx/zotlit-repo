@@ -78,6 +78,7 @@ export type {
   HitCondition,
   MarksRequest,
   MatchRange,
+  NewestPapersRequest,
   PaperNamesRequest,
   UnreadPaper,
   SearchField,

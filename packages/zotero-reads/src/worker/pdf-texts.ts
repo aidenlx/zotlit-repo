@@ -75,6 +75,10 @@ export class PdfTexts extends Context.Service<
     readonly unoutlined: (
       attachmentKey: string,
     ) => Effect.Effect<UnoutlinedPdf | null, DbUnavailable>;
+    readonly storedMd5: (request: {
+      readonly attachmentKey: string;
+      readonly stamp: FileStamp;
+    }) => Effect.Effect<string | null, DbUnavailable>;
     readonly recordParts: (
       textID: number,
     ) => Effect.Effect<readonly Uint8Array<ArrayBuffer>[], DbUnavailable>;
@@ -128,6 +132,7 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     ),
     facts: Effect.fn("PdfTexts.none.facts")(() => Effect.succeed(null)),
     outline: Effect.fn("PdfTexts.none.outline")(() => Effect.succeed([])),
+    storedMd5: Effect.fn("PdfTexts.none.storedMd5")(() => Effect.succeed(null)),
     unoutlined: Effect.fn("PdfTexts.none.unoutlined")(() =>
       Effect.succeed(null),
     ),

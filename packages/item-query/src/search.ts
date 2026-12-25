@@ -202,6 +202,11 @@ export interface SearchRequest {
   readonly otherMatchesShown?: number;
 }
 
+export interface NewestPapersRequest {
+  readonly field: "dateAdded" | "dateModified";
+  readonly limit: number;
+}
+
 export interface PaperNamesRequest {
   readonly libraryID: number;
   readonly names: readonly string[];
@@ -234,6 +239,14 @@ export interface UnitMarks {
   readonly pageLabel: string | null;
   /** Each field of the unit that has text, with or without ranges. */
   readonly fields: readonly FieldMarks[];
+  readonly page?: PageOfText;
+}
+
+export interface PageOfText {
+  /** Of the PDF that the text comes from. */
+  readonly md5: string;
+  /** Where the page ends in the text of its field. The next page starts one character after it. */
+  readonly end: number;
 }
 
 export interface MarksRequest {
@@ -299,9 +312,9 @@ export interface SearchPort {
   readonly namedPapers: (
     request: PaperNamesRequest,
   ) => Effect.Effect<readonly number[] | null>;
-  /** Of every Library, in the order dateModified desc, then key. Null when the port cannot answer. Fewer papers than the limit means these are all of them. */
+  /** Of every Library, in the order of the field desc, then key. Null when the port cannot answer. Fewer papers than the limit means these are all of them. */
   readonly newestPapers: (
-    limit: number,
+    request: NewestPapersRequest,
   ) => Effect.Effect<readonly Pick<SearchHit, "itemID" | "libraryID">[] | null>;
   readonly citations: (
     request: CitationsRequest,

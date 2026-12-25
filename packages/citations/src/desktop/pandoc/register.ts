@@ -44,6 +44,7 @@ import {
   resolveCslStyle,
   resolveDocumentCslStyle,
 } from "./csl.ts";
+import { PandocFilter } from "./filter-source.ts";
 import {
   createPandocIntegrationHandlers,
   PANDOC_FILES_COMMAND,
@@ -76,8 +77,9 @@ export interface PandocResolveDeps {
   settings: Pick<PluginSettings["Service"], "current">;
   profile: Pick<
     ProfileStyles["Service"],
-    "loaded" | "profileOf" | "vaultStyleId"
+    "outcome" | "profileOf" | "vaultStyleId"
   >;
+  filter: PandocFilter["Service"];
 }
 
 export const layerPandocResolve: Layer.Layer<
@@ -91,6 +93,7 @@ export const layerPandocResolve: Layer.Layer<
   | ZoteroPref
   | PluginSettings
   | ProfileStyles
+  | PandocFilter
   | FileSystem.FileSystem
 > = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -105,6 +108,7 @@ export const layerPandocResolve: Layer.Layer<
       zoteroPref: yield* ZoteroPref,
       settings: yield* PluginSettings,
       profile: yield* ProfileStyles,
+      filter: yield* PandocFilter,
     });
   }),
 );
@@ -152,7 +156,10 @@ export function registerPandocResolve(
   host: VersionedCliHost,
   deps: PandocResolveDeps,
 ): void {
-  const integration = createPandocIntegrationHandlers(host.version);
+  const integration = createPandocIntegrationHandlers(
+    host.version,
+    deps.filter.source,
+  );
   host.registerCliCommand(PANDOC_FILES_COMMAND, {
     description: "Return the version-matched ZotLit Pandoc integration pair",
     flags: null,
@@ -302,7 +309,7 @@ const readDocumentStyle = Effect.fn("PandocCli.readDocumentStyle")(function* (
     file,
     profile,
   );
-  if (declared.kind === "unusable") return declared;
+  if (declared.kind !== "read") return declared;
   const { styleId } = effectivePresentation(
     declared.presentation,
     vaultPresentation(settings, profiles),

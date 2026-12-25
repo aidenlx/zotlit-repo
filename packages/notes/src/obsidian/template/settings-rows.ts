@@ -16,6 +16,7 @@ import type {
   SettingTabContext,
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { SettingTab } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
+import { loadRows } from "@zotlit/plugin-services/obsidian/setting-tab/load-row.ts";
 import type { AutoTrim } from "@zotlit/templates/constants";
 
 import { reportCitationTemplateOpen } from "./actions.ts";
@@ -47,13 +48,6 @@ export function decodeAutoTrim(value: unknown): AutoTrim {
 
 const rebuild = SettingTab.use((tab) => tab.update);
 
-function javascriptTemplatesEnabled(ctx: SettingTabContext): () => boolean {
-  return () =>
-    ctx.tab.sync(
-      Template.use((template) => template.javascriptTemplatesEnabled),
-    );
-}
-
 export function templateEngineGroup(
   ctx: SettingTabContext,
 ): SettingDefinitionGroup<SettingsKey> {
@@ -79,59 +73,69 @@ function templateEngineItems(
         placeholder: templateSettings.defaults["template.folder"],
       },
     },
+    ...compiledTemplateItems(ctx),
+  ];
+}
+
+function compiledTemplateItems(
+  ctx: SettingTabContext,
+): SettingGroupItem<SettingsKey>[] {
+  const templates = ctx.tab.outcome(Template);
+  const row = {
+    id: "settings_template_js_enable",
+    name: m.settings_template_js_enable_name(),
+  };
+  if (templates.state !== "ready") return loadRows(templates, row);
+  const { javascriptTemplatesEnabled, unrecognizedFiles } = templates.value;
+  return [
     {
-      id: "settings_template_js_enable",
-      name: m.settings_template_js_enable_name(),
+      ...row,
       desc: m.settings_template_js_enable_desc(),
-      render: (setting) => renderJsTemplatesButton(setting, ctx),
+      render: (setting) => {
+        renderJsTemplatesButton(setting, ctx, {
+          enabled: javascriptTemplatesEnabled,
+        });
+      },
     },
     {
       id: "settings_template_trim_leading",
       name: m.settings_template_trim_leading_name(),
       desc: m.settings_template_trim_desc(),
-      visible: javascriptTemplatesEnabled(ctx),
+      visible: () => javascriptTemplatesEnabled,
       control: trimControl("template.auto-trim-leading"),
     },
     {
       id: "settings_template_trim_trailing",
       name: m.settings_template_trim_trailing_name(),
       desc: m.settings_template_trim_desc(),
-      visible: javascriptTemplatesEnabled(ctx),
+      visible: () => javascriptTemplatesEnabled,
       control: trimControl("template.auto-trim-trailing"),
     },
-    ...unrecognizedFileItems(ctx),
+    ...unrecognizedFiles.map((path) => ({
+      id: `settings_template_unrecognized:${path}`,
+      name: m.settings_template_unrecognized_name(),
+      desc: m.settings_template_unrecognized_desc({ path }),
+      searchable: false,
+    })),
   ];
-}
-
-function unrecognizedFileItems(
-  ctx: SettingTabContext,
-): SettingDefinition<SettingsKey>[] {
-  const files = ctx.tab.sync(
-    Effect.gen(function* () {
-      const template = yield* Template;
-      return (yield* template.loaded)
-        ? yield* template.getUnrecognizedFiles
-        : [];
-    }),
-  );
-  return files.map((path) => ({
-    id: `settings_template_unrecognized:${path}`,
-    name: m.settings_template_unrecognized_name(),
-    desc: m.settings_template_unrecognized_desc({ path }),
-    searchable: false,
-  }));
 }
 
 export function citationTextItems(
   ctx: SettingTabContext,
 ): SettingDefinition<SettingsKey>[] {
-  if (!ctx.tab.sync(Template.use((template) => template.loaded))) return [];
+  const templates = ctx.tab.outcome(Template);
+  const row = {
+    id: "settings_citation_text",
+    name: m.settings_citation_text_name(),
+  };
+  if (templates.state !== "ready") return loadRows(templates, row);
   return [
     {
-      id: "settings_citation_text",
-      name: m.settings_citation_text_name(),
+      ...row,
       desc: m.settings_citation_text_desc(),
-      render: (setting) => renderCitationTextRow(setting, ctx),
+      render: (setting) => {
+        renderCitationTextRow(setting, ctx, templates.value.citation);
+      },
     },
   ];
 }
@@ -157,11 +161,11 @@ function letObsidianRebuildRow(focused: HTMLElement): void {
   focused.blur();
 }
 
-function renderCitationTextRow(setting: Setting, ctx: SettingTabContext): void {
-  const status = ctx.tab.sync(
-    Template.use((template) => template.getCitationTemplateStatus),
-  );
-
+function renderCitationTextRow(
+  setting: Setting,
+  ctx: SettingTabContext,
+  status: CitationTemplateStatus,
+): void {
   const row = citationTemplatePresentation(status);
   const desc = createFragment();
   desc.append(m.settings_citation_text_desc());
@@ -250,8 +254,8 @@ function trimControl(key: AutoTrimKey): SettingControl<SettingsKey> {
 function renderJsTemplatesButton(
   setting: Setting,
   ctx: SettingTabContext,
+  { enabled }: { readonly enabled: boolean },
 ): void {
-  const enabled = javascriptTemplatesEnabled(ctx)();
   setting.addButton((btn) => {
     if (enabled) {
       btn.setButtonText(m.settings_template_js_turn_off());

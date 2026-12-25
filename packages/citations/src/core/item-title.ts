@@ -1,14 +1,9 @@
-import { FIELD_ALIASES } from "@zotlit/zotero-types";
+import { titleOf } from "@zotlit/plugin-kernel/item-summary.ts";
 
-export function titleOrKey({
+export const titleOrKey = ({
   key,
   fields,
 }: {
   readonly key: string;
   readonly fields: object;
-}): string {
-  const title = Object.entries(fields).find(
-    ([name, value]) => value && (FIELD_ALIASES[name] ?? name) === "title",
-  );
-  return title ? String(title[1]) : key;
-}
+}): string => titleOf(fields) ?? key;

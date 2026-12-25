@@ -9,12 +9,15 @@ import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/disp
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
 import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
+import { PandocFilter } from "@zotlit/citations/desktop/pandoc/filter-source.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import {
   PANDOC_ENGINE,
   PandocEngine,
 } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { Release } from "@zotlit/library-view/obsidian/release/service.ts";
+import { templatesReady } from "@zotlit/notes/__fixtures__/compiled-templates.ts";
+import { profilesReady } from "@zotlit/notes/__fixtures__/profile/registry.ts";
 import { LinkNotes } from "@zotlit/notes/desktop/link-notes/service.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
@@ -64,6 +67,7 @@ export const unimplementedTabServices = Layer.mergeAll(
     reads: stubService<ZoteroReadsApi>("ZoteroReads.reads", {}),
   }),
   Layer.mock(LibraryScope)({}),
+  Layer.mock(PandocFilter)({}),
   Layer.succeed(AccountEntry, AccountEntry.of(Option.none())),
   Layer.succeed(UnsentLibrary, UnsentLibrary.of(Option.none())),
   Layer.mock(LibrarySource)({
@@ -153,23 +157,14 @@ export function profileRowServices(
   return Context.make(
     Profile,
     stubService<Profile["Service"]>("Profile", {
-      loaded: Effect.succeed(true),
-      profiles: Effect.succeed([]),
-      diagnostics: Effect.succeed([]),
-      defaultDocumentPath: Effect.succeed(
-        "templates/zotlit-profile.default.md",
-      ),
+      ...profilesReady(),
       ...overrides.profile,
     }),
   ).pipe(
     Context.add(
       Template,
       stubService<Template["Service"]>("Template", {
-        loaded: Effect.succeed(true),
-        javascriptTemplatesEnabled: Effect.succeed(false),
-        getPartialDocuments: Effect.succeed([]),
-        getReservedPartialFiles: Effect.succeed([]),
-        getUnrecognizedFiles: Effect.succeed([]),
+        ...templatesReady(),
         ...overrides.template,
       }),
     ),

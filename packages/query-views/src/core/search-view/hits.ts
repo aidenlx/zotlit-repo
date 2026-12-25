@@ -6,18 +6,16 @@ import { pageText } from "./presentation.ts";
 
 type AnnotationHit = Extract<Hit, { kind: "annotation" }>;
 
-/** The place of some text in a PDF. */
-export type PdfPlace = Pick<
+type PageOfHit = Pick<
   Extract<Hit, { kind: "page" }>,
-  "attachmentKey" | "pageIndex" | "pageLabel" | "text"
+  "pageIndex" | "pageLabel"
 >;
 
-const pagePlace = ({ pageIndex }: Pick<PdfPlace, "pageIndex">) =>
+const pagePlace = ({ pageIndex }: Pick<PageOfHit, "pageIndex">) =>
   m.search_view_hit_page_place({ page: pageIndex + 1 });
 
-export const pageLabelText = (
-  place: Pick<PdfPlace, "pageIndex" | "pageLabel">,
-) => (place.pageLabel === null ? pagePlace(place) : pageText(place.pageLabel));
+export const pageLabelText = (place: PageOfHit) =>
+  place.pageLabel === null ? pagePlace(place) : pageText(place.pageLabel);
 
 /** What a screen reader hears before the text of a hit: its kind, the name of its color and its page. */
 export function hitName(hit: Hit): string {
@@ -56,27 +54,6 @@ export function hitLabel(hit: Hit): string | null {
     case "match":
       return m.search_view_hit_match();
   }
-}
-
-/** A soft hyphen is a page break in a word. */
-const PAGE_BREAK = /[\n\u{ad}]/gu;
-const QUOTE_LEAD = 60;
-
-/** The quote ends at the last match on the page of the first match. */
-export function pageQuote({ text, ranges }: Marked): {
-  readonly quote: string;
-  readonly before: string;
-} {
-  const first = ranges[0];
-  if (first === undefined) return { quote: "", before: "" };
-  const breaks = Array.from(text.matchAll(PAGE_BREAK), ({ index }) => index);
-  const from = (breaks.findLast((at) => at < first[0]) ?? -1) + 1;
-  const to = breaks.find((at) => at > first[0]) ?? text.length;
-  const end = ranges.findLast(([, rangeEnd]) => rangeEnd <= to)?.[1] ?? to;
-  return {
-    quote: text.slice(first[0], end),
-    before: text.slice(Math.max(from, first[0] - QUOTE_LEAD), first[0]),
-  };
 }
 
 interface AnnotationLines {

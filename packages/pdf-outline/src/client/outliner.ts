@@ -19,7 +19,7 @@ type OutlineWorker = Pick<Worker, "postMessage" | "onerror" | "terminate">;
 
 export interface OutlinerOptions<E> {
   /** The bundle of `worker/root.ts`. */
-  readonly workerSource: Effect.Effect<Blob>;
+  readonly workerSource: Effect.Effect<Blob, E>;
   readonly modelFiles: Effect.Effect<OutlineModelFiles, E>;
   readonly spawn?: (url: string) => OutlineWorker;
 }

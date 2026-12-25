@@ -1,6 +1,7 @@
 import type { CslStyleRequest } from "#core/pandoc/csl-style.ts";
 import type { BibliographyItemRef } from "#desktop/pandoc/bibliography.ts";
 import type { ExportPorts } from "#desktop/pandoc/export.ts";
+import type { DocumentPresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { CitationEngine } from "#obsidian/pandoc/engine.ts";
 import type { Context } from "effect";
 import { Cause, Effect, FileSystem, Option, Schema } from "effect";
@@ -45,6 +46,7 @@ import {
   LOCAL_API_PREF,
 } from "#desktop/pandoc/bibliography.ts";
 import { describeError, exportCitedDocument } from "#desktop/pandoc/export.ts";
+import { PandocFilter } from "#desktop/pandoc/filter-source.ts";
 import { resolveInstalledStyle } from "#desktop/pandoc/styles.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
@@ -52,6 +54,7 @@ import {
   documentPresentation,
   profileReaderOf,
   effectivePresentation,
+  profileSwitchPath,
   styleSourceOf,
   vaultPresentation,
 } from "#obsidian/pandoc/document-presentation.ts";
@@ -65,6 +68,7 @@ export type PandocExportServices =
   | MetadataCache
   | Notifier
   | PandocEngine
+  | PandocFilter
   | PluginHost
   | PluginSettings
   | ProfileStyles
@@ -186,6 +190,7 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
   const { app, bridge } = deps;
   const fileSystem = yield* FileSystem.FileSystem;
   const pandocEngine = yield* PandocEngine;
+  const pandocFilter = yield* PandocFilter;
   const settings = yield* PluginSettings;
   const citationParse = yield* CitationParse;
   const zoteroHttp = yield* ZoteroHttp;
@@ -209,24 +214,11 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
     file,
     profileReaderOf(profiles, Effect.runSyncWith(context)),
   );
-  if (declared.kind === "unusable") {
+  if (declared.kind !== "read") {
     return {
       run: Effect.succeed({
         kind: "failed",
-        problem:
-          declared.property === "profile"
-            ? {
-                kind: "document-profile-invalid",
-                stamp: declared.diagnostic.stamp,
-                target: declared.target,
-                recover: () => requestProfileSwitch(app, declared.target),
-              }
-            : {
-                kind:
-                  declared.property === "language"
-                    ? "document-language-invalid"
-                    : "document-style-invalid",
-              },
+        problem: documentProblem(app, declared),
       }),
     };
   }
@@ -283,6 +275,9 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
           return { missing: borrowed.failure.status };
         const engine = borrowed.success;
         if (!engine) return yield* Effect.interrupt;
+        const filter = yield* Effect.result(pandocFilter.source);
+        if (filter._tag === "Failure")
+          return { missing: filter.failure.status };
         const markdown = yield* vault.cachedRead(file);
         const localApiEnabled =
           (yield* zoteroPref.get(LOCAL_API_PREF)) === true;
@@ -299,6 +294,7 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
         return yield* exportCitedDocument(
           request,
           exportPorts(metadata, engine, {
+            filterSource: filter.success,
             ...pref,
             localApiEnabled,
             localLibraryIDs: Option.match(service, {
@@ -366,10 +362,32 @@ const exportPresentation = Effect.fn("PandocExport.exportPresentation")(
   },
 );
 
+function documentProblem(
+  app: App,
+  failure: DocumentPresentationFailure,
+): ExportProblem {
+  if (failure.kind !== "unusable" || failure.property === "profile") {
+    const note = profileSwitchPath(failure);
+    return {
+      kind: "document-profile-invalid",
+      failure,
+      recover:
+        note === undefined ? undefined : () => requestProfileSwitch(app, note),
+    };
+  }
+  return {
+    kind:
+      failure.property === "language"
+        ? "document-language-invalid"
+        : "document-style-invalid",
+  };
+}
+
 function exportPorts(
   metadata: MetadataCache["Service"],
   engine: CitationEngine,
   pref: {
+    filterSource: string;
     dataDir: string;
     httpPort: number | null;
     localApiEnabled: boolean;
@@ -382,6 +400,7 @@ function exportPorts(
   const { citationLookup, db } = pref;
   return {
     engine,
+    filterSource: pref.filterSource,
     dataDir: () => pref.dataDir,
     resolveIndexedKey: (linkpath, sourcePath) =>
       Effect.map(

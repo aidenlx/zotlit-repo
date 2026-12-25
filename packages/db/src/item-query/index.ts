@@ -75,8 +75,10 @@ export {
 
 export { readItemNotes, type NoteScanRow } from "./notes.ts";
 export {
+  type AnnotationColors,
   type ChildRelation,
   readNonEmptyRelation,
+  readPapersWithColors,
 } from "./nonempty-relations.ts";
 
 export {

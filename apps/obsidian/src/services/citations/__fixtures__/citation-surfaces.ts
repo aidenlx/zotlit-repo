@@ -57,6 +57,8 @@ import { createCitationEngine } from "@zotlit/citations/obsidian/pandoc/engine.t
 import type { CitationEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { bibliographyRenderFixture } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
+import { FILTER_SOURCE } from "@zotlit/citations/core/pandoc/filter/__fixtures__.ts";
+import { PandocFilter } from "@zotlit/citations/desktop/pandoc/filter-source.ts";
 import { PANDOC_ENGINE, PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ProfileFixtureSettings as Settings } from "@zotlit/notes/__fixtures__/profile/reader.ts";
@@ -92,6 +94,7 @@ import {
   resetCitationSurfaceMocks,
 } from "./citation-surface-mocks.ts";
 import type { CitedWork } from "./citation-surface-mocks.ts";
+import { fixedLoad, readyChanges } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 
 export const TIMEOUT = 60_000;
 
@@ -283,10 +286,9 @@ export async function openCitationVault({
   const cache = stack.use(
     await bibliographyRenderFixture({
       profile: {
-        changes: Stream.merge(
-          settings.changes.pipe(Stream.drop(1)),
-          profileChanged.stream,
-        ).pipe(Stream.map(() => ({ loaded: true, profiles: [], diagnostics: [], defaultDocumentPath: "", templateStatus: { state: "loaded" as const, compileErrors: new Map() } }))),
+        changes: readyChanges(
+          Stream.merge(settings.changes.pipe(Stream.drop(1)), profileChanged.stream),
+        ),
         vaultStyleId: defaultProfileStyle,
       },
       db: harness.db,
@@ -340,26 +342,11 @@ export async function openCitationVault({
         changes: pandocEngine.binary.changes,
       }),
       Layer.mock(ProfileStyles, {
-        loaded: Effect.sync(() => profile.loaded),
+        outcome: Effect.sync(() => profile.outcome),
         profileOf: (file) => Effect.sync(() => profile.profileOf(file)),
         vaultStyleId: defaultProfileStyle,
-        changes: Stream.merge(
-          settings.changes.pipe(
-            Stream.drop(1),
-            Stream.map(() => undefined),
-          ),
-          profileChanged.stream,
-        ).pipe(
-          Stream.map(() => ({
-            loaded: profile.loaded,
-            profiles: profile.profiles,
-            diagnostics: [],
-            defaultDocumentPath: "",
-            templateStatus: {
-              state: "loaded" as const,
-              compileErrors: new Map(),
-            },
-          })),
+        changes: readyChanges(
+          Stream.merge(settings.changes.pipe(Stream.drop(1)), profileChanged.stream),
         ),
       }),
       Layer.mock(ZoteroReads, {
@@ -573,7 +560,7 @@ function exportAdapter({
       Context.add(
         ProfileStyles,
         stubService<ProfileStyles["Service"]>("ProfileStyles", {
-          loaded: Effect.succeed(true),
+          ...fixedLoad({ state: "ready", value: null }),
           profileOf: (file) => Effect.sync(() => profileReader(profileSettings, harness.metadataCache).profileOf(file)),
           vaultStyleId: defaultProfileStyle,
         }),
@@ -605,6 +592,7 @@ function exportAdapter({
         }),
       ),
       Context.add(PandocEngine, pandocEngineHandle(engine).binary),
+      Context.add(PandocFilter, { source: Effect.succeed(FILTER_SOURCE) }),
       Context.add(PluginSettings, settings),
       Context.add(ZoteroHttp, fakeFetchClient(answerZotero)),
     ),

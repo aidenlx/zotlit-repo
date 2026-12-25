@@ -3,12 +3,18 @@ import type { UserConfig } from "vite";
 
 import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
-import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worker";
+import type {
+  EmbeddedWorkerOptions,
+  ScriptPack,
+} from "@zotlit/scripts/shell/embedded-worker";
 
 import { pluginCode } from "./build-base.ts";
 import { workerContractIR } from "./contract-ir.ts";
 
-export function pdfOutlineRoot(mode: string): EmbeddedWorkerOptions {
+export function pdfOutlineRoot(
+  mode: string,
+  pack: ScriptPack | undefined,
+): EmbeddedWorkerOptions {
   const isProd = mode === "production";
   return {
     id: "virtual:pdf-outline-worker",
@@ -16,7 +22,8 @@ export function pdfOutlineRoot(mode: string): EmbeddedWorkerOptions {
       import.meta.resolve("@zotlit/pdf-outline/worker/root.ts"),
     ),
     runtime: RUNTIMES.webWorker,
-    form: "deflated",
+    form: "script",
+    ...(pack && { pack }),
     config: {
       mode,
       minify: isProd,
@@ -29,6 +36,7 @@ export function pdfOutlineRoot(mode: string): EmbeddedWorkerOptions {
 export function desktopReadsRoot(
   mode: string,
   base: Pick<UserConfig, "define" | "resolve">,
+  pack: ScriptPack | undefined,
 ): EmbeddedWorkerOptions {
   const isProd = mode === "production";
   return {
@@ -37,7 +45,8 @@ export function desktopReadsRoot(
       new URL("../src/services/zotero-reads/worker.ts", import.meta.url),
     ),
     runtime: RUNTIMES.desktopWorker,
-    form: "deflated",
+    form: "script",
+    ...(pack && { pack }),
     config: {
       ...base,
       mode,

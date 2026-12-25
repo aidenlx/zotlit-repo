@@ -3,6 +3,10 @@ import { Context, Effect, Layer, Schema } from "effect";
 import type { RpcClient, RpcClientError } from "effect/rpc";
 
 import type {
+  PackScriptRefused,
+  ResourcePackPorts,
+} from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import type {
   StartWebWorkerOptions,
   WebWorkerEngine,
   WebWorkerPack,
@@ -28,9 +32,10 @@ export class ZoteroReadsWebWorker extends Context.Service<
     start(
       engine: WebWorkerEngine,
       options: StartWebWorkerOptions,
+      pack: Pick<ResourcePackPorts, "readScript">,
     ): Effect.Effect<
       RpcClient.FromGroup<typeof ZoteroReadsWeb, RpcClientError.RpcClientError>,
-      WebWorkerCodeUnreadable,
+      WebWorkerCodeUnreadable | PackScriptRefused,
       Scope.Scope
     >;
   }
@@ -42,12 +47,10 @@ const loadWebWorker = () =>
     import("@zotlit/plugin-kernel/worker/embedded-text.ts"),
     import("virtual:zotero-reads-web-worker"),
     import("virtual:floor-piece"),
-  ]).then(async ([{ startWebWorker }, { inflateEmbedded }, source, floor]) => ({
+  ]).then(async ([{ startWebWorker }, { inflateEmbedded }, script, floor]) => ({
     startWebWorker,
-    code: {
-      source: await inflateEmbedded(source.default()),
-      floor: await inflateEmbedded(floor.default()),
-    },
+    script: script.default,
+    floor: await inflateEmbedded(floor.default()),
   }));
 
 export const layerZoteroReadsWebWorker = Layer.succeed(
@@ -59,12 +62,18 @@ export const layerZoteroReadsWebWorker = Layer.succeed(
       );
       return yield* readWebWorkerWasm(pack);
     }),
-    start: Effect.fn("ZoteroReadsWebWorker.start")(function* (engine, options) {
-      const { startWebWorker, code } = yield* Effect.tryPromise({
-        try: () => loadWebWorker(),
-        catch: (cause) => WebWorkerCodeUnreadable.make({ cause }),
-      });
-      return yield* startWebWorker({ code, ...engine }, options);
-    }),
+    start: Effect.fn("ZoteroReadsWebWorker.start")(
+      function* (engine, options, pack) {
+        const { startWebWorker, script, floor } = yield* Effect.tryPromise({
+          try: () => loadWebWorker(),
+          catch: (cause) => WebWorkerCodeUnreadable.make({ cause }),
+        });
+        const source = yield* pack.readScript(script);
+        return yield* startWebWorker(
+          { code: { source, floor }, ...engine },
+          options,
+        );
+      },
+    ),
   }),
 );

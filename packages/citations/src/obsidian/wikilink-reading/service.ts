@@ -37,7 +37,6 @@ import type {
   LiteratureNoteTarget,
   RunMember,
 } from "@zotlit/plugin-kernel/wikilink-citation.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import {
   NoteIndex,
@@ -69,6 +68,11 @@ import {
 } from "#obsidian/citekey-navigation/index.ts";
 import { WikilinkDisplaySettings } from "#obsidian/citekey-navigation/wikilink-display-settings.ts";
 import "./style.css";
+
+import {
+  noteProfileFailureText,
+  profileSwitchPath,
+} from "#obsidian/pandoc/document-presentation.ts";
 
 export const layerWikilinkReading = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -211,13 +215,10 @@ export const layerWikilinkReading = Layer.effectDiscard(
       renderProfileRecovery(
         el,
         { workspace: hoverWorkspace },
-        { path: failure?.target },
+        { path: failure && profileSwitchPath(failure) },
       );
       if (failure) {
-        const diagnostic = m.notice_imported_note_profile_unknown({
-          stamp: failure.diagnostic.stamp,
-          target: failure.target,
-        });
+        const diagnostic = noteProfileFailureText(failure);
         for (const { source } of runs.flat()) {
           source.dataset["citationPresentationError"] = "profile";
           setTooltip(source, diagnostic);

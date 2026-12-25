@@ -1,12 +1,16 @@
 import type { Subpath } from "#/core/subpath/parse.ts";
-import type { ReaderPage } from "#/core/types.ts";
+import type { PassageMark } from "#/core/subpath/passage.ts";
+import type { PdfRect, ReaderPage } from "#/core/types.ts";
 import type { Destination, PageView } from "#/core/viewer/viewer.ts";
 
 import { integerOf } from "#/core/subpath/parse.ts";
 
 const HIGHLIGHT_LAYER = "zpr-highlight";
+const PASSAGE_LAYER = "zpr-passage";
 const SCROLL_MARGIN = 50;
 const PDFJS_PAGE_TOP = -1;
+
+export const PAGE_TOP: Destination = [null, { name: "FitBH" }, PDFJS_PAGE_TOP];
 
 export function pageDestination(subpath: Subpath): Destination | null {
   if (subpath.page === null) return null;
@@ -33,10 +37,9 @@ export type HighlightTarget =
       readonly range: readonly [number, number, number, number];
     }
   | {
-      readonly kind: "quote";
+      readonly kind: "passage";
       readonly pageIndex: number;
-      readonly quote: string;
-      readonly before: string;
+      readonly marks: ReadonlyMap<number, readonly PassageMark[]>;
     }
   | {
       readonly kind: "annotation";
@@ -53,11 +56,6 @@ export function highlightOf(subpath: Subpath): HighlightTarget | null {
   if (subpath.selection !== null) {
     return { kind: "text", pageIndex, range: subpath.selection };
   }
-  const quote = subpath.params.get("quote");
-  if (quote) {
-    const before = subpath.params.get("before") ?? "";
-    return { kind: "quote", pageIndex, quote, before };
-  }
   return null;
 }
 
@@ -67,6 +65,54 @@ export function revealIn(container: HTMLElement, element: Element): void {
     container.getBoundingClientRect().top -
     SCROLL_MARGIN;
   container.scrollTop += offset;
+}
+
+const PASSAGE_BAR_ROOM = 120;
+
+/**
+ * The distance of a passage from the upper edge of the view: a third of the
+ * view, so that the lines before it show. pdf.js counts the page that shows
+ * most as the current one, so a passage near the end of its page goes lower.
+ */
+export function passageOffset({
+  viewHeight,
+  passageHeight,
+  below,
+}: {
+  readonly viewHeight: number;
+  readonly passageHeight: number;
+  /** From the top of the passage to the end of its page. */
+  readonly below: number;
+}): number {
+  const wanted = Math.max(
+    viewHeight / 3,
+    viewHeight / 2 + SCROLL_MARGIN / 2 - below,
+  );
+  return Math.max(
+    Math.min(wanted, viewHeight - PASSAGE_BAR_ROOM - passageHeight),
+    Math.min(SCROLL_MARGIN, viewHeight / 3),
+  );
+}
+
+export function revealPassage(
+  container: HTMLElement,
+  {
+    first,
+    last,
+    page,
+  }: {
+    readonly first: Element;
+    readonly last: Element;
+    readonly page: Element;
+  },
+): void {
+  const { top } = first.getBoundingClientRect();
+  const offset = passageOffset({
+    viewHeight: container.clientHeight,
+    passageHeight: last.getBoundingClientRect().bottom - top,
+    below: page.getBoundingClientRect().bottom - top,
+  });
+  container.scrollTop += top - container.getBoundingClientRect().top - offset;
 }
 
 export function scrollNearest(
@@ -84,6 +130,8 @@ export function scrollNearest(
 
 export interface Painted {
   readonly first: Element | null;
+  /** For a passage only. */
+  readonly last?: Element | null;
   clear(): void;
 }
 
@@ -117,6 +165,41 @@ export function paintText(
   };
 }
 
+function markAt(
+  page: ReaderPage,
+  layer: HTMLElement,
+  rect: PdfRect,
+): HTMLElement {
+  const box = page.toBox(rect);
+  const mark = layer.ownerDocument.createElement("div");
+  mark.className =
+    "zpr:absolute zpr:left-(--zpr-box-left) zpr:top-(--zpr-box-top) zpr:w-(--zpr-box-width) zpr:h-(--zpr-box-height)";
+  mark.style.setProperty("--zpr-box-left", box.left);
+  mark.style.setProperty("--zpr-box-top", box.top);
+  mark.style.setProperty("--zpr-box-width", box.width);
+  mark.style.setProperty("--zpr-box-height", box.height);
+  return mark;
+}
+
+export function paintPassage(
+  page: ReaderPage,
+  marks: readonly PassageMark[],
+): Painted {
+  const layer = page.layer(PASSAGE_LAYER, { order: "below-text" });
+  const painted = marks.map(({ kind, rect }) => {
+    const mark = markAt(page, layer, rect);
+    mark.dataset.zprHighlight = kind;
+    return mark;
+  });
+  layer.replaceChildren(...painted);
+  return {
+    first: painted[0] ?? null,
+    last:
+      painted[marks.findLastIndex(({ kind }) => kind === "passage")] ?? null,
+    clear: () => layer.replaceChildren(),
+  };
+}
+
 export async function paintAnnotation(
   page: ReaderPage,
   view: PageView,
@@ -128,16 +211,9 @@ export async function paintAnnotation(
   const annotation = annotations?.find((entry) => entry.id === id);
   if (!annotation) return null;
   const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = annotation.rect;
-  const box = page.toBox([x1, y1, x2, y2]);
   const layer = page.layer(HIGHLIGHT_LAYER);
-  const mark = layer.ownerDocument.createElement("div");
+  const mark = markAt(page, layer, [x1, y1, x2, y2]);
   mark.dataset.zprHighlight = "annotation";
-  mark.className =
-    "zpr:absolute zpr:left-(--zpr-box-left) zpr:top-(--zpr-box-top) zpr:w-(--zpr-box-width) zpr:h-(--zpr-box-height)";
-  mark.style.setProperty("--zpr-box-left", box.left);
-  mark.style.setProperty("--zpr-box-top", box.top);
-  mark.style.setProperty("--zpr-box-width", box.width);
-  mark.style.setProperty("--zpr-box-height", box.height);
   layer.replaceChildren(mark);
   return {
     first: mark,

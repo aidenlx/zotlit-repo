@@ -1,22 +1,10 @@
 import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer, Queue, SubscriptionRef } from "effect";
-import { deflateRawSync } from "node:zlib";
 import type { TFile, View } from "obsidian";
-import { beforeEach, vi } from "vitest";
 
-import type {
-  OutlineMessage,
-  OutlineReply,
-} from "@zotlit/pdf-outline/worker/protocol.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
-import {
-  acceptedPins,
-  layerPackDevice,
-  packDevice,
-  packFile,
-} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import type {
   OfferedOutlineItem,
   PdfReader,
@@ -25,11 +13,12 @@ import type {
   ReaderHostContext,
   ReaderSourceContext,
 } from "@zotlit/reader-api";
+import type { OutlineNode } from "@zotlit/shared/document-view";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { layerGeneratedOutlines } from "./generated-outline.ts";
-import { layerPdfOutliner } from "./outliner.ts";
+import { PdfOutliner } from "./outliner.ts";
 
 import { fakePdfEngine, fakeReaderApi } from "#__fixtures__/pdf-engine.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
@@ -44,40 +33,14 @@ const DONE: PdfTextState = {
   noText: 0,
   fileMissing: 0,
 };
-const MODEL = {
-  "pdf-outline-runtime": new Uint8Array([1]),
-  "pdf-outline-net": new Uint8Array([2]),
-  "pdf-outline-tree": new Uint8Array([3]),
-};
-
-const EMPTY_WORKER = deflateRawSync("").toString("base64");
-
-beforeEach(() => {
-  vi.stubGlobal(
-    "Worker",
-    class {
-      postMessage({ request, reply }: OutlineMessage) {
-        reply.postMessage({
-          ok: true,
-          entries:
-            request.kind === "outline"
-              ? ENTRIES.slice(0, request.parts.length)
-              : [],
-          backend: { kind: "cpu" },
-        } satisfies OutlineReply);
-      }
-      terminate() {}
-    },
-  );
-  return () => vi.unstubAllGlobals();
-});
 
 const place = { pageIndex: 2, top: 700 };
-const ENTRIES = [
-  { title: "Rivers", level: 1, ...place },
-  { title: "Depth", level: 3, ...place },
-  { title: "Width", level: 2, ...place },
-  { title: "Lakes", level: 1, ...place },
+const target = { kind: "pdf", ...place } as const;
+const NODES: readonly OutlineNode[] = [
+  { title: "Rivers", level: 1, target },
+  { title: "Depth", level: 3, target },
+  { title: "Width", level: 2, target },
+  { title: "Lakes", level: 1, target },
 ];
 const TREE: OfferedOutlineItem[] = [
   {
@@ -108,24 +71,26 @@ function openReader() {
 }
 
 const outlinesFixture = Effect.fnUntraced(function* ({
-  withPack = true,
-}: { readonly withPack?: boolean } = {}) {
-  const pack = yield* Effect.promise(() => packFile(MODEL));
-  const pins = yield* Effect.promise(() => acceptedPins(MODEL));
-  const device = packDevice(withPack ? pack : null, "1.0.0", pins);
+  withModel = true,
+}: { readonly withModel?: boolean } = {}) {
   const state = yield* SubscriptionRef.make<PdfTextState | null>(null);
   const asked = yield* Queue.unbounded<string>();
   const library = {
     read: false,
     textID: 1,
-    headings: ENTRIES.length,
-    entriesRead: 0,
+    headings: NODES.length,
+    hasModel: withModel,
   };
   let extension: ReaderExtension | undefined;
   yield* Layer.build(
     layerGeneratedOutlines.pipe(
-      Layer.provide(layerPdfOutliner(() => EMPTY_WORKER)),
       Layer.provide([
+        Layer.succeed(PdfOutliner, {
+          generate: (_key, source) =>
+            Effect.map(source, ({ length }) =>
+              library.hasModel ? NODES.slice(0, length) : null,
+            ),
+        }),
         Layer.mock(ZoteroReads, {
           reads: stubService<ZoteroReadsApi>("reads", {
             UnoutlinedPdf: (({
@@ -159,15 +124,6 @@ const outlinesFixture = Effect.fnUntraced(function* ({
               openable: true,
             }),
         }),
-        layerPackDevice({
-          core: {
-            ...device,
-            open: (url) => {
-              library.entriesRead++;
-              return device.open(url);
-            },
-          },
-        }),
         layerReaderConnection((handlers) => {
           handlers.onAccept({
             ...fakeReaderApi(
@@ -190,10 +146,6 @@ const outlinesFixture = Effect.fnUntraced(function* ({
     library,
     asked: Queue.take(asked),
     readingMovesOn: SubscriptionRef.set(state, DONE),
-    installPack: Effect.sync(() => {
-      device.install(pack, "1.0.1");
-      device.announce();
-    }),
     openFile: () => {
       const opened = openReader();
       const attached = extension!.attach!({
@@ -222,20 +174,18 @@ const outlinesFixture = Effect.fnUntraced(function* ({
 });
 
 it.effect(
-  "asks again after the reading of the PDFs moves on, reads the pack one time for two views, and takes the outline back at the close",
+  "asks again after the reading of the PDFs moves on, and takes the outline back at the close",
   Effect.fnUntraced(function* () {
     const outlines = yield* outlinesFixture();
     const file = outlines.openFile();
     const source = outlines.openSource();
     const asked = [yield* outlines.asked, yield* outlines.asked];
     expect(asked).toEqual([KEY, KEY]);
-    expect(outlines.library.entriesRead).toBe(0);
 
     outlines.library.read = true;
     yield* outlines.readingMovesOn;
     const offered = [yield* file.offer, yield* source.offer];
     expect(offered).toEqual([TREE, TREE]);
-    expect(outlines.library.entriesRead).toBe(Object.keys(MODEL).length);
 
     file.close();
     const last = yield* file.offer;
@@ -244,16 +194,16 @@ it.effect(
 );
 
 it.effect(
-  "offers nothing without the pack, and offers the outline after the pack comes",
+  "offers nothing without a model, and offers the outline after the model comes",
   Effect.fnUntraced(function* () {
-    const outlines = yield* outlinesFixture({ withPack: false });
+    const outlines = yield* outlinesFixture({ withModel: false });
     outlines.library.read = true;
     const file = outlines.openFile();
     yield* outlines.asked;
     yield* outlines.readingMovesOn;
     yield* outlines.asked;
 
-    yield* outlines.installPack;
+    outlines.library.hasModel = true;
     yield* outlines.readingMovesOn;
     const first = yield* file.offer;
     expect(first).toEqual(TREE);
@@ -270,7 +220,7 @@ it.effect(
     const partial = yield* file.offer;
     expect(partial).toEqual([{ title: "Rivers", ...place, items: [] }]);
 
-    Object.assign(outlines.library, { textID: 2, headings: ENTRIES.length });
+    Object.assign(outlines.library, { textID: 2, headings: NODES.length });
     yield* outlines.readingMovesOn;
     const complete = yield* file.offer;
     expect(complete).toEqual(TREE);

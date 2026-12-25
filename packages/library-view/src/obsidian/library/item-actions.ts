@@ -14,7 +14,8 @@ import {
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import { titleOrKey } from "@zotlit/citations/core/item-title.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
-import type { CitationTemplate } from "@zotlit/citations/obsidian/citation-suggest/register.ts";
+import type { CitationTemplate } from "@zotlit/citations/obsidian/citation-suggest/template-answer.ts";
+import { citationRefusalText } from "@zotlit/citations/obsidian/citation-suggest/template-answer.ts";
 import type { Item } from "@zotlit/db";
 import { Notifier, reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
@@ -87,6 +88,7 @@ export interface ItemActions {
   stopPdf(indexedKey: string): void;
   insertCitation(indexedKey: string, target?: CitationTarget): void;
   copyCitationKey(indexedKey: string): void;
+  copyLink(uri: string): void;
   showInZotero(indexedKey: string): void;
 }
 
@@ -94,6 +96,12 @@ class CitationRenderFailed extends Schema.TaggedError<
   CitationRenderFailed,
   { readonly brand: unique symbol }
 >()("CitationRenderFailed", { cause: Schema.Defect() }) {}
+
+const copyText = (text: string) =>
+  Effect.tryPromise({
+    try: () => navigator.clipboard.writeText(text),
+    catch: (cause) => ClipboardWriteFailed.make({ cause }),
+  });
 
 export function itemActions(deps: ItemActionsDeps): ItemActions {
   const run = <E>(
@@ -125,10 +133,9 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
           deps.citationTemplate.renderCitation([{ citationKey, item }], "main"),
         catch: (cause) => CitationRenderFailed.make({ cause }),
       });
-      if (rendered === null) return notice(m.notice_template_not_ready());
-      return typeof rendered === "string"
-        ? { kind: "insert" as const, text: rendered }
-        : notice(rendered.inert);
+      return rendered.kind === "text"
+        ? { kind: "insert" as const, text: rendered.text }
+        : notice(citationRefusalText(rendered));
     });
   return {
     openNote: (indexedKey, pane) =>
@@ -198,12 +205,7 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
             );
             return;
           }
-          const copied = yield* Effect.exit(
-            Effect.tryPromise({
-              try: () => navigator.clipboard.writeText(citationKey),
-              catch: (cause) => ClipboardWriteFailed.make({ cause }),
-            }),
-          );
+          const copied = yield* Effect.exit(copyText(citationKey));
           yield* reportOutcome(copied, {
             success: () => m.graph_citations_citekey_copied(),
             error: () => m.graph_citations_citekey_copy_failed(),
@@ -211,6 +213,17 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
           if (Exit.isSuccess(copied))
             yield* (yield* UseLedger).record(indexedKey, "cited");
         }),
+      ),
+    copyLink: (uri) =>
+      run(
+        Effect.exit(copyText(uri)).pipe(
+          Effect.flatMap((copied) =>
+            reportOutcome(copied, {
+              success: () => m.search_view_link_copied(),
+              error: () => m.search_view_link_copy_failed(),
+            }),
+          ),
+        ),
       ),
     showInZotero: (indexedKey) => {
       const parsed = parseIndexedKey(indexedKey);

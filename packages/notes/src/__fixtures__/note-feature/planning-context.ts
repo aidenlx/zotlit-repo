@@ -18,6 +18,7 @@ import type { TemplateOperations } from "#obsidian/template/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { CreationPlanningServices } from "#desktop/note-feature/creation-planning.ts";
+import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 
 export interface PlanningSources {
   profile: Pick<ProfileReader, "profiles" | "resolveProfile" | "profileOf">;
@@ -70,7 +71,7 @@ export function planningContext(
     Context.add(
       Template,
       stubService<Template["Service"]>("Template", {
-        compiled: Effect.void,
+        ...templatesReady(),
         renderFilename: (data) =>
           Effect.try({
             try: () => sources.template.renderFilename(data),

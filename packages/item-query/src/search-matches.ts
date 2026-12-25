@@ -1,6 +1,10 @@
+import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+import { quoteAt } from "@zotlit/shared/anchor-quote";
+
 import type {
   FieldMarks,
   MatchRange,
+  PageOfText,
   SearchField,
   SearchHit,
   SearchKind,
@@ -33,7 +37,9 @@ type RowMatch = {
   readonly pageLabel?: string;
   /** For a page only. Counts from 0. */
   readonly pageIndex?: number;
-  /** The stored text of the field, cut around its first range when it is longer than {@link SNIPPET_LENGTH}, with "…" at each side that is cut. */
+  /** For a page only: the marked words of the snippet as a place in the PDF, with their context on the whole page. Its `exact` is empty when nothing is marked. */
+  readonly anchor?: DurableAnchor<PdfLocator>;
+  /** The stored text of the field, cut around its first range when it is longer than {@link SNIPPET_LENGTH}, with "…" at each side that is cut and no part of another range. */
   readonly snippet: string;
   /** UTF-16 offsets in the snippet. */
   readonly ranges: readonly MatchRange[];
@@ -63,30 +69,52 @@ const splitsPair = (text: string, at: number) =>
   isHighSurrogate(text.charCodeAt(at - 1)) &&
   isLowSurrogate(text.charCodeAt(at));
 
-function snippetOf(
-  { text, ranges }: Pick<FieldMarks, "text" | "ranges">,
-  first = ranges[0]?.[0] ?? 0,
-): Pick<RowMatch, "snippet" | "ranges"> {
-  if (text.length <= SNIPPET_LENGTH) return { snippet: text, ranges };
+type MarkedText = Pick<FieldMarks, "text" | "ranges">;
+
+function windowAt({ text, ranges }: MarkedText, first: number): MatchRange {
+  if (text.length <= SNIPPET_LENGTH) return [0, text.length];
   const from = Math.min(
     Math.max(first - SNIPPET_LEAD, 0),
     text.length - SNIPPET_LENGTH,
   );
   const to = from + SNIPPET_LENGTH;
-  const start = splitsPair(text, from) ? from + 1 : from;
-  const end = splitsPair(text, to) ? to - 1 : to;
+  const splitRange = (at: number) =>
+    ranges.find(
+      ([rangeStart, rangeEnd]) =>
+        rangeStart !== first && rangeStart < at && at < rangeEnd,
+    );
+  return [
+    splitRange(from)?.[1] ?? (splitsPair(text, from) ? from + 1 : from),
+    splitRange(to)?.[0] ?? (splitsPair(text, to) ? to - 1 : to),
+  ];
+}
+
+const rangesIn = (
+  ranges: readonly MatchRange[],
+  [start, end]: MatchRange,
+): MatchRange[] =>
+  ranges.flatMap(([rangeStart, rangeEnd]): MatchRange[] => {
+    const shownStart = Math.max(rangeStart, start);
+    const shownEnd = Math.min(rangeEnd, end);
+    return shownStart < shownEnd ? [[shownStart, shownEnd]] : [];
+  });
+
+function snippetOf(
+  marks: MarkedText,
+  first = marks.ranges[0]?.[0] ?? 0,
+): Pick<RowMatch, "snippet" | "ranges"> {
+  const { text, ranges } = marks;
+  const window = windowAt(marks, first);
+  const [start, end] = window;
   const before = start > 0 ? CUT : "";
   const after = end < text.length ? CUT : "";
   const shift = before.length - start;
   return {
     snippet: before + text.slice(start, end) + after,
-    ranges: ranges.flatMap(([rangeStart, rangeEnd]): MatchRange[] => {
-      const shownStart = Math.max(rangeStart, start);
-      const shownEnd = Math.min(rangeEnd, end);
-      return shownStart < shownEnd
-        ? [[shownStart + shift, shownEnd + shift]]
-        : [];
-    }),
+    ranges: rangesIn(ranges, window).map(([from, to]): MatchRange => [
+      from + shift,
+      to + shift,
+    ]),
   };
 }
 
@@ -111,10 +139,7 @@ function densestStart(ranges: readonly MatchRange[]): number | undefined {
 
 const LINE_BREAKS = /\s*\n\s*/g;
 
-function collapseLineBreaks({
-  text,
-  ranges,
-}: Pick<FieldMarks, "text" | "ranges">): Pick<FieldMarks, "text" | "ranges"> {
+function collapseLineBreaks({ text, ranges }: MarkedText): MarkedText {
   const runs = Array.from(text.matchAll(LINE_BREAKS), ({ index, 0: run }) => {
     const end = index + run.length;
     return {
@@ -160,9 +185,45 @@ function snippetOfField(marks: FieldMarks) {
   }
 }
 
+/** On one page: a match over the page end stops there. */
+function pageAnchor(
+  pageIndex: number,
+  marks: MarkedText,
+  page: PageOfText | undefined,
+): DurableAnchor<PdfLocator> {
+  const { text, ranges } = marks;
+  const { end = text.length, md5 } = page ?? {};
+  const [shownStart, shownEnd] = windowAt(marks, densestStart(ranges) ?? 0);
+  const shown = ranges.filter(
+    ([start]) => start >= shownStart && start < shownEnd,
+  );
+  const isOnNextPage = (shown[0]?.[0] ?? 0) > end;
+  const [from, to] = isOnNextPage ? [end + 1, text.length] : [0, end];
+  const onPage = text.slice(from, to);
+  const matches = shown
+    .filter(([start]) => start < to)
+    .map(([start, stop]): MatchRange => [
+      start - from,
+      Math.min(stop, to) - from,
+    ]);
+  const first = matches[0]?.[0] ?? 0;
+  const { quote, at } = quoteAt(onPage, first, matches.at(-1)?.[1] ?? first);
+  return {
+    ...quote,
+    terms: [...new Set(matches.map((match) => onPage.slice(...match)))],
+    hint: {
+      kind: "pdf",
+      pageIndex: pageIndex + Number(isOnNextPage),
+      // The text has only the start of the next page.
+      ...(!isOnNextPage && { at }),
+      ...(md5 !== undefined && { md5 }),
+    },
+  };
+}
+
 export function rowMatch(
   hit: SearchHit,
-  { pageLabel, fields }: UnitMarks,
+  { pageLabel, fields, page }: UnitMarks,
 ): RowMatch {
   const { pageIndex } = hit;
   const order = FIELD_ORDER[hit.kind];
@@ -175,7 +236,10 @@ export function rowMatch(
     key: hit.key,
     field: chosen?.field ?? order[0]!,
     ...(pageLabel !== null && pageLabel !== "" ? { pageLabel } : {}),
-    ...(pageIndex !== undefined && { pageIndex }),
+    ...(pageIndex !== undefined && {
+      pageIndex,
+      anchor: pageAnchor(pageIndex, chosen ?? { text: "", ranges: [] }, page),
+    }),
     ...(chosen ? snippetOfField(chosen) : { snippet: "", ranges: [] }),
   };
 }

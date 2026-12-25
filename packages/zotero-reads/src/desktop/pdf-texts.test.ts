@@ -339,7 +339,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
-    "gives the outline with the level and the page of each entry, and no blank page label",
+    "gives the outline with the level, the page and the clean title of each entry, and no blank page label",
     Effect.fnUntraced(
       function* () {
         const texts = yield* PdfTexts;
@@ -356,8 +356,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
               detectedLabels: ["", "-", "iii"],
               outline: [
                 entry("Lakes\r", null, 0),
-                entry("Depth", 0, 1),
-                { ...entry("Web", 0, 0), target: null },
+                entry("Water\u0092depth", 0, 1),
+                { ...entry("Fo\u0007od-\u0084web", 0, 0), target: null },
                 entry("Rivers", null, 3),
               ],
             }),
@@ -367,8 +367,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         const outline = yield* texts.outline(12);
         expect(outline).toEqual([
           { title: "Lakes", level: 1, pageIndex: 0 },
-          { title: "Depth", level: 2, pageIndex: 1 },
-          { title: "Web", level: 2, pageIndex: null },
+          { title: "Water depth", level: 2, pageIndex: 1 },
+          { title: "Food-web", level: 2, pageIndex: null },
           { title: "Rivers", level: 1, pageIndex: null },
         ]);
         const facts = yield* texts.facts(12);
@@ -394,6 +394,34 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         expect(parts.map((part) => inflateRawSync(part).toString())).toEqual(
           RIVERS.parts,
         );
+      },
+      Effect.provide(layerWindow(KEYED)),
+    ),
+  );
+
+  it.effect(
+    "knows the MD5 of a PDF only while its size and time are those of the stored text",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const file = pdf(11, "RVERSPDF", "rivers");
+        yield* texts.keep(file, RIVERS);
+        const md5Of = (stamp: { size: number; modifiedMs: number }) =>
+          texts.storedMd5({ attachmentKey: "RVERSPDF", stamp });
+
+        const { size, modifiedMs } = file;
+        const same = yield* md5Of({ size, modifiedMs });
+        expect(same).toBe("rivers");
+        const resized = yield* md5Of({ size: size + 1, modifiedMs });
+        expect(resized).toBeNull();
+        const later = yield* md5Of({ size, modifiedMs: modifiedMs + 1 });
+        expect(later).toBeNull();
+        const unread = yield* texts.storedMd5({
+          attachmentKey: "LAKESPDF",
+          stamp: { size, modifiedMs },
+        });
+        expect(unread).toBeNull();
       },
       Effect.provide(layerWindow(KEYED)),
     ),

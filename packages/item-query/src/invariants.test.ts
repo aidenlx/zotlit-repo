@@ -1173,6 +1173,16 @@ describe("the newest papers that match", () => {
       papersRead: [CHUNK - PAPERS_OF_OTHER_LIBRARIES],
     },
     {
+      name: "stop the read in the order of the date added too",
+      request: {
+        filter: frequent,
+        sort: [{ field: "dateAdded", direction: "desc" }],
+        countMode: "at-least",
+      },
+      counted: { matchedCount: 49, matchedAtLeast: true },
+      papersRead: [246],
+    },
+    {
       name: "leave the read to the candidate set when few papers match",
       request: { filter: 'key == "BLK22222"', countMode: "at-least" },
       counted: { matchedCount: 1 },

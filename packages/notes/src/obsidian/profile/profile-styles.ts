@@ -14,9 +14,9 @@ export const layerProfileStyles: Layer.Layer<ProfileStyles, never, Profile> =
     Effect.gen(function* () {
       const profile = yield* Profile;
       return ProfileStyles.of({
-        state: profile.state,
+        outcome: profile.outcome,
         changes: profile.changes,
-        loaded: profile.loaded,
+        wait: profile.wait,
         profileOf: Effect.fn("ProfileStyles.profileOf")((file) =>
           profile.profileOf(file),
         ),

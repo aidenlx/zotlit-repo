@@ -146,7 +146,7 @@ export function citationTextFixture(
           Layer.succeed(
             ProfileStyles,
             stubService<ProfileStyles["Service"]>("ProfileStyles", {
-              loaded: Effect.sync(() => deps.profile.loaded),
+              outcome: Effect.sync(() => deps.profile.outcome),
               profileOf: (...args: Parameters<ProfileStyleReader["profileOf"]>) =>
                 Effect.sync(() => deps.profile.profileOf(...args)),
               changes: Stream.empty,

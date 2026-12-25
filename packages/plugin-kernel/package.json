@@ -25,6 +25,7 @@
     "@zotlit/plugin-messages": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "@zotlit/templates": "workspace:*",
+    "@zotlit/zotero-types": "workspace:*",
     "class-variance-authority": "catalog:",
     "cn": "catalog:",
     "core-js": "catalog:",

@@ -50,6 +50,7 @@ export interface ExportPorts {
     refs: readonly BibliographyItemRef[],
   ) => Effect.Effect<BibliographyResult>;
   engine: Pick<CitationEngine, "prepareDocument" | "renderPrepared">;
+  filterSource: string;
 }
 
 export type ExportFailure =
@@ -111,7 +112,7 @@ export const exportCitedDocument = Effect.fn("exportCitedDocument")(function* (
   const preparing = yield* engineCall(() =>
     ports.engine.prepareDocument({
       markdown: input.markdown,
-      luaFilters: [pandocSandboxFilter()],
+      luaFilters: [pandocSandboxFilter(ports.filterSource)],
       files: {
         [PANDOC_RESOLVE_MAP_FILENAME]: JSON.stringify({
           citations: Object.fromEntries(wikilinked),

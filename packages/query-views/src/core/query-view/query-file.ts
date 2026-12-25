@@ -70,6 +70,7 @@ export type QueryFileProblem =
     }
   | { readonly code: "duplicate-view-name"; readonly name: string }
   | { readonly code: "search-not-text"; readonly value: unknown }
+  | { readonly code: "empty-search" }
   | { readonly code: "file-search" }
   | {
       readonly code: "unknown-key";
@@ -85,6 +86,7 @@ export const PROBLEM_STOPS = {
   "invalid-value": true,
   "duplicate-view-name": true,
   "search-not-text": true,
+  "empty-search": false,
   "file-search": false,
   "unknown-key": false,
 } as const satisfies Record<QueryFileProblem["code"], boolean>;
@@ -252,6 +254,7 @@ function readView(value: unknown, searchNode: unknown): QueryFileView {
   const search = readSearch(source, searchNode);
   if (typeof search === "object") problems.push(search);
   else if (search !== undefined && search.trim() !== "") view.search = search;
+  else if (source.search !== undefined) problems.push({ code: "empty-search" });
   if (source.filters !== undefined) {
     const filters = readFilterTree(source.filters);
     if (filters === null) invalid("filters");
@@ -497,7 +500,9 @@ export function withViewSearch(
     ...view,
     ...(!blank && { search: text }),
     source: blank ? source : { ...view.source, search: text },
-    problems: view.problems.filter(({ code }) => code !== "search-not-text"),
+    problems: view.problems.filter(
+      ({ code }) => code !== "search-not-text" && code !== "empty-search",
+    ),
   };
   return {
     ...file,

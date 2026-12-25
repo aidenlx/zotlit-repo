@@ -50,6 +50,13 @@ export interface OutlineRow {
   readonly pageIndex: number | null;
 }
 
+/** Some publishers write U+0092 for a space, and other control characters inside words. */
+const titleOf = (title: string): string =>
+  title
+    .replaceAll(/[^\P{Cc}\s\u0092]/gu, "")
+    .replaceAll(/[\s\u0092]+/gu, " ")
+    .trim();
+
 /** In the order of the file, a parent before its children. */
 export function storedOutline(
   db: ZoteroDatabase,
@@ -64,7 +71,7 @@ export function storedOutline(
   for (const { title, parent, target } of decodeRecord([inflate(row.data)])
     .outline)
     rows.push({
-      title: title.replaceAll(/\s+/gu, " ").trim(),
+      title: titleOf(title),
       level: parent === null ? 1 : rows[parent]!.level + 1,
       pageIndex:
         target !== null && target.page < pageCount ? target.page : null,
