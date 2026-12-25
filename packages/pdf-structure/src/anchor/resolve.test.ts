@@ -195,7 +195,7 @@ describe("a link that quoteAt wrote", () => {
     const { resolver } = open([page]);
     const copies = Array.from(text.matchAll(/river/gu), ({ index }) => index);
     for (const [copy, start] of copies.entries()) {
-      const { quote, at } = quoteAt(text, start, start + "river".length);
+      const { quote, at } = quoteAt(text, [start, start + "river".length]);
       const found = await resolver.resolve(link(quote.exact, { ...quote, at }));
       const before = text.slice(0, start).replaceAll(/\s/gu, "").length;
       expect(found, `copy ${copy}`).toMatchObject({
@@ -411,7 +411,7 @@ it("opens the copy that a search found on a long page, with no read of the whole
   const { snippet, anchor } = rowMatch(hit, {
     pageLabel: null,
     fields: [{ field: "page", text, ranges: [[start, start + 10]] }],
-    page: { md5: FILE, end: text.length },
+    page: { md5: FILE, end: text.length, sentences: [], rest: "" },
   });
   expect(snippet).not.toContain(text);
 

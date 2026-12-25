@@ -1,5 +1,6 @@
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 import { quoteAt } from "@zotlit/shared/anchor-quote";
+import { matchKey } from "@zotlit/shared/text-norm";
 
 import type {
   FieldMarks,
@@ -37,7 +38,7 @@ type RowMatch = {
   readonly pageLabel?: string;
   /** For a page only. Counts from 0. */
   readonly pageIndex?: number;
-  /** For a page only: the marked words of the snippet as a place in the PDF, with their context on the whole page. Its `exact` is empty when nothing is marked. */
+  /** For a page only: the sentences of the marked words of the snippet, or only the words when that is too long, as a place in the PDF, with their context on the whole page. Its `exact` is empty when nothing is marked. */
   readonly anchor?: DurableAnchor<PdfLocator>;
   /** The stored text of the field, cut around its first range when it is longer than {@link SNIPPET_LENGTH}, with "…" at each side that is cut and no part of another range. */
   readonly snippet: string;
@@ -185,36 +186,59 @@ function snippetOfField(marks: FieldMarks) {
   }
 }
 
-/** On one page: a match over the page end stops there. */
+/** In 30 papers and books, prose has no longer sentence. Tables, indexes and lists of authors do. */
+const LONGEST_PASSAGE_UNITS = 600;
+
 function pageAnchor(
   pageIndex: number,
   marks: MarkedText,
   page: PageOfText | undefined,
 ): DurableAnchor<PdfLocator> {
-  const { text, ranges } = marks;
-  const { end = text.length, md5 } = page ?? {};
+  const { ranges } = marks;
+  const {
+    end = marks.text.length,
+    md5,
+    sentences = [],
+    rest = "",
+  } = page ?? {};
+  const text = marks.text + rest;
   const [shownStart, shownEnd] = windowAt(marks, densestStart(ranges) ?? 0);
   const shown = ranges.filter(
     ([start]) => start >= shownStart && start < shownEnd,
   );
   const isOnNextPage = (shown[0]?.[0] ?? 0) > end;
-  const [from, to] = isOnNextPage ? [end + 1, text.length] : [0, end];
-  const onPage = text.slice(from, to);
-  const matches = shown
-    .filter(([start]) => start < to)
-    .map(([start, stop]): MatchRange => [
-      start - from,
-      Math.min(stop, to) - from,
-    ]);
-  const first = matches[0]?.[0] ?? 0;
-  const { quote, at } = quoteAt(onPage, first, matches.at(-1)?.[1] ?? first);
+  const [pageStart, pageEnd] = isOnNextPage ? [end + 1, text.length] : [0, end];
+  const matches = shown.filter(([start]) => start < pageEnd);
+  const first = matches[0]?.[0] ?? pageStart;
+  const last = matches.at(-1)?.[1] ?? first;
+  const sentence: MatchRange = [
+    Math.max(
+      sentences.find(([, stop]) => stop > first)?.[0] ?? first,
+      pageStart,
+    ),
+    sentences.findLast(([start]) => start < last)?.[1] ?? last,
+  ];
+  const isTooLong =
+    matchKey(text.slice(...sentence)).text.length > LONGEST_PASSAGE_UNITS;
+  const [start, stop] = isTooLong ? [first, Math.min(last, pageEnd)] : sentence;
+  const goesOn = stop > pageEnd;
+  const { quote, at } = quoteAt(
+    text.slice(pageStart, goesOn ? text.length : pageEnd),
+    [start - pageStart, stop - pageStart],
+    pageEnd - pageStart,
+  );
   return {
     ...quote,
-    terms: [...new Set(matches.map((match) => onPage.slice(...match)))],
+    terms: [
+      ...new Set(
+        rangesIn(ranges, [start, stop]).map((match) => text.slice(...match)),
+      ),
+    ],
     hint: {
       kind: "pdf",
       pageIndex: pageIndex + Number(isOnNextPage),
-      // The text has only the start of the next page.
+      ...(goesOn && { endPageIndex: pageIndex + 1 }),
+      // The text can have only the start of the next page.
       ...(!isOnNextPage && { at }),
       ...(md5 !== undefined && { md5 }),
     },

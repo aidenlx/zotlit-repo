@@ -36,10 +36,12 @@ function linePrinted(marked: string) {
   return { text: printed, raised };
 }
 
-/** Each page is a list of lines. A line that ends with "¶" ends its paragraph. */
+/** Each page is a list of lines. A line that ends with "¶" ends its paragraph, and one that starts with "~" is in small type. */
 function pagesPrinted(...pages: readonly (readonly string[])[]) {
   return pages.map((marked) => {
-    const lines = marked.map((line) => linePrinted(line.replace("¶", "")));
+    const lines = marked.map((line) =>
+      linePrinted(line.replaceAll(/[¶~]/gu, "")),
+    );
     const page = printedPage(lines.map(({ text }) => text));
     return {
       page: {
@@ -49,6 +51,7 @@ function pagesPrinted(...pages: readonly (readonly string[])[]) {
           return {
             ...line,
             endsParagraph: marked[at]!.endsWith("¶"),
+            ...(marked[at]!.startsWith("~") && { fontSize: 8 }),
             ...(raised.length > 0 && { raised }),
           };
         }),
@@ -423,6 +426,39 @@ describe("the text of a mention", () => {
       sentences([OTHERS, "A map of all lakes"], ["Rivers move the land [3]."]),
     ).toEqual(["Rivers move the land [3]."]);
   });
+
+  it("stops at a page end after a caption in small type", () => {
+    expect(
+      sentences(
+        [OTHERS, "Lakes rest. Rivers move¶", "~Fig. 1 Sand [3]"],
+        ["the land. Ice melts."],
+      ),
+    ).toEqual(["Fig. 1 Sand [3]"]);
+  });
+
+  it.for([
+    {
+      what: "words of the margin",
+      pages: [
+        ["Lakes rest. Rivers move", "~semantic memory", "~model"],
+        ["the land [3]. Ice melts."],
+      ],
+      expected: "Rivers move semantic memory model the land [3].",
+    },
+    {
+      what: "a note with a full stop",
+      pages: [
+        ["Lakes rest. Rivers [3] move because", "~2 See the list of lakes."],
+        ["of the rain. Ice melts."],
+      ],
+      expected: "Rivers [3] move because 2 See the list of lakes. of the rain.",
+    },
+  ])(
+    "goes on over a page end with $what in the middle of the sentence",
+    ({ pages: [first = [], ...rest], expected }) => {
+      expect(sentences([OTHERS, ...first], ...rest)).toEqual([expected]);
+    },
+  );
 
   it("keeps the part around the marker of a long sentence", () => {
     const [text] = sentences([

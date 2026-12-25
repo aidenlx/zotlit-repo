@@ -298,7 +298,7 @@ export function cut(
   )
     end--;
   if (end - start < shortest) return null;
-  const { quote, at } = quoteAt(text, start, end);
+  const { quote, at } = quoteAt(text, [start, end]);
   return {
     anchor: { ...quote, hint: { kind: "pdf", pageIndex, at, md5 } },
     truth: {

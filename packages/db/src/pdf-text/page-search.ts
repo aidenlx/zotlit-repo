@@ -6,6 +6,9 @@ import { sql } from "@zotlit/sqlite";
 
 import type { PageLines } from "./page-text.ts";
 import { pageBody, withNextPage, withPageBreak } from "./page-text.ts";
+import type { PaperText } from "./paper-text.ts";
+import { paperText } from "./paper-text.ts";
+import { sentencesOf } from "./sentence.ts";
 import { bestPages } from "./sql/bestPages.sql";
 import { pagesAt } from "./sql/pagesAt.sql";
 import { partsAt } from "./sql/partsAt.sql";
@@ -89,6 +92,10 @@ export interface PageMarks {
   /** The place of that break in `text`. */
   readonly end: number;
   readonly ranges: readonly UnitRange[];
+  /** The sentences with a part of `ranges`, in order, as offsets in `text` and then `rest`. */
+  readonly sentences: readonly UnitRange[];
+  /** What follows `text` on the next page. Empty when no sentence of `sentences` goes on there. */
+  readonly rest: string;
 }
 
 const placeOf = (textID: number, pageIndex: number) =>
@@ -102,6 +109,7 @@ interface PageBodies {
   readonly md5: string;
   readonly body: string;
   readonly next: string;
+  readonly pages: PaperText;
 }
 
 function pageBodies(
@@ -143,11 +151,10 @@ function pageBodies(
         decodePages(inflate(data)),
       ]),
   );
-  const bodyOf = (textID: number, pageIndex: number, lines: string) =>
-    pageBody(
-      parts.get(placeOf(textID, pageIndex))![partOfPage(pageIndex).at]!,
-      JSON.parse(lines) as PageLines,
-    );
+  const pageOf = (textID: number, pageIndex: number, lines: string) => ({
+    page: parts.get(placeOf(textID, pageIndex))![partOfPage(pageIndex).at]!,
+    lines: JSON.parse(lines) as PageLines,
+  });
   return rows.map(
     ({
       place,
@@ -159,16 +166,37 @@ function pageBodies(
       pageIndex,
       lines,
       nextLines,
-    }) => ({
-      requestIndex: place,
-      printed,
-      fallback,
-      pageCount,
-      md5,
-      body: bodyOf(textID, pageIndex, lines),
-      next: nextLines === null ? "" : bodyOf(textID, pageIndex + 1, nextLines),
-    }),
+    }) => {
+      const page = pageOf(textID, pageIndex, lines);
+      const next =
+        nextLines === null ? null : pageOf(textID, pageIndex + 1, nextLines);
+      return {
+        requestIndex: place,
+        printed,
+        fallback,
+        pageCount,
+        md5,
+        body: pageBody(page.page, page.lines),
+        next: next === null ? "" : pageBody(next.page, next.lines),
+        pages: paperText(next === null ? [page] : [page, next]),
+      };
+    },
   );
+}
+
+function sentencesWith(
+  paper: PaperText,
+  { text, ranges }: Pick<PageMarks, "text" | "ranges">,
+): Pick<PageMarks, "sentences" | "rest"> {
+  const sentences = sentencesOf(paper)
+    .filter((sentence) =>
+      ranges.some(
+        ([start, end]) => start < sentence.end && end > sentence.start,
+      ),
+    )
+    .map(({ start, end }): UnitRange => [start, end]);
+  const goesOn = (sentences.at(-1)?.[1] ?? 0) > text.length;
+  return { sentences, rest: goesOn ? paper.text.slice(text.length) : "" };
 }
 
 /** Null for a page that the store no longer has, or has in a record of another version. */
@@ -195,14 +223,17 @@ export function pageMarks(
   const marks = pages.map((): PageMarks | null => null);
   for (const [
     at,
-    { requestIndex, printed, fallback, pageCount, md5 },
-  ] of rows.entries())
+    { requestIndex, printed, fallback, pageCount, md5, pages: printedPages },
+  ] of rows.entries()) {
+    const marked = withPageBreak(texts[at]!, ranges[at]!);
     marks[requestIndex] = {
       printed,
       fallback,
       pageCount,
       md5,
-      ...withPageBreak(texts[at]!, ranges[at]!),
+      ...marked,
+      ...sentencesWith(printedPages, marked),
     };
+  }
   return marks;
 }

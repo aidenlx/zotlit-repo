@@ -31,11 +31,10 @@ function blocksOf(text: string, filePage: FilePage): LogicalBlock[] {
     next += paragraph.length + PARAGRAPH_END.length;
     const isPassage =
       paragraph.replaceAll(/\s/gu, "").length >= SHORTEST_UNIQUE_PASSAGE;
-    const { quote, at } = quoteAt(
-      text,
+    const { quote, at } = quoteAt(text, [
       start,
       isPassage ? start + endOfStart(paragraph) : start,
-    );
+    ]);
     return {
       text: paragraph,
       anchor: {
