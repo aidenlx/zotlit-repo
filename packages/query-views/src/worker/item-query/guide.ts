@@ -211,10 +211,12 @@ ${
 TEXT
   ==, !=, contains, startsWith, and endsWith match exactly: case and accents
   count. icontains() ignores letter case and accents, as each search of
-  ZotLit does, so muller finds Müller and lodz finds Łódź:
+  ZotLit does, so muller finds Müller and lodz finds Łódź. It also takes
+  Simplified and Traditional Chinese as the same, so 数据 finds 數據:
     ${filter('title.icontains("climate")')}
-  fold() gives the text as icontains() compares it, in lower case and with
-  no accents. Fold both sides for another comparison:
+  fold() gives the text as icontains() compares it, in lower case, with no
+  accents and with one form of each Chinese character. Fold both sides for
+  another comparison:
     ${filter('title.fold().startsWith("École".fold())')}
   Values of different types are never equal: 1 == "1" is false.
 

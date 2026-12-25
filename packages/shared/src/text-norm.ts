@@ -1,7 +1,6 @@
-import { regex } from "@zotlit/config/regex";
+import { dynamicRegExp, regex } from "@zotlit/config/regex";
+import chineseVariants from "@zotlit/search-tokenizer/chinese-variants.json" with { type: "json" };
 import ranges from "@zotlit/search-tokenizer/unspaced.json" with { type: "json" };
-
-import chineseVariants from "./chinese-variants.json" with { type: "json" };
 
 /** The inside of a regex character class: the characters that the Search Tokenizer makes a token each by their script. Korean is here too, although it has spaces. */
 export const UNSPACED: string = Object.entries(ranges)
@@ -165,24 +164,29 @@ function gapFlags(
   );
 }
 
-let usualForms: ReadonlyMap<string, string> | undefined;
-const usualFormOf = (character: string): string => {
-  usualForms ??= new Map(
+let toUsualForms: ((text: string) => string) | undefined;
+function usualFormReplacer(): (text: string) => string {
+  const usualForms = new Map(
     chineseVariants.flatMap(([usual, ...others]) =>
       others.map((other) => [other, usual!] as const),
     ),
   );
-  return usualForms.get(character) ?? character;
-};
-const CHINESE_CHARACTER = /\p{sc=Han}/gu;
+  const variant = dynamicRegExp(
+    "each character of the variant table that is not the usual form of its group",
+    `[${[...usualForms.keys()].join("")}]`,
+    "gu",
+  );
+  return (text) =>
+    text.replaceAll(variant, (character) => usualForms.get(character)!);
+}
+
+/** For matching only. One text for Traditional and Simplified Chinese. The length stays. */
+export const foldChinese = (text: string): string =>
+  (toUsualForms ??= usualFormReplacer())(text);
 
 /** For matching only. One text for both cases, and for Traditional and Simplified Chinese. The length stays. */
 export const foldVariants = (text: string): string =>
-  text
-    .replaceAll("İ", "i")
-    .toLowerCase()
-    .replaceAll("ς", "σ")
-    .replaceAll(CHINESE_CHARACTER, usualFormOf);
+  foldChinese(text.replaceAll("İ", "i").toLowerCase().replaceAll("ς", "σ"));
 
 /** The first unit of the key at or after a place in the source. */
 export function unitFrom({ sourceStart }: MatchKey, source: number): number {
