@@ -132,6 +132,27 @@ describe("searchCoverageNote", () => {
     });
   });
 
+  it("offers the Search index setting for an index that failed, and not for a missing part", () => {
+    const unavailable = (reason: "index" | "search-tokenizer") =>
+      ({ _tag: "Unavailable", reason }) as const;
+    const note = (
+      index: "units" | "citations",
+      reason: "index" | "search-tokenizer",
+    ) =>
+      searchCoverageNote({
+        indexes: [{ index, state: unavailable(reason), cut: false }],
+        terms: [],
+        noReading: null,
+      })?.setting;
+    expect(note("units", "index")).toBe("search-index");
+    expect(note("citations", "index")).toBe("search-index");
+    expect(citingCountNote(unavailable("index"), null)?.setting).toBe(
+      "search-index",
+    );
+    expect(note("units", "search-tokenizer")).toBeUndefined();
+    expect(citingCountNote(NO_PDF_TEXT, null)?.setting).toBeUndefined();
+  });
+
   it("tells when the counts of citing papers can still change, and when the source cannot give them", () => {
     expect(citingCountNote(ready, "Off")).toBeNull();
     expect(citingCountNote(updating, "Off")?.kind).toBe("updating");
@@ -140,7 +161,7 @@ describe("searchCoverageNote", () => {
 
   it("offers the setting for PDFs that are not read, only when the setting can read them", () => {
     const unread = { ...ready, unreadPdfs: 12 };
-    const setting = { kind: "unread-pdfs", needsReadingOn: true };
+    const setting = { kind: "unread-pdfs", setting: "read-pdfs" };
     const search = (state: SearchIndexState, noReading: NoReading) =>
       searchCoverageNote({
         indexes: [{ index: "citations", state, cut: false }],
@@ -150,7 +171,7 @@ describe("searchCoverageNote", () => {
     for (const note of [citingCountNote, search]) {
       expect(note(unread, "Off")).toMatchObject(setting);
       expect(note(unread, "NoReader")?.kind).toBe("unread-pdfs");
-      expect(note(unread, "NoReader")).not.toHaveProperty("needsReadingOn");
+      expect(note(unread, "NoReader")).not.toHaveProperty("setting");
       expect(note(unread, null)).toBeNull();
       expect(note(ready, "Off")).toBeNull();
     }

@@ -25,7 +25,10 @@ const ZOTLIT_IDENTITY: LanguagePackIdentity = {
 export const CHINESE_PACK = JSON.stringify({
   schemaVersion: 1,
   locale: "zh-CN",
-  messages: { hello: "世界（测试）", workbench_tab_match: "匹配（测试包）" },
+  messages: {
+    settings_page_citations: "引文（测试包）",
+    workbench_tab_match: "匹配（测试包）",
+  },
 });
 
 export interface FakeDevice extends DeviceStorageSource {
