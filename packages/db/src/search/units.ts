@@ -1,4 +1,5 @@
 import type { ZoteroDatabase } from "#client/database.ts";
+import type { ChildItemType } from "#lib/item-types.ts";
 
 import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
@@ -60,46 +61,43 @@ const paperOfAnnotation = sql`coalesce((select a.parentItemID from itemAttachmen
 
 const abstractField = sql`(select fieldID from fieldsCombined where fieldName = 'abstractNote')`;
 
-const noteType = sql`(select itemTypeID from itemTypesCombined where typeName = 'note')`;
+const typeIDOf = (name: ChildItemType) =>
+  sql`(select itemTypeID from itemTypesCombined where typeName = ${name})`;
 
 const sources = (source: Sql) =>
   sql`with s(itemID) as not materialized ${source}`;
 
+/** An item gives one unit at most, by its type, and the unit has the ID of the item. A search reads the largest IDs first, so an ID from the order of the writes would give another answer after a sync than after a build. */
 const unitRows = (within: Within) =>
-  sql`select 'annotation', i.itemID, ${paperOfAnnotation}, i.libraryID, i.key
+  sql`select i.itemID, 'annotation', ${paperOfAnnotation}, i.libraryID, i.key
     from s cross join items as i on i.itemID = s.itemID
     cross join itemAnnotations as n on n.itemID = i.itemID
-    where ${within(sql`i.itemID`)} and ${stored} and (n.text <> '' or n.comment <> '')
+    where ${within(sql`i.itemID`)} and ${stored} and i.itemTypeID = ${typeIDOf("annotation")}
+      and (n.text <> '' or n.comment <> '')
   union all
-  select 'abstract', i.itemID, i.itemID, i.libraryID, i.key
+  select i.itemID, 'abstract', i.itemID, i.libraryID, i.key
     from s cross join items as i on i.itemID = s.itemID
     cross join itemData as d on d.itemID = i.itemID and d.fieldID = ${abstractField}
     cross join itemDataValues as v on v.valueID = d.valueID
     where ${within(sql`i.itemID`)} and ${stored} and v.value <> ''
       and i.itemTypeID not in (select itemTypeID from itemTypesCombined where typeName in (${childTypes}))
   union all
-  select 'note', i.itemID, o.parentItemID, i.libraryID, i.key
+  select i.itemID, 'note', o.parentItemID, i.libraryID, i.key
     from s cross join items as i on i.itemID = s.itemID
     cross join itemNotes as o on o.itemID = i.itemID
-    where ${within(sql`i.itemID`)} and ${stored} and i.itemTypeID = ${noteType}
+    where ${within(sql`i.itemID`)} and ${stored} and i.itemTypeID = ${typeIDOf("note")}
       and o.parentItemID is not null and zot_note_text(o.note) <> ''`;
 
+/** One read in the order of the source: FTS5 writes a segment each time that a row ID is lower than the one before it. */
 const unitText = (within: Within) =>
-  sql`select u.unitID, n.text, n.comment, null, null
+  sql`select u.itemID, n.text, n.comment,
+    case u.kind when 'abstract' then (select v.value
+      from itemData as d cross join itemDataValues as v on v.valueID = d.valueID
+      where d.itemID = u.itemID and d.fieldID = ${abstractField}) end,
+    case u.kind when 'note' then (select zot_note_text(o.note) from itemNotes as o where o.itemID = u.itemID) end
     from s cross join unitIndexUnits as u on u.itemID = s.itemID
-    cross join itemAnnotations as n on n.itemID = u.itemID
-    where ${within(sql`u.itemID`)} and u.kind = 'annotation'
-  union all
-  select u.unitID, null, null, v.value, null
-    from s cross join unitIndexUnits as u on u.itemID = s.itemID
-    cross join itemData as d on d.itemID = u.itemID and d.fieldID = ${abstractField}
-    cross join itemDataValues as v on v.valueID = d.valueID
-    where ${within(sql`u.itemID`)} and u.kind = 'abstract'
-  union all
-  select u.unitID, null, null, null, zot_note_text(o.note)
-    from s cross join unitIndexUnits as u on u.itemID = s.itemID
-    cross join itemNotes as o on o.itemID = u.itemID
-    where ${within(sql`u.itemID`)} and u.kind = 'note'`;
+    left join itemAnnotations as n on u.kind = 'annotation' and n.itemID = u.itemID
+    where ${within(sql`u.itemID`)}`;
 
 /** The tables of the unit index hold the sync settings, except while `write` runs. */
 function withUnitSettings(
@@ -113,7 +111,7 @@ function withUnitSettings(
 }
 
 function deleteUnits(db: ZoteroDatabase, source: Sql, within: Within): void {
-  const doomed = sql`select u.unitID from s cross join unitIndexUnits as u on u.itemID = s.itemID
+  const doomed = sql`select u.itemID from s cross join unitIndexUnits as u on u.itemID = s.itemID
     where ${within(sql`u.itemID`)}`;
   // A setting writes to the file, and a refresh can name items that have no unit.
   if (db.get(sql`${sources(source)} ${doomed} limit 1`) === undefined) return;
@@ -121,7 +119,7 @@ function deleteUnits(db: ZoteroDatabase, source: Sql, within: Within): void {
     deleteTexts(db, UNIT_TEXTS, sql`(${sources(source)} ${doomed})`),
   );
   db.run(
-    sql`${sources(source)} delete from unitIndexUnits where unitID in (${doomed})`,
+    sql`${sources(source)} delete from unitIndexUnits where itemID in (${doomed})`,
   );
 }
 
@@ -133,7 +131,7 @@ function rewriteUnits(
   deleteUnits(db, source, within);
   const insert = () => {
     db.run(
-      sql`${sources(source)} insert into unitIndexUnits (kind, itemID, parentItemID, libraryID, key) ${unitRows(within)}`,
+      sql`${sources(source)} insert into unitIndexUnits (itemID, kind, parentItemID, libraryID, key) ${unitRows(within)}`,
     );
     insertTexts(db, UNIT_TEXTS, sql`${sources(source)} ${unitText(within)}`);
   };
@@ -210,11 +208,12 @@ export function restartUnitBuild(db: ZoteroDatabase): void {
   writeUnitIndexValues(db, { cursor: 0 });
 }
 
+/** Give the source in the order of the item IDs (`unitText`). */
 export function writeUnits(db: ZoteroDatabase, sourceIDs: Sql): void {
   rewriteUnits(db, sourceIDs, { within: owned, work: "sync" });
   db.run(sql`${sources(sourceIDs)} update unitIndexUnits
     set parentItemID = (select ${paperOfAnnotation} from itemAnnotations as n where n.itemID = unitIndexUnits.itemID)
-    where unitID in (select u.unitID from s
+    where itemID in (select u.itemID from s
       cross join itemAnnotations as n on n.parentItemID = s.itemID
       cross join unitIndexUnits as u on u.itemID = n.itemID
       where u.kind = 'annotation' and u.parentItemID <> ${paperOfAnnotation} and ${owned(sql`u.itemID`)})`);

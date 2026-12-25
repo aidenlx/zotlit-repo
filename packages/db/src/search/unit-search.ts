@@ -11,10 +11,10 @@ import { childTypes } from "./records.ts";
 import { countMetaTables } from "./sql/countMetaTables.sql";
 import { unitBuildCounts } from "./sql/unitBuildCounts.sql";
 import { unitIndexState } from "./sql/unitIndexState.sql";
-import { unitRanksBetween } from "./sql/unitRanksBetween.sql";
+import { unitRanksBelow } from "./sql/unitRanksBelow.sql";
 import { unitRanksIn } from "./sql/unitRanksIn.sql";
 import { unitsUnderPapers } from "./sql/unitsUnderPapers.sql";
-import type { SearchToken } from "./statements.ts";
+import type { ItemRank, ItemWindowRanks, SearchToken } from "./statements.ts";
 import { UNIT_TEXTS } from "./text-index.ts";
 import type { WordLengths } from "./unit-limits.ts";
 import {
@@ -301,61 +301,50 @@ export interface UnitRow {
   readonly score: number;
 }
 
-export interface UnitRank {
-  readonly unitID: number;
-  readonly rank: number;
-}
-
-export interface UnitWindowRanks {
-  readonly more: boolean;
-  readonly ranks: readonly UnitRank[];
-}
-
 export function unitWindowRanks(
   db: ZoteroDatabase,
   {
     match,
     window,
     below = Number.MAX_SAFE_INTEGER,
-    above = 0,
   }: {
     readonly match: string;
     readonly window: number;
     readonly below?: number | undefined;
-    readonly above?: number | undefined;
   },
-): UnitWindowRanks {
+): ItemWindowRanks {
   const rows = db.all(
-    unitRanksBetween({ match, below, above, limit: window + 1 }),
-  ) as UnitRank[];
+    unitRanksBelow({ match, below, limit: window + 1 }),
+  ) as ItemRank[];
   return { more: rows.length > window, ranks: rows.slice(0, window) };
 }
 
+/** The items of the papers that have a unit. */
 export function unitsOfPapers(
   db: ZoteroDatabase,
   paperIDs: readonly number[],
 ): number[] {
   return db
     .all(unitsUnderPapers({ paperIDs: JSON.stringify(paperIDs) }))
-    .map(({ unitID }) => unitID);
+    .map(({ itemID }) => itemID);
 }
 
 export function unitSetRanks(
   db: ZoteroDatabase,
   {
     match,
-    unitIDs,
-  }: { readonly match: string; readonly unitIDs: readonly number[] },
-): UnitRank[] {
-  if (unitIDs.length === 0) return [];
+    itemIDs,
+  }: { readonly match: string; readonly itemIDs: readonly number[] },
+): ItemRank[] {
+  if (itemIDs.length === 0) return [];
   return db.all(
     unitRanksIn({
       match,
-      first: Math.min(...unitIDs),
-      last: Math.max(...unitIDs),
-      unitIDs: JSON.stringify(unitIDs),
+      first: Math.min(...itemIDs),
+      last: Math.max(...itemIDs),
+      itemIDs: JSON.stringify(itemIDs),
     }),
-  ) as UnitRank[];
+  ) as ItemRank[];
 }
 
 interface UnitScope {
@@ -363,9 +352,9 @@ interface UnitScope {
   readonly hit: HitCondition | null;
 }
 
-/** The caller defines `s` in a `with` clause: the units to read, with the columns unitID, kind, key, itemID and libraryID. */
+/** The caller defines `s` in a `with` clause: the units to read, with the columns itemID, kind, key and libraryID. */
 const visibleUnits = (hit: HitCondition | null) =>
-  sql`select s.unitID, s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID, i.dateModified as modified
+  sql`select s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID, i.dateModified as modified
     from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
     left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
     left join itemAttachments as a on a.itemID = n.parentItemID
@@ -378,7 +367,7 @@ const visibleUnits = (hit: HitCondition | null) =>
       and (s.kind <> 'annotation' or a.itemID not in (select itemID from deletedItems))
       and ${hitHolds(hit, { unit: sql`s.itemID`, attachment: sql`a.itemID`, paper: sql`p.itemID`, color: sql`n.color` })}`;
 
-type VisibleUnit = Omit<UnitRow, "score"> & { readonly unitID: number };
+type VisibleUnit = Omit<UnitRow, "score">;
 
 export function unitWindowRows(
   db: ZoteroDatabase,
@@ -386,20 +375,20 @@ export function unitWindowRows(
     ranks,
     libraryIDs,
     hit,
-  }: UnitScope & { readonly ranks: readonly UnitRank[] },
+  }: UnitScope & { readonly ranks: readonly ItemRank[] },
 ): UnitRow[] {
-  const rankOf = new Map(ranks.map(({ unitID, rank }) => [unitID, rank]));
+  const rankOf = new Map(ranks.map(({ itemID, rank }) => [itemID, rank]));
   return db
     .all<VisibleUnit>(
       sql`with s as materialized (
-          select u.unitID, u.kind, u.key, u.itemID, u.libraryID, r.key as place
-          from json_each(${JSON.stringify(ranks.map(({ unitID }) => unitID))}) as r
-          cross join unitIndexUnits as u on u.unitID = r.value
+          select u.itemID, u.kind, u.key, u.libraryID, r.key as place
+          from json_each(${JSON.stringify(ranks.map(({ itemID }) => itemID))}) as r
+          cross join unitIndexUnits as u on u.itemID = r.value
           cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = u.libraryID
         )
         ${visibleUnits(hit)} order by s.place`,
     )
-    .map(({ unitID, ...row }) => ({ ...row, score: -rankOf.get(unitID)! }));
+    .map((row) => ({ ...row, score: -rankOf.get(row.itemID)! }));
 }
 
 export function insideUnits(
@@ -419,8 +408,8 @@ export function insideUnits(
 ): VisibleUnit[] {
   return db.all<VisibleUnit>(
     sql`with s as not materialized (
-        select e.id as unitID, u.kind, u.key, u.itemID, u.libraryID
-        from ${insideRows(UNIT_TEXTS, match)} as e cross join unitIndexUnits as u on u.unitID = e.id
+        select u.itemID, u.kind, u.key, u.libraryID
+        from ${insideRows(UNIT_TEXTS, match)} as e cross join unitIndexUnits as u on u.itemID = e.id
         where u.kind in (select value from json_each(${JSON.stringify(kinds)}))
           and u.libraryID in (select value from json_each(${JSON.stringify(libraryIDs)}))
           and ${within === undefined ? sql`1` : sql`u.parentItemID in (select value from json_each(${JSON.stringify(within)}))`}

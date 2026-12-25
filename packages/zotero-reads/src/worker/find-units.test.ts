@@ -457,7 +457,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         Effect.gen(function* () {
           using index = indexedFile(SEED);
           index.sqlite
-            .exec(`delete from unitIndex where rowid in (select unitID from unitIndexUnits where itemID > 201);
+            .exec(`delete from unitIndex where rowid in (select itemID from unitIndexUnits where itemID > 201);
         delete from unitIndexUnits where itemID > 201;
         insert into unitIndexMeta (key, value) values ('cursor', 201)`);
           const building = { _tag: "Building", done: 1, total: 2 } as const;
@@ -1059,7 +1059,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "gives a unit that an update moved above the first window between two reads, and an item that it changed in its place",
+      "gives a unit and an item that an update changed between two reads",
       () =>
         Effect.gen(function* () {
           const config = localConfig("loaded");
@@ -1479,8 +1479,8 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               hits: [
                 "item TWINKEY1 inside",
                 "item ZQUILL22 inside",
+                "annotation QTEXT222 inside",
                 "note QNOTE222 inside",
-                "abstract GAZZZZZ2 inside",
               ],
               cut: [true, true],
             },

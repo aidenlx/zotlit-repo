@@ -38,8 +38,6 @@ export {
   wholeWordQuery,
   type InsideMatch,
   type UnitQuery,
-  type UnitRank,
-  type UnitWindowRanks,
 } from "./unit-search.ts";
 export { type HitCondition } from "./hit-condition.ts";
 export { unitMarks, unitTextLengths, type MarkUnit } from "./unit-marks.ts";
@@ -74,6 +72,7 @@ export {
   searchHighlights,
   type FieldMatch,
   type ItemRank,
+  type ItemWindowRanks,
   type ItemWindowRow,
   type RecentRow,
   type SearchHighlightWords,
