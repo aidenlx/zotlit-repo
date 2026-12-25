@@ -159,9 +159,11 @@ describe("the FTS5 expression of a unit search", () => {
     });
   });
 
-  it("says that a word is too short to match the start of a longer word", () => {
+  it("says that a word is too short to match each longer word that holds it", () => {
     const short = (...terms: UnitTerm[]) =>
       matchOf(terms, { lengths: textLengths(4) })?.hasShortWord;
+    const shortFrom3 = (text: string) =>
+      matchOf([term(text)], { lengths: textLengths(3) })?.hasShortWord;
     expect({
       shorter: short(term("par")),
       "of the least length": short(term("pari")),
@@ -169,7 +171,8 @@ describe("the FTS5 expression of a unit search", () => {
       "after a hyphen": short(term("x-ray")),
       quoted: short(term("par", { quoted: true })),
       excluded: short(term("cortex"), term("par", { excluded: true })),
-      "from one letter": matchOf([term("p")])?.hasShortWord,
+      "long enough for a start only": shortFrom3("par"),
+      "after a hyphen, long enough for a start": shortFrom3("x-ray"),
     }).toEqual({
       shorter: true,
       "of the least length": false,
@@ -177,7 +180,8 @@ describe("the FTS5 expression of a unit search", () => {
       "after a hyphen": true,
       quoted: false,
       excluded: false,
-      "from one letter": false,
+      "long enough for a start only": true,
+      "after a hyphen, long enough for a start": false,
     });
   });
 

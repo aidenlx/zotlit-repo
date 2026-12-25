@@ -228,9 +228,11 @@ THE ANSWER
   the citations for cites and citedby,
   longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase,
   droppedTerms when it read only the first ${UNIT_TERMS} words of the search,
-  and wordStartLetters, the fewest letters of a word that also matches longer
-  words, when a word of the search, or its last part, such as ray in x-ray,
-  has fewer),
+  and wordStartLetters, the fewest letters of a word that also matches the
+  start of longer words, when a word of the search is too short to match
+  each longer word that holds it: fewer than ${TEXT_INSIDE} letters, or for a word with
+  a hyphen, a last part, such as ray in x-ray, of fewer than
+  wordStartLetters),
   and found (for each kind of unit that the search read, item, annotation,
   note or abstract, the count of its matches on the rows that the filter
   keeps, also past the limit, and atLeast). A kind has a count only when its

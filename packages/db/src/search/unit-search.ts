@@ -69,7 +69,7 @@ export interface UnitQuery {
   readonly cut: boolean;
   readonly longPhrase: boolean;
   readonly droppedTerms: boolean;
-  /** The last token of a word has fewer characters than a word start needs, so the word does not match the start of a longer word. */
+  /** A word has fewer characters than it needs to match each longer word that holds it: those of a match inside a word, or for a word of several tokens, those of a word start in its last token. */
   readonly hasShortWord: boolean;
 }
 
@@ -154,7 +154,10 @@ export function unitQuery(
           : null,
       joined: word ? joinedForm(phrase.text, phrase.tokens) : null,
       broad: word && isBroadWord(tokens),
-      short: word && characters < lengths.start && !UNSPACED_TOKEN.test(last),
+      short:
+        word &&
+        characters < (tokens.length === 1 ? lengths.inside : lengths.start) &&
+        !UNSPACED_TOKEN.test(last),
       long: phrase.tokens.length < tokens.length,
     };
   });

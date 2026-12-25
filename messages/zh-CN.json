@@ -980,7 +980,7 @@
   "search_view_more_papers_failed": "未能加载更多文献，点此重试。",
   "search_view_nothing": "没有文献符合此搜索。",
   "search_view_nothing_hint": "请检查拼写，或删去一个词或条件。",
-  "search_short_word_hint": "要同时找到更长的词，请至少输入该词的 {letters} 个字母；对于“x-ray”这样的词，最后一部分至少要有 {letters} 个字母。也可以检查拼写，或删去一个词或条件。",
+  "search_short_word_hint": "要同时找到更长的词，请至少输入该词中连续的 {inside} 个字母，位置不限；对于“x-ray”这样的词，最后一部分至少要有 {letters} 个字母。也可以检查拼写，或删去一个词或条件。",
   "search_view_search_all_kinds": "搜索所有类型",
   "search_view_help_intro": "在 Zotero 文库的标题、标注和摘要中查找词语。",
   "search_view_help_intro_pdfs": "在 Zotero 文库的标题、标注、摘要和 PDF 正文中查找词语。",
