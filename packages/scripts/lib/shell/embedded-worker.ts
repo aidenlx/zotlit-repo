@@ -47,7 +47,6 @@ export interface ScriptPack {
 
 const GENERATED_ENTRY = "embedded-worker-entry.js";
 
-/** The Pack Entry name of a worker root: its id without `virtual:`. */
 export const packEntryName = (id: string): string =>
   id.replace(/^virtual:/u, "");
 
