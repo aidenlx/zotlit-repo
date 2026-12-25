@@ -5,9 +5,6 @@ import {
   QUERY_ID_FORM,
   QUERY_ID_MAX_LENGTH,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
-
-export const QUERY_CAPABILITIES = { wordSearch: "none" } as const;
-
 import { CLI_ARGUMENTS_SHAPE } from "@zotlit/query-views/worker/item-query/render.ts";
 export { CLI_ARGUMENTS_SHAPE } from "@zotlit/query-views/worker/item-query/render.ts";
 

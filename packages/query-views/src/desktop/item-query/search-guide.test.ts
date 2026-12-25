@@ -78,16 +78,14 @@ const runExamples = Effect.fnUntraced(function* (
   return keys;
 });
 
-it.effect(
-  "runs every shared example and the conditions-only examples on known records",
-  () =>
-    Effect.gen(function* () {
-      const scenario = yield* Effect.acquireDisposable(
-        Effect.sync(() =>
-          openScenarioDatabase(connectClient, { annotations: true }),
-        ),
-      );
-      scenario.sqlite.exec(`
+it.effect("runs every example outside the search topic on known records", () =>
+  Effect.gen(function* () {
+    const scenario = yield* Effect.acquireDisposable(
+      Effect.sync(() =>
+        openScenarioDatabase(connectClient, { annotations: true }),
+      ),
+    );
+    scenario.sqlite.exec(`
         insert into collections (collectionName, libraryID, key) values ('Shared key', 1, 'SHAREDCL');
         insert into collectionItems (collectionID, itemID, orderIndex)
           select last_insert_rowid(), itemID, 0 from items where key = 'ART2FULL' and libraryID = 1;
@@ -99,35 +97,33 @@ it.effect(
         update itemDataValues set value = 'Earlier Model' where value = 'Methods for Everyone';
         update itemDataValues set value = '1990-00-00 1990' where value = '2019-11-00 November 2019';
       `);
-      const run = yield* searchCli(scenario.db, {
-        itemSearch: layerAbsentItemSearch,
-        wordSearch: "none",
-      });
-      const conditions = guideFor({ wordSearch: "none" });
-      const shared = (render: typeof renderGuide) =>
-        render(null).replace(render("search"), "");
-      const commands = (text: string) => [...guideCommands(text)];
-      const plugin = shared(renderGuide);
-      const cloud = commands(shared(conditions));
-      expect(cloud.length).toBeGreaterThan(30);
-      const commonKeys = yield* runExamples(plugin, run);
-      const cloudKeys = yield* runExamples(shared(conditions), run);
-      expect(cloudKeys).toMatchSnapshot("cloud commands");
-      const searchKeys = yield* runExamples(conditions("search"), run);
-      expect(commonKeys).toMatchSnapshot("shared commands");
-      expect(searchKeys).toMatchSnapshot("conditions and title filters");
-    }),
+    const run = yield* searchCli(scenario.db, {
+      itemSearch: layerAbsentItemSearch,
+      host: "cloud",
+    });
+    const cloudGuide = guideFor("cloud");
+    const shared = (render: typeof renderGuide) =>
+      render(null).replace(render("search"), "");
+    const commands = (text: string) => [...guideCommands(text)];
+    const plugin = shared(renderGuide);
+    const cloud = commands(shared(cloudGuide));
+    expect(cloud.length).toBeGreaterThan(30);
+    const commonKeys = yield* runExamples(plugin, run);
+    const cloudKeys = yield* runExamples(shared(cloudGuide), run);
+    expect(cloudKeys).toMatchSnapshot("cloud commands");
+    expect(commonKeys).toMatchSnapshot("shared commands");
+  }),
 );
 
-it.effect.each(["index", "none"] as const)(
+it.effect.each(["plugin", "cloud"] as const)(
   "gives supported recovery actions for %s",
-  (wordSearch) =>
+  (host) =>
     Effect.gen(function* () {
       const scenario = yield* Effect.acquireDisposable(
         Effect.sync(() => openScenarioDatabase(connectClient)),
       );
       const run = yield* searchCli(scenario.db, {
-        wordSearch,
+        host,
         itemSearch: layerAbsentItemSearch,
       });
       const requests: Record<string, string>[] = [
@@ -167,7 +163,7 @@ it.effect.each(["index", "none"] as const)(
         }
         expect(diagnostic.report.at(-1)).toBe(diagnostic.hint);
         expect(
-          unsupportedFeature(wordSearch, diagnostic.report.join(" ")),
+          unsupportedFeature(host, diagnostic.report.join(" ")),
           JSON.stringify(args),
         ).toBeUndefined();
       }
@@ -176,12 +172,14 @@ it.effect.each(["index", "none"] as const)(
     }),
 );
 
-it.each(["Search by word prefix", "Request matches, matchCount and snippets"])(
-  "detects advice that needs an index: %s",
-  (text) => {
-    expect(unsupportedFeature("none", text)).toBeDefined();
-  },
-);
+it.each([
+  "Add output=/tmp/rows.json",
+  "Name the query with id=mine",
+  "Add this-item=ABCD2345",
+  "Read the pages with zotlit:read",
+])("detects advice that only the plugin can follow: %s", (text) => {
+  expect(unsupportedFeature("cloud", text)).toBeDefined();
+});
 
 const operators = [
   ["AND", null],
@@ -200,9 +198,9 @@ interface Advice {
   suggestions: string[];
 }
 
-it.effect.each(["index", "none"] as const)(
-  "runs corrections for every dataset with wordSearch=%s",
-  (wordSearch) =>
+it.effect.each(["plugin", "cloud"] as const)(
+  "runs corrections for every dataset with host=%s",
+  (host) =>
     Effect.gen(function* () {
       const scenario = yield* Effect.acquireDisposable(
         Effect.sync(() =>
@@ -210,7 +208,7 @@ it.effect.each(["index", "none"] as const)(
         ),
       );
       const run = yield* searchCli(scenario.db, {
-        wordSearch,
+        host,
         itemSearch: layerAbsentItemSearch,
       });
       const query = Effect.fnUntraced(function* (args: Record<string, string>) {
@@ -280,7 +278,7 @@ it.effect.each(["index", "none"] as const)(
         ])
           expect(report).toContain(label);
         expect(mixed.diagnostic!.suggestions).toEqual([]);
-        expect(unsupportedFeature(wordSearch, report)).toBeUndefined();
+        expect(unsupportedFeature(host, report)).toBeUndefined();
         const repeated = yield* query({
           from,
           search: "tag:absent tag:absent",
@@ -316,7 +314,7 @@ it.effect.each(["index", "none"] as const)(
             expect(report).toContain("fields[2]");
           expect(diagnostic!.suggestions.length).toBeGreaterThan(0);
           for (const suggestion of diagnostic!.suggestions) {
-            expect(unsupportedFeature(wordSearch, suggestion)).toBeUndefined();
+            expect(unsupportedFeature(host, suggestion)).toBeUndefined();
             yield* retry(args, suggestion, {
               search,
               ...("sort" in params
@@ -341,16 +339,6 @@ it.effect.each(["index", "none"] as const)(
         );
         expect(diagnostic!.hint).toMatch(/formula/iu);
         expect(diagnostic!.hint).not.toMatch(/filter/iu);
-        if (wordSearch === "none") {
-          const { warnings } = yield* query({ from, search: "Exact" });
-          expect(warnings).toHaveLength(1);
-          const filter =
-            from === "annotations"
-              ? 'item.title.icontains("Exact")'
-              : 'title.icontains("Exact")';
-          expect(warnings[0]!.hint).toContain(filter);
-          yield* retry({ from }, warnings[0]!.suggestions[0]!, { filter });
-        }
       }
     }),
 );
@@ -374,7 +362,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         "replays the recovery matrix on the indexed library",
         () =>
           Effect.flatMap(Scenario, ({ run }) =>
-            verifyCorrections("index", run),
+            verifyCorrections("plugin", run),
           ),
         60_000,
       );
@@ -391,7 +379,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
 );
 
 it("lists each error and warning of the cloud in the results guide", () => {
-  const results = guideFor({ wordSearch: "none" })("results");
+  const results = guideFor("cloud")("results");
   expect(results).toContain(
     "Each report starts with message and ends with hint.",
   );
@@ -435,91 +423,88 @@ describe.skipIf(FIXTURE_LIBRARY === null)("operator corrections", () => {
     ({ open }) =>
       Effect.gen(function* () {
         const db = yield* Effect.acquireDisposable(Effect.sync(open));
-        for (const wordSearch of ["index", "none"] as const) {
-          const run = yield* searchCli(db.db, { wordSearch });
-          const query = Effect.fnUntraced(function* (search: string) {
-            const text = yield* run({ search, fields: "[]", limit: "all" });
-            const result = JSON.parse(text) as {
-              ok: boolean;
-              rows: Row[];
-              warnings: Advice[];
-            };
-            expect(result.ok, search).toBe(true);
-            return {
-              keys: new Set(result.rows.map((row) => row.indexedKey)),
-              warnings: result.warnings,
-            };
-          });
-          const check = Effect.fnUntraced(function* (
-            search: string,
-            expected: string | null,
-          ) {
-            const original = yield* query(search);
-            const warning = original.warnings.find(
-              (w) => w.code === "search-hint",
-            )!;
-            const label = `${wordSearch} ${search}`;
-            expect
-              .soft(warning.suggestions, label)
-              .toHaveLength(expected === null ? 0 : 1);
-            for (const edit of warning.suggestions) {
-              const [command] = guideCommands(`obsidian zotlit:query ${edit}`);
-              const corrected = command!.args.search!;
-              expect.soft(corrected, label).toBe(expected);
-              const edited = yield* query(corrected);
-              expect.soft(edited.keys, label).toEqual(original.keys);
-            }
-          });
-          yield* check('OR type:"book', 'type:"book');
-          yield* check(
-            'OR type:book   type:"journalArticle',
-            'type:book   type:"journalArticle',
-          );
-          yield* check(
-            "OR type:“book”   type:journalArticle OR",
-            "type:“book”   type:journalArticle",
-          );
-          yield* check(
-            'type:“book”   ||  type:"journalArticle',
-            'type:“book”   OR  type:"journalArticle',
-          );
-          yield* check("OR (type:book)", null);
-          if (open === generatedSearchDatabase) {
-            for (const [left, right] of [
-              ['"', '"'],
-              ["“", "”"],
-              ["＂", "＂"],
-            ]) {
-              for (const gap of [" ", "  ", "   "]) {
-                const tag = `tag:${left}case${gap}study`;
-                const phrase = tag + right;
-                yield* check(`OR ${tag}`, tag);
-                yield* check(`OR ${phrase}`, phrase);
-                yield* check(`${phrase}   OR`, `${phrase}  `);
-                yield* check(`${phrase} && type:book`, `${phrase} type:book`);
-              }
-            }
+        const run = yield* searchCli(db.db);
+        const query = Effect.fnUntraced(function* (search: string) {
+          const text = yield* run({ search, fields: "[]", limit: "all" });
+          const result = JSON.parse(text) as {
+            ok: boolean;
+            rows: Row[];
+            warnings: Advice[];
+          };
+          expect(result.ok, search).toBe(true);
+          return {
+            keys: new Set(result.rows.map((row) => row.indexedKey)),
+            warnings: result.warnings,
+          };
+        });
+        const check = Effect.fnUntraced(function* (
+          search: string,
+          expected: string | null,
+        ) {
+          const original = yield* query(search);
+          const warning = original.warnings.find(
+            (w) => w.code === "search-hint",
+          )!;
+          expect
+            .soft(warning.suggestions, search)
+            .toHaveLength(expected === null ? 0 : 1);
+          for (const edit of warning.suggestions) {
+            const [command] = guideCommands(`obsidian zotlit:query ${edit}`);
+            const corrected = command!.args.search!;
+            expect.soft(corrected, search).toBe(expected);
+            const edited = yield* query(corrected);
+            expect.soft(edited.keys, search).toEqual(original.keys);
           }
+        });
+        yield* check('OR type:"book', 'type:"book');
+        yield* check(
+          'OR type:book   type:"journalArticle',
+          'type:book   type:"journalArticle',
+        );
+        yield* check(
+          "OR type:“book”   type:journalArticle OR",
+          "type:“book”   type:journalArticle",
+        );
+        yield* check(
+          'type:“book”   ||  type:"journalArticle',
+          'type:“book”   OR  type:"journalArticle',
+        );
+        yield* check("OR (type:book)", null);
+        if (open === generatedSearchDatabase) {
           for (const [left, right] of [
-            ["year:2014", "year:2019"],
-            ["type:book", "type:journalArticle"],
-            ["color:yellow", "color:red"],
-            ["type:journalArticle", "year:2014"],
-          ] as const) {
-            const sameKey = left.split(":")[0] === right.split(":")[0];
-            yield* check(`${left} OR`, left);
-            yield* check(`${left} AND ${right}`, null);
-            yield* check(`${left} NOT ${right}`, null);
-            yield* check(
-              `${left} && ${right}`,
-              sameKey ? null : `${left} ${right}`,
-            );
-            for (const operator of ["|", "||"])
-              yield* check(
-                `${left} ${operator} ${right}`,
-                sameKey ? `${left} OR ${right}` : null,
-              );
+            ['"', '"'],
+            ["“", "”"],
+            ["＂", "＂"],
+          ]) {
+            for (const gap of [" ", "  ", "   "]) {
+              const tag = `tag:${left}case${gap}study`;
+              const phrase = tag + right;
+              yield* check(`OR ${tag}`, tag);
+              yield* check(`OR ${phrase}`, phrase);
+              yield* check(`${phrase}   OR`, `${phrase}  `);
+              yield* check(`${phrase} && type:book`, `${phrase} type:book`);
+            }
           }
+        }
+        for (const [left, right] of [
+          ["year:2014", "year:2019"],
+          ["type:book", "type:journalArticle"],
+          ["color:yellow", "color:red"],
+          ["type:journalArticle", "year:2014"],
+        ] as const) {
+          const sameKey = left.split(":")[0] === right.split(":")[0];
+          yield* check(`${left} OR`, left);
+          yield* check(`${left} AND ${right}`, null);
+          yield* check(`${left} NOT ${right}`, null);
+          yield* check(
+            `${left} && ${right}`,
+            sameKey ? null : `${left} ${right}`,
+          );
+          for (const operator of ["|", "||"])
+            yield* check(
+              `${left} ${operator} ${right}`,
+              sameKey ? `${left} OR ${right}` : null,
+            );
         }
       }),
     60000,

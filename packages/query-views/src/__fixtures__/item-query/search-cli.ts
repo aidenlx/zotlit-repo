@@ -22,7 +22,7 @@ import { layerTestQueryService } from "#__fixtures__/item-query.ts";
 import { registerQueryCli } from "#desktop/item-query/cli.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
-import type { WordSearch } from "#worker/item-query/search-help.ts";
+import type { HostName } from "#worker/item-query/advice.ts";
 import { makeQueryJobRunner } from "#worker/item-query/job.ts";
 
 type ItemIndexState = Effect.Success<
@@ -30,7 +30,7 @@ type ItemIndexState = Effect.Success<
 >;
 
 export interface SearchCliOptions {
-  readonly wordSearch?: WordSearch;
+  readonly host?: HostName;
   readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
   readonly itemIndex?: ItemIndexState;
   readonly citations?: CitationsModel;
@@ -50,7 +50,7 @@ const layerCitations = (model: CitationsModel) =>
 
 export const searchService = Effect.fnUntraced(function* (
   db: NodeDatabaseClient,
-  { itemSearch, itemIndex, citations, wordSearch = "index" }: SearchCliOptions = {},
+  { itemSearch, itemIndex, citations, host = "plugin" }: SearchCliOptions = {},
 ): Effect.fn.Return<QueryService["Service"], never, Scope.Scope> {
   const shared = layerRcRef(sharedClientOpener(db));
   const connection =
@@ -65,7 +65,7 @@ export const searchService = Effect.fnUntraced(function* (
           ),
         ).pipe(Layer.provide(shared));
   const client = inProcessClient(connection, {
-    queryJobs: makeQueryJobRunner({ meter: {}, wordSearch }),
+    queryJobs: makeQueryJobRunner({ meter: {}, host }),
     ...(citations && { pdfTexts: layerCitations(citations) }),
     itemSearch: itemSearch ?? layerFullTextItemSearch({ slipTerms: 8 }),
   });

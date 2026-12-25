@@ -50,7 +50,7 @@ import type {
 } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { Replay } from "./advice.ts";
+import type { HostName, Replay } from "./advice.ts";
 import { checkedAdvice } from "./advice.ts";
 import type {
   Diagnostic,
@@ -79,10 +79,8 @@ import type {
 import { recoverQuery, recoverWarning } from "./recovery.ts";
 import type { Reply } from "./render.ts";
 import { engineReply, warningReply, formulaReplies } from "./render.ts";
-import type { WordSearch } from "./search-help.ts";
-import { SEARCH_HELP } from "./search-help.ts";
 import { readSearchValues } from "./search-values.ts";
-import { citingCountWarnings } from "./search-warnings.ts";
+import { citingCountWarnings, searchWarnings } from "./search-warnings.ts";
 import type {
   QueryAnswer,
   QueryCommand,
@@ -98,7 +96,7 @@ export type AnswerJob = QueryCommand & {
 };
 
 export interface AnswerEnv {
-  readonly wordSearch?: WordSearch | undefined;
+  readonly host?: HostName | undefined;
   identity: Effect.Effect<QueryIdentity, DbUnavailable>;
   attachmentFiles?: ResolveAttachmentFile;
   instrument?: QueryInstrument;
@@ -151,7 +149,7 @@ export function queryFailed(job: AnswerJob, env: AnswerEnv) {
             !job.schema && job.query !== undefined
               ? {
                   query: job.query,
-                  wordSearch: env.wordSearch ?? "index",
+                  host: env.host ?? "plugin",
                   replay: replayOn(job, env),
                 }
               : undefined,
@@ -308,7 +306,7 @@ function runQuery<A, E, R>(
               : selector,
           ),
           format: decoded.format,
-          wordSearch: env.wordSearch ?? "index",
+          host: env.host ?? "plugin",
           onAnswerStep: env.onAnswerStep,
         }),
     ).pipe(
@@ -614,7 +612,7 @@ const emitListings = Effect.fnUntraced(function* (
 const indent = (text: string, by: string) => text.replaceAll("\n", `\n${by}`);
 
 interface DocumentContext {
-  wordSearch: WordSearch;
+  host: HostName;
   query: DecodedQuery;
   command: QueryCliCommand;
   identity: QueryIdentity;
@@ -628,7 +626,7 @@ function warningAdvice(result: QuerySummary, context: DocumentContext) {
     ...result.warnings.map((warning) =>
       recoverWarning(context.query, warning, context.libraries),
     ),
-    ...SEARCH_HELP[context.wordSearch].warnings(result.search, context.query),
+    ...searchWarnings(result.search, context.query),
     ...citingCountWarnings(result.citations),
   ];
 }
@@ -715,11 +713,7 @@ const createDocument = Effect.fnUntraced(function* (
   const warnings = yield* Effect.forEach(
     warningAdvice(result, context),
     (entry) =>
-      checkedAdvice<Warning, ItemQueryDatabase>(
-        context.wordSearch,
-        entry,
-        replay,
-      ),
+      checkedAdvice<Warning, ItemQueryDatabase>(context.host, entry, replay),
     { concurrency: 1 },
   );
   const summary = answerSummary(result, context, warnings);
@@ -757,7 +751,7 @@ const dieOfDefect = (defect: unknown): Effect.Effect<never> =>
 function failureDiagnostic(
   failed: AnswerFailure,
   parameter: NamedLibraries["parameter"] | undefined,
-  context?: Pick<DocumentContext, "wordSearch" | "query"> & {
+  context?: Pick<DocumentContext, "host" | "query"> & {
     replay: Replay<ItemQueryDatabase>;
   },
 ): Effect.Effect<Diagnostic, never, ItemQueryDatabase> {
@@ -782,8 +776,8 @@ function failureDiagnostic(
   if (failed._tag === "ItemQueryError")
     return context
       ? checkedAdvice(
-          context.wordSearch,
-          recoverQuery(context.query, context.wordSearch, failed),
+          context.host,
+          recoverQuery(context.query, failed),
           context.replay,
         )
       : Effect.succeed(engineReply(failed));

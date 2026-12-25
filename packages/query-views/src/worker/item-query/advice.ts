@@ -8,7 +8,7 @@ import type { Reply } from "./render.ts";
 import { line, noCorrectionHint, reportLines } from "./render.ts";
 
 export const HOST = {
-  index: {
+  plugin: {
     fileExport: true,
     plugin: true,
     context: true,
@@ -17,7 +17,7 @@ export const HOST = {
     largeResult:
       "Run the query with output=<absolute-path> to write the complete response to a new JSON file, or reduce the fields or limit.",
   },
-  none: {
+  cloud: {
     fileExport: false,
     plugin: false,
     context: false,
@@ -28,11 +28,11 @@ export const HOST = {
   },
 } as const;
 
-export type WordSearch = keyof typeof HOST;
+export type HostName = keyof typeof HOST;
 
-export type Host = (typeof HOST)[WordSearch];
+export type Host = (typeof HOST)[HostName];
 
-export function supportsArgument(mode: WordSearch, key: string) {
+export function supportsArgument(mode: HostName, key: string) {
   const host = HOST[mode];
   switch (key) {
     case "this-item":
@@ -63,7 +63,6 @@ export interface Correction {
   readonly request: DecodedQuery;
   readonly changes: readonly Edit[];
   readonly customFields?: readonly string[] | undefined;
-  readonly omitSearch?: true;
 }
 export type Replay<R> = (
   query: DecodedQuery,
@@ -102,7 +101,7 @@ export function noCorrection<Code extends string>(
 }
 
 export function checkedAdvice<D extends Reply, R>(
-  mode: WordSearch,
+  mode: HostName,
   { diagnostic, hint: candidates }: Advice<D>,
   replay: Replay<R>,
 ): Effect.Effect<Reply<D["code"]>, never, R> {
@@ -115,16 +114,14 @@ export function checkedAdvice<D extends Reply, R>(
         request.output !== undefined ||
         (!HOST[mode].context && request.context !== undefined) ||
         (!HOST[mode].cancellation && request.id !== undefined) ||
-        checkQuery(
-          CLI_DATASETS[request.from].dataset,
-          { ...request, customFields: correction.customFields },
-          mode === "index",
-        )
+        checkQuery(CLI_DATASETS[request.from].dataset, {
+          ...request,
+          customFields: correction.customFields,
+        })
       )
         continue;
       if (yield* replay(request)) {
-        const { changes, omitSearch } = correction;
-        valid.push({ request, changes, ...(omitSearch && { omitSearch }) });
+        valid.push({ request, changes: correction.changes });
       }
     }
     const first = valid[0];

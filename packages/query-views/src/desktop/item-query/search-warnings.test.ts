@@ -401,7 +401,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 {
                   code: "search-incomplete",
                   message:
-                    "The search cannot read the paper index on this device: ZotLit could not complete the index. The rows have no match of that index.",
+                    "The search cannot read the paper index: ZotLit could not complete the index. The rows have no match of that index.",
                   hint: "No correction. The results can be incomplete.",
                 },
                 updating,
@@ -443,21 +443,19 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
 
     layer(scenario({ itemSearch: layerAbsentItemSearch }), { timeout: 60_000 })(
       (it) => {
-        it.effect(
-          "says that the search cannot read an index on this device, and why",
-          () =>
-            Effect.map(
-              warningsOf({ from: "annotations", search: "sampling" }),
-              (warnings) =>
-                expect(warnings).toEqual([
-                  {
-                    code: "search-incomplete",
-                    message:
-                      "The search cannot read the annotation, note and abstract index on this device: ZotLit Resource Pack gives no search tokenizer to this device. The rows have no match of that index.",
-                    hint: "No correction. The results can be incomplete.",
-                  },
-                ]),
-            ),
+        it.effect("says that the search cannot read an index, and why", () =>
+          Effect.map(
+            warningsOf({ from: "annotations", search: "sampling" }),
+            (warnings) =>
+              expect(warnings).toEqual([
+                {
+                  code: "search-incomplete",
+                  message:
+                    "The search cannot read the annotation, note and abstract index: ZotLit Resource Pack gives no search tokenizer to this device. The rows have no match of that index.",
+                  hint: "No correction. The results can be incomplete.",
+                },
+              ]),
+          ),
         );
       },
     );
