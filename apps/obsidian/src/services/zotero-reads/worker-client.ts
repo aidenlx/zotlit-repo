@@ -4,6 +4,7 @@ import workerSource from "virtual:zotero-reads-worker";
 import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
 import { inflateEmbedded } from "@zotlit/plugin-kernel/worker/embedded-text.ts";
 import type { ZoteroReadMode } from "@zotlit/plugin-services/core/database/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -114,7 +115,7 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const workspace = yield* Workspace;
   const fs = yield* FileSystem.FileSystem;
   const tokenizer = yield* SearchTokenizer;
-  yield* reapReadClones().pipe(Effect.forkScoped);
+  yield* forkAfterGraph(reapReadClones());
   const searchIndexOf = Effect.map(tokenizer.library, (library) => {
     if (library === null) return null;
     const userData = requireElectronRemote().app.getPath("userData");

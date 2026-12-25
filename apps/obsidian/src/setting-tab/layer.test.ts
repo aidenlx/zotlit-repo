@@ -9,7 +9,10 @@ import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
@@ -32,12 +35,15 @@ const OFFERED: LanguagePackSituation = {
   pack: { fileName: "zh-CN.json", origin: "github.com/aidenlx/zotlit" },
 };
 
-const tabLayer = Effect.gen(function* () {
+const tabLayerWith = Effect.fnUntraced(function* (
+  graph: Layer.Layer<GraphBuilt>,
+) {
   const settings = yield* SubscriptionRef.make<Settings>(defaults);
   const situation = yield* SubscriptionRef.make<LanguagePackSituation>({
     kind: "unavailable",
   });
   const rebuilds = { count: 0 };
+  const added = { count: 0 };
   const listening = yield* SubscriptionRef.make({ settings: 0, situation: 0 });
   const listened = <A>(
     ref: SubscriptionRef.SubscriptionRef<A>,
@@ -77,6 +83,7 @@ const tabLayer = Effect.gen(function* () {
       version: "2.0.0",
       addSettingTab: (build) =>
         Effect.sync(() => {
+          added.count++;
           const tab = build(plugin);
           tab.update = () => {
             rebuilds.count++;
@@ -138,12 +145,30 @@ const tabLayer = Effect.gen(function* () {
         Layer.mergeAll(
           unimplementedTabServices,
           Layer.succeedContext(services),
+          graph,
         ),
       ),
     ),
   );
-  return { situation, settings, rebuilds, subscribed };
+  return { situation, settings, rebuilds, added, subscribed };
 });
+const tabLayer = tabLayerWith(layerBuiltGraph);
+
+it.effect(
+  "adds the settings tab after the plugin has started, not while the graph builds",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const graph = makeGraphBuilt();
+        const { added } = yield* tabLayerWith(graph.layer);
+        yield* TestClock.withLive(Effect.sleep("10 millis"));
+        expect(added.count).toBe(0);
+        graph.settle();
+        yield* TestClock.withLive(Effect.sleep("10 millis"));
+        expect(added.count).toBe(1);
+      }),
+    ),
+);
 
 it.effect(
   "rebuilds once for a reminder flag flip and a Language Pack change inside one settle window",

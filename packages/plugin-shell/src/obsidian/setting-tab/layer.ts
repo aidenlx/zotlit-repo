@@ -3,6 +3,8 @@ import { Duration, Effect, Layer, Stream } from "effect";
 
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
+import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { makeSettingTab } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
 import type {
   SettingTab,
@@ -18,7 +20,7 @@ const REBUILD_SETTLE = Duration.millis(50);
 export function layerSettingTab(
   features: readonly Feature[],
   order: SettingTabOrder,
-): Layer.Layer<never, never, Exclude<SettingTabEnv, SettingTab>> {
+): Layer.Layer<never, never, Exclude<SettingTabEnv, SettingTab> | GraphBuilt> {
   return Layer.effectDiscard(
     Effect.gen(function* () {
       const host = yield* PluginHost;
@@ -29,13 +31,20 @@ export function layerSettingTab(
       );
       let tab: ShellSettingTab | undefined;
       const service = yield* makeSettingTab(() => tab?.update());
-      tab = yield* host.addSettingTab(
-        (plugin) =>
-          new ShellSettingTab(
-            plugin,
-            { tab: service, version: host.version },
-            { features, order },
+      yield* forkAfterGraph(
+        Effect.map(
+          host.addSettingTab(
+            (plugin) =>
+              new ShellSettingTab(
+                plugin,
+                { tab: service, version: host.version },
+                { features, order },
+              ),
           ),
+          (added) => {
+            tab = added;
+          },
+        ),
       );
       if (signals.length === 0) return;
       yield* forkEach(

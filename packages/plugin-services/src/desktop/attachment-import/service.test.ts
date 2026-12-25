@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Fiber, Stream } from "effect";
+import { Effect, Fiber, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import {
@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect } from "vitest";
 
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 
 import type { AttachmentImportFixtureOptions } from "./__fixtures__.ts";
 import { attachmentImportFixture } from "./__fixtures__.ts";
@@ -107,6 +108,43 @@ afterEach(async () => {
 });
 
 describe("AttachmentImport", () => {
+  it.effect(
+    "reads no Zotero folder while the graph builds, and reads them all after the plugin has started",
+    () =>
+      Effect.gen(function* () {
+        const graph = makeGraphBuilt();
+        const { service } = yield* makeService({ graph: graph.layer });
+        const storageOf = service.rootsChanges.pipe(
+          Stream.map((roots) => roots.storage),
+          Stream.filter((storage) => storage !== null),
+          Stream.runHead,
+        );
+        yield* TestClock.withLive(Effect.sleep("10 millis"));
+        const before = yield* Stream.runHead(service.rootsChanges);
+        expect(Option.getOrThrow(before).storage).toBeNull();
+        graph.settle();
+        const after = yield* storageOf;
+        expect(Option.isSome(after)).toBe(true);
+      }),
+  );
+
+  it.effect(
+    "imports a file of an approved folder for a note that the researcher makes before the plugin has started",
+    () =>
+      Effect.gen(function* () {
+        const storage = new MemoryDeviceStorage();
+        const granted = yield* makeService({ storage });
+        yield* granted.service.approveFolder(outsideDir);
+        const linked = yield* makeFile(outsideDir, "scan.pdf");
+
+        const graph = makeGraphBuilt();
+        const { service } = yield* makeService({ storage, graph: graph.layer });
+        const batch = yield* service.prepare("Notes/A.md");
+
+        expect(batch.decide(linked, "linked-absolute").approved).toBe(true);
+      }),
+  );
+
   it.effect("returns a file URI link when import is disabled", () =>
     Effect.gen(function* () {
       const { service } = yield* makeService({ importEnabled: false });

@@ -2,10 +2,14 @@ import { Context, Deferred, Effect, Layer, Scope } from "effect";
 
 import { scheduleBrowserTask } from "./browser-scheduler.ts";
 
-/** Settles after the graph is acquired: a port that opens UI waits for it. */
 export class GraphBuilt extends Context.Service<
   GraphBuilt,
-  { readonly whenBuilt: Promise<void> }
+  {
+    /** Settles after the graph is acquired: a port that opens UI waits for it. */
+    readonly whenBuilt: Promise<void>;
+    /** Completes in the first task after the plugin has started. */
+    readonly started: Effect.Effect<void>;
+  }
 >()("zotlit/shell/GraphBuilt") {}
 
 export function makeGraphBuilt(): {
@@ -14,7 +18,10 @@ export function makeGraphBuilt(): {
 } {
   const { promise, resolve } = Promise.withResolvers<void>();
   return {
-    layer: Layer.succeed(GraphBuilt, { whenBuilt: promise }),
+    layer: Layer.succeed(GraphBuilt, {
+      whenBuilt: promise,
+      started: Effect.promise(() => promise).pipe(Effect.andThen(nextTask)),
+    }),
     settle: () => resolve(),
   };
 }
@@ -28,7 +35,7 @@ export function makeGraphBuilt(): {
 export const startAfterGraph = Effect.fnUntraced(function* <A, E, R>(
   work: Effect.Effect<A, E, R>,
 ): Effect.fn.Return<Effect.Effect<A, E>, never, GraphBuilt | Scope.Scope | R> {
-  const { whenBuilt } = yield* GraphBuilt;
+  const graph = yield* GraphBuilt;
   const scope = yield* Scope.Scope;
   const context = yield* Effect.context<R>();
   const outcome = yield* Deferred.make<A, E>();
@@ -43,14 +50,15 @@ export const startAfterGraph = Effect.fnUntraced(function* <A, E, R>(
       Effect.asVoid,
     );
   });
-  yield* Effect.promise(() => whenBuilt).pipe(
-    Effect.andThen(nextTask),
-    Effect.andThen(start),
-    Effect.forkIn(scope),
+  yield* Effect.andThen(graph.started, start).pipe(
+    Effect.forkIn(scope, { startImmediately: true }),
   );
   const read = start.pipe(Effect.andThen(Deferred.await(outcome)));
   return yield* Effect.succeed(read);
 });
+
+export const forkAfterGraph = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+  Effect.asVoid(startAfterGraph(work));
 
 const nextTask = Effect.callback<void>((resume) => {
   const cancel = scheduleBrowserTask(() => resume(Effect.void));

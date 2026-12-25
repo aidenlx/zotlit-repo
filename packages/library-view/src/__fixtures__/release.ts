@@ -15,10 +15,12 @@ import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import type { HydrationOrigin } from "@zotlit/plugin-services/core/settings/classify.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -93,6 +95,7 @@ export type ReleaseFixtureOptions = {
   readonly current: () => Readonly<Settings>;
   readonly origin?: HydrationOrigin | null;
   readonly update?: (patch: SettingsPatch) => void;
+  readonly graph?: Layer.Layer<GraphBuilt>;
 } & (
   | {
       readonly version?: string;
@@ -103,7 +106,13 @@ export type ReleaseFixtureOptions = {
       readonly release: Layer.Layer<
         Release,
         never,
-        ObsidianApp | Vault | Workspace | Notifier | PluginSettings | PluginHost
+        | ObsidianApp
+        | Vault
+        | Workspace
+        | Notifier
+        | PluginSettings
+        | PluginHost
+        | GraphBuilt
       >;
       readonly host: Layer.Layer<PluginHost>;
     }
@@ -184,6 +193,7 @@ function releaseLayer(options: ReleaseFixtureOptions) {
         layerWorkspaceFrom(options.app.workspace),
         testNotifier().layer,
         Layer.succeed(PluginSettings, settings),
+        options.graph ?? layerBuiltGraph,
       ),
     ),
   );

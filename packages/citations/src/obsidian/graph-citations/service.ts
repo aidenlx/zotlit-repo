@@ -24,6 +24,7 @@ import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
+import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
 import { workLabel } from "@zotlit/plugin-kernel/item-summary.ts";
 import type { WorkLabel } from "@zotlit/plugin-kernel/item-summary.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -686,10 +687,7 @@ export const layerGraphCitations = Layer.effect(
     );
     yield* forkEach(readsChanged(reads), () => invalidateLabels);
     yield* forkEach(settings.changes, applySettings);
-    yield* workspace.layoutReady.pipe(
-      Effect.andThen(refresh),
-      Effect.forkScoped({ startImmediately: true }),
-    );
+    yield* forkAfterGraph(Effect.andThen(workspace.layoutReady, refresh));
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         yield* Ref.set(stopped, true);
