@@ -105,9 +105,7 @@ function foldClasses(unicode) {
   return classes;
 }
 
-// Each list is written as its first number and the steps to the next, and
-// each number as 5-bit digits, low first, with the sixth bit on each digit
-// before the last: linear-regexp.ts reads them back at its first use.
+// stepLists in ../src/linear-regexp.ts reads this encoding and documents it.
 const DIGITS =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 function digits(number) {

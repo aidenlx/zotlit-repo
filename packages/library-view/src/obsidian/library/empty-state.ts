@@ -56,7 +56,7 @@ function onlineEmptyState(status: OnlineLibraryStatus): EmptyState {
   };
 }
 
-/** The Resource Pack gave the file library no worker: the same state as the online library without the pack. */
+/** The Resource Pack gave the file library no worker. */
 export function packEmptyState(refusal: PackBinaryRefusal): EmptyState {
   return {
     title: m.library_view_online_unavailable(),

@@ -20,7 +20,7 @@ export function openResourcePackPage(): void {
   window.open(showPluginPage(RESOURCE_PACK_ID));
 }
 
-/** The Resource Pack gave no worker script: the researcher installs or updates the pack, or ZotLit. */
+/** The Resource Pack gave no worker script or Lua filter. */
 export class PackScriptRefused extends Schema.TaggedError<
   PackScriptRefused,
   { readonly brand: unique symbol }
@@ -49,7 +49,6 @@ export interface ResourcePackPorts {
   accepts(name: string): Effect.Effect<boolean>;
   accepted(name: string): Effect.Effect<AcceptedEntry>;
   readEntry(location: PackLocation, name: string): Effect.Effect<PackRead>;
-  /** The text of a worker script: inline in a development build, from the Resource Pack in a production build. */
   readScript(script: PackScript): Effect.Effect<Blob, PackScriptRefused>;
   /** The one watch of the installed Resource Pack, for all Managed Binaries. */
   readonly changes: Stream.Stream<void>;

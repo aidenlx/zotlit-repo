@@ -12,7 +12,7 @@ export const PackBinaryRefusalSchema = Schema.Union([
   }),
 ]);
 
-/** `pack`: the Resource Pack gave no worker script, so the researcher installs or updates it. */
+/** `pack`: why the Resource Pack gave no worker script. */
 export class DbUnavailable extends Schema.TaggedError<
   DbUnavailable,
   { readonly brand: unique symbol }

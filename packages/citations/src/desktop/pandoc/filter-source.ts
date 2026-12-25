@@ -5,7 +5,7 @@ import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-bin
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
 import { PackBinaryRefusalSchema } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-/** The Resource Pack gave no `zotlit-cite.lua`; the message tells the researcher what to install or update. */
+/** The Resource Pack gave no `zotlit-cite.lua`. */
 export class PandocFilterUnavailable extends Schema.TaggedError<
   PandocFilterUnavailable,
   { readonly brand: unique symbol }
@@ -15,7 +15,7 @@ export class PandocFilterUnavailable extends Schema.TaggedError<
   }
 }
 
-/** The text of `zotlit-cite.lua`, the Lua filter of ZotLit, from the Resource Pack. */
+/** The text of `zotlit-cite.lua`, the Lua filter of ZotLit. */
 export class PandocFilter extends Context.Service<
   PandocFilter,
   { readonly source: Effect.Effect<string, PandocFilterUnavailable> }

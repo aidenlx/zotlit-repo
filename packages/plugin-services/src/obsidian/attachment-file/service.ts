@@ -16,8 +16,8 @@ import { AttachmentStore } from "#worker/attachment-file/store.ts";
 
 /**
  * The attachment file store of this vault, in a Worker made from `workerScript`,
- * read at the first call. Without the Resource Pack, the call fails and the pack
- * prompt shows.
+ * read at the first call. If the pack gives no script, the call fails, the pack
+ * prompt shows, and the next call reads again.
  */
 export const layerAttachmentStore = (workerScript: PackScript) =>
   Layer.effect(

@@ -127,7 +127,7 @@ async function cloudLineReports(
   ];
 }
 
-/** The Resource Pack builds with no cloud line, and a ZotLit build of each cloud line must find its worker scripts in that pack. */
+/** The Resource Pack builds with no cloud line, and a ZotLit build of each cloud line must find its worker scripts and Lua filter in that pack. */
 async function zotlitScriptsInPack(
   cloudLine: string | null,
 ): Promise<BundleReport> {

@@ -36,7 +36,6 @@ import {
   ZoteroReadsWebWorker,
 } from "./zotero-reads/web-worker-client.ts";
 
-/** The parse worker from the Resource Pack. Without it, the pack prompt shows, and the start waits until the pack changes. */
 const layerPackCitationParse = Layer.unwrap(
   Effect.gen(function* () {
     const pack = yield* ResourcePackPlatform;

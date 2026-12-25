@@ -27,7 +27,7 @@ export interface EmbeddedWorkerOptions {
   runtime: Runtime;
   /** `script`: a `PackScript`, inline, or with `pack` the Pack Entry that holds the text. */
   form?: "string" | "deflated" | "script";
-  /** The folder where the build writes `<name>.js`, the text of the Pack Entry, and `<name>.json`, its pin, and the version of the entry. */
+  /** With `form: "script"`, the build writes `<name>.js` and its pin `<name>.json` to `dir`, at `version`. */
   pack?: ScriptPack;
   notices?: { readonly fallbacks: string };
   /** Runs `entry` once `startAfterFill` of `start` has filled the scope from the script at `scriptUrlGlobal`. A root without it reads no global and no static that its runtime lacks. */

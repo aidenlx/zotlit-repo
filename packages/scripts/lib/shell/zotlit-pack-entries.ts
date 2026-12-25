@@ -4,13 +4,13 @@ import { join } from "node:path";
 import type { PackEntryPin, PackPins } from "@zotlit/resource-pack/pins.ts";
 import { parsePackPins } from "@zotlit/resource-pack/pins.ts";
 
-/** The folder of apps/obsidian where a build writes the worker scripts that the Resource Pack holds, `<name>.js` and its pin `<name>.json`: in dist, which the development build does not empty. */
+/** Where a build of apps/obsidian writes `<name>.js` and its pin `<name>.json` for each Pack Entry. The development entries are also under dist/, because the development build empties its output folder, dist-dev/. */
 export const zotlitPackEntriesDir = (
   mode: "production" | "development",
 ): string =>
   mode === "production" ? "dist/pack-entries" : "dist/pack-entries-dev";
 
-/** With `1`, a development build of ZotLit and of the Resource Pack puts the worker scripts in the pack as a production build does: build ZotLit first. */
+/** With `1`, a development build of ZotLit and of the Resource Pack puts the worker scripts and the Lua filter in the pack, as a production build does. Build ZotLit first. */
 export const ZOTLIT_PACK_SCRIPTS_ENV = "ZOTLIT_PACK_SCRIPTS";
 
 export interface ZotLitPackEntry extends PackEntryPin {
@@ -18,7 +18,7 @@ export interface ZotLitPackEntry extends PackEntryPin {
   readonly bytes: Uint8Array<ArrayBuffer>;
 }
 
-/** The worker scripts of the ZotLit build in `appDir`, as the ZotLit build accepts them. */
+/** The worker scripts and the Lua filter that the ZotLit build in `appDir` wrote, each with its pin. */
 export async function readZotLitPackEntries(
   appDir: string,
   mode: "production" | "development" = "production",

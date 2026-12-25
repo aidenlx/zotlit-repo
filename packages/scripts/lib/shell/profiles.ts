@@ -12,7 +12,6 @@ import { checkPack } from "#pack-gate";
 
 const workspaceOf = (appDir: string) => join(appDir, "..", "..");
 
-/** The ZotLit build whose worker scripts the Resource Pack holds. */
 const ZOTLIT_APP = join("apps", "obsidian");
 
 export type BuiltFileName = "main.js" | "styles.css";

@@ -212,7 +212,7 @@ function without(set: CodeSet, low: number, high: number): CodeSet {
 const STEP_DIGITS =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/** The lists that `scripts/write-unicode.mjs` writes: each its length, then its first number and the steps to the next, each number in 5-bit digits, low first. */
+/** Decodes what `scripts/write-unicode.mjs` writes. Each list is its length, its first number, then the steps to the next. Each number is 5-bit digits, low first, one `STEP_DIGITS` character each, with 32 added to every digit but the last. */
 function stepLists(text: string): CodeSet[] {
   const numbers: number[] = [];
   let number = 0;

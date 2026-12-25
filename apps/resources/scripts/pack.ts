@@ -67,7 +67,7 @@ const MOBILE_FIRST = [
 
 export interface ResourcePackOptions {
   readonly pins: PackPins;
-  /** The worker scripts of the ZotLit build, or none for a development pack, whose ZotLit build keeps them in main.js. */
+  /** The worker scripts and the Lua filter of the ZotLit build. Empty for a development pack, unless ZOTLIT_PACK_SCRIPTS=1. */
   readonly zotlit: readonly PackSource[];
   readonly pandocWasm: string;
   readonly pdfOutline: string;
