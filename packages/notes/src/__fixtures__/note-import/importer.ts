@@ -108,6 +108,7 @@ export function layerNoteImporterOver(
             Effect.sync(() => fakes.noteIndex.getNotesByItemKey(indexedKey)),
         }),
         Layer.mock(Template, {
+          compiled: Effect.void,
           render: (name, data) =>
             Effect.sync(() => fakes.template.render(name, data)),
           renderCitation: (refs, variant) =>

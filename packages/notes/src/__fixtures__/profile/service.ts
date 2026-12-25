@@ -21,6 +21,7 @@ export async function profileServiceFixture(
   const host = createTemplateHost(files);
   const runtime = buildRuntime(profileOver(host).pipe(Layer.provideMerge(Layer.succeedContext(context))), stack);
   await runtime.context();
+  await runtime.runPromise(Profile.use((profile) => profile.profiles));
   const settings = runtime.runSync(PluginSettings);
   const bridge = effectBridge(runtime);
   const template = Object.assign(runtime.runSync(Template), { runtime, bridge });

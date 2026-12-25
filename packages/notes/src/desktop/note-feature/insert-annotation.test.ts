@@ -260,6 +260,7 @@ async function openFixture(mode: string, library: LibrarySourceKind = "file") {
     }),
     Layer.mock(NoteIndex, { getNotesByItemKey: () => Effect.succeed([]) }),
     Layer.mock(Template, {
+      compiled: Effect.void,
       renderProfileAnnotation: (data) =>
         Effect.try({ try: () => render(data), catch: templateFailure }),
       renderCitation: () => Effect.succeed(""),

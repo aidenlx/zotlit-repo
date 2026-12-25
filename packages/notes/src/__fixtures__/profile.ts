@@ -1,6 +1,7 @@
 import { Effect, Layer } from "effect";
 
 import { layerHostApp } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerNoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -18,6 +19,7 @@ export function profileOver(host: ReturnType<typeof createTemplateHost>) {
     Layer.provideMerge(Layer.mergeAll(layerTemplate, layerNoteIndex)),
     Layer.provideMerge(layerSettings(host.plugin)),
     Layer.provideMerge(layerHostApp(host.app)),
+    Layer.provideMerge(layerBuiltGraph),
   );
 }
 
@@ -33,6 +35,9 @@ export const profileRuntimeOf = Effect.fnUntraced(function* (
     stack,
   );
   yield* Effect.promise(() => runtime.context());
+  yield* Effect.promise(() =>
+    runtime.runPromise(Profile.use((profile) => profile.profiles)),
+  );
   return {
     runtime,
     profile: Object.assign(runtime.runSync(Profile), {

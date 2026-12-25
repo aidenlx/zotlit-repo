@@ -49,7 +49,10 @@ export function serviceStubs(
       PluginSettings,
       stubService<PluginSettings["Service"]>("PluginSettings", {}),
     ),
-    Context.make(Template, stubService<Template["Service"]>("Template", {})),
+    Context.make(
+      Template,
+      stubService<Template["Service"]>("Template", { compiled: Effect.void }),
+    ),
     Context.make(
       ZoteroPref,
       stubService<ZoteroPref["Service"]>("ZoteroPref", {}),

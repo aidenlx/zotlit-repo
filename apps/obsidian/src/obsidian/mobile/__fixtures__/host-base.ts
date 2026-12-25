@@ -17,7 +17,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { settingsDefinitionOf } from "@zotlit/plugin-shell/obsidian/compose.ts";
-import { makeGraphBuilt } from "@zotlit/plugin-shell/obsidian/graph-built.ts";
+import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 
 import type { mobileFeatures } from "#obsidian/mobile/features.ts";
 
