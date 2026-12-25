@@ -449,7 +449,11 @@ export const PackBinaryRefusalSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("pack-outdated") }),
   Schema.Struct({ kind: Schema.Literal("plugin-outdated") }),
   Schema.Struct({ kind: Schema.Literal("pack-damaged") }),
-  Schema.Struct({ kind: Schema.Literal("failed"), detail: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("failed"),
+    detail: Schema.String,
+    restartable: Schema.optionalKey(Schema.Literal(true)),
+  }),
 ]);
 type _PackBinaryRefusal = Expect<
   Equals<typeof PackBinaryRefusalSchema.Type, PackBinaryRefusal>

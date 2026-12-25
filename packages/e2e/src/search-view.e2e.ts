@@ -30,8 +30,16 @@ const OPENED_WORD = "hard";
 const PDF = ATTACHMENTS.find(({ itemID }) => itemID === OPENED.parentItemID)!;
 const PAPER = ITEMS.find(({ itemID }) => itemID === PDF.parentItemID)!;
 
+/** Letters inside "visualization", a word of the text of this annotation. */
+const INSIDE_WORD = { text: "sualiz", annotation: "K3JRFLFQ" };
+
 /** A word that only the body of the PDF has, on this page of it. */
 const PDF_WORD = { text: "networks", page: 7 };
+
+/** Letters inside "Marginalia", "argument" and "networks": in the title of one paper, in the abstract of {@link PAPER}, and in the body of its PDF. */
+const INSIDE_TITLE = { text: "arginal", paper: "PUBJRNL3" };
+const INSIDE_ABSTRACT = "rgument";
+const INSIDE_PDF = "etworks";
 
 /** The Fixture has no file for this PDF. */
 const AWAY_PDF = ATTACHMENTS.find(({ key }) => key === "MISSLNK2")!;
@@ -112,6 +120,23 @@ async function searchFor(text: string): Promise<void> {
   );
 }
 
+const failNextSearch = (text: string) =>
+  obRun(
+    run.vaultId,
+    async ({ zotlit }, { text }) => {
+      const query = (await zotlit.services.runtime.context()).mapUnsafe.get(
+        "zotlit/item-query/QueryService",
+      ) as import("@zotlit/query-views/obsidian/item-query/service.ts").QueryService["Service"];
+      const original = query.run.bind(query);
+      query.run = (request) => {
+        if (request.search !== text) return original(request);
+        query.run = original;
+        return original({ ...request, limit: -1 });
+      };
+    },
+    { text },
+  );
+
 /** Presses Enter while an input method composes the text, then commits the text. */
 async function composeWithEnter(text: string): Promise<void> {
   const window = await walk.focusedWindow(run.vaultId);
@@ -126,13 +151,13 @@ async function composeWithEnter(text: string): Promise<void> {
   await walk.type(run.vaultId, text);
 }
 
-const focusOnTitle = () =>
+const focusOnTitle = (within = PAPER_ROW) =>
   obRun(
     run.vaultId,
-    (_context, row) =>
-      activeDocument.activeElement?.matches(`${row} [data-search-title]`) ===
+    (_context, within) =>
+      activeDocument.activeElement?.matches(`${within} [data-search-title]`) ===
       true,
-    PAPER_ROW,
+    within,
   );
 
 const closeViews = () =>
@@ -185,6 +210,45 @@ describe("Search View", () => {
     });
   }, 180_000);
 
+  it("finds a paper by letters inside a word of an annotation, and opens the annotation", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(INSIDE_WORD.text);
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: '[data-search-hit="annotation"]',
+      within: PAPER_ROW,
+    });
+    expect(await landedAt(INSIDE_WORD.annotation)).toMatchObject({
+      selected: [INSIDE_WORD.annotation],
+      attachment: PDF.key,
+    });
+  }, 180_000);
+
+  it("finds a paper by letters inside a word of its title, of its abstract and of a page of its PDF, and opens the PDF at the page", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(INSIDE_TITLE.text);
+    await untilFound(INSIDE_TITLE.text, [INSIDE_TITLE.paper]);
+
+    await searchFor(INSIDE_ABSTRACT);
+    await walk.sees(run.vaultId, {
+      sel: '[data-search-hit="abstract"]',
+      within: PAPER_ROW,
+    });
+
+    await searchFor(INSIDE_PDF);
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: '[data-search-hit="page"]',
+      within: PAPER_ROW,
+    });
+    expect(await landedAt(null, PDF_WORD.page)).toMatchObject({
+      page: PDF_WORD.page,
+      attachment: PDF.key,
+    });
+  }, 180_000);
+
   it("finds a paper by a word in the text of its PDF, and opens the PDF at the page of the word with the word marked", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
@@ -199,6 +263,28 @@ describe("Search View", () => {
       attachment: PDF.key,
     });
     await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="text"]' });
+  }, 180_000);
+
+  it("runs a search that failed again with the same text, and goes on in the field", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await walk.command(run.vaultId, "zotlit:open-search-view");
+    await failNextSearch(PDF_WORD.text);
+    await searchFor(PDF_WORD.text);
+    await walk.sees(run.vaultId, { sel: "[data-search-failed]" });
+    expect(await paperKeys()).toEqual([]);
+
+    await walk.click(run.vaultId, {
+      role: "button",
+      name: run.m.search_view_try_again(),
+    });
+    await obRunUntil(run.vaultId, searchShown, undefined, {
+      ready: ({ text, papers }) =>
+        text === PDF_WORD.text && papers.includes(PAPER.key),
+      what: "the papers of the same text after Try again",
+    });
+    await walk.press(run.vaultId, "Enter");
+    expect(await focusOnTitle(VIEW)).toBe(true);
   }, 180_000);
 
   it("counts the papers of the library that cite a paper, and opens the PDF of one at the sentence that cites the paper with the sentence marked", async () => {

@@ -21,6 +21,7 @@ import {
 import { ExcerptDisplays, layerExcerptDisplays } from "./display.ts";
 
 import { settledDisplay } from "#__fixtures__/excerpt-image/display-state.ts";
+import { layerDisplayReaderHost } from "#__fixtures__/excerpt-image/display.ts";
 import { PNG_FORMAT } from "#core/excerpt-image/format.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
@@ -71,6 +72,7 @@ it.effect.each(["visible", "stored"] as const)(
       const context = yield* Layer.buildWithScope(
         layerExcerptDisplays.pipe(
           Layer.provide(layerQueryClients),
+          Layer.provide(layerDisplayReaderHost()),
           Layer.provide(
             Layer.mock(ExcerptImageService, {
               rendererDiagnostics: undefined,
@@ -109,6 +111,7 @@ it.effect(
       const context = yield* Layer.build(
         layerExcerptDisplays.pipe(
           Layer.provideMerge(layerQueryClients),
+          Layer.provide(layerDisplayReaderHost()),
           Layer.provide(
             Layer.mock(ExcerptImageService, {
               rendererDiagnostics: undefined,

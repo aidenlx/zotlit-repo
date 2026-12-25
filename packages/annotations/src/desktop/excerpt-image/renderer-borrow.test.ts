@@ -26,15 +26,8 @@ import {
   headlessDocument,
   layerReaderLoading,
 } from "#__fixtures__/pdf-engine.ts";
-import { OBSIDIAN_PDFJS_ENGINE } from "#obsidian/excerpt-image/obsidian-pdfjs.ts";
+import { readerEngineId } from "#obsidian/excerpt-image/engine.ts";
 import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
-
-const obsidian = vi.hoisted(() => ({ loadPdfJs: vi.fn() }));
-
-vi.mock("obsidian", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  loadPdfJs: obsidian.loadPdfJs,
-}));
 
 const folders: string[] = [];
 
@@ -601,33 +594,22 @@ it("admits borrowed crops through the shared queue, one at a time", async () => 
   expect(f.detached.load).not.toHaveBeenCalled();
 });
 
-it("draws through Obsidian's pdf.js and leaves the Reader's page alone when the Reader's build is untested", async () => {
+it("draws through the Reader whatever its pdf.js build, and files the crop under that build", async () => {
   const reader = readerDocument({ bytes: PDF_BYTES });
   await using f = await harness({
     reader: holdingReader(reader),
-    pdfjsBuild: "untested-build",
+    pdfjsBuild: "other-build",
   });
-  const obsidianPage = cropPage();
-  const getDocument = vi.fn(() => ({
-    promise: Promise.resolve({ getPage: async () => obsidianPage.page }),
-    destroy: async () => undefined,
-  }));
-  obsidian.loadPdfJs.mockResolvedValue({ getDocument });
 
   const outcome = await f.service.resolve(f.request);
 
   expect(outcome).toMatchObject({
     kind: "available",
     provenance: "rendered",
-    identity: { key: excerptKey(f.request, OBSIDIAN_PDFJS_ENGINE) },
+    identity: { key: excerptKey(f.request, readerEngineId("other-build")) },
   });
-  expect(reader.borrow).not.toHaveBeenCalled();
-  expect(reader.answered.tasks).toHaveLength(0);
-  expect(f.detached.load).not.toHaveBeenCalled();
-  expect(getDocument).toHaveBeenCalledTimes(1);
-  expect(obsidianPage.tasks).toHaveLength(1);
-  expect(f.service.rendererDiagnostics?.snapshot()).toMatchObject({
-    engine: OBSIDIAN_PDFJS_ENGINE,
-    loads: { borrowed: 0, detached: 1 },
-  });
+  expect(reader.answered.tasks).toHaveLength(1);
+  expect([...f.entries.keys()]).toEqual([
+    excerptKey(f.request, readerEngineId("other-build")),
+  ]);
 });

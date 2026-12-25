@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
 import type { AstNode, Rule } from "./oxlint-ast.ts";
 import { isAstNode } from "./oxlint-ast.ts";
 
@@ -346,6 +349,47 @@ export const accountUserID: Rule = {
   },
 };
 
+const MATCH = /\bmatch\b/iu;
+const ROW_ID_VALUE = /\b(?:rowid|id)\s*=\s*[?:@$]/iu;
+
+type Ranged = Parameters<
+  Parameters<NonNullable<Rule["create"]>>[0]["report"]
+>[0]["node"] &
+  object;
+
+export const matchRowId: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Reject a full-text MATCH and a row ID (`rowid` or `id`) that is equal to a bound value in one template literal or in one imported .sql file. The rule does not read a nested `sql` fragment, such as the MATCH that insideRows gives.",
+    },
+    messages: {
+      real: "Write `rowid = cast(:id as integer)` beside a MATCH, or compare the row ID with a column. The desktop driver binds a number as REAL, and FTS5 then ignores the row ID condition and gives each row that matches.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const check = (node: Ranged, text: string) => {
+      if (MATCH.test(text) && ROW_ID_VALUE.test(text))
+        context.report({ node, messageId: "real" });
+    };
+    return {
+      TemplateLiteral(node) {
+        check(node, node.quasis.map(({ value }) => value.raw).join("?"));
+      },
+      ImportDeclaration(node) {
+        const path = node.source.value;
+        if (path.startsWith(".") && path.endsWith(".sql"))
+          check(
+            node,
+            readFileSync(join(dirname(context.filename), path), "utf8"),
+          );
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-db" },
   rules: {
@@ -354,5 +398,6 @@ export default {
     "item-query-statement": itemQueryStatement,
     "keyed-reads": keyedReads,
     "account-user-id": accountUserID,
+    "match-row-id": matchRowId,
   },
 };

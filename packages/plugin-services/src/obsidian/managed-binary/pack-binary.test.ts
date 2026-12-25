@@ -194,6 +194,7 @@ describe("a Managed Binary of the Resource Pack", () => {
       expect(error.status).toEqual({
         kind: "failed",
         detail: "Not a wasm module",
+        restartable: true,
       });
       const head = yield* Stream.runHead(service.changes);
       expect(head).toMatchObject({
@@ -228,7 +229,11 @@ describe("a Managed Binary of the Resource Pack", () => {
           },
           device,
         );
-        const failed = { kind: "failed", detail: "Not a wasm module" };
+        const failed = {
+          kind: "failed",
+          detail: "Not a wasm module",
+          restartable: true,
+        };
 
         yield* Effect.flip(service.getEngine);
         const checkResult = yield* service.check;

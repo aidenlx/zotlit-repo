@@ -30,11 +30,14 @@ class EngineReleaseError extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+const startFailure = (detail: string) =>
+  ({ kind: "failed", detail, restartable: true }) as const;
+
 function startError(cause: unknown): ManagedBinaryError {
   const message = Error.isError(cause) ? cause.message : String(cause);
   return ManagedBinaryError.make({
     message,
-    status: { kind: "failed", detail: message },
+    status: startFailure(message),
     cause,
   });
 }
@@ -176,7 +179,7 @@ const makePackBinary = Effect.fn("PackBinary.make")(function* <
         const loaded = yield* load();
         if (!loaded.ok) return loaded.status;
         return failedStart?.sha256 === loaded.sha256
-          ? ({ kind: "failed", detail: failedStart.detail } as const)
+          ? startFailure(failedStart.detail)
           : ({ kind: "ready", version: loaded.version } as const);
       }),
     );

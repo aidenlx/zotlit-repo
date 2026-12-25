@@ -98,11 +98,12 @@ export type SearchCoverageKind =
   | "updating"
   | "unread-pdfs";
 
+export type CoverageSetting = "read-pdfs" | "search-index";
+
 export interface SearchCoverageNote {
   readonly kind: SearchCoverageKind;
   readonly text: string;
-  /** The setting that reads the PDFs brings what is missing. */
-  readonly needsReadingOn?: true;
+  readonly setting?: CoverageSetting;
 }
 
 type Coverage = Pick<
@@ -149,7 +150,7 @@ export function unreadPdfsNote(
   return {
     kind: "unread-pdfs",
     text: UNREAD_PDFS_TEXT[what][noReading]({ count, setting }),
-    ...(noReading === "Off" && { needsReadingOn: true }),
+    ...(noReading === "Off" && { setting: "read-pdfs" }),
   };
 }
 
@@ -199,6 +200,12 @@ const citationsText = (found: Coverage): string => {
     : m.search_view_index_failed();
 };
 
+const namesSearchIndex = ({ index, state }: Coverage): boolean =>
+  state._tag === "Unavailable" &&
+  (index === "citations"
+    ? state.reason !== "pdf-text"
+    : state.reason === "index");
+
 function coverageText(
   kind: IndexKind,
   found: readonly Coverage[],
@@ -207,9 +214,7 @@ function coverageText(
   const index = indexNames(found);
   switch (kind) {
     case "unavailable":
-      return found.some(
-        ({ state }) => state._tag === "Unavailable" && state.reason === "index",
-      )
+      return found.some(namesSearchIndex)
         ? m.query_view_search_unavailable_index({ index })
         : m.query_view_search_unavailable_component({ index });
     case "building": {
@@ -236,15 +241,18 @@ export function citingCountNote(
   noReading: NoReading,
 ): SearchCoverageNote | null {
   if (state._tag === "Unavailable")
-    return {
-      kind: "unavailable",
-      text:
-        state.reason === "pdf-text"
-          ? m.query_view_citing_counts_no_pdf_text({
-              setting: m.settings_search_read_pdfs_name(),
-            })
-          : m.search_view_index_failed(),
-    };
+    return state.reason === "pdf-text"
+      ? {
+          kind: "unavailable",
+          text: m.query_view_citing_counts_no_pdf_text({
+            setting: m.settings_search_read_pdfs_name(),
+          }),
+        }
+      : {
+          kind: "unavailable",
+          text: m.search_view_index_failed(),
+          setting: "search-index",
+        };
   return state._tag === "Ready" && !state.updating
     ? unreadPdfsNote("counts", unreadPdfsOf(state), noReading)
     : { kind: "updating", text: m.query_view_citing_counts_reading_pdfs() };
@@ -267,7 +275,11 @@ export function searchCoverageNote({
       ...(words.length > 0 ? [coverageText(kind, words, terms)] : []),
       ...(citations ? [citationsText(citations)] : []),
     ];
-    return { kind, text: texts.join(" ") };
+    return {
+      kind,
+      text: texts.join(" "),
+      ...(found.some(namesSearchIndex) && { setting: "search-index" }),
+    };
   }
   const unread = indexes.reduce(
     (count, { state }) => count + unreadPdfsOf(state),

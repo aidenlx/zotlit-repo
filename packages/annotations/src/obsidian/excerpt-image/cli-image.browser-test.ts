@@ -95,6 +95,7 @@ export async function run(): Promise<string[]> {
         return "/temp/zotlit-excerpts/image.png";
       }),
     exists: () => Effect.succeed(true),
+    readerInstalled: Effect.succeed(true),
   };
   for (const provenance of ["rendered", "cache", "zotero"] as const) {
     const answer = parseAnswer(
@@ -161,6 +162,7 @@ export async function run(): Promise<string[]> {
               ? Effect.fail(new Cause.TimeoutError("Deadline"))
               : Effect.succeed({ kind: "unavailable" }),
           exists: () => Effect.succeed(code !== "file-unavailable"),
+          readerInstalled: Effect.succeed(true),
         }),
       ),
     );

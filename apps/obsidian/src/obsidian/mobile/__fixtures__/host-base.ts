@@ -1,5 +1,11 @@
 import { Effect, Layer, Option } from "effect";
-import type { App, Plugin, PluginManifest, SecretStorage } from "obsidian";
+import type {
+  App,
+  Plugin,
+  PluginManifest,
+  PluginSettingTab,
+  SecretStorage,
+} from "obsidian";
 import { Events } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -17,6 +23,9 @@ import type { mobileFeatures } from "#obsidian/mobile/features.ts";
 
 const pluginApp = stubService<App>("App", {
   workspace: new Events() as App["workspace"],
+  internalPlugins: stubService<App["internalPlugins"]>("InternalPlugins", {
+    getEnabledPluginById: () => null,
+  }),
   appId: "mobile-vault",
   loadLocalStorage: () => null,
   saveLocalStorage: () => {},
@@ -28,6 +37,7 @@ const pluginApp = stubService<App>("App", {
 export const mobileHostBase = (
   features: typeof mobileFeatures,
   notifier = testNotifier(),
+  onSettingTab: (tab: PluginSettingTab) => void = () => {},
 ) =>
   Layer.mergeAll(
     layerHost(),
@@ -41,16 +51,18 @@ export const mobileHostBase = (
       registerHoverLinkSource: () => {},
       registerCliCommand: () => {},
       addSettingTab: (build) =>
-        Effect.sync(() =>
-          build(
+        Effect.sync(() => {
+          const tab = build(
             stubService<Plugin>("Plugin", {
               app: pluginApp,
               manifest: stubService<PluginManifest>("PluginManifest", {
                 id: "zotlit",
               }),
             }),
-          ),
-        ),
+          );
+          onSettingTab(tab);
+          return tab;
+        }),
       closeSettings: Effect.void,
       app: pluginApp,
       manifest: { id: "zotlit", version: "0.0.0" },

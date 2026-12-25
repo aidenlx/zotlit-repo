@@ -20,7 +20,7 @@ declare const __EXCERPT_CROP_TRIAL__: {
   readonly cases: readonly FixtureExcerptCase[];
 };
 
-export interface CropCaseReport {
+interface CropCaseReport {
   readonly id: string;
   readonly mimeType: string;
   readonly width: number;
@@ -58,7 +58,7 @@ export interface CropReport {
 
 const PDF_PATH = "/fixture/excerpt-rendering.pdf";
 
-export function bytes(base64: string): Uint8Array {
+function bytes(base64: string): Uint8Array {
   return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
 }
 
@@ -74,7 +74,7 @@ function countWorkers(): void {
   };
 }
 
-export function memoryOpen(pdf: Uint8Array): OpenExcerptFile {
+function memoryOpen(pdf: Uint8Array): OpenExcerptFile {
   const handle = {
     stat: async () => ({ size: pdf.length, mtimeMs: 1 }),
     read: async (
@@ -94,10 +94,7 @@ export function memoryOpen(pdf: Uint8Array): OpenExcerptFile {
   return async () => handle;
 }
 
-export function request(
-  entry: FixtureExcerptCase,
-  index: number,
-): ExcerptRequest {
+function request(entry: FixtureExcerptCase, index: number): ExcerptRequest {
   return {
     annotation: {
       key: `EXCERPT${String(index).padStart(2, "0")}`,
@@ -134,7 +131,7 @@ export function request(
   };
 }
 
-export async function decode(
+async function decode(
   entry: FixtureExcerptCase,
   image: ExcerptImage,
 ): Promise<CropCaseReport> {
