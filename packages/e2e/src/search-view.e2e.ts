@@ -37,7 +37,12 @@ const PAPER = ITEMS.find(({ itemID }) => itemID === PDF.parentItemID)!;
 const INSIDE_WORD = { text: "sualiz", annotation: "K3JRFLFQ" };
 
 /** A word that only the body of the PDF has, on this page of it. */
-const PDF_WORD = { text: "networks", page: 7 };
+const PDF_WORD = {
+  text: "networks",
+  page: 7,
+  sentence:
+    "Cytoscape is a software platform for visualizing complex networks and integrating these with any type of attribute data.",
+};
 
 /** Letters inside "Marginalia", "argument" and "networks": in the title of one paper, in the abstract of {@link PAPER}, and in the body of its PDF. */
 const INSIDE_TITLE = { text: "arginal", paper: "PUBJRNL3" };
@@ -313,7 +318,7 @@ describe("Search View", () => {
     );
   }, 180_000);
 
-  it("finds a paper by a word in the text of its PDF, and opens the PDF at the page of the word with the word marked", async () => {
+  it("finds a paper by a word in the text of its PDF, and opens the PDF at the sentence of the word with the word marked", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     await searchFor(PDF_WORD.text);
@@ -326,6 +331,7 @@ describe("Search View", () => {
       page: PDF_WORD.page,
       attachment: PDF.key,
     });
+    expect(await untilOnlyMarked(PDF_WORD.sentence)).toEqual([PDF_WORD.page]);
     await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="term"]' });
   }, 180_000);
 
