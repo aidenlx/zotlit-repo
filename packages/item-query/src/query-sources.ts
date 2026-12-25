@@ -112,8 +112,7 @@ export const openQuerySources = Effect.sync(() => {
     }
     return false;
   });
-  /** Whether a paper of the Libraries has an author that each value names. A value for which the index of papers gives no answer is not in the result. */
-  const authorsInIndex = Effect.fnUntraced(function* (
+  const authorAnswersOfIndex = Effect.fnUntraced(function* (
     libraries: readonly TargetLibrary[],
     values: ReadonlySet<string>,
   ) {
@@ -155,19 +154,22 @@ export const openQuerySources = Effect.sync(() => {
     creators: (typed) =>
       Effect.gen(function* () {
         const { scanPageSize } = yield* ItemQueryTuning;
-        const inIndex = yield* authorsInIndex(libraries, typed);
-        const known = [...typed].filter((value) => inIndex.get(value));
-        const values = [...typed].filter((value) => !inIndex.has(value));
-        if (values.length === 0) return new Set(known);
+        const answered = yield* authorAnswersOfIndex(libraries, typed);
+        const known = [...typed].filter((value) => answered.get(value));
+        const unanswered = [...typed].filter((value) => !answered.has(value));
+        if (unanswered.length === 0) return new Set(known);
         const used = yield* readNamedCreators(
           libraries,
-          values.map((value) => ({
+          unanswered.map((value) => ({
             words: asciiNameWords(value),
             named: (creator) => isNamed(fullName(creator), value),
           })),
           scanPageSize,
         );
-        return new Set([...known, ...values.filter((_, index) => used[index])]);
+        return new Set([
+          ...known,
+          ...unanswered.filter((_, index) => used[index]),
+        ]);
       }),
     papers: (folded) =>
       Effect.gen(function* () {

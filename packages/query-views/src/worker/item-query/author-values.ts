@@ -74,7 +74,6 @@ const put = (index: Map<string, Person[]>, key: string, person: Person) => {
 
 type Find = (value: string) => readonly Person[];
 
-/** The family name and the full names of the people of one family, without most of the full names that do not fit the typed text. */
 function entriesOf(
   people: readonly Person[],
   find: Find,
@@ -90,15 +89,14 @@ function entriesOf(
     { ...family, mostlyOthers: papersOf(people) * 2 < family.papers },
     ...fullNames.flatMap((person) => {
       const value = readable(writtenName(person));
-      // A joined name can find another person, whose name can fit.
-      if (!fits(value) && !JOINED.test(value)) return [];
+      const canFindAnotherPerson = JOINED.test(value);
+      if (!fits(value) && !canFindAnotherPerson) return [];
       const named = find(value);
       return sameItems(named, found) ? [] : [countOf(value, named)];
     }),
   ];
 }
 
-/** A search that runs beside this work gets the worker after each step, so a step takes about 1 ms. */
 const inSteps = Effect.fnUntraced(function* <A>(
   items: Iterable<A>,
   size: number,
@@ -117,6 +115,7 @@ const inSteps = Effect.fnUntraced(function* <A>(
   while (yield* Effect.sync(step)) yield* Effect.yieldNow;
 });
 
+// A step of each size takes about 1 ms.
 const PEOPLE_IN_STEP = 1_000;
 const FAMILIES_IN_STEP = 250;
 

@@ -275,7 +275,6 @@ const creatorNames = (value: ProjectionValue | undefined): CreatorName[] =>
       : [];
   });
 
-/** The authors of the whole library, with no read of the other fields of its papers. */
 const libraryAuthors = (libraries: Libraries, index: AuthorIndex) =>
   readLibraryCreators(
     libraries.toSorted((a, b) =>
