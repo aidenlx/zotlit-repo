@@ -16,6 +16,7 @@ import { unitRanksBelow } from "./sql/unitRanksBelow.sql";
 import { unitRanksIn } from "./sql/unitRanksIn.sql";
 import { unitsUnderPapers } from "./sql/unitsUnderPapers.sql";
 import type { ItemRank, ItemWindowRanks, SearchToken } from "./statements.ts";
+import type { TextIndex } from "./text-index.ts";
 import { UNIT_TEXTS } from "./text-index.ts";
 import type { WordLengths } from "./unit-limits.ts";
 import {
@@ -56,6 +57,8 @@ interface UnitPhrase {
   readonly prefix: boolean;
   /** For one word that also matches letters inside a longer word: the least length of the ends in the ends table. */
   readonly inside: number | null;
+  /** One word that is shorter than each end of a longer word in the ends table, and that matches no start of a longer word. So the ends table finds it only as a whole word. */
+  readonly wholeInEnds: boolean;
   /** The tokens as one word, for a word that an apostrophe or a hyphen joins: o'brien also finds OBrien. */
   readonly joined: string | null;
 }
@@ -141,15 +144,18 @@ export function unitQuery(
     const characters = Array.from(last).length;
     const word = !term.quoted && !term.excluded;
     const partial = word && fewOrTerms;
+    const prefix = partial && characters >= lengths.start;
     return {
       ...phrase,
       group,
       excluded: term.excluded,
-      prefix: partial && characters >= lengths.start,
+      prefix,
       inside:
         partial && tokens.length === 1 && characters >= lengths.inside
           ? lengths.inside
           : null,
+      wholeInEnds:
+        !prefix && tokens.length === 1 && characters < lengths.inside,
       joined: word ? joinedForm(phrase.text, phrase.tokens) : null,
       broad: word && isBroadWord(tokens),
       short:
@@ -219,12 +225,12 @@ export function unitMatch(query: UnitQuery): string {
 /**
  * The second pass of a search, for its inside hits. A row is an inside hit when each word group of the search matches it by a word, by the start of a word or by letters inside a word, no excluded term matches it, and at least one group matches only by letters inside a word.
  *
- * An ends table holds the whole words too, so it answers a group alone when each term of the group can match inside a word.
+ * An ends table holds the whole words too, so it answers a group alone when each term of the group can match inside a word. When each other term of the search is a word that the table finds only as a whole word (`wholeInEnds`), it answers all groups: a second list from the word index is slow, because a short word is in most texts.
  */
 export interface InsideMatch {
   /** For the ends table: the groups that it answers alone. */
   readonly ends: string | null;
-  /** For the word index: the groups with no term that can match inside a word. */
+  /** For the word index: the groups with no term for the ends table. */
   readonly words: string | null;
   /** The OR groups with terms of both sorts: a row matches one of the two tables. */
   readonly either: readonly {
@@ -238,17 +244,26 @@ export interface InsideMatch {
 }
 
 /** Null when no term can match inside a word. */
-export function insideMatch(query: UnitQuery): InsideMatch | null {
+export function insideMatch(
+  query: UnitQuery,
+  { columns, endsColumns }: TextIndex,
+): InsideMatch | null {
+  const terms = query.positive.flat();
+  if (terms.every(({ inside }) => inside === null)) return null;
+  const endsAnswerAll =
+    endsColumns.length === columns.length &&
+    terms.every(({ inside, wholeInEnds }) => inside !== null || wholeInEnds);
   const groups = query.positive.map((group) => {
     const { ends = [], words = [] } = Object.groupBy(group, ({ inside }) =>
-      inside === null ? "words" : "ends",
+      inside !== null || endsAnswerAll ? "ends" : "words",
     );
     return {
-      ends: ends.map(({ text }) => `${quoted(text)} *`),
+      ends: ends.map(({ text, inside }) =>
+        inside === null ? quoted(text) : `${quoted(text)} *`,
+      ),
       words: words.flatMap(formsOf),
     };
   });
-  if (groups.every(({ ends }) => ends.length === 0)) return null;
   const only = (table: "ends" | "words", other: "ends" | "words") => {
     const alone = groups.filter((group) => group[other].length === 0);
     return alone.length === 0

@@ -511,7 +511,7 @@ export function searchModel(
             : [];
         });
       }),
-    newestPapers: (limit) =>
+    newestPapers: ({ field, limit }) =>
       Effect.sync(() => {
         const state = states.items ?? { _tag: "Ready", updating: false };
         if (state._tag !== "Ready" || state.updating) return null;
@@ -521,7 +521,7 @@ export function searchModel(
               `select itemID, libraryID from items
               where itemTypeID not in (select itemTypeID from itemTypesCombined where typeName in (${CHILD_TYPES}))
                 and itemID not in (select itemID from deletedItems)
-              order by dateModified desc, key limit ?`,
+              order by ${field} desc, key limit ?`,
             )
             .all(limit) as {
             itemID: number | bigint;

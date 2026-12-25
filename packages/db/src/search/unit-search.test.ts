@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
 import type { SearchToken } from "./statements.ts";
+import type { TextIndex } from "./text-index.ts";
+import { PAGE_TEXTS, UNIT_TEXTS } from "./text-index.ts";
 import type { WordLengths } from "./unit-limits.ts";
 import {
   PAPER_LENGTHS,
@@ -265,7 +267,7 @@ describe("the FTS5 expression of a unit search", () => {
 describe("the match of the inside hits of a search", () => {
   const inside = (...of: Parameters<typeof queryOf>) => {
     const query = queryOf(...of);
-    return query && insideMatch(query);
+    return query && insideMatch(query, UNIT_TEXTS);
   };
 
   it("asks the ends table for each word that is long enough, and the word index for the other terms, the excluded terms and the matches of the first pass", () => {
@@ -295,6 +297,31 @@ describe("the match of the inside hits of a search", () => {
       ends: '("etwork" * OR "ystem" *)',
       words: null,
       either: [{ ends: '"tion" *', words: '("of" OR "of" *)' }],
+    });
+  });
+
+  it("asks only the ends table when the table holds each word and each other term is a short whole word", () => {
+    const short = [
+      term("etwork"),
+      term("of"),
+      or(term("ystem"), term("ci", { quoted: true })),
+    ];
+    const match = (terms: Parameters<typeof queryOf>[0], index: TextIndex) =>
+      insideMatch(queryOf(terms, { lengths: textLengths() })!, index);
+    const twoTables = {
+      ends: '"etwork" *',
+      words: '"of"',
+      either: [{ ends: '"ystem" *', words: '"ci"' }],
+    };
+    expect(match(short, UNIT_TEXTS)).toMatchObject({
+      ends: '"etwork" * AND "of" AND ("ystem" * OR "ci")',
+      words: null,
+      either: [],
+    });
+    expect(match(short, PAGE_TEXTS)).toMatchObject(twoTables);
+    expect(match([...short, term("net")], UNIT_TEXTS)).toMatchObject({
+      ...twoTables,
+      words: '"of" AND ("net" OR "net" *)',
     });
   });
 
