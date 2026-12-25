@@ -6,6 +6,7 @@ import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { startAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
 import {
   FileExists,
   VaultError,
@@ -528,16 +529,19 @@ export function layerTemplateMigration<R = never>(
           return engine.layoutReady(event.type);
         })
         .pipe(Effect.forkScoped);
-      yield* engine
-        .detectTemplates(false)
-        .pipe(Effect.catchCause((cause) => report(cause)));
+      const detection = yield* startAfterGraph(
+        engine
+          .detectTemplates(false)
+          .pipe(Effect.catchCause((cause) => report(cause))),
+      );
       const owned = <A, E>(effect: Effect.Effect<A, E>) =>
-        closed
-          ? Effect.interrupt
-          : Effect.forkIn(effect, scope, {
-              startImmediately: true,
-              uninterruptible: true,
-            }).pipe(Effect.flatMap((fiber) => Fiber.join(fiber)));
+        Effect.andThen(
+          detection.wait,
+          Effect.forkIn(effect, scope, {
+            startImmediately: true,
+            uninterruptible: true,
+          }).pipe(Effect.flatMap((fiber) => Fiber.join(fiber))),
+        );
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           closed = true;
@@ -546,17 +550,18 @@ export function layerTemplateMigration<R = never>(
       );
       return TemplateMigration.of({
         whenSettled: Effect.gen(function* () {
+          yield* Effect.exit(detection.wait);
           if (closed) return;
           const waiter = yield* Deferred.make<void>();
           waiters.add(waiter);
           intake.callback("settled")(waiter);
           yield* Deferred.await(waiter);
         }).pipe(Effect.withSpan("TemplateMigration.whenSettled")),
-        convert: Effect.suspend(() =>
-          owned(engine.convert.pipe(Effect.uninterruptible)),
-        ).pipe(Effect.withSpan("TemplateMigration.convert")),
-        retryCleanup: Effect.suspend(() =>
-          owned(engine.retryCleanup.pipe(Effect.uninterruptible)),
+        convert: owned(engine.convert.pipe(Effect.uninterruptible)).pipe(
+          Effect.withSpan("TemplateMigration.convert"),
+        ),
+        retryCleanup: owned(
+          engine.retryCleanup.pipe(Effect.uninterruptible),
         ).pipe(Effect.withSpan("TemplateMigration.retryCleanup")),
       });
     }),

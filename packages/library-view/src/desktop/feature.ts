@@ -4,7 +4,6 @@ import { TemplateMigrationPrompt } from "@zotlit/notes/desktop/template/migratio
 import { templateFailure } from "@zotlit/notes/obsidian/template/service.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { librarySync } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import {
@@ -92,19 +91,14 @@ export const libraryView = extendFeature(obsidianLibraryView, {
       "TemplateMigrationPrompt",
       { provides: [TemplateMigrationPrompt] },
       Layer.unwrap(
-        Effect.gen(function* () {
-          const host = yield* PluginHost;
-          const { started } = yield* GraphBuilt;
-          return Layer.succeed(TemplateMigrationPrompt, {
-            openPrompt: Effect.andThen(
-              started,
-              Effect.tryPromise({
-                try: () => openWelcomeView(host.app),
-                catch: templateFailure,
-              }),
-            ),
-          });
-        }),
+        Effect.map(PluginHost, (host) =>
+          Layer.succeed(TemplateMigrationPrompt, {
+            openPrompt: Effect.tryPromise({
+              try: () => openWelcomeView(host.app),
+              catch: templateFailure,
+            }),
+          }),
+        ),
       ),
     ),
   ],

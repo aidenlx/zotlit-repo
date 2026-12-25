@@ -16,6 +16,7 @@ import {
   PluginStub,
 } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
@@ -1738,11 +1739,14 @@ async function buildMigration(
           stubService<Template["Service"]>("Template", template),
         ),
       ),
+      Layer.provide(layerBuiltGraph),
       Layer.provideMerge(Layer.succeedContext(context)),
     ),
     stack,
   );
-  await runtime.context();
+  await runtime.runPromise(
+    TemplateMigration.use((migration) => migration.whenSettled),
+  );
   const service = Object.assign(runtime.runSync(TemplateMigration), {
     bridge: effectBridge(runtime),
   });

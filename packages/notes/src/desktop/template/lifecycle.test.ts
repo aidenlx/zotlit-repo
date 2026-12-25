@@ -1,9 +1,10 @@
 import { it } from "@effect/vitest";
-import { Context, Effect, Fiber, Layer, Queue, Stream } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, expectTypeOf, vi } from "vitest";
 
 import { layerHostApp } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -252,6 +253,7 @@ it.effect(
             Effect.fail(TemplateDataError.make({ cause })),
           openPrompt: Effect.void,
         }).pipe(
+          Layer.provide(layerBuiltGraph),
           Layer.provideMerge(templateOver(host)),
           Layer.provide(layerHostApp(host.app)),
         ),
@@ -268,6 +270,36 @@ it.effect(
           message: "verification data unavailable",
         },
       });
+    }),
+);
+
+it.effect(
+  "lets the plugin start while the templates of the conversion check load",
+  () =>
+    Effect.gen(function* () {
+      const host = createTemplateHost();
+      const reading = yield* Deferred.make<void>();
+      const layer = layerTemplateMigration({
+        loadVerificationData: () => Effect.never,
+        openPrompt: Effect.void,
+      }).pipe(
+        Layer.provide(
+          Layer.mock(Template, {
+            getLegacyTemplateDocuments: Deferred.succeed(
+              reading,
+              undefined,
+            ).pipe(Effect.andThen(Effect.never)),
+          }),
+        ),
+        Layer.provide(layerBuiltGraph),
+        Layer.provide(templateOver(host)),
+        Layer.provide(layerHostApp(host.app)),
+      );
+      const built = yield* Layer.build(layer).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.await(reading);
+      expect(built.pollUnsafe()).toBeDefined();
     }),
 );
 
