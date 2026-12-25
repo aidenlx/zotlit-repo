@@ -11,7 +11,11 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import type { HttpPortSend } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
-import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { packDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import {
+  ResourcePackPlatform,
+  resourcePackPorts,
+} from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
 import type { WebApiFetch } from "@zotlit/web-library/fake-zotero-api";
@@ -42,8 +46,12 @@ vi.mock("obsidian", async (load) => ({
   ...(await load<typeof import("obsidian")>()),
   requestUrl: vi.fn(),
 }));
-vi.mock("virtual:zotero-reads-worker", () => ({ default: () => "AwA=" }));
-vi.mock("virtual:zotero-reads-web-worker", () => ({ default: () => "AwA=" }));
+vi.mock("virtual:zotero-reads-worker", () => ({
+  default: { kind: "inline", text: "" },
+}));
+vi.mock("virtual:zotero-reads-web-worker", () => ({
+  default: { kind: "inline", text: "" },
+}));
 vi.mock("virtual:floor-piece", () => ({ default: () => "AwA=" }));
 
 const folders = mkdtempSync(join(tmpdir(), "zotlit-host-transport-"));
@@ -104,12 +112,15 @@ const hostServices = Layer.mergeAll(
             wasm: new Uint8Array(readFileSync(sqliteEngine())),
             tokenizerVersion: 1,
           }),
-        start: (engine, options) =>
-          webWorker.start(engine, { ...options, storage: "memory" }),
+        start: (engine, options, pack) =>
+          webWorker.start(engine, { ...options, storage: "memory" }, pack),
       });
     }),
   ).pipe(Layer.provide(layerZoteroReadsWebWorker)),
-  Layer.mock(ResourcePackPlatform)({}),
+  Layer.mock(ResourcePackPlatform)({
+    readScript: (script) =>
+      resourcePackPorts(packDevice(null), {}).readScript(script),
+  }),
   FileSystem.layerNoop({}),
 );
 

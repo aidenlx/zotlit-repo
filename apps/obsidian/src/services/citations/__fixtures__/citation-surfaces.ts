@@ -57,6 +57,8 @@ import { createCitationEngine } from "@zotlit/citations/obsidian/pandoc/engine.t
 import type { CitationEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { bibliographyRenderFixture } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
+import { FILTER_SOURCE } from "@zotlit/citations/core/pandoc/filter/__fixtures__.ts";
+import { PandocFilter } from "@zotlit/citations/desktop/pandoc/filter-source.ts";
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ProfileFixtureSettings as Settings } from "@zotlit/notes/__fixtures__/profile/reader.ts";
@@ -604,6 +606,7 @@ function exportAdapter({
         }),
       ),
       Context.add(PandocEngine, pandocEngineHandle(engine).binary),
+      Context.add(PandocFilter, { source: Effect.succeed(FILTER_SOURCE) }),
       Context.add(PluginSettings, settings),
       Context.add(ZoteroHttp, fakeFetchClient(answerZotero)),
     ),

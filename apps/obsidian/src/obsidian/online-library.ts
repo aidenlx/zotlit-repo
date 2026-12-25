@@ -1,10 +1,13 @@
-import { Effect } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import citationParseWorker from "virtual:citation-parse-worker";
 
 import {
   CitationParse,
   layerCitationParse,
 } from "@zotlit/citations/obsidian/citation-parse/service.ts";
+import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { layerLibrarySourceActions } from "@zotlit/plugin-services/obsidian/library-source/actions.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import {
@@ -14,6 +17,8 @@ import {
   onlineLibraryDataItems,
   onlineLibraryDataRebuild,
 } from "@zotlit/plugin-services/obsidian/library-source/settings-rows.ts";
+import { packNotice } from "@zotlit/plugin-services/obsidian/managed-binary/pack-notice.ts";
+import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import {
   defineFeature,
   registration,
@@ -30,6 +35,25 @@ import {
   layerZoteroReadsWebWorker,
   ZoteroReadsWebWorker,
 } from "./zotero-reads/web-worker-client.ts";
+
+/** The parse worker from the Resource Pack. Without it, the pack prompt shows, and the start waits until the pack changes. */
+const layerPackCitationParse = Layer.unwrap(
+  Effect.gen(function* () {
+    const pack = yield* ResourcePackPlatform;
+    const notices = yield* Effect.context<
+      DeviceStorage | Notifier | PluginHost
+    >();
+    const source: Effect.Effect<Blob> = Effect.gen(function* () {
+      for (;;) {
+        const read = yield* Effect.result(pack.readScript(citationParseWorker));
+        if (read._tag === "Success") return read.success;
+        yield* packNotice(read.failure.status).pipe(Effect.provide(notices));
+        yield* Stream.runHead(pack.changes);
+      }
+    });
+    return layerCitationParse(source);
+  }),
+);
 
 export const onlineLibraryCapabilities = defineFeature({
   name: "library capabilities",
@@ -61,8 +85,8 @@ export const onlineLibraryCapabilities = defineFeature({
     ),
     serviceGroup(
       "CitationParse",
-      { provides: [CitationParse], requires: [] },
-      layerCitationParse(citationParseWorker),
+      { provides: [CitationParse], requires: [ResourcePackPlatform] },
+      layerPackCitationParse,
     ),
     serviceGroup(
       "ZoteroReadsWebWorker",

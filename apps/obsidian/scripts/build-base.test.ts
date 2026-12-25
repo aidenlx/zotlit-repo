@@ -7,7 +7,7 @@ import { RUNTIMES } from "@zotlit/scripts/runtime-table";
 import { PACK_PINS } from "./__fixtures__/pack-pins.ts";
 import { pluginBuildBase } from "./build-base.ts";
 import { fullContractIRPath } from "./contract-ir.ts";
-import { webWorkerRoots } from "./web-worker.ts";
+import { webWorkerRoot } from "./web-worker.ts";
 
 const SERIALIZE = resolve(
   import.meta.dirname,
@@ -111,7 +111,7 @@ describe("pluginBuildBase", () => {
       "renderer",
       pluginBuildBase("production", RUNTIMES.desktopRenderer).resolve,
     ],
-    ["Web Worker", webWorkerRoots("production")[0]!.config.resolve],
+    ["Web Worker", webWorkerRoot("production", undefined).config.resolve],
   ])(
     "gives the template data serializer of the %s build the full contract IR that the template features read",
     async (_build, resolveConfig) => {

@@ -11,7 +11,7 @@ function openParseHarness(ready: boolean) {
   const stack = new AsyncDisposableStack();
   const workspace = new MemoryWorkspace({ layoutReady: ready });
   const runtime = buildRuntime(
-    layerCitationParse("").pipe(
+    layerCitationParse(Effect.succeed("")).pipe(
       Layer.provide(layerWorkspaceFrom(workspace)),
     ),
     stack,

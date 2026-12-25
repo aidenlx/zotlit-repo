@@ -58,8 +58,17 @@ async function pandocEngine(
 
 const gzipSmallest = promisify(gzip);
 
+/** Mobile reads these at start, and iOS reads the whole file up to the end of a range, so they come first. A desktop read takes only its range. */
+const MOBILE_FIRST = [
+  "citation-parse-worker",
+  "zotero-reads-web-worker",
+  "attachment-store-worker",
+];
+
 export interface ResourcePackOptions {
   readonly pins: PackPins;
+  /** The worker scripts of the ZotLit build, or none for a development pack, whose ZotLit build keeps them in main.js. */
+  readonly zotlit: readonly PackSource[];
   readonly pandocWasm: string;
   readonly pdfOutline: string;
   readonly pdfReader: string;
@@ -87,10 +96,14 @@ export async function buildResourcePack(
       ...(tokenizer.sources.length > 0 ? [tokenizer.notice] : []),
     ].join("\n\n"),
     entries: [
+      ...MOBILE_FIRST.flatMap((first) =>
+        options.zotlit.filter(({ name }) => name === first),
+      ),
       ...pdfjs.sources,
       ...sources.map(({ source }) => source),
       ...tokenizer.sources,
       ...outline,
+      ...options.zotlit.filter(({ name }) => !MOBILE_FIRST.includes(name)),
     ],
     gzip: (bytes) =>
       gzipSmallest(bytes, { level: constants.Z_BEST_COMPRESSION }),

@@ -1,10 +1,12 @@
 import { Effect, FileSystem, Ref, Semaphore, Stream } from "effect";
-import workerSource from "virtual:zotero-reads-worker";
+import workerScript from "virtual:zotero-reads-worker";
 
 import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
+import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
-import { inflateEmbedded } from "@zotlit/plugin-kernel/worker/embedded-text.ts";
+import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { ZoteroReadMode } from "@zotlit/plugin-services/core/database/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -14,12 +16,15 @@ import {
   replicaFolder,
 } from "@zotlit/plugin-services/desktop/library-source/stored-replica.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
+import { packNotice } from "@zotlit/plugin-services/obsidian/managed-binary/pack-notice.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
   connectWorker,
   makeWorkerReads,
 } from "@zotlit/zotero-reads/client/worker-host.ts";
+import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type {
   FileReadsConfig,
   ZoteroReadsClient,
@@ -141,14 +146,30 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const configurationResult = yield* configuration;
   const config = yield* Ref.make<FileReadsConfig>(configurationResult);
   const opening = yield* Ref.make<"waiting" | "held" | "ready">("waiting");
-  const source = yield* Effect.promise(() => inflateEmbedded(workerSource()));
-  const reads = yield* makeWorkerReads(
-    connectWorker(source, Ref.get(config), {
-      reapSnapshots: reapWorkerSnapshots,
-      deferOpen: Ref.modify(opening, (state) =>
-        state === "ready" ? [false, state] : [true, "held" as const],
+  const notices = yield* Effect.context<
+    DeviceStorage | Notifier | PluginHost
+  >();
+  const source = pack
+    .readScript(workerScript)
+    .pipe(
+      Effect.catchTag("PackScriptRefused", ({ status }) =>
+        Effect.andThen(
+          packNotice(status).pipe(Effect.provide(notices)),
+          Effect.fail(
+            DbUnavailable.make({ message: packStatusSentence(status) }),
+          ),
+        ),
       ),
-    }).pipe(Effect.provideService(FileSystem.FileSystem, fs)),
+    );
+  const reads = yield* makeWorkerReads(
+    Effect.flatMap(source, (script) =>
+      connectWorker(script, Ref.get(config), {
+        reapSnapshots: reapWorkerSnapshots,
+        deferOpen: Ref.modify(opening, (state) =>
+          state === "ready" ? [false, state] : [true, "held" as const],
+        ),
+      }),
+    ).pipe(Effect.provideService(FileSystem.FileSystem, fs)),
   );
   yield* workspace.layoutReady.pipe(
     Effect.andThen(Ref.getAndSet(opening, "ready")),
@@ -174,7 +195,7 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
       change === "pack"
         ? Effect.andThen(
             Effect.flatMap(searchIndexOf, (next) => Ref.set(searchIndex, next)),
-            push,
+            Effect.andThen(push, Effect.ignore(reads.Refresh())),
           )
         : push,
     ),

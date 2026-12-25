@@ -4,7 +4,10 @@ import type { Plugin, UserConfig } from "vite";
 import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
 import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
-import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worker";
+import type {
+  EmbeddedWorkerOptions,
+  ScriptPack,
+} from "@zotlit/scripts/shell/embedded-worker";
 import { NO_FILLS } from "@zotlit/scripts/shell/floor-apis";
 import { FLOOR_PIECE_URL_GLOBAL } from "@zotlit/zotero-reads/contract/web-worker.ts";
 
@@ -55,52 +58,64 @@ function wasmGlueUrls(): Plugin {
   };
 }
 
-export function webWorkerRoots(mode: string): readonly EmbeddedWorkerOptions[] {
+const webConfig = (mode: string) => {
   const isProd = mode === "production";
-  const config = {
+  return {
     mode,
     define: { "process.env.NODE_ENV": JSON.stringify(mode) },
     minify: isProd,
     sourcemap: isProd ? false : ("inline" as const),
     target: MOBILE_FLOOR_TARGETS,
   };
-  return [
-    {
-      id: "virtual:zotero-reads-web-worker",
-      entry: WEB_ROOT,
-      runtime: RUNTIMES.webWorker,
-      form: "deflated",
-      notices: NOTICES,
-      fill: FLOOR_FILL,
-      floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: ZOTLIT_FLOOR },
-      config: {
-        ...config,
-        resolve: { alias: contractIRAlias },
-        plugins: [
-          workerContractIR(),
-          wasmGlueUrls(),
-          effectEntry("worker", { scopes: WEB_SOURCES }),
-          effectEntryCheck("worker"),
-        ],
-      },
+};
+
+export function webWorkerRoot(
+  mode: string,
+  pack: ScriptPack | undefined,
+): EmbeddedWorkerOptions {
+  const config = webConfig(mode);
+  return {
+    id: "virtual:zotero-reads-web-worker",
+    entry: WEB_ROOT,
+    runtime: RUNTIMES.webWorker,
+    form: "script",
+    ...(pack && { pack }),
+    notices: NOTICES,
+    fill: FLOOR_FILL,
+    floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: ZOTLIT_FLOOR },
+    config: {
+      ...config,
+      resolve: { alias: contractIRAlias },
+      plugins: [
+        workerContractIR(),
+        wasmGlueUrls(),
+        effectEntry("worker", { scopes: WEB_SOURCES }),
+        effectEntryCheck("worker"),
+      ],
     },
-    {
-      id: "virtual:floor-piece",
-      entry: {
-        fills: ZOTLIT_FLOOR,
-        from: fileURLToPath(
-          import.meta.resolve("@zotlit/plugin-kernel/worker/zotlit-floor.ts"),
-        ),
-      },
-      runtime: RUNTIMES.webWorker,
-      form: "deflated",
-      notices: NOTICES,
-      config,
-    },
-  ];
+  };
 }
 
-export function attachmentStoreRoot(mode: string): EmbeddedWorkerOptions {
+export function floorPieceRoot(mode: string): EmbeddedWorkerOptions {
+  return {
+    id: "virtual:floor-piece",
+    entry: {
+      fills: ZOTLIT_FLOOR,
+      from: fileURLToPath(
+        import.meta.resolve("@zotlit/plugin-kernel/worker/zotlit-floor.ts"),
+      ),
+    },
+    runtime: RUNTIMES.webWorker,
+    form: "deflated",
+    notices: NOTICES,
+    config: webConfig(mode),
+  };
+}
+
+export function attachmentStoreRoot(
+  mode: string,
+  pack: ScriptPack | undefined,
+): EmbeddedWorkerOptions {
   const isProd = mode === "production";
   return {
     id: "virtual:attachment-store-worker",
@@ -108,7 +123,8 @@ export function attachmentStoreRoot(mode: string): EmbeddedWorkerOptions {
       new URL("../src/worker/attachment-store-root.ts", import.meta.url),
     ),
     runtime: RUNTIMES.webWorker,
-    form: "deflated",
+    form: "script",
+    ...(pack && { pack }),
     floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: NO_FILLS },
     config: {
       mode,
@@ -136,6 +152,7 @@ export function citationParseRoot(
   base: Pick<UserConfig, "define" | "resolve"> & {
     readonly scopes: readonly string[];
   },
+  pack: ScriptPack | undefined,
 ): EmbeddedWorkerOptions {
   const isProd = mode === "production";
   return {
@@ -144,6 +161,8 @@ export function citationParseRoot(
       new URL("../src/worker/citation-parse-root.ts", import.meta.url),
     ),
     runtime: RUNTIMES.webWorker,
+    form: "script",
+    ...(pack && { pack }),
     floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: NO_FILLS },
     config: {
       mode,

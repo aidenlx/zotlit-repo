@@ -1,7 +1,6 @@
 import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer, Queue, SubscriptionRef } from "effect";
-import { deflateRawSync } from "node:zlib";
 import type { TFile, View } from "obsidian";
 import { beforeEach, vi } from "vitest";
 
@@ -50,7 +49,7 @@ const MODEL = {
   "pdf-outline-tree": new Uint8Array([3]),
 };
 
-const EMPTY_WORKER = deflateRawSync("").toString("base64");
+const EMPTY_WORKER = { kind: "inline", text: "" } as const;
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -124,7 +123,7 @@ const outlinesFixture = Effect.fnUntraced(function* ({
   let extension: ReaderExtension | undefined;
   yield* Layer.build(
     layerGeneratedOutlines.pipe(
-      Layer.provide(layerPdfOutliner(() => EMPTY_WORKER)),
+      Layer.provide(layerPdfOutliner(EMPTY_WORKER)),
       Layer.provide([
         Layer.mock(ZoteroReads, {
           reads: stubService<ZoteroReadsApi>("reads", {

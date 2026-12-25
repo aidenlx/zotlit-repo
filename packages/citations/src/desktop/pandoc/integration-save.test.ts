@@ -14,6 +14,7 @@ import { describe, expect, vi } from "vitest";
 import { savePandocIntegrationFiles } from "./integration-save.ts";
 import { pandocIntegrationFiles } from "./integration.ts";
 
+import { FILTER_SOURCE } from "#core/pandoc/filter/__fixtures__.ts";
 import {
   pandocCliFilter,
   pandocDefaults,
@@ -95,7 +96,7 @@ function save(
 ) {
   return savePandocIntegrationFiles({
     folder: FOLDER,
-    files: pandocIntegrationFiles(),
+    files: pandocIntegrationFiles(FILTER_SOURCE),
     confirmReplacement,
   }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem.service));
 }
@@ -123,7 +124,7 @@ describe("savePandocIntegrationFiles", () => {
       const scope = yield* Scope.fork(scopeResult);
       yield* savePandocIntegrationFiles({
         folder: FOLDER,
-        files: pandocIntegrationFiles(),
+        files: pandocIntegrationFiles(FILTER_SOURCE),
         confirmReplacement: () => Effect.succeed(true),
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, service),
@@ -136,7 +137,9 @@ describe("savePandocIntegrationFiles", () => {
       expect(closing.pollUnsafe()).toBeUndefined();
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(closing);
-      expect(fileSystem.files.get(FILTER_PATH)).toBe(pandocCliFilter());
+      expect(fileSystem.files.get(FILTER_PATH)).toBe(
+        pandocCliFilter(FILTER_SOURCE),
+      );
       expect(fileSystem.files.get(DEFAULTS_PATH)).toBe(pandocDefaults);
       expect([...fileSystem.files.keys()].sort()).toEqual(
         [DEFAULTS_PATH, FILTER_PATH].sort(),
@@ -171,7 +174,9 @@ describe("savePandocIntegrationFiles", () => {
           folder: FOLDER,
         });
         expect(confirmReplacement).not.toHaveBeenCalled();
-        expect(fileSystem.files.get(FILTER_PATH)).toBe(pandocCliFilter());
+        expect(fileSystem.files.get(FILTER_PATH)).toBe(
+          pandocCliFilter(FILTER_SOURCE),
+        );
         expect(fileSystem.files.get(DEFAULTS_PATH)).toBe(pandocDefaults);
       }),
   );
@@ -190,7 +195,9 @@ describe("savePandocIntegrationFiles", () => {
         expect(confirmReplacement).toHaveBeenCalledExactlyOnceWith([
           PANDOC_DEFAULTS_FILENAME,
         ]);
-        expect(fileSystem.files.get(FILTER_PATH)).toBe(pandocCliFilter());
+        expect(fileSystem.files.get(FILTER_PATH)).toBe(
+          pandocCliFilter(FILTER_SOURCE),
+        );
         expect(fileSystem.files.get(DEFAULTS_PATH)).toBe(pandocDefaults);
       }),
   );

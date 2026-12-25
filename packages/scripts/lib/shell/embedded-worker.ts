@@ -1,4 +1,6 @@
 import type { Runtime } from "#runtime-table";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import { dirname, join } from "node:path";
 import { constants, deflateRawSync } from "node:zlib";
@@ -7,6 +9,7 @@ import { build, parseSync } from "vite";
 
 import { sqlPlugin } from "@zotlit/config/sql-module";
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
+import type { PackScript } from "@zotlit/resource-pack/script.ts";
 
 import type { FloorApiGate } from "./floor-apis.ts";
 import { floorApis } from "./floor-apis.ts";
@@ -22,7 +25,10 @@ export interface EmbeddedWorkerOptions {
   /** The module that the text runs, or the modules of a Floor, as `from` resolves them. */
   entry: string | { readonly fills: Floor; readonly from: string };
   runtime: Runtime;
-  form?: "string" | "deflated";
+  /** `script`: a `PackScript`, inline, or with `pack` the Pack Entry that holds the text. */
+  form?: "string" | "deflated" | "script";
+  /** The folder where the build writes `<name>.js`, the text of the Pack Entry, and `<name>.json`, its pin, and the version of the entry. */
+  pack?: ScriptPack;
   notices?: { readonly fallbacks: string };
   /** Runs `entry` once `startAfterFill` of `start` has filled the scope from the script at `scriptUrlGlobal`. A root without it reads no global and no static that its runtime lacks. */
   fill?: { readonly start: string; readonly scriptUrlGlobal: string };
@@ -34,7 +40,37 @@ export interface EmbeddedWorkerOptions {
   };
 }
 
+export interface ScriptPack {
+  readonly dir: string;
+  readonly version: string;
+}
+
 const GENERATED_ENTRY = "embedded-worker-entry.js";
+
+/** The Pack Entry name of a worker root: its id without `virtual:`. */
+export const packEntryName = (id: string): string =>
+  id.replace(/^virtual:/u, "");
+
+async function scriptModule(
+  options: { readonly id: string; readonly pack?: ScriptPack | undefined },
+  text: string,
+): Promise<string> {
+  if (!options.pack) {
+    const script: PackScript = { kind: "inline", text };
+    return `export default ${JSON.stringify(script)};`;
+  }
+  const name = packEntryName(options.id);
+  const bytes = new TextEncoder().encode(text);
+  const pin = {
+    version: options.pack.version,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+  await mkdir(options.pack.dir, { recursive: true });
+  await writeFile(join(options.pack.dir, `${name}.js`), bytes);
+  await writeFile(join(options.pack.dir, `${name}.json`), JSON.stringify(pin));
+  const script: PackScript = { kind: "pack", entry: { name, ...pin } };
+  return `export default ${JSON.stringify(script)};`;
+}
 
 const importsOf = (modules: readonly string[]) =>
   modules.map((module) => `import ${JSON.stringify(module)};`).join("\n");
@@ -63,6 +99,26 @@ startAfterFill(() => import(${JSON.stringify(entry)}));`,
         load: (source) => (source === id ? code : null),
       },
     ],
+  };
+}
+
+/** The text of `file` as a `PackScript` at `id`: inline, or with `pack` the Pack Entry that holds it. */
+export function packedFile(options: {
+  readonly id: string;
+  readonly file: string;
+  readonly pack: ScriptPack | undefined;
+}): Plugin {
+  const resolvedId = `\0${options.id}`;
+  return {
+    name: "packed-file",
+    resolveId(id) {
+      return id === options.id ? resolvedId : null;
+    },
+    async load(id) {
+      if (id !== resolvedId) return null;
+      this.addWatchFile(options.file);
+      return scriptModule(options, await readFile(options.file, "utf8"));
+    },
   };
 }
 
@@ -161,6 +217,7 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
       for (const comment of comments.filter(isLegalComment).toReversed())
         code = code.slice(0, comment.start) + code.slice(comment.end);
       const scoped = `${notice.notice}(() => {${code}\n})();\n`;
+      if (options.form === "script") return scriptModule(options, scoped);
       if (options.form !== "deflated")
         return `export default ${JSON.stringify(scoped)};`;
       const deflated = deflateRawSync(scoped, {

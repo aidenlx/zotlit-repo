@@ -105,14 +105,38 @@ function foldClasses(unicode) {
   return classes;
 }
 
+// Each list is written as its first number and the steps to the next, and
+// each number as 5-bit digits, low first, with the sixth bit on each digit
+// before the last: linear-regexp.ts reads them back at its first use.
+const DIGITS =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function digits(number) {
+  let text = "";
+  for (let rest = number; ;) {
+    const digit = rest & 31;
+    rest = Math.floor(rest / 32);
+    text += DIGITS[rest > 0 ? digit | 32 : digit];
+    if (rest === 0) return text;
+  }
+}
+function stepLists(lists) {
+  return lists
+    .map((list) =>
+      [list.length, ...list.map((n, i) => n - (list[i - 1] ?? 0))]
+        .map(digits)
+        .join(""),
+    )
+    .join("");
+}
+const ascending = (classes) =>
+  classes.map((members) => members.toSorted((a, b) => a - b));
+
 const data = {
   unicode: process.versions.unicode,
   aliases,
-  deltas: sets.map((bounds) =>
-    bounds.map((bound, index) => bound - (bounds[index - 1] ?? 0)),
-  ),
-  legacyFold: foldClasses(false),
-  unicodeFold: foldClasses(true),
+  sets: stepLists(sets),
+  legacyFold: stepLists(ascending(foldClasses(false))),
+  unicodeFold: stepLists(ascending(foldClasses(true))),
 };
 await writeFile(
   new URL("../src/regexp-unicode.json", import.meta.url),

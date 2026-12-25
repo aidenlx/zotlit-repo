@@ -130,6 +130,7 @@ for (const app of targets) {
   if (next === null) cancel();
   bumps.push({ app, current, next });
 }
+await addPackForZotLit();
 await addPackForTokenizer();
 const conflict = lineConflict({
   obsidian: bumps.find((b) => b.app.name === "obsidian")?.next,
@@ -213,6 +214,23 @@ async function completeRelease(): Promise<void> {
   p.outro(
     `Opened ${created.stdout.trim()}. Its CI and the Release Check run the release gate. After it merges into ${releaseBranch} and the maintainer approves the run in the environment release, release.yml publishes ${summary}: each plugin's bundle in the package store, its shell and tag in its publish repository, and the release tags here. Approve or reject that run soon: later Release runs wait behind it.`,
   );
+}
+
+async function addPackForZotLit(): Promise<void> {
+  const zotlit = bumps.find((b) => b.app.name === "obsidian")?.next;
+  if (zotlit === undefined || bumps.some((b) => b.app.name === "resources"))
+    return;
+  const current = (await readPackageJson(APPS.resources.pkgPath)).version;
+  const next = packBump(current, releaseLine(zotlit));
+  p.log.info(
+    `${APPS.resources.display}: ${current} → ${next}, because the Resource Pack holds the worker scripts of each ZotLit version.`,
+  );
+  bumps.push({
+    app: APPS.resources,
+    current,
+    next,
+    reason: "it holds the worker scripts of each ZotLit version",
+  });
 }
 
 async function addPackForTokenizer(): Promise<void> {

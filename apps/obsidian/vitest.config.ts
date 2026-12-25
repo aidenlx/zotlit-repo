@@ -37,23 +37,27 @@ export default defineConfig({
       ),
       "virtual:citation-parse-worker": resolve(
         packageRoot,
-        "__mocks__/worker-source.ts",
+        "__mocks__/worker-script.ts",
       ),
       "virtual:attachment-store-worker": resolve(
         packageRoot,
-        "__mocks__/worker-thunk.ts",
+        "__mocks__/worker-script.ts",
       ),
       "virtual:zotero-reads-worker": resolve(
         packageRoot,
-        "__mocks__/worker-thunk.ts",
+        "__mocks__/worker-script.ts",
       ),
       "virtual:pdf-outline-worker": resolve(
         packageRoot,
-        "__mocks__/worker-thunk.ts",
+        "__mocks__/worker-script.ts",
+      ),
+      "virtual:pandoc-filter": resolve(
+        packageRoot,
+        "__mocks__/pandoc-filter.ts",
       ),
       "virtual:zotero-reads-web-worker": resolve(
         packageRoot,
-        "__mocks__/worker-thunk.ts",
+        "__mocks__/worker-script.ts",
       ),
       "virtual:floor-piece": resolve(packageRoot, "__mocks__/floor-piece.ts"),
     },

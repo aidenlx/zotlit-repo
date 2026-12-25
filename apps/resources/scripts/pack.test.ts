@@ -109,6 +109,7 @@ describe("buildResourcePack", () => {
     await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer();
     const pack = await buildResourcePack({
+      zotlit: [],
       pins: PINS,
       pandocWasm: pandoc.packageDir,
       pdfOutline,
@@ -134,6 +135,7 @@ describe("buildResourcePack", () => {
     await using tokenizer = await installedTokenizer();
     await expect(
       buildResourcePack({
+        zotlit: [],
         pins: {
           ...PINS,
           "pandoc-engine": { version: PANDOC_VERSION, sha256: "0".repeat(64) },
@@ -155,6 +157,7 @@ describe("buildResourcePack", () => {
     await using tokenizer = await installedTokenizer();
     await expect(
       buildResourcePack({
+        zotlit: [],
         pins: PINS,
         pandocWasm: pandoc.packageDir,
         pdfOutline,
@@ -172,6 +175,7 @@ describe("buildResourcePack", () => {
     await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer();
     const pack = await buildResourcePack({
+      zotlit: [],
       pins: PINS,
       pandocWasm: pandoc.packageDir,
       pdfOutline,
@@ -199,6 +203,7 @@ describe("buildResourcePack", () => {
     await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer();
     const pack = await buildResourcePack({
+      zotlit: [],
       pins: PINS,
       pandocWasm: pandoc.packageDir,
       pdfOutline,
@@ -221,6 +226,7 @@ describe("buildResourcePack", () => {
     await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer();
     const pack = await buildResourcePack({
+      zotlit: [],
       pins: PINS,
       pandocWasm: pandoc.packageDir,
       pdfOutline,
@@ -249,6 +255,56 @@ describe("buildResourcePack", () => {
       expect(text).toContain(licence);
   });
 
+  it("packs the worker scripts of ZotLit as the ZotLit build pins them: those that mobile reads at start first, the desktop ones last", async () => {
+    await using pandoc = await installedPandoc();
+    await using tokenizer = await installedTokenizer();
+    const script = (name: string) => {
+      const bytes = new TextEncoder().encode(`(() => {/* ${name} */})();\n`);
+      return { name, bytes, sha256: sha256(bytes), upstreamVersion: "2.3.0" };
+    };
+    const zotlit = [
+      "attachment-store-worker",
+      "citation-parse-worker",
+      "pdf-outline-worker",
+      "zotero-reads-web-worker",
+      "zotero-reads-worker",
+    ].map(script);
+    const pack = await buildResourcePack({
+      zotlit,
+      pins: PINS,
+      pandocWasm: pandoc.packageDir,
+      pdfOutline,
+      pdfReader,
+      pdfjs,
+      searchTokenizer: tokenizer.packageDir,
+      tree: tokenizer.tree(),
+    });
+
+    const names = parseIndex(pack.subarray(0, PACK_INDEX_BYTES))!.entries.map(
+      ({ name }) => name,
+    );
+    expect(names.slice(0, 4)).toEqual([
+      "citation-parse-worker",
+      "zotero-reads-web-worker",
+      "attachment-store-worker",
+      "pdfjs-worker",
+    ]);
+    expect(names.slice(-2)).toEqual([
+      "pdf-outline-worker",
+      "zotero-reads-worker",
+    ]);
+    for (const { name, bytes, sha256: pin, upstreamVersion } of zotlit) {
+      const read = await readPackEntry(bytesRange(pack), {
+        name,
+        version: upstreamVersion,
+        sha256: pin,
+      });
+      expect(read.ok && new TextDecoder().decode(read.bytes)).toBe(
+        new TextDecoder().decode(bytes),
+      );
+    }
+  });
+
   it("compresses an entry at least as small as the writer's own gzip does", async () => {
     const binary = new Uint8Array(await readFile(sqliteEngine()));
     await using pandoc = await installedPandoc();
@@ -264,6 +320,7 @@ describe("buildResourcePack", () => {
       )!.length;
 
     const built = await buildResourcePack({
+      zotlit: [],
       pins,
       pandocWasm: pandoc.packageDir,
       pdfOutline,
@@ -332,6 +389,7 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     await using tokenizer = await installedTokenizer(LIBRARIES);
     const pins = pinsOf(tokenizer);
     const pack = await buildResourcePack({
+      zotlit: [],
       pins,
       pandocWasm: pandoc.packageDir,
       pdfOutline,
@@ -372,6 +430,7 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     });
     await expect(
       buildResourcePack({
+        zotlit: [],
         pins: pinsOf(tokenizer),
         pandocWasm: pandoc.packageDir,
         pdfOutline,
@@ -392,6 +451,7 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     });
     await expect(
       buildResourcePack({
+        zotlit: [],
         pins: pinsOf(tokenizer),
         pandocWasm: pandoc.packageDir,
         pdfOutline,
@@ -410,6 +470,7 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     await using tokenizer = await installedTokenizer(LIBRARIES);
     await expect(
       buildResourcePack({
+        zotlit: [],
         pins: PINS,
         pandocWasm: pandoc.packageDir,
         pdfOutline,

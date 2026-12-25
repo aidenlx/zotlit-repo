@@ -11,7 +11,7 @@ import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { acceptedBinaries } from "../accepted-binaries.ts";
-import { webWorkerRoots } from "../web-worker.ts";
+import { floorPieceRoot, webWorkerRoot } from "../web-worker.ts";
 
 export const packageRoot = getPackageRoot(import.meta.filename);
 export const workspaceRoot = await getWorkspaceRoot(packageRoot);
@@ -24,7 +24,10 @@ const git = (...args: string[]) =>
 
 export async function buildWorker(outDir: string, label: string) {
   const texts: string[] = [];
-  for (const root of webWorkerRoots("production")) {
+  for (const root of [
+    webWorkerRoot("production", undefined),
+    floorPieceRoot("production"),
+  ]) {
     const options = { ...root, form: "string" as const };
     const load = embeddedWorker(options).load as (
       this: unknown,

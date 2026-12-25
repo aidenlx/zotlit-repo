@@ -22,9 +22,11 @@ import {
   readSelectors,
   STYLESHEET_ENTRIES,
 } from "#bundle-gate";
+import { installedPack, readsBack } from "#pack-gate";
 import { getWorkspaceRoot } from "#package-roots";
 import { cloudLineOf, RELEASE_LINES } from "#release/lines";
 import { BUILT_ROOTS, PUBLISHED_PLUGINS } from "#shell/plugins";
+import { pinsOf, readZotLitPackEntries } from "#shell/zotlit-pack-entries";
 
 await yargs(hideBin(process.argv))
   .scriptName("pnpm check:bundle")
@@ -125,10 +127,36 @@ async function cloudLineReports(
   ];
 }
 
+/** The Resource Pack builds with no cloud line, and a ZotLit build of each cloud line must find its worker scripts in that pack. */
+async function zotlitScriptsInPack(
+  cloudLine: string | null,
+): Promise<BundleReport> {
+  const pack = await readFile(
+    join(workspaceRoot, PUBLISHED_PLUGINS.resources.app, "dist", "main.js"),
+    "utf8",
+  );
+  const report = await readsBack(
+    installedPack(pack),
+    pinsOf(
+      await readZotLitPackEntries(
+        join(workspaceRoot, PUBLISHED_PLUGINS.desktop.app),
+      ),
+    ),
+  );
+  return {
+    name: `ZotLit worker scripts in the Resource Pack, cloud line ${cloudLine ?? "none"}`,
+    ...report,
+  };
+}
+
 const reports: BundleReport[] = [];
-for (const [cloudLine, bundles] of bundlesByCloudLine) {
+for (const [cloudLine, bundles] of [...bundlesByCloudLine].toSorted(
+  ([a], [b]) => Number(a !== null) - Number(b !== null),
+)) {
   await build(cloudLine, bundles);
   reports.push(...(await cloudLineReports(cloudLine, bundles)));
+  if (bundles.some(({ name }) => name === "desktop"))
+    reports.push(await zotlitScriptsInPack(cloudLine));
 }
 reports.push({
   name: "Tailwind sources",

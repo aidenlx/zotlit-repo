@@ -4,8 +4,8 @@ import type { Outliner } from "@zotlit/pdf-outline/client/outliner.ts";
 import { makeOutliner } from "@zotlit/pdf-outline/client/outliner.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
-import { inflateEmbedded } from "@zotlit/plugin-kernel/worker/embedded-text.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import type { PackScript } from "@zotlit/resource-pack/script.ts";
 
 export class OutlineModelUnavailable extends Schema.TaggedError<
   OutlineModelUnavailable,
@@ -20,7 +20,7 @@ export class PdfOutliner extends Context.Service<
 const keepOnlyFailure = <A, E>(exit: Exit.Exit<A, E>) =>
   Exit.isSuccess(exit) ? Duration.zero : Duration.infinity;
 
-export const layerPdfOutliner = (workerSource: () => string) =>
+export const layerPdfOutliner = (workerScript: PackScript) =>
   Layer.effect(
     PdfOutliner,
     Effect.gen(function* () {
@@ -50,7 +50,16 @@ export const layerPdfOutliner = (workerSource: () => string) =>
       );
       yield* forkEach(pack.changes, () => forgetFailure);
       const outliner = yield* makeOutliner({
-        workerSource: Effect.promise(() => inflateEmbedded(workerSource())),
+        workerSource: pack
+          .readScript(workerScript)
+          .pipe(
+            Effect.catchTag("PackScriptRefused", (refused) =>
+              Effect.logDebug("The Resource Pack gave no outline worker").pipe(
+                Effect.annotateLogs({ status: refused.status }),
+                Effect.andThen(Effect.fail(OutlineModelUnavailable.make({}))),
+              ),
+            ),
+          ),
         modelFiles,
       });
       return PdfOutliner.of(outliner);
