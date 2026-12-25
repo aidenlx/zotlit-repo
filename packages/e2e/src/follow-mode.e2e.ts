@@ -2,6 +2,7 @@ import { readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { discardFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
 
 import { prepareRunWindow } from "./background-throttling.ts";
@@ -9,7 +10,12 @@ import { reachable } from "./e2e-run-fixture.ts";
 import { annotationAttachment, workspaceRoot } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks } from "./e2e-run-lifecycle.ts";
 import { cliCommand, obRun } from "./obsidian-cli.ts";
-import { clearVault, e2eVaultDir, vaultScript } from "./vault-script.ts";
+import {
+  clearVault,
+  e2eVaultDir,
+  installWithoutEnabling,
+  vaultScript,
+} from "./vault-script.ts";
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
@@ -26,7 +32,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await imageVaultScript(["remove", imageVaultPath, "--purge"]);
       await discardFixture(imageFixture);
     });
-    const created = await imageVaultScript(["create", imageVaultPath]);
+    const created = await imageVaultScript([
+      "create",
+      imageVaultPath,
+      await installWithoutEnabling(
+        workspaceRoot,
+        imageVaultPath,
+        RESOURCE_PACK_ID,
+      ),
+    ]);
     const imageVaultId = created.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(imageVaultId);
     await obRun(
