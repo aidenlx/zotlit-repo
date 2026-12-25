@@ -160,6 +160,14 @@ export class PdfAnchorResolver {
     signal: AbortSignal | undefined,
   ): Promise<Hit[]> {
     const first = hinted[0]!;
+    await Promise.all(
+      this.#pageIndexes
+        .slice(
+          Math.max(0, first - HINT_REACH),
+          first + hinted.length + HINT_REACH,
+        )
+        .map((pageIndex) => this.#load([pageIndex], signal)),
+    );
     const hits: Hit[] = [];
     for (let by = -HINT_REACH; by <= HINT_REACH; by++) {
       const pages = this.#pageIndexes.slice(
@@ -167,7 +175,6 @@ export class PdfAnchorResolver {
         Math.max(0, first + by + hinted.length),
       );
       if (by === 0 || pages.length === 0) continue;
-      await this.#load(pages, signal);
       hits.push(...this.#textHits(quote, pages));
     }
     return hits;
