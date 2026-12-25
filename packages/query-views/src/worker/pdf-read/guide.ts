@@ -32,7 +32,8 @@ FROM A QUESTION TO THE PAGE
   4. Read on with the arguments in continue.
   With no range and no outline you get the first ${DEFAULT_READ_PAGES} pages:
        obsidian ${PDF_READ_COMMAND} key=ART2FULL
-  The key of an annotation gives the text of the page that it is on:
+  The key of an annotation gives the text of its page, or of both pages when
+  it goes on at the next page:
        obsidian ${PDF_READ_COMMAND} key=ANN2HGHT
 
 THE TWO PAGE NUMBERS
