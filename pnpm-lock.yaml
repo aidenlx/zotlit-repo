@@ -1072,6 +1072,9 @@ importers:
       '@zotlit/reader-api':
         specifier: workspace:*
         version: link:../reader-api
+      '@zotlit/resource-pack':
+        specifier: workspace:*
+        version: link:../resource-pack
       '@zotlit/shared':
         specifier: workspace:*
         version: link:../shared
@@ -1745,6 +1748,9 @@ importers:
       '@zotlit/query-views':
         specifier: workspace:*
         version: link:../query-views
+      '@zotlit/resource-pack':
+        specifier: workspace:*
+        version: link:../resource-pack
       '@zotlit/templates':
         specifier: workspace:*
         version: link:../templates
@@ -2345,6 +2351,9 @@ importers:
       '@zotlit/templates':
         specifier: workspace:*
         version: link:../templates
+      '@zotlit/zotero-types':
+        specifier: workspace:*
+        version: link:../zotero-types
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1

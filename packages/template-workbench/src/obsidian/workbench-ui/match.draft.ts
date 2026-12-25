@@ -62,6 +62,8 @@ export interface MatchConditionKind<Row extends LabelledRow> {
   icon?: ReactNode;
   detail?: string;
   searchTerms?: readonly string[];
+  /** False: the list of kinds shows it only for a row that already has it. */
+  offered?: boolean;
   fresh: () => Row;
   parse: (text: string) => Row | null;
   format: (row: Row) => string | null;
@@ -108,6 +110,12 @@ function kindOf<Row extends LabelledRow>(
   if (!entry) throw new Error(`Unknown Match condition kind: ${kind}`);
   return entry;
 }
+
+export const offeredKinds = <Row extends LabelledRow>(
+  { kinds }: MatchVocabulary<Row>,
+  shown: Row["kind"],
+): readonly MatchConditionKind<Row>[] =>
+  kinds.filter(({ kind, offered }) => offered !== false || kind === shown);
 
 export function freshRow<Row extends LabelledRow>(
   vocabulary: MatchVocabulary<Row>,

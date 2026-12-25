@@ -22,7 +22,7 @@ const output = await build({
     __ATTACHMENT_STORE_WORKER__: JSON.stringify(
       exported(
         await builtModule({
-          ...attachmentStoreRoot("production"),
+          ...attachmentStoreRoot("production", undefined),
           form: "string",
         }),
       ),

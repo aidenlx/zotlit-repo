@@ -44,6 +44,7 @@ describe("caretPlace", () => {
   it.each([
     ["tag:|", "tag [] in null"],
     ["TAG：met|", "tag [met] in null"],
+    ["ＴＡＧ:met|", "tag [met] in null"],
     ["memory tag:me|thod", "tag [me] in memory"],
     ['memory tag:"working m|', "tag [working m] in memory"],
     ['memory tag:"working m|emory" sleep', "tag [working m] in memory sleep"],

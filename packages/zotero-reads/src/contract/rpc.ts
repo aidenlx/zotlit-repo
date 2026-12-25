@@ -36,7 +36,11 @@ import type {
   CitekeyResolution,
   SnapshotItem,
 } from "./citation-lookup.ts";
-import { DbUnavailable, ReadTooLarge } from "./db-unavailable.ts";
+import {
+  DbUnavailable,
+  PackBinaryRefusalSchema,
+  ReadTooLarge,
+} from "./db-unavailable.ts";
 import { Instant } from "./instant-codec.ts";
 import type {
   ItemQueryAnswer,
@@ -444,17 +448,7 @@ export const ItemSnapshotRequestSchema = Schema.Struct({
   ),
 });
 
-export const PackBinaryRefusalSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("pack-absent") }),
-  Schema.Struct({ kind: Schema.Literal("pack-outdated") }),
-  Schema.Struct({ kind: Schema.Literal("plugin-outdated") }),
-  Schema.Struct({ kind: Schema.Literal("pack-damaged") }),
-  Schema.Struct({
-    kind: Schema.Literal("failed"),
-    detail: Schema.String,
-    restartable: Schema.optionalKey(Schema.Literal(true)),
-  }),
-]);
+export { PackBinaryRefusalSchema };
 type _PackBinaryRefusal = Expect<
   Equals<typeof PackBinaryRefusalSchema.Type, PackBinaryRefusal>
 >;

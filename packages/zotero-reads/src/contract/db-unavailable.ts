@@ -1,10 +1,24 @@
 import { Schema } from "effect";
 
+export const PackBinaryRefusalSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("pack-absent") }),
+  Schema.Struct({ kind: Schema.Literal("pack-outdated") }),
+  Schema.Struct({ kind: Schema.Literal("plugin-outdated") }),
+  Schema.Struct({ kind: Schema.Literal("pack-damaged") }),
+  Schema.Struct({
+    kind: Schema.Literal("failed"),
+    detail: Schema.String,
+    restartable: Schema.optionalKey(Schema.Literal(true)),
+  }),
+]);
+
+/** `pack`: why the Resource Pack gave no worker script. */
 export class DbUnavailable extends Schema.TaggedError<
   DbUnavailable,
   { readonly brand: unique symbol }
 >()("DbUnavailable", {
   message: Schema.String,
+  pack: Schema.optionalKey(PackBinaryRefusalSchema),
 }) {}
 
 export class ReadTooLarge extends Schema.TaggedError<

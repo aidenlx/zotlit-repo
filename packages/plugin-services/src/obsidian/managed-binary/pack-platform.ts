@@ -1,5 +1,5 @@
 import type { PackName } from "#core/managed-binary/resource-pack.ts";
-import { Context, Effect, Layer, PubSub, Stream } from "effect";
+import { Context, Effect, Layer, PubSub, Schema, Stream } from "effect";
 
 import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
@@ -9,12 +9,29 @@ import { fetchRange } from "@zotlit/resource-pack/fetch-range.ts";
 import type { AcceptedEntry, PackPins } from "@zotlit/resource-pack/pins.ts";
 import { readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import type { PackRead, ReadRange } from "@zotlit/resource-pack/reader.ts";
+import type { PackScript } from "@zotlit/resource-pack/script.ts";
+import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
+import { refusalStatus } from "@zotlit/resource-pack/status.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { PackBinaryRefusalSchema } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { PACKS } from "#core/managed-binary/resource-pack.ts";
 
 export function openPackPage(pack: PackName): void {
   window.open(showPluginPage(PACKS[pack].id));
+}
+
+/** The Resource Pack gave no worker script or Lua filter. */
+export class PackScriptRefused extends Schema.TaggedError<
+  PackScriptRefused,
+  { readonly brand: unique symbol }
+>()("PackScriptRefused", {
+  entry: Schema.String,
+  status: PackBinaryRefusalSchema,
+}) {
+  override get message(): string {
+    return `The Resource Pack gave no ${this.entry}: ${this.status.kind}`;
+  }
 }
 
 export interface PackLocation {
@@ -33,6 +50,7 @@ export interface ResourcePackPorts {
   accepts(name: string): Effect.Effect<boolean>;
   accepted(name: string): Effect.Effect<AcceptedEntry>;
   readEntry(location: PackLocation, name: string): Effect.Effect<PackRead>;
+  readScript(script: PackScript): Effect.Effect<Blob, PackScriptRefused>;
   readonly changes: Stream.Stream<void>;
 }
 
@@ -68,6 +86,23 @@ export function resourcePackPorts(
           Effect.promise(() => readPackEntry(host.open(location.url), entry)),
         ),
     ),
+    readScript: Effect.fn("ResourcePackPlatform.readScript")(function* (
+      script: PackScript,
+    ) {
+      const blob = (part: BlobPart) =>
+        new Blob([part], { type: "text/javascript" });
+      if (script.kind === "inline") return blob(script.text);
+      const { entry } = script;
+      const refuse = (status: PackBinaryRefusal) =>
+        PackScriptRefused.make({ entry: entry.name, status });
+      const location = yield* host.locate;
+      if (!location) return yield* refuse({ kind: "pack-absent" });
+      const read = yield* Effect.promise(() =>
+        readPackEntry(host.open(location.url), entry),
+      );
+      if (!read.ok) return yield* refuse(refusalStatus(read.failure));
+      return blob(read.bytes);
+    }),
     changes: host.changes,
   };
 }

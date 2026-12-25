@@ -1,4 +1,5 @@
 import type { Runtime } from "#runtime-table";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
@@ -9,7 +10,13 @@ import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
 
 import type { ContainerProfile, PluginProfile } from "./profiles.ts";
 import { bundledPlugin, containerPlugin } from "./profiles.ts";
+import {
+  pinsOf,
+  readZotLitPackEntries,
+  zotlitPackEntriesDir,
+} from "./zotlit-pack-entries.ts";
 
+import { checkPack } from "#pack-gate";
 import { RUNTIMES } from "#runtime-table";
 
 export interface PublishedPlugin {
@@ -40,6 +47,25 @@ export interface PluginBudget {
   readonly startupUpdateMs?: number;
   readonly onloadToUsableDailyMs?: number;
 }
+
+const tokenizerPins = (appPackage: unknown, appDir: string) =>
+  packPins(appPackage, {
+    tree: treeBuild({
+      directory: join(
+        appDir,
+        "node_modules",
+        "@zotlit",
+        "search-tokenizer",
+        "libraries",
+      ),
+    }),
+  });
+
+/** A pack container outside the workspace, as in a test, holds no ZotLit entry. */
+const zotlitPins = async (appDir: string) =>
+  existsSync(join(appDir, zotlitPackEntriesDir("production")))
+    ? pinsOf(await readZotLitPackEntries(appDir))
+    : {};
 
 export const PUBLISHED_PLUGINS = {
   desktop: {
@@ -93,19 +119,14 @@ export const PUBLISHED_PLUGINS = {
     runtime: OBSIDIAN_MODULE_ONLY,
   },
   resources: {
-    profile: containerPlugin((appPackage, appDir) =>
-      packPins(appPackage, {
-        tree: treeBuild({
-          directory: join(
-            appDir,
-            "node_modules",
-            "@zotlit",
-            "search-tokenizer",
-            "libraries",
-          ),
+    profile: {
+      ...containerPlugin(tokenizerPins),
+      checkMain: async (mainJs, appPackage, appDir) =>
+        checkPack(mainJs, {
+          ...tokenizerPins(appPackage, appDir),
+          ...(await zotlitPins(join(appDir, "..", "..", "apps", "obsidian"))),
         }),
-      }),
-    ),
+    },
     app: "apps/resources",
     bundlePackage: "@zotlit/resources-plugin",
     repository: "aidenlx/zotlit-resources",

@@ -68,20 +68,33 @@ interface SearchViewDeps {
   readonly pdfTexts: Atom.Atom<PdfTextState | null>;
 }
 
+const hitTarget = (hit: Hit): OpenTarget | null => {
+  switch (hit.kind) {
+    case "annotation":
+      return {
+        kind: "annotation",
+        attachmentKey: hit.attachmentKey,
+        annotationKey: hit.key,
+        pageIndex: hit.pageIndex,
+        pageLabel: hit.pageLabel,
+      };
+    case "page":
+      return pageTarget(hit);
+    case "abstract":
+    case "match":
+      return null;
+  }
+};
+
+const hitHref = (paper: Paper, hit: Hit): string | null => {
+  const target = hitTarget(hit);
+  return target ? zoteroUri(target) : paperUri(paper.key);
+};
+
 const paperUri = (indexedKey: string) => {
   const parsed = parseIndexedKey(indexedKey);
   return parsed && itemSelectUri(parsed.key, parsed.groupID);
 };
-
-const annotationTarget = (
-  hit: Extract<Hit, { kind: "annotation" }>,
-): OpenTarget => ({
-  kind: "annotation",
-  attachmentKey: hit.attachmentKey,
-  annotationKey: hit.key,
-  pageIndex: hit.pageIndex,
-  pageLabel: hit.pageLabel,
-});
 
 interface Session extends Disposable {
   readonly tasks: ViewRunner;
@@ -220,6 +233,20 @@ export class SearchView extends ItemView {
   #surface({ runner, citing, citations, values }: Session): SearchSurface {
     const { registry, opener, paperMenu, openSetting } = this.#deps;
     const readers = viewTargetOpener(registry, opener);
+    const showMenu = (
+      menu: Menu,
+      row: HTMLElement,
+      { event, first }: { event: MouseEvent | null; first: string },
+    ) => {
+      const focused = row.doc.activeElement;
+      focusBackOnHide(
+        menu,
+        focused instanceof HTMLElement && row.contains(focused)
+          ? focused
+          : (row.querySelector<HTMLElement>(first) ?? row),
+      );
+      showMenuFromGesture(menu, row, event);
+    };
     return {
       runner,
       citing,
@@ -234,43 +261,30 @@ export class SearchView extends ItemView {
       pdfTexts: this.#deps.pdfTexts,
       change: (change) => this.#change(change),
       openHit: (paper, hit, event) => {
-        switch (hit.kind) {
-          case "annotation":
-            readers.open(annotationTarget(hit), Keymap.isModEvent(event));
-            return;
-          case "page":
-            readers.open(pageTarget(hit), Keymap.isModEvent(event));
-            return;
-          case "abstract":
-          case "match":
-            this.#openPaper(paper.key, event);
-            return;
-        }
+        const target = hitTarget(hit);
+        if (target) readers.open(target, Keymap.isModEvent(event));
+        else this.#openPaper(paper.key, event);
       },
       openPaper: (paper, event) => this.#openPaper(paper.key, event),
-      paperMenu: (paper: Paper, row, event) => {
-        const menu = paperMenu({ indexedKey: paper.key, pdf: paper.pdf });
-        const focused = row.doc.activeElement;
-        focusBackOnHide(
-          menu,
-          focused instanceof HTMLElement && row.contains(focused)
-            ? focused
-            : (row.querySelector<HTMLElement>("[data-search-title]") ?? row),
-        );
-        showMenuFromGesture(menu, row, event);
+      paperMenu: (paper, row, event) =>
+        showMenu(paperMenu({ indexedKey: paper.key, pdf: paper.pdf }), row, {
+          event,
+          first: "[data-search-title]",
+        }),
+      hitMenu: (paper, hit, { row, event }) => {
+        const target = hitTarget(hit);
+        const menu = paperMenu({
+          indexedKey: paper.key,
+          pdf: paper.pdf,
+          hit: {
+            open: target && ((pane) => readers.open(target, pane)),
+            link: hitHref(paper, hit),
+          },
+        });
+        showMenu(menu, row, { event, first: "[data-search-hit]" });
       },
       paperHref: (paper) => paperUri(paper.key),
-      hitHref: (paper, hit) => {
-        switch (hit.kind) {
-          case "annotation":
-            return zoteroUri(annotationTarget(hit));
-          case "page":
-            return zoteroUri(pageTarget(hit));
-          case "abstract":
-          case "match":
-            return paperUri(paper.key);
-        }
-      },
+      hitHref,
       openSetting,
       focusSearch: () => this.focusSearch(),
     };

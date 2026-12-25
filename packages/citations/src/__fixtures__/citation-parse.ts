@@ -13,7 +13,7 @@ function openParseHarness(ready: boolean, graph: Layer.Layer<GraphBuilt>) {
   const stack = new AsyncDisposableStack();
   const workspace = new MemoryWorkspace({ layoutReady: ready });
   const runtime = buildRuntime(
-    layerCitationParse("").pipe(
+    layerCitationParse(Effect.succeed("")).pipe(
       Layer.provide([layerWorkspaceFrom(workspace), graph]),
     ),
     stack,

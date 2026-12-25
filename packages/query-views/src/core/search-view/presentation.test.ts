@@ -43,13 +43,17 @@ const CUT = units(READY, { cut: true });
 const DROPPED = units(READY, { cut: true, droppedTerms: true });
 const DROPPED_CUT = { cause: "terms", terms: 17, limit: 16 };
 
+const TERMS = Array.from({ length: 17 }, (_, at) => ({
+  text: `w${at}`,
+  quoted: false,
+  excluded: false,
+}));
+
 const searchOf = (
   indexes: readonly SearchIndexCoverage[],
   found?: QuerySearch["found"],
 ): QuerySearch => ({
-  terms: Array.from({ length: 17 }, (_, at) => [
-    { text: `w${at}`, quoted: false, excluded: false },
-  ]),
+  terms: TERMS.map((term) => [term]),
   conditions: [],
   filter: null,
   rest: null,
@@ -101,11 +105,14 @@ const orMore = (count: number) => ({ count, atLeast: true });
 describe("indexLine", () => {
   it("gives the most pressing state of the indexes that a search read", () => {
     const line = (...indexes: readonly SearchIndexCoverage[]) =>
-      indexLine(indexes, 17);
+      indexLine(indexes, TERMS);
     expect({
       ready: line(items(), units()),
       cut: line(items(), CUT),
       "read in part and cut": line({ ...items(), cut: true }, DROPPED),
+      "read in part for two reasons": line(
+        units(READY, { cut: true, droppedTerms: true, longPhrase: true }),
+      ),
       "updating and cut": line(items(UPDATING), CUT),
       "updating and building": line(items(UPDATING), units(BUILDING)),
       "building and unavailable": line(items(BUILDING), units(UNAVAILABLE)),
@@ -116,8 +123,12 @@ describe("indexLine", () => {
       "no text of the PDFs": line(items(), citations(NO_PDF_TEXT)),
     }).toEqual({
       ready: null,
-      cut: { _tag: "Cut", cut: { cause: "matches" } },
-      "read in part and cut": { _tag: "Cut", cut: DROPPED_CUT },
+      cut: { _tag: "Cut", cuts: [{ cause: "matches" }] },
+      "read in part and cut": { _tag: "Cut", cuts: [DROPPED_CUT] },
+      "read in part for two reasons": {
+        _tag: "Cut",
+        cuts: [DROPPED_CUT, { cause: "run", limit: 12 }],
+      },
       "updating and cut": { _tag: "Updating" },
       "updating and building": BUILDING,
       "building and unavailable": UNAVAILABLE,
@@ -357,7 +368,7 @@ describe("liveStatus", () => {
         matches: exact(3),
       },
       "no paper": { _tag: "Nothing" },
-      "no paper in a part": { _tag: "Cut", cut: DROPPED_CUT },
+      "no paper in a part": { _tag: "Cut", cuts: [DROPPED_CUT] },
       "no paper while an index builds": { _tag: "Building" },
       "no paper with an index unavailable": {
         _tag: "Index",

@@ -58,7 +58,7 @@ function SettingsButton({ surface }: { surface: SearchSurface }) {
       aria-label={m.search_view_settings()}
       aria-haspopup="menu"
       className={cn(
-        "zt:relative zt:h-(--input-height) zt:shrink-0",
+        "zt:relative zt:min-h-(--input-height) zt:shrink-0",
         PHONE_TAP(),
       )}
       data-search-settings=""

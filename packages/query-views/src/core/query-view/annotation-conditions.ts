@@ -31,7 +31,7 @@ const COLOR_NAME: Kinds = {
 };
 const COLOR_HEX: Kinds = {
   paper: "annotation-color",
-  match: "field:match.color",
+  match: "match-color-value",
   annotation: "field:color",
 };
 const TAG: Kinds = {

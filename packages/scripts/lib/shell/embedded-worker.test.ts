@@ -1,5 +1,6 @@
 import type { Runtime } from "#runtime-table";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createContext, runInContext } from "node:vm";
@@ -26,17 +27,19 @@ const DECLARED_NAME = regex("^[\\p{ID_Start}$_][\\p{ID_Continue}$]*$", "u");
 
 async function workerModule(
   minify: boolean,
-  form?: "string" | "deflated",
+  form?: EmbeddedWorkerOptions["form"],
   {
     fixture = "scheduler-worker.ts",
     runtime = RUNTIMES.desktopWorker,
     notices,
     fill,
+    pack,
   }: {
     fixture?: string;
     runtime?: Runtime;
     notices?: EmbeddedWorkerOptions["notices"];
     fill?: EmbeddedWorkerOptions["fill"];
+    pack?: EmbeddedWorkerOptions["pack"];
   } = {},
 ): Promise<string> {
   const plugin = embeddedWorker({
@@ -46,6 +49,7 @@ async function workerModule(
     form,
     notices,
     fill,
+    pack,
     config: {
       mode: "production",
       define: {},
@@ -65,6 +69,9 @@ async function workerModule(
     `\0${ID}`,
   );
 }
+
+const exportedValue = (module: string): unknown =>
+  JSON.parse(module.replace(/^export default /, "").replace(/;$/, ""));
 
 async function workerSource(
   minify: boolean,
@@ -115,6 +122,32 @@ describe("embeddedWorker", () => {
     expect(inflateRawSync(Buffer.from(thunk(), "base64")).toString()).toBe(
       await workerSource(true),
     );
+  });
+
+  it("gives the text inline as a script, with no pack", async () => {
+    const module = await workerModule(true, "script");
+    expect(exportedValue(module)).toEqual({
+      kind: "inline",
+      text: await workerSource(true),
+    });
+  });
+
+  it("writes the text and its pin as a Pack Entry, and gives main.js only the pin", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "zt-pack-entries-"));
+    const module = await workerModule(true, "script", {
+      pack: { dir, version: "2.3.0" },
+    });
+    const text = await readFile(join(dir, "scheduler-worker.js"), "utf8");
+    const sha256 = createHash("sha256").update(text).digest("hex");
+    expect(text).toBe(await workerSource(true));
+    expect(
+      JSON.parse(await readFile(join(dir, "scheduler-worker.json"), "utf8")),
+    ).toEqual({ version: "2.3.0", sha256 });
+    expect(exportedValue(module)).toEqual({
+      kind: "pack",
+      entry: { name: "scheduler-worker", version: "2.3.0", sha256 },
+    });
+    expect(module).not.toContain("reportDone");
   });
 
   it("stops the build of a Web Worker root that requires a Node built-in", async () => {

@@ -13,6 +13,7 @@ import {
 import { e2eFixture, e2eVaultPath } from "./e2e-run-fixture.ts";
 import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
+import { startDatabaseRefresh } from "./e2e-run-note-helpers.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { closeOtherWindow, focusMainWindow } from "./online-library.ts";
 import type { ObsidianContext } from "./page-context.ts";
@@ -24,6 +25,8 @@ import {
   untilOnlyMarked,
 } from "./reader-landing.ts";
 import * as walk from "./walk/walk.ts";
+import type { SavedTitle } from "./zotero-save-form.ts";
+import { writeTitleAsZoteroSaves } from "./zotero-save-form.ts";
 
 const OPENED = ANNOTATIONS.find(({ key }) => key === "HRK7BG32")!;
 const OPENED_WORD = "hard";
@@ -46,6 +49,8 @@ const AWAY_PDF = ATTACHMENTS.find(({ key }) => key === "MISSLNK2")!;
 const AWAY_PAPER = ITEMS.find(
   ({ itemID }) => itemID === AWAY_PDF.parentItemID,
 )!;
+
+const UNSPACED = ITEMS.find(({ title }) => title === "长江流域的城市化研究")!;
 
 const WORDLESS_IMAGE = ANNOTATIONS.find(({ key }) => key === "FDRFQ7C2")!;
 
@@ -90,6 +95,20 @@ const countAwayPdfs = ({ zotlit }: ObsidianContext) =>
       queueMicrotask(() => stop());
     });
   });
+
+const turnReadingOn = () =>
+  obRun(run.vaultId, ({ zotlit }) => {
+    const { bridge, settings } = zotlit.services;
+    bridge.runSync(settings.update({ "search.read-pdfs": true }));
+  });
+
+const clearSharedTextsAndReadPdfs = async () => {
+  await obRun(run.vaultId, ({ zotlit }) => {
+    const { bridge, pdfTextReading } = zotlit.services;
+    return bridge.runPromise(pdfTextReading.deleteTexts);
+  });
+  await turnReadingOn();
+};
 
 const keysOfAnnotated = (
   matches: (annotation: (typeof ANNOTATIONS)[number]) => boolean,
@@ -174,6 +193,15 @@ const closeViews = () =>
     PAPER.key,
   );
 
+const chooseInMenu = (label: string) =>
+  obRun(
+    run.vaultId,
+    async ({ page }, label) => {
+      (await page.menu("the open menu")).press(label);
+    },
+    label,
+  );
+
 const activeNoteKey = () =>
   obRunUntil(
     run.vaultId,
@@ -194,7 +222,7 @@ const activeNoteKey = () =>
 describe("Search View", () => {
   registerEndToEndRunHooks();
 
-  it("finds a paper by a word of the comment of an annotation, and opens the annotation at its page", async () => {
+  it("finds a paper by a word of the comment of an annotation, and opens the annotation at its page with the results still in sight", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     await searchFor(OPENED_WORD);
@@ -208,6 +236,7 @@ describe("Search View", () => {
       selected: [OPENED.key],
       attachment: PDF.key,
     });
+    await walk.sees(run.vaultId, title);
   }, 180_000);
 
   it("finds a paper by letters inside a word of an annotation, and opens the annotation", async () => {
@@ -249,6 +278,41 @@ describe("Search View", () => {
     });
   }, 180_000);
 
+  it("finds a paper by a word in italics of its title, and names the paper with no tags", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const paper = ITEMS.find(({ key }) => key === INSIDE_TITLE.paper)!;
+    const save = async (saved: SavedTitle) => {
+      const before = writeTitleAsZoteroSaves(
+        e2eFixture.databasePath,
+        paper,
+        saved,
+      );
+      await startDatabaseRefresh(run.vaultId);
+      return before;
+    };
+    const before = await save({
+      title: "Marginalia of <i>Drosophila</i> in H<sub>2</sub>O",
+      dateModified: null,
+      clientDateModified: null,
+    });
+    cleanup.defer(async () => {
+      await save(before);
+    });
+    await searchFor("drosophila");
+    await obRunUntil(
+      run.vaultId,
+      (_context, sel) =>
+        document.querySelector(`${sel} [data-search-title]`)?.textContent ??
+        null,
+      `${VIEW} [data-search-paper="${paper.key}"]`,
+      {
+        ready: (shown) => shown === "Marginalia of Drosophila in H2O",
+        what: "the paper with its new title",
+      },
+    );
+  }, 180_000);
+
   it("finds a paper by a word in the text of its PDF, and opens the PDF at the page of the word with the word marked", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
@@ -263,6 +327,25 @@ describe("Search View", () => {
       attachment: PDF.key,
     });
     await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="text"]' });
+  }, 180_000);
+
+  it("tells that a long text with no spaces counts only in part, and finds the paper after the person shortens it", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(`${UNSPACED.title}方法综述`);
+    await walk.sees(run.vaultId, {
+      any: true,
+      within: VIEW,
+      textIncludes: run.m.search_view_index_cut_run({ limit: 12 }),
+    });
+    expect(await paperKeys()).toEqual([]);
+    await searchFor(UNSPACED.title);
+    await obRunUntil(run.vaultId, searchShown, undefined, {
+      ready: ({ text, papers }) =>
+        text === UNSPACED.title &&
+        papers.some((key) => key.startsWith(UNSPACED.key)),
+      what: "the paper of the title",
+    });
   }, 180_000);
 
   it("runs a search that failed again with the same text, and goes on in the field", async () => {
@@ -359,12 +442,18 @@ describe("Search View", () => {
     });
   }, 180_000);
 
-  it("finds the papers of a condition and an OR, and opens the note of one from the keyboard", async () => {
+  it("finds the papers of a condition and an OR, after the field tells that a small or is a word, and opens the note of one from the keyboard", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     const year = "2005";
     const inYear = (key: string) =>
       ITEMS.find((each) => each.key === key)?.date === year;
+    await searchFor("figure or findings");
+    await walk.sees(run.vaultId, {
+      any: true,
+      within: VIEW,
+      textIncludes: run.m.search_input_hint_or_word({ operator: "or" }),
+    });
     await searchFor("figure OR findings");
     await walk.sees(run.vaultId, title);
     const wide = await paperKeys();
@@ -513,14 +602,61 @@ describe("Search View", () => {
 
     await newReader(cleanup);
     await walk.press(run.vaultId, "Shift+F10");
+    await chooseInMenu(run.m.library_view_menu_open_pdf());
+    expect(await landedAt(null)).toMatchObject({ attachment: PDF.key });
+  }, 180_000);
+
+  it("inserts the citation of a paper into the open note and copies the link of an annotation, from the menu of the match", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const path = "search-hit-menu.md";
     await obRun(
       run.vaultId,
-      async ({ page }, label) => {
-        (await page.menu("the menu of Shift+F10")).press(label);
+      async ({ app }, path) => {
+        const note = await app.vault.create(path, "");
+        await app.workspace.getLeaf("tab").openFile(note);
       },
-      run.m.library_view_menu_open_pdf(),
+      path,
     );
-    expect(await landedAt(null)).toMatchObject({ attachment: PDF.key });
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app }, path) => {
+          await app.vault.delete(app.vault.getFileByPath(path)!);
+        },
+        path,
+      ),
+    );
+    const hit = { sel: '[data-search-hit="annotation"]', within: PAPER_ROW };
+    await searchFor(OPENED_WORD);
+    await walk.rightClick(run.vaultId, hit);
+    await chooseInMenu(run.m.library_view_menu_insert_citation());
+    await obRunUntil(
+      run.vaultId,
+      ({ app }, path) => app.vault.read(app.vault.getFileByPath(path)!),
+      path,
+      {
+        ready: (text) => text.includes(PAPER.citationKey!),
+        what: "the citation of the paper in the note",
+      },
+    );
+
+    await walk.hover(run.vaultId, hit);
+    await walk.click(run.vaultId, {
+      sel: "[data-search-hit-menu]",
+      within: PAPER_ROW,
+    });
+    await chooseInMenu(run.m.search_view_menu_copy_link());
+    await obRunUntil(
+      run.vaultId,
+      () => window.__ztMemoryClipboard?.readText() ?? "",
+      undefined,
+      {
+        ready: (text) =>
+          text.startsWith("zotero://") && text.includes(OPENED.key),
+        what: "the link of the annotation on the clipboard",
+      },
+    );
   }, 180_000);
 
   it("finds a page of a PDF that comes back to the computer, when the person comes back to Obsidian and types nothing", async () => {
@@ -528,6 +664,7 @@ describe("Search View", () => {
     cleanup.defer(closeViews);
     const word = "methods";
     const path = join(e2eFixture.linkedFilesDir, AWAY_PDF.path!);
+    await clearSharedTextsAndReadPdfs();
     await searchFor(word);
     const away = await obRunUntil(run.vaultId, countAwayPdfs, undefined, {
       ready: (count) => count !== null && count > 0,
@@ -572,11 +709,6 @@ describe("Search View", () => {
       obRun(run.vaultId, ({ zotlit }) => {
         const { bridge, settings } = zotlit.services;
         return bridge.runSync(settings.current)["search.read-pdfs"];
-      });
-    const turnReadingOn = () =>
-      obRun(run.vaultId, ({ zotlit }) => {
-        const { bridge, settings } = zotlit.services;
-        bridge.runSync(settings.update({ "search.read-pdfs": true }));
       });
     cleanup.defer(turnReadingOn);
     await searchFor(PDF_WORD.text);

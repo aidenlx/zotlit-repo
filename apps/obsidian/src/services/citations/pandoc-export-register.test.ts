@@ -31,6 +31,7 @@ import {
 } from "vitest";
 
 import { nodeFileSystem } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
+import { FILTER_SOURCE } from "@zotlit/citations/core/pandoc/filter/__fixtures__.ts";
 import { openPandocExportModal } from "@zotlit/citations/desktop/pandoc-export/modal.ts";
 import {
   exportWithCitations,
@@ -40,6 +41,10 @@ import type {
   PandocExportDeps,
   PandocExportOutcome,
 } from "@zotlit/citations/desktop/pandoc-export/register.ts";
+import {
+  PandocFilter,
+  PandocFilterUnavailable,
+} from "@zotlit/citations/desktop/pandoc/filter-source.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import type {
@@ -90,6 +95,7 @@ import {
 import { ManagedBinaryError } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
 import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -130,6 +136,7 @@ interface VaultOptions {
       "citation.references-style"
     >;
   engineStarts?: boolean;
+  filter?: PackBinaryRefusal | null;
   engine?: PandocEngine["Service"];
   basePath?: string;
 }
@@ -138,6 +145,7 @@ function openVault({
   note,
   settings = {},
   engineStarts = true,
+  filter = null,
   engine,
   basePath = BASE_PATH,
   fileSystem = nodeFileSystem,
@@ -272,6 +280,12 @@ function openVault({
           ),
         }),
     ),
+    Context.add(PandocFilter, {
+      source:
+        filter === null
+          ? Effect.succeed(FILTER_SOURCE)
+          : Effect.fail(PandocFilterUnavailable.make({ status: filter })),
+    }),
     Context.add(
       CitationParse,
       stubService<CitationParse["Service"]>("CitationParse", {
@@ -681,6 +695,18 @@ describe("the Export note with citations command", () => {
     expect(await dialog.outcome).toEqual({
       kind: "engine-missing",
       status: { kind: "pack-damaged" },
+    });
+  });
+
+  it("answers a pack that gives no Lua filter of ZotLit as a missing engine", async () => {
+    const vault = openVault({ note: {}, filter: { kind: "pack-outdated" } });
+
+    const dialog = await vault.openDialog();
+    dialog.confirm();
+
+    expect(await dialog.outcome).toEqual({
+      kind: "engine-missing",
+      status: { kind: "pack-outdated" },
     });
   });
 

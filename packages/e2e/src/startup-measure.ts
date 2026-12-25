@@ -32,6 +32,7 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { PUBLISHED_PLUGINS } from "@zotlit/scripts/shell/plugins";
 import type { PublishedPlugin } from "@zotlit/scripts/shell/plugins";
 import {
+  installOption,
   pluginsOption,
   resolveVaultPlugins,
 } from "@zotlit/scripts/vault-plugins";
@@ -108,6 +109,7 @@ const options = await yargs(hideBin(process.argv))
     "measure:startup: the cold start of each plugin's production build, as Obsidian records it, on a quit and a new launch of Obsidian",
   )
   .option("plugins", pluginsOption)
+  .option("install", installOption)
   .option("runs", {
     describe: "counted starts per mode",
     type: "number",
@@ -184,6 +186,10 @@ const bundles = await Promise.all(
   }),
 );
 type Bundle = (typeof bundles)[number];
+
+const installed = (
+  await resolveVaultPlugins(workspaceRoot, options.install)
+).map(({ id, app }) => ({ id, dist: join(workspaceRoot, app, "dist") }));
 
 refuseWhenBusy();
 using _desktopSlot = await acquireDesktopSlotOrExit({
@@ -341,6 +347,14 @@ async function measurePlugin(bundle: Bundle): Promise<{
       files.manifest,
     );
     await writeFile(join(pluginsDir, files.id, "main.js"), files.mainJs);
+  }
+  for (const plugin of installed) {
+    await mkdir(join(pluginsDir, plugin.id), { recursive: true });
+    for (const file of ["main.js", "manifest.json"])
+      await copyFile(
+        join(plugin.dist, file),
+        join(pluginsDir, plugin.id, file),
+      );
   }
   const pluginDir = join(pluginsDir, id);
   await mkdir(pluginDir, { recursive: true });

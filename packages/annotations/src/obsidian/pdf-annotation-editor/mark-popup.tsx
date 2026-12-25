@@ -25,6 +25,7 @@ import { createRoot } from "react-dom/client";
 import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { HoverPopover } from "@zotlit/obsidian-kit/hover-popover.ts";
+import { keyboardHeight } from "@zotlit/obsidian-kit/keyboard-height.ts";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -460,15 +461,6 @@ export function topAroundText(
 function pixels(length: string): number {
   const value = Number.parseFloat(length);
   return Number.isNaN(value) ? 0 : value;
-}
-
-/** What the keyboard of a phone covers. The window keeps its height under it. */
-export function keyboardHeight(doc: Document): number {
-  return pixels(
-    doc.win
-      .getComputedStyle(doc.documentElement)
-      .getPropertyValue("--keyboard-height"),
-  );
 }
 
 export class MarkPopup extends HoverPopover {
