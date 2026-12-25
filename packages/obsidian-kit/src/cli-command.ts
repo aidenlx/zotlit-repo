@@ -19,7 +19,6 @@ export interface CliHost {
   registerCliCommand(name: string, command: CliCommand): void;
 }
 
-/** `version` is the version of the running build. */
 export type VersionedCliHost = CliHost & { readonly version: string };
 
 export type CliRunner = <E>(

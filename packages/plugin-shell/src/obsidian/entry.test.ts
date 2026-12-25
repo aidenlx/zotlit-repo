@@ -47,7 +47,6 @@ const RELEASE: PluginBuild = { version: "2.2.6", development: false };
 const DIR = ".obsidian/plugins/zotlit";
 const DATA = '{"__VERSION__":11,"release.previous-version":"2.2.7"}';
 
-/** The files of one vault on one device, and its local storage, which Sync does not copy. */
 function device(manifest: string) {
   const files = new Map([
     [
@@ -123,7 +122,6 @@ function entryInWindow(
     },
     "onload",
   );
-  // With no vault given, a read or a write of data.json fails the test.
   const plugin = new Entry(
     stubService<App>("App", {
       workspace: stubService<Workspace>("Workspace", {}),

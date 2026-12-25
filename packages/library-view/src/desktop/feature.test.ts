@@ -193,7 +193,6 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        // Device B runs 2.3.0. A Repair on device A synced the manifest version 2.2.6.
         const state = {
           "release.previous-version": "2.3.0",
           "release.migration-pending": false,

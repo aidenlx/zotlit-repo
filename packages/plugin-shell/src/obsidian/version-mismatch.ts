@@ -76,7 +76,6 @@ export async function repairManifest(
   { running, manifest: required }: Older,
 ): Promise<void> {
   const { app, manifest } = plugin;
-  // Without the Update, the next start would run this build on the newer data.json.
   app.saveLocalStorage(repairedFromKey(manifest.id), required);
   const dir =
     manifest.dir ??

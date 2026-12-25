@@ -87,22 +87,27 @@ export function releaseApp(
   };
 }
 
-export interface ReleaseFixtureOptions {
+export type ReleaseFixtureOptions = {
   readonly app: App;
   readonly layoutReady: () => void;
   readonly current: () => Readonly<Settings>;
   readonly origin?: HydrationOrigin | null;
   readonly update?: (patch: SettingsPatch) => void;
-  readonly version?: string;
-  readonly openFirstScreen?: () => void | Promise<void>;
-  /** A host's own Release layer, in place of `layerRelease` with `version`. */
-  readonly release?: Layer.Layer<
-    Release,
-    never,
-    ObsidianApp | Vault | Workspace | Notifier | PluginSettings | PluginHost
-  >;
-  readonly host?: Layer.Layer<PluginHost>;
-}
+} & (
+  | {
+      readonly version?: string;
+      readonly openFirstScreen?: () => void | Promise<void>;
+      readonly release?: undefined;
+    }
+  | {
+      readonly release: Layer.Layer<
+        Release,
+        never,
+        ObsidianApp | Vault | Workspace | Notifier | PluginSettings | PluginHost
+      >;
+      readonly host: Layer.Layer<PluginHost>;
+    }
+);
 
 export interface ReleaseFixture {
   readonly release: Release["Service"];
@@ -160,16 +165,20 @@ function releaseLayer(options: ReleaseFixtureOptions) {
         return update(patch);
       }),
   });
-  const release =
-    options.release ??
-    layerRelease({
-      version: options.version ?? "2.0.0",
-      openFirstScreen: options.openFirstScreen,
-    });
+  const [release, host] =
+    options.release === undefined
+      ? [
+          layerRelease({
+            version: options.version ?? "2.0.0",
+            openFirstScreen: options.openFirstScreen,
+          }),
+          testPluginHost({ app: options.app }).layer,
+        ]
+      : [options.release, options.host];
   const layer = release.pipe(
     Layer.provide(
       Layer.mergeAll(
-        options.host ?? testPluginHost({ app: options.app }).layer,
+        host,
         Layer.succeed(ObsidianApp, options.app),
         layerVaultFrom(options.app.vault),
         layerWorkspaceFrom(options.app.workspace),

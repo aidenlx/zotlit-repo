@@ -9,8 +9,6 @@ export interface PluginBuild {
  * `manifest.json` and `data.json` of an update and keep the `main.js` before it.
  * Only that older build stops: after a Repair on one device writes its older
  * version into the synced manifest, a device with newer code still starts.
- * After a Repair, the device keeps the version that the manifest named, and
- * the build stays `repaired` until it reaches that version.
  */
 export type VersionCheck =
   | { readonly kind: "match" }
@@ -61,7 +59,6 @@ const isIdentifier = (text: string) =>
       (char >= "A" && char <= "Z"),
   );
 
-/** `MAJOR.MINOR.PATCH[-pre]`, without a regular expression, which the start would build on each load. */
 function parseVersion(text: string): Version | undefined {
   const dash = text.indexOf("-");
   const core = (dash < 0 ? text : text.slice(0, dash)).split(".");
@@ -83,7 +80,6 @@ function compareIds(a: number | string, b: number | string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Semantic Versioning order: a prerelease comes before its release. */
 function compareVersions(a: Version, b: Version): number {
   for (let i = 0; i < 3; i++)
     if (a.core[i] !== b.core[i]) return a.core[i]! - b.core[i]!;
@@ -96,7 +92,6 @@ function compareVersions(a: Version, b: Version): number {
   return a.pre.length - b.pre.length;
 }
 
-/** `repairedFrom` is the stored value of `repairedFromKey`. */
 export function versionCheck(
   { version, development }: PluginBuild,
   manifest: string,
