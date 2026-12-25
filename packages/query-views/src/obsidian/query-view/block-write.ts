@@ -125,20 +125,16 @@ export function seenBlock({ ctx, el }: RenderedBlock): SeenBlock | null {
     : section;
 }
 
-/** False while the tab of the block holds a newer text than Reading view has drawn. `replaceCode` then cuts the new text at the offsets of the old one. */
+/** False while a tab of the note holds another text than Reading view has drawn. `replaceCode` then cuts the new text at the offsets of the old one. In an embed of a part of the note, it also writes back an old text around that part. */
 function drewLatest(
   app: BlockWriteApp,
-  { sourcePath, containerEl }: MarkdownPostProcessorContext,
+  sourcePath: string,
   drawn: string,
 ): boolean {
   let latest = true;
   app.workspace.iterateAllLeaves(({ view }) => {
-    if (
-      view instanceof TextFileView &&
-      view.file?.path === sourcePath &&
-      view.contentEl.contains(containerEl ?? null)
-    )
-      latest = view.getViewData() === drawn;
+    if (view instanceof TextFileView && view.file?.path === sourcePath)
+      latest &&= view.getViewData() === drawn;
   });
   return latest;
 }
@@ -161,7 +157,8 @@ export function replaceInPane(
     shown.widget.setPos(place.from, place.to);
   } else {
     const section = ctx.getSectionInfo(el);
-    if (!section || !drewLatest(app, ctx, section.text)) return false;
+    if (!section || !drewLatest(app, ctx.sourcePath, section.text))
+      return false;
     if (!blockNow(section.text, section, previous)) throw notFound();
   }
   ctx.replaceCode(next);
