@@ -122,7 +122,7 @@ export const guardedMember: Rule = {
     },
     messages: {
       guardedMember:
-        "`{{name}}` is a private Obsidian member that an update can change or remove. Call its guarded module: registerEmbed (packages/query-views/src/obsidian/query-view/obsidian-private/embed-registry.ts), writeBlockCode (packages/query-views/src/obsidian/query-view/block-write.ts) or makeTakeover (packages/pdf-reader/src/obsidian/takeover.ts). A new guarded module, with its fallback for a missing member, goes into guardedPrivateMemberModules of packages/config/oxlint.repo.ts.",
+        "`{{name}}` is a private Obsidian member that an update can change or remove. Call its guarded module: registerEmbed (packages/query-views/src/obsidian/query-view/obsidian-private/embed-registry.ts), replaceInPane (packages/query-views/src/obsidian/query-view/block-write.ts) or makeTakeover (packages/pdf-reader/src/obsidian/takeover.ts). A new guarded module, with its fallback for a missing member, goes into guardedPrivateMemberModules of packages/config/oxlint.repo.ts.",
     },
     schema: [
       {

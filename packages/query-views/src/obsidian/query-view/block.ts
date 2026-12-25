@@ -1,3 +1,4 @@
+import type { SeenBlock } from "#obsidian/query-view/block-write.ts";
 import { EditorView } from "@codemirror/view";
 import type { MarkdownPostProcessorContext, Plugin, TFile } from "obsidian";
 import { editorInfoField, MarkdownRenderChild } from "obsidian";
@@ -18,9 +19,11 @@ import {
   QUERY_FILE_EXTENSION,
 } from "#core/query-view/query-file.ts";
 import {
+  replaceInNote,
+  replaceInPane,
+  saveNote,
+  seenBlock,
   startsLine,
-  writeBlockAt,
-  writeBlockCode,
 } from "#obsidian/query-view/block-write.ts";
 
 const IN_QUERY_VIEW = ".zt-query-view";
@@ -79,7 +82,8 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   #note: TFile | null = null;
   /** False when Obsidian writes nothing and gives no error. */
   #writable = true;
-  #lineStart: number | null = null;
+  /** From the last time that the block was in its pane, because it can save after it leaves. */
+  #seen: SeenBlock | null = null;
   #leaving = false;
 
   constructor(
@@ -162,12 +166,12 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   }
 
   #canSave(): boolean {
-    if (this.#leaving) return this.#lineStart !== null;
+    if (this.#leaving) return this.#seen !== null;
     const el = this.containerEl;
     if (!this.#writable || el.closest(IN_COMMENT) !== null) return false;
-    const info = this.#ctx.getSectionInfo(el);
-    if (info !== null) this.#lineStart = info.lineStart;
-    return info !== null;
+    const seen = seenBlock({ ctx: this.#ctx, el });
+    if (seen !== null) this.#seen = seen;
+    return seen !== null;
   }
 
   async #save(file: string): Promise<void> {
@@ -176,22 +180,17 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     if (text === previous) return;
     this.#source = text;
     this.#host?.showsAs(text);
+    const { app } = this.#deps;
+    const { sourcePath } = this.#ctx;
+    const block = { ctx: this.#ctx, el: this.containerEl };
+    const edit = { previous, next: text };
+    let inPane = false;
     try {
-      const edit = { previous, next: text };
-      if (this.#leaving && this.#lineStart !== null)
-        await writeBlockAt(
-          this.#deps.app,
-          { sourcePath: this.#ctx.sourcePath, lineStart: this.#lineStart },
-          edit,
-        );
-      else
-        await writeBlockCode(
-          this.#deps.app,
-          { ctx: this.#ctx, el: this.containerEl },
-          edit,
-        );
+      inPane = !this.#leaving && replaceInPane(app, block, edit);
+      if (inPane) await saveNote(app, sourcePath);
+      else await replaceInNote(app, { sourcePath, seen: this.#seen }, edit);
     } catch (error) {
-      this.#source = previous;
+      if (!inPane) this.#source = previous;
       new BaseNotice(m.query_block_save_failed());
       throw error;
     }
