@@ -7,11 +7,10 @@ import { reachable } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 
-/** Two papers have a purple annotation, and one of them has this tag on it. */
+/** Two papers have this tag and a purple annotation, but only one has both on the same annotation. */
 const TAG = "figure";
 const COLORS = { purple: "#a28ae5", yellow: "#ffd400" } as const;
 
-/** The papers that have one annotation with the color and the tag. */
 const taggedIn = (color: keyof typeof COLORS) =>
   ITEMS.filter(({ itemID }) =>
     ANNOTATIONS.some(

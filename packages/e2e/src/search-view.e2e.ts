@@ -91,7 +91,7 @@ async function searchFor(text: string): Promise<void> {
   );
 }
 
-/** Types a text with an input method, in which Enter takes the text that is not finished. */
+/** Presses Enter while an input method composes the text, then commits the text. */
 async function composeWithEnter(text: string): Promise<void> {
   const window = await walk.focusedWindow(run.vaultId);
   await walk.inWindow(window, (session) =>
@@ -331,7 +331,7 @@ describe("Search View", () => {
     await walk.type(run.vaultId, " year:");
     const chart = { sel: "[data-year-chart]", within };
     await walk.sees(run.vaultId, chart);
-    // The chart has the ten years to the newest paper, 2017 to 2026.
+    // The papers of this search are from 2017 to 2026, so the drag covers 2017 to 2021.
     await obRun(
       run.vaultId,
       async ({ page }, { sel, within }) => {
