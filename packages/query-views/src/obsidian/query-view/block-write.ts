@@ -87,7 +87,7 @@ function onlyIndexOf(text: string, part: string): number {
   return at === text.lastIndexOf(part) ? at : -1;
 }
 
-/** The range in `text` of the code that the block shows, where both texts are the whole note. Null when the block is gone or changed, and when an equal block can be taken for it. */
+/** The range in `text` of the code that the block shows. `text` is a later state of the snapshot text, so give the whole note for both or the same part for both. Null when the block is gone or changed, and when an equal block can be taken for it. */
 export function findCodeRange(
   text: string,
   snapshot: BlockSnapshot,

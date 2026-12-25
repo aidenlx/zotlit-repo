@@ -277,7 +277,6 @@ export function createPageHelpers(
         contents.sendInputEvent({ type: "mouseUp", ...at });
         await up;
       },
-      /** A click that keeps the button down until `during` ends. */
       hold: async (el: Element, during: () => Promise<unknown>) => {
         const at = { ...pointIn(el), button: "left", clickCount: 1 };
         const up = delivered("mouseup");
