@@ -1,0 +1,45 @@
+{
+  "name": "@zotlit/pandoc-pack",
+  "version": "1.0.0-beta.0",
+  "private": true,
+  "description": "The Pandoc engine for ZotLit: the built-in export and formatted citations and references. ZotLit reads it when the pack is installed.",
+  "author": "AidenLx",
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "build:dev": "node scripts/build.ts --mode development",
+    "lint": "oxlint",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/yargs": "catalog:",
+    "@zotlit/config": "workspace:*",
+    "@zotlit/resource-pack": "workspace:*",
+    "@zotlit/scripts": "workspace:*",
+    "oxlint": "catalog:",
+    "pandoc-wasm": "catalog:",
+    "tsrs": "catalog:",
+    "vitest": "catalog:",
+    "yargs": "catalog:"
+  },
+  "authorUrl": "https://github.com/aidenlx",
+  "obsidian": {
+    "id": "zotlit-pandoc",
+    "name": "ZotLit Pandoc Pack",
+    "minAppVersion": "1.16.2",
+    "isDesktopOnly": true,
+    "fundingUrl": {
+      "GitHub Sponsor": "https://github.com/sponsors/aidenlx"
+    }
+  },
+  "packEntries": {
+    "pandoc-engine": {
+      "version": "3.10",
+      "sha256": "b47c9de52b5b45f103c2dac6fea52591aeafe3dd6cafed13331b67575233a2ff"
+    }
+  }
+}
