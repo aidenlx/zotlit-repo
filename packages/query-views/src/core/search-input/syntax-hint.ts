@@ -46,7 +46,6 @@ function keyHint(written: string, quotedNext: boolean): SyntaxHint[] {
   return [{ form: "key", key: `${name}${colon}`, near }];
 }
 
-/** The hints of the words: an "or" that is no OR, and a key that the search does not have. */
 export function wordHints(
   text: string,
   marks: readonly SearchMark[],
