@@ -19,6 +19,7 @@ export const INCLUDE_MESSAGES = [
   "notice_get_help",
   "settings_failed_save",
   "settings_failed_language_pack_reset",
+  "settings_rows_failed",
   "settings_page_advanced",
   "settings_page_advanced_desc",
   "settings_advanced_logging_heading",
