@@ -26,7 +26,6 @@ export type SyntaxHint =
 
 const QUOTE = /["“”＂]/u;
 const COMMA = /[,，]/u;
-/** Latin letters of any width before a colon. A value after `//` is an address. */
 const KEY = regex(
   "^[-－]?[(（]*(?<name>[A-Za-zＡ-Ｚａ-ｚ]{2,})(?<colon>[:：])(?!//)(?<value>.*)$",
   "u",
@@ -41,8 +40,8 @@ function keyHint(written: string, quotedNext: boolean): SyntaxHint[] {
   const read = searchKeyName(name);
   if (isKey(read)) return [];
   const near = nearMatches(read, SEARCH_KEYS).find(isKey) ?? null;
-  // A Chinese title has a full-width colon after a word such as AI.
-  if (near === null && colon === "：") return [];
+  const titleColon = near === null && colon === "：";
+  if (titleColon) return [];
   return [{ form: "key", key: `${name}${colon}`, near }];
 }
 
