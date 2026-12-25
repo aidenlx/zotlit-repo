@@ -24,13 +24,18 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import type * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import { AnnotationMode } from "@zotlit/pdfjs/lib";
 
 import { holdDocument } from "#/core/document/document.ts";
 import { acquireDocument } from "#/core/engine/acquire.ts";
-import { changedRead, PdfLoadError } from "#/core/engine/error.ts";
+import {
+  changedRead,
+  PdfjsDataError,
+  PdfLoadError,
+} from "#/core/engine/error.ts";
 import { logNow, logTo } from "#/core/internal/log.ts";
 import { readerServices, reportFailure } from "#/core/internal/scheduler.ts";
 import { askPassword, fail, loading, ready } from "#/core/state/transitions.ts";
@@ -76,8 +81,18 @@ interface LifetimeOptions<K> {
   readonly view: LifetimeView<K>;
 }
 
+const isPdfjsDataError = Schema.is(PdfjsDataError);
+
 function failureOf(error: PdfLoadError): Failure {
   switch (error.reason) {
+    case "pdfjs-data":
+      return isPdfjsDataError(error.cause)
+        ? {
+            reason: error.cause.refusal,
+            message: error.cause.message,
+            page: error.cause.page,
+          }
+        : { reason: "invalid", message: error.message };
     case "unreadable":
     case "changed":
     case "invalid":

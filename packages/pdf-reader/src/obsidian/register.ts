@@ -2,6 +2,7 @@ import type {
   DocumentSource,
   Observable,
   PdfEngine,
+  PdfjsDataSource,
   PdfReader,
   ReaderHost,
 } from "#/core/index.ts";
@@ -32,18 +33,23 @@ import { PdfSourceView, sourceViewCreator } from "#/obsidian/source-view.ts";
 import { makeTakeover } from "#/obsidian/takeover.ts";
 import { PdfReaderView, viewCreator } from "#/obsidian/view.ts";
 
-export interface PdfReaderOptions {
+interface PdfReaderBase {
   readonly platform: ReaderPlatform;
   readonly viewType: string;
   readonly displayName?: string;
   readonly icon?: string;
-  readonly engine?: PdfEngine;
   readonly extensions?: readonly ObsidianExtension[];
   readonly t?: ReaderHost["t"];
   readonly dateTime: ReaderHost["dateTime"];
   readonly report?: ReaderHost["report"];
   readonly log?: ReaderHost["log"];
 }
+
+export type PdfReaderOptions = PdfReaderBase &
+  (
+    | { readonly engine: PdfEngine; readonly data?: never }
+    | { readonly data: PdfjsDataSource; readonly engine?: never }
+  );
 
 export interface OpenOptions {
   readonly subpath?: string;
@@ -88,14 +94,16 @@ export function registerPdfReader(
   const { viewType, log = () => {} } = options;
   const owned = new DisposableStack();
   const engine =
-    options.engine ??
-    owned.use(
-      createPdfEngine({
-        idPrefix: plugin.manifest.id,
-        platform: options.platform,
-        log,
-      }),
-    );
+    options.data === undefined
+      ? options.engine
+      : owned.use(
+          createPdfEngine({
+            idPrefix: plugin.manifest.id,
+            platform: options.platform,
+            data: options.data,
+            log,
+          }),
+        );
   const report: ReaderHost["report"] =
     options.report ??
     ((error, where) => {

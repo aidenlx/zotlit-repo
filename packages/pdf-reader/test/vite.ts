@@ -7,7 +7,7 @@ import { obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
 
 export const binaryAssets: Plugin = {
   name: "pdf-reader-binary-assets",
-  config: () => ({ assetsInclude: ["**/*.bcmap", "**/*.pfb"] }),
+  config: () => ({ assetsInclude: ["**/*.bcmap", "**/*.pfb", "**/*.bin"] }),
 };
 
 const require = createRequire(resolve(import.meta.dirname, "../package.json"));

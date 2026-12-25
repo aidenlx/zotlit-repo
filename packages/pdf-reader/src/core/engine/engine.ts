@@ -21,8 +21,6 @@ import { manageDocument } from "#/core/document/document.ts";
 import { changedRead, PdfLoadError } from "#/core/engine/error.ts";
 import { logNow, logTo } from "#/core/internal/log.ts";
 import { readerServices } from "#/core/internal/scheduler.ts";
-import { pdfjsData } from "#/generated/pdfjs-data.ts";
-import workerSource from "#/generated/worker-source.ts";
 
 export interface EnginePlatform {
   readonly isIosApp: boolean;
@@ -33,9 +31,23 @@ export interface EnginePlatform {
   readonly isLinux: boolean;
 }
 
+/** The PDF.js worker script and the files of its `cmaps`, `standard_fonts` and `wasm` folders, keyed `<folder>/<file>`. */
+export interface PdfjsData {
+  readonly worker: Uint8Array<ArrayBuffer>;
+  readonly files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
+}
+
+export interface PdfjsDataSource {
+  /** Rejects with `PdfjsDataError` when the host has no data for this reader. */
+  read(): Promise<PdfjsData>;
+  /** Calls `onChange` when a new read can give another answer. */
+  watch?(onChange: () => void): () => void;
+}
+
 export interface PdfEngineOptions {
   readonly idPrefix: string;
   readonly platform: EnginePlatform;
+  readonly data: PdfjsDataSource;
   log?(record: ReaderLogRecord): void;
 }
 
@@ -95,6 +107,8 @@ export type WatchedSource = DocumentSource & {
 };
 
 export interface PdfEngine extends Disposable {
+  /** Calls `onChange` when the PDF.js data of the host changes, so that a reader that had none can load again. */
+  watchData(onChange: () => void): () => void;
   load(
     source: DocumentSource,
     options?: {
@@ -111,18 +125,6 @@ export interface PdfEngine extends Disposable {
       readonly reloadsOnChange?: boolean;
     },
   ): Promise<HeadlessDocument>;
-}
-
-async function inflate(packed: string): Promise<Uint8Array<ArrayBuffer>> {
-  const binary = atob(packed);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  const inflated = new Blob([bytes])
-    .stream()
-    .pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(inflated).arrayBuffer());
 }
 
 const RANGE_CHUNK = 128 * 1024;
@@ -285,6 +287,31 @@ class SourceTransport extends PDFDataRangeTransport {
 
 const isPdfLoadError = Schema.is(PdfLoadError);
 
+const DATA_FOLDERS: Readonly<Record<string, string>> = {
+  cMapUrl: "cmaps",
+  standardFontDataUrl: "standard_fonts",
+  wasmUrl: "wasm",
+};
+
+function dataFactory(files: PdfjsData["files"]) {
+  return class BinaryDataFactory {
+    fetch({
+      kind,
+      filename,
+    }: {
+      readonly kind: string;
+      readonly filename: string;
+    }): Promise<Uint8Array> {
+      const bytes = files.get(`${DATA_FOLDERS[kind]}/${filename}`);
+      return bytes
+        ? Promise.resolve(bytes)
+        : Promise.reject(
+            new Error(`The PDF.js data has no ${kind} file named ${filename}`),
+          );
+    }
+  };
+}
+
 function classify(cause: unknown): PdfLoadError {
   if (isPdfLoadError(cause)) return cause;
   if (cause instanceof PasswordException) {
@@ -316,8 +343,22 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
   const destroy = (task: { destroy(): Promise<void> }) =>
     Promise.race([task.destroy(), disposed]);
   const retirements = new Set<() => void>();
-  const embedded = new Map<string, Promise<Uint8Array>>();
-  let workerScript: Promise<Uint8Array<ArrayBuffer>> | null = null;
+  let data: Promise<PdfjsData> | null = null;
+  const dataListeners = new Set<() => void>();
+  const stopDataWatch =
+    options.data.watch?.(() => {
+      data = null;
+      for (const listener of dataListeners) listener();
+    }) ?? (() => {});
+  const readData = (): Promise<PdfjsData> => {
+    if (data) return data;
+    const read = options.data.read();
+    data = read;
+    read.catch(() => {
+      if (data === read) data = null;
+    });
+    return read;
+  };
   let spawned: {
     readonly url: string;
     readonly worker: Worker;
@@ -386,30 +427,6 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
     return spawned.port;
   };
 
-  class BinaryDataFactory {
-    fetch({
-      kind,
-      filename,
-    }: {
-      readonly kind: string;
-      readonly filename: string;
-    }): Promise<Uint8Array> {
-      const key = `${kind}/${filename}`;
-      let bytes = embedded.get(key);
-      if (!bytes) {
-        const packed = pdfjsData[kind]?.[filename];
-        if (packed === undefined) {
-          return Promise.reject(
-            new Error(`No embedded PDF.js ${kind} file named ${filename}`),
-          );
-        }
-        bytes = inflate(packed);
-        embedded.set(key, bytes);
-      }
-      return bytes;
-    }
-  }
-
   const open = (
     source: DocumentSource & Partial<DocumentBytes>,
     access: {
@@ -427,7 +444,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
           worker: spawned === null ? "starts" : "reused",
         }),
       );
-      const script = (workerScript ??= inflate(workerSource));
+      const pdfjsRead = readData();
       const reads = AbortSignal.any([lifetime.signal, disposal.signal]);
       const transport =
         source.kind === "ranged"
@@ -452,9 +469,12 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
                   : PdfLoadError.make({ reason: "unreadable", cause }),
             });
       const bytes = source.kind === "ranged" ? source.size : data?.byteLength;
-      const scriptResult = yield* Effect.promise(() => script);
+      const pdfjs = yield* Effect.tryPromise({
+        try: () => pdfjsRead,
+        catch: (cause) => PdfLoadError.make({ reason: "pdfjs-data", cause }),
+      }).pipe(Effect.tapError(() => Effect.sync(() => lifetime.abort())));
       const starts = spawned === null;
-      const worker = pdfWorker(scriptResult);
+      const worker = pdfWorker(pdfjs.worker);
       if (starts) yield* Effect.logDebug("Started the pdf.js worker");
       yield* Effect.logDebug("Asked pdf.js to load a PDF");
       const task = getDocument({
@@ -475,7 +495,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
         worker,
         docBaseId: options.idPrefix,
         useWorkerFetch: false,
-        BinaryDataFactory,
+        BinaryDataFactory: dataFactory(pdfjs.files),
         wasmUrl: "zpr-wasm/",
         cMapPacked: true,
       });
@@ -548,6 +568,12 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
   };
 
   return {
+    watchData(onChange) {
+      dataListeners.add(onChange);
+      return () => {
+        dataListeners.delete(onChange);
+      };
+    },
     async load(source, loadOptions = {}) {
       if (disposal.signal.aborted)
         throw PdfLoadError.make({ reason: "engine-disposed" });
@@ -576,6 +602,8 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
     [Symbol.dispose]() {
       if (disposal.signal.aborted) return;
       disposal.abort();
+      stopDataWatch();
+      dataListeners.clear();
       for (const retire of retirements) retire();
       retirements.clear();
       cancelIdle();

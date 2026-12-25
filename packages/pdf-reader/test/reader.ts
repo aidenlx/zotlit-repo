@@ -18,6 +18,7 @@ import { createPdfEngine, mountExtensible } from "#/core/index.ts";
 import { TEST_PLATFORM } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { testHost } from "#test/host.ts";
+import { TEST_PDFJS_DATA } from "#test/pdfjs-data.ts";
 
 const readerCss = Object.values(
   import.meta.glob<string>("../src/generated/styles.css", {
@@ -48,6 +49,7 @@ export function testEngine(idPrefix = "t"): PdfEngine {
   return createPdfEngine({
     idPrefix,
     platform: TEST_PLATFORM,
+    data: TEST_PDFJS_DATA,
   });
 }
 

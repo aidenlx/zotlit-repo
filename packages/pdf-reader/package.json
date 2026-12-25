@@ -16,7 +16,11 @@
     "./obsidian": "./src/obsidian/index.ts",
     "./pdfjs": "./src/pdfjs.ts",
     "./package.json": "./package.json",
-    "./styles.css": "./src/generated/styles.css"
+    "./styles.css": "./src/generated/styles.css",
+    "./pack/*": "./src/generated/pack/*",
+    "./pack-entries": "./src/pack-entries.ts",
+    "./test/pdfjs-data": "./test/pdfjs-data.ts",
+    "./test/vite": "./test/vite.ts"
   },
   "scripts": {
     "generate": "node build/embed-assets.ts && node build/gen-strings.ts && node build/gen-pdfjs-build.ts && node build/build-css.ts",
@@ -27,6 +31,7 @@
     "@effect/atom-react": "catalog:",
     "@zotlit/pdf-structure": "workspace:*",
     "@zotlit/reader-api": "workspace:*",
+    "@zotlit/resource-pack": "workspace:*",
     "@zotlit/ui": "workspace:*",
     "effect": "catalog:",
     "preact": "catalog:"

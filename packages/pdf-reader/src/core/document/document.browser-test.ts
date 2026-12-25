@@ -4,6 +4,7 @@ import type { FixturePdf } from "#test/fixtures.ts";
 import { createPdfEngine } from "#/core/index.ts";
 import { TEST_PLATFORM } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
+import { TEST_PDFJS_DATA } from "#test/pdfjs-data.ts";
 
 export interface DocumentReport {
   readonly form: TextSummary;
@@ -52,6 +53,7 @@ function summary(chars: readonly (readonly unknown[])[]): TextSummary {
 export async function run(): Promise<DocumentReport> {
   using engine = createPdfEngine({
     idPrefix: "zpr",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
   });
   const form = await textOf(engine, "pdf-reader/mock-form.pdf");

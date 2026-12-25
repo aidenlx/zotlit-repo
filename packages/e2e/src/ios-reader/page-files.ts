@@ -30,6 +30,7 @@ export async function pageFiles(): Promise<
     configFile: false,
     root: page,
     logLevel: "error",
+    assetsInclude: ["**/*.bin"],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     resolve: { alias: { react: reader.resolve("preact/compat") } },
     build: {

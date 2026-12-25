@@ -225,6 +225,7 @@ async function readAfterRelease(engine: PdfEngine): Promise<readonly string[]> {
   const release = Promise.withResolvers<void>();
   using mounted = mountFixture(
     {
+      watchData: (onChange) => engine.watchData(onChange),
       load: async (...args) => {
         const document = await engine.load(...args);
         return {
@@ -258,6 +259,7 @@ async function disposalAfterReload(
   let loaded = 0;
   const disposed: number[] = [];
   const counted: PdfEngine = {
+    watchData: (onChange) => engine.watchData(onChange),
     load: async (...args) => {
       const document = await engine.load(...args);
       const id = ++loaded;

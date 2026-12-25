@@ -8,12 +8,14 @@ export type {
   EnginePlatform,
   PdfEngine,
   PdfEngineOptions,
+  PdfjsData,
+  PdfjsDataSource,
   RangedDocumentSource,
   WatchedSource,
   WholeDocumentSource,
 } from "#/core/engine/engine.ts";
-export { PdfLoadError } from "#/core/engine/error.ts";
-export type { PdfLoadFailure } from "#/core/engine/error.ts";
+export { PdfjsDataError, PdfLoadError } from "#/core/engine/error.ts";
+export type { PdfjsDataRefusal, PdfLoadFailure } from "#/core/engine/error.ts";
 export type {
   LegacyText,
   LegacyTextRequest,

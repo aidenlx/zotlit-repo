@@ -17,6 +17,10 @@ const FAILURES: Readonly<Record<FailureReason, ReaderStringKey>> = {
   "too-large": "pdf_reader_error_too_large",
   "password-cancelled": "pdf_reader_error_password_cancelled",
   "engine-disposed": "pdf_reader_error_engine_disposed",
+  "pack-absent": "pdf_reader_error_pack_absent",
+  "pack-outdated": "pdf_reader_error_pack_outdated",
+  "reader-outdated": "pdf_reader_error_reader_outdated",
+  "pack-damaged": "pdf_reader_error_pack_damaged",
 };
 
 const OVERLAY =
@@ -106,6 +110,15 @@ export function Overlays(): JSX.Element | null {
             onClick={() => actions.openAgain()}
           >
             {host.t("pdf_reader_open_again")}
+          </button>
+        )}
+        {failure.page && (
+          <button
+            type="button"
+            data-zpr-part="open-page"
+            onClick={() => actions.openUrl(failure.page!)}
+          >
+            {host.t("pdf_reader_open_community_plugins")}
           </button>
         )}
         {failure.reason === "too-large" && (

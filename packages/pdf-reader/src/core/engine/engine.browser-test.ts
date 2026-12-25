@@ -1,13 +1,11 @@
-import "#test/inflate.ts";
-import type { PdfEngine } from "#/core/index.ts";
+import type { PdfEngine, PdfjsDataSource } from "#/core/index.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
-import type { Inflation } from "#test/inflate.ts";
 import { Redacted, Schema } from "effect";
 
 import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
 import { TEST_PLATFORM } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
-import { inflateSpy, inflations } from "#test/inflate.ts";
+import { TEST_PDFJS_DATA } from "#test/pdfjs-data.ts";
 import { observeFor } from "#test/reader.ts";
 
 const isPdfLoadError = Schema.is(PdfLoadError);
@@ -33,11 +31,24 @@ interface IdleWorker {
 }
 
 interface Assets {
-  readonly inflatesAtPluginLoad: number;
-  readonly firstInflate: Inflation | undefined;
+  readonly readsAtCreate: number;
+  readonly readsAfterLoads: number;
   readonly concurrentFirstLoads: {
     readonly workers: number;
-    readonly inflates: number;
+    readonly reads: number;
+  };
+}
+
+function countedData(): PdfjsDataSource & { readonly reads: number } {
+  let reads = 0;
+  return {
+    get reads() {
+      return reads;
+    },
+    read: () => {
+      reads++;
+      return TEST_PDFJS_DATA.read();
+    },
   };
 }
 
@@ -123,6 +134,7 @@ async function outcome(load: Promise<unknown>): Promise<string> {
 async function failures(records: string[]): Promise<Record<string, string>> {
   using engine = createPdfEngine({
     idPrefix: "f",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
     log: ({ level, message }) => {
       records.push(`${level} ${message}`);
@@ -221,6 +233,7 @@ async function idleWorker(): Promise<IdleWorker> {
   using workers = countWorkers();
   using engine = createPdfEngine({
     idPrefix: "i",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
   });
   const name = "sandve-2013/sandve-2013.pdf";
@@ -253,23 +266,25 @@ async function idleWorker(): Promise<IdleWorker> {
 }
 
 async function concurrentFirstLoads() {
+  const data = countedData();
   using engine = createPdfEngine({
     idPrefix: "w",
+    data,
     platform: TEST_PLATFORM,
   });
   using workers = countWorkers();
-  const before = inflations.started;
   const loaded = await Promise.all([
     engine.load(source("sandve-2013/sandve-2013.pdf")),
     engine.load(source("sandve-2013/sandve-2013.pdf")),
   ]);
   for (const document of loaded) await document[Symbol.asyncDispose]();
-  return { workers: workers.count, inflates: inflations.started - before };
+  return { workers: workers.count, reads: data.reads };
 }
 
 async function disposedDuringRead(): Promise<string> {
   using engine = createPdfEngine({
     idPrefix: "r",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
   });
   const reading = Promise.withResolvers<void>();
@@ -291,6 +306,7 @@ async function disposedDuringRead(): Promise<string> {
 async function disposedDuringLoad(): Promise<string> {
   using engine = createPdfEngine({
     idPrefix: "l",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
   });
   using _posts = watchPosts((action) => {
@@ -302,6 +318,7 @@ async function disposedDuringLoad(): Promise<string> {
 async function abortedDuringLoad() {
   using engine = createPdfEngine({
     idPrefix: "c",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
   });
   const aborted = new AbortController();
@@ -325,6 +342,7 @@ async function abortedDuringLoad() {
 async function currentAfterDispose(): Promise<boolean> {
   using engine = createPdfEngine({
     idPrefix: "d",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
   });
   const loaded = await engine.load(source("sandve-2013/sandve-2013.pdf"));
@@ -333,16 +351,18 @@ async function currentAfterDispose(): Promise<boolean> {
 }
 
 export async function run(): Promise<EngineReport> {
-  using _spy = inflateSpy;
+  const data = countedData();
   using a = createPdfEngine({
     idPrefix: "a",
+    data,
     platform: TEST_PLATFORM,
   });
   using b = createPdfEngine({
     idPrefix: "b",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
   });
-  const inflatesAtPluginLoad = inflations.started;
+  const readsAtCreate = data.reads;
   const before = families();
   await using _first = await render(a, "sandve-2013/sandve-2013.pdf");
   const afterA = families();
@@ -368,8 +388,8 @@ export async function run(): Promise<EngineReport> {
       currentAfterDispose: await currentAfterDispose(),
     },
     assets: {
-      inflatesAtPluginLoad,
-      firstInflate: inflations.finished[0],
+      readsAtCreate,
+      readsAfterLoads: data.reads,
       concurrentFirstLoads: await concurrentFirstLoads(),
     },
     idleWorker: await idleWorker(),

@@ -5,6 +5,7 @@ import {
   mountReader,
 } from "@zotlit/pdf-reader";
 import "@zotlit/pdf-reader/styles.css";
+import { TEST_PDFJS_DATA } from "@zotlit/pdf-reader/test/pdfjs-data";
 
 export interface RecordedEvent {
   readonly type: string;
@@ -129,6 +130,7 @@ async function openReader(pdf: string): Promise<PageContext> {
   const reader = mountReader(document.getElementById("reader")!, {
     engine: createPdfEngine({
       idPrefix: "ios",
+      data: TEST_PDFJS_DATA,
       platform: {
         isIosApp: true,
         isAndroidApp: false,

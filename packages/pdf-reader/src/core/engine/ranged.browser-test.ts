@@ -15,6 +15,7 @@ import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
 import { TEST_PLATFORM } from "#test/data.ts";
 import { testHost } from "#test/host.ts";
 import { bookPdf } from "#test/pdf.ts";
+import { TEST_PDFJS_DATA } from "#test/pdfjs-data.ts";
 import { mountFixture, observeFor, within } from "#test/reader.ts";
 
 const isPdfLoadError = Schema.is(PdfLoadError);
@@ -141,6 +142,7 @@ async function outcome(load: Promise<HeadlessDocument>): Promise<string> {
 async function disposedDuringRead(bytes: Uint8Array) {
   const engine = createPdfEngine({
     idPrefix: "x",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
   });
   const errors: string[] = [];
@@ -191,6 +193,7 @@ async function unreadable(
 ): Promise<RangedReport["unreadable"]> {
   using engine = createPdfEngine({
     idPrefix: "u",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
     log: (record) => {
       if (record.message === "A read of a range failed")
@@ -215,6 +218,7 @@ async function unreadable(
 async function watched() {
   using engine = createPdfEngine({
     idPrefix: "w",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
   });
   let bytes = bookPdf(3, 0);
@@ -282,6 +286,7 @@ async function lateRead(
   let warnings = 0;
   using engine = createPdfEngine({
     idPrefix: "l",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
     log: ({ level }) => {
       if (level === "warn") warnings++;
@@ -347,6 +352,7 @@ function outcomeOf(state: ReaderState): string {
 async function earlyRead(bytes: Uint8Array): Promise<EarlyRead> {
   using engine = createPdfEngine({
     idPrefix: "e",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
   });
   let failing = false;
@@ -359,6 +365,7 @@ async function earlyRead(bytes: Uint8Array): Promise<EarlyRead> {
     return bytes.slice(offset, offset + length);
   });
   const shown: PdfEngine = {
+    watchData: (onChange) => engine.watchData(onChange),
     load: async (source, options) => {
       const document = await engine.load(source, options);
       failing = true;
@@ -388,6 +395,7 @@ async function earlyRead(bytes: Uint8Array): Promise<EarlyRead> {
 async function wholeBytes() {
   using engine = createPdfEngine({
     idPrefix: "b",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
   });
   const bytes = bookPdf(3, 2 * 1024 * 1024);
@@ -403,6 +411,7 @@ export async function run(): Promise<RangedReport> {
   const bytes = bookPdf(PAGES, PADDING);
   using engine = createPdfEngine({
     idPrefix: "r",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
   });
   const stub = rangedStub(bytes);

@@ -22,6 +22,7 @@
     "@zotlit/plugin-shell": "workspace:*",
     "@zotlit/reader-api": "workspace:*",
     "@zotlit/reader-messages": "workspace:*",
+    "@zotlit/resource-pack": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

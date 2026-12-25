@@ -3,6 +3,7 @@ import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 
 import { createPdfEngine } from "@zotlit/pdf-reader";
 import type { PdfEngine } from "@zotlit/pdf-reader";
+import { TEST_PDFJS_DATA } from "@zotlit/pdf-reader/test/pdfjs-data";
 import type { FixtureExcerptCase } from "@zotlit/scripts/fixture/spec";
 
 import type { ExcerptRequest } from "./contract.ts";
@@ -223,6 +224,7 @@ export async function run(): Promise<CropReport> {
   countWorkers();
   using engine = createPdfEngine({
     idPrefix: "zotlit",
+    data: TEST_PDFJS_DATA,
     platform: {
       isIosApp: false,
       isAndroidApp: false,

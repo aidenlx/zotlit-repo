@@ -2,6 +2,7 @@ import "@zotlit/pdfjs/worker";
 import type { HeadlessDocument, PdfEngine } from "@zotlit/pdf-reader";
 import { createPdfEngine } from "@zotlit/pdf-reader";
 import type { TextItem } from "@zotlit/pdf-reader/pdfjs";
+import { TEST_PDFJS_DATA } from "@zotlit/pdf-reader/test/pdfjs-data";
 import { PdfTextStructure } from "@zotlit/pdf-structure";
 import { getDocument } from "@zotlit/pdfjs/lib";
 
@@ -183,6 +184,7 @@ async function fontNames(
 export async function run(): Promise<TextStructureReport> {
   using engine = createPdfEngine({
     idPrefix: "zotlit",
+    data: TEST_PDFJS_DATA,
     platform: {
       isIosApp: false,
       isAndroidApp: false,

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
+import { binaryAssets } from "@zotlit/pdf-reader/test/vite";
 import { EXCERPT_RENDERING_CASES } from "@zotlit/scripts/fixture/spec";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
@@ -32,6 +33,7 @@ it.skipIf(!testElectron)(
       name: "excerptCropTrial",
       marker: "EXCERPT_CROP_RESULT",
       plugins: [
+        binaryAssets,
         {
           name: "excerpt-crop-trial-data",
           config: () => ({ define: { __EXCERPT_CROP_TRIAL__: data } }),
