@@ -68,6 +68,7 @@ import type {
   QueryViewDeps,
   QueryViewHost,
 } from "@zotlit/query-views/obsidian/query-view/view.tsx";
+import type { PaperMenuItem } from "@zotlit/query-views/obsidian/search-view/paper-menu.ts";
 import { onSearchData } from "@zotlit/query-views/obsidian/search-view/search-data.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -85,7 +86,6 @@ import type { ReadingCardDisclosures } from "./document.ts";
 import { READING_STATE_FACETS } from "./document.ts";
 import type { ItemActions } from "./item-actions.ts";
 import { FACET_LABELS } from "./library-tree.tsx";
-import type { MenuItem } from "./row-menu.ts";
 import type { TreeModel } from "./tree-model.ts";
 
 import { FILTER_CHIP_LINE_CLASS, TAG_CHIP_CLASS } from "#core/library/chip.ts";
@@ -117,7 +117,7 @@ export interface ReadingCardDeps extends QueryViewDeps {
 }
 
 export interface ReadingCardHost {
-  menu: (item: MenuItem, button: HTMLElement) => void;
+  menu: (item: PaperMenuItem, button: HTMLElement) => void;
   openInSidebar: AnnotationViewLink["Service"]["showItem"];
   close: () => void;
   keepDisclosure: (name: keyof ReadingCardDisclosures, open: boolean) => void;
