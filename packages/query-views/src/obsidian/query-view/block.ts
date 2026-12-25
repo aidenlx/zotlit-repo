@@ -29,7 +29,6 @@ import {
 import {
   codeStartsLine,
   indentAs,
-  partialEmbedOf,
   replaceInNote,
   replaceInPane,
   saveNote,
@@ -108,8 +107,8 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   #writable = true;
   /** What `#canSave` last took from the pane, because the block can save after it leaves. */
   #snapshot: BlockSnapshot | "unsure" | null = null;
-  /** Null outside of an embed that shows only a part of its note. */
-  #indexed: IndexedNote | null = null;
+  /** The newest first, and the one before it: Obsidian draws an embed again some milliseconds after it indexes the note, and a click can come between the two. */
+  #indexed: readonly IndexedNote[] = [];
   #leaving = false;
 
   constructor(
@@ -149,7 +148,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     }
     const sourcePath = this.#ctx.sourcePath;
     this.#note = this.#deps.app.vault.getFileByPath(sourcePath);
-    if (this.#note && partialEmbedOf(this.#ctx)) this.#followIndex(this.#note);
+    if (this.#note) this.#followIndex(this.#note);
     const section = this.#ctx.getSectionInfo(this.containerEl);
     if (section) this.#writable = codeStartsLine(section, this.#source);
     const text = new QueryFileText({
@@ -174,18 +173,18 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     this.#host = host;
   }
 
-  /** The embed draws its part from these texts too. */
+  /** An embed of a part of the note draws it from these texts too. */
   #followIndex(note: TFile): void {
     const { metadataCache, vault } = this.#deps.app;
     this.registerEvent(
       metadataCache.on("changed", (changed, text, cache) => {
         if (changed !== note) return;
-        this.#indexed = { text, cache };
+        this.#indexed = [{ text, cache }, ...this.#indexed.slice(0, 1)];
       }),
     );
     void vault.cachedRead(note).then((text) => {
-      const cache = metadataCache.getFileCache(note);
-      this.#indexed ??= { text, cache };
+      if (this.#indexed.length > 0) return;
+      this.#indexed = [{ text, cache: metadataCache.getFileCache(note) }];
     });
   }
 
