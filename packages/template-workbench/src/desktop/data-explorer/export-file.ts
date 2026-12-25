@@ -33,14 +33,24 @@ export function exportTarget(
     : { indexedKey: item.id, root: "note" };
 }
 
-export function exportTargetLabel(
+export function exportedData(
   shownRoot: TemplateRoot,
   target: TemplateDataExportTarget | null,
-): string {
+): "paper-of-annotation" | "shown-root" {
   return shownRoot === "annotation" && target?.root === "note"
-    ? m.template_data_explorer_export_selected_paper()
-    : m.template_data_explorer_menu_export_json();
+    ? "paper-of-annotation"
+    : "shown-root";
 }
+
+const EXPORT_LABEL = {
+  "paper-of-annotation": m.template_data_explorer_export_selected_paper,
+  "shown-root": m.template_data_explorer_menu_export_json,
+};
+
+export const exportTargetLabel = (
+  shownRoot: TemplateRoot,
+  target: TemplateDataExportTarget | null,
+): string => EXPORT_LABEL[exportedData(shownRoot, target)]();
 
 export function saveTemplateDataExport(
   result: TemplateDataLoadResult,

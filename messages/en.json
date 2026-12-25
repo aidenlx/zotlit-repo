@@ -2705,6 +2705,7 @@
   "workbench_preview_problem": "Preview needs attention",
   "workbench_preview_stale": "Showing the last preview. Resolve the problem below to update it.",
   "workbench_preview_retained": "Showing the last successful preview.",
+  "workbench_preview_failed": "Could not make a preview.",
   "workbench_preview_unavailable": "Could not make a preview. See Problems for the cause.",
   "workbench_problems_heading": "Problems",
   "workbench_problem_show": "Show problem",

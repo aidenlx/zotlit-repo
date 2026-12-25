@@ -108,12 +108,12 @@ const PROBLEM_WHERE: Partial<Record<WorkbenchSliceId, () => string>> = {
   note: m.workbench_problems_where_note,
   filename: m.workbench_problems_where_filename,
   details: m.workbench_problems_where_details,
-  annotation: m.workbench_annotation_label,
+  annotation: m.workbench_annotation_edit_format,
 };
 
 export function problemWhere(problem: WorkbenchProblem): string {
   if (problem.code === "missing-annotation-section") {
-    return m.workbench_annotation_label();
+    return m.workbench_annotation_edit_format();
   }
   if (entryPosition(problem.slice) !== null) {
     return m.workbench_problems_where_entry();
