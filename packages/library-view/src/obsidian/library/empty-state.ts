@@ -30,13 +30,6 @@ const openSettings = (): EmptyStateAction => ({
 
 function onlineEmptyState(status: OnlineLibraryStatus): EmptyState {
   const body = statusText(status, formatSyncTime);
-  if (status.kind === "no-key" && status.hidden)
-    return {
-      title: m.library_view_online_hidden(),
-      body,
-      action: openSettings(),
-      more: [],
-    };
   if (accountStepOf(status) === "sign-in")
     return {
       title: m.library_view_online_sign_in(),
