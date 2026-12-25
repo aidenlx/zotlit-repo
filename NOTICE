@@ -164,15 +164,17 @@ Reader contains this build.
   The fork modifies PDF.js. The file provenance.json of the package records
   the fork commit and tag, each patch, and every modified file.
 
-  The build bundles two image decoders compiled to WebAssembly, each under
-  its own licence, in the folder dist/wasm of the package:
+  ZotLit Reader bundles these files of the build, each under its own
+  licence, in the licence files beside them in the package:
 
-    JBIG2 decoder (PDFium)   LICENSE_JBIG2, LICENSE_PDFJS_JBIG2
-    OpenJPEG                 LICENSE_OPENJPEG, LICENSE_PDFJS_OPENJPEG
+    JBIG2 decoder (PDFium)   dist/wasm/LICENSE_JBIG2, LICENSE_PDFJS_JBIG2
+    OpenJPEG                 dist/wasm/LICENSE_OPENJPEG, LICENSE_PDFJS_OPENJPEG
+    Foxit standard fonts     dist/standard_fonts/LICENSE_FOXIT
+    Liberation fonts         dist/standard_fonts/LICENSE_LIBERATION
+    Adobe CMaps              dist/cmaps/LICENSE
 
-  Other files in the build carry their own licences, in the licence files
-  beside them: the QCMS colour library (dist/wasm), the Foxit and Liberation
-  standard fonts (dist/standard_fonts) and the CMaps (dist/cmaps).
+  The QCMS colour library of the build (dist/wasm) carries its own licence
+  in LICENSE_QCMS and LICENSE_PDFJS_QCMS beside it.
 
 =========================================================================
 
