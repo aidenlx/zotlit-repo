@@ -55,6 +55,7 @@ const skip =
     : "";
 
 const TITLE_FIELD = 10;
+const ABSTRACT_FIELD = 20;
 const ADDED = "'2001-01-01 00:00:00'";
 const PDF_OF_PAPER_1 = 101;
 const ZWSP = "\u{200b}";
@@ -881,6 +882,40 @@ const QUILLON_EDIT = `begin;
     clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID in (8, 201);
   commit`;
 
+const zoteroSync = (itemIDs: readonly number[], change: string) => `begin;
+  ${change};
+  update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
+  update items set clientDateModified = '2002-01-01 00:00:00', synced = 0,
+    clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID in (${itemIDs.join(", ")});
+  commit`;
+
+const BASIL_SYNCS = [
+  zoteroSync(
+    [3000, 3001],
+    "update itemAnnotations set comment = 'basil again' where itemID in (3000, 3001)",
+  ),
+  zoteroSync(
+    [3002],
+    "update itemAnnotations set color = '#ff6666' where itemID = 3002",
+  ),
+  zoteroSync(
+    [2],
+    `insert into itemDataValues (valueID, value) values (9300, 'basil in an abstract');
+    update itemData set valueID = 9300 where itemID = 2 and fieldID = ${ABSTRACT_FIELD}`,
+  ),
+  zoteroSync(
+    [245],
+    "update itemNotes set note = '<p>basil in a note</p>' where itemID = 245",
+  ),
+  zoteroSync([], "delete from items where itemID in (3398, 3399)"),
+  zoteroSync(
+    [3400],
+    `insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values (3400, 4, ${ADDED}, ${ADDED}, 1, 'BAS03400');
+    insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position)
+      select 3400, parentItemID, type, text, 'basil 3400', color, sortIndex, position from itemAnnotations where itemID = 3003`,
+  ),
+];
+
 const itemTypeIDOf = (name: string) =>
   `(select itemTypeID from itemTypesCombined where typeName = '${name}')`;
 const itemIDOf = (key: string) =>
@@ -1059,6 +1094,47 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             hits: QUILLON.toSorted(),
             last: { items: false, units: false },
           });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "gives the passages of a new index after Zotero edits, deletes and adds annotations, an abstract and a note",
+      () =>
+        Effect.gen(function* () {
+          const synced = localConfig("loaded", BASIL_SEED);
+          const answer = (search: ItemSearch["Service"]) =>
+            Effect.gen(function* () {
+              yield* search.find(request("basil"));
+              yield* statusIs(search, isReady);
+              return yield* search.find(request("basil"));
+            });
+          const { search, connection } = yield* openLocal(synced, {
+            unitWindow: 50,
+          });
+          yield* answer(search);
+          for (const sync of BASIL_SYNCS) {
+            {
+              using db = new DatabaseSync(synced.databasePath);
+              db.exec(sync);
+            }
+            yield* connection.refresh;
+            yield* answer(search);
+          }
+          const fresh = yield* openLocal(
+            {
+              ...synced,
+              searchIndex: {
+                ...synced.searchIndex!,
+                path: `${synced.searchIndex!.path}.new`,
+              },
+            },
+            { unitWindow: 50 },
+          );
+          const expected = yield* answer(fresh.search);
+          expect(expected.hits).toHaveLength(50);
+          expect(expected.hits.map(({ key }) => key)).toContain("BAS03400");
+          expect((yield* answer(search)).hits).toEqual(expected.hits);
         }).pipe(Effect.scoped),
       60_000,
     );
