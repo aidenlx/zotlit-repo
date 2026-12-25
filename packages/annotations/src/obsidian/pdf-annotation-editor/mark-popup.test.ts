@@ -10,9 +10,9 @@ import type {
 } from "./mark-popup.tsx";
 import {
   markPopupRow,
+  placeByMark,
   popupHolds,
   scrollToText,
-  widerSide,
 } from "./mark-popup.tsx";
 
 import { annotation } from "#__fixtures__/pdf-annotation-editor.ts";
@@ -113,7 +113,7 @@ describe("popupHolds", () => {
   });
 });
 
-describe("widerSide", () => {
+describe("placeByMark", () => {
   const free = { top: 76, bottom: 538 };
 
   it.each([
@@ -122,11 +122,23 @@ describe("widerSide", () => {
     ["high", 221, "below"],
     ["under the title bar", 40, "below"],
   ])("keeps the popup of a %s mark in the free room", (_what, y, side) => {
-    const place = widerSide(y, free);
+    const place = placeByMark(y, 300, free);
     const top = side === "above" ? place.edge - place.room : place.edge;
     expect(place.side).toBe(side);
     expect(top).toBeGreaterThanOrEqual(free.top);
     expect(top + place.room).toBeLessThanOrEqual(free.bottom);
+  });
+
+  describe("on a phone on its side, with little room on each side of the mark", () => {
+    const low = { top: 80, bottom: 254 };
+
+    it("gives a popup that would be cut the whole free area", () => {
+      expect(placeByMark(168, 339, low).room).toBe(low.bottom - low.top);
+    });
+
+    it("keeps a popup that fits clear of its mark", () => {
+      expect(placeByMark(168, 45, low).edge).toBeLessThan(168);
+    });
   });
 });
 

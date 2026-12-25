@@ -412,7 +412,7 @@ interface PopupPlace {
   readonly room: number;
 }
 
-export function widerSide(markBottom: number, free: Span): PopupPlace {
+function widerSide(markBottom: number, free: Span): PopupPlace {
   const above = Math.min(markBottom - MARK_GAP, free.bottom);
   const below = Math.max(markBottom + MARK_GAP, free.top);
   const roomAbove = above - free.top;
@@ -420,6 +420,21 @@ export function widerSide(markBottom: number, free: Span): PopupPlace {
   return roomAbove > roomBelow
     ? { side: "above", edge: above, room: roomAbove }
     : { side: "below", edge: below, room: roomBelow };
+}
+
+function wholeArea({ top, bottom }: Span): PopupPlace {
+  return { side: "above", edge: bottom, room: bottom - top };
+}
+
+export function placeByMark(
+  markBottom: number,
+  height: number,
+  free: Span,
+): PopupPlace {
+  const place = widerSide(markBottom, free);
+  return place.room < Math.min(height, MIN_POPUP_HEIGHT)
+    ? wholeArea(free)
+    : place;
 }
 
 export function topAroundText(
@@ -575,8 +590,7 @@ export class MarkPopup extends HoverPopover {
         "max-height": `${room}px`,
       });
     if (this.#dockedAtBottom) {
-      const { top, bottom } = free;
-      place({ side: "above", edge: bottom, room: bottom - top });
+      place(wholeArea(free));
       return;
     }
     if (selection) {
@@ -587,7 +601,8 @@ export class MarkPopup extends HoverPopover {
     }
     const { top, bottom } = hoverEl.getBoundingClientRect();
     if (top >= free.top && bottom <= free.bottom) return;
-    place(widerSide(y, free));
+    hoverEl.setCssProps({ "max-height": "" });
+    place(placeByMark(y, hoverEl.offsetHeight, free));
   }
 
   #inset(side: "top" | "right" | "bottom" | "header"): number {
