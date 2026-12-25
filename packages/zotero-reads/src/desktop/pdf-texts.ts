@@ -61,6 +61,8 @@ import type {
   OnePaper,
   PaperCopies,
   PageMarks,
+  PageRow,
+  PageScope,
   PdfCounter,
   PdfCounts,
   PdfFileState,
@@ -75,6 +77,7 @@ import {
   deletePdfTexts,
   heldUntilWrite,
   holdsTexts,
+  insidePages,
   markSourceUsed,
   syncAttachments,
   settleTexts,
@@ -99,22 +102,29 @@ import {
 } from "@zotlit/db/pdf-text";
 import type { UnitQuery } from "@zotlit/db/search";
 import {
+  insideMatch,
   unitMatch,
   unitQuery,
   unitTermText,
   unitTokens,
 } from "@zotlit/db/search";
-import { TEXT_START } from "@zotlit/db/search/limits";
+import { TEXT_START, textLengths, UNIT_WINDOW } from "@zotlit/db/search/limits";
 import type {
   CitationsRequest,
   FoundCitations,
   MarksRequest,
+  SearchHit,
   SearchIndexState,
   SearchRequest,
   UnitMarks,
   UnreadPaper,
 } from "@zotlit/item-query";
-import { foundNothing, NO_PDF_TEXT, noCitations } from "@zotlit/item-query";
+import {
+  foundNothing,
+  matchesOfHit,
+  NO_PDF_TEXT,
+  noCitations,
+} from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { failureFacts } from "@zotlit/shared/log-text";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
@@ -145,6 +155,27 @@ const deflate = (part: string): Uint8Array =>
   deflateRawSync(part, { level: 9 });
 const inflate = (data: Uint8Array): string =>
   inflateRawSync(data).toString("utf8");
+
+interface PaperPage extends PageRow {
+  readonly parentItemID: number;
+}
+
+function pageHits(pages: readonly PaperPage[]): SearchHit[] {
+  const ofFile = Map.groupBy(pages, ({ itemID }) => itemID);
+  return pages.map(({ matchingPageCount, ...page }) => {
+    const listed = ofFile.get(page.itemID)!;
+    const unlisted =
+      page.pageIndex === listed[0]!.pageIndex
+        ? matchingPageCount - listed.length
+        : 0;
+    return {
+      kind: "page",
+      ...page,
+      attachmentID: page.itemID,
+      ...(unlisted > 0 && { unlisted }),
+    };
+  });
+}
 
 interface Store {
   readonly sqlite: DatabaseSync;
@@ -457,12 +488,12 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         const tokens = yield* onStore(held, (db) =>
           unitTokens(db, terms.flat().map(unitTermText)),
         );
-        return unitQuery(terms, tokens, { start: TEXT_START });
+        return unitQuery(terms, tokens, { lengths: textLengths() });
       });
 
       const find = Effect.fnUntraced(function* (request: SearchRequest) {
         const held = yield* madeStore;
-        const { kinds, within, libraryIDs, hit, otherMatchesShown } = request;
+        const { kinds, within, libraryIDs, hit } = request;
         if (held === null)
           return foundNothing(kinds, { _tag: "Unavailable", reason: "index" });
         const query = yield* queryOf(held, request.terms);
@@ -480,48 +511,58 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             ? held.counts.listed(sourceID, reading)
             : held.counts.stored(sourceID),
         );
-        const rows = yield* onStore(held, (db) =>
+        const scope: PageScope = {
+          attachmentIDs: files,
+          pagesOfFile: request.otherMatchesShown,
+        };
+        const rowsOf = Effect.fnUntraced(function* (
+          search: (db: ZoteroDatabase) => readonly PageRow[],
+        ) {
+          const rows = yield* onStore(held, search);
+          const attachments = [
+            ...new Map(rows.map((row) => [row.itemID, row])).values(),
+          ];
+          const papers = yield* read(client, (c) =>
+            getPapersOfHits(c, { attachments, libraryIDs, hit }),
+          );
+          return rows.flatMap((row): PaperPage[] => {
+            const parentItemID = papers.get(row.itemID);
+            return parentItemID === undefined ? [] : [{ ...row, parentItemID }];
+          });
+        });
+        const strict = pageHits(
           query === null
             ? []
-            : matchingPages(db, sourceID, {
-                match: unitMatch(query),
-                attachmentIDs: files,
-                pagesOfFile: otherMatchesShown,
-              }),
+            : yield* rowsOf((db) =>
+                matchingPages(db, sourceID, {
+                  ...scope,
+                  match: unitMatch(query),
+                }),
+              ),
         );
-        const listed = Map.groupBy(rows, ({ itemID }) => itemID);
-        const attachments = Array.from(listed.values(), ([best]) => best!);
-        const papers = yield* read(client, (c) =>
-          getPapersOfHits(c, { attachments, libraryIDs, hit }),
-        );
+        const room =
+          UNIT_WINDOW - strict.reduce((sum, hit) => sum + matchesOfHit(hit), 0);
+        const match = query && insideMatch(query);
+        const inside =
+          match === null || room <= 0
+            ? []
+            : yield* rowsOf((db) =>
+                insidePages(db, sourceID, { ...scope, match }),
+              );
+        const noRoom = match !== null && (room <= 0 || inside.length > room);
         return {
-          hits: rows.flatMap((row) => {
-            const { itemID, libraryID, key, pageIndex, matchingPageCount } =
-              row;
-            const parentItemID = papers.get(itemID);
-            const ofFile = listed.get(itemID)!;
-            const unlisted =
-              row === ofFile[0] ? matchingPageCount - ofFile.length : 0;
-            return parentItemID === undefined
-              ? []
-              : [
-                  {
-                    kind: "page" as const,
-                    key,
-                    libraryID,
-                    itemID,
-                    attachmentID: itemID,
-                    parentItemID,
-                    pageIndex,
-                    ...(unlisted > 0 && { unlisted }),
-                  },
-                ];
-          }),
+          hits: [
+            ...strict,
+            ...pageHits(inside.slice(0, Math.max(room, 0))).map((page) => ({
+              ...page,
+              inside: true as const,
+            })),
+          ],
           indexes: [
             {
               index: "pages" as const,
               state: pagesState(counts, reading === "listing"),
-              cut: query?.cut ?? false,
+              cut: (query?.cut ?? false) || noRoom,
               ...(query?.longPhrase && { longPhrase: true as const }),
               ...(query?.droppedTerms && { droppedTerms: true as const }),
               ...(query?.hasShortWord && { wordStartLetters: TEXT_START }),

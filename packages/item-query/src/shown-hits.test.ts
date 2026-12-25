@@ -23,6 +23,8 @@ const [page, nextPage] = [
   { ...hit("page", 9), pageIndex: 6 },
   { ...hit("page", 9), pageIndex: 2 },
 ];
+const insidePage: SearchHit = { ...page, inside: true };
+const insideAnnotation: SearchHit = { ...c, inside: true };
 
 it.for<{
   what: string;
@@ -46,6 +48,16 @@ it.for<{
     hits: [a, b, c, abstract, page, nextPage],
     limit: 23,
     shown: [a, b, page, c, abstract, nextPage],
+  },
+  {
+    what: "a page with only letters inside a word after the annotations with the word",
+    hits: [a, b, c, insidePage],
+    shown: [a, b, c],
+  },
+  {
+    what: "a page with only letters inside a word in the third place after many annotations of the same way",
+    hits: [a, b, insideAnnotation, d, insidePage],
+    shown: [a, b, insidePage],
   },
   {
     what: "each hit in its order when a page is one of the first",

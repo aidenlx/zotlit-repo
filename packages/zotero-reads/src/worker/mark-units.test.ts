@@ -150,6 +150,38 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
+      "marks only the typed letters inside a longer word, also beside another word of the search, and none of them in quotes",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const inDraw = (search: string) =>
+            rangesIn(index.db, search, [["annotation", draw]]);
+          expect({
+            one: yield* inDraw("rawi"),
+            two: yield* inDraw("rawi lines"),
+            quoted: yield* inDraw('"rawi"'),
+            short: yield* inDraw("raw"),
+            paper: yield* rangesIn(index.db, "eor", [
+              ["item", PROSPECT_THEORY],
+            ]),
+          }).toEqual({
+            one: [{ comment: [[23, 27]] }],
+            two: [
+              {
+                comment: [
+                  [15, 20],
+                  [23, 27],
+                ],
+              },
+            ],
+            quoted: [{}],
+            short: [{}],
+            paper: [{ title: [[11, 14]] }],
+          });
+        }),
+    );
+
+    it.effect(
       "marks a joined term in the text of its parts, such as selfattention in self-attention",
       () =>
         Effect.gen(function* () {
