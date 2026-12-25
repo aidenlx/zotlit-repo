@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { runInThisContext } from "node:vm";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { buildPlugin } from "./build.mjs";
+import { buildPlugin } from "./templates/scripts/build.mjs";
 
 const scratch = await mkdtemp(join(tmpdir(), "zt-shell-build-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
