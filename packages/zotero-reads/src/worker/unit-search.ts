@@ -386,7 +386,11 @@ export const findUnits = <E>(
         attachmentID: null,
         parentItemID: itemID,
       });
-      const match = asked ? insideMatch(query) : null;
+      const inside = asked ? insideMatch(query) : null;
+      const match =
+        inside && cursor === undefined && !found.more
+          ? { ...inside, strict: found.ranks.map(({ itemID }) => itemID) }
+          : inside;
       return {
         ranked: rows.map((row) => ({
           hit: hitOf(row),
@@ -521,7 +525,11 @@ export const findUnits = <E>(
               modified,
             })),
           );
-      const inside = asked && insideMatch(asked);
+      const match = asked && insideMatch(asked);
+      const inside =
+        match && first && !ranked.more
+          ? { ...match, strict: found.map(({ unitID }) => unitID) }
+          : match;
       return {
         ranked: rows,
         coverage: {

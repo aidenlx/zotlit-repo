@@ -244,15 +244,13 @@ export function insideItems(
     readonly limit: number;
   },
 ): Omit<ItemWindowRow, "score">[] {
-  const { rows, holds } = insideRows(PAPER_TEXTS, match);
   return db.all(
     sql`select d.itemID, d.libraryID, d.key, d.modified
-      from ${rows} cross join itemIndexItems as d on d.itemID = e.id
-      where ${holds}
-        and d.libraryID in (select value from json_each(${JSON.stringify(libraryIDs)}))
+      from ${insideRows(PAPER_TEXTS, match)} as e cross join itemIndexItems as d on d.itemID = e.id
+      where d.libraryID in (select value from json_each(${JSON.stringify(libraryIDs)}))
         and ${within === undefined ? sql`1` : sql`d.itemID in (select value from json_each(${JSON.stringify(within)}))`}
         and ${hitHolds(hit, { unit: sql`d.itemID`, attachment: null, paper: sql`d.itemID`, color: null })}
-      order by e.id desc limit ${limit}`,
+      limit ${limit}`,
   );
 }
 

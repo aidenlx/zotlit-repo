@@ -8,31 +8,27 @@ const matching = (table: string, match: string): Sql =>
   sql`select rowid as id from ${sql.identifier(table)} where ${sql.identifier(table)} match ${match}`;
 
 /**
- * The row IDs of the inside hits (`InsideMatch`).
+ * The row IDs of the inside hits (`InsideMatch`), the largest first, for a `from` clause.
  *
- * `rows` goes in a `from` clause with the name `e`, and `holds` in its `where` clause. With `order by e.id desc`, a `limit` stops the read of the ends table early, but not when `ends` is null: SQLite then reads and sorts all rows.
+ * FTS5 gives each list in the order of the row IDs, so SQLite compares the lists while it reads them: it keeps no list in memory, and a `limit` of the caller stops the read. This needs the order in this query, and the `limit -1` keeps SQLite from dropping it. An `order by` of the caller reads all rows first.
  */
 export function insideRows(
   index: TextIndex & { readonly ends: string },
   { ends, words, either, excluded, strict }: InsideMatch,
-): { readonly rows: Sql; readonly holds: Sql } {
-  const inWords = (match: string) => sql`(${matching(index.words, match)})`;
-  const oneOf = (group: InsideMatch["either"][number]) =>
-    sql`${matching(index.ends, group.ends)} union ${matching(index.words, group.words)}`;
-  const [first, ...others] = either;
-  const [rows, rest] =
-    ends === null
-      ? [oneOf(first!), others]
-      : [matching(index.ends, ends), either];
-  // The + keeps each list out of the full-text query: as its constraint, SQLite runs that query one time for each row of the list.
-  const tests = [
-    ...(words === null ? [] : [sql`+e.id in ${inWords(words)}`]),
-    ...rest.map((group) => sql`+e.id in (${oneOf(group)})`),
-    ...(excluded === null ? [] : [sql`+e.id not in ${inWords(excluded)}`]),
-    sql`+e.id not in ${inWords(strict)}`,
+): Sql {
+  const lists = [
+    ...(ends === null ? [] : [matching(index.ends, ends)]),
+    ...(words === null ? [] : [matching(index.words, words)]),
+    ...either.map(
+      (group) =>
+        sql`select id from (${matching(index.ends, group.ends)} union ${matching(index.words, group.words)})`,
+    ),
   ];
-  return {
-    rows: sql`(${rows}) as e`,
-    holds: sql.join(tests, " and "),
-  };
+  const without = [
+    typeof strict === "string"
+      ? matching(index.words, strict)
+      : sql`select value from json_each(${JSON.stringify(strict)})`,
+    ...(excluded === null ? [] : [matching(index.words, excluded)]),
+  ];
+  return sql`(${sql.join([sql.join(lists, " intersect "), ...without], " except ")} order by id desc limit -1)`;
 }

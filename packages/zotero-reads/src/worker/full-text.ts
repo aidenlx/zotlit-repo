@@ -291,12 +291,11 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
       const room = within.limit - rows.length;
       const more =
         inside !== null && room > 0 && hasInsideItems(db)
-          ? insideItems(db, inside, {
-              within: undefined,
-              libraryIDs,
-              hit: null,
-              limit: room,
-            })
+          ? insideItems(
+              db,
+              { ...inside, strict: rows.map(({ itemID }) => itemID) },
+              { within: undefined, libraryIDs, hit: null, limit: room },
+            )
           : [];
       return highlighted(
         db,

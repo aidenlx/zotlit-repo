@@ -60,15 +60,13 @@ export function insidePages(
     pagesOfFile,
   }: PageScope & { readonly match: InsideMatch },
 ): PageRow[] {
-  const { rows, holds } = insideRows(PAGE_TEXTS, match);
   const itemIDs = attachmentIDs && JSON.stringify(attachmentIDs);
   return db
     .all<PdfAttachment & { matchingPageCount: number; pages: string }>(
       sql`select f.itemID, f.libraryID, f.key, t.matchingPageCount, t.pages
         from (
           select u.textID, count(*) as matchingPageCount, json_group_array(u.pageIndex order by u.pageIndex) as pages
-          from ${rows} cross join pageUnit as u on u.pageID = e.id
-          where ${holds}
+          from ${insideRows(PAGE_TEXTS, match)} as e cross join pageUnit as u on u.pageID = e.id
           group by u.textID) as t
         cross join pdfFile as f on f.textID = t.textID and f.sourceID = ${sourceID}
         where ${itemIDs} is null or f.itemID in (select value from json_each(${itemIDs}))

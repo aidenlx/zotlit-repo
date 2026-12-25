@@ -233,8 +233,8 @@ export interface InsideMatch {
     readonly ends: string;
     readonly words: string;
   }[];
-  /** For the word index: the match of the first pass. */
-  readonly strict: string;
+  /** For the word index: the match of the first pass. Or its row IDs, when that pass read them all: the match is not read again. */
+  readonly strict: string | readonly number[];
   /** For the word index: the excluded terms. */
   readonly excluded: string | null;
 }
@@ -420,17 +420,15 @@ export function insideUnits(
     readonly limit: number;
   },
 ): VisibleUnit[] {
-  const { rows, holds } = insideRows(UNIT_TEXTS, match);
   return db.all<VisibleUnit>(
     sql`with s as not materialized (
         select e.id as unitID, u.kind, u.key, u.itemID, u.libraryID
-        from ${rows} cross join unitIndexUnits as u on u.unitID = e.id
-        where ${holds}
-          and u.kind in (select value from json_each(${JSON.stringify(kinds)}))
+        from ${insideRows(UNIT_TEXTS, match)} as e cross join unitIndexUnits as u on u.unitID = e.id
+        where u.kind in (select value from json_each(${JSON.stringify(kinds)}))
           and u.libraryID in (select value from json_each(${JSON.stringify(libraryIDs)}))
           and ${within === undefined ? sql`1` : sql`u.parentItemID in (select value from json_each(${JSON.stringify(within)}))`}
       )
-      ${visibleUnits(hit)} order by s.unitID desc limit ${limit}`,
+      ${visibleUnits(hit)} limit ${limit}`,
   );
 }
 
