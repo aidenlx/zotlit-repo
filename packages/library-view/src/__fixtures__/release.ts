@@ -5,11 +5,16 @@ import type { App, Events } from "obsidian";
 import { vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
+import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
+import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -90,6 +95,13 @@ export interface ReleaseFixtureOptions {
   readonly update?: (patch: SettingsPatch) => void;
   readonly version?: string;
   readonly openFirstScreen?: () => void | Promise<void>;
+  /** A host's own Release layer, in place of `layerRelease` with `version`. */
+  readonly release?: Layer.Layer<
+    Release,
+    never,
+    ObsidianApp | Vault | Workspace | Notifier | PluginSettings | PluginHost
+  >;
+  readonly host?: Layer.Layer<PluginHost>;
 }
 
 export interface ReleaseFixture {
@@ -148,12 +160,16 @@ function releaseLayer(options: ReleaseFixtureOptions) {
         return update(patch);
       }),
   });
-  const layer = layerRelease({
-    version: options.version ?? "2.0.0",
-    openFirstScreen: options.openFirstScreen,
-  }).pipe(
+  const release =
+    options.release ??
+    layerRelease({
+      version: options.version ?? "2.0.0",
+      openFirstScreen: options.openFirstScreen,
+    });
+  const layer = release.pipe(
     Layer.provide(
       Layer.mergeAll(
+        options.host ?? testPluginHost({ app: options.app }).layer,
         Layer.succeed(ObsidianApp, options.app),
         layerVaultFrom(options.app.vault),
         layerWorkspaceFrom(options.app.workspace),
