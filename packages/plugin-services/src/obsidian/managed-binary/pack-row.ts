@@ -58,7 +58,9 @@ export function packStatusSentence(status: PackBinaryStatus): string {
     case "ready":
       return m.settings_resource_pack_status_ready({ version: status.version });
     case "failed":
-      return m.settings_resource_pack_status_failed({ detail: status.detail });
+      return status.restartable
+        ? m.settings_resource_pack_status_restart({ detail: status.detail })
+        : m.settings_resource_pack_status_failed({ detail: status.detail });
   }
 }
 
