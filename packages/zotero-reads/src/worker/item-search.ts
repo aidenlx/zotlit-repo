@@ -5,6 +5,7 @@ import type {
   SearchIndexState,
   ZoteroReads,
 } from "#contract/rpc.ts";
+import type { Scope } from "effect";
 import { Array as Arr, Context, Effect, Layer, Stream } from "effect";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
@@ -53,6 +54,8 @@ export type ItemSearchRequest = Rpc.Payload<
 export class ItemSearch extends Context.Service<
   ItemSearch,
   {
+    /** Counts a search from its message until the scope closes: the build of the index takes no step in that time. */
+    readonly countRequest: Effect.Effect<void, never, Scope.Scope>;
     readonly search: (
       request: ItemSearchRequest,
     ) => Effect.Effect<
@@ -196,7 +199,6 @@ export const layerFullTextItemSearch = (
   Layer.effect(ItemSearch)(
     Effect.gen(function* () {
       const connection = yield* Connection;
-      const borrow = connection.borrowBrief ?? connection.borrow;
       const index = connection.searchIndex;
       const state = index?.state ?? Effect.succeed(READY);
       const onIndex = <A>(
@@ -215,7 +217,7 @@ export const layerFullTextItemSearch = (
           if (items._tag === "Unavailable" && !incomplete)
             return unavailable(items);
           return yield* Effect.scoped(
-            Effect.flatMap(borrow, (client) =>
+            Effect.flatMap(connection.borrow, (client) =>
               use((f) => read(client, f), items, incomplete),
             ),
           );
@@ -234,12 +236,13 @@ export const layerFullTextItemSearch = (
           indexFailed(request.kinds),
         );
       return ItemSearch.of({
+        countRequest: index?.countRequest ?? Effect.void,
         search: Effect.fn("ItemSearch.fullText.search")(function* (
           request: ItemSearchRequest,
         ) {
           return yield* Effect.scoped(
             Effect.gen(function* () {
-              const client = yield* borrow;
+              const client = yield* connection.borrow;
               const stateResult = yield* state;
               const refused = unanswered(stateResult);
               if (refused !== null) return yield* refused;
@@ -300,6 +303,7 @@ export const layerAbsentItemSearch: Layer.Layer<ItemSearch> = Layer.succeed(
   ItemSearch,
 )(
   ItemSearch.of({
+    countRequest: Effect.void,
     search: Effect.fn("ItemSearch.absent.search")(function* () {
       return yield* SearchComponentMissing.make({
         component: "search-tokenizer",

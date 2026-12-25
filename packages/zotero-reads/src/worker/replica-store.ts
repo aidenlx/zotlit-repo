@@ -49,7 +49,7 @@ import type {
   ReplicaStage,
 } from "@zotlit/web-library";
 
-import type { OpenClient, YieldingBorrow } from "./connection.ts";
+import type { OpenClient, RevocableBorrow } from "./connection.ts";
 import { makeClientRef } from "./connection.ts";
 import { makeReadGate } from "./read-gate.ts";
 import type {
@@ -155,13 +155,13 @@ export interface ReplicaRebuild {
 export interface ReplicaStore {
   readonly open: Effect.Effect<boolean, WebSyncProblem>;
   readonly borrow: Effect.Effect<ZoteroDatabase, DbUnavailable, Scope.Scope>;
-  readonly borrowBrief: Effect.Effect<
+  readonly borrowWindowPaced: Effect.Effect<
     ZoteroDatabase,
     DbUnavailable,
     Scope.Scope
   >;
-  readonly borrowYielding: Effect.Effect<
-    YieldingBorrow,
+  readonly borrowRevocable: Effect.Effect<
+    RevocableBorrow,
     DbUnavailable,
     Scope.Scope
   >;
@@ -186,6 +186,7 @@ export interface ReplicaStore {
   ) => object;
   readonly databaseGeneration: (client: ZoteroDatabase) => number;
   readonly searchIndex: {
+    readonly countRequest: Effect.Effect<void, never, Scope.Scope>;
     readonly state: Effect.Effect<SearchIndexState>;
     readonly changes: Stream.Stream<SearchIndexState>;
   };
@@ -844,7 +845,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   const serving = (handle: ReplicaHandle) =>
     state.phase._tag === "Open" && state.phase.handle === handle;
 
-  const nextBuildStep = Effect.andThen(betweenSlices, gate.turn);
+  const nextBuildStep = Effect.andThen(betweenSlices, gate.buildTurn);
 
   const buildItems = (handle: ReplicaHandle, tokenizerVersion: number) =>
     Effect.gen(function* () {
@@ -926,7 +927,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       return;
     const { handle } = phase;
     const { tokenizerVersion } = fullText;
-    yield* gate.turn;
+    yield* gate.buildTurn;
     if (!serving(handle)) return;
     yield* storage("The replica could not create its unit index", () =>
       stage((db) => {
@@ -1349,10 +1350,16 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
 
   return {
     open,
-    borrow: Effect.andThen(admitThrough(gate.enter), clients.borrow),
-    borrowBrief: Effect.andThen(admitThrough(gate.enterBrief), clients.borrow),
-    borrowYielding: Effect.gen(function* () {
-      const revoke = yield* admitThrough(gate.enterYielding);
+    borrow: Effect.andThen(
+      admitThrough(gate.enter("worker-paced")),
+      clients.borrow,
+    ),
+    borrowWindowPaced: Effect.andThen(
+      admitThrough(gate.enter("window-paced")),
+      clients.borrow,
+    ),
+    borrowRevocable: Effect.gen(function* () {
+      const revoke = yield* admitThrough(gate.enterRevocable);
       return { client: yield* clients.borrow, revoked: Deferred.await(revoke) };
     }),
     stage,
@@ -1393,6 +1400,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       return generation;
     },
     searchIndex: {
+      countRequest: gate.countRequest,
       state: SubscriptionRef.get(searchIndex),
       changes: SubscriptionRef.changes(searchIndex).pipe(
         Stream.changesWith(sameSearchIndexState),

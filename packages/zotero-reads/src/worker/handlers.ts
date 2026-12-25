@@ -294,14 +294,17 @@ export function handlersLayer(options: HandlersOptions) {
           ),
         );
 
+      const borrowWindowPaced =
+        connection.borrowWindowPaced ?? connection.borrow;
       const borrow = (
         snapshot: SnapshotId | undefined,
+        current = connection.borrow,
       ): Effect.Effect<
         ZoteroDatabase,
         DbUnavailable | SnapshotExpired,
         Scope.Scope
       > => {
-        if (snapshot === undefined) return connection.borrow;
+        if (snapshot === undefined) return current;
         return Effect.acquireRelease(
           Effect.gen(function* () {
             const entry = pinned.get(snapshot);
@@ -320,8 +323,8 @@ export function handlersLayer(options: HandlersOptions) {
         job: ItemQueryTypedJob,
         snapshot: SnapshotId | undefined,
       ) => {
-        const { borrowYielding } = connection;
-        if (snapshot !== undefined || borrowYielding === undefined)
+        const { borrowRevocable } = connection;
+        if (snapshot !== undefined || borrowRevocable === undefined)
           return Effect.scoped(
             Effect.flatMap(borrow(snapshot), (client) =>
               Effect.flatMap(queryRead(client), (read) =>
@@ -330,7 +333,7 @@ export function handlersLayer(options: HandlersOptions) {
             ),
           );
         const once = Effect.scoped(
-          Effect.flatMap(borrowYielding, ({ client, revoked }) =>
+          Effect.flatMap(borrowRevocable, ({ client, revoked }) =>
             Effect.raceFirst(
               Effect.asSome(
                 Effect.flatMap(queryRead(client), (read) =>
@@ -382,7 +385,7 @@ export function handlersLayer(options: HandlersOptions) {
         ) => Stream.Stream<A[], DbUnavailable | ReadTooLarge>,
       ) =>
         Stream.unwrap(
-          Effect.map(borrow(snapshot), (client) =>
+          Effect.map(borrow(snapshot, borrowWindowPaced), (client) =>
             budget === undefined
               ? f(client)
               : f(client).pipe(
@@ -440,6 +443,7 @@ export function handlersLayer(options: HandlersOptions) {
         CancelItemQuery: ({ id }) => FiberMap.remove(queryJobs, id),
         ItemQuery: ({ job, snapshot }) =>
           Effect.gen(function* () {
+            yield* itemSearch.countRequest;
             const fiber = yield* FiberMap.run(
               queryJobs,
               job.id,
@@ -456,12 +460,13 @@ export function handlersLayer(options: HandlersOptions) {
             if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
               return queryJobRunner.cancelled(job);
             return yield* exit;
-          }),
+          }).pipe(Effect.scoped),
         QueryAnswer: ({ job, snapshot }) =>
           Stream.unwrap(
             Effect.gen(function* () {
+              yield* itemSearch.countRequest;
               yield* querySlots.takeScoped(1);
-              const client = yield* borrow(snapshot);
+              const client = yield* borrow(snapshot, borrowWindowPaced);
               const queryReadResult = yield* queryRead(client);
               return queryJobRunner.answer(job, queryReadResult);
             }),
@@ -645,7 +650,7 @@ export function handlersLayer(options: HandlersOptions) {
               Effect.gen(function* () {
                 const scope = yield* Scope.make();
                 const client = yield* restore(
-                  Scope.provide(connection.borrow, scope),
+                  Scope.provide(borrowWindowPaced, scope),
                 ).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
                 const id = SnapshotId.make(SecureRandom.uuidV4Unsafe());
                 const entry: Pinned = {
@@ -864,7 +869,10 @@ export function handlersLayer(options: HandlersOptions) {
             ).map(({ path }) => path),
           ),
 
-        SearchItems: (request) => itemSearch.search(request),
+        SearchItems: (request) =>
+          Effect.scoped(
+            Effect.andThen(itemSearch.countRequest, itemSearch.search(request)),
+          ),
       });
     }),
   );

@@ -308,18 +308,18 @@ export function describeReplicaStore(
           Effect.gen(function* () {
             const { store, read } = yield* openStore();
             const pin = yield* Scope.make();
-            yield* Scope.provide(store.borrowYielding, pin);
+            yield* Scope.provide(store.borrowRevocable, pin);
             const applying = yield* Effect.forkChild(
               store.apply({ steps: inserts(["late"]), visible: () => true }),
               { startImmediately: true },
             );
             const nested = yield* Effect.scoped(
-              Effect.map(store.borrowBrief, (db) => notes(db)),
+              Effect.map(store.borrow, (db) => notes(db)),
             );
             expect(nested).toEqual([]);
             const later = yield* Scope.make();
             const { revoked } = yield* Scope.provide(
-              store.borrowYielding,
+              store.borrowRevocable,
               later,
             );
             yield* Scope.close(pin, Exit.void);
@@ -342,7 +342,7 @@ export function describeReplicaStore(
           Effect.gen(function* () {
             const { store, read } = yield* openStore();
             const pin = yield* Scope.make();
-            const pinned = yield* Scope.provide(store.borrow, pin);
+            const pinned = yield* Scope.provide(store.borrowWindowPaced, pin);
             let began = false;
             const applying = yield* Effect.forkChild(
               store.apply({
@@ -527,7 +527,7 @@ export function describeReplicaStore(
             );
             const before = yield* store.libraries;
             const pin = yield* Scope.make();
-            const pinned = yield* Scope.provide(store.borrow, pin);
+            const pinned = yield* Scope.provide(store.borrowWindowPaced, pin);
             faults.stageRollbackFails = true;
             faults.failing = true;
             expect(() =>
@@ -645,7 +645,7 @@ export function describeReplicaStore(
               db.run("insert into storeNotes (body) values ('kept')"),
             );
             const pin = yield* Scope.make();
-            yield* Scope.provide(store.borrow, pin);
+            yield* Scope.provide(store.borrowWindowPaced, pin);
             faults.stageRollbackFails = true;
             faults.failing = true;
             expect(() =>
@@ -739,7 +739,7 @@ export function describeReplicaStore(
               visible: () => true,
             });
             const pin = yield* Scope.make();
-            yield* Scope.provide(store.borrow, pin);
+            yield* Scope.provide(store.borrowWindowPaced, pin);
             faults.stageRollbackFails = true;
             faults.failing = true;
             expect(() =>
@@ -821,7 +821,7 @@ export function describeReplicaStore(
           Effect.gen(function* () {
             const { store } = yield* openStore();
             const pin = yield* Scope.make();
-            const pinned = yield* Scope.provide(store.borrow, pin);
+            const pinned = yield* Scope.provide(store.borrowWindowPaced, pin);
             store.stage((db) =>
               db.run("insert into storeNotes (body) values ('staged')"),
             );
@@ -1251,7 +1251,7 @@ export function describeReplicaStore(
             stageHead(store);
             stageWaves(store);
             const pin = yield* Scope.make();
-            const held = yield* Scope.provide(store.borrow, pin);
+            const held = yield* Scope.provide(store.borrowWindowPaced, pin);
             expect(notes(held)).toEqual(["old"]);
             const servedNotes = yield* read(notes);
             expect(servedNotes).toEqual(["old"]);
@@ -1324,7 +1324,7 @@ export function describeReplicaStore(
           stageHead(store);
           stageWaves(store);
           const pin = yield* Scope.make();
-          const held = yield* Scope.provide(store.borrow, pin);
+          const held = yield* Scope.provide(store.borrowWindowPaced, pin);
           const before = store.databaseGeneration(held);
           const closing = yield* Effect.forkChild(store.rebuild.close(CLOSE), {
             startImmediately: true,
@@ -1470,7 +1470,7 @@ export function describeReplicaStore(
             const { store, read } = yield* openStore();
             yield* store.apply({ steps: inserts(["gone"]), visible: () => true });
             const pin = yield* Scope.make();
-            yield* Scope.provide(store.borrow, pin);
+            yield* Scope.provide(store.borrowWindowPaced, pin);
             let announced = false;
             const emptying = yield* Effect.forkChild(
               store.empty(Effect.sync(() => void (announced = true))),
@@ -1501,7 +1501,7 @@ export function describeReplicaStore(
           const { store, place, file } = yield* openStore();
           yield* store.apply({ steps: inserts(["gone"]), visible: () => true });
           const pin = yield* Scope.make();
-          yield* Scope.provide(store.borrow, pin);
+          yield* Scope.provide(store.borrowWindowPaced, pin);
           const removing = yield* Effect.forkChild(store.remove(), {
             startImmediately: true,
           });
@@ -1524,7 +1524,7 @@ export function describeReplicaStore(
           const { store } = yield* openStore({ place, base });
           Object.assign(base, { fullText: { tokenizerVersion: 1 } });
           const pin = yield* Scope.make();
-          yield* Scope.provide(store.borrow, pin);
+          yield* Scope.provide(store.borrowWindowPaced, pin);
           const removing = yield* Effect.forkChild(store.remove(), {
             startImmediately: true,
           });

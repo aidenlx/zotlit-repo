@@ -808,8 +808,8 @@ export function layerWebApiSource(
         Connection,
         Connection.of({
           borrow: store.borrow,
-          borrowBrief: store.borrowBrief,
-          borrowYielding: store.borrowYielding,
+          borrowWindowPaced: store.borrowWindowPaced,
+          borrowRevocable: store.borrowRevocable,
           changes,
           refresh,
           configure,

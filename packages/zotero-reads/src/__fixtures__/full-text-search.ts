@@ -93,6 +93,7 @@ export const layerFixtureItemSearch: Layer.Layer<
         }),
       ).pipe(Effect.catch(indexFailed(request.kinds)));
     return ItemSearch.of({
+      countRequest: Effect.void,
       search: (request: ItemSearchRequest) =>
         Effect.scoped(
           Effect.flatMap(connection.borrow, (client) =>

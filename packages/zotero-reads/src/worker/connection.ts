@@ -38,7 +38,7 @@ export class SourceChanged extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SourceChanged", {}) {}
 
-export interface YieldingBorrow {
+export interface RevocableBorrow {
   readonly client: ZoteroDatabase;
   readonly revoked: Effect.Effect<void>;
 }
@@ -46,15 +46,16 @@ export interface YieldingBorrow {
 export class Connection extends Context.Service<
   Connection,
   {
+    /** For a reader that reads to its end with no wait for the window and no second borrow: a sync can keep all new borrows out until it leaves. */
     readonly borrow: Effect.Effect<ZoteroDatabase, DbUnavailable, Scope.Scope>;
-    /** For a reader that never waits for the window: a sync can keep all new borrows out until it leaves. */
-    readonly borrowBrief?: Effect.Effect<
+    /** For a reader that can wait for the window, such as a stream. */
+    readonly borrowWindowPaced?: Effect.Effect<
       ZoteroDatabase,
       DbUnavailable,
       Scope.Scope
     >;
-    readonly borrowYielding?: Effect.Effect<
-      YieldingBorrow,
+    readonly borrowRevocable?: Effect.Effect<
+      RevocableBorrow,
       DbUnavailable,
       Scope.Scope
     >;
@@ -71,6 +72,8 @@ export class Connection extends Context.Service<
     ) => Effect.Effect<SourceIdentity, DbUnavailable>;
     readonly pendingIdentity?: Effect.Effect<SourceIdentity | null>;
     readonly searchIndex?: {
+      /** Counts a search from its message until the scope closes: the build of the index takes no step in that time. */
+      readonly countRequest: Effect.Effect<void, never, Scope.Scope>;
       readonly state: Effect.Effect<SearchIndexState>;
       readonly changes: Stream.Stream<SearchIndexState>;
     };

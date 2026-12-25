@@ -179,7 +179,7 @@ export const layerLocalItemSearch = (
       const connection = yield* Connection;
       const scope = yield* Scope.Scope;
       const gate = yield* makeReadGate;
-      const nextBuildStep = Effect.andThen(betweenSlices, gate.turn);
+      const nextBuildStep = Effect.andThen(betweenSlices, gate.buildTurn);
       let config: FileReadsConfig | null = initial;
       let index: LocalIndex | null = null;
       let state: IndexState = { _tag: "Idle" };
@@ -426,7 +426,7 @@ export const layerLocalItemSearch = (
 
       const onIndex = (search: SearchIndexConfig, databasePath: string) =>
         Effect.gen(function* () {
-          yield* gate.enterBrief;
+          yield* gate.enter("worker-paced");
           const client = yield* connection.borrow;
           const copy = connection.readCopy?.(client) ?? null;
           if (copy === null)
@@ -578,6 +578,7 @@ export const layerLocalItemSearch = (
       );
 
       return ItemSearch.of({
+        countRequest: gate.countRequest,
         changes: Stream.map(Stream.fromPubSub(events), (now) =>
           searchIndexEvent(now),
         ),

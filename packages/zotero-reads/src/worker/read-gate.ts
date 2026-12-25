@@ -1,51 +1,68 @@
 import type { Scope } from "effect";
-import { Clock, Deferred, Effect, Exit, Latch, Semaphore } from "effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Latch,
+  Semaphore,
+} from "effect";
 
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 
 /**
- * How a reader leaves: a `held` one can wait for the window first, a `brief`
- * one never does, and a `yielding` one also leaves when it is revoked.
+ * Who sets the pace of a reader. A `worker-paced` one reads to its end with no
+ * wait for the window. A `window-paced` one, a Snapshot or a stream, can wait
+ * for the window, and the window can need one more borrow before it lets go. A
+ * `revocable` one is worker-paced and also leaves when it is revoked.
  */
-export type ReaderKind = "held" | "brief" | "yielding";
+export type ReaderKind = "worker-paced" | "window-paced" | "revocable";
+
+/** A `request` is a search from its message to its answer. It can wait for a query slot before it reads. */
+export type Presence = ReaderKind | "request";
 
 /**
- * Who runs next, for a writer that asked while the readers `asked` were in.
- * These finish first, with the gate open: a started search borrows again inside
- * its borrow, and a closed gate would stop both. A build step does not wait for
- * a later reader. An exclusive step closes the gate and waits for it, but asks
- * again while one is `held`: that one can stay long, and a closed gate would
- * stop all other reads.
+ * What a writer does next, when it waits for those that were in when it asked.
+ * They finish first, with the gate open: a started search borrows again inside
+ * its borrow, and a closed gate would stop both. A build step then runs beside
+ * a later reader. An exclusive step needs an empty replica: it closes the gate,
+ * but not on a later window-paced reader, which can stay long. It holds back
+ * new readers of that kind only, so that they cannot follow each other without
+ * end.
  */
 export function nextTurn(
-  present: ReadonlyMap<number, ReaderKind>,
-  asked: ReadonlySet<number>,
-): "readers" | "writer" | "close" | "ask-again" {
-  if ([...asked].some((token) => present.has(token))) return "readers";
-  if (present.size === 0) return "writer";
-  return [...present.values()].includes("held") ? "ask-again" : "close";
+  present: ReadonlyMap<number, Presence>,
+  presentAtAsk: ReadonlySet<number>,
+): "wait" | "run" | "close-gate" | "hold-window-paced" {
+  if ([...presentAtAsk].some((token) => present.has(token))) return "wait";
+  const kinds = new Set(present.values());
+  if (kinds.has("window-paced")) return "hold-window-paced";
+  return kinds.has("worker-paced") || kinds.has("revocable")
+    ? "close-gate"
+    : "run";
 }
 
 /**
- * The yields of a build step before it asks, so that a request whose message
- * has come can reach the gate first. Measured at 100,000 papers on the SQLite
- * Engine, in a Worker of headless Chromium with the in-process RPC client: 20
- * of 420 suggester searches met a second build step with 4 yields, and none of
- * 411 with 5. The number depends on the host, on the path from the message to
- * the gate, and on the scheduler of Effect. Measure again when one changes.
+ * How long a writer holds back new window-paced readers. It ends the hold,
+ * because one that waits here can be the borrow that a job of the window needs
+ * before it lets go of its Snapshot.
  */
-const ARRIVAL_YIELDS = 5;
+export const WINDOW_PACED_HOLD = Duration.seconds(1);
 
 export interface ReadGate {
-  readonly enter: Effect.Effect<void, never, Scope.Scope>;
-  readonly enterBrief: Effect.Effect<void, never, Scope.Scope>;
-  readonly enterYielding: Effect.Effect<
+  readonly enter: (
+    kind: Exclude<ReaderKind, "revocable">,
+  ) => Effect.Effect<void, never, Scope.Scope>;
+  readonly enterRevocable: Effect.Effect<
     Deferred.Deferred<void>,
     never,
     Scope.Scope
   >;
-  /** Waits for the turn of a step that can run beside a later reader. */
-  readonly turn: Effect.Effect<void>;
+  /** Counts a search from the task of its message. Only a build step waits for it: the search itself can wait for an exclusive step. */
+  readonly countRequest: Effect.Effect<void, never, Scope.Scope>;
+  /** Waits until a build step can run. */
+  readonly buildTurn: Effect.Effect<void>;
   readonly exclusive: <A, E>(
     run: Effect.Effect<A, E>,
     onBlocked?: () => void,
@@ -57,72 +74,74 @@ export interface ReadGate {
   readonly waiting: () => boolean;
 }
 
-interface Turn {
-  readonly asked: ReadonlySet<number>;
+interface Ask {
+  readonly presentAtAsk: ReadonlySet<number>;
   readonly left: Deferred.Deferred<void>;
-  readonly exclusive: boolean;
 }
 
 export const makeReadGate = Effect.gen(function* () {
   const open = yield* Latch.make(true);
+  const openToWindowPaced = yield* Latch.make(true);
   const writers = yield* Semaphore.make(1);
-  const present = new Map<number, ReaderKind>();
+  const present = new Map<number, Presence>();
   const revokes = new Map<number, Deferred.Deferred<void>>();
-  const turns = new Set<Turn>();
+  const asks = new Set<Ask>();
   const clock = yield* Clock.Clock;
   const elapsed = monotonicMillis(clock);
   let next = 0;
   let waiting = false;
-  let closedAt = 0;
 
-  const close = () => {
-    if (Latch.closeUnsafe(open)) closedAt = elapsed();
+  const settle = (ask: Ask) => {
+    if (nextTurn(present, ask.presentAtAsk) !== "wait")
+      Deferred.doneUnsafe(ask.left, Exit.void);
   };
 
-  const settle = (turn: Turn) => {
-    const verdict = nextTurn(present, turn.asked);
-    if (verdict === "readers") return;
-    if (turn.exclusive && verdict === "writer") close();
-    Deferred.doneUnsafe(turn.left, Exit.void);
-  };
-
-  const readersLeft = (exclusive: boolean) =>
+  const askFor = (counted: (presence: Presence) => boolean) =>
     Effect.acquireUseRelease(
       Effect.sync(() => {
-        const turn: Turn = {
-          asked: new Set(present.keys()),
+        const ask: Ask = {
+          presentAtAsk: new Set(
+            [...present].flatMap(([token, presence]) =>
+              counted(presence) ? [token] : [],
+            ),
+          ),
           left: Deferred.makeUnsafe<void>(),
-          exclusive,
         };
-        turns.add(turn);
-        settle(turn);
-        return turn;
+        asks.add(ask);
+        settle(ask);
+        return ask;
       }),
-      (turn) => Deferred.await(turn.left),
-      (turn) => Effect.sync(() => turns.delete(turn)),
+      (ask) => Deferred.await(ask.left),
+      (ask) => Effect.sync(() => asks.delete(ask)),
     );
+  const readersLeave = askFor((presence) => presence !== "request");
+
+  const join = (presence: Presence, revoke?: Deferred.Deferred<void>) =>
+    Effect.suspend(() => {
+      const token = next++;
+      present.set(token, presence);
+      if (revoke) revokes.set(token, revoke);
+      return Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          present.delete(token);
+          revokes.delete(token);
+          for (const ask of asks) settle(ask);
+        }),
+      );
+    });
 
   const admit = (kind: ReaderKind, revoke?: Deferred.Deferred<void>) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        while (!Latch.isOpen(open)) yield* restore(open.await);
-        const token = next++;
-        present.set(token, kind);
-        if (revoke) revokes.set(token, revoke);
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            present.delete(token);
-            revokes.delete(token);
-            for (const turn of turns) settle(turn);
-          }),
-        );
+        const latches =
+          kind === "window-paced" ? [open, openToWindowPaced] : [open];
+        for (;;) {
+          const closed = latches.find((latch) => !Latch.isOpen(latch));
+          if (closed === undefined) return yield* join(kind, revoke);
+          yield* restore(closed.await);
+        }
       }),
     );
-
-  const enterYielding = Effect.suspend(() => {
-    const revoke = Deferred.makeUnsafe<void>();
-    return Effect.as(admit("yielding", revoke), revoke);
-  });
 
   const exclusiveTimed = <A, E>(
     run: (closedMillis: () => number) => Effect.Effect<A, E>,
@@ -130,37 +149,52 @@ export const makeReadGate = Effect.gen(function* () {
   ): Effect.Effect<A, E> =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
+        const verdict = () => nextTurn(present, new Set());
         waiting = true;
         for (;;) {
-          if ([...present.values()].includes("held")) onBlocked?.();
-          yield* restore(readersLeft(true));
-          if (nextTurn(present, new Set()) !== "ask-again") break;
+          yield* openToWindowPaced.open;
+          if (verdict() === "hold-window-paced") onBlocked?.();
+          yield* restore(readersLeave);
+          if (verdict() !== "hold-window-paced") break;
+          yield* openToWindowPaced.close;
+          yield* restore(
+            Effect.timeoutOption(
+              askFor((presence) => presence === "window-paced"),
+              WINDOW_PACED_HOLD,
+            ),
+          );
+          if (verdict() !== "hold-window-paced") break;
         }
-        close();
+        // No yield since the verdict, so that no window-paced reader enters before this.
+        Latch.closeUnsafe(open);
+        const closedAt = elapsed();
         for (const revoke of revokes.values())
           Deferred.doneUnsafe(revoke, Exit.void);
-        yield* restore(readersLeft(true));
+        yield* restore(readersLeave);
         waiting = false;
         return yield* run(() => elapsed() - closedAt);
       }).pipe(
         Effect.ensuring(
-          Effect.andThen(
-            Effect.sync(() => {
-              waiting = false;
-            }),
-            open.open,
-          ),
+          Effect.gen(function* () {
+            waiting = false;
+            yield* openToWindowPaced.open;
+            yield* open.open;
+          }),
         ),
       ),
     ).pipe(writers.withPermits(1));
 
   const gate: ReadGate = {
-    enter: admit("held"),
-    enterBrief: admit("brief"),
-    enterYielding,
-    turn: Effect.gen(function* () {
-      for (let turn = 0; turn < ARRIVAL_YIELDS; turn++) yield* Effect.yieldNow;
-      yield* readersLeft(false);
+    enter: admit,
+    enterRevocable: Effect.suspend(() => {
+      const revoke = Deferred.makeUnsafe<void>();
+      return Effect.as(admit("revocable", revoke), revoke);
+    }),
+    countRequest: Effect.uninterruptible(join("request")),
+    buildTurn: Effect.gen(function* () {
+      yield* Effect.yieldNow;
+      yield* askFor(() => true);
+      yield* Effect.yieldNow;
     }),
     exclusive: (run, onBlocked) => exclusiveTimed(() => run, onBlocked),
     exclusiveTimed,

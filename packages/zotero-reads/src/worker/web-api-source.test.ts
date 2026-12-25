@@ -523,7 +523,7 @@ describe("the Web API source", () => {
         const { connection, events, sync, until } = yield* source(api);
         yield* connection.refresh;
         const pin = yield* Scope.make();
-        const pinned = yield* Scope.provide(connection.borrow, pin);
+        const pinned = yield* Scope.provide(connection.borrowWindowPaced!, pin);
         api.api.library({ type: "user", id: 42 }).updateItem("MAIN2345", {
           title: "Changed on the web",
         });
@@ -850,7 +850,7 @@ describe("the Web API source", () => {
         const { connection, sync, until } = yield* source(api);
         yield* connection.refresh;
         const pin = yield* Scope.make();
-        yield* Scope.provide(connection.borrow, pin);
+        yield* Scope.provide(connection.borrowWindowPaced!, pin);
         const removing = yield* Effect.forkChild(sync.removeReplica, {
           startImmediately: true,
         });
@@ -1879,7 +1879,7 @@ describe("the Web API source", () => {
         yield* connection.refresh;
         const before = yield* read(connection, (client) => client);
         const pin = yield* Scope.make();
-        yield* Scope.provide(connection.borrow, pin);
+        yield* Scope.provide(connection.borrowWindowPaced!, pin);
         const removing = yield* Effect.forkChild(
           Effect.andThen(
             sync.removeReplica,
@@ -1915,7 +1915,7 @@ describe("the Web API source", () => {
         const { connection, sync, until } = yield* source(api);
         yield* connection.refresh;
         const pin = yield* Scope.make();
-        yield* Scope.provide(connection.borrow, pin);
+        yield* Scope.provide(connection.borrowWindowPaced!, pin);
         const removing = yield* Effect.forkChild(
           Effect.andThen(
             sync.removeReplica,
@@ -2825,7 +2825,7 @@ describe("the progress and the stop of a sync", () => {
       const { connection, sync, until: holds } = yield* source(api);
       yield* connection.refresh;
       const pin = yield* Scope.make();
-      yield* Scope.provide(connection.borrow, pin);
+      yield* Scope.provide(connection.borrowWindowPaced!, pin);
       api.api
         .library({ type: "user", id: 42 })
         .updateItem("MAIN2345", { title: "Changed while a task reads" });
