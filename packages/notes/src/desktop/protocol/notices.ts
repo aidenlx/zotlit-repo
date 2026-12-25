@@ -14,7 +14,10 @@ import { linkOutcomeNotices } from "@zotlit/plugin-services/obsidian/protocol/no
 import { NoteLinkOutcome } from "./outcome.ts";
 
 import { BatchUpdateRefusedError } from "#desktop/note-feature/update-batch.ts";
-import { noteOperationDiagnosticNotice } from "#desktop/note-feature/update-single.ts";
+import {
+  noteOperationDiagnosticNotice,
+  renderFailureNotice,
+} from "#desktop/note-feature/update-single.ts";
 import {
   batchImportAllToast,
   batchImportToast,
@@ -22,7 +25,7 @@ import {
 } from "#desktop/note-import/batch-import-notices.ts";
 
 export const showNoteLinkOutcome = Effect.fn("protocol.showNoteLinkOutcome")(
-  function* (outcome: NoteLinkOutcome, options: { readonly app?: App }) {
+  function* (outcome: NoteLinkOutcome, options: NoticeHost) {
     const notifier = yield* Notifier;
     const show = (message: NoticeMessage) =>
       Effect.asVoid(notifier.show(message));
@@ -30,8 +33,8 @@ export const showNoteLinkOutcome = Effect.fn("protocol.showNoteLinkOutcome")(
       ...linkOutcomeNotices(show, Effect.void),
       UnknownProfile: ({ text }) =>
         show(noteOperationDiagnosticNotice(unknownProfileDiagnostic(text))),
-      UpdateMany: ({ exit }) => reportOutcome(exit, batchUpdateToast),
-      UpdateAll: ({ exit }) => reportOutcome(exit, updateAllToast),
+      UpdateMany: ({ exit }) => reportOutcome(exit, batchUpdateToast(options)),
+      UpdateAll: ({ exit }) => reportOutcome(exit, updateAllToast(options)),
       ImportNotes: ({ exit }) =>
         reportOutcome(exit, importNotices(batchImportToast(options))),
       ImportAllNotes: ({ exit }) =>
@@ -40,16 +43,23 @@ export const showNoteLinkOutcome = Effect.fn("protocol.showNoteLinkOutcome")(
   },
 );
 
-const batchUpdateToast: OutcomeCopy<BatchUpdateResult> = {
-  success: batchUpdateNotice,
-  error: batchUpdateErrorNotice,
-};
-
-function batchUpdateErrorNotice(error: unknown): string {
-  return Schema.is(BatchUpdateRefusedError)(error)
-    ? error.message
-    : m.batch_update_run_failed();
+interface NoticeHost {
+  readonly app?: App;
 }
+
+const batchUpdateToast = (
+  host: NoticeHost,
+): OutcomeCopy<BatchUpdateResult> => ({
+  success: batchUpdateNotice,
+  error: batchUpdateErrorNotice(host),
+});
+
+const batchUpdateErrorNotice =
+  (host: NoticeHost) =>
+  (error: unknown): NoticeMessage =>
+    Schema.is(BatchUpdateRefusedError)(error)
+      ? error.message
+      : renderFailureNotice(m.batch_update_run_failed(), error, host);
 
 function batchUpdateNotice(result: BatchUpdateResult): string | undefined {
   switch (result.outcome) {
@@ -80,7 +90,7 @@ function updateAllNotice(result: BatchUpdateResult): string | undefined {
   }
 }
 
-const updateAllToast: OutcomeCopy<BatchUpdateResult> = {
+const updateAllToast = (host: NoticeHost): OutcomeCopy<BatchUpdateResult> => ({
   success: updateAllNotice,
-  error: batchUpdateErrorNotice,
-};
+  error: batchUpdateErrorNotice(host),
+});

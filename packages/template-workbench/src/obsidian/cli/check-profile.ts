@@ -63,10 +63,14 @@ export function previewPropertyRows(
 }
 
 export function checkDiagnostic(error: unknown, caller: RenderCallerSource) {
+  const diagnostic = renderFailureDiagnosticWithCallSite(error, caller);
   return {
-    ...renderFailureDiagnosticWithCallSite(error, caller),
+    ...diagnostic,
     evidence: engineEvidence(error, caller),
-    hint: "Repair the reported source, then run template-check again. Use attempt=<id> evidence=full to read this attempt's original engine report.",
+    hint:
+      diagnostic.code === "javascript-templates-off"
+        ? "Ask the user to turn on JavaScript templates in ZotLit settings, then run template-check again."
+        : "Repair the reported source, then run template-check again. Use attempt=<id> evidence=full to read this attempt's original engine report.",
   };
 }
 

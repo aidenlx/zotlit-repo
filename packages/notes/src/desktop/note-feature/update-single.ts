@@ -42,6 +42,15 @@ export const operationFailure = (
     ? { title, lines: [error.message] }
     : failureWithHelp(title);
 
+export function renderFailureNotice(
+  title: string,
+  failure: unknown,
+  options: { app?: App },
+): NoticeMessage {
+  const cause = plainNoteError(failure);
+  return missingPartialNotice(cause, options) ?? operationFailure(title, cause);
+}
+
 export function updateNoteToast(
   scope: UpdateScope,
   options: { app?: App } = {},
@@ -50,13 +59,8 @@ export function updateNoteToast(
     options.app
       ? noteOperationDiagnosticContent(options.app, diagnostic)
       : noteOperationDiagnosticNotice(diagnostic);
-  const error = (failure: unknown): NoticeMessage => {
-    const cause = plainNoteError(failure);
-    return (
-      missingPartialNotice(cause, options) ??
-      operationFailure(m.notice_update_note_failed(), cause)
-    );
-  };
+  const error = (failure: unknown) =>
+    renderFailureNotice(m.notice_update_note_failed(), failure, options);
   if (scope === "metadata") {
     return {
       loading: m.notice_updating_note_metadata(),
@@ -89,13 +93,8 @@ export function batchUpdateNotices(app: App): BatchUpdateNotices {
   return {
     updateToast: (scope) => updateNoteToast(scope, { app }),
     createToast: createNoteToast({ app }, plainNoteError),
-    runFailed: (error) => {
-      const cause = plainNoteError(error);
-      return (
-        missingPartialNotice(cause, { app }) ??
-        operationFailure(m.batch_update_run_failed(), cause)
-      );
-    },
+    runFailed: (error) =>
+      renderFailureNotice(m.batch_update_run_failed(), error, { app }),
   };
 }
 

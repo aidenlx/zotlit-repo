@@ -118,6 +118,7 @@ it.effect(
         kind: "no-key",
         hidden: true,
         signIn: true,
+        keyGone: true,
       });
 
       yield* account.change(connectedAs(KEY));
