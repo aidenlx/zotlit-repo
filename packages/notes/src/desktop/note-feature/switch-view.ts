@@ -1,12 +1,12 @@
 import type { ProfilePick } from "#desktop/profile/profile-picker.ts";
-import { Cause, Effect } from "effect";
+import { Effect } from "effect";
 import { dirname } from "node:path/posix";
 import type { App, TFile } from "obsidian";
 import { ConfirmationModal } from "obsidian";
 
 import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import { normalizeFolderPath } from "@zotlit/obsidian-kit/ensure-folder.ts";
-import { Notifier, withProgress } from "@zotlit/obsidian-kit/notifier.ts";
+import { withOutcome, withProgress } from "@zotlit/obsidian-kit/notifier.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -19,7 +19,10 @@ import {
 import type { InteractiveCreationPorts } from "./creation-view.ts";
 import { installedStyles, settleProfilePick } from "./creation-view.ts";
 import { NoteFeature } from "./service.ts";
-import { noteOperationDiagnosticContent } from "./update-single.ts";
+import {
+  noteOperationDiagnosticContent,
+  renderFailureNotice,
+} from "./update-single.ts";
 
 import { openLiteratureNoteProfile } from "#desktop/profile/profile-picker.ts";
 
@@ -35,7 +38,10 @@ export const switchNoteProfileInteractively = Effect.fn(
   "switchNoteProfileInteractively",
 )(function* (ports: InteractiveCreationPorts, file: TFile) {
   const noteFeature = yield* NoteFeature;
-  const notifier = yield* Notifier;
+  const failed = (error: unknown) =>
+    renderFailureNotice(m.notice_profile_switch_failed(), error, {
+      app: ports.app,
+    });
   yield* Effect.gen(function* () {
     const cache = yield* (yield* MetadataCache).fileCache(file);
     const indexedKey =
@@ -104,20 +110,13 @@ export const switchNoteProfileInteractively = Effect.fn(
           result.diagnostic
             ? noteOperationDiagnosticContent(ports.app, result.diagnostic)
             : m.notice_profile_switched({ label: choice.label }),
-        error: m.notice_profile_switch_failed(),
+        error: failed,
       },
     ).pipe(recover(() => Effect.void, Effect.void));
   }).pipe(
-    recover(
-      (cause) =>
-        Effect.logError(
-          "Failed to prepare Literature Note Profile switch",
-        ).pipe(
-          Effect.annotateLogs({ path: file.path, error: Cause.squash(cause) }),
-          logged,
-        ),
-      notifier.show(m.notice_profile_switch_failed()).pipe(Effect.asVoid),
-    ),
+    (work) => withOutcome(work, { success: () => undefined, error: failed }),
+    Effect.annotateLogs({ path: file.path }),
+    recover(() => Effect.void, Effect.void),
   );
 });
 

@@ -506,7 +506,9 @@ export function foreignServer(status = 404): Response {
 }
 
 export function unreachable(): never {
-  throw new TypeError("fetch failed", { cause: new Error("ECONNREFUSED") });
+  throw Object.assign(new Error("connect ECONNREFUSED"), {
+    code: "ECONNREFUSED",
+  });
 }
 
 export interface ClientOptions {

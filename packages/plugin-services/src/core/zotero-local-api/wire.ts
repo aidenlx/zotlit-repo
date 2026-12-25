@@ -220,6 +220,16 @@ export function transportFailure(
   }
 }
 
+/** Zotero may have done what a request asks for when the connection breaks before the answer. A refused connection gives Zotero no request. */
+export function connectionBroke({
+  reason,
+}: HttpClientError.HttpClientError): boolean {
+  return (
+    reason._tag === "TransportError" &&
+    (reason.cause as NodeJS.ErrnoException | undefined)?.code !== "ECONNREFUSED"
+  );
+}
+
 export function readAnnotationPage(
   items: readonly LocalItem[],
   attachmentKey: string,
