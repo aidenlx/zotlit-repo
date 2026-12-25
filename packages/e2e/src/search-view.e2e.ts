@@ -421,12 +421,18 @@ describe("Search View", () => {
     });
   }, 180_000);
 
-  it("finds the papers of a condition and an OR, and opens the note of one from the keyboard", async () => {
+  it("finds the papers of a condition and an OR, after the field tells that a small or is a word, and opens the note of one from the keyboard", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     const year = "2005";
     const inYear = (key: string) =>
       ITEMS.find((each) => each.key === key)?.date === year;
+    await searchFor("figure or findings");
+    await walk.sees(run.vaultId, {
+      any: true,
+      within: VIEW,
+      textIncludes: run.m.search_input_hint_or_word({ operator: "or" }),
+    });
     await searchFor("figure OR findings");
     await walk.sees(run.vaultId, title);
     const wide = await paperKeys();

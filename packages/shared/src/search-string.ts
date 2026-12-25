@@ -182,6 +182,10 @@ const CLOSER = /[)）]/u;
 const MINUS_OPEN = /^[-－][(（]/u;
 const PUNCTUATION = /^\p{P}+$/u;
 
+/** The name that the text of a key gives: in any letter case, also in the full-width letters of a Chinese or Japanese input method. */
+export const searchKeyName = (written: string): string =>
+  written.normalize("NFKC").toLowerCase();
+
 function lex(text: string): Piece[] {
   return Array.from(text.matchAll(PIECE), (match): Piece => {
     const [piece] = match;
@@ -253,6 +257,7 @@ function marksOf(pieces: readonly Piece[]): Mark[] {
 function pairsOf(marks: readonly Mark[]): {
   readonly pairs: readonly Pair[];
   readonly unpaired: ReadonlySet<number>;
+  readonly openGroup: boolean;
 } {
   const ors: number[] = [];
   let count = 0;
@@ -281,8 +286,16 @@ function pairsOf(marks: readonly Mark[]): {
         marks[index + 1]?.kind === "or",
     });
   }
-  return { pairs, unpaired: new Set(opened.map(({ paren }) => paren.at)) };
+  return {
+    pairs,
+    unpaired: new Set(opened.map(({ paren }) => paren.at)),
+    openGroup: opened.some(({ start }) => ors[start]! < count),
+  };
 }
+
+/** True when a parenthesis before an OR has no closing one. The search reads it as punctuation. */
+export const hasOpenGroup = (text: string): boolean =>
+  pairsOf(marksOf(lex(text))).openGroup;
 
 function keyOf<Name extends string>(
   text: string,
@@ -292,7 +305,7 @@ function keyOf<Name extends string>(
   const word = excluded ? text.slice(1) : text;
   const colon = word.search(COLON);
   const name =
-    colon === -1 ? undefined : byName.get(word.slice(0, colon).toLowerCase());
+    colon === -1 ? undefined : byName.get(searchKeyName(word.slice(0, colon)));
   return { excluded, word, name, value: word.slice(colon + 1) };
 }
 
