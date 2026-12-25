@@ -17,7 +17,6 @@ export type PackDevicePorts = ResourcePackHostPorts & {
   readonly pins: PackPins;
 };
 
-/** The device of each pack; a pack without one is not installed. */
 export type PackDevices = Partial<Record<PackName, PackDevicePorts>>;
 
 const devicePorts = (ports: PackDevicePorts = packDevice(null)) =>

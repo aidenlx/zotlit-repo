@@ -78,7 +78,6 @@ export const PRODUCTS = {
 
 export type Product = keyof typeof PRODUCTS;
 
-/** The pack products, by their name in a sentence. A release with ZotLit takes each on ZotLit's line. */
 export const PACKS = {
   resources: "Resource Pack",
   pandoc: "Pandoc Pack",

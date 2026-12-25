@@ -27,16 +27,15 @@ export const installOption = {
   default: "",
 } as const;
 
-/** Each pack that open installs, with the folders outside its app whose files its build reads. */
 const PACKS = {
   "zotlit-resources": {
     title: "the Resource Pack",
-    builtInputs: ["packages/search-tokenizer/libraries"],
+    externalBuildInputs: ["packages/search-tokenizer/libraries"],
   },
-  "zotlit-pandoc": { title: "the Pandoc Pack", builtInputs: [] },
+  "zotlit-pandoc": { title: "the Pandoc Pack", externalBuildInputs: [] },
 } as const satisfies Record<
   string,
-  { readonly title: string; readonly builtInputs: readonly string[] }
+  { readonly title: string; readonly externalBuildInputs: readonly string[] }
 >;
 
 type PackId = keyof typeof PACKS;
@@ -75,7 +74,7 @@ async function mtimeOf(path: string): Promise<number | undefined> {
 async function packInputs(
   workspaceRoot: string,
   app: string,
-  builtInputs: readonly string[],
+  externalBuildInputs: readonly string[],
 ): Promise<BuildInput[]> {
   const { stdout } = await execFileAsync(
     "git",
@@ -85,7 +84,7 @@ async function packInputs(
   const tracked = stdout.split("\0").filter(Boolean);
   const built = (
     await Promise.all(
-      builtInputs.map(async (dir) =>
+      externalBuildInputs.map(async (dir) =>
         (await readdir(join(workspaceRoot, dir)).catch(() => [])).map(
           (name) => `${dir}/${name}`,
         ),
@@ -109,10 +108,10 @@ export async function buildPacksWhenStale(
 ): Promise<void> {
   for (const pack of installed) {
     if (!isPackId(pack.id)) continue;
-    const { title, builtInputs } = PACKS[pack.id];
+    const { title, externalBuildInputs } = PACKS[pack.id];
     const reason = devBuildStaleReason(
       await mtimeOf(join(pack.devBundleDir, "main.js")),
-      await packInputs(workspaceRoot, pack.app, builtInputs),
+      await packInputs(workspaceRoot, pack.app, externalBuildInputs),
     );
     if (!reason) continue;
     const { name } = JSON.parse(

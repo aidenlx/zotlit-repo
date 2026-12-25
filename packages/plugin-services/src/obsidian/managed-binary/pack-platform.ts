@@ -33,7 +33,6 @@ export interface ResourcePackPorts {
   accepts(name: string): Effect.Effect<boolean>;
   accepted(name: string): Effect.Effect<AcceptedEntry>;
   readEntry(location: PackLocation, name: string): Effect.Effect<PackRead>;
-  /** Fires when Obsidian installs, updates or removes this pack, for all Managed Binaries that read it. */
   readonly changes: Stream.Stream<void>;
 }
 

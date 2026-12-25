@@ -1,4 +1,3 @@
-/** The data packs that ZotLit reads, each an Obsidian plugin of its own. A feature names the pack that holds its entry. */
 export const PACKS = {
   core: {
     id: "zotlit-resources",

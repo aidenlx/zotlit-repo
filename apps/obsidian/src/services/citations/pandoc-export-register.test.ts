@@ -130,7 +130,6 @@ interface VaultOptions {
       "citation.references-style"
     >;
   engineStarts?: boolean;
-  /** The Pandoc engine of the export; a stand-in that is ready where this is absent. */
   engine?: PandocEngine["Service"];
   basePath?: string;
 }
@@ -254,7 +253,7 @@ function openVault({
               if (engineStarts) return Effect.promise(() => getEngine());
               return Effect.fail(
                 ManagedBinaryError.make({
-                  message: "The Resource Pack gave no Pandoc engine",
+                  message: "ZotLit Pandoc Pack gave no Pandoc engine",
                   status: { kind: "pack-damaged" },
                 }),
               );

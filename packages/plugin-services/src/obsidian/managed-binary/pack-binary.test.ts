@@ -49,7 +49,6 @@ const pack = (
 
 const OTHER_PACK = { core: "pandoc", pandoc: "core" } as const;
 
-/** Reads the binary from its own pack while the other pack holds an accepted copy of its entry. */
 const read = Effect.fnUntraced(function* (
   file: Uint8Array | null,
   binary: PackBinary<Started> = TEST_BINARY,

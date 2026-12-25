@@ -14,7 +14,6 @@ import type { OldStoreCleanupOutcome } from "@zotlit/plugin-services/obsidian/ma
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { turnZotlitOff } from "./zotlit-restart.ts";
 
-/** The plugin list of both packs, which a vault installs without turning them on. */
 export const PACK_PLUGINS = `${RESOURCE_PACK_ID},${PANDOC_PACK_ID}`;
 
 export async function keepRunPack(

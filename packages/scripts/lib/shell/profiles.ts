@@ -97,7 +97,6 @@ at the address that \`package.json\` names: \`pnpm install\`, then
 }
 
 export interface ContainerProfile extends PluginProfile {
-  /** The pins that the pack build packs and that `checkMain` reads back. */
   packPins(appPackage: unknown, appDir: string): PackPins;
 }
 

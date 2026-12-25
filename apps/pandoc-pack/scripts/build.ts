@@ -10,7 +10,7 @@ const packageRoot = resolve(import.meta.dirname, "..");
 await buildPack({
   plugin: "pandoc",
   packageRoot,
-  sources: [
+  helpSourceLines: [
     "The Pandoc Engine comes from the installed pandoc-wasm and must equal its pin in package.json (packEntries).",
   ],
   contents: (pins) =>

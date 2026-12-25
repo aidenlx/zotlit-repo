@@ -13,7 +13,6 @@ import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import { ResourcePackPlatform } from "./pack-platform.ts";
 
 export interface PackStatusApi {
-  /** The pack that holds the entry, and that a prompt about this status names. */
   readonly pack: PackName;
   readonly check: Effect.Effect<PackBinaryStatus>;
   readonly current: Effect.Effect<PackBinaryStatus | null>;

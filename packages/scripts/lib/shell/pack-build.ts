@@ -30,8 +30,7 @@ export interface PackContents {
 export interface PackDescription {
   readonly plugin: PackPluginName;
   readonly packageRoot: string;
-  /** Lines of the help that say where each Pack Entry comes from. */
-  readonly sources: readonly string[];
+  readonly helpSourceLines: readonly string[];
   contents(pins: PackPins, mode: PackMode): Promise<PackContents>;
 }
 
@@ -77,7 +76,7 @@ export async function buildPack(description: PackDescription): Promise<void> {
         `in ${BUNDLE_PACKAGE_DIR}/, which pnpm release:publish ${description.plugin} packs.`,
         `development writes ${OUT_DIR.development}/ with a dev version in the manifest, and copies it`,
         `into this worktree's Development Vault; ${DEV_VAULT_CASE_ENV}=<case> selects a Vault Case vault.`,
-        ...description.sources,
+        ...description.helpSourceLines,
       ].join("\n"),
     )
     .strict()

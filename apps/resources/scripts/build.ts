@@ -14,7 +14,7 @@ const tree = treeBuild({ directory: join(searchTokenizer, "libraries") });
 await buildPack({
   plugin: "resources",
   packageRoot,
-  sources: [
+  helpSourceLines: [
     "Each Pack Entry comes from its installed upstream package and must equal its pin: the outline",
     "model from package.json (packEntries), the Search Tokenizer entries from the Tokenizer Build",
     "in packages/search-tokenizer/libraries/, at the version of this pack.",

@@ -39,7 +39,6 @@ const CORE_BINARY: PackBinary<Disposable> = {
   createEngine: () => Promise.resolve({ [Symbol.dispose]: () => undefined }),
 };
 
-/** A Resource Pack from before the Pandoc pack: it still holds the Pandoc engine beside a core entry. */
 const olderResourcePack = Effect.fnUntraced(function* () {
   const entries = {
     [PANDOC_ENGINE.id]: NOT_WASM,
