@@ -2,6 +2,7 @@ import type { ZoteroDatabase } from "#client/database.ts";
 
 import type { SearchGroup } from "@zotlit/shared/search-string";
 import { isUnspaced } from "@zotlit/shared/text-norm";
+import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
 import type { HitCondition } from "./hit-condition.ts";
@@ -319,7 +320,7 @@ export function unitWindowRanks(
   return { more: rows.length > window, ranks: rows.slice(0, window) };
 }
 
-export function unitsOfPapers(
+export function unitItemIDsOfPapers(
   db: ZoteroDatabase,
   paperIDs: readonly number[],
 ): number[] {
@@ -351,8 +352,10 @@ interface UnitScope {
   readonly hit: HitCondition | null;
 }
 
-const visibleUnits = (hit: HitCondition | null) =>
-  sql`select s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID, i.dateModified as modified
+/** `source` is the body of a common table expression that gives the itemID, kind, key and libraryID of units. */
+const visibleUnits = (source: Sql, hit: HitCondition | null) =>
+  sql<VisibleUnit>`with s as ${source}
+    select s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID, i.dateModified as modified
     from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
     left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
     left join itemAttachments as a on a.itemID = n.parentItemID
@@ -375,18 +378,19 @@ export function unitWindowRows(
     hit,
   }: UnitScope & { readonly ranks: readonly ItemRank[] },
 ): UnitRow[] {
-  const rankOf = new Map(ranks.map(({ itemID, rank }) => [itemID, rank]));
-  return db
-    .all<VisibleUnit>(
-      sql`with s as materialized (
-          select u.itemID, u.kind, u.key, u.libraryID, r.key as place
-          from json_each(${JSON.stringify(ranks.map(({ itemID }) => itemID))}) as r
-          cross join unitIndexUnits as u on u.itemID = r.value
-          cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = u.libraryID
-        )
-        ${visibleUnits(hit)} order by s.place`,
-    )
-    .map((row) => ({ ...row, score: -rankOf.get(row.itemID)! }));
+  const source = sql`materialized (
+    select u.itemID, u.kind, u.key, u.libraryID
+    from json_each(${JSON.stringify(ranks.map(({ itemID }) => itemID))}) as r
+    cross join unitIndexUnits as u on u.itemID = r.value
+    cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = u.libraryID
+  )`;
+  const units = new Map(
+    db.all(visibleUnits(source, hit)).map((unit) => [unit.itemID, unit]),
+  );
+  return ranks.flatMap(({ itemID, rank }) => {
+    const unit = units.get(itemID);
+    return unit === undefined ? [] : [{ ...unit, score: -rank }];
+  });
 }
 
 export function insideUnits(
@@ -404,16 +408,14 @@ export function insideUnits(
     readonly limit: number;
   },
 ): VisibleUnit[] {
-  return db.all<VisibleUnit>(
-    sql`with s as not materialized (
-        select u.itemID, u.kind, u.key, u.libraryID
-        from ${insideRows(UNIT_TEXTS, match)} as e cross join unitIndexUnits as u on u.itemID = e.id
-        where u.kind in (select value from json_each(${JSON.stringify(kinds)}))
-          and u.libraryID in (select value from json_each(${JSON.stringify(libraryIDs)}))
-          and ${within === undefined ? sql`1` : sql`u.parentItemID in (select value from json_each(${JSON.stringify(within)}))`}
-      )
-      ${visibleUnits(hit)} limit ${limit}`,
-  );
+  const source = sql`not materialized (
+    select u.itemID, u.kind, u.key, u.libraryID
+    from ${insideRows(UNIT_TEXTS, match)} as e cross join unitIndexUnits as u on u.itemID = e.id
+    where u.kind in (select value from json_each(${JSON.stringify(kinds)}))
+      and u.libraryID in (select value from json_each(${JSON.stringify(libraryIDs)}))
+      and ${within === undefined ? sql`1` : sql`u.parentItemID in (select value from json_each(${JSON.stringify(within)}))`}
+  )`;
+  return db.all<VisibleUnit>(sql`${visibleUnits(source, hit)} limit ${limit}`);
 }
 
 export type UnitRange = [start: number, end: number];

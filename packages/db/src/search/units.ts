@@ -87,16 +87,16 @@ const unitRows = (within: Within) =>
     where ${within(sql`i.itemID`)} and ${stored} and i.itemTypeID = ${typeIDOf("note")}
       and o.parentItemID is not null and zot_note_text(o.note) <> ''`;
 
-/** One read in the order of the source: FTS5 writes a segment each time that a row ID is lower than the one before it. */
+/** In the order of the item IDs: FTS5 writes a segment each time that a row ID is lower than the one before it. */
 const unitText = (within: Within) =>
   sql`select u.itemID, n.text, n.comment,
     case u.kind when 'abstract' then (select v.value
       from itemData as d cross join itemDataValues as v on v.valueID = d.valueID
       where d.itemID = u.itemID and d.fieldID = ${abstractField}) end,
     case u.kind when 'note' then (select zot_note_text(o.note) from itemNotes as o where o.itemID = u.itemID) end
-    from s cross join unitIndexUnits as u on u.itemID = s.itemID
+    from unitIndexUnits as u
     left join itemAnnotations as n on u.kind = 'annotation' and n.itemID = u.itemID
-    where ${within(sql`u.itemID`)}`;
+    where u.itemID in (select itemID from s) and ${within(sql`u.itemID`)} order by u.itemID`;
 
 /** The tables of the unit index hold the sync settings, except while `write` runs. */
 function withUnitSettings(

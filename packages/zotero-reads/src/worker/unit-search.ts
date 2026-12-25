@@ -27,7 +27,7 @@ import {
   unitMatch,
   unitQuery,
   unitSetRanks,
-  unitsOfPapers,
+  unitItemIDsOfPapers,
   unitTermText,
   unitTextLengths,
   unitTokens,
@@ -436,7 +436,7 @@ export const findUnits = <E>(
       : SET_UNIT_SPAN;
     const itemIDs: number[] = [];
     for (const papers of Arr.chunksOf(within, SET_PAPERS_PER_TURN))
-      for (const itemID of yield* turn((db) => unitsOfPapers(db, papers)))
+      for (const itemID of yield* turn((db) => unitItemIDsOfPapers(db, papers)))
         itemIDs.push(itemID);
     const ranks: ItemRank[] = [];
     for (const span of unitSpans(itemIDs, size))

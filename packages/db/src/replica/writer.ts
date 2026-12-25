@@ -733,7 +733,7 @@ export class ReplicaWriter {
         this.#children.add(id(key));
     }
     if (this.#facts.units) {
-      writeUnits(db, list([...itemIDs.values()].toSorted((a, b) => a - b)));
+      writeUnits(db, list([...itemIDs.values()]));
       yield;
     }
     if (this.#facts.skipped > 0) {

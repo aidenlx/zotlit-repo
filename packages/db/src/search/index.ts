@@ -30,7 +30,7 @@ export {
   unitMatch,
   unitQuery,
   unitSetRanks,
-  unitsOfPapers,
+  unitItemIDsOfPapers,
   unitTermText,
   unitTokens,
   unitWindowRanks,
