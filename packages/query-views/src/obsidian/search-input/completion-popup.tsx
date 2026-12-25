@@ -63,11 +63,7 @@ const LATE = lazyClasses(() =>
     "zt:transition-opacity zt:delay-300 zt:duration-150 zt:starting:opacity-0",
   ),
 );
-/**
- * The height cuts a row, which shows that there are more. On a phone or a
- * tablet the popup also ends above the keyboard, or above the navigation bar
- * while no keyboard is open, and keeps the height of one row.
- */
+/** The height cuts a row, which shows that there are more. */
 const SCROLL = lazyClasses(() =>
   cn(
     "zt:max-h-(--zt-popup-height) zt:overflow-y-auto zt:overscroll-contain zt:scroll-py-1 zt:[--zt-popup-height:--spacing(69)] zt:[.is-phone_&]:[--zt-popup-height:--spacing(64)]",

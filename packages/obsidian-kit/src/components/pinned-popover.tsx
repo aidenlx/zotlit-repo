@@ -129,7 +129,7 @@ class PinnedHoverPopover extends HoverPopover {
     };
     if (Platform.isMobile) {
       const back = new BackStep(app, leave);
-      // The keys of the suggest stay under the keys of the popover.
+      // PopoverSuggest.open() pushes a scope. Open it before the scope of the popover, so that the popover gets the keys first.
       back.open();
       this.register(() => back.close());
     }

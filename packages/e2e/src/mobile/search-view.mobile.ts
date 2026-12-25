@@ -191,7 +191,6 @@ async function tapOn(selector: string) {
   return { x, y };
 }
 
-/** A popup that ends under the keyboard has rows that no scroll brings up. */
 const popupAboveKeyboard = () =>
   inObsidian(({ all }) => {
     const popup = all("[data-search-completion]")[0];
@@ -206,7 +205,6 @@ const popupAboveKeyboard = () =>
     return keyboard > 0 && bottom <= page.win.innerHeight - keyboard;
   }, undefined);
 
-/** The rows move while the keyboard comes in. */
 async function tapOnRested(selector: string) {
   let last = "";
   await waitForDevice(
@@ -350,15 +348,18 @@ describe("The Search View on Android", () => {
       },
     );
 
-    const [width, height] = await inObsidian(
-      () => [innerWidth, innerHeight].map((px) => px * devicePixelRatio),
+    const { width, height } = await inObsidian(
+      () => ({
+        width: innerWidth * devicePixelRatio,
+        height: innerHeight * devicePixelRatio,
+      }),
       undefined,
     );
     await adb([
       "shell",
       "wm",
       "size",
-      `${Math.round(height!)}x${Math.round(width!)}`,
+      `${Math.round(height)}x${Math.round(width)}`,
     ]);
     await openSearchView();
     await tapOn("[data-search-field]");

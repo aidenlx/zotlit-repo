@@ -35,8 +35,7 @@ const block = (lines: readonly string[]) =>
 const TABLE = ["  - type: table", "    name: Papers", "    from: items"];
 const FIRST_FIFTY = block(["views:", ...TABLE, "    limit: 50"]);
 const WHOLE_LIBRARY = block(["views:", ...TABLE]);
-/** Text above a block puts its search field at the height of the keyboard. */
-const READING_NOTES = "A line of my reading notes.\n\n".repeat(6);
+const FIELD_DOWN_TO_KEYBOARD = "A line of my reading notes.\n\n".repeat(6);
 const SEARCHED = (search: string) =>
   block([
     "views:",
@@ -129,7 +128,6 @@ const filterOpen = () =>
     undefined,
   );
 
-/** What a person sees while the keyboard is open: is the whole field on the screen, and how many rows are. */
 const aboveKeyboard = () =>
   inObsidian(() => {
     const keyboard = Number.parseFloat(
@@ -370,7 +368,7 @@ describe("A Query Block on Android", () => {
     onTestFailed,
   }) => {
     onTestFailed(failed("search"));
-    await showNote(READING_NOTES + SEARCHED("Seedwright12"));
+    await showNote(FIELD_DOWN_TO_KEYBOARD + SEARCHED("Seedwright12"));
     const author = await waitForDevice(blockState, {
       ready: ({ failure, rows, marks }) =>
         failure.length > 0 ||

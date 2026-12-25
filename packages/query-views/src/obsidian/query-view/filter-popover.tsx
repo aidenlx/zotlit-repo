@@ -116,7 +116,6 @@ function samePath(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((value, at) => value === b[at]);
 }
 
-/** In a narrow popover, the word before a condition stands above it, so that the names have the whole width. */
 const filterRow = lazyClasses(() =>
   cn(
     matchRowLayout()({ look: "filter" }),

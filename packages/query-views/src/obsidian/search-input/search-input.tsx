@@ -35,10 +35,8 @@ import { lineText, searchField } from "#core/search-input/field.ts";
 import { hasUnfinishedValue } from "#core/search-input/popup.ts";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 
-/** The room for the focus ring of the field, in pixels. */
 const FOCUS_RING = 4;
 
-/** What the floating header of a phone covers of the view, in pixels. */
 function coveredTop(el: HTMLElement): number {
   const content = el.closest(".view-content");
   const header = content?.parentElement?.querySelector(":scope > .view-header");
@@ -299,7 +297,7 @@ export function SearchInput({
     return () => win.clearTimeout(timer);
   }, [shownFault]);
 
-  // The popup and the results have the room between the field and the keyboard. Obsidian makes this element shorter by the keyboard.
+  // Obsidian makes .app-container shorter by the height of the keyboard.
   useEffect(() => {
     const el = host.current;
     const above = el?.closest(".app-container");
