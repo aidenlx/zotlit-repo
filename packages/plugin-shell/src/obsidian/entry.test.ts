@@ -44,9 +44,57 @@ afterEach(() => {
 
 const RELEASE: PluginBuild = { version: "2.2.6", development: false };
 
+const DIR = ".obsidian/plugins/zotlit";
+const DATA = '{"__VERSION__":11,"release.previous-version":"2.2.7"}';
+
+/** The files of one vault on one device, and its local storage, which Sync does not copy. */
+function device(manifest: string) {
+  const files = new Map([
+    [
+      `${DIR}/manifest.json`,
+      JSON.stringify({ id: "zotlit", version: manifest }),
+    ],
+    [`${DIR}/data.json`, DATA],
+  ]);
+  const storage = new Map<string, unknown>();
+  const touched: string[] = [];
+  const app = {
+    loadLocalStorage: (key: string): unknown => storage.get(key) ?? null,
+    saveLocalStorage: (key: string, value: unknown) => {
+      if (value) storage.set(key, value);
+      else storage.delete(key);
+    },
+    vault: stubService<App["vault"]>("Vault", {
+      getName: () => "Thesis",
+      adapter: stubService<App["vault"]["adapter"]>("Adapter", {
+        read: (path: string) => {
+          touched.push(path);
+          return Promise.resolve(files.get(path)!);
+        },
+        write: (path: string, text: string) => {
+          touched.push(path);
+          files.set(path, text);
+          return Promise.resolve();
+        },
+      }),
+    }),
+    plugins: stubService<App["plugins"]>("Plugins", {
+      loadManifest: () => Promise.resolve(),
+    }),
+  } satisfies Partial<App>;
+  const manifestVersion = () =>
+    (JSON.parse(files.get(`${DIR}/manifest.json`)!) as { version: string })
+      .version;
+  return { app, files, storage, touched, manifestVersion };
+}
+
 function entryInWindow(
   scriptFills: Record<string, unknown>,
-  { build = RELEASE, manifest = RELEASE.version } = {},
+  {
+    build = RELEASE,
+    manifest = RELEASE.version,
+    app = {},
+  }: { build?: PluginBuild; manifest?: string; app?: Partial<App> } = {},
 ) {
   const appended = Promise.withResolvers<() => void>();
   const window = {};
@@ -75,15 +123,19 @@ function entryInWindow(
     },
     "onload",
   );
-  // A stub with no vault: a read or a write of data.json fails the test.
+  // With no vault given, a read or a write of data.json fails the test.
   const plugin = new Entry(
     stubService<App>("App", {
       workspace: stubService<Workspace>("Workspace", {}),
+      loadLocalStorage: () => null,
+      saveLocalStorage: () => {},
+      ...app,
     }),
     stubService<PluginManifest>("PluginManifest", {
       id: "zotlit",
       name: "ZotLit",
       version: manifest,
+      dir: DIR,
     }),
   );
   return { plugin, load, belowFloor, runPiece: appended.promise };
@@ -180,4 +232,70 @@ it("starts a development build whatever version its manifest names", async () =>
   Object.assign(window, FILLED);
   await plugin.onload();
   expect(load).toHaveBeenCalledOnce();
+});
+
+async function startOn(
+  vault: ReturnType<typeof device>,
+  build: PluginBuild,
+): Promise<{ started: boolean; buttons: string[] }> {
+  const { plugin, load } = entryInWindow(FILLED, {
+    build,
+    manifest: vault.manifestVersion(),
+    app: vault.app,
+  });
+  Object.assign(window, FILLED, { open: vi.fn() });
+  const shown = Notice.instances.length;
+  await plugin.onload();
+  const notice = Notice.instances[shown];
+  return {
+    started: load.mock.calls.length > 0,
+    buttons: notice?.buttons.map(({ text }) => text) ?? [],
+  };
+}
+
+async function selectRepair(vault: ReturnType<typeof device>) {
+  const notice = Notice.instances.at(-1)!;
+  notice.buttons
+    .find(({ text }) => text === "Repair")!
+    .callback(stubService<MouseEvent>("MouseEvent", {}));
+  await vi.waitFor(() => {
+    expect(vault.touched).toContain(`${DIR}/manifest.json`);
+  });
+}
+
+it("keeps a build stopped after a Repair with no Update, until the build reaches the version that the manifest named", async () => {
+  const vault = device("2.2.7");
+  const older = { version: "2.2.6", development: false };
+  expect(await startOn(vault, older)).toEqual({
+    started: false,
+    buttons: ["Repair"],
+  });
+  await selectRepair(vault);
+  expect(vault.manifestVersion()).toBe("2.2.6");
+
+  expect(await startOn(vault, older)).toEqual({
+    started: false,
+    buttons: ["Open plugin page"],
+  });
+  expect(await startOn(vault, older)).toMatchObject({ started: false });
+  expect(vault.files.get(`${DIR}/data.json`)).toBe(DATA);
+  expect(vault.touched).not.toContain(`${DIR}/data.json`);
+
+  vault.files.set(
+    `${DIR}/manifest.json`,
+    JSON.stringify({ id: "zotlit", version: "2.2.7" }),
+  );
+  expect(
+    await startOn(vault, { version: "2.2.7", development: false }),
+  ).toMatchObject({ started: true });
+  expect(vault.storage.size).toBe(0);
+});
+
+it("keeps a beta build stopped after a Repair, and offers no plugin page where the directory lists no beta", async () => {
+  const vault = device("1.0.0-beta.1");
+  const older = { version: "1.0.0-beta.0", development: false };
+  await startOn(vault, older);
+  await selectRepair(vault);
+  expect(await startOn(vault, older)).toEqual({ started: false, buttons: [] });
+  expect(vault.touched).not.toContain(`${DIR}/data.json`);
 });
