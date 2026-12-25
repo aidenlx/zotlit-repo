@@ -12,6 +12,7 @@ import type {
   SettingTabContext,
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 
+import { PandocFilter } from "./filter-source.ts";
 import { showPandocIntegrationBackupNotice } from "./integration-backup-notice.ts";
 import {
   pandocIntegrationFiles,
@@ -86,9 +87,15 @@ async function selectAndSave(ctx: SettingTabContext): Promise<void> {
 
     await ctx.tab.run(
       Effect.gen(function* () {
+        const { source } = yield* PandocFilter;
+        const filter = yield* Effect.result(source);
+        if (filter._tag === "Failure") {
+          new BaseNotice(filter.failure.message);
+          return;
+        }
         const result = yield* savePandocIntegrationFiles({
           folder: selected.filePaths[0]!,
-          files: pandocIntegrationFiles(),
+          files: pandocIntegrationFiles(filter.success),
           confirmReplacement: (filenames) =>
             awaitConfirm(
               {

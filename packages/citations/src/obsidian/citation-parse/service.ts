@@ -18,13 +18,14 @@ declare module "@zotlit/obsidian-kit/view-atoms.ts" {
   }
 }
 
-export const layerCitationParse = (workerSource: string) =>
+/** `workerSource` gives the text of the worker at each start of the worker. */
+export const layerCitationParse = (workerSource: Effect.Effect<BlobPart>) =>
   Layer.effect(
     CitationParse,
     Effect.gen(function* () {
       const workspace = yield* Workspace;
       const client = yield* makeRecoveringParseClient(
-        connectParseWorker(workerSource),
+        Effect.flatMap(workerSource, (source) => connectParseWorker(source)),
       );
       yield* forkAfterGraph(
         Effect.andThen(workspace.layoutReady, client.start),

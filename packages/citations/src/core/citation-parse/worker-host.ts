@@ -123,7 +123,7 @@ export interface ParseConnection extends Omit<IndexClient, "connections"> {
 }
 
 export const connectParseWorker = Effect.fnUntraced(function* (
-  source: string,
+  source: BlobPart,
 ): Effect.fn.Return<ParseConnection, ParseWorkerDied, Scope.Scope> {
   const url = yield* Effect.acquireRelease(
     Effect.sync(() =>

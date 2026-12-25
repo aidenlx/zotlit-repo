@@ -11,11 +11,12 @@ import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { ZoteroReadsState } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { EmptyState, EmptyStateAction } from "./empty-state.ts";
-import { emptyStates } from "./empty-state.ts";
+import { emptyStates, packEmptyState } from "./empty-state.ts";
 import type { LibraryRecovery } from "./host-port.ts";
 
 import { refreshFailed, unavailable } from "#core/welcome/connection-state.ts";
@@ -77,15 +78,34 @@ export class ZoteroNotFound extends Component {
     );
     const treeRoot = this.#mount(tree, null);
     const listRoot = this.#mount(list, null);
+    let recovery: EmptyState | null = null;
+    let pack: PackBinaryRefusal | null = null;
+    const render = () => {
+      const state = pack ? packEmptyState(pack) : recovery;
+      if (!state) return;
+      treeRoot.render(<TreeNotFound title={state.title} />);
+      listRoot.render(
+        <ListNotFound state={state} run={run} actions={setupActions} />,
+      );
+    };
     this.register(
       registry.subscribe(
         held<EmptyState | null>(emptyStates(setupActions.recovery), null),
         (state) => {
-          if (!state) return;
-          treeRoot.render(<TreeNotFound title={state.title} />);
-          listRoot.render(
-            <ListNotFound state={state} run={run} actions={setupActions} />,
-          );
+          recovery = state;
+          render();
+        },
+        { immediate: true },
+      ),
+    );
+    this.register(
+      registry.subscribe(
+        zoteroStateAtom,
+        (reads) => {
+          const next = reads.error?.pack ?? null;
+          if (next?.kind === pack?.kind) return;
+          pack = next;
+          render();
         },
         { immediate: true },
       ),

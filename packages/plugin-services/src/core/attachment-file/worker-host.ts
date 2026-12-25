@@ -1,6 +1,6 @@
 import type { AttachmentStore } from "#worker/attachment-file/store.ts";
 import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
-import { Effect, Layer, Option, Scope } from "effect";
+import { Duration, Effect, Exit, Layer, Option, Scope } from "effect";
 import type { RpcClientError } from "effect/rpc";
 import { RpcClient, RpcWorker } from "effect/rpc";
 
@@ -158,10 +158,11 @@ export const connectAttachmentStore = Effect.fnUntraced(function* (
   folder: readonly string[],
 ) {
   const scope = yield* Effect.scope;
-  const client = yield* Effect.cached(
+  const client = yield* Effect.cachedWithTTL(
     Effect.flatMap(source, (code) => spawnClient(code, folder)).pipe(
       Effect.provideService(Scope.Scope, scope),
     ),
+    (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
   );
   return storeOverClient(client);
 });

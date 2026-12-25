@@ -111,7 +111,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
     ),
     serviceGroup(
       "AttachmentStore",
-      { provides: [AttachmentStore], requires: [] },
+      { provides: [AttachmentStore], requires: [ResourcePackPlatform] },
       layerAttachmentStore(attachmentStoreWorker),
     ),
     serviceGroup(
