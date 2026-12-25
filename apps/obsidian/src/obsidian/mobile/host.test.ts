@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Context, Effect, Layer } from "effect";
+import { Context, Deferred, Effect, Layer } from "effect";
 // @vitest-environment happy-dom
 import type {
   App,
@@ -303,27 +303,27 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
 
 it.effect(
   "gives a phone the settings rows that ask for help and report a bug",
-  () => {
-    const shown: PluginSettingTab[] = [];
-    return Effect.gen(function* () {
+  () =>
+    Effect.gen(function* () {
+      const shown = yield* Deferred.make<PluginSettingTab>();
       yield* Layer.build(
         pluginRegistrations(mobileHost).pipe(
           Layer.provideMerge(
             featureServices(
               mobileFeatures,
               mobileHostBase(mobileFeatures, testNotifier(), (tab) =>
-                shown.push(tab),
+                Deferred.doneUnsafe(shown, Effect.succeed(tab)),
               ),
             ),
           ),
         ),
       );
-      const rows = shown[0]!
+      const tab = yield* Deferred.await(shown);
+      const rows = tab
         .getSettingDefinitions()
         .flatMap((item) => ("items" in item ? (item.items ?? []) : [item]))
         .map(({ id }) => id);
       expect(rows).toContain("settings_resources_help");
       expect(rows).toContain("settings_resources_bug_report");
-    }).pipe(Effect.scoped);
-  },
+    }).pipe(Effect.scoped),
 );
