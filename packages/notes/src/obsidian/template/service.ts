@@ -118,8 +118,6 @@ import {
 } from "#core/template/errors.ts";
 import { normalizeVaultPath } from "#core/template/path.ts";
 
-/** The reference of a document that is not a file of the template folder. */
-const SOURCE_OVERRIDE = "source override";
 const FLUSH_DEBOUNCE_MS = 500;
 const SETTLE_TIMEOUT_MS = 5_000;
 const LEGACY_LITERATURE_NOTE_TEMPLATE_NAMES: ReadonlySet<TemplateName> =
@@ -558,7 +556,11 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     if (error) throw error;
     const entry = state.literatureNoteDocuments.get(reference);
     if (!entry) return undefined;
-    return coreResolveLiteratureDocument(entry, reference);
+    return coreResolveLiteratureDocument(
+      entry,
+      reference,
+      m.settings_template_inert_eta({ path: entry.path }),
+    );
   }
   function prepareLiteratureNoteTemplateSource(
     source: string,
@@ -566,13 +568,15 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     coreRequireLoaded("prepareLiteratureNoteTemplateSource");
     const document = state.facade.parseLiteratureNoteTemplate(source);
     return coreResolveLiteratureDocument(
-      { document, path: SOURCE_OVERRIDE },
-      SOURCE_OVERRIDE,
+      { document, path: "source override" },
+      "source override",
+      m.template_inert_profile(),
     );
   }
   function coreResolveLiteratureDocument(
     entry: ReconciledLiteratureNoteTemplate,
     reference: string,
+    inertMessage: string,
   ): ResolvedLiteratureNoteTemplate {
     const { document, path } = entry;
     if (
@@ -582,12 +586,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
         )) &&
       !state.javascriptTemplatesEnabled
     ) {
-      throw InertTemplateError.make({
-        message:
-          path === SOURCE_OVERRIDE
-            ? m.template_inert_profile()
-            : m.settings_template_inert_eta({ path }),
-      });
+      throw InertTemplateError.make({ message: inertMessage });
     }
     const facade = document.manifest.partials
       ? new TemplateFacade({

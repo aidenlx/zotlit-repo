@@ -102,7 +102,7 @@ const profileBindingEntries = {
   importAnnotationsAsTemplate: Schema.optionalKey(Schema.Boolean),
 };
 
-/** Keys that released versions wrote. No code reads them, so a document may hold any value there. */
+/** Profile documents from released versions can hold these keys. */
 const unreadManifestEntries = {
   minAppVersion: Schema.optionalKey(Schema.Unknown),
   sampleItemType: Schema.optionalKey(Schema.Unknown),

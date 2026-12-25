@@ -12,9 +12,9 @@ import { routeDiagnosis, routeProblem } from "./problem-route.ts";
 import type { WorkbenchProblemsState } from "./problems-footer.tsx";
 import type { WorkbenchDiagnosis } from "./problems.ts";
 import {
+  diagnosisCausedBySetting,
   diagnosisExplanation,
   diagnosisForOccurrence,
-  diagnosisInSettings,
   diagnosisLocated,
   renderDiagnosis,
 } from "./problems.ts";
@@ -95,7 +95,7 @@ export function repairCommands({
         : null;
       const { condition } = diagnosisExplanation(shown);
       problems.announce(
-        transition || diagnosisInSettings(shown)
+        transition || diagnosisCausedBySetting(shown)
           ? condition
           : `${condition} ${unknown}`,
       );

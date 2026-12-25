@@ -434,8 +434,9 @@ export function diagnosisReport(
     : null;
 }
 
-/** The cause is a setting, so no place in a template holds it. */
-export function diagnosisInSettings(diagnosis: WorkbenchDiagnosis): boolean {
+export function diagnosisCausedBySetting(
+  diagnosis: WorkbenchDiagnosis,
+): boolean {
   return (
     diagnosis.kind === "render" &&
     diagnosis.diagnostic.code === "javascript-templates-off"

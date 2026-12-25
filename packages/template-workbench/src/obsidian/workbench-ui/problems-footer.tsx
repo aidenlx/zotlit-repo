@@ -21,10 +21,10 @@ import { useWorkbenchHost } from "./host.tsx";
 import { templateWorkbenchButton } from "./look.ts";
 import type { WorkbenchDiagnosis } from "./problems.ts";
 import {
+  diagnosisCausedBySetting,
   diagnosisEngineSources,
   diagnosisExplanation,
   diagnosisForOccurrence,
-  diagnosisInSettings,
   diagnosisLabel,
   diagnosisLocated,
   diagnosisReport,
@@ -562,14 +562,15 @@ export function ProblemsFooter({
                 {sentence}
               </p>
             ))}
-            {!diagnosisLocated(selected) && !diagnosisInSettings(selected) && (
-              <p
-                data-part="problems-location"
-                className={problemsFooterProblemsLocation}
-              >
-                {m.workbench_problems_location_unknown()}
-              </p>
-            )}
+            {!diagnosisLocated(selected) &&
+              !diagnosisCausedBySetting(selected) && (
+                <p
+                  data-part="problems-location"
+                  className={problemsFooterProblemsLocation}
+                >
+                  {m.workbench_problems_location_unknown()}
+                </p>
+              )}
             {reporting(reportText, explanation.evidence ?? null)}
           </div>
           <div
