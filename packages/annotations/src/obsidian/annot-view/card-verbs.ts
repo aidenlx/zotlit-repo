@@ -59,7 +59,7 @@ export function giveUpUnsent(
             action: m.annot_view_conflict_discard(),
           }),
       content: unsent?.mayHaveArrived
-        ? m.annot_view_unsent_unknown()
+        ? m.annot_view_unsent_discard_unknown()
         : m.annot_view_unsent_discard_content(),
       destructive: true,
       beside: copyHelp(everything),
