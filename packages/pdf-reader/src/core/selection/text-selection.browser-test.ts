@@ -10,7 +10,6 @@ import { testHost } from "#test/host.ts";
 import { buildPdf, bytesSource } from "#test/pdf.ts";
 import {
   fixtureSource,
-  forkText,
   frame,
   installStyles,
   mountFixture,
@@ -252,10 +251,7 @@ async function mounted(
   const host: TestHost = testHost(source.name);
   const fixture = mountFixture(engine, {
     source,
-    host: Object.assign(host, {
-      ownTextSelection: true,
-      legacyText: () => forkText(() => fixture.reader),
-    }),
+    host: Object.assign(host, { ownTextSelection: true }),
     ...(extension && { extensions: [extension] }),
   });
   const { reader } = fixture;

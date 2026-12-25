@@ -167,15 +167,6 @@ it.skipIf(!testElectron)(
 
     expect(report.selection.marked.split("|").length).toBe(3);
     expect(report.selection.marked).toBe(report.selection.expected);
-    expect(report.noSource).toEqual({
-      landing: {
-        outcome: "shown",
-        pageIndex: 1,
-        zoom: "page-width",
-        scale: nearPageWidth,
-      },
-      marked: "",
-    });
     expect(report.annotation).toEqual({
       boxes: 1,
       textMarks: 0,

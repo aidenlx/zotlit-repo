@@ -359,20 +359,11 @@ export class DocumentLifetime<K> {
             disposeFailed: (error) => host.report(error, { phase: "dispose" }),
           },
         );
-        const { lease, links } = yield* Effect.acquireRelease(
-          Effect.sync(() => {
-            const lease = holdDocument(headless);
-            return {
-              lease,
-              links: new SelectionLinks(host, lease.document, password),
-            };
-          }),
-          ({ lease, links }) =>
-            Effect.sync(() => {
-              lease.retire();
-              links[Symbol.dispose]();
-            }),
+        const lease = yield* Effect.acquireRelease(
+          Effect.sync(() => holdDocument(headless)),
+          (lease) => Effect.sync(() => lease.retire()),
         );
+        const links = new SelectionLinks(lease.document, host);
         const held: Held = { headless, lease, links, scope, labels: null };
         this.#current = held;
         this.#answerOutOfRange();

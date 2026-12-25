@@ -1,6 +1,5 @@
 import type {
   DocumentSource,
-  LegacyText,
   LiveExtensions,
   MountOptions,
   PdfEngine,
@@ -64,13 +63,6 @@ export async function forkItems(
   return content.items.flatMap((item) =>
     "str" in item && item.str !== undefined ? [item.str] : [],
   );
-}
-
-export function forkText(reader: () => PdfReader): LegacyText {
-  return {
-    items: (pageIndex) => forkItems(reader(), pageIndex),
-    [Symbol.dispose]: () => {},
-  };
 }
 
 export interface TestSource extends WholeDocumentSource {

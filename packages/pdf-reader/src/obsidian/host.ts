@@ -2,11 +2,9 @@ import type { MenuItem, ReaderHost } from "#/core/index.ts";
 import type { ReaderLayer } from "#/obsidian/layer.ts";
 import type { ElectronWindow, PluginApp } from "#/obsidian/private.ts";
 import type { App, TFile } from "obsidian";
-import { loadPdfJs, Menu, setIcon } from "obsidian";
+import { Menu, setIcon } from "obsidian";
 
 import type { WordCutter } from "@zotlit/pdf-structure";
-
-import { legacyText } from "#/obsidian/legacy-text.ts";
 
 const SECTIONS: Readonly<Record<NonNullable<MenuItem["section"]>, string>> = {
   copy: "clipboard",
@@ -96,7 +94,6 @@ export function obsidianHost(
       const ref = app.workspace.on("css-change", onChange);
       return () => app.workspace.offref(ref);
     },
-    legacyText: (request) => legacyText(loadPdfJs, request),
     ownTextSelection: platform.isMobile,
     hanCutter: () => hanCutter(app),
   };

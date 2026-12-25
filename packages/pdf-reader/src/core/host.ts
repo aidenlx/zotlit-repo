@@ -1,5 +1,4 @@
 import type { ReaderStringKey } from "#/generated/strings.ts";
-import type * as Redacted from "effect/Redacted";
 
 import type { WordCutter } from "@zotlit/pdf-structure";
 
@@ -11,15 +10,6 @@ export interface MenuItem {
   readonly checked?: boolean;
   readonly disabled?: boolean;
   run(): void;
-}
-
-export interface LegacyTextRequest {
-  readonly password: Redacted.Redacted<string> | undefined;
-  bytes(): Promise<Uint8Array | null>;
-}
-
-export interface LegacyText extends Disposable {
-  items(pageIndex: number): Promise<readonly string[] | null>;
 }
 
 export interface ReaderLogRecord {
@@ -48,7 +38,6 @@ export interface ReaderHost {
   hanCutter?(): WordCutter | undefined;
   lookUp?(text: string): void;
   watchTheme?(onChange: () => void): () => void;
-  legacyText?(request: LegacyTextRequest): LegacyText;
   report(
     error: unknown,
     where: { readonly extension?: string; readonly phase: string },
