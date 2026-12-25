@@ -3336,6 +3336,120 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   }, 180000);
 
+  it("sorts the Query Block that a canvas card of one heading shows, and no equal one, also right after an edit in the note", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    await wideWindow(cleanup);
+    const path = "Two headings with equal query blocks.md";
+    const canvasPath = "Card of one heading.canvas";
+    const note = (upper: string) =>
+      `# Head\n\n${upper}\n# Next\n\n${queryBlock({ limit: 2 })}\n`;
+    const original = note(queryBlock({ limit: 2 }));
+    await using _ = await openScratchNote(path, original);
+    await obRun(
+      run.vaultId,
+      async ({ app }, { path, canvasPath }) => {
+        const card = {
+          id: "card",
+          type: "file",
+          file: path,
+          subpath: "#Head",
+          x: 0,
+          y: 0,
+          width: 700,
+          height: 600,
+        };
+        const leaf = app.workspace.getLeaf("split");
+        await leaf.openFile(
+          await app.vault.create(
+            canvasPath,
+            JSON.stringify({ nodes: [card], edges: [] }),
+          ),
+        );
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+      },
+      { path, canvasPath },
+    );
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app }, { canvasPath }) => {
+          for (const leaf of app.workspace.getLeavesOfType("canvas"))
+            leaf.detach();
+          await app.vault.delete(app.vault.getFileByPath(canvasPath)!);
+        },
+        { canvasPath },
+      ),
+    );
+    const block = ".canvas-node .block-language-zotquery";
+    const header = `${block} th[data-query-column="title"]`;
+    const cardShows = (limit: number, sorts: number) =>
+      obRunUntil(
+        run.vaultId,
+        (_, { block }) => {
+          const saved = document
+            .querySelector<QueryViewElement>(block)
+            ?.zotlitQueryView?.state.getState().saved;
+          return saved
+            ? { limit: saved.limit, sorts: saved.sort?.length ?? 0 }
+            : null;
+        },
+        { block },
+        {
+          ready: (shown) => isDeepStrictEqual(shown, { limit, sorts }),
+          what: `the card to show limit ${limit} and ${sorts} sorts`,
+        },
+      );
+    await walk.sees(
+      run.vaultId,
+      { sel: `${block} tr[data-query-table-row="item"]` },
+      30_000,
+    );
+    await walk.click(run.vaultId, { sel: ".canvas-node-content-blocker" });
+
+    await showTab(path, "first");
+    await walk.click(run.vaultId, { sel: header });
+    await fileBecomes(
+      path,
+      note(queryBlock({ limit: 2, more: sortedByTitle })),
+    );
+    await showTab(path, "first");
+    await walk.press(run.vaultId, "Ctrl+z");
+    await fileBecomes(path, original);
+    await cardShows(2, 0);
+
+    // The press makes Obsidian save the note. The release comes before Obsidian draws the card again.
+    await obRun(
+      run.vaultId,
+      async ({ app, page }, { header, at }) => {
+        const { editor } = app.workspace.getMostRecentLeaf()!
+          .view as import("obsidian").MarkdownView;
+        const title = document.querySelector<HTMLElement>(header)!;
+        editor.focus();
+        editor.setCursor(editor.offsetToPos(at));
+        page.input.sendKey("5", { char: true, win: title.win });
+        await page.until("the edit in the note", () =>
+          editor.getValue().includes("limit: 25"),
+        );
+        const indexed = new Promise<void>((resolve) => {
+          const event = app.metadataCache.on("changed", () => {
+            app.metadataCache.offref(event);
+            resolve();
+          });
+        });
+        await page.trusted(title.win).hold(title, () => indexed);
+      },
+      { header, at: original.indexOf("limit: 2") + "limit: 2".length },
+    );
+    await cardShows(25, 0);
+    await fileBecomes(path, note(queryBlock({ limit: 25 })));
+
+    await walk.click(run.vaultId, { sel: header });
+    await fileBecomes(
+      path,
+      note(queryBlock({ limit: 25, more: sortedByTitle })),
+    );
+  }, 180000);
+
   it("keeps a Query Block of a list in the list after a sort", async () => {
     const path = "Query block in a list.md";
     const note = (more = "") =>
