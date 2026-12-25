@@ -24,9 +24,10 @@ export type VersionCheck =
       readonly kind: "repaired";
       readonly running: string;
       readonly required: string;
-      /** A prerelease comes through BRAT; the community directory lists only releases. */
-      readonly listed: boolean;
     };
+
+/** Where the version that a held build waits for can come from. */
+export type UpdateSource = "plugin-page" | "brat";
 
 /** The key in Obsidian's local storage of this vault, which Sync does not copy. */
 export const repairedFromKey = (id: string) => `${id}-repaired-from`;
@@ -112,9 +113,15 @@ export function versionCheck(
         kind: "repaired",
         running: version,
         required: repairedFrom,
-        listed: running.pre.length === 0,
       };
   }
   if (order === undefined) return { kind: "unknown" };
   return { kind: order === 0 ? "match" : "newer" };
+}
+
+/** The community directory gives only the releases of a plugin that it lists; BRAT gives the rest. */
+export function updateSource(listed: boolean, target: string): UpdateSource {
+  return listed && parseVersion(target)?.pre.length === 0
+    ? "plugin-page"
+    : "brat";
 }

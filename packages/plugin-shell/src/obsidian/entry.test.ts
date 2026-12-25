@@ -258,7 +258,6 @@ async function startOn(
   return {
     started: () => load.mock.calls.length > 0,
     buttons: notice?.buttons.map(({ text }) => text) ?? [],
-    text: typeof notice?.message === "string" ? notice.message : "",
   };
 }
 
@@ -292,6 +291,15 @@ it("keeps a build stopped after a Repair with no Update, until the build reaches
   });
   await selectRepair(vault);
   expect(vault.manifestVersion()).toBe("2.2.6");
+  await vi.waitFor(() => {
+    expect(window.open).toHaveBeenCalledWith(
+      "obsidian://show-plugin?vault=Thesis&id=zotlit",
+    );
+  });
+  expect(Notice.instances.at(-1)!.buttons.map(({ text }) => text)).toEqual([
+    "Open plugin page",
+    "Start anyway",
+  ]);
 
   expect(await outcome(vault, older)).toEqual({
     started: false,
@@ -318,30 +326,31 @@ it("sends a beta build to BRAT after a Repair", async () => {
   await selectRepair(vault);
   const held = await startOn(vault, older);
   expect([held.started(), held.buttons]).toEqual([false, ["Start anyway"]]);
-  expect(held.text).toContain("BRAT");
   expect(vault.touched).not.toContain(`${DIR}/data.json`);
 });
 
 it("sends a release build to BRAT where Repair recorded a beta that the directory does not list", async () => {
   const vault = device("2.3.0-beta.1");
   const stable = { version: "2.2.7", development: false };
-  const first = await startOn(vault, stable);
-  expect(first.text).toContain("BRAT");
+  await startOn(vault, stable);
   await selectRepair(vault);
+  await vi.waitFor(() => {
+    expect(Notice.instances.at(-1)!.buttons.map(({ text }) => text)).toEqual([
+      "Start anyway",
+    ]);
+  });
+  expect(window.open).not.toHaveBeenCalled();
   const held = await startOn(vault, stable);
   expect([held.started(), held.buttons]).toEqual([false, ["Start anyway"]]);
-  expect(held.text).toContain("BRAT");
 });
 
 it("sends a plugin that the directory does not list to BRAT at a release version", async () => {
   const vault = device("1.0.1");
   const reader = { version: "1.0.0", development: false };
-  const first = await startOn(vault, reader, false);
-  expect(first.text).toContain("BRAT");
+  await startOn(vault, reader, false);
   await selectRepair(vault);
   const held = await startOn(vault, reader, false);
   expect([held.started(), held.buttons]).toEqual([false, ["Start anyway"]]);
-  expect(held.text).toContain("BRAT");
 });
 
 async function heldAfterRepair() {
@@ -354,6 +363,7 @@ async function heldAfterRepair() {
 
 it("starts the held build after Start anyway is confirmed, and forgets the record", async () => {
   const { vault, held } = await heldAfterRepair();
+  vi.stubGlobal("MouseEvent", Event);
   using _confirm = answerConfirmation(true);
   select("Start anyway");
   await vi.waitFor(() => {

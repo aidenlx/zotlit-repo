@@ -209,13 +209,32 @@ const noSaveData: AstRule = {
   },
 };
 
-function isManifest(node: OxcNode): boolean {
-  const value = unwrapped(node);
-  if (value.type === "Identifier") return value.name === "manifest";
+function isManifestKey(node: OxcNode): boolean {
   return (
-    value.type === "MemberExpression" &&
-    isNamed(value.property, value.computed, "manifest")
+    node.type === "Property" && isNamed(node.key, node.computed, "manifest")
   );
+}
+
+/** `manifest`, `X.manifest`, or a `const` bound to one, as in `const m = plugin.manifest` or `const { manifest: m } = plugin`. */
+function isManifest(context: Context, node: OxcNode): boolean {
+  const value = unwrapped(node);
+  if (value.type === "MemberExpression")
+    return isNamed(value.property, value.computed, "manifest");
+  if (value.type !== "Identifier") return false;
+  if (value.name === "manifest") return true;
+  for (
+    let scope: OxcScope | null = context.sourceCode.getScope(value);
+    scope !== null;
+    scope = scope.upper
+  ) {
+    const def = scope.set.get(value.name)?.defs[0];
+    if (!def) continue;
+    if (def.node.type !== "VariableDeclarator" || def.node.init == null)
+      return false;
+    if (def.node.id === def.name) return isManifest(context, def.node.init);
+    return def.name.parent !== undefined && isManifestKey(def.name.parent);
+  }
+  return false;
 }
 
 const noManifestVersion: AstRule = {
@@ -235,22 +254,25 @@ const noManifestVersion: AstRule = {
     MemberExpression(node) {
       if (
         isNamed(node.property, node.computed, "version") &&
-        isManifest(node.object)
+        isManifest(context, node.object)
       )
         context.report({ node: node.property, messageId: "manifestVersion" });
     },
     VariableDeclarator(node) {
-      if (node.id.type !== "ObjectPattern" || node.init == null) return;
-      if (!isManifest(node.init)) return;
-      for (const property of node.id.properties)
-        if (
-          property.type === "Property" &&
-          isNamed(property.key, property.computed, "version")
-        )
-          context.report({
-            node: property.key,
-            messageId: "manifestVersion",
-          });
+      if (node.init == null) return;
+      const visit = (pattern: OxcNode, manifest: boolean): void => {
+        if (pattern.type !== "ObjectPattern") return;
+        for (const property of pattern.properties) {
+          if (property.type !== "Property") continue;
+          if (manifest && isNamed(property.key, property.computed, "version"))
+            context.report({
+              node: property.key,
+              messageId: "manifestVersion",
+            });
+          else visit(property.value, isManifestKey(property));
+        }
+      };
+      visit(node.id, isManifest(context, node.init));
     },
   }),
 };

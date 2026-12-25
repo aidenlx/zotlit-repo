@@ -42,7 +42,7 @@ export type StartShell = (
 
 export type ShellStartTime = "onload" | "layout-ready";
 
-/** `load` gives the body once the host is known to be at `minimum` and `piece` has filled the `floor` APIs that the window lacks. Otherwise `belowFloor` stands in. A release `build` older than the manifest starts neither. */
+/** `load` gives the body once the host is known to be at `minimum` and `piece` has filled the `floor` APIs that the window lacks. Otherwise `belowFloor` stands in. A release `build` older than the manifest, or than the version that a Repair recorded, starts neither until the user starts it anyway. */
 export interface ShellBody {
   readonly build: PluginBuild;
   /** Whether the community directory lists the plugin. BRAT gives a plugin that it does not list, and every prerelease. */
@@ -124,9 +124,18 @@ export function shellEntry(
       if (check.kind === "older" || check.kind === "repaired") {
         // Before any read of data.json, which a newer version wrote.
         const { showVersionMismatch } = await import("./version-mismatch.ts");
-        return showVersionMismatch(this, check);
+        return showVersionMismatch(this, check, {
+          listed: body.listed,
+          start: () => {
+            this.#begin().catch((error: unknown) => this.#failed(error));
+          },
+        });
       }
       if (repairedFrom !== null) this.app.saveLocalStorage(repaired, null);
+      return this.#begin();
+    }
+
+    async #begin(): Promise<void> {
       const { workspace } = this.app;
       if (when === "onload" || workspace.layoutReady) return this.#start();
       for (const action of linkActions) {
@@ -137,14 +146,16 @@ export function shellEntry(
         });
       }
       workspace.onLayoutReady(() => {
-        this.#start().catch(async (error: unknown) => {
-          // No onload awaits this start, and the entry has no Language Pack yet.
-          const { BaseNotice } = await import("@zotlit/obsidian-kit/notice.ts");
-          new BaseNotice(`Failed to load plugin ${this.manifest.name}`);
-          // oxlint-disable-next-line effecttsgo/global-console, zotlit-logging/effect-logging-only -- the entry module stays free of Effect
-          console.error(`Plugin failure: ${this.manifest.id}`, error);
-        });
+        this.#start().catch((error: unknown) => this.#failed(error));
       });
+    }
+
+    /** For a start that no onload awaits. The entry has no Language Pack yet. */
+    async #failed(error: unknown): Promise<void> {
+      const { BaseNotice } = await import("@zotlit/obsidian-kit/notice.ts");
+      new BaseNotice(`Failed to load plugin ${this.manifest.name}`);
+      // oxlint-disable-next-line effecttsgo/global-console, zotlit-logging/effect-logging-only -- the entry module stays free of Effect
+      console.error(`Plugin failure: ${this.manifest.id}`, error);
     }
 
     async #start(): Promise<void> {
