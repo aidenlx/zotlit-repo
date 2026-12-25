@@ -47,6 +47,9 @@ const AWAY_PAPER = ITEMS.find(
   ({ itemID }) => itemID === AWAY_PDF.parentItemID,
 )!;
 
+/** The only paper whose title has no spaces between its words. */
+const UNSPACED = ITEMS.find(({ title }) => title === "长江流域的城市化研究")!;
+
 const WORDLESS_IMAGE = ANNOTATIONS.find(({ key }) => key === "FDRFQ7C2")!;
 
 const VIEW = '.workspace-leaf-content[data-type="zotlit-search"]';
@@ -263,6 +266,20 @@ describe("Search View", () => {
       attachment: PDF.key,
     });
     await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="text"]' });
+  }, 180_000);
+
+  it("tells that a long text with no spaces counts only in part, and finds the paper after the person shortens it", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(`${UNSPACED.title}方法综述`);
+    await walk.sees(run.vaultId, {
+      any: true,
+      within: VIEW,
+      textIncludes: run.m.search_view_index_cut_run({ limit: 12 }),
+    });
+    expect(await paperKeys()).toEqual([]);
+    await searchFor(UNSPACED.title);
+    await untilFound(UNSPACED.title, [UNSPACED.key]);
   }, 180_000);
 
   it("runs a search that failed again with the same text, and goes on in the field", async () => {
