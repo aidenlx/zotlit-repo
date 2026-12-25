@@ -179,6 +179,27 @@ it("offers zotero.org only where the library has a page for the attachment", () 
   expect(notice.actions).toEqual([]);
 });
 
+const MIB_20 = 20 * 1024 * 1024;
+
+it.each([
+  { kind: "over-size-limit", limit: MIB_20, size: MIB_20 + 1, offered: true },
+  { kind: "over-size-limit", limit: MIB_20, size: null, offered: true },
+  { kind: "over-size-limit", limit: MIB_20, size: 200_000_001, offered: false },
+  { kind: "over-size-limit", limit: 1e9, size: 1e9 + 1, offered: false },
+  { kind: "no-range", limit: MIB_20, size: 200_000_001, offered: false },
+] as const)(
+  "offers ZotLit Cloud only for a file that it takes: $kind of $limit bytes, a file of $size bytes",
+  ({ offered, ...refusal }) => {
+    const { lines } = refusalNotice(refusal, {
+      web: null,
+      cloud: true,
+      signIn: () => {},
+      open: () => {},
+    });
+    expect(lines !== undefined).toBe(offered);
+  },
+);
+
 it("sends each action of a notice where it names", () => {
   const opened: string[] = [];
   let signIns = 0;

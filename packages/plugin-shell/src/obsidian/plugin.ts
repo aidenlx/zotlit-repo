@@ -45,9 +45,7 @@ export function shellStart<
     const { services, context } = await createShellRuntime(plugin, stack, {
       host,
       languagePack,
-    }).catch((error: unknown) =>
-      reportStartupFailure(error, plugin.manifest.name),
-    );
+    }).catch((error: unknown) => reportStartupFailure(error, plugin.manifest));
     // The production logger has its sinks only after the graph is built.
     if (lateRelease) logLateRelease(plugin.manifest.id);
 
