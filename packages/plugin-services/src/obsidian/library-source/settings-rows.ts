@@ -585,7 +585,7 @@ export function onlineLibraryDataItems(
       items: [
         {
           id: "settings_online_data_this",
-          name: m.settings_online_data_this_name(),
+          name: m.settings_online_remove_name(),
           desc: m.settings_online_remove_desc(),
           action: () => confirmRemoveData(ctx),
         },
