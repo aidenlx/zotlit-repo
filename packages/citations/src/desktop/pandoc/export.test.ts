@@ -26,6 +26,7 @@ import type { ExportFailure, ExportPorts, ExportResult } from "./export.ts";
 import { exportCitedDocument } from "./export.ts";
 
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
+import { FILTER_SOURCE } from "#core/pandoc/filter/__fixtures__.ts";
 import { PANDOC_RESOLVE_MAP_FILENAME } from "#core/pandoc/filter/index.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { createCitationEngine } from "#obsidian/pandoc/engine.ts";
@@ -124,6 +125,7 @@ function ports(fixture: Fixture): ExportPorts & {
     renderPrepared,
     fetchBibliography,
     engine: { prepareDocument, renderPrepared },
+    filterSource: FILTER_SOURCE,
     dataDir: () => "/Zotero",
     resolveIndexedKey: (linkpath) =>
       Effect.succeed(fixture.notes?.[linkpath] ?? null),

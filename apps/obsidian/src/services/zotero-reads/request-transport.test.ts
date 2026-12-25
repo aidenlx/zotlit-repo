@@ -42,8 +42,12 @@ vi.mock("obsidian", async (load) => ({
   ...(await load<typeof import("obsidian")>()),
   requestUrl: vi.fn(),
 }));
-vi.mock("virtual:zotero-reads-worker", () => ({ default: () => "AwA=" }));
-vi.mock("virtual:zotero-reads-web-worker", () => ({ default: () => "AwA=" }));
+vi.mock("virtual:zotero-reads-worker", () => ({
+  default: { kind: "inline", text: "" },
+}));
+vi.mock("virtual:zotero-reads-web-worker", () => ({
+  default: { kind: "inline", text: "" },
+}));
 vi.mock("virtual:floor-piece", () => ({ default: () => "AwA=" }));
 
 const folders = mkdtempSync(join(tmpdir(), "zotlit-host-transport-"));
@@ -104,8 +108,8 @@ const hostServices = Layer.mergeAll(
             wasm: new Uint8Array(readFileSync(sqliteEngine())),
             tokenizerVersion: 1,
           }),
-        start: (engine, options) =>
-          webWorker.start(engine, { ...options, storage: "memory" }),
+        start: (engine, options, pack) =>
+          webWorker.start(engine, { ...options, storage: "memory" }, pack),
       });
     }),
   ).pipe(Layer.provide(layerZoteroReadsWebWorker)),

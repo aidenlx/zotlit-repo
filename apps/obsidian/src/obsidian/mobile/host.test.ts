@@ -148,7 +148,7 @@ it.effect(
         false,
       );
       expect(open).not.toHaveBeenCalled();
-      const notice = noticeContentOf(notifier.notices[0]?.messages[0]);
+      const notice = noticeContentOf(notifier.notices.at(-1)?.messages[0]);
 
       expect(notice.actions).toHaveLength(1);
       notice.actions?.[0]?.run();

@@ -209,19 +209,54 @@ function without(set: CodeSet, low: number, high: number): CodeSet {
   return within(set, 0, low - 1).concat(within(set, high + 1, LAST_CODE_POINT));
 }
 
-const propertySets = tables.deltas.map((deltas) => {
-  let bound = 0;
-  return deltas.map((delta) => (bound += delta));
-});
+const STEP_DIGITS =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/** Decodes what `scripts/write-unicode.mjs` writes. Each list is its length, its first number, then the steps to the next. Each number is 5-bit digits, low first, one `STEP_DIGITS` character each, with 32 added to every digit but the last. */
+function stepLists(text: string): CodeSet[] {
+  const numbers: number[] = [];
+  let number = 0;
+  let shift = 0;
+  for (const char of text) {
+    const digit = STEP_DIGITS.indexOf(char);
+    number += (digit & 31) * 2 ** shift;
+    shift += 5;
+    if (digit < 32) {
+      numbers.push(number);
+      number = 0;
+      shift = 0;
+    }
+  }
+  const lists: CodeSet[] = [];
+  for (let at = 0; at < numbers.length;) {
+    const length = numbers[at++]!;
+    let bound = 0;
+    lists.push(
+      numbers.slice(at, (at += length)).map((step) => (bound += step)),
+    );
+  }
+  return lists;
+}
+
+let propertySets: readonly CodeSet[] | undefined;
 const propertyIndexes: Readonly<Record<string, number>> = tables.aliases;
 
 function propertySet(name: string): CodeSet {
+  propertySets ??= stepLists(tables.sets);
   return propertySets[propertyIndexes[name]!]!;
 }
 
+const foldClasses: {
+  unicode?: readonly CodeSet[];
+  legacy?: readonly CodeSet[];
+} = {};
+
 function closeOverCase(set: CodeSet, unicode: boolean): CodeSet {
   const added: number[] = [];
-  for (const members of unicode ? tables.unicodeFold : tables.legacyFold)
+  const classes = unicode
+    ? (foldClasses.unicode ??= stepLists(tables.unicodeFold))
+    : (foldClasses.legacy ??= stepLists(tables.legacyFold));
+  for (const members of classes)
     if (members.some((member) => has(set, member)))
       for (const member of members) added.push(member, member);
   return added.length === 0 ? set : normalize(set.concat(added));

@@ -4,6 +4,9 @@ import type { Effect } from "effect";
 import { Context } from "effect";
 import type { PaneType } from "obsidian";
 
+import { formatAnnotationSubpath } from "@zotlit/db/domain";
+import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+import { formatAnchorSubpath } from "@zotlit/shared/anchor-link";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import {
   annotationOpenUri,
@@ -23,10 +26,8 @@ export type OpenTarget =
   | {
       readonly kind: "page";
       readonly attachmentKey: string;
-      readonly pageIndex: number;
-      readonly quote: string;
-      /** The text in front of the quote, for a page that has the quote two times. */
-      readonly before: string;
+      /** An empty `exact` means the whole page. */
+      readonly anchor: DurableAnchor<PdfLocator>;
     };
 
 export type OpenOutcome =
@@ -64,6 +65,20 @@ export class PdfTargetReader extends Context.Service<
   TargetReader<ReaderOpenFailed>
 >()("zotlit/annotations/PdfTargetReader") {}
 
+export function subpathOf(target: OpenTarget): string {
+  switch (target.kind) {
+    case "attachment":
+      return "";
+    case "annotation":
+      return formatAnnotationSubpath({
+        page: target.pageIndex === null ? null : target.pageIndex + 1,
+        annotation: target.annotationKey,
+      });
+    case "page":
+      return formatAnchorSubpath(target.anchor);
+  }
+}
+
 export function zoteroUri(target: OpenTarget): string | null {
   const attachment = parseIndexedKey(target.attachmentKey);
   if (!attachment) return null;
@@ -73,7 +88,7 @@ export function zoteroUri(target: OpenTarget): string | null {
     return pdfPageOpenUri(
       attachment.key,
       attachment.groupID,
-      target.pageIndex + 1,
+      target.anchor.hint.pageIndex + 1,
     );
   const annotation = parseIndexedKey(target.annotationKey);
   if (!annotation) return null;

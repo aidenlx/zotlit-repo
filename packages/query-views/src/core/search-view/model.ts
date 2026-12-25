@@ -3,6 +3,7 @@ import type { Diagnostic } from "#worker/item-query/contract.ts";
 
 import type { CitationTerm, MatchRange, QuerySearch } from "@zotlit/item-query";
 import { searchHasWords } from "@zotlit/item-query";
+import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 
 import type { HitKind, SearchSort } from "./tables.ts";
 
@@ -63,6 +64,7 @@ export type Hit =
       readonly pageLabel: string | null;
       readonly pageIndex: number;
       readonly attachmentKey: string;
+      readonly anchor: DurableAnchor<PdfLocator>;
     }
   | { readonly kind: "abstract"; readonly key: string; readonly text: Marked }
   | { readonly kind: "match"; readonly key: string; readonly text: Marked };

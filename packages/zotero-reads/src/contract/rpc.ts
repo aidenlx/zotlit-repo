@@ -28,6 +28,7 @@ import type {
 } from "@zotlit/db";
 import type { AnnotationPositionRaw } from "@zotlit/db";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
+import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 import { Count, Md5, WEB_API_ORIGIN } from "@zotlit/zotero-api";
 import type { ItemFields } from "@zotlit/zotero-types";
 
@@ -36,7 +37,11 @@ import type {
   CitekeyResolution,
   SnapshotItem,
 } from "./citation-lookup.ts";
-import { DbUnavailable, ReadTooLarge } from "./db-unavailable.ts";
+import {
+  DbUnavailable,
+  PackBinaryRefusalSchema,
+  ReadTooLarge,
+} from "./db-unavailable.ts";
 import { Instant } from "./instant-codec.ts";
 import type {
   ItemQueryAnswer,
@@ -444,17 +449,7 @@ export const ItemSnapshotRequestSchema = Schema.Struct({
   ),
 });
 
-export const PackBinaryRefusalSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("pack-absent") }),
-  Schema.Struct({ kind: Schema.Literal("pack-outdated") }),
-  Schema.Struct({ kind: Schema.Literal("plugin-outdated") }),
-  Schema.Struct({ kind: Schema.Literal("pack-damaged") }),
-  Schema.Struct({
-    kind: Schema.Literal("failed"),
-    detail: Schema.String,
-    restartable: Schema.optionalKey(Schema.Literal(true)),
-  }),
-]);
+export { PackBinaryRefusalSchema };
 type _PackBinaryRefusal = Expect<
   Equals<typeof PackBinaryRefusalSchema.Type, PackBinaryRefusal>
 >;
@@ -721,10 +716,26 @@ const MarkedTextSchema = Schema.Struct({
   ranges: Schema.Array(TextRangeSchema),
 });
 
+export const PdfAnchorSchema: Schema.Codec<DurableAnchor<PdfLocator>> =
+  Schema.Struct({
+    exact: Schema.String,
+    prefix: Schema.String,
+    suffix: Schema.String,
+    terms: Schema.optionalKey(Schema.Array(Schema.String)),
+    hint: Schema.Struct({
+      kind: Schema.Literal("pdf"),
+      pageIndex: Schema.Int,
+      endPageIndex: Schema.optionalKey(Schema.Int),
+      at: Schema.optionalKey(Schema.Finite),
+      md5: Schema.optionalKey(Schema.String),
+    }),
+  });
+
 const placeInPdf = {
   attachmentKey: Schema.String,
   pageIndex: Schema.Int,
   pageLabel: Schema.NullOr(Schema.String),
+  anchor: PdfAnchorSchema,
 };
 
 /** Where a paper cites another one. */
@@ -734,8 +745,6 @@ const CitationPlaceSchema = Schema.TaggedUnion({
     ...placeInPdf,
     /** The sentence, with the marker of the citation, such as "[3–7]", as its range. */
     text: MarkedTextSchema,
-    /** The part of the sentence that is on this page. */
-    onPage: TextRangeSchema,
     /** How many times the body cites the paper. */
     count: Schema.Int,
   },
@@ -986,6 +995,12 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("UnoutlinedPdf", {
     payload: { attachmentKey: Schema.String },
     success: Schema.NullOr(UnoutlinedPdfSchema),
+    error: DbUnavailable,
+  }),
+  /** Null: the store has no text of the file with this stamp. */
+  Rpc.make("StoredPdfMd5", {
+    payload: { attachmentKey: Schema.String, stamp: FileStampSchema },
+    success: Schema.NullOr(Schema.String),
     error: DbUnavailable,
   }),
   /** The page-structure record of a text. Each part is compressed with raw deflate. */

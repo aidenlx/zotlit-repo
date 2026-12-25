@@ -13,7 +13,7 @@ import type { WebApiReadsConfig } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
 import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worker";
-import { webWorkerRoots } from "../web-worker.ts";
+import { floorPieceRoot, webWorkerRoot } from "../web-worker.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 
 export type PostFloorApi =
@@ -292,7 +292,10 @@ export function floorWorker(url: string, floor: Floor, api?: FloorFetch): HostWo
   } satisfies Partial<HostWorker> as HostWorker;
 }
 
-export const ROOTS = webWorkerRoots("production");
+export const ROOTS = [
+  { ...webWorkerRoot("production", undefined), form: "deflated" as const },
+  floorPieceRoot("production"),
+];
 
 export async function builtRoot(
   options: EmbeddedWorkerOptions,

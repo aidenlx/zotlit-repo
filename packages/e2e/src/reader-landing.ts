@@ -77,29 +77,48 @@ export async function untilOnlyMarked(words: string): Promise<number[]> {
     ({ page }) => {
       const known = page.scratch.knownReaders;
       const view = page.reader.views().find((each) => !known?.has(each));
-      const marks = Array.from(
-        view?.containerEl.querySelectorAll<HTMLElement>(
-          '[data-zpr-highlight="text"]',
-        ) ?? [],
-      );
+      const marked = Array.from(
+        view?.containerEl.querySelectorAll<HTMLElement>("[data-page-number]") ??
+          [],
+        (pageEl) => {
+          const boxes = Array.from(
+            pageEl.querySelectorAll('[data-zpr-highlight="passage"]'),
+            (mark) => mark.getBoundingClientRect(),
+          );
+          const range = pageEl.ownerDocument.createRange();
+          let text = "";
+          const texts = pageEl.ownerDocument.createTreeWalker(
+            pageEl.querySelector(".textLayer") ?? pageEl,
+            NodeFilter.SHOW_TEXT,
+          );
+          while (boxes.length > 0 && texts.nextNode()) {
+            const node = texts.currentNode as Text;
+            for (let at = 0; at < node.length; at++) {
+              range.setStart(node, at);
+              range.setEnd(node, at + 1);
+              const { x, y, width, height } = range.getBoundingClientRect();
+              const isUnderMark = boxes.some(
+                (box) =>
+                  x + width / 2 > box.left &&
+                  x + width / 2 < box.right &&
+                  y + height / 2 > box.top &&
+                  y + height / 2 < box.bottom,
+              );
+              if (isUnderMark) text += node.data[at];
+            }
+          }
+          return { number: Number(pageEl.dataset.pageNumber), text };
+        },
+      ).filter(({ text }) => text !== "");
       return {
-        text: marks.map((mark) => mark.textContent).join(""),
-        pages: [
-          ...new Set(
-            marks.map((mark) =>
-              Number(
-                mark.closest<HTMLElement>("[data-page-number]")?.dataset
-                  .pageNumber,
-              ),
-            ),
-          ),
-        ],
+        text: marked.map(({ text }) => text).join(""),
+        pages: marked.map(({ number }) => number),
       };
     },
     undefined,
     {
       ready: ({ text }) => lettersOf(text) === lettersOf(words),
-      what: `the words "${words}" marked in the PDF`,
+      what: `the words "${words}" highlighted in the PDF`,
     },
   );
   return pages;

@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 import { join, resolve } from "node:path";
 
+import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { buildPack } from "@zotlit/scripts/shell/pack-build";
+import { PUBLISHED_PLUGINS } from "@zotlit/scripts/shell/plugins";
+import {
+  readZotLitPackEntries,
+  ZOTLIT_PACK_SCRIPTS_ENV,
+} from "@zotlit/scripts/shell/zotlit-pack-entries";
 import { treeBuild } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { resourcePackContents } from "./pack.ts";
@@ -18,14 +24,32 @@ await buildPack({
     "Each Pack Entry comes from its installed upstream package and must equal its pin: the outline",
     "model from package.json (packEntries), the Search Tokenizer entries from the Tokenizer Build",
     "in packages/search-tokenizer/libraries/, at the version of this pack.",
+    "production also packs the worker scripts that the production build of ZotLit writes to",
+    `apps/obsidian/dist/pack-entries/, at the version of ZotLit; development leaves them in ZotLit's main.js, or with ${ZOTLIT_PACK_SCRIPTS_ENV}=1 packs those of apps/obsidian/dist/pack-entries-dev/.`,
   ],
-  contents: (pins) => {
+  contents: async (pins, mode) => {
     if (tree.build?.local)
       console.log(
         `Search Tokenizer: a local build for the source digest ${tree.build.digest}, not for a release`,
       );
+    const zotlit =
+      mode === "development" && process.env[ZOTLIT_PACK_SCRIPTS_ENV] !== "1"
+        ? []
+        : await readZotLitPackEntries(
+            join(
+              await getWorkspaceRoot(packageRoot),
+              PUBLISHED_PLUGINS.desktop.app,
+            ),
+            mode,
+          );
     return resourcePackContents({
       pins,
+      zotlit: zotlit.map(({ name, bytes, sha256, version }) => ({
+        name,
+        bytes,
+        sha256,
+        upstreamVersion: version,
+      })),
       pdfOutline: join(modules, "pdf-outline"),
       pdfReader: join(modules, "pdf-reader"),
       pdfjs: join(modules, "pdfjs"),

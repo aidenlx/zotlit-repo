@@ -11,7 +11,6 @@ import {
   SubscriptionRef,
 } from "effect";
 import { createHash } from "node:crypto";
-import type { Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { open, stat } from "node:fs/promises";
 
@@ -33,6 +32,8 @@ import type {
   LibraryPdf,
   PdfTextRecord,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
+
+import { stampOf } from "./file-stamp.ts";
 
 import { preparingProgress } from "#obsidian/pdf-text/counts.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
@@ -79,11 +80,6 @@ const NO_TEXT: PdfTextRecord = { parts: [], pageCount: 0, textPages: 0 };
 
 const hasUnindexed = (pdfs: StoredPdfs | null): boolean =>
   pdfs !== null && pdfs.unindexed > 0;
-
-const stampOf = ({ size, mtimeMs }: Stats) => ({
-  size,
-  modifiedMs: Math.trunc(mtimeMs),
-});
 
 const md5Of = Effect.fnUntraced(function* (file: FileHandle) {
   const hash = createHash("md5");

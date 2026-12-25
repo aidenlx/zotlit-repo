@@ -37,13 +37,18 @@ export class ReaderOpenFailed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ReaderOpenFailed", { cause: Schema.Defect() }) {}
 
+export interface ReaderOpenOptions {
+  readonly subpath: string;
+  readonly pane: PaneType | boolean;
+  readonly md5?: string;
+}
+
 export class ZotlitPdfReader extends Context.Service<
   ZotlitPdfReader,
   {
     open(
       file: TFile,
-      subpath: string,
-      pane: PaneType | boolean,
+      options: ReaderOpenOptions,
     ): Effect.Effect<ZotlitPdfOpenOutcome, ReaderOpenFailed>;
   }
 >()("zotlit/pdf-reader/ZotlitPdfReader") {}
@@ -116,8 +121,7 @@ export const layerZotlitPdfReader: Layer.Layer<
       open: Effect.fn("ZotlitPdfReader.open")(
         function* (
           file,
-          subpath,
-          pane,
+          options,
         ): Effect.fn.Return<ZotlitPdfOpenOutcome, ReaderOpenFailed> {
           const state = yield* connection.current;
           const viewer = viewerOf(state.status === "connected", {
@@ -125,10 +129,11 @@ export const layerZotlitPdfReader: Layer.Layer<
           });
           if (viewer === "reader" && state.status === "connected") {
             return yield* Effect.tryPromise({
-              try: () => state.api.open(file, { subpath, pane }),
+              try: () => state.api.open(file, options),
               catch: (cause) => ReaderOpenFailed.make({ cause }),
             });
           }
+          const { subpath, pane } = options;
           const leaf = yield* workspace.getLeaf(pane);
           const active = (yield* workspace.activeLeaf) === leaf;
           yield* Effect.tryPromise({

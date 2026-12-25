@@ -24,6 +24,7 @@ import {
   cursorSpan,
   quickSpans,
   spanText,
+  startsYear,
   typedYears,
   yearAxis,
 } from "./year.ts";
@@ -119,7 +120,7 @@ export interface Popup {
   readonly preselected: string | null;
 }
 
-/** True while a value that fits the typed text can still come. The popup shows each color and the chart of the years also when none of them fits. */
+/** True while the typed text is a value that papers have, or the start of one: an answer with no paper is then of a text before it. The popup shows each color and the chart of the years also when none of them fits. */
 export function hasUnfinishedValue({
   place,
   body,
@@ -132,9 +133,16 @@ export function hasUnfinishedValue({
     case "Collections":
       return true;
     case "Colors":
-      return place.typed.trim() === "" || preselected !== null;
+      return (
+        place.typed.trim() === "" ||
+        preselected !== null ||
+        body.cells.some(({ chosen, papers }) => chosen && papers > 0)
+      );
     case "Years":
-      return place.entry === "" || body.typed.some(({ papers }) => papers > 0);
+      return (
+        body.typed.some(({ papers }) => papers > 0) ||
+        startsYear(place.entry, body.years)
+      );
     default:
       return false;
   }

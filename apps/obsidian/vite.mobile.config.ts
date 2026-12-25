@@ -15,7 +15,8 @@ import {
 import {
   attachmentStoreRoot,
   citationParseRoot,
-  webWorkerRoots,
+  floorPieceRoot,
+  webWorkerRoot,
 } from "./scripts/web-worker.ts";
 
 const root = BUILT_ROOTS.mobileHost;
@@ -55,15 +56,16 @@ export default defineConfig(({ mode }) => {
       floorSyntax(),
       floorApis({ ...ZOTLIT_FLOOR_APIS, floor: ZOTLIT_FLOOR }),
       ...rendererPlugins,
-      ...webWorkerRoots(mode).map(embeddedWorker),
+      embeddedWorker(webWorkerRoot(mode, undefined)),
+      embeddedWorker(floorPieceRoot(mode)),
       embeddedWorker(
-        citationParseRoot(mode, {
-          define,
-          resolve: resolveConfig,
-          scopes: pluginCode,
-        }),
+        citationParseRoot(
+          mode,
+          { define, resolve: resolveConfig, scopes: pluginCode },
+          undefined,
+        ),
       ),
-      embeddedWorker(attachmentStoreRoot(mode)),
+      embeddedWorker(attachmentStoreRoot(mode, undefined)),
     ],
   };
 });

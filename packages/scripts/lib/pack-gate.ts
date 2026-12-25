@@ -40,12 +40,26 @@ export async function checkPack(
       failures: [...failures, "main.js does not start with a pack index"],
     };
   }
-  const read = bytesRange(installed);
   for (const { name } of index.entries) {
     if (!Object.hasOwn(pins, name)) {
       failures.push(`Pack Entry "${name}" has no pin`);
     }
   }
+  const held = await readsBack(installed, pins);
+  return {
+    lines: [...lines, ...held.lines],
+    failures: [...failures, ...held.failures],
+  };
+}
+
+/** Reads each pinned entry from the installed pack, and reports each that does not read back as its pin. */
+export async function readsBack(
+  installed: Uint8Array,
+  pins: PackPins,
+): Promise<PackReport> {
+  const lines: string[] = [];
+  const failures: string[] = [];
+  const read = bytesRange(installed);
   for (const [name, pin] of Object.entries(pins)) {
     const result = await readPackEntry(read, { name, ...pin });
     if (result.ok) {

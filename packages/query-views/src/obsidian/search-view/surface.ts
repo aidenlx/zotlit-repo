@@ -22,6 +22,11 @@ export interface SearchSurface {
   openHit(paper: Paper, hit: Hit, event: MouseEvent): void;
   openPaper(paper: Paper, event: MouseEvent): void;
   paperMenu(paper: Paper, trigger: HTMLElement, event: MouseEvent | null): void;
+  hitMenu(
+    paper: Paper,
+    hit: Hit,
+    at: { readonly row: HTMLElement; readonly event: MouseEvent | null },
+  ): void;
   paperHref(paper: Paper): string | null;
   hitHref(paper: Paper, hit: Hit): string | null;
   readonly openSetting: (row: string) => void;

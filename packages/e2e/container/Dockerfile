@@ -14,6 +14,7 @@ RUN node -p 'require("node:tls").rootCertificates.join("\n")' > /tmp/snapshot-ca
         ffmpeg \
         fonts-dejavu-core \
         fonts-liberation \
+        fonts-noto-cjk \
         git \
         herbstluftwm \
         libasound2t64 \
