@@ -113,6 +113,10 @@ export class NoteQueryHost extends Component {
     this.#query.resumeSearch(text, typed);
   }
 
+  discardTypedSearch(): void {
+    this.#query.discardTypedSearch();
+  }
+
   /** Calls `keep` on each change of the view with the search that the note does not hold yet, or with null. */
   onSearch(keep: (typed: TypedSearch | null) => void): void {
     this.register(

@@ -1,4 +1,8 @@
-import type { MarkdownPostProcessorContext, Vault } from "obsidian";
+import type {
+  MarkdownPostProcessorContext,
+  MarkdownSectionInformation,
+  Vault,
+} from "obsidian";
 
 import { regex } from "@zotlit/config/regex";
 import {
@@ -32,6 +36,12 @@ function lineOffset(text: string, line: number): number {
   }
   return offset;
 }
+
+/** False for a block of a callout or a list in Reading view, where other characters start each line. `replaceCode` of Obsidian writes only a source that starts the line. */
+export const startsLine = (
+  { text, lineStart }: Pick<MarkdownSectionInformation, "text" | "lineStart">,
+  source: string,
+): boolean => text.startsWith(source, lineOffset(text, lineStart + 1));
 
 export async function writeBlockCode(
   app: BlockWriteApp,

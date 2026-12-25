@@ -118,6 +118,7 @@ async function openVault(files: Record<string, string>) {
       return () => {};
     },
     registerExtensions: () => {},
+    registerEditorExtension: () => {},
     register: () => {},
     registerEvent: () => {},
     addCommand: (command) => command,
