@@ -2,8 +2,9 @@ import { Context } from "effect";
 
 import type { GeneratedOutlineProvider } from "@zotlit/shared/document-view";
 
-/** Its source is the parts of a page-structure record, as PdfRecordParts of ZoteroReads gives them. */
+type PageStructureRecordParts = readonly Uint8Array<ArrayBuffer>[];
+
 export class PdfOutliner extends Context.Service<
   PdfOutliner,
-  GeneratedOutlineProvider<readonly Uint8Array<ArrayBuffer>[]>
+  GeneratedOutlineProvider<PageStructureRecordParts>
 >()("zotlit/annotations/PdfOutliner") {}

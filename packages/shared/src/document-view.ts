@@ -9,7 +9,6 @@ export interface OutlineNode {
   readonly target: PdfLocator;
 }
 
-/** An outline that a host makes from the text of a document. */
 export interface GeneratedOutlineProvider<Source> {
   /**
    * The same key gives the same outline, and `source` runs only when the
