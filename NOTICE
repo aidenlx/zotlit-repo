@@ -155,7 +155,8 @@ PDF.js, pinned to zotero/pdf.js f57fc80d1c07e4cdc50a767ae0b500b5272123b4
 This project uses a build of pdf.js-zotlit, ZotLit's fork of Mozilla PDF.js
 (https://github.com/mozilla/pdf.js), based on PDF.js v6.5.438. It is the
 package @zotlit/pdfjs, at the address that pnpm-workspace.yaml names. ZotLit
-Reader contains this build.
+Reader contains this build, and the Resource Pack contains its worker and
+data files.
 
   Copyright Mozilla Foundation
   Licensed under the Apache License, Version 2.0. A copy of the License is
@@ -164,7 +165,7 @@ Reader contains this build.
   The fork modifies PDF.js. The file provenance.json of the package records
   the fork commit and tag, each patch, and every modified file.
 
-  ZotLit Reader bundles these files of the build, each under its own
+  The Resource Pack holds these files of the build, each under its own
   licence, in the licence files beside them in the package:
 
     JBIG2 decoder (PDFium)   dist/wasm/LICENSE_JBIG2, LICENSE_PDFJS_JBIG2
