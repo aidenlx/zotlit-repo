@@ -21,7 +21,9 @@ import { countStoredPdfs } from "./sql/countStoredPdfs.sql";
 import { dateSources } from "./sql/dateSources.sql";
 import { expireMatchesOfText } from "./sql/expireMatchesOfText.sql";
 import { expirePages } from "./sql/expirePages.sql";
+import { expirePagesOfOldTokenizer } from "./sql/expirePagesOfOldTokenizer.sql";
 import { expireRules } from "./sql/expireRules.sql";
+import { expireTextsOfOldTokenizer } from "./sql/expireTextsOfOldTokenizer.sql";
 import { expireUnusedText } from "./sql/expireUnusedText.sql";
 import { filesOf } from "./sql/filesOf.sql";
 import { forgetCitations } from "./sql/forgetCitations.sql";
@@ -371,22 +373,36 @@ function* textFacts(
   return { pages, labels: pageLabels({ ...facts, pages }) };
 }
 
+const OLD_RULES = textWithOldRules({
+  version: RECORD_VERSION,
+  rules: PAGE_RULES_VERSION,
+});
+
+/** A window with an older tokenizer can add pages to the index of a newer one, and a search of the newer one does not match their tokens. */
+const expireOldTokenizer = (db: ZoteroWriteDatabase, tokenizer: number) =>
+  inOneWrite(db, (tx) => {
+    tx.run(expireTextsOfOldTokenizer({ tokenizer }));
+    tx.run(expirePagesOfOldTokenizer({ tokenizer }));
+    return tx.get(OLD_RULES);
+  });
+
 /**
  * Each step has at most one transaction. A stop leaves its text marked, and the next run
- * goes on with it. A page that another window wrote stays.
+ * goes on with it. A page that another window wrote with this tokenizer or a newer one stays.
  */
 export function* settleTexts(
   db: ZoteroWriteDatabase,
-  inflate: (data: Uint8Array) => string,
+  {
+    tokenizer,
+    inflate,
+  }: {
+    readonly tokenizer: number;
+    readonly inflate: (data: Uint8Array) => string;
+  },
 ): Generator<void, void> {
   yield* forgetUnused(db);
   for (;;) {
-    const next = db.get(
-      textWithOldRules({
-        version: RECORD_VERSION,
-        rules: PAGE_RULES_VERSION,
-      }),
-    );
+    const next = db.get(OLD_RULES) ?? expireOldTokenizer(db, tokenizer);
     if (next === undefined) return;
     const { textID } = next;
     const parts = db.all(partsOf({ textID }));
@@ -421,6 +437,7 @@ export function* settleTexts(
               textID,
               pageIndex,
               rules: PAGE_RULES_VERSION,
+              tokenizer,
               ...labels[pageIndex]!,
               lines: JSON.stringify(lines[pageIndex]),
             }),
