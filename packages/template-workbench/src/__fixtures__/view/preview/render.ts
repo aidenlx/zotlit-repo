@@ -10,7 +10,7 @@ import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
-import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
+import { PANDOC_ENGINE, PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import type { PandocEngineStatus } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -270,7 +270,7 @@ export async function createRenderFixture(options: { existing?: string; javascri
     Layer.mock(Profile, { resolveProfile: (selector) => Effect.suspend(() => deps.profile.resolveProfile(selector)), getBuiltInSource: Effect.suspend(() => deps.profile.getBuiltInSource), changes: Stream.unwrap(Effect.suspend(() => Effect.map(deps.profile.profiles, (profiles) => Stream.make({ loaded: true, profiles, diagnostics: [], defaultDocumentPath: "", templateStatus: templates.bridge.runSync(templates.status) })))) }),
     Layer.mock(CitationParse, { parse: (request) => Effect.suspend(() => deps.citationParse.parse(request)) }),
     Layer.mock(CitationLookup, { read: (request) => Effect.promise(() => deps.citationLookup.read(request)) }),
-    Layer.mock(PandocEngine, { current: Effect.sync(() => deps.pandocEngine.status) }),
+    Layer.mock(PandocEngine, { pack: PANDOC_ENGINE.pack, current: Effect.sync(() => deps.pandocEngine.status) }),
     Layer.mock(BibliographyRender, {
       state: Effect.sync(() => ({ missingStyle: null, vaultPresentation: deps.bibliographyRender.vaultPresentation })),
       events: Stream.unwrap(Effect.sync(() => Stream.map(deps.bibliographyRender.invalidated, () => ({ _tag: "invalidated" as const })))),

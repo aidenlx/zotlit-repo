@@ -49,7 +49,7 @@ import {
 import { findVaultId, unregisterVaultFile } from "#obsidian-vault-registry";
 import { getWorkspaceRoot } from "#package-roots";
 import {
-  buildResourcePackWhenStale,
+  buildPacksWhenStale,
   installOption,
   openInstallOption,
   pluginsOption,
@@ -760,9 +760,9 @@ const hostReadinessReference = `Host readiness:
 
 const reference = `The open, create, and sync commands rebuild the Fixture Vault first. Run the
 Obsidian dev build before them so its bundle is available to copy into the
-generated seed. Open also installs the Resource Pack without enabling it,
-and builds it first when its development build is missing or older than its
-sources; with --bundles, open builds nothing and takes every plugin from that
+generated seed. Open also installs the Resource Pack and the Pandoc Pack
+without enabling them, and builds each first when its development build is
+missing or older than its sources; with --bundles, open builds nothing and takes every plugin from that
 folder. Open and sync keep extra Development Vault files unless
 --purge is set. Remove keeps the folder unless --purge is set.
 
@@ -852,7 +852,7 @@ const vaultCli = yargs(hideBin(process.argv))
         argv.install,
         bundles,
       );
-      if (!bundles) await buildResourcePackWhenStale(workspaceRoot, installed);
+      if (!bundles) await buildPacksWhenStale(workspaceRoot, installed);
       await open(
         argv["vault-path"] ?? getDevVaultDir(workspaceRoot, argv["vault-case"]),
         {

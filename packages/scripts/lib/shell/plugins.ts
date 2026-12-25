@@ -1,10 +1,14 @@
 import type { Runtime } from "#runtime-table";
+import { join } from "node:path";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
 import type { ZoneName } from "@zotlit/config/runtime-zones";
+import { parsePackPins } from "@zotlit/resource-pack/pins.ts";
+import { treeBuild } from "@zotlit/search-tokenizer/libraries.ts";
+import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
 
-import type { PluginProfile } from "./profiles.ts";
-import { bundledPlugin, CONTAINER_PLUGIN } from "./profiles.ts";
+import type { ContainerProfile, PluginProfile } from "./profiles.ts";
+import { bundledPlugin, containerPlugin } from "./profiles.ts";
 
 import { RUNTIMES } from "#runtime-table";
 
@@ -86,7 +90,19 @@ export const PUBLISHED_PLUGINS = {
     runtime: OBSIDIAN_MODULE_ONLY,
   },
   resources: {
-    profile: CONTAINER_PLUGIN,
+    profile: containerPlugin((appPackage, appDir) =>
+      packPins(appPackage, {
+        tree: treeBuild({
+          directory: join(
+            appDir,
+            "node_modules",
+            "@zotlit",
+            "search-tokenizer",
+            "libraries",
+          ),
+        }),
+      }),
+    ),
     app: "apps/resources",
     bundlePackage: "@zotlit/resources-plugin",
     repository: "aidenlx/zotlit-resources",
@@ -96,9 +112,28 @@ export const PUBLISHED_PLUGINS = {
     budget: {},
     runtime: OBSIDIAN_MODULE_ONLY,
   },
+  pandoc: {
+    profile: containerPlugin(parsePackPins),
+    app: "apps/pandoc-pack",
+    bundlePackage: "@zotlit/pandoc-pack-plugin",
+    repository: "aidenlx/zotlit-pandoc",
+    versions: "apps/pandoc-pack/versions.json",
+    readme: "apps/pandoc-pack/README.md",
+    giscus: false,
+    budget: {},
+    runtime: OBSIDIAN_MODULE_ONLY,
+  },
 } as const satisfies Record<string, PublishedPlugin>;
 
 export type PublishedPluginName = keyof typeof PUBLISHED_PLUGINS;
+
+export type PackPluginName = {
+  [
+    Name in PublishedPluginName
+  ]: (typeof PUBLISHED_PLUGINS)[Name]["profile"] extends ContainerProfile
+    ? Name
+    : never;
+}[PublishedPluginName];
 
 export const BUNDLE_PACKAGE_DIR = "dist/package";
 

@@ -84,6 +84,7 @@
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/item-query": "workspace:*",
+    "@zotlit/pandoc-pack": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/resources": "workspace:*",
     "@zotlit/scripts": "workspace:*",

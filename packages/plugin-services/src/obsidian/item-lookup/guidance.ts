@@ -23,7 +23,7 @@ import {
   statusText,
   syncPhaseOf,
 } from "#obsidian/library-source/status.ts";
-import { openResourcePackPage } from "#obsidian/managed-binary/pack-platform.ts";
+import { openPackPage } from "#obsidian/managed-binary/pack-platform.ts";
 import { packStatusSentence } from "#obsidian/managed-binary/pack-row.ts";
 
 export type SearchTarget =
@@ -123,10 +123,13 @@ function componentGuidance(
       };
     case "pack-outdated":
     case "pack-damaged":
-      return { text: packStatusSentence(cause), action: openPage("pack-page") };
+      return {
+        text: packStatusSentence("core", cause),
+        action: openPage("pack-page"),
+      };
     case "plugin-outdated":
       return {
-        text: packStatusSentence(cause),
+        text: packStatusSentence("core", cause),
         action: openPage("plugin-page"),
       };
     case "unsupported-platform":
@@ -158,7 +161,7 @@ export function openSearchTarget(
       revealSetting(host.app, host.manifest.id, target.row);
       return;
     case "pack-page":
-      openResourcePackPage();
+      openPackPage("core");
       return;
     case "plugin-page":
       window.open(showPluginPage(host.manifest.id));

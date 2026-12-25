@@ -635,6 +635,9 @@ importers:
       '@zotlit/item-query':
         specifier: workspace:*
         version: link:../../packages/item-query
+      '@zotlit/pandoc-pack':
+        specifier: workspace:*
+        version: link:../pandoc-pack
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack
@@ -686,6 +689,39 @@ importers:
       vite-bundle-analyzer:
         specifier: ^1.3.8
         version: 1.3.8
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      yargs:
+        specifier: 'catalog:'
+        version: 18.1.0
+
+  apps/pandoc-pack:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.1.2
+      '@types/yargs':
+        specifier: 'catalog:'
+        version: 17.0.35
+      '@zotlit/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@zotlit/resource-pack':
+        specifier: workspace:*
+        version: link:../../packages/resource-pack
+      '@zotlit/scripts':
+        specifier: workspace:*
+        version: link:../../packages/scripts
+      oxlint:
+        specifier: 'catalog:'
+        version: 1.98.0
+      pandoc-wasm:
+        specifier: 'catalog:'
+        version: 1.1.0
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -819,9 +855,6 @@ importers:
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
-      pandoc-wasm:
-        specifier: 'catalog:'
-        version: 1.1.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0

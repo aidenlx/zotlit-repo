@@ -142,6 +142,22 @@ describe("generateShell", () => {
     expect(readme).not.toContain("styles.css");
   });
 
+  it("builds the Pandoc Pack's shell as a desktop-only container of its own bundle package", async () => {
+    const { read, json } = await shell("1.0.0-beta.0", "pandoc");
+    expect(await json("manifest.json")).toMatchObject({
+      id: "zotlit-pandoc",
+      isDesktopOnly: true,
+      version: "1.0.0-beta.0",
+    });
+    expect(field(await json("package.json"), "dependencies")).toEqual({
+      "@zotlit/pandoc-pack-plugin": BUNDLE,
+    });
+    const readme = await read("README.md");
+    expect(readme).toMatch(/^# ZotLit Pandoc Pack\n/);
+    expect(readme).toContain("GPL-2.0-or-later");
+    expect(readme).toContain("## About this repository");
+  });
+
   it("runs one pinned Obsidian action in strict mode before each shell publishes, and gives the Resource Pack no Resource Release", async () => {
     const gates = new Set<string | undefined>();
     const withResourceRelease: string[] = [];

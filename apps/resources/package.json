@@ -2,7 +2,7 @@
   "name": "@zotlit/resources",
   "version": "1.0.0-beta.0",
   "private": true,
-  "description": "Data files for ZotLit: the Pandoc engine for the built-in export and reference formatting, and the search component for item search. ZotLit reads them when the pack is installed.",
+  "description": "Data files for ZotLit: the PDF engine of ZotLit Reader, the search component for item search, the SQLite engine and the outline model. ZotLit and ZotLit Reader read them when the pack is installed.",
   "author": "AidenLx",
   "type": "module",
   "exports": {
@@ -26,7 +26,6 @@
     "@zotlit/scripts": "workspace:*",
     "@zotlit/search-tokenizer": "workspace:*",
     "oxlint": "catalog:",
-    "pandoc-wasm": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:",
     "yargs": "catalog:"
@@ -49,10 +48,6 @@
     "pdfjs-data": {
       "version": "6.5.438-zotlit.12",
       "sha256": "f65f585aad9bc13fa841d330a4fcb3a17d29fedca1b8efa6cb364f6252e636f7"
-    },
-    "pandoc-engine": {
-      "version": "3.10",
-      "sha256": "b47c9de52b5b45f103c2dac6fea52591aeafe3dd6cafed13331b67575233a2ff"
     },
     "pdf-outline-runtime": {
       "version": "1.0.0",

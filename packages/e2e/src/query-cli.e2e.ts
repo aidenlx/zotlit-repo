@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
 import {
-  PACK_NOTICE_KEY,
+  PACKS,
   RESOURCE_PACK_ID,
 } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { SEARCH_GUIDE_EXAMPLES } from "@zotlit/query-views/worker/item-query/search-guide.ts";
@@ -1820,12 +1820,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await keepRunPack(run.vaultId, { file: true });
     cleanup.defer(() =>
-      restoreRunPack(run.vaultId, run.m.notice_resource_pack()),
+      restoreRunPack(
+        run.vaultId,
+        run.m.notice_resource_pack({ pack: PACKS.core.name }),
+      ),
     );
 
     await openProfilesSettings(run.vaultId, "settings_page_zotero");
     await rowShows(
-      run.m.settings_resource_pack_status_ready({ version: packVersion }),
+      run.m.settings_resource_pack_status_ready({
+        pack: PACKS.core.name,
+        version: packVersion,
+      }),
       "the Search component row to show the installed pack as ready",
     );
     await wordInsideHits(
@@ -1835,30 +1841,29 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await installPack("compat");
     await rowShows(
-      run.m.settings_resource_pack_status_plugin_outdated(),
+      run.m.settings_resource_pack_status_plugin_outdated({
+        pack: PACKS.core.name,
+      }),
       "the open Search component row to name ZotLit as the plugin to update, with no restart",
     );
     await settingRowShows(run.vaultId, {
       rowName: run.m.settings_search_index_name(),
-      expected: run.m.settings_resource_pack_status_plugin_outdated(),
+      expected: run.m.settings_resource_pack_status_plugin_outdated({
+        pack: PACKS.core.name,
+      }),
       what: "the open Search index row to state the same as the Search component row",
     });
     expect(
-      await obRunUntil(
+      await obRun(
         run.vaultId,
         async ({ zotlit }) => {
-          const status = await zotlit.services.pandocEngine.runPromise(
-            zotlit.services.pandocEngine.binary.current,
-          );
-          return status?.kind ?? null;
+          const { pandocEngine } = zotlit.services;
+          return (await pandocEngine.runPromise(pandocEngine.binary.check))
+            .kind;
         },
         undefined,
-        {
-          ready: (value) => value === "plugin-outdated",
-          what: "the Pandoc engine to state the pack as too new",
-        },
       ),
-    ).toBe("plugin-outdated");
+    ).toBe("ready");
     expect(
       (
         await pressSettingRowAction(run.vaultId, {
@@ -1890,7 +1895,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { RESOURCE_PACK_ID },
     );
     await rowShows(
-      run.m.settings_resource_pack_status_absent(),
+      run.m.settings_resource_pack_status_absent({ pack: PACKS.core.name }),
       "the open Search component row to show that no pack is installed, with no restart",
     );
     await settingRowShows(run.vaultId, {
@@ -1914,7 +1919,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await installPack("tokenizer");
     await rowShows(
-      run.m.settings_resource_pack_status_damaged(),
+      run.m.settings_resource_pack_status_damaged({ pack: PACKS.core.name }),
       "the open Search component row to show the damaged pack, with no restart",
     );
     await searchShows(
@@ -1928,7 +1933,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await installPack("none");
     await rowShows(
-      run.m.settings_resource_pack_status_ready({ version: packVersion }),
+      run.m.settings_resource_pack_status_ready({
+        pack: PACKS.core.name,
+        version: packVersion,
+      }),
       "the open Search component row to show the repaired pack as ready, with no restart",
     );
     await wordInsideHits(
@@ -1940,7 +1948,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         run.vaultId,
         ({ app }, { noticeKey }) =>
           app.loadLocalStorage(noticeKey) as string[] | null,
-        { noticeKey: PACK_NOTICE_KEY },
+        { noticeKey: PACKS.core.noticeKey },
       ),
     ).toEqual(["plugin-outdated", "pack-absent", "pack-damaged"]);
     expect(await packNotices(3, "no further notice")).toBe(3);
@@ -2236,7 +2244,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await using cleanup = new AsyncDisposableStack();
     await keepRunPack(run.vaultId, { file: false });
     cleanup.defer(() =>
-      restoreRunPack(run.vaultId, run.m.notice_resource_pack()),
+      restoreRunPack(
+        run.vaultId,
+        run.m.notice_resource_pack({ pack: PACKS.core.name }),
+      ),
     );
     cleanup.defer(() => removeDownloadedBinaries(run.vaultId));
     await obRun(
@@ -2281,7 +2292,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           what: "the state of search to name the missing pack after the restart",
         },
       ),
-    ).toEqual(["pack-absent", "pack-absent"]);
+    ).toEqual(["pack-absent", "ready"]);
     await obRunUntil(
       run.vaultId,
       async ({ zotlit }, { searchTerm, title }) => {
@@ -2293,12 +2304,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             text.slice(text.indexOf(title) + title.length).trimStart(),
           );
       },
-      { searchTerm: "流域", title: run.m.notice_resource_pack() },
+      {
+        searchTerm: "流域",
+        title: run.m.notice_resource_pack({ pack: PACKS.core.name }),
+      },
       {
         ready: (value) =>
           value.length === 1 &&
           value[0] ===
-            run.m.settings_resource_pack_status_absent() +
+            run.m.settings_resource_pack_status_absent({
+              pack: PACKS.core.name,
+            }) +
               run.m.settings_resource_pack_open(),
         what: "a search to show the one notice that names the Resource Pack to install",
       },

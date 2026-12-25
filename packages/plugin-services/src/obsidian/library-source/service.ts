@@ -269,7 +269,7 @@ const makeLibrarySource = (
     const ports = { ...shared, ...(yield* ReplicaRoot) };
     const storage = yield* DeviceStorage;
     const settings = yield* PluginSettings;
-    const pack = yield* ResourcePackPlatform;
+    const pack = (yield* ResourcePackPlatform).core;
     const account = yield* AccountZotero;
     const lifetime = yield* Scope.Scope;
 

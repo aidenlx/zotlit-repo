@@ -88,11 +88,23 @@ describe("lineConflict", () => {
     expect(
       lineConflict({ obsidian: "2.4.0", resources: "1.0.0-beta.1" }),
     ).not.toBeNull();
+    expect(
+      lineConflict({
+        obsidian: "2.4.0-beta.1",
+        resources: "1.1.0-beta.0",
+        pandoc: "1.0.0",
+      }),
+    ).toMatch(
+      /^The Pandoc Pack version 1\.0\.0 .*stable.*2\.4\.0-beta\.1 .*beta/,
+    );
   });
 
   it("accepts versions of one line, and a pack released alone", () => {
     expect(
       lineConflict({ obsidian: "2.4.0-beta.1", resources: "1.1.0-beta.0" }),
+    ).toBeNull();
+    expect(
+      lineConflict({ obsidian: "2.4.0", resources: "1.0.0", pandoc: "1.0.0" }),
     ).toBeNull();
     expect(lineConflict({ resources: "1.0.0" })).toBeNull();
     expect(lineConflict({ obsidian: "2.4.0" })).toBeNull();

@@ -7,13 +7,14 @@ import type {
 } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { DocsWalk } from "./docs-walk.ts";
 import { closeWelcome, openDocsWalk, watchNotices } from "./docs-walk.ts";
 
 import { obRun, obRunUntil } from "#obsidian-cli.ts";
+import { PACK_PLUGINS } from "#resource-pack.ts";
 import { isObsidianReachable } from "#vault-script.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
@@ -59,7 +60,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
       slug: SLUG,
       collection: `learn/${SLUG}`,
       vaultCase: "docs",
-      install: RESOURCE_PACK_ID,
+      install: PACK_PLUGINS,
     });
     await watchNotices(walk.vaultId);
     await closeWelcome(walk.vaultId);
@@ -86,7 +87,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
     await walk?.[Symbol.asyncDispose]();
   });
 
-  it("step 1: in Settings, ZotLit, Citations, the Pandoc engine is ready from the Resource Pack", async () => {
+  it("step 1: in Settings, ZotLit, Citations, the Pandoc engine is ready from the Pandoc pack", async () => {
     const row = await walk.record("step-1", () =>
       obRun(
         walk.vaultId,
@@ -170,13 +171,19 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
         what: "the ready status",
         ready: (d) =>
           d.includes(
-            m.settings_resource_pack_status_ready({ version: version! }),
+            m.settings_resource_pack_status_ready({
+              pack: PACKS.pandoc.name,
+              version: version!,
+            }),
           ),
       },
     );
     console.log("[walk] engine", JSON.stringify({ row, version }));
     expect(desc).toContain(
-      m.settings_resource_pack_status_ready({ version: version! }),
+      m.settings_resource_pack_status_ready({
+        pack: PACKS.pandoc.name,
+        version: version!,
+      }),
     );
     expect(desc).toContain(m.settings_citation_engine_desc());
     expect(row.buttons).toEqual([m.settings_resource_pack_open()]);
