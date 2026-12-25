@@ -2600,6 +2600,7 @@
   "settings_online_status_no_key": "选择 Zotero API 密钥以同步文库。",
   "settings_online_status_sign_in": "登录您的 ZotLit 账户，并在那里连接 Zotero。随后 ZotLit 会将您的文库下载到此设备。",
   "settings_online_status_hidden": "登录 ZotLit 账户，即可重新查看文库。",
+  "settings_online_status_key_gone": "Obsidian 钥匙串中已没有您的 Zotero API 密钥。请重新选择或添加密钥，或登录您的 ZotLit 账户。",
   "settings_online_status_hidden_key": "选择 Zotero API 密钥，即可重新查看文库。",
   "settings_online_status_off": "在线文库在此设备上已关闭。",
   "settings_online_status_other_user": "您的 ZotLit 账户现在连接的是另一个 Zotero 账户。请替换此设备上的数据以使用新账户，或重新连接之前的账户。",

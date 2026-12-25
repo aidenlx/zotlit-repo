@@ -1364,6 +1364,7 @@
   "settings_online_status_no_key": "Select your Zotero API key to sync your library.",
   "settings_online_status_sign_in": "Sign in to your ZotLit account, and connect Zotero there. ZotLit then downloads your library to this device.",
   "settings_online_status_hidden": "Sign in to your ZotLit account to see your library again.",
+  "settings_online_status_key_gone": "Your Zotero API key is no longer in Obsidian’s keychain. Select or add a key again, or sign in to your ZotLit account.",
   "settings_online_status_hidden_key": "Select your Zotero API key to see your library again.",
   "settings_online_status_off": "The online library is off on this device.",
   "settings_online_status_other_user": "Your ZotLit account is now connected to another Zotero account. Replace the data on this device to use the new account, or connect the earlier one again.",

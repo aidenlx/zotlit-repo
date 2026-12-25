@@ -443,13 +443,15 @@ const makeLibrarySource = (
       );
     const withoutAnyKey = ({ signIn }: { readonly signIn: boolean }) =>
       Effect.map(
-        consent.current,
-        (
-          stored,
-        ): Extract<OnlineLibraryStatus, { readonly kind: "no-key" }> => ({
+        Effect.all([consent.current, keySecret], { concurrency: 1 }),
+        ([stored, name]): Extract<
+          OnlineLibraryStatus,
+          { readonly kind: "no-key" }
+        > => ({
           kind: "no-key",
           ...(stored !== null && { hidden: true }),
           ...(signIn && { signIn: true }),
+          ...(signIn && name !== null && { keyGone: true }),
         }),
       );
     const keySource = Effect.gen(function* (): Effect.fn.Return<
