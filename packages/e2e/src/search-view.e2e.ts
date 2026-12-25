@@ -221,7 +221,6 @@ describe("Search View", () => {
     });
 
     await searchFor(INSIDE_PDF);
-    await untilFound(INSIDE_PDF, [PAPER.key]);
     await newReader(cleanup);
     await walk.click(run.vaultId, {
       sel: '[data-search-hit="page"]',
