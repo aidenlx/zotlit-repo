@@ -107,6 +107,6 @@ Open [[navigation.pdf]].
 | --- | --- |
 | Open [[standard-fonts.pdf]]. | Each of the 14 lines shows in its own standard font. |
 | Open [[jbig2.pdf]] and [[jpx.pdf]]. | A black square, and a mid-grey square. |
-| Open [[password.pdf]]. | The reader asks for a password. `wrong` shows "Invalid password". `zotlit` opens the empty page. **Cancel** shows that the PDF stays closed. |
+| Open [[password.pdf]]. | The reader asks for a password. `wrong` shows "Wrong password. Try again.". `zotlit` opens the empty page. **Cancel** shows that the PDF stays closed. |
 | Open [[pdf-reader-theme.pdf]], turn on **Adapt to theme** in the display menu, then switch Obsidian to the dark theme. | The toolbar and the area around the page use the dark theme colors. The page turns dark with light text, and the red picture keeps its color. [[pdf-reader-theme]] has every theme case. |
 | Turn the setting off and open `excerpt-rendering.pdf` from the file explorer. Turn the setting on and open it again in a new tab. | The first tab is Obsidian's own PDF view and the second is the ZotLit PDF reader. Both show the same pages with the same text. |

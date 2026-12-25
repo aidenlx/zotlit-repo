@@ -23,7 +23,7 @@ The text a vault note or document holds now: the text of the view that has it op
 _Avoid_: buffer, editor text, file content (the disk text only)
 
 **Managed Region**:
-The `%%zt-managed%%`-delimited portion of a Literature Note's body, re-rendered from the Managed Block (previously the `content` template) on every update. A Query Block in it keeps its text through the update. Content outside the markers is user-owned and preserved. A note has one only when its template has a Managed Block; the default template has none. Removing the two marker lines stops management, and an update then leaves the body untouched.
+The `%%zt-managed%%`-delimited portion of a Literature Note's body, re-rendered from the Managed Block (previously the `content` template) on every update. A Query Block in it keeps its text through the update. Content outside the markers is user-owned and preserved. A note has one only when its template has a Managed Block; the default template has none. Removing the two marker lines stops management, and an update then leaves the body untouched. Notices and dialogs name no Managed Region, Managed Block or Managed Frontmatter: they say "the parts that ZotLit manages" and "properties". The Template Workbench keeps the terms.
 _Avoid_: managed block, template region, synced region
 
 **Managed Frontmatter**:
@@ -68,7 +68,7 @@ A template name a Shared Partial cannot take: the Profile source names and the C
 _Avoid_: invalid partial, blocked name, shadowed partial (nothing is shadowed; the file never registers)
 
 **Partial Preview Context**:
-The caller a Shared Partial is previewed as called from — Note, Annotation, or Citation — which picks the root data the partial's own editor renders, completes, and explores against. It is the reader's choice, remembered per file twice — with the workspace, which carries it back with a restored leaf, and on this device, which carries it back when the partial is closed and opened again — and it opens on Note. It is never read off the callers: a partial nothing calls yet names no caller, and one two roots call names two. User-facing copy says **Preview as called from Note**.
+The caller a Shared Partial is previewed as called from — Note, Annotation, or Citation — which picks the root data the partial's own editor renders, completes, and explores against. It is the reader's choice, remembered per file twice — with the workspace, which carries it back with a restored leaf, and on this device, which carries it back when the partial is closed and opened again — and it opens on Note. It is never read off the callers: a partial nothing calls yet names no caller, and one two roots call names two. User-facing copy says **Preview as used in a note**.
 _Avoid_: partial root (a partial has no root of its own), inferred context, caller detection
 
 **Literature Note Template**:
@@ -543,11 +543,11 @@ The Layout of the Library View for Items, also open to any Query File: two lines
 _Avoid_: paper list, rich list
 
 **Reading Card**:
-The pane on the right of the Library View that shows the selected Item, read-only, like the title page of a paper: its title, creators and Venue, its DOI and citation key, its abstract, where it sits in the Libraries and Collections, its tags, files and Zotero notes, the other fields under "All fields", the count of its Citing Papers, which opens their list, and last a preview of its first two Annotations that opens into every Annotation Card, the actions to open the PDF, open or write the Literature Note and cite, and a link that opens the Item in the sidebar Annotation View. It shows while a row is selected, beside the list in a wide pane and over it in a narrow one.
+The pane on the right of the Library View that shows the selected Item, read-only, like the title page of a paper: its title, creators and Venue, its DOI and citation key, its abstract, where it sits in the Libraries and Collections, its tags, files and Zotero notes, the other fields under "All fields", the count of its Citing Papers, which opens their list, and last a preview of its first two Annotations that opens into every Annotation Card, the actions to open the PDF, open or create the Literature Note and cite, and a link that opens the Item in the sidebar Annotation View. It shows while a row is selected, beside the list in a wide pane and over it in a narrow one.
 _Avoid_: detail pane, inspector, preview
 
 **Reading State**:
-What the researcher has done with an Item: whether it was read and when, its Annotations, and its Literature Note. The Library View narrows by it with the Reading State facets Unread, Annotated, Has note and PDF, and the Reading Card shows it for the selected Item; a row shows only the note icon.
+What the researcher has done with an Item: whether it was read and when, its Annotations, and its Literature Note. The Library View narrows by it with the Reading State facets Unread, Annotated, Has literature note and PDF, and the Reading Card shows it for the selected Item; a row shows only the note icon.
 _Avoid_: progress, status, read status
 
 **Show in Library**:
@@ -642,7 +642,7 @@ A complete, error-free point-in-time rendering of the active Markdown file's cur
 _Avoid_: inserted bibliography, managed bibliography, bibliography export
 
 **Cited By Sidebar** _(Obsidian)_:
-The active-Literature-Note view of every Citation Occurrence in the vault that resolves to the same Item, grouped by citing note. Each citing note contributes the occurrences its own Document Citation Set holds, so the Pandoc Citations, Wikilink Citations, and Annotation Citations choices decide membership here as they do on every other citation-aware surface, and a source change refreshes the view immediately.
+The active-Literature-Note view of every Citation Occurrence in the vault that resolves to the same Item, grouped by citing note. Each citing note contributes the occurrences its own Document Citation Set holds, so the Pandoc Citations, Wikilink Citations, and Annotation Citations choices decide membership here as they do on every other citation-aware surface, and a source change refreshes the view immediately. User-facing copy calls it **Notes that cite this**; "Cited by" in user-facing copy names papers only (see Citing Paper).
 _Avoid_: backlinks (Obsidian's view omits literal Pandoc citations), reverse references, incoming citations
 
 **Citing Paper**:

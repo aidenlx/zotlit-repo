@@ -240,7 +240,7 @@ describe.skipIf(!reachable)(
               20000,
             );
             const header = await page.until(
-              "Reading only",
+              "Read-only",
               () => {
                 const side = (
                   app.workspace.getLeavesOfType("zotero-annotation-view")[0] as

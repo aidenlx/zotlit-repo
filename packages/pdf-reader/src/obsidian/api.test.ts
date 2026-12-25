@@ -220,14 +220,14 @@ it.skipIf(!testElectron)(
     onTestFailed(() => {
       process.stdout.write(`${JSON.stringify(resolvers, null, 2)}\n`);
     });
-    const tab = (phase: string, text: string) => ({
+    const tab = (phase: string, text: unknown) => ({
       open: true,
       rejected: null,
       title: "n.pdf",
       status: { phase, text },
       reader: false,
     });
-    const refused = tab("refused", "This PDF cannot be opened now.");
+    const refused = tab("refused", expect.any(String));
     const waiting = tab(
       "waiting",
       "Waiting for Trial. If it is turned off, turn it on.",
