@@ -6,6 +6,7 @@ import {
 } from "@zotlit/templates/facade";
 import { ParseError, TokenizationError } from "@zotlit/templates/liquid";
 
+import { isInertTemplateError } from "./errors.ts";
 import type {
   RenderCaller,
   RenderDiagnostic,
@@ -37,10 +38,12 @@ export function renderFailureDiagnostic(
     (link) => link instanceof ParseError || link instanceof TokenizationError,
   );
   const engine = engineLocation(syntax ? [syntax] : chain);
-  const named = chain.find(
+  const inert = chain.find(isInertTemplateError);
+  const missing = chain.find(
     (link): link is MissingTemplateError =>
       link instanceof MissingTemplateError,
   );
+  const named = inert ?? missing;
   const site = named
     ? callSites(caller, named.templateName)[0]
     : verifiedCallSite(callSites, caller, engine?.template);
@@ -58,10 +61,19 @@ export function renderFailureDiagnostic(
     ...(site ? { callSite: site } : {}),
     ...(sourceSite === undefined ? {} : { sourceSite }),
   };
-  if (named)
+  if (inert)
+    return {
+      code: "javascript-templates-off",
+      ...(inert.templateName === undefined
+        ? {}
+        : { params: { name: inert.templateName } }),
+      message: inert.message,
+      ...attribution,
+    };
+  if (missing)
     return {
       code: "missing-partial",
-      params: { name: named.templateName },
+      params: { name: missing.templateName },
       ...attribution,
     };
   if (syntax) {

@@ -85,7 +85,9 @@ export function sourceDiagnostics({
           to: json ? trimmedEnd(source, from, to) : to,
           severity: "error",
           diagnosisId: diagnosis.id,
-          message: `${explanation.condition}\n${explanation.suggestion}`,
+          message: [explanation.condition, explanation.suggestion]
+            .filter((line) => line !== undefined)
+            .join("\n"),
         },
       ];
     });

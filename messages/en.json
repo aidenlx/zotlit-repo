@@ -2140,6 +2140,7 @@
   "notice_citation_text_reset": "Citation text reset.",
   "notice_citation_text_open_failed": "Could not open the citation text.",
   "notice_note_missing_partial": "The partial '{name}' isn't in your template folder, so nothing was written.",
+  "template_inert_profile": "JavaScript templates are off on this device, so ZotLit cannot use this profile. Turn them on in Settings → ZotLit → Advanced.",
   "settings_template_inert_eta": "JavaScript templates are off on this device, so ZotLit cannot use {path}. Turn them on in Settings → ZotLit → Advanced.",
   "settings_template_compile_error": "This template has an error, so ZotLit cannot use it. Fix it, or reset it to the default.",
   "settings_attachment_import_name": "Import attachments",

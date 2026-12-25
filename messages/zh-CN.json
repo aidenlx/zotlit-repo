@@ -1499,6 +1499,7 @@
   "notice_citation_text_reset": "已重置引文文本。",
   "notice_citation_text_open_failed": "无法打开引文文本。",
   "notice_note_missing_partial": "模板文件夹中没有片段“{name}”，因此未写入任何内容。",
+  "template_inert_profile": "此设备未启用 JavaScript 模板，因此 ZotLit 无法使用此配置方案。请在“设置 → ZotLit → 高级”中打开。",
   "settings_template_inert_eta": "此设备未启用 JavaScript 模板，因此 ZotLit 无法使用 {path}。请在“设置 → ZotLit → 高级”中打开。",
   "settings_template_compile_error": "此模板有错误，ZotLit 无法使用。请修复，或重置为默认值。",
   "settings_attachment_import_name": "导入附件",

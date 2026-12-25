@@ -4,6 +4,7 @@ import type {
 } from "#core/document/controller.ts";
 import type { RenderDiagnostic } from "#core/render/result.ts";
 
+import { CITATION_TEMPLATE_NAME } from "@zotlit/notes/core/template/defaults.ts";
 import type { RenderReport } from "@zotlit/notes/core/template/render-report.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -167,10 +168,7 @@ function repairTarget(diagnostic: RenderDiagnostic): string | undefined {
     const { source, from, to, offset } = diagnostic.sourceSite;
     return `source:${source.slice(from - offset, to - offset)}`;
   }
-  if (
-    diagnostic.code === "missing-partial" &&
-    diagnostic.params?.name !== undefined
-  )
+  if (diagnostic.params?.name !== undefined)
     return `partial:${diagnostic.params.name}`;
   const identity = diagnostic.callIdentity;
   if (identity !== undefined) return `call:${identity}`;
@@ -268,7 +266,7 @@ export function diagnosisForOccurrence(
 export interface DiagnosisExplanation {
   readonly object: string;
   readonly condition: string;
-  readonly suggestion: string;
+  readonly suggestion?: string;
   readonly evidence?: string;
 }
 
@@ -295,8 +293,13 @@ function problemObject(problem: WorkbenchProblem): string {
 function diagnosticObject(diagnostic: RenderDiagnostic): string {
   const params = diagnostic.params ?? {};
   switch (diagnostic.code) {
+    case "javascript-templates-off":
     case "missing-partial":
-      return m.workbench_problems_object_partial({ name: String(params.name) });
+      if (params.name === undefined)
+        return m.workbench_problems_object_profile();
+      return params.name === CITATION_TEMPLATE_NAME
+        ? m.workbench_problems_object_citation()
+        : m.workbench_problems_object_partial({ name: String(params.name) });
     case "citation-data-mismatch":
       return m.workbench_problems_object_citation();
     case "property-error":
@@ -332,8 +335,12 @@ function diagnosticObject(diagnostic: RenderDiagnostic): string {
   }
 }
 
-function diagnosticSuggestion(diagnostic: RenderDiagnostic): string {
+function diagnosticSuggestion(
+  diagnostic: RenderDiagnostic,
+): string | undefined {
   switch (diagnostic.code) {
+    case "javascript-templates-off":
+      return undefined;
     case "liquid-syntax-error":
       return diagnostic.params?.tag === "for"
         ? m.workbench_diagnostic_liquid_for_suggestion()
@@ -425,6 +432,14 @@ export function diagnosisReport(
   return diagnosis.kind === "render"
     ? (diagnosis.diagnostic.report ?? null)
     : null;
+}
+
+/** The cause is a setting, so no place in a template holds it. */
+export function diagnosisInSettings(diagnosis: WorkbenchDiagnosis): boolean {
+  return (
+    diagnosis.kind === "render" &&
+    diagnosis.diagnostic.code === "javascript-templates-off"
+  );
 }
 
 export function diagnosisLocated(diagnosis: WorkbenchDiagnosis): boolean {

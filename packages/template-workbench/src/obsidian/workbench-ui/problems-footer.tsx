@@ -24,6 +24,7 @@ import {
   diagnosisEngineSources,
   diagnosisExplanation,
   diagnosisForOccurrence,
+  diagnosisInSettings,
   diagnosisLabel,
   diagnosisLocated,
   diagnosisReport,
@@ -544,12 +545,14 @@ export function ProblemsFooter({
             <p data-part="problems-text" className={problemsFooterProblemsText}>
               {explanation.condition}
             </p>
-            <p
-              data-part="problems-recovery"
-              className="zt:max-w-[75ch] zt:text-pretty zt:leading-normal zt:text-foreground"
-            >
-              {explanation.suggestion}
-            </p>
+            {explanation.suggestion !== undefined && (
+              <p
+                data-part="problems-recovery"
+                className="zt:max-w-[75ch] zt:text-pretty zt:leading-normal zt:text-foreground"
+              >
+                {explanation.suggestion}
+              </p>
+            )}
             {engineSources.map((sentence) => (
               <p
                 key={sentence}
@@ -559,7 +562,7 @@ export function ProblemsFooter({
                 {sentence}
               </p>
             ))}
-            {!diagnosisLocated(selected) && (
+            {!diagnosisLocated(selected) && !diagnosisInSettings(selected) && (
               <p
                 data-part="problems-location"
                 className={problemsFooterProblemsLocation}

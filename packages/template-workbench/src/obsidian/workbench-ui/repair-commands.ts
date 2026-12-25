@@ -14,6 +14,7 @@ import type { WorkbenchDiagnosis } from "./problems.ts";
 import {
   diagnosisExplanation,
   diagnosisForOccurrence,
+  diagnosisInSettings,
   diagnosisLocated,
   renderDiagnosis,
 } from "./problems.ts";
@@ -93,7 +94,11 @@ export function repairCommands({
         ? routeDiagnosis(shown, controller)
         : null;
       const { condition } = diagnosisExplanation(shown);
-      problems.announce(transition ? condition : `${condition} ${unknown}`);
+      problems.announce(
+        transition || diagnosisInSettings(shown)
+          ? condition
+          : `${condition} ${unknown}`,
+      );
       if (transition) route(transition);
     },
     openAnnotationBox: () => goToProblem({ slice: "annotation" }),

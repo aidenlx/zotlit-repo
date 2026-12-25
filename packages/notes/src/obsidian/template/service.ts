@@ -118,6 +118,8 @@ import {
 } from "#core/template/errors.ts";
 import { normalizeVaultPath } from "#core/template/path.ts";
 
+/** The reference of a document that is not a file of the template folder. */
+const SOURCE_OVERRIDE = "source override";
 const FLUSH_DEBOUNCE_MS = 500;
 const SETTLE_TIMEOUT_MS = 5_000;
 const LEGACY_LITERATURE_NOTE_TEMPLATE_NAMES: ReadonlySet<TemplateName> =
@@ -564,8 +566,8 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     coreRequireLoaded("prepareLiteratureNoteTemplateSource");
     const document = state.facade.parseLiteratureNoteTemplate(source);
     return coreResolveLiteratureDocument(
-      { document, path: "source override" },
-      "source override",
+      { document, path: SOURCE_OVERRIDE },
+      SOURCE_OVERRIDE,
     );
   }
   function coreResolveLiteratureDocument(
@@ -581,7 +583,10 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
       !state.javascriptTemplatesEnabled
     ) {
       throw InertTemplateError.make({
-        message: m.settings_template_inert_eta({ path }),
+        message:
+          path === SOURCE_OVERRIDE
+            ? m.template_inert_profile()
+            : m.settings_template_inert_eta({ path }),
       });
     }
     const facade = document.manifest.partials
