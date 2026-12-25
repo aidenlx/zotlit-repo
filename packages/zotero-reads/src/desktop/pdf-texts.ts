@@ -99,8 +99,8 @@ import {
   storedOutline,
   storedParts,
   storedText,
-  textsOfPart,
   textsOfPdfsOf,
+  viewsOfPart,
 } from "@zotlit/db/pdf-text";
 import type { UnitQuery } from "@zotlit/db/search";
 import {
@@ -129,6 +129,7 @@ import {
   noCitations,
 } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import type { LogicalPage } from "@zotlit/shared/document-view";
 import { failureFacts } from "@zotlit/shared/log-text";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -1220,30 +1221,31 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           : yield* onStore(held, (db) => storedParts(db, textID));
       });
 
-      const pageTexts = Effect.fnUntraced(function* ({
+      const pagesOf = Effect.fnUntraced(function* ({
         itemID,
         first,
         end,
         maxCharacters,
       }: PdfPagesRequest) {
-        const texts: string[] = [];
+        const pages: LogicalPage[] = [];
         const found = yield* heldText(itemID);
-        if (found === null) return texts;
+        if (found === null) return pages;
         const { held, text } = found;
         let length = 0;
-        while (first + texts.length < end && length < maxCharacters) {
+        while (first + pages.length < end && length < maxCharacters) {
           const more = yield* onStore(held, (db) =>
-            textsOfPart(db, text, {
-              first: first + texts.length,
+            viewsOfPart(db, text, {
+              first: first + pages.length,
               end,
               inflate,
             }),
           );
           if (more.length === 0) break;
-          texts.push(...more);
-          length += more.join("").length;
+          pages.push(...more);
+          for (const { blocks } of more)
+            for (const block of blocks) length += block.text.length;
         }
-        return texts;
+        return pages;
       });
 
       return PdfTexts.of({
@@ -1360,7 +1362,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         unoutlined: Effect.fn("PdfTexts.unoutlined")(unoutlined),
         storedMd5: Effect.fn("PdfTexts.storedMd5")(md5Of),
         recordParts: Effect.fn("PdfTexts.recordParts")(recordParts),
-        pageTexts: Effect.fn("PdfTexts.pageTexts")(pageTexts),
+        pages: Effect.fn("PdfTexts.pages")(pagesOf),
         citingPaperCounts: Effect.fn("PdfTexts.citingPaperCounts")(
           citingPaperCounts,
         ),

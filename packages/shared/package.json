@@ -35,6 +35,7 @@
     "./log-formatter": "./src/log-formatter.ts",
     "./log-text": "./src/log-text.ts",
     "./logging": "./src/logging.ts",
+    "./page-quality": "./src/page-quality.ts",
     "./platform": "./src/platform.ts",
     "./retry-delay": "./src/retry-delay.ts",
     "./search-fold": "./src/search-fold.ts",

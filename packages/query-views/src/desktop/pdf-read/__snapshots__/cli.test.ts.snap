@@ -22,13 +22,15 @@ exports[`zotlit:read > answers a part of the outline with the page of each entry
   },
   "attachment": {
     "indexedKey": "PDF2LIVE",
-    "file": "exact.pdf"
+    "file": "exact.pdf",
+    "url": "file:///Zotero/storage/PDF2LIVE/exact.pdf"
   },
   "pageLabels": {
     "first": "702",
     "last": "713"
   },
   "pageCount": 12,
+  "outlineSource": "native",
   "outlineCount": 3,
   "truncated": false,
   "continue": null,
@@ -71,7 +73,8 @@ exports[`zotlit:read > answers the key of an annotation with its page > annotati
   },
   "attachment": {
     "indexedKey": "PDF2LIVE",
-    "file": "exact.pdf"
+    "file": "exact.pdf",
+    "url": "file:///Zotero/storage/PDF2LIVE/exact.pdf"
   },
   "annotation": {
     "indexedKey": "ANN2INK2",
@@ -91,7 +94,13 @@ exports[`zotlit:read > answers the key of an annotation with its page > annotati
     {
       "pdfPage": 1,
       "pageLabel": "702",
-      "text": "Text 1."
+      "quality": "read",
+      "blocks": [
+        {
+          "text": "The rats of page 1 (n = 4) slept.",
+          "link": "#page=1&exact=The+rats+of+page+1+%28n+%3D+4%29+slept.&at=0&md5=0123456789abcdef0123456789abcdef"
+        }
+      ]
     }
   ]
 }"

@@ -37,6 +37,7 @@ import {
   noCitations,
   PAGE_KIND,
 } from "@zotlit/item-query";
+import type { LogicalPage } from "@zotlit/shared/document-view";
 
 import type { Connection } from "./connection.ts";
 import type { ItemSearch } from "./item-search.ts";
@@ -82,9 +83,9 @@ export class PdfTexts extends Context.Service<
     readonly recordParts: (
       textID: number,
     ) => Effect.Effect<readonly Uint8Array<ArrayBuffer>[], DbUnavailable>;
-    readonly pageTexts: (
+    readonly pages: (
       request: PdfPagesRequest,
-    ) => Effect.Effect<readonly string[], DbUnavailable>;
+    ) => Effect.Effect<readonly LogicalPage[], DbUnavailable>;
     readonly citingPaperCounts: (request: {
       readonly scope: LibraryScope | null;
       readonly papers: readonly string[];
@@ -139,7 +140,7 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     recordParts: Effect.fn("PdfTexts.none.recordParts")(() =>
       Effect.succeed([]),
     ),
-    pageTexts: Effect.fn("PdfTexts.none.pageTexts")(() => Effect.succeed([])),
+    pages: Effect.fn("PdfTexts.none.pages")(() => Effect.succeed([])),
     citingPaperCounts: Effect.fn("PdfTexts.none.citingPaperCounts")(() =>
       Effect.succeed(NO_CITING_PAPERS),
     ),
