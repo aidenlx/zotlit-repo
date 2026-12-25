@@ -21,8 +21,8 @@ declare module "*.lua?raw" {
 }
 
 declare module "virtual:zotero-reads-web-worker" {
-  const source: () => string;
-  export default source;
+  const script: import("@zotlit/resource-pack/script.ts").PackScript;
+  export default script;
 }
 
 declare module "virtual:floor-piece" {
@@ -31,13 +31,13 @@ declare module "virtual:floor-piece" {
 }
 
 declare module "virtual:citation-parse-worker" {
-  const source: string;
-  export default source;
+  const script: import("@zotlit/resource-pack/script.ts").PackScript;
+  export default script;
 }
 
 declare module "virtual:attachment-store-worker" {
-  const source: () => string;
-  export default source;
+  const script: import("@zotlit/resource-pack/script.ts").PackScript;
+  export default script;
 }
 
 let __REPLICA_BENCH_SERVER__: string;

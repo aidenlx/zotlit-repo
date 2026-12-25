@@ -1,4 +1,5 @@
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
+import type { PackSource } from "@zotlit/resource-pack/writer.ts";
 import type { PackContents } from "@zotlit/scripts/shell/pack-build";
 import type { TreeBuild } from "@zotlit/search-tokenizer/libraries.ts";
 
@@ -6,8 +7,17 @@ import { PDF_OUTLINE_NOTICE, pdfOutlineEntries } from "./pdf-outline.ts";
 import { pdfjsEntries } from "./pdfjs.ts";
 import { searchTokenizerEntries } from "./search-tokenizer.ts";
 
+/** Mobile reads these at start, and iOS reads the whole file up to the end of a range, so they come first. A desktop read takes only its range. */
+const MOBILE_FIRST = [
+  "citation-parse-worker",
+  "zotero-reads-web-worker",
+  "attachment-store-worker",
+];
+
 export interface ResourcePackOptions {
   readonly pins: PackPins;
+  /** The worker scripts and the Lua filter of the ZotLit build. Empty for a development pack, unless ZOTLIT_PACK_SCRIPTS=1. */
+  readonly zotlit: readonly PackSource[];
   readonly pdfOutline: string;
   readonly pdfReader: string;
   readonly pdfjs: string;
@@ -35,6 +45,14 @@ export async function resourcePackContents(
           ]
         : []),
     ].join("\n\n"),
-    entries: [...pdfjs.sources, ...tokenizer.sources, ...outline],
+    entries: [
+      ...MOBILE_FIRST.flatMap((first) =>
+        options.zotlit.filter(({ name }) => name === first),
+      ),
+      ...pdfjs.sources,
+      ...tokenizer.sources,
+      ...outline,
+      ...options.zotlit.filter(({ name }) => !MOBILE_FIRST.includes(name)),
+    ],
   };
 }

@@ -133,7 +133,10 @@ const { define, resolve } = pluginBuildBase(
   RUNTIMES.desktopRenderer,
 );
 
-it.each([desktopReadsRoot("production", { define, resolve }), ROOTS[0]!])(
+it.each([
+  desktopReadsRoot("production", { define, resolve }, undefined),
+  ROOTS[0]!,
+])(
   "limits template contract reads in $id to the tested snapshot readers",
   async (root) => {
     const contractId = normalizePath(fullContractIRPath);

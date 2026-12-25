@@ -13,7 +13,7 @@ import {
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { ONLINE_LIBRARY_ROOT_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
-import type { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 
 import {
   layerWebReplicaRoot,
@@ -39,21 +39,21 @@ const layerNodeReplicaRoot = Layer.effect(
     const app = yield* ObsidianApp;
     const fs = yield* FileSystem.FileSystem;
     const tokenizer = yield* SearchTokenizer;
+    const pack = (yield* ResourcePackPlatform).core;
     const userData = () => requireElectronRemote().app.getPath("userData");
     let startedWithSearch: boolean | null = null;
     return ReplicaRoot.of({
       startWeb: Effect.fn("ReplicaRoot.startWeb")(function* (config) {
-        const [{ startReplicaWorker }, source] = yield* Effect.promise(() =>
-          Promise.all([
-            import("@zotlit/zotero-reads/client/web-worker.ts"),
+        const [{ startReplicaWorker }, { default: script }] =
+          yield* Effect.promise(() =>
             Promise.all([
-              import("@zotlit/plugin-kernel/worker/embedded-text.ts"),
+              import("@zotlit/zotero-reads/client/web-worker.ts"),
               import("virtual:zotero-reads-worker"),
-            ]).then(([{ inflateEmbedded }, deflated]) =>
-              inflateEmbedded(deflated.default()),
-            ),
-          ]),
-        );
+            ]),
+          );
+        const read = yield* Effect.result(pack.readScript(script));
+        if (read._tag === "Failure") return read.failure.status;
+        const source = read.success;
         const searchTokenizer = yield* tokenizer.library;
         startedWithSearch = searchTokenizer !== null;
         const client = yield* startReplicaWorker(source, {

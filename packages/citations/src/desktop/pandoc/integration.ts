@@ -10,6 +10,8 @@ import {
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { encodePrettyJson } from "@zotlit/shared/json";
 
+import type { PandocFilterUnavailable } from "./filter-source.ts";
+
 import { CONTRACT_VERSION } from "#core/pandoc/contract.ts";
 import {
   pandocCliFilter,
@@ -28,26 +30,30 @@ export type PandocIntegrationHandlers = Record<
   CliCommandHandler
 >;
 
-export function pandocIntegrationFiles(): Record<string, string> {
+export function pandocIntegrationFiles(
+  filterSource: string,
+): Record<string, string> {
   return {
-    [PANDOC_FILTER_FILENAME]: pandocCliFilter(),
+    [PANDOC_FILTER_FILENAME]: pandocCliFilter(filterSource),
     [PANDOC_DEFAULTS_FILENAME]: pandocDefaults,
   };
 }
 
 export function createPandocIntegrationHandlers(
   pluginVersion: string,
+  filterSource: Effect.Effect<string, PandocFilterUnavailable>,
 ): PandocIntegrationHandlers {
   return {
     [PANDOC_FILES_COMMAND]: Effect.fn("PandocCli.files")(function* (
       params: CliInput,
     ) {
       yield* assertNoParameters(PANDOC_FILES_COMMAND, params);
+      const filter = yield* filterSource;
       return yield* encodePrettyJson({
         contractVersion: CONTRACT_VERSION,
         command: PANDOC_FILES_COMMAND,
         pluginVersion,
-        files: pandocIntegrationFiles(),
+        files: pandocIntegrationFiles(filter),
       }).pipe(cannotFail("the Pandoc files answer is plain data"));
     }),
     [PANDOC_GUIDE_COMMAND]: Effect.fn("PandocCli.guide")(function* (
