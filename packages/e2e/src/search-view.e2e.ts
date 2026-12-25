@@ -1,4 +1,4 @@
-import { copyFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { App, TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
@@ -25,6 +25,7 @@ import {
   untilOnlyMarked,
 } from "./reader-landing.ts";
 import * as walk from "./walk/walk.ts";
+import { reloadWindow } from "./window-reload.ts";
 import type { SavedTitle } from "./zotero-save-form.ts";
 import { writeTitleAsZoteroSaves } from "./zotero-save-form.ts";
 import { disableZotlitAndAwaitRelease } from "./zotlit-restart.ts";
@@ -347,6 +348,73 @@ describe("Search View", () => {
         papers.some((key) => key.startsWith(UNSPACED.key)),
       what: "the paper of the title",
     });
+  }, 180_000);
+
+  it("shows the papers of a search and of a query file when the Zotero database comes back after Obsidian started", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const queryFile = "Library back.zotquery";
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app }, path) => {
+          app.workspace.detachLeavesOfType("zotlit-query-file");
+          await app.vault.delete(app.vault.getFileByPath(path)!);
+        },
+        queryFile,
+      ),
+    );
+    await obRun(
+      run.vaultId,
+      async ({ app }, path) => {
+        const file = await app.vault.create(
+          path,
+          "views:\n  - type: table\n    name: All\n    from: items\n    order:\n      - title\n",
+        );
+        await app.workspace.getLeaf("tab").openFile(file);
+      },
+      queryFile,
+    );
+    const queryView = '.workspace-leaf-content[data-type="zotlit-query-file"]';
+    const queryRow = {
+      any: true,
+      sel: `${queryView} tr[data-query-table-row="item"]`,
+    };
+    await walk.sees(run.vaultId, queryRow);
+
+    const { databasePath } = e2eFixture;
+    const away = `${databasePath}.away`;
+    await rename(databasePath, away);
+    let isAway = true;
+    const bringBack = async () => {
+      if (isAway) await rename(away, databasePath);
+      isAway = false;
+    };
+    cleanup.defer(bringBack);
+    await reloadWindow(run.vaultId);
+    await walk.sees(run.vaultId, {
+      any: true,
+      within: queryView,
+      textIncludes: run.m.query_view_failure_database_missing({
+        view: run.m.library_view_name(),
+        action: run.m.library_view_locate(),
+      }),
+    });
+    await walk.click(run.vaultId, {
+      any: true,
+      within: ".notice",
+      textIncludes: run.m.notice_db_not_found_on_device(),
+    });
+    await searchFor(OPENED_WORD);
+    await walk.sees(run.vaultId, {
+      any: true,
+      within: VIEW,
+      textIncludes: run.m.search_view_source_unreadable(),
+    });
+
+    await bringBack();
+    await walk.sees(run.vaultId, title);
+    await walk.sees(run.vaultId, queryRow);
   }, 180_000);
 
   it("runs a search that failed again with the same text, and goes on in the field", async () => {

@@ -2185,6 +2185,34 @@ describe("ZoteroReads source", () => {
       }),
     );
 
+    it.effect(
+      "opens the database when its folder comes up after the first open failed",
+      () =>
+        Effect.gen(function* () {
+          const { ports } = testPorts();
+          const source = yield* startSource(
+            config({ databasePath: missing(), autoRefresh: false }),
+            ports,
+          );
+          yield* source.idle();
+          yield* TestClock.adjust("1 minute");
+          expect(source.count("prepareRead")).toBe(1);
+
+          yield* Effect.promise(() => mkdir(dirname(missing())));
+          writeLibrary(missing(), 7);
+          // TestClock does not move while the check reads the file in real time.
+          yield* TestClock.adjust("2 seconds").pipe(
+            Effect.andThen(TestClock.withLive(Effect.sleep("10 millis"))),
+            Effect.repeat({
+              times: 200,
+              until: () => source.tags().includes("changed"),
+            }),
+          );
+          const version = yield* source.version();
+          expect(version).toBe(7);
+        }),
+    );
+
     it.effect("does not emit when the file exists but cannot be read", () =>
       Effect.gen(function* () {
         yield* Effect.promise(() => writeFile(dbPath, "not a database"));
