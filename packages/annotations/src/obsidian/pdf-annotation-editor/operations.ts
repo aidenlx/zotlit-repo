@@ -119,9 +119,14 @@ const UNKNOWN_OUTCOME = {
 
 export type CreateWrite = Effect.Effect<string | null>;
 
+export interface CreateFailure {
+  readonly reason: string;
+  readonly mayHaveArrived: boolean;
+}
+
 export interface CreateSeam {
   created: (annotationKey: string) => void;
-  failed: (reason: string) => void;
+  failed: (failure: CreateFailure) => void;
   end: (annotationKey: string | null) => void;
   now: () => CopyInstant;
 }
@@ -151,8 +156,11 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
     },
     seam: CreateSeam,
   ) {
-    const unknown = () =>
-      seam.failed(writeFailureReason(UNKNOWN_OUTCOME.failure, seam.now()));
+    const failed = (failure: WriteFailure) =>
+      seam.failed({
+        reason: writeFailureReason(failure, seam.now()),
+        mayHaveArrived: failure.kind === "unknown-outcome",
+      });
     let key: string | null = null;
     return yield* Effect.uninterruptibleMask((restore) => {
       const read = Effect.tryPromise({
@@ -186,7 +194,7 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
         () =>
           Effect.flatMap(send, (outcome) => {
             if (outcome.kind === "failed") {
-              seam.failed(writeFailureReason(outcome.failure, seam.now()));
+              failed(outcome.failure);
               return Effect.succeed(null);
             }
             const created = outcome.annotationKey;
@@ -211,7 +219,7 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
               Exit.isFailure(exit) &&
               !Cause.hasInterruptsOnly(exit.cause)
             )
-              unknown();
+              failed(UNKNOWN_OUTCOME.failure);
             seam.end(key);
             held[Symbol.dispose]();
           }),

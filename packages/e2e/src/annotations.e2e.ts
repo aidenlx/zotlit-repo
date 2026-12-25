@@ -1,3 +1,5 @@
+import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +14,7 @@ import {
   annotationKeysByPage,
   attachmentAnnotations,
   attachmentTags,
+  e2eFixture,
 } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { readQueryViewUntil, revealQueryView } from "./note-query-view.ts";
@@ -21,6 +24,7 @@ import type {
   PagePdfReaderView,
   CodeMirrorElement,
 } from "./page-notes-types.ts";
+import { reloadWindow } from "./window-reload.ts";
 
 function pickSidebarColor(color: string | null) {
   return obRun(
@@ -1753,4 +1757,127 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       "the sidebar to show Item B again in the colour chosen for it",
     );
   });
+
+  it("recovers when the data directory is corrected after a start without Zotero data", async () => {
+    const plainPath = "Annotation recovery plain.md";
+    const keyedPath = "Annotation recovery keyed.md";
+    const paths = [plainPath, keyedPath];
+    const saved = await obRun(
+      run.vaultId,
+      ({ app, zotlit }) => ({
+        layout: JSON.stringify(app.workspace.getLayout()),
+        dataDir: zotlit.services.bridge.runSync(
+          zotlit.services.zoteroPref.current,
+        ).dataDirOverride,
+      }),
+      undefined,
+    );
+    const emptyDir = join(e2eFixture.root, "annotations-not-found");
+    const setDataDir = (dataDir: string | null) =>
+      obRun(
+        run.vaultId,
+        ({ zotlit }, { dataDir }) => {
+          zotlit.services.bridge.runSync(
+            zotlit.services.zoteroPref.setDataDir(dataDir),
+          );
+        },
+        { dataDir },
+      );
+    await using cleanup = new AsyncDisposableStack();
+    await mkdir(emptyDir, { recursive: true });
+    cleanup.defer(() => rm(emptyDir, { recursive: true, force: true }));
+    cleanup.defer(async () => {
+      await setDataDir(saved.dataDir);
+      await obRun(
+        run.vaultId,
+        async ({ app }, { layout, paths }) => {
+          await app.workspace.changeLayout(JSON.parse(layout));
+          for (const path of paths) {
+            const file = app.vault.getFileByPath(path);
+            if (file) await app.vault.delete(file);
+          }
+        },
+        { layout: saved.layout, paths },
+      );
+    });
+
+    await obRun(
+      run.vaultId,
+      async ({ app }, { plainPath, keyedPath, itemKey }) => {
+        const file = await app.vault.create(plainPath, "Plain note.\n");
+        await app.vault.create(
+          keyedPath,
+          `---\nzotero-key: ${itemKey}\n---\nKeyed note.\n`,
+        );
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(file, { state: { mode: "preview" } });
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        app.commands.executeCommandById("zotlit:open-annot-view");
+        app.commands.executeCommandById("zotlit:annot-view-follow-active-tab");
+      },
+      { plainPath, keyedPath, itemKey: annotationItem.key },
+    );
+    await setDataDir(emptyDir);
+    await reloadWindow(run.vaultId);
+
+    const sidebar = (
+      what: string,
+      ready: (shown: {
+        item: string | null;
+        problem: boolean;
+        cards: string[];
+      }) => boolean,
+    ) =>
+      obRunUntil(
+        run.vaultId,
+        async ({ app }) => {
+          const view = (
+            app.workspace.getLeavesOfType(
+              "zotero-annotation-view",
+            ) as AnnotationLeaf[]
+          )[0]?.view;
+          if (!view?.snapshot) return null;
+          await view.read;
+          return {
+            item: view.snapshot.itemKey,
+            problem: view.snapshot.queryProblem !== null,
+            cards: [
+              ...view.contentEl.querySelectorAll<HTMLElement>(
+                ".zt-annot-card[data-zotero-annotation-key]",
+              ),
+            ]
+              .map((card) => card.dataset.zoteroAnnotationKey!)
+              .toSorted(),
+          };
+        },
+        undefined,
+        { ready: (shown) => shown !== null && ready(shown), tries: 80, what },
+      );
+    await sidebar(
+      "the Annotation View to say that ZotLit cannot read Zotero",
+      ({ problem, cards }) => problem && cards.length === 0,
+    );
+
+    await setDataDir(saved.dataDir);
+    await sidebar(
+      "the Annotation View to ask for a paper again",
+      ({ item, problem }) => !problem && item === null,
+    );
+    await obRun(
+      run.vaultId,
+      async ({ app }, { keyedPath }) => {
+        const leaf = app.workspace.getLeavesOfType("markdown")[0]!;
+        await leaf.openFile(app.vault.getFileByPath(keyedPath)!, {
+          state: { mode: "preview" },
+        });
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+      },
+      { keyedPath },
+    );
+    await sidebar(
+      "the Annotation View to show the Annotations of the opened note",
+      ({ problem, cards }) =>
+        !problem && isDeepStrictEqual(cards, [...annotationKeys].toSorted()),
+    );
+  }, 180_000);
 });

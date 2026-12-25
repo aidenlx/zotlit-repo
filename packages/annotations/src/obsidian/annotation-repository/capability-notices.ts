@@ -62,7 +62,6 @@ export function onlineAccessNotice(settled: SettledAccess): CapabilityNotice {
     case "none":
       return {
         ...plainNotice(m.notice_online_editing_none()),
-        lines: [m.notice_online_editing_none_detail()],
         action: m.capability_enable_editing(),
       };
   }

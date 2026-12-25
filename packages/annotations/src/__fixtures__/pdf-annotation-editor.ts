@@ -71,7 +71,7 @@ import {
 import type { HostedReader } from "#obsidian/pdf-annotation-editor/hosted-reader.ts";
 import { MarkPopupHost } from "#obsidian/pdf-annotation-editor/mark-popup-host.ts";
 import { bindingResources } from "#obsidian/pdf-annotation-editor/operations.ts";
-import type { BindingWrites } from "#obsidian/pdf-annotation-editor/operations.ts";
+import type { BindingWrites, CreateFailure } from "#obsidian/pdf-annotation-editor/operations.ts";
 import { mountReaderKeymap } from "#obsidian/pdf-annotation-editor/reader-keymap.ts";
 import type { HistoryVerb } from "#obsidian/pdf-annotation-editor/reader-keymap.ts";
 import {
@@ -788,7 +788,7 @@ export function readerSurfaces({
     reportBlockedGesture: vi.fn(),
     allowEditing: vi.fn(),
   };
-  const reportCreateFailure = vi.fn<(reason: string) => void>();
+  const reportCreateFailure = vi.fn<(failure: CreateFailure) => void>();
   const focusReader = vi.fn();
   const reported: (readonly string[])[] = [];
   const session = new ReaderSessionHost({

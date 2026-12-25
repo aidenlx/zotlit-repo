@@ -195,10 +195,7 @@ import {
   giveUpUnsent,
 } from "#obsidian/annot-view/card-verbs.ts";
 import { controlEntry } from "#obsidian/annot-view/comment-parts.tsx";
-import {
-  writeFailureMessage,
-  writeFailureReason,
-} from "#obsidian/annotation-repository/write.ts";
+import { writeFailureMessage } from "#obsidian/annotation-repository/write.ts";
 
 export type AnnotationEdits = Pick<
   AnnotationRepository["Service"],
@@ -1573,7 +1570,5 @@ export function geometryFailureMessage(
   failure: WriteFailure,
   now: CopyInstant,
 ): string {
-  return failure.kind === "locked"
-    ? writeFailureMessage(failure, now)
-    : m.pdf_adjust_failed({ reason: writeFailureReason(failure, now) });
+  return writeFailureMessage(failure, now, m.pdf_adjust_failed);
 }

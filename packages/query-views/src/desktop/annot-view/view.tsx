@@ -619,6 +619,7 @@ export class AnnotationView extends ItemView implements HistorySurface {
       return;
     }
     this.#unreadable = false;
+    this.#syncQueryProblem();
     this.#loadTarget(this.#resolveTarget());
   }
 
