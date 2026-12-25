@@ -94,7 +94,7 @@ export interface PageMarks {
   readonly ranges: readonly UnitRange[];
   /** The sentences with a part of `ranges`, in order, as offsets in `text` and then `rest`. */
   readonly sentences: readonly UnitRange[];
-  /** The next page after `text`. Empty when no sentence of `sentences` goes on there. */
+  /** What follows `text` on the next page. Empty when no sentence of `sentences` goes on there. */
   readonly rest: string;
 }
 
@@ -109,8 +109,7 @@ interface PageBodies {
   readonly md5: string;
   readonly body: string;
   readonly next: string;
-  /** Both pages. */
-  readonly paper: PaperText;
+  readonly pages: PaperText;
 }
 
 function pageBodies(
@@ -179,7 +178,7 @@ function pageBodies(
         md5,
         body: pageBody(page.page, page.lines),
         next: next === null ? "" : pageBody(next.page, next.lines),
-        paper: paperText(next === null ? [page] : [page, next]),
+        pages: paperText(next === null ? [page] : [page, next]),
       };
     },
   );
@@ -224,7 +223,7 @@ export function pageMarks(
   const marks = pages.map((): PageMarks | null => null);
   for (const [
     at,
-    { requestIndex, printed, fallback, pageCount, md5, paper },
+    { requestIndex, printed, fallback, pageCount, md5, pages: printedPages },
   ] of rows.entries()) {
     const marked = withPageBreak(texts[at]!, ranges[at]!);
     marks[requestIndex] = {
@@ -233,7 +232,7 @@ export function pageMarks(
       pageCount,
       md5,
       ...marked,
-      ...sentencesWith(paper, marked),
+      ...sentencesWith(printedPages, marked),
     };
   }
   return marks;

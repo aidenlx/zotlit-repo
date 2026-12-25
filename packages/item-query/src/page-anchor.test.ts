@@ -15,8 +15,10 @@ const HIT: SearchHit = {
   pageIndex: 3,
 };
 
-/** The places of the parts, in the order of the text. */
-function placesOf(text: string, parts: readonly string[]): [number, number][] {
+function placesInOrder(
+  text: string,
+  parts: readonly string[],
+): [number, number][] {
   let at = 0;
   return parts.map((part) => {
     const start = text.indexOf(part, at);
@@ -40,11 +42,11 @@ const anchorOf = ({
 }) =>
   rowMatch(HIT, {
     pageLabel: null,
-    fields: [{ field: "page", text, ranges: placesOf(text, matches) }],
+    fields: [{ field: "page", text, ranges: placesInOrder(text, matches) }],
     page: {
       md5: MD5,
       end,
-      sentences: placesOf(text + rest, sentences),
+      sentences: placesInOrder(text + rest, sentences),
       rest,
     },
   }).anchor!;

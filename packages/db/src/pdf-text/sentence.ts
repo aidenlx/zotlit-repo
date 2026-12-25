@@ -6,7 +6,7 @@ import { lineIndexAt } from "./paper-text.ts";
 import type { Range } from "./reference-number.ts";
 
 const NUMBERS = "\\d{1,3}(?:[,;\\s\\u2010-\\u2015\\u2212-]+\\d{1,3})*";
-/** At a page end, a full stop is enough: the next page can go on with a sentence from above a note or a caption. The marker after the full stop belongs to the sentence before it: "of rivers.12 The" and "of rivers. [12] The" */
+/** The marker after the full stop belongs to the sentence before it: "of rivers.12 The" and "of rivers. [12] The" */
 const SENTENCE_END = regex.as<
   string,
   {
@@ -35,11 +35,11 @@ const widthOf = ({ facts: { box } }: PaperLine) => box[2] - box[0];
 const isShort = (line: PaperLine, next: PaperLine) =>
   widthOf(line) < SHORT_LINE * widthOf(next);
 
-/** In points. A caption, a note or a page head at a page end has another size than the text on the next page. In 30 papers and books, no sentence goes on over a page end with such a change. */
-const OTHER_SIZE = 1;
+/** In 30 papers and books, no sentence goes on over a page end where the type size changes this much: a note, a caption or a page head ends the page. */
+const OTHER_TEXT_POINTS = 1;
 const isOtherText = (line: PaperLine, next: PaperLine) =>
   line.pageIndex !== next.pageIndex &&
-  Math.abs(line.facts.fontSize - next.facts.fontSize) >= OTHER_SIZE;
+  Math.abs(line.facts.fontSize - next.facts.fontSize) >= OTHER_TEXT_POINTS;
 
 /** A heading and the lines of an address have no full stop. */
 const isBlockEnd = (line: PaperLine, next: PaperLine): boolean =>
@@ -53,13 +53,11 @@ const isBlockEnd = (line: PaperLine, next: PaperLine): boolean =>
         CAPITAL_START.test(next.facts.text) ||
         isShort(line, next)));
 
-/** Where a sentence ends, and where the next one starts. */
 interface Break {
   readonly end: number;
-  readonly next: number;
+  readonly nextStart: number;
 }
 
-/** In no order, and a line end after a full stop can give the same break again. */
 function breaksIn(paper: PaperText, { start, end }: Range): Break[] {
   const { text, lines } = paper;
   const breaks: Break[] = [];
@@ -81,7 +79,7 @@ function breaksIn(paper: PaperText, { start, end }: Range): Break[] {
     const from = start + index;
     breaks.push({
       end: from + match.trimEnd().length,
-      next: from + match.length,
+      nextStart: from + match.length,
     });
   }
   for (
@@ -90,23 +88,20 @@ function breaksIn(paper: PaperText, { start, end }: Range): Break[] {
     at++
   )
     if (isBlockEnd(lines[at]!, lines[at + 1]!))
-      breaks.push({ end: lines[at]!.end, next: lines[at + 1]!.start });
-  return breaks;
+      breaks.push({ end: lines[at]!.end, nextStart: lines[at + 1]!.start });
+  return breaks.sort((a, b) => a.end - b.end);
 }
 
-/** In order. */
 export function sentencesOf(paper: PaperText): Range[] {
   const length = paper.lines.at(-1)?.end ?? 0;
   const sentences: Range[] = [];
   let start = 0;
-  for (const { end, next } of [
-    ...breaksIn(paper, { start, end: length }).toSorted(
-      (a, b) => a.end - b.end,
-    ),
-    { end: length, next: length },
+  for (const { end, nextStart } of [
+    ...breaksIn(paper, { start, end: length }),
+    { end: length, nextStart: length },
   ]) {
     if (end > start) sentences.push({ start, end });
-    start = Math.max(start, next);
+    start = Math.max(start, nextStart);
   }
   return sentences;
 }
@@ -118,12 +113,11 @@ export function sentenceAround(paper: PaperText, marker: Range): Range {
   const breaks = breaksIn(paper, { start: first, end: last });
   const starts = [
     first,
-    ...breaks.map(({ next }) => next).filter((next) => next <= marker.start),
+    ...breaks
+      .map(({ nextStart }) => nextStart)
+      .filter((from) => from <= marker.start),
   ].sort((a, b) => b - a);
-  const end = Math.min(
-    last,
-    ...breaks.map(({ end: from }) => from).filter((from) => from >= marker.end),
-  );
+  const end = breaks.find((found) => found.end >= marker.end)?.end ?? last;
   // After a long quotation the marker stands alone: "… to the sea. (Marsh, 2014, p. 50)"
   const start = starts.find(
     (from) =>

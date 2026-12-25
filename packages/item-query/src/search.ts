@@ -244,7 +244,7 @@ export interface PageOfText {
   readonly end: number;
   /** The sentences with a match, in order, as offsets in the text of the field and then `rest`. */
   readonly sentences: readonly MatchRange[];
-  /** The next page after the text of the field. Empty when no sentence with a match goes on there. */
+  /** What follows the text of the field on the next page. Empty when no sentence with a match goes on there. */
   readonly rest: string;
 }
 

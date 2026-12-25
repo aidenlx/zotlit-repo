@@ -38,7 +38,7 @@ type RowMatch = {
   readonly pageLabel?: string;
   /** For a page only. Counts from 0. */
   readonly pageIndex?: number;
-  /** For a page only: the sentences of the marked words of the snippet as a place in the PDF, with their context on the whole page. Its `exact` is empty when nothing is marked. */
+  /** For a page only: the sentences of the marked words of the snippet, or only the words when that is too long, as a place in the PDF, with their context on the whole page. Its `exact` is empty when nothing is marked. */
   readonly anchor?: DurableAnchor<PdfLocator>;
   /** The stored text of the field, cut around its first range when it is longer than {@link SNIPPET_LENGTH}, with "…" at each side that is cut and no part of another range. */
   readonly snippet: string;
@@ -186,10 +186,9 @@ function snippetOfField(marks: FieldMarks) {
   }
 }
 
-/** In units of `matchKey`. On 30 papers and books, prose has no longer sentence, and tables, indexes and lists of authors do. */
-const LONGEST_PASSAGE = 600;
+/** In 30 papers and books, prose has no longer sentence. Tables, indexes and lists of authors do. */
+const LONGEST_PASSAGE_UNITS = 600;
 
-/** The sentences of the matches on the page of the first shown one. When they are too long, only the matches, up to the page end. */
 function pageAnchor(
   pageIndex: number,
   marks: MarkedText,
@@ -220,7 +219,7 @@ function pageAnchor(
     sentences.findLast(([start]) => start < last)?.[1] ?? last,
   ];
   const isTooLong =
-    matchKey(text.slice(...sentence)).text.length > LONGEST_PASSAGE;
+    matchKey(text.slice(...sentence)).text.length > LONGEST_PASSAGE_UNITS;
   const [start, stop] = isTooLong ? [first, Math.min(last, pageEnd)] : sentence;
   const goesOn = stop > pageEnd;
   const { quote, at } = quoteAt(
