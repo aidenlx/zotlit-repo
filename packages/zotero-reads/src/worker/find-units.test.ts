@@ -55,6 +55,7 @@ const skip =
     : "";
 
 const TITLE_FIELD = 10;
+const ABSTRACT_FIELD = 20;
 const ADDED = "'2001-01-01 00:00:00'";
 const PDF_OF_PAPER_1 = 101;
 const ZWSP = "\u{200b}";
@@ -456,7 +457,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         Effect.gen(function* () {
           using index = indexedFile(SEED);
           index.sqlite
-            .exec(`delete from unitIndex where rowid in (select unitID from unitIndexUnits where itemID > 201);
+            .exec(`delete from unitIndex where rowid in (select itemID from unitIndexUnits where itemID > 201);
         delete from unitIndexUnits where itemID > 201;
         insert into unitIndexMeta (key, value) values ('cursor', 201)`);
           const building = { _tag: "Building", done: 1, total: 2 } as const;
@@ -865,21 +866,51 @@ const BASIL_SEED = `
   insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
     ${BASIL_IDS.map((itemID) => `(${itemID}, ${PDF_OF_PAPER_1}, 1, '', 'basil ${itemID}', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}')`).join(", ")};`;
 
-const THYME_EDIT = `begin;
-  update itemAnnotations set comment = 'thyme ' || itemID where itemID >= 3000;
+const zoteroSync = (itemIDs: readonly number[], change: string) => `begin;
+  ${change};
   update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
   update items set clientDateModified = '2002-01-01 00:00:00', synced = 0,
-    clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID >= 3000;
+    clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID in (${itemIDs.join(", ")});
   commit`;
 
-const QUILLON_EDIT = `begin;
-  insert into itemDataValues (valueID, value) values (9200, 'Quillon twins of the long river towns, revised');
+const THYME_EDIT = zoteroSync(
+  BASIL_IDS,
+  "update itemAnnotations set comment = 'thyme ' || itemID where itemID >= 3000",
+);
+
+const QUILLON_EDIT = zoteroSync(
+  [8, 201],
+  `insert into itemDataValues (valueID, value) values (9200, 'Quillon twins of the long river towns, revised');
   update itemData set valueID = 9200 where itemID = 8 and fieldID = ${TITLE_FIELD};
-  update itemAnnotations set comment = 'quillon notes kept again' where itemID = 201;
-  update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
-  update items set clientDateModified = '2002-01-01 00:00:00', synced = 0,
-    clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID in (8, 201);
-  commit`;
+  update itemAnnotations set comment = 'quillon notes kept again' where itemID = 201`,
+);
+
+const BASIL_SYNCS = [
+  zoteroSync(
+    [3000, 3001],
+    "update itemAnnotations set comment = 'basil again' where itemID in (3000, 3001)",
+  ),
+  zoteroSync(
+    [3002],
+    "update itemAnnotations set color = '#ff6666' where itemID = 3002",
+  ),
+  zoteroSync(
+    [2],
+    `insert into itemDataValues (valueID, value) values (9300, 'basil in an abstract');
+    update itemData set valueID = 9300 where itemID = 2 and fieldID = ${ABSTRACT_FIELD}`,
+  ),
+  zoteroSync(
+    [245],
+    "update itemNotes set note = '<p>basil in a note</p>' where itemID = 245",
+  ),
+  zoteroSync([], "delete from items where itemID in (3398, 3399)"),
+  zoteroSync(
+    [3400],
+    `insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values (3400, 4, ${ADDED}, ${ADDED}, 1, 'BAS03400');
+    insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position)
+      select 3400, parentItemID, type, text, 'basil 3400', color, sortIndex, position from itemAnnotations where itemID = 3003`,
+  ),
+];
 
 const itemTypeIDOf = (name: string) =>
   `(select itemTypeID from itemTypesCombined where typeName = '${name}')`;
@@ -1024,7 +1055,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "gives a unit that an update moved above the first window between two reads, and an item that it changed in its place",
+      "gives a unit and an item that an update changed between two reads",
       () =>
         Effect.gen(function* () {
           const config = localConfig("loaded");
@@ -1059,6 +1090,47 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             hits: QUILLON.toSorted(),
             last: { items: false, units: false },
           });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "gives the passages of a new index after Zotero edits, deletes and adds annotations, an abstract and a note",
+      () =>
+        Effect.gen(function* () {
+          const synced = localConfig("loaded", BASIL_SEED);
+          const answer = (search: ItemSearch["Service"]) =>
+            Effect.gen(function* () {
+              yield* search.find(request("basil"));
+              yield* statusIs(search, isReady);
+              return yield* search.find(request("basil"));
+            });
+          const { search, connection } = yield* openLocal(synced, {
+            unitWindow: 50,
+          });
+          yield* answer(search);
+          for (const sync of BASIL_SYNCS) {
+            {
+              using db = new DatabaseSync(synced.databasePath);
+              db.exec(sync);
+            }
+            yield* connection.refresh;
+            yield* answer(search);
+          }
+          const fresh = yield* openLocal(
+            {
+              ...synced,
+              searchIndex: {
+                ...synced.searchIndex!,
+                path: `${synced.searchIndex!.path}.new`,
+              },
+            },
+            { unitWindow: 50 },
+          );
+          const expected = yield* answer(fresh.search);
+          expect(expected.hits).toHaveLength(50);
+          expect(expected.hits.map(({ key }) => key)).toContain("BAS03400");
+          expect((yield* answer(search)).hits).toEqual(expected.hits);
         }).pipe(Effect.scoped),
       60_000,
     );
@@ -1403,8 +1475,8 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               hits: [
                 "item TWINKEY1 inside",
                 "item ZQUILL22 inside",
+                "annotation QTEXT222 inside",
                 "note QNOTE222 inside",
-                "abstract GAZZZZZ2 inside",
               ],
               cut: [true, true],
             },

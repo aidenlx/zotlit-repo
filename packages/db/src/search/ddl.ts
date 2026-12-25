@@ -109,13 +109,11 @@ export const UNIT_DDL: readonly string[] = [
   setting("unitIndex", "crisismerge", 100),
   setting("unitEnds", "crisismerge", 100),
   `create table unitIndexUnits (
-    unitID integer primary key autoincrement,
+    itemID integer primary key,
     kind text not null,
-    itemID integer not null,
     parentItemID integer not null,
     libraryID integer not null,
     key text not null)`,
-  `create index unitIndexUnitItems on unitIndexUnits (itemID)`,
   `create table unitIndexMeta (
     key text primary key,
     value integer not null) without rowid`,
