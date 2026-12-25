@@ -285,6 +285,19 @@ const searchUntilBuilt = (reads: ZoteroReadsClient, query: string) =>
     }
   });
 
+function damageRefreshState(path: string): void {
+  let page;
+  {
+    using db = new DatabaseSync(path, { readOnly: true });
+    page = db
+      .prepare(
+        "select (rootpage - 1) * page_size as start, page_size as size from sqlite_schema, pragma_page_size where name = 'itemIndexSource'",
+      )
+      .get() as { start: number; size: number };
+  }
+  damageFile(path, page.start, page.start + page.size);
+}
+
 const LIBRARY_ROWS = MATCH_RULE_PAPERS.length;
 
 function mixedDatabase(): string {
@@ -883,11 +896,21 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it.effect.each([
-      { name: "from its first byte", from: 0 },
-      { name: "after its first page", from: 4096 },
+      {
+        name: "from its first byte",
+        damage: (path: string) => damageFile(path),
+      },
+      {
+        name: "after its first page",
+        damage: (path: string) => damageFile(path, 4096),
+      },
+      {
+        name: "only in the state of the last refresh",
+        damage: damageRefreshState,
+      },
     ])(
       "replaces an index file that is damaged $name, says so, and answers from the new file",
-      ({ from }) =>
+      ({ damage }) =>
         Effect.gen(function* () {
           const databasePath = seededDatabase();
           const path = join(databasePath, "..", "search.sqlite");
@@ -901,7 +924,7 @@ describe.skipIf(LIBRARY === null)(
               searchUntilBuilt(reads, "kahneman"),
             ),
           );
-          damageFile(path, from);
+          damage(path);
 
           const reads = yield* openReads(config);
           const replaced = yield* reads.Changes().pipe(

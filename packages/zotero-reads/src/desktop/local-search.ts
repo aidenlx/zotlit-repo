@@ -81,8 +81,8 @@ const PRAGMAS = localSearchPragmas(SIZES.cacheKiB);
 
 interface LocalIndex {
   readonly config: SearchIndexConfig;
-  sqlite: DatabaseSync;
-  db: ZoteroWriteDatabase;
+  readonly sqlite: DatabaseSync;
+  readonly db: ZoteroWriteDatabase;
   attached: number | null;
 }
 
@@ -142,9 +142,6 @@ function attach(index: LocalIndex, copy: ReadCopy): ZoteroWriteDatabase {
   index.sqlite.exec(PRAGMAS.clone("zotero"));
   return index.db;
 }
-
-const detachAtEnd = (index: LocalIndex) =>
-  Effect.addFinalizer(() => Effect.sync(() => detach(index)));
 
 const logWarning = (message: string, error: unknown) =>
   Effect.logWarning(message).pipe(
@@ -229,12 +226,14 @@ export const layerLocalItemSearch = (
           : Effect.void,
       );
 
-      const stop = Effect.andThen(
-        halt,
-        Effect.suspend(() => {
-          if (index !== null) detach(index);
-          return become({ _tag: "Idle" });
-        }),
+      const detachIndex = Effect.sync(() => {
+        if (index !== null) detach(index);
+      });
+      const detachAtEnd = Effect.addFinalizer(() => detachIndex);
+
+      const stop = halt.pipe(
+        Effect.andThen(detachIndex),
+        Effect.andThen(become({ _tag: "Idle" })),
       );
 
       const close = Effect.andThen(
@@ -264,6 +263,15 @@ export const layerLocalItemSearch = (
           };
           return null;
         }
+      };
+
+      const replace = (damaged: LocalIndex): LocalIndex => {
+        damaged.sqlite.close();
+        index = null;
+        deleteDatabase(damaged.config.path);
+        onReplaced();
+        index = openIndex(damaged.config, onReplaced);
+        return index;
       };
 
       const incomplete = () =>
@@ -305,7 +313,7 @@ export const layerLocalItemSearch = (
         Effect.scoped(
           Effect.gen(function* () {
             const client = yield* connection.borrow;
-            yield* detachAtEnd(open);
+            yield* detachAtEnd;
             if (connection.readCopy?.(client)?.sequence !== copy.sequence) {
               if (following(copy.sequence)) yield* become({ _tag: "Idle" });
               return;
@@ -361,7 +369,6 @@ export const layerLocalItemSearch = (
         );
 
       const prepare = Effect.fnUntraced(function* (
-        open: LocalIndex,
         copy: ReadCopy,
         clone: Omit<LocalSearchSource, "tokenizerVersion" | "file">,
       ) {
@@ -376,8 +383,10 @@ export const layerLocalItemSearch = (
               : null;
         }
         yield* halt;
+        const held = index;
+        if (held === null) return FAILED;
         state = { _tag: "Idle" };
-        const followClone = () => {
+        const followClone = (open: LocalIndex) => {
           const db = attach(open, copy);
           const next = followLocalSearchIndex(db, {
             tokenizerVersion: open.config.version,
@@ -386,19 +395,15 @@ export const layerLocalItemSearch = (
           });
           if (next._tag === "update" && next.changes <= SIZES.batchRows)
             writeLocalSearchStep(db, next, SIZES.batchRows);
-          return next;
+          return { open, follow: next };
         };
         const outcome = yield* Effect.try({
           try: () => {
             try {
-              return followClone();
+              return followClone(held);
             } catch (cause) {
-              if (!isMainFileDamaged(open.sqlite, cause)) throw cause;
-              open.sqlite.close();
-              deleteDatabase(open.config.path);
-              onReplaced();
-              Object.assign(open, openIndex(open.config, onReplaced));
-              return followClone();
+              if (!isMainFileDamaged(held.sqlite, cause)) throw cause;
+              return followClone(replace(held));
             }
           },
           catch: toDbUnavailable,
@@ -415,7 +420,7 @@ export const layerLocalItemSearch = (
           );
           return FAILED;
         }
-        const follow = outcome.success;
+        const { open, follow } = outcome.success;
         if (follow._tag === "update") {
           if (follow.changes <= SIZES.batchRows && !follow.units) {
             yield* become({ _tag: "Ready", sequence: copy.sequence });
@@ -457,27 +462,19 @@ export const layerLocalItemSearch = (
             });
           const open = opened(search, copy);
           yield* announce;
-          if (open === null) {
-            const failed = index;
-            if (failed === null) return FAILED;
-            yield* detachAtEnd(failed);
-            return {
-              client,
-              copy,
-              open: failed,
-              building: null,
-              incomplete: true,
-            };
-          }
-          yield* detachAtEnd(open);
-          const building = yield* prepare(open, copy, {
-            directory: dirname(databasePath),
-            layout: readDatabaseLayout(client),
-          });
+          yield* detachAtEnd;
+          const building =
+            open === null
+              ? FAILED
+              : yield* prepare(copy, {
+                  directory: dirname(databasePath),
+                  layout: readDatabaseLayout(client),
+                });
           if (building === STALE) return STALE;
-          if (building === FAILED)
-            return { client, copy, open, building: null, incomplete: true };
-          return { client, copy, open, building, incomplete: false };
+          if (index === null) return FAILED;
+          return building === FAILED
+            ? { client, copy, open: index, building: null, incomplete: true }
+            : { client, copy, open: index, building, incomplete: false };
         });
 
       const fullText = (
@@ -526,8 +523,8 @@ export const layerLocalItemSearch = (
           const open = copy === null ? null : opened(search, copy);
           yield* announce;
           if (copy === null || open === null) return;
-          yield* detachAtEnd(open);
-          yield* prepare(open, copy, {
+          yield* detachAtEnd;
+          yield* prepare(copy, {
             directory: dirname(config.databasePath),
             layout: readDatabaseLayout(client),
           });
