@@ -31,6 +31,8 @@ export interface StructuredPage<Char extends ZoteroChar = ZoteroChar> {
   readonly chars: readonly (StructuredChar & Char)[];
 }
 
+export const NO_UNICODE = /[\u{fffd}\p{Co}\p{Cc}]/u;
+
 export function structureChars<Char extends ZoteroChar>(
   pageIndex: number,
   viewBox: Rect,
