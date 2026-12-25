@@ -32,9 +32,11 @@ import { renderGate } from "#__fixtures__/excerpt-image/render-gate.ts";
 import { sizedWebp } from "#__fixtures__/excerpt-image/webp.ts";
 import {
   fakePdfEngine,
+  fakeReaderApi,
   fakeReaderEngine,
   headlessDocument,
   layerReaderLoading,
+  switchableReader,
 } from "#__fixtures__/pdf-engine.ts";
 import { PNG_FORMAT, WEBP_FORMAT } from "#core/excerpt-image/format.ts";
 import { EXCERPT_DISPLAY } from "#obsidian/excerpt-image/display.ts";
@@ -337,12 +339,58 @@ describe("Excerpt Image live display", () => {
       image: null,
       current: false,
       status: "reading",
+      missingReader: null,
     });
 
     live.finish(0, 7);
     const display = await settledDisplay(card, painted);
     expect(display.image?.bytes).toEqual(new Uint8Array([7]));
     expect(display.current).toBe(true);
+  });
+
+  it("names the missing ZotLit Reader while a card has no image, and draws once the Reader turns on", async () => {
+    const gate = renderGate();
+    const reader = switchableReader(
+      fakeReaderApi(
+        fakePdfEngine(async () => {
+          throw new Error("No PDF engine in this test");
+        }),
+      ),
+    );
+    await using stack = new AsyncDisposableStack();
+    const service = stack.use(
+      new ExcerptImageService(
+        { stamp: async () => ({ size: 100, mtimeMs: 1 }), render: gate.render },
+        undefined,
+        reader.layer,
+      ),
+    );
+    const queries = stack.use(queryClientsFixture());
+    const display = stack.use(
+      new ExcerptDisplayFixture({
+        queries,
+        resolve: (resolveRequest, signal) =>
+          service.resolve(resolveRequest, signal),
+        stored: (storedRequest) => service.stored(storedRequest),
+        reader: reader.layer,
+      }),
+    );
+    const card = display.open();
+    stack.defer(() => card.release());
+
+    card.demand(request("#ff0000"));
+    expect(
+      await settledDisplay(card, (shown) => shown.status === "failed"),
+    ).toMatchObject({ image: null, missingReader: "install" });
+    expect(gate.renders).toHaveLength(0);
+
+    reader.turnOn();
+    const render = await gate.started(0);
+    render.answered = true;
+    render.answer.resolve(image(7));
+    const shown = await settledDisplay(card, painted);
+    expect(shown).toMatchObject({ missingReader: null });
+    expect(shown.image?.bytes).toEqual(new Uint8Array([7]));
   });
 
   it("keeps painting the previous image while a saved edit replaces it", async () => {
@@ -362,6 +410,7 @@ describe("Excerpt Image live display", () => {
       image: first.image,
       current: false,
       status: "reading",
+      missingReader: null,
     });
 
     live.finish(1, 2);
@@ -419,11 +468,13 @@ describe("Excerpt Image live display", () => {
       image: first.image,
       current: false,
       status: "settled",
+      missingReader: null,
     });
     expect(newer.snapshot()).toEqual({
       image: first.image,
       current: true,
       status: "settled",
+      missingReader: null,
     });
 
     const newest: ExcerptRequest = {
@@ -461,6 +512,7 @@ describe("Excerpt Image live display", () => {
       image: first.image,
       current: true,
       status: "settled",
+      missingReader: null,
     });
   });
 
@@ -609,11 +661,13 @@ describe("Excerpt Image live display", () => {
       image: null,
       current: false,
       status: "cleared",
+      missingReader: null,
     });
     expect(two.snapshot()).toEqual({
       image: null,
       current: false,
       status: "cleared",
+      missingReader: null,
     });
 
     one.demand(request("#00ff00"));

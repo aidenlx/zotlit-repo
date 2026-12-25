@@ -1,7 +1,12 @@
 import type { Layer } from "effect";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import type { HeadlessDocument, PdfPage, ReaderApi } from "@zotlit/reader-api";
+import type {
+  ConnectHandlers,
+  HeadlessDocument,
+  PdfPage,
+  ReaderApi,
+} from "@zotlit/reader-api";
 
 import { readerEngineId } from "#obsidian/excerpt-image/engine.ts";
 import type { ReaderConnection } from "#obsidian/reader-connection/service.ts";
@@ -63,3 +68,17 @@ export const layerReaderRefusingLoads: Layer.Layer<ReaderConnection> =
       throw new Error("PDF engine is not available in this test");
     }),
   );
+
+export function switchableReader(api: ReaderApi) {
+  const handlers = new Set<ConnectHandlers>();
+  return {
+    layer: layerReaderConnection((connect) => {
+      handlers.add(connect);
+      connect.onAbsent();
+      return () => handlers.delete(connect);
+    }),
+    turnOn: () => {
+      for (const connect of handlers) connect.onAccept(api);
+    },
+  };
+}
