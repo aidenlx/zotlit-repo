@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach } from "vitest";
 
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { pluginsOption } from "@zotlit/scripts/vault-plugins";
 
 import { prepareRunWindow } from "./background-throttling.ts";
@@ -11,6 +10,7 @@ import {
 } from "./e2e-run-fixture.ts";
 import { availableLoopbackPort } from "./e2e-run-helpers.ts";
 import { cli, obRun, obRunUntil } from "./obsidian-cli.ts";
+import { PACK_PLUGINS } from "./resource-pack.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import { pluginStartupMs } from "./startup-record.ts";
 import {
@@ -54,7 +54,7 @@ async function bootstrap(): Promise<void> {
   const pack = await installWithoutEnabling(
     workspaceRoot,
     e2eVaultPath,
-    RESOURCE_PACK_ID,
+    PACK_PLUGINS,
   );
   const created = await runVaultScript(["open", e2eVaultPath, plugins, pack]);
   run.vaultId = created.stdout.trim().split("\n")[0]!.trim();
