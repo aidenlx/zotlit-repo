@@ -9,6 +9,7 @@ import {
   Effect,
   Exit,
   Fiber,
+  FiberHandle,
   FileSystem,
   Layer,
   Queue,
@@ -44,6 +45,7 @@ import type {
 import {
   buildSqliteUri,
   checkClone,
+  mainIdentitiesEqual,
   prepareRead,
   snapshotSource,
   sourceFingerprintsEqual,
@@ -68,6 +70,7 @@ import { fileSourceIdentity } from "#worker/connection.ts";
 
 const WATCH_DEBOUNCE_MS = 300;
 const WATCH_MAX_WAIT_MS = 10_000;
+const REOPEN_CHECK = Duration.seconds(2);
 
 class WatchFailed extends Schema.TaggedError<
   WatchFailed,
@@ -229,6 +232,7 @@ export function layerSource(
           { concurrency: "unbounded" },
         );
       });
+      const reopening = yield* FiberHandle.make();
       const cancelWatchTimer = Effect.gen(function* () {
         const timer = yield* Ref.getAndSet(watchTimer, null);
         if (timer) yield* Fiber.interrupt(timer);
@@ -417,6 +421,26 @@ export function layerSource(
         yield* publish({ _tag: "db-file-missing" });
       });
 
+      /**
+       * Asks for the file, because no watch can hold the folder of a drive that
+       * is not connected yet. It tries again only after the file moves, so a
+       * file that stays broken is read one time.
+       */
+      const reopenOnceMoved = (
+        path: string,
+        failed: SourceFingerprint | null,
+      ) =>
+        Effect.sleep(REOPEN_CHECK).pipe(
+          Effect.andThen(trySnapshotSource(path)),
+          Effect.repeat({
+            until: (now) =>
+              now !== null &&
+              now.main.exists &&
+              !(failed && mainIdentitiesEqual(failed.main, now.main)),
+          }),
+          Effect.andThen(enqueueRefresh()),
+        );
+
       const refreshOnce = Effect.fnUntraced(
         function* (
           skipUnchanged: boolean,
@@ -538,7 +562,13 @@ export function layerSource(
                 },
               ];
             });
-            if (!after.hasClient) yield* closeWatcherScopes;
+            if (!after.hasClient) {
+              yield* closeWatcherScopes;
+              yield* FiberHandle.run(
+                reopening,
+                reopenOnceMoved(databasePath, nextFingerprint),
+              );
+            }
             if (after.degraded)
               yield* publish({
                 _tag: "degraded",
@@ -547,6 +577,7 @@ export function layerSource(
               });
             return error;
           }
+          yield* FiberHandle.clear(reopening);
           yield* rebindWatchers();
           const currentState = yield* Ref.get(state);
           yield* publish({

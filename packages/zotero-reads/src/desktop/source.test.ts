@@ -2200,8 +2200,14 @@ describe("ZoteroReads source", () => {
 
           yield* Effect.promise(() => mkdir(dirname(missing())));
           writeLibrary(missing(), 7);
-          yield* TestClock.adjust("5 seconds");
-          yield* eventually(() => source.tags().includes("changed"));
+          // The check reads the file between two waits, and that takes real time.
+          yield* TestClock.adjust("2 seconds").pipe(
+            Effect.andThen(TestClock.withLive(Effect.sleep("10 millis"))),
+            Effect.repeat({
+              times: 200,
+              until: () => source.tags().includes("changed"),
+            }),
+          );
           const version = yield* source.version();
           expect(version).toBe(7);
         }),

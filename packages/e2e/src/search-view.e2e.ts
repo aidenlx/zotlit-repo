@@ -394,7 +394,16 @@ describe("Search View", () => {
     await walk.sees(run.vaultId, {
       any: true,
       within: queryView,
-      textIncludes: run.m.query_view_failure_library_unavailable(),
+      textIncludes: run.m.query_view_failure_database_missing({
+        view: run.m.library_view_name(),
+        action: run.m.library_view_locate(),
+      }),
+    });
+    // The notice covers the search field.
+    await walk.click(run.vaultId, {
+      any: true,
+      within: ".notice",
+      textIncludes: run.m.notice_db_not_found_on_device(),
     });
     await searchFor(OPENED_WORD);
     await walk.sees(run.vaultId, {
