@@ -34,12 +34,11 @@ export function layerSettingTab(
       );
       let tab: ShellSettingTab | undefined;
       const service = yield* makeSettingTab(() => tab?.update());
-      // Obsidian builds every row when it adds the tab, and the rows read the
-      // outcomes of startAfterGraph synchronously.
+      // Obsidian builds every row when it adds the tab.
       yield* forkAfterGraph(
         Effect.map(
           Effect.andThen(
-            graph.settled,
+            graph.outcomesReady,
             host.addSettingTab(
               (plugin) =>
                 new ShellSettingTab(

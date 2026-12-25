@@ -53,7 +53,7 @@ describe("startAfterGraph", () => {
       Effect.gen(function* () {
         const graph = makeGraphBuilt();
         const context = yield* Layer.build(graph.layer);
-        const { settled } = Context.get(context, GraphBuilt);
+        const { outcomesReady } = Context.get(context, GraphBuilt);
         const running = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         yield* forkAfterGraph(Effect.never).pipe(
@@ -64,7 +64,7 @@ describe("startAfterGraph", () => {
             Effect.andThen(Deferred.await(release)),
           ),
         ).pipe(Effect.provideContext(context), Effect.asVoid);
-        const waiting = yield* settled.pipe(
+        const waiting = yield* outcomesReady.pipe(
           Effect.forkChild({ startImmediately: true }),
         );
         graph.settle();

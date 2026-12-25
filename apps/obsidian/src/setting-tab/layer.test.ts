@@ -67,11 +67,11 @@ const tabLayerWith = Effect.fnUntraced(function* (
     attachments = stubService<AttachmentImport["Service"]>("AttachmentImport", {
       approvedFoldersChanges: Stream.empty,
     }),
-    onAdd = () => {},
+    buildRows = () => {},
   }: {
     readonly order?: SettingTabOrder;
     readonly attachments?: AttachmentImport["Service"];
-    readonly onAdd?: (tab: PluginSettingTab) => void;
+    readonly buildRows?: (tab: PluginSettingTab) => void;
   } = {},
 ) {
   const settings = yield* SubscriptionRef.make<Settings>(defaults);
@@ -120,7 +120,7 @@ const tabLayerWith = Effect.fnUntraced(function* (
       addSettingTab: (build) =>
         Effect.sync(() => {
           const tab = build(plugin);
-          onAdd(tab);
+          buildRows(tab);
           added.count++;
           tab.update = () => {
             rebuilds.count++;
@@ -243,8 +243,7 @@ it.effect(
         yield* tabLayerWith(graph.layer, {
           order: { top: [], pages: ["attachments"] },
           attachments: service,
-          // Obsidian builds the rows of a tab before it lists the tab.
-          onAdd: (tab) => {
+          buildRows: (tab) => {
             let shown: Exit.Exit<readonly string[]>;
             try {
               shown = Exit.succeed(

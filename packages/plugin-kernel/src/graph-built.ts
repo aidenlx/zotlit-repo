@@ -14,7 +14,7 @@ export class GraphBuilt extends Context.Service<
      * Completes after the work of each startAfterGraph has finished, so that a
      * synchronous read of its outcome then succeeds.
      */
-    readonly settled: Effect.Effect<void>;
+    readonly outcomesReady: Effect.Effect<void>;
   }
 >()("zotlit/shell/GraphBuilt") {}
 
@@ -29,7 +29,7 @@ export function graphBuiltOf(
     track: (outcome) => {
       outcomes.push(outcome);
     },
-    settled: Effect.suspend(() =>
+    outcomesReady: Effect.suspend(() =>
       Effect.all(outcomes, { concurrency: "unbounded", discard: true }),
     ),
   };
@@ -80,7 +80,7 @@ const launchAfterGraph = Effect.fnUntraced(function* <A, E, R>(
  * Start-up work of a layer that nothing reads while the graph builds. It runs
  * once, in the layer's scope: in the first task after the plugin has started,
  * or at the first read of the returned outcome if that comes first. The outcome
- * is a synchronous read once the work has finished, and GraphBuilt.settled
+ * is a synchronous read once the work has finished, and GraphBuilt.outcomesReady
  * waits for it.
  */
 export const startAfterGraph = Effect.fnUntraced(function* <A, E, R>(
@@ -93,7 +93,7 @@ export const startAfterGraph = Effect.fnUntraced(function* <A, E, R>(
   );
 });
 
-/** Start-up work that nothing reads: GraphBuilt.settled does not wait for it. */
+/** Start-up work that nothing reads: GraphBuilt.outcomesReady does not wait for it. */
 export const forkAfterGraph = <A, E, R>(work: Effect.Effect<A, E, R>) =>
   Effect.asVoid(launchAfterGraph(work));
 
