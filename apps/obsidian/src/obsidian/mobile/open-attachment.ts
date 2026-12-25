@@ -18,7 +18,10 @@ import {
 import type { PaneType, View, ViewState, WorkspaceLeaf } from "obsidian";
 
 import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
-import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import {
+  subpathOf,
+  TargetOpener,
+} from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type {
   OpenOutcome,
   OpenTarget,
@@ -37,7 +40,7 @@ import {
   readerStatusCopy,
 } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
 import type { Attachment } from "@zotlit/db";
-import { formatAnnotationSubpath, itemWebUrl } from "@zotlit/db";
+import { itemWebUrl } from "@zotlit/db";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { loadingNotice } from "@zotlit/obsidian-kit/notice.ts";
@@ -511,14 +514,6 @@ export const itemKeyOf = (
       }),
       Effect.orElseSucceed(() => Option.none<string>()),
     );
-
-const subpathOf = (target: OpenTarget) =>
-  target.kind === "annotation"
-    ? formatAnnotationSubpath({
-        page: target.pageIndex === null ? null : target.pageIndex + 1,
-        annotation: target.annotationKey,
-      })
-    : "";
 
 interface Track {
   compared(

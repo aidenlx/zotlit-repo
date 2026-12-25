@@ -191,6 +191,34 @@ async function tapOn(selector: string) {
   return { x, y };
 }
 
+const popupAboveKeyboard = () =>
+  inObsidian(({ all }) => {
+    const popup = all("[data-search-completion]")[0];
+    if (!popup) return false;
+    const page = popup.ownerDocument;
+    const keyboard = Number.parseFloat(
+      page.win
+        .getComputedStyle(page.documentElement)
+        .getPropertyValue("--keyboard-height"),
+    );
+    const { bottom } = popup.getBoundingClientRect();
+    return keyboard > 0 && bottom <= page.win.innerHeight - keyboard;
+  }, undefined);
+
+async function tapOnRested(selector: string) {
+  let last = "";
+  await waitForDevice(
+    async () => {
+      const at = JSON.stringify(await pointOn(selector, null));
+      const rests = at === last;
+      last = at;
+      return rests;
+    },
+    { ready: (rests) => rests, what: `${selector} to rest` },
+  );
+  await tapOn(selector);
+}
+
 const longPressOn = async (selector: string) => {
   const { x, y } = await uncovered(selector, 40);
   await adb([
@@ -236,6 +264,12 @@ const opens = () =>
     undefined,
   );
 
+const fieldText = () =>
+  inObsidian(
+    ({ all }) => all("[data-search-field]")[0]?.textContent.trim() ?? null,
+    undefined,
+  );
+
 const shownNote = () =>
   inObsidian(
     ({ app }) => app.workspace.getActiveFile()?.path ?? null,
@@ -258,10 +292,10 @@ const libraryCard = () =>
   );
 
 describe("The Search View on Android", () => {
+  const api = new FakeZoteroApi(ZOTERO);
   let zotero: FakeZoteroServer;
 
   beforeAll(async () => {
-    const api = new FakeZoteroApi(ZOTERO);
     api.addKey(ZOTERO_KEY, READ_ALL_ACCESS);
     libraryOf(api);
     zotero = await startFakeZoteroServer(api);
@@ -269,6 +303,7 @@ describe("The Search View on Android", () => {
   });
 
   afterAll(async () => {
+    await adb(["shell", "wm", "size", "reset"]);
     await inObsidian(
       async ({ app }, { types, note, marker }) => {
         for (const type of types) app.workspace.detachLeavesOfType(type);
@@ -287,14 +322,17 @@ describe("The Search View on Android", () => {
     await zotero?.close();
   });
 
-  it("finds the paper of a word of an annotation comment and the paper of a word of an abstract from keys typed on the phone, starts the open of the annotation from a tap on its hit, opens the note of a paper from a tap on its title, shows a paper with no note in the Library View, and opens the menu of a paper from a long press", async ({
+  it("says that the library downloads while the first download runs, finds the paper of a word of an annotation comment and the paper of a word of an abstract from keys typed on the phone, starts the open of the annotation from a tap on its hit, opens the note of a paper from a tap on its title, shows a paper with no note in the Library View, and opens the menu of a paper from a long press", async ({
     onTestFailed,
+    onTestFinished,
   }) => {
     onTestFailed(async () => {
       await capture("failure");
       await writeFile(join(e2eResultsDir(), "logcat.txt"), await savedLogcat());
     });
 
+    const release = api.hold(({ path }) => path.endsWith("/items"));
+    onTestFinished(release);
     await inObsidian(
       async ({ app }, { path, marker, note, noted }) => {
         await app.vault.create(
@@ -313,9 +351,59 @@ describe("The Search View on Android", () => {
       },
     );
 
+    const { width, height } = await inObsidian(
+      () => ({
+        width: innerWidth * devicePixelRatio,
+        height: innerHeight * devicePixelRatio,
+      }),
+      undefined,
+    );
+    await adb([
+      "shell",
+      "wm",
+      "size",
+      `${Math.round(height)}x${Math.round(width)}`,
+    ]);
     await openSearchView();
     await tapOn("[data-search-field]");
     await adb(["shell", "input", "text", WORD]);
+    await waitForDevice(
+      () =>
+        inObsidian(
+          ({ all }) =>
+            all("[data-search-view] [data-search-downloading]").length > 0,
+          undefined,
+        ),
+      {
+        ready: (says) => says,
+        what: "the Search View to say that the library downloads",
+        timeoutMs: 60_000,
+      },
+    );
+    await capture("first-download");
+    release();
+    await adb([
+      "shell",
+      "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input text co",
+    ]);
+    await capture("turned");
+    await waitForDevice(popupAboveKeyboard, {
+      ready: (above) => above,
+      what: "the popup of a turned phone to end above the keyboard",
+    });
+    await tapOnRested('[data-search-completion] [role="option"]:nth-child(2)');
+    await waitForDevice(fieldText, {
+      ready: (text) => text === "color:",
+      what: "a tap on the second key of the popup, above the keyboard of a turned phone, to put it in the field",
+    });
+    await adb(["shell", "wm", "size", "reset"]);
+
+    await openSearchView();
+    await tapOn("[data-search-field]");
+    await adb([
+      "shell",
+      `input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input text ${WORD}`,
+    ]);
     const found = await waitForDevice(searchPapers, {
       ready: (papers) =>
         [NOTED.item, BARE.item].every((key) =>

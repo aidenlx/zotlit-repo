@@ -52,7 +52,12 @@ export const mentionIn = (indexedKey: string): CitationPlace => ({
   pageIndex: 0,
   pageLabel: null,
   text: { text: "", ranges: [] },
-  onPage: [0, 0],
+  anchor: {
+    exact: "",
+    prefix: "",
+    suffix: "",
+    hint: { kind: "pdf", pageIndex: 0 },
+  },
   count: 1,
 });
 

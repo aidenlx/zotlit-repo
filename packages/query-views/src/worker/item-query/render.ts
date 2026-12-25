@@ -253,6 +253,8 @@ function cutWords(name: string, cut: SearchCut): string {
       return `The search has ${cut.terms} words, and ${name} reads only the first ${cut.limit}, so the rows can differ from the rows of all the words.`;
     case "phrase":
       return `A phrase of the search has more than ${cut.limit} words, and ${name} reads only its first ${cut.limit}, so the rows can differ from the rows of the whole phrase.`;
+    case "run":
+      return `A word of the search, or a text with no spaces, has more than ${cut.limit} parts, and ${name} reads only its first ${cut.limit}, so the rows can differ from the rows of the whole text. Each Chinese or Japanese character is one part.`;
     case "matches":
       return `${capitalized(name)} can have more matches than this search read, so rows can be missing.`;
   }

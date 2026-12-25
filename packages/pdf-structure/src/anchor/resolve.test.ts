@@ -1,7 +1,14 @@
 import type { StructuredChar } from "#chars.ts";
 import { describe, expect, it } from "vitest";
 
+import type { SearchHit } from "@zotlit/item-query";
+import { rowMatch } from "@zotlit/item-query/search-matches";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+import {
+  formatAnchorSubpath,
+  parseAnchorSubpath,
+} from "@zotlit/shared/anchor-link";
+import { quoteAt } from "@zotlit/shared/anchor-quote";
 
 import type { AnchorPage, PdfSpan } from "./page-run.ts";
 import { PdfAnchorResolver } from "./resolve.ts";
@@ -43,9 +50,8 @@ type Page = readonly StructuredChar[] | AnchorPage | null;
 
 function open(pages: readonly Page[], md5 = FILE) {
   const read: number[] = [];
-  const resolver = new PdfAnchorResolver({
+  const file = new PdfAnchorResolver({
     pageCount: pages.length,
-    md5,
     page: async (at) => {
       read.push(at);
       const page = pages[at]!;
@@ -54,6 +60,10 @@ function open(pages: readonly Page[], md5 = FILE) {
         : (page as AnchorPage | null);
     },
   });
+  const resolver = {
+    resolve: (anchor: DurableAnchor<PdfLocator>) =>
+      file.resolve(anchor, { md5 }),
+  };
   return { resolver, read };
 }
 
@@ -172,6 +182,71 @@ describe("a link into the same file", () => {
       expect(read.toSorted((a, b) => a - b)).toEqual([6, 7, 8, 9, 10, 11, 12]);
     },
   );
+});
+
+describe("a link that quoteAt wrote", () => {
+  it("opens each copy of a word at its own place, also between long rows of spaces and hyphens", async () => {
+    const lines = [
+      `- - - - - - - - - - - - - -${" ".repeat(60)}x`,
+      ...Array.from({ length: 12 }, () => "wet river and dry river"),
+    ];
+    const page = charsOf(...lines);
+    const text = lines.join("\n");
+    const { resolver } = open([page]);
+    const copies = Array.from(text.matchAll(/river/gu), ({ index }) => index);
+    for (const [copy, start] of copies.entries()) {
+      const { quote, at } = quoteAt(text, start, start + "river".length);
+      const found = await resolver.resolve(link(quote.exact, { ...quote, at }));
+      const before = text.slice(0, start).replaceAll(/\s/gu, "").length;
+      expect(found, `copy ${copy}`).toMatchObject({
+        status: "exact",
+        place: [{ start: before }],
+      });
+    }
+  });
+});
+
+describe("a file whose MD5 the reader does not know", () => {
+  const pages = Array.from({ length: 20 }, () => HILLS);
+  pages[9] = RIVER;
+  pages[19] = COVER;
+  const openUnknown = () => {
+    const read: number[] = [];
+    const resolver = new PdfAnchorResolver({
+      pageCount: pages.length,
+      page: async (at) => {
+        read.push(at);
+        return { chars: pages[at]! };
+      },
+    });
+    return { resolver, read };
+  };
+
+  it("counts as the file of the link, and each page is read one time", async () => {
+    const { resolver, read } = openUnknown();
+    const anchor = link("carry sand to the sea", {
+      prefix: "Rivers ",
+      suffix: " in each environment",
+      pageIndex: 9,
+    });
+    expect(await resolver.resolve(anchor)).toMatchObject({ status: "exact" });
+    expect(await resolver.resolve(anchor)).toMatchObject({ status: "exact" });
+    expect(read.toSorted((a, b) => a - b)).toEqual([6, 7, 8, 9, 10, 11, 12]);
+  });
+
+  it("is read no further after an abort, and again after it", async () => {
+    const { resolver, read } = openUnknown();
+    const anchor = link("cover page of the publisher");
+    const stop = new AbortController();
+    const stopped = resolver.resolve(anchor, { signal: stop.signal });
+    stop.abort();
+    await expect(stopped).rejects.toThrow("abort");
+    expect(read).toEqual([0]);
+    expect(await resolver.resolve(anchor)).toMatchObject({
+      status: "relocated",
+      place: [{ pageIndex: 19 }],
+    });
+  });
 });
 
 describe("a link after a page was inserted", () => {
@@ -311,6 +386,47 @@ describe("a text that is in the file two times", () => {
       ).toMatchObject({ status: "ambiguous" });
     },
   );
+});
+
+it("opens the copy that a search found on a long page, with no read of the whole file", async () => {
+  const line = (at: number) => `The hills lose their soil number ${at}.`;
+  const sentence = "Rivers carry sand to the sea in each environment.";
+  const lines = [
+    sentence,
+    ...Array.from({ length: 8 }, (_, at) => line(at)),
+    sentence,
+    ...Array.from({ length: 6 }, (_, at) => line(at + 8)),
+  ];
+  const text = lines.join("\n");
+  const start = text.lastIndexOf("carry sand");
+  const hit: SearchHit = {
+    kind: "page",
+    key: "PDF22222",
+    libraryID: 1,
+    itemID: 2,
+    attachmentID: 2,
+    parentItemID: 1,
+    pageIndex: 9,
+  };
+  const { snippet, anchor } = rowMatch(hit, {
+    pageLabel: null,
+    fields: [{ field: "page", text, ranges: [[start, start + 10]] }],
+    page: { md5: FILE, end: text.length },
+  });
+  expect(snippet).not.toContain(text);
+
+  const pages = Array.from({ length: 30 }, () => HILLS);
+  pages[9] = charsOf(...lines);
+  const { resolver, read } = open(pages);
+  const found = await resolver.resolve(
+    parseAnchorSubpath(formatAnchorSubpath(anchor!))!,
+  );
+  const at = text.slice(0, start).replaceAll(/\s/gu, "").length;
+  expect(found).toEqual({
+    status: "exact",
+    place: [{ pageIndex: 9, start: at, end: at + 9 }],
+  });
+  expect(read.length).toBeLessThan(10);
 });
 
 describe("a page number that is wrong", () => {

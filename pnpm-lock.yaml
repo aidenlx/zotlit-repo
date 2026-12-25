@@ -2312,6 +2312,9 @@ importers:
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
+      '@zotlit/item-query':
+        specifier: workspace:*
+        version: link:../item-query
       '@zotlit/pdfjs':
         specifier: 'catalog:'
         version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
@@ -2348,6 +2351,9 @@ importers:
       '@zotlit/templates':
         specifier: workspace:*
         version: link:../templates
+      '@zotlit/zotero-types':
+        specifier: workspace:*
+        version: link:../zotero-types
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1

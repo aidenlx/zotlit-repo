@@ -58,6 +58,7 @@ export type FilterFieldKind =
   | "tag-line"
   | "annotation-color"
   | "match-color"
+  | "match-color-value"
   | "match-tags";
 
 export interface FilterField {
@@ -67,6 +68,8 @@ export interface FilterField {
   readonly label?: string;
   readonly searchTerms?: readonly string[];
   readonly operators?: readonly FilterOperator[];
+  /** False for a field of a row that a person reads and does not choose, such as the hex value of a color that they typed in the search. */
+  readonly offered?: boolean;
   /** The tag lists that a `short-form` condition tests where the language has no function for them. */
   readonly tagLists?: readonly string[];
 }
@@ -265,9 +268,10 @@ function matchFields(dataset: FilterDataset): FilterField[] {
           ],
         },
         {
-          kind: "field:match.color",
+          kind: "match-color-value",
           path: "match.color",
           type: "text",
+          offered: false,
           operators: ["is", "is-any-of", "is-not"],
         },
       ];

@@ -47,4 +47,5 @@ export {
   keepKnownFile,
   keepPdfText,
   openPdfTextStore,
+  storedMd5,
 } from "./store.ts";

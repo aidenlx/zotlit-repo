@@ -2,6 +2,7 @@ import type { PdfAnnotation } from "#/core/annotations/annotations.ts";
 import type { Held } from "#/core/document/lifetime.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { HandleEnd, Point } from "#/core/selection/overlay.ts";
+import type { PageChars } from "#/core/selection/page-chars.ts";
 import type { TextEnd, TextSpan } from "#/core/selection/span.ts";
 import type {
   ContextTarget,
@@ -30,7 +31,6 @@ import {
   caretMiddle,
   SelectionOverlay,
 } from "#/core/selection/overlay.ts";
-import { PageChars } from "#/core/selection/page-chars.ts";
 import {
   acrossWords,
   compareEnds,
@@ -104,7 +104,6 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export class ReaderSelection implements Disposable {
   readonly #deps: TextSelectionDeps;
-  readonly #text = new PageChars();
   readonly #overlay: SelectionOverlay;
   readonly #resize: ResizeObserver;
   readonly #window: Window & typeof globalThis;
@@ -120,7 +119,7 @@ export class ReaderSelection implements Disposable {
     this.#window = scroller.ownerDocument.defaultView!;
     this.#overlay = new SelectionOverlay(scroller, viewerEl, {
       page: (pageIndex) => pages.page(pageIndex),
-      chars: (pageIndex) => this.#text.get(pageIndex),
+      chars: (pageIndex) => this.#text?.get(pageIndex) ?? null,
     });
     this.#resize = new this.#window.ResizeObserver(() => this.draw());
     this.#resize.observe(viewerEl);
@@ -160,6 +159,10 @@ export class ReaderSelection implements Disposable {
     );
   }
 
+  get #text(): PageChars | undefined {
+    return this.#deps.held()?.chars;
+  }
+
   get #span(): TextSpan | null {
     const state = this.#state;
     switch (state.kind) {
@@ -181,7 +184,7 @@ export class ReaderSelection implements Disposable {
 
   endOn(pageIndex: number): void {
     const state = this.#state;
-    const length = this.#text.get(pageIndex)?.length;
+    const length = this.#text?.get(pageIndex)?.length;
     if (state.kind !== "selected" || length === undefined) return;
     const [first, last] = orderedEnds(state.span);
     if (last.pageIndex > pageIndex)
@@ -190,7 +193,6 @@ export class ReaderSelection implements Disposable {
 
   reset(): void {
     this.#settle(null);
-    this.#text.clear();
   }
 
   hideBar(): () => void {
@@ -222,7 +224,7 @@ export class ReaderSelection implements Disposable {
     const [first, last] = orderedEnds(span);
     const { pageIndex } = first;
     const view = this.#deps.viewer.pageView(pageIndex);
-    const chars = this.#text.get(pageIndex);
+    const chars = this.#text?.get(pageIndex);
     const mapped =
       view && chars && last.pageIndex === pageIndex
         ? await held.links.linkText(view, (layerText) =>
@@ -338,9 +340,7 @@ export class ReaderSelection implements Disposable {
     if (!view || !held) return;
     const pageIndex = view.id - 1;
     const flow = Effect.gen({ self: this }, function* () {
-      yield* Effect.promise(() =>
-        this.#text.load(held.lease.document, pageIndex),
-      );
+      yield* Effect.promise(() => held.chars.load(pageIndex));
       const annotation = yield* Effect.promise(() =>
         this.#deps.annotationAt(view, press.clientX, press.clientY),
       );
@@ -476,7 +476,7 @@ export class ReaderSelection implements Disposable {
       index <= Math.max(anchor.pageIndex, pageIndex);
       index++
     )
-      if (!this.#text.get(index)) missing.push(index);
+      if (!this.#text?.get(index)) missing.push(index);
     if (missing.length > 0) {
       this.#load(missing, () => this.#extend());
       return;
@@ -549,7 +549,7 @@ export class ReaderSelection implements Disposable {
   ): CharPlace | null {
     const state = this.#state;
     const pageIndex = view.id - 1;
-    const columns = this.#text.columns(pageIndex);
+    const columns = this.#text?.columns(pageIndex);
     if (!columns) return null;
     const [x, y] = pagePoint(view, point.x, point.y);
     const near = nearestChar(
@@ -560,7 +560,7 @@ export class ReaderSelection implements Disposable {
             vertical:
               state.origin.anchor.pageIndex === pageIndex
                 ? state.fromVertical
-                : this.#text.mostlyVertical(pageIndex),
+                : (this.#text?.mostlyVertical(pageIndex) ?? false),
             ...(state.touched.pageIndex === pageIndex && {
               touched: state.touched.index,
             }),
@@ -576,13 +576,13 @@ export class ReaderSelection implements Disposable {
     const { pageIndex } = at;
     return {
       pageIndex,
-      index: besideEnd(this.#text.get(pageIndex)!, at, end).index,
+      index: besideEnd(this.#text!.get(pageIndex)!, at, end).index,
     };
   }
 
   #isVertical({ pageIndex, index }: CharPlace): boolean {
     // `endOn` can put an end on a page with no characters.
-    const char = this.#text.get(pageIndex)?.[index];
+    const char = this.#text?.get(pageIndex)?.[index];
     return char !== undefined && isVertical(char);
   }
 
@@ -594,13 +594,13 @@ export class ReaderSelection implements Disposable {
     const [x, y] = pagePoint(view, point.x, point.y);
     return {
       pageIndex,
-      offset: offsetBeside(this.#text.get(pageIndex)!, index, { x, y }),
+      offset: offsetBeside(this.#text!.get(pageIndex)!, index, { x, y }),
     };
   }
 
   #wordOf({ pageIndex, index }: CharPlace): TextSpan {
     const { from, to } = wordAt(
-      this.#text.get(pageIndex)!,
+      this.#text!.get(pageIndex)!,
       index,
       this.#deps.host.hanCutter?.(),
     );
@@ -630,7 +630,7 @@ export class ReaderSelection implements Disposable {
     const [first, last] = orderedEnds(span);
     const pages: SelectedText["pages"][number][] = [];
     for (let index = first.pageIndex; index <= last.pageIndex; index++) {
-      const chars = this.#text.get(index);
+      const chars = this.#text?.get(index);
       if (!chars) continue;
       const { from, to } = rangeOnPage(span, index, chars.length);
       const part = textRange(chars, from, to);
@@ -646,8 +646,7 @@ export class ReaderSelection implements Disposable {
       held,
       Effect.forEach(
         pageIndexes,
-        (pageIndex) =>
-          Effect.promise(() => this.#text.load(held.lease.document, pageIndex)),
+        (pageIndex) => Effect.promise(() => held.chars.load(pageIndex)),
         { concurrency: 4 },
       ).pipe(Effect.map(loaded)),
     );

@@ -59,6 +59,7 @@ import { holdsPdf } from "@zotlit/query-views/obsidian/query-view/papers-layout.
 import { QueryFileText } from "@zotlit/query-views/obsidian/query-view/query-file-text.ts";
 import { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type { QueryViewDeps } from "@zotlit/query-views/obsidian/query-view/view.tsx";
+import type { PaperMenuItem } from "@zotlit/query-views/obsidian/search-view/paper-menu.ts";
 import type { QueryViewValue } from "@zotlit/query-views/worker/item-query/query-view.ts";
 import { composing } from "@zotlit/ui";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
@@ -110,7 +111,6 @@ import { ZoteroNotFound } from "./not-found.tsx";
 import { PaneWidth } from "./pane-width.ts";
 import { ReadingCard } from "./reading-card.tsx";
 import { recentReason } from "./reason.ts";
-import type { MenuItem } from "./row-menu.ts";
 import { rowMenu } from "./row-menu.ts";
 import type { SearchFound } from "./search-box.tsx";
 import { LibrarySearch } from "./search-box.tsx";
@@ -251,7 +251,7 @@ export class LibraryView extends ItemView {
       () => this.query.document.text,
     );
     const drag = createItemDrag({ app: deps.app, actions: deps.items });
-    const menuOf = (item: MenuItem) =>
+    const menuOf = (item: PaperMenuItem) =>
       rowMenu(
         {
           actions: deps.items,

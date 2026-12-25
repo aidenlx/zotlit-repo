@@ -818,6 +818,17 @@ export abstract class EditorSuggest<T> {
   abstract selectSuggestion(value: T, evt: MouseEvent | KeyboardEvent): void;
 }
 
+export abstract class PopoverSuggest<T> {
+  readonly suggestEl = document.createElement("div");
+
+  open(): void {}
+  close(): void {}
+  onHistoryBack(): void {}
+
+  abstract renderSuggestion(value: T, el: HTMLElement): void;
+  abstract selectSuggestion(value: T, evt: MouseEvent | KeyboardEvent): void;
+}
+
 export abstract class AbstractInputSuggest<T> {
   static instances: AbstractInputSuggest<unknown>[] = [];
 

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type { PaperMenuItem } from "@zotlit/query-views/obsidian/search-view/paper-menu.ts";
 
 import type { ItemActions } from "./item-actions.ts";
 import { rowMenu } from "./row-menu.ts";
@@ -63,6 +64,42 @@ describe("rowMenu", () => {
         info: { source: "library-view", indexedKey: "ABCD2345" },
       },
     ]);
+  });
+
+  it("opens the place of a match in place of the start of the PDF, and copies the link of the match", () => {
+    const openPdf = vi.fn();
+    const copyLink = vi.fn();
+    const open = vi.fn();
+    const link = "zotero://open-pdf/library/items/PDFA2345?page=7";
+    const pick = (hit: PaperMenuItem["hit"]) => {
+      rowMenu(
+        {
+          actions: stubService<ItemActions>("ItemActions", {
+            openPdf,
+            copyLink,
+            copyCitationKey: () => {},
+          }),
+          literatureNotes: { canCreate: false, find: () => null },
+          workspace: stubService<Pick<Workspace, "trigger">>("Workspace", {
+            trigger: () => {},
+          }),
+        },
+        { indexedKey: "ABCD2345", pdf: true, hit },
+      );
+      for (const item of Menu.instances.at(-1)!.items)
+        if (item.section === "open" || item.section === "clipboard")
+          item.click();
+    };
+    pick({ open, link });
+    expect(open.mock.calls).toEqual([[false], ["split"]]);
+    expect(copyLink.mock.calls).toEqual([[link]]);
+    expect(openPdf).not.toHaveBeenCalled();
+    pick({ open: null, link: null });
+    expect(openPdf.mock.calls).toEqual([
+      ["ABCD2345", false],
+      ["ABCD2345", "split"],
+    ]);
+    expect(copyLink).toHaveBeenCalledTimes(1);
   });
 
   it("opens or creates a note only when the host can provide it", () => {
