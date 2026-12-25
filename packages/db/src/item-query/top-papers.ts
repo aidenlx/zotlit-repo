@@ -26,33 +26,67 @@ export interface TopPapers {
 
 function newestFirst(a: TopPapersByDateRow, b: TopPapersByDateRow): number {
   if (a.date !== b.date) return (b.date ?? -Infinity) - (a.date ?? -Infinity);
-  return a.key < b.key ? -1 : 1;
+  if (a.key !== b.key) return a.key < b.key ? -1 : 1;
+  return 0;
 }
+
+const readDateWindow = (
+  field: "dateAdded" | "dateModified",
+  { libraryIDs, limit }: TopPapersPage,
+  afterItemID: number,
+) =>
+  readRows(
+    "top-papers-by-date",
+    topPapersByDate({
+      field,
+      libraryIDs: jsonList(libraryIDs),
+      ...itemIdWindow(afterItemID),
+      limit,
+    }),
+  );
 
 export const readTopPapersByDate = Effect.fnUntraced(function* (
   field: "dateAdded" | "dateModified",
-  { libraryIDs, limit }: TopPapersPage,
+  page: TopPapersPage,
 ): Effect.fn.Return<TopPapers, ItemQueryReaderError, ItemQueryDatabase> {
   const maxItemID = yield* readMaxItemID;
   let rows: TopPapersByDateRow[] = [];
   let totalCount = 0;
   for (let after = 0; after < maxItemID; after += ITEM_ID_WINDOW_SIZE) {
-    const window = yield* readRows(
-      "top-papers-by-date",
-      topPapersByDate({
-        field,
-        libraryIDs: jsonList(libraryIDs),
-        ...itemIdWindow(after),
-        limit,
-      }),
-    );
+    const window = yield* readDateWindow(field, page, after);
     totalCount += window[0]?.papers ?? 0;
-    rows = [...rows, ...window].sort(newestFirst).slice(0, limit);
+    rows = [...rows, ...window].sort(newestFirst).slice(0, page.limit);
   }
   return {
     rows: rows.map((row) => ({ ...row, sortKey: row.date })),
     totalCount,
   };
+});
+
+/** The item IDs of all papers of the Libraries. Papers of one date follow their keys, and papers of one key follow `libraryIDs`. */
+export const readPapersNewestFirst = Effect.fnUntraced(function* (
+  libraryIDs: readonly number[],
+): Effect.fn.Return<number[], ItemQueryReaderError, ItemQueryDatabase> {
+  const page = { libraryIDs, limit: ITEM_ID_WINDOW_SIZE };
+  const maxItemID = yield* readMaxItemID;
+  const windows: TopPapersByDateRow[][] = [];
+  for (let after = 0; after < maxItemID; after += ITEM_ID_WINDOW_SIZE) {
+    const window = yield* readDateWindow("dateModified", page, after);
+    windows.push(window);
+    yield* Effect.yieldNow;
+  }
+  const compare = (a: TopPapersByDateRow, b: TopPapersByDateRow) => {
+    const order = newestFirst(a, b);
+    return order === 0
+      ? libraryIDs.indexOf(a.libraryID) - libraryIDs.indexOf(b.libraryID)
+      : order;
+  };
+  return yield* Effect.sync(() =>
+    windows
+      .flat()
+      .sort(compare)
+      .map(({ itemID }) => itemID),
+  );
 });
 
 export const readTopPapersByActivity = (

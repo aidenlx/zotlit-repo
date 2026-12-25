@@ -123,6 +123,7 @@ async function run(
     relation?: boolean;
     bound?: boolean;
     sweep?: boolean;
+    namedPapers?: null;
   } = {},
 ) {
   const {
@@ -132,6 +133,7 @@ async function run(
     relation = false,
     bound = false,
     sweep = false,
+    namedPapers,
     ...rest
   } = options;
   const copy = sweep
@@ -160,7 +162,14 @@ async function run(
   return runEffect(
     request.search === undefined
       ? query
-      : query.pipe(Effect.provideService(ItemQuerySearch, searchModel(sqlite))),
+      : query.pipe(
+          Effect.provideService(ItemQuerySearch, {
+            ...searchModel(sqlite),
+            ...(namedPapers === null && {
+              namedPapers: () => Effect.succeed(null),
+            }),
+          }),
+        ),
     { client: db, ...rest },
   );
 }
@@ -273,6 +282,7 @@ const PLAN_PATHS: readonly {
   bound?: boolean;
   sweep?: boolean;
   recentRows?: true;
+  namedPapers?: null;
   result?: Pick<QueryResult, "returnedCount" | "truncated">;
   libraries?: ItemQueryRequest["libraries"];
   reads: Record<string, number[]>;
@@ -976,10 +986,20 @@ const PLAN_PATHS: readonly {
     },
   },
   {
-    name: "a search whose author no creator of the Target Libraries has",
+    name: "a search that gives no row for an author of the Target Libraries",
+    libraries: [SCENARIO_LIBRARIES.personal],
     request: { search: "author:lovelace bulk", fields: ["title"], limit: 10 },
     result: { returnedCount: 0, truncated: false },
+    reads: { "paper-creators": [3] },
+  },
+  {
+    name: "a search whose author the index of papers cannot look for",
+    request: { search: "author:lovelace bulk", fields: ["title"], limit: 10 },
+    namedPapers: null,
+    result: { returnedCount: 0, truncated: false },
     reads: {
+      "universe-rows": [500, 500, 500, 500, 500, 100],
+      "hydrate-chunk": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "max-creator-id": [1],
       "creator-names": [2],
       "creator-use": [0],
@@ -1082,6 +1102,7 @@ describe("the Items one statement reads", () => {
       bound,
       sweep,
       recentRows,
+      namedPapers,
     }) => {
       const { events, exit } = await run(request, {
         libraries,
@@ -1091,6 +1112,7 @@ describe("the Items one statement reads", () => {
         bound,
         sweep,
         recentRows,
+        namedPapers,
       });
       expect(Exit.isSuccess(exit)).toBe(true);
 

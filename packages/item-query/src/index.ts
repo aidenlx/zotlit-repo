@@ -153,6 +153,7 @@ export {
   CITING_PAPER_COUNT,
   CREATOR_LINE_SIZE,
   creatorLineOf,
+  fullName,
   projectedSortKey,
   type CreatorLine,
   type LastActivitySource,
