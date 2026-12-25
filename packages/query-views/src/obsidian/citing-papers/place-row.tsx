@@ -3,7 +3,7 @@ import type { MouseEvent, ReactNode } from "react";
 
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import { zoteroUri } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import type { Ranges } from "@zotlit/plugin-kernel/match-snippet.ts";
 import { fromFirstMatch } from "@zotlit/plugin-kernel/match-snippet.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -19,18 +19,20 @@ const REFERENCE_CONTEXT = 30;
 const fromReference = (text: string, ranges: Ranges) =>
   fromFirstMatch(text, ranges, REFERENCE_CONTEXT);
 
-const TEXT = cn(
-  USER_TEXT,
-  "zt:block zt:min-w-0 zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
+const TEXT = lazyClasses(() =>
+  cn(
+    USER_TEXT(),
+    "zt:block zt:min-w-0 zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
+  ),
 );
 
 function PlaceText({ place }: { place: CitationPlace }) {
   return place._tag === "Mention" ? (
-    <span className={TEXT}>
+    <span className={TEXT()}>
       <MarkedText marked={place.text} />
     </span>
   ) : (
-    <span className={cn(TEXT, "zt:line-clamp-2")}>
+    <span className={cn(TEXT(), "zt:line-clamp-2")}>
       <MarkedText marked={place.text} from={fromReference} />
     </span>
   );
@@ -60,7 +62,7 @@ export function PlaceRow({
   };
   return (
     <a
-      className={HIT}
+      className={HIT()}
       href={zoteroUri(target) ?? undefined}
       data-citation-place={place._tag}
       onClick={open}
@@ -72,7 +74,7 @@ export function PlaceRow({
         {heading}
         <PlaceText place={place} />
       </span>
-      <span className={cn(LABEL, "zt:flex zt:flex-col zt:items-end")}>
+      <span className={cn(LABEL(), "zt:flex zt:flex-col zt:items-end")}>
         <span>{pageLabelText(place)}</span>
         {detail !== null && <span>{detail}</span>}
       </span>

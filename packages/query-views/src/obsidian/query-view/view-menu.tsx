@@ -229,7 +229,7 @@ function ViewList({ view }: { view: QueryView }) {
                 type="button"
                 tabIndex={-1}
                 className={cn(
-                  chooserIconButton,
+                  chooserIconButton(),
                   "zt:-m-(--size-2-2) zt:ms-auto",
                 )}
                 data-query-view-configure={row.label}

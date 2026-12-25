@@ -18,7 +18,7 @@ import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { openPackPage } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
@@ -277,11 +277,15 @@ export function copyBlockedReason(reason: ReferencesCopyBlock): string {
   }
 }
 
-const revealOnHover = cn(
-  "zt:opacity-0 zt:transition-opacity zt:delay-0 zt:duration-150 zt:group-focus-within:opacity-100 zt:group-hover:opacity-100 zt:group-hover:delay-100",
+const revealOnHover = lazyClasses(() =>
+  cn(
+    "zt:opacity-0 zt:transition-opacity zt:delay-0 zt:duration-150 zt:group-focus-within:opacity-100 zt:group-hover:opacity-100 zt:group-hover:delay-100",
+  ),
 );
 
-const compactIconButton = cn("zt:p-1 zt:[--icon-size:var(--icon-xs)]");
+const compactIconButton = lazyClasses(() =>
+  cn("zt:p-1 zt:[--icon-size:var(--icon-xs)]"),
+);
 
 function Reference({
   entry,
@@ -326,7 +330,7 @@ function Reference({
           <ReferenceBody entry={entry} pending={pending} />
         </div>
         <div className="zt:grid zt:grid-rows-[0fr] zt:transition-[grid-template-rows] zt:delay-0 zt:duration-150 zt:ease-out zt:group-focus-within:grid-rows-[1fr] zt:group-hover:grid-rows-[1fr] zt:group-hover:delay-100">
-          <div className={cn("zt:overflow-hidden", revealOnHover)}>
+          <div className={cn("zt:overflow-hidden", revealOnHover())}>
             <div className="zt:flex zt:items-center zt:gap-0.5 zt:pt-1">
               <EntryAction
                 icon="file-text"
@@ -619,7 +623,7 @@ function EntryAction({
       icon={icon}
       onClick={onClick}
       disabled={disabled}
-      className={compactIconButton}
+      className={compactIconButton()}
       {...tooltipAttrs(label)}
     />
   );
@@ -715,7 +719,7 @@ function Banner({
       </div>
       {onDismiss && (
         <IconButton
-          className={cn("zt:absolute zt:end-2 zt:top-2", compactIconButton)}
+          className={cn("zt:absolute zt:end-2 zt:top-2", compactIconButton())}
           icon="x"
           onClick={onDismiss}
           {...tooltipAttrs(m.references_engine_hint_dismiss())}

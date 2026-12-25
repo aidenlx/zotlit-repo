@@ -12,6 +12,8 @@ import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.t
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 
 import { AttachmentImport, layerAttachmentImport } from "./service.ts";
 
@@ -49,6 +51,7 @@ export function layerAttachmentImportOver(options: {
   readonly host: HostSources;
   readonly basePath: string;
   readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
+  readonly graph?: Layer.Layer<GraphBuilt>;
 }): Layer.Layer<AttachmentImport> {
   return layerAttachmentImport.pipe(
     Layer.provide(
@@ -62,6 +65,7 @@ export function layerAttachmentImportOver(options: {
         layerTestObsidianEnv(),
         layerTestVaultDisk({ basePath: options.basePath }),
         options.fileSystem ?? NodeFileSystem.layer,
+        options.graph ?? layerBuiltGraph,
       ),
     ),
   );
@@ -74,6 +78,7 @@ export interface AttachmentImportFixtureOptions extends ZoteroLocation {
   readonly basePath?: string;
   readonly storage?: MemoryDeviceStorage;
   readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
+  readonly graph?: Layer.Layer<GraphBuilt>;
 }
 
 export const attachmentImportFixture = Effect.fn("attachmentImportFixture")(
@@ -103,6 +108,7 @@ export const attachmentImportFixture = Effect.fn("attachmentImportFixture")(
         },
         basePath: options.basePath ?? "/vault",
         ...(options.fileSystem ? { fileSystem: options.fileSystem } : {}),
+        ...(options.graph ? { graph: options.graph } : {}),
       }),
     );
     return {

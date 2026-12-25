@@ -223,6 +223,41 @@ it.effect(
     }),
 );
 
+it.effect(
+  "starts before the kept items are read, makes a command wait for them, and shows them kept when they arrive",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const folder = memoryStoreFolder();
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const t = yield* keepWith({ folder });
+          yield* keepToEnd(t);
+        }),
+      );
+      const read = yield* Deferred.make<void>();
+      const t = yield* keepWith({
+        folder,
+        store: (store) => ({
+          ...store,
+          keptItems: Effect.andThen(Deferred.await(read), store.keptItems),
+        }),
+      });
+      const keep = someKeep(t.keep);
+      const before = yield* stateOf(keep);
+      const shownKept = yield* Effect.forkChild(stateWhen(keep, isKeptItem));
+      const command = yield* Effect.forkChild(keep.send("NEXT2345", "keep"));
+      yield* TestClock.withLive(Effect.sleep("10 millis"));
+      expect(command.pollUnsafe()).toBeUndefined();
+
+      yield* Deferred.succeed(read, undefined);
+      yield* Fiber.join(shownKept);
+      yield* Fiber.join(command);
+      const after = yield* stateOf(keep);
+      expect({ before, after }).toEqual({ before: "cloud", after: "kept" });
+    }),
+);
+
 it.effect("retries a failed inventory read before keeping another item", () =>
   Effect.gen(function* () {
     serveR2(fileOf);

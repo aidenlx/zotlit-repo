@@ -16,7 +16,7 @@ import type { ProjectionJson } from "@zotlit/item-query";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { isoDateText } from "@zotlit/obsidian-kit/date-text.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -218,8 +218,10 @@ export function VaultCellContent({
   );
 }
 
-const REST = cn(
-  "zt:flex zt:h-(--bases-table-row-height) zt:w-0 zt:min-w-full zt:items-center zt:overflow-hidden zt:whitespace-nowrap",
+const REST = lazyClasses(() =>
+  cn(
+    "zt:flex zt:h-(--bases-table-row-height) zt:w-0 zt:min-w-full zt:items-center zt:overflow-hidden zt:whitespace-nowrap",
+  ),
 );
 
 function VaultPreview({
@@ -243,7 +245,7 @@ function VaultPreview({
     return (
       <span
         data-query-vault={state}
-        className={cn(LINE, "zt:truncate zt:text-(--text-faint)")}
+        className={cn(LINE(), "zt:truncate zt:text-(--text-faint)")}
       >
         {m.query_view_vault_no_note()}
       </span>
@@ -255,7 +257,7 @@ function VaultPreview({
     return (
       <span
         data-query-vault={state}
-        className={cn(CHIPS, "zt:min-w-0 zt:overflow-hidden")}
+        className={cn(CHIPS(), "zt:min-w-0 zt:overflow-hidden")}
       >
         {listItems(current).map((item, at) => (
           <VaultChip
@@ -277,7 +279,7 @@ function VaultPreview({
       <a
         data-query-vault={state}
         className={cn(
-          LINE,
+          LINE(),
           "internal-link zt:truncate zt:data-unresolved:opacity-(--link-unresolved-opacity)",
         )}
         href={link.target}
@@ -297,7 +299,7 @@ function VaultPreview({
     return (
       <a
         data-query-vault={state}
-        className={cn(LINE, "external-link zt:truncate")}
+        className={cn(LINE(), "external-link zt:truncate")}
         href={link.target}
         target="_blank"
         rel="noopener nofollow"
@@ -310,7 +312,7 @@ function VaultPreview({
     <span
       data-query-vault={state}
       className={cn(
-        LINE,
+        LINE(),
         "zt:truncate",
         (type === "number" || isDate(type)) && "zt:tabular-nums",
       )}
@@ -512,7 +514,7 @@ export function VaultEditCell(props: VaultCellProps) {
       >
         <div
           className={cn(
-            REST,
+            REST(),
             type === "number" && "zt:justify-end",
             checkbox && value.note && "zt:justify-center",
             managed && "zt:group-hover/vault:pe-4",

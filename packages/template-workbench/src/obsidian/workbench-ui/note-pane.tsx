@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -34,16 +34,22 @@ import { SliceEditor } from "./slice-editor.tsx";
 import { documentRevision } from "#core/document/atoms.ts";
 import { noteRegions } from "#core/document/index.ts";
 
-const notePaneAnnotationBox = cn(
-  editorChip,
-  "zt:inline-flex zt:max-w-full zt:items-center zt:gap-1 zt:rounded-md zt:p-0.5 zt:ps-2 zt:align-middle",
+const notePaneAnnotationBox = lazyClasses(() =>
+  cn(
+    editorChip(),
+    "zt:inline-flex zt:max-w-full zt:items-center zt:gap-1 zt:rounded-md zt:p-0.5 zt:ps-2 zt:align-middle",
+  ),
 );
-const notePaneAnnotationToggle = chipIcon;
-const notePaneAnnotationEdit = chipIcon;
-const notePaneAnnotationPreview = cn(
-  "zt:mx-2 zt:my-1 zt:cursor-default zt:rounded-md zt:border zt:border-border zt:bg-background zt:p-2 zt:font-sans zt:text-sm zt:whitespace-normal zt:select-text",
+const notePaneAnnotationToggle = lazyClasses(() => chipIcon());
+const notePaneAnnotationEdit = lazyClasses(() => chipIcon());
+const notePaneAnnotationPreview = lazyClasses(() =>
+  cn(
+    "zt:mx-2 zt:my-1 zt:cursor-default zt:rounded-md zt:border zt:border-border zt:bg-background zt:p-2 zt:font-sans zt:text-sm zt:whitespace-normal zt:select-text",
+  ),
 );
-const notePanePending = cn("zt:text-xs zt:text-muted-foreground");
+const notePanePending = lazyClasses(() =>
+  cn("zt:text-xs zt:text-muted-foreground"),
+);
 
 export interface NotePaneProps {
   controller: WorkbenchDocumentController;
@@ -186,7 +192,7 @@ function AnnotationPlaceholder({
     <span
       data-annotation-box
       data-part="annotation-box"
-      className={notePaneAnnotationBox}
+      className={notePaneAnnotationBox()}
     >
       <span
         data-part="annotation-label"
@@ -202,7 +208,7 @@ function AnnotationPlaceholder({
           type="button"
           data-part="annotation-toggle"
           data-state={expanded ? "active" : "inactive"}
-          className={notePaneAnnotationToggle}
+          className={notePaneAnnotationToggle()}
           {...previewTooltip}
           aria-pressed={expanded}
           aria-controls={expanded ? previewId : undefined}
@@ -213,7 +219,7 @@ function AnnotationPlaceholder({
         <button
           type="button"
           data-part="annotation-edit"
-          className={notePaneAnnotationEdit}
+          className={notePaneAnnotationEdit()}
           {...editTooltip}
           onClick={onOpenAnnotation}
         >
@@ -242,7 +248,7 @@ function AnnotationPreview({
       id={id}
       data-annotation-preview
       data-part="annotation-preview"
-      className={notePaneAnnotationPreview}
+      className={notePaneAnnotationPreview()}
     >
       <div data-part="annotation-selector" className="zt:mb-2">
         {annotationSelector}
@@ -262,7 +268,7 @@ function AnnotationPreview({
       {preview !== null ? (
         <Suspense
           fallback={
-            <p data-part="pending" className={notePanePending}>
+            <p data-part="pending" className={notePanePending()}>
               {m.workbench_result_pending()}
             </p>
           }
@@ -276,7 +282,7 @@ function AnnotationPreview({
         </Suspense>
       ) : (
         formatProblem === null && (
-          <p data-part="pending" className={notePanePending}>
+          <p data-part="pending" className={notePanePending()}>
             {previewHint ?? m.workbench_result_pending()}
           </p>
         )
@@ -354,9 +360,11 @@ function noteBoxes(
   return boxField(expandPreview, build);
 }
 
-const MANAGED_LABEL = cn(
-  editorChip,
-  "zt:inline-block zt:cursor-(--cursor-clickable) zt:px-2 zt:py-0.5 zt:select-none",
+const MANAGED_LABEL = lazyClasses(() =>
+  cn(
+    editorChip(),
+    "zt:inline-block zt:cursor-(--cursor-clickable) zt:px-2 zt:py-0.5 zt:select-none",
+  ),
 );
 
 class LabelWidget extends WidgetType {
@@ -380,7 +388,7 @@ class LabelWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const element = document.createElement("span");
     element.dataset.part = "managed-label";
-    element.className = MANAGED_LABEL;
+    element.className = MANAGED_LABEL();
     element.textContent = this.label;
     revealSourceOnClick(element, view, this.range);
     return element;

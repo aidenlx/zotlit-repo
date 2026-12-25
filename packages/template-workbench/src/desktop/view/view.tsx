@@ -2491,35 +2491,35 @@ function EditorContent({
           data-part="originating-note"
         >
           <div className="zt:flex zt:min-w-0 zt:flex-col zt:gap-2">
-            <div className={originatingNoteNotice.guidance}>
-              <p className={originatingNoteNotice.scope}>
+            <div className={originatingNoteNotice().guidance}>
+              <p className={originatingNoteNotice().scope}>
                 {(tab === "annotation"
                   ? m.template_workbench_shared_annotation
                   : m.template_workbench_shared_template)({
                   name: view.profileLabel ?? m.settings_profile_default_name(),
                 })}
               </p>
-              <p className={originatingNoteNotice.behavior}>
+              <p className={originatingNoteNotice().behavior}>
                 {m.template_workbench_auto_save_scope()}
               </p>
             </div>
-            <div className={originatingNoteNotice.action}>
-              <span className={originatingNoteNotice.note}>
+            <div className={originatingNoteNotice().action}>
+              <span className={originatingNoteNotice().note}>
                 <Icon name="file-text" aria-hidden="true" />
-                <span className={originatingNoteNotice["note-name"]}>
+                <span className={originatingNoteNotice()["note-name"]}>
                   {originatingNote.basename}
                 </span>
               </span>
               <button
-                className={originatingNoteNotice.button}
+                className={originatingNoteNotice().button}
                 disabled={updatingNote}
                 onClick={() => view.startNoteUpdate()}
               >
-                <span className={originatingNoteNotice.labels}>
+                <span className={originatingNoteNotice().labels}>
                   <span
                     className={
                       updatingNote
-                        ? originatingNoteNotice["label-hidden"]
+                        ? originatingNoteNotice()["label-hidden"]
                         : undefined
                     }
                     aria-hidden={updatingNote}
@@ -2529,7 +2529,7 @@ function EditorContent({
                   <span
                     className={
                       !updatingNote
-                        ? originatingNoteNotice["label-hidden"]
+                        ? originatingNoteNotice()["label-hidden"]
                         : undefined
                     }
                     aria-hidden={!updatingNote}
@@ -2549,7 +2549,7 @@ function EditorContent({
         >
           {m.template_workbench_default_inspect()}
           <button
-            className={templateWorkbenchButton}
+            className={templateWorkbenchButton()}
             disabled={customizationView.disabled}
             onClick={() => view.startCustomize()}
           >
@@ -2603,7 +2603,7 @@ function EditorContent({
       >
         {kind !== "profile" ? (
           <TabPanel tab={kind}>
-            <p className={selectionHint}>{languageCaption}</p>
+            <p className={selectionHint()}>{languageCaption}</p>
             <SliceEditor
               controller={controller}
               slice="source"
@@ -2659,7 +2659,7 @@ function EditorContent({
                 <p>
                   {m.template_workbench_properties_advanced()}{" "}
                   <button
-                    className={templateWorkbenchButton}
+                    className={templateWorkbenchButton()}
                     onClick={() => state.setAdvanced(true)}
                   >
                     {m.workbench_advanced()}
@@ -2702,7 +2702,7 @@ function EditorContent({
                 <button
                   type="button"
                   data-part="problem-open"
-                  className={templateWorkbenchButton}
+                  className={templateWorkbenchButton()}
                   onClick={() =>
                     problems.select(renderDiagnosis(formatProblem).id)
                   }

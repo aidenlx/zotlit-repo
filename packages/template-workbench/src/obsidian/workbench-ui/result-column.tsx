@@ -6,7 +6,7 @@ import type { ReactNode, Ref } from "react";
 import { Suspense } from "react";
 
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { WorkbenchMarkdownProps } from "./host.tsx";
@@ -15,15 +15,21 @@ import { templateWorkbenchButton } from "./look.ts";
 import { pendingView } from "./pending-view.ts";
 import { diagnosticText } from "./problems.ts";
 
-const resultRegionRegion = cn(
-  "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
-  "zt:min-w-0 zt:rounded-sm zt:select-text zt:focus-visible:outline-2 zt:focus-visible:outline-ring",
+const resultRegionRegion = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
+    "zt:min-w-0 zt:rounded-sm zt:select-text zt:focus-visible:outline-2 zt:focus-visible:outline-ring",
+  ),
 );
-const resultColumnLabelText = cn("zt:text-muted-foreground");
+const resultColumnLabelText = lazyClasses(() => cn("zt:text-muted-foreground"));
 const resultColumnProblemOpen = "zt-workbench-problem-open";
-const resultColumnBehindText = cn("zt:min-w-0 zt:flex-1 zt:text-pretty");
-const resultColumnRun = cn(templateWorkbenchButton, "zt:ms-auto zt:shrink-0");
-const resultColumnFilename = cn("zt:text-sm");
+const resultColumnBehindText = lazyClasses(() =>
+  cn("zt:min-w-0 zt:flex-1 zt:text-pretty"),
+);
+const resultColumnRun = lazyClasses(() =>
+  cn(templateWorkbenchButton(), "zt:ms-auto zt:shrink-0"),
+);
+const resultColumnFilename = lazyClasses(() => cn("zt:text-sm"));
 
 export function ResultRegion({
   ref,
@@ -43,7 +49,7 @@ export function ResultRegion({
       ref={ref}
       data-emphasis={emphasis || undefined}
       data-part="region"
-      className={resultRegionRegion}
+      className={resultRegionRegion()}
     >
       {name.hiddenName}
       {children}
@@ -145,7 +151,7 @@ export function PreviewFilenameLabel({ filename }: { filename: string }) {
       className="zt:text-sm zt:[overflow-wrap:anywhere]"
       {...tooltip}
     >
-      <span data-part="label-text" className={resultColumnLabelText}>
+      <span data-part="label-text" className={resultColumnLabelText()}>
         {m.workbench_result_filename()}:{" "}
       </span>
       {filename}
@@ -218,7 +224,7 @@ export function ResultBody({
           data-part="behind"
         >
           <div className="zt:flex zt:min-w-0 zt:flex-wrap zt:items-center zt:gap-x-3 zt:gap-y-1">
-            <span data-part="behind-text" className={resultColumnBehindText}>
+            <span data-part="behind-text" className={resultColumnBehindText()}>
               {result
                 ? m.workbench_preview_behind()
                 : m.workbench_preview_none()}
@@ -229,7 +235,7 @@ export function ResultBody({
                 disabled={busy}
                 onClick={onRun}
                 data-part="run"
-                className={resultColumnRun}
+                className={resultColumnRun()}
               >
                 {m.workbench_preview_run()}
               </button>
@@ -241,7 +247,7 @@ export function ResultBody({
         {shown || failed ? (
           <>
             {showFilename && showNote && !failed && shown?.filename != null && (
-              <header data-part="filename" className={resultColumnFilename}>
+              <header data-part="filename" className={resultColumnFilename()}>
                 <PreviewFilenameLabel filename={shown.filename} />
               </header>
             )}
@@ -296,7 +302,7 @@ export function ResultBody({
                 <div className="zt:flex zt:min-w-0 zt:flex-wrap zt:items-center zt:gap-x-3 zt:gap-y-1">
                   <span
                     data-part="behind-text"
-                    className={resultColumnBehindText}
+                    className={resultColumnBehindText()}
                   >
                     {hint.message}
                   </span>
@@ -305,7 +311,7 @@ export function ResultBody({
                       type="button"
                       onClick={() => openCitationEngineSettings()}
                       data-part="run"
-                      className={resultColumnRun}
+                      className={resultColumnRun()}
                     >
                       {m.workbench_preview_open_settings()}
                     </button>

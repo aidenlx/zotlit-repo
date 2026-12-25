@@ -35,6 +35,7 @@ import {
   layerPluginHost,
   PluginHost,
 } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import {
   LanguagePack,
   layerLanguagePack,
@@ -49,8 +50,6 @@ import {
   PluginSettings,
 } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { PluginSettingsOptions } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-
-import { GraphBuilt } from "./graph-built.ts";
 
 import { startingAs } from "#core/startup-failure.ts";
 

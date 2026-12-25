@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -51,11 +51,15 @@ import {
   toggleNode,
 } from "#core/data-tree/index.ts";
 
-const dataExplorerHeader = cn(
-  "zt-workbench-sidebar-control zt:items-center zt:justify-between zt:gap-x-2 zt:px-3",
+const dataExplorerHeader = lazyClasses(() =>
+  cn(
+    "zt-workbench-sidebar-control zt:items-center zt:justify-between zt:gap-x-2 zt:px-3",
+  ),
 );
-const dataExplorerBody = cn(
-  "zt:min-h-18 zt:flex-1 zt:overflow-auto zt:overscroll-contain zt:px-2 zt:pb-3",
+const dataExplorerBody = lazyClasses(() =>
+  cn(
+    "zt:min-h-18 zt:flex-1 zt:overflow-auto zt:overscroll-contain zt:px-2 zt:pb-3",
+  ),
 );
 
 interface FieldInsertRequest {
@@ -463,7 +467,7 @@ export function DataExplorer({
       data-part="explorer"
       className="zt-template-data-explorer zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:flex-col zt:gap-3 zt:pt-3"
     >
-      <div data-part="header" className={dataExplorerHeader}>
+      <div data-part="header" className={dataExplorerHeader()}>
         <h2 data-part="heading" className="">
           {m.workbench_fields_heading()}
         </h2>
@@ -506,7 +510,7 @@ export function DataExplorer({
         ref={body}
         id={bodyId}
         data-part="body"
-        className={dataExplorerBody}
+        className={dataExplorerBody()}
         onScroll={(event) => {
           trimSpacer(event.currentTarget);
           onPresentationChange?.({

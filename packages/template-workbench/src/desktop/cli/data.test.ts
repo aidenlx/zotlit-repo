@@ -978,6 +978,7 @@ async function createFixture(options?: {
     });
     const thrown = <A>(evaluate: () => A) => Effect.sync(evaluate);
     const template = stubService<Template["Service"]>("Template", {
+      compiled: Effect.void,
       compileErrors: Effect.succeed(
         options?.compileError
           ? new Map([

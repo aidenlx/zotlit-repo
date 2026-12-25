@@ -14,7 +14,7 @@ import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { Select } from "@zotlit/obsidian-kit/components/select.tsx";
 import type { SelectOption } from "@zotlit/obsidian-kit/components/select.tsx";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { PropertyOption } from "./properties.ts";
@@ -83,11 +83,15 @@ export function propertySelectOption(option: PropertyOption): SelectOption {
   };
 }
 
-export const sortRowsClass = cn(
-  "zt:flex zt:flex-col zt:gap-(--size-2-3) zt:px-(--size-4-1) zt:pt-(--size-4-1) zt:pb-(--size-4-2)",
+export const sortRowsClass = lazyClasses(() =>
+  cn(
+    "zt:flex zt:flex-col zt:gap-(--size-2-3) zt:px-(--size-4-1) zt:pt-(--size-4-1) zt:pb-(--size-4-2)",
+  ),
 );
 
-export const sortRowClass = cn("zt:flex zt:items-center zt:gap-(--size-4-1)");
+export const sortRowClass = lazyClasses(() =>
+  cn("zt:flex zt:items-center zt:gap-(--size-4-1)"),
+);
 
 export function JoinedSelects({
   property,
@@ -160,8 +164,8 @@ function EmptySortRow({
 }) {
   const [chosen, setChosen] = useState<QueryFileDirection | null>(null);
   return (
-    <div className={sortRowsClass}>
-      <div data-sort-empty="" className={sortRowClass}>
+    <div className={sortRowsClass()}>
+      <div data-sort-empty="" className={sortRowClass()}>
         <span aria-hidden="true" className="zt:opacity-50">
           <GripIcon />
         </span>
@@ -245,7 +249,7 @@ export function SortEditor({
           />
         )}
         {!presentation.empty && (
-          <div className={sortRowsClass}>
+          <div className={sortRowsClass()}>
             {value.map((sort, index) => {
               const option = optionOf(options, sort.property, labelOf);
               const { row, handle } = reorder(index);
@@ -257,7 +261,7 @@ export function SortEditor({
                     notUsed.includes(sort.property) ? "" : undefined
                   }
                   {...row}
-                  className={cn(sortRowClass, row.className)}
+                  className={cn(sortRowClass(), row.className)}
                 >
                   <span {...handle}>
                     <GripIcon />

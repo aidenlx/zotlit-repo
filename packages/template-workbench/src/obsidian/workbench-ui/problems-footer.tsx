@@ -11,7 +11,7 @@ import { formatRenderReport } from "@zotlit/notes/core/template/render-report.ts
 import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { paneDivider } from "@zotlit/plugin-kernel/pane-divider.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -36,51 +36,65 @@ import { WorkbenchOption, WorkbenchSelect } from "./select.tsx";
 
 import { captureProblemReport } from "#core/render/problem-report.ts";
 
-const problemsFooterProblemsReport = cn(
-  "zt:mt-1 zt:max-h-56 zt:overflow-auto zt:rounded-md zt:border zt:border-border zt:bg-(--background-secondary) zt:p-2 zt:font-mono zt:whitespace-pre zt:select-text",
+const problemsFooterProblemsReport = lazyClasses(() =>
+  cn(
+    "zt:mt-1 zt:max-h-56 zt:overflow-auto zt:rounded-md zt:border zt:border-border zt:bg-(--background-secondary) zt:p-2 zt:font-mono zt:whitespace-pre zt:select-text",
+  ),
 );
-const problemsFooterProblemsCopy = templateWorkbenchButton;
-const problemsFooterProblemsCommunity = cn(
-  "zt:self-center zt:underline zt:underline-offset-2",
+const problemsFooterProblemsCopy = lazyClasses(() => templateWorkbenchButton());
+const problemsFooterProblemsCommunity = lazyClasses(() =>
+  cn("zt:self-center zt:underline zt:underline-offset-2"),
 );
-const problemsFooterProblems = cn(
-  "zt:relative zt:flex zt:min-h-0 zt:flex-col zt:gap-2 zt:border-t zt:border-border zt:data-[state=open]:border-t-0 zt:data-[state=open]:flex-[var(--zt-problems-flex)] zt:p-3 zt:text-xs zt:leading-normal zt:data-[error]:border-s-2 zt:data-[error]:border-s-(--text-error)",
+const problemsFooterProblems = lazyClasses(() =>
+  cn(
+    "zt:relative zt:flex zt:min-h-0 zt:flex-col zt:gap-2 zt:border-t zt:border-border zt:data-[state=open]:border-t-0 zt:data-[state=open]:flex-[var(--zt-problems-flex)] zt:p-3 zt:text-xs zt:leading-normal zt:data-[error]:border-s-2 zt:data-[error]:border-s-(--text-error)",
+  ),
 );
-const problemsFooterProblemsResize = cn(
-  paneDivider({ flow: "overlay", edge: "top" }),
-  "zt:in-data-[error]:-start-0.5",
+const problemsFooterProblemsResize = lazyClasses(() =>
+  cn(
+    paneDivider({ flow: "overlay", edge: "top" }),
+    "zt:in-data-[error]:-start-0.5",
+  ),
 );
-const problemsFooterProblemsText = cn(
-  "zt:min-w-0 zt:text-pretty zt:font-medium zt:text-foreground",
+const problemsFooterProblemsText = lazyClasses(() =>
+  cn("zt:min-w-0 zt:text-pretty zt:font-medium zt:text-foreground"),
 );
-const problemsFooterProblemsCount = cn(
-  "zt:shrink-0 zt:rounded-sm zt:bg-(--background-modifier-error)/10 zt:text-foreground zt:px-1.5 zt:font-medium zt:tabular-nums zt:whitespace-nowrap",
+const problemsFooterProblemsCount = lazyClasses(() =>
+  cn(
+    "zt:shrink-0 zt:rounded-sm zt:bg-(--background-modifier-error)/10 zt:text-foreground zt:px-1.5 zt:font-medium zt:tabular-nums zt:whitespace-nowrap",
+  ),
 );
-const problemsFooterProblemsAnnouncement = cn("zt:sr-only");
-const problemsFooterProblemsSpace = cn(
-  "zt:ms-auto zt:flex zt:min-w-0 zt:flex-wrap zt:items-center zt:gap-2 zt:[&>*]:max-w-full zt:[&>*]:min-w-0",
+const problemsFooterProblemsAnnouncement = lazyClasses(() => cn("zt:sr-only"));
+const problemsFooterProblemsSpace = lazyClasses(() =>
+  cn(
+    "zt:ms-auto zt:flex zt:min-w-0 zt:flex-wrap zt:items-center zt:gap-2 zt:[&>*]:max-w-full zt:[&>*]:min-w-0",
+  ),
 );
-const problemsFooterProblemsBody = cn(
-  "zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:flex-col zt:gap-1",
+const problemsFooterProblemsBody = lazyClasses(() =>
+  cn("zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:flex-col zt:gap-1"),
 );
-const problemsFooterProblemsScroll = cn(
-  "zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:gap-1 zt:overflow-y-auto zt:overscroll-contain zt:pb-1",
-  "zt:focus-visible:shadow-focus-inset",
+const problemsFooterProblemsScroll = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:gap-1 zt:overflow-y-auto zt:overscroll-contain zt:pb-1",
+    "zt:focus-visible:shadow-focus-inset",
+  ),
 );
-const problemsFooterProblemsSelect = cn(
-  "zt:min-w-0 zt:max-w-full zt:self-start",
+const problemsFooterProblemsSelect = lazyClasses(() =>
+  cn("zt:min-w-0 zt:max-w-full zt:self-start"),
 );
-const problemsFooterProblemsObject = cn(
-  "zt:font-semibold zt:[overflow-wrap:anywhere]",
+const problemsFooterProblemsObject = lazyClasses(() =>
+  cn("zt:font-semibold zt:[overflow-wrap:anywhere]"),
 );
-const problemsFooterProblemsLocation = cn(
-  "zt:text-pretty zt:text-muted-foreground zt:[overflow-wrap:anywhere]",
+const problemsFooterProblemsLocation = lazyClasses(() =>
+  cn("zt:text-pretty zt:text-muted-foreground zt:[overflow-wrap:anywhere]"),
 );
-const problemsFooterProblemsControls = cn(
-  "zt:flex zt:min-w-0 zt:shrink-0 zt:flex-wrap zt:border-t zt:border-border zt:pt-2 zt:items-center zt:gap-2 zt:[&>*]:max-w-full zt:[&>*]:min-w-0",
+const problemsFooterProblemsControls = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-w-0 zt:shrink-0 zt:flex-wrap zt:border-t zt:border-border zt:pt-2 zt:items-center zt:gap-2 zt:[&>*]:max-w-full zt:[&>*]:min-w-0",
+  ),
 );
-const problemsFooterProblemsOpen = templateWorkbenchButton;
-const problemsFooterProblemsNext = templateWorkbenchButton;
+const problemsFooterProblemsOpen = lazyClasses(() => templateWorkbenchButton());
+const problemsFooterProblemsNext = lazyClasses(() => templateWorkbenchButton());
 
 export interface WorkbenchProblemsState {
   readonly diagnoses: readonly WorkbenchDiagnosis[];
@@ -303,7 +317,7 @@ export function ProblemsFooter({
               </p>
               <pre
                 data-part="problems-report"
-                className={problemsFooterProblemsReport}
+                className={problemsFooterProblemsReport()}
               >
                 {text}
               </pre>
@@ -317,7 +331,7 @@ export function ProblemsFooter({
                   </p>
                   <pre
                     data-part="problems-local-evidence"
-                    className={problemsFooterProblemsReport}
+                    className={problemsFooterProblemsReport()}
                   >
                     {evidence}
                   </pre>
@@ -346,7 +360,7 @@ export function ProblemsFooter({
             type="button"
             onClick={() => copyReport(text)}
             data-part="problems-copy"
-            className={problemsFooterProblemsCopy}
+            className={problemsFooterProblemsCopy()}
           >
             {resolved
               ? m.workbench_problems_copy_last()
@@ -358,7 +372,7 @@ export function ProblemsFooter({
           target="_blank"
           rel="noreferrer"
           data-part="problems-community"
-          className={problemsFooterProblemsCommunity}
+          className={problemsFooterProblemsCommunity()}
         >
           {m.workbench_problems_community()}
         </a>
@@ -381,7 +395,7 @@ export function ProblemsFooter({
       aria-labelledby={headingId}
       data-part="problems"
       data-state={open ? "open" : "compact"}
-      className={problemsFooterProblems}
+      className={problemsFooterProblems()}
     >
       {open && (
         <div
@@ -442,7 +456,7 @@ export function ProblemsFooter({
             setSize(Math.max(20, Math.min(85, next)));
           }}
           data-part="problems-resize"
-          className={problemsFooterProblemsResize}
+          className={problemsFooterProblemsResize()}
         />
       )}
       <div
@@ -465,7 +479,7 @@ export function ProblemsFooter({
           {m.workbench_problems_heading()}
         </p>
         {diagnoses.length === 0 ? (
-          <p data-part="problems-text" className={problemsFooterProblemsText}>
+          <p data-part="problems-text" className={problemsFooterProblemsText()}>
             {m.workbench_problems_none()}
           </p>
         ) : (
@@ -473,24 +487,27 @@ export function ProblemsFooter({
             role="status"
             aria-label={m.workbench_problems_count({ count: diagnoses.length })}
             data-part="problems-count"
-            className={problemsFooterProblemsCount}
+            className={problemsFooterProblemsCount()}
           >
             {diagnoses.length}
           </p>
         )}
         {!open && explanation !== null && (
-          <p data-part="problems-text" className={problemsFooterProblemsText}>
+          <p data-part="problems-text" className={problemsFooterProblemsText()}>
             {explanation.condition}
           </p>
         )}
         <p
           role="status"
           data-part="problems-announcement"
-          className={problemsFooterProblemsAnnouncement}
+          className={problemsFooterProblemsAnnouncement()}
         >
           {problems.announcement}
         </p>
-        <div data-part="problems-space" className={problemsFooterProblemsSpace}>
+        <div
+          data-part="problems-space"
+          className={problemsFooterProblemsSpace()}
+        >
           <Disclosure
             open={open}
             onOpenChange={toggleOpen}
@@ -509,18 +526,18 @@ export function ProblemsFooter({
         <div
           id={bodyId}
           data-part="problems-body"
-          className={problemsFooterProblemsBody}
+          className={problemsFooterProblemsBody()}
         >
           <div
             ref={scroll}
             tabIndex={0}
             data-part="problems-scroll"
-            className={problemsFooterProblemsScroll}
+            className={problemsFooterProblemsScroll()}
           >
             {several ? (
               <div
                 data-part="problems-select"
-                className={problemsFooterProblemsSelect}
+                className={problemsFooterProblemsSelect()}
               >
                 <WorkbenchSelect
                   aria-label={m.workbench_problems_selected()}
@@ -537,12 +554,15 @@ export function ProblemsFooter({
             ) : (
               <p
                 data-part="problems-object"
-                className={problemsFooterProblemsObject}
+                className={problemsFooterProblemsObject()}
               >
                 {explanation.object}
               </p>
             )}
-            <p data-part="problems-text" className={problemsFooterProblemsText}>
+            <p
+              data-part="problems-text"
+              className={problemsFooterProblemsText()}
+            >
               {explanation.condition}
             </p>
             {explanation.suggestion !== undefined && (
@@ -557,7 +577,7 @@ export function ProblemsFooter({
               <p
                 key={sentence}
                 data-part="problems-location"
-                className={problemsFooterProblemsLocation}
+                className={problemsFooterProblemsLocation()}
               >
                 {sentence}
               </p>
@@ -566,7 +586,7 @@ export function ProblemsFooter({
               !diagnosisCausedBySetting(selected) && (
                 <p
                   data-part="problems-location"
-                  className={problemsFooterProblemsLocation}
+                  className={problemsFooterProblemsLocation()}
                 >
                   {m.workbench_problems_location_unknown()}
                 </p>
@@ -575,7 +595,7 @@ export function ProblemsFooter({
           </div>
           <div
             data-part="problems-controls"
-            className={problemsFooterProblemsControls}
+            className={problemsFooterProblemsControls()}
           >
             <button
               type="button"
@@ -584,7 +604,7 @@ export function ProblemsFooter({
                 onOpen(selected);
               }}
               data-part="problems-open"
-              className={problemsFooterProblemsOpen}
+              className={problemsFooterProblemsOpen()}
             >
               {diagnosisWhere(selected)}
             </button>
@@ -598,25 +618,25 @@ export function ProblemsFooter({
           <div
             id={bodyId}
             data-part="problems-body"
-            className={problemsFooterProblemsBody}
+            className={problemsFooterProblemsBody()}
           >
             <div
               ref={scroll}
               tabIndex={0}
               data-part="problems-scroll"
-              className={problemsFooterProblemsScroll}
+              className={problemsFooterProblemsScroll()}
             >
               {next !== null && inspected !== null && (
                 <>
                   <p
                     data-part="problems-object"
-                    className={problemsFooterProblemsObject}
+                    className={problemsFooterProblemsObject()}
                   >
                     {diagnosisLabel(inspected)}
                   </p>
                   <p
                     data-part="problems-text"
-                    className={problemsFooterProblemsText}
+                    className={problemsFooterProblemsText()}
                   >
                     {m.workbench_problems_resolved()}
                   </p>
@@ -626,7 +646,7 @@ export function ProblemsFooter({
             </div>
             <div
               data-part="problems-controls"
-              className={problemsFooterProblemsControls}
+              className={problemsFooterProblemsControls()}
             >
               {next !== null && (
                 <button
@@ -636,7 +656,7 @@ export function ProblemsFooter({
                     select(next.id);
                   }}
                   data-part="problems-next"
-                  className={problemsFooterProblemsNext}
+                  className={problemsFooterProblemsNext()}
                 >
                   {m.workbench_problems_next()}
                 </button>

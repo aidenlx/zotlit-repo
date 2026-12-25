@@ -1,9 +1,6 @@
-import { Schema } from "effect";
-
 import { annotationMarkupFields, annotationPlainText } from "@zotlit/db";
 import type { AnnotationPlainText } from "@zotlit/db";
 import type { SnapshotRootDescriptors } from "@zotlit/zotero-reads/contract/snapshot/descriptors.ts";
-import { itemSnapshotSchema } from "@zotlit/zotero-reads/contract/snapshot/schema.ts";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
 import conferencePaper from "./samples/generated/conference-paper.json" with { type: "json" };
@@ -18,12 +15,9 @@ export interface AnnotationExample {
   readonly descriptors: SnapshotRootDescriptors;
 }
 
-const isItemSnapshot = Schema.is(itemSnapshotSchema);
-
-export function sampleSnapshot(sample: unknown): ItemSnapshot {
-  if (!isItemSnapshot(sample))
-    throw new Error("A bundled sample Item is not an Item Snapshot.");
-  return sample;
+/** A generated sample Item. Its test checks it against the Item Snapshot schema. */
+export function sampleSnapshot(sample: object): ItemSnapshot {
+  return sample as ItemSnapshot;
 }
 
 const paper = sampleSnapshot(conferencePaper);

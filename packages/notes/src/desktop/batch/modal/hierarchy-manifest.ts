@@ -54,7 +54,7 @@ export class HierarchyManifest implements BatchManifest {
       if (node.children.length === 0) continue;
       const summary = rowGroup(
         parent,
-        cn(GROUP_SUMMARY_CLS, "zt:flex zt:min-w-0 zt:items-center zt:gap-2"),
+        cn(GROUP_SUMMARY_CLS(), "zt:flex zt:min-w-0 zt:items-center zt:gap-2"),
         {
           items: node.children,
           renderRow: (ul, child) =>
@@ -113,7 +113,7 @@ export class HierarchyManifest implements BatchManifest {
       profileHeader: this.options.doneHeader,
       items: done,
       icon: ROW_ICON.done,
-      colorCls: ROW_ICON_CLASS.done,
+      colorCls: ROW_ICON_CLASS().done,
     });
     this.#renderUpToDate(parent);
     if (this.options.skippedHeader) {
@@ -124,7 +124,7 @@ export class HierarchyManifest implements BatchManifest {
         header: this.options.skippedHeader({ count: skipped.length }),
         items: skipped,
         icon: ROW_ICON.skipped,
-        colorCls: ROW_ICON_CLASS.skipped,
+        colorCls: ROW_ICON_CLASS().skipped,
       });
     }
     const aborted = this.#children.filter(
@@ -134,7 +134,7 @@ export class HierarchyManifest implements BatchManifest {
       header: this.options.abortedHeader({ count: aborted.length }),
       items: aborted,
       icon: ROW_ICON.pending,
-      colorCls: ROW_ICON_CLASS.pending,
+      colorCls: ROW_ICON_CLASS().pending,
     });
   }
 }

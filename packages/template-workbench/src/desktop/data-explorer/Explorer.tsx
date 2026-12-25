@@ -97,7 +97,7 @@ export function Explorer({
   return (
     <div className="zt:flex zt:h-full zt:flex-col zt:overflow-auto">
       {status === "loading" && !showAnnotationSelector ? (
-        <p role="status" className={cn(selectionHint, "zt:p-3")}>
+        <p role="status" className={cn(selectionHint(), "zt:p-3")}>
           {m.workbench_loading_item()}
         </p>
       ) : status === "error" && !showAnnotationSelector ? (
@@ -107,13 +107,13 @@ export function Explorer({
           actions={
             <>
               <button
-                className={templateWorkbenchButton}
+                className={templateWorkbenchButton()}
                 onClick={() => actions.onRefresh()}
               >
                 {m.workbench_example_retry()}
               </button>
               <button
-                className={templateWorkbenchButton}
+                className={templateWorkbenchButton()}
                 onClick={() => actions.onChooseItem()}
               >
                 {m.template_data_explorer_choose_item()}
@@ -121,7 +121,7 @@ export function Explorer({
             </>
           }
         >
-          <p className={selectionHint}>
+          <p className={selectionHint()}>
             {error ?? m.workbench_example_missing_item()}
           </p>
         </PaneMessage>
@@ -147,9 +147,9 @@ export function Explorer({
             >
               {placement === "sidebar" && (
                 <div className={cn(sidebarBarRow, "zt:flex-1")}>
-                  {name && <p className={selectionBarCaption}>{name}</p>}
+                  {name && <p className={selectionBarCaption()}>{name}</p>}
                   <button
-                    className={selectionBarTrigger}
+                    className={selectionBarTrigger()}
                     aria-label={
                       root === "annotation"
                         ? m.workbench_choose_annotation()
@@ -172,7 +172,7 @@ export function Explorer({
                     icon={
                       allCollapsed ? "chevrons-up-down" : "chevrons-down-up"
                     }
-                    className={selectionControl({ kind: "icon" })}
+                    className={selectionControl()({ kind: "icon" })}
                     onClick={() => actions.onToggleSections()}
                     {...tooltipAttrs(
                       allCollapsed
@@ -214,7 +214,7 @@ export function Explorer({
             </div>
           )}
           {status === "loading" ? (
-            <p role="status" className={cn(selectionHint, "zt:p-3")}>
+            <p role="status" className={cn(selectionHint(), "zt:p-3")}>
               {m.workbench_loading_item()}
             </p>
           ) : status === "error" ? (
@@ -223,14 +223,14 @@ export function Explorer({
               role="alert"
               actions={
                 <button
-                  className={templateWorkbenchButton}
+                  className={templateWorkbenchButton()}
                   onClick={() => actions.onRefresh()}
                 >
                   {m.workbench_example_retry()}
                 </button>
               }
             >
-              <p className={selectionHint}>
+              <p className={selectionHint()}>
                 {error ?? m.workbench_example_missing_item()}
               </p>
             </PaneMessage>

@@ -11,18 +11,19 @@ const AGENT_OPTIONS = { keepAlive: true };
 const layerAgent = Layer.effect(
   NodeHttpClient.HttpAgent,
   Effect.gen(function* () {
-    // The Local API uses HTTP, so the HTTPS agent loads on its first request.
+    // The bundle loads a Node builtin at its first use, so an agent made at the first request keeps node:http out of the start.
+    let plain: http.Agent | undefined;
     let secure: https.Agent | undefined;
-    const plain = yield* Effect.acquireRelease(
-      Effect.sync(() => new http.Agent(AGENT_OPTIONS)),
-      (agent) =>
-        Effect.sync(() => {
-          agent.destroy();
-          secure?.destroy();
-        }),
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        plain?.destroy();
+        secure?.destroy();
+      }),
     );
     return {
-      http: plain,
+      get http() {
+        return (plain ??= new http.Agent(AGENT_OPTIONS));
+      },
       get https() {
         return (secure ??= new https.Agent(AGENT_OPTIONS));
       },

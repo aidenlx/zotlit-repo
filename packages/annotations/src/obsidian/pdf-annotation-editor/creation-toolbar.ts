@@ -1,7 +1,7 @@
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { IconName } from "obsidian";
 
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -14,13 +14,17 @@ import { editingBlockedReason } from "#obsidian/annot-view/card-controls.ts";
 import { asksOnline } from "#obsidian/annotation-repository/capability.ts";
 import { IDLE } from "#obsidian/annotation-repository/write.ts";
 
-const LAYOUT_CLASSES = [cn("zt:flex"), cn("zt:items-center"), cn("zt:gap-0.5")];
+const LAYOUT_CLASSES = lazyClasses(() => [
+  cn("zt:flex"),
+  cn("zt:items-center"),
+  cn("zt:gap-0.5"),
+]);
 
-const SPLIT_CLASSES = [
+const SPLIT_CLASSES = lazyClasses(() => [
   themeHook.pdfTool,
   cn("zt:flex"),
   cn("zt:items-stretch"),
-];
+]);
 
 export type CreationToolbarControlId =
   | MarkTool
@@ -182,7 +186,7 @@ function seatFor(
 ): HTMLElement {
   if (split === null) return shape.actions;
   const seat =
-    seats.get(split) ?? shape.tools.createDiv({ cls: SPLIT_CLASSES });
+    seats.get(split) ?? shape.tools.createDiv({ cls: SPLIT_CLASSES() });
   seats.set(split, seat);
   return seat;
 }
@@ -204,7 +208,7 @@ function createToolbar(slot: HTMLElement): ToolbarShape {
   const root = slot.createDiv({
     cls: [
       themeHook.pdfCreationToolbar,
-      ...LAYOUT_CLASSES,
+      ...LAYOUT_CLASSES(),
       cn("zt:flex-wrap"),
       cn("zt:min-w-0"),
     ],
@@ -218,7 +222,7 @@ function createToolbar(slot: HTMLElement): ToolbarShape {
     cls: cn("zt:contents"),
     attr: { role: "group", "aria-labelledby": label.id },
   });
-  const actions = root.createDiv({ cls: LAYOUT_CLASSES });
-  const capabilitySlot = root.createDiv({ cls: LAYOUT_CLASSES });
+  const actions = root.createDiv({ cls: LAYOUT_CLASSES() });
+  const capabilitySlot = root.createDiv({ cls: LAYOUT_CLASSES() });
   return { root, tools, actions, capabilitySlot };
 }

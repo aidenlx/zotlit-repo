@@ -16,7 +16,7 @@ import {
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { Decoration, EditorView, keymap, ViewPlugin } from "@codemirror/view";
 
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { composing } from "@zotlit/ui";
 
 import { textMarks } from "#core/search-input/field.ts";
@@ -28,27 +28,35 @@ interface Span {
 
 type MarkKind = FieldMarkKind | "folded";
 
-const ERROR_LINE = cn(
-  "zt:underline zt:decoration-wavy zt:decoration-(--text-error) zt:decoration-1 zt:underline-offset-2",
+const ERROR_LINE = lazyClasses(() =>
+  cn(
+    "zt:underline zt:decoration-wavy zt:decoration-(--text-error) zt:decoration-1 zt:underline-offset-2",
+  ),
 );
 
-const MARK_CLASSES: { readonly [Kind in MarkKind]: string } = {
-  word: "",
-  phrase: cn("zt:text-accent-text"),
-  excluded: cn("zt:line-through zt:decoration-(--text-error) zt:decoration-1"),
-  key: cn("zt:text-(--text-muted)"),
-  value: cn(
-    "zt:rounded-xs zt:bg-primary-soft zt:box-decoration-clone zt:in-data-[search-mark=excluded]:bg-destructive/15",
-  ),
-  or: cn("zt:font-semibold zt:text-accent-text"),
-  "skipped-or": cn("zt:text-(--text-muted)"),
-  parenthesis: cn("zt:font-semibold zt:text-accent-text"),
-  unknown: ERROR_LINE,
-  fault: ERROR_LINE,
-  folded: cn("zt:invisible"),
-};
+const MARK_CLASSES = lazyClasses(
+  (): { readonly [Kind in MarkKind]: string } => ({
+    word: "",
+    phrase: cn("zt:text-accent-text"),
+    excluded: cn(
+      "zt:line-through zt:decoration-(--text-error) zt:decoration-1",
+    ),
+    key: cn("zt:text-(--text-muted)"),
+    value: cn(
+      "zt:rounded-xs zt:bg-primary-soft zt:box-decoration-clone zt:in-data-[search-mark=excluded]:bg-destructive/15",
+    ),
+    or: cn("zt:font-semibold zt:text-accent-text"),
+    "skipped-or": cn("zt:text-(--text-muted)"),
+    parenthesis: cn("zt:font-semibold zt:text-accent-text"),
+    unknown: ERROR_LINE(),
+    fault: ERROR_LINE(),
+    folded: cn("zt:invisible"),
+  }),
+);
 
-const KEEP_MINUS = Decoration.mark({ class: cn("zt:whitespace-nowrap") });
+const KEEP_MINUS = lazyClasses(() =>
+  Decoration.mark({ class: cn("zt:whitespace-nowrap") }),
+);
 
 const decorate = (
   marks: readonly { from: number; to: number; kind: MarkKind }[],
@@ -56,11 +64,11 @@ const decorate = (
   Decoration.set(
     marks.flatMap(({ from, to, kind }) => [
       Decoration.mark({
-        class: MARK_CLASSES[kind],
+        class: MARK_CLASSES()[kind],
         attributes: { "data-search-mark": kind },
       }).range(from, to),
       ...(kind === "excluded"
-        ? [KEEP_MINUS.range(from, Math.min(from + 2, to))]
+        ? [KEEP_MINUS().range(from, Math.min(from + 2, to))]
         : []),
     ]),
     true,
