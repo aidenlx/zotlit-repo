@@ -368,15 +368,15 @@ export interface FallbackReport {
   readonly unreadable: PageOnly;
 }
 
-/** Makes each later text read of a page that asks for no chars, as a link does, come from `read`. */
-function linkText(
+function redirectReadsWithoutChars(
   proto: PDFPageProxy,
   read: () => ReturnType<PDFPageProxy["getTextContent"]>,
 ): Disposable {
   const original = Object.getOwnPropertyDescriptor(proto, "getTextContent")!;
   const own = original.value as PDFPageProxy["getTextContent"];
   proto.getTextContent = function (this: PDFPageProxy, options) {
-    return options?.includeChars ? own.call(this, options) : read();
+    const readsChars = options?.includeChars === true;
+    return readsChars ? own.call(this, options) : read();
   };
   return {
     [Symbol.dispose]: () =>
@@ -398,7 +398,10 @@ async function pageOnly(
   await within("settled", reader.settled());
   const fork = await forkItems(reader, 0);
   const page = await reader.document.get()!.page(0);
-  using _text = linkText(Object.getPrototypeOf(page) as PDFPageProxy, read);
+  using _text = redirectReadsWithoutChars(
+    Object.getPrototypeOf(page) as PDFPageProxy,
+    read,
+  );
   const [range] = samples(fork, 1, 3);
   await land(reader, `#page=1&selection=${range!.join(",")}`);
   const marks = marked(reader, 0);
