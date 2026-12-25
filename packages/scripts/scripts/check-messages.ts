@@ -14,12 +14,13 @@ import { getWorkspaceRoot } from "#package-roots";
 import {
   catalogKeyProblems,
   companionNameProblems,
+  duplicateKeyProblems,
   exampleNameProblems,
 } from "#public-copy";
 
 const { writeBaseline } = await yargs(hideBin(process.argv))
   .usage(
-    "$0 [--write-baseline]\n\nFail when a message key has no reader or the public copy breaks a naming rule.",
+    "$0 [--write-baseline]\n\nFail when a message key has no reader or stands twice in one object, or the public copy breaks a naming rule.",
   )
   .option("write-baseline", {
     type: "boolean",
@@ -60,15 +61,18 @@ const unused = unusedMessageKeys(
   })),
 );
 
+const catalogs = globSync(PUBLIC_COPY, {
+  cwd: root,
+  exclude: READS_NO_KEY,
+}).map((file) => ({
+  path: file,
+  text: readFileSync(join(root, file), "utf8"),
+}));
 const copyProblems = [
+  ...duplicateKeyProblems(catalogs),
   ...catalogKeyProblems(keys.map(({ key }) => key)),
   ...exampleNameProblems(english),
-  ...companionNameProblems(
-    globSync(PUBLIC_COPY, { cwd: root, exclude: READS_NO_KEY }).map((file) => ({
-      path: file,
-      text: readFileSync(join(root, file), "utf8"),
-    })),
-  ),
+  ...companionNameProblems(catalogs),
 ];
 if (copyProblems.length > 0) {
   console.error(copyProblems.join("\n"));
