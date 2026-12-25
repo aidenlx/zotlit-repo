@@ -11,8 +11,7 @@ await buildPack({
   plugin: "pandoc",
   packageRoot,
   sources: [
-    "The Pandoc Engine comes from the installed pandoc-wasm and must equal its pin in package.json",
-    "(packEntries).",
+    "The Pandoc Engine comes from the installed pandoc-wasm and must equal its pin in package.json (packEntries).",
   ],
   contents: (pins) =>
     pandocPackContents(pins, join(packageRoot, "node_modules", "pandoc-wasm")),
