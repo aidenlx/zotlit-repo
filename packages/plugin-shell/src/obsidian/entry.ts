@@ -41,7 +41,7 @@ export type StartShell = (
 
 export type ShellStartTime = "onload" | "layout-ready";
 
-/** `load` gives the body once the host is known to be at `minimum` and `piece` has filled the `floor` APIs that the window lacks. Otherwise `belowFloor` stands in. A release `build` whose version differs from the manifest starts neither. */
+/** `load` gives the body once the host is known to be at `minimum` and `piece` has filled the `floor` APIs that the window lacks. Otherwise `belowFloor` stands in. A release `build` older than the manifest starts neither. */
 export interface ShellBody {
   readonly build: PluginBuild;
   readonly minimum: HostFloor;
@@ -107,7 +107,7 @@ export function shellEntry(
     override async onload(): Promise<void> {
       await super.onload();
       const check = versionCheck(body.build, this.manifest.version);
-      if (check.kind === "mismatch") {
+      if (check.kind === "older") {
         // Before any read of data.json, which a newer version wrote.
         const { showVersionMismatch } = await import("./version-mismatch.ts");
         return showVersionMismatch(this, check);

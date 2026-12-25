@@ -147,7 +147,7 @@ it.each([
   },
 );
 
-it("starts neither body where the manifest names another version than the build", async () => {
+it("starts neither body where the manifest names a newer version than the build", async () => {
   const { plugin, load, belowFloor } = entryInWindow(FILLED, {
     manifest: "2.2.7",
   });
@@ -160,6 +160,16 @@ it("starts neither body where the manifest names another version than the build"
   expect(Notice.instances[shown]!.buttons.map(({ text }) => text)).toEqual([
     "Repair",
   ]);
+});
+
+it("starts a build that is newer than its manifest", async () => {
+  const { plugin, load } = entryInWindow(FILLED, {
+    build: { version: "2.2.7", development: false },
+    manifest: "2.2.6",
+  });
+  Object.assign(window, FILLED);
+  await plugin.onload();
+  expect(load).toHaveBeenCalledOnce();
 });
 
 it("starts a development build whatever version its manifest names", async () => {

@@ -24,13 +24,15 @@
     "@zotlit/plugin-services": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "semver": "^7.8.0"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@preact/preset-vite": "catalog:",
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
+    "@types/semver": "^7.7.1",
     "@zotlit/config": "workspace:*",
     "happy-dom": "catalog:",
     "obsidian": "catalog:",

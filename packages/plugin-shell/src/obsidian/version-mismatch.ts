@@ -10,11 +10,11 @@ import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 
 import type { VersionCheck } from "./plugin-version.ts";
 
-type Mismatch = Extract<VersionCheck, { kind: "mismatch" }>;
+type Older = Extract<VersionCheck, { kind: "older" }>;
 
 export function versionMismatchNotice(
   plugin: string,
-  { running, manifest }: Mismatch,
+  { running, manifest }: Older,
   repair: () => void,
 ): NoticeContent {
   return {
@@ -55,12 +55,12 @@ export async function repairManifest(
   window.open(showPluginPage(manifest.id, app.vault.getName()));
 }
 
-export function showVersionMismatch(plugin: Plugin, mismatch: Mismatch): void {
+export function showVersionMismatch(plugin: Plugin, older: Older): void {
   // No Language Pack loads before the start, so the notice reads the bundled target-locale subset.
   runtime.setTargetLocale(resolvePluginLocale(getLanguage()));
   new BaseNotice(
-    versionMismatchNotice(plugin.manifest.name, mismatch, () => {
-      void repairManifest(plugin, mismatch.running);
+    versionMismatchNotice(plugin.manifest.name, older, () => {
+      void repairManifest(plugin, older.running);
     }),
     0,
   );
