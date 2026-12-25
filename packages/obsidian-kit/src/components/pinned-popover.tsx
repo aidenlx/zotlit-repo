@@ -1,6 +1,6 @@
 import { cva } from "class-variance-authority";
 import type { App, HoverParent, Modifier } from "obsidian";
-import { PopoverState, Scope } from "obsidian";
+import { PopoverState, PopoverSuggest, Scope } from "obsidian";
 import type { HTMLAttributes, Ref, RefObject } from "react";
 import {
   Fragment,
@@ -21,6 +21,7 @@ import { surface } from "./surface.tsx";
 import { useObsidianApp } from "#app-context.ts";
 import { HoverPopover } from "#hover-popover.ts";
 import { observeResize } from "#observe-resize.ts";
+import { Platform } from "#platform.ts";
 import { cn } from "#utils.ts";
 
 import "./pinned-popover.css";
@@ -85,6 +86,28 @@ interface PinnedHoverPopoverOptions {
   onHidden: () => void;
 }
 
+/** A step of Back on Android. Of the popovers of the public API, only an open suggest is one, so this suggest is open and shows nothing. */
+class BackStep extends PopoverSuggest<never> {
+  readonly #onBack: () => void;
+
+  constructor(app: App, onBack: () => void) {
+    super(app);
+    this.#onBack = onBack;
+  }
+
+  override open(): void {
+    super.open();
+    this.suggestEl.remove();
+  }
+
+  override onHistoryBack(): void {
+    this.#onBack();
+  }
+
+  renderSuggestion(): void {}
+  selectSuggestion(): void {}
+}
+
 class PinnedHoverPopover extends HoverPopover {
   readonly #options: PinnedHoverPopoverOptions;
   readonly #scope: Scope;
@@ -101,9 +124,18 @@ class PinnedHoverPopover extends HoverPopover {
 
   override onload(): void {
     const { app, anchor, holds, body } = this.#options;
+    const leave = () => {
+      if (!this.#options.onEscape()) this.hide();
+    };
+    if (Platform.isMobile) {
+      const back = new BackStep(app, leave);
+      // The keys of the suggest stay under the keys of the popover.
+      back.open();
+      this.register(() => back.close());
+    }
     this.#scope.register([], "Escape", (event) => {
       if (composing(event)) return;
-      if (!this.#options.onEscape()) this.hide();
+      leave();
       return false;
     });
     for (const { modifiers, key } of this.#options.pageKeys)

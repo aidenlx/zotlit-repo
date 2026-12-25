@@ -8,6 +8,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { keyboardHeight } from "@zotlit/obsidian-kit/keyboard-height.ts";
+import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { hostedEditor } from "@zotlit/template-workbench/obsidian/workbench-ui/editor-extension.ts";
@@ -31,6 +34,19 @@ import { faultView } from "#core/search-input/fault.ts";
 import { lineText, searchField } from "#core/search-input/field.ts";
 import { hasUnfinishedValue } from "#core/search-input/popup.ts";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
+
+/** The room for the focus ring of the field, in pixels. */
+const FOCUS_RING = 4;
+
+/** What the floating header of a phone covers of the view, in pixels. */
+function coveredTop(el: HTMLElement): number {
+  const content = el.closest(".view-content");
+  const header = content?.parentElement?.querySelector(":scope > .view-header");
+  if (!content || !header) return 0;
+  const covered =
+    header.getBoundingClientRect().bottom - content.getBoundingClientRect().top;
+  return Math.max(covered + FOCUS_RING, 0);
+}
 
 export interface SearchInputProps {
   value: string;
@@ -283,6 +299,19 @@ export function SearchInput({
     return () => win.clearTimeout(timer);
   }, [shownFault]);
 
+  // The popup and the results have the room between the field and the keyboard. Obsidian makes this element shorter by the keyboard.
+  useEffect(() => {
+    const el = host.current;
+    const above = el?.closest(".app-container");
+    if (!focused || !el || !above || !Platform.isMobile) return;
+    const size = observeResize(el, [above], () => {
+      if (keyboardHeight(el.doc) === 0) return;
+      el.setCssStyles({ scrollMarginTop: `${coveredTop(el)}px` });
+      el.scrollIntoView({ block: "start" });
+    });
+    return () => size[Symbol.dispose]();
+  }, [focused]);
+
   useLayoutEffect(() => {
     const editor = view.current;
     if (!editor || !sign.current) return;
@@ -329,7 +358,7 @@ export function SearchInput({
               size="xs"
               aria-label={m.search_input_clear()}
               className={cn(
-                "zt:absolute zt:end-0.5 zt:top-0 zt:h-(--input-height) zt:w-7 zt:[.is-phone_&]:w-(--touch-size-s)",
+                "zt:absolute zt:end-0.5 zt:top-0 zt:min-h-(--input-height) zt:w-7 zt:[.is-phone_&]:w-(--touch-size-s)",
                 PHONE_TAP(),
               )}
               onClick={() => {

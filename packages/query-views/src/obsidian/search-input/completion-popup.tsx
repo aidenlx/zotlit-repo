@@ -19,6 +19,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { surface } from "@zotlit/obsidian-kit/components/surface.tsx";
+import { registerDomEvent } from "@zotlit/obsidian-kit/disposables.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -61,10 +63,15 @@ const LATE = lazyClasses(() =>
     "zt:transition-opacity zt:delay-300 zt:duration-150 zt:starting:opacity-0",
   ),
 );
-/** The height cuts a row, which shows that there are more. */
+/**
+ * The height cuts a row, which shows that there are more. On a phone or a
+ * tablet the popup also ends above the keyboard, or above the navigation bar
+ * while no keyboard is open, and keeps the height of one row.
+ */
 const SCROLL = lazyClasses(() =>
   cn(
-    "zt:max-h-61 zt:overflow-y-auto zt:overscroll-contain zt:scroll-py-1 zt:[.is-phone_&]:max-h-56",
+    "zt:max-h-(--zt-popup-height) zt:overflow-y-auto zt:overscroll-contain zt:scroll-py-1 zt:[--zt-popup-height:--spacing(69)] zt:[.is-phone_&]:[--zt-popup-height:--spacing(64)]",
+    "zt:[.is-mobile_&]:max-h-[clamp(var(--touch-size-m),100vh-max(var(--keyboard-height,0px),var(--view-bottom-spacing,0px))-var(--zt-popup-top,0px)-var(--size-4-2),var(--zt-popup-height))]",
   ),
 );
 
@@ -607,6 +614,20 @@ export function CompletionPopup({
   const box = useRef<HTMLDivElement>(null);
   const { place, body } = popup;
   useLayoutEffect(() => {
+    const popupEl = box.current;
+    if (!popupEl || !Platform.isMobile) return;
+    const measure = () =>
+      popupEl.setCssProps({
+        "--zt-popup-top": `${popupEl.getBoundingClientRect().top}px`,
+      });
+    measure();
+    const scroll = registerDomEvent(popupEl.doc, "scroll", measure, {
+      capture: true,
+      passive: true,
+    });
+    return () => scroll[Symbol.dispose]();
+  });
+  useLayoutEffect(() => {
     box.current
       ?.querySelector("[data-active]")
       ?.scrollIntoView({ block: "nearest" });
@@ -674,7 +695,9 @@ export function CompletionPopup({
       className={cn(
         surface({ variant: "menu" }),
         "zt:absolute zt:inset-x-0 zt:top-full zt:z-(--layer-popover) zt:mt-1 zt:p-1",
+        SCROLL(),
       )}
+      tabIndex={-1}
       onMouseDown={(event) => event.preventDefault()}
     >
       <div
@@ -692,7 +715,7 @@ export function CompletionPopup({
         aria-busy={waiting || body._tag === "Reading" || undefined}
         aria-multiselectable={body._tag === "Colors" || undefined}
         tabIndex={-1}
-        className={cn(SCROLL(), waiting && "zt:opacity-60")}
+        className={waiting ? "zt:opacity-60" : undefined}
       >
         {content()}
         {"more" in body && body.more && (

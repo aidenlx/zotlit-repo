@@ -35,6 +35,8 @@ const block = (lines: readonly string[]) =>
 const TABLE = ["  - type: table", "    name: Papers", "    from: items"];
 const FIRST_FIFTY = block(["views:", ...TABLE, "    limit: 50"]);
 const WHOLE_LIBRARY = block(["views:", ...TABLE]);
+/** Text above a block puts its search field at the height of the keyboard. */
+const READING_NOTES = "A line of my reading notes.\n\n".repeat(6);
 const SEARCHED = (search: string) =>
   block([
     "views:",
@@ -103,22 +105,56 @@ const showNote = (text: string) =>
     { path: NOTE, text },
   );
 
-async function tapSearchField(): Promise<void> {
-  const { x, y } = await inObsidian(() => {
-    const field = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        "[data-query-search] [data-search-field]",
-      ),
-    ).find((el) => el.offsetParent !== null);
-    if (!field) throw new Error("No search field shows");
-    const { left, top, width, height } = field.getBoundingClientRect();
-    return {
-      x: Math.round((left + width / 2) * devicePixelRatio),
-      y: Math.round((top + height / 2) * devicePixelRatio),
-    };
-  }, undefined);
+async function tapOn(selector: string): Promise<void> {
+  const { x, y } = await inObsidian(
+    (_, { selector }) => {
+      const target = Array.from(
+        document.querySelectorAll<HTMLElement>(selector),
+      ).find((el) => el.offsetParent !== null);
+      if (!target) throw new Error(`No ${selector} shows`);
+      const { left, top, width, height } = target.getBoundingClientRect();
+      return {
+        x: Math.round((left + width / 2) * devicePixelRatio),
+        y: Math.round((top + height / 2) * devicePixelRatio),
+      };
+    },
+    { selector },
+  );
   await adb(["shell", "input", "tap", String(x), String(y)]);
 }
+
+const filterOpen = () =>
+  inObsidian(
+    () => document.querySelector('[data-query-popover="filter"]') !== null,
+    undefined,
+  );
+
+/** What a person sees while the keyboard is open: is the whole field on the screen, and how many rows are. */
+const aboveKeyboard = () =>
+  inObsidian(() => {
+    const keyboard = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue(
+        "--keyboard-height",
+      ),
+    );
+    const seen = (el: Element) => {
+      const { left, top, bottom } = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(left + 40, (top + bottom) / 2);
+      return (
+        top >= 0 &&
+        bottom <= window.innerHeight - keyboard &&
+        hit !== null &&
+        el.contains(hit)
+      );
+    };
+    const count = (selector: string) =>
+      Array.from(document.querySelectorAll(selector)).filter(seen).length;
+    return {
+      open: keyboard > 0,
+      field: count("[data-query-search] [data-search-field]") > 0,
+      rows: count("[data-query-table-row]"),
+    };
+  }, undefined);
 
 const looks = async (name: string) => {
   for (const look of ["moonstone", "obsidian"] as const) {
@@ -334,7 +370,7 @@ describe("A Query Block on Android", () => {
     onTestFailed,
   }) => {
     onTestFailed(failed("search"));
-    await showNote(SEARCHED("Seedwright12"));
+    await showNote(READING_NOTES + SEARCHED("Seedwright12"));
     const author = await waitForDevice(blockState, {
       ready: ({ failure, rows, marks }) =>
         failure.length > 0 ||
@@ -352,7 +388,38 @@ describe("A Query Block on Android", () => {
       `each mark is the matched author: ${JSON.stringify(author.marks)}`,
     ).toBe(true);
 
-    await tapSearchField();
+    await tapOn('[data-query-toolbar="filter"]');
+    await waitForDevice(filterOpen, {
+      ready: (open) => open,
+      what: "the Filter popover to open",
+    });
+    await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
+    await waitForDevice(filterOpen, {
+      ready: (open) => !open,
+      what: "Back to close the Filter popover",
+    });
+    expect(
+      await inObsidian(
+        ({ app }) => app.workspace.getActiveFile()?.path ?? null,
+        undefined,
+      ),
+      "Back closes the popover only, and the note stays",
+    ).toBe(NOTE);
+
+    await adb([
+      "shell",
+      "wm",
+      "size",
+      `${Math.round(320 * density)}x${Math.round(640 * density)}`,
+    ]);
+    await delay(1000);
+    await tapOn("[data-query-search] [data-search-field]");
+    await waitForDevice(aboveKeyboard, {
+      ready: ({ open, field, rows }) => open && field && rows > 0,
+      what: "the field and a row to show above the keyboard of a small phone",
+    });
+    await capture("small-keyboard");
+
     await adb(["shell", "input", "keyevent", "KEYCODE_MOVE_END"]);
     await adb(["shell", "input", "text", "3"]);
     const searchKey = await waitForDevice(() => nativeElement("Search"), {

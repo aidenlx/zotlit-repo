@@ -71,6 +71,10 @@ export const papersIn = (years: readonly YearCount[], span: YearSpan) =>
       0,
     );
 
+/** True when a year with a paper starts with the typed text, the .. of a span with no first year left out. */
+export const startsYear = (typed: string, years: readonly YearCount[]) =>
+  years.some(({ year }) => String(year).startsWith(typed.replace("..", "")));
+
 export function typedYears(
   typed: string,
   years: readonly YearCount[],
