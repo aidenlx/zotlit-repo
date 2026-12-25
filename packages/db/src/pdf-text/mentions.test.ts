@@ -221,6 +221,143 @@ describe("a paper that cites by author and year", () => {
     expect(markers([[text], list(reference)], item)).toEqual(expected);
   });
 
+  const cjkWork = (year: number, ...names: string[]): CitableItem => ({
+    ...work(year),
+    creators: names.map((name) => {
+      const [lastName = "", firstName = ""] = name.split(" ");
+      return { lastName, firstName };
+    }),
+  });
+
+  it.for([
+    {
+      what: "a Chinese author with two names",
+      text: "张三 (2020) 提出。河流很老 (张三, 2020)。",
+      list: ["参考文献", `[1] 张三. ${TITLE}[J]. 地理学报, 2020, 75(1): 1-9.`],
+      item: cjkWork(2020, "张 三"),
+      expected: ["张三 (2020", "张三, 2020"],
+    },
+    {
+      what: "a Chinese author with one name, right after prose",
+      text: "根据张三 (2020) 的研究,这与张三(2020)一致。",
+      list: ["参考文献:", `张 三. ${TITLE}[J]. 地理学报, 2020, 75(1): 1-9.`],
+      item: cjkWork(2020, "张三"),
+      expected: ["张三 (2020", "张三(2020"],
+    },
+    {
+      what: "a Chinese author with 等",
+      text: "张三等 (2020) 提出。张三(2020)是另一篇。",
+      list: [
+        "参考文献",
+        `张三,李四,王五,等. ${TITLE}[J]. 地理学报, 2020: 1-9.`,
+      ],
+      item: cjkWork(2020, "张 三", "李 四", "王 五", "赵 六"),
+      expected: ["张三等 (2020"],
+    },
+    {
+      what: "two Chinese authors",
+      text: "张三和李四 (2020) 提出。河流很老 (张三,李四,2020)。",
+      list: ["参考文献", `张三,李四. ${TITLE}[J]. 地理学报, 2020: 1-9.`],
+      item: cjkWork(2020, "张 三", "李 四"),
+      expected: ["张三和李四 (2020", "张三,李四,2020"],
+    },
+    {
+      what: "Traditional Chinese with wide parentheses",
+      text: "張三（2020）指出河流很老。",
+      list: ["參考文獻", `張三（2020）。${TITLE}。地理學報，75，1-9。`],
+      item: cjkWork(2020, "張 三"),
+      expected: ["張三（2020"],
+    },
+    {
+      what: "a Japanese author by the family name",
+      text: "報告によると田中ら (2019) は述べた。田中・鈴木(2018)は別である。",
+      list: [
+        "引用文献",
+        `田中太郎,鈴木次郎,佐藤花子(2019) ${TITLE}. 地理学評論, 92, 1-9.`,
+      ],
+      item: cjkWork(2019, "田中 太郎", "鈴木 次郎", "佐藤 花子"),
+      expected: ["田中ら (2019"],
+    },
+    {
+      what: "a Korean author",
+      text: "김철수 (2021)는 보았다. 강은 오래되었다(김철수, 2021).",
+      list: ["참고문헌", `김철수 (2021). ${TITLE}. 지리학회지, 56, 1-9.`],
+      item: cjkWork(2021, "김 철수"),
+      expected: ["김철수 (2021", "김철수, 2021"],
+    },
+    {
+      what: "two Korean authors",
+      text: "김철수와 이영희(2021)는 보았다. 김철수ㆍ이영희(2021)도 있다.",
+      list: [
+        "참고문헌",
+        `김철수, 이영희 (2021). ${TITLE}. 지리학회지, 56, 1-9.`,
+      ],
+      item: cjkWork(2021, "김 철수", "이 영희"),
+      expected: ["김철수와 이영희(2021", "김철수ㆍ이영희(2021"],
+    },
+    {
+      what: "a Korean author with 외",
+      text: "김철수 외 (2021)는 보았다. 강은 오래되었다(김철수 외 2인, 2021).",
+      list: ["참고문헌", `김철수, 이영희, 박민 (2021). ${TITLE}. 지리학회지.`],
+      item: cjkWork(2021, "김 철수", "이 영희", "박 민"),
+      expected: ["김철수 외 (2021", "김철수 외 2인, 2021"],
+    },
+    {
+      what: "a Latin name that touches Chinese and Japanese",
+      text: "根据Marsh和Holt(2014)的研究。報告によるとMarshとHolt(2014)は述べた。",
+      list: [
+        "参考文献",
+        `Marsh A, Holt B. ${TITLE}[J]. Rivers, 2014, 12: 1-9.`,
+      ],
+      item: RIVERS,
+      expected: ["Marsh和Holt(2014", "MarshとHolt(2014"],
+    },
+  ])("finds $what", ({ text, list: printed, item, expected }) => {
+    expect(markers([[text, ...printed]], item)).toEqual(expected);
+  });
+
+  it.for([
+    {
+      what: "a kana letter with another mark",
+      text: "がとう(2020)は述べた。",
+      reference: `かとう花(2020) ${TITLE}.`,
+      item: cjkWork(2020, "かとう 花"),
+    },
+    {
+      what: "a longer name",
+      text: "王林芳(2020)提出。森林(2020)很老。",
+      reference: `林芳. ${TITLE}[J]. 地理学报, 2020: 1-9.`,
+      item: cjkWork(2020, "林 芳"),
+    },
+    {
+      what: "the last author of another reference",
+      text: "张三和李四(2020)提出。河流很老(张三,李四,2020)。",
+      reference: `李四. ${TITLE}[J]. 地理学报, 2020: 1-9.`,
+      item: cjkWork(2020, "李 四"),
+    },
+    {
+      what: "a name and a year in prose",
+      text: "李四,2020年生于北京。李四2020年去过湖边。",
+      reference: `李四. ${TITLE}[J]. 地理学报, 2020: 1-9.`,
+      item: cjkWork(2020, "李 四"),
+    },
+    {
+      what: "another reference that starts with the name and the year",
+      text: "河流很老。",
+      reference: `김철수 (2020). ${TITLE}. 지리학회지, 56, 1-9.`,
+      item: cjkWork(2020, "김 철수"),
+    },
+  ])("does not take $what for the author", ({ text, reference, item }) => {
+    const others = [
+      "王林芳. 沙与小河[J]. 地理学报, 2020: 10-19.",
+      "张三,李四. 会动的石头[J]. 地理学报, 2020: 20-29.",
+      "김철수 (2020). 호수의 기억. 지리학회지, 56, 10-19.",
+    ];
+    expect(markers([[text], ["参考文献", reference, ...others]], item)).toEqual(
+      [],
+    );
+  });
+
   it("gives nothing when two references have the same short form", () => {
     expect(
       markers(
