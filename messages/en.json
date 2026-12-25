@@ -3687,7 +3687,7 @@
   "pdf_reader_passage_broken_text": "The text on this page cannot be read correctly in this PDF, so the linked passage cannot be highlighted. Look for it on this page.",
   "pdf_reader_passage_not_found": "The linked passage was not found, so the page from the link is shown. Look for it on this page, or search the PDF for a few of its words. This PDF may have been updated or replaced.",
   "pdf_reader_passage_page_failed": "The text on this page could not be loaded, so the linked passage cannot be highlighted. Close the PDF and open it again.",
-  "pdf_reader_passage_past_end": "The link is to page {page}, but this PDF ends at page {last}, and the linked passage was not found in it. This PDF may have been updated or replaced.",
+  "pdf_reader_passage_past_end": "The link is to page {page}, but this PDF has fewer pages ({count}), and the linked passage was not found in it. This PDF may have been updated or replaced.",
   "pdf_reader_passage_cancelled": "Search canceled. The page from the link is shown.",
   "pdf_reader_passage_cancel": "Cancel search",
   "pdf_reader_passage_close": "Close message",

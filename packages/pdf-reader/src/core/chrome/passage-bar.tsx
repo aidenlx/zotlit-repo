@@ -51,7 +51,7 @@ function NoticeText(props: { readonly notice: PassageNotice }): JSX.Element {
         <>
           {host.t("pdf_reader_passage_past_end", {
             page: notice.linkedPageIndex + 1,
-            last: notice.pageCount,
+            count: notice.pageCount,
           })}
         </>
       );

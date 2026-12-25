@@ -66,7 +66,7 @@ it.skipIf(!testElectron)(
         ...nothing,
         inView: false,
         pageIndex: 8,
-        said: `The link is to page 40, but this PDF ends at page 9, and the linked passage was not found in it. ${replaced}`,
+        said: `The link is to page 40, but this PDF has fewer pages (9), and the linked passage was not found in it. ${replaced}`,
       },
     });
     expect(report.zoomed).toMatchObject(exact);
