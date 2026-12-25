@@ -339,7 +339,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
-    "gives the outline with the level and the page of each entry, and no blank page label",
+    "gives the outline with the level, the page and the clean title of each entry, and no blank page label",
     Effect.fnUntraced(
       function* () {
         const texts = yield* PdfTexts;
@@ -356,8 +356,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
               detectedLabels: ["", "-", "iii"],
               outline: [
                 entry("Lakes\r", null, 0),
-                entry("Depth", 0, 1),
-                { ...entry("Web", 0, 0), target: null },
+                entry("Water\u0092depth", 0, 1),
+                { ...entry("Fo\u0007od-\u0084web", 0, 0), target: null },
                 entry("Rivers", null, 3),
               ],
             }),
@@ -367,8 +367,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         const outline = yield* texts.outline(12);
         expect(outline).toEqual([
           { title: "Lakes", level: 1, pageIndex: 0 },
-          { title: "Depth", level: 2, pageIndex: 1 },
-          { title: "Web", level: 2, pageIndex: null },
+          { title: "Water depth", level: 2, pageIndex: 1 },
+          { title: "Food-web", level: 2, pageIndex: null },
           { title: "Rivers", level: 1, pageIndex: null },
         ]);
         const facts = yield* texts.facts(12);

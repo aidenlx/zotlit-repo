@@ -384,7 +384,7 @@ export const layerPdfReadCli = Layer.effectDiscard(
     const host = yield* PluginHost;
     host.registerCliCommand(PDF_READ_COMMAND, {
       description:
-        "Read the outline of a PDF, the text of its pages, or an annotation with the text of its page, as JSON; read zotlit:query-guide topic=read",
+        "Read the outline of a PDF, the text of its pages, or an annotation with the text of its page, or of both pages when it goes on at the next page, as JSON; read zotlit:query-guide topic=read",
       flags: pdfReadFlags,
       handler: yield* pdfReadHandler,
     });
