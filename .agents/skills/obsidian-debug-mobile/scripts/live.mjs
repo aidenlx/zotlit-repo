@@ -23,6 +23,12 @@ const UINPUT_STEP_MS = 16;
 const UINPUT_READY_MS = 1000;
 /** `uinput` removes its device at the end of its input, so the input stays open until the last event is through. */
 const UINPUT_END_MS = 500;
+/** The keys of the phone itself. */
+const KEYS = { Back: "KEYCODE_BACK", Enter: "KEYCODE_ENTER", Escape: "KEYCODE_ESCAPE", Delete: "KEYCODE_DEL" };
+/** Gboard shows its other keys after about this long. */
+const KEYS_CHANGE_MS = 300;
+const TO_SYMBOLS = "Symbol keyboard";
+const TO_LETTERS = /^letter keyboard$|^abc$/iu;
 
 /**
  * The held phone for a script of your own. A point is [x, y] in the pixels of the page, from the top left corner of the window of Obsidian as the user sees it.
@@ -40,11 +46,17 @@ const UINPUT_END_MS = 500;
  *   await phone.tap("Settings");                         by name, { css }, or a point; { hold: 1300 } is a long press
  *   await phone.drag([200, 600], [200, 200]);            from and to are a point or { css }; { hold: 800 } first rests, which selects text; { over } is its time in ms
  *   await phone.touch([[0, 100, 300], [400, 40, 300]], [[0, 200, 300], [400, 260, 300]]);   each finger is a list of [ms, x, y]; on Android, two fingers need the full screen
+ *   await phone.type("x-ray");                           on the keys of the soft keyboard, which must be open; { clear: true } first empties the field, { gap: 120 } waits so many ms after each key. Lowercase letters, digits and signs
+ *   await phone.press("Back");                           or "Enter", "Escape", "Delete"
+ *   await phone.keyboard();                              { open, height, top }: its height and its upper edge, in the pixels of the page
+ *   await phone.boxes("[data-search-paper]");            each match that the page draws: { text, box, seen }, a box is [left, top, right, bottom]; seen is the part inside the window, its scroll areas and above the keyboard, or null. A cover does not count: at() finds one
+ *   await phone.front();                                 the package of the app in front: "md.obsidian"
  *   await phone.shot("a.png");
  *   await phone.turn("landscape");                       or "portrait"
  *   await phone.size(590, 820);                          a window on an iPad, the screen on Android, not on an iPhone; size() fills the screen
  *
  * For one of several matches, give nth from 1, or -1 for the last: tap(target, { nth }), at(css, nth).
+ * On Android only: type, press, front.
  * Call only what the check needs, in any order, and clean up nothing: the end of the hold removes ZotLitTest and the secrets of the test,
  * and puts back the builds, the direction and the size.
  */
@@ -119,6 +131,82 @@ export async function connect(device) {
     const [a, b] = [await place(from), await place(to)];
     // A finger that lifts while it moves throws the content, so it rests at the end.
     await touch([[0, ...a], [hold, ...a], [hold + over, ...b], [hold + over + rest, ...b]]);
+  }
+
+  const onAndroid = (call) => {
+    if (!android) throw new Error(call + "() works on Android only: on iOS, tap a key by its name with tap()");
+  };
+
+  async function press(key) {
+    onAndroid("press");
+    if (!KEYS[key]) throw new Error("press() has no key " + key + ": use " + Object.keys(KEYS).join(", "));
+    await adb(device, ["shell", "input keyevent " + KEYS[key]]);
+  }
+
+  async function keyboard() {
+    const { height, inner } = await evaluate("({ height: parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard-height')) || 0, inner: innerHeight })");
+    // The page can keep its value when the keyboard goes, so Android tells if it is open.
+    const open = android ? /mInputShown=true/u.test(await adb(device, ["shell", "dumpsys input_method"])) : height > 0;
+    return { open, height, top: inner - height };
+  }
+
+  async function front() {
+    onAndroid("front");
+    return /topResumedActivity=.*? (?<app>[\w.]+)\//u.exec(await adb(device, ["shell", "dumpsys activity activities"]))?.groups.app ?? null;
+  }
+
+  const boxes = (css) => pageJson(device, "(" + boxesInPage + ")(" + QUERY_ALL_WINDOWS + ", " + JSON.stringify(css) + ")");
+
+  const keysOf = new Map();
+  /** The keys of a layer of the keyboard. uiautomator needs seconds to read them, so each layer is read one time for a size of the screen. */
+  async function readKeys(layer) {
+    const { angle, width, height } = await screen();
+    const id = [layer, angle, width, height].join();
+    if (!keysOf.has(id)) keysOf.set(id, (await elements()).elements.filter((each) => each.native));
+    return keysOf.get(id);
+  }
+
+  function keyFor(keys, character) {
+    const name = character === " " ? "Space" : character;
+    const key = keys.find((each) => each.name === name) ?? keys.find((each) => each.name.endsWith(" " + name));
+    if (key || character !== '"') return key;
+    // Gboard gives this key no name. It is between * and '.
+    const [star, apostrophe] = [keyFor(keys, "*"), keyFor(keys, "'")];
+    return star && apostrophe && { box: star.box.map((edge, index) => (edge + apostrophe.box[index]) / 2) };
+  }
+
+  async function type(text, { clear = false, gap = 0 } = {}) {
+    onAndroid("type");
+    if (!(await keyboard()).open) throw new Error("the soft keyboard is closed: tap a field first");
+    if (clear) await adb(device, ["shell", "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input keyevent KEYCODE_DEL"]);
+    let taps = [];
+    const flush = async () => {
+      if (taps.length > 0) await adb(device, ["shell", taps.join("; ")]);
+      taps = [];
+    };
+    const tapKey = (key, rest) => {
+      const { x, y } = middleOf(key);
+      taps.push("input tap " + x + " " + y);
+      if (rest > 0) taps.push("sleep " + rest / 1000);
+    };
+    for (const character of text) {
+      const letters = await readKeys("letters");
+      const key = keyFor(letters, character);
+      if (key) {
+        tapKey(key, gap);
+        continue;
+      }
+      const toSymbols = letters.find((each) => each.name === TO_SYMBOLS);
+      if (toSymbols) tapKey(toSymbols, KEYS_CHANGE_MS);
+      await flush();
+      const symbols = await readKeys("symbols");
+      const [symbol, toLetters] = [keyFor(symbols, character), symbols.find((each) => TO_LETTERS.test(each.name))];
+      if (symbol) tapKey(symbol, gap);
+      if (toLetters) tapKey(toLetters, KEYS_CHANGE_MS);
+      await flush();
+      if (!symbol) throw new Error("the keyboard has no key " + character + " in " + letters.concat(symbols).map((each) => each.name).join(" "));
+    }
+    await flush();
   }
 
   async function turnTo(angle) {
@@ -224,7 +312,7 @@ export async function connect(device) {
   }
 
   return {
-    device, vault, zotero, install, put, until, relaunch: startAgain, eval: evaluate, screen, at, tap, drag, touch, turn, size, shot, elements, putBackScreen,
+    device, vault, zotero, install, put, until, relaunch: startAgain, eval: evaluate, screen, at, tap, drag, touch, type, press, keyboard, boxes, front, turn, size, shot, elements, putBackScreen,
     names: async () => (await elements()).elements.map((each) => each.name),
   };
 }
@@ -293,4 +381,26 @@ function placeInPage(all, { css, nth }) {
     at: [x + view.screenX, y + view.screenY + (isIosSheet ? innerHeight - view.innerHeight : 0)],
     over: element.contains(top) ? null : (top?.outerHTML.slice(0, 120) ?? "nothing"),
   });
+}
+
+function boxesInPage(all, css) {
+  const inside = (box, limit) => [Math.max(box[0], limit[0]), Math.max(box[1], limit[1]), Math.min(box[2], limit[2]), Math.min(box[3], limit[3])];
+  const boxOf = (element) => {
+    const { left, top, right, bottom } = element.getBoundingClientRect();
+    return [left, top, right, bottom];
+  };
+  return JSON.stringify(
+    all(css)
+      .filter((each) => each.checkVisibility())
+      .map((element) => {
+        const page = element.ownerDocument;
+        const view = page.defaultView;
+        const keyboard = parseFloat(view.getComputedStyle(page.body).getPropertyValue("--keyboard-height")) || 0;
+        const box = boxOf(element);
+        let seen = inside(box, [0, 0, view.innerWidth, view.innerHeight - keyboard]);
+        for (let around = element.parentElement; around && around !== page.body; around = around.parentElement) if (view.getComputedStyle(around).overflow !== "visible") seen = inside(seen, boxOf(around));
+        const onScreen = (edges) => edges.map((edge, index) => Math.round(edge + (index % 2 === 0 ? view.screenX : view.screenY)));
+        return { text: element.innerText.replace(/\s+/g, " ").trim().slice(0, 80), box: onScreen(box), seen: seen[2] > seen[0] && seen[3] > seen[1] ? onScreen(seen) : null };
+      }),
+  );
 }
