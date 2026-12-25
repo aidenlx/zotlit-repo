@@ -114,7 +114,7 @@
   "notice_literature_note_profile_changed": "The profile of this literature note changed during the update. Update the note again.",
   "notice_literature_note_template_missing": "The profile document {document} is missing. Restore it in the template folder or clear the profile document reference.",
   "notice_literature_note_template_conversion_required": "To use this profile, first convert your old templates: run the command “Open welcome view”, then select “Convert templates”.",
-  "notice_literature_note_template_conversion_success": "Literature note templates converted. The old files were deleted the way your Obsidian settings handle deleted files.",
+  "notice_literature_note_template_conversion_success": "Literature note templates converted, and the old files deleted. Your Obsidian setting “Deleted files” decides whether you can get them back.",
   "notice_literature_note_template_conversion_kept": "Templates converted. ZotLit does not use these old Eta files, and you can delete them: {files}.",
   "notice_literature_note_template_conversion_mismatch": "Templates not converted, because the {difference} came out different. Remove anything that changes each time, such as the current date, from these files and try again, or move them out of the template folder to use the built-in templates: {files}.",
   "notice_template_conversion_difference_create": "text of a new note",
@@ -131,7 +131,7 @@
   "notice_literature_note_template_conversion_no_annotation": "Add an annotation to a Zotero item, then try again.",
   "notice_literature_note_template_conversion_exists": "The converted profile document already exists. Rename or remove it, then try again.",
   "notice_literature_note_template_conversion_none": "No legacy template files need conversion.",
-  "notice_literature_note_template_conversion_pending_cleanup": "The converted templates are active, but these old files could not be moved to trash: {files}. Retry cleanup from the welcome view.",
+  "notice_literature_note_template_conversion_pending_cleanup": "The converted templates are active, but these old files could not be deleted: {files}. Retry cleanup from the welcome view.",
   "notice_duplicate_literature_notes": "These notes belong to the same Zotero item: {paths}. ZotLit used {selected}. Keep the zotero-key property in only one of them.",
   "notice_create_note_failed": "Could not create the literature note.",
   "notice_failed_next": "Try again. If it keeps failing, select “Get help”.",
@@ -1613,7 +1613,7 @@
   "profile_share_copied": "Copied the profile to the clipboard.",
   "profile_share_failed": "Could not share the profile; check the destination and try again.",
   "settings_profile_copy_name": "{label} copy",
-  "settings_profile_delete_move_desc": "The profile file will be moved to trash after these notes switch to the other profile.",
+  "settings_profile_delete_move_desc": "After these notes switch to the other profile, the profile file will be deleted. Your Obsidian setting “Deleted files” decides whether you can get it back.",
   "settings_profile_id_invalid": "The profile ID must contain 12 letters or digits.",
   "settings_profile_new_name": "New profile",
   "settings_profile_create_differences": "What’s different from Default?",
@@ -1693,11 +1693,11 @@
   "settings_profile_document_invalid": "This document has an error: {error}",
   "settings_profile_document_restore": "Restore built-in template",
   "settings_profile_document_restore_title": "Restore the built-in template?",
-  "settings_profile_document_restore_desc": "{path} will be moved to trash. The default profile will use the built-in template again.",
+  "settings_profile_document_restore_desc": "{path} will be deleted. Your Obsidian setting “Deleted files” decides whether you can get it back. The default profile will use the built-in template again.",
   "settings_profile_document_restore_action": "Restore built-in template",
   "notice_profile_document_customize_failed": "Could not create the template document.",
   "settings_profile_delete_confirm_title": "Delete “{label}” profile?",
-  "settings_profile_delete_confirm_body": "The profile file will be moved to trash.",
+  "settings_profile_delete_confirm_body": "The profile file will be deleted. Your Obsidian setting “Deleted files” decides whether you can get it back.",
   "settings_profile_delete": "Delete profile",
   "modal_profile_problem_invalid_selector": "The requested profile “{selector}” is unavailable. Choose a profile for this note.",
   "modal_literature_search_placeholder": "Search by title, author, year, or citation key…",
@@ -2094,7 +2094,7 @@
   "settings_partial_open": "Open partial",
   "settings_partial_delete": "Delete partial",
   "settings_partial_delete_confirm_title": "Delete partial?",
-  "settings_partial_delete_confirm_body": "{path} will be moved to trash. Every template that calls this partial will report a problem.",
+  "settings_partial_delete_confirm_body": "{path} will be deleted. Your Obsidian setting “Deleted files” decides whether you can get it back. Every template that calls this partial will report a problem.",
   "settings_partial_reserved_name": "Reserved partial name",
   "settings_partial_reserved_desc": "ZotLit does not use {path}. The name {name} belongs to another ZotLit template. Rename the file.",
   "settings_template_unrecognized_name": "Unrecognized ZotLit file",
@@ -2144,7 +2144,7 @@
   "settings_citation_text_desc": "The text inserted when you pick items in the citation suggester.",
   "settings_citation_text_open": "Open citation text",
   "settings_citation_text_reset_confirm_title": "Reset citation text?",
-  "settings_citation_text_reset_confirm_body": "{path} will be moved to trash. New citations use the built-in citation text.",
+  "settings_citation_text_reset_confirm_body": "{path} will be deleted. Your Obsidian setting “Deleted files” decides whether you can get it back. New citations use the built-in citation text.",
   "notice_citation_text_reset": "Citation text reset.",
   "notice_citation_text_open_failed": "Could not open the citation text.",
   "notice_note_missing_partial": "The partial '{name}' isn't in your template folder, so nothing was written.",
@@ -2460,7 +2460,7 @@
   "welcome_migration_body": "Your custom Eta templates from v1 need a few changes before ZotLit can use them. The migration guide shows the steps.",
   "welcome_companion_title": "ZotLit Companion for Zotero 10",
   "welcome_template_conversion_title": "Convert your literature note templates",
-  "welcome_template_conversion_body": "The note, content, filename and annotation files become {path}. The cite and cite2 files become one citation text, and each partial gets its own file. ZotLit first compares the old and new output with one of your Zotero items, and moves the old files to the trash only when they match.",
+  "welcome_template_conversion_body": "The note, content, filename and annotation files become {path}. The cite and cite2 files become one citation text, and each partial gets its own file. ZotLit first compares the old and new output with one of your Zotero items, and deletes the old files only when they match. Your Obsidian setting “Deleted files” decides whether you can get them back.",
   "welcome_template_conversion_completed_title": "Literature note templates converted",
   "welcome_template_conversion_completed_body": [
     {
@@ -2471,8 +2471,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "Created {path} and moved one old template file to Obsidian’s configured trash.",
-        "category=*": "Created {path} and moved {count} old template files to Obsidian’s configured trash."
+        "category=one": "Created {path} and deleted one old template file. Your Obsidian setting “Deleted files” decides whether you can get it back.",
+        "category=*": "Created {path} and deleted {count} old template files. Your Obsidian setting “Deleted files” decides whether you can get them back."
       }
     }
   ],
@@ -2481,16 +2481,16 @@
       "declarations": ["input count", "local category = count: plural"],
       "selectors": ["category"],
       "match": {
-        "category=one": "Moved one old template file to Obsidian’s configured trash.",
-        "category=*": "Moved {count} old template files to Obsidian’s configured trash."
+        "category=one": "Deleted one old template file. Your Obsidian setting “Deleted files” decides whether you can get it back.",
+        "category=*": "Deleted {count} old template files. Your Obsidian setting “Deleted files” decides whether you can get them back."
       }
     }
   ],
   "welcome_template_conversion_action": "Convert templates",
-  "welcome_template_cleanup_body": "These old files could not be moved to trash and are still in your vault:",
+  "welcome_template_cleanup_body": "These old files could not be deleted and are still in your vault:",
   "welcome_template_cleanup_retry": "Retry cleanup",
   "welcome_action_open_migration_guide": "Open migration guide",
-  "welcome_template_conversion_lead": "ZotLit folds your legacy template files into template documents, checks that they render the same, then moves the old files to the trash.",
+  "welcome_template_conversion_lead": "ZotLit folds your legacy template files into template documents, checks that they render the same, then deletes the old files.",
   "welcome_how_it_works": "How it works",
   "welcome_setup_done": "Setup done",
   "welcome_setup_done_folder": "notes in {folder}",
