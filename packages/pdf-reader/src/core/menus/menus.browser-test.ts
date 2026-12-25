@@ -10,7 +10,6 @@ import { builtInItems } from "#/core/menus/menus.ts";
 import { testHost } from "#test/host.ts";
 import {
   fixtureSource,
-  forkText,
   installStyles,
   mountFixture,
   frame,
@@ -137,7 +136,6 @@ async function chromeMenus(
     },
   };
   const host = testHost("chrome.pdf");
-  host.legacyText = () => forkText(() => reader);
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/chrome.pdf"),
     host,

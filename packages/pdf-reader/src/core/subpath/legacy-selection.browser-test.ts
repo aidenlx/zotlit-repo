@@ -1,15 +1,12 @@
 import type { PdfEngine, PdfReader } from "#/core/index.ts";
-import type { LegacyPdfJs } from "#/obsidian/legacy-text.ts";
+import type { PDFPageProxy } from "#/pdfjs.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
 import type { TestHost } from "#test/host.ts";
 import libSource from "@obsidian-pdfjs/pdf.min.mjs?raw";
 import workerSource from "@obsidian-pdfjs/pdf.worker.min.mjs?raw";
-import type { App, TFile } from "obsidian";
 
 import { regex } from "@zotlit/config/regex";
 
-import { legacyText } from "#/obsidian/legacy-text.ts";
-import { vaultSource, WHOLE_READ_LIMIT } from "#/obsidian/source.ts";
 import { inlineBytes } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { testHost } from "#test/host.ts";
@@ -41,6 +38,7 @@ const fonts = import.meta.glob<string>(
 
 const SPACES = regex("\\s", "g");
 const SELECTION = regex("#page=\\d+&selection=(?<range>[\\d,]+)\\|");
+const LARGE = 400 * 1024 * 1024;
 
 function fileOf(files: Readonly<Record<string, string>>, name: string) {
   const file = Object.entries(files).find(([path]) =>
@@ -62,14 +60,20 @@ class ObsidianFonts {
   }
 }
 
-const FACTORIES = {
-  CMapReaderFactory: ObsidianCMaps,
-  StandardFontDataFactory: ObsidianFonts,
-};
-
-interface ObsidianPdfJs extends LegacyPdfJs {
+interface ObsidianPdfJs {
   readonly version: string;
   readonly GlobalWorkerOptions: { workerSrc: string };
+  getDocument(parameters: Readonly<Record<string, unknown>>): {
+    readonly promise: Promise<{
+      getPage(pageNumber: number): Promise<{
+        getTextContent(options: {
+          readonly includeMarkedContent: boolean;
+          readonly disableNormalization: boolean;
+        }): Promise<{ readonly items: readonly { readonly str?: string }[] }>;
+      }>;
+    }>;
+    destroy(): Promise<void>;
+  };
 }
 
 let library: Promise<ObsidianPdfJs> | null = null;
@@ -85,55 +89,48 @@ function obsidianPdfJs(): Promise<ObsidianPdfJs> {
   return library;
 }
 
-interface Opens {
-  opened: number;
-  destroyed: number;
-  readonly passwords: (string | null)[];
-}
-
-function opens(): Opens {
-  return { opened: 0, destroyed: 0, passwords: [] };
-}
-
-function recorded(record: Opens): () => Promise<LegacyPdfJs> {
-  return async () => {
-    const pdfjs = await obsidianPdfJs();
-    return {
-      getDocument: (parameters) => {
-        record.opened++;
-        record.passwords.push(
-          typeof parameters.password === "string" ? parameters.password : null,
-        );
-        const task = pdfjs.getDocument({ ...parameters, ...FACTORIES });
-        return {
-          promise: task.promise,
-          destroy: () => {
-            record.destroyed++;
-            return task.destroy();
-          },
-        };
-      },
-    };
-  };
-}
-
-function legacyHost(record: Opens, name: string): TestHost {
-  const host = testHost(name);
-  host.legacyText = (request) => legacyText(recorded(record), request);
-  return host;
-}
-
 async function obsidianItems(
   name: FixturePdf,
   pageIndex: number,
 ): Promise<readonly string[]> {
-  using source = legacyText(recorded(opens()), {
-    password: undefined,
-    bytes: async () => fixturePdf(name),
+  const pdfjs = await obsidianPdfJs();
+  const task = pdfjs.getDocument({
+    data: fixturePdf(name),
+    isEvalSupported: false,
+    enableXfa: true,
+    CMapReaderFactory: ObsidianCMaps,
+    StandardFontDataFactory: ObsidianFonts,
   });
-  const items = await source.items(pageIndex);
-  if (!items) throw new Error(`Obsidian's PDF.js read no text of ${name}`);
-  return items;
+  try {
+    const page = await (await task.promise).getPage(pageIndex + 1);
+    const content = await page.getTextContent({
+      includeMarkedContent: true,
+      disableNormalization: true,
+    });
+    return content.items.flatMap((item) =>
+      item.str === undefined ? [] : [item.str],
+    );
+  } finally {
+    await task.destroy();
+  }
+}
+
+interface Counted extends PdfEngine {
+  readonly loads: number;
+}
+
+function counted(engine: PdfEngine): Counted {
+  let loads = 0;
+  return {
+    get loads() {
+      return loads;
+    },
+    load: (...args) => {
+      loads++;
+      return engine.load(...args);
+    },
+    [Symbol.dispose]: () => {},
+  };
 }
 
 function stripped(text: string): string {
@@ -194,6 +191,8 @@ export interface ReadReport {
   readonly selections: number;
   readonly matched: number;
   readonly identityWrong: number;
+  readonly opens: number;
+  readonly sourceReads: number;
   readonly misses: readonly {
     readonly range: Range;
     readonly expected: string;
@@ -211,11 +210,9 @@ async function readDirection(
   engine: PdfEngine,
   { name, pageIndex, count }: Sampled,
 ): Promise<ReadReport> {
-  const record = opens();
-  using mounted = mountFixture(engine, {
-    source: fixtureSource(name),
-    host: legacyHost(record, name),
-  });
+  const opened = counted(engine);
+  const source = fixtureSource(name);
+  using mounted = mountFixture(opened, { source, host: testHost(name) });
   const { reader } = mounted;
   await within("ready", reader.whenReady());
   await within("settled", reader.settled());
@@ -238,6 +235,8 @@ async function readDirection(
     selections: count,
     matched,
     identityWrong,
+    opens: opened.loads,
+    sourceReads: source.reads,
     misses: misses.slice(0, 3),
   };
 }
@@ -308,15 +307,16 @@ export interface WriteReport {
   readonly differentIndexes: number;
   readonly quotesWithLink: number;
   readonly relanded: number;
+  readonly opens: number;
 }
 
 async function writeDirection(
   engine: PdfEngine,
   { name, pageIndex, count }: Sampled,
 ): Promise<WriteReport> {
-  const record = opens();
-  const host = legacyHost(record, name);
-  using mounted = mountFixture(engine, { source: fixtureSource(name), host });
+  const opened = counted(engine);
+  const host = testHost(name);
+  using mounted = mountFixture(opened, { source: fixtureSource(name), host });
   const { reader } = mounted;
   await within("ready", reader.whenReady());
   await reader.navigate({ pageIndex });
@@ -351,6 +351,7 @@ async function writeDirection(
     differentIndexes,
     quotesWithLink,
     relanded,
+    opens: opened.loads,
   };
 }
 
@@ -362,13 +363,32 @@ interface PageOnly {
 }
 
 export interface FallbackReport {
-  readonly outOfRange: { readonly marks: string; readonly opened: number };
+  readonly outOfRange: { readonly marks: string; readonly opens: number };
   readonly otherText: PageOnly;
   readonly unreadable: PageOnly;
-  readonly noSource: PageOnly;
 }
 
-async function pageOnly(engine: PdfEngine, host: TestHost): Promise<PageOnly> {
+function redirectReadsWithoutChars(
+  proto: PDFPageProxy,
+  read: () => ReturnType<PDFPageProxy["getTextContent"]>,
+): Disposable {
+  const original = Object.getOwnPropertyDescriptor(proto, "getTextContent")!;
+  const own = original.value as PDFPageProxy["getTextContent"];
+  proto.getTextContent = function (this: PDFPageProxy, options) {
+    const readsChars = options?.includeChars === true;
+    return readsChars ? own.call(this, options) : read();
+  };
+  return {
+    [Symbol.dispose]: () =>
+      Object.defineProperty(proto, "getTextContent", original),
+  };
+}
+
+async function pageOnly(
+  engine: PdfEngine,
+  read: () => ReturnType<PDFPageProxy["getTextContent"]>,
+): Promise<PageOnly> {
+  const host = testHost("pdf-reader/mock-form.pdf");
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/mock-form.pdf"),
     host,
@@ -377,6 +397,11 @@ async function pageOnly(engine: PdfEngine, host: TestHost): Promise<PageOnly> {
   await within("ready", reader.whenReady());
   await within("settled", reader.settled());
   const fork = await forkItems(reader, 0);
+  const page = await reader.document.get()!.page(0);
+  using _text = redirectReadsWithoutChars(
+    Object.getPrototypeOf(page) as PDFPageProxy,
+    read,
+  );
   const [range] = samples(fork, 1, 3);
   await land(reader, `#page=1&selection=${range!.join(",")}`);
   const marks = marked(reader, 0);
@@ -392,84 +417,74 @@ async function pageOnly(engine: PdfEngine, host: TestHost): Promise<PageOnly> {
 
 async function fallbacks(engine: PdfEngine): Promise<FallbackReport> {
   const name: FixturePdf = "pdf-reader/mock-form.pdf";
-  const record = opens();
   let outOfRange: FallbackReport["outOfRange"];
   {
-    using mounted = mountFixture(engine, {
+    const opened = counted(engine);
+    using mounted = mountFixture(opened, {
       source: fixtureSource(name),
-      host: legacyHost(record, name),
+      host: testHost(name),
     });
     await within("ready", mounted.reader.whenReady());
     await land(mounted.reader, "#page=1&selection=9999,0,9999,4");
-    outOfRange = { marks: marked(mounted.reader, 0), opened: record.opened };
+    outOfRange = { marks: marked(mounted.reader, 0), opens: opened.loads };
   }
-  const other = testHost(name);
-  other.legacyText = () => ({
-    items: async () => ["Text that is not on this page."],
-    [Symbol.dispose]: () => {},
-  });
-  const unreadable = testHost(name);
-  unreadable.legacyText = ({ password }) =>
-    legacyText(recorded(opens()), {
-      password,
-      bytes: async () => new TextEncoder().encode("not a PDF"),
-    });
   return {
     outOfRange,
-    otherText: await pageOnly(engine, other),
-    unreadable: await pageOnly(engine, unreadable),
-    noSource: await pageOnly(engine, testHost(name)),
+    otherText: await pageOnly(engine, async () => ({
+      items: [
+        {
+          str: "Text that is not on this page.",
+          dir: "ltr",
+          transform: [1, 0, 0, 1, 0, 0],
+          width: 1,
+          height: 1,
+          fontName: "",
+          hasEOL: false,
+        },
+      ],
+      styles: {},
+      lang: null,
+    })),
+    unreadable: await pageOnly(engine, () =>
+      Promise.reject(new Error("The page has no readable text")),
+    ),
   };
 }
 
 export interface LifecycleReport {
-  readonly passwords: readonly (string | null)[];
-  readonly afterReload: { readonly opened: number; readonly destroyed: number };
-  readonly afterDispose: {
-    readonly opened: number;
-    readonly destroyed: number;
-  };
+  readonly relanded: readonly boolean[];
+  readonly opens: number;
+  readonly sourceReads: number;
   readonly reports: readonly string[];
 }
 
 async function lifecycle(engine: PdfEngine): Promise<LifecycleReport> {
-  const name: FixturePdf = "pdf-reader/password.pdf";
-  const record = opens();
+  const name: FixturePdf = "pdf-reader/mock-form.pdf";
+  const opened = counted(engine);
   const source = fixtureSource(name);
-  let afterReload: LifecycleReport["afterReload"];
-  const host = legacyHost(record, name);
-  {
-    using mounted = mountFixture(engine, { source, host });
-    const { reader } = mounted;
-    await within(
-      "the password prompt",
-      stateWhere(reader, ({ status }) => status === "password"),
-    );
-    await until(
-      "the prompt",
-      () => reader.root.querySelector("[data-zpr-part='password']") !== null,
-    );
-    reader.root.querySelector<HTMLInputElement>(
-      "[data-zpr-part='password-input']",
-    )!.value = "zotlit";
-    reader.root
-      .querySelector<HTMLButtonElement>("[data-zpr-part='password-open']")!
-      .click();
-    await within("ready", reader.whenReady());
-    await land(reader, "#page=1&selection=0,0,0,1");
-    source.change();
-    await within(
-      "the reloaded document",
-      stateWhere(reader, ({ status }) => status === "ready"),
-    );
-    await within("ready again", reader.whenReady());
-    await land(reader, "#page=1&selection=0,0,0,1");
-    afterReload = { opened: record.opened, destroyed: record.destroyed };
-  }
+  const host = testHost(name);
+  const legacy = await obsidianItems(name, 0);
+  const [range] = samples(legacy, 1, 5);
+  const link = `#page=1&selection=${range!.join(",")}`;
+  const expected = stripped(slice(legacy, range!));
+  const relanded: boolean[] = [];
+  using mounted = mountFixture(opened, { source, host });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  await land(reader, link);
+  relanded.push(stripped(marked(reader, 0)) === expected);
+  source.change();
+  await within(
+    "the reloaded document",
+    stateWhere(reader, ({ status }) => status === "ready"),
+  );
+  await within("ready again", reader.whenReady());
+  await land(reader, link);
+  relanded.push(stripped(marked(reader, 0)) === expected);
   return {
-    passwords: record.passwords,
-    afterReload,
-    afterDispose: { opened: record.opened, destroyed: record.destroyed },
+    relanded,
+    opens: opened.loads,
+    sourceReads: source.reads,
     reports: host.reports.map(({ phase }) => phase),
   };
 }
@@ -479,31 +494,18 @@ async function largeSelection(engine: PdfEngine) {
   const xref = raw.indexOf("xref\n");
   const head = new TextEncoder().encode(raw.slice(0, xref));
   const tail = new TextEncoder().encode(
-    raw
-      .slice(xref)
-      .replace(`startxref\n${xref}`, `startxref\n${WHOLE_READ_LIMIT}`),
+    raw.slice(xref).replace(`startxref\n${xref}`, `startxref\n${LARGE}`),
   );
-  const size = WHOLE_READ_LIMIT + tail.length;
-  const app = Object.assign({} satisfies Partial<App> as App, {
-    vault: {
-      adapter: { stat: async () => ({ type: "file", size, mtime: 1 }) },
-    },
-  });
-  const file = Object.assign({} satisfies Partial<TFile> as TFile, {
-    path: "book.pdf",
-    name: "book.pdf",
-  });
-  const source = vaultSource(app, file, async () => true);
-  const picked = await source.pick(new AbortController().signal, {
-    large: false,
-  });
-  if (picked.kind !== "ranged") throw new Error("expected a ranged source");
+  const size = LARGE + tail.length;
   const requests: number[] = [];
-  const record = opens();
-  using mounted = mountFixture(engine, {
-    host: legacyHost(record, file.name),
+  const opened = counted(engine);
+  using mounted = mountFixture(opened, {
+    host: testHost("book.pdf"),
     source: {
-      ...picked,
+      kind: "ranged",
+      key: "book.pdf",
+      name: "book.pdf",
+      size,
       read: async (offset: number, length: number) => {
         requests.push(length);
         if (length > 1024 * 1024)
@@ -520,7 +522,7 @@ async function largeSelection(engine: PdfEngine) {
   await within("first page", reader.settled());
   requests.length = 0;
   await land(reader, "#page=1&selection=0,0,0,1");
-  return { requests, opened: record.opened, status: reader.state.get().status };
+  return { requests, opens: opened.loads, status: reader.state.get().status };
 }
 
 export interface LegacySelectionReport {
