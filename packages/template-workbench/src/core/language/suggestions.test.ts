@@ -327,7 +327,7 @@ describe("suggestions: filters, tags, and partials", () => {
       partials: ["authors", "venue-line"],
       createPartial: {
         label: "New partial…",
-        detail: "Name a new partial, then insert the call.",
+        detail: "Create a partial and insert it here.",
         run: () => Effect.succeed(null),
         start: () => {},
       },
@@ -353,7 +353,7 @@ describe("suggestions: filters, tags, and partials", () => {
         partials: [],
         createPartial: {
           label: "New partial…",
-          detail: "Name a new partial, then insert the call.",
+          detail: "Create a partial and insert it here.",
           run: (query) => {
             asked.push(query);
             return Effect.succeed("venue-line");

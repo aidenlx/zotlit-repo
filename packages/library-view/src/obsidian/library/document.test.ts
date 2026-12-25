@@ -614,7 +614,7 @@ describe("libraryViewQuery — the Reading State facets", () => {
     expect(query.vault).toEqual([]);
   });
 
-  it("reads Has note as a pass over the rows in the vault, with no filter", () => {
+  it("reads Has literature note as a pass over the rows in the vault, with no filter", () => {
     const { query, filter } = derive({ facets: ["has-note"] });
     expect(filter).toBeUndefined();
     expect(query.vault).toEqual(["has-literature-note"]);

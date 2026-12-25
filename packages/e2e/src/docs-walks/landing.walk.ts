@@ -691,7 +691,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
     );
   });
 
-  it("note: select Write literature note on the paper's card; the note with its details and highlights", async () => {
+  it("note: select Create literature note on the paper's card; the note with its details and highlights", async () => {
     await libraryAlone(COLLECTION);
     await obRun(
       walk.vaultId,
@@ -747,11 +747,11 @@ describe.skipIf(!reachable)("Landing page clips", () => {
             el.querySelector<HTMLElement>(
               '[data-library-card] [data-library-card-action="note"]',
             ),
-            "Write literature note",
+            "Create literature note",
           );
           const label = button.innerText.trim();
           await pointer?.point(button);
-          page.press(button, "Write literature note");
+          page.press(button, "Create literature note");
           await page.until(
             "note",
             () => app.workspace.getActiveFile()?.path === note,

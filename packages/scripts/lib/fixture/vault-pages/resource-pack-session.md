@@ -45,7 +45,7 @@ ZotLit → Zotero** open for the **Search component** row.
 
 ## The notice
 
-The notice has the title **ZotLit Resource Pack needs your attention.**, the
+The notice has the title **Check ZotLit Resource Pack**, the
 sentence of the pack's state, and the button **Open in
 Community plugins**. It stays until you close it. It shows when a feature
 needs a binary that the pack does not give: a render of citations or

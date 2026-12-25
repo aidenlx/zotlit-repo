@@ -441,14 +441,14 @@ export const SCENES: SceneGroup[] = [
   },
   {
     id: "cited-by",
-    title: "Cited by pane and References list",
+    title: "Notes that cite this pane and References list",
     captures: {
       "cited-by":
-        "Cited by tab in the right sidebar for a literature note that five notes cite",
+        "Notes that cite this tab in the right sidebar for a literature note that five notes cite",
       references: "References tab for a note that cites a work",
     },
     steps: [
-      "Open literatures/rougierTenSimpleRules2014.md; run ZotLit: Show cited by (zotlit:show-cited-by); wait for rows. Capture 'cited-by'.",
+      "Open literatures/rougierTenSimpleRules2014.md; run ZotLit: Show notes that cite this (zotlit:show-cited-by); wait for rows. Capture 'cited-by'.",
       "Open citation-only-test.md; run ZotLit: Open references (zotlit:open-references-view); wait. Capture 'references'.",
     ],
     async run(c, cap) {
@@ -474,7 +474,7 @@ export const SCENES: SceneGroup[] = [
       match: "The Match tab with an item chosen",
       "fields-popover": "The Fields popover (explorer tree)",
       "fields-focus":
-        "The first Toggle node control of the Fields popover with keyboard focus",
+        "The first Expand or collapse control of the Fields popover with keyboard focus",
       preview: "Note tab with the preview pane shown",
       problems:
         "A Note template with an unclosed expression: the problems footer",
@@ -486,7 +486,7 @@ export const SCENES: SceneGroup[] = [
       `Click Choose item, type '${CHOSEN_ITEM}'. Capture 'item-chooser'. Click the search result '${CHOSEN_RESULT}'.`,
       "Click the Match tab. Capture 'match'.",
       "Click Fields. Capture 'fields-popover'.",
-      "Move keyboard focus with Tab to the first Toggle node button of the tree. Capture 'fields-focus'. Click Fields again to close.",
+      "Move keyboard focus with Tab to the first Expand or collapse button of the tree. Capture 'fields-focus'. Click Fields again to close.",
       "Click the Note tab, click Show preview. Capture 'preview'.",
       `Insert '${UNCLOSED_NOTE}' at the start of the editor (CodeMirror dispatch). Capture 'problems', then remove it.`,
       `Click the Annotation tab, insert '${UNCLOSED_ANNOTATION}' at the start of its editor. Capture 'annotation-problems', then remove it.`,
@@ -507,7 +507,10 @@ export const SCENES: SceneGroup[] = [
       await c.click({ label: "Fields", within: WB });
       await c.wait(1500);
       await cap("fields-popover");
-      await c.keyboardFocus({ label: "Toggle node", within: "[role=tree]" });
+      await c.keyboardFocus({
+        label: "Expand or collapse",
+        within: "[role=tree]",
+      });
       await c.wait(400);
       await cap("fields-focus");
       await c

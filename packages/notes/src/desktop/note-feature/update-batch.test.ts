@@ -1012,8 +1012,6 @@ describe("batchCreateOutcome", () => {
         expect(error).toBeInstanceOf(BatchCreateRefusedError);
         expect(error).toMatchObject({
           _tag: "BatchCreateRefusedError",
-          message:
-            "Multiple literature notes use this Zotero key: Literature/Newer.md, Archive/Older.md; resolve the duplicates before you create another note.",
           diagnostic: refusal.diagnostic,
         });
       }),

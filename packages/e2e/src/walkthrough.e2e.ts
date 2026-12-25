@@ -92,7 +92,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     ).toBe(false);
   });
 
-  it("shows Cited by counts only while following a literature note", async () => {
+  it("shows the counts of Notes that cite this only while following a literature note", async () => {
     const m = await import("@zotlit/plugin-messages/messages.ts");
     const result = await obRun(
       vaultId,

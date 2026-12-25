@@ -25,7 +25,7 @@ function newPartialCompletion(name: string | null) {
     partials: [],
     createPartial: {
       label: "New partial…",
-      detail: "Name a new partial, then insert the call.",
+      detail: "Create a partial and insert it here.",
       run: () => Effect.promise(() => promise),
       start: (flow, write) =>
         void Effect.runPromise(flow).then((text) => {
