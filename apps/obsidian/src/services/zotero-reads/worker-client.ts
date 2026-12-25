@@ -149,18 +149,19 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const notices = yield* Effect.context<
     DeviceStorage | Notifier | PluginHost
   >();
-  const source = pack
-    .readScript(workerScript)
-    .pipe(
-      Effect.catchTag("PackScriptRefused", ({ status }) =>
-        Effect.andThen(
-          packNotice(status).pipe(Effect.provide(notices)),
-          Effect.fail(
-            DbUnavailable.make({ message: packStatusSentence(status) }),
-          ),
+  const source = pack.readScript(workerScript).pipe(
+    Effect.catchTag("PackScriptRefused", ({ status }) =>
+      Effect.andThen(
+        packNotice(status).pipe(Effect.provide(notices)),
+        Effect.fail(
+          DbUnavailable.make({
+            message: packStatusSentence(status),
+            pack: status,
+          }),
         ),
       ),
-    );
+    ),
+  );
   const reads = yield* makeWorkerReads(
     Effect.flatMap(source, (script) =>
       connectWorker(script, Ref.get(config), {

@@ -15,7 +15,10 @@ import {
   BUNDLE_PACKAGE_DIR,
   PUBLISHED_PLUGINS,
 } from "@zotlit/scripts/shell/plugins";
-import { readZotLitPackEntries } from "@zotlit/scripts/shell/zotlit-pack-entries";
+import {
+  readZotLitPackEntries,
+  ZOTLIT_PACK_SCRIPTS_ENV,
+} from "@zotlit/scripts/shell/zotlit-pack-entries";
 import { treeBuild } from "@zotlit/search-tokenizer/libraries.ts";
 import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
 
@@ -42,7 +45,7 @@ const options = await yargs(hideBin(process.argv))
       "Engine and the outline model from package.json (packEntries), the Search Tokenizer entries",
       "from the Tokenizer Build in packages/search-tokenizer/libraries/, at the version of this pack.",
       "production also packs the worker scripts that the production build of ZotLit writes to",
-      "apps/obsidian/dist/pack-entries/, at the version of ZotLit; development leaves them in ZotLit's main.js.",
+      `apps/obsidian/dist/pack-entries/, at the version of ZotLit; development leaves them in ZotLit's main.js, or with ${ZOTLIT_PACK_SCRIPTS_ENV}=1 packs those of apps/obsidian/dist/pack-entries-dev/.`,
     ].join("\n"),
   )
   .strict()
@@ -62,11 +65,16 @@ const searchTokenizer = join(
   "search-tokenizer",
 );
 const tree = treeBuild({ directory: join(searchTokenizer, "libraries") });
-const zotlit = isDev
-  ? []
-  : await readZotLitPackEntries(
-      join(await getWorkspaceRoot(packageRoot), PUBLISHED_PLUGINS.desktop.app),
-    );
+const zotlit =
+  isDev && process.env[ZOTLIT_PACK_SCRIPTS_ENV] !== "1"
+    ? []
+    : await readZotLitPackEntries(
+        join(
+          await getWorkspaceRoot(packageRoot),
+          PUBLISHED_PLUGINS.desktop.app,
+        ),
+        options.mode,
+      );
 const pack = await buildResourcePack({
   zotlit: zotlit.map(({ name, bytes, sha256, version }) => ({
     name,

@@ -28,7 +28,10 @@ import {
   BUNDLE_PACKAGE_DIR,
   PUBLISHED_PLUGINS,
 } from "@zotlit/scripts/shell/plugins";
-import { ZOTLIT_PACK_ENTRIES_DIR } from "@zotlit/scripts/shell/zotlit-pack-entries";
+import {
+  ZOTLIT_PACK_SCRIPTS_ENV,
+  zotlitPackEntriesDir,
+} from "@zotlit/scripts/shell/zotlit-pack-entries";
 
 import packageJson from "./package.json" with { type: "json" };
 import { pluginBuildBase, pluginCode } from "./scripts/build-base.ts";
@@ -74,12 +77,16 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
   const isProd = mode === "production";
   const isDev = mode === "development";
   const outDir = isProd ? "dist" : "dist-dev";
-  const pack = isProd
-    ? {
-        dir: resolve(import.meta.dirname, ZOTLIT_PACK_ENTRIES_DIR),
-        version: packageJson.version,
-      }
-    : undefined;
+  const pack =
+    isProd || process.env[ZOTLIT_PACK_SCRIPTS_ENV] === "1"
+      ? {
+          dir: resolve(
+            import.meta.dirname,
+            zotlitPackEntriesDir(isProd ? "production" : "development"),
+          ),
+          version: packageJson.version,
+        }
+      : undefined;
   if (pack) await rm(pack.dir, { recursive: true, force: true });
   const bundleDir = isProd ? BUNDLE_PACKAGE_DIR : outDir;
   const i18nDevServerPort = isDev

@@ -24,7 +24,7 @@
     },
     "build:dev": {
       "cache": false,
-      "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"],
+      "env": ["ZOTLIT_PACK_SCRIPTS", "MIN_APP_VERSION", "ZT_VAULT_CASE"],
       "dependsOn": [
         "$TURBO_EXTENDS$",
         "@zotlit/search-tokenizer#libraries",

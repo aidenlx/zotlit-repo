@@ -1715,6 +1715,9 @@ importers:
       '@zotlit/query-views':
         specifier: workspace:*
         version: link:../query-views
+      '@zotlit/resource-pack':
+        specifier: workspace:*
+        version: link:../resource-pack
       '@zotlit/templates':
         specifier: workspace:*
         version: link:../templates

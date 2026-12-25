@@ -513,6 +513,7 @@ it.effect(
       expect(refused).toMatchObject({
         _tag: "DbUnavailable",
         message: packStatusSentence({ kind: "pack-absent" }),
+        pack: { kind: "pack-absent" },
       });
       expect(shown.notifier.notices).toHaveLength(1);
       const before = yield* Queue.size(worker.spawned);

@@ -4,8 +4,14 @@ import { join } from "node:path";
 import type { PackEntryPin, PackPins } from "@zotlit/resource-pack/pins.ts";
 import { parsePackPins } from "@zotlit/resource-pack/pins.ts";
 
-/** The folder of apps/obsidian where its production build writes the worker scripts that the Resource Pack holds: `<name>.js` and its pin `<name>.json`. */
-export const ZOTLIT_PACK_ENTRIES_DIR = "dist/pack-entries";
+/** The folder of apps/obsidian where a build writes the worker scripts that the Resource Pack holds, `<name>.js` and its pin `<name>.json`: in dist, which the development build does not empty. */
+export const zotlitPackEntriesDir = (
+  mode: "production" | "development",
+): string =>
+  mode === "production" ? "dist/pack-entries" : "dist/pack-entries-dev";
+
+/** With `1`, a development build of ZotLit and of the Resource Pack puts the worker scripts in the pack as a production build does: build ZotLit first. */
+export const ZOTLIT_PACK_SCRIPTS_ENV = "ZOTLIT_PACK_SCRIPTS";
 
 export interface ZotLitPackEntry extends PackEntryPin {
   readonly name: string;
@@ -15,8 +21,9 @@ export interface ZotLitPackEntry extends PackEntryPin {
 /** The worker scripts of the ZotLit build in `appDir`, as the ZotLit build accepts them. */
 export async function readZotLitPackEntries(
   appDir: string,
+  mode: "production" | "development" = "production",
 ): Promise<readonly ZotLitPackEntry[]> {
-  const dir = join(appDir, ZOTLIT_PACK_ENTRIES_DIR);
+  const dir = join(appDir, zotlitPackEntriesDir(mode));
   const names = (await readdir(dir))
     .filter((file) => file.endsWith(".json"))
     .map((file) => file.slice(0, -".json".length))
