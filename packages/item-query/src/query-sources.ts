@@ -123,6 +123,26 @@ export const openQuerySources = Effect.sync(() => {
       Effect.gen(function* () {
         const { scanPageSize } = yield* ItemQueryTuning;
         const values = [...typed];
+        // Prototype only: the papers index knows whether a paper has the name.
+        const port = yield* ItemQuerySearch;
+        if (
+          port &&
+          (globalThis as { __levers?: Record<string, boolean> }).__levers
+            ?.indexNames
+        ) {
+          const found = new Set<string>();
+          let answered = true;
+          for (const value of values)
+            for (const { libraryID } of libraries) {
+              const papers = yield* port.namedPapers({
+                libraryID,
+                names: [value],
+              });
+              if (papers === null) answered = false;
+              else if (papers.length > 0) found.add(value);
+            }
+          if (answered) return found;
+        }
         const used = yield* readNamedCreators(
           libraries,
           values.map((value) => ({

@@ -33,4 +33,6 @@ export const textLengths = (start = TEXT_START): WordLengths => ({
 });
 
 /** FTS5 stores the matches of each word start of this length. An index of longer starts too takes more disk and saves only a few milliseconds, because they have fewer matches. */
-export const UNIT_PREFIX_LENGTHS: readonly number[] = [TEXT_START];
+export const UNIT_PREFIX_LENGTHS: readonly number[] =
+  // Prototype only: build-library.ts sets other lengths.
+  (globalThis as { __prefixes?: readonly number[] }).__prefixes ?? [TEXT_START];

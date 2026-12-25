@@ -649,7 +649,20 @@ const takesNewestPapers = <I extends { scan: ScanRow }>(
   !run.needsExactCount &&
   // The walk goes in another order than the scan, so it can keep another item of a paper.
   run.paperOf === null &&
-  soleDescendingField(run, tuning) === "dateModified";
+  walksIn(soleDescendingField(run, tuning));
+
+/** Prototype only. */
+const walksIn = (field: string | undefined): boolean => {
+  const probe = globalThis as {
+    __levers?: Record<string, boolean>;
+    __walk?: string | undefined;
+  };
+  probe.__walk = field;
+  return (
+    field === "dateModified" ||
+    (probe.__levers?.sortWalk === true && field === "dateAdded")
+  );
+};
 
 function topPapersReader<I extends { scan: ScanRow }>(
   run: QueryRun<I>,

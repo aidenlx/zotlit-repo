@@ -24,6 +24,7 @@ export {
   insideUnits,
   isBroadWord,
   joinedForm,
+  levers,
   phraseForms,
   readUnitIndexMeta,
   unitBuildProgress,

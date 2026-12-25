@@ -19,6 +19,7 @@ import {
   itemSetRanks,
   itemWindowRanks,
   itemWindowRows,
+  levers,
   newestPapers as readNewestPapers,
   papersWithCreators,
   readUnitIndexMeta,
@@ -604,9 +605,10 @@ export const findUnits = <E>(
         continue;
       }
       // An inside hit comes after each hit by a whole word or a word start, so the pass waits until no index has a next window.
-      const { ranked, more } = last
-        ? yield* secondPass
-        : { ranked: [], more: true };
+      const { ranked, more } =
+        last && !levers().skipInside
+          ? yield* secondPass
+          : { ranked: [], more: true };
       inside.push(...ranked);
       indexes.push({ ...coverage, cut: coverage.cut || more });
     }
@@ -649,7 +651,11 @@ export const namedPapers = <E>(
   return Effect.gen(function* () {
     const tokens = yield* turn((db) => unitTokens(db, names));
     return yield* turn((db) =>
-      papersWithCreators(db, { names: tokens, libraryID, limit: UNIT_WINDOW }),
+      papersWithCreators(db, {
+        names: tokens,
+        libraryID,
+        limit: levers().manyNames ? 1_000_000 : UNIT_WINDOW,
+      }),
     );
   }).pipe(Effect.catch((error) => unreadAsNull(error)));
 };

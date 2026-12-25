@@ -153,6 +153,62 @@ static void name_fn(sqlite3_context *ctx, int argc, sqlite3_value **args) {
     zot_name(fields, lens, sqlite3_value_int(args[2]), ctx, result_name);
 }
 
+/* Prototype: bm25 of FTS5 with a bounded count of the rows of each phrase. FTS5 counts all rows of each phrase one time for each statement, and that count takes most of the time of a ranked read. Here the count stops after RANK_SAMPLE rows, and the row ID that it reached gives the estimate for the index. */
+#include <math.h>
+#include <string.h>
+#define RANK_SAMPLE 1000
+struct rank_count { sqlite3_int64 rows; sqlite3_int64 last; };
+struct rank_data { int phrases; double average; double *idf; double *freq; };
+static int count_row(const Fts5ExtensionApi *api, Fts5Context *fts, void *user) {
+    struct rank_count *count = user;
+    count->last = api->xRowid(fts);
+    return ++count->rows >= RANK_SAMPLE ? SQLITE_DONE : SQLITE_OK;
+}
+static void rank_fn(const Fts5ExtensionApi *api, Fts5Context *fts, sqlite3_context *ctx, int argc, sqlite3_value **args) {
+    struct rank_data *data = api->xGetAuxdata(fts, 0);
+    int rc = SQLITE_OK;
+    if (!data) {
+        int phrases = api->xPhraseCount(fts);
+        sqlite3_int64 rows = 0, tokens = 0, bytes = (sqlite3_int64)sizeof *data + phrases * 2 * (sqlite3_int64)sizeof(double);
+        data = sqlite3_malloc64(bytes);
+        if (!data) { sqlite3_result_error_nomem(ctx); return; }
+        memset(data, 0, bytes);
+        data->phrases = phrases;
+        data->idf = (double *)&data[1];
+        data->freq = &data->idf[phrases];
+        rc = api->xRowCount(fts, &rows);
+        if (!rc) rc = api->xColumnTotalSize(fts, -1, &tokens);
+        data->average = rows ? (double)tokens / (double)rows : 1;
+        /* The read goes from the newest row down, so the row ID of the first call is near the largest row ID of the matches. */
+        sqlite3_int64 top = api->xRowid(fts) > rows ? api->xRowid(fts) : rows;
+        for (int i = 0; !rc && i < phrases; ++i) {
+            struct rank_count count = {0, 0};
+            rc = api->xQueryPhrase(fts, i, &count, count_row);
+            double n = count.rows < RANK_SAMPLE ? (double)count.rows : (double)count.rows * (double)top / (double)count.last;
+            if (n > (double)rows) n = (double)rows;
+            double idf = log(((double)rows - n + 0.5) / (n + 0.5));
+            data->idf[i] = idf <= 0 ? 1e-6 : idf;
+        }
+        if (!rc) rc = api->xSetAuxdata(fts, data, sqlite3_free);
+        else sqlite3_free(data);
+        if (rc) { sqlite3_result_error_code(ctx, rc); return; }
+    }
+    memset(data->freq, 0, sizeof(double) * data->phrases);
+    int hits = 0, size = 0;
+    rc = api->xInstCount(fts, &hits);
+    for (int i = 0; !rc && i < hits; ++i) {
+        int phrase, column, offset;
+        rc = api->xInst(fts, i, &phrase, &column, &offset);
+        if (!rc) data->freq[phrase] += argc > column ? sqlite3_value_double(args[column]) : 1.0;
+    }
+    if (!rc) rc = api->xColumnSize(fts, -1, &size);
+    if (rc) { sqlite3_result_error_code(ctx, rc); return; }
+    double score = 0;
+    for (int i = 0; i < data->phrases; ++i)
+        score += data->idf[i] * (data->freq[i] * 2.2 / (data->freq[i] + 1.2 * (0.25 + 0.75 * size / data->average)));
+    sqlite3_result_double(ctx, -score);
+}
+
 #ifdef _WIN32
 __declspec(dllexport)
 #elif defined(__GNUC__)
@@ -172,6 +228,7 @@ int sqlite3_zotlit_init(sqlite3 *db, char **error, const sqlite3_api_routines *r
     }
     fts5_tokenizer methods = {create_tokenizer, delete_tokenizer, split};
     rc = api->xCreateTokenizer(api, "zotlit", NULL, &methods, NULL);
+    if (!rc) rc = api->xCreateFunction(api, "zot_rank", NULL, rank_fn, NULL);
     const int pure = SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS;
     if (!rc) rc = sqlite3_create_function(db, "zot_tokens", 1, pure, NULL, tokens_fn, NULL, NULL);
     if (!rc) rc = sqlite3_create_function(db, "zot_distance", 2, pure, NULL, distance_fn, NULL, NULL);

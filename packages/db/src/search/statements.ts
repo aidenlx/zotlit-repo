@@ -203,7 +203,11 @@ export function papersWithCreators(
 }
 
 export const newestPapers = (db: ZoteroDatabase, limit: number) =>
-  db.all(itemsByModified({ limit }));
+  (globalThis as { __walk?: string }).__walk === "dateAdded"
+    ? db.all<{ itemID: number; libraryID: number }>(
+        sql`select d.itemID, d.libraryID from itemIndexItems as d cross join items as i on i.itemID = d.itemID order by i.dateAdded desc, d.key limit ${limit}`,
+      )
+    : db.all(itemsByModified({ limit }));
 
 export function itemWindowRows(
   db: ZoteroDatabase,

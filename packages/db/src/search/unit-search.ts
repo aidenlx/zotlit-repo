@@ -183,6 +183,10 @@ export function unitQuery(
   };
 }
 
+/** Prototype only: which levers of the probe are on. */
+export const levers = (): Readonly<Record<string, boolean>> =>
+  (globalThis as { __levers?: Record<string, boolean> }).__levers ?? {};
+
 const quoted = (text: string): string => `"${text.replaceAll('"', '""')}"`;
 
 type PhraseForms = Pick<UnitPhrase, "text" | "prefix" | "joined">;
@@ -238,6 +242,32 @@ export interface InsideMatch {
 
 /** Null when no term can match inside a word. */
 export function insideMatch(query: UnitQuery): InsideMatch | null {
+  if (levers().oneInside) {
+    const alone = query.positive.map((group) =>
+      group.flatMap(({ text, inside, prefix, tokens }) =>
+        inside !== null
+          ? [`${quoted(text)} *`]
+          : !prefix && tokens.length === 1
+            ? [quoted(text)]
+            : [],
+      ),
+    );
+    if (
+      query.positive.some((group) =>
+        group.some(({ inside }) => inside !== null),
+      ) &&
+      alone.every((group, at) => group.length === query.positive[at]!.length)
+    )
+      return {
+        ends: alone.map(oneOf).join(" AND "),
+        words: null,
+        either: [],
+        strict: unitMatch(query),
+        excluded: ((form) => form && inColumns(query, form))(
+          excludedForms(query),
+        ),
+      };
+  }
   const groups = query.positive.map((group) => {
     const { ends = [], words = [] } = Object.groupBy(group, ({ inside }) =>
       inside === null ? "words" : "ends",
@@ -326,7 +356,11 @@ export function unitWindowRanks(
   },
 ): UnitWindowRanks {
   const rows = db.all(
-    unitRanksBetween({ match, below, above, limit: window + 1 }),
+    levers().noRank
+      ? sql`select rowid as unitID, 0 as rank from unitIndex where unitIndex match ${match} and rowid < ${below} and rowid > ${above} order by rowid desc limit ${window + 1}`
+      : levers().engineRank
+        ? sql`select rowid as unitID, zot_rank(unitIndex, 2, 3, 1, 2) as rank from unitIndex where unitIndex match ${match} and rowid < ${below} and rowid > ${above} order by rowid desc limit ${window + 1}`
+        : unitRanksBetween({ match, below, above, limit: window + 1 }),
   ) as UnitRank[];
   return { more: rows.length > window, ranks: rows.slice(0, window) };
 }
@@ -389,6 +423,19 @@ export function unitWindowRows(
   }: UnitScope & { readonly ranks: readonly UnitRank[] },
 ): UnitRow[] {
   const rankOf = new Map(ranks.map(({ unitID, rank }) => [unitID, rank]));
+  if (levers().storedRows && hit === null)
+    return db
+      .all<VisibleUnit>(
+        sql`select u.unitID, u.kind, u.key, u.itemID, u.attachmentID, u.parentItemID, u.libraryID, u.modified
+          from json_each(${JSON.stringify(ranks.map(({ unitID }) => unitID))}) as r
+          cross join unitIndexUnits as u on u.unitID = r.value
+          where u.libraryID in (select value from json_each(${JSON.stringify(libraryIDs)}))
+            and u.itemID not in (select itemID from deletedItems)
+            and u.parentItemID not in (select itemID from deletedItems)
+            and (u.attachmentID is null or u.attachmentID not in (select itemID from deletedItems))
+          order by r.key`,
+      )
+      .map(({ unitID, ...row }) => ({ ...row, score: -rankOf.get(unitID)! }));
   return db
     .all<VisibleUnit>(
       sql`with s as materialized (
