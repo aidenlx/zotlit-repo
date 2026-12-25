@@ -1,6 +1,5 @@
 import { regex } from "@zotlit/config/regex";
 
-import { PAGE_BREAK } from "./page-text.ts";
 import type { PaperLine, PaperText } from "./paper-text.ts";
 import { lineIndexAt } from "./paper-text.ts";
 import type { Range } from "./reference-number.ts";
@@ -13,7 +12,7 @@ const SENTENCE_END = regex.as<
     names: { stop: string | undefined; marker: string | undefined };
   }
 >(
-  `(?<stop>[.!?])["”’')\\]]*(?<marker>\\s?\\[${NUMBERS}\\]|(?<!\\d\\.)${NUMBERS})?(?:${PAGE_BREAK}|\\s+(?!\\(\\p{Ll})(?=[^\\s\\p{Ll},;)]))|[。！？]["”』」)\\]]*(?:\\[${NUMBERS}\\])?\\s*`,
+  `(?<stop>[.!?])["”’')\\]]*(?<marker>\\s?\\[${NUMBERS}\\]|(?<!\\d\\.)${NUMBERS})?\\s+(?!\\(\\p{Ll})(?=[^\\s\\p{Ll},;)])|[。！？]["”』」)\\]]*(?:\\[${NUMBERS}\\])?\\s*`,
   "gu",
 );
 /** A dot after one of these, or after an initial, ends no sentence. */
@@ -35,23 +34,23 @@ const widthOf = ({ facts: { box } }: PaperLine) => box[2] - box[0];
 const isShort = (line: PaperLine, next: PaperLine) =>
   widthOf(line) < SHORT_LINE * widthOf(next);
 
-/** In 30 papers and books, no sentence goes on over a page end where the type size changes this much: a note, a caption or a page head ends the page. */
-const OTHER_TEXT_POINTS = 1;
-const isOtherText = (line: PaperLine, next: PaperLine) =>
-  line.pageIndex !== next.pageIndex &&
-  Math.abs(line.facts.fontSize - next.facts.fontSize) >= OTHER_TEXT_POINTS;
+const OTHER_SIZE_POINTS = 1;
+const isAllInOtherSize = (sentence: readonly PaperLine[], next: PaperLine) =>
+  sentence.every(
+    ({ facts }) =>
+      Math.abs(facts.fontSize - next.facts.fontSize) >= OTHER_SIZE_POINTS,
+  );
 
 /** A heading and the lines of an address have no full stop. */
 const isBlockEnd = (line: PaperLine, next: PaperLine): boolean =>
-  isOtherText(line, next) ||
-  (!line.facts.hyphenDropped &&
-    !LOWER_CASE_START.test(next.facts.text) &&
-    (line.pageIndex === next.pageIndex
-      ? line.facts.endsParagraph &&
-        (CAPITAL_START.test(next.facts.text) || isShort(line, next))
-      : line.facts.endsParagraph ||
-        CAPITAL_START.test(next.facts.text) ||
-        isShort(line, next)));
+  !line.facts.hyphenDropped &&
+  !LOWER_CASE_START.test(next.facts.text) &&
+  (line.pageIndex === next.pageIndex
+    ? line.facts.endsParagraph &&
+      (CAPITAL_START.test(next.facts.text) || isShort(line, next))
+    : line.facts.endsParagraph ||
+      CAPITAL_START.test(next.facts.text) ||
+      isShort(line, next));
 
 interface Break {
   readonly end: number;
@@ -82,13 +81,26 @@ function breaksIn(paper: PaperText, { start, end }: Range): Break[] {
       nextStart: from + match.length,
     });
   }
+  const sentenceUpTo = (at: number) => {
+    const from = breaks
+      .map(({ nextStart }) => nextStart)
+      .filter((nextStart) => nextStart < lines[at]!.end);
+    return lines.slice(lineIndexAt(paper, Math.max(start, ...from)), at + 1);
+  };
   for (
     let at = lineIndexAt(paper, start);
     at + 1 < lines.length && lines[at]!.start < end;
     at++
-  )
-    if (isBlockEnd(lines[at]!, lines[at + 1]!))
-      breaks.push({ end: lines[at]!.end, nextStart: lines[at + 1]!.start });
+  ) {
+    const line = lines[at]!;
+    const next = lines[at + 1]!;
+    if (
+      isBlockEnd(line, next) ||
+      (line.pageIndex !== next.pageIndex &&
+        isAllInOtherSize(sentenceUpTo(at), next))
+    )
+      breaks.push({ end: line.end, nextStart: next.start });
+  }
   return breaks.sort((a, b) => a.end - b.end);
 }
 

@@ -427,23 +427,36 @@ describe("the text of a mention", () => {
     ).toEqual(["Rivers move the land [3]."]);
   });
 
+  it("stops at a page end after a caption in small type", () => {
+    expect(
+      sentences(
+        [OTHERS, "Lakes rest. Rivers move¶", "~Fig. 1 Sand [3]"],
+        ["the land. Ice melts."],
+      ),
+    ).toEqual(["Fig. 1 Sand [3]"]);
+  });
+
   it.for([
     {
-      what: "a note in small type",
-      page: ["~Fig. 1 Rivers move the land [3]"],
-      expected: "Fig. 1 Rivers move the land [3]",
+      what: "words of the margin",
+      pages: [
+        ["Lakes rest. Rivers move", "~semantic memory", "~model"],
+        ["the land [3]. Ice melts."],
+      ],
+      expected: "Rivers move semantic memory model the land [3].",
     },
     {
-      what: "a full stop",
-      page: ["Lakes rest. Rivers move the land [3]."],
-      expected: "Rivers move the land [3].",
+      what: "a note with a full stop",
+      pages: [
+        ["Lakes rest. Rivers [3] move because", "~2 See the list of lakes."],
+        ["of the rain. Ice melts."],
+      ],
+      expected: "Rivers [3] move because 2 See the list of lakes. of the rain.",
     },
   ])(
-    "stops at a page end after $what, when the next page goes on with other text",
-    ({ page, expected }) => {
-      expect(
-        sentences([OTHERS, ...page], ["melts in the sun. Hills rest."]),
-      ).toEqual([expected]);
+    "goes on over a page end with $what in the middle of the sentence",
+    ({ pages: [first = [], ...rest], expected }) => {
+      expect(sentences([OTHERS, ...first], ...rest)).toEqual([expected]);
     },
   );
 
