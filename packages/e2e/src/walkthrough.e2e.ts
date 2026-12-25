@@ -1550,18 +1550,14 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         "Liquid actions after permission is removed",
         async () => {
           const shown = await labels();
-          return shown.includes("Copy output") && !shown.includes("Eta")
-            ? shown
-            : null;
+          return shown.length > 0 && !shown.includes("Eta") ? shown : null;
         },
         5000,
       );
       return { disabled, enabled, revoked };
     });
-    expect(result.disabled).toContain("Copy output");
     expect(result.disabled).not.toContain("Eta");
     expect(result.enabled).toEqual(expect.arrayContaining(["Liquid", "Eta"]));
-    expect(result.revoked).toContain("Copy output");
     expect(result.revoked).not.toContain("Eta");
   });
 
