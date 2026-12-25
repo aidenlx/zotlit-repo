@@ -150,6 +150,8 @@ export interface HeldEntry {
   readonly startAnyway: () => void;
 }
 
+type HeldOutcome = Held | "started";
+
 export function showVersionMismatch(
   plugin: Plugin,
   check: Held,
@@ -158,35 +160,42 @@ export function showVersionMismatch(
   // No Language Pack loads before the start, so the notice reads the bundled target-locale subset.
   runtime.setTargetLocale(resolvePluginLocale(getLanguage()));
   const { app, manifest } = plugin;
+  let shown: BaseNotice | undefined;
+  plugin.register(() => shown?.hide());
   const show = (held: Held): void => {
     const versions = {
       plugin: manifest.name,
       running: held.running,
       required: required(held),
     };
-    const run: Record<HeldAction, NoticeAction> = {
+    const run: Record<
+      HeldAction,
+      { readonly label: string; readonly next: () => Promise<HeldOutcome> }
+    > = {
       repair: {
         label: m.notice_version_mismatch_repair(),
-        run: () => {
-          void repairManifest(plugin, versions).then(() => {
-            show({
-              kind: "repaired",
-              running: held.running,
-              required: versions.required,
-            });
-            if (updateSource(listed, versions.required) === "plugin-page")
-              openPluginPage(plugin);
-          });
+        next: async () => {
+          await repairManifest(plugin, versions);
+          if (updateSource(listed, versions.required) === "plugin-page")
+            openPluginPage(plugin);
+          return {
+            kind: "repaired",
+            running: held.running,
+            required: versions.required,
+          };
         },
       },
       "open-plugin-page": {
         label: m.notice_version_mismatch_open_plugin_page(),
-        run: () => openPluginPage(plugin),
+        next: () => {
+          openPluginPage(plugin);
+          return Promise.resolve(held);
+        },
       },
       "start-anyway": {
         label: m.notice_version_mismatch_start_anyway(),
-        run: () => {
-          void confirm(
+        next: async () => {
+          const confirmed = await confirm(
             {
               title: m.notice_version_mismatch_start_anyway_title(versions),
               content: m.notice_version_mismatch_start_anyway_warning(versions),
@@ -195,20 +204,34 @@ export function showVersionMismatch(
               destructive: true,
             },
             app,
-          ).then((confirmed) => {
-            if (!confirmed) return show(held);
-            app.saveLocalStorage(repairedFromKey(manifest.id), null);
-            startAnyway();
-          });
+          );
+          if (!confirmed) return held;
+          app.saveLocalStorage(repairedFromKey(manifest.id), null);
+          startAnyway();
+          return "started";
         },
       },
     };
     const { title, lines, actions } = heldNotice(manifest.name, held, listed);
-    const notice = new BaseNotice(
-      { title, lines, actions: actions.map((action) => run[action]) },
+    shown?.hide();
+    shown = new BaseNotice(
+      {
+        title,
+        lines,
+        actions: actions.map((action): NoticeAction => {
+          const { label, next } = run[action];
+          return {
+            label,
+            run: () => {
+              void next().then((outcome) => {
+                if (outcome !== "started") show(outcome);
+              });
+            },
+          };
+        }),
+      },
       0,
     );
-    plugin.register(() => notice.hide());
   };
   show(check);
 }

@@ -389,3 +389,27 @@ it("keeps the held build stopped when Start anyway is cancelled", async () => {
   expect(vault.files.get(`${DIR}/data.json`)).toBe(DATA);
   expect(vault.touched).not.toContain(`${DIR}/data.json`);
 });
+
+it("shows the held notice again after Open plugin page, once", async () => {
+  const vault = device("2.2.7");
+  const older = { version: "2.2.6", development: false };
+  await startOn(vault, older);
+  await selectRepair(vault);
+  const held = await startOn(vault, older);
+  const from = Notice.instances.length - 1;
+  const clicked = Notice.instances[from]!;
+  const open = clicked.buttons.find(({ text }) => text === "Open plugin page")!;
+  open.callback(stubService<MouseEvent>("MouseEvent", {}));
+  open.callback(stubService<MouseEvent>("MouseEvent", {}));
+
+  expect(window.open).toHaveBeenCalledWith(
+    "obsidian://show-plugin?vault=Thesis&id=zotlit",
+  );
+  await vi.waitFor(() => {
+    const shown = Notice.instances.slice(from).filter(({ hidden }) => !hidden);
+    expect(shown.map(({ buttons }) => buttons.map(({ text }) => text))).toEqual(
+      [["Open plugin page", "Start anyway"]],
+    );
+  });
+  expect(held.started()).toBe(false);
+});
