@@ -72,7 +72,6 @@ import { nodeReplicaDriver } from "#desktop/replica-driver-node.ts";
 import { snapshotRevision } from "#desktop/snapshot-revision.ts";
 
 const ACCOUNT = { userID: 42, username: "reader" } as const;
-const HOLD_BACK = "50 millis";
 
 const seeded = () => seededApi(SEED, ACCOUNT);
 
@@ -129,9 +128,7 @@ const source = (
       );
     });
     yield* Effect.addFinalizer(() => Effect.sync(() => sleepSpy.mockRestore()));
-    const context = yield* Layer.build(
-      memoryWebApiSource(api, { holdBack: HOLD_BACK, ...options }),
-    );
+    const context = yield* Layer.build(memoryWebApiSource(api, options));
     const connection = Context.get(context, Connection);
     const sync = Context.get(context, WebLibrarySync);
     const events: ChangeEvent[] = [];
@@ -159,6 +156,11 @@ const read = <A>(
   connection: Connection["Service"],
   f: (client: ZoteroDatabase) => A,
 ) => Effect.scoped(Effect.map(connection.borrow, (client) => f(client)));
+
+const waitsForReaders = (sync: WebLibrarySync["Service"]) =>
+  Effect.repeat(Effect.andThen(Effect.yieldNow, sync.status), {
+    until: (status) => status.waitingForReaders,
+  });
 
 const staging = (
   connection: Connection["Service"],
@@ -521,7 +523,7 @@ describe("the Web API source", () => {
         const { connection, events, sync, until } = yield* source(api);
         yield* connection.refresh;
         const pin = yield* Scope.make();
-        const pinned = yield* Scope.provide(connection.borrow, pin);
+        const pinned = yield* Scope.provide(connection.borrowWindowPaced!, pin);
         api.api.library({ type: "user", id: 42 }).updateItem("MAIN2345", {
           title: "Changed on the web",
         });
@@ -530,7 +532,7 @@ describe("the Web API source", () => {
         yield* until(
           Effect.map(sync.status, (status) => status.waitingForReaders),
         );
-        expect((yield* sync.status).progress).toBeNull();
+        expect((yield* sync.status).progress).toEqual({ phase: "waiting" });
         expect(titleOf(pinned)).toBe("Main Study");
         const reading = yield* Effect.forkChild(
           read(connection, (client) => ({
@@ -539,7 +541,6 @@ describe("the Web API source", () => {
           })),
           { startImmediately: true },
         );
-        yield* TestClock.adjust(HOLD_BACK);
         const during = yield* Fiber.join(reading);
         expect(during).toEqual({ same: true, title: "Main Study" });
         expect(titleOf(pinned)).toBe("Main Study");
@@ -721,7 +722,6 @@ describe("the Web API source", () => {
         const context = yield* Layer.build(
           Layer.merge(
             mobileWebApiSource(api, {
-              holdBack: HOLD_BACK,
               slicing: { sliceMillis: 0 },
               betweenSlices: Effect.suspend(() => probe),
             }),
@@ -850,7 +850,7 @@ describe("the Web API source", () => {
         const { connection, sync, until } = yield* source(api);
         yield* connection.refresh;
         const pin = yield* Scope.make();
-        yield* Scope.provide(connection.borrow, pin);
+        yield* Scope.provide(connection.borrowWindowPaced!, pin);
         const removing = yield* Effect.forkChild(sync.removeReplica, {
           startImmediately: true,
         });
@@ -861,7 +861,6 @@ describe("the Web API source", () => {
           read(connection, (client) => titleOf(client)),
           { startImmediately: true },
         );
-        yield* TestClock.adjust(HOLD_BACK);
         const secondResult = yield* Fiber.join(second);
         expect(secondResult).toBe("Main Study");
         yield* Scope.close(pin, Exit.void);
@@ -1876,13 +1875,11 @@ describe("the Web API source", () => {
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const { connection, sync, until } = yield* source(api, {
-          holdBack: "500 millis",
-        });
+        const { connection, sync } = yield* source(api);
         yield* connection.refresh;
         const before = yield* read(connection, (client) => client);
         const pin = yield* Scope.make();
-        yield* Scope.provide(connection.borrow, pin);
+        yield* Scope.provide(connection.borrowWindowPaced!, pin);
         const removing = yield* Effect.forkChild(
           Effect.andThen(
             sync.removeReplica,
@@ -1891,9 +1888,8 @@ describe("the Web API source", () => {
             }),
           ),
         );
-        yield* until(
-          Effect.map(sync.status, (status) => status.waitingForReaders),
-        );
+        yield* waitsForReaders(sync);
+        yield* Scope.close(pin, Exit.void);
         const waiting = yield* Effect.forkChild(
           read(connection, (client) => ({
             same: client === before,
@@ -1901,7 +1897,6 @@ describe("the Web API source", () => {
           })),
           { startImmediately: true },
         );
-        yield* Scope.close(pin, Exit.void);
         yield* Fiber.join(removing);
         const waitingResult = yield* Fiber.join(waiting);
         expect(waitingResult).toEqual({
@@ -1920,7 +1915,7 @@ describe("the Web API source", () => {
         const { connection, sync, until } = yield* source(api);
         yield* connection.refresh;
         const pin = yield* Scope.make();
-        yield* Scope.provide(connection.borrow, pin);
+        yield* Scope.provide(connection.borrowWindowPaced!, pin);
         const removing = yield* Effect.forkChild(
           Effect.andThen(
             sync.removeReplica,
@@ -1929,9 +1924,7 @@ describe("the Web API source", () => {
             }),
           ),
         );
-        yield* until(
-          Effect.map(sync.status, (status) => status.waitingForReaders),
-        );
+        yield* waitsForReaders(sync);
         api.api
           .library({ type: "user", id: 42 })
           .updateItem("MAIN2345", { title: "Changed while removing" });
@@ -2439,7 +2432,6 @@ describe("the Web API source", () => {
         yield* until(
           Effect.map(sync.status, (status) => status.waitingForReaders),
         );
-        yield* TestClock.adjust(HOLD_BACK);
         yield* waited(() =>
           pushed.some(
             (progress) => progress !== null && progress.phase === "waiting",
@@ -2523,7 +2515,6 @@ describe("the Web API source", () => {
         yield* until(
           Effect.map(sync.status, (status) => status.waitingForReaders),
         );
-        yield* TestClock.adjust(HOLD_BACK);
         yield* waited(() =>
           pushed.some(
             (progress) => progress !== null && progress.phase === "waiting",
@@ -2599,10 +2590,7 @@ describe("the Web API source", () => {
       Effect.gen(function* () {
         const api = seeded();
         const context = yield* Layer.build(
-          Layer.merge(
-            mobileWebApiSource(api, { holdBack: HOLD_BACK }),
-            layerAbsentFileSystem,
-          ),
+          Layer.merge(mobileWebApiSource(api), layerAbsentFileSystem),
         );
         const connection = Context.get(context, Connection);
         const sync = Context.get(context, WebLibrarySync);
@@ -2831,36 +2819,33 @@ describe("the progress and the stop of a sync", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect(
-    "pushes the wait of the apply while a reader holds a borrow past the hold-back",
-    () =>
-      Effect.gen(function* () {
-        const api = seeded();
-        const { connection, sync, until: holds } = yield* source(api);
-        yield* connection.refresh;
-        const pin = yield* Scope.make();
-        yield* Scope.provide(connection.borrow, pin);
-        api.api
-          .library({ type: "user", id: 42 })
-          .updateItem("MAIN2345", { title: "Changed while a task reads" });
-        const { pushed, until } = yield* pushedProgress(sync);
-        const refreshing = yield* Effect.forkChild(connection.refresh);
-        yield* holds(
-          Effect.map(sync.status, (status) => status.waitingForReaders),
-        );
-        yield* TestClock.adjust(HOLD_BACK);
-        yield* until(() =>
-          pushed.some(
-            (progress) => progress !== null && progress.phase === "waiting",
-          ),
-        );
-        expect((yield* sync.status).progress).toEqual({ phase: "waiting" });
-        yield* Scope.close(pin, Exit.void);
-        yield* Fiber.join(refreshing);
-        expect(pushed.at(-1)).toBeNull();
-        const title = yield* read(connection, (client) => titleOf(client));
-        expect(title).toBe("Changed while a task reads");
-      }).pipe(Effect.scoped),
+  it.effect("pushes the wait of the apply while a reader holds a borrow", () =>
+    Effect.gen(function* () {
+      const api = seeded();
+      const { connection, sync, until: holds } = yield* source(api);
+      yield* connection.refresh;
+      const pin = yield* Scope.make();
+      yield* Scope.provide(connection.borrowWindowPaced!, pin);
+      api.api
+        .library({ type: "user", id: 42 })
+        .updateItem("MAIN2345", { title: "Changed while a task reads" });
+      const { pushed, until } = yield* pushedProgress(sync);
+      const refreshing = yield* Effect.forkChild(connection.refresh);
+      yield* holds(
+        Effect.map(sync.status, (status) => status.waitingForReaders),
+      );
+      yield* until(() =>
+        pushed.some(
+          (progress) => progress !== null && progress.phase === "waiting",
+        ),
+      );
+      expect((yield* sync.status).progress).toEqual({ phase: "waiting" });
+      yield* Scope.close(pin, Exit.void);
+      yield* Fiber.join(refreshing);
+      expect(pushed.at(-1)).toBeNull();
+      const title = yield* read(connection, (client) => titleOf(client));
+      expect(title).toBe("Changed while a task reads");
+    }).pipe(Effect.scoped),
   );
 
   it.effect(

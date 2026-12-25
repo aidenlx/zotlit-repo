@@ -4,7 +4,7 @@ import type {
   WebSyncProgress,
   WebSyncStatus,
 } from "#contract/web-worker-rpc.ts";
-import type { Duration, Redacted } from "effect";
+import type { Redacted } from "effect";
 import {
   Cause,
   Clock,
@@ -95,7 +95,6 @@ export interface WebApiSourceOptions {
   readonly objectsPerRequest?: number;
   readonly driver: Effect.Effect<ReplicaDriver, DbUnavailable>;
   readonly initial: WebApiReadsConfig;
-  readonly holdBack?: Duration.Input;
   readonly slicing?: Partial<ApplySlicing>;
   readonly betweenSlices?: Effect.Effect<void>;
   readonly observer?: ReplicaObserver;
@@ -223,7 +222,6 @@ export function layerWebApiSource(
         driver: options.driver,
         readable,
         onUnavailable: (problem) => step({ _tag: "open-failed", problem }),
-        holdBack: options.holdBack,
         sliceMillis: slicing.sliceMillis,
         betweenSlices: options.betweenSlices,
         observer: options.observer,
@@ -810,7 +808,8 @@ export function layerWebApiSource(
         Connection,
         Connection.of({
           borrow: store.borrow,
-          borrowYielding: store.borrowYielding,
+          borrowWindowPaced: store.borrowWindowPaced,
+          borrowRevocable: store.borrowRevocable,
           changes,
           refresh,
           configure,
