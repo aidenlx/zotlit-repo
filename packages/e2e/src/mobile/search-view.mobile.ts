@@ -191,6 +191,34 @@ async function tapOn(selector: string) {
   return { x, y };
 }
 
+const popupAboveKeyboard = () =>
+  inObsidian(({ all }) => {
+    const popup = all("[data-search-completion]")[0];
+    if (!popup) return false;
+    const page = popup.ownerDocument;
+    const keyboard = Number.parseFloat(
+      page.win
+        .getComputedStyle(page.documentElement)
+        .getPropertyValue("--keyboard-height"),
+    );
+    const { bottom } = popup.getBoundingClientRect();
+    return keyboard > 0 && bottom <= page.win.innerHeight - keyboard;
+  }, undefined);
+
+async function tapOnRested(selector: string) {
+  let last = "";
+  await waitForDevice(
+    async () => {
+      const at = JSON.stringify(await pointOn(selector, null));
+      const rests = at === last;
+      last = at;
+      return rests;
+    },
+    { ready: (rests) => rests, what: `${selector} to rest` },
+  );
+  await tapOn(selector);
+}
+
 const longPressOn = async (selector: string) => {
   const { x, y } = await uncovered(selector, 40);
   await adb([
@@ -236,6 +264,12 @@ const opens = () =>
     undefined,
   );
 
+const fieldText = () =>
+  inObsidian(
+    ({ all }) => all("[data-search-field]")[0]?.textContent.trim() ?? null,
+    undefined,
+  );
+
 const shownNote = () =>
   inObsidian(
     ({ app }) => app.workspace.getActiveFile()?.path ?? null,
@@ -269,6 +303,7 @@ describe("The Search View on Android", () => {
   });
 
   afterAll(async () => {
+    await adb(["shell", "wm", "size", "reset"]);
     await inObsidian(
       async ({ app }, { types, note, marker }) => {
         for (const type of types) app.workspace.detachLeavesOfType(type);
@@ -313,9 +348,40 @@ describe("The Search View on Android", () => {
       },
     );
 
+    const { width, height } = await inObsidian(
+      () => ({
+        width: innerWidth * devicePixelRatio,
+        height: innerHeight * devicePixelRatio,
+      }),
+      undefined,
+    );
+    await adb([
+      "shell",
+      "wm",
+      "size",
+      `${Math.round(height)}x${Math.round(width)}`,
+    ]);
     await openSearchView();
     await tapOn("[data-search-field]");
-    await adb(["shell", "input", "text", WORD]);
+    await adb(["shell", "input", "text", "co"]);
+    await capture("turned");
+    await waitForDevice(popupAboveKeyboard, {
+      ready: (above) => above,
+      what: "the popup of a turned phone to end above the keyboard",
+    });
+    await tapOnRested('[data-search-completion] [role="option"]:nth-child(2)');
+    await waitForDevice(fieldText, {
+      ready: (text) => text === "color:",
+      what: "a tap on the second key of the popup, above the keyboard of a turned phone, to put it in the field",
+    });
+    await adb(["shell", "wm", "size", "reset"]);
+
+    await openSearchView();
+    await tapOn("[data-search-field]");
+    await adb([
+      "shell",
+      `input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input text ${WORD}`,
+    ]);
     const found = await waitForDevice(searchPapers, {
       ready: (papers) =>
         [NOTED.item, BARE.item].every((key) =>
