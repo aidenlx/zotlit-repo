@@ -7,10 +7,17 @@ import type {
   SearchMarkKind,
   SearchTerm,
 } from "@zotlit/shared/search-string";
-import { SEARCH_KEYS, searchMarks } from "@zotlit/shared/search-string";
+import {
+  hasOpenGroup,
+  SEARCH_KEYS,
+  searchKeyName,
+  searchMarks,
+} from "@zotlit/shared/search-string";
 
 import type { FaultLine, FaultView } from "./fault.ts";
 import { faultLine, faultSpan, faultText } from "./fault.ts";
+import type { SyntaxHint } from "./syntax-hint.ts";
+import { listHints, syntaxHintText, wordHints } from "./syntax-hint.ts";
 
 export interface SearchReading {
   readonly text: string;
@@ -48,6 +55,7 @@ export type StatusLine =
   /** The count of the unknown values that have no line of their own. */
   | { readonly kind: "unknown-more"; readonly count: number }
   | { readonly kind: "hint"; readonly hint: QuerySearch["hints"][number] }
+  | { readonly kind: "syntax"; readonly hint: SyntaxHint }
   | {
       readonly kind: "citations";
       readonly key: CitationKey;
@@ -71,7 +79,10 @@ export interface SearchField {
   readonly invalid: boolean;
 }
 
-interface ValuePart extends Pick<Condition, "key" | "value" | "excluded"> {
+export interface ValuePart extends Pick<
+  Condition,
+  "key" | "value" | "excluded"
+> {
   readonly from: number;
   readonly to: number;
 }
@@ -91,7 +102,7 @@ function valueParts(text: string, marks: readonly SearchMark[]): ValuePart[] {
       (mark) => mark.kind === "value" && mark.from === key.to,
     );
     if (key.kind !== "key" || value === undefined) return [];
-    const name = text.slice(key.from, key.to - 1).toLowerCase() as SearchKey;
+    const name = searchKeyName(text.slice(key.from, key.to - 1)) as SearchKey;
     const excluded = marks.some(
       (mark) => mark.kind === "excluded" && holds(mark, key),
     );
@@ -210,6 +221,8 @@ export function lineText(line: StatusLine): string {
       return line.hint.kind === "skipped"
         ? m.search_input_hint_skipped()
         : HINTS[line.hint.text]({ operator: line.hint.text });
+    case "syntax":
+      return syntaxHintText(line.hint);
     case "citations":
       return CITATIONS[line.key][line.excluded ? 1 : 0]({
         papers: eitherText(
@@ -225,18 +238,6 @@ export function lineText(line: StatusLine): string {
           .reduce((before, after) => m.search_input_and({ before, after })),
       });
   }
-}
-
-const OPENING = new Set(["(", "（"]);
-const CLOSING = new Set([")", "）"]);
-
-/** True while a parenthesis of the text has no closing one after it, as while a person types a group. */
-function openParenthesis(text: string): boolean {
-  let open = 0;
-  for (const char of text)
-    if (OPENING.has(char)) open++;
-    else if (CLOSING.has(char) && open > 0) open--;
-  return open > 0;
 }
 
 const placeOf = (places: readonly (number | undefined)[]) =>
@@ -293,7 +294,8 @@ function readingGroups(
 }
 
 function readingLines(field: FieldText, search: QuerySearch): StatusLine[] {
-  if (openParenthesis(field.text)) return [];
+  if (hasOpenGroup(field.text))
+    return [{ kind: "syntax", hint: { form: "open-group" } }];
   const groups = readingGroups(field, search);
   return groups.length === 0 ? [] : [{ kind: "reading", groups }];
 }
@@ -329,6 +331,10 @@ function answerLines(
 ): StatusLine[] {
   return [
     ...unknownLines(unknown),
+    ...[
+      ...listHints(field.text, unknown),
+      ...wordHints(field.text, field.marks),
+    ].map((hint): StatusLine => ({ kind: "syntax", hint })),
     ...search.hints.map((hint): StatusLine => ({ kind: "hint", hint })),
     ...citationLines(search),
     ...readingLines(field, search),
