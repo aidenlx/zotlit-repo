@@ -1545,6 +1545,8 @@
   "settings_search_index_checking": "Preparing the search index…",
   "settings_search_index_ready": "Ready.",
   "settings_search_index_waits_for_download": "Waits for the download of your library.",
+  "settings_search_index_replaced": "The search index file was damaged. ZotLit replaced it with a new one.",
+  "settings_search_pdf_texts_replaced": "The file with the text of your PDFs was damaged. ZotLit replaced it with a new one, and reads your PDFs again while “{setting}” is on.",
   "settings_search_read_pdfs_name": "Read PDFs for search",
   "settings_search_read_pdfs_desc": "Lets Zotero search find words in the pages of your PDFs. ZotLit reads the PDFs in the background and keeps their text on this computer. AI programs that you allow to connect can read this text.",
   "settings_search_read_pdfs_needs_reader": "To read PDFs, ZotLit needs the plugin ZotLit Reader. This switch has no effect until you install and turn on ZotLit Reader.",

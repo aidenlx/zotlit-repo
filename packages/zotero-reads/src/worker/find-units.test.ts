@@ -990,7 +990,9 @@ const statusIs = (
 ) =>
   Effect.gen(function* () {
     const reached = yield* search.changes!.pipe(
-      Stream.filter((event) => wanted(event.state)),
+      Stream.filter(
+        (event) => event._tag === "search-index" && wanted(event.state),
+      ),
       Stream.runHead,
       Effect.forkChild({ startImmediately: true }),
     );

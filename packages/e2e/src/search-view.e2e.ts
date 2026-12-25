@@ -1,4 +1,4 @@
-import { copyFile, rm } from "node:fs/promises";
+import { copyFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { App, TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
@@ -27,6 +27,7 @@ import {
 import * as walk from "./walk/walk.ts";
 import type { SavedTitle } from "./zotero-save-form.ts";
 import { writeTitleAsZoteroSaves } from "./zotero-save-form.ts";
+import { disableZotlitAndAwaitRelease } from "./zotlit-restart.ts";
 
 const OPENED = ANNOTATIONS.find(({ key }) => key === "HRK7BG32")!;
 const OPENED_WORD = "hard";
@@ -699,6 +700,55 @@ describe("Search View", () => {
         text === word && papers.includes(AWAY_PAPER.key),
       what: "the same search, with the paper of the PDF",
     });
+  }, 180_000);
+
+  it("finds the words of the annotations and of the PDFs again after both search files are damaged, and tells it in the row of the search index", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const pageHit = { sel: '[data-search-hit="page"]', within: PAPER_ROW };
+    const annotationHit = {
+      sel: '[data-search-hit="annotation"]',
+      within: PAPER_ROW,
+    };
+    await searchFor(OPENED_WORD);
+    await walk.sees(run.vaultId, annotationHit);
+    await searchFor(PDF_WORD.text);
+    await walk.sees(run.vaultId, pageHit);
+    const files = await obRun(run.vaultId, ({ app }) => {
+      const { join } = require("node:path") as typeof import("node:path");
+      const { remote } = require("electron") as {
+        remote: { app: { getPath(name: "userData"): string } };
+      };
+      const folder = join(remote.app.getPath("userData"), "zotlit");
+      return [
+        join(folder, app.appId, "zotero-search.sqlite"),
+        join(folder, "pdf-text.sqlite"),
+      ];
+    });
+
+    await disableZotlitAndAwaitRelease(run.vaultId);
+    for (const path of files)
+      await writeFile(path, Buffer.alloc((await stat(path)).size, 0xab));
+    await obRun(
+      run.vaultId,
+      ({ app }) => app.plugins.enablePlugin("zotlit"),
+      undefined,
+      { timeoutMs: 120_000 },
+    );
+
+    await searchFor(OPENED_WORD);
+    await walk.sees(run.vaultId, annotationHit, 60_000);
+    await searchFor(PDF_WORD.text);
+    await walk.sees(run.vaultId, pageHit, 60_000);
+    await openProfilesSettings(run.vaultId, "settings_page_zotero");
+    for (const textIncludes of [
+      run.m.settings_search_index_replaced(),
+      run.m.settings_search_pdf_texts_replaced({
+        setting: run.m.settings_search_read_pdfs_name(),
+      }),
+    ])
+      await walk.sees(run.vaultId, { any: true, textIncludes });
+    await obRun(run.vaultId, ({ app }) => app.setting.close());
   }, 180_000);
 
   it("finds no word in a PDF after the person deletes the text of the PDFs, until the setting is on again", async () => {
