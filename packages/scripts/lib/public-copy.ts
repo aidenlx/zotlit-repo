@@ -1,3 +1,5 @@
+import { parseDocument } from "yaml";
+
 const REFUSED_KEY_PREFIXES = {
   cli_: "write the text of a zotlit:* command as an English literal beside its handler (zotlit-messages/no-message-in-cli), and",
   docs_:
@@ -12,6 +14,19 @@ export function catalogKeyProblems(keys: readonly string[]): string[] {
         ([, reason]) =>
           `${key}: ${reason} remove this key from every locale in messages/.`,
       ),
+  );
+}
+
+export function duplicateKeyProblems(
+  files: readonly { path: string; text: string }[],
+): string[] {
+  return files.flatMap(({ path, text }) =>
+    parseDocument(text)
+      .errors.filter(({ code }) => code === "DUPLICATE_KEY")
+      .map(({ linePos, pos: [start] }) => {
+        const key = text.slice(start, text.indexOf(":", start));
+        return `${path}:${linePos![0].line}: ${key} stands twice in one object, and JSON reads only the last one. Remove one of the two.`;
+      }),
   );
 }
 

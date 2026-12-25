@@ -31,6 +31,9 @@ function placedPage(placed: readonly Placed[]): ReadPage {
   return { ...page, lines };
 }
 
+const bodyOf = (word: string): Placed[] =>
+  [0.7, 0.6, 0.5, 0.4].map((height, at) => [height, `${"ABCD"[at]} ${word}`]);
+
 const pageTexts = (pages: readonly (readonly string[])[]) => {
   const read = pages.map(printedPage);
   const lines = drain(pageLines(read));
@@ -247,6 +250,75 @@ describe("the furniture of a page", () => {
       what: "a head that is one point smaller on one page",
       pages: [8, 8, 7].map((fontSize) => [[0.95, "Rivers", { fontSize }]]),
       furniture: [[0], [0], [0]],
+    },
+    {
+      what: "each line of a foot that has more lines than an end of the page",
+      pages: ["a", "b", "c"].map((word) => [
+        ...bodyOf(word),
+        [0.07, "This edition of Rivers"],
+        [0.06, "is free to read."],
+        [0.05, "The Society of Rivers"],
+        [0.04, "paid for it."],
+        [0.03, "Not for sale."],
+      ]),
+      furniture: [
+        [4, 5, 6, 7, 8],
+        [4, 5, 6, 7, 8],
+        [4, 5, 6, 7, 8],
+      ],
+    },
+    {
+      what: "no head of a table below a head with many lines",
+      pages: ["a", "b", "c"].map((word) => [
+        [0.98, "Rivers"],
+        [0.97, "A. Author"],
+        [0.96, "The Society of Rivers"],
+        [0.95, "Second edition"],
+        [0.91, "River Depth"],
+        ...bodyOf(word),
+      ]),
+      furniture: [
+        [0, 1, 2, 3],
+        [0, 1, 2, 3],
+        [0, 1, 2, 3],
+      ],
+    },
+    {
+      what: "no line of a figure that is near the edge but below other text",
+      pages: ["a", "b", "c"].map((word) => [
+        [0.98, "Rivers"],
+        [0.97, `One river ${word}`],
+        [0.96, `Two rivers ${word}`],
+        [0.95, `Three rivers ${word}`],
+        [0.94, "Depth (m)"],
+        ...bodyOf(word),
+      ]),
+      furniture: [[0], [0], [0]],
+    },
+    {
+      what: "a head whose page number goes up by two, on pages with two paper pages",
+      pages: ["a", "b", "c"].map((word, at) => [
+        [0.95, `Rivers p${10 + 2 * at}`],
+        ...bodyOf(word),
+      ]),
+      furniture: [[0], [0], [0]],
+    },
+    {
+      what: "a head below the text that a figure hides",
+      pages: [
+        [[0.95, "Rivers 12"], ...bodyOf("a")],
+        [
+          [0.99, "Hidden one"],
+          [0.98, "Hidden two"],
+          [0.97, "Hidden three"],
+          [0.96, "Hidden four"],
+          [0.95, "Rivers 13"],
+          ...bodyOf("b"),
+        ],
+        [[0.95, "Rivers 14"], ...bodyOf("c")],
+        [[0.95, "Rivers 15"], ...bodyOf("d")],
+      ],
+      furniture: [[0], [4], [0], [0]],
     },
   ])("is $what", ({ pages, furniture }) => {
     const lines = drain(pageLines(pages.map(placedPage)));

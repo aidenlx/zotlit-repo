@@ -5,7 +5,14 @@ import { regex } from "@zotlit/config/regex";
 import { lineJoin, UNSPACED } from "@zotlit/shared/text-norm";
 
 import type { EdgeLine, SeenPage } from "./page-edges.ts";
-import { asSeen, edgeLines, isOnlyNumber } from "./page-edges.ts";
+import {
+  asSeen,
+  edgeLines,
+  endLines,
+  isOnlyNumber,
+  linesWithNumber,
+  marginLines,
+} from "./page-edges.ts";
 import { printedNumbers } from "./page-label.ts";
 
 import { UNIT_PHRASE_TOKENS } from "#search/unit-limits.ts";
@@ -95,21 +102,42 @@ const NEAR_DISTANCES = Array.from(
 /** On the labelled pages, 1 takes out 16 more lines of content, and 3 misses a head or a foot on 1 more page. */
 const ENOUGH_REPEATS = 2;
 
+interface PageNumbers {
+  readonly page: number;
+  readonly numbers: readonly (number | null)[];
+}
+
+/** In a file with two paper pages on each page, the number goes up by two for each page. */
+function pageNumberChange(
+  { page, numbers }: PageNumbers,
+  distance: number,
+): number {
+  const here = numbers[page] ?? null;
+  const there = numbers[page + distance] ?? null;
+  return here === null || there === null ? distance : there - here;
+}
+
 /** Left and right pages can have different heads, so one repeat on a page of the same side is enough. Without this, a head or a foot stays on 18 more labelled pages. */
 function isRunning(
   line: EdgeLine,
-  { page, isCounting }: { page: number; isCounting: boolean },
-  edgesOfPages: readonly (readonly EdgeLine[])[],
+  {
+    isCounting,
+    ...pageNumbers
+  }: PageNumbers & { readonly isCounting: boolean },
+  linesOfPages: readonly (readonly EdgeLine[])[],
 ): boolean {
   const repeats = NEAR_DISTANCES.filter((distance) =>
-    edgesOfPages[page + distance]?.some(
+    linesOfPages[pageNumbers.page + distance]?.some(
       (other) =>
         line.words === other.words &&
         isAtSameHeight(line, other) &&
         Math.abs(line.fontSize - other.fontSize) <= HEAD_FONT_SIZE_CHANGE &&
         line.numbers.every((number, at) => {
           const change = other.numbers[at]! - number;
-          return change === 0 || (isCounting && change === distance);
+          return (
+            change === 0 ||
+            (isCounting && change === pageNumberChange(pageNumbers, distance))
+          );
         }),
     ),
   );
@@ -138,23 +166,47 @@ function* furnitureOf(
 ): Generator<void, number[][]> {
   const seenPages = pages.map(asSeen);
   const edgesOfPages = yield* mapInSteps(seenPages, edgeLines);
-  const pageNumbers = printedNumbers(edgesOfPages);
+  const endsOfPages = edgesOfPages.map(endLines);
+  const numbers = printedNumbers(edgesOfPages);
   return yield* mapInSteps(seenPages, (seenPage, page) => {
     const edges = edgesOfPages[page]!;
-    const pageNumber = pageNumbers[page]!;
+    const ends = endsOfPages[page]!;
+    const pageNumber = numbers[page]!;
     const counting = countingLines(edges, pageNumber);
-    const heads = edges.filter(
+    const isRunningIn = (
+      line: EdgeLine,
+      linesOfPages: readonly (readonly EdgeLine[])[],
+    ) =>
+      isRunning(
+        line,
+        { page, numbers, isCounting: counting.includes(line) },
+        linesOfPages,
+      );
+    const heads = ends.filter(
       (line) =>
-        isPageNumber(line, pageNumber) ||
-        isRunning(
-          line,
-          { page, isCounting: counting.includes(line) },
-          edgesOfPages,
-        ),
+        isPageNumber(line, pageNumber) || isRunningIn(line, endsOfPages),
     );
+    const isOfBand = (line: EdgeLine) =>
+      ends.includes(line)
+        ? heads.includes(line)
+        : isRunningIn(line, edgesOfPages);
+    // A head or a foot can have more than EDGE_LINES lines.
+    const bands = marginLines(edges).flatMap((lines) => {
+      const bandEnd = lines.findIndex((line) => !isOfBand(line));
+      return bandEnd === -1 ? lines : lines.slice(0, bandEnd);
+    });
+    // Text that a figure hides can be above the head, so endLines does not have the head.
+    const displacedHeads =
+      pageNumber === null
+        ? []
+        : linesWithNumber(seenPage, pageNumber).filter((line) =>
+            isRunning(line, { page, numbers, isCounting: true }, endsOfPages),
+          );
     return [
-      ...heads.map(({ place }) => place),
-      ...sideStamps(seenPage),
+      ...new Set([
+        ...[...heads, ...bands, ...displacedHeads].map(({ place }) => place),
+        ...sideStamps(seenPage),
+      ]),
     ].toSorted((a, b) => a - b);
   });
 }
