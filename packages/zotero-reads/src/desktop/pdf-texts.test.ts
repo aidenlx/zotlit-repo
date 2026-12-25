@@ -215,6 +215,36 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
+    "finds and marks Traditional Chinese for a Simplified query, and the reverse",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "chinese"), {
+          parts: encodeRecord(
+            printedRecord([["臺灣河流的觀測數據。"], ["大陆河流的观测数据。"]]),
+          ),
+          pageCount: 2,
+          textPages: 2,
+        });
+
+        for (const words of ["观测数据", "觀測數據"]) {
+          const found = yield* pagesFor(words);
+          expect(new Set(found.map(({ pageIndex }) => pageIndex))).toEqual(
+            new Set([0, 1]),
+          );
+          expect(new Set(found.flatMap(({ marked }) => marked))).toEqual(
+            new Set(["觀測數據", "观测数据"]),
+          );
+        }
+        const taiwan = yield* pagesFor("台湾");
+        expect(taiwan).toMatchObject([{ pageIndex: 0, marked: ["臺灣"] }]);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
     "keeps which paper a PDF cites, and forgets it with the text",
     Effect.fnUntraced(function* () {
       const store = String(++stores);

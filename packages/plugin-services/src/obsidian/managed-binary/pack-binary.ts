@@ -1,3 +1,4 @@
+import type { PackName } from "#core/managed-binary/resource-pack.ts";
 import type { Context, Scope } from "effect";
 import { Cause, Duration, Effect, Layer, RcRef, Schema, Stream } from "effect";
 
@@ -12,6 +13,8 @@ import { PackBinaryRefusalSchema } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { ResourcePackPlatform } from "./pack-platform.ts";
 import type { PackStatusApi } from "./pack-status.ts";
 import { makePackStatus } from "./pack-status.ts";
+
+import { PACKS } from "#core/managed-binary/resource-pack.ts";
 
 export class ManagedBinaryError extends Schema.TaggedError<
   ManagedBinaryError,
@@ -43,6 +46,7 @@ function startError(cause: unknown): ManagedBinaryError {
 }
 
 export interface PackBinary<Engine extends AsyncDisposable | Disposable> {
+  readonly pack: PackName;
   readonly id: string;
   readonly label: string;
   readonly logCategory: readonly [string, ...string[]];
@@ -82,7 +86,7 @@ type Loaded =
 const makePackBinary = Effect.fn("PackBinary.make")(function* <
   Engine extends Disposable | AsyncDisposable,
 >(binary: PackBinary<Engine>) {
-  const platform = yield* ResourcePackPlatform;
+  const platform = (yield* ResourcePackPlatform)[binary.pack];
   let failedStart: { readonly sha256: string; readonly detail: string } | null =
     null;
   let closed = false;
@@ -104,8 +108,8 @@ const makePackBinary = Effect.fn("PackBinary.make")(function* <
     const location = yield* platform.locate;
     if (!location) {
       yield* log(
-        "The Resource Pack gave no binary",
-        { reason: "pack-absent" },
+        "The pack gave no binary",
+        { reason: "pack-absent", pack: binary.pack },
         "debug",
       );
       return { ok: false, status: { kind: "pack-absent" } } satisfies Loaded;
@@ -113,8 +117,13 @@ const makePackBinary = Effect.fn("PackBinary.make")(function* <
     const read = yield* platform.readEntry(location, binary.id);
     if (!read.ok) {
       yield* log(
-        "The Resource Pack gave no binary",
-        { reason: read.failure.kind, failure: read.failure, pack: location },
+        "The pack gave no binary",
+        {
+          reason: read.failure.kind,
+          failure: read.failure,
+          pack: binary.pack,
+          location,
+        },
         read.failure.kind === "pack-absent" ? "debug" : "warn",
       );
       return {
@@ -173,8 +182,9 @@ const makePackBinary = Effect.fn("PackBinary.make")(function* <
           ),
         ),
     );
-  const { publish, check, checkChanged, current, changes } =
+  const { pack, publish, check, checkChanged, current, changes } =
     yield* makePackStatus(
+      binary.pack,
       Effect.gen(function* () {
         const loaded = yield* load();
         if (!loaded.ok) return loaded.status;
@@ -189,7 +199,7 @@ const makePackBinary = Effect.fn("PackBinary.make")(function* <
       if (!loaded.ok) {
         yield* publish(loaded.status);
         return yield* ManagedBinaryError.make({
-          message: `The Resource Pack gave no ${binary.label}: ${loaded.status.kind}`,
+          message: `${PACKS[binary.pack].name} gave no ${binary.label}: ${loaded.status.kind}`,
           status: loaded.status,
         });
       }
@@ -216,6 +226,7 @@ const makePackBinary = Effect.fn("PackBinary.make")(function* <
     }),
   );
   return {
+    pack,
     check,
     current,
     changes,

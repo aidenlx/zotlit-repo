@@ -168,7 +168,7 @@ export function citationsPageItems(
             validate: citationLocaleError,
           },
         },
-        pandocEngineDefinition(ctx),
+        ...(Platform.isMobile ? [] : [pandocEngineDefinition(ctx)]),
       ],
     },
     ...ctx.slot(citationsPageSlots.citationText),

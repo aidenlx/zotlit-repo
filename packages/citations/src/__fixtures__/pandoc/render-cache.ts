@@ -24,7 +24,7 @@ import type { CitationEngine } from "#obsidian/pandoc/engine.ts";
 import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 import type { RenderReadError } from "#obsidian/pandoc/render-cache.ts";
 import { layerBibliographyRender } from "#desktop/pandoc/render-cache-layer.ts";
-import { PandocEngine } from "#obsidian/pandoc/service.ts";
+import { PANDOC_ENGINE, PandocEngine } from "#obsidian/pandoc/service.ts";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
 
 export function renderFailure(error: unknown): RenderReadError {
@@ -83,12 +83,13 @@ export async function bibliographyRenderFixture(
       )
     : layerQueryClients;
   const notifier = testNotifier();
+  const storage = new MemoryDeviceStorage();
   const layer = layerBibliographyRender.pipe(
     Layer.provide(
       Layer.mergeAll(
         queryLayer,
         notifier.layer,
-        layerDeviceStorageFrom(new MemoryDeviceStorage()),
+        layerDeviceStorageFrom(storage),
         NodeFileSystem.layer,
         Layer.succeed(
           ProfileStyles,
@@ -107,6 +108,7 @@ export async function bibliographyRenderFixture(
         Layer.succeed(
           PandocEngine,
           stubService<PandocEngine["Service"]>("PandocEngine", {
+            pack: PANDOC_ENGINE.pack,
             current: options.pandocEngine.binary.current,
             getEngine: options.pandocEngine.binary.getEngine,
             changes: options.pandocEngine.binary.changes,
@@ -143,6 +145,7 @@ export async function bibliographyRenderFixture(
     runtime,
     bridge: effectBridge(runtime),
     notices: notifier.notices,
+    storage,
     [Symbol.asyncDispose]: () => owned.disposeAsync(),
   });
 }

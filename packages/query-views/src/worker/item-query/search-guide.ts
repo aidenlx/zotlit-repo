@@ -109,8 +109,9 @@ WORDS
   in one unit. Thus a creator name and a word of an annotation in one search
   find no row: give the creator as a condition and keep the word.
     ${example({ search: "author:Ioannidis probability", fields: "title,matches" })}
-  Letter case and accents do not count: muller finds Müller. Words in double
-  quotes are a phrase: the words next to each other, in this order.
+  Letter case and accents do not count: muller finds Müller. Simplified and
+  Traditional Chinese are the same: 数据 finds 數據. Words in double quotes are
+  a phrase: the words next to each other, in this order.
     ${example({ search: '"scientific visualization"', fields: "title" })}
   -word removes each unit that holds the word, but not a unit with only a
   longer form: -figure keeps figures. A paper still matches through

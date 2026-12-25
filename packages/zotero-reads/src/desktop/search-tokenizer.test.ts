@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
+import { searchFold } from "@zotlit/shared/search-fold";
 import { isUnspaced } from "@zotlit/shared/text-norm";
 
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
@@ -46,5 +47,23 @@ it.skipIf(TOKENIZER === null)(
     }
     expect(read).toBeGreaterThan(140_000);
     expect(differ).toEqual([]);
+  },
+);
+
+it.skipIf(TOKENIZER === null)(
+  "folds each letter, mark and number as TypeScript does",
+  () => {
+    using sqlite = new DatabaseSync(":memory:", { allowExtension: true });
+    loadSearchTokenizer(sqlite, TOKENIZER!);
+    const fold = sqlite.prepare("select zot_fold(?) as folded");
+    const characters = Array.from({ length: CODE_POINTS }, (_, code) =>
+      String.fromCodePoint(code),
+    ).filter((character) => LETTER_MARK_OR_NUMBER.test(character));
+    expect(characters.length).toBeGreaterThan(140_000);
+    expect(
+      characters.filter(
+        (character) => fold.get(character)!.folded !== searchFold(character),
+      ),
+    ).toEqual([]);
   },
 );

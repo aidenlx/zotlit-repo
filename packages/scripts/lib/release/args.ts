@@ -28,6 +28,11 @@ const APP_OPTIONS = {
     requiresArg: true,
     describe: `${BUMP} of the Resource Pack`,
   },
+  pandoc: {
+    type: "string",
+    requiresArg: true,
+    describe: `${BUMP} of the Pandoc Pack`,
+  },
 } as const satisfies Record<Product, Options>;
 
 export const RELEASE_EXAMPLES = [
@@ -36,6 +41,7 @@ export const RELEASE_EXAMPLES = [
   ["--obsidian minor --zotero minor", "a stable release"],
   ["--reader prerelease", "the next Reader beta"],
   ["--resources prerelease", "the next Resource Pack beta"],
+  ["--pandoc prerelease", "the next Pandoc Pack beta"],
   [
     "--obsidian prerelease --resources prerelease",
     "a ZotLit beta with a new pack",
