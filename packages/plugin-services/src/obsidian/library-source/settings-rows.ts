@@ -392,7 +392,6 @@ function removalQuestion(left: UnsentLeft | null): ConfirmOptions {
     ...question,
     content: `${m.modal_online_remove_unsent({ count })} ${question.content}`,
     action: m.modal_online_remove_unsent_action(),
-    cancel: m.modal_online_remove_unsent_cancel(),
   };
 }
 
