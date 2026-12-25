@@ -44,7 +44,11 @@ import { readRowSearches } from "./row-searches.ts";
 import type { RowSearch, SearchColumn } from "./search-matches.ts";
 import type { SearchSet } from "./search-set.ts";
 import { hitsByKind, readSearchBelow } from "./search-set.ts";
-import type { QuerySearch, SearchIndexState } from "./search.ts";
+import type {
+  NewestPapersRequest,
+  QuerySearch,
+  SearchIndexState,
+} from "./search.ts";
 import { ItemQuerySearch } from "./search.ts";
 import type { Tuning } from "./tuning.ts";
 import { ItemQueryTuning } from "./tuning.ts";
@@ -328,7 +332,10 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         tuning,
       });
 
-      const takeNewestPapers = Effect.fnUntraced(function* (needed: number) {
+      const takeNewestPapers = Effect.fnUntraced(function* (
+        field: NewestPapersRequest["field"],
+        needed: number,
+      ) {
         const port = yield* ItemQuerySearch;
         const plans = yield* Effect.forEach(
           libraries,
@@ -337,7 +344,8 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         );
         const hasCandidateSet = plans.some((plan) => plan !== null);
         const readLimit = newestPapersBound(needed, hasCandidateSet, tuning);
-        const papers = port && (yield* port.newestPapers(readLimit));
+        const papers =
+          port && (yield* port.newestPapers({ field, limit: readLimit }));
         if (papers === null) return "incomplete";
         const readsAllPapers = papers.length < readLimit;
         for (const chunk of Arr.chunksOf(papers, hydrateChunkSize)) {
@@ -404,8 +412,8 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       let taken: "complete" | "limit-reached" | "incomplete" = "incomplete";
       if (limit !== null) {
         const needed = limit + libraries.length;
-        if (takesNewestPapers(run, tuning))
-          taken = yield* takeNewestPapers(needed);
+        const walk = newestWalkOf(run, tuning);
+        if (walk) taken = yield* takeNewestPapers(walk, needed);
         if (taken === "incomplete") taken = yield* takeTopPapers(needed);
       }
 
@@ -642,14 +650,18 @@ function soleDescendingField<I extends { scan: ScanRow }>(
     : undefined;
 }
 
-const takesNewestPapers = <I extends { scan: ScanRow }>(
+/** The date of a walk of the newest papers, or null when the query cannot take it. */
+function newestWalkOf<I extends { scan: ScanRow }>(
   run: QueryRun<I>,
   tuning: Tuning,
-): boolean =>
-  !run.needsExactCount &&
+): NewestPapersRequest["field"] | null {
   // The walk goes in another order than the scan, so it can keep another item of a paper.
-  run.paperOf === null &&
-  soleDescendingField(run, tuning) === "dateModified";
+  if (run.needsExactCount || run.paperOf !== null) return null;
+  const field = soleDescendingField(run, tuning);
+  if (field === "dateModified") return field;
+  // With no filter, `topPapersReader` reads this order from the library.
+  return field === "dateAdded" && run.filter !== undefined ? field : null;
+}
 
 function topPapersReader<I extends { scan: ScanRow }>(
   run: QueryRun<I>,
