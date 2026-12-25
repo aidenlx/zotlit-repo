@@ -3,8 +3,7 @@ import { join } from "node:path";
 
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import type { PackSource } from "@zotlit/resource-pack/writer.ts";
-
-import { pinOf } from "./pins.ts";
+import { pinOf } from "@zotlit/scripts/shell/pack-build";
 
 const FILES = {
   "pdf-outline-runtime": "pageline.wasm",

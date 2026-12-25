@@ -1,9 +1,7 @@
 import type { PackReport } from "#pack-gate";
-import { join } from "node:path";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
-import { treeBuild } from "@zotlit/search-tokenizer/libraries.ts";
-import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
+import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 
 import { LEGAL_FILES } from "./legal-files.ts";
 
@@ -98,24 +96,32 @@ at the address that \`package.json\` names: \`pnpm install\`, then
   };
 }
 
-export const CONTAINER_PLUGIN: PluginProfile = {
-  builtFiles: ["main.js"],
-  entryModule: false,
-  templates: {
-    buildScript: "scripts/build-container.mjs",
-    releaseWorkflow: ".github/workflows/plugin-release-container.yml",
-  },
-  workflowValues: {},
-  bundlePackage: {
-    exports: {
-      "./main.js": "./main.js",
-      "./package.json": "./package.json",
+export interface ContainerProfile extends PluginProfile {
+  /** The pins that the pack build packs and that `checkMain` reads back. */
+  packPins(appPackage: unknown, appDir: string): PackPins;
+}
+
+export function containerPlugin(
+  packPins: ContainerProfile["packPins"],
+): ContainerProfile {
+  return {
+    builtFiles: ["main.js"],
+    entryModule: false,
+    templates: {
+      buildScript: "scripts/build-container.mjs",
+      releaseWorkflow: ".github/workflows/plugin-release-container.yml",
     },
-    files: ["main.js", ...LEGAL_FILES],
-  },
-  bundleContents: ({
-    app,
-  }) => `- \`main.js\`: the file Obsidian installs. It holds a small plugin class, and
+    workflowValues: {},
+    bundlePackage: {
+      exports: {
+        "./main.js": "./main.js",
+        "./package.json": "./package.json",
+      },
+      files: ["main.js", ...LEGAL_FILES],
+    },
+    bundleContents: ({
+      app,
+    }) => `- \`main.js\`: the file Obsidian installs. It holds a small plugin class, and
   the data files as text inside comments, each with its licence. An index on
   its first line names each data file by its byte offset, so every copy of
   the file is byte for byte.
@@ -125,26 +131,15 @@ Obsidian does not load this package. The publish repository copies
 ${source}, under
 \`${app}\`.
 `,
-  aboutRepository: ({
-    name,
-    bundlePackage,
-  }) => `This repository publishes ${name}: its releases. Its tree takes the pack from
+    aboutRepository: ({
+      name,
+      bundlePackage,
+    }) => `This repository publishes ${name}: its releases. Its tree takes the pack from
 the bundle package \`${bundlePackage}\`
 at the address that \`package.json\` names: \`pnpm install\`, then
 \`pnpm run build\` copies \`main.js\` from the package, byte for byte.`,
-  checkMain: (mainJs, appPackage, appDir) =>
-    checkPack(
-      mainJs,
-      packPins(appPackage, {
-        tree: treeBuild({
-          directory: join(
-            appDir,
-            "node_modules",
-            "@zotlit",
-            "search-tokenizer",
-            "libraries",
-          ),
-        }),
-      }),
-    ),
-};
+    packPins,
+    checkMain: (mainJs, appPackage, appDir) =>
+      checkPack(mainJs, packPins(appPackage, appDir)),
+  };
+}
