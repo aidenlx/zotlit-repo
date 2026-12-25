@@ -67,15 +67,13 @@ export async function buildPlugin({ entry, styles, outDir, alias = {} }) {
   await copyFile(styles, join(outDir, "styles.css"));
 }
 
-const BUILTIN_REQUIRE =
-  /^let ([\w$]+) = require\("(node:[\w/]+)"\);\n(?:\1 = (__toESM[\w$]*)\(\1(, 1)?\);\n)?|^require\("node:[\w/]+"\);\n/gm;
+const BUILTIN_REQUIRE = /^let ([\w$]+) = require\("(node:[\w/]+)"\);\n/gm;
+const BUILTIN_INTEROP = /^([\w$]+) = (__toESM[\w$]*)\(\1(, 1)?\);\n/gm;
+const BARE_BUILTIN_REQUIRE = /^require\("node:[\w/]+"\);\n/gm;
 
 /**
- * Makes each Node built-in module load at its first use. Rolldown puts every
- * `require` of the chunk at its top, so Obsidian would load all of them, also
- * the ones a start never uses, before the plugin's first line runs. This
- * plugin turns each binding into an object whose getter requires the module
- * once, and reads the binding through it. A require with no binding goes.
+ * Rolldown writes the `require` of each external at the top of the chunk,
+ * and the `__toESM` interop of a binding that needs one on a later line.
  *
  * @returns {import("vite").Plugin}
  */
@@ -85,23 +83,30 @@ function lazyBuiltins() {
     renderChunk(code) {
       /** @type {[start: number, end: number, text: string][]} */
       const edits = [];
-      const names = new Set();
-      for (const match of code.matchAll(BUILTIN_REQUIRE)) {
-        const [line, name, id, interop, flag = ""] = match;
-        const load = interop
-          ? `${interop}(require("${id}")${flag})`
-          : `require("${id}")`;
-        if (name) names.add(name);
+      const requires = [...code.matchAll(BUILTIN_REQUIRE)];
+      /** @type {Map<string, string>} */
+      const ids = new Map(requires.map(([, name, id]) => [name, id]));
+      /** @type {Map<string, string>} */
+      const interops = new Map();
+      for (const match of code.matchAll(BUILTIN_INTEROP)) {
+        const [line, name, interop, flag = ""] = match;
+        if (!ids.has(name)) continue;
+        interops.set(name, `${interop}(require("${ids.get(name)}")${flag})`);
+        edits.push([match.index, match.index + line.length, ""]);
+      }
+      for (const match of requires) {
+        const [line, name, id] = match;
+        const load = interops.get(name) ?? `require("${id}")`;
         edits.push([
           match.index,
           match.index + line.length,
-          name
-            ? `let ${name}$m;\nconst ${name} = { get m() { return ${name}$m ??= ${load}; } };\n`
-            : "",
+          `let ${name}$m;\nconst ${name} = { get m() { return ${name}$m ??= ${load}; } };\n`,
         ]);
       }
-      if (names.size === 0) return null;
-      const bodyStart = Math.max(...edits.map(([, end]) => end));
+      if (ids.size === 0) return null;
+      for (const match of code.matchAll(BARE_BUILTIN_REQUIRE))
+        edits.push([match.index, match.index + match[0].length, ""]);
+      const lines = [...edits];
       /**
        * Reads each use of a binding through its getter.
        *
@@ -110,12 +115,14 @@ function lazyBuiltins() {
        * @param {string} key the property of `parent` that holds it.
        */
       const visit = (node, parent, key) => {
-        if (node.type === "Identifier" && names.has(node.name)) {
+        if (node.type === "Identifier" && ids.has(node.name)) {
           const isName =
             key === (parent.type === "MemberExpression" ? "property" : "key") &&
             !parent.computed;
-          if (!isName && node.start >= bodyStart)
-            edits.push([node.end, node.end, ".m"]);
+          const inLine = lines.some(
+            ([start, end]) => start <= node.start && node.start < end,
+          );
+          if (!isName && !inLine) edits.push([node.end, node.end, ".m"]);
           return;
         }
         for (const [childKey, child] of Object.entries(node)) {
