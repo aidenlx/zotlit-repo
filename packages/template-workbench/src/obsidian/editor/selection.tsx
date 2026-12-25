@@ -31,7 +31,7 @@ import {
   selectionSearchContent,
 } from "#obsidian/workbench-ui/look.ts";
 
-const selectionOption = selectionControl({ kind: "option" });
+const selectionOption = selectionControl()({ kind: "option" });
 
 export function selectionName(input: {
   item: WorkbenchItemChoice | null;
@@ -100,11 +100,11 @@ function SelectionGroup({
 }) {
   const headingId = useUniqueId();
   return (
-    <div role="group" aria-labelledby={headingId} className={selectionGroup}>
-      <p id={headingId} className={selectionGroupHeading}>
+    <div role="group" aria-labelledby={headingId} className={selectionGroup()}>
+      <p id={headingId} className={selectionGroupHeading()}>
         {label}
       </p>
-      <div className={selectionList}>{children}</div>
+      <div className={selectionList()}>{children}</div>
     </div>
   );
 }
@@ -117,8 +117,8 @@ function SelectionSearch({
   onSearch: () => void;
 }) {
   return (
-    <button className={selectionSearch} onClick={onSearch}>
-      <span className={selectionSearchContent}>
+    <button className={selectionSearch()} onClick={onSearch}>
+      <span className={selectionSearchContent()}>
         <Icon name="search" />
         <span className="zt:min-w-0 zt:truncate">{label}</span>
       </span>
@@ -135,7 +135,7 @@ function SelectionOption({
 }) {
   return (
     <button className={selectionOption} onClick={onSelect}>
-      <span className={selectionOptionContent}>{children}</span>
+      <span className={selectionOptionContent()}>{children}</span>
     </button>
   );
 }
@@ -151,7 +151,7 @@ export function ItemSelectionList({
   return (
     <div className="zt-workbench-options zt:flex zt:min-w-0 zt:flex-col zt:gap-4 zt:p-3">
       <div className="zt:flex zt:min-w-0 zt:flex-col zt:gap-2">
-        <p className={selectionHint}>
+        <p className={selectionHint()}>
           {m.workbench_choose_preview_data()}{" "}
           <a
             className="external-link"
@@ -170,10 +170,12 @@ export function ItemSelectionList({
       <SelectionGroup label={m.workbench_sample_examples()}>
         {SAMPLE_ITEM_CHOICES.map((item) => (
           <SelectionOption key={item.id} onSelect={() => onSelect(item)}>
-            <span className={selectionOptionLabel}>
+            <span className={selectionOptionLabel()}>
               {sampleTypeLabel(item.id)}
             </span>
-            {item.title && <span className={selectionHint}>{item.title}</span>}
+            {item.title && (
+              <span className={selectionHint()}>{item.title}</span>
+            )}
           </SelectionOption>
         ))}
       </SelectionGroup>
@@ -181,7 +183,7 @@ export function ItemSelectionList({
         <SelectionGroup label={m.workbench_recently_updated()}>
           {recent.map((item) => (
             <SelectionOption key={item.id} onSelect={() => onSelect(item)}>
-              <span className={selectionOptionLabel}>{item.title}</span>
+              <span className={selectionOptionLabel()}>{item.title}</span>
             </SelectionOption>
           ))}
         </SelectionGroup>
@@ -202,7 +204,7 @@ export function AnnotationSelectionList({
   return (
     <div className="zt-workbench-options zt:flex zt:min-w-0 zt:flex-col zt:gap-4 zt:p-3">
       <div className="zt:flex zt:min-w-0 zt:flex-col zt:gap-2">
-        <p className={selectionHint}>
+        <p className={selectionHint()}>
           {m.workbench_fields_choose_annotation()}
         </p>
         <SelectionSearch
@@ -225,7 +227,7 @@ export function AnnotationSelectionList({
                 key={example.id}
                 onSelect={() => onSelect(example.id)}
               >
-                <span className={selectionOptionLabel}>
+                <span className={selectionOptionLabel()}>
                   {annotationOption(example).label}
                 </span>
               </SelectionOption>

@@ -72,6 +72,7 @@ import { stampNoteIdentity } from "#core/note-identity.ts";
 import { renderAnnotationSources } from "#desktop/template/annotation-render.ts";
 import { getProfileBinding } from "#obsidian/profile/bindings.ts";
 import { Profile } from "#obsidian/profile/service.ts";
+import { Template } from "#obsidian/template/service.ts";
 import { syncTemplate } from "#obsidian/template/sync-template.ts";
 
 const WRITE_CONCURRENCY = 16;
@@ -159,15 +160,18 @@ export const layerNoteImporter = Layer.effect(
   Effect.gen(function* () {
     const writes = yield* Semaphore.make(WRITE_CONCURRENCY);
     const context = yield* Effect.context<NoteImporterServices>();
-    const templates = yield* syncTemplate;
-    const ctx: Ctx = { templates };
     const run = <A, E>(effect: Effect.Effect<A, E, NoteImporterServices>) =>
       Effect.provideContext(effect, context);
+    const template = yield* Template;
+    const ctx = Effect.map(syncTemplate, (templates): Ctx => ({
+      templates,
+    })).pipe(Effect.provideService(Template, template));
     return NoteImporter.of({
       prepareExplicitImport: Effect.fn("NoteImporter.prepareExplicitImport")(
         function* (note, options) {
+          const templates = yield* ctx;
           const prepared = yield* run(
-            prepareExplicitImport(ctx, note, options),
+            prepareExplicitImport(templates, note, options),
           );
           return {
             ...prepared,
@@ -178,8 +182,13 @@ export const layerNoteImporter = Layer.effect(
           };
         },
       ),
-      importNote: Effect.fn("NoteImporter.importNote")((note, options) =>
-        writes.withPermits(1)(run(doImportNote(ctx, note, options))),
+      importNote: Effect.fn("NoteImporter.importNote")(
+        function* (note, options) {
+          const templates = yield* ctx;
+          return yield* writes.withPermits(1)(
+            run(doImportNote(templates, note, options)),
+          );
+        },
       ),
     });
   }),

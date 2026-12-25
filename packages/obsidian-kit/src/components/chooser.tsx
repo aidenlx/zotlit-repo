@@ -53,7 +53,7 @@ import { iconButton } from "#components/obsidian/icon-button.tsx";
 import { Icon } from "#components/obsidian/icon.tsx";
 import { SearchInput } from "#components/obsidian/search-input.tsx";
 import { registerKeymap } from "#disposables.ts";
-import { cn, tooltipAttrs } from "#utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "#utils.ts";
 import "./chooser.css";
 
 interface ChooserState {
@@ -450,20 +450,24 @@ function ChooserSession({ children }: { children: ReactNode }) {
   );
 }
 
-const FILTER_LOOK = cn(
-  iconButton(),
-  "zt:inline-flex zt:min-w-0 zt:items-center zt:gap-1 zt:rounded-(--clickable-icon-radius) zt:px-1.5 zt:py-1 zt:text-muted-foreground zt:hover:bg-muted zt:hover:text-foreground zt:focus-visible:ring-2 zt:focus-visible:ring-border-focus zt:focus-visible:outline-none zt:data-open:bg-muted zt:data-open:text-foreground zt:aria-disabled:bg-transparent zt:aria-disabled:text-muted-foreground",
+const FILTER_LOOK = lazyClasses(() =>
+  cn(
+    iconButton(),
+    "zt:inline-flex zt:min-w-0 zt:items-center zt:gap-1 zt:rounded-(--clickable-icon-radius) zt:px-1.5 zt:py-1 zt:text-muted-foreground zt:hover:bg-muted zt:hover:text-foreground zt:focus-visible:ring-2 zt:focus-visible:ring-border-focus zt:focus-visible:outline-none zt:data-open:bg-muted zt:data-open:text-foreground zt:aria-disabled:bg-transparent zt:aria-disabled:text-muted-foreground",
+  ),
 );
 
-const trigger = cva("", {
-  variants: {
-    variant: {
-      toolbar: `${themeHook.queryToolbarButton} ${toolbarButtonLook}`,
-      "toolbar-current": `${themeHook.queryToolbarButton} ${cn(toolbarButtonLook, "zt:text-foreground")}`,
-      filter: FILTER_LOOK,
+const trigger = lazyClasses(() =>
+  cva("", {
+    variants: {
+      variant: {
+        toolbar: `${themeHook.queryToolbarButton} ${toolbarButtonLook()}`,
+        "toolbar-current": `${themeHook.queryToolbarButton} ${cn(toolbarButtonLook(), "zt:text-foreground")}`,
+        filter: FILTER_LOOK(),
+      },
     },
-  },
-});
+  }),
+);
 
 export interface ChooserTriggerProps extends Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
@@ -509,7 +513,7 @@ function Trigger({
         themeHook.chooserTrigger,
         "zt:group",
         "zt:aria-disabled:cursor-default zt:aria-disabled:opacity-50",
-        trigger({ variant }),
+        trigger()({ variant }),
         className,
       )}
     />
@@ -957,12 +961,16 @@ function PageGone() {
   return null;
 }
 
-export const chooserIconButton = cn(
-  "zt-chooser-icon zt:flex zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:justify-center zt:rounded-(--clickable-icon-radius) zt:[corner-shape:var(--corner-shape)] zt:px-(--size-2-3) zt:py-(--size-2-2) zt:text-(--icon-color) zt:hover:bg-(--background-modifier-hover) zt:hover:text-(--icon-color-hover) zt:focus-visible:shadow-focus zt:focus-visible:outline-none zt:[&_svg]:opacity-(--icon-opacity) zt:hover:[&_svg]:opacity-(--icon-opacity-hover)",
+export const chooserIconButton = lazyClasses(() =>
+  cn(
+    "zt-chooser-icon zt:flex zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:justify-center zt:rounded-(--clickable-icon-radius) zt:[corner-shape:var(--corner-shape)] zt:px-(--size-2-3) zt:py-(--size-2-2) zt:text-(--icon-color) zt:hover:bg-(--background-modifier-hover) zt:hover:text-(--icon-color-hover) zt:focus-visible:shadow-focus zt:focus-visible:outline-none zt:[&_svg]:opacity-(--icon-opacity) zt:hover:[&_svg]:opacity-(--icon-opacity-hover)",
+  ),
 );
 
-const PAGE_TITLE = cn(
-  "zt:flex zt:min-w-0 zt:flex-1 zt:items-center zt:gap-(--size-4-1) zt:rounded-(--radius-s) zt:p-(--size-2-2) zt:text-(length:--font-ui-small) zt:font-medium zt:text-foreground",
+const PAGE_TITLE = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-w-0 zt:flex-1 zt:items-center zt:gap-(--size-4-1) zt:rounded-(--radius-s) zt:p-(--size-2-2) zt:text-(length:--font-ui-small) zt:font-medium zt:text-foreground",
+  ),
 );
 
 export interface ChooserPageHeaderProps {
@@ -986,14 +994,14 @@ function PageHeader({
       className="zt:flex zt:shrink-0 zt:items-center zt:gap-(--size-4-1) zt:p-(--size-4-1)"
     >
       {pagesOnly && depth <= 1 ? (
-        <span className={PAGE_TITLE} data-chooser-page-title="">
+        <span className={PAGE_TITLE()} data-chooser-page-title="">
           <span className="zt:truncate">{title}</span>
         </span>
       ) : (
         <button
           type="button"
           className={cn(
-            PAGE_TITLE,
+            PAGE_TITLE(),
             "zt-chooser-page-back zt:cursor-(--cursor) zt:hover:bg-(--background-modifier-hover)",
           )}
           data-chooser-page-back=""
@@ -1011,7 +1019,7 @@ function PageHeader({
       {actions}
       <button
         type="button"
-        className={chooserIconButton}
+        className={chooserIconButton()}
         data-chooser-page-close=""
         {...tooltipAttrs(closeLabel)}
         onClick={close}
@@ -1093,7 +1101,7 @@ function PageMenu({ label, items }: ChooserPageMenuProps) {
         type="button"
         id={`${id}-button`}
         onClick={() => menu.current?.toggle()}
-        className={chooserIconButton}
+        className={chooserIconButton()}
         data-chooser-page-menu=""
         {...tooltipAttrs(label)}
       >

@@ -9,6 +9,7 @@ import type {
   ViewRegistry,
   ViewServices,
 } from "@zotlit/obsidian-kit/view-atoms.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import type {
   Settings,
   SettingsDefinition,
@@ -31,7 +32,6 @@ import type {
   ServiceGroup,
 } from "./feature.ts";
 import { shellProvided } from "./feature.ts";
-import type { GraphBuilt } from "./graph-built.ts";
 import { layerProtocolHandlers } from "./protocol.ts";
 import { layerSettingTab } from "./setting-tab/layer.ts";
 import type { SettingTabOrder } from "./setting-tab/tab.ts";

@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import type { App } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import type { HydrationOrigin } from "@zotlit/plugin-services/core/settings/classify.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 
@@ -121,6 +123,33 @@ it.each([
     release.bridge.runSync(release.release.hasV1Templates("another folder")),
   ).toBe(false);
 });
+
+it.effect(
+  "Release checks the version after the plugin has started, not while the graph builds",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const state = { "release.previous-version": "2.0.0" } as Settings;
+        const vault = releaseApp([]);
+        const graph = makeGraphBuilt();
+        const fixture = yield* releaseOf({
+          app: vault.app,
+          layoutReady: () => vault.layoutReady(),
+          current: () => state,
+          version: "2.0.1",
+          graph: graph.layer,
+        });
+        vault.layoutReady();
+        yield* TestClock.withLive(Effect.sleep("10 millis"));
+        expect(fixture.update).not.toHaveBeenCalled();
+        graph.settle();
+        yield* fixture.release.checked;
+        expect(fixture.update).toHaveBeenCalledWith(
+          expect.objectContaining({ "release.previous-version": "2.0.1" }),
+        );
+      }),
+    ),
+);
 
 function runCheck(opts: {
   origin: HydrationOrigin;

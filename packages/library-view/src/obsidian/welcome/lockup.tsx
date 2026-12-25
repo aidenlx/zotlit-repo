@@ -1,6 +1,6 @@
 import markSvg from "@zotlit/brand/zotlit-mark-16.svg?raw";
 import wordmarkSvg from "@zotlit/brand/zotlit-wordmark.svg?raw";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { brandPaths } from "@zotlit/plugin-kernel/brand.ts";
 import type { BrandPaths } from "@zotlit/plugin-kernel/brand.ts";
 
@@ -14,10 +14,10 @@ function lockupPaths() {
   return paths;
 }
 
-const INK_FILL = {
+const INK_FILL = lazyClasses(() => ({
   ink: cn("zt:fill-(--zt-brand-ink)"),
   accent: cn("zt:fill-(--zt-brand-accent)"),
-};
+}));
 
 export function ZotLitLockup({ className }: { className?: string }) {
   const { mark, glyphs } = lockupPaths();
@@ -35,7 +35,7 @@ export function ZotLitLockup({ className }: { className?: string }) {
       )}
     >
       {(["ink", "accent"] as const).map((ink) => (
-        <g key={ink} className={INK_FILL[ink]}>
+        <g key={ink} className={INK_FILL()[ink]}>
           {mark[ink].map((d) => (
             <path key={d} d={d} />
           ))}

@@ -9,7 +9,7 @@ import type { FilterPath } from "@zotlit/filter-expression";
 import { ITEMS } from "@zotlit/item-query";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import type { MatchTree } from "@zotlit/templates/facade";
@@ -74,38 +74,54 @@ import { TabDocsLink } from "./tab-bar.tsx";
 import { isDatasetFieldKind } from "#core/filter-fields/fields.ts";
 import { datasetVocabulary } from "#core/language/expression-vocabulary.ts";
 
-const matchPane = cn(
-  "zt:flex zt:min-w-0 zt:flex-col zt:gap-4 zt:text-sm",
-  "zt:[--icon-size:var(--icon-s)] zt:[--icon-stroke:var(--icon-s-stroke-width)]",
-  "zt:[&>p]:text-xs zt:[&>p]:leading-normal zt:[&>p]:text-pretty zt:[&>p]:text-muted-foreground",
+const matchPane = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-w-0 zt:flex-col zt:gap-4 zt:text-sm",
+    "zt:[--icon-size:var(--icon-s)] zt:[--icon-stroke:var(--icon-s-stroke-width)]",
+    "zt:[&>p]:text-xs zt:[&>p]:leading-normal zt:[&>p]:text-pretty zt:[&>p]:text-muted-foreground",
+  ),
 );
-const matchActions = cn("zt:flex zt:flex-wrap zt:items-center zt:gap-2");
-const matchGroup = cn(
-  "zt:flex zt:w-full zt:min-w-0 zt:flex-1 zt:flex-col zt:gap-2 zt:data-[state=nested]:rounded-md zt:data-[state=nested]:border zt:data-[state=nested]:border-border zt:data-[state=nested]:bg-card zt:data-[state=nested]:p-2 zt:[&>[data-part=actions]:first-child]:justify-between",
-  matchRowGroup,
+const matchActions = lazyClasses(() =>
+  cn("zt:flex zt:flex-wrap zt:items-center zt:gap-2"),
 );
-const matchIconButton = cn(
-  iconButton(),
-  "zt:shrink-0 zt:aria-disabled:cursor-default zt:aria-disabled:opacity-50",
+const matchGroup = lazyClasses(() =>
+  cn(
+    "zt:flex zt:w-full zt:min-w-0 zt:flex-1 zt:flex-col zt:gap-2 zt:data-[state=nested]:rounded-md zt:data-[state=nested]:border zt:data-[state=nested]:border-border zt:data-[state=nested]:bg-card zt:data-[state=nested]:p-2 zt:[&>[data-part=actions]:first-child]:justify-between",
+    matchRowGroup(),
+  ),
 );
-const matchRow = workbenchRow;
-const matchHandle = matchRowHandle;
-const matchConjunction = cn(
-  "zt:flex zt:min-h-(--input-height) zt:items-center zt:justify-end zt:text-end zt:text-sm zt:text-muted-foreground zt:[overflow-wrap:anywhere]",
+const matchIconButton = lazyClasses(() =>
+  cn(
+    iconButton(),
+    "zt:shrink-0 zt:aria-disabled:cursor-default zt:aria-disabled:opacity-50",
+  ),
 );
-const matchButton = templateWorkbenchButton;
-const matchStatement = cn(
-  "zt:flex zt:min-w-0 zt:items-start zt:overflow-hidden zt:rounded-md zt:bg-input zt:ring-1 zt:ring-border-hover zt:focus-within:ring-2 zt:focus-within:ring-border-focus",
-  "zt:[--dropdown-background-hover:var(--background-modifier-form-field-hover)] zt:[--dropdown-background:var(--background-modifier-form-field)] zt:[--input-border-width-focus:0px] zt:[--input-border-width:0px] zt:[--input-radius:0px] zt:[--input-shadow:none]",
-  "zt:[&_[data-part=wrapper]>select]:[field-sizing:content] zt:[&_[data-part=wrapper]>select]:w-full zt:data-invalid:ring-(--background-modifier-error)",
-  "zt:[&>[data-part=actions]]:h-(--input-height) zt:[&>[data-part=actions]]:shrink-0 zt:[&>[data-part=actions]]:flex-nowrap zt:[&>[data-part=actions]]:gap-0 zt:[&>[data-part=actions]]:px-0.5",
+const matchRow = lazyClasses(() => workbenchRow());
+const matchHandle = lazyClasses(() => matchRowHandle());
+const matchConjunction = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-h-(--input-height) zt:items-center zt:justify-end zt:text-end zt:text-sm zt:text-muted-foreground zt:[overflow-wrap:anywhere]",
+  ),
 );
-const matchFields = cn(
-  "zt:flex zt:min-w-0 zt:flex-1 zt:flex-wrap zt:items-stretch zt:overflow-hidden",
+const matchButton = lazyClasses(() => templateWorkbenchButton());
+const matchStatement = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-w-0 zt:items-start zt:overflow-hidden zt:rounded-md zt:bg-input zt:ring-1 zt:ring-border-hover zt:focus-within:ring-2 zt:focus-within:ring-border-focus",
+    "zt:[--dropdown-background-hover:var(--background-modifier-form-field-hover)] zt:[--dropdown-background:var(--background-modifier-form-field)] zt:[--input-border-width-focus:0px] zt:[--input-border-width:0px] zt:[--input-radius:0px] zt:[--input-shadow:none]",
+    "zt:[&_[data-part=wrapper]>select]:[field-sizing:content] zt:[&_[data-part=wrapper]>select]:w-full zt:data-invalid:ring-(--background-modifier-error)",
+    "zt:[&>[data-part=actions]]:h-(--input-height) zt:[&>[data-part=actions]]:shrink-0 zt:[&>[data-part=actions]]:flex-nowrap zt:[&>[data-part=actions]]:gap-0 zt:[&>[data-part=actions]]:px-0.5",
+  ),
 );
-const matchValue = cn(
-  "zt:-ms-px zt:-mt-px zt:flex zt:max-w-full zt:min-w-0 zt:grow zt:basis-[min-content] zt:items-start zt:border-s zt:border-t zt:border-border zt:empty:hidden",
-  "zt:[&>:is([data-part=input],div[data-part=control])]:w-[12ch] zt:[&>:not([data-part=actions],datalist)]:flex-auto",
+const matchFields = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-w-0 zt:flex-1 zt:flex-wrap zt:items-stretch zt:overflow-hidden",
+  ),
+);
+const matchValue = lazyClasses(() =>
+  cn(
+    "zt:-ms-px zt:-mt-px zt:flex zt:max-w-full zt:min-w-0 zt:grow zt:basis-[min-content] zt:items-start zt:border-s zt:border-t zt:border-border zt:empty:hidden",
+    "zt:[&>:is([data-part=input],div[data-part=control])]:w-[12ch] zt:[&>:not([data-part=actions],datalist)]:flex-auto",
+  ),
 );
 
 export type {
@@ -252,7 +268,7 @@ export function MatchPane({
   return (
     <section
       data-part="pane"
-      className={matchPane}
+      className={matchPane()}
       onKeyDown={(event) => {
         if (event.defaultPrevented) return;
         if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
@@ -281,7 +297,7 @@ export function MatchPane({
           controller.document?.manifest.id === "default"
         }
       />
-      <div data-part="actions" className={matchActions}>
+      <div data-part="actions" className={matchActions()}>
         <p
           role="status"
           data-part="result"
@@ -438,13 +454,13 @@ function Group<Row extends LabelledRow>({
     <div
       data-part="group"
       data-state={path.length > 0 ? "nested" : "root"}
-      className={look("group", matchGroup)}
+      className={look("group", matchGroup())}
       {...reorder.group(path, group.conditions.length)}
     >
       <div
         data-part="actions"
         data-state={"header"}
-        className={look("actions", matchActions)}
+        className={look("actions", matchActions())}
         {...reorder.header(path)}
       >
         {group.match === "annotation" ? (
@@ -472,7 +488,7 @@ function Group<Row extends LabelledRow>({
         {path.length > 0 && (
           <button
             data-part="icon-button"
-            className={matchIconButton}
+            className={matchIconButton()}
             type="button"
             {...tooltipAttrs(m.workbench_match_remove_group())}
             onClick={() => onChange(removeAt(root, path))}
@@ -495,12 +511,12 @@ function Group<Row extends LabelledRow>({
             key={index}
             data-part="row"
             data-state={isGroup(node) ? "group" : "condition"}
-            className={look("row", matchRow)}
+            className={look("row", matchRow())}
             {...reorder.row([...path, index], group.conditions.length)}
           >
             <span
               data-part="handle"
-              className={look("handle", matchHandle)}
+              className={look("handle", matchHandle())}
               {...tooltipAttrs(m.workbench_drag_to_reorder())}
               {...reorder.handle([...path, index], group.conditions.length)}
             >
@@ -509,7 +525,7 @@ function Group<Row extends LabelledRow>({
             {!isGroup(node) && (
               <span
                 data-part="conjunction"
-                className={look("conjunction", matchConjunction)}
+                className={look("conjunction", matchConjunction())}
               >
                 {index === 0
                   ? m.workbench_match_conjunction_where()
@@ -545,11 +561,11 @@ function Group<Row extends LabelledRow>({
       <div
         data-part="actions"
         data-state={"footer"}
-        className={look("actions", matchActions)}
+        className={look("actions", matchActions())}
       >
         <button
           data-part="button"
-          className={look("button", matchButton)}
+          className={look("button", matchButton())}
           type="button"
           onClick={() => {
             focusAdded.current = true;
@@ -562,7 +578,7 @@ function Group<Row extends LabelledRow>({
         {group.match !== "annotation" && (
           <button
             data-part="button"
-            className={look("button", matchButton)}
+            className={look("button", matchButton())}
             type="button"
             onClick={() =>
               onChange(appendAt(root, path, freshGroup(vocabulary, "all")))
@@ -575,7 +591,7 @@ function Group<Row extends LabelledRow>({
         {group.match !== "annotation" && vocabulary.annotation && (
           <button
             data-part="button"
-            className={look("button", matchButton)}
+            className={look("button", matchButton())}
             type="button"
             onClick={() =>
               onChange(
@@ -639,9 +655,9 @@ function Row<Row extends LabelledRow>({
         data-invalid={
           isExpression(condition) && issue !== null ? "" : undefined
         }
-        className={look("statement", matchStatement)}
+        className={look("statement", matchStatement())}
       >
-        <div data-part="fields" className={matchFields}>
+        <div data-part="fields" className={matchFields()}>
           {!isExpression(condition) && (
             <div
               data-part="predicate"
@@ -650,7 +666,7 @@ function Row<Row extends LabelledRow>({
                   ? "icon"
                   : undefined
               }
-              className={look("predicate", matchPredicate)}
+              className={look("predicate", matchPredicate())}
             >
               <MatchSelect
                 searchable
@@ -670,7 +686,7 @@ function Row<Row extends LabelledRow>({
               {kind?.renderOperator?.({ condition, onChange })}
             </div>
           )}
-          <div data-part="value" className={matchValue}>
+          <div data-part="value" className={matchValue()}>
             {isExpression(condition) ? (
               <MatchExpressionInput
                 aria-label={m.workbench_match_expression()}
@@ -686,11 +702,11 @@ function Row<Row extends LabelledRow>({
             )}
           </div>
         </div>
-        <div data-part="actions" className={look("actions", matchActions)}>
+        <div data-part="actions" className={look("actions", matchActions())}>
           {isExpression(condition) ? (
             <button
               data-part="icon-button"
-              className={matchIconButton}
+              className={matchIconButton()}
               type="button"
               aria-disabled={visual === null || undefined}
               {...tooltipAttrs(editVisually)}
@@ -703,7 +719,7 @@ function Row<Row extends LabelledRow>({
           ) : (
             <button
               data-part="icon-button"
-              className={matchIconButton}
+              className={matchIconButton()}
               type="button"
               {...tooltipAttrs(m.workbench_match_edit_as_expression())}
               onClick={() => onChange(asExpression(condition, vocabulary))}
@@ -713,7 +729,7 @@ function Row<Row extends LabelledRow>({
           )}
           <button
             data-part="icon-button"
-            className={matchIconButton}
+            className={matchIconButton()}
             type="button"
             {...tooltipAttrs(m.workbench_match_remove_condition())}
             onClick={onRemove}

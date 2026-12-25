@@ -4,7 +4,7 @@ import type { App } from "obsidian";
 import { setIcon, setTooltip } from "obsidian";
 
 import { renderProfileRecovery } from "@zotlit/obsidian-kit/profile-recovery.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -157,32 +157,40 @@ export const ROW_ICON: Record<RowStatus, string> = {
   failed: "x",
 };
 
-export const ROW_ICON_CLASS: Record<RowStatus, string> = {
+export const ROW_ICON_CLASS = lazyClasses((): Record<RowStatus, string> => ({
   pending: cn("zt:text-(--text-faint)"),
   done: cn("zt:text-(--text-success)"),
   skipped: cn("zt:text-(--text-muted)"),
   failed: cn("zt:text-(--text-error)"),
-};
+}));
 
-export const ICON_CLS = cn("zt:flex zt:shrink-0");
+export const ICON_CLS = lazyClasses(() => cn("zt:flex zt:shrink-0"));
 
-export const GROUP_SUMMARY_CLS = cn(
-  "zt:sticky zt:top-0 zt:z-10 zt:mb-1 zt:cursor-pointer zt:select-none zt:bg-(--modal-background) zt:py-1",
+export const GROUP_SUMMARY_CLS = lazyClasses(() =>
+  cn(
+    "zt:sticky zt:top-0 zt:z-10 zt:mb-1 zt:cursor-pointer zt:select-none zt:bg-(--modal-background) zt:py-1",
+  ),
 );
 
-export const SECTION_SUMMARY_CLS = cn(
-  GROUP_SUMMARY_CLS,
-  "zt:text-xs zt:font-semibold zt:uppercase zt:tracking-wide zt:text-(--text-muted)",
+export const SECTION_SUMMARY_CLS = lazyClasses(() =>
+  cn(
+    GROUP_SUMMARY_CLS(),
+    "zt:text-xs zt:font-semibold zt:uppercase zt:tracking-wide zt:text-(--text-muted)",
+  ),
 );
 
 const SECTION_OPEN_MAX = 50;
 
 const MOUNT_CHUNK = 200;
 
-const ROW_CLS = cn(
-  "zt:flex zt:items-center zt:gap-2 zt:py-0.5 zt:min-w-0 zt:[content-visibility:auto] zt:[contain-intrinsic-size:auto_1.5rem]",
+const ROW_CLS = lazyClasses(() =>
+  cn(
+    "zt:flex zt:items-center zt:gap-2 zt:py-0.5 zt:min-w-0 zt:[content-visibility:auto] zt:[contain-intrinsic-size:auto_1.5rem]",
+  ),
 );
-const ROW_LABEL_CLS = cn("zt:truncate zt:text-sm zt:text-(--text-normal)");
+const ROW_LABEL_CLS = lazyClasses(() =>
+  cn("zt:truncate zt:text-sm zt:text-(--text-normal)"),
+);
 
 export interface RowGroupContent<T> {
   items: readonly T[];
@@ -233,7 +241,7 @@ export function section<T>(
   header: string,
   content: RowGroupContent<T>,
 ): HTMLElement {
-  const summary = rowGroup(parent, SECTION_SUMMARY_CLS, content);
+  const summary = rowGroup(parent, SECTION_SUMMARY_CLS(), content);
   summary.setText(header);
   return summary;
 }
@@ -244,9 +252,9 @@ export function row(
   opts?: { indent?: boolean } & Omit<BatchRow, "label">,
 ): HTMLElement {
   const li = ul.createEl("li", {
-    cls: cn(ROW_CLS, opts?.indent && "zt:pl-6"),
+    cls: cn(ROW_CLS(), opts?.indent && "zt:pl-6"),
   });
-  const icon = li.createSpan({ cls: ICON_CLS });
+  const icon = li.createSpan({ cls: ICON_CLS() });
   const detailed = opts?.profile || opts?.path || opts?.reason;
   const content = detailed
     ? li.createDiv({ cls: cn("zt:flex-1 zt:min-w-0") })
@@ -258,7 +266,7 @@ export function row(
     : li;
   title.createSpan({
     text: label,
-    cls: ROW_LABEL_CLS,
+    cls: ROW_LABEL_CLS(),
     attr: { "aria-label": label },
   });
   if (opts?.profile)
@@ -280,7 +288,7 @@ export function row(
 }
 
 function setRowIcon(icon: HTMLElement, status: RowStatus): void {
-  icon.className = `${ICON_CLS} ${ROW_ICON_CLASS[status]}`;
+  icon.className = `${ICON_CLS()} ${ROW_ICON_CLASS()[status]}`;
   icon.dataset["rowStatus"] = status;
   setIcon(icon, ROW_ICON[status]);
 }
@@ -366,7 +374,7 @@ export function failureRow(
   const r = li.createDiv({
     cls: cn("zt:flex zt:items-center zt:gap-2 zt:min-w-0"),
   });
-  setIcon(r.createSpan({ cls: cn(ICON_CLS, "zt:text-(--text-error)") }), "x");
+  setIcon(r.createSpan({ cls: cn(ICON_CLS(), "zt:text-(--text-error)") }), "x");
   r.createSpan({
     text: failure.label,
     cls: cn("zt:truncate zt:text-sm"),

@@ -31,6 +31,7 @@ import {
   claimClick,
   clickClaimed,
   cn,
+  lazyClasses,
   tooltipAttrs,
 } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
@@ -113,7 +114,7 @@ import {
 import { isTextField } from "#obsidian/annotation-repository/write.ts";
 import { inTextEntry } from "#obsidian/pdf-annotation-editor/capability-affordance.ts";
 
-const BLOCKED_VERB_DIM = cn("zt:data-blocked:opacity-50");
+const BLOCKED_VERB_DIM = lazyClasses(() => cn("zt:data-blocked:opacity-50"));
 
 interface AnnotationProps {
   annot: AnnotationRecord;
@@ -370,7 +371,7 @@ function CardActionBar({
       <div className="zt:flex zt:items-center zt:opacity-70 zt:group-focus-within:opacity-100 zt:group-hover:opacity-100 zt:group-data-alone:opacity-100 zt:motion-safe:transition-opacity">
         <IconButton
           icon="palette"
-          className={BLOCKED_VERB_DIM}
+          className={BLOCKED_VERB_DIM()}
           disabled={controls.color.disabled}
           data-blocked={controls.color.blocked ? "" : undefined}
           onClick={press(controls.color, (evt) =>
@@ -380,7 +381,7 @@ function CardActionBar({
         />
         <IconButton
           icon="tag"
-          className={BLOCKED_VERB_DIM}
+          className={BLOCKED_VERB_DIM()}
           active={tags.open}
           disabled={controls.tags.disabled}
           data-blocked={controls.tags.blocked ? "" : undefined}
@@ -765,7 +766,7 @@ function EditTextButton({
     <span className="zt:float-end zt:ms-1 zt:-me-1 zt:-mt-1 zt:-mb-2 zt:opacity-0 zt:group-hover/quote:opacity-100 zt:group-focus-visible:opacity-100 zt:[:where(.zt-annot-card):where(:has(:focus-visible)):not(:has(.cm-content:focus-visible))_&]:opacity-100 zt:motion-safe:transition-opacity zt:pointer-coarse:opacity-100">
       <IconButton
         icon="pencil"
-        className={BLOCKED_VERB_DIM}
+        className={BLOCKED_VERB_DIM()}
         disabled={control.disabled}
         data-blocked={control.blocked ? "" : undefined}
         onClick={(e) => {

@@ -44,6 +44,8 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { ensureVaultFolder } from "@zotlit/obsidian-kit/vault-folder.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
+import { startAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import type {
   VaultError,
   VaultFolderBlockedError,
@@ -155,7 +157,8 @@ export type AttachmentImportServices =
   | ObsidianEnv
   | VaultDisk
   | DeviceStorage
-  | FileSystem.FileSystem;
+  | FileSystem.FileSystem
+  | GraphBuilt;
 
 interface PendingCopy {
   path: string;
@@ -190,20 +193,7 @@ export const layerAttachmentImport: Layer.Layer<
       );
     const link = yield* markdownLinker;
 
-    const loadApprovedFoldersResult = yield* loadApprovedFolders.pipe(
-      Effect.catch((error) =>
-        Effect.logWarning(
-          "The approved folders are unreadable; starting with none",
-        ).pipe(
-          Effect.annotateLogs({ error: error.message }),
-          logged,
-          Effect.as<readonly string[]>([]),
-        ),
-      ),
-    );
-    const approved = yield* SubscriptionRef.make<readonly string[]>(
-      loadApprovedFoldersResult,
-    );
+    const approved = yield* SubscriptionRef.make<readonly string[]>([]);
     const roots = yield* SubscriptionRef.make<CanonicalRoots>(NO_ROOTS);
     const rebuildRoots = SubscriptionRef.updateEffect(roots, () =>
       Effect.gen(function* () {
@@ -254,16 +244,32 @@ export const layerAttachmentImport: Layer.Layer<
             ],
           })).pipe(Effect.andThen(Queue.offer(nudges, undefined)));
 
-    yield* forkEach(
-      Stream.merge(
-        settings.changes.pipe(
-          Stream.filter((value) => value["attachment.import"]),
-        ),
-        resolvedChanged(pref),
-      ),
-      () => rebuildRoots,
+    const loaded = yield* startAfterGraph(
+      Effect.gen(function* () {
+        const folders = yield* loadApprovedFolders.pipe(
+          Effect.catch((error) =>
+            Effect.logWarning(
+              "The approved folders are unreadable; starting with none",
+            ).pipe(
+              Effect.annotateLogs({ error: error.message }),
+              logged,
+              Effect.as<readonly string[]>([]),
+            ),
+          ),
+        );
+        yield* SubscriptionRef.set(approved, folders);
+        yield* forkEach(
+          Stream.merge(
+            settings.changes.pipe(
+              Stream.filter((value) => value["attachment.import"]),
+            ),
+            resolvedChanged(pref),
+          ),
+          () => rebuildRoots,
+        );
+        yield* rebuildRoots;
+      }),
     );
-    yield* rebuildRoots;
 
     const makeBatch = (input: {
       readonly notePath: string;
@@ -434,11 +440,12 @@ export const layerAttachmentImport: Layer.Layer<
     };
 
     return AttachmentImport.of({
-      approvedFolders: SubscriptionRef.get(approved),
+      approvedFolders: Effect.andThen(loaded, SubscriptionRef.get(approved)),
       approvedFoldersChanges: SubscriptionRef.changes(approved),
       rootsChanges: SubscriptionRef.changes(roots),
       approveFolder: Effect.fn("AttachmentImport.approveFolder")(
         function* (folder) {
+          yield* loaded;
           const canonical = yield* canonicalize(folder).pipe(
             Effect.catchTag("PlatformError", (error) =>
               Effect.logWarning(
@@ -468,6 +475,7 @@ export const layerAttachmentImport: Layer.Layer<
       ),
       revokeFolder: Effect.fn("AttachmentImport.revokeFolder")(
         function* (folder) {
+          yield* loaded;
           const revoked = yield* SubscriptionRef.modifySomeEffect(
             approved,
             (folders) => {
@@ -485,6 +493,7 @@ export const layerAttachmentImport: Layer.Layer<
       skipped: Stream.fromPubSub(skipped),
       prepare: Effect.fn("AttachmentImport.prepare")(
         function* (notePath, prepareOptions) {
+          yield* loaded;
           const current = yield* settings.current;
           const importEnabled = current["attachment.import"];
           let folderPath: string | null = null;

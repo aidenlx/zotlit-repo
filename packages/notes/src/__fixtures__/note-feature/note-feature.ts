@@ -143,6 +143,7 @@ export function noteFeatureServices(
   const plain = Context.make(
     Template,
     stubService<Template["Service"]>("Template", {
+      compiled: Effect.void,
       render: (name, data) =>
         Effect.sync(() => sources.template.render(name, data)),
       renderManagedContent: (data) =>

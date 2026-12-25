@@ -11,7 +11,7 @@ import {
   focusBackOnHide,
   showMenuAtButton,
 } from "@zotlit/obsidian-kit/menu.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
@@ -55,7 +55,10 @@ function SettingsButton({ surface }: { surface: SearchSurface }) {
       icon="sliders-horizontal"
       aria-label={m.search_view_settings()}
       aria-haspopup="menu"
-      className={cn("zt:relative zt:h-(--input-height) zt:shrink-0", PHONE_TAP)}
+      className={cn(
+        "zt:relative zt:h-(--input-height) zt:shrink-0",
+        PHONE_TAP(),
+      )}
       data-search-settings=""
       onClick={(event) => {
         const menu = new Menu().setNoIcon();
@@ -146,18 +149,22 @@ function LineOf({
 }
 
 /* oxlint-disable zotlit-css/native-control-layout -- a kind chip takes its whole look from these utilities; row.css reverts Obsidian's button rules for it. */
-const CHIP = cn(
-  PLAIN,
-  FOCUS,
-  "zt:inline-flex zt:h-6 zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-full zt:border zt:border-(--background-modifier-border) zt:px-2 zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:hover:bg-(--background-modifier-hover)",
-  "zt:aria-pressed:border-(--text-accent) zt:aria-pressed:bg-primary-soft zt:aria-pressed:ps-1.25",
-  "zt:relative zt:[.is-phone_&]:h-8 zt:[.is-phone_&]:px-3",
-  PHONE_TAP,
+const CHIP = lazyClasses(() =>
+  cn(
+    PLAIN(),
+    FOCUS(),
+    "zt:inline-flex zt:h-6 zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-full zt:border zt:border-(--background-modifier-border) zt:px-2 zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:hover:bg-(--background-modifier-hover)",
+    "zt:aria-pressed:border-(--text-accent) zt:aria-pressed:bg-primary-soft zt:aria-pressed:ps-1.25",
+    "zt:relative zt:[.is-phone_&]:h-8 zt:[.is-phone_&]:px-3",
+    PHONE_TAP(),
+  ),
 );
 /* oxlint-enable zotlit-css/native-control-layout */
 
-const KINDS = cn(
-  "zt:col-start-1 zt:row-start-1 zt:flex zt:flex-wrap zt:content-start zt:gap-(--size-4-1) zt:[.is-phone_&]:gap-y-(--size-4-3)",
+const KINDS = lazyClasses(() =>
+  cn(
+    "zt:col-start-1 zt:row-start-1 zt:flex zt:flex-wrap zt:content-start zt:gap-(--size-4-1) zt:[.is-phone_&]:gap-y-(--size-4-3)",
+  ),
 );
 
 /** The engine counts each PDF page that matches: tens of thousands for a common word in a library of thousands of PDFs. */
@@ -203,9 +210,9 @@ function KindRow({
   return (
     <div className="zt:grid">
       {/* Keeps the height of the row with the widest count of the PDF pages, which comes after the first rows, so that the list does not move. */}
-      <div aria-hidden className={cn(KINDS, "zt:invisible")}>
+      <div aria-hidden className={cn(KINDS(), "zt:invisible")}>
         {chips.map(({ kind, pressed, count }) => (
-          <span key={kind} className={CHIP}>
+          <span key={kind} className={CHIP()}>
             <ChipContent
               kind={kind}
               pressed={pressed}
@@ -219,7 +226,7 @@ function KindRow({
       <div
         role="group"
         aria-labelledby={labelId}
-        className={KINDS}
+        className={KINDS()}
         data-search-kinds=""
       >
         <span id={labelId} hidden>
@@ -229,7 +236,7 @@ function KindRow({
           <button
             key={chip.kind}
             type="button"
-            className={CHIP}
+            className={CHIP()}
             aria-pressed={chip.pressed}
             data-search-kind={chip.kind}
             onClick={() =>

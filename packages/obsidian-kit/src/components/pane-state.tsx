@@ -4,10 +4,12 @@ import type { HTMLAttributes, ReactNode, Ref } from "react";
 
 import { useUniqueId } from "@zotlit/ui";
 
-import { cn } from "#utils.ts";
+import { cn, lazyClasses } from "#utils.ts";
 
-export const paneState = cn(
-  "zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:items-center-safe zt:justify-center-safe zt:overflow-y-auto",
+export const paneState = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:items-center-safe zt:justify-center-safe zt:overflow-y-auto",
+  ),
 );
 
 export const paneMessage = cva("zt:flex zt:min-w-0 zt:flex-col", {
@@ -124,7 +126,7 @@ export function PaneState(props: PaneStateProps) {
     props.description !== undefined ||
     props.actions !== undefined;
   return (
-    <div data-pane-state="" className={paneState}>
+    <div data-pane-state="" className={paneState()}>
       {message ? <PaneMessage {...props} /> : props.children}
     </div>
   );

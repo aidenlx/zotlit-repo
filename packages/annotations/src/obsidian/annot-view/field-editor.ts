@@ -21,7 +21,7 @@ import {
   menuSections,
   raiseMenu,
 } from "@zotlit/obsidian-kit/menu-events.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
   withLogCategory,
@@ -445,7 +445,9 @@ const FORMAT_MARKS: Record<MarkupFormat, Decoration> = {
   sub: Decoration.mark({ tagName: "sub" }),
   sup: Decoration.mark({ tagName: "sup" }),
 };
-const SHOWN_TAG = Decoration.mark({ class: cn("zt:text-faint") });
+const SHOWN_TAG = lazyClasses(() =>
+  Decoration.mark({ class: cn("zt:text-faint") }),
+);
 const HIDDEN_TAG = Decoration.replace({});
 
 const commentDecorations: Extension = EditorView.decorations.compute(
@@ -460,7 +462,7 @@ const commentDecorations: Extension = EditorView.decorations.compute(
         );
       }
       const tag = overlapsSelection(ranges, span.from, span.to)
-        ? SHOWN_TAG
+        ? SHOWN_TAG()
         : HIDDEN_TAG;
       decorations.push(
         tag.range(span.from, span.contentFrom),

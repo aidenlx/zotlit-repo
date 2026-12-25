@@ -13,7 +13,7 @@ import { regex } from "@zotlit/config/regex";
 import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -24,35 +24,59 @@ import { paneCover } from "./look.ts";
 
 import { formatPath } from "#core/data-tree/index.ts";
 
-const explorerTreeSectionHeading = cn("zt:sticky zt:top-0 zt:z-10", paneCover);
-const explorerTreeChevronIcon = cn(
-  "zt:flex zt:size-(--icon-size) zt:items-center zt:justify-center zt:in-data-[expanded]:rotate-90",
+const explorerTreeSectionHeading = lazyClasses(() =>
+  cn("zt:sticky zt:top-0 zt:z-10", paneCover()),
 );
-const explorerTreeRow = cn(
-  "zt:group/row zt:rounded-sm zt:flex zt:min-w-0 zt:items-start zt:gap-x-1 zt:px-1 zt:py-1 zt:data-line:h-7 zt:data-line:items-center zt:data-line:py-0 zt:hover:bg-muted zt:focus-within:bg-muted zt:data-[state=matched]:bg-(--text-highlight-bg) zt:data-selected:bg-muted zt:data-selected:shadow-focus-inset zt:data-open:bg-accent",
+const explorerTreeChevronIcon = lazyClasses(() =>
+  cn(
+    "zt:flex zt:size-(--icon-size) zt:items-center zt:justify-center zt:in-data-[expanded]:rotate-90",
+  ),
 );
-const explorerTreeContents = cn(
-  "zt:flex zt:min-w-0 zt:flex-1 zt:flex-wrap zt:gap-x-1.5 zt:select-text zt:[overflow-wrap:anywhere] zt:data-[state=line]:cursor-pointer zt:data-[state=line]:items-center zt:data-[state=line]:self-stretch zt:data-[state=line]:flex-nowrap zt:data-[state=line]:overflow-hidden zt:data-[state=line]:whitespace-nowrap zt:data-[state=line]:*:data-[part=value]:truncate",
+const explorerTreeRow = lazyClasses(() =>
+  cn(
+    "zt:group/row zt:rounded-sm zt:flex zt:min-w-0 zt:items-start zt:gap-x-1 zt:px-1 zt:py-1 zt:data-line:h-7 zt:data-line:items-center zt:data-line:py-0 zt:hover:bg-muted zt:focus-within:bg-muted zt:data-[state=matched]:bg-(--text-highlight-bg) zt:data-selected:bg-muted zt:data-selected:shadow-focus-inset zt:data-open:bg-accent",
+  ),
 );
-const explorerTreeGroup = cn(
-  "zt:ms-2.5 zt:border-s zt:border-(--nav-indentation-guide-color) zt:ps-2 zt:data-[state=line]:ms-0 zt:data-[state=line]:border-0 zt:data-[state=line]:ps-0 zt:data-[state=line]:in-data-[part=group]:ps-3",
+const explorerTreeContents = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-w-0 zt:flex-1 zt:flex-wrap zt:gap-x-1.5 zt:select-text zt:[overflow-wrap:anywhere] zt:data-[state=line]:cursor-pointer zt:data-[state=line]:items-center zt:data-[state=line]:self-stretch zt:data-[state=line]:flex-nowrap zt:data-[state=line]:overflow-hidden zt:data-[state=line]:whitespace-nowrap zt:data-[state=line]:*:data-[part=value]:truncate",
+  ),
 );
-const explorerTreeActions = cn(
-  "zt:flex zt:shrink-0 zt:items-center zt:gap-0.5 zt:opacity-0 zt:group-hover/row:opacity-100 zt:group-focus-within/row:opacity-100 zt:group-data-selected/row:opacity-100 zt:group-data-open/row:opacity-100 zt:[.is-mobile_&]:opacity-100",
+const explorerTreeGroup = lazyClasses(() =>
+  cn(
+    "zt:ms-2.5 zt:border-s zt:border-(--nav-indentation-guide-color) zt:ps-2 zt:data-[state=line]:ms-0 zt:data-[state=line]:border-0 zt:data-[state=line]:ps-0 zt:data-[state=line]:in-data-[part=group]:ps-3",
+  ),
 );
-const explorerTreeKey = cn(
-  "zt:font-mono zt:text-foreground zt:data-[state=labeled]:font-sans zt:data-[state=labeled]:font-medium",
+const explorerTreeActions = lazyClasses(() =>
+  cn(
+    "zt:flex zt:shrink-0 zt:items-center zt:gap-0.5 zt:opacity-0 zt:group-hover/row:opacity-100 zt:group-focus-within/row:opacity-100 zt:group-data-selected/row:opacity-100 zt:group-data-open/row:opacity-100 zt:[.is-mobile_&]:opacity-100",
+  ),
 );
-const explorerTreeFieldLabel = cn(
-  "zt:flex zt:w-2/5 zt:min-w-0 zt:shrink-0 zt:items-center zt:gap-0.5 zt:self-stretch zt:*:data-[part=key]:truncate zt:data-[state=nested]:ms-1 zt:data-[state=nested]:border-s zt:data-[state=nested]:border-(--nav-indentation-guide-color) zt:data-[state=nested]:ps-2",
+const explorerTreeKey = lazyClasses(() =>
+  cn(
+    "zt:font-mono zt:text-foreground zt:data-[state=labeled]:font-sans zt:data-[state=labeled]:font-medium",
+  ),
 );
-const explorerTreeValue = cn("zt:min-w-0");
-const explorerTreeHint = cn("zt:text-muted-foreground zt:tabular-nums");
-const explorerTreePlaceholder = cn("zt:text-muted-foreground zt:italic");
-const explorerTreeNull = cn("zt:text-muted-foreground zt:italic");
-const explorerTreeString = cn("zt:text-green");
-const explorerTreeLongToggle = cn(
-  "zt:rounded-xs zt:ms-0.5 zt:cursor-pointer zt:px-1 zt:text-muted-foreground zt:underline zt:decoration-dotted zt:underline-offset-2 zt:select-none zt:hover:bg-muted zt:hover:text-foreground zt:focus-visible:shadow-(--input-box-shadow-focus)",
+const explorerTreeFieldLabel = lazyClasses(() =>
+  cn(
+    "zt:flex zt:w-2/5 zt:min-w-0 zt:shrink-0 zt:items-center zt:gap-0.5 zt:self-stretch zt:*:data-[part=key]:truncate zt:data-[state=nested]:ms-1 zt:data-[state=nested]:border-s zt:data-[state=nested]:border-(--nav-indentation-guide-color) zt:data-[state=nested]:ps-2",
+  ),
+);
+const explorerTreeValue = lazyClasses(() => cn("zt:min-w-0"));
+const explorerTreeHint = lazyClasses(() =>
+  cn("zt:text-muted-foreground zt:tabular-nums"),
+);
+const explorerTreePlaceholder = lazyClasses(() =>
+  cn("zt:text-muted-foreground zt:italic"),
+);
+const explorerTreeNull = lazyClasses(() =>
+  cn("zt:text-muted-foreground zt:italic"),
+);
+const explorerTreeString = lazyClasses(() => cn("zt:text-green"));
+const explorerTreeLongToggle = lazyClasses(() =>
+  cn(
+    "zt:rounded-xs zt:ms-0.5 zt:cursor-pointer zt:px-1 zt:text-muted-foreground zt:underline zt:decoration-dotted zt:underline-offset-2 zt:select-none zt:hover:bg-muted zt:hover:text-foreground zt:focus-visible:shadow-(--input-box-shadow-focus)",
+  ),
 );
 
 function activateOnEnterOrSpace<E extends React.KeyboardEvent>(
@@ -159,7 +183,7 @@ function SectionHeader({
   onToggle?: () => void;
 }) {
   return (
-    <div data-part="section-heading" className={explorerTreeSectionHeading}>
+    <div data-part="section-heading" className={explorerTreeSectionHeading()}>
       <button
         type="button"
         aria-expanded={!section.collapsed}
@@ -197,7 +221,7 @@ function SectionHeader({
           data-part="section-chevron"
           className="zt:ms-auto zt:flex zt:size-(--icon-size) zt:shrink-0 zt:items-center zt:justify-center zt:in-aria-disabled:opacity-40"
         >
-          <span data-part="chevron-icon" className={explorerTreeChevronIcon}>
+          <span data-part="chevron-icon" className={explorerTreeChevronIcon()}>
             <Icon name="chevron-right" />
           </span>
         </span>
@@ -275,7 +299,7 @@ function TreeNode({
       <div
         data-part="row"
         data-state={isMatched ? "matched" : undefined}
-        className={explorerTreeRow}
+        className={explorerTreeRow()}
         data-selected={selected ? "true" : undefined}
         data-open={open ? "" : undefined}
         data-line={rows ? "" : undefined}
@@ -300,7 +324,7 @@ function TreeNode({
         <div
           data-part="contents"
           data-state={rows ? "line" : undefined}
-          className={explorerTreeContents}
+          className={explorerTreeContents()}
         >
           <NodeRow node={node} label={label} cell={cell} />
         </div>
@@ -315,7 +339,7 @@ function TreeNode({
           role="group"
           data-part="group"
           data-state={rows ? "line" : undefined}
-          className={explorerTreeGroup}
+          className={explorerTreeGroup()}
         >
           {node.children.map((child) => (
             <TreeNode
@@ -358,7 +382,7 @@ function Chevron({
         "zt:w-6 zt:shrink-0 zt:[--icon-size:var(--icon-xs)] zt:focus-visible:shadow-(--input-box-shadow-focus)",
       )}
     >
-      <span data-part="chevron-icon" className={explorerTreeChevronIcon}>
+      <span data-part="chevron-icon" className={explorerTreeChevronIcon()}>
         <Icon name="chevron-right" />
       </span>
     </span>
@@ -375,7 +399,7 @@ function ActionCluster({
   onTemplateMenu: (node: DisplayNode, event: React.MouseEvent) => void;
 }) {
   return (
-    <div data-part="actions" className={explorerTreeActions}>
+    <div data-part="actions" className={explorerTreeActions()}>
       {onInsert && (
         <ClusterButton
           icon="text-cursor-input"
@@ -449,7 +473,7 @@ function KeyLabel({ node, label, cell }: RowProps) {
   );
   const key =
     label === undefined ? (
-      <span data-part="key" className={explorerTreeKey}>
+      <span data-part="key" className={explorerTreeKey()}>
         {text}
       </span>
     ) : (
@@ -457,7 +481,7 @@ function KeyLabel({ node, label, cell }: RowProps) {
         {...tooltip}
         data-part="key"
         data-state={"labeled"}
-        className={explorerTreeKey}
+        className={explorerTreeKey()}
       >
         {text}
       </span>
@@ -467,7 +491,7 @@ function KeyLabel({ node, label, cell }: RowProps) {
     <span
       data-part="field-label"
       data-state={cell.nested ? "nested" : undefined}
-      className={explorerTreeFieldLabel}
+      className={explorerTreeFieldLabel()}
     >
       {key}
       {cell.chevron}
@@ -479,7 +503,11 @@ function ValueRow({ node, label, cell }: RowProps<ValueNode>) {
   return (
     <>
       <KeyLabel node={node} label={label} cell={cell} />{" "}
-      <span id={cell?.valueId} data-part="value" className={explorerTreeValue}>
+      <span
+        id={cell?.valueId}
+        data-part="value"
+        className={explorerTreeValue()}
+      >
         <ValueContent node={node} labeled={label !== undefined} />
       </span>
     </>
@@ -505,7 +533,7 @@ function ValueContent({
     return (
       <>
         {hint !== null && (
-          <span data-part="hint" className={explorerTreeHint}>
+          <span data-part="hint" className={explorerTreeHint()}>
             {hint}
           </span>
         )}
@@ -513,7 +541,10 @@ function ValueContent({
           node.preview !== undefined && (
             <>
               {hint !== null && " "}
-              <span data-part="placeholder" className={explorerTreePlaceholder}>
+              <span
+                data-part="placeholder"
+                className={explorerTreePlaceholder()}
+              >
                 {node.preview}
               </span>
             </>
@@ -523,7 +554,7 @@ function ValueContent({
   }
   if (node.valueType === "getter")
     return (
-      <span data-part="hint" className={explorerTreeHint}>
+      <span data-part="hint" className={explorerTreeHint()}>
         …
       </span>
     );
@@ -534,7 +565,7 @@ function ValueContent({
       node.value === "")
   )
     return (
-      <span data-part="placeholder" className={explorerTreePlaceholder}>
+      <span data-part="placeholder" className={explorerTreePlaceholder()}>
         {m.workbench_fields_empty()}
       </span>
     );
@@ -559,7 +590,7 @@ function ScalarValue({ node }: { node: ValueNode }) {
       );
     case "null":
       return (
-        <span data-part="null" className={explorerTreeNull}>
+        <span data-part="null" className={explorerTreeNull()}>
           null
         </span>
       );
@@ -587,12 +618,16 @@ function HelperRow({ node, label, cell }: RowProps<HelperNode>) {
   return (
     <>
       <KeyLabel node={node} label={label} cell={cell} />{" "}
-      <span id={cell?.valueId} data-part="value" className={explorerTreeValue}>
-        <span data-part="hint" className={explorerTreeHint}>
+      <span
+        id={cell?.valueId}
+        data-part="value"
+        className={explorerTreeValue()}
+      >
+        <span data-part="hint" className={explorerTreeHint()}>
           {node.signatureHint}
         </span>{" "}
         {node.evaluated === null ? (
-          <span data-part="null" className={explorerTreeNull}>
+          <span data-part="null" className={explorerTreeNull()}>
             null
           </span>
         ) : (
@@ -607,8 +642,12 @@ function PlaceholderRow({ node, label, cell }: RowProps<PlaceholderNode>) {
   return (
     <>
       <KeyLabel node={node} label={label} cell={cell} />{" "}
-      <span id={cell?.valueId} data-part="value" className={explorerTreeValue}>
-        <span data-part="placeholder" className={explorerTreePlaceholder}>
+      <span
+        id={cell?.valueId}
+        data-part="value"
+        className={explorerTreeValue()}
+      >
+        <span data-part="placeholder" className={explorerTreePlaceholder()}>
           {node.reason}
         </span>
       </span>
@@ -620,8 +659,12 @@ function ListPropertyRow({ node, label, cell }: RowProps<ListPropertyNode>) {
   return (
     <>
       <KeyLabel node={node} label={label} cell={cell} />{" "}
-      <span id={cell?.valueId} data-part="value" className={explorerTreeValue}>
-        <span data-part="placeholder" className={explorerTreePlaceholder}>
+      <span
+        id={cell?.valueId}
+        data-part="value"
+        className={explorerTreeValue()}
+      >
+        <span data-part="placeholder" className={explorerTreePlaceholder()}>
           {node.preview === "" ? m.workbench_fields_empty() : node.preview}
         </span>
       </span>
@@ -698,14 +741,14 @@ function LongText({ value }: { value: string }) {
 
   if (line) {
     return (
-      <span data-part="string" className={explorerTreeString}>
+      <span data-part="string" className={explorerTreeString()}>
         {value.replaceAll(/\s+/g, " ")}
       </span>
     );
   }
   if (!isLong) {
     return (
-      <span data-part="string" className={explorerTreeString}>
+      <span data-part="string" className={explorerTreeString()}>
         {value}
       </span>
     );
@@ -720,7 +763,7 @@ function LongText({ value }: { value: string }) {
 
   const toggle = () => setExpanded((prev) => !prev);
   return (
-    <span data-part="string" className={explorerTreeString}>
+    <span data-part="string" className={explorerTreeString()}>
       <span
         data-part="long-text"
         data-state={expanded ? "expanded" : undefined}
@@ -735,7 +778,7 @@ function LongText({ value }: { value: string }) {
         onClick={toggle}
         onKeyDown={activateOnEnterOrSpace(() => toggle())}
         data-part="long-toggle"
-        className={explorerTreeLongToggle}
+        className={explorerTreeLongToggle()}
       >
         {expanded
           ? m.workbench_explorer_show_less()

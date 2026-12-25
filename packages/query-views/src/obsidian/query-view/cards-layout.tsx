@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 
 import { Chooser } from "@zotlit/obsidian-kit/components/chooser.tsx";
 import { Slider } from "@zotlit/obsidian-kit/components/obsidian/slider.tsx";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { QueryLayout } from "./layouts.ts";
@@ -63,8 +63,10 @@ export function CardsLayoutFields({
   );
 }
 
-const CARD_LINE = cn(
-  "zt:truncate zt:leading-6 zt:empty:before:text-faint zt:empty:before:content-['—']",
+const CARD_LINE = lazyClasses(() =>
+  cn(
+    "zt:truncate zt:leading-6 zt:empty:before:text-faint zt:empty:before:content-['—']",
+  ),
 );
 
 export function CardsLayout({ view }: { view: QueryView }) {
@@ -109,7 +111,7 @@ export function CardsLayout({ view }: { view: QueryView }) {
                       <div
                         className={cn(
                           "zt:text-base zt:font-[calc(var(--font-weight)+var(--bold-modifier))]",
-                          CARD_LINE,
+                          CARD_LINE(),
                         )}
                       >
                         <RecordCell
@@ -130,7 +132,8 @@ export function CardsLayout({ view }: { view: QueryView }) {
                         <div
                           className={cn(
                             "zt:text-(length:--font-smaller)",
-                            properties[at + 1]!.path !== "matches" && CARD_LINE,
+                            properties[at + 1]!.path !== "matches" &&
+                              CARD_LINE(),
                           )}
                         >
                           <RecordCell

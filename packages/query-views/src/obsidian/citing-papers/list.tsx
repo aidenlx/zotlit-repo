@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { PlaceRow } from "./place-row.tsx";
@@ -11,8 +11,10 @@ import { MoreButton, USER_TEXT } from "./row.tsx";
 
 const FIRST_CITING = 3;
 
-const CITING_LINE = cn(
-  "zt:m-0 zt:ms-(--zt-sv-step) zt:px-(--zt-sv-row) zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
+const CITING_LINE = lazyClasses(() =>
+  cn(
+    "zt:m-0 zt:ms-(--zt-sv-step) zt:px-(--zt-sv-row) zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
+  ),
 );
 
 export function CitingPapers({
@@ -47,9 +49,9 @@ export function CitingPapers({
       aria-busy={list._tag === "Reading" || undefined}
       data-citing-papers={list._tag}
     >
-      <p className={CITING_LINE}>{m.search_view_cited_by_source()}</p>
+      <p className={CITING_LINE()}>{m.search_view_cited_by_source()}</p>
       {!settled && (
-        <p className={CITING_LINE} data-citing-unsettled="">
+        <p className={CITING_LINE()} data-citing-unsettled="">
           {m.search_view_cited_by_unsettled()}
         </p>
       )}
@@ -68,7 +70,7 @@ export function CitingPapers({
               readers={readers}
               place={place}
               heading={
-                <span className={cn(USER_TEXT, "zt:line-clamp-2")}>
+                <span className={cn(USER_TEXT(), "zt:line-clamp-2")}>
                   {title}
                 </span>
               }

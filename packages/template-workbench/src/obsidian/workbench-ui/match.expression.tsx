@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import { parseExpression } from "@zotlit/filter-expression";
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -36,12 +36,14 @@ import {
 } from "#obsidian/workbench-ui/editor-extension.ts";
 import { obsidianPopupKeys } from "#obsidian/workbench-ui/field-popup.ts";
 
-const matchExpression = cn(
-  themeHook.templateEditor,
-  editorBox,
-  "zt:min-h-(--input-height) zt:w-full zt:min-w-0 zt:cursor-text zt:font-mono zt:text-sm zt:leading-normal zt-workbench-match-expression zt:flex zt:flex-col zt:justify-center",
-  "zt:hover:bg-(--background-modifier-form-field-hover) zt:not-focus-within:not-data-invalid:hover:border-border-hover zt:data-invalid:border-(--text-error)",
-  "zt:[&_.cm-placeholder]:text-(--text-faint)",
+const matchExpression = lazyClasses(() =>
+  cn(
+    themeHook.templateEditor,
+    editorBox(),
+    "zt:min-h-(--input-height) zt:w-full zt:min-w-0 zt:cursor-text zt:font-mono zt:text-sm zt:leading-normal zt-workbench-match-expression zt:flex zt:flex-col zt:justify-center",
+    "zt:hover:bg-(--background-modifier-form-field-hover) zt:not-focus-within:not-data-invalid:hover:border-border-hover zt:data-invalid:border-(--text-error)",
+    "zt:[&_.cm-placeholder]:text-(--text-faint)",
+  ),
 );
 
 const contentAttributes = ({
@@ -249,7 +251,7 @@ export function MatchExpressionInput({
       <div
         ref={host}
         data-part="expression"
-        className={matchExpression}
+        className={matchExpression()}
         {...data}
         data-invalid={invalid ? "" : undefined}
       />

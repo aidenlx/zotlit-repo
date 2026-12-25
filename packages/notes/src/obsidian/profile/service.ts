@@ -51,6 +51,7 @@ import { ensureVaultParentFolder } from "@zotlit/obsidian-kit/vault-folder.ts";
 import { FIELD_LITERATURE_NOTE_PROFILE } from "@zotlit/plugin-kernel/constants.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
+import { startAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
 import type {
   VaultError,
   FileExists,
@@ -1734,11 +1735,18 @@ export const layerProfile = (profileRevision: ProfileRevision) =>
               }),
         ),
       );
-      yield* scan;
-      const startupFailure = (yield* SubscriptionRef.get(state)).failure;
-      yield* Stream.runForEach(template.changes, () => scan).pipe(
-        Effect.forkScoped({ startImmediately: true }),
+      const scanned = yield* startAfterGraph(
+        Effect.gen(function* () {
+          yield* template.compiled;
+          yield* scan;
+          yield* Stream.runForEach(template.changes, () => scan).pipe(
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          return (yield* SubscriptionRef.get(state)).failure;
+        }),
       );
+      const afterScan = <A, E>(effect: Effect.Effect<A, E>) =>
+        Effect.andThen(scanned, effect);
       yield* Stream.runForEach(
         settings.changes,
         Effect.fnUntraced(function* (saved) {
@@ -1751,25 +1759,31 @@ export const layerProfile = (profileRevision: ProfileRevision) =>
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       yield* Effect.addFinalizer(() => PubSub.shutdown(state.pubsub));
       const owned = <A, E>(effect: Effect.Effect<A, E>) =>
-        Effect.suspend((): Effect.Effect<A, E | TemplateFailure> =>
-          startupFailure
-            ? Effect.failCause(startupFailure)
-            : isScopeClosed(scope)
-              ? Effect.interrupt
-              : Effect.forkIn(effect, scope, { startImmediately: true }).pipe(
-                  Effect.flatMap((fiber) => Fiber.join(fiber)),
-                ),
+        Effect.flatMap(
+          scanned,
+          (startupFailure): Effect.Effect<A, E | TemplateFailure> =>
+            startupFailure
+              ? Effect.failCause(startupFailure)
+              : isScopeClosed(scope)
+                ? Effect.interrupt
+                : Effect.forkIn(effect, scope, { startImmediately: true }).pipe(
+                    Effect.flatMap((fiber) => Fiber.join(fiber)),
+                  ),
         );
       return Profile.of({
         state: SubscriptionRef.get(state),
         changes: SubscriptionRef.changes(state),
         loaded: engine.loaded,
-        profiles: engine.profiles,
-        diagnostics: engine.diagnostics,
-        defaultDocumentPath: engine.defaultDocumentPath(),
-        resolveProfile: engine.resolveProfile,
-        profileOf: engine.profileOf,
-        getBuiltInSource: engine.getBuiltInSource(),
+        profiles: afterScan(engine.profiles),
+        diagnostics: afterScan(engine.diagnostics),
+        defaultDocumentPath: afterScan(engine.defaultDocumentPath()),
+        resolveProfile: Effect.fn("Profile.resolveProfile")((selector) =>
+          afterScan(engine.resolveProfile(selector)),
+        ),
+        profileOf: Effect.fn("Profile.profileOf")((file) =>
+          afterScan(engine.profileOf(file)),
+        ),
+        getBuiltInSource: afterScan(engine.getBuiltInSource()),
         create: Effect.fn("Profile.create")(
           (...args: Parameters<Profile["Service"]["create"]>) =>
             owned(engine.create(...args)),

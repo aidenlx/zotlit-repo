@@ -11,7 +11,7 @@ import { Field } from "@zotlit/obsidian-kit/components/field.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { Toggle } from "@zotlit/obsidian-kit/components/obsidian/toggle.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { joinNotePath } from "@zotlit/templates";
 import { useUniqueId } from "@zotlit/ui";
@@ -23,42 +23,44 @@ import { WorkbenchSelect, WorkbenchOption } from "./select.tsx";
 import type { SuggestionSource } from "./slice-editor.tsx";
 import { SliceEditor } from "./slice-editor.tsx";
 
-const nameFolderSourceButton = templateWorkbenchButton;
-const nameFolderPane = cn(
-  "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
-  "zt:gap-6",
+const nameFolderSourceButton = lazyClasses(() => templateWorkbenchButton());
+const nameFolderPane = lazyClasses(() =>
+  cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-3", "zt:gap-6"),
 );
-const nameFolderPathRow = cn(
-  "zt:flex zt:min-w-0 zt:flex-col zt:gap-1.5",
-  "zt:py-2",
+const nameFolderPathRow = lazyClasses(() =>
+  cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-1.5", "zt:py-2"),
 );
-const nameFolderBindingLabel = cn("zt:font-medium");
-const nameFolderFilenameEditor = editorBox;
-const nameFolderHelp = cn(
-  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
+const nameFolderBindingLabel = lazyClasses(() => cn("zt:font-medium"));
+const nameFolderFilenameEditor = lazyClasses(() => editorBox());
+const nameFolderHelp = lazyClasses(() =>
+  cn("zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty"),
 );
-const nameFolderMuted = cn(
-  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
+const nameFolderMuted = lazyClasses(() =>
+  cn("zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty"),
 );
-const nameFolderSecondary = cn(
-  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
+const nameFolderSecondary = lazyClasses(() =>
+  cn("zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty"),
 );
-const nameFolderIdentityFields = cn(
-  "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
-  "zt:pt-3",
+const nameFolderIdentityFields = lazyClasses(() =>
+  cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-3", "zt:pt-3"),
 );
-const nameFolderAdvancedFields = cn(
-  "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
-  "zt:gap-6 zt:pt-3",
+const nameFolderAdvancedFields = lazyClasses(() =>
+  cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-3", "zt:gap-6 zt:pt-3"),
 );
-const nameFolderFields = cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-3");
-const nameFolderReadonlyInput = cn("zt:w-full zt:min-w-0");
-const nameFolderConfirmation = cn(
-  "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
-  "zt:rounded-md zt:bg-card zt:p-3",
+const nameFolderFields = lazyClasses(() =>
+  cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-3"),
 );
-const nameFolderConfirmButton = cn(templateWorkbenchButton, "zt:ms-auto");
-const nameFolderCancelButton = templateWorkbenchButton;
+const nameFolderReadonlyInput = lazyClasses(() => cn("zt:w-full zt:min-w-0"));
+const nameFolderConfirmation = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
+    "zt:rounded-md zt:bg-card zt:p-3",
+  ),
+);
+const nameFolderConfirmButton = lazyClasses(() =>
+  cn(templateWorkbenchButton(), "zt:ms-auto"),
+);
+const nameFolderCancelButton = lazyClasses(() => templateWorkbenchButton());
 
 type ProfileManifest = NonNullable<
   WorkbenchDocumentController["document"]
@@ -216,7 +218,7 @@ export function NameFolderPane({
     <button
       type="button"
       data-part="source-button"
-      className={nameFolderSourceButton}
+      className={nameFolderSourceButton()}
       onClick={onOpenSettings}
     >
       {m.workbench_open_settings()}
@@ -224,7 +226,7 @@ export function NameFolderPane({
   );
   if (!manifest) {
     return (
-      <div data-part="pane" className={nameFolderPane}>
+      <div data-part="pane" className={nameFolderPane()}>
         <p data-part="unreadable">{m.workbench_name_unreadable()}</p>
         {settingsAction}
       </div>
@@ -242,7 +244,7 @@ export function NameFolderPane({
 
   return (
     <FieldIdContext.Provider value={{ prefix, readOnly: controller.readOnly }}>
-      <div ref={container} data-part="pane" className={nameFolderPane}>
+      <div ref={container} data-part="pane" className={nameFolderPane()}>
         {section === "name" && (
           <>
             <Group
@@ -251,7 +253,7 @@ export function NameFolderPane({
               region
             >
               {isDefault ? (
-                <div data-part="path-row" className={nameFolderPathRow}>
+                <div data-part="path-row" className={nameFolderPathRow()}>
                   <DefaultBindings
                     bindings={[FOLDER_BINDING]}
                     defaults={defaults}
@@ -268,17 +270,17 @@ export function NameFolderPane({
                 />
               )}
               {controller.filenameSlice ? (
-                <div data-part="path-row" className={nameFolderPathRow}>
+                <div data-part="path-row" className={nameFolderPathRow()}>
                   <span
                     aria-hidden
                     data-part="binding-label"
-                    className={nameFolderBindingLabel}
+                    className={nameFolderBindingLabel()}
                   >
                     {m.workbench_name_filename_label()}
                   </span>
                   <div
                     data-part="filename-editor"
-                    className={nameFolderFilenameEditor}
+                    className={nameFolderFilenameEditor()}
                   >
                     <SliceEditor
                       controller={controller}
@@ -294,13 +296,13 @@ export function NameFolderPane({
                   </div>
                 </div>
               ) : (
-                <p data-part="help" className={nameFolderHelp}>
+                <p data-part="help" className={nameFolderHelp()}>
                   {m.workbench_name_filename_source_only()}
                   {onOpenSource && (
                     <button
                       type="button"
                       data-part="source-button"
-                      className={nameFolderSourceButton}
+                      className={nameFolderSourceButton()}
                       onClick={onOpenSource}
                     >
                       {m.workbench_open_source()}
@@ -315,7 +317,7 @@ export function NameFolderPane({
                 <span
                   id={previewLabelId}
                   data-part="muted"
-                  className={nameFolderMuted}
+                  className={nameFolderMuted()}
                 >
                   {m.workbench_name_filename_result()}
                 </span>
@@ -337,7 +339,10 @@ export function NameFolderPane({
                         : (example.message ?? m.workbench_property_unset()))}
                   </output>
                   {shown !== null && example.message !== null && (
-                    <span data-part="secondary" className={nameFolderSecondary}>
+                    <span
+                      data-part="secondary"
+                      className={nameFolderSecondary()}
+                    >
                       {example.message}
                     </span>
                   )}
@@ -346,7 +351,7 @@ export function NameFolderPane({
                   <button
                     type="button"
                     data-part="source-button"
-                    className={nameFolderSourceButton}
+                    className={nameFolderSourceButton()}
                     onClick={() =>
                       onShowProblem(renderDiagnosis(example.failure!).id)
                     }
@@ -398,7 +403,7 @@ export function NameFolderPane({
           <>
             <div
               data-part="identity-fields"
-              className={nameFolderIdentityFields}
+              className={nameFolderIdentityFields()}
             >
               <Field data-part="field" label={m.workbench_name_field_name()}>
                 <TextValue
@@ -452,21 +457,21 @@ export function NameFolderPane({
               </summary>
               <div
                 data-part="advanced-fields"
-                className={nameFolderAdvancedFields}
+                className={nameFolderAdvancedFields()}
               >
                 <LanguageGroup language={manifest.language} onWrite={write} />
 
-                <div data-part="fields" className={nameFolderFields}>
+                <div data-part="fields" className={nameFolderFields()}>
                   <Field data-part="field" label={m.workbench_name_field_id()}>
                     <input
                       type="text"
                       readOnly
                       value={manifest.id}
                       data-part="readonly-input"
-                      className={nameFolderReadonlyInput}
+                      className={nameFolderReadonlyInput()}
                     />
                   </Field>
-                  <p data-part="help" className={nameFolderHelp}>
+                  <p data-part="help" className={nameFolderHelp()}>
                     {m.workbench_name_id_note()}
                   </p>
                   <Field
@@ -478,10 +483,10 @@ export function NameFolderPane({
                       readOnly
                       value={String(manifest.contract)}
                       data-part="readonly-input"
-                      className={nameFolderReadonlyInput}
+                      className={nameFolderReadonlyInput()}
                     />
                   </Field>
-                  <p data-part="help" className={nameFolderHelp}>
+                  <p data-part="help" className={nameFolderHelp()}>
                     {m.workbench_name_locked_note()}
                   </p>
                 </div>
@@ -516,7 +521,7 @@ function Group({
         {heading}
       </h3>
       {lede && (
-        <p data-part="help" className={nameFolderHelp}>
+        <p data-part="help" className={nameFolderHelp()}>
           {lede}
         </p>
       )}
@@ -618,7 +623,7 @@ function DefaultBindings({
           </div>
         ))}
       </dl>
-      <p data-part="secondary" className={nameFolderSecondary}>
+      <p data-part="secondary" className={nameFolderSecondary()}>
         {note}
       </p>
     </>
@@ -657,11 +662,11 @@ function BindingRow({
           htmlFor={id}
           id={`${id}-label`}
           data-part="binding-label"
-          className={nameFolderBindingLabel}
+          className={nameFolderBindingLabel()}
         >
           {label}
         </label>
-        <span data-part="secondary" className={nameFolderSecondary}>
+        <span data-part="secondary" className={nameFolderSecondary()}>
           {inherits
             ? m.workbench_name_origin_default()
             : m.workbench_name_origin_profile()}
@@ -701,7 +706,7 @@ function BindingRow({
             disabled={readOnly}
             onChange={onWrite}
           />
-          <span data-part="muted" className={nameFolderMuted}>
+          <span data-part="muted" className={nameFolderMuted()}>
             {valueText(effective)}
           </span>
         </span>
@@ -793,7 +798,7 @@ function LanguageGroup({
         <div
           role="alert"
           data-part="confirmation"
-          className={nameFolderConfirmation}
+          className={nameFolderConfirmation()}
         >
           <strong data-part="strong">
             {m.workbench_name_language_confirm_heading()}
@@ -807,7 +812,7 @@ function LanguageGroup({
               type="button"
               disabled={readOnly}
               data-part="confirm-button"
-              className={nameFolderConfirmButton}
+              className={nameFolderConfirmButton()}
               onClick={() => {
                 onWrite("language", pending);
                 setPending(null);
@@ -818,7 +823,7 @@ function LanguageGroup({
             <button
               type="button"
               data-part="cancel-button"
-              className={nameFolderCancelButton}
+              className={nameFolderCancelButton()}
               onClick={() => setPending(null)}
             >
               {m.workbench_name_language_cancel()}

@@ -20,7 +20,7 @@ export class DetailsToggle {
     this.#root.render(
       <IconButton
         icon="panel-right"
-        className={TOUCH_TARGET_CLASS}
+        className={TOUCH_TARGET_CLASS()}
         data-library-details-toggle=""
         pressed={on}
         {...tooltipAttrs(m.library_view_details_toggle())}
