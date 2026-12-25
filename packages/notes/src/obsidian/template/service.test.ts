@@ -3584,7 +3584,7 @@ ${entries
               '{% render "summary" %} {% render "scripted" %}',
             ),
           ),
-        ).toThrow("JavaScript templates are disabled");
+        ).toThrow(InertTemplateError);
       }),
   );
 });

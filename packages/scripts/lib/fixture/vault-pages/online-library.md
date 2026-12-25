@@ -241,7 +241,7 @@ Expected: **Reload to apply** shows with **Reload Obsidian**. **Zotero API key**
 
 3. Select **Reload Obsidian**, and open the page again.
 
-Expected: **Reload to apply** is gone. **Online library** says "Select the secret with your Zotero API key to sync your library." The Zotero database rows and the **Sync with Zotero** group are hidden. `data.json` of the plugin holds no source choice.
+Expected: **Reload to apply** is gone. **Online library** says "Select your Zotero API key to sync your library." The Zotero database rows and the **Sync with Zotero** group are hidden. `data.json` of the plugin holds no source choice.
 
 ## The key is a secret of Obsidian's keychain
 
@@ -455,7 +455,7 @@ Expected: a dialog "Remove online library data?" says that the copy of the libra
 
 2. Select **Remove**.
 
-Expected: **Online library** says "Select the secret with your Zotero API key to sync your library." The secret control is empty. **Settings → Keychain** still lists the secret. Search finds no item. No request goes to zotero.org until you select a secret again. On desktop, the `zotlit/<vault ID>` folder of this vault is gone, with no replica file left, and the folders of other vaults stay as they were. When you select the secret again, the next sync creates the folder again.
+Expected: **Online library** says "Select your Zotero API key to sync your library." The secret control is empty. **Settings → Keychain** still lists the secret. Search finds no item. No request goes to zotero.org until you select a secret again. On desktop, the `zotlit/<vault ID>` folder of this vault is gone, with no replica file left, and the folders of other vaults stay as they were. When you select the secret again, the next sync creates the folder again.
 
 ## Online library data of other vaults
 
