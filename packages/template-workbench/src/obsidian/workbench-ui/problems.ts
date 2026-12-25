@@ -74,24 +74,11 @@ export function problemText(problem: WorkbenchProblem): ProblemText {
 export function diagnosticText(diagnostic: RenderDiagnostic): string {
   const params = diagnostic.params ?? {};
   switch (diagnostic.code) {
-    case "contract-version-mismatch":
-      return m.workbench_diagnostic_contract_mismatch({
-        found: String(params.found),
-        expected: String(params.expected),
-      });
     case "property-error":
       return m.workbench_diagnostic_property_error({
         key: String(params.key),
         message: String(params.detail ?? diagnostic.message ?? ""),
       });
-    case "property-javascript":
-      return params.key === undefined
-        ? m.workbench_diagnostic_property_javascript_unnamed({
-            position: String(diagnostic.position),
-          })
-        : m.workbench_diagnostic_property_javascript({
-            key: String(params.key),
-          });
     case "missing-partial":
       return m.workbench_diagnostic_missing_partial({
         name: String(params.name),
@@ -315,19 +302,12 @@ function diagnosticObject(diagnostic: RenderDiagnostic): string {
     case "property-error":
     case "property-append-conflict":
       return m.workbench_problems_object_property({ key: String(params.key) });
-    case "property-javascript":
-      return params.key === undefined
-        ? m.workbench_tab_properties()
-        : m.workbench_problems_object_property({ key: String(params.key) });
     case "citation-style-error":
       return params.styleId === undefined
         ? m.workbench_problems_object_citation()
         : m.workbench_problems_object_style({
             styleId: String(params.styleId),
           });
-    case "contract-version-mismatch":
-    case "invalid-profile":
-      return m.workbench_problems_object_profile();
     default: {
       if (diagnostic.part === "annotation")
         return m.workbench_annotation_label();
@@ -364,16 +344,10 @@ function diagnosticSuggestion(diagnostic: RenderDiagnostic): string {
       return m.workbench_diagnostic_citation_data_suggestion();
     case "property-error":
       return m.workbench_diagnostic_property_error_suggestion();
-    case "property-javascript":
-      return m.workbench_diagnostic_property_javascript_suggestion();
     case "property-append-conflict":
       return m.workbench_diagnostic_property_append_conflict_suggestion();
     case "citation-style-error":
       return m.workbench_diagnostic_citation_style_suggestion();
-    case "contract-version-mismatch":
-      return m.workbench_diagnostic_contract_mismatch_suggestion();
-    case "invalid-profile":
-      return m.workbench_diagnostic_invalid_profile_suggestion();
     default:
       return m.workbench_diagnostic_render_error_suggestion();
   }

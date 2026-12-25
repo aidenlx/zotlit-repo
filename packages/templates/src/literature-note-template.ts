@@ -102,6 +102,12 @@ const profileBindingEntries = {
   importAnnotationsAsTemplate: Schema.optionalKey(Schema.Boolean),
 };
 
+/** Keys that released versions wrote. No code reads them, so a document may hold any value there. */
+const unreadManifestEntries = {
+  minAppVersion: Schema.optionalKey(Schema.Unknown),
+  sampleItemType: Schema.optionalKey(Schema.Unknown),
+};
+
 export type MatchTree = FilterTree;
 
 const matchTreeSchema = Schema.declare(isFilterTree, {
@@ -116,8 +122,7 @@ const manifestSchema = Schema.Struct({
   author: Schema.optionalKey(nonEmptyString),
   description: Schema.optionalKey(nonEmptyString),
   contract: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
-  minAppVersion: Schema.optionalKey(nonEmptyString),
-  sampleItemType: Schema.optionalKey(nonEmptyString),
+  ...unreadManifestEntries,
   filename: nonEmptyTemplateSource,
   match: Schema.optionalKey(matchTreeSchema),
   ...profileBindingEntries,
@@ -160,8 +165,6 @@ export interface LiteratureNoteTemplateManifest {
   author?: string;
   description?: string;
   contract: number;
-  minAppVersion?: string;
-  sampleItemType?: string;
   filename: string;
   match?: MatchTree;
   folder?: string;

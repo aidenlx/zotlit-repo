@@ -480,36 +480,8 @@ export function NameFolderPane({
                       className={nameFolderReadonlyInput}
                     />
                   </Field>
-                  <Field
-                    data-part="field"
-                    label={m.workbench_name_field_min_app_version()}
-                  >
-                    <input
-                      type="text"
-                      readOnly
-                      value={manifest.minAppVersion ?? m.workbench_name_unset()}
-                      data-part="readonly-input"
-                      className={nameFolderReadonlyInput}
-                    />
-                  </Field>
                   <p data-part="help" className={nameFolderHelp}>
                     {m.workbench_name_locked_note()}
-                  </p>
-                </div>
-                <div data-part="fields" className={nameFolderFields}>
-                  <Field
-                    data-part="field"
-                    label={m.workbench_name_field_sample_item_type()}
-                  >
-                    <TextValue
-                      field="sampleItemType"
-                      value={manifest.sampleItemType ?? ""}
-                      optional
-                      onCommit={(value) => write("sampleItemType", value)}
-                    />
-                  </Field>
-                  <p data-part="help" className={nameFolderHelp}>
-                    {m.workbench_name_sample_item_type_note()}
                   </p>
                 </div>
               </div>
