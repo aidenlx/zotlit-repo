@@ -3503,6 +3503,7 @@
   "annot_view_card_image_alt_no_page": "Area excerpt",
   "annot_view_image_unavailable": "Image unavailable",
   "annot_view_image_loading": "Loading image…",
+  "annot_view_image_needs_reader": "ZotLit Reader shows this image.",
   "annot_view_delete_confirm_title": "Delete annotation?",
   "annot_view_delete_confirm_content": "This deletes the annotation from Zotero. You can undo it while the PDF is open in Obsidian, but links to the annotation may then stop working.",
   "annot_view_delete_confirm_action": "Delete",

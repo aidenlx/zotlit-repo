@@ -3391,6 +3391,7 @@
   "annot_view_card_image_alt_no_page": "标注图像",
   "annot_view_image_unavailable": "图像不可用",
   "annot_view_image_loading": "正在加载图像…",
+  "annot_view_image_needs_reader": "此图像由 ZotLit Reader 显示。",
   "annot_view_delete_confirm_title": "删除标注？",
   "annot_view_delete_confirm_content": "标注将从 Zotero 中删除。PDF 在 Obsidian 中打开时可以撤销，但撤销后指向它的链接可能失效。",
   "annot_view_delete_confirm_action": "删除",

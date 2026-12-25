@@ -8,6 +8,7 @@ import type { Cause, Effect, Scope } from "effect";
 import { Context } from "effect";
 
 import type { ExcerptRequest } from "./contract.ts";
+import type { MissingReader } from "./engine.ts";
 import type { ExcerptOutcomeScope } from "./outcome-scope.ts";
 import type { ExcerptRendererDiagnostics } from "./renderer.ts";
 export {
@@ -47,7 +48,7 @@ export type ExcerptOutcome =
       freshness: "checked" | "unchecked" | "uncertain";
       identity: ExcerptIdentity;
     } & ExcerptImage)
-  | { kind: "unavailable" };
+  | { kind: "unavailable"; reader?: MissingReader };
 
 export type AvailableExcerpt = Extract<ExcerptOutcome, { kind: "available" }>;
 

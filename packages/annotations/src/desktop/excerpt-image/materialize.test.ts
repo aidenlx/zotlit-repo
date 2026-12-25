@@ -779,7 +779,7 @@ it.effect.each(["truncated", "idat", "scanline"] as const)(
 );
 
 it.effect(
-  "keeps a durable excerpt's file name across a ZotLit Reader toggle",
+  "keeps a durable excerpt's file name across a ZotLit Reader update",
   () =>
     Effect.gen(function* () {
       const f = yield* fixture;
@@ -807,20 +807,27 @@ it.effect(
       );
       const images = Context.get(context, ExcerptImageService);
 
-      const withReader = yield* images.resolve(request);
-      const publishResult = yield* f.publish(withReader);
+      const before = yield* images.resolve(request);
+      const publishResult = yield* f.publish(before);
       const first = savedPath(publishResult);
-      connect!.onAbsent();
-      const withoutReader = yield* images.resolve(request);
-      const withoutReaderPublish = yield* f.publish(withoutReader);
-      const second = savedPath(withoutReaderPublish);
+      connect!.onAccept(
+        fakeReaderApi(
+          fakePdfEngine(async () => {
+            throw new Error("No PDF engine in this test");
+          }),
+          "updated-build",
+        ),
+      );
+      const after = yield* images.resolve(request);
+      const afterPublish = yield* f.publish(after);
+      const second = savedPath(afterPublish);
 
-      expect(withoutReader).toMatchObject({ provenance: "rendered" });
+      expect(after).toMatchObject({ provenance: "rendered" });
       assert(
-        withReader.kind === "available" && withoutReader.kind === "available",
+        before.kind === "available" && after.kind === "available",
         "both resolutions answer an available image",
       );
-      expect(withoutReader.identity.key).not.toBe(withReader.identity.key);
+      expect(after.identity.key).not.toBe(before.identity.key);
       expect(second).toBe(first);
       const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
       expect(readdirResult).toEqual([first.split("/").at(-1)]);

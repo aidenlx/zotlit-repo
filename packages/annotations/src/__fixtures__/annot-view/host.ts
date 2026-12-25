@@ -62,6 +62,7 @@ export function layerAnnotServices<R = never>(
     image: null,
     current: false,
     status: "absent",
+    missingReader: null,
   };
   return Layer.mergeAll(
     Layer.mock(

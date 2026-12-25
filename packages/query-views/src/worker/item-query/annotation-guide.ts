@@ -123,7 +123,9 @@ WHEN TO REQUEST ONE
 FAILURES
   annotation-not-found means the key is absent. not-an-image-annotation means
   the Annotation has no Excerpt Image. file-unavailable means Zotero has no
-  cached image and the source PDF is unavailable on this device.`;
+  cached image and the source PDF is unavailable on this device.
+  reader-unavailable means only ZotLit Reader can draw the image, and it cannot
+  now; the hint names the step for the user.`;
 
 const CANCEL_SECTION = `ANNOTATION CANCEL EXAMPLE
 

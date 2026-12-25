@@ -509,6 +509,7 @@ describe("Excerpt request for an Indexed Key", () => {
             exists: () => {
               throw new Error("No file source, so no file is read");
             },
+            readerInstalled: Effect.succeed(true),
           },
         );
         const answer: unknown = JSON.parse(answerAnnotationImageResult);
@@ -589,6 +590,7 @@ describe("Excerpt request for an Indexed Key", () => {
               throw new Error("A non-image Annotation is never published");
             },
             exists: () => Effect.succeed(false),
+            readerInstalled: Effect.succeed(true),
           },
         );
         const answer: unknown = JSON.parse(answerAnnotationImageResult);

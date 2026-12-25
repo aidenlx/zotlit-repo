@@ -70,7 +70,7 @@ function display(
   held: ExcerptImage | null,
   status: ExcerptImageDisplay["status"] = "settled",
 ): ExcerptImageDisplay {
-  return { image: held, current: true, status };
+  return { image: held, current: true, status, missingReader: null };
 }
 
 const create = (one: ExcerptImage): string => `blob:${one.bytes[0]}`;

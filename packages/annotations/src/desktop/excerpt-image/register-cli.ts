@@ -16,6 +16,7 @@ import {
   excerptRequestForKey,
 } from "#obsidian/excerpt-image/request.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
+import { readerInstalled } from "#obsidian/reader-connection/status.ts";
 
 export const layerAnnotationImageCli: Layer.Layer<
   never,
@@ -71,6 +72,7 @@ export const layerAnnotationImageCli: Layer.Layer<
               Effect.map(({ type }) => type === "File"),
               Effect.orElseSucceed(() => false),
             ),
+          readerInstalled: Effect.sync(() => readerInstalled(host.app)),
         }),
     });
   }),

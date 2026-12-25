@@ -3,7 +3,6 @@ import type { App } from "obsidian";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
-import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { ReaderConnectionState } from "./service.ts";
@@ -108,15 +107,3 @@ export const readerStatusChanges: Effect.Effect<
     readerStatus(state, readerInstalled(app)),
   );
 });
-
-export const readerStatusAtom = held(
-  Stream.unwrap(readerStatusChanges),
-  "connected",
-);
-
-declare module "@zotlit/obsidian-kit/view-atoms.ts" {
-  interface ViewServiceRegistry {
-    ReaderConnection: ReaderConnection;
-    ObsidianApp: ObsidianApp;
-  }
-}

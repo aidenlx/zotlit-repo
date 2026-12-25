@@ -25,6 +25,7 @@ import {
   verifyReaderBackedExcerpts,
   verifySavedEditDisplay,
 } from "./excerpt-acceptance.ts";
+import { verifyExcerptReaderPrompt } from "./excerpt-reader-prompt.ts";
 import { verifyExcerptRefresh } from "./excerpt-refresh.ts";
 import { verifyExcerptRendering } from "./excerpt-rendering.ts";
 import { useListingProfile } from "./listing-profile.ts";
@@ -50,19 +51,23 @@ async function detachedEngine(vaultId: string): Promise<string | null> {
   );
 }
 
+async function readerEngineId(vaultId: string): Promise<string> {
+  return await obRun(
+    vaultId,
+    async ({ reader }) => {
+      return `zotlit-reader:${reader.api!.pdfjsBuild}`;
+    },
+    undefined,
+  );
+}
+
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
 
   it("crops from an open reader's document, reuses it for a note import, and falls back when it closes", async () => {
     await verifyReaderBackedExcerpts(run.vaultId);
     expect(await detachedEngine(run.vaultId)).toBe(
-      await obRun(
-        run.vaultId,
-        async ({ reader }) => {
-          return `zotlit-reader:${reader.api!.pdfjsBuild}`;
-        },
-        undefined,
-      ),
+      await readerEngineId(run.vaultId),
     );
   }, 180000);
 
@@ -428,6 +433,319 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   }, 120000);
 
+  it("refreshes a displayed excerpt after an unavailable read", async () => {
+    await verifyExcerptRefresh(run.vaultId);
+  }, 120000);
+
+  it("renders the deterministic PDF matrix and reuses its cache", async () => {
+    expect(await verifyExcerptRendering(run.vaultId)).toEqual({
+      engine: await readerEngineId(run.vaultId),
+    });
+  }, 120000);
+
+  it("measures a multi-PDF excerpt batch cold and warm", async () => {
+    const rougier = join(e2eVaultPath, "attachments/rougier-2014.pdf");
+    const generated = join(
+      e2eVaultPath,
+      "attachments/excerpt-acceptance/excerpt-rendering.pdf",
+    );
+    const researchInterfaces = join(
+      e2eFixture.dataDir,
+      "storage/CNPDF26A/research-interfaces.pdf",
+    );
+    const sakimas = join(
+      e2eFixture.dataDir,
+      "storage/PDFSTR22/sakimas-song.pdf",
+    );
+    await verifyMultiPdfExcerptBatch(run.vaultId, [
+      {
+        attachmentKey: "RGRPDF24",
+        pdfPath: rougier,
+        pageIndex: 0,
+        rect: [58, 538, 211, 578],
+      },
+      {
+        attachmentKey: "RGRPDF24",
+        pdfPath: rougier,
+        pageIndex: 0,
+        rect: [265.833, 611.202, 374.503, 620.019],
+      },
+      {
+        attachmentKey: "EXCERPT1",
+        pdfPath: generated,
+        pageIndex: 0,
+        rect: [70, 90, 190, 200],
+      },
+      {
+        attachmentKey: "EXCERPT1",
+        pdfPath: generated,
+        pageIndex: 4,
+        rect: [50, 350, 400, 740],
+      },
+      {
+        attachmentKey: "PDFSTR22",
+        pdfPath: sakimas,
+        pageIndex: 0,
+        rect: [80, 80, 280, 200],
+      },
+      {
+        attachmentKey: "PDFSTR22",
+        pdfPath: sakimas,
+        pageIndex: 1,
+        rect: [80, 80, 280, 200],
+      },
+      {
+        attachmentKey: "CNPDF26A",
+        pdfPath: researchInterfaces,
+        pageIndex: 0,
+        rect: [72, 96, 300, 200],
+      },
+      {
+        attachmentKey: "CNPDF26A",
+        pdfPath: researchInterfaces,
+        pageIndex: 1,
+        rect: [72, 96, 300, 200],
+      },
+    ]);
+    expect(await detachedEngine(run.vaultId)).toBe(
+      await readerEngineId(run.vaultId),
+    );
+  }, 180000);
+
+  it("creates durable image and ink excerpts with PDF views closed", async () => {
+    const path = e2eVaultDir(workspaceRoot, "excerpt-note-vault");
+    await clearVault(excerptVaultScript, path);
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await excerptVaultScript(["remove", path, "--purge"]);
+    });
+    const pack = await installWithoutEnabling(
+      workspaceRoot,
+      path,
+      RESOURCE_PACK_ID,
+    );
+    const opened = await excerptVaultScript([
+      "open",
+      path,
+      "--vault-case",
+      "fresh",
+      "--plugins=zotlit-reader,zotlit",
+      pack,
+    ]);
+    const id = opened.stdout.trim().split("\n")[0]!.trim();
+    await prepareRunWindow(id);
+    expect(
+      await obRun(
+        id,
+        async ({ app }) => {
+          for (const leaf of app.workspace.getLeavesOfType("pdf"))
+            leaf.detach();
+          return {
+            reader: !!app.plugins.plugins["zotlit-reader"],
+            leaves: app.workspace.getLeavesOfType("pdf").length,
+          };
+        },
+        undefined,
+      ),
+    ).toEqual({ reader: true, leaves: 0 });
+    await useListingProfile(id);
+    const result = await createFixtureNote(id, 46);
+    expect(result.outcome).toBe("created");
+    if (result.outcome !== "created")
+      throw new Error("Excerpt note was not created");
+    const markdown = await readFile(join(path, result.path), "utf8");
+    const files: string[] = await obRun(
+      id,
+      async ({ app }) => {
+        return app.vault
+          .getFiles()
+          .filter((f) => f.name.startsWith("zotlit-excerpt-"))
+          .map((f) => f.path);
+      },
+      undefined,
+    );
+    expect(files).toHaveLength(3);
+    const targets = new Set(
+      markdown
+        .split("![[")
+        .slice(1)
+        .map((part) => part.split("]]")[0]!)
+        .filter((target) => target.startsWith("zotlit-excerpt-")),
+    );
+    expect(targets).toEqual(
+      new Set(files.map((file) => file.split("/").at(-1)!)),
+    );
+    const initialImages = new Map<string, Buffer>();
+    for (const file of files) {
+      const bytes = await readFile(join(path, file));
+      initialImages.set(file, bytes);
+      expect(bytes.subarray(0, 4).toString("latin1")).toBe("RIFF");
+      expect(bytes.subarray(8, 12).toString("latin1")).toBe("WEBP");
+      expect(bytes.includes("VP8L", 12, "latin1")).toBe(true);
+      expect(bytes.length).toBeGreaterThan(1000);
+    }
+    expect(
+      await obRun(
+        id,
+        async ({ app, zotlit }, { resultPath, indexedKey }) => {
+          const services = zotlit.services;
+          const file = app.vault.getFileByPath(resultPath)!;
+          if (file == null) throw new Error("Created note missing");
+          const updated = await services.noteFeature.overwriteNote(
+            file,
+            indexedKey,
+          );
+          return { diagnostic: updated.diagnostic ?? null };
+        },
+        { resultPath: result.path, indexedKey: result.indexedKey },
+      ),
+    ).toEqual({ diagnostic: null });
+    const overwritten = await readFile(join(path, result.path), "utf8");
+    expect(overwritten).toContain("zotlit-excerpt-");
+    for (const [file, initial] of initialImages)
+      expect(await readFile(join(path, file))).toEqual(initial);
+
+    const frozenImport = (await obRun(
+      id,
+      async ({ zotlit }) => {
+        const result = await zotlit.services.batchImport.runBatchImport(
+          "note",
+          [13],
+        );
+        return result;
+      },
+      undefined,
+    )) as { outcome: string; write?: string };
+    expect(frozenImport).toMatchObject({
+      outcome: "single",
+      write: "created",
+    });
+    await obRunUntil(
+      id,
+      async ({ zotlit }) => {
+        return zotlit.services.bridge.runSync(
+          zotlit.services.noteIndex.getImportedNoteByNoteKey("NNNNAAAA"),
+        ).length;
+      },
+      undefined,
+      {
+        ready: (value) => value === 1,
+        what: "the imported note for NNNNAAAA to index one note",
+      },
+    );
+    const importedPath = await obRun(
+      id,
+      async ({ zotlit }) => {
+        return zotlit.services.bridge.runSync(
+          zotlit.services.noteIndex.getImportedNoteByNoteKey("NNNNAAAA"),
+        )[0]!.path;
+      },
+      undefined,
+    );
+    const frozenMarkdown = await readFile(join(path, importedPath), "utf8");
+    expect(frozenMarkdown).toContain("Saved snapshot");
+    expect(frozenMarkdown).not.toContain("zotlit-excerpt-");
+    const frozenTargets = frozenMarkdown
+      .split("![[")
+      .slice(1)
+      .map((part) => part.split("]]", 1)[0]!);
+    expect(frozenTargets).toHaveLength(3);
+    const frozenBytes = await Promise.all(
+      frozenTargets.map((target) => readFile(join(path, target))),
+    );
+
+    const liveImport = (await obRun(
+      id,
+      async ({ app, zotlit }, { importedPath }) => {
+        const services = zotlit.services;
+        services.bridge.runSync(
+          services.settings.update((current) => ({
+            "note.default-profile": {
+              ...current["note.default-profile"],
+              bindings: {
+                ...current["note.default-profile"].bindings,
+                "note.import-annotations-as-template": true,
+              },
+            },
+          })),
+        );
+        const file = app.vault.getFileByPath(importedPath)!;
+        if (file == null) throw new Error("Imported Note missing");
+        return await services.batchImport.reimportNoteByKey("NNNNAAAA", file);
+      },
+      { importedPath },
+    )) as { outcome: string };
+    expect(liveImport).toEqual({ outcome: "overwritten" });
+    const liveMarkdown = await readFile(join(path, importedPath), "utf8");
+    expect(liveMarkdown).toContain("Saved snapshot");
+    expect(liveMarkdown.match(/zotlit-excerpt-/g)).toHaveLength(2);
+    const liveTargets = liveMarkdown
+      .split("![[")
+      .slice(1)
+      .map((part) => part.split("]]", 1)[0]!);
+    expect(liveTargets).toHaveLength(3);
+    const liveBytes = await Promise.all(
+      liveTargets.map((target) => readFile(join(path, target))),
+    );
+    expect(
+      liveBytes.some((bytes) =>
+        frozenBytes.every((frozen) => !bytes.equals(frozen)),
+      ),
+    ).toBe(true);
+
+    const sourcePdf = join(path, "attachments/rougier-2014.pdf");
+    const unavailablePdf = `${sourcePdf}.unavailable`;
+    await rename(sourcePdf, unavailablePdf);
+    try {
+      expect(
+        await obRun(
+          id,
+          async ({ app, zotlit }, { importedPath }) => {
+            const services = zotlit.services;
+            const file = app.vault.getFileByPath(importedPath)!;
+            return await services.batchImport.reimportNoteByKey(
+              "NNNNAAAA",
+              file,
+            );
+          },
+          { importedPath },
+        ),
+      ).toEqual({ outcome: "overwritten" });
+    } finally {
+      await rename(unavailablePdf, sourcePdf);
+    }
+
+    const keptMarkdown = await readFile(join(path, importedPath), "utf8");
+    expect(keptMarkdown.match(/zotlit-excerpt-/g)).toHaveLength(2);
+    expect(
+      keptMarkdown
+        .split("![[")
+        .slice(1)
+        .map((part) => part.split("]]", 1)[0]!),
+    ).toEqual(liveTargets);
+    expect(
+      await obRun(
+        id,
+        async ({ app, zotlit }, { importedPath }) => {
+          const services = zotlit.services;
+          const file = app.vault.getFileByPath(importedPath)!;
+          return await services.batchImport.reimportNoteByKey("NNNNAAAA", file);
+        },
+        { importedPath },
+      ),
+    ).toEqual({ outcome: "overwritten" });
+
+    expect(
+      await obRun(
+        id,
+        async ({ app }) => {
+          return app.workspace.getLeavesOfType("pdf").length;
+        },
+        undefined,
+      ),
+    ).toBe(0);
+  });
+
   describe("with ZotLit Reader off", () => {
     beforeAll(async () => {
       await obRun(
@@ -449,318 +767,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
     });
 
-    it("refreshes a displayed excerpt after an unavailable read", async () => {
-      await verifyExcerptRefresh(run.vaultId);
-    }, 120000);
-
-    it("renders the deterministic PDF matrix and reuses its cache", async () => {
-      expect(await verifyExcerptRendering(run.vaultId)).toEqual({
-        engine: "obsidian-pdfjs",
+    it("asks for ZotLit Reader on an Excerpt Image card that Zotero has no image for, then draws it once the Reader is on", async () => {
+      await verifyExcerptReaderPrompt(run.vaultId, {
+        turnOnLabel: run.m.settings_reader_status_turn_on_action(),
+        zoteroImage: join(e2eFixture.dataDir, "cache/library/4PE492KU.png"),
       });
     }, 120000);
-
-    it("measures a multi-PDF excerpt batch cold and warm", async () => {
-      const rougier = join(e2eVaultPath, "attachments/rougier-2014.pdf");
-      const generated = join(
-        e2eVaultPath,
-        "attachments/excerpt-acceptance/excerpt-rendering.pdf",
-      );
-      const researchInterfaces = join(
-        e2eFixture.dataDir,
-        "storage/CNPDF26A/research-interfaces.pdf",
-      );
-      const sakimas = join(
-        e2eFixture.dataDir,
-        "storage/PDFSTR22/sakimas-song.pdf",
-      );
-      await verifyMultiPdfExcerptBatch(run.vaultId, [
-        {
-          attachmentKey: "RGRPDF24",
-          pdfPath: rougier,
-          pageIndex: 0,
-          rect: [58, 538, 211, 578],
-        },
-        {
-          attachmentKey: "RGRPDF24",
-          pdfPath: rougier,
-          pageIndex: 0,
-          rect: [265.833, 611.202, 374.503, 620.019],
-        },
-        {
-          attachmentKey: "EXCERPT1",
-          pdfPath: generated,
-          pageIndex: 0,
-          rect: [70, 90, 190, 200],
-        },
-        {
-          attachmentKey: "EXCERPT1",
-          pdfPath: generated,
-          pageIndex: 4,
-          rect: [50, 350, 400, 740],
-        },
-        {
-          attachmentKey: "PDFSTR22",
-          pdfPath: sakimas,
-          pageIndex: 0,
-          rect: [80, 80, 280, 200],
-        },
-        {
-          attachmentKey: "PDFSTR22",
-          pdfPath: sakimas,
-          pageIndex: 1,
-          rect: [80, 80, 280, 200],
-        },
-        {
-          attachmentKey: "CNPDF26A",
-          pdfPath: researchInterfaces,
-          pageIndex: 0,
-          rect: [72, 96, 300, 200],
-        },
-        {
-          attachmentKey: "CNPDF26A",
-          pdfPath: researchInterfaces,
-          pageIndex: 1,
-          rect: [72, 96, 300, 200],
-        },
-      ]);
-      expect(await detachedEngine(run.vaultId)).toBe("obsidian-pdfjs");
-    }, 180000);
-
-    it("creates durable image and ink excerpts with PDF readers closed", async () => {
-      const path = e2eVaultDir(workspaceRoot, "excerpt-note-vault");
-      await clearVault(excerptVaultScript, path);
-      await using cleanup = new AsyncDisposableStack();
-      cleanup.defer(async () => {
-        await excerptVaultScript(["remove", path, "--purge"]);
-      });
-      const pack = await installWithoutEnabling(
-        workspaceRoot,
-        path,
-        RESOURCE_PACK_ID,
-      );
-      const opened = await excerptVaultScript([
-        "open",
-        path,
-        "--vault-case",
-        "fresh",
-        "--plugins=zotlit",
-        pack,
-      ]);
-      const id = opened.stdout.trim().split("\n")[0]!.trim();
-      await prepareRunWindow(id);
-      expect(
-        await obRun(
-          id,
-          async ({ app }) => {
-            for (const leaf of app.workspace.getLeavesOfType("pdf"))
-              leaf.detach();
-            return {
-              reader: !!app.plugins.plugins["zotlit-reader"],
-              leaves: app.workspace.getLeavesOfType("pdf").length,
-            };
-          },
-          undefined,
-        ),
-      ).toEqual({ reader: false, leaves: 0 });
-      await useListingProfile(id);
-      const result = await createFixtureNote(id, 46);
-      expect(result.outcome).toBe("created");
-      if (result.outcome !== "created")
-        throw new Error("Excerpt note was not created");
-      const markdown = await readFile(join(path, result.path), "utf8");
-      const files: string[] = await obRun(
-        id,
-        async ({ app }) => {
-          return app.vault
-            .getFiles()
-            .filter((f) => f.name.startsWith("zotlit-excerpt-"))
-            .map((f) => f.path);
-        },
-        undefined,
-      );
-      expect(files).toHaveLength(3);
-      const targets = new Set(
-        markdown
-          .split("![[")
-          .slice(1)
-          .map((part) => part.split("]]")[0]!)
-          .filter((target) => target.startsWith("zotlit-excerpt-")),
-      );
-      expect(targets).toEqual(
-        new Set(files.map((file) => file.split("/").at(-1)!)),
-      );
-      const initialImages = new Map<string, Buffer>();
-      for (const file of files) {
-        const bytes = await readFile(join(path, file));
-        initialImages.set(file, bytes);
-        expect(bytes.subarray(0, 4).toString("latin1")).toBe("RIFF");
-        expect(bytes.subarray(8, 12).toString("latin1")).toBe("WEBP");
-        expect(bytes.includes("VP8L", 12, "latin1")).toBe(true);
-        expect(bytes.length).toBeGreaterThan(1000);
-      }
-      expect(
-        await obRun(
-          id,
-          async ({ app, zotlit }, { resultPath, indexedKey }) => {
-            const services = zotlit.services;
-            const file = app.vault.getFileByPath(resultPath)!;
-            if (file == null) throw new Error("Created note missing");
-            const updated = await services.noteFeature.overwriteNote(
-              file,
-              indexedKey,
-            );
-            return { diagnostic: updated.diagnostic ?? null };
-          },
-          { resultPath: result.path, indexedKey: result.indexedKey },
-        ),
-      ).toEqual({ diagnostic: null });
-      const overwritten = await readFile(join(path, result.path), "utf8");
-      expect(overwritten).toContain("zotlit-excerpt-");
-      for (const [file, initial] of initialImages)
-        expect(await readFile(join(path, file))).toEqual(initial);
-
-      const frozenImport = (await obRun(
-        id,
-        async ({ zotlit }) => {
-          const result = await zotlit.services.batchImport.runBatchImport(
-            "note",
-            [13],
-          );
-          return result;
-        },
-        undefined,
-      )) as { outcome: string; write?: string };
-      expect(frozenImport).toMatchObject({
-        outcome: "single",
-        write: "created",
-      });
-      await obRunUntil(
-        id,
-        async ({ zotlit }) => {
-          return zotlit.services.bridge.runSync(
-            zotlit.services.noteIndex.getImportedNoteByNoteKey("NNNNAAAA"),
-          ).length;
-        },
-        undefined,
-        {
-          ready: (value) => value === 1,
-          what: "the imported note for NNNNAAAA to index one note",
-        },
-      );
-      const importedPath = await obRun(
-        id,
-        async ({ zotlit }) => {
-          return zotlit.services.bridge.runSync(
-            zotlit.services.noteIndex.getImportedNoteByNoteKey("NNNNAAAA"),
-          )[0]!.path;
-        },
-        undefined,
-      );
-      const frozenMarkdown = await readFile(join(path, importedPath), "utf8");
-      expect(frozenMarkdown).toContain("Saved snapshot");
-      expect(frozenMarkdown).not.toContain("zotlit-excerpt-");
-      const frozenTargets = frozenMarkdown
-        .split("![[")
-        .slice(1)
-        .map((part) => part.split("]]", 1)[0]!);
-      expect(frozenTargets).toHaveLength(3);
-      const frozenBytes = await Promise.all(
-        frozenTargets.map((target) => readFile(join(path, target))),
-      );
-
-      const liveImport = (await obRun(
-        id,
-        async ({ app, zotlit }, { importedPath }) => {
-          const services = zotlit.services;
-          services.bridge.runSync(
-            services.settings.update((current) => ({
-              "note.default-profile": {
-                ...current["note.default-profile"],
-                bindings: {
-                  ...current["note.default-profile"].bindings,
-                  "note.import-annotations-as-template": true,
-                },
-              },
-            })),
-          );
-          const file = app.vault.getFileByPath(importedPath)!;
-          if (file == null) throw new Error("Imported Note missing");
-          return await services.batchImport.reimportNoteByKey("NNNNAAAA", file);
-        },
-        { importedPath },
-      )) as { outcome: string };
-      expect(liveImport).toEqual({ outcome: "overwritten" });
-      const liveMarkdown = await readFile(join(path, importedPath), "utf8");
-      expect(liveMarkdown).toContain("Saved snapshot");
-      expect(liveMarkdown.match(/zotlit-excerpt-/g)).toHaveLength(2);
-      const liveTargets = liveMarkdown
-        .split("![[")
-        .slice(1)
-        .map((part) => part.split("]]", 1)[0]!);
-      expect(liveTargets).toHaveLength(3);
-      const liveBytes = await Promise.all(
-        liveTargets.map((target) => readFile(join(path, target))),
-      );
-      expect(
-        liveBytes.some((bytes) =>
-          frozenBytes.every((frozen) => !bytes.equals(frozen)),
-        ),
-      ).toBe(true);
-
-      const sourcePdf = join(path, "attachments/rougier-2014.pdf");
-      const unavailablePdf = `${sourcePdf}.unavailable`;
-      await rename(sourcePdf, unavailablePdf);
-      try {
-        expect(
-          await obRun(
-            id,
-            async ({ app, zotlit }, { importedPath }) => {
-              const services = zotlit.services;
-              const file = app.vault.getFileByPath(importedPath)!;
-              return await services.batchImport.reimportNoteByKey(
-                "NNNNAAAA",
-                file,
-              );
-            },
-            { importedPath },
-          ),
-        ).toEqual({ outcome: "overwritten" });
-      } finally {
-        await rename(unavailablePdf, sourcePdf);
-      }
-
-      const keptMarkdown = await readFile(join(path, importedPath), "utf8");
-      expect(keptMarkdown.match(/zotlit-excerpt-/g)).toHaveLength(2);
-      expect(
-        keptMarkdown
-          .split("![[")
-          .slice(1)
-          .map((part) => part.split("]]", 1)[0]!),
-      ).toEqual(liveTargets);
-      expect(
-        await obRun(
-          id,
-          async ({ app, zotlit }, { importedPath }) => {
-            const services = zotlit.services;
-            const file = app.vault.getFileByPath(importedPath)!;
-            return await services.batchImport.reimportNoteByKey(
-              "NNNNAAAA",
-              file,
-            );
-          },
-          { importedPath },
-        ),
-      ).toEqual({ outcome: "overwritten" });
-
-      expect(
-        await obRun(
-          id,
-          async ({ app }) => {
-            return app.workspace.getLeavesOfType("pdf").length;
-          },
-          undefined,
-        ),
-      ).toBe(0);
-    });
   });
 });

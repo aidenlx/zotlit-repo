@@ -101,7 +101,7 @@ export const annotations = defineFeature({
       "ExcerptDisplays",
       {
         provides: [ExcerptDisplays],
-        requires: [ExcerptImageService, QueryClients],
+        requires: [ExcerptImageService, QueryClients, ReaderConnection],
       },
       layerExcerptDisplays,
     ),
