@@ -356,9 +356,7 @@ export const mobileStandIns = [
     "Release",
     { provides: [Release] },
     Layer.unwrap(
-      Effect.map(PluginHost, (host) =>
-        layerRelease({ version: host.manifest.version }),
-      ),
+      Effect.map(PluginHost, (host) => layerRelease({ version: host.version })),
     ),
   ),
   serviceGroup(

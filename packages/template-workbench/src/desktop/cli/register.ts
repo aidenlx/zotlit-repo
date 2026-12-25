@@ -307,13 +307,13 @@ export function registerTemplateWorkbench(
     flags: checkFlags,
     handler: handle(
       createCheckHandler({
-        pluginVersion: host.manifest.version,
+        pluginVersion: host.version,
         hostVersion: `Obsidian ${Context.get(context, ObsidianEnv).apiVersion}`,
       }),
     ),
   });
   const handlers = createTemplateWorkbenchHandlers({
-    pluginVersion: host.manifest.version,
+    pluginVersion: host.version,
     getIdentity: provide(readWorkbenchIdentity),
     selectNote: (name) => provide(selectInspectionNote(name)),
     loadData: (indexedKey, root, options) => {

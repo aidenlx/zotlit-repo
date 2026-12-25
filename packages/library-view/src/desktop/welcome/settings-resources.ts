@@ -136,7 +136,7 @@ function resourcesItems(
     {
       id: "settings_resources_whats_new",
       name: m.settings_resources_whats_new_name({
-        version: ctx.manifest.version,
+        version: ctx.version,
       }),
       desc: m.settings_resources_whats_new_desc(),
       render: (setting) => {

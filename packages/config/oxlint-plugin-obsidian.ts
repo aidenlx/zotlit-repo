@@ -209,6 +209,52 @@ const noSaveData: AstRule = {
   },
 };
 
+function isManifest(node: OxcNode): boolean {
+  const value = unwrapped(node);
+  if (value.type === "Identifier") return value.name === "manifest";
+  return (
+    value.type === "MemberExpression" &&
+    isNamed(value.property, value.computed, "manifest")
+  );
+}
+
+const noManifestVersion: AstRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Read the version of the running build from `version` of the plugin, the PluginHost or the context, not from `manifest.version`.",
+    },
+    schema: [],
+    messages: {
+      manifestVersion:
+        "Obsidian Sync can copy a manifest.json that names another version than the running main.js. Read `version` of the plugin, the PluginHost (@zotlit/obsidian-kit/plugin-host.ts) or the context. Where this is the manifest of a Profile or a template, disable the rule on this line and say so.",
+    },
+  },
+  create: (context) => ({
+    MemberExpression(node) {
+      if (
+        isNamed(node.property, node.computed, "version") &&
+        isManifest(node.object)
+      )
+        context.report({ node: node.property, messageId: "manifestVersion" });
+    },
+    VariableDeclarator(node) {
+      if (node.id.type !== "ObjectPattern" || node.init == null) return;
+      if (!isManifest(node.init)) return;
+      for (const property of node.id.properties)
+        if (
+          property.type === "Property" &&
+          isNamed(property.key, property.computed, "version")
+        )
+          context.report({
+            node: property.key,
+            messageId: "manifestVersion",
+          });
+    },
+  }),
+};
+
 const vaultName = /^(?:v|\w*V)ault$/;
 
 /** The upstream rule needs type information, which oxlint does not give to a JS plugin. */
@@ -248,6 +294,7 @@ const preferTrashFile: AstRule = {
 
 const pluginRules: Record<string, Rule | AstRule> = {
   ...rules,
+  "no-manifest-version": noManifestVersion,
   "no-restricted-globals": noRestrictedGlobals,
   "no-save-data": noSaveData,
   "prefer-file-manager-trash-file": preferTrashFile,

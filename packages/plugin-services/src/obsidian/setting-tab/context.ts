@@ -13,6 +13,8 @@ export interface SettingTabContext {
   tab: SettingTabShape;
   app: App;
   manifest: PluginManifest;
+  /** The version of the running build; `manifest.version` can name another. */
+  version: string;
   slot(id: keyof SettingTabSlots): SettingDefinitionItem<SettingsKey>[];
   whenShown(
     key: string,

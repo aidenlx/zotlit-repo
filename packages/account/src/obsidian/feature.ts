@@ -90,11 +90,11 @@ export function accountOn(
         },
         Layer.unwrap(
           Effect.gen(function* () {
-            const { app, manifest } = yield* PluginHost;
+            const { app, version } = yield* PluginHost;
             const secretIds = yield* vaultSecretIds(app);
             const layer = layerAccount({
               vaultId: app.appId,
-              clientVersion: manifest.version,
+              clientVersion: version,
               config: Effect.sync(() =>
                 cloudConfig(line, originsOverride?.(app)),
               ),

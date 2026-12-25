@@ -14,6 +14,7 @@ import {
   handlerCheckedFlags,
   printableCliHandler,
 } from "@zotlit/obsidian-kit/cli-rejection.ts";
+import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 
 import { fillWindow } from "./floor.ts";
@@ -23,7 +24,7 @@ import { UnloadAwarePlugin } from "./lifecycle.ts";
 import type { PluginBuild } from "./plugin-version.ts";
 import { repairedFromKey, versionCheck } from "./plugin-version.ts";
 
-export type ShellEntryPlugin = UnloadAwarePlugin & CliHost;
+export type ShellEntryPlugin = UnloadAwarePlugin & CliHost & RunningVersion;
 
 export interface StartedShell {
   readonly services: unknown;
@@ -56,8 +57,12 @@ export function shellEntry(
   when: ShellStartTime,
   linkActions: readonly string[] = [],
 ) {
-  return class ShellEntry extends UnloadAwarePlugin implements CliHost {
+  return class ShellEntry
+    extends UnloadAwarePlugin
+    implements CliHost, RunningVersion
+  {
     static readonly floor = body.floor;
+    readonly version = body.build.version;
 
     #started?: StartedShell;
     readonly #linkHandlers = new Map<string, ObsidianProtocolHandler | null>();
@@ -110,6 +115,7 @@ export function shellEntry(
       const repairedFrom: unknown = this.app.loadLocalStorage(repaired);
       const check = versionCheck(
         body.build,
+        // oxlint-disable-next-line obsidianmd/no-manifest-version -- the check compares the synced manifest with the build
         this.manifest.version,
         repairedFrom,
       );

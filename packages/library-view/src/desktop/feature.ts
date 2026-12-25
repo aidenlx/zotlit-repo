@@ -79,7 +79,7 @@ export const libraryView = extendFeature(obsidianLibraryView, {
       Layer.unwrap(
         Effect.map(PluginHost, (host) =>
           layerRelease({
-            version: host.manifest.version,
+            version: host.version,
             openFirstScreen: async () => {
               await openLibraryView(host.app, { pane: "first-screen" });
             },

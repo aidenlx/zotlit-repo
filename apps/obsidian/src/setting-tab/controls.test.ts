@@ -52,9 +52,10 @@ it.effect(
           app: stubService("App", {}),
           manifest: stubService("PluginManifest", {}),
         }),
-        stubService<Pick<SettingTabContext, "tab">>("SettingTabContext", {
-          tab,
-        }),
+        stubService<Pick<SettingTabContext, "tab" | "version">>(
+          "SettingTabContext",
+          { tab, version: "2.0.0" },
+        ),
         { features, order: host.settingTab },
       );
       const write = (key: string, value: unknown) =>
@@ -153,9 +154,10 @@ it.effect(
           app: stubService("App", {}),
           manifest: stubService("PluginManifest", {}),
         }),
-        stubService<Pick<SettingTabContext, "tab">>("SettingTabContext", {
-          tab,
-        }),
+        stubService<Pick<SettingTabContext, "tab" | "version">>(
+          "SettingTabContext",
+          { tab, version: "2.0.0" },
+        ),
         { features, order: host.settingTab },
       );
 

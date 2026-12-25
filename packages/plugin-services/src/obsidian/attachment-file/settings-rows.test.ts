@@ -53,6 +53,7 @@ it("gives no storage row on a host with no attachment space", () => {
     tab: testSettingTab(services).tab,
     app: stubService<App>("App", {}),
     manifest: stubService<PluginManifest>("PluginManifest", {}),
+    version: "2.0.0",
     slot: () => [],
     whenShown: () => {},
   });

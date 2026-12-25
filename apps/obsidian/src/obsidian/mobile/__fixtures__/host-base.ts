@@ -65,6 +65,7 @@ export const mobileHostBase = (
         }),
       closeSettings: Effect.void,
       app: pluginApp,
+      version: "0.0.0",
       manifest: { id: "zotlit", version: "0.0.0" },
     }).layer,
     Layer.mock(LanguagePack)({

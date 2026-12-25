@@ -124,7 +124,7 @@ async function cslVault({
     }),
     profile: effectProfile(profileReader(settings, metadataCache)),
   };
-  registerPandocResolve({ ...host, manifest: { version: "2.0.1-test" } }, deps);
+  registerPandocResolve({ ...host, version: "2.0.1-test" }, deps);
   const handlerOf = (name: string) => command(name).handler;
 
   const held = stack.move();

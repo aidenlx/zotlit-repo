@@ -22,13 +22,16 @@ it("keys the Language Pack by the version of the running build, not the older on
     vault: stubService<App["vault"]>("Vault", { getName: () => "Thesis" }),
     internalPlugins: stubService<App["internalPlugins"]>("InternalPlugins", {}),
   });
-  const startup = startI18n(
-    {
-      app,
-      version: "2.3.0",
-      manifest: { name: "ZotLit", version: "2.2.6" },
-    },
-    { catalog, runtime, namespace: "zotlit", repository: "aidenlx/zotlit" },
-  );
+  const plugin = {
+    app,
+    version: "2.3.0",
+    manifest: { name: "ZotLit", version: "2.2.6" },
+  };
+  const startup = startI18n(plugin, {
+    catalog,
+    runtime,
+    namespace: "zotlit",
+    repository: "aidenlx/zotlit",
+  });
   expect(startup.pluginVersion).toBe("2.3.0");
 });

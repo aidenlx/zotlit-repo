@@ -61,7 +61,7 @@ async function fixture(
   const { host, command } = fakeCliHost();
   const services = fixtureServices(f.runtime);
   registerTemplateWorkbench(
-    { ...host, manifest: { version: "test" } },
+    { ...host, version: "test" },
     workbenchContext(
       services,
       workbenchIdentity({

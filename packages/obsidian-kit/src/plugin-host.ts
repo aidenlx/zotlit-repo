@@ -23,7 +23,8 @@ export interface PluginHostShape
       | "registerHoverLinkSource"
       | "registerObsidianProtocolHandler"
     >,
-    CliHost {
+    CliHost,
+    RunningVersion {
   /** On the Scope, so that an interrupted startup removes the commands it added. */
   addCommand(command: Command): Effect.Effect<Command, never, Scope.Scope>;
   /** Calls back before Obsidian loads the view. Answers `false` when the private registry method does not exist. */
@@ -38,11 +39,21 @@ export interface PluginHostShape
   readonly closeSettings: Effect.Effect<void>;
 }
 
+/**
+ * The version compiled into `main.js`. Read it in place of `manifest.version`:
+ * Obsidian Sync can copy a `manifest.json` that names another version.
+ */
+export interface RunningVersion {
+  readonly version: string;
+}
+
 export class PluginHost extends Context.Service<PluginHost, PluginHostShape>()(
   "zotlit/obsidian/PluginHost",
 ) {}
 
-export function makePluginHost(plugin: Plugin & CliHost): PluginHostShape {
+export function makePluginHost(
+  plugin: Plugin & CliHost & RunningVersion,
+): PluginHostShape {
   return {
     get app() {
       return plugin.app;
@@ -50,6 +61,7 @@ export function makePluginHost(plugin: Plugin & CliHost): PluginHostShape {
     get manifest() {
       return plugin.manifest;
     },
+    version: plugin.version,
     registerMarkdownPostProcessor: (postProcessor, sortOrder) =>
       plugin.registerMarkdownPostProcessor(postProcessor, sortOrder),
     registerEditorExtension: (extension) =>
@@ -114,7 +126,7 @@ export const leaveSettingsFor = <A, E, R>(open: Effect.Effect<A, E, R>) =>
   PluginHost.use((host) => host.closeSettings).pipe(Effect.andThen(open));
 
 export function layerPluginHost(
-  plugin: Plugin & CliHost,
+  plugin: Plugin & CliHost & RunningVersion,
 ): Layer.Layer<PluginHost> {
   return Layer.succeed(PluginHost, makePluginHost(plugin));
 }

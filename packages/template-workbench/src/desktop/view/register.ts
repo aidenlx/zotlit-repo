@@ -10,6 +10,7 @@ import {
 } from "@zotlit/notes/obsidian/profile/atoms.ts";
 import { templateFolderAtom } from "@zotlit/notes/obsidian/template/atoms.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
+import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
@@ -97,7 +98,7 @@ function workbenchTargets(app: App, deps: RegistrationDeps) {
 }
 
 export function registerTemplateWorkbenchView(
-  plugin: Plugin,
+  plugin: Plugin & RunningVersion,
   deps: RegistrationDeps,
 ): void {
   if (!Platform.isDesktopApp) return;
@@ -110,7 +111,7 @@ export function registerTemplateWorkbenchView(
     (leaf) =>
       new TemplateWorkbenchView(leaf, {
         ...deps,
-        pluginVersion: plugin.manifest.version,
+        pluginVersion: plugin.version,
       }),
   );
   plugin.registerMarkdownPostProcessor(noteEmbedPlaceholders(plugin.app));

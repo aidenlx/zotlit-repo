@@ -15,6 +15,7 @@ import type {
 } from "obsidian";
 
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
+import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type {
   SettingsEntries,
@@ -136,7 +137,7 @@ export function linkHandler<R, E, const A extends string, Q>(
   };
 }
 
-export type ShellPluginInstance = Plugin & CliHost;
+export type ShellPluginInstance = Plugin & CliHost & RunningVersion;
 
 export interface FeatureContext {
   readonly plugin: ShellPluginInstance;

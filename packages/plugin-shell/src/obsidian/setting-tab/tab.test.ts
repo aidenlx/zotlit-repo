@@ -34,6 +34,7 @@ describe("the setting tab shell", () => {
         manifest: stubService("Manifest", {}),
       }),
       {
+        version: "2.0.0",
         tab: stubService<SettingTabShape>("SettingTab", {
           run: (effect) => {
             runs.push(effect);

@@ -50,7 +50,7 @@ export function pandocIntegrationDefinition(
       {
         id: "settings_citation_pandoc_guide",
         name: m.settings_citation_pandoc_guide_name(),
-        desc: guideDescription(ctx.manifest.version),
+        desc: guideDescription(ctx.version),
       },
     ],
   };

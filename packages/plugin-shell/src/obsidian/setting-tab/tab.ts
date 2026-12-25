@@ -26,7 +26,7 @@ export class ShellSettingTab extends PluginSettingTab {
 
   constructor(
     plugin: Plugin,
-    context: Pick<SettingTabContext, "tab">,
+    context: Pick<SettingTabContext, "tab" | "version">,
     {
       features,
       order,
@@ -42,6 +42,7 @@ export class ShellSettingTab extends PluginSettingTab {
       plugin,
       {
         tab: context.tab,
+        version: context.version,
         whenShown: (key, effect) => {
           if (this.#shown.has(key)) return;
           this.#shown.add(key);
@@ -79,7 +80,7 @@ export class ShellSettingTab extends PluginSettingTab {
 
 export function settingTabContext(
   plugin: Pick<Plugin, "app" | "manifest">,
-  context: Pick<SettingTabContext, "tab" | "whenShown">,
+  context: Pick<SettingTabContext, "tab" | "version" | "whenShown">,
   features: readonly Feature[],
 ): SettingTabContext {
   const ctx: SettingTabContext = {

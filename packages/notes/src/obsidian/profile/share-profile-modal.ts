@@ -42,6 +42,7 @@ export class ShareProfileModal extends Modal {
     this.#share = share;
     this.#partials = new Set(plan.reachable);
     this.#options = {
+      // oxlint-disable-next-line obsidianmd/no-manifest-version -- the version of the Profile
       version: plan.manifest.version,
       author: plan.manifest.author ?? "",
       description: plan.manifest.description ?? "",

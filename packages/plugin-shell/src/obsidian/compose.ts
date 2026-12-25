@@ -3,6 +3,7 @@ import { Layer, Schema } from "effect";
 import type { Plugin } from "obsidian";
 
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
+import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { layerViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type {
   ViewRegistry,
@@ -107,7 +108,7 @@ export function settingsDefinitionOf(
 }
 
 export function pluginGraph<F extends readonly Feature[]>(
-  plugin: Plugin & CliHost,
+  plugin: Plugin & CliHost & RunningVersion,
   host: HostDeclaration<F>,
   options: {
     readonly languagePack: LanguagePackStartup;

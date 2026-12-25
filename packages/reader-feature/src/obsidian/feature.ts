@@ -45,7 +45,7 @@ export const reader = defineFeature({
       if (described) return;
       described = true;
       log.info("ZotLit Reader is running", {
-        version: plugin.manifest.version,
+        version: plugin.version,
         platform: Platform.isIosApp
           ? "ios"
           : Platform.isAndroidApp

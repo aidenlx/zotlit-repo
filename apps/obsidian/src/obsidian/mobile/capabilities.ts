@@ -103,7 +103,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       Layer.unwrap(
         Effect.map(PluginHost, (host) =>
           layerQueryService({
-            pluginVersion: host.manifest.version,
+            pluginVersion: host.version,
             exports: undefined,
           }),
         ),
