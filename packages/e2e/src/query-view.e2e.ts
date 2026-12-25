@@ -174,7 +174,7 @@ const typeThenPress = (header: string, edit: { at: number; typed: string }) =>
     { header, ...edit },
   );
 
-const readActiveNote = () =>
+const showReadingView = () =>
   obRun(run.vaultId, async ({ app }) => {
     const leaf = app.workspace.getMostRecentLeaf()!;
     await leaf.setViewState({
@@ -3589,7 +3589,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       "Link to one heading.md",
       `Host.\n\n[[${path}#Next|the lower block]]\n`,
     );
-    await readActiveNote();
+    await showReadingView();
     await showTab(path, "second");
     const preview = ".hover-popover .block-language-zotquery";
     const header = { sel: `${preview} th[data-query-column="title"]` };
@@ -3641,7 +3641,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const path = "Query block in a callout.md";
     const text = `> [!note]\n${queryBlock({ limit: 2 }).replaceAll(/^(?=.)/gm, "> ")}\nBelow.\n`;
     await using _ = await openScratchNote(path, text);
-    await readActiveNote();
+    await showReadingView();
     const sel = `${activeLeaf} .markdown-reading-view .block-language-zotquery`;
     await walk.sees(
       run.vaultId,

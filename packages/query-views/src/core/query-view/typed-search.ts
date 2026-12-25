@@ -134,7 +134,7 @@ export const savedSearch = (
   entered: false,
 });
 
-/** `answers` is false when no run will answer the text, because the view has a problem or its last run failed. The view then takes only an empty text, because a person cannot see what other text finds. */
+/** `answers` is false when no run will answer the text, because the view has a problem or its last run failed. The view then writes only an empty text. */
 export function enterSearch(
   file: QueryFile,
   place: number,
