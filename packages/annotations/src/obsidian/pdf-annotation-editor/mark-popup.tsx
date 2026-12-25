@@ -46,7 +46,7 @@ import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import { commentFrameClass } from "#obsidian/annot-view/editor-sheet.ts";
 import "./style.css";
 
-const CONTENT_CLASSES = [cn("zt:flex"), cn("zt:p-1")];
+const CONTENT_CLASSES = [cn("zt:flex"), cn("zt:overflow-y-auto"), cn("zt:p-1")];
 
 export type MarkPopupVerbId = "color" | "tags" | "copy" | "delete" | "reveal";
 
@@ -274,7 +274,7 @@ export function PopupColumn({
       <div className="zt:relative zt:flex zt:flex-wrap zt:items-center zt:justify-center zt:gap-0.5 zt:self-center">
         {row}
       </div>
-      <div className="zt:flex zt:min-h-0 zt:flex-col zt:gap-1 zt:overflow-x-hidden zt:overflow-y-auto zt:empty:hidden">
+      <div className="zt:flex zt:min-h-6 zt:flex-col zt:gap-1 zt:overflow-x-hidden zt:overflow-y-auto zt:empty:hidden">
         {children}
       </div>
     </div>
@@ -542,7 +542,7 @@ export class MarkPopup extends HoverPopover {
     const { x, y } = this.#anchor;
     // Obsidian lifts the height limit to measure the popover, and that resets
     // each scroll position in it.
-    const scrolled = Array.from(this.#content.querySelectorAll("*"))
+    const scrolled = Array.from(this.hoverEl.querySelectorAll("*"))
       .filter((element) => element.scrollTop > 0)
       .map((element) => ({ element, top: element.scrollTop }));
     if (!this.hoverEl.isConnected) {
