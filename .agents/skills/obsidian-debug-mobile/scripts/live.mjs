@@ -23,7 +23,6 @@ const UINPUT_STEP_MS = 16;
 const UINPUT_READY_MS = 1000;
 /** `uinput` removes its device at the end of its input, so the input stays open until the last event is through. */
 const UINPUT_END_MS = 500;
-/** The keys of the phone itself. */
 const KEYS = { Back: "KEYCODE_BACK", Enter: "KEYCODE_ENTER", Escape: "KEYCODE_ESCAPE", Delete: "KEYCODE_DEL" };
 /** Gboard shows its other keys after about this long. */
 const KEYS_CHANGE_MS = 300;
@@ -145,7 +144,7 @@ export async function connect(device) {
 
   async function keyboard() {
     const { height, inner } = await evaluate("({ height: parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard-height')) || 0, inner: innerHeight })");
-    // The page can keep its value when the keyboard goes, so Android tells if it is open.
+    // Obsidian can keep --keyboard-height after the keyboard closes, so ask Android.
     const open = android ? /mInputShown=true/u.test(await adb(device, ["shell", "dumpsys input_method"])) : height > 0;
     return { open, height, top: inner - height };
   }
@@ -158,7 +157,7 @@ export async function connect(device) {
   const boxes = (css) => pageJson(device, "(" + boxesInPage + ")(" + QUERY_ALL_WINDOWS + ", " + JSON.stringify(css) + ")");
 
   const keysOf = new Map();
-  /** The keys of a layer of the keyboard. uiautomator needs seconds to read them, so each layer is read one time for a size of the screen. */
+  /** uiautomator needs seconds to read the keys, so each layer is read one time for each size of the screen. */
   async function readKeys(layer) {
     const { angle, width, height } = await screen();
     const id = [layer, angle, width, height].join();
