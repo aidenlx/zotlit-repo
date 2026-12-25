@@ -3266,6 +3266,88 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     }
   }, 240000);
 
+  it("sorts no other Query Block when the block that an embed of one heading shows has just changed in another pane", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    await wideWindow(cleanup);
+    const path = "Equal query blocks under two headings.md";
+    const note = (upper: string) =>
+      `Intro.\n\n# Head\n\n${upper}\n# Next\n\n${queryBlock({ limit: 2 })}\nEnd.\n`;
+    const original = note(queryBlock({ limit: 2 }));
+    await using _ = await openScratchNote(path, original);
+    await using _host = await openScratchNote(
+      "Embed of one heading.md",
+      `Host.\n\n![[${path}#Head]]\n\nEnd.\n`,
+    );
+    const embed = ".markdown-embed .block-language-zotquery";
+    await walk.sees(
+      run.vaultId,
+      { sel: `${embed} tr[data-query-table-row="item"]` },
+      30_000,
+    );
+    await showTab(path, "second");
+    const edited = note(queryBlock({ limit: 25 }));
+    // Obsidian draws the embed again after it saves the note. One callback sends the edit and the click, so that the click comes before that.
+    await obRun(
+      run.vaultId,
+      async ({ app, page }, { embed, at }) => {
+        const { editor } = app.workspace.getMostRecentLeaf()!
+          .view as import("obsidian").MarkdownView;
+        const block = [
+          ...document.querySelectorAll<QueryViewElement>(embed),
+        ].find((el) => el.isShown())!;
+        const title = block.querySelector<HTMLElement>(
+          'th[data-query-column="title"]',
+        )!;
+        const input = page.trusted(title.win);
+        title.scrollIntoView({ block: "center" });
+        editor.focus();
+        editor.setCursor(editor.offsetToPos(at));
+        page.input.sendKey("5", { char: true, win: title.win });
+        await page.until("the edit in the note", () =>
+          editor.getValue().includes("limit: 25"),
+        );
+        await input.click(title);
+        await page.until(
+          "a sort in the note, or the view that tells that it saved nothing",
+          () =>
+            editor.getValue().includes("sort:") ||
+            block.zotlitQueryView!.state.getState().saveFailed,
+        );
+      },
+      { embed, at: original.indexOf("limit: 2") + "limit: 2".length },
+    );
+    await fileBecomes(path, edited);
+
+    await obRunUntil(
+      run.vaultId,
+      (_, { embed }) =>
+        [...document.querySelectorAll<QueryViewElement>(embed)]
+          .find((el) => el.isShown())
+          ?.zotlitQueryView?.state.getState().saved?.limit ?? null,
+      { embed },
+      { ready: (limit) => limit === 25, what: "the embed to show the edit" },
+    );
+    await walk.click(run.vaultId, {
+      sel: `${embed} th[data-query-column="title"]`,
+    });
+    await fileBecomes(
+      path,
+      note(queryBlock({ limit: 25, more: sortedByTitle })),
+    );
+  }, 180000);
+
+  it("keeps a Query Block of a list in the list after a sort", async () => {
+    const path = "Query block in a list.md";
+    const note = (more = "") =>
+      `- First\n- ${queryBlock({ limit: 2, more }).trimEnd().replaceAll("\n", "\n  ")}\n- Last\n`;
+    await using _ = await openScratchNote(path, note());
+    await walk.sees(run.vaultId, { sel: blockRow }, 30_000);
+    await walk.click(run.vaultId, {
+      sel: `${activeLeaf} .block-language-zotquery th[data-query-column="title"]`,
+    });
+    await fileBecomes(path, note(sortedByTitle));
+  }, 180000);
+
   it("leaves the note as it is, and tells that it saves nothing, after a new limit in a Query Block of a callout in Reading view", async () => {
     const path = "Query block in a callout.md";
     const text = `> [!note]\n${queryBlock({ limit: 2 }).replaceAll(/^(?=.)/gm, "> ")}\nBelow.\n`;
