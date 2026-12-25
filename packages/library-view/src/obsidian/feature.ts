@@ -37,6 +37,7 @@ import { showInLibraryLink } from "./library/show-in-library-link.ts";
 import { registerQuickSwitch } from "./quick-switch/register.ts";
 import { layerReleaseActions } from "./release/actions.ts";
 import { updateNoticesItem } from "./release/settings-row.ts";
+import { supportGroup } from "./welcome/settings-support.ts";
 
 import { librarySettings } from "#core/library/settings.ts";
 import { releaseSettings } from "#core/release/settings.ts";
@@ -72,6 +73,7 @@ export const libraryView = defineFeature({
   ],
   protocol: [showInLibraryLink],
   settingTab: {
+    entries: { support: () => [supportGroup()] },
     slots: { [advancedPageSlots.general]: () => [updateNoticesItem()] },
     rebuild: [
       Effect.map(PluginSettings, (settings) =>
