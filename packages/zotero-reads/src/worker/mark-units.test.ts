@@ -435,6 +435,7 @@ const connectionOf = (
     stubService<Connection["Service"]>("Connection", {
       borrow,
       searchIndex: state && {
+        countRequest: Effect.void,
         state: Effect.succeed(state),
         changes: Stream.empty,
       },

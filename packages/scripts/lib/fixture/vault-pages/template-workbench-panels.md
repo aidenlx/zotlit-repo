@@ -983,8 +983,8 @@ and the Zotero `explore` action, open the same standalone explorer.
 3. Open the **All creators** row, and open the row menu of its first item.
 
 Expected: before step 2, the closed **All creators** row shows `(3)` and
-"Ada Personal, Erin Editor, ZotLit Research Collective". In step 2, the menu offers **Copy joined** before **Copy loop**.
-**Copy joined** copies `{{ zt.creators | join: ", " }}`; **Copy loop** copies
+"Ada Personal, Erin Editor, ZotLit Research Collective". In step 2, the menu offers **Copy code for one line** before **Copy code for each item**.
+**Copy code for one line** copies `{{ zt.creators | join: ", " }}`; **Copy code for each item** copies
 the loop with each creator on its own `- ` line. With JavaScript templates
 on, the Eta submenu offers `<%= zt.creators.join(", ") %>` and
 `<% for (const creator of zt.creators) { %>` with `- <%= creator %><% } %>`.

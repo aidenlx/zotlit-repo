@@ -230,7 +230,7 @@ export function pluginMarkdown(
     row(["---", "---", "---"]),
     row(["First sync", seconds(report.firstSync?.ms), shown(report.firstSync)]),
     row([
-      "Remove the data of this vault",
+      "Remove online library data",
       `${report.remove?.ms ?? "-"} ms`,
       [
         report.afterRemove?.state.searchIndex ?? "-",

@@ -28,10 +28,10 @@ Expected, for each view, in this order:
 | --- | --- | --- |
 | Reading list | "Loading…" | "50 results" and the rows of the list |
 | Library View | the library tree without Libraries | **My Library** with its Item count, and the papers |
-| References | "Open the Zotero database to see references." | Luhmann (1981), "Communicating with Slip Boxes: An Empirical Account" |
+| References | "Loading references…" | Luhmann (1981), "Communicating with Slip Boxes: An Empirical Account" |
 | Cited by | a short message, such as "Resolving citations…" | "4 notes · 4 citations" and the citing notes |
 
-The Cited by view never shows "Some citations that use citation keys may be unavailable." The developer console shows no ZotLit warning or error from the start-up.
+The Cited by view never shows "ZotLit cannot read your Zotero library, so some citations can be missing here." The developer console shows no ZotLit warning or error from the start-up.
 
 ## A ZotLit link that starts Obsidian
 
