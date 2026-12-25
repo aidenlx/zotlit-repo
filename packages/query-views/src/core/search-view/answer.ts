@@ -5,6 +5,7 @@ import type {
   QueryViewRow,
   QueryViewValue,
 } from "#worker/item-query/query-view.ts";
+import { Schema } from "effect";
 
 import type { MatchRange, SearchKind } from "@zotlit/item-query";
 import {
@@ -13,6 +14,8 @@ import {
   PAGE_KIND,
   SEARCH_KINDS,
 } from "@zotlit/item-query";
+import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+import { PdfAnchorSchema } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { Ask, Hit, Marked, Paper, PaperMeta, Shown } from "./model.ts";
@@ -49,6 +52,7 @@ interface RowMatch {
   readonly field: string;
   readonly pageLabel: string | null;
   readonly pageIndex: number | null;
+  readonly anchor: DurableAnchor<PdfLocator> | null;
   readonly marked: Marked;
 }
 
@@ -66,12 +70,14 @@ const isRange = (value: QueryViewValue): value is MatchRange =>
   value.length === 2 &&
   value.every((offset) => typeof offset === "number");
 
+const isAnchor = Schema.is(PdfAnchorSchema);
+
 const MATCH_KINDS: readonly SearchKind[] = [...SEARCH_KINDS, PAGE_KIND];
 
 function readMatch(value: QueryViewValue): RowMatch | null {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return null;
-  const { kind, key, field, pageLabel, pageIndex, snippet, ranges } =
+  const { kind, key, field, pageLabel, pageIndex, anchor, snippet, ranges } =
     value as Readonly<Record<string, QueryViewValue>>;
   if (
     typeof kind !== "string" ||
@@ -87,6 +93,7 @@ function readMatch(value: QueryViewValue): RowMatch | null {
     field,
     pageLabel: textOrNull(pageLabel),
     pageIndex: numberOrNull(pageIndex),
+    anchor: isAnchor(anchor) ? anchor : null,
     marked: { text: snippet, ranges: ranges.filter(isRange) },
   };
 }
@@ -257,8 +264,8 @@ function hitsOf(
       case "abstract":
         return [{ kind: "abstract", key, text: match.marked }];
       case "page": {
-        const { pageLabel, pageIndex, marked } = match;
-        return pageIndex === null
+        const { pageLabel, pageIndex, marked, anchor } = match;
+        return pageIndex === null || anchor === null
           ? []
           : [
               {
@@ -268,6 +275,7 @@ function hitsOf(
                 pageLabel,
                 pageIndex,
                 attachmentKey: key,
+                anchor,
               },
             ];
       }

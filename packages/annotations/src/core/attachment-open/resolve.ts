@@ -15,6 +15,8 @@ export interface ObsidianOpenableAttachment {
   openPath: string;
   absolutePath: string;
   subpath?: string;
+  /** Of the file as it is now. */
+  md5?: string;
 }
 
 export function filename(path: string): string {

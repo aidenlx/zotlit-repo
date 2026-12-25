@@ -83,8 +83,11 @@ export interface PageMarks {
   readonly printed: string | null;
   readonly fallback: string | null;
   readonly pageCount: number;
+  readonly md5: string;
   /** The next page starts after a line break, or after a soft hyphen in a word. */
   readonly text: string;
+  /** The place of that break in `text`. */
+  readonly end: number;
   readonly ranges: readonly UnitRange[];
 }
 
@@ -96,6 +99,7 @@ interface PageBodies {
   readonly printed: string | null;
   readonly fallback: string | null;
   readonly pageCount: number;
+  readonly md5: string;
   readonly body: string;
   readonly next: string;
 }
@@ -150,6 +154,7 @@ function pageBodies(
       printed,
       fallback,
       pageCount,
+      md5,
       textID,
       pageIndex,
       lines,
@@ -159,6 +164,7 @@ function pageBodies(
       printed,
       fallback,
       pageCount,
+      md5,
       body: bodyOf(textID, pageIndex, lines),
       next: nextLines === null ? "" : bodyOf(textID, pageIndex + 1, nextLines),
     }),
@@ -189,12 +195,13 @@ export function pageMarks(
   const marks = pages.map((): PageMarks | null => null);
   for (const [
     at,
-    { requestIndex, printed, fallback, pageCount },
+    { requestIndex, printed, fallback, pageCount, md5 },
   ] of rows.entries())
     marks[requestIndex] = {
       printed,
       fallback,
       pageCount,
+      md5,
       ...withPageBreak(texts[at]!, ranges[at]!),
     };
   return marks;

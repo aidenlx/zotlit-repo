@@ -3,6 +3,7 @@ import type {
   ReaderOutcome,
   TargetReader,
 } from "#obsidian/attachment-open/open-target.ts";
+import type { ReaderOpenOptions } from "#obsidian/pdf-reader/service.ts";
 import { Effect } from "effect";
 import type { PaneType, TFile } from "obsidian";
 
@@ -16,8 +17,7 @@ export function obsidianAttachmentReader<E>({
 }: {
   readonly open: (
     file: TFile,
-    subpath: string,
-    pane: PaneType | boolean,
+    options: ReaderOpenOptions,
   ) => Effect.Effect<ReaderOutcome, E>;
   readonly onOpened?: Effect.Effect<void>;
 }): Effect.Effect<TargetReader<E>, never, Vault> {
@@ -36,7 +36,12 @@ export function obsidianAttachmentReader<E>({
             ).pipe(Effect.annotateLogs({ openPath: attachment.openPath }));
             return "file-missing" as const;
           }
-          const outcome = yield* open(file, namingAttachment(attachment), pane);
+          const { md5 } = attachment;
+          const outcome = yield* open(file, {
+            subpath: namingAttachment(attachment),
+            pane,
+            ...(md5 !== undefined && { md5 }),
+          });
           if (outcome === "opened") yield* onOpened;
           return outcome;
         }).pipe(withLogCategory("attachment-open")),

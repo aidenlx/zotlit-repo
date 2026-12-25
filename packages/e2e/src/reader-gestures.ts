@@ -148,7 +148,9 @@ export async function openPdfWithAnnotationView(
     async ({ app, zotlit }, { attachmentPath }) => {
       const file = app.vault.getFileByPath(attachmentPath)!;
       const s = zotlit.services;
-      await s.bridge.runPromise(s.pdfReader.open(file, "", "tab"));
+      await s.bridge.runPromise(
+        s.pdfReader.open(file, { subpath: "", pane: "tab" }),
+      );
     },
     { attachmentPath },
   );

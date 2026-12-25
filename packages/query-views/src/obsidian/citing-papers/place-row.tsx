@@ -9,7 +9,7 @@ import { fromFirstMatch } from "@zotlit/plugin-kernel/match-snippet.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { CitationPlace } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { citationTarget } from "./page-target.ts";
+import { pageTarget } from "./page-target.ts";
 import { HIT, LABEL, MarkedText, USER_TEXT } from "./row.tsx";
 
 import { pageLabelText } from "#core/search-view/hits.ts";
@@ -54,7 +54,7 @@ export function PlaceRow({
   place: CitationPlace;
   heading: ReactNode;
 }) {
-  const target = citationTarget(place);
+  const target = pageTarget(place);
   const detail = placeDetail(place);
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();

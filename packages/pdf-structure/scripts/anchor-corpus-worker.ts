@@ -209,7 +209,7 @@ async function read(job: CorpusJob) {
 
 interface OpenFile {
   readonly pages: readonly LivePage[];
-  readonly resolver: PdfAnchorResolver;
+  readonly resolver: Pick<PdfAnchorResolver, "resolve">;
 }
 
 interface Row {
@@ -230,13 +230,17 @@ function open(
 ): OpenFile {
   const resolver = new PdfAnchorResolver({
     pageCount: pages.length,
-    md5: file.md5,
     page: async (at) => ({
       chars: pages[at]!,
       furniture: file.furniture?.[at],
     }),
   });
-  return { pages, resolver };
+  return {
+    pages,
+    resolver: {
+      resolve: (anchor) => resolver.resolve(anchor, { md5: file.md5 }),
+    },
+  };
 }
 
 /** For a text that the file does not have. */
@@ -594,7 +598,7 @@ async function run(job: CorpusJob): Promise<CorpusResult> {
 const ROUNDS = 5;
 const TIMED = 200;
 async function timesOf(
-  resolver: PdfAnchorResolver,
+  resolver: Pick<PdfAnchorResolver, "resolve">,
   samples: readonly Sample[],
 ): Promise<number[][]> {
   const step = Math.max(1, Math.floor(samples.length / TIMED));

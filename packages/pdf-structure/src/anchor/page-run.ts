@@ -1,7 +1,7 @@
 import type { Rect, StructuredChar } from "#chars.ts";
 
 import type { MatchKey } from "@zotlit/shared/text-norm";
-import { foldVariants, matchKey } from "@zotlit/shared/text-norm";
+import { foldVariants, matchKey, unitFrom } from "@zotlit/shared/text-norm";
 
 import { WORD_BREAKING_HYPHEN } from "#text-selection.ts";
 
@@ -70,63 +70,80 @@ const lineEndsOf = (chars: readonly AnchorChar[]): number[] =>
     lineBreakAfter || at === chars.length - 1 ? [at + 1] : [],
   );
 
-export function pageRun(
-  pages: readonly (AnchorPage & { readonly pageIndex: number })[],
-  { withFurniture }: { readonly withFurniture: boolean },
-): PageRun {
+export interface PageText {
+  readonly source: string;
+  /** The character of each unit of `source`, as an offset in the page. */
+  readonly offsets: Uint32Array;
+  /** In units of `source`. */
+  readonly segmentStarts: readonly number[];
+  /** In units of `source`. */
+  readonly lineStarts: readonly number[];
+}
+
+export function pageText(
+  chars: readonly AnchorChar[],
+  furniture: readonly Rect[],
+): PageText {
   const parts: string[] = [];
   const offsets: number[] = [];
-  const segments: Segment[] = [];
-  const lines: number[] = [];
+  const segmentStarts: number[] = [];
+  const lineStarts: number[] = [];
   const put = (text: string, offset: number) => {
     parts.push(text);
     for (let unit = 0; unit < text.length; unit++) offsets.push(offset);
   };
-  for (const { pageIndex, chars, furniture = [] } of pages) {
-    let start = 0;
-    let startsSegment = true;
-    for (const end of lineEndsOf(chars)) {
-      const isLeftOut =
-        !withFurniture && isFurniture(chars.slice(start, end), furniture);
-      if (!isLeftOut) {
-        if (startsSegment)
-          segments.push({ pageIndex, sourceStart: offsets.length });
-        lines.push(offsets.length);
-        for (let at = start; at < end; at++) {
-          const { c, spaceAfter, ignorable } = chars[at]!;
-          const isLineEnd = at === end - 1;
-          if (!ignorable || (c === WORD_BREAKING_HYPHEN && isLineEnd))
-            put(c.replaceAll("\n", " "), at);
-          if (isLineEnd) put("\n", at);
-          else if (spaceAfter) put(" ", at);
-        }
+  let start = 0;
+  let startsSegment = true;
+  for (const end of lineEndsOf(chars)) {
+    const isLeftOut = isFurniture(chars.slice(start, end), furniture);
+    if (!isLeftOut) {
+      if (startsSegment) segmentStarts.push(offsets.length);
+      lineStarts.push(offsets.length);
+      for (let at = start; at < end; at++) {
+        const { c, spaceAfter, ignorable } = chars[at]!;
+        const isLineEnd = at === end - 1;
+        if (!ignorable || (c === WORD_BREAKING_HYPHEN && isLineEnd))
+          put(c.replaceAll("\n", " "), at);
+        if (isLineEnd) put("\n", at);
+        else if (spaceAfter) put(" ", at);
       }
-      startsSegment = isLeftOut;
-      start = end;
     }
+    startsSegment = isLeftOut;
+    start = end;
   }
-  const source = parts.join("");
+  return {
+    source: parts.join(""),
+    offsets: Uint32Array.from(offsets),
+    segmentStarts,
+    lineStarts,
+  };
+}
+
+export function pageRun(
+  pages: readonly { readonly pageIndex: number; readonly text: PageText }[],
+): PageRun {
+  const source = pages.map(({ text }) => text.source).join("");
   const key = matchKey(source);
+  const offsets = new Uint32Array(source.length);
+  const segments: Segment[] = [];
+  const lineStarts: number[] = [];
+  let first = 0;
+  for (const { pageIndex, text } of pages) {
+    offsets.set(text.offsets, first);
+    for (const start of text.segmentStarts)
+      segments.push({ pageIndex, sourceStart: first + start });
+    for (const start of text.lineStarts)
+      lineStarts.push(unitFrom(key, first + start));
+    first += text.source.length;
+  }
   return {
     source,
     key,
     folded: foldVariants(key.text),
     segments,
-    offsets: Uint32Array.from(offsets),
-    lineStarts: lines.map((at) => unitFrom(key, at)),
+    offsets,
+    lineStarts,
   };
-}
-
-/** The first unit of the key at or after a place in the source. */
-export function unitFrom({ sourceStart }: MatchKey, source: number): number {
-  let low = 0;
-  let high = sourceStart.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (sourceStart[middle]! < source) low = middle + 1;
-    else high = middle;
-  }
-  return low;
 }
 
 const segmentAt = ({ segments }: PageRun, source: number): number =>

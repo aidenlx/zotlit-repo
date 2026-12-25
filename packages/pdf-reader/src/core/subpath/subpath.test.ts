@@ -26,6 +26,7 @@ it.skipIf(!testElectron)(
       offset: null,
       selection: null,
       annotation: null,
+      passage: null,
       height: null,
       dest: null,
       zoom: null,

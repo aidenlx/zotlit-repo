@@ -29,6 +29,7 @@ import { forgetFiles } from "./sql/forgetFiles.sql";
 import { forgetText } from "./sql/forgetText.sql";
 import { hasAnyText } from "./sql/hasAnyText.sql";
 import { keepRules } from "./sql/keepRules.sql";
+import { md5OfFile } from "./sql/md5OfFile.sql";
 import { partsOf } from "./sql/partsOf.sql";
 import { pdfTextMeta } from "./sql/pdfTextMeta.sql";
 import { rulesOf } from "./sql/rulesOf.sql";
@@ -267,6 +268,12 @@ export function keepKnownFile(
     return { size: file.size, modifiedMs: file.modifiedMs };
   });
 }
+
+/** Null when the stored text is of a file with another stamp. */
+export const storedMd5 = (
+  db: ZoteroDatabase,
+  file: FileStamp & { readonly sourceID: string; readonly itemID: number },
+): string | null => db.get(md5OfFile(file))?.md5 ?? null;
 
 /** A record of the same bytes that another window wrote first stays. */
 export function keepPdfText(
