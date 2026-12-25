@@ -143,8 +143,7 @@ export const givesAnswers = ({ phase }: QueryViewState) =>
   phase !== "idle" && phase !== "failed";
 export const saveStepOf = (s: QueryViewState): "enter" | "fix-view" | null => {
   if (!isUnsaved(s.typed, s.saved)) return null;
-  const answers = givesAnswers(s) && s.failure === null;
-  return canEnter(s.typed.text, answers) ? "enter" : "fix-view";
+  return canEnter(s.typed.text, givesAnswers(s)) ? "enter" : "fix-view";
 };
 export const isSearched = (s: QueryViewState) =>
   s.typed !== null || s.saved?.search !== undefined;
