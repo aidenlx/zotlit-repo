@@ -1,8 +1,27 @@
 import { describe, expect, it } from "vitest";
 
+import { parseQueryFile } from "@zotlit/query-views/core/query-view/query-file.ts";
+import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
+
 import { reachable } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
-import { obRun } from "./obsidian-cli.ts";
+import { obRun, obRunUntil } from "./obsidian-cli.ts";
+
+/** Two papers have a purple annotation, and one of them has this tag on it. */
+const TAG = "figure";
+const COLORS = { purple: "#a28ae5", yellow: "#ffd400" } as const;
+
+/** The papers that have one annotation with the color and the tag. */
+const taggedIn = (color: keyof typeof COLORS) =>
+  ITEMS.filter(({ itemID }) =>
+    ANNOTATIONS.some(
+      (annotation) =>
+        annotation.color === COLORS[color] &&
+        annotation.tags?.some(({ name }) => name === TAG) &&
+        ATTACHMENTS.find((pdf) => pdf.itemID === annotation.parentItemID)
+          ?.parentItemID === itemID,
+    ),
+  ).map(({ key }) => key);
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
@@ -227,5 +246,141 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(result.collectionsSaved).toContain(
       '(collections.within("Thesis") || collections.within("Reading"))',
     );
+  });
+
+  it("finds the papers with one annotation that has a color and a tag, keeps the group when the file opens again, and takes another color", async () => {
+    const path = "query-files/One annotation.zotquery";
+    await using cleanup = new AsyncDisposableStack();
+    const open = () =>
+      obRun(
+        run.vaultId,
+        async ({ app }, { path }) => {
+          const leaf = app.workspace.getLeaf("tab");
+          for (const old of app.workspace.getLeavesOfType("zotlit-query-file"))
+            old.detach();
+          await leaf.openFile(app.vault.getFileByPath(path)!);
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+        },
+        { path },
+      );
+    const untilSaved = async (color: keyof typeof COLORS) => {
+      const papers = taggedIn(color).toSorted();
+      expect(papers.length).toBeGreaterThan(0);
+      const group = `annotations.filter(value.colorName == "${color}" && (value.tags.contains("${TAG}") || value.attachment.tags.contains("${TAG}") || tags.contains("${TAG}"))).length > 0`;
+      await obRunUntil(
+        run.vaultId,
+        async ({ app }, { path }) => {
+          const { contentEl } = app.workspace.getLeavesOfType(
+            "zotlit-query-file",
+          )[0]!.view as import("obsidian").ItemView;
+          return {
+            text: await app.vault.adapter.read(path),
+            rows: Array.from(
+              contentEl.querySelectorAll('tr[data-query-table-row="item"]'),
+              (row) => row.getAttribute("data-query-key")!,
+            ).toSorted(),
+          };
+        },
+        { path },
+        {
+          ready: ({ text, rows }) =>
+            JSON.stringify(parseQueryFile(text).views[0]?.filters) ===
+              JSON.stringify({ and: [group] }) &&
+            JSON.stringify(rows) === JSON.stringify(papers),
+          what: `one annotation in ${color} with the tag ${TAG} in the file, and its papers`,
+          tries: 120,
+        },
+      );
+    };
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app, page }, { path }) => {
+          page.closePopovers(document);
+          for (const leaf of app.workspace.getLeavesOfType("zotlit-query-file"))
+            leaf.detach();
+          const file = app.vault.getFileByPath(path);
+          if (file) await app.vault.delete(file);
+        },
+        { path },
+      ),
+    );
+    await obRun(
+      run.vaultId,
+      async ({ app }, { path }) => {
+        await app.vault.create(
+          path,
+          "views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 100\n",
+        );
+      },
+      { path },
+    );
+    await open();
+    await obRun(
+      run.vaultId,
+      async ({ app, page }, { addGroup, addCondition, tag }) => {
+        const { press, until, pick } = page;
+        const { contentEl } = app.workspace.getLeavesOfType(
+          "zotlit-query-file",
+        )[0]!.view as import("obsidian").ItemView;
+        const popover = await page.openToolbarPopover(contentEl, "filter");
+        const button = (within: Element, name: string) =>
+          Array.from(within.querySelectorAll("button")).find(
+            ({ textContent }) => textContent.trim() === name,
+          );
+        const view = popover.querySelector('[data-filter-section="view"]')!;
+        press(button(view, addGroup), addGroup);
+        const group = await until("the group about one annotation", () =>
+          view.querySelector<HTMLElement>(
+            '[data-part="group"][data-state="nested"]',
+          ),
+        );
+        const rows = () =>
+          group.querySelectorAll<HTMLElement>("[data-condition-row]");
+        await pick(
+          rows()[0]!.querySelector<HTMLSelectElement>(
+            'select[data-part="control"]',
+          ),
+          "purple",
+          "the color",
+        );
+        press(button(group, addCondition), addCondition);
+        const second = await until("the second condition", () => rows()[1]);
+        await pick(
+          second.querySelector<HTMLButtonElement>("[role=combobox]"),
+          "tag-line",
+          "the property of the second condition",
+        );
+        const value = await until("the field of the tag", () =>
+          second.querySelector("input"),
+        );
+        value.focus();
+        page.input.insertText(document, tag);
+      },
+      {
+        addGroup: run.m.workbench_match_add_annotation_group(),
+        addCondition: run.m.workbench_match_add_condition(),
+        tag: TAG,
+      },
+    );
+    await untilSaved("purple");
+
+    await open();
+    await obRun(run.vaultId, async ({ app, page }) => {
+      const { contentEl } = app.workspace.getLeavesOfType(
+        "zotlit-query-file",
+      )[0]!.view as import("obsidian").ItemView;
+      const popover = await page.openToolbarPopover(contentEl, "filter");
+      await page.pick(
+        await page.until("the color of the saved group", () =>
+          popover.querySelector<HTMLSelectElement>(
+            '[data-part="group"][data-state="nested"] select[data-part="control"]',
+          ),
+        ),
+        "yellow",
+        "the color of the saved group",
+      );
+    });
+    await untilSaved("yellow");
   });
 });
