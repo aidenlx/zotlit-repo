@@ -1558,7 +1558,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     });
     expect(result.disabled).not.toContain("Eta");
     expect(result.enabled).toEqual(expect.arrayContaining(["Liquid", "Eta"]));
-    expect(result.revoked).not.toContain("Eta");
+    expect(result.revoked).toEqual(result.disabled);
   });
 
   it.each(["built-in", "customized"])(
