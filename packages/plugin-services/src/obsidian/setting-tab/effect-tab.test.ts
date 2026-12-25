@@ -1,9 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Schema, Stream } from "effect";
+import { expectTypeOf } from "vitest";
 
+import type { SettingTabEnv, SettingTabShape } from "./effect-tab.ts";
 import { paintEach } from "./effect-tab.ts";
 
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
+import { AttachmentImport } from "#desktop/attachment-import/service.ts";
+import { PluginSettings } from "#obsidian/settings/service.ts";
 
 class DiskFull extends Schema.TaggedError<
   DiskFull,
@@ -86,3 +90,14 @@ it.effect("signals each paint of a mounted row", () =>
     expect(seen).toEqual([1, 2]);
   }),
 );
+
+it("types a synchronous read so that it cannot name a service that loads after the start", () => {
+  type SyncRead = Parameters<SettingTabShape["sync"]>[0];
+  const settings = PluginSettings.use((service) => service.current);
+  const folders = AttachmentImport.use((service) => service.outcome);
+  expectTypeOf(settings).toExtend<SyncRead>();
+  expectTypeOf(folders).toExtend<
+    Effect.Effect<unknown, never, SettingTabEnv>
+  >();
+  expectTypeOf(folders).not.toExtend<SyncRead>();
+});

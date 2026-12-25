@@ -30,7 +30,10 @@ import type {
   SettingTabContext,
   SettingTabSlots,
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
-import type { SettingTabEnv } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
+import type {
+  SettingTabEnv,
+  SettingTabSyncEnv,
+} from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
 import type { SettingsMutationError } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import type { ShellBase } from "./base.ts";
@@ -152,7 +155,9 @@ export interface FeatureContext {
 
 export interface ControlCodec {
   readonly claims: (key: string) => boolean;
-  readonly read: (key: string) => Effect.Effect<unknown, never, SettingTabEnv>;
+  readonly read: (
+    key: string,
+  ) => Effect.Effect<unknown, never, SettingTabSyncEnv>;
   readonly write: (
     key: string,
     value: unknown,

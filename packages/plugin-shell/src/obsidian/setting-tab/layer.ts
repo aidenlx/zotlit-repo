@@ -2,11 +2,10 @@ import type { Feature } from "#obsidian/feature.ts";
 import { Duration, Effect, Layer, Queue, Stream } from "effect";
 
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
-import {
-  forkAfterGraph,
-  GraphBuilt,
-} from "@zotlit/plugin-kernel/graph-built.ts";
+import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { makeSettingTab } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
 import type {
   SettingTab,
@@ -26,44 +25,48 @@ export function layerSettingTab(
   return Layer.effectDiscard(
     Effect.gen(function* () {
       const host = yield* PluginHost;
-      const graph = yield* GraphBuilt;
       const signals = yield* Effect.forEach(
         features.flatMap((feature) => feature.settingTab.rebuild ?? []),
         (signal) => signal,
         { concurrency: 1 },
       );
-      let tab: ShellSettingTab | undefined;
+      const updates = yield* Queue.unbounded<void>();
       const loadChanges = yield* Queue.unbounded<void>();
       const service = yield* makeSettingTab(
-        () => tab?.update(),
+        () => {
+          Queue.offerUnsafe(updates, undefined);
+        },
         () => {
           Queue.offerUnsafe(loadChanges, undefined);
         },
       );
-      // Obsidian builds every row when it adds the tab.
-      yield* forkAfterGraph(
-        Effect.map(
-          Effect.andThen(
-            graph.outcomesReady,
-            host.addSettingTab(
-              (plugin) =>
-                new ShellSettingTab(
-                  plugin,
-                  { tab: service, version: host.version },
-                  { features, order },
-                ),
-            ),
-          ),
-          (added) => {
-            tab = added;
-          },
-        ),
-      );
-      yield* forkEach(
+      const rebuilds = Stream.merge(
+        Stream.fromQueue(updates),
         Stream.mergeAll([...signals, Stream.fromQueue(loadChanges)], {
           concurrency: "unbounded",
         }).pipe(Stream.debounce(REBUILD_SETTLE)),
-        () => service.update,
+      );
+      // Obsidian builds every row when it adds the tab, so this waits for the
+      // start. A row whose value still loads says so and is drawn again later.
+      yield* forkAfterGraph(
+        Effect.gen(function* () {
+          const tab = yield* host.addSettingTab(
+            (plugin) =>
+              new ShellSettingTab(
+                plugin,
+                { tab: service, version: host.version },
+                { features, order },
+              ),
+          );
+          yield* forkEach(rebuilds, () => {
+            tab.update();
+          });
+        }).pipe(
+          Effect.tapCause((cause) =>
+            Effect.logError("The settings tab was not added", cause),
+          ),
+          withLogCategory("setting-tab"),
+        ),
       );
     }),
   );

@@ -1,12 +1,12 @@
 import { Effect, Layer, Stream } from "effect";
 
-import { GraphBuilt, graphBuiltOf } from "#graph-built.ts";
+import { GraphBuilt } from "#graph-built.ts";
 import type { DeferredLoad, DeferredOutcome } from "#graph-built.ts";
 
 /** A plugin that has already started: start-up work that waits for it starts while its layer builds. */
-export const layerBuiltGraph = Layer.sync(GraphBuilt, () =>
-  graphBuiltOf(Effect.void),
-);
+export const layerBuiltGraph = Layer.succeed(GraphBuilt, {
+  started: Effect.void,
+});
 
 /** A load that stays in one state. */
 export function fixedLoad<A, E = never>(

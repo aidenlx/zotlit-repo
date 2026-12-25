@@ -1,7 +1,10 @@
 import type { Feature, SettingRows } from "#obsidian/feature.ts";
+import { Effect } from "effect";
 import type { Plugin, SettingDefinitionItem, SettingGroupItem } from "obsidian";
 import { PluginSettingTab } from "obsidian";
 
+import { formatErrorMessage } from "@zotlit/obsidian-kit/toast.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   SettingsKey,
@@ -105,7 +108,7 @@ export function settingDefinitions(
     const entry = entries.get(id);
     if (!entry)
       throw new Error(`No composed feature gives the setting entry ${id}`);
-    return entry(ctx);
+    return builtRows(ctx, id, entry);
   };
   return [
     ...(order.top.flatMap(rows) as SettingDefinitionItem<SettingsKey>[]),
@@ -117,6 +120,32 @@ export function settingDefinitions(
   ];
 }
 
+/** The rows of one owner. An owner that throws loses its own rows only. */
+function builtRows(
+  ctx: SettingTabContext,
+  id: string,
+  rows: SettingRows,
+): ReturnType<SettingRows> {
+  try {
+    return rows(ctx);
+  } catch (cause) {
+    void ctx.tab.run(
+      Effect.logError("The rows of a setting entry failed", cause).pipe(
+        Effect.annotateLogs({ id }),
+        withLogCategory("setting-tab"),
+      ),
+    );
+    return [
+      {
+        id: `settings_failed:${id}`,
+        name: m.settings_rows_failed(),
+        desc: formatErrorMessage(cause),
+        searchable: false,
+      },
+    ];
+  }
+}
+
 function slotRows(
   features: readonly Feature[],
   id: keyof SettingTabSlots,
@@ -125,6 +154,9 @@ function slotRows(
   return features.flatMap((feature) => {
     const slots: Partial<Record<string, SettingRows>> | undefined =
       feature.settingTab.slots;
-    return (slots?.[id]?.(ctx) ?? []) as SettingDefinitionItem<SettingsKey>[];
+    const rows = slots?.[id];
+    return (
+      rows ? builtRows(ctx, `${id}:${feature.name}`, rows) : []
+    ) as SettingDefinitionItem<SettingsKey>[];
   });
 }

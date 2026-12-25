@@ -1,23 +1,11 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
-import {
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  Layer,
-  Stream,
-  SubscriptionRef,
-} from "effect";
+import { Context, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type {
   App,
   Plugin,
   PluginManifest,
-  PluginSettingTab,
   SettingDefinitionItem,
 } from "obsidian";
 
@@ -25,11 +13,6 @@ import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
-import {
-  DeviceStorage,
-  makeDeviceStorage,
-} from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
   fixedLoad,
@@ -40,12 +23,13 @@ import {
   makeGraphBuilt,
   startAfterGraph,
 } from "@zotlit/plugin-kernel/graph-built.ts";
-import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
+import type {
+  DeferredOutcome,
+  GraphBuilt,
+} from "@zotlit/plugin-kernel/graph-built.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import { attachmentImportFixture } from "@zotlit/plugin-services/desktop/attachment-import/__fixtures__.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
-import { saveApprovedFolders } from "@zotlit/plugin-services/obsidian/attachment-import/approved-folders.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import type { LanguagePackSituation } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
@@ -73,11 +57,11 @@ const tabLayerWith = Effect.fnUntraced(function* (
     attachments = stubService<AttachmentImport["Service"]>("AttachmentImport", {
       ...fixedLoad({ state: "ready", value: [] }),
     }),
-    buildRows = () => {},
+    drawn = () => {},
   }: {
     readonly order?: SettingTabOrder;
     readonly attachments?: AttachmentImport["Service"];
-    readonly buildRows?: (tab: PluginSettingTab) => void;
+    readonly drawn?: (rows: readonly SettingDefinitionItem<string>[]) => void;
   } = {},
 ) {
   const settings = yield* SubscriptionRef.make<Settings>(defaults);
@@ -126,10 +110,11 @@ const tabLayerWith = Effect.fnUntraced(function* (
       addSettingTab: (build) =>
         Effect.sync(() => {
           const tab = build(plugin);
-          buildRows(tab);
+          drawn(tab.getSettingDefinitions());
           added.count++;
           tab.update = () => {
             rebuilds.count++;
+            drawn(tab.getSettingDefinitions());
           };
           return tab;
         }),
@@ -192,17 +177,19 @@ const tabLayerWith = Effect.fnUntraced(function* (
 });
 const tabLayer = tabLayerWith(layerBuiltGraph);
 
-function approvedFolderNames(
-  items: readonly SettingDefinitionItem<string>[],
-): string[] {
-  for (const item of items) {
-    if (!("items" in item) || !Array.isArray(item.items)) continue;
-    if (item.id === "settings_attachment_approved_list")
-      return item.items.map((row: { name?: unknown }) => String(row.name));
-    const nested = approvedFolderNames(item.items);
-    if (nested.length > 0) return nested;
+type DrawnRow = { id?: string; name?: unknown; desc?: unknown };
+
+function drawnRow(
+  rows: readonly SettingDefinitionItem<string>[],
+  id: string,
+): (DrawnRow & { items?: DrawnRow[] }) | undefined {
+  for (const row of rows) {
+    if ("id" in row && row.id === id) return row;
+    const found =
+      "items" in row && row.items ? drawnRow(row.items, id) : undefined;
+    if (found) return found;
   }
-  return [];
+  return undefined;
 }
 
 it.effect(
@@ -235,50 +222,51 @@ it.effect("adds the settings tab while one deferred load never ends", () =>
 );
 
 it.effect(
-  "lists the approved folders in the settings tab that is added at start",
+  "adds the tab before the approved folders are read, and draws them when they arrive",
   () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const dir = yield* Effect.acquireRelease(
-          Effect.promise(() => mkdtemp(join(tmpdir(), "zotlit-setting-tab-"))),
-          (path) =>
-            Effect.promise(() => rm(path, { recursive: true, force: true })),
-        );
-        const approved = join(dir, "approved");
-        yield* Effect.promise(() => mkdir(approved));
-        const storage = new MemoryDeviceStorage();
-        yield* saveApprovedFolders([approved]).pipe(
-          Effect.provideService(DeviceStorage, makeDeviceStorage(storage)),
-        );
-        const graph = makeGraphBuilt();
-        const { service } = yield* attachmentImportFixture({
-          defaults,
-          dataDir: dir,
-          baseAttachmentPath: null,
-          storage,
-          graph: graph.layer,
-        });
-        const listed = yield* Deferred.make<readonly string[]>();
-        yield* tabLayerWith(graph.layer, {
-          order: { top: [], pages: ["attachments"] },
-          attachments: service,
-          buildRows: (tab) => {
-            let shown: Exit.Exit<readonly string[]>;
-            try {
-              shown = Exit.succeed(
-                approvedFolderNames(tab.getSettingDefinitions()),
-              );
-            } catch (cause) {
-              shown = Exit.die(cause);
-            }
-            Deferred.doneUnsafe(listed, shown);
+    Effect.gen(function* () {
+      const folders = yield* SubscriptionRef.make<
+        DeferredOutcome<readonly string[]>
+      >({ state: "running" });
+      const rows =
+        yield* Queue.unbounded<readonly SettingDefinitionItem<string>[]>();
+      const graph = makeGraphBuilt();
+      yield* tabLayerWith(graph.layer, {
+        order: { top: [], pages: ["attachments"] },
+        attachments: stubService<AttachmentImport["Service"]>(
+          "AttachmentImport",
+          {
+            outcome: SubscriptionRef.get(folders),
+            changes: SubscriptionRef.changes(folders),
           },
-        });
-        graph.settle();
-        const folders = yield* Deferred.await(listed);
-        expect(folders).toEqual([approved]);
-      }),
-    ),
+        ),
+        drawn: (items) => {
+          Queue.offerUnsafe(rows, items);
+        },
+      });
+      graph.settle();
+      const first = yield* Queue.take(rows);
+      expect(drawnRow(first, "settings_attachment_approved_status")?.desc).toBe(
+        "Loading…",
+      );
+
+      yield* SubscriptionRef.set(folders, {
+        state: "ready",
+        value: ["/approved"],
+      });
+      const next = yield* Effect.raceFirst(
+        Queue.take(rows),
+        Effect.forever(TestClock.adjust("50 millis")),
+      );
+      expect(
+        drawnRow(next, "settings_attachment_approved_status"),
+      ).toBeUndefined();
+      expect(
+        drawnRow(next, "settings_attachment_approved_list")?.items?.map(
+          (row) => row.name,
+        ),
+      ).toEqual(["/approved"]);
+    }),
 );
 
 it.effect(
