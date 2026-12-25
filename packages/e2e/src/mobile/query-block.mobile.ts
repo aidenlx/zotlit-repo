@@ -330,7 +330,7 @@ describe("A Query Block on Android", () => {
     );
   }, 300_000);
 
-  it("shows the matched words of a block with a search over the online library, and saves a longer search with the search key of the keyboard", async ({
+  it("searches the online library in a block: the rows show their matched words, and the search key of the keyboard saves a longer search in the note", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("search"));

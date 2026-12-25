@@ -247,7 +247,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   });
 
-  it("finds the papers with one annotation that has a color and a tag, keeps the group when the file opens again, and takes another color", async () => {
+  it("filters a file by the color and the tag of one annotation, and changes the color of the saved group after the file opens again", async () => {
     const path = "query-files/One annotation.zotquery";
     await using cleanup = new AsyncDisposableStack();
     const open = () =>

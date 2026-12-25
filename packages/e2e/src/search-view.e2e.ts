@@ -15,6 +15,7 @@ import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { closeOtherWindow, focusMainWindow } from "./online-library.ts";
+import type { ObsidianContext } from "./page-context.ts";
 import {
   CITED,
   CITING,
@@ -65,14 +66,34 @@ const searchShown = ({ app }: { app: App }) => {
       view?.querySelectorAll<HTMLElement>("[data-search-paper]") ?? [],
       (paper) => paper.dataset.searchPaper ?? "",
     ).toSorted(),
-    missingPdfs: Number(
-      /\d+/.exec(
-        view?.querySelector('[data-search-footer="FileMissing"]')
-          ?.textContent ?? "",
-      )?.[0] ?? 0,
-    ),
   };
 };
+
+/** The number of PDFs whose file is not on this computer. Null: ZotLit still reads the PDFs. */
+const countAwayPdfs = ({ zotlit }: ObsidianContext) =>
+  new Promise<number | null>((resolve) => {
+    const { bridge, pdfTextReading } = zotlit.services;
+    const stop = bridge.subscribe(pdfTextReading.changes, (pdfs) => {
+      resolve(
+        pdfs?._tag === "On" && pdfs.unread + pdfs.unindexed === 0
+          ? pdfs.fileMissing
+          : null,
+      );
+      queueMicrotask(() => stop());
+    });
+  });
+
+const keysOfAnnotated = (
+  matches: (annotation: (typeof ANNOTATIONS)[number]) => boolean,
+) =>
+  ITEMS.filter(({ itemID }) =>
+    ANNOTATIONS.some(
+      (annotation) =>
+        matches(annotation) &&
+        ATTACHMENTS.find((pdf) => pdf.itemID === annotation.parentItemID)
+          ?.parentItemID === itemID,
+    ),
+  ).map(({ key }) => key);
 
 const untilFound = (text: string, papers: readonly string[]) =>
   obRunUntil(run.vaultId, searchShown, undefined, {
@@ -279,7 +300,7 @@ describe("Search View", () => {
     expect(await activeNoteKey()).toBe(PAPER.key);
   }, 180_000);
 
-  it("narrows a search with a value that the field completes, and goes to the results from the keyboard", async () => {
+  it("narrows a search from the keyboard with a value that the field completes, also while an input method composes it, and goes to the results", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     const author = "Droettboom";
@@ -323,11 +344,13 @@ describe("Search View", () => {
     const keysOf = (items: readonly { key: string }[]) =>
       items.map(({ key }) => key);
 
+    const inVenue = ITEMS.filter(({ venue }) => /personal/iu.test(venue ?? ""));
+    const inComment = keysOfAnnotated(({ comment }) =>
+      /personal/iu.test(comment ?? ""),
+    );
+    const wide = [...keysOf(inVenue), ...inComment];
     await searchFor("personal");
-    await walk.sees(run.vaultId, {
-      sel: `${VIEW} [data-search-paper="CNPF226A"]`,
-    });
-    const wide = await paperKeys();
+    await untilFound("personal", wide);
     await walk.type(run.vaultId, " year:");
     const chart = { sel: "[data-year-chart]", within };
     await walk.sees(run.vaultId, chart);
@@ -375,16 +398,7 @@ describe("Search View", () => {
     );
 
     const colored = (...hexes: readonly string[]) =>
-      keysOf(
-        ITEMS.filter(({ itemID }) =>
-          ANNOTATIONS.some(
-            ({ color, parentItemID }) =>
-              hexes.includes(color) &&
-              ATTACHMENTS.find((pdf) => pdf.itemID === parentItemID)
-                ?.parentItemID === itemID,
-          ),
-        ),
-      );
+      keysOfAnnotated(({ color }) => hexes.includes(color));
     await searchFor("color:");
     for (const [label, text, papers] of [
       ["Magenta", "color:magenta", colored("#e56eee")],
@@ -429,16 +443,11 @@ describe("Search View", () => {
     const word = "methods";
     const path = join(e2eFixture.linkedFilesDir, AWAY_PDF.path!);
     await searchFor(word);
-    const { missingPdfs } = await obRunUntil(
-      run.vaultId,
-      searchShown,
-      undefined,
-      {
-        ready: (shown) => shown.missingPdfs > 0,
-        what: "the count of the PDFs that are not on this computer",
-        tries: 120,
-      },
-    );
+    const away = await obRunUntil(run.vaultId, countAwayPdfs, undefined, {
+      ready: (count) => count !== null && count > 0,
+      what: "the count of the PDFs that are not on this computer",
+      tries: 120,
+    });
     expect(await paperKeys()).not.toContain(AWAY_PAPER.key);
 
     cleanup.defer(() => closeOtherWindow(run.vaultId));
@@ -458,10 +467,14 @@ describe("Search View", () => {
       },
       30_000,
     );
+    await obRunUntil(run.vaultId, countAwayPdfs, undefined, {
+      ready: (count) => count === away! - 1,
+      what: "one PDF less that is not on this computer",
+    });
     await obRunUntil(run.vaultId, searchShown, undefined, {
-      ready: (shown) =>
-        shown.text === word && shown.missingPdfs === missingPdfs - 1,
-      what: "the same search, with one PDF less that is not on this computer",
+      ready: ({ text, papers }) =>
+        text === word && papers.includes(AWAY_PAPER.key),
+      what: "the same search, with the paper of the PDF",
     });
   }, 180_000);
 
