@@ -1,3 +1,21 @@
-export const RESOURCE_PACK_ID = "zotlit-resources";
+export const PACKS = {
+  core: {
+    id: "zotlit-resources",
+    name: "ZotLit Resource Pack",
+    noticeKey: "zotlit-resource-pack-notices",
+  },
+  pandoc: {
+    id: "zotlit-pandoc",
+    name: "ZotLit Pandoc Pack",
+    noticeKey: "zotlit-pandoc-pack-notices",
+  },
+} as const satisfies Record<
+  string,
+  { readonly id: string; readonly name: string; readonly noticeKey: string }
+>;
 
-export const PACK_NOTICE_KEY = "zotlit-resource-pack-notices";
+export type PackName = keyof typeof PACKS;
+
+export const RESOURCE_PACK_ID = PACKS.core.id;
+
+export const PANDOC_PACK_ID = PACKS.pandoc.id;

@@ -21,6 +21,8 @@
   "sideEffects": false,
   "exports": {
     "./__fixtures__/matchers": "./src/__fixtures__/matchers.ts",
+    "./__fixtures__/opencc": "./src/__fixtures__/opencc.ts",
+    "./anchor": "./src/anchor.ts",
     "./async": "./src/async.ts",
     "./cannot-fail": "./src/cannot-fail.ts",
     "./cloud-request": "./src/cloud-request.ts",

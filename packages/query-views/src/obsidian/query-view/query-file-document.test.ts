@@ -37,6 +37,7 @@ function open(
   host: {
     save?: QueryFileStorage["write"];
     canSave?: QueryFileStorage["canWrite"];
+    failsForGood?: boolean;
   } = {},
   wanted: string | null = null,
 ) {
@@ -52,6 +53,7 @@ function open(
           return host.save?.(next);
         },
         ...(host.canSave && { canWrite: host.canSave }),
+        failsForGood: host.failsForGood ?? false,
       }),
       onSelectView: (name) => selected.push(name),
     },
@@ -393,6 +395,20 @@ describe("saving an edit", () => {
     await flushed;
     expect(document.view?.limit).toBe(6);
     expect(failed).toEqual([true]);
+  });
+
+  it("does not write a refused change again without a new edit where a failure is for good", async () => {
+    const { document, saved } = open(FILE, {
+      save: () => Promise.reject(new Error("no sure place")),
+      failsForGood: true,
+    });
+    document.editView({ limit: 5 });
+    await document.flush();
+    await document.flush();
+    expect(saved).toHaveLength(1);
+    document.editView({ limit: 6 });
+    await document.flush();
+    expect(saved).toHaveLength(2);
   });
 
   it("shows a change but saves nothing where the host cannot save", async () => {

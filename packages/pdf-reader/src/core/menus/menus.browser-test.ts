@@ -29,6 +29,11 @@ interface Chosen {
   readonly copied: Readonly<Record<string, string>>;
 }
 
+interface CopyEvent {
+  readonly text: string;
+  readonly handled: boolean;
+}
+
 export interface MenusReport {
   readonly text: Chosen;
   readonly textIndex: number;
@@ -49,6 +54,11 @@ export interface MenusReport {
   };
   readonly titled: readonly string[];
   readonly highlights: readonly (string | null)[];
+  readonly copyKey: {
+    readonly page: CopyEvent;
+    readonly caret: CopyEvent;
+    readonly findInput: CopyEvent;
+  };
   readonly offered: {
     readonly before: boolean;
     readonly pages: readonly string[];
@@ -129,7 +139,7 @@ async function showPage(reader: PdfReader, pageIndex: number) {
 
 async function chromeMenus(
   engine: PdfEngine,
-): Promise<Omit<MenusReport, "titled" | "highlights" | "offered">> {
+): Promise<Omit<MenusReport, "titled" | "highlights" | "copyKey" | "offered">> {
   const targets: ContextTarget[] = [];
   const extension: ReaderExtension<null> = {
     id: "probe",
@@ -311,6 +321,44 @@ async function chromeMenus(
   };
 }
 
+function copyFrom(target: Element): CopyEvent {
+  const clipboardData = new DataTransfer();
+  const event = new ClipboardEvent("copy", {
+    bubbles: true,
+    cancelable: true,
+    clipboardData,
+  });
+  target.dispatchEvent(event);
+  return {
+    text: clipboardData.getData("text/plain"),
+    handled: event.defaultPrevented,
+  };
+}
+
+async function copyKey(engine: PdfEngine): Promise<MenusReport["copyKey"]> {
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/chrome.pdf"),
+  });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  const [first, , second] = [...reader.pageAt(0)!.textLayer!.children];
+  first!.textContent = "河流保存";
+  second!.textContent = "记忆";
+  document
+    .getSelection()!
+    .setBaseAndExtent(first!.firstChild!, 0, second!.firstChild!, 2);
+  const page = copyFrom(first!);
+  document.getSelection()!.collapse(first!.firstChild, 1);
+  const caret = copyFrom(first!);
+  reader.set({ find: { open: true } });
+  const input = () => reader.root.querySelector("input[type='search']");
+  await until("the find input", () => input() !== null);
+  const findInput = copyFrom(input()!);
+  document.getSelection()!.removeAllRanges();
+  return { page, caret, findInput };
+}
+
 async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
   const host = testHost("navigation.pdf");
   const source = fixtureSource("pdf-reader/navigation.pdf");
@@ -437,6 +485,7 @@ export async function run(): Promise<MenusReport> {
       highlightOf(["河流", "记忆"]),
       highlightOf(["강과", "물이"]),
     ]),
+    copyKey: await copyKey(engine),
     offered: await offered(engine),
   };
 }

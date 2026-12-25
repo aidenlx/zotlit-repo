@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { PDFJS_PACK_ENTRIES } from "@zotlit/pdf-reader/pack-entries";
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import type { PackSource } from "@zotlit/resource-pack/writer.ts";
-
-import { pinOf } from "./pins.ts";
+import { pinOf } from "@zotlit/scripts/shell/pack-build";
 
 const FILES = {
   [PDFJS_PACK_ENTRIES.worker]: "pdfjs-worker.js",

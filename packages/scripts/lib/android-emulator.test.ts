@@ -143,7 +143,7 @@ while [ $# -gt 0 ]; do
 done
 touch "${root}/booted"
 trap 'exit 0' TERM
-while :; do sleep 0.1; done
+while [ -d "${root}" ] && kill -0 ${process.pid} 2>/dev/null; do sleep 0.1; done
 `,
     "cmdline-tools/latest/bin/avdmanager": `#!/bin/sh
 cat > /dev/null

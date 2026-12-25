@@ -16,7 +16,7 @@ pub use record::{creator_name, year};
 pub use unicode::fold;
 use unicode::{Span, compose, decompose, folds_to_word, is_mark, letter};
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 const TAGS: &[&str] = &[
     "<i>",
@@ -672,7 +672,7 @@ mod tests {
         );
         assert_eq!(
             terms("東京大学の研究"),
-            ["東", "京", "大", "学", "の", "研", "究"]
+            ["东", "京", "大", "学", "の", "研", "究"]
         );
         assert_eq!(terms("COVID-19疫情"), ["covid", "19", "疫", "情"]);
         assert_eq!(terms("がくもん"), ["が", "く", "も", "ん"]);
@@ -712,7 +712,7 @@ mod tests {
             tokens,
             [
                 ("muller".to_string(), 0, 7),
-                ("東".to_string(), 10, 13),
+                ("东".to_string(), 10, 13),
                 ("京".to_string(), 13, 16),
                 ("study".to_string(), 17, 22)
             ]
@@ -838,7 +838,7 @@ mod tests {
             terms("<I>x</I> <span>y</span>"),
             ["i", "x", "i", "span", "y"]
         );
-        assert_eq!(terms("東<i>京</i>"), ["東", "京"]);
+        assert_eq!(terms("東<i>京</i>"), ["东", "京"]);
         assert_eq!(
             highlight("The <i>Drosophila</i> genome".as_bytes(), b"drosophila"),
             [(7, 17)]
@@ -884,6 +884,30 @@ mod tests {
         assert_eq!(terms("ภาษา๏ไทย"), terms("ภาษาไทย"));
         assert_eq!(terms("二〇〇八年"), ["二", "〇", "〇", "八", "年"]);
         assert_eq!(terms("ᄀힰ"), ["ᄀ", "ힰ"]);
+    }
+
+    #[test]
+    fn simplified_and_traditional_chinese_give_the_same_terms() {
+        for (simplified, traditional) in [
+            ("数据", "數據"),
+            ("台湾", "臺灣"),
+            ("头发", "頭髮"),
+            ("发现", "發現"),
+        ] {
+            assert_eq!(terms(simplified), terms(traditional));
+            assert_eq!(fold(simplified), fold(traditional));
+        }
+        assert_eq!(
+            highlight("大數據研究".as_bytes(), "数据".as_bytes()),
+            [(1, 3)]
+        );
+        assert_eq!(
+            highlight("大数据研究".as_bytes(), "數據".as_bytes()),
+            [(1, 3)]
+        );
+        for text in ["峠込働円経気", "ガラスのコップ", "한국어데이터"] {
+            assert_eq!(fold(text), text);
+        }
     }
 
     #[test]
@@ -1156,7 +1180,7 @@ mod tests {
         assert_eq!(indexed("10㎎")[1], ("10mg".to_string(), 0, 5, true));
         assert_eq!(highlight("10㎎投与の効果".as_bytes(), b"mg"), [(2, 3)]);
         assert_eq!(highlight("10㎎投与の効果".as_bytes(), b"10mg"), [(0, 3)]);
-        assert_eq!(terms("㈱日立製作所"), ["株", "日", "立", "製", "作", "所"]);
+        assert_eq!(terms("㈱日立製作所"), ["株", "日", "立", "制", "作", "所"]);
         assert_eq!(terms("25℃"), ["25", "c"]);
         assert_eq!(highlight("25℃".as_bytes(), b"25c"), [(0, 3)]);
         assert_eq!(terms("⼈⼝ № 5 ™"), ["人", "口", "no", "5", "tm"]);

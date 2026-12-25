@@ -1,5 +1,14 @@
+import type {
+  BlockSnapshot,
+  IndexedNote,
+} from "#obsidian/query-view/block-write.ts";
 import { EditorView } from "@codemirror/view";
-import type { MarkdownPostProcessorContext, Plugin, TFile } from "obsidian";
+import type {
+  HoverParent,
+  MarkdownPostProcessorContext,
+  Plugin,
+  TFile,
+} from "obsidian";
 import { editorInfoField, MarkdownRenderChild } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
@@ -18,9 +27,13 @@ import {
   QUERY_FILE_EXTENSION,
 } from "#core/query-view/query-file.ts";
 import {
-  startsLine,
-  writeBlockAt,
-  writeBlockCode,
+  codeStartsLine,
+  indentAs,
+  partialEmbedOf,
+  replaceInNote,
+  replaceInPane,
+  saveNote,
+  snapshotOf,
 } from "#obsidian/query-view/block-write.ts";
 
 const IN_QUERY_VIEW = ".zt-query-view";
@@ -44,6 +57,14 @@ export function registerQueryBlock(
       searches.follow(note, queryBlocks(text), { saved: true }),
     ),
   );
+  const previews = new Set<HoverParent>();
+  plugin.registerEvent(
+    workspace.on("hover-link", ({ hoverParent }) => {
+      for (const pane of previews)
+        if (pane.hoverPopover === null) previews.delete(pane);
+      previews.add(hoverParent);
+    }),
+  );
   // Obsidian gives the whole text of the note here before it saves the note. An editor can hold only a part of it, such as one table cell or one footnote.
   plugin.registerEvent(
     workspace.on("quick-preview", (note, text) =>
@@ -63,7 +84,12 @@ export function registerQueryBlock(
   plugin.registerMarkdownCodeBlockProcessor(
     QUERY_FILE_EXTENSION,
     (source, el, ctx) => {
-      const block = new QueryBlock(el, deps, { ctx, source, searches });
+      const block = new QueryBlock(el, deps, {
+        ctx,
+        source,
+        searches,
+        previews,
+      });
       ctx.addChild(block);
       return block.shown;
     },
@@ -74,12 +100,16 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   readonly #deps: QueryViewDeps;
   readonly #ctx: MarkdownPostProcessorContext;
   readonly #searches: BlockSearches;
+  readonly #previews: Iterable<HoverParent>;
   #source: string;
   #host: NoteQueryHost | null = null;
   #note: TFile | null = null;
   /** False when Obsidian writes nothing and gives no error. */
   #writable = true;
-  #lineStart: number | null = null;
+  /** What `#canSave` last took from the pane, because the block can save after it leaves. */
+  #snapshot: BlockSnapshot | "unsure" | null = null;
+  /** Null outside of an embed that shows only a part of its note. */
+  #indexed: IndexedNote | null = null;
   #leaving = false;
 
   constructor(
@@ -89,10 +119,12 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
       ctx,
       source,
       searches,
+      previews,
     }: {
       ctx: MarkdownPostProcessorContext;
       source: string;
       searches: BlockSearches;
+      previews: Iterable<HoverParent>;
     },
   ) {
     super(el);
@@ -100,6 +132,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     this.#ctx = ctx;
     this.#source = source;
     this.#searches = searches;
+    this.#previews = previews;
   }
 
   override onload(): void {
@@ -116,11 +149,14 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     }
     const sourcePath = this.#ctx.sourcePath;
     this.#note = this.#deps.app.vault.getFileByPath(sourcePath);
+    if (this.#note && partialEmbedOf(this.#ctx)) this.#followIndex(this.#note);
     const section = this.#ctx.getSectionInfo(this.containerEl);
-    if (section) this.#writable = startsLine(section, this.#source);
+    if (section) this.#writable = codeStartsLine(section, this.#source);
     const text = new QueryFileText({
       write: (file) => this.#save(file),
       canWrite: () => this.#canSave(),
+      // The user was told that nothing is saved. Obsidian draws the block again right after, and the close of this one flushes it.
+      failsForGood: true,
     });
     this.register(this.#deps.files.saveAtQuit(text).release);
     const host = new NoteQueryHost(this.#deps, {
@@ -136,6 +172,21 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     if (typed) host.resumeSearch(this.#source, typed);
     else host.setText(this.#source);
     this.#host = host;
+  }
+
+  /** The embed draws its part from these texts too. */
+  #followIndex(note: TFile): void {
+    const { metadataCache, vault } = this.#deps.app;
+    this.registerEvent(
+      metadataCache.on("changed", (changed, text, cache) => {
+        if (changed !== note) return;
+        this.#indexed = { text, cache };
+      }),
+    );
+    void vault.cachedRead(note).then((text) => {
+      const cache = metadataCache.getFileCache(note);
+      this.#indexed ??= { text, cache };
+    });
   }
 
   override unload(): void {
@@ -162,36 +213,36 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   }
 
   #canSave(): boolean {
-    if (this.#leaving) return this.#lineStart !== null;
+    if (this.#leaving) return this.#snapshot !== null;
     const el = this.containerEl;
     if (!this.#writable || el.closest(IN_COMMENT) !== null) return false;
-    const info = this.#ctx.getSectionInfo(el);
-    if (info !== null) this.#lineStart = info.lineStart;
-    return info !== null;
+    const block = { ctx: this.#ctx, el };
+    const source = { app: this.#deps.app, previews: this.#previews };
+    const snapshot = snapshotOf(source, block, this.#indexed);
+    if (snapshot !== null) this.#snapshot = snapshot;
+    return snapshot !== null;
   }
 
   async #save(file: string): Promise<void> {
-    const text = file.replace(/\n$/, "");
     const previous = this.#source;
+    const text = indentAs(previous, file.replace(/\n$/, ""));
     if (text === previous) return;
     this.#source = text;
     this.#host?.showsAs(text);
+    const { app } = this.#deps;
+    const { sourcePath } = this.#ctx;
+    const block = { ctx: this.#ctx, el: this.containerEl };
+    const edit = { previous, next: text };
+    let inPane = false;
     try {
-      const edit = { previous, next: text };
-      if (this.#leaving && this.#lineStart !== null)
-        await writeBlockAt(
-          this.#deps.app,
-          { sourcePath: this.#ctx.sourcePath, lineStart: this.#lineStart },
-          edit,
-        );
-      else
-        await writeBlockCode(
-          this.#deps.app,
-          { ctx: this.#ctx, el: this.containerEl },
-          edit,
-        );
+      inPane = !this.#leaving && replaceInPane(app, block, edit);
+      if (inPane) await saveNote(app, sourcePath);
+      else {
+        const snapshot = this.#snapshot;
+        await replaceInNote(app, { sourcePath, snapshot }, edit);
+      }
     } catch (error) {
-      this.#source = previous;
+      if (!inPane) this.#source = previous;
       new BaseNotice(m.query_block_save_failed());
       throw error;
     }

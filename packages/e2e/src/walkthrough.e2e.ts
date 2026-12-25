@@ -3,7 +3,10 @@ import { join } from "node:path";
 import type { ItemView, MarkdownView } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import {
+  PACKS,
+  PANDOC_PACK_ID,
+} from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { anyString } from "@zotlit/shared/__fixtures__/matchers";
@@ -18,6 +21,7 @@ import type {
   WalkthroughRemote,
 } from "./page-walkthrough-types.ts";
 import { parseJson } from "./parse-json.ts";
+import { PACK_PLUGINS } from "./resource-pack.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import {
   clearVault,
@@ -46,7 +50,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       path,
       "--vault-case",
       "demo",
-      `--install=${RESOURCE_PACK_ID}`,
+      `--install=${PACK_PLUGINS}`,
     ]);
     vaultId = opened.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(vaultId);
@@ -220,7 +224,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     expect(missing).toMatchObject({ errors: [{ code: "style-missing" }] });
   });
 
-  it("exports a draft as HTML after the destination follows the chosen format", async () => {
+  it("names ZotLit Pandoc Pack for an export without it, then exports a draft as HTML after its install, with the destination following the chosen format", async () => {
     const m = await import("@zotlit/plugin-messages/messages.ts");
     const source = await readFile(
       join(root, "packages/scripts/lib/fixture/vault-pages/pandoc-export.md"),
@@ -228,6 +232,69 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     );
     await using output = new AsyncDisposableStack();
     output.defer(() => rm(join(path, "Export display.html"), { force: true }));
+    const restorePandocPack = () =>
+      obRun(
+        vaultId,
+        async ({ app, page }) => {
+          const manifest = page.scratch.zotlitE2EPackManifest;
+          delete page.scratch.zotlitE2EPackManifest;
+          if (!manifest?.dir) return;
+          await app.plugins.loadManifest(manifest.dir);
+          app.plugins.didChange();
+        },
+        undefined,
+      );
+    output.defer(restorePandocPack);
+    expect(
+      await obRun(
+        vaultId,
+        async ({ app: host, page }, { PANDOC_PACK_ID, title, action }) => {
+          const app = host as WalkthroughApp;
+          page.scratch.zotlitE2EPackManifest =
+            app.plugins.manifests[PANDOC_PACK_ID];
+          delete app.plugins.manifests[PANDOC_PACK_ID];
+          app.plugins.didChange();
+          await using cleanup = new AsyncDisposableStack();
+          const file = cleanup.adopt(
+            await app.vault.create("Export prompt.md", "A draft [@doe2020]."),
+            (file) => app.vault.delete(file),
+          );
+          const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+            leaf.detach(),
+          );
+          await leaf.openFile(file);
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+          app.commands.executeCommandById("zotlit:pandoc-export");
+          const notice = () =>
+            [...document.querySelectorAll<HTMLElement>(".notice")].find(
+              (candidate) => candidate.textContent.includes(title),
+            );
+          await page.until("the export notice", () => !!notice(), 30_000);
+          const button = [
+            ...notice()!.querySelectorAll<HTMLElement>('[role="button"]'),
+          ].find((candidate) => candidate.textContent.trim() === action);
+          const native = window.open;
+          const opened: string[] = [];
+          window.open = (url) => {
+            opened.push(String(url));
+            return null;
+          };
+          try {
+            page.press(button, action);
+          } finally {
+            window.open = native;
+          }
+          notice()?.click();
+          return opened;
+        },
+        {
+          PANDOC_PACK_ID,
+          title: m.notice_pandoc_export_engine_missing(),
+          action: m.settings_resource_pack_open(),
+        },
+      ),
+    ).toEqual([`obsidian://show-plugin?id=${PANDOC_PACK_ID}`]);
+    await restorePandocPack();
     await obRun(
       vaultId,
       async ({ app: host, page }, { source, confirm, done }) => {
@@ -2468,7 +2535,7 @@ Annotation.`,
     ).toEqual(expected);
   });
 
-  it("points a preview that stands without the Pandoc engine to the Resource Pack", async () => {
+  it("points a preview that stands without the Pandoc engine to the Pandoc pack", async () => {
     const m = await import("@zotlit/plugin-messages/messages.ts");
     await using cleanup = new AsyncDisposableStack();
     const popout = await obRun(
@@ -2481,25 +2548,25 @@ Annotation.`,
     );
     await obRun(
       vaultId,
-      async ({ app, page }, { RESOURCE_PACK_ID }) => {
+      async ({ app, page }, { PANDOC_PACK_ID }) => {
         page.scratch.zotlitE2EPackManifest =
-          app.plugins.manifests[RESOURCE_PACK_ID];
-        delete app.plugins.manifests[RESOURCE_PACK_ID];
+          app.plugins.manifests[PANDOC_PACK_ID];
+        delete app.plugins.manifests[PANDOC_PACK_ID];
       },
-      { RESOURCE_PACK_ID },
+      { PANDOC_PACK_ID },
     );
     const installPack = () =>
       obRun(
         vaultId,
-        async ({ app, zotlit, page }, { RESOURCE_PACK_ID }) => {
+        async ({ app, zotlit, page }, { PANDOC_PACK_ID }) => {
           const manifest = page.scratch.zotlitE2EPackManifest;
-          if (manifest) app.plugins.manifests[RESOURCE_PACK_ID] = manifest;
+          if (manifest) app.plugins.manifests[PANDOC_PACK_ID] = manifest;
           delete page.scratch.zotlitE2EPackManifest;
           const { pandocEngine } = zotlit.services;
           return (await pandocEngine.runPromise(pandocEngine.binary.check))
             .kind;
         },
-        { RESOURCE_PACK_ID },
+        { PANDOC_PACK_ID },
       );
     cleanup.defer(async () => {
       await obRun(
@@ -2631,7 +2698,7 @@ Annotation.`,
         what: "the Open settings button to reveal the Pandoc engine row, with no pack installed",
         ready: (text) =>
           text ===
-          `${m.settings_resource_pack_status_absent()} ${m.settings_citation_engine_fallback()}`,
+          `${m.settings_resource_pack_status_absent({ pack: PACKS.pandoc.name })} ${m.settings_citation_engine_fallback()}`,
       },
     );
     expect(
@@ -2650,7 +2717,7 @@ Annotation.`,
             return null;
           };
           try {
-            page.press(buttons[0], "Resource Pack action");
+            page.press(buttons[0], "Pandoc pack action");
           } finally {
             window.open = native;
           }
@@ -2662,7 +2729,7 @@ Annotation.`,
         undefined,
       ),
     ).toEqual({
-      opened: [`obsidian://show-plugin?id=${RESOURCE_PACK_ID}`],
+      opened: [`obsidian://show-plugin?id=${PANDOC_PACK_ID}`],
       source: "https://github.com/jgm/pandoc",
     });
     await obRun(

@@ -8,6 +8,7 @@ on:
       - apps/zotero/package.json
       - apps/reader/package.json
       - apps/resources/package.json
+      - apps/pandoc-pack/package.json
 
 permissions:
   contents: read
@@ -38,7 +39,7 @@ jobs:
         run: node packages/scripts/scripts/release-plan.ts >> "$GITHUB_OUTPUT"
 
       - name: Publish shell
-        if: steps.plan.outputs.obsidian == 'true' || steps.plan.outputs.zotero == 'true' || steps.plan.outputs.reader == 'true' || steps.plan.outputs.resources == 'true'
+        if: steps.plan.outputs.obsidian == 'true' || steps.plan.outputs.zotero == 'true' || steps.plan.outputs.reader == 'true' || steps.plan.outputs.resources == 'true' || steps.plan.outputs.pandoc == 'true'
         run: pnpm release:check-shell
 
       - name: Search Tokenizer in the Resource Pack

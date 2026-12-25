@@ -20,7 +20,7 @@ import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { openResourcePackPage } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { openPackPage } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 
 import { useReferenceActions } from "./actions.ts";
@@ -28,7 +28,7 @@ import { useReferencesModel } from "./model.ts";
 
 import { AmbiguousCandidates } from "#obsidian/citation-index/ambiguous-candidates.tsx";
 import { InlineContent } from "#obsidian/pandoc/inline-content.tsx";
-import { engineUsable } from "#obsidian/pandoc/service.ts";
+import { engineUsable, PANDOC_ENGINE } from "#obsidian/pandoc/service.ts";
 import { referencesSelectionAtom } from "#obsidian/references/atoms.ts";
 
 export function References() {
@@ -647,7 +647,10 @@ function EngineSurface({
         <Banner
           title={m.references_engine_hint_title()}
           action={
-            <Button variant="cta" onClick={openResourcePackPage}>
+            <Button
+              variant="cta"
+              onClick={() => openPackPage(PANDOC_ENGINE.pack)}
+            >
               {m.settings_resource_pack_open()}
             </Button>
           }
@@ -670,7 +673,7 @@ function EngineSurface({
             </Button>
           }
         >
-          {packStatusSentence(status)}
+          {packStatusSentence(PANDOC_ENGINE.pack, status)}
         </Banner>
       );
   }
