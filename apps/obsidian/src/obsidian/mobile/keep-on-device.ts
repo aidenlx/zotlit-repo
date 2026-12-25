@@ -26,7 +26,6 @@ import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { startupBarrier } from "@zotlit/plugin-kernel/effect-startup.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
@@ -308,10 +307,7 @@ export const layerKeepOnDevice = (
             ),
           ),
         );
-      yield* startupBarrier(
-        restoreForFill,
-        Effect.logWarning("Still waiting for the kept items"),
-      );
+      yield* Effect.forkScoped(restoreForFill, { startImmediately: true });
       let holdings: ReadonlyMap<string, readonly Holding[]> = new Map();
       const pdfLists = new Map<string, readonly string[]>();
       const learning = new Set<string>();
