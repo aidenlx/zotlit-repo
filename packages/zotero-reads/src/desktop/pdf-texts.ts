@@ -611,7 +611,12 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           return page
             ? {
                 pageLabel: labelOf({ ...page, pageIndex }, fields.get(itemID)),
-                page: { md5: page.md5, end: page.end },
+                page: {
+                  md5: page.md5,
+                  end: page.end,
+                  sentences: page.sentences,
+                  rest: page.rest,
+                },
                 fields: [
                   { field: "page", text: page.text, ranges: page.ranges },
                 ],

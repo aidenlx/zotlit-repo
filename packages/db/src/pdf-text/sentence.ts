@@ -45,17 +45,17 @@ const isBlockEnd = (line: PaperLine, next: PaperLine): boolean =>
       CAPITAL_START.test(next.facts.text) ||
       isShort(line, next));
 
-export function sentenceAround(paper: PaperText, marker: Range): Range {
+/** Where a sentence ends, and where the next one starts. */
+interface Break {
+  readonly end: number;
+  readonly next: number;
+}
+
+/** In no order, and a line end after a full stop can give the same break again. */
+function breaksIn(paper: PaperText, { start, end }: Range): Break[] {
   const { text, lines } = paper;
-  const first = Math.max(0, marker.start - LONGEST_SENTENCE);
-  const last = Math.min(text.length, marker.end + LONGEST_SENTENCE);
-  const starts = [first];
-  let end = last;
-  const breakAt = (from: number, next: number) => {
-    if (next <= marker.start) starts.push(next);
-    else if (from >= marker.end) end = Math.min(end, from);
-  };
-  const near = text.slice(first, last);
+  const breaks: Break[] = [];
+  const near = text.slice(start, end);
   for (
     let found = SENTENCE_END.exec(near);
     found !== null;
@@ -70,17 +70,52 @@ export function sentenceAround(paper: PaperText, marker: Range): Range {
       )
     )
       continue;
-    const from = first + index;
-    breakAt(from + match.trimEnd().length, from + match.length);
+    const from = start + index;
+    breaks.push({
+      end: from + match.trimEnd().length,
+      next: from + match.length,
+    });
   }
   for (
-    let at = lineIndexAt(paper, first);
-    at + 1 < lines.length && lines[at]!.start < last;
+    let at = lineIndexAt(paper, start);
+    at + 1 < lines.length && lines[at]!.start < end;
     at++
   )
     if (isBlockEnd(lines[at]!, lines[at + 1]!))
-      breakAt(lines[at]!.end, lines[at + 1]!.start);
-  starts.sort((a, b) => b - a);
+      breaks.push({ end: lines[at]!.end, next: lines[at + 1]!.start });
+  return breaks;
+}
+
+/** In order. */
+export function sentencesOf(paper: PaperText): Range[] {
+  const length = paper.lines.at(-1)?.end ?? 0;
+  const sentences: Range[] = [];
+  let start = 0;
+  for (const { end, next } of [
+    ...breaksIn(paper, { start, end: length }).toSorted(
+      (a, b) => a.end - b.end,
+    ),
+    { end: length, next: length },
+  ]) {
+    if (end > start) sentences.push({ start, end });
+    start = Math.max(start, next);
+  }
+  return sentences;
+}
+
+export function sentenceAround(paper: PaperText, marker: Range): Range {
+  const { text } = paper;
+  const first = Math.max(0, marker.start - LONGEST_SENTENCE);
+  const last = Math.min(text.length, marker.end + LONGEST_SENTENCE);
+  const breaks = breaksIn(paper, { start: first, end: last });
+  const starts = [
+    first,
+    ...breaks.map(({ next }) => next).filter((next) => next <= marker.start),
+  ].sort((a, b) => b - a);
+  const end = Math.min(
+    last,
+    ...breaks.map(({ end: from }) => from).filter((from) => from >= marker.end),
+  );
   // After a long quotation the marker stands alone: "… to the sea. (Marsh, 2014, p. 50)"
   const start = starts.find(
     (from) =>

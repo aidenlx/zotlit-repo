@@ -4,14 +4,15 @@ import { matchKey, unitFrom } from "./text-norm.ts";
 /** On each side of the text, in units of `matchKey`. */
 const CONTEXT_UNITS = 32;
 
-/** `text` is the text of the page, or as much of it as the writer has. */
+/** `text` is the text of the page, or as much of it as the writer has. It can go on with the next page after `pageEnd`. */
 export function quoteAt(
   text: string,
-  start: number,
-  end: number,
+  [start, end]: readonly [start: number, end: number],
+  pageEnd = text.length,
 ): { readonly quote: TextQuote } & Required<Pick<PdfLocator, "at">> {
   const key = matchKey(text);
   const units = key.text.length;
+  const pageUnits = unitFrom(key, pageEnd);
   const first = unitFrom(key, start);
   const last = unitFrom(key, end);
   return {
@@ -26,6 +27,6 @@ export function quoteAt(
         key.sourceEnd[Math.min(units, last + CONTEXT_UNITS) - 1] ?? end,
       ),
     },
-    at: units === 0 ? 0 : first / units,
+    at: pageUnits === 0 ? 0 : first / pageUnits,
   };
 }

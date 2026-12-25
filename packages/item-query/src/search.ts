@@ -242,6 +242,10 @@ export interface PageOfText {
   readonly md5: string;
   /** Where the page ends in the text of its field. The next page starts one character after it. */
   readonly end: number;
+  /** The sentences with a match, in order, as offsets in the text of the field and then `rest`. */
+  readonly sentences: readonly MatchRange[];
+  /** The next page after the text of the field. Empty when no sentence with a match goes on there. */
+  readonly rest: string;
 }
 
 export interface MarksRequest {

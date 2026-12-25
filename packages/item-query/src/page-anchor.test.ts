@@ -15,86 +15,152 @@ const HIT: SearchHit = {
   pageIndex: 3,
 };
 
-const anchorOf = (
-  text: string,
-  {
-    ranges,
-    end = text.length,
-  }: { ranges: readonly (readonly [number, number])[]; end?: number },
-) =>
+/** The places of the parts, in the order of the text. */
+function placesOf(text: string, parts: readonly string[]): [number, number][] {
+  let at = 0;
+  return parts.map((part) => {
+    const start = text.indexOf(part, at);
+    at = start + part.length;
+    return [start, at];
+  });
+}
+
+const anchorOf = ({
+  text,
+  rest = "",
+  end = text.length,
+  matches,
+  sentences,
+}: {
+  text: string;
+  rest?: string;
+  end?: number;
+  matches: readonly string[];
+  sentences: readonly string[];
+}) =>
   rowMatch(HIT, {
     pageLabel: null,
-    fields: [{ field: "page", text, ranges }],
-    page: { md5: MD5, end },
+    fields: [{ field: "page", text, ranges: placesOf(text, matches) }],
+    page: {
+      md5: MD5,
+      end,
+      sentences: placesOf(text + rest, sentences),
+      rest,
+    },
   }).anchor!;
+
+const LONG = `the river, ${"a hill, ".repeat(100)}the lake.`;
 
 describe("the anchor of a page hit", () => {
   it.for([
     {
-      what: "from the first match to the last one",
-      text: "One river and one lake.",
-      ranges: [
-        [4, 9],
-        [18, 22],
-      ],
+      what: "the whole sentence of a match in its middle",
+      page: {
+        text: "Hills rest. One river and one lake dry. Ice melts.",
+        matches: ["river", "lake"],
+        sentences: ["One river and one lake dry."],
+      },
       anchor: {
-        exact: "river and one lake",
-        prefix: "One ",
-        suffix: ".",
+        exact: "One river and one lake dry.",
+        prefix: "Hills rest. ",
+        suffix: " Ice melts.",
         terms: ["river", "lake"],
-        hint: { pageIndex: 3, at: 3 / 19, md5: MD5 },
+        hint: { kind: "pdf", pageIndex: 3, at: 10 / 41, md5: MD5 },
       },
     },
     {
-      what: "only on the page of the first match",
-      text: "One river\nand one lake.",
-      end: 9,
-      ranges: [
-        [4, 9],
-        [18, 22],
-      ],
-      anchor: { exact: "river", prefix: "One ", suffix: "", terms: ["river"] },
+      what: "all text from the sentence of the first match to that of the last one",
+      page: {
+        text: "Ice melts. A river dries. Hills rest. A lake dries. Ice melts.",
+        matches: ["river", "lake"],
+        sentences: ["A river dries.", "A lake dries."],
+      },
+      anchor: { exact: "A river dries. Hills rest. A lake dries." },
     },
     {
-      what: "to the page end for a match of a word over it",
-      text: "We have demon\u{ad}strated it.",
-      end: 13,
-      ranges: [[8, 21]],
-      anchor: { exact: "demon", prefix: "We have ", suffix: "" },
-    },
-    {
-      what: "on the next page for a match after the page break",
-      text: "One river\nand one lake, one lake.",
-      end: 9,
-      ranges: [
-        [18, 22],
-        [28, 32],
-      ],
+      what: "a sentence over the page end, with the text that the search does not mark",
+      page: {
+        text: "Hills rest. One river\nand one",
+        end: 21,
+        rest: " lake dry. Ice melts.\n",
+        matches: ["river"],
+        sentences: ["One river\nand one lake dry."],
+      },
       anchor: {
-        exact: "lake, one lake",
-        prefix: "and one ",
-        suffix: ".",
+        exact: "One river\nand one lake dry.",
+        prefix: "Hills rest. ",
+        suffix: " Ice melts.",
+        terms: ["river"],
+        hint: {
+          kind: "pdf",
+          pageIndex: 3,
+          endPageIndex: 4,
+          at: 10 / 18,
+          md5: MD5,
+        },
+      },
+    },
+    {
+      what: "a word over the page end as one term",
+      page: {
+        text: "We have demon\u{ad}strated it.",
+        end: 13,
+        matches: ["demon\u{ad}strated"],
+        sentences: ["We have demon\u{ad}strated it."],
+      },
+      anchor: {
+        exact: "We have demon\u{ad}strated it.",
+        terms: ["demon\u{ad}strated"],
+        hint: { pageIndex: 3, endPageIndex: 4 },
+      },
+    },
+    {
+      what: "from the start of the next page for a match after the page break",
+      page: {
+        text: "One river\nand one lake. Ice",
+        end: 9,
+        rest: " melts.\n",
+        matches: ["lake"],
+        sentences: ["One river\nand one lake."],
+      },
+      anchor: {
+        exact: "and one lake.",
+        prefix: "",
         terms: ["lake"],
         hint: { kind: "pdf", pageIndex: 4, md5: MD5 },
       },
     },
     {
-      what: "over a line break and a soft hyphen that are not the page end",
-      text: "One river\nand one la\u{ad}ke.",
-      ranges: [
-        [4, 9],
-        [18, 23],
-      ],
-      anchor: { exact: "river\nand one la\u{ad}ke", suffix: "." },
+      what: "only the matches of a very long sentence",
+      page: {
+        text: `See ${LONG}`,
+        matches: ["river, a hill"],
+        sentences: [`See ${LONG}`],
+      },
+      anchor: {
+        exact: "river, a hill",
+        prefix: "See the ",
+        terms: ["river, a hill"],
+      },
     },
     {
-      what: "with no words for a page with no match",
-      text: "One river",
-      ranges: [],
+      what: "a match of a very long sentence only to the page end",
+      page: {
+        text: "The river\nand",
+        end: 9,
+        rest: LONG,
+        matches: ["river\nand"],
+        sentences: [`The river\nand${LONG}`],
+      },
+      anchor: { exact: "river", prefix: "The ", suffix: "" },
+    },
+    {
+      what: "no words for a page with no match",
+      page: { text: "One river", matches: [], sentences: [] },
       anchor: { exact: "", terms: [], hint: { pageIndex: 3 } },
     },
-  ] as const)("quotes $what", ({ text, ranges, anchor, ...page }) => {
-    expect(anchorOf(text, { ranges, ...page })).toMatchObject(anchor);
+  ])("quotes $what", ({ page, anchor }) => {
+    expect(anchorOf(page)).toMatchObject(anchor);
   });
 
   const SENTENCE = "Rivers carry sand to the sea in each environment.";
@@ -112,12 +178,22 @@ describe("the anchor of a page hit", () => {
     const match = rowMatch(HIT, {
       pageLabel: null,
       fields: [{ field: "page", text: PAGE, ranges: [[linked, linked + 10]] }],
-      page: { md5: MD5, end: PAGE.length },
+      page: {
+        md5: MD5,
+        end: PAGE.length,
+        sentences: [
+          [
+            PAGE.lastIndexOf(SENTENCE),
+            PAGE.lastIndexOf(SENTENCE) + SENTENCE.length,
+          ],
+        ],
+        rest: "",
+      },
     });
     expect(match.snippet).toMatch(/^….*…$/su);
-    expect(match.anchor).toMatchObject({ exact: "carry sand" });
+    expect(match.anchor).toMatchObject({ exact: SENTENCE });
     const { prefix, suffix, hint } = match.anchor!;
-    expect(PAGE).toContain(`${prefix}carry sand${suffix}`);
+    expect(PAGE).toContain(`${prefix}${SENTENCE}${suffix}`);
     expect([prefix, suffix].join("")).not.toContain("…");
     expect(hint.at).toBeCloseTo(0.57, 1);
   });

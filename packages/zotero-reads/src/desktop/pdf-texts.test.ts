@@ -23,6 +23,7 @@ import {
   syncAttachments,
 } from "@zotlit/db/pdf-text";
 import { UNIT_WINDOW } from "@zotlit/db/search/limits";
+import { rowMatch } from "@zotlit/item-query/search-matches";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { layerPdfTexts } from "./pdf-texts.ts";
@@ -732,6 +733,59 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       },
       Effect.provide(layerWindow(SEED)),
     ),
+  );
+
+  it.effect.each([
+    {
+      what: "past a short form and a number, without the sentences beside it",
+      pages: [
+        [
+          "Lakes rest. Marsh et al. saw the",
+          "delta in Fig. 3 at 3.5 m. Ice melts.",
+        ],
+      ],
+      words: "delta",
+      anchor: {
+        exact: "Marsh et al. saw the delta in Fig. 3 at 3.5 m.",
+        terms: ["delta"],
+      },
+    },
+    {
+      what: "in Chinese, over a line end",
+      pages: [["湖泊很深。河流把泥沙", "带到三角洲。冰川融化。"]],
+      words: "三角洲",
+      anchor: { exact: "河流把泥沙带到三角洲。", terms: ["三角洲"] },
+    },
+    {
+      what: "over the page end, further than the search marks",
+      pages: [
+        ["Lakes rest. The delta grows"],
+        [
+          "where the river leaves its sand and then its mud on the way to a",
+          "very calm and shallow sea. Ice melts.",
+        ],
+      ],
+      words: "delta",
+      anchor: {
+        exact:
+          "The delta grows\nwhere the river leaves its sand and then its mud on the way to a very calm and shallow sea.",
+        hint: { pageIndex: 0, endPageIndex: 1 },
+      },
+    },
+  ])("links a hit to its sentence: $what", ({ pages, words, anchor }) =>
+    Effect.gen(function* () {
+      const texts = yield* PdfTexts;
+      yield* texts.library;
+      yield* texts.keep(pdf(11, "PDF00001", "sentences"), {
+        parts: encodeRecord(printedRecord(pages)),
+        pageCount: pages.length,
+        textPages: pages.length,
+      });
+      const request = findRequest(words, { kinds: ["page"] });
+      const { hits } = yield* texts.find(request);
+      const marks = yield* texts.marks({ terms: request.terms, units: hits });
+      expect(rowMatch(hits[0]!, marks[0]!).anchor).toMatchObject(anchor);
+    }).pipe(Effect.provide(layerWindow(SEED))),
   );
 
   it("gives a page to the attachments of the library that is open, not to those of another with the same file", () => {

@@ -49,9 +49,9 @@ const CHARACTERS_AFTER = 400;
 function anchorOf(
   { paper, md5 }: PdfPaper,
   pageIndex: number,
-  [start, end]: UnitRange,
+  range: UnitRange,
 ): DurableAnchor<PdfLocator> {
-  const { quote, at } = quoteAt(pageTextOf(paper, pageIndex), start, end);
+  const { quote, at } = quoteAt(pageTextOf(paper, pageIndex), range);
   return { ...quote, hint: { kind: "pdf", pageIndex, at, md5 } };
 }
 
