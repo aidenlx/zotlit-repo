@@ -19,7 +19,7 @@ export interface EdgeLine {
   readonly fromTop: number;
   readonly fromBottom: number;
   readonly fontSize: number;
-  /** The text in lower case, with "#" for each number and no spaces. */
+  /** The text in lower case, with NUMBER_MARK for each number and no spaces. */
   readonly words: string;
   readonly numbers: readonly number[];
   /** At least one of the numbers is Roman. It can be a word or a letter too, such as "Li" or "X". */
@@ -48,8 +48,8 @@ function romanValue(text: string): number {
   );
 }
 
-/** Stands for each number in the words of a line. */
-const NUMBER_MARK = "#";
+/** PDF.js gives no control characters, so no line has this mark. */
+const NUMBER_MARK = "\0";
 
 export const isOnlyNumber = ({ words }: EdgeLine) => words === NUMBER_MARK;
 
@@ -92,30 +92,74 @@ export const endsOf = <Item>(
 /** On 1,078 labelled pages, 3 misses a head or a foot on 23 more pages, and 5 takes out 3 more lines of content. */
 const EDGE_LINES = 4;
 
-/** The upright lines at the two ends of a page, from the top. */
-export function edgeLines({
-  view: [, bottom, , top],
-  lines,
-}: SeenPage): EdgeLine[] {
+/** A share of the page height. On the labelled pages, 0.09 takes out 2 more lines of content. */
+const EDGE_MARGIN = 0.08;
+
+const isInMargin = (distance: number, pageHeight: number) =>
+  distance < EDGE_MARGIN * pageHeight;
+
+const toEdgeLine = (
+  { view: [, bottom, , top], lines }: SeenPage,
+  place: number,
+): EdgeLine => {
+  const line = lines[place]!;
+  const text = line.text.normalize("NFKC").trim();
+  const lowerCase = text.toLowerCase();
+  const numbers = lowerCase.match(NUMBER) ?? [];
+  return {
+    place,
+    text,
+    fromTop: top - line.box[3],
+    fromBottom: line.box[3] - bottom,
+    fontSize: line.fontSize,
+    words: lowerCase.replaceAll(NUMBER, NUMBER_MARK).replaceAll(/\s+/gu, ""),
+    numbers: numbers.map((number) =>
+      isRomanNumber(number) ? romanValue(number) : Number(number),
+    ),
+    hasRomanNumber: numbers.some(isRomanNumber),
+  };
+};
+
+/** In order from the top of the page. */
+export function edgeLines(page: SeenPage): EdgeLine[] {
+  const {
+    view: [, bottom, , top],
+    lines,
+  } = page;
   const fromTop = Array.from(lines.keys())
     .filter((place) => lines[place]!.isUpright)
     .toSorted((a, b) => lines[b]!.box[3] - lines[a]!.box[3]);
-  return endsOf(fromTop, EDGE_LINES).map((place) => {
-    const line = lines[place]!;
-    const text = line.text.normalize("NFKC").trim();
-    const lowerCase = text.toLowerCase();
-    const numbers = lowerCase.match(NUMBER) ?? [];
-    return {
-      place,
-      text,
-      fromTop: top - line.box[3],
-      fromBottom: line.box[3] - bottom,
-      fontSize: line.fontSize,
-      words: lowerCase.replaceAll(NUMBER, NUMBER_MARK).replaceAll(/\s+/gu, ""),
-      numbers: numbers.map((number) =>
-        isRomanNumber(number) ? romanValue(number) : Number(number),
-      ),
-      hasRomanNumber: numbers.some(isRomanNumber),
-    };
-  });
+  const ends = new Set(endsOf(fromTop, EDGE_LINES));
+  return fromTop
+    .filter((place) => {
+      const lineTop = lines[place]!.box[3];
+      return (
+        ends.has(place) ||
+        isInMargin(top - lineTop, top - bottom) ||
+        isInMargin(lineTop - bottom, top - bottom)
+      );
+    })
+    .map((place) => toEdgeLine(page, place));
 }
+
+export const endLines = (edges: readonly EdgeLine[]): readonly EdgeLine[] =>
+  endsOf(edges, EDGE_LINES);
+
+/** The top margin, then the bottom margin, each from the edge of the page inward. */
+export const marginLines = (edges: readonly EdgeLine[]): EdgeLine[][] => [
+  edges.filter(({ fromTop, fromBottom }) =>
+    isInMargin(fromTop, fromTop + fromBottom),
+  ),
+  edges
+    .filter(({ fromTop, fromBottom }) =>
+      isInMargin(fromBottom, fromTop + fromBottom),
+    )
+    .toReversed(),
+];
+
+export const linesWithNumber = (page: SeenPage, number: number): EdgeLine[] =>
+  page.lines
+    .flatMap(({ text, isUpright }, place) =>
+      isUpright && text.includes(`${number}`) ? [toEdgeLine(page, place)] : [],
+    )
+    .filter(({ numbers }) => numbers.includes(number));
