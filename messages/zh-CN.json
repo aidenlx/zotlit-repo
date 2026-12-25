@@ -1228,11 +1228,11 @@
   "settings_citation_show_citekey_desc": "在建议器中每个条目的标题旁显示其文献引用标识（citation key）。",
   "settings_citation_sources_heading": "引文来源",
   "settings_citation_pandoc_citations_name": "Pandoc 引文",
-  "settings_citation_pandoc_citations_desc": "在参考文献侧栏和 ZotLit 的文内功能中包含诸如 `@doe2024` 的 Pandoc 引文。此设置不会更改引文的插入或导出方式。",
+  "settings_citation_pandoc_citations_desc": "在参考文献侧边栏和 ZotLit 的文内功能中包含诸如 `@doe2024` 的 Pandoc 引文。此设置不会更改引文的插入或导出方式。",
   "settings_citation_wikilink_citations_name": "Wiki 链接引文",
   "settings_citation_wikilink_citations_desc": "将指向文献笔记的链接视为引文，用于参考文献侧边栏和文内引文。带有自定义文字的链接，以及指向标题或块的链接，仍为普通链接。此设置不会更改导出方式。",
   "settings_citation_annotation_citations_name": "标注引文",
-  "settings_citation_annotation_citations_desc": "将没有链接文字的 Zotero 标注链接（如 `[](zotero://…)`）视为对标注所属条目的引用，纳入参考文献侧栏和 ZotLit 的文内引文功能。此设置不会更改导出方式。",
+  "settings_citation_annotation_citations_desc": "将没有链接文字的 Zotero 标注链接（如 `[](zotero://…)`）视为对标注所属条目的引用，纳入参考文献侧边栏和 ZotLit 的文内引文功能。此设置不会更改导出方式。",
   "settings_citation_graph_heading": "关系图谱",
   "settings_citation_graph_name": "在关系图谱中显示引用",
   "settings_citation_graph_desc": "在关系图谱中将每篇笔记连接到它引用的文献：连接到文献笔记；没有文献笔记时，连接到以文献引用标识（citation key）标注的节点。“仅显示已创建的笔记”会隐藏这些节点。",
@@ -2600,6 +2600,7 @@
   "settings_online_status_no_key": "选择 Zotero API 密钥以同步文库。",
   "settings_online_status_sign_in": "登录您的 ZotLit 账户，并在那里连接 Zotero。随后 ZotLit 会将您的文库下载到此设备。",
   "settings_online_status_hidden": "登录 ZotLit 账户，即可重新查看文库。",
+  "settings_online_status_key_gone": "Obsidian 钥匙串中已没有您的 Zotero API 密钥。请重新选择或添加密钥，或登录您的 ZotLit 账户。",
   "settings_online_status_hidden_key": "选择 Zotero API 密钥，即可重新查看文库。",
   "settings_online_status_off": "在线文库在此设备上已关闭。",
   "settings_online_status_other_user": "您的 ZotLit 账户现在连接的是另一个 Zotero 账户。请替换此设备上的数据以使用新账户，或重新连接之前的账户。",
@@ -2785,8 +2786,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "您仍然可以搜索 ZotLit 之前读取过的 1 个 PDF。",
-        "category=*": "您仍然可以搜索 ZotLit 之前读取过的 {formatted} 个 PDF。"
+        "category=one": "您仍然可以搜索 ZotLit 之前读取过的 1 个 PDF，您连接的 AI 程序也仍可读取其文字。选择“删除文字”可将其移除。",
+        "category=*": "您仍然可以搜索 ZotLit 之前读取过的 {formatted} 个 PDF，您连接的 AI 程序也仍可读取其文字。选择“删除文字”可将其移除。"
       }
     }
   ],
@@ -2986,7 +2987,6 @@
   "profile_preview_citation_engine_absent": "安装 ZotLit Pandoc Pack 后，引文将按您的引文样式显示。",
   "profile_preview_citation_style_missing": "未安装所选的引文样式。",
   "profile_preview_citation_failed": "无法格式化引文。",
-  "profile_preview_javascript_disabled": "请在 ZotLit 设置中启用 JavaScript 模板，以预览此配置方案。",
   "template_workbench_default_inspect": "编辑前请选择“自定义”，以创建或打开默认配置方案文档。",
   "template_workbench_default_creating": "正在打开默认配置方案…",
   "template_workbench_customize": "自定义",
@@ -3495,6 +3495,7 @@
   "pdf_create_popup_comment_hint_mac": "按 ⌘+Enter 保存",
   "pdf_create_popup_copy": "复制所选文本",
   "pdf_create_failed": "标注未创建。{reason}",
+  "pdf_create_unconfirmed": "Zotero 没有回应，新标注可能未保存。请先在 Zotero 中查看，再决定是否重新添加。",
   "pdf_create_reason_no_document": "此 PDF 已关闭。",
   "pdf_selection_unplaced": "无法标注这段文字。请使用“选择区域”，将其作为图像标注。",
   "pdf_selection_unreadable": "无法读取本页的文字，因此无法为所选内容添加标注。",
@@ -4138,7 +4139,7 @@
   "note_preview_embed_label": "嵌入的笔记",
   "note_preview_embed_found": "创建的笔记会在此处显示 {path} 的内容。",
   "note_preview_embed_missing": "尚无名为“{name}”的笔记。创建的笔记会在此处提供创建它的选项。",
-  "query_block_save_failed": "无法保存查询块。笔记中的块文本已更改；请重新打开笔记后再试。",
+  "query_block_save_failed": "未能保存此更改，因为笔记刚刚被编辑过。请等待几秒，然后重新更改。",
   "query_view_filter": "筛选",
   "query_view_filter_all_views": "所有视图",
   "query_view_filter_this_view": "此视图",

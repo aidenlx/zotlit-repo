@@ -181,7 +181,7 @@ export function openSearchDatabase(): SearchDatabase {
 
 export function holdUnitBuild(sqlite: DatabaseSync, throughItemID: number): void {
   const through = Math.trunc(throughItemID);
-  sqlite.exec(`delete from unitIndex where rowid in (select unitID from unitIndexUnits where itemID > ${through});
+  sqlite.exec(`delete from unitIndex where rowid in (select itemID from unitIndexUnits where itemID > ${through});
     delete from unitIndexUnits where itemID > ${through};
     insert into unitIndexMeta (key, value) values ('cursor', ${through})`);
 }

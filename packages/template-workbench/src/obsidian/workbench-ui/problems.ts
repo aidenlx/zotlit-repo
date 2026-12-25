@@ -295,8 +295,14 @@ function diagnosticObject(diagnostic: RenderDiagnostic): string {
   switch (diagnostic.code) {
     case "javascript-templates-off":
     case "missing-partial":
+      if (params.key !== undefined)
+        return m.workbench_problems_object_property({
+          key: String(params.key),
+        });
       if (params.name === undefined)
-        return m.workbench_problems_object_profile();
+        return diagnostic.position === undefined
+          ? m.workbench_problems_object_profile()
+          : m.workbench_tab_properties();
       return params.name === CITATION_TEMPLATE_NAME
         ? m.workbench_problems_object_citation()
         : m.workbench_problems_object_partial({ name: String(params.name) });

@@ -362,9 +362,7 @@ frontmatter: []
       expect.objectContaining({
         part: "properties",
         position: 1,
-        message: matching(
-          expect.stringContaining("Enable JavaScript templates"),
-        ),
+        code: "javascript-templates-off",
       }),
     );
     await using enabled = await createRenderFixture({ javascript: true });

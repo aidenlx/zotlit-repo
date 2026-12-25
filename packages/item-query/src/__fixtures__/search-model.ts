@@ -416,10 +416,9 @@ export function searchModel(
       .filter((index) => index !== "pages")
       .map((index) => {
         const state = states[index] ?? { _tag: "Ready", updating: false };
-        const from = index === "items" ? cursor?.items : cursor?.units?.below;
         const through = Math.min(
           indexedThrough(sqlite, state),
-          (from ?? Infinity) - 1,
+          (cursor?.[index] ?? Infinity) - 1,
         );
         const papers =
           state._tag === "Ready" && within ? new Set(within) : null;
@@ -439,17 +438,9 @@ export function searchModel(
               );
         const read = papers ? found : found.slice(0, window);
         const more = !papers && found.length > window;
-        const next: SearchCursor =
-          !more
-            ? {}
-            : index === "items"
-              ? { items: read.at(-1)!.itemID }
-              : {
-                  units: {
-                    below: read.at(-1)!.itemID,
-                    top: cursor?.units?.top ?? read[0]!.itemID,
-                  },
-                };
+        const next: SearchCursor = more
+          ? { [index]: read.at(-1)!.itemID }
+          : {};
         return {
           index,
           coverage: { index, state, cut: more },

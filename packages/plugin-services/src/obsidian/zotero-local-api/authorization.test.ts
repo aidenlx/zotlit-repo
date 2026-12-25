@@ -757,6 +757,25 @@ it("disables editing when a remembered grant was removed outside ZotLit", async 
   expect(requests.slice(sent)).toEqual([]);
 });
 
+it("does not know the outcome of a write when the connection breaks", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { service, bridge } = await setup(
+    stack,
+    {
+      write: () => {
+        throw Object.assign(new Error("socket hang up"), {
+          code: "ECONNRESET",
+        });
+      },
+    },
+    { key: "XmplApiKey0000000000000000000001" },
+  );
+  await bridge.runPromise(service.probe);
+  expect(await bridge.runPromise(service.authorizedSend(ITEM_PATCH))).toEqual({
+    failure: { kind: "unknown-outcome" },
+  });
+});
+
 function atTheDialog(requests: readonly { url: URL }[]): boolean {
   return requests.some(({ url }) => url.pathname === "/api/local/authorize");
 }
