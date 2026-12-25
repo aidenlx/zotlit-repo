@@ -25,6 +25,7 @@
         "$TURBO_ROOT$/assets/logo/**",
         "$TURBO_ROOT$/licences/**",
         "$TURBO_ROOT$/apps/resources/package.json",
+        "$TURBO_ROOT$/apps/pandoc-pack/package.json",
         {
           "mode": "jit",
           "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
@@ -48,6 +49,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/assets/logo/**",
         "$TURBO_ROOT$/apps/resources/package.json",
+        "$TURBO_ROOT$/apps/pandoc-pack/package.json",
         {
           "mode": "jit",
           "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
@@ -78,6 +80,7 @@
         "$TURBO_ROOT$/messages/**",
         "$TURBO_ROOT$/assets/logo/**",
         "$TURBO_ROOT$/apps/resources/package.json",
+        "$TURBO_ROOT$/apps/pandoc-pack/package.json",
         {
           "mode": "jit",
           "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
@@ -118,6 +121,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/assets/logo/**",
         "$TURBO_ROOT$/apps/resources/package.json",
+        "$TURBO_ROOT$/apps/pandoc-pack/package.json",
         {
           "mode": "jit",
           "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
