@@ -434,13 +434,21 @@ const INDEXED_MATCH_FIELDS = [
   "year",
 ] as const;
 
+export interface SearchHighlightWords {
+  readonly words: readonly string[];
+  /** The fewest letters of a word that are marked inside a longer word. Null marks none there. */
+  readonly inside: number | null;
+}
+
 export function searchHighlights(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
-  words: readonly string[],
+  { words, inside }: SearchHighlightWords,
 ): Map<number, SearchHighlights> {
   if (itemIDs.length === 0 || words.length === 0) return new Map();
   const query = words.join(" ");
+  const ranges = (field: string) =>
+    sql`zot_highlight(s.${sql.identifier(field)}, ${query}, ${inside})`;
   return new Map(
     db
       .all<
@@ -450,11 +458,11 @@ export function searchHighlights(
         > &
           Record<`${(typeof INDEXED_MATCH_FIELDS)[number]}Ranges`, string>
       >(
-        sql`select j.value as itemID, zot_highlight(s.title, ${query}) as title,
-          s.shortTitle, zot_highlight(s.shortTitle, ${query}) as shortTitleRanges,
-          s.creators, zot_highlight(s.creators, ${query}) as creatorsRanges,
-          s.venue, zot_highlight(s.venue, ${query}) as venueRanges,
-          s.year, zot_highlight(s.year, ${query}) as yearRanges
+        sql`select j.value as itemID, ${ranges("title")} as title,
+          s.shortTitle, ${ranges("shortTitle")} as shortTitleRanges,
+          s.creators, ${ranges("creators")} as creatorsRanges,
+          s.venue, ${ranges("venue")} as venueRanges,
+          s.year, ${ranges("year")} as yearRanges
           from json_each(${JSON.stringify(itemIDs)}) as j join itemIndex as s on s.rowid = j.value`,
       )
       .map((row) => [

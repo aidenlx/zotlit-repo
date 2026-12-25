@@ -36,6 +36,11 @@ const INSIDE_WORD = { text: "sualiz", annotation: "K3JRFLFQ" };
 /** A word that only the body of the PDF has, on this page of it. */
 const PDF_WORD = { text: "networks", page: 7 };
 
+/** Letters inside "Marginalia", "argument" and "networks": in the title of one paper, in the abstract of {@link PAPER}, and in the body of its PDF. */
+const INSIDE_TITLE = { text: "arginal", paper: "PUBJRNL3" };
+const INSIDE_ABSTRACT = "rgument";
+const INSIDE_PDF = "etworks";
+
 /** The Fixture has no file for this PDF. */
 const AWAY_PDF = ATTACHMENTS.find(({ key }) => key === "MISSLNK2")!;
 const AWAY_PAPER = ITEMS.find(
@@ -199,6 +204,31 @@ describe("Search View", () => {
     });
     expect(await landedAt(INSIDE_WORD.annotation)).toMatchObject({
       selected: [INSIDE_WORD.annotation],
+      attachment: PDF.key,
+    });
+  }, 180_000);
+
+  it("finds a paper by letters inside a word of its title, of its abstract and of a page of its PDF, and opens the PDF at the page", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(INSIDE_TITLE.text);
+    await untilFound(INSIDE_TITLE.text, [INSIDE_TITLE.paper]);
+
+    await searchFor(INSIDE_ABSTRACT);
+    await walk.sees(run.vaultId, {
+      sel: '[data-search-hit="abstract"]',
+      within: PAPER_ROW,
+    });
+
+    await searchFor(INSIDE_PDF);
+    await untilFound(INSIDE_PDF, [PAPER.key]);
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: '[data-search-hit="page"]',
+      within: PAPER_ROW,
+    });
+    expect(await landedAt(null, PDF_WORD.page)).toMatchObject({
+      page: PDF_WORD.page,
       attachment: PDF.key,
     });
   }, 180_000);
