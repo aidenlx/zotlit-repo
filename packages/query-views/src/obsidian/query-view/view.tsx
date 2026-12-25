@@ -403,6 +403,12 @@ const FORMULA_READ_FAULTS: ReadonlySet<string> = new Set([
   "unknown-formula",
 ]);
 
+/** A cleared field has no text to tell of: the view shows its saved search again. */
+export function noticeLostSearch({ text }: TypedSearch): void {
+  if (text.trim() !== "")
+    new BaseNotice(m.query_view_search_dropped({ search: text }));
+}
+
 export class QueryView extends Component implements HistorySurface {
   readonly model = makeQueryViewModel();
   readonly registry: ViewRegistryHandle;
@@ -736,6 +742,13 @@ export class QueryView extends Component implements HistorySurface {
     return this.#document.flush();
   }
 
+  /** Unlike Escape, drops also a text that waits for its answer after Enter, because the answer would save it. */
+  discardTypedSearch(): void {
+    if (this.state.getState().typed === null) return;
+    this.state.setState({ typed: null });
+    this.#choose();
+  }
+
   typeSearch(text: string): void {
     const { view } = this.#document;
     if (!view) return;
@@ -889,7 +902,7 @@ export class QueryView extends Component implements HistorySurface {
     const { problems, textWarnings } = textProblems(file, shown, wanted);
     this.state.setState({ file, saved: view, typed, problems, textWarnings });
     if (fromOutside && search !== null && typed === null)
-      new BaseNotice(m.query_view_search_dropped({ search: search.text }));
+      noticeLostSearch(search);
     if (
       shown &&
       problems.length === 0 &&

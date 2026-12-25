@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 
-import { writeBlockCode } from "./block-write.ts";
+import { startsLine, writeBlockCode } from "./block-write.ts";
 
 import { openTextFileView } from "#__fixtures__/query-view/open-text-view.ts";
 
@@ -29,6 +29,16 @@ function context(
 
 const el = {} as HTMLElement;
 const EDIT = { previous: OLD, next: NEW };
+
+describe("startsLine", () => {
+  it.each([
+    { name: "the note", before: "", is: true },
+    { name: "a callout", before: "> ", is: false },
+  ])("is $is for a block of one line in $name", ({ before, is }) => {
+    const text = `# Paper\n${before}\`\`\`zotquery\n${before}views: []\n`;
+    expect(startsLine({ text, lineStart: 1 }, "views: []")).toBe(is);
+  });
+});
 
 describe("writeBlockCode", () => {
   it("hands the new code to the context's own replaceCode", async () => {
