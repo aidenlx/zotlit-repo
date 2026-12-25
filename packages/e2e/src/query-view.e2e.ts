@@ -3266,7 +3266,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     }
   }, 240000);
 
-  it("leaves the note as it is when a Query Block of a callout is sorted in Reading view", async () => {
+  it("leaves the note as it is, and tells that it saves nothing, after a new limit in a Query Block of a callout in Reading view", async () => {
     const path = "Query block in a callout.md";
     const text = `> [!note]\n${queryBlock({ limit: 2 }).replaceAll(/^(?=.)/gm, "> ")}\nBelow.\n`;
     await using _ = await openScratchNote(path, text);
@@ -3283,9 +3283,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { sel: `${sel} tr[data-query-table-row="item"]` },
       30_000,
     );
-    await walk.click(run.vaultId, {
-      sel: `${sel} th[data-query-column="title"]`,
-    });
+    await walk.click(run.vaultId, { sel: `${sel} [data-query-results]` });
+    await walk.fill(
+      run.vaultId,
+      { sel: "[data-query-results-popup] [data-query-limit]" },
+      "3",
+    );
     await obRunUntil(
       run.vaultId,
       (_, { sel }) =>
@@ -3295,7 +3298,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { sel },
       {
         ready: (saveFailed) => saveFailed,
-        what: "the view to tell that it did not save the sort",
+        what: "the view to tell that it did not save the limit",
       },
     );
     await fileBecomes(path, text);
