@@ -115,7 +115,7 @@ const notStarted = (message: string, detail: string, library: string) =>
 export const makeSearchTokenizer = Effect.fn("SearchTokenizer.make")(function* (
   device: SearchTokenizerDevice,
 ) {
-  const platform = yield* ResourcePackPlatform;
+  const platform = (yield* ResourcePackPlatform).core;
   const fs = yield* FileSystem.FileSystem;
   const entry = `search-tokenizer-${device.platform}-${device.arch}`;
   const unsupported = Effect.map(platform.accepts(entry), (accepted) =>
@@ -171,13 +171,17 @@ export const makeSearchTokenizer = Effect.fn("SearchTokenizer.make")(function* (
       library: { library, version },
     } satisfies Prepared;
   });
-  const { publish, check, checkChanged, current, changes } =
-    yield* makePackStatus(Effect.map(prepare, ({ status }) => status));
+  const { pack, publish, check, checkChanged, current, changes } =
+    yield* makePackStatus(
+      "core",
+      Effect.map(prepare, ({ status }) => status),
+    );
   yield* platform.changes.pipe(
     Stream.runForEach(() => checkChanged),
     Effect.forkScoped({ startImmediately: true }),
   );
   return {
+    pack,
     check,
     current,
     changes,

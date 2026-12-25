@@ -24,7 +24,8 @@ they are done. Each item names its state for ZotLit Reader
 - [ ] **`RELEASE_REPO_TOKEN`**, a secret of the environment `release` and not of
       the repository: the fine-grained token needs **Contents: read
       and write** and **Workflows: read and write** on each publish
-      repository (`aidenlx/zotlit`, `aidenlx/zotlit-reader`, `aidenlx/zotlit-resources`). Git
+      repository (`aidenlx/zotlit`, `aidenlx/zotlit-reader`, `aidenlx/zotlit-resources`,
+      `aidenlx/zotlit-pandoc`). Git
       refuses a push of a commit that adds or changes
       `.github/workflows/*.yml` without the Workflows permission, and every
       shell commit carries the shell's `plugin-release.yml`. It also needs Metadata:

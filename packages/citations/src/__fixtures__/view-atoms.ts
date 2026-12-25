@@ -10,12 +10,12 @@ import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
 import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
-import { PandocEngine } from "#obsidian/pandoc/service.ts";
+import { PANDOC_ENGINE, PandocEngine } from "#obsidian/pandoc/service.ts";
 
 export const layerUnreadViewServices = Layer.mergeAll(
   layerUnreadAnnotationViewServices,
   Layer.mock(CitationParse, {}),
-  Layer.mock(PandocEngine, {}),
+  Layer.mock(PandocEngine, { pack: PANDOC_ENGINE.pack }),
   Layer.mock(BibliographyRender, {}),
   Layer.mock(CitekeyEditor, {}),
   Layer.mock(CitationText, {}),

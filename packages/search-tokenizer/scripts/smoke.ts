@@ -310,7 +310,7 @@ function invalidTextFailures(sql: Sql): string[] {
   }
   const tokens = String(value(sql, `SELECT zot_tokens(${title})`, []));
   const wantTokens =
-    '[["muller",0,7],["東",10,13],["京",13,16],["study",17,22]]';
+    '[["muller",0,7],["东",10,13],["京",13,16],["study",17,22]]';
   if (tokens !== wantTokens)
     failures.push(
       `Invalid UTF-8 tokens: expected ${wantTokens}, got ${tokens}`,

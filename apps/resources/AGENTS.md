@@ -2,10 +2,6 @@
 
 The pack works installed and turned off; turned on, it loads as an empty plugin.
 
-## Navigation
-
-- `licences/pandoc-COPYING.txt` — the GNU General Public License, version 2: `COPYING.md` of the Pandoc source at the pinned release, byte for byte. `pandoc-wasm` ships Pandoc's licence statement without this text, so the pack takes it from here.
-
 ## Build
 
 - `main.js` ships byte for byte: each offset in its index counts bytes from the start of the file. Keep every later step a plain copy.

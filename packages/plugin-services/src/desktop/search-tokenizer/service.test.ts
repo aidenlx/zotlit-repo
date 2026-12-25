@@ -82,7 +82,7 @@ const startTokenizer = (
 ) =>
   Layer.build(
     Layer.effect(SearchTokenizer, makeSearchTokenizer(device)).pipe(
-      Layer.provide([layerPackDevice(ports), fileSystem]),
+      Layer.provide([layerPackDevice({ core: ports }), fileSystem]),
     ),
   ).pipe(Effect.map((context) => Context.get(context, SearchTokenizer)));
 
