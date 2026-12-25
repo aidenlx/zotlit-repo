@@ -29,7 +29,7 @@ import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { failureWithHelp } from "@zotlit/obsidian-kit/failure-notice.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
@@ -265,8 +265,10 @@ export type ChildState =
 export const id = (record: Pick<TableRecord, "kind" | "key">) =>
   `${record.kind}:${record.key}`;
 
-export const LOADING_TEXT = cn(
-  "zt:truncate zt:animate-in zt:fade-in zt:fill-mode-backwards zt:delay-150",
+export const LOADING_TEXT = lazyClasses(() =>
+  cn(
+    "zt:truncate zt:animate-in zt:fade-in zt:fill-mode-backwards zt:delay-150",
+  ),
 );
 
 export function useChildren(view: QueryView) {
@@ -476,15 +478,21 @@ export function ReaderLink({
   );
 }
 
-const CELL = cn(
-  "zt:h-(--bases-table-row-height) zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:px-2 zt:py-1 zt:whitespace-nowrap",
+const CELL = lazyClasses(() =>
+  cn(
+    "zt:h-(--bases-table-row-height) zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:px-2 zt:py-1 zt:whitespace-nowrap",
+  ),
 );
-const GUTTER = cn(CELL, "zt:w-0 zt:py-0 zt:ps-1 zt:pe-0");
-const FILLER = cn("zt:p-0");
-const CLIP = cn("zt:max-w-0 zt:overflow-hidden zt:text-ellipsis");
-const FIRST = cn("zt:ps-1", CLIP);
-const LATER = cn("zt:border-s-(length:--border-width)", CLIP);
-const DEFAULT_WIDTH = {
+const GUTTER = lazyClasses(() => cn(CELL(), "zt:w-0 zt:py-0 zt:ps-1 zt:pe-0"));
+const FILLER = lazyClasses(() => cn("zt:p-0"));
+const CLIP = lazyClasses(() =>
+  cn("zt:max-w-0 zt:overflow-hidden zt:text-ellipsis"),
+);
+const FIRST = lazyClasses(() => cn("zt:ps-1", CLIP()));
+const LATER = lazyClasses(() =>
+  cn("zt:border-s-(length:--border-width)", CLIP()),
+);
+const DEFAULT_WIDTH = lazyClasses(() => ({
   wide: cn(
     "zt:[--zt-column-width:calc(var(--bases-table-column-max-width)*1px)]",
   ),
@@ -494,13 +502,15 @@ const DEFAULT_WIDTH = {
   "narrow-capped": cn(
     "zt:[--zt-column-width:min(calc(var(--bases-table-column-max-width)*2px/3),40cqi)]",
   ),
-};
-const LINE = cn("zt:block zt:w-0 zt:min-w-full zt:truncate");
-const VAULT = cn("zt:relative zt:p-0 zt:overflow-visible");
-const SPANNING = cn(CELL, CLIP);
-const ROW = cn("zt:hover:bg-(--table-row-background-hover)");
-const HEADER = cn(
-  "zt:sticky zt:top-0 zt:z-(--layer-cover) zt:bg-background zt:py-0 zt:font-(--font-weight) zt:whitespace-nowrap zt:text-muted-foreground zt:in-[.mod-sidedock]:bg-(--background-secondary) zt-query-callout-tint",
+}));
+const LINE = lazyClasses(() => cn("zt:block zt:w-0 zt:min-w-full zt:truncate"));
+const VAULT = lazyClasses(() => cn("zt:relative zt:p-0 zt:overflow-visible"));
+const SPANNING = lazyClasses(() => cn(CELL(), CLIP()));
+const ROW = lazyClasses(() => cn("zt:hover:bg-(--table-row-background-hover)"));
+const HEADER = lazyClasses(() =>
+  cn(
+    "zt:sticky zt:top-0 zt:z-(--layer-cover) zt:bg-background zt:py-0 zt:font-(--font-weight) zt:whitespace-nowrap zt:text-muted-foreground zt:in-[.mod-sidedock]:bg-(--background-secondary) zt-query-callout-tint",
+  ),
 );
 
 const childSpan = (columns: number) => columns + 1;
@@ -524,11 +534,11 @@ function ChildRows({
   if (!state) return null;
   if (state.phase === "loading")
     return state.pending.map((child, at) => (
-      <tr key={id(child)} className={ROW} data-query-table-status="loading">
-        <td className={GUTTER} />
+      <tr key={id(child)} className={ROW()} data-query-table-status="loading">
+        <td className={GUTTER()} />
         <td
           colSpan={childSpan(columns)}
-          className={cn(SPANNING, "zt:ps-1 zt:text-(--text-muted)")}
+          className={cn(SPANNING(), "zt:ps-1 zt:text-(--text-muted)")}
         >
           <span
             className="zt:flex zt:min-w-0 zt:items-center zt:gap-1.5 zt:ps-(--zt-indent)"
@@ -545,7 +555,7 @@ function ChildRows({
               className="zt:shrink-0"
             />
             {at === 0 && (
-              <span className={LOADING_TEXT} data-query-loading="">
+              <span className={LOADING_TEXT()} data-query-loading="">
                 {m.query_view_table_loading()}
               </span>
             )}
@@ -556,7 +566,7 @@ function ChildRows({
   if (state.phase === "failed")
     return (
       <tr data-query-table-status={state.phase}>
-        <td className={GUTTER} />
+        <td className={GUTTER()} />
         <td
           colSpan={childSpan(columns)}
           style={
@@ -564,7 +574,10 @@ function ChildRows({
               "--zt-indent": `calc(${depth - 1} * var(--size-4-5))`,
             } as CSSProperties
           }
-          className={cn(SPANNING, "zt:ps-(--zt-indent) zt:text-(--text-muted)")}
+          className={cn(
+            SPANNING(),
+            "zt:ps-(--zt-indent) zt:text-(--text-muted)",
+          )}
         >
           {m.query_view_table_children_failed()}
         </td>
@@ -619,12 +632,12 @@ function ChildRow({
   return (
     <>
       <tr
-        className={ROW}
+        className={ROW()}
         data-query-table-row={record.kind}
         data-query-key={record.key}
       >
-        <td className={GUTTER} />
-        <td colSpan={childSpan(columns)} className={cn(SPANNING, "zt:ps-1")}>
+        <td className={GUTTER()} />
+        <td colSpan={childSpan(columns)} className={cn(SPANNING(), "zt:ps-1")}>
           <span
             className="zt:flex zt:min-w-0 zt:items-center zt:gap-1.5 zt:ps-(--zt-indent)"
             style={
@@ -690,7 +703,7 @@ export function TableLayout({ view }: { view: QueryView }) {
           dataset={dataset}
           scroller={scroller}
           sizes={sizes}
-          classes={HEADER_CLASSES}
+          classes={HEADER_CLASSES()}
         />
       ),
     [view, properties, dataset, scroller, sizes],
@@ -726,7 +739,7 @@ export function TableLayout({ view }: { view: QueryView }) {
           <th
             colSpan={span}
             className={cn(
-              SPANNING,
+              SPANNING(),
               "zt:bg-card zt:text-start zt:font-(--font-semibold)",
             )}
           >
@@ -776,14 +789,14 @@ export function TableLayout({ view }: { view: QueryView }) {
 
 const ESTIMATES = { row: 33, "heading-row": 66 };
 
-const HEADER_CLASSES = {
-  gutter: cn(GUTTER, HEADER),
-  cell: cn(CELL, HEADER),
-  first: FIRST,
-  later: LATER,
-  width: DEFAULT_WIDTH,
-  filler: FILLER,
-};
+const HEADER_CLASSES = lazyClasses(() => ({
+  gutter: cn(GUTTER(), HEADER()),
+  cell: cn(CELL(), HEADER()),
+  first: FIRST(),
+  later: LATER(),
+  width: DEFAULT_WIDTH(),
+  filler: FILLER(),
+}));
 
 function ItemRow({
   heading,
@@ -813,14 +826,14 @@ function ItemRow({
       <tr
         {...row}
         className={cn(
-          ROW,
+          ROW(),
           "zt:data-revealed:animate-row-flash zt:data-selected:bg-(--nav-item-background-selected)",
           "zt:outline-hidden zt:focus-visible:shadow-focus-inset",
         )}
         data-query-table-row="item"
         data-query-key={record.key}
       >
-        <td className={GUTTER}>
+        <td className={GUTTER()}>
           <Expander
             record={record}
             open={expanded.has(id(record))}
@@ -834,10 +847,10 @@ function ItemRow({
             <td
               key={path}
               className={cn(
-                CELL,
-                at === 0 ? FIRST : LATER,
+                CELL(),
+                at === 0 ? FIRST() : LATER(),
                 note && "zt:py-0",
-                name !== null && VAULT,
+                name !== null && VAULT(),
                 path === "matches" && "zt:align-top zt:whitespace-normal",
               )}
             >
@@ -847,7 +860,7 @@ function ItemRow({
                   className="zt:line-clamp-3"
                 />
               ) : note ? (
-                <span className={LINE}>
+                <span className={LINE()}>
                   <NoteCell notes={notes} itemKey={record.key} />
                 </span>
               ) : name !== null ? (
@@ -858,7 +871,7 @@ function ItemRow({
                   host={host}
                 />
               ) : (
-                <span className={LINE}>
+                <span className={LINE()}>
                   <CellContent
                     value={record.values[path]}
                     text={shownCellText(path, record.values[path])}
@@ -870,7 +883,7 @@ function ItemRow({
         })}
         <td
           aria-hidden="true"
-          className={cn(CELL, FILLER)}
+          className={cn(CELL(), FILLER())}
           data-query-table-filler=""
         />
       </tr>

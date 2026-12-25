@@ -3,7 +3,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { useOptionalEditor, useWorkbenchModel } from "./editor.tsx";
@@ -21,13 +21,17 @@ import {
 } from "./tabs.ts";
 import { useRetention } from "./visited.ts";
 
-const tabBarTabBar = cn(
-  "zt:flex zt:shrink-0 zt:flex-wrap zt:gap-1 zt:border-b zt:border-border zt:px-3 zt:py-2",
+const tabBarTabBar = lazyClasses(() =>
+  cn(
+    "zt:flex zt:shrink-0 zt:flex-wrap zt:gap-1 zt:border-b zt:border-border zt:px-3 zt:py-2",
+  ),
 );
 const tabPanelDocsLink = "external-link";
-const tabPanelDescription = cn(
-  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
-  "zt:mb-3",
+const tabPanelDescription = lazyClasses(() =>
+  cn(
+    "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
+    "zt:mb-3",
+  ),
 );
 
 function tabId(prefix: string, tab: WorkbenchTab): string {
@@ -114,7 +118,7 @@ export function TabBar({
       aria-orientation="horizontal"
       onKeyDown={disabled ? undefined : onKeyDown}
       data-part="tab-bar"
-      className={tabBarTabBar}
+      className={tabBarTabBar()}
     >
       {name.hiddenName}
       {tabs.map((id) => {
@@ -203,7 +207,7 @@ export function TabPanel({
       className="zt:min-w-0 zt:p-3"
     >
       {description && tab !== "match" && (
-        <p data-part="description" className={tabPanelDescription}>
+        <p data-part="description" className={tabPanelDescription()}>
           {tabLede(tab)} <TabDocsLink tab={tab} />
         </p>
       )}

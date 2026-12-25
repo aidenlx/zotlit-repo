@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { selectionControl } from "@zotlit/obsidian-kit/components/obsidian/selection-control.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { previewTarget } from "./preview-panel.tsx";
@@ -14,7 +14,9 @@ import {
   ItemRow,
 } from "#obsidian/workbench-ui/index.tsx";
 
-const trigger = cn(selectionControl({ kind: "trigger" }), "zt:shrink-0");
+const trigger = lazyClasses(() =>
+  cn(selectionControl()({ kind: "trigger" }), "zt:shrink-0"),
+);
 
 export function ViewItemRow({ view }: { view: TemplateWorkbenchView }) {
   const { workbench, model } = view;
@@ -40,7 +42,7 @@ export function ViewItemRow({ view }: { view: TemplateWorkbenchView }) {
     <ItemRow label={name && <span {...tooltipAttrs(name)}>{name}</span>}>
       <button
         type="button"
-        className={trigger}
+        className={trigger()}
         onClick={() =>
           annotationMode ? view.startAnnotationChoice() : view.startItemChoice()
         }

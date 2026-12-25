@@ -138,7 +138,7 @@ export function TagSelector({ tree }: { tree: LibraryTree }) {
             tabIndex={name === stop ? 0 : -1}
             data-library-tag={name}
             aria-pressed={selected.includes(name)}
-            className={TAG_CHIP_CLASS}
+            className={TAG_CHIP_CLASS()}
             onClick={() => {
               setCurrent(name);
               tree.toggleTag(name);

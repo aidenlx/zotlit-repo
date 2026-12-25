@@ -8,18 +8,20 @@ import { ghostButton } from "./ghost-button.tsx";
 
 import { iconButton } from "#components/obsidian/icon-button.tsx";
 import { Icon } from "#components/obsidian/icon.tsx";
-import { cn } from "#utils.ts";
+import { cn, lazyClasses } from "#utils.ts";
 
-export const disclosure = cva("", {
-  variants: {
-    variant: {
-      icon: iconButton(),
-      heading: ghostButton({ variant: "heading" }),
-      link: ghostButton({ variant: "link" }),
+export const disclosure = lazyClasses(() =>
+  cva("", {
+    variants: {
+      variant: {
+        icon: iconButton(),
+        heading: ghostButton()({ variant: "heading" }),
+        link: ghostButton()({ variant: "link" }),
+      },
     },
-  },
-  defaultVariants: { variant: "icon" },
-});
+    defaultVariants: { variant: "icon" },
+  }),
+);
 
 export const disclosureChevron = cva("", {
   variants: {
@@ -46,7 +48,7 @@ export const disclosureChevron = cva("", {
 });
 
 type DisclosureVariant = NonNullable<
-  VariantProps<typeof disclosure>["variant"]
+  VariantProps<ReturnType<typeof disclosure>>["variant"]
 >;
 
 interface ChevronShape {
@@ -68,7 +70,7 @@ const CHEVRON_ICON: Record<"open" | "closed", IconName> = {
 export interface DisclosureProps
   extends
     Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type" | "aria-expanded">,
-    VariantProps<typeof disclosure> {
+    VariantProps<ReturnType<typeof disclosure>> {
   open: boolean;
   onOpenChange?: (open: boolean) => void;
   size?: IconSize;
@@ -101,7 +103,7 @@ export function Disclosure({
       type="button"
       aria-expanded={open}
       {...rest}
-      className={cn(disclosure({ variant }), className)}
+      className={cn(disclosure()({ variant }), className)}
       onClick={(event: MouseEvent<HTMLButtonElement>) => {
         onClick?.(event);
         if (!event.defaultPrevented) onOpenChange?.(!open);

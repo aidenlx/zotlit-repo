@@ -9,7 +9,7 @@ import { useUniqueId } from "@zotlit/ui";
 import { useWorkbenchModel } from "./editor.tsx";
 import { chooseWorkbenchOption } from "./suggester.ts";
 
-const sampleSuggesterTrigger = selectionControl({ kind: "icon" });
+const sampleSuggesterTrigger = selectionControl()({ kind: "icon" });
 
 export interface SampleOption {
   readonly value: string;

@@ -1,7 +1,7 @@
 import type { App } from "obsidian";
 import { setIcon } from "obsidian";
 
-import { claimClick, cn } from "@zotlit/obsidian-kit/utils.ts";
+import { claimClick, cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -21,73 +21,83 @@ import { tagChipVariants } from "#core/annot-view/tag-chip.ts";
 
 export type EditorSurface = "card" | "excerpt" | "popup";
 
-const FIELD = cn(
-  "zt-annot-comment-editor zt:relative zt:bg-(--background-modifier-hover) zt:text-foreground zt:before:pointer-events-none zt:before:absolute zt:before:inset-y-1 zt:before:start-0 zt:before:w-px zt:before:bg-(--interactive-accent)",
+const FIELD = lazyClasses(() =>
+  cn(
+    "zt-annot-comment-editor zt:relative zt:bg-(--background-modifier-hover) zt:text-foreground zt:before:pointer-events-none zt:before:absolute zt:before:inset-y-1 zt:before:start-0 zt:before:w-px zt:before:bg-(--interactive-accent)",
+  ),
 );
 
-const FIELD_ENTER = cn(
-  "zt:motion-safe:transition-[background-color] zt:motion-safe:duration-150 zt:starting:bg-transparent",
+const FIELD_ENTER = lazyClasses(() =>
+  cn(
+    "zt:motion-safe:transition-[background-color] zt:motion-safe:duration-150 zt:starting:bg-transparent",
+  ),
 );
 
-const EDITABLE = cn(
-  "zt:cursor-text zt:hover:bg-(--background-modifier-hover) zt:motion-safe:transition-[background-color] zt:motion-safe:duration-150",
+const EDITABLE = lazyClasses(() =>
+  cn(
+    "zt:cursor-text zt:hover:bg-(--background-modifier-hover) zt:motion-safe:transition-[background-color] zt:motion-safe:duration-150",
+  ),
 );
 
-const POPUP_TEXT = cn("zt:px-1.5 zt:py-1 zt:text-sm");
+const POPUP_TEXT = lazyClasses(() => cn("zt:px-1.5 zt:py-1 zt:text-sm"));
 
-const CARD_BOX = cn(
-  "zt:-mx-1.5 zt:-my-1 zt:rounded-(--input-radius) zt:px-1.5 zt:py-1",
+const CARD_BOX = lazyClasses(() =>
+  cn("zt:-mx-1.5 zt:-my-1 zt:rounded-(--input-radius) zt:px-1.5 zt:py-1"),
 );
 
-const POPUP_SCROLLING_FIELD = cn(
-  "zt:flex zt:min-h-[calc(1lh+0.5rem)] zt:flex-col zt:[&>.cm-editor]:min-h-0",
+const POPUP_SCROLLING_FIELD = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-h-[calc(1lh+0.5rem)] zt:flex-col zt:[&>.cm-editor]:min-h-0",
+  ),
 );
 
-const POPUP_WIDTH = cn("zt:w-0 zt:min-w-[max(100%,12em)]");
+const POPUP_WIDTH = lazyClasses(() => cn("zt:w-0 zt:min-w-[max(100%,12em)]"));
 
-const SURFACE: Record<
-  EditorSurface,
-  {
-    sheet: string;
-    inset: string;
-    field: string;
-    view: string;
-    viewFrame: string;
-    panel: string;
-  }
-> = {
-  card: {
-    sheet: "",
-    inset: "",
-    field: cn(CARD_BOX, "zt:text-xs", FIELD_ENTER),
-    view: cn(CARD_BOX, "zt:text-xs"),
-    viewFrame: "",
-    panel: cn("zt:-mx-3 zt:px-3 zt:py-1.5"),
-  },
-  excerpt: {
-    sheet: "",
-    inset: "",
-    field: cn(CARD_BOX, "zt:text-xs", FIELD_ENTER),
-    view: cn(CARD_BOX, "zt:text-xs"),
-    viewFrame: "",
-    panel: cn("zt:-ms-2 zt:-me-3 zt:ps-2 zt:pe-3 zt:py-1.5"),
-  },
-  popup: {
-    sheet: themeHook.pdfCommentSheet,
-    inset: cn("zt:px-1.5 zt:pb-1.5"),
-    field: cn(
-      "zt:rounded-(--radius-s)",
-      POPUP_TEXT,
-      POPUP_SCROLLING_FIELD,
-      FIELD_ENTER,
-    ),
-    view: cn("zt:rounded-(--radius-s)", POPUP_TEXT),
-    viewFrame: POPUP_WIDTH,
-    panel: cn(
-      "zt:w-[min(18em,80vw-2rem)] zt:rounded-(--radius-s) zt:px-2 zt:py-1.5",
-    ),
-  },
-};
+const SURFACE = lazyClasses(
+  (): Record<
+    EditorSurface,
+    {
+      sheet: string;
+      inset: string;
+      field: string;
+      view: string;
+      viewFrame: string;
+      panel: string;
+    }
+  > => ({
+    card: {
+      sheet: "",
+      inset: "",
+      field: cn(CARD_BOX(), "zt:text-xs", FIELD_ENTER()),
+      view: cn(CARD_BOX(), "zt:text-xs"),
+      viewFrame: "",
+      panel: cn("zt:-mx-3 zt:px-3 zt:py-1.5"),
+    },
+    excerpt: {
+      sheet: "",
+      inset: "",
+      field: cn(CARD_BOX(), "zt:text-xs", FIELD_ENTER()),
+      view: cn(CARD_BOX(), "zt:text-xs"),
+      viewFrame: "",
+      panel: cn("zt:-ms-2 zt:-me-3 zt:ps-2 zt:pe-3 zt:py-1.5"),
+    },
+    popup: {
+      sheet: themeHook.pdfCommentSheet,
+      inset: cn("zt:px-1.5 zt:pb-1.5"),
+      field: cn(
+        "zt:rounded-(--radius-s)",
+        POPUP_TEXT(),
+        POPUP_SCROLLING_FIELD(),
+        FIELD_ENTER(),
+      ),
+      view: cn("zt:rounded-(--radius-s)", POPUP_TEXT()),
+      viewFrame: POPUP_WIDTH(),
+      panel: cn(
+        "zt:w-[min(18em,80vw-2rem)] zt:rounded-(--radius-s) zt:px-2 zt:py-1.5",
+      ),
+    },
+  }),
+);
 
 export function commentViewClass(
   surface: EditorSurface,
@@ -95,13 +105,13 @@ export function commentViewClass(
 ): string {
   return cn(
     "markdown-rendered zt-annot-comment zt:overflow-x-auto zt:break-words zt:text-foreground zt:select-text",
-    SURFACE[surface].view,
-    editable ? ` ${EDITABLE}` : "",
+    SURFACE()[surface].view,
+    editable ? ` ${EDITABLE()}` : "",
   );
 }
 
 export function commentFrameClass(surface: EditorSurface): string {
-  const look = SURFACE[surface];
+  const look = SURFACE()[surface];
   return `${look.viewFrame} ${look.inset}`.trim();
 }
 
@@ -161,10 +171,10 @@ export function renderEditorSheet(
   }: EditorSheetProps,
   status: EditorSheetStatus,
 ): EditorSheet {
-  const look = SURFACE[surface];
+  const look = SURFACE()[surface];
   sheet.empty();
   sheet.addClasses(`${look.sheet} ${look.inset}`.split(" ").filter(Boolean));
-  const frame = sheet.createDiv({ cls: `${FIELD} ${look.field}` });
+  const frame = sheet.createDiv({ cls: `${FIELD()} ${look.field}` });
   const footer = sheet.createDiv({
     cls: cn("zt:flex zt:shrink-0 zt:flex-wrap zt:items-center zt:gap-2"),
   });
@@ -275,7 +285,7 @@ function panel(
   }: { surface: EditorSurface; hook: string; icon: string; title: string },
 ): HTMLElement {
   parent.empty();
-  const look = SURFACE[surface];
+  const look = SURFACE()[surface];
   parent.addClasses(look.inset.split(" ").filter(Boolean));
   const box = parent.createDiv({
     cls: cn(hook, "zt:flex zt:flex-col zt:gap-1 zt:bg-popover", look.panel),
@@ -353,7 +363,7 @@ export function renderHeldDraftPanel(
     cls: cn(
       "zt:break-words zt:whitespace-pre-wrap zt:select-text",
       entry ? " zt:-mx-1 zt:rounded-(--radius-s) zt:px-1" : "",
-      entry && !entry.disabled && !entry.blocked ? ` ${EDITABLE}` : "",
+      entry && !entry.disabled && !entry.blocked ? ` ${EDITABLE()}` : "",
     ),
     text: held.text,
   });

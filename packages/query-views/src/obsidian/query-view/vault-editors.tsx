@@ -34,7 +34,7 @@ import {
   showMenuFromGesture,
 } from "@zotlit/obsidian-kit/menu.ts";
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
   withLogCategory,
@@ -434,22 +434,30 @@ function useValueSuggest(
   }, [app, field, suggests, tags]);
 }
 
-export const LINE = cn(
-  // oxlint-disable-next-line zotlit-css/native-control-layout -- a cell editor insets its text as a Bases table cell does, so that the text stays where the cell showed it.
-  "zt:px-2 zt:py-[calc((var(--bases-table-row-height)-1lh)/2)]",
+export const LINE = lazyClasses(() =>
+  cn(
+    // oxlint-disable-next-line zotlit-css/native-control-layout -- a cell editor insets its text as a Bases table cell does, so that the text stays where the cell showed it.
+    "zt:px-2 zt:py-[calc((var(--bases-table-row-height)-1lh)/2)]",
+  ),
 );
 
-export const CHIPS = cn(LINE, "zt:leading-(--bases-table-row-height)");
-
-export const FIELD = cn(
-  // oxlint-disable-next-line zotlit-css/native-control-layout -- a cell editor draws no box of its own: it is transparent and takes the text color of a Bases table cell.
-  "zt:relative zt:block zt:w-full zt:min-w-0 zt:bg-transparent zt:text-(--text-normal) zt:outline-none",
-  LINE,
+export const CHIPS = lazyClasses(() =>
+  cn(LINE(), "zt:leading-(--bases-table-row-height)"),
 );
 
-export const ONE_LINE = cn(
-  // oxlint-disable-next-line zotlit-css/native-control-layout -- a one-line cell editor is as tall as a row of the Bases table.
-  "zt:h-(--bases-table-row-height)",
+export const FIELD = lazyClasses(() =>
+  cn(
+    // oxlint-disable-next-line zotlit-css/native-control-layout -- a cell editor draws no box of its own: it is transparent and takes the text color of a Bases table cell.
+    "zt:relative zt:block zt:w-full zt:min-w-0 zt:bg-transparent zt:text-(--text-normal) zt:outline-none",
+    LINE(),
+  ),
+);
+
+export const ONE_LINE = lazyClasses(() =>
+  cn(
+    // oxlint-disable-next-line zotlit-css/native-control-layout -- a one-line cell editor is as tall as a row of the Bases table.
+    "zt:h-(--bases-table-row-height)",
+  ),
 );
 
 export interface VaultEditorProps {
@@ -539,7 +547,7 @@ function FieldEditor({
         ref={field}
         rows={1}
         className={cn(
-          FIELD,
+          FIELD(),
           // oxlint-disable-next-line zotlit-css/native-control-layout -- the text editor grows with its text up to 300 px and then scrolls, so that a long value does not cover the table.
           "zt:field-sizing-content zt:max-h-75 zt:resize-none zt:overflow-y-auto zt:whitespace-pre-wrap",
         )}
@@ -553,8 +561,8 @@ function FieldEditor({
         type={type === "date" ? "date" : "datetime-local"}
         max={type === "date" ? "9999-12-31" : "9999-12-31T23:59:59"}
         className={cn(
-          FIELD,
-          ONE_LINE,
+          FIELD(),
+          ONE_LINE(),
           // oxlint-disable-next-line zotlit-css/native-control-layout -- the start padding is the room for the date icon that Obsidian puts at the start of a date input.
           "zt:ps-7 zt:tabular-nums",
         )}
@@ -567,8 +575,8 @@ function FieldEditor({
       type="text"
       inputMode={type === "number" ? "decimal" : undefined}
       className={cn(
-        FIELD,
-        ONE_LINE,
+        FIELD(),
+        ONE_LINE(),
         type === "number" && "zt:text-end zt:tabular-nums",
       )}
     />
@@ -621,8 +629,8 @@ function DateEditor({
       role="group"
       aria-labelledby={labelId}
       className={cn(
-        LINE,
-        ONE_LINE,
+        LINE(),
+        ONE_LINE(),
         "zt:overflow-hidden zt:whitespace-nowrap zt:tabular-nums",
       )}
       onKeyDownCapture={(event) => {
@@ -809,7 +817,7 @@ function ListEditor({
   return (
     <div
       ref={root}
-      className={cn(CHIPS, "zt:whitespace-normal")}
+      className={cn(CHIPS(), "zt:whitespace-normal")}
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
@@ -869,9 +877,9 @@ function ListEditor({
             >
               <span
                 className={cn(
-                  PILL,
+                  PILL(),
                   "zt:me-0 zt:max-w-none zt:flex-1 zt:ring-1 zt:ring-(--background-modifier-border-focus)",
-                  type === "tags" && TAG,
+                  type === "tags" && TAG(),
                 )}
               >
                 <input
@@ -902,7 +910,7 @@ function ListEditor({
         aria-labelledby={labelId}
         value={draft.text}
         className={cn(
-          FIELD,
+          FIELD(),
           // oxlint-disable-next-line zotlit-css/native-control-layout -- the input follows the chips on one line, inside the box that already has the cell padding.
           "zt:inline-block zt:[field-sizing:content] zt:w-auto zt:max-w-full zt:min-w-16 zt:p-0",
         )}
@@ -943,12 +951,16 @@ function holdMenuKeys(
   menu.addChild(hold);
 }
 
-export const PILL = cn(
-  "zt:me-(--size-2-2) zt:inline-flex zt:max-w-full zt:min-w-0 zt:items-center zt:gap-(--size-2-1) zt:rounded-(--radius-s) zt:bg-(--background-modifier-hover) zt:px-(--size-2-2) zt:py-px zt:leading-(--line-height-tight) zt:outline-none zt:focus-visible:ring-1 zt:focus-visible:ring-(--background-modifier-border-focus)",
+export const PILL = lazyClasses(() =>
+  cn(
+    "zt:me-(--size-2-2) zt:inline-flex zt:max-w-full zt:min-w-0 zt:items-center zt:gap-(--size-2-1) zt:rounded-(--radius-s) zt:bg-(--background-modifier-hover) zt:px-(--size-2-2) zt:py-px zt:leading-(--line-height-tight) zt:outline-none zt:focus-visible:ring-1 zt:focus-visible:ring-(--background-modifier-border-focus)",
+  ),
 );
 
-export const TAG = cn(
-  "zt:border-(length:--tag-border-width) zt:border-(--tag-border-color) zt:bg-(--tag-background) zt:px-(--tag-padding-x) zt:py-(--tag-padding-y) zt:leading-none zt:font-(--tag-weight) zt:text-(color:--tag-color) zt:hover:bg-(--tag-background-hover) zt:rounded-(--tag-radius)",
+export const TAG = lazyClasses(() =>
+  cn(
+    "zt:border-(length:--tag-border-width) zt:border-(--tag-border-color) zt:bg-(--tag-background) zt:px-(--tag-padding-x) zt:py-(--tag-padding-y) zt:leading-none zt:font-(--tag-weight) zt:text-(color:--tag-color) zt:hover:bg-(--tag-background-hover) zt:rounded-(--tag-radius)",
+  ),
 );
 
 function useTruncated(el: RefObject<HTMLElement | null>, text: string) {
@@ -987,7 +999,7 @@ export function VaultChip({
     <span
       {...attrs}
       ref={chipRef}
-      className={cn(PILL, tags && TAG, className)}
+      className={cn(PILL(), tags && TAG(), className)}
       {...(truncated ? tooltipAttrs(text) : {})}
     >
       <span ref={label} className="zt:min-w-0 zt:truncate">

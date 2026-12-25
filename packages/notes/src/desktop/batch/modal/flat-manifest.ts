@@ -138,7 +138,7 @@ export class FlatManifest implements BatchManifest {
         header: group.header({ count: (byKind[group.kind] ?? []).length }),
         items: byKind[group.kind] ?? [],
         icon: ROW_ICON.done,
-        colorCls: ROW_ICON_CLASS.done,
+        colorCls: ROW_ICON_CLASS().done,
       });
     }
     this.#renderStatic(parent);
@@ -158,7 +158,7 @@ export class FlatManifest implements BatchManifest {
         header: this.options.skippedHeader({ count: skipped.length }),
         items: skipped,
         icon: ROW_ICON.skipped,
-        colorCls: ROW_ICON_CLASS.skipped,
+        colorCls: ROW_ICON_CLASS().skipped,
       });
     }
     const aborted = this.options.tasks.filter(
@@ -168,7 +168,7 @@ export class FlatManifest implements BatchManifest {
       header: this.options.abortedHeader({ count: aborted.length }),
       items: aborted,
       icon: ROW_ICON.pending,
-      colorCls: ROW_ICON_CLASS.pending,
+      colorCls: ROW_ICON_CLASS().pending,
     });
   }
 }

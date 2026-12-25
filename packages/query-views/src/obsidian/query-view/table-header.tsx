@@ -11,7 +11,7 @@ import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { pointerDrag } from "@zotlit/obsidian-kit/pointer-drag.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { ColumnMenuAction } from "./column-menu.ts";
@@ -174,8 +174,10 @@ function minColumnWidth(el: HTMLElement): number {
 const isRTL = (el: HTMLElement) =>
   el.win.getComputedStyle(el).direction === "rtl";
 
-const SIZED = cn(
-  "zt:w-(--zt-column-width) zt:min-w-(--zt-column-width) zt:max-w-(--zt-column-width)",
+const SIZED = lazyClasses(() =>
+  cn(
+    "zt:w-(--zt-column-width) zt:min-w-(--zt-column-width) zt:max-w-(--zt-column-width)",
+  ),
 );
 
 const COLUMN_WIDTH = "--zt-column-width";
@@ -195,10 +197,14 @@ function showWidth(th: HTMLTableCellElement, width: number): void {
   th.style.setProperty(COLUMN_WIDTH, `${width}px`);
 }
 
-const LABEL = cn("zt:flex zt:w-0 zt:min-w-full zt:items-center zt:gap-1");
+const LABEL = lazyClasses(() =>
+  cn("zt:flex zt:w-0 zt:min-w-full zt:items-center zt:gap-1"),
+);
 
-const DROP_LINE = cn(
-  "table-drag-target mod-col zt-column-drop-line zt:start-(--zt-drop-x) zt:top-(--zt-drop-top) zt:h-(--zt-drop-height) zt:transition-all zt:duration-75 zt:ease-in",
+const DROP_LINE = lazyClasses(() =>
+  cn(
+    "table-drag-target mod-col zt-column-drop-line zt:start-(--zt-drop-x) zt:top-(--zt-drop-top) zt:h-(--zt-drop-height) zt:transition-all zt:duration-75 zt:ease-in",
+  ),
 );
 
 export function TableHeader({
@@ -254,7 +260,7 @@ export function TableHeader({
     const controller = begin();
     startDrag(event);
     const line = th.doc.win.createDiv();
-    line.className = DROP_LINE;
+    line.className = DROP_LINE();
     th.dataset.dragging = "";
     const place = (clientX: number) => {
       const cells = headerCells(row);
@@ -468,10 +474,10 @@ export function TableHeader({
         const sorted = ranked
           ? undefined
           : sort?.find((entry) => entry.property === property.path);
-        const label = cn(LABEL, sorted && SORTED_LABEL);
+        const label = cn(LABEL(), sorted && SORTED_LABEL());
         const hint = fieldHint(property.path);
         const name = (
-          <span className={cn("zt:truncate", sorted && SORTED_NAME)}>
+          <span className={cn("zt:truncate", sorted && SORTED_NAME())}>
             {property.label}
           </span>
         );
@@ -488,8 +494,8 @@ export function TableHeader({
                   phone: Platform.isPhone,
                 })
               ],
-              SIZED,
-              editable && MOVABLE,
+              SIZED(),
+              editable && MOVABLE(),
             )}
             style={
               {
@@ -557,7 +563,7 @@ export function TableHeader({
             {sorted && (
               <span
                 aria-hidden="true"
-                className={SORT_MARK}
+                className={SORT_MARK()}
                 data-query-column-sort={sorted.direction}
               >
                 <Icon
@@ -572,7 +578,7 @@ export function TableHeader({
             )}
             {resizable && (
               <span
-                className={RESIZER}
+                className={RESIZER()}
                 data-query-column-resizer={property.path}
                 {...tooltipAttrs(m.query_view_table_resize_column_hint())}
                 onPointerDown={(event) => resizeColumn(event, property.path)}
@@ -603,20 +609,26 @@ export function TableHeader({
   );
 }
 
-const SORTED_LABEL = cn("zt:[mask-image:var(--bases-table-header-sort-mask)]");
-
-const SORTED_NAME = cn("zt:pe-(--size-4-4)");
-
-const SORT_MARK = cn(
-  "zt:pointer-events-none zt:absolute zt:-top-px zt:end-0 zt:flex zt:h-full zt:items-center zt:pt-(--size-2-1) zt:pe-(--size-2-3) zt:text-muted-foreground",
+const SORTED_LABEL = lazyClasses(() =>
+  cn("zt:[mask-image:var(--bases-table-header-sort-mask)]"),
 );
 
-const MOVABLE = cn(
-  "zt:cursor-grab zt:hover:text-foreground zt:data-dragging:opacity-50",
+const SORTED_NAME = lazyClasses(() => cn("zt:pe-(--size-4-4)"));
+
+const SORT_MARK = lazyClasses(() =>
+  cn(
+    "zt:pointer-events-none zt:absolute zt:-top-px zt:end-0 zt:flex zt:h-full zt:items-center zt:pt-(--size-2-1) zt:pe-(--size-2-3) zt:text-muted-foreground",
+  ),
+);
+
+const MOVABLE = lazyClasses(() =>
+  cn("zt:cursor-grab zt:hover:text-foreground zt:data-dragging:opacity-50"),
 );
 
 const RESIZING = "zt-is-resizing-column";
 
-const RESIZER = cn(
-  "zt:absolute zt:-end-px zt:inset-y-0 zt:z-(--layer-cover) zt:w-2 zt:cursor-col-resize zt:touch-none zt:after:absolute zt:after:inset-y-1 zt:after:end-px zt:after:w-0.5 zt:after:rounded-full zt:hover:after:bg-(--interactive-accent) zt:[&.is-active]:after:inset-y-0 zt:[&.is-active]:after:bg-(--interactive-accent)",
+const RESIZER = lazyClasses(() =>
+  cn(
+    "zt:absolute zt:-end-px zt:inset-y-0 zt:z-(--layer-cover) zt:w-2 zt:cursor-col-resize zt:touch-none zt:after:absolute zt:after:inset-y-1 zt:after:end-px zt:after:w-0.5 zt:after:rounded-full zt:hover:after:bg-(--interactive-accent) zt:[&.is-active]:after:inset-y-0 zt:[&.is-active]:after:bg-(--interactive-accent)",
+  ),
 );

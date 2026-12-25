@@ -342,7 +342,7 @@ function PropertyList({
                 <button
                   type="button"
                   tabIndex={-1}
-                  className={cn(chooserIconButton, "zt:-m-(--size-2-2)")}
+                  className={cn(chooserIconButton(), "zt:-m-(--size-2-2)")}
                   data-query-property-more={row.value}
                   {...tooltipAttrs(m.query_view_property_edit())}
                   onMouseDown={(event) => event.preventDefault()}

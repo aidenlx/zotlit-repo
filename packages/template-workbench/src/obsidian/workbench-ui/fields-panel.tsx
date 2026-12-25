@@ -12,7 +12,7 @@ import {
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { surface } from "@zotlit/obsidian-kit/components/surface.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 import { composing } from "@zotlit/ui";
@@ -23,14 +23,18 @@ import type { FieldsFocusHolder } from "./model.ts";
 import { moveFieldsFocus, pressFieldsPin } from "./model.ts";
 import type { FieldsPlacement } from "./panel-layout.ts";
 
-const fieldsPanelPanel = cn(
-  "zt:flex zt:h-full zt:min-w-0 zt:flex-col zt:text-foreground",
-  "zt:data-[state=popover]:w-80 zt:data-[state=popover]:max-w-full",
-  "zt:data-[state=popover]:transition-[translate,opacity] zt:data-[state=popover]:duration-150 zt:data-[state=popover]:ease-out zt:motion-reduce:transition-none zt:data-[state=popover]:starting:translate-x-2 zt:data-[state=popover]:starting:opacity-0",
+const fieldsPanelPanel = lazyClasses(() =>
+  cn(
+    "zt:flex zt:h-full zt:min-w-0 zt:flex-col zt:text-foreground",
+    "zt:data-[state=popover]:w-80 zt:data-[state=popover]:max-w-full",
+    "zt:data-[state=popover]:transition-[translate,opacity] zt:data-[state=popover]:duration-150 zt:data-[state=popover]:ease-out zt:motion-reduce:transition-none zt:data-[state=popover]:starting:translate-x-2 zt:data-[state=popover]:starting:opacity-0",
+  ),
 );
-const fieldsPanelPin = cn(
-  iconButton(),
-  "zt:shrink-0 zt:aria-disabled:cursor-not-allowed zt:aria-disabled:opacity-50",
+const fieldsPanelPin = lazyClasses(() =>
+  cn(
+    iconButton(),
+    "zt:shrink-0 zt:aria-disabled:cursor-not-allowed zt:aria-disabled:opacity-50",
+  ),
 );
 
 interface FieldsPanelContent {
@@ -177,7 +181,7 @@ function FieldsPanelBody({
       data-part="panel"
       data-state={placement}
       className={cn(
-        fieldsPanelPanel,
+        fieldsPanelPanel(),
         placement === "popover" && surface({ variant: "panel" }),
       )}
       onKeyDown={(event) => {
@@ -215,7 +219,7 @@ function FieldsPanelBody({
           {...pinTooltip}
           data-part="pin"
           data-state={pinned && canPin ? "pinned" : undefined}
-          className={fieldsPanelPin}
+          className={fieldsPanelPin()}
         >
           <Icon name={pinned && canPin ? "pin-off" : "pin"} />
         </button>

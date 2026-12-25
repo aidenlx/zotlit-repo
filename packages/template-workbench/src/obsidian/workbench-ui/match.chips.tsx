@@ -2,7 +2,7 @@ import { useRef } from "react";
 
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { searchFold } from "@zotlit/shared/search-fold";
 import { TagsInput, useTagsInput } from "@zotlit/ui";
@@ -10,11 +10,15 @@ import { TagsInput, useTagsInput } from "@zotlit/ui";
 import { useContainerName } from "./host.tsx";
 import { useInputSuggestions } from "./match.input.tsx";
 
-const matchChips = cn(
-  "zt:flex zt:min-h-(--input-height) zt:min-w-0 zt:flex-wrap zt:items-start zt:gap-x-1.5 zt:px-2 zt:[--metadata-divider-width:0px] zt:[--metadata-input-font-size:var(--font-ui-small)] zt:[--metadata-input-text-color:var(--text-normal)]",
+const matchChips = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-h-(--input-height) zt:min-w-0 zt:flex-wrap zt:items-start zt:gap-x-1.5 zt:px-2 zt:[--metadata-divider-width:0px] zt:[--metadata-input-font-size:var(--font-ui-small)] zt:[--metadata-input-text-color:var(--text-normal)]",
+  ),
 );
-const matchChipInput = cn(
-  "zt:[field-sizing:content] zt:w-auto zt:max-w-full zt:min-w-[2ch] zt:flex-none zt:[--background-modifier-form-field:transparent] zt:[--input-padding:0px]",
+const matchChipInput = lazyClasses(() =>
+  cn(
+    "zt:[field-sizing:content] zt:w-auto zt:max-w-full zt:min-w-[2ch] zt:flex-none zt:[--background-modifier-form-field:transparent] zt:[--input-padding:0px]",
+  ),
 );
 export type Choice = readonly [value: string, label: string];
 
@@ -65,7 +69,7 @@ export function ChipInput({
   return (
     <TagsInput.Root
       data-part="chips"
-      className={matchChips}
+      className={matchChips()}
       data-chip-input=""
       value={values}
       onValueChange={(next) =>
@@ -148,7 +152,7 @@ function ChipField({
       <TagsInput.Input
         inputRef={inputRef}
         data-part="chip-input"
-        className={matchChipInput}
+        className={matchChipInput()}
         {...name.attrs}
         placeholder={values.length === 0 ? placeholder : ""}
         inputMode={inputMode}
