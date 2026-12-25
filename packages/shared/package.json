@@ -29,6 +29,7 @@
     "./cannot-fail": "./src/cannot-fail.ts",
     "./cloud-request": "./src/cloud-request.ts",
     "./delimited": "./src/delimited.ts",
+    "./document-view": "./src/document-view.ts",
     "./ini": "./src/ini.ts",
     "./json": "./src/json.ts",
     "./log-formatter": "./src/log-formatter.ts",

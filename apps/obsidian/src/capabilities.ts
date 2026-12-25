@@ -2,10 +2,7 @@ import { Effect, FileSystem, Layer } from "effect";
 import pandocFilter from "virtual:pandoc-filter";
 import pdfOutlineWorker from "virtual:pdf-outline-worker";
 
-import {
-  layerPdfOutliner,
-  PdfOutliner,
-} from "@zotlit/annotations/desktop/pdf-text/outliner.ts";
+import { PdfOutliner } from "@zotlit/annotations/desktop/pdf-text/outliner.ts";
 import {
   layerPandocFilter,
   PandocFilter,
@@ -34,6 +31,7 @@ import {
 
 import { onlineLibraryCapabilities } from "./obsidian/online-library.ts";
 import { ZoteroReadsWebWorker } from "./obsidian/zotero-reads/web-worker-client.ts";
+import { layerPdfOutliner } from "./services/pdf-outline/outliner.ts";
 import {
   layerDesktopReplicaRoot,
   librarySourcePorts,

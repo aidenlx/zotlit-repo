@@ -638,6 +638,9 @@ importers:
       '@zotlit/pandoc-pack':
         specifier: workspace:*
         version: link:../pandoc-pack
+      '@zotlit/pdfjs':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack
@@ -1045,9 +1048,6 @@ importers:
       '@zotlit/obsidian-kit':
         specifier: workspace:*
         version: link:../obsidian-kit
-      '@zotlit/pdf-outline':
-        specifier: workspace:*
-        version: link:../pdf-outline
       '@zotlit/pdf-structure':
         specifier: workspace:*
         version: link:../pdf-structure
@@ -2315,9 +2315,6 @@ importers:
       '@zotlit/item-query':
         specifier: workspace:*
         version: link:../item-query
-      '@zotlit/pdf-outline':
-        specifier: workspace:*
-        version: link:../pdf-outline
       '@zotlit/pdfjs':
         specifier: 'catalog:'
         version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz

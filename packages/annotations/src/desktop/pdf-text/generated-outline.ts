@@ -1,6 +1,5 @@
 import { Effect, Layer, Queue, Scope, Stream } from "effect";
 
-import type { GeneratedEntry } from "@zotlit/pdf-outline";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
@@ -10,6 +9,7 @@ import type {
   ReaderDocument,
   ReaderExtension,
 } from "@zotlit/reader-api";
+import type { OutlineNode } from "@zotlit/shared/document-view";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { PdfOutliner } from "./outliner.ts";
@@ -28,12 +28,13 @@ interface Node extends OfferedOutlineItem {
 }
 
 function treeOf(
-  entries: readonly GeneratedEntry[],
+  outline: readonly OutlineNode[],
 ): readonly OfferedOutlineItem[] {
   const items: Node[] = [];
   const parents = [{ level: 0, items }];
-  for (const { level, title, pageIndex, top } of entries) {
+  for (const { level, title, target } of outline) {
     while (parents.at(-1)!.level >= level) parents.pop();
+    const { pageIndex, top = null } = target;
     const node: Node = { title, pageIndex, top, items: [] };
     parents.at(-1)!.items.push(node);
     parents.push({ level, items: node.items });
@@ -69,25 +70,21 @@ export const layerGeneratedOutlines = Layer.effectDiscard(
       function* (attachmentKey: string) {
         const pdf = yield* reads.UnoutlinedPdf({ attachmentKey });
         if (pdf === null) return [];
-        const entries = yield* outliner.generate(
+        const outline = yield* outliner.generate(
           `${pdf.md5}-${pdf.textID}`,
           reads.PdfRecordParts({ textID: pdf.textID }),
         );
-        return treeOf(entries);
+        return outline === null ? [] : treeOf(outline);
       },
       (effect, attachmentKey) =>
         effect.pipe(
-          Effect.catchTag("OutlineModelUnavailable", () => Effect.succeed([])),
           Effect.catch((error) =>
             Effect.logWarning("The outline of a PDF could not be made").pipe(
-              Effect.annotateLogs({
-                attachmentKey,
-                problem: error.message,
-                error,
-              }),
+              Effect.annotateLogs({ problem: error.message, error }),
               Effect.as([]),
             ),
           ),
+          Effect.annotateLogs({ attachmentKey }),
         ),
     );
 

@@ -3,9 +3,8 @@ import { expect, it } from "vitest";
 
 import type { GeneratedEntry } from "@zotlit/pdf-outline";
 import { generateOutline, loadOutlineModel } from "@zotlit/pdf-outline";
+import { extractPageStructure } from "@zotlit/pdf-structure/record";
 import { getDocument, GlobalWorkerOptions } from "@zotlit/pdfjs/lib";
-
-import { extractPageStructure } from "./extract.ts";
 
 GlobalWorkerOptions.workerSrc = import.meta.resolve("@zotlit/pdfjs/worker");
 
@@ -43,7 +42,7 @@ const entry = (
 it("gives a record from which the outline model finds the headings of a paper", async () => {
   const paper = await fileAt(
     import.meta
-      .resolve("../../../scripts/lib/fixture/assets/sandve-2013/sandve-2013.pdf"),
+      .resolve("../../../../../packages/scripts/lib/fixture/assets/sandve-2013/sandve-2013.pdf"),
   );
   expect(await outlineOf(paper)).toEqual([
     entry(
