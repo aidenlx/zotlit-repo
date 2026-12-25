@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import type { App } from "obsidian";
 import { ButtonComponent, ConfirmationModal } from "obsidian";
 import { TFile } from "obsidian";
 import { expect, vi } from "vitest";
 
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import {
+  noticeContentOf,
+  testNotifier,
+} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
@@ -24,6 +28,7 @@ import { NoteFeature } from "./service.ts";
 import { interruptedWithin } from "#__fixtures__/note-feature/interrupt.ts";
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 import { profilePicker } from "#__fixtures__/profile/picker.ts";
+import { InertTemplateError } from "#core/template/errors.ts";
 
 const picker = profilePicker();
 
@@ -145,7 +150,9 @@ function switching(
   imported: TFile,
   switchNoteProfile: NoteFeature["Service"]["switchNoteProfile"],
 ) {
+  const notifier = testNotifier();
   return {
+    notices: notifier.notices,
     layer: Layer.mergeAll(
       unimplementedProfileDialogServices,
       Layer.mock(NoteFeature, {
@@ -158,7 +165,7 @@ function switching(
           }),
         switchNoteProfile,
       }),
-      testNotifier().layer,
+      notifier.layer,
       Layer.mock(ZoteroPref, {
         current: Effect.succeed(
           stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
@@ -226,6 +233,33 @@ it.effect(
         importedNotes: [imported],
       });
     }),
+);
+
+it.effect("gives the cause of a switch that fails", () =>
+  Effect.gen(function* () {
+    using dialog = observeDialog();
+    const harness = switching(noteAt("Imported/Child.md"), () =>
+      Effect.fail(
+        InertTemplateError.make({ message: "Turn on the templates" }),
+      ),
+    );
+    picker.answers({ id: REQUESTED });
+    const task = yield* switchNoteProfileInteractively(
+      PORTS,
+      noteAt("Books/2024/My title.md"),
+    ).pipe(
+      Effect.provide(harness.layer),
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* Deferred.await(dialog.shown);
+    dialog.click.mock.calls[0]![0]({} as MouseEvent);
+    yield* Fiber.join(task);
+    yield* TestClock.adjust("4 seconds");
+    const shown = harness.notices.flatMap(({ messages }) => messages);
+    expect(noticeContentOf(shown.at(-1)).lines).toEqual([
+      "Turn on the templates",
+    ]);
+  }),
 );
 
 it.effect(
