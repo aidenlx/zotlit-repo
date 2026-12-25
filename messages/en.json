@@ -337,6 +337,7 @@
   "modal_import_overwrite_confirm": "Overwrite",
   "notice_no_citekey": "The Zotero item “{title}” has no citation key. Add one in Zotero.",
   "notice_template_not_ready": "Templates are still loading. Try again in a moment.",
+  "notice_template_failed": "ZotLit could not load your templates: {reason}",
   "notice_profiles_loading": "Your profiles are still loading. Try again in a moment.",
   "notice_profiles_failed": "ZotLit could not load your profiles: {reason}",
   "notice_citekey_not_found": "No Zotero item with citation key @{citekey}.",

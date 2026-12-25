@@ -57,14 +57,14 @@ describe("renderCitation", () => {
   it.effect.each([
     ["the template is", { template: false }],
     ["the Profiles are", { profile: false }],
-  ] as const)("answers null while %s not loaded", ([, loaded]) =>
+  ] as const)("says that %s loading", ([, loaded]) =>
     Effect.gen(function* () {
       const render = vi.fn(() => "");
       const result = yield* renderCitation(
         [{ citationKey: "root2024" }],
         "main",
       ).pipe(Effect.provide(citationLayer(render, loaded)));
-      expect(result).toBeNull();
+      expect(result).toEqual({ kind: "loading" });
       expect(render).not.toHaveBeenCalled();
     }),
   );
@@ -102,9 +102,9 @@ describe("renderCitation", () => {
           Effect.provide(layer),
         );
       const renderResult = yield* render("main");
-      expect(renderResult).toBe("<smith2024>");
+      expect(renderResult).toEqual({ kind: "text", text: "<smith2024>" });
       const altRender = yield* render("alt");
-      expect(altRender).toBe("~smith2024~");
+      expect(altRender).toEqual({ kind: "text", text: "~smith2024~" });
     }),
   );
 });

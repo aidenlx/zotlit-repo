@@ -53,8 +53,14 @@ it.effect("renders the main and the alt Citation Variant", () =>
     );
     try {
       const refs = [{ citationKey: "smith2024" }];
-      expect(handle.template.renderCitation(refs, "main")).toBe("[@smith2024]");
-      expect(handle.template.renderCitation(refs, "alt")).toBe("@smith2024");
+      expect(handle.template.renderCitation(refs, "main")).toEqual({
+        kind: "text",
+        text: "[@smith2024]",
+      });
+      expect(handle.template.renderCitation(refs, "alt")).toEqual({
+        kind: "text",
+        text: "@smith2024",
+      });
     } finally {
       await handle.dispose();
     }
@@ -75,7 +81,8 @@ it.effect(
       try {
         const refs = [{ citationKey: "smith2024" }];
         expect(handle.template.renderCitation(refs, "main")).toEqual({
-          inert: "The Citation Template is inert",
+          kind: "inert",
+          message: "The Citation Template is inert",
         });
         fault = broken;
         expect(() => handle.template.renderCitation(refs, "main")).toThrow(
