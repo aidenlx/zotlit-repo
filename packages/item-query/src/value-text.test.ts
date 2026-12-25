@@ -29,6 +29,21 @@ describe("valueText of the matches of a search", () => {
     );
   });
 
+  it("tells the page of a match in a PDF, also of a page with no label", () => {
+    const page = {
+      kind: "page",
+      key: "PDF2LIVE",
+      field: "page",
+      pdfPage: 4,
+      link: "#page=4",
+      snippet: "large networks",
+      ranges: [[6, 14]],
+    };
+    expect(valueText([{ ...page, pageLabel: "705" }, page])).toBe(
+      "[page, page, p. 705] large networks\n[page, page, PDF page 4] large networks",
+    );
+  });
+
   it("keeps the comma list of other records, and of a record with only some members of a match", () => {
     expect({
       names: valueText([{ name: "to-read" }, { name: "cited" }]),

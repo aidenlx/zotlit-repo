@@ -227,6 +227,17 @@ function stateWords(name: string, state: SearchIndexCoverage["state"]): string {
   }
 }
 
+export const READING_SETTING =
+  '"Read PDFs for search" in the ZotLit settings of this vault';
+
+function readingOffWords(pdfsReadBefore: number): string {
+  const covered =
+    pdfsReadBefore === 0
+      ? "so the search did not look in the pages of any PDF"
+      : `so the search looked only in the pages of the PDFs that it read before (${counted.format(pdfsReadBefore)})`;
+  return `ZotLit does not read PDFs in this vault, ${covered}.`;
+}
+
 function citationWords(state: SearchIndexCoverage["state"]): string {
   if (state._tag !== "Unavailable")
     return "ZotLit still reads the PDFs or the citations in them, so a later run of cites: or citedby: can find more.";
@@ -447,6 +458,7 @@ type BaseLine =
   | ["excerpt", Quoted]
   | ["marker", number, number]
   | ["index-state", SearchIndexCoverage["index"], SearchIndexCoverage["state"]]
+  | ["reading-off", number]
   | ["citing-count-state", SearchIndexCoverage["state"]]
   | ["index-cut", SearchIndexCoverage["index"], SearchCut]
   | ["unknown-search-value", keyof typeof UNKNOWN, Quoted, boolean]
@@ -454,6 +466,7 @@ type BaseLine =
   | ["operator", Hint]
   | ["no-correction", Parameters<typeof reason>[0]]
   | ["correction", Correction, string]
+  | ["turn-on-reading"]
   | ["reduce-memory"]
   | ["narrow-query"];
 
@@ -516,6 +529,8 @@ function render({ code, params }: Diagnostic): string {
       return params[0] === "citations"
         ? citationWords(params[1])
         : stateWords(INDEX_NAMES[params[0]], params[1]);
+    case "reading-off":
+      return readingOffWords(params[0]);
     case "citing-count-state":
       return citingCountWords(params[0]);
     case "index-cut":
@@ -528,6 +543,10 @@ function render({ code, params }: Diagnostic): string {
       return operator(params[0]);
     case "no-correction":
       return `No correction. ${reason(params[0])}`;
+    case "turn-on-reading": {
+      const hint = `Turn on ${READING_SETTING}, with the plugin ZotLit Reader installed and turned on. Search again after ZotLit has read the PDFs.`;
+      return hint;
+    }
     case "reduce-memory":
       return LIMIT_HINTS.memory;
     case "narrow-query":

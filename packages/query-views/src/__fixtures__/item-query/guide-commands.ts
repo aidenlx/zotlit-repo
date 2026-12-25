@@ -3,7 +3,7 @@ import type { HostName } from "#worker/item-query/advice.ts";
 import { regex } from "@zotlit/config/regex";
 
 const FEATURES = {plugin:[
-      /\b(?:vault|annotation-image|plugin log|library scope|this[.-](?:item|attachment)|zotlit:read|on this device|on this machine|local Zotero)\b/iu,
+      /\b(?:vault|annotation-image|search-in|plugin log|library scope|this[.-](?:item|attachment)|zotlit:read|on this device|on this machine|local Zotero)\b/iu,
       /\b(?:exports?(?!-unavailable:)|cancel\w*|output|id(?==)|csv|tsv|file receipts?)\b/iu,
     ],cloud:[]} satisfies Record<HostName,readonly RegExp[]>;
 

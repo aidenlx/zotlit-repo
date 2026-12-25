@@ -22,6 +22,7 @@ import {
 import { DESCRIPTIONS, QUERY_COMMAND } from "#worker/item-query/contract.ts";
 import { guideFor, renderGuide } from "#worker/item-query/guide.ts";
 import { ENGINE_CODES, WARNING_CODES } from "#worker/item-query/render.ts";
+import { PDF_PAGES } from "#worker/item-query/search-guide.ts";
 import { SEARCH_WARNING_HINTS } from "#worker/item-query/search-warnings.ts";
 
 class Scenario extends Context.Service<Scenario, { readonly run: SearchCli }>()(
@@ -370,7 +371,8 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       it.effect("each printed search example returns the expected keys", () =>
         Effect.gen(function* () {
           const { run } = yield* Scenario;
-          const keys = yield* runExamples(renderGuide("search"), run);
+          const records = renderGuide("search").replace(PDF_PAGES.text, "");
+          const keys = yield* runExamples(records, run);
           expect(keys).toMatchSnapshot("indexed search");
         }),
       );

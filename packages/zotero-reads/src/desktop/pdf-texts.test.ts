@@ -695,7 +695,10 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         yield* texts.keep(glaciers, NUMBERED);
         const coverage = Effect.map(
           texts.find(findRequest("glacier", { kinds: ["page"] })),
-          ({ indexes }) => indexes[0]!.state,
+          ({ indexes }) => {
+            expect(indexes[0]).not.toHaveProperty("pdfsReadBefore");
+            return indexes[0]!.state;
+          },
         );
         const files = (glaciersFile: PdfFileState["file"]) =>
           [
@@ -1212,7 +1215,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         const { hits, indexes } = yield* texts.find(
           findRequest("delta", { kinds: ["page"] }),
         );
-        return { stored, hits: hits.length, state: indexes[0]!.state };
+        const { state, pdfsReadBefore } = indexes[0]!;
+        return { stored, hits: hits.length, state, pdfsReadBefore };
       });
       const before = yield* search.pipe(
         Effect.provide(layerWindow(SEED, store)),
@@ -1220,6 +1224,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       expect(before).toMatchObject({
         stored: { searchable: 0, unindexed: 0 },
         hits: 0,
+        pdfsReadBefore: 0,
       });
       expect(before.state._tag).toBe("Unavailable");
       expect(existsSync(join(root, `${store}.sqlite`))).toBe(false);
@@ -1236,6 +1241,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         stored: { searchable: 1, unindexed: 0 },
         hits: 1,
         state: { _tag: "Ready", updating: false },
+        pdfsReadBefore: 1,
       });
     }),
   );

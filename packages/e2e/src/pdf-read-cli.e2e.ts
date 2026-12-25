@@ -50,6 +50,12 @@ interface PdfReadAnswer {
   readonly diagnostic?: { readonly code: string };
 }
 
+interface PageMatch {
+  readonly key: string;
+  readonly pdfPage: number;
+  readonly link: string;
+}
+
 const command = async <T>(name: string, args: Record<string, string>) =>
   JSON.parse(await cliCommand(run.vaultId, name, { args })) as T;
 
@@ -156,6 +162,42 @@ describe("the text of a PDF on the command line", () => {
     expect(around.annotation?.indexedKey).toBe(annotation.key);
     expect(around.pages.map(({ pdfPage }) => pdfPage)).toEqual([annotated]);
     expect(textOf(around.pages[0]!)).toContain(words);
+  }, 120_000);
+
+  it("leads from words that only a PDF has to the page and the passage", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const search = { search: LAST_PAGE_WORD.word, fields: "matches" };
+    const found = await readUntil(
+      () =>
+        command<ItemQueryReport>("zotlit:query", {
+          ...search,
+          "search-in": "page",
+        }),
+      ({ rows, warnings }) =>
+        warnings?.length === 0 &&
+        rows!.some(({ indexedKey }) => indexedKey === PAPER.key),
+      { what: "the text of the PDF in the search", tries: 120 },
+    );
+    const { matches } = found.rows!.find(
+      ({ indexedKey }) => indexedKey === PAPER.key,
+    )!.values as { matches: readonly PageMatch[] };
+    expect(matches).toMatchObject([
+      { kind: "page", key: PDF.key, pdfPage: 7, pageLabel: "7" },
+    ]);
+
+    const recordOnly = await command<ItemQueryReport>("zotlit:query", search);
+    expect(recordOnly.rows!.map(({ indexedKey }) => indexedKey)).not.toContain(
+      PAPER.key,
+    );
+
+    const [{ key, pdfPage, link }] = matches as [PageMatch];
+    const { attachment } = await readPdf({ key, "pdf-pages": `${pdfPage}` });
+    await newReader(cleanup);
+    await clickInNote(cleanup, `${attachment.url}${link}`);
+    expect(await landedAt(null, pdfPage)).toMatchObject({ page: pdfPage });
+    const passage = new URLSearchParams(link.slice(1)).get("exact")!;
+    expect(passage).toContain(LAST_PAGE_WORD.word);
+    expect(await untilOnlyMarked(passage)).toEqual([pdfPage]);
   }, 120_000);
 
   it("leads from the outline of a PDF to the text of one section", async () => {

@@ -21,7 +21,10 @@ import { formatAnchorSubpath } from "@zotlit/shared/anchor-link";
 
 import type { PlaceRange } from "./page-range.ts";
 
-import { INLINE_MAX_BYTES } from "#worker/item-query/render.ts";
+import {
+  INLINE_MAX_BYTES,
+  READING_SETTING,
+} from "#worker/item-query/render.ts";
 
 const CONTRACT_VERSION = 1;
 
@@ -68,9 +71,6 @@ export const pdfReadParams = cliParams(
     many: "Give only one of pages, pdf-pages and outline.",
   }),
 );
-
-const READING_SETTING =
-  '"Read PDFs for search" in the ZotLit settings of this vault';
 
 export const PDF_READ_HINTS = {
   "invalid-argument": INVALID_ARGUMENT_HINT,

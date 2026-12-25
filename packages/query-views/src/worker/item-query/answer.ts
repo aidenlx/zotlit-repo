@@ -20,6 +20,7 @@ import {
   describeQueryCustomFields,
   ItemQueryFieldObserver,
   ITEMS,
+  PAGE_KIND,
   withQueryStop,
 } from "@zotlit/item-query";
 import type {
@@ -70,6 +71,7 @@ import {
 import { CLI_DATASETS } from "./datasets.ts";
 import type { EmitPiece } from "./encode.ts";
 import { encodeAnswer } from "./encode.ts";
+import { withPagePlaces } from "./page-places.ts";
 import type {
   QueryViewGroup,
   QueryViewRequest,
@@ -282,6 +284,7 @@ function runQuery<A, E, R>(
       ...(job.uses ? { uses: job.uses } : {}),
       filter: decoded.filter,
       search: decoded.search,
+      searchKinds: decoded.searchKinds,
       group: decoded.group,
       fields: decoded.fields,
       formulas: decoded.formulas,
@@ -308,7 +311,17 @@ function runQuery<A, E, R>(
           format: decoded.format,
           host: env.host ?? "plugin",
           onAnswerStep: env.onAnswerStep,
-        }),
+        }).pipe(
+          Effect.map((consumer) =>
+            decoded.searchKinds?.includes(PAGE_KIND)
+              ? {
+                  ...consumer,
+                  write: (rows: readonly QueryRow[], groupIndex?: number) =>
+                    consumer.write(rows.map(withPagePlaces), groupIndex),
+                }
+              : consumer,
+          ),
+        ),
     ).pipe(
       Effect.provideService(
         AttachmentFileResolver,
@@ -648,6 +661,9 @@ function answerSummary(
       from: context.query.from,
       library: context.libraries.map(selectorKey),
       ...result.query,
+      ...(context.query.searchKinds && {
+        "search-in": context.query.searchKinds,
+      }),
     },
     returnedCount: result.returnedCount,
     truncated: result.truncated,

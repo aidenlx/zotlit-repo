@@ -113,6 +113,8 @@ describe("decodeQuery without arguments", () => {
           cliInput({
             library: '["group:4815","personal"]',
             filter: "true",
+            search: "networks",
+            "search-in": "annotation, page",
             fields: '["title"]',
             sort: '[{"field":"title","direction":"asc"}]',
             limit: "3",
@@ -123,6 +125,7 @@ describe("decodeQuery without arguments", () => {
           }),
         );
         expect(decoded.output).toBe("/exports/items.json");
+        expect(decoded.searchKinds).toEqual(["annotation", "page"]);
         expect(acrossSeam(decoded)).toStrictEqual(decoded);
         expect(Object.getPrototypeOf(acrossSeam(decoded).formulas)).toBeNull();
       }),
