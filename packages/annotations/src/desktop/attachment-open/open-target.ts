@@ -22,6 +22,7 @@ import { parseAnnotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { filename, obsidianOpenPath } from "#core/attachment-open/resolve.ts";
 import {
+  subpathOf,
   TargetOpener,
   zoteroUri,
 } from "#obsidian/attachment-open/open-target.ts";
@@ -50,23 +51,6 @@ export interface TargetOpenerPorts<R, E> {
 type Claim<E> = (pane: PaneType | boolean) => Effect.Effect<OpenOutcome, E>;
 
 const MISSING_NOTICE_DURATION = Duration.seconds(10);
-
-function subpathOf(target: OpenTarget): string {
-  switch (target.kind) {
-    case "attachment":
-      return "";
-    case "annotation":
-      return formatAnnotationSubpath({
-        page: target.pageIndex === null ? null : target.pageIndex + 1,
-        annotation: target.annotationKey,
-      });
-    case "page": {
-      const { pageIndex, quote, before } = target;
-      const page = String(pageIndex + 1);
-      return `#${new URLSearchParams({ page, quote, before }).toString()}`;
-    }
-  }
-}
 
 const PAGE_NUMBER_RE = /^[1-9]\d*$/;
 

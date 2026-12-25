@@ -1,5 +1,6 @@
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { quoteAt } from "@zotlit/shared/anchor-quote";
 
 import type { Hit, Marked, Paper } from "./model.ts";
 import { pageText } from "./presentation.ts";
@@ -60,22 +61,26 @@ export function hitLabel(hit: Hit): string | null {
 
 /** A soft hyphen is a page break in a word. */
 const PAGE_BREAK = /[\n\u{ad}]/gu;
-const QUOTE_LEAD = 60;
 
-/** The quote ends at the last match on the page of the first match. */
-export function pageQuote({ text, ranges }: Marked): {
-  readonly quote: string;
-  readonly before: string;
-} {
-  const first = ranges[0];
-  if (first === undefined) return { quote: "", before: "" };
+interface PagePassage extends ReturnType<typeof quoteAt> {
+  readonly terms: readonly string[];
+  /** 1 when the first match is after the page break. */
+  readonly pagesAfter: number;
+}
+
+export function pagePassage({ text, ranges }: Marked): PagePassage {
+  const start = ranges[0]?.[0] ?? 0;
   const breaks = Array.from(text.matchAll(PAGE_BREAK), ({ index }) => index);
-  const from = (breaks.findLast((at) => at < first[0]) ?? -1) + 1;
-  const to = breaks.find((at) => at > first[0]) ?? text.length;
-  const end = ranges.findLast(([, rangeEnd]) => rangeEnd <= to)?.[1] ?? to;
+  const from = (breaks.findLast((at) => at < start) ?? -1) + 1;
+  const to = breaks.find((at) => at > start) ?? text.length;
+  const matches = ranges
+    .filter(([matchStart]) => matchStart < to)
+    .map(([matchStart, matchEnd]) => [matchStart, Math.min(matchEnd, to)]);
+  const end = matches.at(-1)?.[1] ?? start;
   return {
-    quote: text.slice(first[0], end),
-    before: text.slice(Math.max(from, first[0] - QUOTE_LEAD), first[0]),
+    ...quoteAt(text.slice(from, to), start - from, end - from),
+    terms: [...new Set(matches.map((match) => text.slice(...match)))],
+    pagesAfter: breaks.filter((at) => at < start).length,
   };
 }
 

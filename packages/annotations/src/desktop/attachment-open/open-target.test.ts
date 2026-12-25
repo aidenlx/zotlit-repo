@@ -24,9 +24,12 @@ const ANNOTATION: OpenTarget = {
 const PAGE: OpenTarget = {
   kind: "page",
   attachmentKey: "RGRPDF24",
-  pageIndex: 1,
-  quote: "simple rules",
-  before: "Ten",
+  anchor: {
+    exact: "simple rules",
+    prefix: "Ten ",
+    suffix: " for figures",
+    hint: { kind: "pdf", pageIndex: 1 },
+  },
 };
 
 describe("open", () => {
@@ -64,9 +67,9 @@ describe("open", () => {
       "#page=2&zt-annotation=FDRFQ7C2",
     ],
     [
-      "a page with the quote to mark",
+      "a page with the passage to mark",
       PAGE,
-      "#page=2&quote=simple+rules&before=Ten",
+      "#page=2&exact=simple+rules&prefix=Ten+&suffix=+for+figures",
     ],
   ])("opens %s", ([, target, subpath]) =>
     Effect.gen(function* () {

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { pageQuote } from "./hits.ts";
+import { pagePassage } from "./hits.ts";
 
 it.for([
   {
@@ -10,7 +10,12 @@ it.for([
       [4, 9],
       [18, 22],
     ],
-    quote: { quote: "river and one lake", before: "One " },
+    passage: {
+      quote: { exact: "river and one lake", prefix: "One ", suffix: "." },
+      terms: ["river", "lake"],
+      pagesAfter: 0,
+      at: 3 / 19,
+    },
   },
   {
     what: "only on the page of the first match",
@@ -19,26 +24,39 @@ it.for([
       [4, 9],
       [18, 22],
     ],
-    quote: { quote: "river", before: "One " },
-  },
-  {
-    what: "to the page end for a match over it",
-    text: "One river\nand one lake.",
-    ranges: [[4, 13]],
-    quote: { quote: "river", before: "One " },
+    passage: {
+      quote: { exact: "river", prefix: "One ", suffix: "" },
+      terms: ["river"],
+    },
   },
   {
     what: "to the page end for a match of a word over it",
     text: "We have demon\u{ad}strated it.",
     ranges: [[8, 21]],
-    quote: { quote: "demon", before: "We have " },
+    passage: {
+      quote: { exact: "demon", prefix: "We have ", suffix: "" },
+      terms: ["demon"],
+    },
+  },
+  {
+    what: "on the next page for a match after the page break",
+    text: "One river\nand one lake, one lake.",
+    ranges: [
+      [18, 22],
+      [28, 32],
+    ],
+    passage: {
+      quote: { exact: "lake, one lake", prefix: "and one ", suffix: "." },
+      terms: ["lake"],
+      pagesAfter: 1,
+    },
   },
   {
     what: "with no words for a page with no match",
     text: "One river",
     ranges: [],
-    quote: { quote: "", before: "" },
+    passage: { quote: { exact: "" }, terms: [] },
   },
-] as const)("quotes a page hit $what", ({ text, ranges, quote }) => {
-  expect(pageQuote({ text, ranges })).toEqual(quote);
+] as const)("quotes a page hit $what", ({ text, ranges, passage }) => {
+  expect(pagePassage({ text, ranges })).toMatchObject(passage);
 });

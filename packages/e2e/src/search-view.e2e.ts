@@ -262,7 +262,7 @@ describe("Search View", () => {
       page: PDF_WORD.page,
       attachment: PDF.key,
     });
-    await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="text"]' });
+    await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="term"]' });
   }, 180_000);
 
   it("runs a search that failed again with the same text, and goes on in the field", async () => {
