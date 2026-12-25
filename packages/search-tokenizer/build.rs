@@ -23,6 +23,7 @@ fn hangul(c: char) -> bool {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/letters.json");
+    println!("cargo:rerun-if-changed=src/chinese-variants.json");
     println!("cargo:rerun-if-changed=src/entities.json");
     println!("cargo:rerun-if-changed=src/unspaced.json");
     let mut out = BufWriter::new(
@@ -71,6 +72,7 @@ fn main() {
     array(&mut out, "PAIRS", "(u32, u32, u32)", &pairs);
     writeln!(out, "static FOLDED: &str = {table:?};").unwrap();
     array(&mut out, "LETTERS", "(char, &str)", &letters());
+    array(&mut out, "VARIANTS", "(char, char)", &variants());
     let mut out = BufWriter::new(
         File::create(Path::new(&env::var_os("OUT_DIR").unwrap()).join("entities.rs")).unwrap(),
     );
@@ -139,6 +141,19 @@ fn letters() -> Vec<(char, String)> {
         "src/letters.json: a key occurs two times"
     );
     letters
+}
+
+fn variants() -> Vec<(char, char)> {
+    let mut variants: Vec<(char, char)> = json_strings("src/chinese-variants.json")
+        .iter()
+        .flat_map(|group| {
+            let mut members = group.chars();
+            let usual = members.next().unwrap();
+            members.map(move |other| (other, usual)).collect::<Vec<_>>()
+        })
+        .collect();
+    variants.sort_unstable();
+    variants
 }
 
 fn json_strings(path: &str) -> Vec<String> {

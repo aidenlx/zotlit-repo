@@ -39,6 +39,12 @@ pub fn letter(c: char) -> Option<&'static str> {
         .map(|i| LETTERS[i].1)
 }
 
+fn usual_form(c: char) -> char {
+    VARIANTS
+        .binary_search_by_key(&c, |&(from, _)| from)
+        .map_or(c, |i| VARIANTS[i].1)
+}
+
 pub fn folds_to_word(c: char) -> bool {
     let mut word = false;
     folded(c, |d| word |= d.is_alphanumeric());
@@ -103,7 +109,7 @@ pub fn compose(input: impl Iterator<Item = Span>) -> Vec<Span> {
     for (c, start, end) in input {
         match letter(c) {
             Some(to) => ordered.extend(to.chars().map(|d| (combining_class(d), (d, start, end)))),
-            None => ordered.push((combining_class(c), (c, start, end))),
+            None => ordered.push((combining_class(c), (usual_form(c), start, end))),
         }
     }
     for run in ordered.split_mut(|&(class, _)| class == 0) {
@@ -168,7 +174,7 @@ mod tests {
                 LETTERS
                     .iter()
                     .find(|&&(from, _)| from == c)
-                    .map_or_else(|| c.to_string(), |&(_, to)| to.to_string())
+                    .map_or_else(|| usual_form(c).to_string(), |&(_, to)| to.to_string())
             })
             .collect();
         ComposingNormalizerBorrowed::new_nfc()
