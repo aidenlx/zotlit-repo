@@ -66,7 +66,52 @@
 .zpr-root [data-zpr-highlight="text"] {
   background-color: var(--zpr-focused-text);
   border-radius: var(--zpr-radius-s);
+}
+
+/* pdf.js makes each span of the text layer absolute, also a mark in it. */
+.zpr-root .textLayer [data-zpr-highlight="text"] {
   position: static;
+}
+
+.zpr-root [data-zpr-layer="zpr-passage"] {
+  mix-blend-mode: multiply;
+}
+
+.zpr-root[data-zpr-inverted] [data-zpr-layer="zpr-passage"] {
+  mix-blend-mode: plus-lighter;
+}
+
+.zpr-root [data-zpr-highlight="passage"] {
+  background-color: color-mix(
+    in srgb,
+    var(--zpr-focused-text) 25%,
+    transparent
+  );
+}
+
+.zpr-root [data-zpr-highlight="term"] {
+  background-color: color-mix(
+    in srgb,
+    var(--zpr-focused-text) 60%,
+    transparent
+  );
+}
+
+/* `plus-lighter` adds light, so a strong color hides light text. */
+.zpr-root[data-zpr-inverted] [data-zpr-highlight="passage"] {
+  background-color: color-mix(
+    in srgb,
+    var(--zpr-focused-text) 18%,
+    transparent
+  );
+}
+
+.zpr-root[data-zpr-inverted] [data-zpr-highlight="term"] {
+  background-color: color-mix(
+    in srgb,
+    var(--zpr-focused-text) 40%,
+    transparent
+  );
 }
 
 .zpr-root [data-zpr-highlight="annotation"] {

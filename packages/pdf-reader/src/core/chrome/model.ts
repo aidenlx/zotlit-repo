@@ -1,6 +1,7 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { ShownOutline } from "#/core/state/outline.ts";
+import type { PassageNotice } from "#/core/subpath/passage.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type {
   ContextTarget,
@@ -43,6 +44,8 @@ export interface ChromeActions {
   submitPassword(password: Redacted.Redacted<string>): void;
   cancelPassword(): void;
   loadAnyway(): void;
+  stepPassage(by: 1 | -1): void;
+  dismissPassage(): void;
   openAgain(): void;
   showMenu(target: ContextTarget, at: MouseEvent | HTMLElement): void;
 }
@@ -57,6 +60,7 @@ export interface ChromeModel {
   readonly labels: Atom.Atom<readonly string[] | null>;
   readonly reveal: Atom.Writable<boolean>;
   readonly pageTheme: Atom.Atom<PageTheme>;
+  readonly passage: Atom.Atom<PassageNotice | null>;
   readonly actions: ChromeActions;
   readonly findInput: { current: HTMLInputElement | null };
 }

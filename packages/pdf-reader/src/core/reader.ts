@@ -170,7 +170,7 @@ class Reader<H> {
       },
       searched: () => {
         this.#closePopup();
-        this.#navigation.clearHighlight();
+        this.#navigation.leavePassage();
       },
     });
     this.#lifetime = new DocumentLifetime<ReaderPlace>({
@@ -322,6 +322,7 @@ class Reader<H> {
       labels: atoms.labelsAtom,
       reveal: atoms.revealAtom,
       pageTheme: atoms.pageThemeAtom,
+      passage: atoms.passageAtom,
       findInput: { current: null },
       actions: {
         set: (intent) => this.#set(intent),
@@ -343,6 +344,8 @@ class Reader<H> {
         submitPassword: (password) => this.#lifetime.submitPassword(password),
         cancelPassword: () => this.#lifetime.cancelPassword(),
         loadAnyway: () => this.#lifetime.loadAnyway(),
+        stepPassage: (by) => this.#navigation.stepPassage(by),
+        dismissPassage: () => this.#navigation.leavePassage(),
         openAgain: () => this.#reload(),
         showMenu: (target, at) => this.#showMenu([target], at, null),
       },
@@ -853,7 +856,7 @@ class Reader<H> {
         return this.#navigation.step("previous");
       case "escape": {
         const popup = this.#closePopup();
-        const highlight = this.#navigation.clearHighlight();
+        const highlight = this.#navigation.leavePassage();
         const selection = this.#selection?.clear() ?? false;
         const find = this.#atoms.state.get().find.open;
         if (find) this.#set({ find: { open: false } });

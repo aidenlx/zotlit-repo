@@ -337,6 +337,7 @@ function subpathOf(raw: string): Subpath {
     offset: null,
     selection: null,
     annotation: null,
+    passage: null,
     height: null,
     dest: null,
     zoom: null,

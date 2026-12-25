@@ -8,6 +8,7 @@ import { Component, render } from "preact";
 
 import { FindBar } from "./find-bar.tsx";
 import { Overlays } from "./overlays.tsx";
+import { PassageBar } from "./passage-bar.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { Toolbar } from "./toolbar.tsx";
 
@@ -102,6 +103,7 @@ export function renderChrome(
                   />
                 </div>
               </Frozen>
+              <PassageBar />
               <Overlays />
             </div>
           </div>

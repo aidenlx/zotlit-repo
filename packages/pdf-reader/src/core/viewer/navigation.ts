@@ -9,6 +9,7 @@ import type { ReaderAtoms } from "#/core/state/atoms.ts";
 import type { HighlightTarget, Painted } from "#/core/subpath/apply.ts";
 import type { SelectionLinks } from "#/core/subpath/legacy-selection.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
+import type { FoundPassage } from "#/core/subpath/passage.ts";
 import type {
   NavigateOutcome,
   NavigationTarget,
@@ -26,22 +27,35 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Fiber from "effect/Fiber";
 
+import type { DurableAnchor, PdfLocator } from "@zotlit/pdf-structure";
 import { SpreadMode } from "@zotlit/pdfjs/viewer";
 
-import { forkIn, latestSlot, settleIn } from "#/core/internal/scheduler.ts";
+import { logTo } from "#/core/internal/log.ts";
+import {
+  forkIn,
+  latestSlot,
+  reportFailure,
+  settleIn,
+} from "#/core/internal/scheduler.ts";
 import { readPosition } from "#/core/persist/position.ts";
 import { intended, turned } from "#/core/state/transitions.ts";
 import { clampZoom } from "#/core/state/zoom.ts";
 import {
   highlightOf,
+  PAGE_TOP,
   pageDestination,
   paintAnnotation,
+  paintPassage,
   paintText,
   revealIn,
   viewerHash,
 } from "#/core/subpath/apply.ts";
 import { parseSubpath } from "#/core/subpath/parse.ts";
-import { findQuote } from "#/core/subpath/quote.ts";
+import {
+  besidePassage,
+  foundPassage,
+  passageMarks,
+} from "#/core/subpath/passage.ts";
 import { Motion } from "#/core/viewer/motion.ts";
 import { isPainted } from "#/core/viewer/viewer.ts";
 
@@ -62,9 +76,20 @@ interface Highlight {
   readonly cause: PageChangeCause;
   readonly links: SelectionLinks;
   readonly loading: Fiber.Fiber<void> | null;
-  painted: Painted | null;
+  /** By page. */
+  readonly painted: Map<number, Painted | null>;
   revealed: boolean;
 }
+
+interface Landing {
+  readonly anchor: DurableAnchor<PdfLocator>;
+  readonly held: Held;
+  /** Null while the reader looks for it. */
+  found: FoundPassage | null;
+  flow: Fiber.Fiber<unknown> | null;
+}
+
+const SEARCHING_NOTICE_DELAY = "400 millis";
 
 interface ResolvedDestination {
   readonly explicit: readonly unknown[];
@@ -93,6 +118,7 @@ export class Navigation {
   readonly #latest = latestSlot();
   #navigating = 0;
   #highlight: Highlight | null = null;
+  #landing: Landing | null = null;
 
   constructor(options: NavigationOptions) {
     this.#options = options;
@@ -176,11 +202,11 @@ export class Navigation {
     this.#held = null;
     this.#initialPending = false;
     this.#latest.release();
-    this.clearHighlight();
+    this.leavePassage();
   }
 
   quiet(): boolean {
-    if (this.#navigating > 0) return false;
+    if (this.#navigating > 0 || this.#landing?.flow) return false;
     const visible = this.#options.viewer.visiblePages();
     const highlight = this.#highlight;
     if (
@@ -194,9 +220,7 @@ export class Navigation {
   }
 
   rendered(page: ReaderPage): void {
-    if (this.#highlight?.target.pageIndex === page.pageIndex) {
-      this.#paintHighlight(page);
-    }
+    this.#paintHighlight(page);
   }
 
   clearHighlight(): boolean {
@@ -204,9 +228,27 @@ export class Navigation {
     if (!highlight) return false;
     this.#highlight = null;
     highlight.loading?.interruptUnsafe();
-    highlight.painted?.clear();
+    for (const painted of highlight.painted.values()) painted?.clear();
     this.#options.lifetime.check();
     return true;
+  }
+
+  leavePassage(): boolean {
+    const landing = this.#landing;
+    this.#landing = null;
+    landing?.flow?.interruptUnsafe();
+    this.#options.atoms.write(this.#options.atoms.passageAtom, null);
+    const cleared = this.clearHighlight();
+    if (landing) this.#options.lifetime.check();
+    return cleared || landing !== null;
+  }
+
+  stepPassage(by: 1 | -1): void {
+    const landing = this.#landing;
+    if (!landing?.found || landing.found.places.length < 2) return;
+    landing.flow?.interruptUnsafe();
+    landing.found = besidePassage(landing.found, by);
+    this.#follow(landing, this.#showPassage(landing, "navigate"));
   }
 
   destination(
@@ -490,6 +532,7 @@ export class Navigation {
       if (!lifetime.inRange(target.pageIndex)) {
         return Effect.succeed("out-of-range");
       }
+      this.#abandonPassageSearch();
       this.#motion.run(cause, () =>
         viewer.scrollTo(target.pageIndex, [
           null,
@@ -511,14 +554,17 @@ export class Navigation {
     return Effect.gen({ self: this }, function* () {
       const { viewer, lifetime } = this.#options;
       const destination = pageDestination(subpath);
+      const target = highlightOf(subpath);
       let outcome: NavigateOutcome = "shown";
-      if (destination && subpath.page !== null) {
+      if (subpath.passage && !target) {
+        this.leavePassage();
+        this.#findPassage(held, subpath.passage, cause);
+      } else if (destination && subpath.page !== null) {
         if (!lifetime.inRange(subpath.page - 1)) return "out-of-range";
-        this.clearHighlight();
+        this.leavePassage();
         this.#motion.run(cause, () =>
           viewer.scrollTo(subpath.page! - 1, destination),
         );
-        const target = highlightOf(subpath);
         if (target) this.#setHighlight(held, target, cause);
       } else if (subpath.dest !== null) {
         outcome = yield* this.#applyDestination(held, subpath.dest, cause);
@@ -543,10 +589,117 @@ export class Navigation {
       if (!resolved || !lifetime.inRange(resolved.pageIndex)) {
         return "unknown-destination";
       }
+      this.#abandonPassageSearch();
       this.#motion.run(cause, () =>
         viewer.scrollTo(resolved.pageIndex, resolved.explicit),
       );
       return "shown";
+    });
+  }
+
+  /** A person who goes to another place is not taken back when the search ends. */
+  #abandonPassageSearch(): void {
+    if (this.#landing?.found === null) this.leavePassage();
+  }
+
+  #findPassage(
+    held: Held,
+    anchor: DurableAnchor<PdfLocator>,
+    cause: PageChangeCause,
+  ): void {
+    const { atoms, host, lifetime, viewer } = this.#options;
+    const { pageIndex, endPageIndex = pageIndex } = anchor.hint;
+    // The open file can have fewer pages than the file of the link.
+    const last = held.headless.proxy.numPages - 1;
+    this.#motion.run(cause, () =>
+      viewer.scrollTo(Math.min(pageIndex, last), PAGE_TOP),
+    );
+    for (const hinted of new Set([pageIndex, endPageIndex]))
+      if (lifetime.inRange(hinted)) held.chars.load(hinted).catch(() => {});
+    const landing: Landing = { anchor, held, found: null, flow: null };
+    this.#landing = landing;
+    const searching = Effect.sleep(SEARCHING_NOTICE_DELAY).pipe(
+      Effect.andThen(
+        Effect.sync(() =>
+          atoms.write(atoms.passageAtom, { kind: "searching" }),
+        ),
+      ),
+      Effect.andThen(Effect.never),
+    );
+    const search = Effect.promise((signal) =>
+      held.passages.resolve(anchor, signal),
+    ).pipe(
+      Effect.tap((resolution) =>
+        Effect.logDebug("Looked for the passage of a link").pipe(
+          Effect.annotateLogs({
+            page: pageIndex + 1,
+            status: resolution.status,
+          }),
+        ),
+      ),
+      Effect.withLogSpan("passage"),
+      logTo(host, "subpath"),
+    );
+    this.#follow(
+      landing,
+      Effect.raceFirst(search, searching).pipe(
+        Effect.flatMap((resolution) => {
+          landing.found = foundPassage(anchor, resolution);
+          return this.#showPassage(landing, cause);
+        }),
+      ),
+    );
+  }
+
+  #follow(landing: Landing, flow: Effect.Effect<void>): void {
+    const { atoms, host, lifetime } = this.#options;
+    const fiber = forkIn(
+      landing.held.scope,
+      reportFailure(flow, (error) => {
+        host.report(error, { phase: "passage" });
+        atoms.write(atoms.passageAtom, null);
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (landing.flow !== fiber) return;
+            landing.flow = null;
+            lifetime.check();
+          }),
+        ),
+      ),
+    );
+    landing.flow = fiber;
+  }
+
+  #showPassage(
+    { anchor, held, found }: Landing,
+    cause: PageChangeCause,
+  ): Effect.Effect<void> {
+    const { atoms, pages, viewer } = this.#options;
+    return Effect.gen({ self: this }, function* () {
+      if (!found) return;
+      const place = found.places[found.current];
+      const pageIndexes = [
+        ...new Set(place?.map(({ pageIndex }) => pageIndex)),
+      ];
+      yield* Effect.forEach(
+        pageIndexes,
+        (page) => Effect.promise(() => held.chars.load(page)),
+        { concurrency: 2 },
+      );
+      atoms.write(atoms.passageAtom, found.notice);
+      if (!place) return;
+      this.clearHighlight();
+      const [{ pageIndex }] = place;
+      const view = pages.view(pageIndex);
+      if (!view || !isPainted(view))
+        this.#motion.run(cause, () => viewer.scrollTo(pageIndex, PAGE_TOP));
+      const marks = passageMarks(
+        place,
+        anchor.terms ?? [],
+        (page) => held.chars.get(page) ?? [],
+      );
+      this.#setHighlight(held, { kind: "passage", pageIndex, marks }, cause);
     });
   }
 
@@ -571,10 +724,12 @@ export class Navigation {
               ),
             )
           : null,
-      painted: null,
+      painted: new Map(),
       revealed: false,
     };
-    this.#paintIfShown(target.pageIndex);
+    const pageIndexes =
+      target.kind === "passage" ? target.marks.keys() : [target.pageIndex];
+    for (const pageIndex of pageIndexes) this.#paintIfShown(pageIndex);
   }
 
   #paintIfShown(pageIndex: number): void {
@@ -588,32 +743,33 @@ export class Navigation {
     const highlight = this.#highlight;
     const view = this.#options.pages.view(page.pageIndex);
     if (!highlight || !view) return;
-    const { target } = highlight;
+    const { target, painted } = highlight;
+    const { pageIndex } = page;
+    if (target.kind === "passage") {
+      const marks = target.marks.get(pageIndex);
+      if (marks && !painted.has(pageIndex))
+        painted.set(pageIndex, paintPassage(page, marks));
+      if (pageIndex === target.pageIndex) this.#reveal(highlight);
+      return;
+    }
+    if (pageIndex !== target.pageIndex) return;
     if (target.kind === "text") {
       const { links } = highlight;
-      if (!links.loaded(target.pageIndex)) return;
-      highlight.painted?.clear();
+      if (!links.loaded(pageIndex)) return;
+      painted.get(pageIndex)?.clear();
       const range = links.forkRange(view, target.range);
-      highlight.painted = range ? paintText(view, range) : null;
+      painted.set(pageIndex, range ? paintText(view, range) : null);
       this.#reveal(highlight);
       return;
     }
-    if (target.kind === "quote") {
-      highlight.painted?.clear();
-      const items = view._textHighlighter.textContentItemsStr ?? [];
-      const range = findQuote(items, target.quote, target.before);
-      highlight.painted = range ? paintText(view, range) : null;
-      this.#reveal(highlight);
-      return;
-    }
-    if (highlight.painted) return;
+    if (painted.get(pageIndex)) return;
     paintAnnotation(page, view, target.id).then(
       (result) => {
         if (this.#highlight !== highlight) {
           result?.clear();
           return;
         }
-        highlight.painted = result;
+        painted.set(pageIndex, result);
         this.#reveal(highlight);
       },
       (error: unknown) => {
@@ -627,7 +783,7 @@ export class Navigation {
   #reveal(highlight: Highlight): void {
     if (highlight.revealed) return;
     highlight.revealed = true;
-    const first = highlight.painted?.first;
+    const first = highlight.painted.get(highlight.target.pageIndex)?.first;
     if (first) {
       this.#motion.run(highlight.cause, () =>
         revealIn(this.#options.scroller, first),

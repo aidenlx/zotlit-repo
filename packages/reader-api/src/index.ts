@@ -45,8 +45,8 @@ export interface ConnectRequest {
 export interface OpenOptions {
   /**
    * The place that the document opens at, such as `#page=3`. With
-   * `#page=3&quote=…`, the reader marks the quote on that page, and `before`
-   * gives the text in front of it when the page has the quote two times.
+   * `#page=3&exact=…&prefix=…&suffix=…`, the reader finds and highlights
+   * that text, with each `terms=…` in it stronger.
    */
   readonly subpath?: string;
   readonly pane?: PaneType | boolean;
