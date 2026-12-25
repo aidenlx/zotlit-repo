@@ -2200,7 +2200,7 @@ describe("ZoteroReads source", () => {
 
           yield* Effect.promise(() => mkdir(dirname(missing())));
           writeLibrary(missing(), 7);
-          // The check reads the file between two waits, and that takes real time.
+          // TestClock does not move while the check reads the file in real time.
           yield* TestClock.adjust("2 seconds").pipe(
             Effect.andThen(TestClock.withLive(Effect.sleep("10 millis"))),
             Effect.repeat({

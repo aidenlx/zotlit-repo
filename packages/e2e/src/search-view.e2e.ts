@@ -399,7 +399,6 @@ describe("Search View", () => {
         action: run.m.library_view_locate(),
       }),
     });
-    // The notice covers the search field.
     await walk.click(run.vaultId, {
       any: true,
       within: ".notice",

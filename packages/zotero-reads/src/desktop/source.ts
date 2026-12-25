@@ -421,11 +421,7 @@ export function layerSource(
         yield* publish({ _tag: "db-file-missing" });
       });
 
-      /**
-       * Asks for the file, because no watch can hold the folder of a drive that
-       * is not connected yet. It tries again only after the file moves, so a
-       * file that stays broken is read one time.
-       */
+      // No watch can hold the folder of a drive that is not connected yet.
       const reopenOnceMoved = (
         path: string,
         failed: SourceFingerprint | null,
