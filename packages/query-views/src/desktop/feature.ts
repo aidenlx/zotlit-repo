@@ -97,7 +97,7 @@ export const queryViews = extendFeature(obsidianQueryViews, {
           const host = yield* PluginHost;
           const fileSystem = yield* FileSystem.FileSystem;
           return layerQueryService({
-            pluginVersion: host.manifest.version,
+            pluginVersion: host.version,
             exports: {
               files: nodeExportFiles(fileSystem),
               isPath: isAbsolute,

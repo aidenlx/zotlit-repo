@@ -30,6 +30,7 @@ import {
   layerWorkspace,
   Workspace,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
   layerPluginHost,
   PluginHost,
@@ -85,7 +86,7 @@ export const shellBaseKeys: ReadonlySet<string> = new Set(
 );
 
 export function layerShellBase(
-  plugin: Plugin & CliHost,
+  plugin: Plugin & CliHost & RunningVersion,
   options: {
     readonly settings: PluginSettingsOptions;
     readonly languagePack: LanguagePackStartup;

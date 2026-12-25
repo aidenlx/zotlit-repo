@@ -82,7 +82,7 @@ function registeredData(deps: FixtureDeps) {
     waitUntilSettled: () => Effect.succeed("settled" as const),
   });
   registerTemplateWorkbench(
-    { ...host, manifest: { version: "test" } },
+    { ...host, version: "test" },
     workbenchContext(
       deps.context,
       workbenchIdentity({

@@ -132,7 +132,7 @@ async function fixture(
   if (zoteroReads) await zoteroReads.ready;
   const services = fixtureServices(f.runtime);
   registerTemplateWorkbench(
-    { ...host, manifest: { version: "test" } },
+    { ...host, version: "test" },
     workbenchContext(
       services,
       workbenchIdentity({

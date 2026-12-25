@@ -32,6 +32,7 @@ import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { layerMetadataCacheFrom } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
   makePluginHost,
   PluginHost,
@@ -737,7 +738,12 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
           }),
           Layer.succeed(
             PluginHost,
-            makePluginHost(stubService<Plugin & CliHost>("Plugin", { app })),
+            makePluginHost(
+              stubService<Plugin & CliHost & RunningVersion>("Plugin", {
+                app,
+                version: "2.0.0",
+              }),
+            ),
           ),
           Layer.mock(ZoteroReads, { reads, events: readsEvents.stream }),
           Layer.mock(LibraryScope, {

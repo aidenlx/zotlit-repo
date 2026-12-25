@@ -152,7 +152,7 @@ export function registerPandocResolve(
   host: VersionedCliHost,
   deps: PandocResolveDeps,
 ): void {
-  const integration = createPandocIntegrationHandlers(host.manifest.version);
+  const integration = createPandocIntegrationHandlers(host.version);
   host.registerCliCommand(PANDOC_FILES_COMMAND, {
     description: "Return the version-matched ZotLit Pandoc integration pair",
     flags: null,

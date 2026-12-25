@@ -35,6 +35,7 @@ it("shows the below-floor notice and starts no reader on a phone below the Mobil
   const { default: ZotLitReaderPlugin } = await import("./main.ts");
   const app = stubService<App>("App", {
     workspace: stubService<App["workspace"]>("Workspace", {}),
+    loadLocalStorage: () => null,
   });
   const reader = new ZotLitReaderPlugin(app, manifest);
   const registerView = vi.fn();

@@ -906,6 +906,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
         kind: "replace",
         held: {
           label: held.label,
+          // oxlint-disable-next-line obsidianmd/no-manifest-version -- the version of the Profile
           version: heldManifest.version,
           literatureNotes: notes.literatureNotes.length,
           importedNotes: notes.importedNotes.length,

@@ -14,16 +14,18 @@ import { describe, expect, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
+import type { RunningVersion } from "./plugin-host.ts";
 import { makePluginHost } from "./plugin-host.ts";
 
 function fakeObsidian(viewRegistry?: App["viewRegistry"]) {
   const commands = new Map<string, Command>();
-  const plugin = stubService<Plugin & CliHost>("Plugin", {
+  const plugin = stubService<Plugin & CliHost & RunningVersion>("Plugin", {
     app: stubService<App>("App", { viewRegistry }),
     manifest: stubService<PluginManifest>("PluginManifest", {
       id: "zotlit",
       version: "2.0.0",
     }),
+    version: "2.0.0",
     addCommand: (command: Command) => {
       command.id = `zotlit:${command.id}`;
       commands.set(command.id, command);
@@ -111,7 +113,8 @@ describe("makePluginHost", () => {
     Effect.gen(function* () {
       const tabs: PluginSettingTab[] = [];
       const close = vi.fn<() => void>();
-      const plugin = stubService<Plugin & CliHost>("Plugin", {
+      const plugin = stubService<Plugin & CliHost & RunningVersion>("Plugin", {
+        version: "2.0.0",
         app: stubService<App>("App", {
           setting: stubService<App["setting"]>("SettingsModal", {
             close,

@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import type { App, PaneType, Plugin } from "obsidian";
 
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 
 import "./style.css";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -19,7 +20,8 @@ import { inLayoutTurn } from "#core/editor/layout-turn.ts";
 import { startTemplateWorkbenchAction } from "#desktop/editor/actions.ts";
 import { ObsidianViewFailed } from "#obsidian/editor/errors.ts";
 
-type ExplorerPlugin = Pick<Plugin, "registerView" | "addCommand" | "manifest">;
+type ExplorerPlugin = Pick<Plugin, "registerView" | "addCommand"> &
+  RunningVersion;
 
 export interface ExplorerRegistrationDeps {
   app: App;
@@ -38,7 +40,7 @@ export function registerTemplateDataExplorer(
     (leaf) =>
       new TemplateDataExplorerView(leaf, {
         ...deps,
-        pluginVersion: plugin.manifest.version,
+        pluginVersion: plugin.version,
       }),
   );
 

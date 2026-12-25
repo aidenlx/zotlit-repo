@@ -31,7 +31,11 @@ export function layerSettingTab(
       const service = yield* makeSettingTab(() => tab?.update());
       tab = yield* host.addSettingTab(
         (plugin) =>
-          new ShellSettingTab(plugin, { tab: service }, { features, order }),
+          new ShellSettingTab(
+            plugin,
+            { tab: service, version: host.version },
+            { features, order },
+          ),
       );
       if (signals.length === 0) return;
       yield* forkEach(

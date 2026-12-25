@@ -211,6 +211,7 @@ const settingTabOver = Effect.fnUntraced(function* (
           Layer.succeed(
             PluginHost,
             stubService<PluginHost["Service"]>("PluginHost", {
+              version: "2.3.0",
               addSettingTab: (build) =>
                 Effect.sync(() => {
                   const added = build(plugin);

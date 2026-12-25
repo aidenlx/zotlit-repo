@@ -2,6 +2,7 @@ import { deflateRawSync } from "node:zlib";
 import type { App, PluginManifest, Workspace } from "obsidian";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { answerConfirmation } from "@zotlit/obsidian-kit/__fixtures__/confirm.ts";
 import {
   Notice,
   resetMockPlatform,
@@ -44,9 +45,62 @@ afterEach(() => {
 
 const RELEASE: PluginBuild = { version: "2.2.6", development: false };
 
+const DIR = ".obsidian/plugins/zotlit";
+const DATA = '{"__VERSION__":11,"release.previous-version":"2.2.7"}';
+
+function device(manifest: string) {
+  const files = new Map([
+    [
+      `${DIR}/manifest.json`,
+      JSON.stringify({ id: "zotlit", version: manifest }),
+    ],
+    [`${DIR}/data.json`, DATA],
+  ]);
+  const storage = new Map<string, unknown>();
+  const touched: string[] = [];
+  const app = {
+    loadLocalStorage: (key: string): unknown => storage.get(key) ?? null,
+    saveLocalStorage: (key: string, value: unknown) => {
+      if (value) storage.set(key, value);
+      else storage.delete(key);
+    },
+    vault: stubService<App["vault"]>("Vault", {
+      getName: () => "Thesis",
+      adapter: stubService<App["vault"]["adapter"]>("Adapter", {
+        read: (path: string) => {
+          touched.push(path);
+          return Promise.resolve(files.get(path)!);
+        },
+        write: (path: string, text: string) => {
+          touched.push(path);
+          files.set(path, text);
+          return Promise.resolve();
+        },
+      }),
+    }),
+    plugins: stubService<App["plugins"]>("Plugins", {
+      loadManifest: () => Promise.resolve(),
+    }),
+  } satisfies Partial<App>;
+  const manifestVersion = () =>
+    (JSON.parse(files.get(`${DIR}/manifest.json`)!) as { version: string })
+      .version;
+  return { app, files, storage, touched, manifestVersion };
+}
+
 function entryInWindow(
   scriptFills: Record<string, unknown>,
-  { build = RELEASE, manifest = RELEASE.version } = {},
+  {
+    build = RELEASE,
+    manifest = RELEASE.version,
+    listed = true,
+    app = {},
+  }: {
+    build?: PluginBuild;
+    manifest?: string;
+    listed?: boolean;
+    app?: Partial<App>;
+  } = {},
 ) {
   const appended = Promise.withResolvers<() => void>();
   const window = {};
@@ -67,6 +121,7 @@ function entryInWindow(
   const Entry = shellEntry(
     {
       build,
+      listed,
       minimum: MINIMUM,
       floor: { "temporal-polyfill/global": ["Temporal"] },
       piece: () => Promise.resolve(deflateRawSync("").toString("base64")),
@@ -75,15 +130,18 @@ function entryInWindow(
     },
     "onload",
   );
-  // A stub with no vault: a read or a write of data.json fails the test.
   const plugin = new Entry(
     stubService<App>("App", {
       workspace: stubService<Workspace>("Workspace", {}),
+      loadLocalStorage: () => null,
+      saveLocalStorage: () => {},
+      ...app,
     }),
     stubService<PluginManifest>("PluginManifest", {
       id: "zotlit",
       name: "ZotLit",
       version: manifest,
+      dir: DIR,
     }),
   );
   return { plugin, load, belowFloor, runPiece: appended.promise };
@@ -180,4 +238,154 @@ it("starts a development build whatever version its manifest names", async () =>
   Object.assign(window, FILLED);
   await plugin.onload();
   expect(load).toHaveBeenCalledOnce();
+});
+
+async function startOn(
+  vault: ReturnType<typeof device>,
+  build: PluginBuild,
+  listed = true,
+) {
+  const { plugin, load } = entryInWindow(FILLED, {
+    build,
+    manifest: vault.manifestVersion(),
+    listed,
+    app: vault.app,
+  });
+  Object.assign(window, FILLED, { open: vi.fn() });
+  const shown = Notice.instances.length;
+  await plugin.onload();
+  const notice = Notice.instances[shown];
+  return {
+    started: () => load.mock.calls.length > 0,
+    buttons: notice?.buttons.map(({ text }) => text) ?? [],
+  };
+}
+
+const outcome = async (
+  ...args: Parameters<typeof startOn>
+): Promise<{ started: boolean; buttons: string[] }> => {
+  const { started, buttons } = await startOn(...args);
+  return { started: started(), buttons };
+};
+
+function select(label: string) {
+  Notice.instances
+    .at(-1)!
+    .buttons.find(({ text }) => text === label)!
+    .callback(stubService<MouseEvent>("MouseEvent", {}));
+}
+
+async function selectRepair(vault: ReturnType<typeof device>) {
+  select("Repair");
+  await vi.waitFor(() => {
+    expect(vault.touched).toContain(`${DIR}/manifest.json`);
+  });
+}
+
+it("keeps a build stopped after a Repair with no Update, until the build reaches the version that the manifest named", async () => {
+  const vault = device("2.2.7");
+  const older = { version: "2.2.6", development: false };
+  expect(await outcome(vault, older)).toEqual({
+    started: false,
+    buttons: ["Repair"],
+  });
+  await selectRepair(vault);
+  expect(vault.manifestVersion()).toBe("2.2.6");
+  await vi.waitFor(() => {
+    expect(window.open).toHaveBeenCalledWith(
+      "obsidian://show-plugin?vault=Thesis&id=zotlit",
+    );
+  });
+  expect(Notice.instances.at(-1)!.buttons.map(({ text }) => text)).toEqual([
+    "Open plugin page",
+    "Start anyway",
+  ]);
+
+  expect(await outcome(vault, older)).toEqual({
+    started: false,
+    buttons: ["Open plugin page", "Start anyway"],
+  });
+  expect(await outcome(vault, older)).toMatchObject({ started: false });
+  expect(vault.files.get(`${DIR}/data.json`)).toBe(DATA);
+  expect(vault.touched).not.toContain(`${DIR}/data.json`);
+
+  vault.files.set(
+    `${DIR}/manifest.json`,
+    JSON.stringify({ id: "zotlit", version: "2.2.7" }),
+  );
+  expect(
+    await outcome(vault, { version: "2.2.7", development: false }),
+  ).toMatchObject({ started: true });
+  expect(vault.storage.size).toBe(0);
+});
+
+it("sends a beta build to BRAT after a Repair", async () => {
+  const vault = device("1.0.0-beta.1");
+  const older = { version: "1.0.0-beta.0", development: false };
+  await startOn(vault, older);
+  await selectRepair(vault);
+  const held = await startOn(vault, older);
+  expect([held.started(), held.buttons]).toEqual([false, ["Start anyway"]]);
+  expect(vault.touched).not.toContain(`${DIR}/data.json`);
+});
+
+it("sends a release build to BRAT where Repair recorded a beta that the directory does not list", async () => {
+  const vault = device("2.3.0-beta.1");
+  const stable = { version: "2.2.7", development: false };
+  await startOn(vault, stable);
+  await selectRepair(vault);
+  await vi.waitFor(() => {
+    expect(Notice.instances.at(-1)!.buttons.map(({ text }) => text)).toEqual([
+      "Start anyway",
+    ]);
+  });
+  expect(window.open).not.toHaveBeenCalled();
+  const held = await startOn(vault, stable);
+  expect([held.started(), held.buttons]).toEqual([false, ["Start anyway"]]);
+});
+
+it("sends a plugin that the directory does not list to BRAT at a release version", async () => {
+  const vault = device("1.0.1");
+  const reader = { version: "1.0.0", development: false };
+  await startOn(vault, reader, false);
+  await selectRepair(vault);
+  const held = await startOn(vault, reader, false);
+  expect([held.started(), held.buttons]).toEqual([false, ["Start anyway"]]);
+});
+
+async function heldAfterRepair() {
+  const vault = device("2.3.0-beta.1");
+  const stable = { version: "2.2.7", development: false };
+  await startOn(vault, stable);
+  await selectRepair(vault);
+  return { vault, held: await startOn(vault, stable) };
+}
+
+it("starts the held build after Start anyway is confirmed, and forgets the record", async () => {
+  const { vault, held } = await heldAfterRepair();
+  vi.stubGlobal("MouseEvent", Event);
+  using _confirm = answerConfirmation(true);
+  select("Start anyway");
+  await vi.waitFor(() => {
+    expect(held.started()).toBe(true);
+  });
+  expect(vault.storage.size).toBe(0);
+});
+
+it("keeps the held build stopped when Start anyway is cancelled", async () => {
+  const { vault, held } = await heldAfterRepair();
+  using confirm = answerConfirmation(false);
+  const shown = Notice.instances.length;
+  select("Start anyway");
+  await vi.waitFor(() => {
+    expect(Notice.instances).toHaveLength(shown + 1);
+  });
+  expect(confirm.opened).toHaveBeenCalledOnce();
+  expect(held.started()).toBe(false);
+  expect(Notice.instances[shown]!.buttons.map(({ text }) => text)).toEqual([
+    "Start anyway",
+  ]);
+  expect(vault.storage.get("zotlit-repaired-from")).toBe("2.3.0-beta.1");
+  expect(vault.files.get(`${DIR}/data.json`)).toBe(DATA);
+  expect(vault.touched).not.toContain(`${DIR}/data.json`);
 });

@@ -132,9 +132,7 @@ function resourcesContext<S extends PluginSettings | Release>(
       ),
     ).tab,
     app: stubService<SettingTabContext["app"]>("App", app),
-    manifest: stubService<SettingTabContext["manifest"]>("PluginManifest", {
-      version: "2.3.0",
-    }),
+    version: "2.3.0",
   });
 }
 

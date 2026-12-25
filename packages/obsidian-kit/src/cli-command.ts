@@ -1,6 +1,6 @@
 import type { CliInput } from "#worker/cli-input.ts";
 import type { Effect } from "effect";
-import type { CliFlags, PluginManifest } from "obsidian";
+import type { CliFlags } from "obsidian";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { settleAtEdge } from "@zotlit/plugin-kernel/signal-edge.ts";
@@ -19,9 +19,7 @@ export interface CliHost {
   registerCliCommand(name: string, command: CliCommand): void;
 }
 
-export type VersionedCliHost = CliHost & {
-  readonly manifest: Pick<PluginManifest, "version">;
-};
+export type VersionedCliHost = CliHost & { readonly version: string };
 
 export type CliRunner = <E>(
   effect: Effect.Effect<string, E>,

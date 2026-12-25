@@ -26,7 +26,7 @@ describe("Template Workbench CLI registration", () => {
         const { host, command } = fakeCliHost();
         const update = vi.fn();
         registerTemplateWorkbench(
-          { ...host, manifest: { version: "test" } },
+          { ...host, version: "test" },
           workbenchContext(
             env,
             Context.make(

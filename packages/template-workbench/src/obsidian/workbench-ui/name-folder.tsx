@@ -421,6 +421,7 @@ export function NameFolderPane({
               <Field data-part="field" label={m.workbench_name_field_version()}>
                 <TextValue
                   field="version"
+                  // oxlint-disable-next-line obsidianmd/no-manifest-version -- the version of the Profile
                   value={manifest.version}
                   onCommit={(value) => write("version", value)}
                 />

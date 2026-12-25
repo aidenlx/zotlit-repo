@@ -74,6 +74,7 @@ const tabLayer = Effect.gen(function* () {
   const services = Context.make(
     PluginHost,
     stubService<PluginHost["Service"]>("PluginHost", {
+      version: "2.0.0",
       addSettingTab: (build) =>
         Effect.sync(() => {
           const tab = build(plugin);

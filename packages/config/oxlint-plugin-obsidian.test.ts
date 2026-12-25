@@ -116,6 +116,34 @@ tester.run("no-save-data", rule("no-save-data"), {
   })),
 });
 
+tester.run("no-manifest-version", rule("no-manifest-version"), {
+  valid: [
+    "host.version;",
+    "plugin.manifest.id;",
+    "const { id, name } = plugin.manifest;",
+    "const { version } = plugin;",
+    "release.version;",
+    "const m = plugin.manifest; m.id;",
+    "const m = release; m.version;",
+    "const { manifest: { id } } = plugin;",
+    "function f(m) { return m.version; } const m = plugin.manifest;",
+  ],
+  invalid: [
+    "plugin.manifest.version;",
+    "this.manifest.version;",
+    "host.manifest['version'];",
+    "ctx.manifest!.version;",
+    "manifest.version;",
+    "const { version } = plugin.manifest;",
+    "const { id, version: running } = this.manifest;",
+    "const m = plugin.manifest; m.version;",
+    "const m = this.manifest; const { version } = m;",
+    "const { manifest: m } = plugin; m.version;",
+    "const { manifest: { version } } = plugin;",
+    "const { app, manifest: { id, version: v } } = this;",
+  ].map((code) => ({ code, errors: [{ messageId: "manifestVersion" }] })),
+});
+
 tester.run(
   "prefer-file-manager-trash-file",
   rule("prefer-file-manager-trash-file"),

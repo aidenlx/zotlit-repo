@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber } from "effect";
-import type { App, PluginManifest, View, WorkspaceLeaf } from "obsidian";
+import type { App, View, WorkspaceLeaf } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -263,9 +263,7 @@ describe("a leaf that an older version saved", () => {
           {
             registerView: (type, create) => void views.set(type, create),
             addCommand: (command) => command,
-            manifest: stubService<PluginManifest>("PluginManifest", {
-              version: "0.0.0",
-            }),
+            version: "0.0.0",
           },
         ),
         stubService<Parameters<typeof registerTemplateDataExplorer>[1]>(
