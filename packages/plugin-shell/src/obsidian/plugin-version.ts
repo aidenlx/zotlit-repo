@@ -26,7 +26,6 @@ export type VersionCheck =
       readonly required: string;
     };
 
-/** Where the version that a held build waits for can come from. */
 export type UpdateSource = "plugin-page" | "brat";
 
 /** The key in Obsidian's local storage of this vault, which Sync does not copy. */

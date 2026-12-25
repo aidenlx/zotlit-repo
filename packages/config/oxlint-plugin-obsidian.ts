@@ -215,8 +215,7 @@ function isManifestKey(node: OxcNode): boolean {
   );
 }
 
-/** `manifest`, `X.manifest`, or a `const` bound to one, as in `const m = plugin.manifest` or `const { manifest: m } = plugin`. */
-function isManifest(context: Context, node: OxcNode): boolean {
+function resolvesToManifest(context: Context, node: OxcNode): boolean {
   const value = unwrapped(node);
   if (value.type === "MemberExpression")
     return isNamed(value.property, value.computed, "manifest");
@@ -231,7 +230,8 @@ function isManifest(context: Context, node: OxcNode): boolean {
     if (!def) continue;
     if (def.node.type !== "VariableDeclarator" || def.node.init == null)
       return false;
-    if (def.node.id === def.name) return isManifest(context, def.node.init);
+    if (def.node.id === def.name)
+      return resolvesToManifest(context, def.node.init);
     return def.name.parent !== undefined && isManifestKey(def.name.parent);
   }
   return false;
@@ -254,7 +254,7 @@ const noManifestVersion: AstRule = {
     MemberExpression(node) {
       if (
         isNamed(node.property, node.computed, "version") &&
-        isManifest(context, node.object)
+        resolvesToManifest(context, node.object)
       )
         context.report({ node: node.property, messageId: "manifestVersion" });
     },
@@ -272,7 +272,7 @@ const noManifestVersion: AstRule = {
           else visit(property.value, isManifestKey(property));
         }
       };
-      visit(node.id, isManifest(context, node.init));
+      visit(node.id, resolvesToManifest(context, node.init));
     },
   }),
 };

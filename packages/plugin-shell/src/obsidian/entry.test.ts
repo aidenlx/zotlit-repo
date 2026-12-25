@@ -375,11 +375,16 @@ it("starts the held build after Start anyway is confirmed, and forgets the recor
 it("keeps the held build stopped when Start anyway is cancelled", async () => {
   const { vault, held } = await heldAfterRepair();
   using confirm = answerConfirmation(false);
+  const shown = Notice.instances.length;
   select("Start anyway");
   await vi.waitFor(() => {
-    expect(confirm.opened).toHaveBeenCalledOnce();
+    expect(Notice.instances).toHaveLength(shown + 1);
   });
+  expect(confirm.opened).toHaveBeenCalledOnce();
   expect(held.started()).toBe(false);
+  expect(Notice.instances[shown]!.buttons.map(({ text }) => text)).toEqual([
+    "Start anyway",
+  ]);
   expect(vault.storage.get("zotlit-repaired-from")).toBe("2.3.0-beta.1");
   expect(vault.files.get(`${DIR}/data.json`)).toBe(DATA);
   expect(vault.touched).not.toContain(`${DIR}/data.json`);

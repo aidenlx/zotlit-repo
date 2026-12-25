@@ -45,7 +45,7 @@ export type ShellStartTime = "onload" | "layout-ready";
 /** `load` gives the body once the host is known to be at `minimum` and `piece` has filled the `floor` APIs that the window lacks. Otherwise `belowFloor` stands in. A release `build` older than the manifest, or than the version that a Repair recorded, starts neither until the user starts it anyway. */
 export interface ShellBody {
   readonly build: PluginBuild;
-  /** Whether the community directory lists the plugin. BRAT gives a plugin that it does not list, and every prerelease. */
+  /** Whether the community directory lists the plugin. */
   readonly listed: boolean;
   readonly minimum: HostFloor;
   readonly floor: Floor;
@@ -126,8 +126,10 @@ export function shellEntry(
         const { showVersionMismatch } = await import("./version-mismatch.ts");
         return showVersionMismatch(this, check, {
           listed: body.listed,
-          start: () => {
-            this.#begin().catch((error: unknown) => this.#failed(error));
+          startAnyway: () => {
+            this.#begin().catch((error: unknown) =>
+              this.#reportUnawaitedStartFailure(error),
+            );
           },
         });
       }
@@ -146,12 +148,13 @@ export function shellEntry(
         });
       }
       workspace.onLayoutReady(() => {
-        this.#start().catch((error: unknown) => this.#failed(error));
+        this.#start().catch((error: unknown) =>
+          this.#reportUnawaitedStartFailure(error),
+        );
       });
     }
 
-    /** For a start that no onload awaits. The entry has no Language Pack yet. */
-    async #failed(error: unknown): Promise<void> {
+    async #reportUnawaitedStartFailure(error: unknown): Promise<void> {
       const { BaseNotice } = await import("@zotlit/obsidian-kit/notice.ts");
       new BaseNotice(`Failed to load plugin ${this.manifest.name}`);
       // oxlint-disable-next-line effecttsgo/global-console, zotlit-logging/effect-logging-only -- the entry module stays free of Effect

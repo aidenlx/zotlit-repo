@@ -28,20 +28,18 @@ interface Versions {
   readonly required: string;
 }
 
-/**
- * The first stop offers no Start anyway: Repair, then the update, is safe from
- * each source, and Repair shows at once the held notice, which offers it.
- */
-const HELD: Record<
-  Held["kind"],
-  Record<
+interface HeldRow<Action extends HeldAction> {
+  readonly lines: (versions: Versions) => readonly string[];
+  readonly actions: readonly Action[];
+}
+
+const HELD: {
+  readonly older: Record<
     UpdateSource,
-    {
-      readonly lines: (versions: Versions) => readonly string[];
-      readonly actions: readonly HeldAction[];
-    }
-  >
-> = {
+    HeldRow<Exclude<HeldAction, "start-anyway">>
+  >;
+  readonly repaired: Record<UpdateSource, HeldRow<HeldAction>>;
+} = {
   older: {
     "plugin-page": {
       lines: ({ plugin, running, required }) => [
@@ -149,14 +147,13 @@ function openPluginPage({ app, manifest }: Plugin): void {
 
 export interface HeldEntry {
   readonly listed: boolean;
-  /** Starts the build in this session, after the user confirms Start anyway. */
-  readonly start: () => void;
+  readonly startAnyway: () => void;
 }
 
 export function showVersionMismatch(
   plugin: Plugin,
   check: Held,
-  { listed, start }: HeldEntry,
+  { listed, startAnyway }: HeldEntry,
 ): void {
   // No Language Pack loads before the start, so the notice reads the bundled target-locale subset.
   runtime.setTargetLocale(resolvePluginLocale(getLanguage()));
@@ -199,9 +196,9 @@ export function showVersionMismatch(
             },
             app,
           ).then((confirmed) => {
-            if (!confirmed) return;
+            if (!confirmed) return show(held);
             app.saveLocalStorage(repairedFromKey(manifest.id), null);
-            start();
+            startAnyway();
           });
         },
       },
@@ -211,7 +208,6 @@ export function showVersionMismatch(
       { title, lines, actions: actions.map((action) => run[action]) },
       0,
     );
-    // An update reloads the plugin; the notice of the older build goes with it.
     plugin.register(() => notice.hide());
   };
   show(check);
