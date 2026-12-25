@@ -97,17 +97,27 @@ function packed(bytes: Uint8Array): string {
   }).toString("base64");
 }
 
-async function wasmPacked(name: string): Promise<string> {
-  return packed(
-    await readFile(require.resolve(`@zotlit/pdfjs/wasm/${name}.wasm`)),
-  );
+const dist = join(dirname(require.resolve("@zotlit/pdfjs/package.json")), "dist");
+
+async function packedFiles(
+  folder: string,
+  names: readonly string[],
+): Promise<Record<string, string>> {
+  const files: Record<string, string> = {};
+  for (const name of names) {
+    files[name] = packed(await readFile(join(dist, folder, name)));
+  }
+  return files;
+}
+
+async function filesOf(folder: string, pattern: RegExp): Promise<string[]> {
+  return (await readdir(join(dist, folder)))
+    .filter((name) => pattern.test(name))
+    .toSorted();
 }
 
 async function annotationIcons(): Promise<Record<string, string>> {
-  const folder = join(
-    dirname(require.resolve("@zotlit/pdfjs/package.json")),
-    "dist/images",
-  );
+  const folder = join(dist, "images");
   const icons: Record<string, string> = {};
   for (const name of (await readdir(folder)).toSorted()) {
     if (!name.startsWith("annotation-") || !name.endsWith(".svg")) continue;
@@ -122,9 +132,17 @@ await writeFile(
   join(output, "worker-source.ts"),
   `export default ${JSON.stringify(packed(Buffer.from(await workerSource())))};\n`,
 );
+const pdfjsData = {
+  cMapUrl: await packedFiles("cmaps", await filesOf("cmaps", /\.bcmap$/)),
+  standardFontDataUrl: await packedFiles(
+    "standard_fonts",
+    await filesOf("standard_fonts", /\.(?:pfb|ttf)$/),
+  ),
+  wasmUrl: await packedFiles("wasm", ["jbig2.wasm", "openjpeg.wasm"]),
+};
 await writeFile(
-  join(output, "wasm.ts"),
-  `export const jbig2 = ${JSON.stringify(await wasmPacked("jbig2"))};\nexport const openjpeg = ${JSON.stringify(await wasmPacked("openjpeg"))};\n`,
+  join(output, "pdfjs-data.ts"),
+  `export const pdfjsData: Readonly<Record<string, Readonly<Record<string, string>>>> = ${JSON.stringify(pdfjsData)};\n`,
 );
 await writeFile(
   join(output, "images.ts"),

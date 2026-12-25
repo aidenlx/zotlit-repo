@@ -21,7 +21,7 @@ import { manageDocument } from "#/core/document/document.ts";
 import { changedRead, PdfLoadError } from "#/core/engine/error.ts";
 import { logNow, logTo } from "#/core/internal/log.ts";
 import { readerServices } from "#/core/internal/scheduler.ts";
-import { jbig2, openjpeg } from "#/generated/wasm.ts";
+import { pdfjsData } from "#/generated/pdfjs-data.ts";
 import workerSource from "#/generated/worker-source.ts";
 
 export interface EnginePlatform {
@@ -36,11 +36,6 @@ export interface EnginePlatform {
 export interface PdfEngineOptions {
   readonly idPrefix: string;
   readonly platform: EnginePlatform;
-  fetchData(
-    kind: "cmap" | "standard-font",
-    filename: string,
-    signal: AbortSignal,
-  ): Promise<Uint8Array>;
   log?(record: ReaderLogRecord): void;
 }
 
@@ -117,11 +112,6 @@ export interface PdfEngine extends Disposable {
     },
   ): Promise<HeadlessDocument>;
 }
-
-const WASM: Readonly<Record<string, string>> = {
-  "jbig2.wasm": jbig2,
-  "openjpeg.wasm": openjpeg,
-};
 
 async function inflate(packed: string): Promise<Uint8Array<ArrayBuffer>> {
   const binary = atob(packed);
@@ -326,7 +316,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
   const destroy = (task: { destroy(): Promise<void> }) =>
     Promise.race([task.destroy(), disposed]);
   const retirements = new Set<() => void>();
-  const wasm = new Map<string, Promise<Uint8Array>>();
+  const embedded = new Map<string, Promise<Uint8Array>>();
   let workerScript: Promise<Uint8Array<ArrayBuffer>> | null = null;
   let spawned: {
     readonly url: string;
@@ -396,38 +386,29 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
     return spawned.port;
   };
 
-  const wasmBytes = (filename: string): Promise<Uint8Array> => {
-    let bytes = wasm.get(filename);
-    if (!bytes) {
-      const packed = WASM[filename];
-      if (packed === undefined) {
-        return Promise.reject(
-          new Error(`No embedded wasm file named ${filename}`),
-        );
+  class BinaryDataFactory {
+    fetch({
+      kind,
+      filename,
+    }: {
+      readonly kind: string;
+      readonly filename: string;
+    }): Promise<Uint8Array> {
+      const key = `${kind}/${filename}`;
+      let bytes = embedded.get(key);
+      if (!bytes) {
+        const packed = pdfjsData[kind]?.[filename];
+        if (packed === undefined) {
+          return Promise.reject(
+            new Error(`No embedded PDF.js ${kind} file named ${filename}`),
+          );
+        }
+        bytes = inflate(packed);
+        embedded.set(key, bytes);
       }
-      bytes = inflate(packed);
-      wasm.set(filename, bytes);
+      return bytes;
     }
-    return bytes;
-  };
-
-  const binaryDataFactory = (signal: AbortSignal) =>
-    class {
-      fetch({
-        kind,
-        filename,
-      }: {
-        readonly kind: string;
-        readonly filename: string;
-      }): Promise<Uint8Array> {
-        if (kind === "wasmUrl") return wasmBytes(filename);
-        return options.fetchData(
-          kind === "cMapUrl" ? "cmap" : "standard-font",
-          filename,
-          signal,
-        );
-      }
-    };
+  }
 
   const open = (
     source: DocumentSource & Partial<DocumentBytes>,
@@ -494,7 +475,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
         worker,
         docBaseId: options.idPrefix,
         useWorkerFetch: false,
-        BinaryDataFactory: binaryDataFactory(reads),
+        BinaryDataFactory,
         wasmUrl: "zpr-wasm/",
         cMapPacked: true,
       });

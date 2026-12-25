@@ -65,7 +65,6 @@ it.skipIf(!testElectron)(
       documentLoads: 1,
     });
     expect(report.workers).toEqual(["zotlit-pdfjs"]);
-    expect(report.fetches).toEqual([]);
     expect(report.resident).toEqual({
       documentOpen: true,
       renderTaskActive: false,

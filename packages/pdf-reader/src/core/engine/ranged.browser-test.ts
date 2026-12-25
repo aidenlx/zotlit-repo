@@ -12,7 +12,7 @@ import { Schema } from "effect";
 import { PDFDataRangeTransport } from "@zotlit/pdfjs/lib";
 
 import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
-import { TEST_PLATFORM, testFetchData } from "#test/data.ts";
+import { TEST_PLATFORM } from "#test/data.ts";
 import { testHost } from "#test/host.ts";
 import { bookPdf } from "#test/pdf.ts";
 import { mountFixture, observeFor, within } from "#test/reader.ts";
@@ -142,7 +142,6 @@ async function disposedDuringRead(bytes: Uint8Array) {
   const engine = createPdfEngine({
     idPrefix: "x",
     platform: TEST_PLATFORM,
-    fetchData: testFetchData,
   });
   const errors: string[] = [];
   const onError = (event: ErrorEvent) => errors.push(String(event.error));
@@ -193,7 +192,6 @@ async function unreadable(
   using engine = createPdfEngine({
     idPrefix: "u",
     platform: TEST_PLATFORM,
-    fetchData: testFetchData,
     log: (record) => {
       if (record.message === "A read of a range failed")
         failedRanges.push(lineOf(record));
@@ -218,7 +216,6 @@ async function watched() {
   using engine = createPdfEngine({
     idPrefix: "w",
     platform: TEST_PLATFORM,
-    fetchData: testFetchData,
   });
   let bytes = bookPdf(3, 0);
   const listeners = new Set<() => void>();
@@ -286,7 +283,6 @@ async function lateRead(
   using engine = createPdfEngine({
     idPrefix: "l",
     platform: TEST_PLATFORM,
-    fetchData: testFetchData,
     log: ({ level }) => {
       if (level === "warn") warnings++;
     },
@@ -352,7 +348,6 @@ async function earlyRead(bytes: Uint8Array): Promise<EarlyRead> {
   using engine = createPdfEngine({
     idPrefix: "e",
     platform: TEST_PLATFORM,
-    fetchData: testFetchData,
   });
   let failing = false;
   const failedRead = Promise.withResolvers<void>();
@@ -394,7 +389,6 @@ async function wholeBytes() {
   using engine = createPdfEngine({
     idPrefix: "b",
     platform: TEST_PLATFORM,
-    fetchData: testFetchData,
   });
   const bytes = bookPdf(3, 2 * 1024 * 1024);
   await using document = await engine.load(rangedStub(bytes));
@@ -410,7 +404,6 @@ export async function run(): Promise<RangedReport> {
   using engine = createPdfEngine({
     idPrefix: "r",
     platform: TEST_PLATFORM,
-    fetchData: testFetchData,
   });
   const stub = rangedStub(bytes);
   await using document = await engine.load(stub);

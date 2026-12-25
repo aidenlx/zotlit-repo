@@ -22,7 +22,6 @@ export interface TextStructureReport {
   readonly direct: StructureSummary;
   readonly sameStructure: boolean;
   readonly fontNames: Readonly<Record<TrialPdf, FontNameSummary>>;
-  readonly requests: readonly string[];
 }
 
 interface StructureSummary {
@@ -41,18 +40,8 @@ interface FontNameSummary {
   readonly engineNames: number;
 }
 
-const requests: string[] = [];
-
 function bytes(base64: string): Uint8Array {
   return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-}
-
-async function fetchData(
-  kind: "cmap" | "standard-font",
-  filename: string,
-): Promise<Uint8Array> {
-  requests.push(`${kind}:${filename}`);
-  return trialFile(kind, filename);
 }
 
 function trialFile(
@@ -201,11 +190,9 @@ export async function run(): Promise<TextStructureReport> {
       isWin: false,
       isLinux: true,
     },
-    fetchData,
   });
   const form = await structure(engine, "pdf-reader/mock-form.pdf");
   const direct = await structure(engine, "pdf-reader/mock-direct.pdf");
-  const engineRequests = [...new Set(requests)];
   const names: TrialPdf[] = [
     "pdf-reader/mock-form.pdf",
     "pdf-reader/mock-direct.pdf",
@@ -223,6 +210,5 @@ export async function run(): Promise<TextStructureReport> {
       TrialPdf,
       FontNameSummary
     >,
-    requests: engineRequests,
   };
 }

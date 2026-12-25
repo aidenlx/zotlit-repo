@@ -1,4 +1,3 @@
-export { obsidianFetchData } from "#/obsidian/fetch-data.ts";
 export type {
   ObsidianExtension,
   ObsidianHostContext,

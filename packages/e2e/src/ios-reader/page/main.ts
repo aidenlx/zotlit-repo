@@ -136,10 +136,6 @@ async function openReader(pdf: string): Promise<PageContext> {
         isWin: false,
         isLinux: false,
       },
-      fetchData: (kind, filename) =>
-        fetchBytes(
-          `/pdfjs/${kind === "cmap" ? "cmaps" : "standard_fonts"}/${filename}`,
-        ),
     }),
     source: {
       key: pdf,

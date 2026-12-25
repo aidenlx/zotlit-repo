@@ -26,7 +26,6 @@ import { createPdfEngine, englishStrings } from "#/core/index.ts";
 import { pdfjsBuild } from "#/generated/pdfjs-build.ts";
 import { makeReaderApi } from "#/obsidian/api.ts";
 import { PdfEmbed } from "#/obsidian/embed.ts";
-import { obsidianFetchData } from "#/obsidian/fetch-data.ts";
 import { makeLayer } from "#/obsidian/layer.ts";
 import { parseSavedSource } from "#/obsidian/source-state.ts";
 import { PdfSourceView, sourceViewCreator } from "#/obsidian/source-view.ts";
@@ -94,7 +93,6 @@ export function registerPdfReader(
       createPdfEngine({
         idPrefix: plugin.manifest.id,
         platform: options.platform,
-        fetchData: obsidianFetchData,
         log,
       }),
     );
