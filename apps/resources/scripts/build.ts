@@ -63,6 +63,8 @@ const pack = await buildResourcePack({
   pins: packPins(packageJson, { tree }),
   pandocWasm: join(packageRoot, "node_modules", "pandoc-wasm"),
   pdfOutline: join(packageRoot, "node_modules", "@zotlit", "pdf-outline"),
+  pdfReader: join(packageRoot, "node_modules", "@zotlit", "pdf-reader"),
+  pdfjs: join(packageRoot, "node_modules", "@zotlit", "pdfjs"),
   searchTokenizer,
   tree,
 });

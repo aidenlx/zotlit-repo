@@ -744,12 +744,21 @@ importers:
       '@zotlit/obsidian-i18n':
         specifier: workspace:*
         version: link:../../packages/obsidian-i18n
+      '@zotlit/pdf-reader':
+        specifier: workspace:*
+        version: link:../../packages/pdf-reader
       '@zotlit/pdfjs':
         specifier: 'catalog:'
         version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
       '@zotlit/plugin-messages':
         specifier: workspace:*
         version: link:../../packages/plugin-messages
+      '@zotlit/resource-pack':
+        specifier: workspace:*
+        version: link:../../packages/resource-pack
+      '@zotlit/resources':
+        specifier: workspace:*
+        version: link:../resources
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../../packages/scripts
@@ -792,6 +801,12 @@ importers:
       '@zotlit/pdf-outline':
         specifier: workspace:*
         version: link:../../packages/pdf-outline
+      '@zotlit/pdf-reader':
+        specifier: workspace:*
+        version: link:../../packages/pdf-reader
+      '@zotlit/pdfjs':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack
@@ -2169,6 +2184,9 @@ importers:
       '@zotlit/reader-api':
         specifier: workspace:*
         version: link:../reader-api
+      '@zotlit/resource-pack':
+        specifier: workspace:*
+        version: link:../resource-pack
       '@zotlit/ui':
         specifier: workspace:*
         version: link:../ui
@@ -2762,6 +2780,9 @@ importers:
       '@zotlit/reader-messages':
         specifier: workspace:*
         version: link:../reader-messages
+      '@zotlit/resource-pack':
+        specifier: workspace:*
+        version: link:../resource-pack
       effect:
         specifier: 'catalog:'
         version: 4.2.0

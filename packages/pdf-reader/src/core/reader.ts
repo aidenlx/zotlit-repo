@@ -130,6 +130,7 @@ class Reader<H> {
   readonly #mountSubpath: Subpath | null;
   readonly #stopWatch: () => void;
   readonly #stopTheme: () => void;
+  readonly #stopData: () => void;
   readonly #viewer: ReaderViewer;
   readonly #pages: PageRegistry;
   readonly #find: FindSession;
@@ -237,6 +238,10 @@ class Reader<H> {
         );
         this.#reload();
       }) ?? (() => {});
+    this.#stopData = options.engine.watchData(() => {
+      const { status, failure } = this.#atoms.state.get();
+      if (status === "failed" && failure?.page !== undefined) this.#reload();
+    });
     this.#stopTheme =
       this.#host.watchTheme?.(() => this.#themeChanged()) ?? (() => {});
     this.#observeResize();
@@ -885,6 +890,7 @@ class Reader<H> {
     this.#press?.abort();
     this.#stopWatch();
     this.#stopTheme();
+    this.#stopData();
     this.#resize?.disconnect();
     this.#selection?.[Symbol.dispose]();
     this.#chrome[Symbol.dispose]();

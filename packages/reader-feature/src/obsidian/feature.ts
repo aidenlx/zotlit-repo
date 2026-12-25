@@ -15,6 +15,7 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { defineFeature } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import * as m from "@zotlit/reader-messages/messages.ts";
 
+import { packPdfjsData } from "./pdfjs-data.ts";
 import { readerPage } from "./settings-page.ts";
 import { readerSettings } from "./settings.ts";
 import { readerT } from "./strings.ts";
@@ -60,6 +61,10 @@ export const reader = defineFeature({
       viewType: READER_VIEW_TYPE,
       displayName: m.reader_view_name(),
       platform: Platform,
+      data: packPdfjsData(plugin.app, {
+        readerId: plugin.manifest.id,
+        pins: __ACCEPTED_BINARIES__,
+      }),
       t: readerT,
       dateTime: isoDateText,
       report: (error, where) => {

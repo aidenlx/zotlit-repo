@@ -2,8 +2,9 @@ import type { PdfEngine } from "#/core/index.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
 
 import { createPdfEngine } from "#/core/index.ts";
-import { fetchRequests, TEST_PLATFORM, testFetchData } from "#test/data.ts";
+import { TEST_PLATFORM } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
+import { TEST_PDFJS_DATA } from "#test/pdfjs-data.ts";
 
 export interface DocumentReport {
   readonly form: TextSummary;
@@ -11,7 +12,6 @@ export interface DocumentReport {
   readonly sameChars: boolean;
   readonly cached: boolean;
   readonly retired: { readonly current: boolean; readonly text: boolean };
-  readonly cmaps: string[];
 }
 
 interface TextSummary {
@@ -53,8 +53,8 @@ function summary(chars: readonly (readonly unknown[])[]): TextSummary {
 export async function run(): Promise<DocumentReport> {
   using engine = createPdfEngine({
     idPrefix: "zpr",
+    data: TEST_PDFJS_DATA,
     platform: TEST_PLATFORM,
-    fetchData: testFetchData,
   });
   const form = await textOf(engine, "pdf-reader/mock-form.pdf");
   await using direct = await textOf(engine, "pdf-reader/mock-direct.pdf");
@@ -70,6 +70,5 @@ export async function run(): Promise<DocumentReport> {
     sameChars: JSON.stringify(form.chars) === JSON.stringify(direct.chars),
     cached,
     retired,
-    cmaps: fetchRequests.filter((request) => request.startsWith("cmap:")),
   };
 }

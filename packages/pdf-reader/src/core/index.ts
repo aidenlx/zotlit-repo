@@ -8,12 +8,14 @@ export type {
   EnginePlatform,
   PdfEngine,
   PdfEngineOptions,
+  PdfjsData,
+  PdfjsDataSource,
   RangedDocumentSource,
   WatchedSource,
   WholeDocumentSource,
 } from "#/core/engine/engine.ts";
-export { PdfLoadError } from "#/core/engine/error.ts";
-export type { PdfLoadFailure } from "#/core/engine/error.ts";
+export { PdfjsDataError, PdfLoadError } from "#/core/engine/error.ts";
+export type { PdfjsDataRefusal, PdfLoadFailure } from "#/core/engine/error.ts";
 export type { MenuItem, ReaderHost, ReaderLogRecord } from "#/core/host.ts";
 export type { AttachContext } from "#/core/extensions/host.ts";
 export { mountExtensible, mountReader } from "#/core/reader.ts";

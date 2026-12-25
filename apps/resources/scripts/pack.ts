@@ -9,6 +9,7 @@ import { writePack } from "@zotlit/resource-pack/writer.ts";
 import type { TreeBuild } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { PDF_OUTLINE_NOTICE, pdfOutlineEntries } from "./pdf-outline.ts";
+import { pdfjsEntries } from "./pdfjs.ts";
 import { pinOf } from "./pins.ts";
 import { searchTokenizerEntries } from "./search-tokenizer.ts";
 
@@ -61,6 +62,8 @@ export interface ResourcePackOptions {
   readonly pins: PackPins;
   readonly pandocWasm: string;
   readonly pdfOutline: string;
+  readonly pdfReader: string;
+  readonly pdfjs: string;
   readonly searchTokenizer: string;
   readonly tree: TreeBuild;
 }
@@ -68,6 +71,7 @@ export interface ResourcePackOptions {
 export async function buildResourcePack(
   options: ResourcePackOptions,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  const pdfjs = await pdfjsEntries(options.pins, options);
   const sources = [await pandocEngine(options.pins, options.pandocWasm)];
   const tokenizer = await searchTokenizerEntries(options.pins, {
     tree: options.tree,
@@ -77,11 +81,13 @@ export async function buildResourcePack(
   return writePack({
     notice: [
       PDF_OUTLINE_NOTICE,
+      pdfjs.notice,
       "The Resource Pack redistributes the binaries below under their own licences.",
       ...sources.map(({ notice }) => notice),
       ...(tokenizer.sources.length > 0 ? [tokenizer.notice] : []),
     ].join("\n\n"),
     entries: [
+      ...pdfjs.sources,
       ...sources.map(({ source }) => source),
       ...tokenizer.sources,
       ...outline,

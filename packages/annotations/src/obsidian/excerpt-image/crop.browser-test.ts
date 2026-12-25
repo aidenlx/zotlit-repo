@@ -3,6 +3,7 @@ import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 
 import { createPdfEngine } from "@zotlit/pdf-reader";
 import type { PdfEngine } from "@zotlit/pdf-reader";
+import { TEST_PDFJS_DATA } from "@zotlit/pdf-reader/test/pdfjs-data";
 import type { FixtureExcerptCase } from "@zotlit/scripts/fixture/spec";
 
 import type { ExcerptRequest } from "./contract.ts";
@@ -39,7 +40,6 @@ export interface CropReport {
     "documentOpen" | "jobActive" | "fileOpen"
   >;
   readonly workers: string[];
-  readonly fetches: string[];
   readonly cancelled: {
     readonly held: Pick<
       ExcerptRendererDiagnosticSnapshot,
@@ -219,19 +219,15 @@ async function cancelDuringLoad(
 
 export async function run(): Promise<CropReport> {
   countWorkers();
-  const fetches: string[] = [];
   using engine = createPdfEngine({
     idPrefix: "zotlit",
+    data: TEST_PDFJS_DATA,
     platform: {
       isIosApp: false,
       isAndroidApp: false,
       isMacOS: false,
       isWin: false,
       isLinux: true,
-    },
-    fetchData: async (kind, filename) => {
-      fetches.push(`${kind}:${filename}`);
-      throw new Error(`No PDF.js ${kind} file ${filename} in the crop trial`);
     },
   });
   const pdf = bytes(__EXCERPT_CROP_TRIAL__.pdf);
@@ -263,7 +259,6 @@ export async function run(): Promise<CropReport> {
       fileOpen: snapshot.fileOpen,
     },
     workers,
-    fetches,
     cancelled: await cancelDuringLoad(engine, pdf),
   };
 }

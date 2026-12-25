@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { Layer } from "effect";
-import type { App, PluginManifest, WorkspaceLeaf } from "obsidian";
+import { readFile } from "node:fs/promises";
+import type { App, DataAdapter, PluginManifest, WorkspaceLeaf } from "obsidian";
 import { Events, Plugin } from "obsidian";
 import { expect, it } from "vitest";
 
@@ -13,6 +14,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { jsonLine } from "@zotlit/plugin-services/obsidian/log/vault-sink.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { shellProvided } from "@zotlit/plugin-shell/obsidian/feature.ts";
@@ -25,6 +27,7 @@ import type {
 } from "@zotlit/reader-api";
 import { CONNECT_EVENT, connectReader, READY_EVENT } from "@zotlit/reader-api";
 import { reader } from "@zotlit/reader-feature/obsidian/feature.ts";
+import { decodeFileGroup } from "@zotlit/resource-pack/file-group.ts";
 
 import { host } from "./host.ts";
 
@@ -83,12 +86,28 @@ function readerWorkspace(): App["workspace"] {
 
 async function startReader(options: {
   readonly registries: boolean;
+  readonly pack?: boolean;
   readonly saved?: Record<string, unknown>;
   readonly workspace?: App["workspace"];
 }) {
   const workspace = options.workspace ?? readerWorkspace();
   const app = stubService<App & MaybeRegistries>("App", {
     workspace,
+    plugins: Object.assign(new Events(), {
+      plugins: {},
+      manifests: Object.fromEntries(
+        options.pack ? [[RESOURCE_PACK_ID, packManifest]] : [],
+      ) as Record<string, PluginManifest>,
+    }),
+    ...(options.pack
+      ? {
+          vault: stubService<App["vault"]>("Vault", {
+            adapter: stubService<DataAdapter>("DataAdapter", {
+              getResourcePath: (path) => `app://local/${path}`,
+            }),
+          }),
+        }
+      : {}),
     ...(options.registries
       ? registries()
       : { viewRegistry: undefined, embedRegistry: undefined }),
@@ -299,6 +318,42 @@ interface PdfjsWorkerModule {
   };
 }
 
+const packManifest: PluginManifest = {
+  id: RESOURCE_PACK_ID,
+  name: "ZotLit Resource Pack",
+  version: "1.0.0",
+  minAppVersion: "1.15.1",
+  author: "AidenLx",
+  description: "",
+  dir: `.obsidian/plugins/${RESOURCE_PACK_ID}`,
+};
+
+async function packFile(file: string): Promise<Uint8Array<ArrayBuffer>> {
+  return new Uint8Array(
+    await readFile(
+      new URL(import.meta.resolve(`@zotlit/pdf-reader/pack/${file}`)),
+    ),
+  );
+}
+
+/** Answers as the Resource Pack Worker of the Reader does, from the files of its two entries. */
+class InProcessPackWorker extends EventTarget {
+  postMessage(): void {
+    void Promise.all([
+      packFile("pdfjs-worker.js"),
+      packFile("pdfjs-data.bin"),
+    ]).then(([worker, data]) =>
+      this.dispatchEvent(
+        new MessageEvent("message", {
+          data: { ok: true, worker, files: decodeFileGroup(data) },
+        }),
+      ),
+    );
+  }
+
+  terminate(): void {}
+}
+
 class InProcessWorker extends EventTarget {
   readonly #port: MessagePort;
 
@@ -326,7 +381,13 @@ class InProcessWorker extends EventTarget {
 
 function runPdfjsInProcess(): Disposable {
   const previous = globalThis.Worker;
-  Object.assign(globalThis, { Worker: InProcessWorker });
+  Object.assign(globalThis, {
+    Worker: function InProcessWorkers(_url: string, options?: WorkerOptions) {
+      return options?.name === "zpr-resource-pack"
+        ? new InProcessPackWorker()
+        : new InProcessWorker();
+    },
+  });
   return {
     [Symbol.dispose]: () => {
       Object.assign(globalThis, { Worker: previous });
@@ -336,7 +397,7 @@ function runPdfjsInProcess(): Disposable {
 
 it("writes the reason, the error and its cause when a PDF is damaged or missing", async () => {
   using _pdfjs = runPdfjsInProcess();
-  await using started = await startReader({ registries: true });
+  await using started = await startReader({ registries: true, pack: true });
   const api = started.plugin.api!;
   await expect(
     api.loadDocument({

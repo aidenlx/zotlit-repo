@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
+import { binaryAssets } from "@zotlit/pdf-reader/test/vite";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { TextStructureReport } from "./text-structure.browser-test.ts";
@@ -66,6 +67,7 @@ it.skipIf(!testElectron)(
       name: "pdfTextStructureTrial",
       marker: "PDF_TEXT_STRUCTURE_RESULT",
       plugins: [
+        binaryAssets,
         {
           name: "text-structure-trial-data",
           config: () => ({ define: { __TEXT_STRUCTURE_TRIAL__: data } }),
@@ -83,9 +85,6 @@ it.skipIf(!testElectron)(
     );
     expect(report.form).toEqual(report.direct);
     expect(report.sameStructure).toBe(true);
-    expect(report.requests.some((request) => request.startsWith("cmap:"))).toBe(
-      true,
-    );
     expect(report.fontNames["sandve-2013/sandve-2013.pdf"].pages).toBe(4);
     for (const summary of Object.values(report.fontNames)) {
       expect(summary.chars).toBeGreaterThan(0);
