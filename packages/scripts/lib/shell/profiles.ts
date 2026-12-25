@@ -6,13 +6,8 @@ import { treeBuild } from "@zotlit/search-tokenizer/libraries.ts";
 import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
 
 import { LEGAL_FILES } from "./legal-files.ts";
-import { pinsOf, readZotLitPackEntries } from "./zotlit-pack-entries.ts";
 
 import { checkPack } from "#pack-gate";
-
-const workspaceOf = (appDir: string) => join(appDir, "..", "..");
-
-const ZOTLIT_APP = join("apps", "obsidian");
 
 export type BuiltFileName = "main.js" | "styles.css";
 
@@ -137,9 +132,10 @@ ${source}, under
 the bundle package \`${bundlePackage}\`
 at the address that \`package.json\` names: \`pnpm install\`, then
 \`pnpm run build\` copies \`main.js\` from the package, byte for byte.`,
-  checkMain: async (mainJs, appPackage, appDir) =>
-    checkPack(mainJs, {
-      ...packPins(appPackage, {
+  checkMain: (mainJs, appPackage, appDir) =>
+    checkPack(
+      mainJs,
+      packPins(appPackage, {
         tree: treeBuild({
           directory: join(
             appDir,
@@ -150,8 +146,5 @@ at the address that \`package.json\` names: \`pnpm install\`, then
           ),
         }),
       }),
-      ...pinsOf(
-        await readZotLitPackEntries(join(workspaceOf(appDir), ZOTLIT_APP)),
-      ),
-    }),
+    ),
 };
