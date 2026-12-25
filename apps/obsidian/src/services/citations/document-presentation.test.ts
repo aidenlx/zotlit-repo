@@ -167,7 +167,7 @@ describe("documentPresentation", () => {
 
   it("tells Profiles that are not read yet from an unknown Profile", () => {
     const unread = {
-      loaded: false,
+      outcome: { state: "waiting" },
       profileOf: () => {
         throw new Error("The Profiles are not read");
       },

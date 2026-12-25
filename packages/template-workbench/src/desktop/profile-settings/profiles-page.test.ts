@@ -1,7 +1,7 @@
 import type { CustomizeRequest } from "#desktop/view/customize.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Effect, Layer, Queue } from "effect";
+import { Cause, Effect, Layer, Queue } from "effect";
 import type {
   App,
   ConfirmationModal,
@@ -14,6 +14,7 @@ import { describe, expect, vi } from "vitest";
 
 import { templatesReady } from "@zotlit/notes/__fixtures__/compiled-templates.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
+import { profilesReady } from "@zotlit/notes/__fixtures__/profile/registry.ts";
 import { defaults } from "@zotlit/notes/__fixtures__/settings.ts";
 import {
   literatureNoteItems,
@@ -24,7 +25,9 @@ import type {
   LiteratureNoteProfile,
   ProfileCreation,
 } from "@zotlit/notes/obsidian/profile/service.ts";
+import type { ProfileRegistry } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
+import type { TemplateFailure } from "@zotlit/notes/obsidian/template/service.ts";
 import { answerConfirmation } from "@zotlit/obsidian-kit/__fixtures__/confirm.ts";
 import {
   ButtonComponent,
@@ -37,6 +40,7 @@ import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { fixedLoad } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
@@ -64,7 +68,6 @@ import { Customize } from "#desktop/view/customize.ts";
 import { TEMPLATE_WORKBENCH_VIEW_TYPE } from "#desktop/view/view.tsx";
 
 const books = "Bk3Qn7XvT2Lp" as ProfileId;
-const DEFAULT_DOCUMENT = "templates/zotlit-profile.default.md";
 const BOOKS: LiteratureNoteProfile = {
   id: books,
   label: "Books",
@@ -112,10 +115,7 @@ const tabOver = Effect.fnUntraced(function* (
         open: (request) => Effect.sync(() => customize(request)),
       }),
       Layer.mock(Profile, {
-        loaded: Effect.succeed(true),
-        profiles: Effect.succeed([]),
-        diagnostics: Effect.succeed([]),
-        defaultDocumentPath: Effect.succeed(DEFAULT_DOCUMENT),
+        ...profilesReady(),
         ...fakes.profile,
       }),
       Layer.mock(Template, {
@@ -167,12 +167,12 @@ function documentRow(ctx: SettingTabContext): SettingDefinitionItem {
 
 function pageRows(ctx: SettingTabContext): {
   defaultRow: SettingDefinitionItem;
-  profileRow: SettingDefinitionItem;
+  profileRow: SettingDefinitionItem | undefined;
 } {
   const page = profilesPage(ctx);
   return {
     defaultRow: page.items![0]!,
-    profileRow: list(page, "settings_profile_other").items![0]!,
+    profileRow: list(page, "settings_profile_other").items![0],
   };
 }
 
@@ -188,24 +188,32 @@ describe("Profile settings", () => {
   it.effect("opens a connected Profile in Customize", () =>
     Effect.gen(function* () {
       const { ctx, rebuilt, customize } = yield* tabOver({
-        profile: { profiles: Effect.succeed([BOOKS]) },
+        profile: profilesReady({ profiles: [BOOKS] }),
       });
       const { profileRow } = pageRows(ctx);
 
-      customizeButton(profileRow).click();
+      customizeButton(profileRow!).click();
       yield* Queue.take(rebuilt);
       expect(customize).toHaveBeenCalledWith({ profileId: books });
     }),
   );
 
-  it.effect(
-    "withholds both ways in while a Profile write would race the load",
-    () =>
+  it.effect.each([
+    { outcome: { state: "running" as const }, text: "Loading…" },
+    {
+      outcome: {
+        state: "failed" as const,
+        cause: Cause.die(new Error("Vault unavailable")),
+      },
+      text: "ZotLit could not load this: Vault unavailable",
+    },
+  ])(
+    "says $text and withholds both ways in until the Profiles are read",
+    ({ outcome, text }) =>
       Effect.gen(function* () {
-        const { ctx } = yield* tabOver({
-          profile: { loaded: Effect.succeed(false) },
-        });
+        const { ctx } = yield* tabOver({ profile: fixedLoad(outcome) });
         const profiles = list(profilesPage(ctx), "settings_profile_other");
+        expect(profiles.emptyState).toBe(text);
         expect(profiles.addItem).toBeUndefined();
         expect(profiles.extraButtons).toBeUndefined();
       }),
@@ -223,16 +231,14 @@ it.effect(
       ];
       const trashFile = vi.fn(() => Effect.void);
       const { ctx, rebuilt, opens } = yield* tabOver({
-        profile: {
-          diagnostics: Effect.succeed(
-            paths.map((path) => ({
-              code: "duplicate-profile-id" as const,
-              path,
-              paths,
-              message: "Repeated ID",
-            })),
-          ),
-        },
+        profile: profilesReady({
+          diagnostics: paths.map((path) => ({
+            code: "duplicate-profile-id" as const,
+            path,
+            paths,
+            message: "Repeated ID",
+          })),
+        }),
         vault: everyFile,
         fileManager: { trashFile },
       });
@@ -280,15 +286,21 @@ function trackDisabledButtons() {
 }
 
 const PROFILE_ACTION_STATES = [
-  { state: "ready", locked: false, fakes: {} },
+  { state: "ready", locked: false, listed: true, fakes: {} },
   {
     state: "loading the Profile registry",
     locked: true,
-    fakes: { profile: { loaded: Effect.succeed(false) } },
+    listed: false,
+    fakes: {
+      profile: fixedLoad<ProfileRegistry, TemplateFailure>({
+        state: "running",
+      }),
+    },
   },
   {
     state: "a legacy template conversion is pending",
     locked: true,
+    listed: true,
     fakes: {
       settings: { ...defaults, "note.template-conversion-pending": true },
     },
@@ -296,17 +308,18 @@ const PROFILE_ACTION_STATES = [
 ];
 
 describe("Profile actions", () => {
-  for (const { state, locked, fakes } of PROFILE_ACTION_STATES)
+  for (const { state, locked, listed, fakes } of PROFILE_ACTION_STATES)
     it.effect(`${locked ? "wait" : "are offered"} while ${state}`, () =>
       Effect.gen(function* () {
         using buttons = trackDisabledButtons();
         const { ctx } = yield* tabOver({
+          profile: profilesReady({ profiles: [BOOKS] }),
           ...fakes,
-          profile: { profiles: Effect.succeed([BOOKS]), ...fakes.profile },
           vault: everyFile,
         });
         const profiles = list(profilesPage(ctx), "settings_profile_other");
         const { defaultRow, profileRow } = pageRows(ctx);
+        expect(profileRow !== undefined).toBe(listed);
         const offered = (row: SettingDefinitionItem) =>
           renderRow(row).components.flatMap((control) => {
             if (control instanceof ButtonComponent)
@@ -332,10 +345,10 @@ describe("Profile actions", () => {
         const actions = [
           ...offered(defaultRow),
           ...offered(documentRow(ctx)),
-          ...offered(profileRow),
+          ...(profileRow ? offered(profileRow) : []),
         ];
 
-        expect(actions.length).toBeGreaterThan(5);
+        expect(actions.length).toBeGreaterThan(listed ? 5 : 2);
         expect(
           actions.filter(({ waits }) => waits !== locked),
           locked
@@ -373,6 +386,7 @@ it.effect(
       const trashFile = vi.fn(() => Effect.void);
       const { ctx } = yield* tabOver({
         profile: {
+          ...profilesReady({ diagnostics: [fixed, refused].map(diagnostic) }),
           diagnostics: Effect.sync(() =>
             (repaired ? [refused] : [fixed, refused]).map(diagnostic),
           ),
@@ -415,11 +429,11 @@ it.effect("trashes no excluded document when the reader cancels", () =>
     const path = "templates/zotlit-profile.refused.md";
     const trashFile = vi.fn(() => Effect.void);
     const { ctx } = yield* tabOver({
-      profile: {
-        diagnostics: Effect.succeed([
+      profile: profilesReady({
+        diagnostics: [
           { code: "invalid-profile-document" as const, path, message: "x" },
-        ]),
-      },
+        ],
+      }),
       vault: everyFile,
       fileManager: { trashFile },
     });

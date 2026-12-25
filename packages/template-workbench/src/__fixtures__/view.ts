@@ -55,6 +55,8 @@ import type { PreviewRenderDeps } from "#desktop/view/preview/render.ts";
 import type { WorkbenchActionServices } from "#desktop/editor/actions.ts";
 import type { TemplateWorkbenchDeps } from "#desktop/view/view.tsx";
 import { compiledTemplates } from "@zotlit/notes/__fixtures__/compiled-templates.ts";
+import { profileRegistry } from "@zotlit/notes/__fixtures__/profile/registry.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 type TemplateFixture = TemplateOperations & {
   readonly "compile-status-changed": Stream.Stream<void>;
 };
@@ -247,22 +249,20 @@ export function makeWorkbenchHost<Unread = never>(
       }),
   });
   const profileState = Effect.gen(function* () {
-    return {
-      loaded: true,
+    const value = profileRegistry({
       profiles:
         deps.profile && "profiles" in deps.profile
           ? yield* deps.profile.profiles
           : [],
-      diagnostics: [],
       defaultDocumentPath:
         deps.profile && "defaultDocumentPath" in deps.profile
           ? yield* deps.profile.defaultDocumentPath
           : "templates/zotlit-profile.default.md",
-      templateStatus: yield* compiled,
-    };
-  });
+    });
+    return { state: "ready" as const, value };
+  }).pipe(cannotFail("the fixture gives its Profiles"));
   const profile = stubService<Profile["Service"]>("Profile", {
-    state: profileState,
+    outcome: profileState,
     changes: Stream.fromEffect(profileState),
     profileOf: (file) => Effect.suspend(() => deps.profile!.profileOf(file)),
     getBuiltInSource: Effect.suspend(() => deps.profile!.getBuiltInSource),

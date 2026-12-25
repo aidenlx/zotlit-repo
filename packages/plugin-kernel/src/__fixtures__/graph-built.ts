@@ -23,3 +23,9 @@ export function fixedLoad<A, E = never>(
           : Effect.never,
   };
 }
+
+/** The changes of a ready load that gives a new value at each event. */
+export const readyChanges = (events: Stream.Stream<unknown>) =>
+  Stream.concat(Stream.make(null), events).pipe(
+    Stream.map(() => ({ state: "ready" as const, value: null })),
+  );

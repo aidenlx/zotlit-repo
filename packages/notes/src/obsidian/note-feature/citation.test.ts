@@ -1,3 +1,4 @@
+import type { ProfileRegistry } from "#obsidian/profile/service.ts";
 import type {
   CompiledTemplates,
   TemplateFailure,
@@ -17,6 +18,7 @@ import { renderCitation } from "./citation.ts";
 
 import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 import { profileRuntimeOf } from "#__fixtures__/profile.ts";
+import { profilesReady } from "#__fixtures__/profile/registry.ts";
 import { createTemplateHost } from "#__fixtures__/template.ts";
 import { CITATION_TEMPLATE_SOURCE } from "#core/template/defaults.ts";
 import { Profile } from "#obsidian/profile/service.ts";
@@ -34,7 +36,11 @@ function citationLayer(
       renderCitation: (refs, variant) =>
         Effect.sync(() => render(refs, variant)),
     }),
-    Layer.mock(Profile, { loaded: Effect.succeed(loaded.profile ?? true) }),
+    Layer.mock(Profile, {
+      ...((loaded.profile ?? true)
+        ? profilesReady()
+        : fixedLoad<ProfileRegistry, TemplateFailure>({ state: "running" })),
+    }),
   );
 }
 

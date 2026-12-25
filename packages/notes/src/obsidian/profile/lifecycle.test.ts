@@ -25,8 +25,8 @@ it.effect(
         ),
       );
       const { profile } = yield* profileRuntimeOf(host);
-      const loaded = yield* profile.loaded;
-      expect(loaded).toBe(false);
+      const outcome = yield* profile.outcome;
+      expect(outcome.state).toBe("failed");
       yield* Effect.promise(() =>
         expect(
           profile.bridge.runPromise(profile.restoreDefault),

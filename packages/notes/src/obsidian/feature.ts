@@ -92,7 +92,6 @@ export const notes = defineFeature({
       ),
     ],
     rebuild: [
-      Effect.map(Profile, (profile) => Stream.drop(profile.changes, 1)),
       Effect.map(PluginSettings, (settings) =>
         settings.changes.pipe(
           Stream.map((current) => current["note.template-conversion-pending"]),
@@ -102,18 +101,7 @@ export const notes = defineFeature({
       ),
     ],
   },
-  handles: ({ bridge, read }) => {
-    const profile = read(Profile);
-    return {
-      template: read(Template),
-      profile,
-      defaultProfile: {
-        get defaultDocumentPath() {
-          return bridge.runSync(profile.defaultDocumentPath);
-        },
-      },
-    };
-  },
+  handles: ({ read }) => ({ template: read(Template), profile: read(Profile) }),
   onload: ({ plugin, app, bridge, read }) => {
     registerCitationSuggest(plugin, {
       app,

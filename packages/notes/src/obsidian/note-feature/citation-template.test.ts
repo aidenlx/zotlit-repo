@@ -9,6 +9,7 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { citationTemplateOf } from "./citation-template.ts";
 
 import { templatesReady } from "#__fixtures__/compiled-templates.ts";
+import { profilesReady } from "#__fixtures__/profile/registry.ts";
 import {
   InertTemplateError,
   TemplateRenderError,
@@ -31,7 +32,7 @@ async function openTemplate(
               TemplateRenderError.make({ message: String(cause), cause }),
           }),
       }),
-      Layer.mock(Profile, { loaded: Effect.succeed(true) }),
+      Layer.mock(Profile, { ...profilesReady() }),
     ),
     stack,
   );

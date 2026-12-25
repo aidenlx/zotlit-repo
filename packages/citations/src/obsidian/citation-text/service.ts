@@ -59,6 +59,7 @@ import { renderParsedCitation } from "#obsidian/citation-index/parsed-note.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
 import {
   documentCitationPresentation,
+  noteProfileFailure,
   documentPresentation,
 } from "#obsidian/pandoc/document-presentation.ts";
 import { holdsNote } from "#obsidian/pandoc/inline-content.tsx";
@@ -368,19 +369,21 @@ export const layerCitationText = (open?: OpenDocuments) =>
 
         const cache = yield* metadata.fileCache(file);
         frontmatters.set(file.path, frontmatterOf(cache));
-        const loaded = yield* profiles.loaded;
+        const outcome = yield* profiles.outcome;
         const resolved =
-          loaded && cache?.frontmatter?.[FIELD_ZOTERO_NOTE_KEY] !== undefined
+          outcome.state === "ready" &&
+          cache?.frontmatter?.[FIELD_ZOTERO_NOTE_KEY] !== undefined
             ? yield* profiles.profileOf(file)
             : null;
         const presented = documentCitationPresentation(
           documentPresentation({ getFileCache: () => cache }, file, {
-            loaded,
+            outcome,
             profileOf: () => resolved!,
           }),
           (yield* renders.state).vaultPresentation,
           { citations: set.citations, works },
         );
+        const failure = noteProfileFailure(presented);
         const presentation =
           presented.kind === "read" ? presented.presentation : null;
         const rendered =
@@ -428,9 +431,9 @@ export const layerCitationText = (open?: OpenDocuments) =>
           ),
         });
         return {
-          ...(presented.kind === "unusable" && presented.property === "profile"
-            ? { presentationFailure: presented }
-            : {}),
+          ...(failure === undefined || failure.kind === "profiles-loading"
+            ? {}
+            : { presentationFailure: failure }),
           formatted,
           entrySerials,
           summaries: new Map(
@@ -759,6 +762,13 @@ function profilePresentationFailuresEqual(
   next: DocumentCitations["presentationFailure"],
 ): boolean {
   if (prev === undefined || next === undefined) return prev === next;
+  if (prev.kind === "profiles-failed" || next.kind === "profiles-failed")
+    return (
+      prev.kind === next.kind &&
+      prev.kind === "profiles-failed" &&
+      next.kind === "profiles-failed" &&
+      prev.reason === next.reason
+    );
   return (
     prev.target === next.target &&
     prev.diagnostic.code === next.diagnostic.code &&

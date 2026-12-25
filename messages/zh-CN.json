@@ -471,6 +471,8 @@
   "modal_import_overwrite_confirm": "覆盖",
   "notice_no_citekey": "Zotero 条目“{title}”还没有文献引用标识。请在 Zotero 中添加。",
   "notice_template_not_ready": "模板仍在加载中。稍后再试一次。",
+  "notice_profiles_loading": "配置方案仍在加载中。稍后再试一次。",
+  "notice_profiles_failed": "ZotLit 无法加载配置方案：{reason}",
   "notice_citekey_not_found": "找不到文献引用标识为 @{citekey} 的 Zotero 条目。",
   "notice_citekey_db_unavailable": "无法读取 Zotero 文库，因此找不到 @{citekey}。请在“设置 → ZotLit → Zotero”中检查连接。",
   "notice_citekey_ambiguous_insert": "文献引用标识 @{citekey} 对应多个 Zotero 条目。请先在 Zotero 中修改，再插入引文。",

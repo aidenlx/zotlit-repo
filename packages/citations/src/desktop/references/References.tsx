@@ -27,6 +27,10 @@ import { useReferenceActions } from "./actions.ts";
 import { useReferencesModel } from "./model.ts";
 
 import { AmbiguousCandidates } from "#obsidian/citation-index/ambiguous-candidates.tsx";
+import {
+  noteProfileFailureText,
+  switchableNote,
+} from "#obsidian/pandoc/document-presentation.ts";
 import { InlineContent } from "#obsidian/pandoc/inline-content.tsx";
 import { engineUsable, PANDOC_ENGINE } from "#obsidian/pandoc/service.ts";
 import { referencesSelectionAtom } from "#obsidian/references/atoms.ts";
@@ -218,14 +222,17 @@ function referencesMessage(
 }
 
 export function documentProfileRecovery(failure: DocumentPresentationFailure) {
-  return failure.property === "profile"
-    ? { target: failure.target, label: m.profile_switch_recovery() }
-    : null;
+  const target = switchableNote(failure);
+  return target === undefined
+    ? null
+    : { target, label: m.profile_switch_recovery() };
 }
 
 export function documentPresentationTitle(
   failure: DocumentPresentationFailure,
 ): string {
+  if (failure.kind !== "unusable")
+    return m.references_document_profile_failed_title();
   switch (failure.property) {
     case "language":
       return m.references_document_language_failed_title();
@@ -241,14 +248,12 @@ export function documentPresentationTitle(
 export function documentPresentationBody(
   failure: DocumentPresentationFailure,
 ): string {
+  if (failure.kind !== "unusable") return noteProfileFailureText(failure);
   switch (failure.property) {
     case "language":
       return m.references_document_language_failed_body();
     case "profile":
-      return m.notice_imported_note_profile_unknown({
-        stamp: failure.diagnostic.stamp,
-        target: failure.target,
-      });
+      return noteProfileFailureText(failure);
     case "profile-style":
       return m.references_profile_style_failed_body({
         style: failure.styleId,

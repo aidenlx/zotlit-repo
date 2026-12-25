@@ -37,7 +37,10 @@ import type {
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { SettingTab } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
 import type { SettingTabEnv } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
-import { loadRows } from "@zotlit/plugin-services/obsidian/setting-tab/load-row.ts";
+import {
+  loadRows,
+  loadText,
+} from "@zotlit/plugin-services/obsidian/setting-tab/load-row.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -58,22 +61,18 @@ export class ExcludedDocumentChanged extends Schema.TaggedError<
 }
 
 function profileActionsLocked(ctx: SettingTabContext): boolean {
-  return ctx.tab.sync(
-    Effect.gen(function* () {
-      const loaded = yield* (yield* Profile).loaded;
-      const settings = yield* (yield* PluginSettings).current;
-      return !loaded || settings["note.template-conversion-pending"] === true;
-    }),
+  const settings = ctx.tab.sync(PluginSettings.use((store) => store.current));
+  return (
+    ctx.tab.outcome(Profile).state !== "ready" ||
+    settings["note.template-conversion-pending"] === true
   );
 }
 
 function defaultDocumentEjected(ctx: SettingTabContext): boolean {
-  return ctx.tab.sync(
-    Effect.gen(function* () {
-      const path = yield* (yield* Profile).defaultDocumentPath;
-      return (yield* (yield* Vault).getFileByPath(path)) !== null;
-    }),
-  );
+  const found = ctx.tab.outcome(Profile);
+  if (found.state !== "ready") return false;
+  const path = found.value.defaultDocumentPath;
+  return ctx.tab.sync(Vault.use((vault) => vault.getFileByPath(path))) !== null;
 }
 
 function runAction<A, E>(
@@ -110,13 +109,14 @@ export function profilesPage(
 function profilesList(
   ctx: SettingTabContext,
 ): SettingDefinitionList<SettingsControlKey> {
-  const profiles = ctx.tab.sync(Profile.use((profile) => profile.profiles));
+  const found = ctx.tab.outcome(Profile);
+  const profiles = found.state === "ready" ? found.value.profiles : [];
   const locked = profileActionsLocked(ctx);
   return {
     type: "list",
     id: "settings_profile_other",
     heading: m.settings_profile_other_heading(),
-    emptyState: m.settings_profile_empty_desc(),
+    emptyState: loadText(found) ?? m.settings_profile_empty_desc(),
     addItem: locked
       ? undefined
       : {
@@ -191,11 +191,10 @@ function profilesList(
 function excludedDocumentItems(
   ctx: SettingTabContext,
 ): SettingDefinitionItem<SettingsControlKey>[] {
+  const found = ctx.tab.outcome(Profile);
+  if (found.state !== "ready") return [];
   const diagnostics = [
-    ...Map.groupBy(
-      ctx.tab.sync(Profile.use((profile) => profile.diagnostics)),
-      ({ path }) => path,
-    ).values(),
+    ...Map.groupBy(found.value.diagnostics, ({ path }) => path).values(),
   ].map(
     (group) =>
       group.find(({ code }) => code === "duplicate-profile-id") ?? group[0]!,
@@ -348,7 +347,8 @@ export function defaultDocumentItem(
   return {
     id: "settings_profile_document",
     name: m.settings_profile_document_name(),
-    desc: m.settings_profile_document_desc(),
+    desc:
+      loadText(ctx.tab.outcome(Profile)) ?? m.settings_profile_document_desc(),
     render: (setting) => {
       if (ejected)
         setting.addButton((button) =>

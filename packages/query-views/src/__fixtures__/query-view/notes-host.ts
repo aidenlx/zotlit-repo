@@ -34,6 +34,8 @@ import type {
   VaultEdit,
   VaultWrite,
 } from "#obsidian/query-view/table-notes.ts";
+import { readyChanges } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
+import { profileRegistry } from "@zotlit/notes/__fixtures__/profile/registry.ts";
 
 export interface NotesHostDeps {
   runtime: SubscriptionRuntime;
@@ -69,14 +71,8 @@ export async function makeNotesHost(deps: NotesHostDeps) {
         getFileByPath: (path) => Effect.sync(() => deps.getFile(path)),
       }),
       Layer.mock(Profile, {
-        changes: Stream.concat(Stream.make(null), deps.profile.changed).pipe(
-          Stream.map(() => ({
-            loaded: true,
-            profiles: [],
-            diagnostics: [],
-            defaultDocumentPath: "",
-            templateStatus: { state: "waiting" as const },
-          })),
+        changes: readyChanges(deps.profile.changed).pipe(
+          Stream.map(() => ({ state: "ready" as const, value: profileRegistry() })),
         ),
       }),
       Layer.mock(Template, {

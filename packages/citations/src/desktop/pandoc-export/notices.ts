@@ -2,6 +2,7 @@ import type {
   BibliographySource,
   ExportFailure,
 } from "#desktop/pandoc/export.ts";
+import type { NoteProfileFailure } from "#obsidian/pandoc/document-presentation.ts";
 
 import { noticeList } from "@zotlit/obsidian-kit/notice.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
@@ -12,6 +13,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 
+import { noteProfileFailureText } from "#obsidian/pandoc/document-presentation.ts";
 import { PANDOC_ENGINE } from "#obsidian/pandoc/service.ts";
 
 export function engineMissingMessage(
@@ -38,9 +40,8 @@ export type ExportProblem =
   | { kind: "document-language-invalid" }
   | {
       kind: "document-profile-invalid";
-      stamp: string;
-      target: string;
-      recover: () => void;
+      failure: NoteProfileFailure;
+      recover: (() => void) | undefined;
     }
   | { kind: "profile-style-invalid"; styleId: string }
   | { kind: "style-invalid"; style: string }
@@ -142,20 +143,12 @@ export function exportFailureMessage(failure: ExportProblem): NoticeContent {
     case "document-profile-invalid":
       return {
         title,
-        lines: [
-          m.notice_imported_note_profile_unknown({
-            stamp: failure.stamp,
-            target: failure.target,
-          }),
-        ],
-        actions: [
-          {
-            label: m.profile_switch_recovery(),
-            run: () => {
-              failure.recover();
-            },
-          },
-        ],
+        lines: [noteProfileFailureText(failure.failure)],
+        ...(failure.recover && {
+          actions: [
+            { label: m.profile_switch_recovery(), run: failure.recover },
+          ],
+        }),
       };
     case "profile-style-invalid":
       return {

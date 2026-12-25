@@ -10,7 +10,7 @@ export const renderCitation = Effect.fn("NoteFeature.renderCitation")(
     const template = yield* Template;
     if (
       (yield* template.outcome).state !== "ready" ||
-      !(yield* (yield* Profile).loaded)
+      (yield* (yield* Profile).outcome).state !== "ready"
     )
       return null;
     return yield* template.renderCitation(items, variant);

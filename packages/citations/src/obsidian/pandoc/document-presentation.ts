@@ -8,6 +8,7 @@ import type {
   ProfileSelector,
   UnknownProfileDiagnostic,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { formatErrorMessage } from "@zotlit/obsidian-kit/toast.ts";
 import {
   FIELD_CITATION_STYLE,
   FIELD_DOCUMENT_LANGUAGE,
@@ -18,6 +19,7 @@ import {
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isLanguageTag } from "@zotlit/plugin-kernel/language-tag.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 
 import type { ProfileStyleReader, ProfileStyles } from "./profile-styles.ts";
@@ -44,10 +46,58 @@ export interface ProfileStylePresentationFailure extends ProfileStyleSource {
   styleId: string;
 }
 
+export interface ProfilesLoadFailure {
+  kind: "profiles-failed";
+  reason: string;
+}
+
+/** Why the Profile of an Imported Note gives no presentation. */
+export type NoteProfileFailure =
+  | ProfilePresentationFailure
+  | { kind: "profiles-loading" }
+  | ProfilesLoadFailure;
+
 export type DocumentPresentationFailure =
   | { kind: "unusable"; property: UnusableProperty }
-  | ProfilePresentationFailure
+  | NoteProfileFailure
   | ProfileStylePresentationFailure;
+
+export function noteProfileFailure(
+  presented: DocumentCitationPresentation,
+): NoteProfileFailure | undefined {
+  switch (presented.kind) {
+    case "profiles-loading":
+    case "profiles-failed":
+      return presented;
+    case "unusable":
+      return presented.property === "profile" ? presented : undefined;
+    case "read":
+      return undefined;
+  }
+}
+
+export function noteProfileFailureText(failure: NoteProfileFailure): string {
+  switch (failure.kind) {
+    case "profiles-loading":
+      return m.notice_profiles_loading();
+    case "profiles-failed":
+      return m.notice_profiles_failed({ reason: failure.reason });
+    case "unusable":
+      return m.notice_imported_note_profile_unknown({
+        stamp: failure.diagnostic.stamp,
+        target: failure.target,
+      });
+  }
+}
+
+/** The note whose Profile the reader can switch to repair the failure. */
+export function switchableNote(
+  failure: DocumentPresentationFailure,
+): string | undefined {
+  return failure.kind === "unusable" && failure.property === "profile"
+    ? failure.target
+    : undefined;
+}
 
 export type StyleSource =
   | { kind: "note" }
@@ -76,7 +126,7 @@ export type DocumentPresentation =
   | DocumentPresentationFailure;
 
 export function profileReaderOf(
-  profile: Pick<ProfileStyles["Service"], "loaded" | "profileOf">,
+  profile: Pick<ProfileStyles["Service"], "outcome" | "profileOf">,
   run: <A, E>(effect: Effect.Effect<A, E>) => A,
 ): ProfileStyleReader {
   const read = <A, E>(effect: Effect.Effect<A, E>): A => {
@@ -85,8 +135,8 @@ export function profileReaderOf(
     throw Cause.squash(exit.cause);
   };
   return {
-    get loaded() {
-      return read(profile.loaded);
+    get outcome() {
+      return read(profile.outcome);
     },
     profileOf: (file) => read(profile.profileOf(file)),
   };
@@ -103,15 +153,19 @@ export function documentPresentation(
 
   const declaredStyle = frontmatter?.[FIELD_CITATION_STYLE] as unknown;
   if (profiles && frontmatter?.[FIELD_ZOTERO_NOTE_KEY] !== undefined) {
-    if (!profiles.loaded)
-      return {
-        kind: "unusable",
-        property: "profile",
-        diagnostic: unknownProfileDiagnostic(
-          String(frontmatter["zotlit-profile"] ?? "default"),
-        ),
-        target: file.path,
-      };
+    const { outcome } = profiles;
+    switch (outcome.state) {
+      case "waiting":
+      case "running":
+        return { kind: "profiles-loading" };
+      case "failed":
+        return {
+          kind: "profiles-failed",
+          reason: formatErrorMessage(Cause.squash(outcome.cause)),
+        };
+      case "ready":
+        break;
+    }
     const resolved = profiles.profileOf(file);
     if (!resolved.ok) {
       Effect.runSyncWith(logServices)(
@@ -231,7 +285,7 @@ export function documentCitationPresentation(
     works: ReadonlyMap<string, CitedWork>;
   },
 ): DocumentCitationPresentation {
-  if (declared.kind === "unusable") return declared;
+  if (declared.kind !== "read") return declared;
   const items: CslItemData[] = [];
   for (const { indexedKey } of cited.citations) {
     const work = indexedKey === null ? undefined : cited.works.get(indexedKey);
@@ -248,19 +302,18 @@ export function samePresentation(
   left: DocumentPresentation,
   right: DocumentPresentation,
 ): boolean {
-  if (left.kind === "unusable" || right.kind === "unusable") {
-    if (
-      left.kind !== "unusable" ||
-      right.kind !== "unusable" ||
-      left.property !== right.property
-    ) {
-      return false;
-    }
-    return left.property === "profile" && right.property === "profile"
-      ? left.diagnostic.stamp === right.diagnostic.stamp &&
-          left.target === right.target
-      : true;
+  if (left.kind === "profiles-failed" && right.kind === "profiles-failed")
+    return left.reason === right.reason;
+  if (left.kind === "unusable" && right.kind === "unusable") {
+    if (left.property === "profile" && right.property === "profile")
+      return (
+        left.diagnostic.stamp === right.diagnostic.stamp &&
+        left.target === right.target
+      );
+    return left.property === right.property;
   }
+  if (left.kind !== "read" || right.kind !== "read")
+    return left.kind === right.kind;
   return (
     left.presentation.styleId === right.presentation.styleId &&
     left.presentation.locale === right.presentation.locale &&

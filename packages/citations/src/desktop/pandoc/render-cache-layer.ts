@@ -118,9 +118,11 @@ export const layerBibliographyRender = Layer.effect(
       Stream.runForEach(stream, (value) => recover(handle(value))).pipe(
         Effect.forkScoped({ startImmediately: true }),
       );
-    const initialProfile = yield* profile.state;
     yield* listen(
-      Stream.dropWhile(profile.changes, (next) => next === initialProfile),
+      profile.changes.pipe(
+        Stream.drop(1),
+        Stream.filter((outcome) => outcome.state !== "running"),
+      ),
       () => invalidate(),
     );
     yield* listen(reads.events, (event) =>
