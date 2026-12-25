@@ -5,7 +5,7 @@ import type { DeferredLoad, DeferredOutcome } from "#graph-built.ts";
 
 /** A plugin that has already started: start-up work that waits for it starts while its layer builds. */
 export const layerBuiltGraph = Layer.sync(GraphBuilt, () =>
-  graphBuiltOf(Promise.resolve(), Effect.void),
+  graphBuiltOf(Effect.void),
 );
 
 /** A load that stays in one state. */

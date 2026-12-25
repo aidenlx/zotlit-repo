@@ -172,7 +172,7 @@ async function makeHarness(
       kept: [] as string[],
     })),
   };
-  const openPrompt = vi.fn();
+  const openPrompt = vi.fn(() => {});
   const service = await buildMigration(
     {
       app: stubService<App>("App", {
@@ -222,7 +222,7 @@ async function makeHarness(
                 : null,
           citation: [{ citationKey: "smith2024" }],
         }),
-      openPrompt,
+      openPrompt: Effect.sync(() => openPrompt()),
     },
     context,
   );
@@ -904,7 +904,7 @@ async function makeVaultHarness(
   );
   await settings.bridge.runPromise(settings.loaded);
   const template = stack.use(await buildTemplate({ app, settings }, context));
-  const openPrompt = vi.fn();
+  const openPrompt = vi.fn(() => {});
   const service = stack.use(
     await buildMigration(
       {
@@ -919,7 +919,7 @@ async function makeVaultHarness(
             annotation: null,
             citation: [{ citationKey: "smith2024" }],
           }),
-        openPrompt,
+        openPrompt: Effect.sync(() => openPrompt()),
       },
       context,
     ),

@@ -250,7 +250,7 @@ it.effect(
         layerTemplateMigration({
           loadVerificationData: () =>
             Effect.fail(TemplateDataError.make({ cause })),
-          openPrompt: () => {},
+          openPrompt: Effect.void,
         }).pipe(
           Layer.provideMerge(templateOver(host)),
           Layer.provide(layerHostApp(host.app)),

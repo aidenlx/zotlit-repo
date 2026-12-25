@@ -17,8 +17,6 @@ import { isScopeClosed } from "./effect-scope.ts";
 export class GraphBuilt extends Context.Service<
   GraphBuilt,
   {
-    /** Settles after the graph is acquired: a port that opens UI waits for it. */
-    readonly whenBuilt: Promise<void>;
     /** Completes in the first task after the plugin has started. */
     readonly started: Effect.Effect<void>;
     readonly track: (outcome: Effect.Effect<void>) => void;
@@ -31,12 +29,10 @@ export class GraphBuilt extends Context.Service<
 >()("zotlit/shell/GraphBuilt") {}
 
 export function graphBuiltOf(
-  whenBuilt: Promise<void>,
   started: Effect.Effect<void>,
 ): GraphBuilt["Service"] {
   const outcomes: Effect.Effect<void>[] = [];
   return {
-    whenBuilt,
     started,
     track: (outcome) => {
       outcomes.push(outcome);
@@ -56,7 +52,6 @@ export function makeGraphBuilt(): {
     layer: Layer.succeed(
       GraphBuilt,
       graphBuiltOf(
-        promise,
         Effect.promise(() => promise).pipe(Effect.andThen(nextTask)),
       ),
     ),

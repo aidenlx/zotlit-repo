@@ -1,6 +1,7 @@
 import { Effect, Layer, Option } from "effect";
 
 import { TemplateMigrationPrompt } from "@zotlit/notes/desktop/template/migration.ts";
+import { templateFailure } from "@zotlit/notes/obsidian/template/service.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
@@ -93,12 +94,15 @@ export const libraryView = extendFeature(obsidianLibraryView, {
       Layer.unwrap(
         Effect.gen(function* () {
           const host = yield* PluginHost;
-          const { whenBuilt } = yield* GraphBuilt;
+          const { started } = yield* GraphBuilt;
           return Layer.succeed(TemplateMigrationPrompt, {
-            openPrompt: async () => {
-              await whenBuilt;
-              await openWelcomeView(host.app);
-            },
+            openPrompt: Effect.andThen(
+              started,
+              Effect.tryPromise({
+                try: () => openWelcomeView(host.app),
+                catch: templateFailure,
+              }),
+            ),
           });
         }),
       ),

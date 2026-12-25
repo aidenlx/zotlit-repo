@@ -97,10 +97,7 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
       withLogCategory("template", "migration"),
     );
   };
-  const openPrompt = Effect.tryPromise({
-    try: async () => options.openPrompt(),
-    catch: templateFailure,
-  });
+  const { openPrompt } = options;
   const trashLegacyFiles = Effect.fn("TemplateMigration.trashLegacyFiles")(
     function* (paths: readonly string[]) {
       const trashed: string[] = [];
@@ -454,7 +451,7 @@ export interface TemplateMigrationOptions<R = never> {
     MigrationVerificationError,
     R
   >;
-  openPrompt: () => void | Promise<void>;
+  openPrompt: Effect.Effect<void, TemplateFailure>;
 }
 
 export class TemplateMigrationPrompt extends Context.Service<
