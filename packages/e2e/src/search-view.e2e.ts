@@ -523,6 +523,65 @@ describe("Search View", () => {
     expect(await landedAt(null)).toMatchObject({ attachment: PDF.key });
   }, 180_000);
 
+  it("inserts the citation of a paper into the open note and copies the link of an annotation, from the menu of the match", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const path = "search-hit-menu.md";
+    await obRun(
+      run.vaultId,
+      async ({ app }, path) => {
+        const note = await app.vault.create(path, "");
+        await app.workspace.getLeaf("tab").openFile(note);
+      },
+      path,
+    );
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app }, path) => {
+          await app.vault.delete(app.vault.getFileByPath(path)!);
+        },
+        path,
+      ),
+    );
+    const hit = { sel: '[data-search-hit="annotation"]', within: PAPER_ROW };
+    await searchFor(OPENED_WORD);
+    await walk.rightClick(run.vaultId, hit);
+    await walk.click(run.vaultId, {
+      role: "menuitem",
+      name: run.m.library_view_menu_insert_citation(),
+    });
+    await obRunUntil(
+      run.vaultId,
+      ({ app }, path) => app.vault.read(app.vault.getFileByPath(path)!),
+      path,
+      {
+        ready: (text) => text.includes(PAPER.citationKey!),
+        what: "the citation of the paper in the note",
+      },
+    );
+
+    await walk.hover(run.vaultId, hit);
+    await walk.click(run.vaultId, {
+      sel: "[data-search-hit-menu]",
+      within: PAPER_ROW,
+    });
+    await walk.click(run.vaultId, {
+      role: "menuitem",
+      name: run.m.search_view_menu_copy_link(),
+    });
+    await obRunUntil(
+      run.vaultId,
+      () => window.__ztMemoryClipboard?.readText() ?? "",
+      undefined,
+      {
+        ready: (text) =>
+          text.startsWith("zotero://") && text.includes(OPENED.key),
+        what: "the link of the annotation on the clipboard",
+      },
+    );
+  }, 180_000);
+
   it("finds a page of a PDF that comes back to the computer, when the person comes back to Obsidian and types nothing", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
