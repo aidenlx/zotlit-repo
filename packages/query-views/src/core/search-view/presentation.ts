@@ -15,6 +15,7 @@ import {
   searchIndexes,
 } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { SearchTerm } from "@zotlit/shared/search-string";
 
 import { MORE_HITS } from "./answer.ts";
 import type { Paper, SearchViewState, Shown } from "./model.ts";
@@ -27,7 +28,7 @@ import {
   readingPdfsText,
 } from "#core/search-input/citations-text.ts";
 import { shortWordHint } from "#core/search-input/short-word.ts";
-import { searchCut } from "#worker/item-query/search-cut.ts";
+import { searchCuts, shownCuts } from "#worker/item-query/search-cut.ts";
 
 type Unavailable = Extract<SearchIndexState, { _tag: "Unavailable" }>;
 
@@ -36,20 +37,24 @@ export type IndexLine =
   | { readonly _tag: "Building"; readonly done: number; readonly total: number }
   | { readonly _tag: "Updating" }
   | { readonly _tag: "ReadingPdfs" }
-  | { readonly _tag: "Cut"; readonly cut: SearchCut };
+  | { readonly _tag: "Cut"; readonly cuts: readonly SearchCut[] };
 
-/** The cut of the indexes that a search read: a dropped term or a long phrase before a window with more matches, as the Query View says it. */
-function cutOf(
+/** The cuts of the indexes that a search read, each cause once. */
+function cutsOf(
   indexes: readonly SearchIndexCoverage[],
-  terms: number,
-): SearchCut | null {
-  const cuts = indexes.flatMap((coverage) => searchCut(coverage, terms) ?? []);
-  return cuts.find(({ cause }) => cause !== "matches") ?? cuts[0] ?? null;
+  terms: readonly SearchTerm[],
+): readonly SearchCut[] {
+  const cuts = indexes.flatMap((coverage) =>
+    searchCuts(coverage, terms).map((cut) => ({ cut })),
+  );
+  return [
+    ...new Map(shownCuts(cuts).map(({ cut }) => [cut.cause, cut])).values(),
+  ];
 }
 
 export function indexLine(
   indexes: readonly SearchIndexCoverage[],
-  terms: number,
+  terms: readonly SearchTerm[],
 ): IndexLine | null {
   const states = indexes
     .filter(({ index }) => index !== "pages")
@@ -73,14 +78,14 @@ export function indexLine(
   const pages = indexes.find(({ index }) => index === "pages")?.state;
   if (pages?._tag === "Unavailable" && states.length === 0)
     return { _tag: "Unavailable", reason: pages.reason };
-  const cut = cutOf(indexes, terms);
-  return cut && { _tag: "Cut", cut };
+  const cuts = cutsOf(indexes, terms);
+  return cuts.length === 0 ? null : { _tag: "Cut", cuts };
 }
 
-const termCount = (shown: Shown) => shown.search?.terms.flat().length ?? 0;
+const termsOf = (shown: Shown) => shown.search?.terms.flat() ?? [];
 
 const lineOf = (shown: Shown | null) =>
-  shown && indexLine(shownIndexes(shown), termCount(shown));
+  shown && indexLine(shownIndexes(shown), termsOf(shown));
 
 /** True while a later answer can have more. No signal tells when the units are complete or when the search for citations ends. */
 export const asksAgain = (indexes: readonly SearchIndexCoverage[]) =>
@@ -120,7 +125,7 @@ export function indexLineText(line: IndexLine): string {
     case "ReadingPdfs":
       return readingPdfsText();
     case "Cut":
-      return cutText(line.cut);
+      return cutsText(line.cuts);
   }
 }
 
@@ -133,10 +138,14 @@ function cutText(cut: SearchCut): string {
       });
     case "phrase":
       return m.search_view_index_cut_phrase({ limit: cut.limit });
+    case "run":
+      return m.search_view_index_cut_run({ limit: cut.limit });
     case "matches":
       return m.search_view_index_cut();
   }
 }
+
+const cutsText = (cuts: readonly SearchCut[]) => cuts.map(cutText).join(" ");
 
 const ALL_KINDS: readonly SearchKind[] = [...SEARCH_KINDS, PAGE_KIND];
 
@@ -155,10 +164,10 @@ export function atLeast(
 }
 
 /** The search has more terms or a longer phrase than the index reads, so its rows are those of the part that the index read. */
-const readInPart = (shown: Shown) => {
-  const cut = cutOf(shownIndexes(shown), termCount(shown));
-  return cut !== null && cut.cause !== "matches";
-};
+const readInPart = (shown: Shown) =>
+  cutsOf(shownIndexes(shown), termsOf(shown)).some(
+    ({ cause }) => cause !== "matches",
+  );
 
 interface KindCount {
   readonly kind: HitKind;
@@ -281,7 +290,7 @@ type LiveStatus =
       readonly line: Exclude<IndexLine, { _tag: "Building" }>;
     }
   /** No paper, from a search that the index read in part. */
-  | { readonly _tag: "Cut"; readonly cut: SearchCut }
+  | { readonly _tag: "Cut"; readonly cuts: readonly SearchCut[] }
   /** The papers of the part of the search that the index read. */
   | { readonly _tag: "Part"; readonly papers: Count }
   | {
@@ -309,7 +318,7 @@ export function liveStatus(
     case "NothingFound":
       return { _tag: "Nothing" };
     case "Cut":
-      return { _tag: "Cut", cut: list.cut };
+      return { _tag: "Cut", cuts: list.cuts };
     case "Rows": {
       const { shown } = list;
       const mark = atLeast(shown);
@@ -339,7 +348,7 @@ export function liveText(status: LiveStatus): string {
     case "Index":
       return indexLineText(status.line);
     case "Cut":
-      return m.search_view_live_cut({ reason: cutText(status.cut) });
+      return m.search_view_live_cut({ reason: cutsText(status.cuts) });
     case "Part":
       return m.search_view_live_part(livePapers(status.papers));
     case "Found": {
@@ -383,7 +392,7 @@ type ListShown =
   | {
       readonly _tag: "Cut";
       readonly shown: Shown;
-      readonly cut: SearchCut;
+      readonly cuts: readonly SearchCut[];
       readonly stale: boolean;
     };
 
@@ -407,11 +416,11 @@ export function listShown(
       state._tag === "Asking" && shown.ask.inValue && !state.ask.inValue;
     if (unfinished || justFinished || !indexesReady(shown))
       return { _tag: "Blank" };
-    const cut = cutOf(shownIndexes(shown), termCount(shown));
+    const cuts = cutsOf(shownIndexes(shown), termsOf(shown));
     const stale = failed(state);
-    return cut === null
+    return cuts.length === 0
       ? { _tag: "NothingFound", shown, stale }
-      : { _tag: "Cut", shown, cut, stale };
+      : { _tag: "Cut", shown, cuts, stale };
   }
   return {
     _tag: "Rows",
@@ -441,7 +450,7 @@ export const emptyAnswerText = (
   list: Extract<ListShown, { readonly _tag: "NothingFound" | "Cut" }>,
 ) =>
   list._tag === "Cut"
-    ? { title: m.search_view_cut_nothing(), hint: cutText(list.cut) }
+    ? { title: m.search_view_cut_nothing(), hint: cutsText(list.cuts) }
     : {
         title: m.search_view_nothing(),
         hint: shortWordHint(list.shown.search) ?? m.search_view_nothing_hint(),

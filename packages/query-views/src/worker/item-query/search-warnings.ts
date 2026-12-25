@@ -12,7 +12,7 @@ import { advice } from "./advice.ts";
 import { CLI_DATASETS } from "./datasets.ts";
 import type { Diagnostic, Reply } from "./render.ts";
 import { problem, line, quote } from "./render.ts";
-import { searchCut } from "./search-cut.ts";
+import { searchCuts } from "./search-cut.ts";
 
 export const SEARCH_WARNING_HINTS = {
   "search-incomplete":
@@ -67,7 +67,6 @@ function indexWarnings(
   terms: readonly Term[],
 ): SearchAdvice[] {
   const { index, state } = coverage;
-  const cut = searchCut(coverage, terms.length);
   const warnings: SearchAdvice[] = [];
   if (state._tag !== "Ready" || state.updating)
     warnings.push(
@@ -75,13 +74,12 @@ function indexWarnings(
         message: line("index-state", index, state),
       }),
     );
-  if (cut)
-    warnings.push(
-      warning("search-incomplete", {
-        message: line("index-cut", index, cut),
-      }),
-    );
-  return warnings;
+  return [
+    ...warnings,
+    ...searchCuts(coverage, terms).map((cut) =>
+      warning("search-incomplete", { message: line("index-cut", index, cut) }),
+    ),
+  ];
 }
 
 export function citingCountWarnings(

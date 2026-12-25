@@ -16,7 +16,7 @@ import {
   needsPdfText,
   readingPdfsText,
 } from "#core/search-input/citations-text.ts";
-import { searchCut } from "#worker/item-query/search-cut.ts";
+import { searchCuts, shownCuts } from "#worker/item-query/search-cut.ts";
 
 const WORD = /[\p{Alphabetic}\p{N}]/u;
 
@@ -113,18 +113,21 @@ type Coverage = Pick<
 
 type IndexKind = Exclude<SearchCoverageKind, "unread-pdfs">;
 
-const COVERAGE_ORDER: readonly {
-  readonly kind: IndexKind;
-  readonly holds: (coverage: Coverage) => boolean;
-}[] = [
-  { kind: "unavailable", holds: ({ state }) => state._tag === "Unavailable" },
-  { kind: "building", holds: ({ state }) => state._tag === "Building" },
-  { kind: "cut", holds: ({ cut }) => cut },
-  {
-    kind: "updating",
-    holds: ({ state }) => state._tag === "Ready" && state.updating,
-  },
-];
+const HOLDS: {
+  readonly [Kind in IndexKind]: (coverage: Coverage) => boolean;
+} = {
+  unavailable: ({ state }) => state._tag === "Unavailable",
+  building: ({ state }) => state._tag === "Building",
+  cut: ({ cut }) => cut,
+  updating: ({ state }) => state._tag === "Ready" && state.updating,
+};
+
+const COVERAGE_ORDER = [
+  "unavailable",
+  "building",
+  "cut",
+  "updating",
+] as const satisfies readonly IndexKind[];
 
 const unreadPdfsOf = (state: SearchIndexState): number =>
   state._tag === "Ready" ? (state.unreadPdfs ?? 0) : 0;
@@ -172,6 +175,8 @@ function cutText(cut: SearchCut, index: string): string {
       });
     case "phrase":
       return m.query_view_search_cut_phrase({ index, limit: cut.limit });
+    case "run":
+      return m.query_view_search_cut_run({ index, limit: cut.limit });
     case "matches":
       return m.query_view_search_cut_matches({ index });
   }
@@ -179,18 +184,93 @@ function cutText(cut: SearchCut, index: string): string {
 
 type Terms = QuerySearch["terms"];
 
-export function shownCut(
-  found: readonly Coverage[],
+/** One lack of the rows of a search. An index that builds has its own progress. */
+type CoverageGap =
+  | {
+      readonly kind: "unavailable" | "updating";
+      readonly indexes: readonly Coverage[];
+    }
+  | {
+      readonly kind: "building";
+      readonly index: Coverage;
+      readonly done: number;
+      readonly total: number;
+    }
+  | {
+      readonly kind: "cut";
+      readonly cut: SearchCut;
+      readonly indexes: readonly Coverage[];
+    };
+
+function cutGaps(indexes: readonly Coverage[], terms: Terms): CoverageGap[] {
+  const cuts = indexes.flatMap((index) =>
+    searchCuts(index, terms.flat()).map((cut) => ({ index, cut })),
+  );
+  return Map.groupBy(shownCuts(cuts), ({ cut }) => cut.cause)
+    .values()
+    .toArray()
+    .map((same) => ({
+      kind: "cut",
+      cut: same[0]!.cut,
+      indexes: same.map(({ index }) => index),
+    }));
+}
+
+/** The lacks to say for the state that leaves out the most rows. A search is cut also while an index builds or cannot be read. */
+export function coverageGaps(
+  kind: IndexKind,
+  indexes: readonly Coverage[],
   terms: Terms,
-): { readonly cut: SearchCut; readonly indexes: readonly Coverage[] } {
-  const count = terms.flat().length;
-  const cuts = found.flatMap((coverage) => {
-    const cut = searchCut(coverage, count);
-    return cut === null ? [] : [{ coverage, cut }];
-  });
-  const { cut } = cuts.find(({ cut }) => cut.cause !== "matches") ?? cuts[0]!;
-  const same = cuts.filter((entry) => entry.cut.cause === cut.cause);
-  return { cut, indexes: same.map(({ coverage }) => coverage) };
+): CoverageGap[] {
+  const found = indexes.filter(HOLDS[kind]);
+  switch (kind) {
+    case "cut":
+      return cutGaps(found, terms);
+    case "updating":
+      return found.length === 0 ? [] : [{ kind, indexes: found }];
+    case "unavailable":
+      return [
+        ...(found.length === 0 ? [] : [{ kind, indexes: found }]),
+        ...cutGaps(indexes, terms),
+      ];
+    case "building":
+      return [
+        ...found.flatMap((index): CoverageGap[] =>
+          index.state._tag === "Building"
+            ? [
+                {
+                  kind,
+                  index,
+                  done: index.state.done,
+                  total: index.state.total,
+                },
+              ]
+            : [],
+        ),
+        ...cutGaps(indexes, terms),
+      ];
+  }
+}
+
+function gapText(gap: CoverageGap): string {
+  switch (gap.kind) {
+    case "unavailable": {
+      const index = indexNames(gap.indexes);
+      return gap.indexes.some(namesSearchIndex)
+        ? m.query_view_search_unavailable_index({ index })
+        : m.query_view_search_unavailable_component({ index });
+    }
+    case "building":
+      return m.query_view_search_building({
+        index: indexNames([gap.index]),
+        done: gap.done,
+        total: gap.total,
+      });
+    case "cut":
+      return cutText(gap.cut, indexNames(gap.indexes));
+    case "updating":
+      return m.query_view_search_updating({ index: indexNames(gap.indexes) });
+  }
 }
 
 const citationsText = (found: Coverage): string => {
@@ -205,36 +285,6 @@ const namesSearchIndex = ({ index, state }: Coverage): boolean =>
   (index === "citations"
     ? state.reason !== "pdf-text"
     : state.reason === "index");
-
-function coverageText(
-  kind: IndexKind,
-  found: readonly Coverage[],
-  terms: Terms,
-): string {
-  const index = indexNames(found);
-  switch (kind) {
-    case "unavailable":
-      return found.some(namesSearchIndex)
-        ? m.query_view_search_unavailable_index({ index })
-        : m.query_view_search_unavailable_component({ index });
-    case "building": {
-      let done = 0;
-      let total = 0;
-      for (const { state } of found)
-        if (state._tag === "Building") {
-          done += state.done;
-          total += state.total;
-        }
-      return m.query_view_search_building({ index, done, total });
-    }
-    case "cut": {
-      const { cut, indexes } = shownCut(found, terms);
-      return cutText(cut, indexNames(indexes));
-    }
-    case "updating":
-      return m.query_view_search_updating({ index });
-  }
-}
 
 export function citingCountNote(
   state: SearchIndexState,
@@ -266,13 +316,13 @@ export function searchCoverageNote({
   indexes: readonly Coverage[];
   noReading: NoReading;
 }): SearchCoverageNote | null {
-  for (const { kind, holds } of COVERAGE_ORDER) {
-    const found = indexes.filter(holds);
+  const words = indexes.filter(({ index }) => index !== "citations");
+  for (const kind of COVERAGE_ORDER) {
+    const found = indexes.filter(HOLDS[kind]);
     if (found.length === 0) continue;
     const citations = found.find(({ index }) => index === "citations");
-    const words = found.filter((coverage) => coverage !== citations);
     const texts = [
-      ...(words.length > 0 ? [coverageText(kind, words, terms)] : []),
+      ...coverageGaps(kind, words, terms).map(gapText),
       ...(citations ? [citationsText(citations)] : []),
     ];
     return {

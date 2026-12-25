@@ -25,11 +25,16 @@ const line = (
 
 const failed = () => line(m.search_view_failed(), { retry: true });
 
+/** The same search meets this failure again, so the line offers no new try. */
+const tooLarge = () => line(m.search_view_failed_too_large());
+
 /** The line of a search whose read failed for a cause outside its text, in the language of the UI. */
 export function failureLine(
   code: Diagnostic["code"],
   library: LibraryRead,
 ): FailureLine {
+  if (code === "query-memory-limit" || code === "query-time-limit")
+    return tooLarge();
   const failure = readerFailure(code, library);
   if (failure.kind === "query-text") return failed();
   switch (failure.key) {
@@ -58,6 +63,7 @@ export function failureLine(
       return line(m.online_library_read_large_request());
     case "online_library_read_large_record":
     case "query_view_failure_too_large":
+      return tooLarge();
     case "query_view_failure_internal":
       return failed();
   }
