@@ -69,7 +69,11 @@ export const mobileHostBase = (
         appId: "mobile-vault",
         loadLocalStorage: () => null,
         saveLocalStorage: () => {},
-        plugins: Object.assign(new Events(), { plugins: {}, manifests: {} }),
+        plugins: Object.assign(new Events(), {
+          plugins: {},
+          manifests: {},
+          loadManifest: () => Promise.resolve(),
+        }),
         secretStorage: stubService<SecretStorage>("SecretStorage", {
           getSecret: () => null,
           setSecret: () => {},
