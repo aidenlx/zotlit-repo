@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   catalogKeyProblems,
   companionNameProblems,
+  duplicateKeyProblems,
   exampleNameProblems,
 } from "./public-copy.ts";
 
@@ -18,6 +19,30 @@ describe("catalogKeyProblems", () => {
     ).toEqual([
       "cli_query_help: write the text of a zotlit:* command as an English literal beside its handler (zotlit-messages/no-message-in-cli), and remove this key from every locale in messages/.",
       "docs_hero_title: the docs site keeps its docs_* messages in messages/ of aidenlx/zotlit-site. Add it there, and remove this key from every locale in messages/.",
+    ]);
+  });
+});
+
+describe("duplicateKeyProblems", () => {
+  it("names each key that stands twice in one object and passes a key of two objects", () => {
+    expect(
+      duplicateKeyProblems([
+        {
+          path: "messages/en.json",
+          text: `{
+  "a": "1",
+  "zotero": { "a": { "label": "2" }, "b": { "label": "3" } },
+  "a": "4"
+}`,
+        },
+        {
+          path: "messages/zh-CN.json",
+          text: '{ "zotero": { "b": { "label": "1", "label": "2" } } }',
+        },
+      ]),
+    ).toEqual([
+      expect.stringMatching(/^messages\/en\.json:4: "a" /),
+      expect.stringMatching(/^messages\/zh-CN\.json:1: "label" /),
     ]);
   });
 });
