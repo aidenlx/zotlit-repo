@@ -1,3 +1,4 @@
+import type { PackName } from "#core/managed-binary/resource-pack.ts";
 import { Context, Effect, Layer } from "effect";
 
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
@@ -16,14 +17,23 @@ export type PackDevicePorts = ResourcePackHostPorts & {
   readonly pins: PackPins;
 };
 
+/** The device of each pack; a pack without one is not installed. */
+export type PackDevices = Partial<Record<PackName, PackDevicePorts>>;
+
+const devicePorts = (ports: PackDevicePorts = packDevice(null)) =>
+  resourcePackPorts(ports, ports.pins);
+
 export const layerPackDevice = (
-  ports: PackDevicePorts,
+  devices: PackDevices,
 ): Layer.Layer<ResourcePackPlatform> =>
-  Layer.succeed(ResourcePackPlatform, resourcePackPorts(ports, ports.pins));
+  Layer.succeed(ResourcePackPlatform, {
+    core: devicePorts(devices.core),
+    pandoc: devicePorts(devices.pandoc),
+  });
 
 export function packBinary<Engine extends Disposable | AsyncDisposable>(
   binary: PackBinary<Engine>,
-  ports: PackDevicePorts,
+  devices: PackDevices,
 ) {
   class TestPackBinary extends Context.Service<
     TestPackBinary,
@@ -31,7 +41,7 @@ export function packBinary<Engine extends Disposable | AsyncDisposable>(
   >()("zotlit/managed-binary/TestPackBinary") {}
   return Layer.build(
     layerPackBinary(TestPackBinary, binary).pipe(
-      Layer.provide(layerPackDevice(ports)),
+      Layer.provide(layerPackDevice(devices)),
     ),
   ).pipe(Effect.map((context) => Context.get(context, TestPackBinary)));
 }

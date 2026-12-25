@@ -1,3 +1,4 @@
+import type { PackName } from "#core/managed-binary/resource-pack.ts";
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
@@ -15,7 +16,7 @@ import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 
 import { packNotice } from "./pack-notice.ts";
 
-import { PACK_NOTICE_KEY } from "#core/managed-binary/resource-pack.ts";
+import { PACKS } from "#core/managed-binary/resource-pack.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -24,9 +25,10 @@ afterEach(() => {
 const session = Effect.fnUntraced(function* (
   storage: MemoryDeviceStorage,
   statuses: readonly (PackBinaryStatus | null)[],
+  pack: PackName = "core",
 ) {
   const notifier = testNotifier();
-  yield* Effect.forEach(statuses, (status) => packNotice(status), {
+  yield* Effect.forEach(statuses, (status) => packNotice(pack, status), {
     concurrency: 1,
   }).pipe(
     Effect.provide([
@@ -38,7 +40,7 @@ const session = Effect.fnUntraced(function* (
   return notifier.notices.map(({ messages }) => noticeContentOf(messages[0]));
 }, Effect.scoped);
 
-describe("the Resource Pack notice", () => {
+describe("the notice of a pack", () => {
   it.effect("shows once per vault for each state of the pack", () =>
     Effect.gen(function* () {
       const storage = new MemoryDeviceStorage();
@@ -57,7 +59,7 @@ describe("the Resource Pack notice", () => {
       ]);
 
       expect([first.length, later.length]).toEqual([2, 2]);
-      expect(storage.loadLocalStorage(PACK_NOTICE_KEY)).toEqual([
+      expect(storage.loadLocalStorage("zotlit-resource-pack-notices")).toEqual([
         "pack-absent",
         "pack-damaged",
         "pack-outdated",
@@ -79,23 +81,51 @@ describe("the Resource Pack notice", () => {
         ]);
 
         expect(notices).toEqual([]);
-        expect(storage.loadLocalStorage(PACK_NOTICE_KEY)).toBeNull();
+        expect(storage.loadLocalStorage(PACKS.core.noticeKey)).toBeNull();
       }),
   );
 
-  it.effect.each([
-    ["pack-absent", "obsidian://show-plugin?id=zotlit-resources"],
-    ["plugin-outdated", "obsidian://show-plugin?id=zotlit"],
-  ] as const)("opens the page of the plugin that mends %s", ([kind, page]) =>
+  it.effect("keeps the record of each pack apart", () =>
     Effect.gen(function* () {
-      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      const storage = new MemoryDeviceStorage();
 
-      const [notice] = yield* session(new MemoryDeviceStorage(), [{ kind }]);
-      const action = notice?.actions?.[0];
+      const core = yield* session(storage, [{ kind: "pack-absent" }], "core");
+      const pandoc = yield* session(
+        storage,
+        [{ kind: "pack-absent" }, { kind: "pack-absent" }],
+        "pandoc",
+      );
 
-      action?.run();
-      expect(open.mock.calls).toEqual([[page]]);
+      expect([core.length, pandoc.length]).toEqual([1, 1]);
+      expect([
+        storage.loadLocalStorage(PACKS.core.noticeKey),
+        storage.loadLocalStorage(PACKS.pandoc.noticeKey),
+      ]).toEqual([["pack-absent"], ["pack-absent"]]);
     }),
+  );
+
+  it.effect.each([
+    ["core", "pack-absent", "obsidian://show-plugin?id=zotlit-resources"],
+    ["core", "plugin-outdated", "obsidian://show-plugin?id=zotlit"],
+    ["pandoc", "pack-absent", "obsidian://show-plugin?id=zotlit-pandoc"],
+    ["pandoc", "pack-outdated", "obsidian://show-plugin?id=zotlit-pandoc"],
+    ["pandoc", "plugin-outdated", "obsidian://show-plugin?id=zotlit"],
+  ] as const)(
+    "for the %s pack, opens the page of the plugin that mends %s",
+    ([pack, kind, page]) =>
+      Effect.gen(function* () {
+        const open = vi.spyOn(window, "open").mockReturnValue(null);
+
+        const [notice] = yield* session(
+          new MemoryDeviceStorage(),
+          [{ kind }],
+          pack,
+        );
+        const action = notice?.actions?.[0];
+
+        action?.run();
+        expect(open.mock.calls).toEqual([[page]]);
+      }),
   );
 
   it.effect(
@@ -119,7 +149,7 @@ describe("the Resource Pack notice", () => {
         ).toEqual([
           {
             level: "warning",
-            rawMessage: "Could not show the Resource Pack notice",
+            rawMessage: "Could not show the pack notice",
           },
         ]);
       }).pipe(Effect.scoped),

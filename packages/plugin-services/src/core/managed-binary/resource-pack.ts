@@ -20,5 +20,3 @@ export type PackName = keyof typeof PACKS;
 export const RESOURCE_PACK_ID = PACKS.core.id;
 
 export const PANDOC_PACK_ID = PACKS.pandoc.id;
-
-export const PACK_NOTICE_KEY = PACKS.core.noticeKey;

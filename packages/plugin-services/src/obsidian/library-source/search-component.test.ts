@@ -27,7 +27,7 @@ describe("the search component of the online library", () => {
       Effect.gen(function* () {
         const refusal: PackBinaryRefusal = { kind: "plugin-outdated" };
         const facade = yield* makeReadsFacade();
-        yield* facade.absent(unavailable(packStatusSentence(refusal)));
+        yield* facade.absent(unavailable(packStatusSentence("core", refusal)));
         const view: LibrarySourceView = {
           selected: "web-api",
           status: { kind: "pack", refusal },

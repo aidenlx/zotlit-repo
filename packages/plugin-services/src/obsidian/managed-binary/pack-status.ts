@@ -1,3 +1,4 @@
+import type { PackName } from "#core/managed-binary/resource-pack.ts";
 import {
   Deferred,
   Effect,
@@ -12,6 +13,8 @@ import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import { ResourcePackPlatform } from "./pack-platform.ts";
 
 export interface PackStatusApi {
+  /** The pack that holds the entry, and that a prompt about this status names. */
+  readonly pack: PackName;
   readonly check: Effect.Effect<PackBinaryStatus>;
   readonly current: Effect.Effect<PackBinaryStatus | null>;
   readonly changes: Stream.Stream<PackBinaryStatus>;
@@ -24,9 +27,10 @@ const sameStatus = (a: PackBinaryStatus | null, b: PackBinaryStatus) =>
   (a.kind !== "failed" || (b.kind === "failed" && a.detail === b.detail));
 
 export const makePackStatus = Effect.fn("PackStatus.make")(function* (
+  pack: PackName,
   read: Effect.Effect<PackBinaryStatus>,
 ) {
-  const platform = yield* ResourcePackPlatform;
+  const platform = (yield* ResourcePackPlatform)[pack];
   const status = yield* SubscriptionRef.make<PackBinaryStatus | null>(null);
   let reading: Deferred.Deferred<PackBinaryStatus> | null = null;
   const scope = yield* Scope.Scope;
@@ -64,6 +68,7 @@ export const makePackStatus = Effect.fn("PackStatus.make")(function* (
     return last?.kind === "pack-absent" ? null : last;
   }).pipe(Effect.withSpan("PackStatus.current"));
   return {
+    pack,
     publish,
     check,
     checkChanged,
