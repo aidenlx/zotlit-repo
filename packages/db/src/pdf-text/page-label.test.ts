@@ -82,6 +82,21 @@ describe("the label of a page", () => {
     ).toEqual(["10", "11", "13", "13", "14"]);
   });
 
+  it("is the printed number before a blank page that the file leaves out, also when a contents entry fits the numbers after it", () => {
+    const first = Array.from({ length: 9 }, (_, at) => String(at + 1));
+    const second = Array.from({ length: 10 }, (_, at) => String(at + 11));
+    expect(
+      pageLabels(
+        printedRecord([
+          ["Rivers"],
+          ["Foreword"],
+          ["Contents", "1 Introduction"],
+          ...[...first, ...second].map((number) => [`Rivers ${number}`]),
+        ]),
+      ).map(({ printed }) => printed),
+    ).toEqual([null, null, null, ...first, ...second]);
+  });
+
   it.for([
     ["that the header of each page repeats", ["p53", "p53", "p53", "p53"]],
     ["that ends a line of few pages", ["p53", "", "", "", "", "p63"]],

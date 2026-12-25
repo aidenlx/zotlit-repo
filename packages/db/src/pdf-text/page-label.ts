@@ -58,6 +58,27 @@ interface PrintedLabel {
   readonly number: number;
 }
 
+interface PageNumber {
+  readonly page: number;
+  readonly shift: number;
+}
+
+const isDense = (found: readonly PageNumber[]): boolean =>
+  found.length / (found.at(-1)!.page - found[0]!.page + 1) >= MIN_SERIES_SHARE;
+
+/** The number of a contents entry can fit a series by accident. */
+function denseSpan(
+  found: readonly PageNumber[],
+  enough: number,
+): readonly PageNumber[] {
+  const starts = Array.from(found.keys())
+    .slice(0, 1 - enough)
+    .filter((at) => isDense(found.slice(at, at + enough)));
+  return starts.length === 0
+    ? []
+    : found.slice(starts[0], starts.at(-1)! + enough);
+}
+
 /** The numbers at the page edges that go up by one with each page. */
 function seriesLabels(pages: readonly PageEdges[]): (PrintedLabel | null)[] {
   const numbers = pages.map(prefixByCandidateNumber);
@@ -69,16 +90,13 @@ function seriesLabels(pages: readonly PageEdges[]): (PrintedLabel | null)[] {
   );
   const enough = Math.max(2, Math.min(4, Math.ceil(pages.length * 0.3)));
   const labels = pages.map((): PrintedLabel | null => null);
-  for (const [shift, found] of [...pagesOf].toSorted(
+  for (const [shift, numbersOfShift] of [...pagesOf].toSorted(
     ([, a], [, b]) => b.length - a.length,
   )) {
+    const found = denseSpan(numbersOfShift, enough);
+    if (found.length === 0 || !isDense(found)) continue;
     const first = found[0]!.page;
     const last = found.at(-1)!.page;
-    if (
-      found.length < enough ||
-      found.length / (last - first + 1) < MIN_SERIES_SHARE
-    )
-      continue;
     const prefix = mostFrequent(
       found.map(({ page }) => numbers[page]!.get(page + shift)!),
     );
