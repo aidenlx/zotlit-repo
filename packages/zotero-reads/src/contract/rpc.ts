@@ -722,7 +722,7 @@ const MarkedTextSchema = Schema.Struct({
   ranges: Schema.Array(TextRangeSchema),
 });
 
-export const PdfAnchorSchema: Schema.Schema<DurableAnchor<PdfLocator>> =
+export const PdfAnchorSchema: Schema.Codec<DurableAnchor<PdfLocator>> =
   Schema.Struct({
     exact: Schema.String,
     prefix: Schema.String,

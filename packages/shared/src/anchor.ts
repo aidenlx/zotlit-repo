@@ -1,4 +1,4 @@
-export interface PdfLocator {
+export type PdfLocator = {
   readonly kind: "pdf";
   readonly pageIndex: number;
   /** The page after `pageIndex`, when the text goes over a page end. */
@@ -9,7 +9,7 @@ export interface PdfLocator {
   readonly at?: number;
   /** The MD5 of the file that the text comes from. */
   readonly md5?: string;
-}
+};
 
 /** Where a text was. It can be wrong after the file changes: the text decides. */
 export type LocatorHint =
@@ -18,19 +18,18 @@ export type LocatorHint =
   | { readonly kind: "snapshot"; readonly selector: string };
 
 /** A TextQuoteSelector of the W3C Web Annotation Data Model. */
-export interface TextQuote {
+export type TextQuote = {
   readonly exact: string;
   readonly prefix: string;
   readonly suffix: string;
-}
+};
 
-export interface DurableAnchor<
-  Hint extends LocatorHint = LocatorHint,
-> extends TextQuote {
-  readonly hint: Hint;
-  /** The words of `exact` that a search found. */
-  readonly terms?: readonly string[];
-}
+export type DurableAnchor<Hint extends LocatorHint = LocatorHint> =
+  TextQuote & {
+    readonly hint: Hint;
+    /** The words of `exact` that a search found. */
+    readonly terms?: readonly string[];
+  };
 
 export type PageQualityStatus =
   | "read"
