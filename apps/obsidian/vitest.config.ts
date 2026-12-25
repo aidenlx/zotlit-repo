@@ -41,7 +41,7 @@ export default defineConfig({
       ),
       "virtual:attachment-store-worker": resolve(
         packageRoot,
-        "__mocks__/worker-script.ts",
+        "__mocks__/pack-script.ts",
       ),
       "virtual:zotero-reads-worker": resolve(
         packageRoot,
