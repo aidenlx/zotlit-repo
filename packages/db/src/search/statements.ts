@@ -7,6 +7,7 @@ import { hitHolds } from "./hit-condition.ts";
 import { insideRows } from "./inside-rows.ts";
 import { itemRanksBelow } from "./sql/itemRanksBelow.sql";
 import { itemRanksIn } from "./sql/itemRanksIn.sql";
+import { itemsByAdded } from "./sql/itemsByAdded.sql";
 import { itemsByModified } from "./sql/itemsByModified.sql";
 import { itemsByZoteroKey } from "./sql/itemsByZoteroKey.sql";
 import { itemsMatching } from "./sql/itemsMatching.sql";
@@ -202,8 +203,17 @@ export function papersWithCreators(
     : rows.flatMap((row) => (row.libraryID === libraryID ? [row.itemID] : []));
 }
 
-export const newestPapers = (db: ZoteroDatabase, limit: number) =>
-  db.all(itemsByModified({ limit }));
+export type NewestField = "dateAdded" | "dateModified";
+
+export const newestPapers = (
+  db: ZoteroDatabase,
+  { field, limit }: { readonly field: NewestField; readonly limit: number },
+) =>
+  db.all(
+    field === "dateAdded"
+      ? itemsByAdded({ limit })
+      : itemsByModified({ limit }),
+  );
 
 export function itemWindowRows(
   db: ZoteroDatabase,

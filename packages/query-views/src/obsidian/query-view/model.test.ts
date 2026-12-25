@@ -10,7 +10,9 @@ import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 
 import {
   defaultsOf,
+  givesAnswers,
   groupsOf,
+  INITIAL_QUERY_STATE,
   holdQueryViewModel,
   makeQueryViewModel,
   matchedOf,
@@ -19,6 +21,7 @@ import {
   rankedOf,
   recordsOf,
   resultsOf,
+  saveStepOf,
   shownFile,
   shownView,
   warningsOf,
@@ -33,6 +36,7 @@ import type { QueryViewState } from "./view.tsx";
 import { bodyShows } from "./view.tsx";
 
 import { parseQueryFile } from "#core/query-view/query-file.ts";
+import { enterSearch } from "#core/query-view/typed-search.ts";
 import { engineReply } from "#worker/item-query/render.ts";
 
 const READERS = {
@@ -150,5 +154,50 @@ describe("the readers of a Query View's state", () => {
       "recordsOf",
       "resultsOf",
     ]);
+  });
+});
+
+describe("the step that saves an unsaved search", () => {
+  const file = parseQueryFile(`${TABLE}    search: old\n`);
+  const saved = file.views[0]!;
+  const failure: QueryViewState["failure"] = {
+    diagnostic: { code: "query-failed", message: "", hint: "" },
+    reader: "",
+    filterIssue: null,
+    formulaIssues: nameDictionary(),
+  };
+  it.each([
+    { name: "a view that runs", phase: "ready", step: "enter" },
+    { name: "a view with a problem", phase: "idle", step: "fix-view" },
+    { name: "a run that failed", phase: "failed", failure, step: "fix-view" },
+    {
+      name: "the next run after a failure",
+      phase: "loading",
+      failure,
+      step: "enter",
+    },
+    {
+      name: "an empty text in a view that cannot run",
+      phase: "failed",
+      failure,
+      text: "",
+      step: "enter",
+    },
+    { name: "the saved text", phase: "ready", text: "old", step: null },
+  ] as const)("is $step for $name", ({ step, text = "new", ...rest }) => {
+    const typed = {
+      text,
+      runs: text,
+      answer: null,
+      view: saved,
+      entered: false,
+    };
+    const state = { ...INITIAL_QUERY_STATE, ...rest, saved, typed };
+    expect(saveStepOf(state)).toBe(step);
+    const entered = enterSearch(file, 0, {
+      typed,
+      answers: givesAnswers(state),
+    });
+    expect(entered.file !== null).toBe(step !== "fix-view");
   });
 });

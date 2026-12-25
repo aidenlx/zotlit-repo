@@ -1524,7 +1524,7 @@ export function describeReplicaStore(
           const { store } = yield* openStore({ place, base });
           Object.assign(base, { fullText: { tokenizerVersion: 1 } });
           const pin = yield* Scope.make();
-          yield* Scope.provide(store.borrowWindowPaced, pin);
+          yield* Scope.provide(store.borrow, pin);
           const removing = yield* Effect.forkChild(store.remove(), {
             startImmediately: true,
           });

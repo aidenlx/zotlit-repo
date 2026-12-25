@@ -19,6 +19,7 @@ import type { AnnotationInsertRequest } from "@zotlit/annotations/obsidian/annot
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import type { AnnotationInsert } from "#desktop/note-feature/insert-annotation.ts";
 import { layerAnnotationNoteActions } from "#desktop/note-feature/view-actions.ts";
+import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 
 const SEED = `
 insert into version (schema, version) values ('userdata', 129);
@@ -49,7 +50,7 @@ export function annotationAction(
     Layer.mock(Profile, { profileOf: (file) => Effect.sync(() => profileReader().profileOf(file)) }),
     Layer.mock(ExcerptPreparation, { forCard: () => Effect.succeed({ helper: null, summary: () => summary }) }),
     Layer.mock(Template, {
-      compiled: Effect.void,
+      ...templatesReady(),
       renderProfileAnnotation: () => render.pipe(Effect.map((result) => { summary = result.summary; return result.text; })),
       renderCitation: () => Effect.succeed(""),
     }),

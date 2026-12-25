@@ -61,4 +61,47 @@ describe("the setting tab shell", () => {
 
     expect(runs).toEqual([reload, reload]);
   });
+
+  it("keeps the rows of the other owners when one owner throws", () => {
+    const row = (id: string) => [{ id, name: id }];
+    const owner = defineFeature({
+      name: "owner",
+      settingTab: {
+        entries: {
+          broken: () => {
+            throw new Error("The disk is full");
+          },
+          whole: (ctx) => [...row("whole"), ...ctx.slot("zotero.source")],
+        },
+        slots: {
+          "zotero.source": () => {
+            throw new Error("The library is locked");
+          },
+        },
+      },
+    });
+    const tab = new ShellSettingTab(
+      stubService<Plugin>("Plugin", {
+        app: stubService("App", {}),
+        manifest: stubService("Manifest", {}),
+      }),
+      {
+        version: "2.0.0",
+        tab: stubService<SettingTabShape>("SettingTab", {
+          run: () => Promise.resolve(),
+        }),
+      },
+      { features: [owner], order: { top: ["broken", "whole"], pages: [] } },
+    );
+
+    expect(tab.getSettingDefinitions()).toMatchObject([
+      { id: "settings_failed:broken", desc: "The disk is full" },
+      { id: "whole" },
+      {
+        id: "settings_failed:zotero.source:owner",
+        desc: "The library is locked",
+      },
+      { type: "group" },
+    ]);
+  });
 });

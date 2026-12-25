@@ -6,7 +6,7 @@ import type {
   HoverVisit,
 } from "#obsidian/citation-popover/visits.ts";
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
-import type { ProfilePresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
+import type { NoteProfileFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { BibliographyEntry } from "#obsidian/pandoc/engine.ts";
 import type { RenderedReference } from "#obsidian/references/entries.ts";
 import {
@@ -69,6 +69,7 @@ import { shownCitationContent } from "#obsidian/citation-text/present.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import {
   documentCitationPresentation,
+  noteProfileFailure,
   documentPresentation,
   profileReaderOf,
 } from "#obsidian/pandoc/document-presentation.ts";
@@ -116,7 +117,7 @@ type PopoverVisit = HoverVisit<CitationVisitState>;
 export interface PopoverRead {
   blocks: CitationPopoverBlock[];
   note: Inlines | undefined;
-  profileFailure: ProfilePresentationFailure | undefined;
+  profileFailure: NoteProfileFailure | undefined;
   pending: boolean;
   indexedKey?: string;
   unavailable?: "database" | "item";
@@ -565,9 +566,9 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
     { citations, works: sources },
   );
   const outcome =
-    presented.kind === "unusable"
-      ? null
-      : yield* render.render(presented.items, presented.presentation);
+    presented.kind === "read"
+      ? yield* render.render(presented.items, presented.presentation)
+      : null;
   const entries = buildReferenceEntries(citations, {
     bibliography:
       outcome?.kind === "held"
@@ -600,10 +601,7 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
       ambiguous,
     }),
     note: formatted ? noteContent(formatted.text.content) : undefined,
-    profileFailure:
-      presented.kind === "unusable" && presented.property === "profile"
-        ? presented
-        : undefined,
+    profileFailure: noteProfileFailure(presented),
     pending,
   };
 });

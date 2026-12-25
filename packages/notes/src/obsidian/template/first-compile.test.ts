@@ -18,14 +18,17 @@ it.effect(
       const context = yield* Layer.build(templateOver(host, graph.layer));
       const template = Context.get(context, Template);
       expect(host.vault.cachedRead).not.toHaveBeenCalled();
-      const before = yield* template.loaded;
-      expect(before).toBe(false);
+      const before = yield* template.outcome;
+      expect(before).toEqual({ state: "waiting" });
 
       graph.settle();
-      yield* template.compiled;
+      yield* template.wait;
       expect(host.vault.cachedRead).toHaveBeenCalled();
-      const after = yield* template.loaded;
-      expect(after).toBe(true);
+      const after = yield* template.outcome;
+      expect(after).toMatchObject({
+        state: "ready",
+        value: { unrecognizedFiles: [], partials: [] },
+      });
     }),
 );
 

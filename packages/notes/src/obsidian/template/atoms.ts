@@ -26,9 +26,8 @@ export const templateRevisionAtom = held(
 export const partialDocumentsAtom = viewRuntime.atom((get) => {
   get(templateRevisionAtom);
   return Effect.gen(function* () {
-    const template = yield* Template;
-    const status = yield* template.status;
-    return status.state === "loaded" ? yield* template.getPartialDocuments : [];
+    const compiled = yield* (yield* Template).outcome;
+    return compiled.state === "ready" ? compiled.value.partials : [];
   });
 });
 export const partialNamesAtom = Atom.map(partialDocumentsAtom, (result) =>

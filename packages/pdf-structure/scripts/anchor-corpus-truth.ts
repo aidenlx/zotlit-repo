@@ -2,10 +2,12 @@ import type { Rect, StructuredChar } from "#chars.ts";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
+import type { PageLines } from "@zotlit/db/__fixtures__/page-text";
 import {
   linesOfBody,
   pageBody,
   pageLines,
+  pageView,
 } from "@zotlit/db/__fixtures__/page-text";
 import type { PageStructureRecord, ReadPage } from "@zotlit/db/pdf-record";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
@@ -126,6 +128,7 @@ export interface CorpusPdf {
   readonly live: readonly LivePage[];
   readonly bodies: readonly PageBody[];
   readonly furniture: readonly (readonly Rect[])[];
+  readonly lines: readonly PageLines[];
   readonly checks: TruthChecks;
 }
 
@@ -207,6 +210,7 @@ export async function corpusPdf(pdf: PdfFile, md5: string): Promise<CorpusPdf> {
     furniture: bodies.map(({ page, furniture }) =>
       furniture.map((place) => page!.lines[place]!.box),
     ),
+    lines: linesOfPages,
     checks,
   };
 }
@@ -223,6 +227,46 @@ export const boxesOf = (
           ? [box]
           : [],
       );
+
+export const paragraphStarts = ({
+  record,
+  bodies,
+  lines,
+  md5,
+}: CorpusPdf): Sample[] =>
+  bodies.flatMap((body, pageIndex) => {
+    const page = record.pages[pageIndex]!;
+    const places = [...body.text.matchAll(/\S/gu)].map(({ index }) => index);
+    const { blocks } = pageView(
+      { page, lines: lines[pageIndex]! },
+      { pageIndex, md5 },
+    );
+    let next = 0;
+    return blocks.flatMap(({ text, anchor }): Sample[] => {
+      const start = next;
+      next += lengthOf(text);
+      if (anchor.exact === "") return [];
+      const first = places[start]!;
+      const last = places[start + lengthOf(anchor.exact) - 1]!;
+      return [
+        {
+          anchor,
+          truth: {
+            first: { pageIndex, offset: body.offsets[first]! },
+            last: { pageIndex, offset: body.offsets[last]! },
+            boxes: new Map([
+              [
+                pageIndex,
+                boxesOf(body, body.places[first]!, body.places[last]!),
+              ],
+            ]),
+          },
+        },
+      ];
+    });
+  });
+
+const lengthOf = (text: string) => text.match(/\S/gu)?.length ?? 0;
 
 const LONGEST = 200;
 /** The second half of a character, a mark, or a part of a Korean syllable. */

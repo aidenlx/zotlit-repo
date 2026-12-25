@@ -7,7 +7,8 @@ import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
 import { e2eFixture, e2eVaultPath } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import type { ItemQueryReport } from "./e2e-run-query-types.ts";
-import { cliCommand, readUntil } from "./obsidian-cli.ts";
+import { cliCommand, obRun, readUntil } from "./obsidian-cli.ts";
+import { landedAt, newReader, untilOnlyMarked } from "./reader-landing.ts";
 import { reloadWindow } from "./window-reload.ts";
 
 const PAPER = ITEMS.find(({ key }) => key === "RUGIER24")!;
@@ -31,14 +32,20 @@ interface PdfReadAnswer {
   readonly pages: readonly {
     readonly pdfPage: number;
     readonly pageLabel: string | null;
-    readonly text: string;
+    readonly quality: string;
+    readonly blocks: readonly {
+      readonly text: string;
+      readonly link: string;
+    }[];
   }[];
+  readonly outlineSource?: string;
   readonly outline?: readonly {
     readonly level: number;
     readonly title: string;
     readonly pdfPage: number | null;
     readonly pageLabel: string | null;
   }[];
+  readonly attachment: { readonly url: string | null };
   readonly annotation?: { readonly indexedKey: string };
   readonly diagnostic?: { readonly code: string };
 }
@@ -53,10 +60,52 @@ const readPdf = (args: Record<string, string>) =>
     { what: "the text of the PDF", tries: 120 },
   );
 
+const textOf = ({ blocks }: PdfReadAnswer["pages"][number]) =>
+  blocks.map(({ text }) => text).join("\n");
+
+const QUOTE_NOTE = "quote-of-a-paper.md";
+
+async function clickInNote(
+  cleanup: AsyncDisposableStack,
+  url: string,
+): Promise<void> {
+  cleanup.defer(() =>
+    obRun(
+      run.vaultId,
+      async ({ app }, { path }) => {
+        const note = app.vault.getFileByPath(path);
+        if (note) await app.vault.delete(note);
+      },
+      { path: QUOTE_NOTE },
+    ),
+  );
+  await obRun(
+    run.vaultId,
+    async ({ zotlit, page }, { url, path }) => {
+      const links = page.annotationLinkTools(() => zotlit.services);
+      // The PDF opens in the tab of the note, so this step closes nothing.
+      const { view } = await links.showNote(new AsyncDisposableStack(), {
+        notePath: path,
+        content: `[p. 7](${url})`,
+        gesture: "reading",
+      });
+      const { link } = await links.linkTarget(view, {
+        url,
+        gesture: "reading",
+        linkText: "p. 7",
+      });
+      link.click();
+    },
+    { url, path: QUOTE_NOTE },
+    { timeoutMs: 60_000 },
+  );
+}
+
 describe("the text of a PDF on the command line", () => {
   registerEndToEndRunHooks();
 
-  it("leads from a search to the page of the paper that has the answer", async () => {
+  it("leads from a search to the page of the paper that has the answer, and from the quote back to the PDF", async () => {
+    await using cleanup = new AsyncDisposableStack();
     const found = await command<ItemQueryReport>("zotlit:query", {
       search: '"carries the argument of a paper"',
       fields: "attachments[].indexedKey",
@@ -66,7 +115,8 @@ describe("the text of a PDF on the command line", () => {
     ]);
 
     const outline = await readPdf({ key: PAPER.key, outline: "all" });
-    expect(outline.diagnostic?.code).toBe("no-outline");
+    expect(outline.outlineSource).toBe("generated");
+    expect(outline.outline?.length).toBeGreaterThan(0);
 
     const seen: PdfReadAnswer["pages"][number][] = [];
     let next: Record<string, string> | null = { key: PDF.key };
@@ -81,17 +131,31 @@ describe("the text of a PDF on the command line", () => {
             ) as Record<string, string>);
     }
     expect(seen.map(({ pdfPage }) => pdfPage)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    const page = seen.find(({ text }) => text.includes(LAST_PAGE_WORD.word));
+    const page = seen.find((each) =>
+      textOf(each).includes(LAST_PAGE_WORD.word),
+    )!;
     expect(page).toMatchObject({
       pdfPage: LAST_PAGE_WORD.page,
       pageLabel: "7",
+      quality: "read",
     });
+
+    const { link } = page.blocks.find(({ text }) =>
+      text.includes(LAST_PAGE_WORD.word),
+    )!;
+    await newReader(cleanup);
+    await clickInNote(cleanup, `${outline.attachment.url}${link}`);
+    expect(await landedAt(null, LAST_PAGE_WORD.page)).toMatchObject({
+      page: LAST_PAGE_WORD.page,
+    });
+    const start = new URLSearchParams(link.slice(1)).get("exact")!;
+    expect(await untilOnlyMarked(start)).toEqual([LAST_PAGE_WORD.page]);
 
     const { annotation, page: annotated, words } = ON_SECOND_PAGE;
     const around = await readPdf({ key: annotation.key });
     expect(around.annotation?.indexedKey).toBe(annotation.key);
     expect(around.pages.map(({ pdfPage }) => pdfPage)).toEqual([annotated]);
-    expect(around.pages[0]!.text).toContain(words);
+    expect(textOf(around.pages[0]!)).toContain(words);
   }, 120_000);
 
   it("leads from the outline of a PDF to the text of one section", async () => {
@@ -105,7 +169,8 @@ describe("the text of a PDF on the command line", () => {
     await reloadWindow(run.vaultId);
 
     const { key } = OUTLINED_PDF;
-    const { outline } = await readPdf({ key, outline: "all" });
+    const { outline, outlineSource } = await readPdf({ key, outline: "all" });
+    expect(outlineSource).toBe("native");
     expect(outline).toEqual([
       { level: 1, title: "Introduction", pdfPage: 1, pageLabel: "i" },
       { level: 1, title: "Methods", pdfPage: 2, pageLabel: "1" },
@@ -115,7 +180,7 @@ describe("the text of a PDF on the command line", () => {
     const { pageLabel } = outline!.find(({ title }) => title === "Sampling")!;
     const section = await readPdf({ key, pages: pageLabel! });
     expect(section.pages).toMatchObject([{ pdfPage: 3, pageLabel }]);
-    expect(section.pages[0]!.text).toContain(
+    expect(textOf(section.pages[0]!)).toContain(
       "Page three holds the sampling notes.",
     );
   }, 180_000);

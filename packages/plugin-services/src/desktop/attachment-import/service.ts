@@ -44,8 +44,14 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { ensureVaultFolder } from "@zotlit/obsidian-kit/vault-folder.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
-import { startAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
-import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
+import {
+  forkAfterGraph,
+  startAfterGraph,
+} from "@zotlit/plugin-kernel/graph-built.ts";
+import type {
+  DeferredLoad,
+  GraphBuilt,
+} from "@zotlit/plugin-kernel/graph-built.ts";
 import type {
   VaultError,
   VaultFolderBlockedError,
@@ -133,9 +139,7 @@ export interface PrepareOptions {
 
 export class AttachmentImport extends Context.Service<
   AttachmentImport,
-  {
-    readonly approvedFolders: Effect.Effect<readonly string[]>;
-    readonly approvedFoldersChanges: Stream.Stream<readonly string[]>;
+  DeferredLoad<readonly string[], DeviceStorageError> & {
     readonly rootsChanges: Stream.Stream<CanonicalRoots>;
     approveFolder(
       folder: string,
@@ -193,7 +197,19 @@ export const layerAttachmentImport: Layer.Layer<
       );
     const link = yield* markdownLinker;
 
-    const approved = yield* SubscriptionRef.make<readonly string[]>([]);
+    const load = yield* startAfterGraph(
+      loadApprovedFolders.pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("The approved folders are unreadable").pipe(
+            Effect.annotateLogs({ error: error.message }),
+            logged,
+          ),
+        ),
+      ),
+    );
+    const usableFolders = load.wait.pipe(
+      Effect.orElseSucceed((): readonly string[] => []),
+    );
     const roots = yield* SubscriptionRef.make<CanonicalRoots>(NO_ROOTS);
     const rebuildRoots = SubscriptionRef.updateEffect(roots, () =>
       Effect.gen(function* () {
@@ -204,7 +220,7 @@ export const layerAttachmentImport: Layer.Layer<
           {
             dataDir,
             baseAttachmentPath,
-            approvedFolders: yield* SubscriptionRef.get(approved),
+            approvedFolders: yield* usableFolders,
           },
           platform,
         );
@@ -215,14 +231,9 @@ export const layerAttachmentImport: Layer.Layer<
     const nudges = yield* Queue.unbounded<void>();
     const skipped = yield* PubSub.unbounded<AttachmentSkipSummary>();
     yield* Effect.addFinalizer(() =>
-      Effect.all(
-        [
-          PubSub.shutdown(approved.pubsub),
-          PubSub.shutdown(roots.pubsub),
-          PubSub.shutdown(skipped),
-        ],
-        { concurrency: 1 },
-      ),
+      Effect.all([PubSub.shutdown(roots.pubsub), PubSub.shutdown(skipped)], {
+        concurrency: 1,
+      }),
     );
     yield* forkEach(
       Stream.fromQueue(nudges).pipe(Stream.debounce(SKIP_SUMMARY_DEBOUNCE)),
@@ -244,31 +255,16 @@ export const layerAttachmentImport: Layer.Layer<
             ],
           })).pipe(Effect.andThen(Queue.offer(nudges, undefined)));
 
-    const loaded = yield* startAfterGraph(
-      Effect.gen(function* () {
-        const folders = yield* loadApprovedFolders.pipe(
-          Effect.catch((error) =>
-            Effect.logWarning(
-              "The approved folders are unreadable; starting with none",
-            ).pipe(
-              Effect.annotateLogs({ error: error.message }),
-              logged,
-              Effect.as<readonly string[]>([]),
-            ),
+    yield* forkAfterGraph(
+      forkEach(
+        Stream.merge(
+          settings.changes.pipe(
+            Stream.filter((value) => value["attachment.import"]),
           ),
-        );
-        yield* SubscriptionRef.set(approved, folders);
-        yield* forkEach(
-          Stream.merge(
-            settings.changes.pipe(
-              Stream.filter((value) => value["attachment.import"]),
-            ),
-            resolvedChanged(pref),
-          ),
-          () => rebuildRoots,
-        );
-        yield* rebuildRoots;
-      }),
+          resolvedChanged(pref),
+        ),
+        () => rebuildRoots,
+      ).pipe(Effect.andThen(rebuildRoots)),
     );
 
     const makeBatch = (input: {
@@ -440,12 +436,11 @@ export const layerAttachmentImport: Layer.Layer<
     };
 
     return AttachmentImport.of({
-      approvedFolders: Effect.andThen(loaded, SubscriptionRef.get(approved)),
-      approvedFoldersChanges: SubscriptionRef.changes(approved),
+      ...load,
       rootsChanges: SubscriptionRef.changes(roots),
       approveFolder: Effect.fn("AttachmentImport.approveFolder")(
         function* (folder) {
-          yield* loaded;
+          yield* usableFolders;
           const canonical = yield* canonicalize(folder).pipe(
             Effect.catchTag("PlatformError", (error) =>
               Effect.logWarning(
@@ -464,7 +459,8 @@ export const layerAttachmentImport: Layer.Layer<
             ).pipe(logged);
             return null;
           }
-          yield* SubscriptionRef.updateSomeEffect(approved, (folders) => {
+          yield* load.replace((now) => {
+            const folders = now.state === "ready" ? now.value : [];
             if (folders.includes(canonical)) return Effect.succeedNone;
             const granted = [...folders, canonical];
             return save(granted).pipe(Effect.as(Option.some(granted)));
@@ -475,25 +471,19 @@ export const layerAttachmentImport: Layer.Layer<
       ),
       revokeFolder: Effect.fn("AttachmentImport.revokeFolder")(
         function* (folder) {
-          yield* loaded;
-          const revoked = yield* SubscriptionRef.modifySomeEffect(
-            approved,
-            (folders) => {
-              const remaining = folders.filter((path) => path !== folder);
-              if (remaining.length === folders.length)
-                return Effect.succeed([false, Option.none()] as const);
-              return save(remaining).pipe(
-                Effect.as([true, Option.some(remaining)] as const),
-              );
-            },
-          );
-          if (revoked) yield* rebuildRoots;
+          yield* load.wait;
+          yield* load.replace((now) => {
+            if (now.state !== "ready" || !now.value.includes(folder))
+              return Effect.succeedNone;
+            const remaining = now.value.filter((path) => path !== folder);
+            return save(remaining).pipe(Effect.as(Option.some(remaining)));
+          });
+          yield* rebuildRoots;
         },
       ),
       skipped: Stream.fromPubSub(skipped),
       prepare: Effect.fn("AttachmentImport.prepare")(
         function* (notePath, prepareOptions) {
-          yield* loaded;
           const current = yield* settings.current;
           const importEnabled = current["attachment.import"];
           let folderPath: string | null = null;

@@ -12,6 +12,12 @@ import {
   cliOneOf,
   cliParams,
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
+import type {
+  DurableAnchor,
+  PageQualityStatus,
+  PdfLocator,
+} from "@zotlit/shared/anchor";
+import { formatAnchorSubpath } from "@zotlit/shared/anchor-link";
 
 import type { PlaceRange } from "./page-range.ts";
 
@@ -42,7 +48,7 @@ export const pdfReadFlags = {
   outline: {
     value: "<all|from-to>",
     description:
-      "The outline (bookmarks) of the PDF in place of its text: all entries, or a range that counts from 1",
+      "The outline of the PDF in place of its text (its bookmarks, or one that ZotLit makes): all entries, or a range that counts from 1",
   },
 } satisfies Record<string, CliFlag>;
 
@@ -134,8 +140,20 @@ export interface ReadPage {
   /** From 1. */
   readonly pdfPage: number;
   readonly pageLabel: string | null;
-  readonly text: string;
+  readonly quality: PageQualityStatus;
+  readonly blocks: readonly {
+    readonly text: string;
+    /** Goes after the URL of the file. */
+    readonly link: string;
+  }[];
 }
+
+const ENCODED_NON_ASCII = /(?:%[89A-F][\dA-F])+/gu;
+
+export const passageLink = (anchor: DurableAnchor<PdfLocator>): string =>
+  formatAnchorSubpath(anchor).replaceAll(ENCODED_NON_ASCII, (codes) =>
+    decodeURIComponent(codes),
+  );
 
 export interface OutlineEntry {
   /** From 1. */
@@ -158,9 +176,6 @@ export interface AnswerRows {
 const CONTINUE_PARAMETER = { pages: "pdf-pages", outline: "outline" } as const;
 
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
-
-/** More than the indent, the line ends and the comma that the answer adds to a row. */
-const ROW_BYTES = 32;
 
 /**
  * Gives at least one row, also above the limit, so that `continue` moves on.
@@ -200,7 +215,7 @@ export function success(
   };
   let room = maxBytes - bytesOf(answer(0));
   const over = rows.findIndex((row) => {
-    room -= bytesOf(JSON.stringify(row, null, 2)) + ROW_BYTES;
+    room -= bytesOf(JSON.stringify({ [name]: [row] }, null, 2));
     return room < 0;
   });
   return answer(over === -1 ? rows.length : Math.max(over, 1));

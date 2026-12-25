@@ -29,9 +29,9 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
@@ -99,12 +99,13 @@ import {
   storedOutline,
   storedParts,
   storedText,
-  textsOfPart,
   textsOfPdfsOf,
+  viewsOfPart,
 } from "@zotlit/db/pdf-text";
 import type { UnitQuery } from "@zotlit/db/search";
 import {
   insideMatch,
+  PAGE_TEXTS,
   unitMatch,
   unitQuery,
   unitTermText,
@@ -128,9 +129,11 @@ import {
   noCitations,
 } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import type { LogicalPage } from "@zotlit/shared/document-view";
 import { failureFacts } from "@zotlit/shared/log-text";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import { openReplaceable } from "./replaceable-file.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
 import { resolveLibraryScope } from "#contract/library-scope.ts";
@@ -237,24 +240,23 @@ const unreadCounter = (db: ZoteroDatabase): UnreadCounter => {
   };
 };
 
-function openStore(config: FileReadsConfig): Store | null {
+function openStore(
+  config: FileReadsConfig,
+  onReplaced: () => void,
+): Store | null {
   const { searchIndex } = config;
   if (!searchIndex?.pdfTextPath) return null;
-  mkdirSync(dirname(searchIndex.pdfTextPath), { recursive: true });
-  const sqlite = new DatabaseSync(searchIndex.pdfTextPath, {
-    allowExtension: true,
-    readBigInts: true,
-  });
-  try {
-    loadSearchTokenizer(sqlite, searchIndex.library);
-    sqlite.exec(PRAGMAS);
-    const db = connectClient(sqlite);
-    openPdfTextStore(db, searchIndex.version);
-    return { sqlite, db, counts: pdfCounter(db), unread: unreadCounter(db) };
-  } catch (cause) {
-    sqlite.close();
-    throw cause;
-  }
+  return openReplaceable(
+    searchIndex.pdfTextPath,
+    (sqlite) => {
+      loadSearchTokenizer(sqlite, searchIndex.library);
+      sqlite.exec(PRAGMAS);
+      const db = connectClient(sqlite);
+      openPdfTextStore(db, searchIndex.version);
+      return { sqlite, db, counts: pdfCounter(db), unread: unreadCounter(db) };
+    },
+    onReplaced,
+  );
 }
 
 interface PapersInLibraries {
@@ -349,7 +351,15 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       yield* Effect.addFinalizer(() => close);
 
       const store = Effect.try({
-        try: () => (opened ??= config && openStore(config)),
+        try: () =>
+          (opened ??=
+            config &&
+            openStore(config, () =>
+              PubSub.publishUnsafe(events, {
+                _tag: "search-file-replaced",
+                file: "pdf-texts",
+              }),
+            )),
         catch: toDbUnavailable,
       });
 
@@ -544,7 +554,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         );
         const room =
           UNIT_WINDOW - strict.reduce((sum, hit) => sum + matchesOfHit(hit), 0);
-        const match = query && insideMatch(query);
+        const match = query && insideMatch(query, PAGE_TEXTS);
         const inside =
           match === null || room <= 0
             ? []
@@ -1216,30 +1226,31 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           : yield* onStore(held, (db) => storedParts(db, textID));
       });
 
-      const pageTexts = Effect.fnUntraced(function* ({
+      const pagesOf = Effect.fnUntraced(function* ({
         itemID,
         first,
         end,
         maxCharacters,
       }: PdfPagesRequest) {
-        const texts: string[] = [];
+        const pages: LogicalPage[] = [];
         const found = yield* heldText(itemID);
-        if (found === null) return texts;
+        if (found === null) return pages;
         const { held, text } = found;
         let length = 0;
-        while (first + texts.length < end && length < maxCharacters) {
+        while (first + pages.length < end && length < maxCharacters) {
           const more = yield* onStore(held, (db) =>
-            textsOfPart(db, text, {
-              first: first + texts.length,
+            viewsOfPart(db, text, {
+              first: first + pages.length,
               end,
               inflate,
             }),
           );
           if (more.length === 0) break;
-          texts.push(...more);
-          length += more.join("").length;
+          pages.push(...more);
+          for (const { blocks } of more)
+            for (const block of blocks) length += block.text.length;
         }
-        return texts;
+        return pages;
       });
 
       return PdfTexts.of({
@@ -1356,7 +1367,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         unoutlined: Effect.fn("PdfTexts.unoutlined")(unoutlined),
         storedMd5: Effect.fn("PdfTexts.storedMd5")(md5Of),
         recordParts: Effect.fn("PdfTexts.recordParts")(recordParts),
-        pageTexts: Effect.fn("PdfTexts.pageTexts")(pageTexts),
+        pages: Effect.fn("PdfTexts.pages")(pagesOf),
         citingPaperCounts: Effect.fn("PdfTexts.citingPaperCounts")(
           citingPaperCounts,
         ),

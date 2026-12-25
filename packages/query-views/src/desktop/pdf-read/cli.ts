@@ -6,7 +6,12 @@ import type {
 } from "#worker/pdf-read/contract.ts";
 import type { PlaceRange, RangeFault } from "#worker/pdf-read/page-range.ts";
 import { Effect, Layer, Option, Schema, Stream } from "effect";
+import { pathToFileURL } from "node:url";
 
+import {
+  generatedOutline,
+  PdfOutliner,
+} from "@zotlit/annotations/desktop/pdf-text/outliner.ts";
 import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import type { Annotation, Attachment } from "@zotlit/db";
@@ -21,6 +26,7 @@ import {
   catchRejection,
   decodeCliParams,
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
+import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import { readSourceIdentity } from "@zotlit/plugin-services/obsidian/library-source/identity.ts";
 import { readDisplayRef } from "@zotlit/zotero-reads/client/display-ref.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
@@ -31,6 +37,7 @@ import { INLINE_MAX_BYTES } from "#worker/item-query/render.ts";
 import {
   DEFAULT_READ_PAGES,
   failure,
+  passageLink,
   PDF_READ_COMMAND,
   pdfReadFlags,
   pdfReadParams,
@@ -48,6 +55,8 @@ const refuse = (code: PdfReadCode, message: string, details?: PdfReadDetails) =>
   PdfReadRefusal.make({ answer: failure(code, message, details) });
 
 const PDF_TYPE = "application/pdf";
+
+const INDEX_WAIT = "5 seconds";
 
 const isPdf = ({ contentType, linkMode }: Attachment): boolean =>
   contentType === PDF_TYPE &&
@@ -238,10 +247,30 @@ function rangeOf(
     : Effect.succeed(range);
 }
 
+type Reads = ZoteroReads["Service"]["reads"];
+
 type ReadText = Extract<PdfTextFacts, { readonly _tag: "Read" }>;
 
+const readOutline = Effect.fnUntraced(function* (
+  reads: Reads,
+  { itemID, indexedKey }: Attachment,
+) {
+  const native = yield* reads.PdfOutline({ itemID });
+  if (native.length > 0) return { source: "native", entries: native } as const;
+  const outliner = yield* PdfOutliner;
+  const generated = yield* generatedOutline({ outliner, reads }, indexedKey);
+  return {
+    source: "generated",
+    entries: generated.map(({ level, title, target: { pageIndex } }) => ({
+      level,
+      title,
+      pageIndex,
+    })),
+  } as const;
+});
+
 const outlineRows = Effect.fnUntraced(function* (
-  { reads }: ZoteroReads["Service"],
+  reads: Reads,
   { attachment }: PdfSource,
   {
     outline: asked,
@@ -249,16 +278,20 @@ const outlineRows = Effect.fnUntraced(function* (
   }: { readonly outline: string; readonly text: ReadText },
 ) {
   const { pageLabels, textPages } = text;
-  const entries = yield* reads.PdfOutline({ itemID: attachment.itemID });
+  const { source, entries } = yield* readOutline(reads, attachment);
   if (entries.length === 0)
     return yield* textPages === 0
       ? noText(text)
-      : refuse("no-outline", "This PDF has no outline.");
+      : refuse(
+          "no-outline",
+          "This PDF has no bookmarks, and ZotLit could not make an outline of it.",
+        );
   const range = placeRange(asked === "all" ? "1-" : asked, entries.length);
   if ("fault" in range)
     return yield* rangeRefusal(range, "outline", pageLabels);
   return {
     name: "outline",
+    source,
     range,
     count: entries.length,
     rows: entries
@@ -269,11 +302,13 @@ const outlineRows = Effect.fnUntraced(function* (
         pdfPage: pageIndex === null ? null : pageIndex + 1,
         pageLabel: pageIndex === null ? null : (pageLabels[pageIndex] ?? null),
       })),
-  } satisfies AnswerRows;
+  } satisfies AnswerRows & {
+    readonly source: "native" | "generated";
+  };
 });
 
 const pageRows = Effect.fnUntraced(function* (
-  { reads }: ZoteroReads["Service"],
+  reads: Reads,
   source: PdfSource,
   {
     request,
@@ -283,21 +318,25 @@ const pageRows = Effect.fnUntraced(function* (
   const { pageCount, pageLabels, textPages } = text;
   if (textPages === 0) return yield* noText(text);
   const range = yield* rangeOf(request, source, pageLabels);
-  const texts = yield* reads.PdfPageTexts({
+  const pages = yield* reads.PdfPages({
     itemID: source.attachment.itemID,
     ...range,
     // A character has at least one byte, so this reads all that can fit.
     maxCharacters: INLINE_MAX_BYTES,
   });
-  if (texts.length === 0) return yield* stillReading();
+  if (pages.length === 0) return yield* stillReading();
   return {
     name: "pages",
     range,
     count: pageCount,
-    rows: texts.map((page, at) => ({
+    rows: pages.map(({ quality, blocks }, at) => ({
       pdfPage: range.first + at + 1,
       pageLabel: pageLabels[range.first + at] ?? null,
-      text: page,
+      quality,
+      blocks: blocks.map(({ text: paragraph, anchor }) => ({
+        text: paragraph,
+        link: passageLink(anchor),
+      })),
     })),
   } satisfies AnswerRows;
 });
@@ -305,6 +344,8 @@ const pageRows = Effect.fnUntraced(function* (
 export const pdfReadHandler = Effect.gen(function* () {
   const zotero = yield* ZoteroReads;
   const reading = yield* PdfTextReading;
+  const outliner = yield* PdfOutliner;
+  const files = yield* AttachmentResolver;
   const env = yield* ObsidianEnv;
   const disk = yield* VaultDiskOption;
 
@@ -339,8 +380,11 @@ export const pdfReadHandler = Effect.gen(function* () {
         );
       const { outline } = request;
       const rows = yield* outline === undefined
-        ? pageRows(zotero, source, { request, text: facts })
-        : outlineRows(zotero, source, { outline, text: facts });
+        ? pageRows(zotero.reads, source, { request, text: facts })
+        : outlineRows(zotero.reads, source, { outline, text: facts });
+      const found = yield* files.lookup(attachment.indexedKey, {
+        wait: INDEX_WAIT,
+      });
       const identity = yield* readSourceIdentity;
       const answerFacts = {
         identity: {
@@ -354,7 +398,13 @@ export const pdfReadHandler = Effect.gen(function* () {
           source: identity,
         },
         item: { indexedKey: item.indexedKey, title: item.title },
-        attachment: pdfFile(attachment),
+        attachment: {
+          ...pdfFile(attachment),
+          url:
+            found.kind === "resolved"
+              ? pathToFileURL(found.absolutePath).href
+              : null,
+        },
         ...(annotation && {
           annotation: {
             indexedKey: annotation.indexedKey,
@@ -366,7 +416,10 @@ export const pdfReadHandler = Effect.gen(function* () {
         }),
         pageLabels: labelSpan(pageLabels),
         pageCount,
-        ...(rows.name === "outline" && { outlineCount: rows.count }),
+        ...(rows.name === "outline" && {
+          outlineSource: rows.source,
+          outlineCount: rows.count,
+        }),
       };
       return success(answerFacts, { key: attachment.indexedKey, ...rows });
     },
@@ -376,6 +429,7 @@ export const pdfReadHandler = Effect.gen(function* () {
       Effect.succeed(failure("source-unavailable", message)),
     ),
     Effect.provideService(ZoteroReads, zotero),
+    Effect.provideService(PdfOutliner, outliner),
   );
 });
 
@@ -384,7 +438,7 @@ export const layerPdfReadCli = Layer.effectDiscard(
     const host = yield* PluginHost;
     host.registerCliCommand(PDF_READ_COMMAND, {
       description:
-        "Read the outline of a PDF, the text of its pages, or an annotation with the text of its page, as JSON; read zotlit:query-guide topic=read",
+        "Read the outline of a PDF, the text of its pages, or an annotation with the text of its page, or of both pages when it goes on at the next page, as JSON; read zotlit:query-guide topic=read",
       flags: pdfReadFlags,
       handler: yield* pdfReadHandler,
     });

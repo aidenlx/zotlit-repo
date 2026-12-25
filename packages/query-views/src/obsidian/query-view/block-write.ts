@@ -158,11 +158,14 @@ function findWidget(editor: EditorView, el: HTMLElement) {
   return null;
 }
 
-/** The embed that shows only a part of its note, such as one heading. Obsidian 1.16.2 writes the kind of the part on it. */
-export function partialEmbedOf({
+/** The embed that shows only a part of its note, such as one heading. Obsidian 1.16.2 writes the kind of the part on it, and puts the editor of a canvas card in a frame. */
+function partialEmbedOf({
   containerEl,
 }: MarkdownPostProcessorContext): HTMLElement | null {
-  const embed = containerEl?.closest<HTMLElement>(".markdown-embed");
+  const selector = ".markdown-embed";
+  const embed =
+    containerEl?.closest<HTMLElement>(selector) ??
+    containerEl?.win.frameElement?.closest<HTMLElement>(selector);
   return embed?.dataset.type ? embed : null;
 }
 
@@ -210,21 +213,24 @@ function partOffset(
     : part.start.offset;
 }
 
-/** Null where the block has no place in a note, such as in a callout of Live Preview. "unsure" in an embed whose part is not in `note`. */
+/** Null where the block has no place in a note, such as in a callout of Live Preview. "unsure" in an embed that draws a part that is in none of `notes`. An editor of a part then gives the part, because the text that a person types there comes to the index later. */
 export function snapshotOf(
   source: PartSource,
   { ctx, el }: RenderedBlock,
-  note: IndexedNote | null,
+  notes: readonly IndexedNote[],
 ): BlockSnapshot | "unsure" | null {
   const section = ctx.getSectionInfo(el);
   if (!section) return null;
   const editor = editorOf(ctx);
-  if (editor) return findWidget(editor, el)?.snapshot ?? section;
+  const shown = (editor && findWidget(editor, el)?.snapshot) ?? section;
   const embed = partialEmbedOf(ctx);
-  if (!embed) return section;
-  const whole =
-    note && inWholeNote(section, note.text, partOffset(source, embed, note));
-  return whole ?? "unsure";
+  if (!embed) return shown;
+  for (const note of notes) {
+    const offset = partOffset(source, embed, note);
+    const whole = inWholeNote(shown, note.text, offset);
+    if (whole) return whole;
+  }
+  return editor ? shown : "unsure";
 }
 
 /** Also true for an embed that draws only a part of a note that is open in a tab. In Reading view, `replaceCode` of Obsidian 1.16.2 cuts the new text at the offsets of the last draw. In an embed of a part, it also writes back the old text around that part. False when no tab holds the note, because an embed then draws the text of the file. */

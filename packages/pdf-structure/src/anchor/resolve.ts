@@ -5,13 +5,13 @@ import type {
   PdfLocator,
   UnresolvableReason,
 } from "@zotlit/shared/anchor";
+import { pageQuality } from "@zotlit/shared/page-quality";
 
 import { CONTEXT_GATE, CONTEXT_PER_EDIT, fuzzyHits } from "./fuzzy.ts";
 import type { Hit, Quote } from "./match.ts";
 import { hitsOverLines, quoteOf, spanOfHit, textHits } from "./match.ts";
 import type { AnchorPage, PageRun, PageText, PdfSpan } from "./page-run.ts";
 import { pageRun, pageText, placeOf } from "./page-run.ts";
-import { pageQuality } from "./quality.ts";
 
 import { NO_UNICODE } from "#chars.ts";
 

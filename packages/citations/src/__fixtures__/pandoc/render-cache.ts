@@ -58,7 +58,6 @@ export async function bibliographyRenderFixture(
 ) {
   await using stack = new AsyncDisposableStack();
 
-  const profileState = { loaded: true } as const;
   const prefs = new Map();
   const prefSnapshot = () => ({
     prefs,
@@ -94,7 +93,6 @@ export async function bibliographyRenderFixture(
         Layer.succeed(
           ProfileStyles,
           stubService<ProfileStyles["Service"]>("ProfileStyles", {
-            state: Effect.succeed(profileState),
             changes: options.profile.changes,
             vaultStyleId: options.profile.vaultStyleId ?? (() => null),
           }),

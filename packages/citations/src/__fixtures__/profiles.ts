@@ -32,7 +32,7 @@ export function profileReader(
   const current = () =>
     typeof settings === "function" ? settings() : settings;
   return {
-    loaded: true,
+    outcome: { state: "ready", value: null },
     profileOf(file) {
       const stamp = file && readProfileStamp(metadataCache, file);
       const profile =

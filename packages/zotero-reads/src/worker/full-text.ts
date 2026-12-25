@@ -12,6 +12,7 @@ import {
   isBroadWord,
   joinedForm,
   nearTerms,
+  PAPER_TEXTS,
   phraseForms,
   searchByZoteroKey,
   searchLibraryGroups,
@@ -97,7 +98,7 @@ function insideOf(words: readonly QueryWord[]): InsideMatch | null {
     words.map(({ tokens }) => tokens),
     { lengths: PAPER_LENGTHS },
   );
-  return query === null || query.cut ? null : insideMatch(query);
+  return query === null || query.cut ? null : insideMatch(query, PAPER_TEXTS);
 }
 
 interface Corrected {

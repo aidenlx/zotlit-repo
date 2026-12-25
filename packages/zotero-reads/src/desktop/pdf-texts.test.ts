@@ -1,6 +1,6 @@
 import type { PdfTextFile } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Fiber, Layer, Option, Stream } from "effect";
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import { afterAll } from "vitest";
 import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
 import { connectClient } from "@zotlit/db/client/node";
+import type { ReadPage } from "@zotlit/db/pdf-record";
 import { encodeRecord } from "@zotlit/db/pdf-record";
 import type { PdfCounts, PdfFileState } from "@zotlit/db/pdf-text";
 import {
@@ -25,10 +26,12 @@ import {
 import { UNIT_WINDOW } from "@zotlit/db/search/limits";
 import { rowMatch } from "@zotlit/item-query/search-matches";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
+import type { LogicalPage } from "@zotlit/shared/document-view";
 
 import { layerPdfTexts } from "./pdf-texts.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
+import { damageFile } from "#__fixtures__/damage-file.ts";
 import { endsRows, unpairedRows } from "#__fixtures__/ends-rows.ts";
 import { findRequest } from "#__fixtures__/find-jobs.ts";
 import {
@@ -105,6 +108,9 @@ const NUMBERED = {
     ]),
   ),
 };
+
+const blockTexts = (pages: readonly LogicalPage[]) =>
+  pages.flatMap(({ blocks }) => blocks.map(({ text }) => text));
 
 const NO_PDFS: PdfCounts = {
   searchable: 0,
@@ -322,10 +328,10 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           pageLabels: lines.map((_, at) => `${at + 101}`),
         });
         const range = { itemID: 11, first: 30, end: 35, maxCharacters: 1000 };
-        const read = yield* texts.pageTexts(range);
-        expect(read).toEqual(lines.slice(30, 35));
-        const cut = yield* texts.pageTexts({ ...range, maxCharacters: 5 });
-        expect(cut).toEqual(lines.slice(30, 32));
+        const read = yield* texts.pages(range);
+        expect(blockTexts(read)).toEqual(lines.slice(30, 35));
+        const cut = yield* texts.pages({ ...range, maxCharacters: 5 });
+        expect(blockTexts(cut)).toEqual(lines.slice(30, 32));
         for (const file of ["unread", "missing"] as const) {
           yield* texts.progress([{ itemID: 12, file }]);
           const other = yield* texts.facts(12);
@@ -340,7 +346,114 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
-    "gives the outline with the level and the page of each entry, and no blank page label",
+    "tells of each page whether its text can be trusted, and gives each paragraph an anchor at its start",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const { pages, ...facts } = printedRecord([
+          [
+            "Rivers carry sand from the hills to the",
+            "sea in each season.",
+            "Table 1",
+            "The delta grows.",
+          ],
+          [],
+          ["Glaciers melt."],
+          [],
+        ]);
+        const [printed, scanned, broken] = pages as ReadPage[];
+        yield* texts.keep(pdf(11, "PDF00001", "rivers"), {
+          parts: encodeRecord({
+            ...facts,
+            pages: [
+              {
+                ...printed!,
+                lines: printed!.lines.map((line, at) => ({
+                  ...line,
+                  endsParagraph: at > 0,
+                })),
+              },
+              scanned!,
+              {
+                ...broken!,
+                quality: { chars: 100, invisible: 0, noUnicode: 1 },
+              },
+              { status: "failed" },
+            ],
+          }),
+          pageCount: 4,
+          textPages: 2,
+        });
+
+        const read = yield* texts.pages({
+          itemID: 11,
+          first: 0,
+          end: 4,
+          maxCharacters: 1000,
+        });
+        expect(read.map(({ quality }) => quality)).toEqual([
+          "read",
+          "scanned-no-text",
+          "broken-cmap",
+          "failed",
+        ]);
+        expect(blockTexts(read)).toEqual([
+          "Rivers carry sand from the hills to the\nsea in each season.",
+          "Table 1",
+          "The delta grows.",
+          "Glaciers melt.",
+        ]);
+        const anchors = read[0]!.blocks.map(({ anchor }) => anchor);
+        expect(anchors).toMatchObject([
+          {
+            exact: "Rivers carry sand from the hills",
+            hint: { pageIndex: 0, at: 0, md5: "rivers" },
+          },
+          { exact: "" },
+          { exact: "The delta grows." },
+        ]);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
+    "tells of a picture under a running head that the page has no text",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "tables"), {
+          parts: encodeRecord(
+            printedRecord([
+              ["73 RADIOISOTOPES Vol. 72, No. 1", "The dose is in Table 1."],
+              ["74 RADIOISOTOPES Vol. 72, No. 1"],
+              ["75 RADIOISOTOPES Vol. 72, No. 1"],
+            ]),
+          ),
+          pageCount: 3,
+          textPages: 3,
+        });
+
+        const read = yield* texts.pages({
+          itemID: 11,
+          first: 0,
+          end: 3,
+          maxCharacters: 1000,
+        });
+        expect(read).toMatchObject([
+          { quality: "read", blocks: [{ text: "The dose is in Table 1." }] },
+          { quality: "scanned-no-text", blocks: [] },
+          { quality: "scanned-no-text", blocks: [] },
+        ]);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
+    "gives the outline with the level, the page and the clean title of each entry, and no blank page label",
     Effect.fnUntraced(
       function* () {
         const texts = yield* PdfTexts;
@@ -357,8 +470,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
               detectedLabels: ["", "-", "iii"],
               outline: [
                 entry("Lakes\r", null, 0),
-                entry("Depth", 0, 1),
-                { ...entry("Web", 0, 0), target: null },
+                entry("Water\u0092depth", 0, 1),
+                { ...entry("Fo\u0007od-\u0084web", 0, 0), target: null },
                 entry("Rivers", null, 3),
               ],
             }),
@@ -368,8 +481,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         const outline = yield* texts.outline(12);
         expect(outline).toEqual([
           { title: "Lakes", level: 1, pageIndex: 0 },
-          { title: "Depth", level: 2, pageIndex: 1 },
-          { title: "Web", level: 2, pageIndex: null },
+          { title: "Water depth", level: 2, pageIndex: 1 },
+          { title: "Food-web", level: 2, pageIndex: null },
           { title: "Rivers", level: 1, pageIndex: null },
         ]);
         const facts = yield* texts.facts(12);
@@ -1188,6 +1301,42 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         findRequest("delta", { kinds: ["page"] }),
       );
       expect(found.hits).toHaveLength(1);
+    }),
+  );
+
+  it.effect(
+    "replaces a damaged file, says so, and finds the text that is read again",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      const file = pdf(11, "PDF00001", "rivers");
+      const inWindow = <A, E>(use: Effect.Effect<A, E, PdfTexts>) =>
+        use.pipe(Effect.provide(layerWindow(SEED, store)));
+      const readAgain = Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(file, RIVERS);
+        return yield* pagesFor("delta");
+      });
+      const before = yield* inWindow(readAgain);
+      damageFile(join(root, `${store}.sqlite`));
+
+      const { replaced, after } = yield* inWindow(
+        Effect.gen(function* () {
+          const texts = yield* PdfTexts;
+          const event = yield* texts.changes!.pipe(
+            Stream.filter(({ _tag }) => _tag === "search-file-replaced"),
+            Stream.runHead,
+            Effect.forkChild({ startImmediately: true }),
+          );
+          const after = yield* readAgain;
+          return { replaced: yield* Fiber.join(event), after };
+        }),
+      );
+      expect(before).toHaveLength(1);
+      expect(after).toEqual(before);
+      expect(replaced).toEqual(
+        Option.some({ _tag: "search-file-replaced", file: "pdf-texts" }),
+      );
     }),
   );
 

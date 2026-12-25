@@ -366,6 +366,7 @@ function useEnterToResults(state: SearchViewState, typed: string) {
 export function SearchViewBody({ surface }: { surface: SearchSurface }) {
   const state = useAtomValue(surface.runner.state);
   const { typed } = useAtomValue(surface.asked);
+  const downloading = useFirstDownload() !== null;
   const { root, goToResults } = useEnterToResults(state, typed);
   const reading = useMemo(() => readingOf(state), [state]);
   const fault = useMemo(() => faultOf(state), [state]);
@@ -388,6 +389,7 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
           fault={fault}
           label={m.search_view_field_label()}
           placeholder={m.search_view_field_label()}
+          lineBelow={downloading}
           trailing={<SettingsButton surface={surface} />}
           completion={surface.completion}
           onUnfinishedValue={setUnfinished}

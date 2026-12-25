@@ -46,9 +46,52 @@ describe("zotlit:read", () => {
         truncated: false,
         continue: "key=PDF2LIVE pdf-pages=6-7",
         pages: [
-          { pdfPage: 4, pageLabel: "705", text: "Text 4." },
-          { pdfPage: 5, pageLabel: "706", text: "Text 5." },
+          { pdfPage: 4, pageLabel: "705" },
+          { pdfPage: 5, pageLabel: "706" },
         ],
+      });
+    }),
+  );
+
+  it.effect("tells which pages an agent cannot trust", () =>
+    Effect.gen(function* () {
+      const answer = yield* read(
+        { key: "PDF2LIVE", "pdf-pages": "1-2" },
+        {
+          pages: [
+            { quality: "scanned-no-text", blocks: [] },
+            { quality: "failed", blocks: [] },
+          ],
+        },
+      );
+      expect(JSON.parse(answer)).toMatchObject({
+        pages: [
+          { pdfPage: 1, quality: "scanned-no-text", blocks: [] },
+          { pdfPage: 2, quality: "failed", blocks: [] },
+        ],
+      });
+    }),
+  );
+
+  it.effect("makes an outline for a PDF with no bookmarks, and says so", () =>
+    Effect.gen(function* () {
+      const answer = yield* read(
+        { key: "PDF2LIVE", outline: "all" },
+        {
+          outline: [],
+          generated: [
+            {
+              title: "Methods",
+              level: 1,
+              target: { kind: "pdf", pageIndex: 3, top: 640 },
+            },
+          ],
+        },
+      );
+      expect(JSON.parse(answer)).toMatchObject({
+        outlineSource: "generated",
+        outlineCount: 1,
+        outline: [{ level: 1, title: "Methods", pdfPage: 4, pageLabel: "705" }],
       });
     }),
   );

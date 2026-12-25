@@ -362,6 +362,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
         }
         case "refreshing":
         case "search-index":
+        case "search-file-replaced":
         case "citations-state-changed":
           break;
       }

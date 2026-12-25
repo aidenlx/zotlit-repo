@@ -35,7 +35,7 @@ const APA = "http://www.zotero.org/styles/apa";
 
 const effectProfile = (reader: ProfileReader) => ({
   ...stubService<PandocResolveDeps["profile"]>("Profile", {
-    loaded: Effect.sync(() => reader.loaded),
+    outcome: Effect.sync(() => reader.outcome),
     profileOf: (file?: Parameters<ProfileReader["profileOf"]>[0]) =>
       Effect.sync(() => reader.profileOf(file)),
     vaultStyleId: defaultProfileStyle,

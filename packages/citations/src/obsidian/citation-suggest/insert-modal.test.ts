@@ -221,7 +221,9 @@ describe("InsertCitationModal Uses", () => {
         const record = vi.fn<(key: string, kind: UseKind) => void>();
         const modal = makeModal(
           {
-            citationTemplate: { renderCitation: () => "[@doe2024]" },
+            citationTemplate: {
+              renderCitation: () => ({ kind: "text", text: "[@doe2024]" }),
+            },
             useLedger: {
               record: (key, kind) =>
                 Effect.sync(() => {
@@ -249,7 +251,9 @@ describe("InsertCitationModal Uses", () => {
         const answer = Promise.withResolvers<ReturnType<typeof lookupAnswer>>();
         const modal = makeModal(
           {
-            citationTemplate: { renderCitation: () => "[@doe2024]" },
+            citationTemplate: {
+              renderCitation: () => ({ kind: "text", text: "[@doe2024]" }),
+            },
             citationLookup: {
               current: Effect.succeed({
                 status: "fresh",

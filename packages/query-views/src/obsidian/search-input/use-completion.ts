@@ -36,6 +36,7 @@ import { composing } from "@zotlit/ui";
 import {
   activeCell,
   chooseYears,
+  isShown,
   keyStep,
   moved,
   NO_COMPLETION,
@@ -118,7 +119,7 @@ const onLastLine = (view: EditorView): boolean => {
 export function useCompletion(
   completion: SearchCompletion | undefined,
   view: RefObject<EditorView | null>,
-  focused: boolean,
+  { focused, lineBelow }: { focused: boolean; lineBelow: boolean },
 ): CompletionHandle {
   const read = useAtomValue(completion?.read ?? NO_READ);
   const latest = useRef(NO_COMPLETION);
@@ -203,7 +204,7 @@ export function useCompletion(
   });
 
   const { place, shows } = shown;
-  const isOpen = focused && shows === "open";
+  const isOpen = isShown(shown, { focused, lineBelow });
   useEffect(() => {
     if (isOpen && place._tag === "Value") completion?.ask(place);
   }, [completion, isOpen, place, read]);

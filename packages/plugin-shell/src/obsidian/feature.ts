@@ -30,7 +30,10 @@ import type {
   SettingTabContext,
   SettingTabSlots,
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
-import type { SettingTabEnv } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
+import type {
+  SettingTabEnv,
+  SettingTabSyncEnv,
+} from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
 import type { SettingsMutationError } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import type { ShellBase } from "./base.ts";
@@ -152,7 +155,9 @@ export interface FeatureContext {
 
 export interface ControlCodec {
   readonly claims: (key: string) => boolean;
-  readonly read: (key: string) => Effect.Effect<unknown, never, SettingTabEnv>;
+  readonly read: (
+    key: string,
+  ) => Effect.Effect<unknown, never, SettingTabSyncEnv>;
   readonly write: (
     key: string,
     value: unknown,
@@ -169,9 +174,10 @@ export interface SettingTabContribution<out R = never> {
     Readonly<Record<keyof SettingTabSlots, SettingRows>>
   >;
   /**
-   * Changes of row membership, such as a new effective listener port, approved
-   * folder or Library Scope: a rebuild renders every render row again. Normal
-   * scalar setting edits follow Obsidian's render cycle, so that inputs keep focus.
+   * Changes of row membership, such as a new effective listener port or Library
+   * Scope: a rebuild renders every render row again. Normal scalar setting edits
+   * follow Obsidian's render cycle, so that inputs keep focus. The tab itself
+   * follows each load that a row reads.
    */
   readonly rebuild?: readonly Effect.Effect<Stream.Stream<unknown>, never, R>[];
   readonly controls?: readonly ControlCodec[];
