@@ -10,6 +10,7 @@ import { expect, it, vi } from "vitest";
 
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
+import { fixedLoad } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
@@ -89,7 +90,7 @@ function ctx(): SettingTabContext {
         Context.add(
           AttachmentImport,
           stubService<AttachmentImport["Service"]>("AttachmentImport", {
-            approvedFolders: Effect.succeed([]),
+            ...fixedLoad({ state: "ready", value: [] }),
           }),
         ),
         Context.add(

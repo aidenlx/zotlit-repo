@@ -1,5 +1,5 @@
 import type { Feature } from "#obsidian/feature.ts";
-import { Duration, Effect, Layer, Stream } from "effect";
+import { Duration, Effect, Layer, Queue, Stream } from "effect";
 
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
@@ -33,7 +33,13 @@ export function layerSettingTab(
         { concurrency: 1 },
       );
       let tab: ShellSettingTab | undefined;
-      const service = yield* makeSettingTab(() => tab?.update());
+      const loadChanges = yield* Queue.unbounded<void>();
+      const service = yield* makeSettingTab(
+        () => tab?.update(),
+        () => {
+          Queue.offerUnsafe(loadChanges, undefined);
+        },
+      );
       // Obsidian builds every row when it adds the tab.
       yield* forkAfterGraph(
         Effect.map(
@@ -53,11 +59,10 @@ export function layerSettingTab(
           },
         ),
       );
-      if (signals.length === 0) return;
       yield* forkEach(
-        Stream.mergeAll(signals, { concurrency: "unbounded" }).pipe(
-          Stream.debounce(REBUILD_SETTLE),
-        ),
+        Stream.mergeAll([...signals, Stream.fromQueue(loadChanges)], {
+          concurrency: "unbounded",
+        }).pipe(Stream.debounce(REBUILD_SETTLE)),
         () => service.update,
       );
     }),

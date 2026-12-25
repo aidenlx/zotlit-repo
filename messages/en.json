@@ -387,6 +387,8 @@
   "settings_db_active_read_mode": "Mode in use: {mode}",
   "settings_db_read_mode_companion_hint": "To see recent changes in Zotero sooner, install ZotLit Companion, the Zotero add-on.",
   "settings_db_status_loading": "Loading…",
+  "settings_value_loading": "Loading…",
+  "settings_value_failed": "ZotLit could not load this: {reason}",
   "settings_db_status_refreshing": "Refreshing…",
   "settings_db_status_degraded": "Could not open the Zotero database. Check Zotero location below.",
   "settings_db_status_refresh_failed": "Last refresh failed",

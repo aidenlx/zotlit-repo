@@ -169,9 +169,10 @@ export interface SettingTabContribution<out R = never> {
     Readonly<Record<keyof SettingTabSlots, SettingRows>>
   >;
   /**
-   * Changes of row membership, such as a new effective listener port, approved
-   * folder or Library Scope: a rebuild renders every render row again. Normal
-   * scalar setting edits follow Obsidian's render cycle, so that inputs keep focus.
+   * Changes of row membership, such as a new effective listener port or Library
+   * Scope: a rebuild renders every render row again. Normal scalar setting edits
+   * follow Obsidian's render cycle, so that inputs keep focus. The tab itself
+   * follows each load that a row reads.
    */
   readonly rebuild?: readonly Effect.Effect<Stream.Stream<unknown>, never, R>[];
   readonly controls?: readonly ControlCodec[];

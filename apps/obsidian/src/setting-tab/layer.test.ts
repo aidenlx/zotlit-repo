@@ -31,7 +31,10 @@ import {
   makeDeviceStorage,
 } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
+import {
+  fixedLoad,
+  layerBuiltGraph,
+} from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import {
   makeGraphBuilt,
@@ -68,7 +71,7 @@ const tabLayerWith = Effect.fnUntraced(function* (
   {
     order = host.settingTab,
     attachments = stubService<AttachmentImport["Service"]>("AttachmentImport", {
-      approvedFoldersChanges: Stream.empty,
+      ...fixedLoad({ state: "ready", value: [] }),
     }),
     buildRows = () => {},
   }: {

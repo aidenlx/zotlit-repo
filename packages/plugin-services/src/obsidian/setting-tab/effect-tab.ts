@@ -9,6 +9,11 @@ import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { formatErrorMessage } from "@zotlit/obsidian-kit/toast.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
+import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
+import type {
+  DeferredLoad,
+  DeferredOutcome,
+} from "@zotlit/plugin-kernel/graph-built.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
 // oxlint-disable-next-line typescript/no-empty-object-type -- each row's owner fills it by declaration merging
@@ -27,6 +32,13 @@ export type SettingTabEnv =
 
 export interface SettingTabShape {
   sync<A, E>(effect: Effect.Effect<A, E, SettingTabEnv>): A;
+  /**
+   * The state of the value that a service loads after the start. The tab draws
+   * its rows again when that state changes.
+   */
+  outcome<I extends SettingTabEnv, A, E>(
+    service: Context.Key<I, DeferredLoad<A, E>>,
+  ): DeferredOutcome<A, E>;
   run<A, E>(
     effect: Effect.Effect<A, E, SettingTabEnv>,
     label?: string,
@@ -43,14 +55,24 @@ export class SettingTab extends Context.Service<SettingTab, SettingTabShape>()(
 
 export const makeSettingTab = Effect.fn("makeSettingTab")(function* (
   update: () => void,
+  loadChanged: () => void = update,
 ) {
   const base = yield* Effect.context<
     Exclude<SettingTabEnv, SettingTab> | Scope.Scope
   >();
   const notifier = Context.get(base, Notifier);
   const onFiberStart = Fiber.runIn(Context.get(base, Scope.Scope));
+  const followed = new Set<string>();
   const service: SettingTabShape = {
     sync: (effect) => runSync(effect),
+    outcome: (key) => {
+      const load = runSync(key);
+      if (!followed.has(key.key)) {
+        followed.add(key.key);
+        runSync(forkEach(Stream.drop(load.changes, 1), () => loadChanged()));
+      }
+      return runSync(load.outcome);
+    },
     run: async (effect, label) => {
       await runPromiseExit(
         effect.pipe(

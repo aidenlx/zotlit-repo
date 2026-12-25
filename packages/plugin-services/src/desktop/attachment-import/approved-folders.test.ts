@@ -4,9 +4,10 @@ import type {
 } from "#obsidian/setting-tab/context.ts";
 // @vitest-environment happy-dom
 import { assert, expect, it } from "@effect/vitest";
-import { Context, Deferred, Effect, Ref } from "effect";
+import { Context, Deferred, Effect } from "effect";
 import type { SettingDefinitionList } from "obsidian";
 
+import { fixedLoad } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 
@@ -36,23 +37,18 @@ const folderList = Effect.fnUntraced(function* (
 
 it.effect("lists the approved folders and revokes the one deleted", () =>
   Effect.gen(function* () {
-    const folders = yield* Ref.make<readonly string[]>(["/a", "/b"]);
-    const revoked = yield* Deferred.make<void>();
+    const revoked = yield* Deferred.make<string>();
     const { list } = yield* folderList(
       stubService<AttachmentImport["Service"]>("AttachmentImport", {
-        approvedFolders: Ref.get(folders),
-        revokeFolder: (folder) =>
-          Ref.update(folders, (all) =>
-            all.filter((path) => path !== folder),
-          ).pipe(Effect.andThen(Deferred.succeed(revoked, undefined))),
+        ...fixedLoad({ state: "ready", value: ["/a", "/b"] }),
+        revokeFolder: (folder) => Deferred.succeed(revoked, folder),
       }),
     );
 
     expect(list.items?.map((item) => item.name)).toEqual(["/a", "/b"]);
     list.onDelete?.(0);
-    yield* Deferred.await(revoked);
-    const foldersValue = yield* Ref.get(folders);
-    expect(foldersValue).toEqual(["/b"]);
+    const folder = yield* Deferred.await(revoked);
+    expect(folder).toBe("/a");
   }),
 );
 

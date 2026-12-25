@@ -520,6 +520,8 @@
   "settings_db_active_read_mode": "当前模式：{mode}",
   "settings_db_read_mode_companion_hint": "要更快看到 Zotero 中的最新更改，请安装 ZotLit Companion（Zotero 插件）。",
   "settings_db_status_loading": "加载中…",
+  "settings_value_loading": "加载中…",
+  "settings_value_failed": "ZotLit 无法加载此项：{reason}",
   "settings_db_status_refreshing": "正在刷新…",
   "settings_db_status_degraded": "无法打开 Zotero 数据库。请检查下方的“Zotero 位置”。",
   "settings_db_status_refresh_failed": "上次刷新失败",
