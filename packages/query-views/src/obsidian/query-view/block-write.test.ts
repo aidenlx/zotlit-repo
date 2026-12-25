@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 
 import {
+  belowHeading,
   codeStartsLine,
   findCodeRange,
   indentAs,
@@ -118,22 +119,16 @@ describe("inWholeNote", () => {
   it("does not take the equal block outside of the part for a block that changed", () => {
     const shown = { text: upper, lineStart: 2 };
     const changed = note.replace("views: []", "views: [a]");
-    const whole = inWholeNote(shown, note)!;
+    const whole = inWholeNote(shown, note, note.indexOf(upper))!;
     expect(findCodeRange(changed, whole, "views: []")).toBeNull();
   });
 
   it.each([
     {
       name: "at its offset",
-      text: block,
-      offset: note.lastIndexOf(block),
+      text: `\n${block}`,
+      offset: note.lastIndexOf(`\n${block}`),
       lineStart: 10,
-    },
-    {
-      name: "that is there twice",
-      text: block,
-      offset: undefined,
-      lineStart: null,
     },
     {
       name: "with no place in the note",
@@ -148,10 +143,28 @@ describe("inWholeNote", () => {
       lineStart: null,
     },
   ])("gives the line of a part $name", ({ text, offset, lineStart }) => {
-    expect(inWholeNote({ text, lineStart: 0 }, note, offset)).toEqual(
+    expect(inWholeNote({ text, lineStart: 1 }, note, offset)).toEqual(
       lineStart === null ? null : { text: note, lineStart },
     );
   });
+});
+
+describe("belowHeading", () => {
+  it.each(["\n", "\r\n"])(
+    "gives the line after a heading that ends with %j",
+    (newline) => {
+      const above = `top${newline}`;
+      const heading = "# Head";
+      const place = (offset: number) => ({ line: 1, col: 0, offset });
+      const position = {
+        start: place(above.length),
+        end: place(above.length + heading.length),
+      };
+      const text = `${above}${heading}${newline}body`;
+      const current = { heading: "Head", level: 1, position };
+      expect(text.slice(belowHeading(text, { current }))).toBe("body");
+    },
+  );
 });
 
 describe("indentAs", () => {

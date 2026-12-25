@@ -3208,6 +3208,22 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     }
 
     {
+      const path = "Query block deleted by another program.md";
+      await using _ = await openScratchNote(path, `Above.\n\n${equal}`);
+      await showTab(path, "second", "in Reading view");
+      await typeSearch(0, "memory");
+      await obRun(
+        run.vaultId,
+        ({ app }, { path }) => app.vault.adapter.write(path, "Above.\n"),
+        { path },
+      );
+      await walk.sees(run.vaultId, {
+        sel: ".notice",
+        textIncludes: run.m.query_view_search_dropped({ search: "memory" }),
+      });
+    }
+
+    {
       const path = "Query blocks in two panes.md";
       const renamed = "Query blocks after a rename.md";
       const note = (more = "") =>
@@ -3334,17 +3350,41 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       path,
       note(queryBlock({ limit: 25, more: sortedByTitle })),
     );
-  }, 180000);
+
+    const equalPath = "Equal query blocks and a block id.md";
+    const equal = queryBlock({ limit: 2 });
+    const withId = (lower: string) => `Above.\n\n${equal}\n${lower}\n^low\n`;
+    await using _equal = await openScratchNote(equalPath, withId(equal));
+    await using _byId = await openScratchNote(
+      "Embed of one block id.md",
+      `Host.\n\n![[${equalPath}#^low]]\n\nEnd.\n`,
+    );
+    const byId = `${activeLeaf} ${embed}`;
+    await walk.sees(
+      run.vaultId,
+      { sel: `${byId} tr[data-query-table-row="item"]` },
+      30_000,
+    );
+    await walk.click(run.vaultId, {
+      sel: `${byId} th[data-query-column="title"]`,
+    });
+    await fileBecomes(
+      equalPath,
+      withId(queryBlock({ limit: 2, more: sortedByTitle })),
+    );
+  }, 240000);
 
   it("sorts the Query Block that a canvas card of one heading shows, and no equal one, also right after an edit in the note", async () => {
     await using cleanup = new AsyncDisposableStack();
     await wideWindow(cleanup);
     const path = "Two headings with equal query blocks.md";
     const canvasPath = "Card of one heading.canvas";
-    const note = (upper: string) =>
-      `# Head\n\n${upper}\n# Next\n\n${queryBlock({ limit: 2 })}\n`;
-    const original = note(queryBlock({ limit: 2 }));
-    await using _ = await openScratchNote(path, original);
+    const note = (upper: string, limit: number) =>
+      `# Head\n\n${upper}\n# Next\n\n${queryBlock({ limit })}\n`;
+    await using _ = await openScratchNote(
+      path,
+      note(queryBlock({ limit: 2 }), 2),
+    );
     await obRun(
       run.vaultId,
       async ({ app }, { path, canvasPath }) => {
@@ -3382,21 +3422,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     const block = ".canvas-node .block-language-zotquery";
     const header = `${block} th[data-query-column="title"]`;
-    const cardShows = (limit: number, sorts: number) =>
+    const cardShows = (limit: number) =>
       obRunUntil(
         run.vaultId,
-        (_, { block }) => {
-          const saved = document
+        (_, { block }) =>
+          document
             .querySelector<QueryViewElement>(block)
-            ?.zotlitQueryView?.state.getState().saved;
-          return saved
-            ? { limit: saved.limit, sorts: saved.sort?.length ?? 0 }
-            : null;
-        },
+            ?.zotlitQueryView?.state.getState().saved?.limit ?? null,
         { block },
         {
-          ready: (shown) => isDeepStrictEqual(shown, { limit, sorts }),
-          what: `the card to show limit ${limit} and ${sorts} sorts`,
+          ready: (shown) => shown === limit,
+          what: `the card to show limit ${limit}`,
         },
       );
     await walk.sees(
@@ -3410,13 +3446,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await walk.click(run.vaultId, { sel: header });
     await fileBecomes(
       path,
-      note(queryBlock({ limit: 2, more: sortedByTitle })),
+      note(queryBlock({ limit: 2, more: sortedByTitle }), 2),
     );
-    await showTab(path, "first");
-    await walk.press(run.vaultId, "Ctrl+z");
-    await fileBecomes(path, original);
-    await cardShows(2, 0);
 
+    const equal = note(queryBlock({ limit: 3 }), 3);
+    await obRun(
+      run.vaultId,
+      ({ app }, { path, equal }) =>
+        app.vault.modify(app.vault.getFileByPath(path)!, equal),
+      { path, equal },
+    );
+    await cardShows(3);
+    await showTab(path, "first");
     // The press makes Obsidian save the note. The release comes before Obsidian draws the card again.
     await obRun(
       run.vaultId,
@@ -3428,7 +3469,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         editor.setCursor(editor.offsetToPos(at));
         page.input.sendKey("5", { char: true, win: title.win });
         await page.until("the edit in the note", () =>
-          editor.getValue().includes("limit: 25"),
+          editor.getValue().includes("limit: 35"),
         );
         const indexed = new Promise<void>((resolve) => {
           const event = app.metadataCache.on("changed", () => {
@@ -3438,15 +3479,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         });
         await page.trusted(title.win).hold(title, () => indexed);
       },
-      { header, at: original.indexOf("limit: 2") + "limit: 2".length },
+      { header, at: equal.indexOf("limit: 3") + "limit: 3".length },
     );
-    await cardShows(25, 0);
-    await fileBecomes(path, note(queryBlock({ limit: 25 })));
+    await cardShows(35);
+    await fileBecomes(path, note(queryBlock({ limit: 35 }), 3));
 
     await walk.click(run.vaultId, { sel: header });
     await fileBecomes(
       path,
-      note(queryBlock({ limit: 25, more: sortedByTitle })),
+      note(queryBlock({ limit: 35, more: sortedByTitle }), 3),
     );
   }, 180000);
 

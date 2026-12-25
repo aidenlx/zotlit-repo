@@ -2,6 +2,9 @@ import type { WidgetType } from "@codemirror/view";
 import { EditorView } from "@codemirror/view";
 import type {
   CachedMetadata,
+  CanvasView,
+  HeadingSubpathResult,
+  HoverParent,
   MarkdownPostProcessorContext,
   MarkdownSectionInformation,
   Vault,
@@ -39,6 +42,12 @@ export type BlockSnapshot = Pick<
 export interface IndexedNote {
   readonly text: string;
   readonly cache: CachedMetadata | null;
+}
+
+export interface PartSource {
+  readonly app: BlockWriteApp;
+  /** The panes that can show a page preview now. */
+  readonly previews: Iterable<HoverParent>;
 }
 
 export interface CodeRange {
@@ -105,11 +114,11 @@ export function findCodeRange(
     : null;
 }
 
-/** The same block in the text of the whole `note`. Without the `offset` of the part, the note must hold the part only once. Null when the part is not there. */
+/** The same block in the text of the whole `note`. Null when the part is not at `offset`. */
 export function inWholeNote(
   part: BlockSnapshot,
   note: string,
-  offset = onlyIndexOf(note, part.text),
+  offset: number,
 ): BlockSnapshot | null {
   if (offset === -1 || !note.startsWith(part.text, offset)) return null;
   const linesAbove = note.slice(0, offset).split("\n").length - 1;
@@ -157,18 +166,53 @@ export function partialEmbedOf({
   return embed?.dataset.type ? embed : null;
 }
 
-/** Only an embed in a note has `src`. A canvas card and a page preview have none. */
-function partOffset(
+/** The heading or block of a canvas card or a page preview, which have no link in a note. Empty when Obsidian does not give it: it documents neither place. */
+function subpathOutsideNote(
+  { app, previews }: PartSource,
   embed: HTMLElement,
-  { cache }: IndexedNote,
-): number | undefined {
-  const { subpath } = parseLinktext(embed.getAttribute("src") ?? "");
-  if (subpath === "") return undefined;
-  return (cache && resolveSubpath(cache, subpath)?.start.offset) ?? -1;
+): string {
+  let shown: { readonly subpath?: string } | undefined;
+  for (const { hoverPopover } of previews)
+    if (hoverPopover?.embed?.containerEl === embed) shown = hoverPopover.embed;
+  app.workspace.iterateAllLeaves(({ view }) => {
+    const { canvas } = view as Partial<CanvasView>;
+    for (const card of canvas?.nodes?.values() ?? [])
+      if (card.contentEl === embed) shown = card;
+  });
+  return shown?.subpath ?? "";
+}
+
+/** The offset of the text below the line of a heading. */
+export function belowHeading(
+  text: string,
+  { current }: Pick<HeadingSubpathResult, "current">,
+): number {
+  const end = current.position.end.offset;
+  return end + (text.startsWith("\r\n", end) ? 2 : 1);
+}
+
+/** The offset in `note` of the part that `embed` shows. -1 when the note has no such part. */
+function partOffset(
+  source: PartSource,
+  embed: HTMLElement,
+  { text, cache }: IndexedNote,
+): number {
+  const link = embed.getAttribute("src");
+  const subpath =
+    link === null
+      ? subpathOutsideNote(source, embed)
+      : parseLinktext(link).subpath;
+  const part = cache && resolveSubpath(cache, subpath);
+  if (!part) return -1;
+  // Obsidian 1.16.2 lets a person edit the text of a card or a page preview, and leaves the line of the heading out of that text.
+  return link === null && part.type === "heading"
+    ? belowHeading(text, part)
+    : part.start.offset;
 }
 
 /** Null where the block has no place in a note, such as in a callout of Live Preview. "unsure" in an embed whose part is not in `note`. */
 export function snapshotOf(
+  source: PartSource,
   { ctx, el }: RenderedBlock,
   note: IndexedNote | null,
 ): BlockSnapshot | "unsure" | null {
@@ -179,7 +223,7 @@ export function snapshotOf(
   const embed = partialEmbedOf(ctx);
   if (!embed) return section;
   const whole =
-    note && inWholeNote(section, note.text, partOffset(embed, note));
+    note && inWholeNote(section, note.text, partOffset(source, embed, note));
   return whole ?? "unsure";
 }
 

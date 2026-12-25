@@ -3,7 +3,12 @@ import type {
   IndexedNote,
 } from "#obsidian/query-view/block-write.ts";
 import { EditorView } from "@codemirror/view";
-import type { MarkdownPostProcessorContext, Plugin, TFile } from "obsidian";
+import type {
+  HoverParent,
+  MarkdownPostProcessorContext,
+  Plugin,
+  TFile,
+} from "obsidian";
 import { editorInfoField, MarkdownRenderChild } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
@@ -52,6 +57,14 @@ export function registerQueryBlock(
       searches.follow(note, queryBlocks(text), { saved: true }),
     ),
   );
+  const previews = new Set<HoverParent>();
+  plugin.registerEvent(
+    workspace.on("hover-link", ({ hoverParent }) => {
+      for (const pane of previews)
+        if (pane.hoverPopover === null) previews.delete(pane);
+      previews.add(hoverParent);
+    }),
+  );
   // Obsidian gives the whole text of the note here before it saves the note. An editor can hold only a part of it, such as one table cell or one footnote.
   plugin.registerEvent(
     workspace.on("quick-preview", (note, text) =>
@@ -71,7 +84,12 @@ export function registerQueryBlock(
   plugin.registerMarkdownCodeBlockProcessor(
     QUERY_FILE_EXTENSION,
     (source, el, ctx) => {
-      const block = new QueryBlock(el, deps, { ctx, source, searches });
+      const block = new QueryBlock(el, deps, {
+        ctx,
+        source,
+        searches,
+        previews,
+      });
       ctx.addChild(block);
       return block.shown;
     },
@@ -82,6 +100,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   readonly #deps: QueryViewDeps;
   readonly #ctx: MarkdownPostProcessorContext;
   readonly #searches: BlockSearches;
+  readonly #previews: Iterable<HoverParent>;
   #source: string;
   #host: NoteQueryHost | null = null;
   #note: TFile | null = null;
@@ -100,10 +119,12 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
       ctx,
       source,
       searches,
+      previews,
     }: {
       ctx: MarkdownPostProcessorContext;
       source: string;
       searches: BlockSearches;
+      previews: Iterable<HoverParent>;
     },
   ) {
     super(el);
@@ -111,6 +132,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     this.#ctx = ctx;
     this.#source = source;
     this.#searches = searches;
+    this.#previews = previews;
   }
 
   override onload(): void {
@@ -133,6 +155,8 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     const text = new QueryFileText({
       write: (file) => this.#save(file),
       canWrite: () => this.#canSave(),
+      // The user was told that nothing is saved. Obsidian draws the block again right after, and the close of this one flushes it.
+      failsForGood: true,
     });
     this.register(this.#deps.files.saveAtQuit(text).release);
     const host = new NoteQueryHost(this.#deps, {
@@ -155,11 +179,13 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     const { metadataCache, vault } = this.#deps.app;
     this.registerEvent(
       metadataCache.on("changed", (changed, text, cache) => {
-        if (changed === note) this.#indexed = { text, cache };
+        if (changed !== note) return;
+        this.#indexed = { text, cache };
       }),
     );
     void vault.cachedRead(note).then((text) => {
-      this.#indexed ??= { text, cache: metadataCache.getFileCache(note) };
+      const cache = metadataCache.getFileCache(note);
+      this.#indexed ??= { text, cache };
     });
   }
 
@@ -190,7 +216,9 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     if (this.#leaving) return this.#snapshot !== null;
     const el = this.containerEl;
     if (!this.#writable || el.closest(IN_COMMENT) !== null) return false;
-    const snapshot = snapshotOf({ ctx: this.#ctx, el }, this.#indexed);
+    const block = { ctx: this.#ctx, el };
+    const source = { app: this.#deps.app, previews: this.#previews };
+    const snapshot = snapshotOf(source, block, this.#indexed);
     if (snapshot !== null) this.#snapshot = snapshot;
     return snapshot !== null;
   }

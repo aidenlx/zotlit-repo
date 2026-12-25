@@ -34,6 +34,16 @@ declare module "obsidian" {
     actionListEl: HTMLElement;
     onOpen(): Promise<void>;
   }
+  /** The view of a canvas file. */
+  interface CanvasView extends View {
+    readonly canvas: { readonly nodes?: ReadonlyMap<string, CanvasNode> };
+  }
+  interface CanvasNode {
+    /** For a card of a note, also the container of its embed. */
+    readonly contentEl?: HTMLElement;
+    /** Only a card of a file has it. Empty for the whole file. */
+    readonly subpath?: string;
+  }
   interface ItemView {
     titleEl: HTMLElement;
     close(): Promise<void>;
@@ -41,7 +51,21 @@ declare module "obsidian" {
   interface WorkspaceContainer {
     focus(): void;
   }
+  interface HoverPopover {
+    /** Only a page preview has it. */
+    readonly embed?: {
+      readonly containerEl?: HTMLElement;
+      /** Empty for the whole file. */
+      readonly subpath?: string;
+    };
+  }
   interface Workspace {
+    /** The pointer is on a link. A page preview can follow, also later when the user presses Mod. */
+    on(
+      name: "hover-link",
+      callback: (link: { hoverParent: HoverParent }) => unknown,
+      ctx?: unknown,
+    ): EventRef;
     hoverLinkSources: Record<string, HoverLinkSource>;
     requestActiveLeafEvents: { run(): void };
     /** The view that also drives the navigation of the native Outline. */
