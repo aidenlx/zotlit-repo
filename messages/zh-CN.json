@@ -273,7 +273,7 @@
   "notice_literature_note_profile_conflict": "此文献笔记使用其他配置方案。请保留当前配置方案，或先切换配置方案再更新。",
   "notice_literature_note_template_missing": "配置方案文档 {document} 不存在。请将其还原到模板文件夹，或清除配置方案中的文档引用。",
   "notice_literature_note_template_conversion_required": "要使用此配置方案，请先转换旧版模板：运行命令“打开欢迎视图”，然后选择“转换模板”。",
-  "notice_literature_note_template_conversion_success": "文献笔记模板已转换。旧文件已按您在 Obsidian 中设定的已删除文件处理方式删除。",
+  "notice_literature_note_template_conversion_success": "文献笔记模板已转换，旧文件已删除。能否恢复取决于 Obsidian 的“删除文件设置”。",
   "notice_literature_note_template_conversion_kept": "模板已转换。ZotLit 不使用以下旧版 Eta 文件，可以将其删除：{files}。",
   "notice_literature_note_template_conversion_mismatch": "模板未转换，因为转换后{difference}与原来不同。请从以下文件中删除每次都会变化的内容（如当前日期）后重试，或将它们移出模板文件夹以使用内置模板：{files}。",
   "notice_template_conversion_difference_create": "新笔记的内容",
@@ -286,7 +286,7 @@
   "notice_literature_note_template_conversion_no_item": "请连接一个含有条目的 Zotero 数据库，然后重试。",
   "notice_literature_note_template_conversion_exists": "转换后的配置方案文档已存在。请重命名或移除该文档，然后重试。",
   "notice_literature_note_template_conversion_none": "没有需要转换的旧版模板文件。",
-  "notice_literature_note_template_conversion_pending_cleanup": "转换后的模板已生效，但以下旧文件未能移入回收站：{files}。请在欢迎视图中重试清理。",
+  "notice_literature_note_template_conversion_pending_cleanup": "转换后的模板已生效，但以下旧文件未能删除：{files}。请在欢迎视图中重试清理。",
   "notice_duplicate_literature_notes": "这些笔记属于同一个 Zotero 条目：{paths}。ZotLit 使用了 {selected}。请只在其中一篇中保留 zotero-key 属性。",
   "notice_create_note_failed": "无法创建文献笔记。",
   "notice_failed_next": "请重试。如果问题持续，请选择“获取帮助”。",
@@ -1169,11 +1169,11 @@
   "settings_profile_document_invalid": "此文档存在错误：{error}",
   "settings_profile_document_restore": "恢复内置模板",
   "settings_profile_document_restore_title": "恢复内置模板？",
-  "settings_profile_document_restore_desc": "{path} 将被移至回收站。默认配置方案将重新使用内置模板。",
+  "settings_profile_document_restore_desc": "{path} 将被删除。能否恢复取决于 Obsidian 的“删除文件设置”。默认配置方案将重新使用内置模板。",
   "settings_profile_document_restore_action": "恢复内置模板",
   "notice_profile_document_customize_failed": "无法创建模板文档。",
   "settings_profile_delete_confirm_title": "删除“{label}”配置方案？",
-  "settings_profile_delete_confirm_body": "配置方案文件将被移至回收站。",
+  "settings_profile_delete_confirm_body": "配置方案文件将被删除。能否恢复取决于 Obsidian 的“删除文件设置”。",
   "settings_profile_delete": "删除配置方案",
   "profile_match_metadata_changed": "这些元数据更改也会改变匹配条件。请保留原始元数据，或关闭匹配条件选项后继续。",
   "profile_share_include_match": "包含匹配条件",
@@ -1486,7 +1486,7 @@
   "settings_partial_open": "打开片段",
   "settings_partial_delete": "删除片段",
   "settings_partial_delete_confirm_title": "删除片段？",
-  "settings_partial_delete_confirm_body": "{path} 将被移至回收站。调用该片段的模板都会报告问题。",
+  "settings_partial_delete_confirm_body": "{path} 将被删除。能否恢复取决于 Obsidian 的“删除文件设置”。调用该片段的模板都会报告问题。",
   "partial_new_title": "新建片段",
   "partial_new_name_label": "名称",
   "partial_new_name_placeholder": "journal-line",
@@ -1505,7 +1505,7 @@
   "settings_citation_text_desc": "在引文建议器中选择条目时插入的文本。",
   "settings_citation_text_open": "打开引文文本",
   "settings_citation_text_reset_confirm_title": "重置引文文本？",
-  "settings_citation_text_reset_confirm_body": "{path} 将被移至回收站。新的引文将使用内置引文文本。",
+  "settings_citation_text_reset_confirm_body": "{path} 将被删除。能否恢复取决于 Obsidian 的“删除文件设置”。新的引文将使用内置引文文本。",
   "notice_citation_text_reset": "已重置引文文本。",
   "notice_citation_text_open_failed": "无法打开引文文本。",
   "notice_note_missing_partial": "模板文件夹中没有片段“{name}”，因此未写入任何内容。",
@@ -1821,21 +1821,21 @@
   "welcome_migration_body": "v1 的自定义 Eta 模板需要做一些调整，ZotLit 才能使用。步骤见迁移指南。",
   "welcome_companion_title": "适用于 Zotero 10 的 ZotLit Companion",
   "welcome_template_conversion_title": "转换文献笔记模板",
-  "welcome_template_conversion_body": "笔记、内容、文件名和标注文件合并为 {path}。cite 与 cite2 文件合并为一个引文文本，每个片段各自成文件。ZotLit 会先用您的一个 Zotero 条目比较新旧输出，一致后才将旧文件移至回收站。",
+  "welcome_template_conversion_body": "笔记、内容、文件名和标注文件合并为 {path}。cite 与 cite2 文件合并为一个引文文本，每个片段各自成文件。ZotLit 会先用您的一个 Zotero 条目比较新旧输出，一致后才删除旧文件。能否恢复取决于 Obsidian 的“删除文件设置”。",
   "welcome_template_conversion_completed_files": [
     {
       "declarations": ["input count", "local category = count: plural"],
       "selectors": ["category"],
       "match": {
-        "category=*": "已将 {count} 个旧模板文件移至 Obsidian 设定的回收站。"
+        "category=*": "已删除 {count} 个旧模板文件。能否恢复取决于 Obsidian 的“删除文件设置”。"
       }
     }
   ],
   "welcome_template_conversion_action": "转换模板",
-  "welcome_template_cleanup_body": "以下旧文件未能移入回收站，仍留在仓库中：",
+  "welcome_template_cleanup_body": "以下旧文件未能删除，仍留在仓库中：",
   "welcome_template_cleanup_retry": "重试清理",
   "welcome_action_open_migration_guide": "打开迁移指南",
-  "welcome_template_conversion_lead": "ZotLit 会将旧版模板文件整理为模板文档，确认渲染结果一致后，再将旧文件移至回收站。",
+  "welcome_template_conversion_lead": "ZotLit 会将旧版模板文件整理为模板文档，确认渲染结果一致后，再删除旧文件。",
   "welcome_how_it_works": "工作原理",
   "welcome_setup_done": "设置完成",
   "welcome_setup_done_folder": "笔记存放于 {folder}",
@@ -2825,7 +2825,7 @@
   "profile_share_copied": "已将配置方案复制到剪贴板。",
   "profile_share_failed": "无法分享配置方案；请检查目标位置后重试。",
   "settings_profile_copy_name": "{label} 副本",
-  "settings_profile_delete_move_desc": "这些笔记切换到其他配置方案后，配置方案文件将被移至回收站。",
+  "settings_profile_delete_move_desc": "这些笔记切换到其他配置方案后，配置方案文件将被删除。能否恢复取决于 Obsidian 的“删除文件设置”。",
   "settings_profile_id_invalid": "配置方案 ID 必须由 12 个字母或数字组成。",
   "settings_profile_new_name": "新配置方案",
   "settings_profile_create_differences": "与默认配置方案有何不同？",
@@ -2992,7 +2992,7 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=*": "已创建 {path}，并将 {count} 个旧模板文件移至 Obsidian 设定的回收站。"
+        "category=*": "已创建 {path}，并删除了 {count} 个旧模板文件。能否恢复取决于 Obsidian 的“删除文件设置”。"
       }
     }
   ],
