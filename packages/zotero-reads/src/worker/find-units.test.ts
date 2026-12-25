@@ -13,7 +13,13 @@ import { afterAll } from "vitest";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
-import { unitQuery, unitTokens } from "@zotlit/db/search";
+import {
+  insideMatch,
+  insideUnits,
+  UNIT_TEXTS,
+  unitQuery,
+  unitTokens,
+} from "@zotlit/db/search";
 import { MOBILE_TEXT_START, textLengths } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
@@ -1545,6 +1551,80 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             hits: ["item FIGURES2 inside"],
             cut: [false, false],
           });
+        }),
+    );
+
+    it.effect(
+      "hold each short word of the search as a whole word or as the start of a word",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(INSIDE_SEED);
+          expect({
+            whole: yield* hitsOf(index.db, "igures in"),
+            "a start of 3 letters": yield* hitsOf(index.db, "igures mar"),
+            "2 letters of a start": yield* hitsOf(index.db, "igures ma"),
+            "the end of a word": yield* hitsOf(index.db, 'igures "argin"'),
+          }).toEqual({
+            whole: [["annotation", "FIGMARG2", 1]],
+            "a start of 3 letters": [["annotation", "FIGMARG2", 1]],
+            "2 letters of a start": [],
+            "the end of a word": [],
+          });
+        }),
+    );
+
+    it.effect(
+      "are the same from the ends table alone as from it and the word index",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(INSIDE_SEED);
+          const lengths = textLengths(MOBILE_TEXT_START);
+          const rows = (
+            search: string,
+            texts: Parameters<typeof insideMatch>[1],
+          ) =>
+            read(index.db, (db) => {
+              const { terms } = parseSearch(search, []);
+              const tokens = unitTokens(
+                db,
+                terms.flat().map(({ text }) => text),
+              );
+              const match = insideMatch(
+                unitQuery(terms, tokens, { lengths })!,
+                texts,
+              )!;
+              const units = insideUnits(db, match, {
+                kinds: ["annotation", "abstract", "note"],
+                within: undefined,
+                libraryIDs: [1, 2],
+                hit: null,
+                limit: 500,
+              });
+              return { words: match.words, keys: units.map(({ key }) => key) };
+            });
+          const found: string[] = [];
+          for (const inside of ["igures", "uillon", "argin", "eading"])
+            for (const others of [
+              "in",
+              "a",
+              "to",
+              '"the"',
+              "in the",
+              "in -a",
+            ]) {
+              const search = `${inside} ${others}`;
+              const one = yield* rows(search, UNIT_TEXTS);
+              const two = yield* rows(search, {
+                ...UNIT_TEXTS,
+                endsColumns: [],
+              });
+              expect(one, search).toEqual({ words: null, keys: two.keys });
+              expect(two.words, search).not.toBeNull();
+              found.push(...one.keys);
+            }
+          expect(new Set(found)).toEqual(
+            new Set(["FIGMARG2", "FIGDRAW2", "QNOTE222"]),
+          );
         }),
     );
 

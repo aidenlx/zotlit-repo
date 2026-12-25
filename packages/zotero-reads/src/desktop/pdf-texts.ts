@@ -105,6 +105,7 @@ import {
 import type { UnitQuery } from "@zotlit/db/search";
 import {
   insideMatch,
+  PAGE_TEXTS,
   unitMatch,
   unitQuery,
   unitTermText,
@@ -544,7 +545,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         );
         const room =
           UNIT_WINDOW - strict.reduce((sum, hit) => sum + matchesOfHit(hit), 0);
-        const match = query && insideMatch(query);
+        const match = query && insideMatch(query, PAGE_TEXTS);
         const inside =
           match === null || room <= 0
             ? []
