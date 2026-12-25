@@ -512,7 +512,7 @@ const PLUGIN_NAMES = {
   searchIndex: m.settings_search_index_name(),
   ready: m.settings_search_index_ready(),
   status: m.settings_online_status_name(),
-  removeRow: m.settings_online_data_this_name(),
+  removeRow: m.settings_online_remove_name(),
   removeAction: m.modal_online_remove_action(),
   pack: "ZotLit Resource Pack",
   citationInstruction: m.instruction_insert_alternate_citation(),
