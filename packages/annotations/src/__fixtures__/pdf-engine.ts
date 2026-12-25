@@ -3,14 +3,12 @@ import type { Layer } from "effect";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { HeadlessDocument, PdfPage, ReaderApi } from "@zotlit/reader-api";
 
-import {
-  readerEngineId,
-  VENDORED_PDFJS_BUILD,
-} from "#obsidian/excerpt-image/engine.ts";
+import { readerEngineId } from "#obsidian/excerpt-image/engine.ts";
 import type { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
 
-export const fakeReaderEngine = readerEngineId(VENDORED_PDFJS_BUILD);
+const FIXTURE_PDFJS_BUILD = "fixture-build";
+export const fakeReaderEngine = readerEngineId(FIXTURE_PDFJS_BUILD);
 
 export interface FakePdfEngine {
   readonly load: ReaderApi["loadDocument"];
@@ -32,7 +30,7 @@ export function headlessDocument(
 
 export function fakeReaderApi(
   engine: FakePdfEngine,
-  pdfjsBuild: string = VENDORED_PDFJS_BUILD,
+  pdfjsBuild: string = FIXTURE_PDFJS_BUILD,
 ): ReaderApi {
   return {
     pdfjsBuild,
