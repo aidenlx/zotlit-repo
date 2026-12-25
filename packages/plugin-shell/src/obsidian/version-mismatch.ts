@@ -33,7 +33,7 @@ export function versionMismatchNotice(
   };
 }
 
-export function repairedNotice(
+function repairedNotice(
   plugin: string,
   { running, required, listed }: Repaired,
   openPluginPage: () => void,

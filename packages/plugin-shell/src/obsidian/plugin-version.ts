@@ -106,7 +106,8 @@ export function versionCheck(
   const running = parseVersion(version);
   if (running === undefined) return { kind: "unknown" };
   const listed = parseVersion(manifest);
-  const order = listed && compareVersions(running, listed);
+  const order =
+    listed === undefined ? undefined : compareVersions(running, listed);
   if (order !== undefined && order < 0)
     return { kind: "older", running: version, manifest };
   if (typeof repairedFrom === "string") {
