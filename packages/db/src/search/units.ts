@@ -26,7 +26,7 @@ export const UNIT_INDEX_VERSION = 1;
 // A step stops the engine, and each request of a search can wait for the step that runs
 // when it comes. Measured at 100,000 papers on the SQLite Engine on a Mac: with 512
 // items, a build takes 4 % fewer instructions, but the p95 of a step goes from 65 to
-// 124 ms, and the median search in the Search View during a build from 94 to 125 ms.
+// 124 ms, and the median search in the Search View during a build from 69 to 86 ms.
 // With 128, a build takes 23 % more instructions.
 export const UNIT_RANGE = 256;
 
