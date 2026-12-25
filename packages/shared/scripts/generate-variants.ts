@@ -4,8 +4,7 @@ import { resolve } from "node:path";
 
 import { dictionary, OPENCC_COMMIT } from "@zotlit/shared/__fixtures__/opencc";
 
-/** `foldVariants` keeps the length of its text, so a character with two UTF-16 units has no place in the table. */
-const isOneUnit = (character: string) => character.length === 1;
+const keepsTextLength = (character: string) => character.length === 1;
 
 const groupOf = new Map<string, Set<string>>();
 const join = (one: string, other: string) => {
@@ -28,7 +27,7 @@ const simplifiedForms = new Set(simplified.values().map(([first]) => first));
 const groups = [...new Set(groupOf.values())]
   .map((group) =>
     [...group]
-      .filter(isOneUnit)
+      .filter(keepsTextLength)
       .toSorted()
       .toSorted(
         (a, b) =>
@@ -39,7 +38,10 @@ const groups = [...new Set(groupOf.values())]
   .map((group) => group.join(""))
   .toSorted();
 
-const out = resolve(import.meta.dirname, "../src/chinese-variants.json");
+const out = resolve(
+  import.meta.dirname,
+  "../../search-tokenizer/src/chinese-variants.json",
+);
 await writeFile(out, `${JSON.stringify(groups, null, 2)}\n`);
 console.log(
   `${groups.length} groups of characters from OpenCC ${OPENCC_COMMIT}`,
