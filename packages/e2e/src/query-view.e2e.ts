@@ -3461,8 +3461,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await wideWindow(cleanup);
     const path = "Two headings with equal query blocks.md";
     const canvasPath = "Card of one heading.canvas";
-    const note = (upper: string, limit: number) =>
-      `# Head\n\n${upper}\n# Next\n\n${queryBlock({ limit })}\n`;
+    const note = (upper: string, limit: number, text = "Text.") =>
+      `# Head\n\n${text}\n\n${upper}\n# Next\n\nText.\n\n${queryBlock({ limit })}\n`;
     await using _ = await openScratchNote(
       path,
       note(queryBlock({ limit: 2 }), 2),
@@ -3536,19 +3536,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
 
     await showTab(path, "first");
-    await typeThenPress(header, { at: "# Head\n".length, typed: "5" });
+    await typeThenPress(header, { at: "# Head\n\n".length, typed: "5" });
     const descending = sortedByTitle.replace("ASC", "DESC");
     await fileBecomes(
       path,
-      note(queryBlock({ limit: 35, more: descending }), 3).replace(
-        "# Head\n",
-        "# Head\n5",
-      ),
+      note(queryBlock({ limit: 35, more: descending }), 3, "5Text."),
     );
 
     await writeNote(path, equal);
     await limitBecomes(block, 3);
-    await walk.doubleClick(run.vaultId, { sel: ".canvas-node .inline-title" });
+    await walk.doubleClick(run.vaultId, { sel: ".canvas-node p" });
     // The editor of a card is in a frame, where a walk finds nothing. The click outside of the card comes in the callback that types, so that it comes before the save delay.
     await obRun(run.vaultId, async ({ page }) => {
       const frame = await page.until("the editor of the card", () =>
