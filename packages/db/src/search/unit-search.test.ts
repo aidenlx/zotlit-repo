@@ -3,9 +3,20 @@ import { describe, expect, it } from "vitest";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
 import type { SearchToken } from "./statements.ts";
-import { UNIT_PREFIX_OR_TERMS, UNIT_TERMS } from "./unit-limits.ts";
-import type { UnitKind, UnitTerm } from "./unit-search.ts";
-import { unitMatch, unitQuery, unitTermText } from "./unit-search.ts";
+import type { WordLengths } from "./unit-limits.ts";
+import {
+  PAPER_LENGTHS,
+  textLengths,
+  UNIT_PREFIX_OR_TERMS,
+  UNIT_TERMS,
+} from "./unit-limits.ts";
+import type { UnitTerm } from "./unit-search.ts";
+import {
+  insideMatch,
+  unitMatch,
+  unitQuery,
+  unitTermText,
+} from "./unit-search.ts";
 
 const UTF8 = new TextEncoder();
 
@@ -29,18 +40,25 @@ const term = (text: string, options: Partial<UnitTerm> = {}): UnitTerm => ({
 
 const or = (...terms: [UnitTerm, UnitTerm, ...UnitTerm[]]) => terms;
 
-function matchOf(
+function queryOf(
   terms: readonly (UnitTerm | SearchGroup<UnitTerm>)[],
-  options: { kinds?: readonly UnitKind[]; start?: number } = {},
+  {
+    lengths = PAPER_LENGTHS,
+    kinds,
+  }: Partial<Parameters<typeof unitQuery>[2]> = {},
 ) {
   const groups = terms.map((one): SearchGroup<UnitTerm> =>
     "text" in one ? [one] : one,
   );
-  const query = unitQuery(
+  return unitQuery(
     groups,
     groups.flat().map((one) => fakeZotTokens(unitTermText(one))),
-    options,
+    { lengths, ...(kinds !== undefined && { kinds }) },
   );
+}
+
+function matchOf(...of: Parameters<typeof queryOf>) {
+  const query = queryOf(...of);
   return query === null
     ? null
     : {
@@ -90,7 +108,9 @@ describe("the FTS5 expression of a unit search", () => {
 
   it("matches a start only from the least length", () => {
     expect(
-      matchOf([term("de"), term("lea"), term("ne")], { start: 3 })?.match,
+      matchOf([term("de"), term("lea"), term("ne")], {
+        lengths: textLengths(),
+      })?.match,
     ).toBe('"de" AND ("lea" OR "lea" *) AND "ne"');
   });
 
@@ -139,9 +159,11 @@ describe("the FTS5 expression of a unit search", () => {
     });
   });
 
-  it("says that a word is too short to match the start of a longer word", () => {
+  it("says that a word is too short to match each longer word that holds it", () => {
     const short = (...terms: UnitTerm[]) =>
-      matchOf(terms, { start: 4 })?.hasShortWord;
+      matchOf(terms, { lengths: textLengths(4) })?.hasShortWord;
+    const shortFrom3 = (text: string) =>
+      matchOf([term(text)], { lengths: textLengths(3) })?.hasShortWord;
     expect({
       shorter: short(term("par")),
       "of the least length": short(term("pari")),
@@ -149,7 +171,8 @@ describe("the FTS5 expression of a unit search", () => {
       "after a hyphen": short(term("x-ray")),
       quoted: short(term("par", { quoted: true })),
       excluded: short(term("cortex"), term("par", { excluded: true })),
-      "from one letter": matchOf([term("p")])?.hasShortWord,
+      "long enough for a start only": shortFrom3("par"),
+      "after a hyphen, long enough for a start": shortFrom3("x-ray"),
     }).toEqual({
       shorter: true,
       "of the least length": false,
@@ -157,15 +180,13 @@ describe("the FTS5 expression of a unit search", () => {
       "after a hyphen": true,
       quoted: false,
       excluded: false,
-      "from one letter": false,
+      "long enough for a start only": true,
+      "after a hyphen, long enough for a start": false,
     });
   });
 
   it("is not broad for an OR group of short words", () => {
-    expect(
-      unitQuery([[term("xu"), term("li")]], [[["xu", 0, 2]], [["li", 0, 2]]])
-        ?.broad,
-    ).toBe(false);
+    expect(queryOf([or(term("xu"), term("li"))])?.broad).toBe(false);
   });
 
   it("removes each NUL before the term is tokenized", () => {
@@ -238,5 +259,63 @@ describe("the FTS5 expression of a unit search", () => {
         },
       )?.match,
     ).toBe('{abstract} : (("kari") NOT ("monri"))');
+  });
+});
+
+describe("the match of the inside hits of a search", () => {
+  const inside = (...of: Parameters<typeof queryOf>) => {
+    const query = queryOf(...of);
+    return query && insideMatch(query);
+  };
+
+  it("asks the ends table for each word that is long enough, and the word index for the other terms, the excluded terms and the matches of the first pass", () => {
+    const terms = [
+      term("etwork"),
+      term("of"),
+      term("co-author"),
+      term("tion", { quoted: true }),
+      term("power", { excluded: true }),
+    ];
+    expect(inside(terms)).toEqual({
+      ends: '"etwork" *',
+      words:
+        '("of" OR "of" *) AND ("co-author" OR "co-author" * OR "coauthor" OR "coauthor" *) AND "tion"',
+      either: [],
+      strict: matchOf(terms)!.match,
+      excluded: '"power"',
+    });
+  });
+
+  it("reads an OR group from the ends table when each of its words is long enough, and else from the two tables", () => {
+    const terms = [
+      or(term("etwork"), term("ystem")),
+      or(term("tion"), term("of")),
+    ];
+    expect(inside(terms)).toMatchObject({
+      ends: '("etwork" * OR "ystem" *)',
+      words: null,
+      either: [{ ends: '"tion" *', words: '("of" OR "of" *)' }],
+    });
+  });
+
+  it("needs 3 letters in a paper and 4 in a text", () => {
+    const has = (text: string, lengths: WordLengths) =>
+      inside([term(text)], { lengths }) !== null;
+    expect({
+      paper: [has("et", PAPER_LENGTHS), has("etw", PAPER_LENGTHS)],
+      text: [has("etw", textLengths()), has("etwo", textLengths())],
+    }).toEqual({ paper: [false, true], text: [false, true] });
+  });
+
+  it("limits the columns of each match of the word index to those of the kinds", () => {
+    expect(
+      inside([term("etwork"), term("of"), term("power", { excluded: true })], {
+        kinds: ["abstract"],
+      }),
+    ).toMatchObject({
+      ends: '"etwork" *',
+      words: '{abstract} : (("of" OR "of" *))',
+      excluded: '{abstract} : ("power")',
+    });
   });
 });

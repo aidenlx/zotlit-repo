@@ -522,13 +522,14 @@ describe("Search of the Zotero database file", () => {
       matchedField: false,
       matchedFieldMarks: 0,
     });
-    expect(await suggest("relationship")).toEqual({
-      titleMarks: 1,
-      authorYearMarks: 0,
-      publicationMarks: 0,
-      matchedField: false,
-      matchedFieldMarks: 0,
-    });
+    for (const query of ["relationship", "elationship"])
+      expect(await suggest(query), query).toEqual({
+        titleMarks: 1,
+        authorYearMarks: 0,
+        publicationMarks: 0,
+        matchedField: false,
+        matchedFieldMarks: 0,
+      });
     expect(await suggest("henry")).toEqual({
       titleMarks: 0,
       authorYearMarks: 0,

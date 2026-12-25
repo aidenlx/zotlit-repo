@@ -8,10 +8,10 @@ import type { FilterNode } from "./filter-plan.ts";
 
 export type { HitCondition };
 
-/** The kinds that a search reads when its request names none, in the order of their hits. */
+/** The kinds that a search reads when its request names none, in the order of their hits (a short word changes it: `SearchPort.find`). */
 export const SEARCH_KINDS = ["item", "annotation", "note", "abstract"] as const;
 
-/** A search reads it only when the request names it. Its hits come after the others. */
+/** A search reads it only when the request names it. Its hits come after those of the other kinds, but before all inside hits (`SearchHit.inside`). Its own inside hits come last. */
 export const PAGE_KIND = "page";
 
 export type SearchKind = (typeof SEARCH_KINDS)[number] | typeof PAGE_KIND;
@@ -38,8 +38,10 @@ export interface SearchHit {
   readonly parentItemID: number;
   /** For a page hit only, from 0. Its `itemID` is the attachment. */
   readonly pageIndex?: number;
-  /** On the best page hit of a file: the number of its other pages that match and are no hits, because the request shows fewer. */
+  /** On the best page hit of a file, and on its first inside page hit: the number of the other pages that match in the same way and are no hits, because the request shows fewer. */
   readonly unlisted?: number;
+  /** At least one word of the search matches this unit only by letters inside a longer word ("etwork" in "network"). These hits come after all others. */
+  readonly inside?: true;
 }
 
 export type SearchIndexState =
@@ -69,7 +71,7 @@ export interface SearchIndexCoverage {
   readonly longPhrase?: true;
   /** The search has more terms than the index reads, so the index read only the first terms, and its rows can differ from the rows of all the terms. */
   readonly droppedTerms?: true;
-  /** The fewest letters of a word that also matches longer words in this index. Present only when the last token of a word of the search has fewer. */
+  /** The fewest letters of a word that also matches the start of longer words in this index. Present only when a word of the search is too short to match each longer word that holds it (`UnitQuery.hasShortWord`). */
   readonly wordStartLetters?: number;
 }
 
@@ -154,7 +156,7 @@ export interface QuerySearch {
   /** The coverage of each index that a word of the search read, then that of the citations for a search with `cites` or `citedby`. */
   readonly indexes: readonly SearchIndexCoverage[];
   /**
-   * For each kind of unit that the search read, the count of its matches on the rows of the search for which the filter holds, as matchCount counts them, also on the rows past the limit, in the windows of the index that the search read. The kind has a count only when its index is Ready and not updating: exact (atLeast false) when the index is not cut, and a lower bound (atLeast true) when the index has more matches than the search read, with no dropped term and no long phrase; in each other state, Building included, the kind has no count. None for a search with no word.
+   * For each kind of unit that the search read, the count of its matches on the rows of the search for which the filter holds, as matchCount counts them, also on the rows past the limit, in the windows of the index that the search read. The kind has a count only when its index is Ready and not updating: exact (atLeast false) when the index is not cut, and a lower bound (atLeast true) when the index is cut, with no dropped term and no long phrase; in each other state, Building included, the kind has no count. None for a search with no word.
    */
   readonly found?: Partial<Record<SearchKind, FoundCount>>;
 }
@@ -286,9 +288,9 @@ export const NO_PDF_TEXT: SearchIndexState = {
 };
 
 export interface SearchPort {
-  /** The hits of the newest window of matches of each index, and, for a search of one word, the papers that hold the whole word or that the word names as a Zotero key or as the start of a citation key, also from outside that window. The page index has no window: each PDF that matches gives its best pages. */
+  /** The hits of the newest window of matches of each index, in the order of `SEARCH_KINDS` with the best of each kind first. For a search of one word, also from outside that window: the papers that hold the whole word or that the word names as a Zotero key or as the start of a citation key. For one word of at most `SHORT_WORD` letters, the hits of each kind with the whole word come first, also from outside that window. The page index has no window for these hits: each PDF that matches gives its best pages. When no index has a next window, the inside hits (`SearchHit.inside`) follow, in the room that the other hits leave in the window. An index with more of them, or that did not look for them, says cut. */
   readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
-  /** The hits of the next window of matches of each index of the cursor, and the coverage of those indexes only. */
+  /** The hits of the next window of matches of each index of the cursor, and in the last window the inside hits. The inside hits and the coverage are of each index but the pages. */
   readonly findNext: (
     request: SearchRequest,
     cursor: SearchCursor,

@@ -1,3 +1,4 @@
+import { TEXT_INSIDE } from "@zotlit/db/search/limits";
 import type { QuerySearch } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -8,5 +9,7 @@ export function shortWordHint(
   const letters = search?.indexes.find(
     ({ wordStartLetters }) => wordStartLetters !== undefined,
   )?.wordStartLetters;
-  return letters === undefined ? null : m.search_short_word_hint({ letters });
+  return letters === undefined
+    ? null
+    : m.search_short_word_hint({ inside: TEXT_INSIDE, letters });
 }

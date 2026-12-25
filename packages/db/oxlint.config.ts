@@ -11,6 +11,7 @@ export default defineConfig({
   plugins: ["node"],
   rules: {
     "zotlit-db/private-domain-map": "error",
+    "zotlit-db/match-row-id": "error",
     "zotlit-db/no-domain-cast": ["error", { types: integerDomainTypes() }],
   },
   overrides: [

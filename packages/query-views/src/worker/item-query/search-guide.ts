@@ -1,4 +1,7 @@
 import {
+  PAPER_INSIDE,
+  SHORT_WORD,
+  TEXT_INSIDE,
   TEXT_START,
   UNIT_PHRASE_TOKENS,
   UNIT_PREFIX_OR_TERMS,
@@ -60,7 +63,7 @@ const keyLines = (indexed: boolean) =>
     .join("\n");
 
 const MATCH_LINES = wrapped(
-  `With a word in the search, fields takes two more paths. matchCount is the number of matches of the row. matches holds the match in the record, then the first 3 other matches of the row: the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. Annotations of a paper with the same type, text, comment and position give one match in matches, and matchCount counts each of them. On Items, the matches of a paper are its record, its abstract, its child notes and the annotations of its files; on Attachments, the annotations of the file. Each match has kind (item, annotation, note or abstract), key (the Zotero key of the annotation or the note, or of the paper for its record and its abstract), field, pageLabel (for an annotation with a page label), snippet (${SNIPPET_TEXT}), and ranges (the UTF-16 offsets of the matched words in the snippet). field is the first field of the unit with a matched word, in the order title, shortTitle, creators, venue (the publication), year, comment, text, note, abstract.`,
+  `With a word in the search, fields takes two more paths. matchCount is the number of matches of the row. matches holds the match in the record, then the first 3 other matches of the row: the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. The matches by letters inside a longer word come after the others, in the same order of kinds. For one word of at most ${SHORT_WORD} letters, the matches with the whole word come first. Annotations of a paper with the same type, text, comment and position give one match in matches, and matchCount counts each of them. On Items, the matches of a paper are its record, its abstract, its child notes and the annotations of its files; on Attachments, the annotations of the file. Each match has kind (item, annotation, note or abstract), key (the Zotero key of the annotation or the note, or of the paper for its record and its abstract), field, pageLabel (for an annotation with a page label), snippet (${SNIPPET_TEXT}), and ranges (the UTF-16 offsets of the matched words in the snippet, or of the typed letters alone inside a longer word). field is the first field of the unit with a matched word, in the order title, shortTitle, creators, venue (the publication), year, comment, text, note, abstract.`,
   "  ",
 );
 
@@ -119,10 +122,17 @@ WORDS
   but not note taking.
   Each word with no quotes and no - before it also matches the start of a
   longer word: visua finds Visual and visualization, and prospect theo
-  finds prospect theory. For the whole word only, put it in double quotes.
-  In annotations, child notes and abstracts, a word needs ${TEXT_START} letters or
-  more for this, and a word with a hyphen needs them in its last part. No
-  word does this when the OR groups have more than ${UNIT_PREFIX_OR_TERMS} words together.
+  finds prospect theory. In annotations, child notes and abstracts, a word
+  needs ${TEXT_START} letters or more for this, and a word with a hyphen needs them
+  in its last part.
+  Such a word also matches letters inside a longer word: plasticity finds
+  neuroplasticity. It needs ${PAPER_INSIDE} letters or more in the item record, and
+  ${TEXT_INSIDE} or more in annotations, child notes and abstracts. A word with a
+  hyphen or an apostrophe does not do this. The rows found only in this way
+  come last (ORDER below).
+  For the whole word only, put it in double quotes. No word matches a part
+  of a longer word when the OR groups have more than ${UNIT_PREFIX_OR_TERMS} words
+  together.
     ${example({ search: "visua", fields: "title,matches" })}
   A search with one word, with or without conditions, also finds the paper
   with this Zotero key and each paper whose citation key starts with the
@@ -189,16 +199,18 @@ ORDER
   With a word and no sort, the rows are in the order of relevance, best
   first: sort=relevance. A row with a match in its record comes first,
   then a row with a match in an annotation, then a row with a match in a
-  child note, then a row with only a match in its abstract. For a search
-  with one word, the records come in this order: the paper with this
-  Zotero key or this whole citation key, the papers with the whole word,
-  the papers whose citation key starts with the word, and the papers with
-  only a longer word. For one word of one or two letters, the last group is
-  in the order of the last change, newest first, and the citation key does
-  not count.
-  sort=-relevance
-  reverses the order. Another sort orders the rows of the search as it
-  orders all rows.
+  child note, then a row with only a match in its abstract. The rows with
+  only letters inside a word come after all of these, in the same order of
+  the four. For a search with one word, the records come in this order: the
+  paper with this Zotero key or this whole citation key, the papers with the
+  whole word, the papers whose citation key starts with the word, and the
+  papers with only a longer word. For one word of one or two letters, the
+  last group is in the order of the last change, newest first, and the
+  citation key does not count. For one word of at most ${SHORT_WORD} letters, such
+  as CI, each row with the whole word in any of its texts comes before a row
+  with only a longer word.
+  sort=-relevance reverses the order. Another sort orders the rows of the
+  search as it orders all rows.
     ${example({ search: "visualization", sort: "-date", fields: "title,date" })}
 
 THE ANSWER
@@ -216,16 +228,18 @@ THE ANSWER
   the citations for cites and citedby,
   longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase,
   droppedTerms when it read only the first ${UNIT_TERMS} words of the search,
-  and wordStartLetters, the fewest letters of a word that also matches longer
-  words, when a word of the search, or its last part, such as ray in x-ray,
-  has fewer),
+  and wordStartLetters, the fewest letters of a word that also matches the
+  start of longer words, when a word of the search is too short to match
+  each longer word that holds it: fewer than ${TEXT_INSIDE} letters, or for a word with
+  a hyphen, a last part, such as ray in x-ray, of fewer than
+  wordStartLetters),
   and found (for each kind of unit that the search read, item, annotation,
   note or abstract, the count of its matches on the rows that the filter
   keeps, also past the limit, and atLeast). A kind has a count only when its
   index is Ready and not updating: exact (atLeast false) when the index is
   not cut, and the true number is the count or more (atLeast true) when the
-  index has more matches than the search read, with no droppedTerms and no
-  longPhrase; a kind in any other state, Building included, has no count.
+  index is cut, with no droppedTerms and no longPhrase; a kind in any other
+  state, Building included, has no count.
   The request with search=<rest>, and with filter and the filter of the
   request joined with &&, gives the same rows, but for cites and citedby
   (CITATIONS above).
@@ -240,7 +254,8 @@ WARNINGS
   Read warnings before you report the rows. Never report that nothing was
   found while a search-incomplete warning is in the answer.
   search-incomplete tells that an index did not give each match:
-    Cut: the index has more matches than the search read, so rows can be
+    Cut: the index has more matches than the search read, or the search did
+      not look for all the letters inside longer words, so rows can be
       missing. Add a second word, or a collection, author or tag (tag not on
       Annotations) of at most ${count(PRODUCTION_TUNING.searchSetPapers)} papers: the search then reads each
       match in them. With another condition, such as year:, the search can
@@ -365,7 +380,8 @@ export const SEARCH_GUIDES = {
   limit. With group, these are the rows of all groups together, so a group
   can have fewer rows than the limit when an index says cut. With
   limit=all, it reads one window, and search.indexes[].cut is true for an
-  index that has more matches.`,
+  index that has more matches, or in which the search did not look for all
+  the letters inside longer words.`,
     group: ", and with a search each match of its\n  window",
     exportMatches: ` matches gives one line for each match in its cell, such as
   [annotation, comment, p. 12] and the snippet; the ranges stay in JSON.`,

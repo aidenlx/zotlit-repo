@@ -220,6 +220,7 @@ for (const engine of ENGINES)
           ],
           ["京大", "GAZZZZ29", [[1, 3]]],
           ["言語処", "GAZZZZ28", [[6, 9]]],
+          ["etwork", "GAZZZZY6", [[1, 7]]],
           ["kahnemann", "GAZZZZZY", []],
         ] as const)("marks %s in the title of %s", ([query, key, ranges]) =>
           Effect.gen(function* () {
