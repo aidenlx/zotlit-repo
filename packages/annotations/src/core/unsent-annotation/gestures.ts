@@ -1,13 +1,15 @@
 import type {
   AnnotationIdentity,
-  DeleteWish,
+  Beside,
   Delivery,
+  DeleteWish,
   ServerCopy,
   Unit,
   UnitChanges,
   UnitFields,
   UnitValue,
   UnsentAnnotation,
+  Wish,
 } from "./model.ts";
 import {
   clashes,
@@ -27,63 +29,58 @@ export interface UnitEdit {
   readonly to: UnitValue;
 }
 
-export function opened(
+const withWish = (record: UnsentAnnotation, wish: Wish): UnsentAnnotation => ({
+  ...record,
+  wish,
+  delivery: record.delivery.kind === "refused" ? READY : record.delivery,
+});
+
+export const opened = (
   identity: AnnotationIdentity,
   server: ServerCopy,
-): UnsentAnnotation {
-  return {
-    ...identity,
-    server,
-    wish: { kind: "save", changes: {}, delivery: READY },
-    libraryVersion: 0,
-  };
-}
-
-const unrefused = (delivery: Delivery): Delivery =>
-  delivery.kind === "refused" ? READY : delivery;
+): UnsentAnnotation => ({
+  ...identity,
+  server,
+  wish: { kind: "save", changes: {} },
+  delivery: READY,
+  libraryVersion: 0,
+});
 
 export function edited(
   record: UnsentAnnotation,
   edit: UnitEdit,
-  row: ServerCopy | null,
+  beside: Beside,
 ): UnsentAnnotation | null {
-  const { wish } = record;
+  const { wish, delivery } = record;
   switch (wish.kind) {
     case "absent":
       return null;
     case "delete":
-      return !wish.theirs && wish.delivery.kind === "refused"
-        ? edited(kept(record, wish), edit, row)
+      return !wish.theirs && beside.turnedDown
+        ? edited(kept(record, wish), edit, beside)
         : null;
-    case "deleted-there":
-      return {
-        ...record,
-        wish: {
-          ...wish,
-          changes: withEdit(wish, edit, copyOf(record)),
-        },
-      };
-    case "save":
-      return {
-        ...record,
-        wish: {
-          kind: "save",
-          changes: withEdit(wish, edit, newestCopy(record, row)),
-          delivery: unrefused(wish.delivery),
-        },
-      };
+    case "deleted-there": {
+      const known = { copy: copyOf(record), delivery };
+      const changes = withEdit(wish.changes, edit, known);
+      return withWish(record, { ...wish, changes });
+    }
+    case "save": {
+      const known = { copy: newestCopy(record, beside.row), delivery };
+      const changes = withEdit(wish.changes, edit, known);
+      return withWish(record, { kind: "save", changes });
+    }
   }
 }
 
 function withEdit(
-  wish: { readonly changes: UnitChanges; readonly delivery?: Delivery },
+  changes: UnitChanges,
   { unit, from, to }: UnitEdit,
-  copy: ServerCopy | null,
+  { copy, delivery }: { copy: ServerCopy | null; delivery: Delivery },
 ): UnitChanges {
-  const { [unit]: before, ...others } = wish.changes;
+  const { [unit]: before, ...others } = changes;
   if (!before && to === from) return others;
   const change = { ...(before ?? { seen: from }), to };
-  const canHaveArrived = before && wish.delivery?.kind === "unanswered";
+  const canHaveArrived = before && delivery.kind === "unanswered";
   const next =
     copy && !canHaveArrived
       ? rebasedChange(unit, change, valueOf(copy.fields, unit))
@@ -95,44 +92,31 @@ export function erased(
   record: UnsentAnnotation,
   row: ServerCopy | null,
 ): UnsentAnnotation {
-  const { server, wish } = record;
+  const { server, wish, delivery } = record;
   switch (wish.kind) {
     case "absent":
       return record;
-    case "deleted-there":
-      return {
-        ...record,
-        wish: {
-          kind: "delete",
-          saw: shownFields(record, row) ?? {},
-          changes: wish.changes,
-          theirs: null,
-          delivery: READY,
-        },
-      };
     case "delete":
-      return {
-        ...record,
-        wish: {
-          ...wish,
-          saw: wish.theirs ?? wish.saw,
-          theirs: null,
-          delivery: unrefused(wish.delivery),
-        },
-      };
+      return withWish(record, {
+        ...wish,
+        saw: wish.theirs ?? wish.saw,
+        theirs: null,
+      });
     case "save":
-      if (server === "never-sent" && wish.delivery.kind !== "unanswered")
-        return { ...record, wish: { kind: "absent" } };
-      return {
-        ...record,
-        wish: {
-          kind: "delete",
-          saw: shownFields(record, row) ?? {},
-          changes: wish.changes,
-          theirs: clashes(wish.changes) ? copyOf(record)!.fields : null,
-          delivery: unrefused(wish.delivery),
-        },
-      };
+    case "deleted-there": {
+      const isUnsent = delivery.kind === "ready" || delivery.kind === "refused";
+      if (server === "never-sent" && isUnsent)
+        return withWish(record, { kind: "absent" });
+      return withWish(record, {
+        kind: "delete",
+        saw: shownFields(record, { row, turnedDown: false }) ?? {},
+        changes: wish.changes,
+        theirs:
+          wish.kind === "save" && clashes(wish.changes)
+            ? copyOf(record)!.fields
+            : null,
+      });
+    }
   }
 }
 
@@ -146,17 +130,11 @@ export function undeleted(
       { ...identity, libraryVersion: record?.libraryVersion ?? 0 },
       fields,
     );
-  if (record.wish.kind !== "delete") return record;
-  return kept(record, record.wish);
+  return record.wish.kind === "delete" ? kept(record, record.wish) : record;
 }
 
-const kept = (
-  record: UnsentAnnotation,
-  { changes, delivery }: DeleteWish,
-): UnsentAnnotation => ({
-  ...record,
-  wish: { kind: "save", changes, delivery: unrefused(delivery) },
-});
+const kept = (record: UnsentAnnotation, { changes }: DeleteWish) =>
+  withWish(record, { kind: "save", changes });
 
 export type Choice = "mine" | "zotero";
 
@@ -168,11 +146,12 @@ export function answered(
   if (wish.kind === "delete" && wish.theirs)
     return choice === "mine" ? erased(record, null) : kept(record, wish);
   if (wish.kind !== "deleted-there") return record;
-  if (choice === "zotero") return { ...record, wish: { kind: "absent" } };
-  return {
-    ...record,
-    wish: { kind: "save", changes: wish.changes, delivery: READY },
-  };
+  return withWish(
+    record,
+    choice === "mine"
+      ? { kind: "save", changes: wish.changes }
+      : { kind: "absent" },
+  );
 }
 
 export function answeredForUnit(
@@ -185,33 +164,25 @@ export function answeredForUnit(
   const { [unit]: change, ...others } = wish.changes;
   if (!change?.theirs) return record;
   const mine = { seen: change.theirs.value, to: change.to };
-  return {
-    ...record,
-    wish: {
-      ...wish,
-      changes: choice === "mine" ? { ...others, [unit]: mine } : others,
-    },
-  };
+  return withWish(record, {
+    kind: "save",
+    changes: choice === "mine" ? { ...others, [unit]: mine } : others,
+  });
 }
 
-export function retried(record: UnsentAnnotation): UnsentAnnotation {
-  const { wish } = record;
-  return (wish.kind === "save" || wish.kind === "delete") &&
-    wish.delivery.kind === "refused"
-    ? { ...record, wish: { ...wish, delivery: READY } }
-    : record;
-}
+export const retried = (record: UnsentAnnotation): UnsentAnnotation =>
+  withWish(record, record.wish);
 
+/** The user gives up a change that Zotero does not take. */
 export function dropped(record: UnsentAnnotation): UnsentAnnotation {
   const { wish } = record;
-  if (wish.kind === "delete" && wish.delivery.kind === "refused")
-    return kept(record, wish);
-  if (wish.kind !== "save" || wish.delivery.kind !== "refused") return record;
+  if (wish.kind === "delete") return kept(record, wish);
   return {
     ...record,
     wish:
       copyOf(record) && !inTrash(record)
-        ? { kind: "save", changes: {}, delivery: READY }
+        ? { kind: "save", changes: {} }
         : { kind: "absent" },
+    delivery: READY,
   };
 }

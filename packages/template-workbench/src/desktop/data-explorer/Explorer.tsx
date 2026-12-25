@@ -90,10 +90,7 @@ export function Explorer({
           ? data.title
           : state.item.title) ?? null,
     },
-    annotation:
-      root === "annotation" && data && state.annotationId
-        ? { id: state.annotationId, root: data }
-        : null,
+    annotation: state.annotation,
     annotationMode: root === "annotation",
   });
 

@@ -18,6 +18,7 @@ import {
   isObsidianReachable,
   vaultScript,
 } from "./vault-script.ts";
+import { disableZotlitAndAwaitRelease } from "./zotlit-restart.ts";
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const fixture = getFixtureLayout(
@@ -84,7 +85,7 @@ describe.skipIf(!reachable)("ZotLit Query cancel", () => {
     vaultId = created.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(vaultId);
 
-    await cli([`vault=${vaultId}`, "plugin:disable", "id=zotlit"]);
+    await disableZotlitAndAwaitRelease(vaultId);
     await buildFixture(fixture, {
       stressLibraryItemCount: STRESS_ITEMS,
       plugins: [{ id: "zotlit", bundleDir: pluginBundleDir }],

@@ -1,3 +1,4 @@
+import type { TypedSearch } from "#core/query-view/typed-search.ts";
 import { Component, Scope } from "obsidian";
 
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
@@ -16,7 +17,10 @@ import { QueryView } from "./view.tsx";
 import { keepPlaces } from "#obsidian/query-view/keep-places.ts";
 import { makeNoteBindingAtom } from "#obsidian/query-view/note-binding.ts";
 
-export type NoteStorage = Pick<QueryViewHost, "save" | "canSave" | "openFile">;
+export type NoteStorage = Pick<
+  QueryViewHost,
+  "text" | "textInNote" | "openFile"
+>;
 
 const drawnHeights = new Map<string, number>();
 const reserving = new Set<NoteQueryHost>();
@@ -103,6 +107,21 @@ export class NoteQueryHost extends Component {
 
   setText(text: string): void {
     this.#query.setText(text);
+  }
+
+  resumeSearch(text: string, typed: TypedSearch): void {
+    this.#query.resumeSearch(text, typed);
+  }
+
+  discardTypedSearch(): void {
+    this.#query.discardTypedSearch();
+  }
+
+  /** Calls `keep` on each change of the view with the search that the note does not hold yet, or with null. */
+  onSearch(keep: (typed: TypedSearch | null) => void): void {
+    this.register(
+      this.#query.state.subscribe(() => keep(this.#query.unsavedSearch)),
+    );
   }
 
   selectView(name: string | null): void {

@@ -12,8 +12,9 @@ import {
 import { createServer } from "node:http";
 
 import type { ToolHandlers, ToolName } from "@zotlit/cloud-contract/mcp";
-import { mcpServer, serverInstructions } from "@zotlit/cloud-contract/mcp";
+import { mcpServer } from "@zotlit/cloud-contract/mcp";
 import type { CliCommandHandler } from "@zotlit/obsidian-kit/cli-command.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 
 import { authorized } from "./credentials.ts";
@@ -29,54 +30,56 @@ import {
   QUERY_VALUES_COMMAND,
 } from "#worker/item-query/contract.ts";
 
+type ExtraTool = "zotlit_read";
+
 const { layer: mcpLayer, mcpStepOf } = mcpServer({
   name: "ZotLit",
-  instructions: serverInstructions(
+  introduction:
     "ZotLit searches the Zotero library on this computer with ZotLit Query.",
-    "library-scope",
-  ),
   wordSearch: "index",
   defaultLibrary: "library-scope",
+  extraTools: ["zotlit_read"],
 });
 
-type ToolRuns = Pick<QueryRuns, "query" | "values" | "schema">;
+type ToolRun = (params: CliInput) => Effect.Effect<string>;
+
+type ToolRuns = Pick<QueryRuns, "query" | "values" | "schema"> & {
+  readonly readPdf: ToolRun;
+};
 
 const failureOf = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ ok: Schema.Literal(false) })),
 );
 
-function toolHandlers(runs: ToolRuns): ToolHandlers<never> {
-  const tools: Record<
-    ToolName,
-    { readonly command: QueryCliCommand; readonly run: CliCommandHandler }
-  > = {
-    zotlit_query: {
-      command: QUERY_COMMAND,
-      run: (params) => runs.query(params),
-    },
-    zotlit_query_values: {
-      command: QUERY_VALUES_COMMAND,
-      run: (params) => runs.values(params),
-    },
-    zotlit_query_schema: {
-      command: QUERY_SCHEMA_COMMAND,
-      run: (params) => runs.schema(params),
-    },
-    zotlit_query_guide: { command: QUERY_GUIDE_COMMAND, run: guideHandler },
+const queryTool =
+  (command: QueryCliCommand, run: CliCommandHandler): ToolRun =>
+  (params) =>
+    run(params).pipe(
+      Effect.orElseSucceed(() =>
+        failure(command, diagnostic("database-error")),
+      ),
+    );
+
+function toolHandlers(runs: ToolRuns): ToolHandlers<never, ExtraTool> {
+  const tools: Record<ToolName<ExtraTool>, ToolRun> = {
+    zotlit_query: queryTool(QUERY_COMMAND, (params) => runs.query(params)),
+    zotlit_query_values: queryTool(QUERY_VALUES_COMMAND, (params) =>
+      runs.values(params),
+    ),
+    zotlit_query_schema: queryTool(QUERY_SCHEMA_COMMAND, (params) =>
+      runs.schema(params),
+    ),
+    zotlit_query_guide: queryTool(QUERY_GUIDE_COMMAND, guideHandler),
+    zotlit_read: runs.readPdf,
   };
   return {
-    call: (name, args) => {
-      const { command, run } = tools[name];
-      return run(cliInput(args)).pipe(
-        Effect.orElseSucceed(() =>
-          failure(command, diagnostic("database-error")),
-        ),
+    call: (name, args) =>
+      tools[name](cliInput(args)).pipe(
         Effect.map((text) => ({
           isError: Option.isSome(failureOf(text)),
           texts: [text],
         })),
-      );
-    },
+      ),
   };
 }
 

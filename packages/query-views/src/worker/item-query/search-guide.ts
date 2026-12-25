@@ -67,6 +67,11 @@ const MATCH_LINES = wrapped(
   "  ",
 );
 
+const CITATION_LINES = wrapped(
+  "cites and citedby read the citations that ZotLit found in the text of the PDFs of the library. ZotLit reads this text on a computer: ZotLit Cloud and the online library have none, so there the two find no row, and a search-incomplete warning says so. They tell nothing about a paper that is not in the library. ZotLit misses some citations: about 15 of 1,000 in the reference lists of publishers. The value is the whole citation key or Zotero item key of a paper, not its title: read them with a query first. Items with the same DOI, or with a PDF of the same text, are one paper. On Items, a search with cites or citedby with no - before it gives one row for each paper: the first of its items that meets all conditions. The filter of the answer gives each item.",
+  "  ",
+);
+
 function section(
   render: (example: (args: SearchGuideExample) => string) => string,
 ) {
@@ -90,7 +95,8 @@ DESCRIPTION
   search takes words and conditions, and gives the rows that they match.
   The engine reads the text as you write it. Use search to find words in
   titles, creators, abstracts, annotations and child notes, and for short
-  conditions on tags, creators, years, item types, collections and colors.
+  conditions on tags, creators, years, item types, collections, colors and
+  citations.
   Use filter for each other question. A request can have both: each row
   then matches the search and the filter.
     ${example({ search: "visualization", fields: "title,matches,matchCount" })}
@@ -117,7 +123,8 @@ WORDS
   Each word with no quotes and no - before it also matches the start of a
   longer word: visua finds Visual and visualization, and prospect theo
   finds prospect theory. In annotations, child notes and abstracts, a word
-  needs ${TEXT_START} letters or more for this.
+  needs ${TEXT_START} letters or more for this, and a word with a hyphen needs them
+  in its last part.
   Such a word also matches letters inside a longer word: plasticity finds
   neuroplasticity. It needs ${PAPER_INSIDE} letters or more in the item record, and
   ${TEXT_INSIDE} or more in annotations, child notes and abstracts. A word with a
@@ -151,18 +158,18 @@ CONDITIONS
 ${keyLines(true)}
   type, year and color take a list with commas that means one of them:
   color:red,yellow. The same key two times: year, type and color mean one
-  of them, and tag, author and collection mean all of them. OR joins
-  conditions of one key: tag:a OR tag:b means one of them. Write each other
-  or in the filter.
+  of them, and tag, author, collection, cites and citedby mean all of them.
+  OR joins conditions of one key: tag:a OR tag:b means one of them. Write
+  each other or in the filter.
     ${example({ search: 'collection:"Shared key" year:2010..', fields: "title,date.year,collections" })}
     ${example({ search: 'type:"Journal Article" visualization', fields: "title" })}
-  On Attachments and Annotations, author, year, type and collection test
-  the paper of the row. A paper with no year has no match for year:, and
-  -year: keeps it. When the paths of two collections end with the value,
-  such as Thesis/Methods and Review/Methods, collection:Methods finds the
-  papers of both. color finds each annotation of that color, of each type,
-  not only highlights. tag:methodology on Annotations also gives each
-  annotation of a file or a paper with the tag. The filter method
+  On Attachments and Annotations, author, year, type, collection, cites and
+  citedby test the paper of the row. A paper with no year has no match for
+  year:, and -year: keeps it. When the paths of two collections end with
+  the value, such as Thesis/Methods and Review/Methods, collection:Methods
+  finds the papers of both. color finds each annotation of that color, of
+  each type, not only highlights. tag:methodology on Annotations also gives
+  each annotation of a file or a paper with the tag. The filter method
   tags.contains() tests only the tags of the row, by the exact name:
   tags.contains("methode") does not find the tag Méthode.
   With words, color and tag test each match: color:yellow figure gives the
@@ -173,10 +180,14 @@ ${keyLines(true)}
   or paper has it.
     ${example({ from: "annotations", search: "color:yellow figure", fields: "text,colorName" })}
     ${example({ from: "annotations", search: "tag:figure audiences", fields: "comment,tags" })}
-  A search of conditions only reads no index. Its rows are those of the
-  conditions, in the default order of the dataset. matches, matchCount and
-  sort=relevance need a word.
+  A search of conditions only reads no index of words. Its rows are those
+  of the conditions, in the default order of the dataset. matches,
+  matchCount and sort=relevance need a word.
     ${example({ search: "tag:visualization type:journalArticle", fields: "title,itemType" })}
+
+CITATIONS
+${CITATION_LINES}
+    ${example({ search: "visualization", fields: "title,citationKey" })}
 
 MATCHES
 ${MATCH_LINES}
@@ -205,15 +216,21 @@ ORDER
 THE ANSWER
   The answer has search after warnings. It tells how the engine read the
   text: terms (the groups of words), conditions (each with key, value as
-  typed, excluded, and unknown when the value does not exist), filter (the
+  typed, excluded, unknown when the value does not exist, unread when the
+  paper of citedby has no PDF text, and titles of the papers that the value
+  of cites or citedby names), filter (the
   Filter Expression of the conditions), annotations (with no word on Items
   and Attachments, the filter for from=annotations of the annotations that
   meet the conditions, at least one color or tag on the annotation itself
   and not only on its paper; absent with no color or tag that is not
   excluded), rest (the words), hints, and
-  indexes (the state and cut of each index that the search read,
+  indexes (the state and cut of each index that the search read, and of
+  the citations for cites and citedby,
   longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase,
-  and droppedTerms when it read only the first ${UNIT_TERMS} words of the search),
+  droppedTerms when it read only the first ${UNIT_TERMS} words of the search,
+  and wordStartLetters, the fewest letters of a word that also matches longer
+  words, when a word of the search, or its last part, such as ray in x-ray,
+  has fewer),
   and found (for each kind of unit that the search read, item, annotation,
   note or abstract, the count of its matches on the rows that the filter
   keeps, also past the limit, and atLeast). A kind has a count only when its
@@ -222,7 +239,8 @@ THE ANSWER
   index is cut, with no droppedTerms and no longPhrase; a kind in any other
   state, Building included, has no count.
   The request with search=<rest>, and with filter and the filter of the
-  request joined with &&, gives the same rows.
+  request joined with &&, gives the same rows, but for cites and citedby
+  (CITATIONS above).
   In filter, author is creators.named (item.creators.named on Attachments
   and Annotations), tag is hasTag and color is hasColor (colorName on
   Annotations). With words on Items and Attachments, a tag or a color tests
@@ -247,12 +265,14 @@ WARNINGS
       (done of total). Run the search again when the index is complete.
     Updates: the index can lack the latest changes, so a later run can find
       more.
+    Citations: ZotLit has no text of the PDFs, still reads them, or has no
+      text of the paper of citedby. The message tells which.
     Cannot read: this device cannot read the index, and the message tells
       why. A filter still reads the library, such as
       title.icontains("memory").
   unknown-search-value tells that no Target Library has a tag, a
-    collection or an author, or that Zotero does not know a type or a
-    color. The condition holds for no row, and an excluded one removes no
+    collection, an author or a paper, or that Zotero does not know a type
+    or a color. The condition holds for no row, and an excluded one removes no
     row. List the names as VALUES OF A KEY below tells; for a type or a
     color, expected lists the values. An author with no match is marked only
     when the answer has no row: with rows, a wrong name in an OR group is
@@ -319,12 +339,13 @@ CONDITIONS
   a key to exclude the condition. Use only the keys below and give each
   key a value.
 ${keyLines(false)}
+${CITATION_LINES}
   Use commas for a list of types, years or colors. A row can match any
   value in the list. Repeating a year, type or color also matches any
   of the values. Use OR between conditions on the same key to match
   either condition. Use filter for other combinations.
-  On Attachments and Annotations, author, year, type and collection test
-  the parent paper. For a tag or collection, use ${QUERY_VALUES_COMMAND}
+  On Attachments and Annotations, author, year, type, collection, cites and
+  citedby test the parent paper. For a tag or collection, use ${QUERY_VALUES_COMMAND}
   with kind=tags or kind=collections to find the name first.
   To list authors, see topic=group. It shows the parent path for files
   and annotations and how to keep the response small.

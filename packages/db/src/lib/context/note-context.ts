@@ -1,5 +1,8 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { TemplateAnnotation } from "#lib/context/zt-template-annot.ts";
+import type {
+  AnnotationPlainText,
+  TemplateAnnotation,
+} from "#lib/context/zt-template-annot.ts";
 import type { TemplateAttachment } from "#lib/context/zt-template-attach.ts";
 import type {
   TemplateItemResolvers,
@@ -19,7 +22,10 @@ import type {
 } from "./zt-template-note.ts";
 import { buildNoteContext } from "./zt-template-note.ts";
 
-import { annotationToTemplateData } from "#lib/context/zt-template-annot.ts";
+import {
+  annotationPlainText,
+  annotationToTemplateData,
+} from "#lib/context/zt-template-annot.ts";
 import { resolveTemplateAttachment } from "#lib/context/zt-template-attach.ts";
 import {
   itemToTemplateBaseData,
@@ -216,6 +222,19 @@ function fetchParentSources(
   return { annotations, attachments, parentItems, tagsByItemID, username };
 }
 
+export function annotationPlainTextByKey({
+  annotationsByAttachment,
+}: Pick<NoteSource, "annotationsByAttachment">): Record<
+  string,
+  AnnotationPlainText
+> {
+  return Object.fromEntries(
+    [...annotationsByAttachment.values()]
+      .flat()
+      .map((annotation) => [annotation.key, annotationPlainText(annotation)]),
+  );
+}
+
 export function buildAnnotationsTemplateData(
   sources: AnnotationSources,
   resolvers: AnnotationResolvers,
@@ -234,7 +253,6 @@ export function buildAnnotationsTemplateData(
         tags: tagsByItemID.get(annotation.itemID) ?? [],
         getParentAttachment: () => bundle.tplAttachment,
         getParentItem: () => bundle.parentItem,
-        commentToMarkdown: resolvers.commentToMarkdown,
         annotationImageLink: resolvers.annotationImageLink,
         fileLink: (anchor) => resolvers.fileLink(bundle.attachment, anchor),
       }),

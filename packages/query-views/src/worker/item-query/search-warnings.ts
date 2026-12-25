@@ -18,7 +18,7 @@ export const SEARCH_WARNING_HINTS = {
   "search-incomplete":
     "An index could not return all matches. Read the warning before reporting results. Narrow a search that was cut short. If the index is building, try again when it finishes.",
   "unknown-search-value":
-    "Use a value that a Target Library has: list tags and collections with zotlit:query-values, list authors as zotlit:query-guide topic=search tells, or take a type or a color from expected.",
+    "Use a value that a Target Library has: list tags and collections with zotlit:query-values, list authors and citation keys as zotlit:query-guide topic=search tells, or take a type or a color from expected.",
   "search-hint":
     "Write OR in capitals between two words, and - before a word to exclude it; write each other operator in the filter.",
 } as const satisfies Record<string, string>;
@@ -40,6 +40,8 @@ const EXPECTED: Record<Exclude<SearchKey, "year">, readonly string[]> = {
   collection: [],
   type: ITEM_TYPES.map(({ name }) => name),
   color: SEARCH_COLOR_NAMES,
+  cites: [],
+  citedby: [],
 };
 
 type SearchAdvice = Advice<Reply<SearchWarningCode>>;
@@ -82,6 +84,18 @@ function indexWarnings(
   return warnings;
 }
 
+export function citingCountWarnings(
+  state: SearchIndexCoverage["state"] | undefined,
+): SearchAdvice[] {
+  if (state === undefined || (state._tag === "Ready" && !state.updating))
+    return [];
+  const reply = problem<SearchWarningCode>(
+    "search-incomplete",
+    line("citing-count-state", state),
+  );
+  return [advice({ ...reply, severity: "warning" })];
+}
+
 function unknownWarnings({
   key,
   unknown,
@@ -97,6 +111,24 @@ function unknownWarnings({
     }),
   ];
 }
+
+const unreadWarnings = ({ value, unread }: Condition): SearchAdvice[] =>
+  unread === undefined
+    ? []
+    : [
+        warning("search-incomplete", {
+          message: line("unread-paper", quote(value), unread),
+          found: value,
+        }),
+      ];
+
+const valueWarnings = (search: QuerySearch): SearchAdvice[] =>
+  search.conditions
+    .flat()
+    .flatMap((condition) => [
+      ...unknownWarnings(condition),
+      ...unreadWarnings(condition),
+    ]);
 
 interface SearchEdit {
   readonly from: number;
@@ -190,14 +222,14 @@ export function searchWarnings(
   const terms = search.terms.flat();
   return [
     ...search.indexes.flatMap((coverage) => indexWarnings(coverage, terms)),
-    ...search.conditions.flat().flatMap(unknownWarnings),
+    ...valueWarnings(search),
     ...hintWarnings(search, query, (hint) => line("operator", hint)),
   ];
 }
 
 export const CONDITION_HINTS = {
   "search-incomplete":
-    "Use only conditions in search. Use a filter to compare text. Do not report that nothing was found.",
+    "Read the warning. Use only conditions in search. Use a filter to compare text. Do not report that nothing was found.",
   "unknown-search-value": SEARCH_WARNING_HINTS["unknown-search-value"],
   "search-hint":
     "An OR group needs a condition on each side with the same key.",
@@ -231,9 +263,14 @@ export function conditionWarnings(
   query?: DecodedQuery,
 ): SearchAdvice[] {
   if (!search) return [];
+  const { citations = [], words = [] } = Object.groupBy(
+    search.indexes,
+    ({ index }) => (index === "citations" ? "citations" : "words"),
+  );
   return [
-    ...(search.indexes.length > 0 ? [incomplete(search, query)] : []),
-    ...search.conditions.flat().flatMap(unknownWarnings),
+    ...(words.length > 0 ? [incomplete(search, query)] : []),
+    ...citations.flatMap((coverage) => indexWarnings(coverage, [])),
+    ...valueWarnings(search),
     ...hintWarnings(search, query, (hint) =>
       line("condition-operator", hint.text),
     ),

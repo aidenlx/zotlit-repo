@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { basename, join, normalize, relative, resolve } from "node:path";
-import { createInterface } from "node:readline";
+import { text } from "node:stream/consumers";
 import { parseArgs, promisify } from "node:util";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -81,17 +81,14 @@ export async function pymobiledevice3(device, args) {
 }
 
 const CONNECT_SECONDS = 60;
-let line;
 
 /** A new connection to an iPhone takes up to 10 s, so one ios-phone.py keeps it for all scripts of a hold. */
 export async function askIos(device, job) {
-  line ??= await connectIos(device);
-  line.socket.ref();
-  line.socket.write(JSON.stringify(job) + "\n");
-  const { value, done } = await line.answers.next();
-  line.socket.unref();
-  if (done) throw new Error("the connection to the iPhone ended. Its log is " + line.log);
-  const answer = JSON.parse(value);
+  const { socket, log } = await connectIos(device);
+  socket.write(JSON.stringify(job) + "\n");
+  const line = await text(socket);
+  if (!line) throw new Error("the connection to the iPhone ended. Its log is " + log);
+  const answer = JSON.parse(line);
   if (answer.error) throw new Error(answer.error);
   return answer.value;
 }
@@ -103,7 +100,7 @@ async function connectIos(device) {
   for (const end = Date.now() + CONNECT_SECONDS * 1000; Date.now() < end; await sleep(100)) {
     const socket = connect(path);
     const open = await once(socket, "connect").then(() => true, () => false);
-    if (open) return { socket, log, answers: createInterface({ input: socket })[Symbol.asyncIterator]() };
+    if (open) return { socket, log };
     if (child?.exitCode) break;
     if (child) continue;
     const [command, ...prefix] = MISE_UV_RUN_WITH_PYMOBILEDEVICE3;

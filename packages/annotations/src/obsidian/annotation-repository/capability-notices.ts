@@ -3,6 +3,7 @@ import type { DateTime } from "effect";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SettledAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import { editingGiven } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import type { AccessPrompt } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import type {
   LocalApiFailure,
   LocalApiResult,
@@ -10,12 +11,7 @@ import type {
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { EditingCapability } from "./capability.ts";
-import {
-  asksOnline,
-  capabilityReason,
-  editingOffered,
-  lacksPermission,
-} from "./capability.ts";
+import { asksOnline, capabilityReason, editingOffered } from "./capability.ts";
 import { librariesText, withoutPermission } from "./online-editing.ts";
 
 export interface CapabilityNotice {
@@ -79,6 +75,15 @@ function enabledNotice(): CapabilityNotice {
   };
 }
 
+export const accessNotice = ({
+  reason,
+  action,
+}: AccessPrompt): CapabilityNotice => ({
+  ...plainNotice(reason),
+  lines: [m.notice_unsent_stays()],
+  action,
+});
+
 export function decisionNotice({
   count,
   papers,
@@ -86,12 +91,12 @@ export function decisionNotice({
 }: {
   count: number;
   papers: number;
-  paperTitle: string | null;
+  paperTitle: string;
 }): CapabilityNotice {
   return {
     title: m.notice_unsent_decision({ count }),
     lines: [
-      ...(paperTitle === null ? [] : [paperTitle]),
+      paperTitle,
       papers > 1
         ? m.notice_unsent_decision_papers()
         : m.notice_unsent_decision_detail({ count }),
@@ -110,19 +115,6 @@ function blockedGestureAction(capability: EditingCapability): string | null {
   return editingOffered(capability)
     ? m.notice_capability_open_settings()
     : null;
-}
-
-export function blockedNotice(
-  capability: EditingCapability,
-  now: DateTime.Utc,
-): CapabilityNotice {
-  const { label, detail } = editingCapabilityCopy(capability, now);
-  return {
-    title: label,
-    lines: detail === null ? [] : [detail],
-    sticky: false,
-    action: blockedGestureAction(capability),
-  };
 }
 
 export class CapabilityNoticeLedger {
@@ -187,11 +179,15 @@ export class CapabilityNoticeLedger {
       this.#episodes.set(attachmentKey, spoken);
     }
     const reason = capabilityReason(capability);
-    const saidOnce = !asksOnline(capability) || lacksPermission(capability);
-    if (saidOnce && spoken.has(reason)) return null;
+    if (!asksOnline(capability) && spoken.has(reason)) return null;
     spoken.add(reason);
 
-    return blockedNotice(capability, this.#now());
+    const { label, detail } = editingCapabilityCopy(capability, this.#now());
+    return {
+      ...plainNotice(label),
+      lines: detail === null ? [] : [detail],
+      action: blockedGestureAction(capability),
+    };
   }
 
   writeRefused(

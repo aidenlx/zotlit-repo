@@ -1,6 +1,7 @@
 import { Effect, Stream } from "effect";
 import { apiVersion } from "obsidian";
 
+import "@zotlit/obsidian-kit/covered-bottom.css";
 import { isoDateText } from "@zotlit/obsidian-kit/date-text.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
@@ -19,6 +20,8 @@ import { readerSettings } from "./settings.ts";
 import { readerT } from "./strings.ts";
 
 import { provideReaderApi } from "#obsidian/interop/provider.ts";
+
+import "./style.css";
 
 const READER_VIEW_TYPE = "zotlit-pdf";
 

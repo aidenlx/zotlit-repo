@@ -34,6 +34,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
               "review-status": "read",
               "review-other": "",
               "review-list": ["Doe, J", "Roe", "Poe"],
+              "review-count": 3,
               "review-time": "2024-05-01T10:30",
               "review-link": "[[Cell target|the memex]]",
               "review-missing": "[[Unwritten cell note]]",
@@ -53,10 +54,11 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "review-time",
           "review-link",
           "review-missing",
+          "review-count",
         ];
         const file = await app.vault.create(
           path,
-          `views:\n  - name: Review\n    type: table\n    from: items\n    filters:\n      and:\n        - 'indexedKey == "${key}"'\n    order:\n${columns.map((name) => `      - vault.${name}`).join("\n")}\n`,
+          `views:\n  - name: Review\n    type: table\n    from: items\n    filters:\n      and:\n        - 'indexedKey == "${key}"'\n    order:\n${columns.map((name) => `      - vault.${name}`).join("\n")}\n    columnSize:\n      vault.review-list: 320\n`,
         );
         const leaf = app.workspace.getLeaf("tab");
         await leaf.openFile(file);
@@ -88,7 +90,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
     );
   });
 
-  it("names the cell and its editor, commits with Tab and Enter, and cancels with Escape", async () => {
+  it("names the cell and its editor, commits with Tab and Enter, cancels with Escape, and keeps a synced value when an edit ends with no change", async () => {
     const result = await obRun(
       run.vaultId,
       async ({ app, page }, { notePath }) => {
@@ -164,19 +166,60 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "Escape returns focus to the unchanged cell",
           () => !input() && el.doc.activeElement === cell("review-other"),
         );
-        return {
-          named,
-          namedInput,
-          cancelled:
-            fm()?.["review-other"] === "first" &&
-            el.doc.activeElement === cell("review-other"),
+        const cancelled =
+          fm()?.["review-other"] === "first" &&
+          el.doc.activeElement === cell("review-other");
+        const synced = {
+          "review-status": "synced",
+          "review-count": 7,
+          "review-list": ["Synced"],
         };
+        for (const [name, value] of Object.entries(synced)) {
+          page.press(cell(name), name);
+          await page.until(`${name} input`, input);
+          await app.fileManager.processFrontMatter(
+            app.vault.getFileByPath(notePath)!,
+            (frontmatter: Record<string, unknown>) => {
+              frontmatter[name] = value;
+            },
+          );
+          await page.until(
+            `the background change of ${name}`,
+            () => JSON.stringify(fm()?.[name]) === JSON.stringify(value),
+          );
+          await new Promise<void>((resolve) =>
+            el.win.requestAnimationFrame(() => resolve()),
+          );
+          input()!.blur();
+          await page.until(`${name} editor closes`, () => !input());
+        }
+        page.press(cell("review-other"), "Other");
+        await page.until("Other input", input);
+        await set("last");
+        press("Enter");
+        await page.until(
+          "the last edit saved",
+          () => fm()?.["review-other"] === "last",
+        );
+        const kept = Object.fromEntries(
+          Object.keys(synced).map((name) => [name, fm()?.[name]]),
+        );
+        return { named, namedInput, cancelled, kept };
       },
       {
         notePath,
       },
     );
-    expect(result).toEqual({ named: true, namedInput: true, cancelled: true });
+    expect(result).toEqual({
+      named: true,
+      namedInput: true,
+      cancelled: true,
+      kept: {
+        "review-status": "synced",
+        "review-count": 7,
+        "review-list": ["Synced"],
+      },
+    });
   });
   it("edits a date and time in the Date format of Obsidian without changing the note on an unchanged commit, and follows a whole link", async () => {
     const result = await obRun(
@@ -455,7 +498,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
     expect(result).toEqual(["Poe", "Roe", "Poe", "input", "Roe", "input"]);
   });
 
-  it("opens the chip menu from the pointer and the keyboard, copies a value and distinguishes immediate and pending removals", async () => {
+  it("opens the chip menu from the pointer and the keyboard, copies a value, distinguishes immediate and pending removals, and removes other items during the edit of one", async () => {
     const result = await obRun(
       run.vaultId,
       async ({ app, page }, { notePath, actions }) => {
@@ -525,12 +568,162 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "commit saves the pending removal",
           () => JSON.stringify(fm()) === JSON.stringify(["Roe"]),
         );
+        const chips = () =>
+          JSON.stringify(
+            [
+              ...list().querySelectorAll<HTMLElement>(
+                "[data-query-vault-chip]",
+              ),
+            ].map((chip) => chip.dataset.queryVaultChip),
+          );
+        const names = [
+          "Doe, J",
+          "Roe",
+          "Poe",
+          "Moe",
+          "Koe",
+          "Loe",
+          "Noe",
+          "Zoe and others",
+        ];
+        await app.fileManager.processFrontMatter(
+          app.vault.getFileByPath(notePath)!,
+          (frontmatter: Record<string, unknown>) => {
+            frontmatter["review-list"] = names;
+          },
+        );
+        await page.until(
+          "the longer list in the cell",
+          () => chips() === JSON.stringify(names),
+        );
+        page.press(list(), "Edit list");
+        const field = await page.until("the list editor", () =>
+          list().querySelector<HTMLInputElement>("[data-query-vault-input]"),
+        );
+        const trusted = page.trusted(el.win);
+        const rename = async (value: string, text: string) => {
+          (await open(value, false)).press(actions.edit);
+          const chipInput = await page.until("the chip input", () =>
+            list().querySelector<HTMLInputElement>(
+              "[data-query-vault-chip-input]",
+            ),
+          );
+          chipInput.value = text;
+          chipInput.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        const inChip = (value: string, part: string) =>
+          list().querySelector<HTMLElement>(
+            `[data-query-vault-chip="${value}"] ${part}`,
+          )!;
+        const stays = (what: string, values: string[]) =>
+          page.until(
+            `the same editor to show the list after ${what}`,
+            () => field.isConnected && chips() === JSON.stringify(values),
+          );
+        await rename("Roe", "Roes");
+        await trusted.click(inChip("Doe, J", "[data-query-vault-chip-remove]"));
+        await stays("the removal beside an open item", [
+          "Roes",
+          "Poe",
+          "Moe",
+          "Koe",
+          "Loe",
+          "Noe",
+          "Zoe and others",
+        ]);
+        await rename("Poe", "");
+        const beside = await page.menu("the menu of the next item", () =>
+          trusted.click(inChip("Moe", "span"), undefined, "right"),
+        );
+        beside.press(actions.remove);
+        await stays("the menu removal of the item after an emptied one", [
+          "Roes",
+          "Koe",
+          "Loe",
+          "Noe",
+          "Zoe and others",
+        ]);
+        await rename("Koe", "");
+        const touched = inChip("Loe", "span");
+        const box = touched.getBoundingClientRect();
+        const at = [
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        ] as const;
+        const held = await page.menu(
+          "the menu of a long touch on Android",
+          async () => {
+            page.fire("pointerdown", ...at, touched, { pointerType: "touch" });
+            touched.closest<HTMLElement>("[data-query-vault-chip]")!.focus();
+            await new Promise((resolve) =>
+              el.win.requestAnimationFrame(resolve),
+            );
+            page.fire("contextmenu", ...at, el.doc.elementFromPoint(...at), {
+              pointerType: "touch",
+            });
+          },
+        );
+        held.press(actions.remove);
+        await stays("a long touch on the item after an emptied one", [
+          "Roes",
+          "Noe",
+          "Zoe and others",
+        ]);
+        await rename("Noe", "");
+        const next = inChip("Zoe and others", "span");
+        const { left, height } = next.getBoundingClientRect();
+        const shift = left - inChip("Noe", "span").getBoundingClientRect().left;
+        const button = inChip(
+          "Zoe and others",
+          "[data-query-vault-chip-remove]",
+        ).getBoundingClientRect();
+        await trusted.clicks(next, 2, {
+          x: button.left + button.width / 2 - shift - left,
+          y: height / 2,
+        });
+        await stays("a double click on the item after an emptied one", [
+          "Roes",
+          "Zoe and others",
+        ]);
+        await page.until(
+          "the clicked item to keep the focus",
+          () =>
+            el.doc.activeElement?.getAttribute("data-query-vault-chip") ===
+            "Zoe and others",
+        );
+        await trusted.click(inChip("Roes", "[data-query-vault-chip-remove]"));
+        await stays("the removal beside the selected item", ["Zoe and others"]);
+        await rename("Zoe and others", "memex");
+        await trusted.click(field);
+        await page.until("the suggestions without the new item text", () => {
+          const texts = Array.from(
+            el.doc.querySelectorAll(".suggestion-item"),
+            (row) => row.textContent,
+          );
+          return texts.includes("hypertext") && !texts.includes("memex");
+        });
+        await stays("a click on the text field", ["memex"]);
+        await rename("memex", "memexes");
+        field.focus();
+        field.value = "Koe";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        await trusted.key("Enter");
+        await stays("an item added during the edit of another", [
+          "memexes",
+          "Koe",
+        ]);
+        await trusted.key("Enter");
+        await page.until(
+          "commit saves the list on the screen",
+          () => JSON.stringify(fm()) === JSON.stringify(["memexes", "Koe"]),
+        );
         return { pending };
       },
       {
         notePath,
         actions: {
           copy: run.m.query_view_vault_chip_copy(),
+          edit: run.m.query_view_vault_chip_edit(),
           remove: run.m.query_view_vault_chip_remove(),
         },
       },

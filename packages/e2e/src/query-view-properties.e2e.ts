@@ -1087,14 +1087,14 @@ views:
     const write = (text: string) =>
       obRun(
         run.vaultId,
-        async ({ app }, { text }) => {
-          const view = app.workspace.getMostRecentLeaf()!.view;
-          (
-            view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-          ).setViewData(text);
-          await (
-            view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-          ).save();
+        async ({ app, page }, { text }) => {
+          const view = app.workspace.getMostRecentLeaf()!
+            .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
+          await app.vault.modify(view.file!, text);
+          await page.until(
+            "the tab to show the written text",
+            () => view.getViewData() === text,
+          );
           return String(true);
         },
         { text },

@@ -1,15 +1,5 @@
-export const COMMENT_FORMATS = ["b", "i", "sub", "sup"] as const;
-export type CommentFormat = (typeof COMMENT_FORMATS)[number];
-
-export const COMMENT_TAG_SOURCE = `</?(?:${COMMENT_FORMATS.join("|")})>`;
-
-export interface FormatSpan {
-  format: CommentFormat;
-  from: number;
-  contentFrom: number;
-  contentTo: number;
-  to: number;
-}
+import { MARKUP_FORMATS, parseMarkup } from "@zotlit/db/annotation-markup";
+import type { MarkupFormat, MarkupSpan } from "@zotlit/db/annotation-markup";
 
 export interface CommentEdit {
   text: string;
@@ -17,52 +7,18 @@ export interface CommentEdit {
   head: number;
 }
 
-export function parseComment(text: string): FormatSpan[] {
-  const lower = text.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
-  const spans: FormatSpan[] = [];
-  const walk = (from: number, to: number): void => {
-    let pos = from;
-    while (pos < to) {
-      const span = nextSpan(lower, pos, to);
-      if (!span) return;
-      spans.push(span);
-      walk(span.contentFrom, span.contentTo);
-      pos = span.to;
-    }
-  };
-  walk(0, text.length);
-  return spans;
-}
-
-function nextSpan(lower: string, from: number, to: number): FormatSpan | null {
-  const opens = COMMENT_FORMATS.map((format) => ({
-    format,
-    at: lower.indexOf(`<${format}>`, from),
-  }))
-    .filter(({ format, at }) => at >= 0 && at + format.length + 2 <= to)
-    .sort((a, b) => a.at - b.at);
-  for (const { format, at } of opens) {
-    const contentFrom = at + format.length + 2;
-    const close = lower.indexOf(`</${format}>`, contentFrom);
-    const end = close + format.length + 3;
-    if (close < 0 || end > to) continue;
-    return { format, from: at, contentFrom, contentTo: close, to: end };
-  }
-  return null;
-}
-
 export function activeFormats(
   text: string,
   from: number,
   to: number,
-): Set<CommentFormat> {
+): Set<MarkupFormat> {
   if (from === to) {
-    return new Set(spansAt(parseComment(text), from).map((s) => s.format));
+    return new Set(spansAt(parseMarkup(text), from).map((s) => s.format));
   }
   const chars = charsIn(toChars(text), from, to);
   if (chars.length === 0) return new Set();
   return new Set(
-    COMMENT_FORMATS.filter((format) =>
+    MARKUP_FORMATS.filter((format) =>
       chars.every((char) => char.formats.has(format)),
     ),
   );
@@ -71,12 +27,12 @@ export function activeFormats(
 export function toggleFormat(
   text: string,
   selection: { anchor: number; head: number },
-  format: CommentFormat,
+  format: MarkupFormat,
 ): CommentEdit {
   const from = Math.min(selection.anchor, selection.head);
   const to = Math.max(selection.anchor, selection.head);
   if (from === to) {
-    const span = spansAt(parseComment(text), from).findLast(
+    const span = spansAt(parseMarkup(text), from).findLast(
       (s) => s.format === format,
     );
     if (span) return unwrap(text, [span], from);
@@ -101,12 +57,8 @@ export function clearFormatting(
 ): CommentEdit {
   const from = Math.min(selection.anchor, selection.head);
   const to = Math.max(selection.anchor, selection.head);
-  if (from === to) return unwrap(text, spansAt(parseComment(text), from), from);
+  if (from === to) return unwrap(text, spansAt(parseMarkup(text), from), from);
   return restyle(text, selection, (formats) => formats.clear());
-}
-
-export function commentPlainText(text: string): string {
-  return unwrap(text, parseComment(text), 0).text;
 }
 
 export function htmlToComment(root: Node): string {
@@ -131,7 +83,7 @@ export function htmlToComment(root: Node): string {
     .trim();
 }
 
-const PASTE_FORMATS: Record<string, CommentFormat> = {
+const PASTE_FORMATS: Record<string, MarkupFormat> = {
   b: "b",
   strong: "b",
   i: "i",
@@ -168,11 +120,11 @@ const BLOCKS = new Set([
   "ul",
 ]);
 
-function spansAt(spans: FormatSpan[], pos: number): FormatSpan[] {
+function spansAt(spans: MarkupSpan[], pos: number): MarkupSpan[] {
   return spans.filter((s) => s.contentFrom <= pos && pos <= s.contentTo);
 }
 
-function unwrap(text: string, spans: FormatSpan[], caret: number): CommentEdit {
+function unwrap(text: string, spans: MarkupSpan[], caret: number): CommentEdit {
   const cuts = spans
     .flatMap((s) => [
       { from: s.from, to: s.contentFrom },
@@ -191,11 +143,11 @@ function unwrap(text: string, spans: FormatSpan[], caret: number): CommentEdit {
 interface CommentChar {
   char: string;
   at: number;
-  formats: Set<CommentFormat>;
+  formats: Set<MarkupFormat>;
 }
 
 function toChars(text: string): CommentChar[] {
-  const spans = parseComment(text);
+  const spans = parseMarkup(text);
   const tags = spans.flatMap((s) => [
     [s.from, s.contentFrom],
     [s.contentTo, s.to],
@@ -224,7 +176,7 @@ function charsIn(chars: CommentChar[], from: number, to: number) {
 function restyle(
   text: string,
   selection: { anchor: number; head: number },
-  change: (formats: Set<CommentFormat>) => void,
+  change: (formats: Set<MarkupFormat>) => void,
 ): CommentEdit {
   const from = Math.min(selection.anchor, selection.head);
   const to = Math.max(selection.anchor, selection.head);
@@ -239,7 +191,7 @@ function restyle(
   }
 
   let out = "";
-  const open: CommentFormat[] = [];
+  const open: MarkupFormat[] = [];
   let selFrom = 0;
   let selTo = 0;
   chars.forEach((c, index) => {
@@ -248,7 +200,7 @@ function restyle(
     if (keep >= 0) {
       for (const f of open.splice(keep).reverse()) out += `</${f}>`;
     }
-    for (const f of COMMENT_FORMATS) {
+    for (const f of MARKUP_FORMATS) {
       if (c.formats.has(f) && !open.includes(f)) {
         open.push(f);
         out += `<${f}>`;

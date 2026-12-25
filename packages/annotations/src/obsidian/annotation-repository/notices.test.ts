@@ -1,4 +1,4 @@
-import type { Refusal } from "#core/unsent-annotation/model.ts";
+import type { AccessRefusal } from "#core/unsent-annotation/delivery.ts";
 import { it } from "@effect/vitest";
 import {
   Context,
@@ -19,7 +19,10 @@ import type { RecordedNotice } from "@zotlit/obsidian-kit/__fixtures__/notifier.
 import type { NoticeAction } from "@zotlit/obsidian-kit/notice.ts";
 // @vitest-environment happy-dom
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
-import type { PaperToDecide } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import type {
+  AccessPrompt,
+  PaperToDecide,
+} from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import type {
@@ -36,11 +39,20 @@ import { AnnotationRepository } from "./service.ts";
 import type { MutationState, WriteConflict } from "./write.ts";
 import { IDLE } from "./write.ts";
 
+import { conflictPanel } from "#obsidian/annot-view/card-conflict.ts";
+
 const ATTACHMENT = "ABCD2345";
 const ANNOTATION = "EFGH2345";
 const CLOSED: EditingCapability = {
   kind: "read-only",
   reason: "zotero-unavailable",
+};
+const REFUSED: UnsentStatus = {
+  kind: "refused",
+  refusal: { kind: "no-write-access" },
+  wish: "save",
+  onlyCopy: true,
+  mayHaveArrived: false,
 };
 const CONFLICT: MutationState = {
   kind: "conflict",
@@ -70,20 +82,20 @@ function seam(
     cardShown?: boolean;
     online?: CapabilityNoticePorts["online"];
     toDecide?: readonly PaperToDecide[];
-    notAllowed?: number;
+    access?: AccessPrompt;
   } = {},
 ) {
   return Effect.gen(function* () {
     const ran: string[] = [];
     let capability: EditingCapability = CLOSED;
     let mutation: MutationState = IDLE;
-    let unsent: UnsentStatus | null = null;
     const events = {
       capabilityChanges: testEvent<void>(),
       annotationChanged: testEvent<string>(),
       writeConflicts: testEvent<{
         annotationKey: string;
         attachmentKey: string;
+        unsent?: UnsentStatus;
       }>(),
       writeRefusals: testEvent<{ failure: LocalApiFailure; library: string }>(),
       serverChanges: testEvent<string>(),
@@ -110,11 +122,11 @@ function seam(
                     changes: Stream.make({
                       summary: {
                         waiting: 0,
-                        refused: 0,
-                        questions: toDecide.length,
-                        notAllowed: options.notAllowed ?? 0,
+                        decisions: toDecide.length,
+                        notAllowed: options.access ? 1 : 0,
                         otherAccounts: 0,
                       },
+                      access: options.access ?? null,
                       toDecide,
                       condition: { kind: "ready" as const },
                     }),
@@ -130,15 +142,6 @@ function seam(
             Layer.mock(AnnotationRepository, {
               capabilityFor: () => Effect.sync(() => capability),
               mutationFor: () => Effect.sync(() => mutation),
-              annotationState: () =>
-                Effect.sync(() => ({
-                  mutation,
-                  unsent,
-                  textDrafts: { comment: null, text: null },
-                  tagDraft: null,
-                  hidden: false,
-                  gone: false,
-                })),
               probe: options.probe ?? Effect.void,
               capabilityChanges: events.capabilityChanges.stream,
               annotationChanged: events.annotationChanged.stream,
@@ -167,9 +170,6 @@ function seam(
       },
       setMutation: (next: MutationState) => {
         mutation = next;
-      },
-      setUnsent: (next: UnsentStatus | null) => {
-        unsent = next;
       },
     };
   });
@@ -282,7 +282,7 @@ it.effect(
           {
             label: "Ten Simple Rules",
             attachmentKey: ATTACHMENT,
-            annotationKey: ANNOTATION,
+            annotationKeys: [ANNOTATION],
           },
         ],
       });
@@ -303,7 +303,7 @@ it.effect("opens the paper that the notice names when several wait", () =>
       toDecide: ["First paper", "Second paper"].map((label, index) => ({
         label,
         attachmentKey: `PDF0000${index}`,
-        annotationKey: `MARK000${index}`,
+        annotationKeys: [`MARK000${index}`],
       })),
     });
 
@@ -312,6 +312,28 @@ it.effect("opens the paper that the notice names when several wait", () =>
     );
     press(notifier.notices[0]!);
     expect(ran).toEqual(["open MARK0000"]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("names and opens the annotation that now needs a decision", () =>
+  Effect.gen(function* () {
+    const { events, notifier, ran } = yield* seam({
+      online: ONLINE,
+      toDecide: ["First note", "Second note"].map((label, index) => ({
+        label,
+        attachmentKey: ATTACHMENT,
+        annotationKeys: [`MARK000${index}`],
+      })),
+    });
+
+    events.writeConflicts.emit({
+      annotationKey: "MARK0001",
+      attachmentKey: ATTACHMENT,
+    });
+    const notice = notifier.notices.at(-1)!;
+    expect(noticeContentOf(notice.messages[0]).lines).toContain("Second note");
+    press(notice);
+    expect(ran).toEqual(["open MARK0001"]);
   }).pipe(Effect.scoped),
 );
 
@@ -339,15 +361,13 @@ it.effect(
   "asks for edit access after the comment, and a question at once",
   () =>
     Effect.gen(function* () {
-      const { events, notices, notifier, setUnsent } = yield* seam({
-        online: ONLINE,
-      });
+      const { events, notices, notifier } = yield* seam({ online: ONLINE });
       yield* notices.leaveQuestionsToPopup(() => "after-comment");
-      const refuse = (refusal: Refusal) => {
-        setUnsent({ kind: "refused", refusal, wish: "save", onlyCopy: true });
+      const refuse = (refusal: AccessRefusal) => {
         events.writeConflicts.emit({
           annotationKey: ANNOTATION,
           attachmentKey: ATTACHMENT,
+          unsent: { ...REFUSED, refusal },
         });
       };
 
@@ -355,6 +375,24 @@ it.effect(
       expect(notifier.notices).toEqual([]);
       refuse({ kind: "library-read-only" });
       expect(notifier.notices).toHaveLength(1);
+    }).pipe(Effect.scoped),
+);
+
+it.effect.each<AccessRefusal["kind"]>(["no-write-access", "my-library-lost"])(
+  "gives the reason and the way on of the card in the notice (%s)",
+  (kind) =>
+    Effect.gen(function* () {
+      const { events, shown } = yield* seam({ online: ONLINE });
+      const unsent: UnsentStatus = { ...REFUSED, refusal: { kind } };
+      events.writeConflicts.emit({
+        annotationKey: ANNOTATION,
+        attachmentKey: ATTACHMENT,
+        unsent,
+      });
+      const { prompt, actions } = conflictPanel(unsent, null);
+      expect(shown()).toMatchObject([
+        { title: prompt, action: actions[0]!.label },
+      ]);
     }).pipe(Effect.scoped),
 );
 
@@ -368,10 +406,12 @@ it.effect(
           view: Effect.succeed({ status: { kind: "starting" } }),
         },
         toDecide: [],
-        notAllowed: 2,
+        access: { reason: "The library is lost.", action: "Connect" },
       });
 
-      expect(notifier.notices).toHaveLength(1);
+      expect(notifier.notices.map(drawn)).toMatchObject([
+        { title: "The library is lost.", action: "Connect" },
+      ]);
       press(notifier.notices[0]!);
       expect(ran).toEqual(["open"]);
     }).pipe(Effect.scoped),
@@ -385,7 +425,7 @@ it.effect.each<[boolean, string]>([
   ([fromAccount, expected]) =>
     Effect.gen(function* () {
       const steps: string[] = [];
-      const { events, notifier, ran, setUnsent } = yield* seam({
+      const { events, notifier, ran } = yield* seam({
         online: {
           followAccess: Effect.void,
           askAccess: (answered) =>
@@ -407,17 +447,11 @@ it.effect.each<[boolean, string]>([
           }),
         },
       });
-      setUnsent({
-        kind: "refused",
-        refusal: { kind: "no-write-access" },
-        wish: "save",
-        onlyCopy: true,
+      events.writeConflicts.emit({
+        annotationKey: ANNOTATION,
+        attachmentKey: ATTACHMENT,
+        unsent: REFUSED,
       });
-      for (const annotationKey of [ANNOTATION, "OTHER001"])
-        events.writeConflicts.emit({
-          annotationKey,
-          attachmentKey: ATTACHMENT,
-        });
       expect(notifier.notices).toHaveLength(1);
       press(notifier.notices[0]!);
       expect([...steps, ...ran]).toEqual([expected]);

@@ -1,17 +1,19 @@
 import type { SearchFault } from "#core/search-input/fault.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 
-import type { MatchRange, QuerySearch } from "@zotlit/item-query";
+import type { CitationTerm, MatchRange, QuerySearch } from "@zotlit/item-query";
 import { searchHasWords } from "@zotlit/item-query";
 
 import type { HitKind, SearchSort } from "./tables.ts";
 
-import { searchInUse } from "#core/search-input/caret.ts";
+import { caretPlace, searchInUse } from "#core/search-input/caret.ts";
 import { searchFault } from "#core/search-input/fault.ts";
 
 /** What the person chose in the view. */
 export interface AskInput {
   readonly typed: string;
+  /** The caret in the typed text; its end when absent. */
+  readonly caret?: number;
   readonly kinds: readonly HitKind[];
   readonly sort: SearchSort;
 }
@@ -19,11 +21,19 @@ export interface AskInput {
 export interface Ask extends AskInput {
   /** The search that the engine reads: the typed text without each key that has nothing after it. */
   readonly search: string;
+  /** The caret was in the value of a key, so the person can still type on it. */
+  readonly inValue: boolean;
 }
 
-export const askOf = ({ typed, kinds, sort }: AskInput): Ask => ({
+export const askOf = ({
+  typed,
+  caret = typed.length,
+  kinds,
+  sort,
+}: AskInput): Ask => ({
   typed,
   search: searchInUse(typed),
+  inValue: caretPlace(typed, caret)._tag === "Value",
   kinds,
   sort,
 });
@@ -77,6 +87,7 @@ export interface Shown {
   readonly ask: Ask;
   readonly papers: readonly Paper[];
   readonly search: QuerySearch | null;
+  readonly terms: readonly (readonly CitationTerm[])[];
   readonly matched: number;
   readonly matchedAtLeast: boolean;
   readonly more: boolean;

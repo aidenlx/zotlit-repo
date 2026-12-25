@@ -315,6 +315,7 @@ function writtenRows(
   const matches = {
     comment: matched(db, "comment : ledgers"),
     abstract: matched(db, 'abstract : "研究方法"'),
+    abstractWord: matched(db, "abstract : harbour"),
     note: matched(db, "note : harbour"),
     address: matched(db, "note : quay"),
     inside: insideOf(db, "arbour"),
@@ -396,6 +397,7 @@ describe.skipIf(LIBRARY === null)(
       expect(built.matches).toEqual({
         comment: [],
         abstract: ["PAPER001"],
+        abstractWord: [],
         note: ["NOTE0001"],
         address: [],
         inside: ["ANNOT001", "NOTE0001"],
@@ -422,11 +424,56 @@ describe.skipIf(LIBRARY === null)(
       expect(synced.matches).toEqual({
         comment: ["ANNOT001"],
         abstract: ["PAPER001"],
+        abstractWord: ["PAPER002"],
         note: [],
         address: [],
         inside: ["PAPER002"],
       });
       expect(synced.unpaired).toEqual([]);
+    });
+
+    it("merge a full level of the ends table for the pages that a sync writes, not for the rows that it deletes", () => {
+      const marks = (version: number) =>
+        Array.from({ length: 512 }, (_, at) =>
+          annotation(`MARK${String(at).padStart(4, "0")}`, version, {
+            parentItem: "ATTACH01",
+            annotationText: `Passage ${version}`,
+          }),
+        );
+      const handle = builtReplica([
+        item("PAPER001", 1, {}),
+        pdf("ATTACH01", "PAPER001"),
+        ...marks(1),
+      ]);
+      const { db } = handle;
+      while (db.transaction((tx) => writeUnitStep(tx)) > 0);
+      const automerge = (segments: number) =>
+        db.run(
+          `insert into unitEnds (unitEnds, rank) values ('automerge', ${segments})`,
+        );
+      automerge(0);
+      for (let segment = 0; segment < 40; segment++) {
+        const words = Array.from({ length: 2500 }, (_, at) =>
+          ((segment * 2500 + at) * 7_368_787 + 78_364_164_096)
+            .toString(36)
+            .slice(-8),
+        );
+        db.run(
+          `insert into unitEnds (rowid, text) values (${100_000 + segment}, '${words.join(" ")}')`,
+        );
+      }
+      automerge(16);
+      db.run("create temp table fullLevel as select id from unitEnds_data");
+      const left = () =>
+        db.get<{ pages: number }>(
+          "select count(*) as pages from unitEnds_data where id in (select id from temp.fullLevel)",
+        )!.pages;
+      const pages = left();
+      expect(pages).toBeGreaterThan(640);
+
+      sync(db, marks(2), []);
+      expect(pages - left()).toBeLessThanOrEqual(64);
+      handle.close();
     });
   },
 );

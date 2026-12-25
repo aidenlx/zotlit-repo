@@ -1,9 +1,13 @@
 import type { SearchValues } from "#worker/item-query/value-counts.ts";
 import { describe, expect, it } from "vitest";
 
+import { NO_PDF_TEXT } from "@zotlit/item-query";
+import type { SearchIndexState } from "@zotlit/item-query";
+
+import { caretPlace } from "./caret.ts";
 import type { Completion, Step } from "./completion.ts";
 import { keyStep, moved, NO_COMPLETION } from "./completion.ts";
-import { popupOf } from "./popup.ts";
+import { hasUnfinishedValue, popupOf } from "./popup.ts";
 
 const KEY_LABELS = {
   tag: "tag",
@@ -12,6 +16,8 @@ const KEY_LABELS = {
   type: "item type",
   collection: "collection",
   color: "color",
+  cites: "引用",
+  citedby: "被引用",
 };
 
 const CHOICES = {
@@ -26,6 +32,16 @@ const collection = (path: string, papers: number) => ({
   value: path.split("/").at(-1)!,
   papers,
 });
+
+const cited = {
+  title: "The magical number seven",
+  creators: {
+    shortNames: ["Miller"],
+    fullNames: ["George Miller"],
+    etAl: false,
+  },
+  year: 1956,
+};
 
 const VALUES: { readonly [Key in SearchValues["key"]]: SearchValues } = {
   tag: {
@@ -68,6 +84,34 @@ const VALUES: { readonly [Key in SearchValues["key"]]: SearchValues } = {
       { value: "purple", papers: 1 },
     ],
   },
+  cites: {
+    key: "cites",
+    cut: false,
+    state: { _tag: "Ready", updating: false },
+    values: [
+      {
+        ...cited,
+        value: "millerMagicalNumberSeven1956",
+        citationKey: "millerMagicalNumberSeven1956",
+        papers: 4,
+      },
+      {
+        ...cited,
+        title: "",
+        creators: null,
+        year: null,
+        value: "AB12CD34",
+        citationKey: null,
+        papers: 9,
+      },
+    ],
+  },
+  citedby: {
+    key: "citedby",
+    cut: false,
+    state: { _tag: "Ready", updating: false },
+    values: [],
+  },
 };
 
 /** Types the text, then presses the keys as the field does, and gives the text with `|` at the caret. A key that the popup does not take gives "(key)". */
@@ -85,6 +129,7 @@ function press(marked: string, ...keys: string[]) {
               text,
               place,
               values: place._tag === "Value" ? VALUES[place.key] : null,
+              answered: true,
             },
             CHOICES,
             completion,
@@ -117,7 +162,7 @@ describe("the keys of the popup", () => {
     [
       "the row that leaves out",
       "|",
-      [...Array<string>(6).fill("ArrowDown"), "Enter"],
+      [...Array<string>(8).fill("ArrowDown"), "Enter"],
       "-|",
     ],
     [
@@ -168,6 +213,24 @@ describe("the keys of the popup", () => {
       "type:book,sec|",
       ["Enter"],
       'type:"book,Book Section" |',
+    ],
+    [
+      "a paper that the person finds by its title has its citation key in the text",
+      'cites:"magical num|"',
+      ["Enter"],
+      "cites:millerMagicalNumberSeven1956 |",
+    ],
+    [
+      "a paper that the person finds by its author has its citation key in the text",
+      "cites:miller|",
+      ["Enter"],
+      "cites:millerMagicalNumberSeven1956 |",
+    ],
+    [
+      "a paper with no citation key has its item key in the text",
+      "cites:|",
+      ["Enter"],
+      "cites:AB12CD34 |",
     ],
     [
       "Escape closes the popup and leaves the text",
@@ -259,6 +322,78 @@ describe("the keys of the popup", () => {
   });
 });
 
+it("has an unfinished value only while a value that fits can come", () => {
+  const unfinished = (text: string, answered = true) => {
+    const place = caretPlace(text, text.length);
+    const values =
+      answered && place._tag === "Value" ? VALUES[place.key] : null;
+    const popup = popupOf(
+      { text, place, values, answered },
+      CHOICES,
+      NO_COMPLETION,
+    );
+    return popup !== null && hasUnfinishedValue(popup);
+  };
+  expect({
+    "a key": unfinished("co"),
+    "values not read yet": unfinished("color:zzz", false),
+    "the start of a tag": unfinished("tag:me"),
+    "no tag": unfinished("tag:zzz"),
+    "the start of a color": unfinished("color:ye"),
+    "no color": unfinished("color:zzz"),
+    "a color with no paper": unfinished("color:gre"),
+    "a whole color": unfinished("color:yellow"),
+    "the next color of a list": unfinished("color:yellow,"),
+    "the start of a year": unfinished("year:201"),
+    "the start of a year with no paper": unfinished("year:18"),
+    "the start of a span": unfinished("year:2019.."),
+    "a whole span": unfinished("year:1990..2000"),
+    "no year": unfinished("year:abc"),
+  }).toEqual({
+    "a key": false,
+    "values not read yet": true,
+    "the start of a tag": true,
+    "no tag": false,
+    "the start of a color": true,
+    "no color": false,
+    "a color with no paper": false,
+    "a whole color": false,
+    "the next color of a list": true,
+    "the start of a year": true,
+    "the start of a year with no paper": false,
+    "the start of a span": true,
+    "a whole span": false,
+    "no year": false,
+  });
+});
+
+it("says why the list of papers is empty while ZotLit has no text of the PDFs", () => {
+  const body = (state: SearchIndexState, answered: boolean) => {
+    const { text, place } = moved(NO_COMPLETION, "cites:", 6);
+    return popupOf(
+      {
+        text,
+        place,
+        values: { key: "cites", values: [], cut: false, state },
+        answered,
+      },
+      CHOICES,
+      NO_COMPLETION,
+    )!.body;
+  };
+  expect([
+    body({ _tag: "Ready", updating: false }, true),
+    body({ _tag: "Ready", updating: false }, false),
+    body({ _tag: "Ready", updating: true }, false),
+    body(NO_PDF_TEXT, false),
+  ]).toEqual([
+    { _tag: "Nothing" },
+    { _tag: "Reading" },
+    { _tag: "UnreadPdfs", why: "reading" },
+    { _tag: "UnreadPdfs", why: "no-text" },
+  ]);
+});
+
 describe("the highlight on a tag when the rows change", () => {
   const popupAt = (completion: Completion, values: readonly string[]) =>
     popupOf(
@@ -270,6 +405,7 @@ describe("the highlight on a tag when the rows change", () => {
           cut: true,
           values: values.map((value, at) => ({ value, papers: 9 - at })),
         },
+        answered: true,
       },
       CHOICES,
       completion,

@@ -8,7 +8,7 @@ import type {
   QueryFailed,
   ReadsConfig,
 } from "#contract/rpc.ts";
-import type { DbUnavailable } from "#contract/rpc.ts";
+import type { ChangeEvent, DbUnavailable } from "#contract/rpc.ts";
 import type { SourceIdentity } from "#contract/source-identity.ts";
 import {
   Cause,
@@ -630,11 +630,13 @@ export function handlersLayer(options: HandlersOptions) {
 
         Changes: () => {
           const changes = withChangedItems(connection, connection.changes);
-          return itemSearch.changes === undefined
-            ? changes
-            : Stream.merge(changes, itemSearch.changes, {
-                haltStrategy: "left",
-              });
+          return [itemSearch.changes, pdfTexts.changes].reduce(
+            (all: Stream.Stream<ChangeEvent>, more) =>
+              more === undefined
+                ? all
+                : Stream.merge(all, more, { haltStrategy: "left" }),
+            changes,
+          );
         },
 
         Snapshot: () =>
@@ -686,12 +688,13 @@ export function handlersLayer(options: HandlersOptions) {
         PdfTextProgress: ({ pdfs }) => pdfTexts.progress(pdfs),
         PdfTextFacts: ({ itemID }) => pdfTexts.facts(itemID),
         PdfOutline: ({ itemID }) => pdfTexts.outline(itemID),
-        GeneratedPdfOutline: ({ attachmentKey }) =>
-          pdfTexts.generatedOutline(attachmentKey),
-        LoadPdfOutlineModel: pdfTexts.loadOutlineModel,
+        UnoutlinedPdf: ({ attachmentKey }) =>
+          pdfTexts.unoutlined(attachmentKey),
+        PdfRecordParts: ({ textID }) => pdfTexts.recordParts(textID),
         PdfPageTexts: pdfTexts.pageTexts,
         CitingPaperCounts: pdfTexts.citingPaperCounts,
         CitingPapers: pdfTexts.citingPapers,
+        CitationPlaces: pdfTexts.citationPlaces,
 
         Ping: () => Effect.void,
 

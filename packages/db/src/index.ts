@@ -83,6 +83,7 @@ export {
   type ChildNote,
   type Note,
 } from "./queries/notes.ts";
+export { getCitableItemsOf } from "./queries/citable-items.ts";
 export {
   getCitekeyWindow,
   getLastItemID,
@@ -133,7 +134,10 @@ export {
   type PdfTextPosition,
 } from "./lib/zt-annot-pos.ts";
 export {
+  annotationMarkupFields,
+  annotationPlainText,
   withAnnotationCitation,
+  type AnnotationPlainText,
   type AnnotationTemplateContext,
   type TemplateAnnotation,
 } from "./lib/context/zt-template-annot.ts";
@@ -181,6 +185,7 @@ export {
 } from "./lib/context/zt-template-note.ts";
 export {
   buildAnnotationParents,
+  annotationPlainTextByKey,
   buildAnnotationsTemplateData,
   buildNoteContextFromSource,
   fetchAnnotationSources,

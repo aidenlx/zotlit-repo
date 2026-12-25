@@ -1887,7 +1887,7 @@ const changeCases = FORMS.flatMap(([version, form]) =>
     .map(([name, change]) => [`${version}: ${name}`, form, change] as const),
 );
 
-const UNIT_FILLER = 600;
+const UNIT_FILLER = 4 * UNIT_RANGE;
 
 function unitDatabase(): string {
   const path = join(mkdtempSync(join(root, "units-")), "zotero.sqlite");

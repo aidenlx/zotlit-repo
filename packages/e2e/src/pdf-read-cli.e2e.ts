@@ -1,16 +1,29 @@
+import { copyFile, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
+import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
 
+import { e2eFixture, e2eVaultPath } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import type { ItemQueryReport } from "./e2e-run-query-types.ts";
 import { cliCommand, readUntil } from "./obsidian-cli.ts";
+import { reloadWindow } from "./window-reload.ts";
 
 const PAPER = ITEMS.find(({ key }) => key === "RUGIER24")!;
 const PDF = ATTACHMENTS.find(({ key }) => key === "RGRPDF24")!;
 
 /** The paper says this on its last page, and nowhere in its Zotero record. */
 const LAST_PAGE_WORD = { page: 7, word: "networks" };
+
+const ON_SECOND_PAGE = {
+  annotation: ANNOTATIONS.find(({ key }) => key === "FDRFQ7C2")!,
+  page: 2,
+  words: "Do Not Trust the",
+};
+
+/** The Fixture has no file for this PDF. */
+const OUTLINED_PDF = ATTACHMENTS.find(({ key }) => key === "MISSLNK2")!;
 
 interface PdfReadAnswer {
   readonly ok: boolean;
@@ -20,6 +33,13 @@ interface PdfReadAnswer {
     readonly pageLabel: string | null;
     readonly text: string;
   }[];
+  readonly outline?: readonly {
+    readonly level: number;
+    readonly title: string;
+    readonly pdfPage: number | null;
+    readonly pageLabel: string | null;
+  }[];
+  readonly annotation?: { readonly indexedKey: string };
   readonly diagnostic?: { readonly code: string };
 }
 
@@ -66,5 +86,37 @@ describe("the text of a PDF on the command line", () => {
       pdfPage: LAST_PAGE_WORD.page,
       pageLabel: "7",
     });
+
+    const { annotation, page: annotated, words } = ON_SECOND_PAGE;
+    const around = await readPdf({ key: annotation.key });
+    expect(around.annotation?.indexedKey).toBe(annotation.key);
+    expect(around.pages.map(({ pdfPage }) => pdfPage)).toEqual([annotated]);
+    expect(around.pages[0]!.text).toContain(words);
   }, 120_000);
+
+  it("leads from the outline of a PDF to the text of one section", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const path = join(e2eFixture.linkedFilesDir, OUTLINED_PDF.path!);
+    cleanup.defer(() => rm(path, { force: true }));
+    await copyFile(
+      join(e2eVaultPath, "attachments/pdf-reader/chrome.pdf"),
+      path,
+    );
+    await reloadWindow(run.vaultId);
+
+    const { key } = OUTLINED_PDF;
+    const { outline } = await readPdf({ key, outline: "all" });
+    expect(outline).toEqual([
+      { level: 1, title: "Introduction", pdfPage: 1, pageLabel: "i" },
+      { level: 1, title: "Methods", pdfPage: 2, pageLabel: "1" },
+      { level: 2, title: "Sampling", pdfPage: 3, pageLabel: "2" },
+      { level: 1, title: "Project site", pdfPage: null, pageLabel: null },
+    ]);
+    const { pageLabel } = outline!.find(({ title }) => title === "Sampling")!;
+    const section = await readPdf({ key, pages: pageLabel! });
+    expect(section.pages).toMatchObject([{ pdfPage: 3, pageLabel }]);
+    expect(section.pages[0]!.text).toContain(
+      "Page three holds the sampling notes.",
+    );
+  }, 180_000);
 });

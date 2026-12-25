@@ -51,6 +51,17 @@ it.each<[string, QueryViewValue, string]>([
   },
 );
 
+it.each<[string, QueryViewValue, string]>([
+  ["comment", "H<sub>2</sub>O", "H2O"],
+  ["annotations[].text", ["<b>a</b>", "List<String>"], "a, List<String>"],
+  ["title", "H<sub>2</sub>O", "H<sub>2</sub>O"],
+])(
+  "shows the text of an annotation without the tags of its format: %s %j",
+  (property, value, shown) => {
+    expect(cellText(property, value)).toBe(shown);
+  },
+);
+
 it("keeps the ISO text of a timestamp field for a copy or an export", () => {
   expect(cellText("dateAdded", "2026-01-31T08:15:00Z")).toBe(
     "2026-01-31T08:15:00Z",

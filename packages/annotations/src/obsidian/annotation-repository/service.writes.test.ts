@@ -617,7 +617,10 @@ it.effect("leaves Zotero's copy standing when the conflict is discarded", () =>
     yield* service.patchColor("PUPR5FG5", "#ff6666");
     const sent = requests.length;
 
-    yield* service.discardConflict("PUPR5FG5");
+    const shown = (yield* service.peek("RGRPDF24"))!.value.annotations.find(
+      ({ key }) => key === "PUPR5FG5",
+    )!;
+    yield* service.discardConflict("PUPR5FG5", shown);
 
     const mutation = yield* service.mutationFor("PUPR5FG5");
     expect(mutation).toEqual({ kind: "idle" });

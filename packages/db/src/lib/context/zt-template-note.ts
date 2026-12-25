@@ -113,7 +113,6 @@ export interface AnnotationResolvers {
     anchor?: AnnotationFileLinkAnchor,
   ) => FallibleTemplateLink;
   annotationImageLink: (annotation: Annotation) => TemplateLink | null;
-  commentToMarkdown: (html: string) => string;
   authorsShort: (item: Item) => string;
 }
 
@@ -186,7 +185,6 @@ export function buildNoteContext(input: NoteContextInput): NoteTemplateContext {
         tags: input.tagsByItemID.get(annotation.itemID) ?? [],
         fileLink: (anchor) => input.fileLink(attachment, anchor),
         annotationImageLink: input.annotationImageLink,
-        commentToMarkdown: input.commentToMarkdown,
         getParentAttachment: () => tplAttachment,
         getParentItem: () => result,
       });

@@ -34,6 +34,7 @@ import { Keymap, setIcon } from "obsidian";
 import type { ReactNode, RefObject } from "react";
 import { createElement } from "react";
 
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { confirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { registerDomEvent } from "@zotlit/obsidian-kit/disposables.ts";
 import { raiseMenu } from "@zotlit/obsidian-kit/menu-events.ts";
@@ -101,6 +102,7 @@ import type {
   MarkPopupRowInput,
   SelectedMarkPopupProps,
   SelectedPopupComment,
+  Span,
 } from "./mark-popup.tsx";
 import { markPopupRow, popupHolds, SelectedMarkPopup } from "./mark-popup.tsx";
 import type { BindingWrites } from "./operations.ts";
@@ -145,7 +147,7 @@ import {
   stepStack,
 } from "./reader-surface-state.ts";
 import { readingOrder, stepReadingOrder } from "./reading-order.ts";
-import type { OverlayPageView, PdfPageAnnotation } from "./render.ts";
+import type { OverlayPageView, PageRect, PdfPageAnnotation } from "./render.ts";
 import {
   freeTextOf,
   interfaceFont,
@@ -175,7 +177,7 @@ import {
 } from "#core/annotation-repository/lock.ts";
 import {
   decisionBlock,
-  unsentDecision,
+  decisionOf,
 } from "#obsidian/annot-view/card-conflict.ts";
 import {
   fieldEditorControls,
@@ -441,7 +443,8 @@ export class MarkSelection implements Disposable {
     if (readerSelection)
       this.#surfaces.defer(
         readerSelection.subscribe((selected) => {
-          if (selected && this.#selectedKeys().length > 0) this.#apply(null);
+          if (selected !== null && this.#selectedKeys().length > 0)
+            this.#apply(null);
         }),
       );
     const { registry, model } = this.#deps.surface;
@@ -1120,7 +1123,7 @@ export class MarkSelection implements Disposable {
       this.#deps.annotations.textDraftFor("comment", annotation.key),
     );
     if (draft?.state.kind !== "conflict") {
-      const decision = unsentDecision(input.unsent, input.mutation);
+      const decision = input.unsent && decisionOf(input.unsent, input.mutation);
       return (
         decision && {
           conflict: decision,
@@ -1149,7 +1152,9 @@ export class MarkSelection implements Disposable {
         giveUpUnsent(annotation, unsent, {
           app,
           giveUp: () =>
-            bridge.runSync(annotations.discardConflict(annotation.key)),
+            bridge.runSync(
+              annotations.discardConflict(annotation.key, annotation),
+            ),
         }),
     };
   }
@@ -1470,6 +1475,33 @@ export class MarkSelection implements Disposable {
     if (key === null) return null;
     const input = selectSelectedRowInput(this.#state());
     if (input && !popupHolds(input)) return null;
+    const view = this.#deps.pagesEl() ?? this.#deps.containerEl;
+    for (const { rects, box } of this.#drawn(key)) {
+      const point = markAnchor(rects, box);
+      const shown = point && anchorInView(view, point, markTop(rects, box));
+      if (shown) return shown;
+    }
+    return null;
+  }
+
+  text(): Span | null {
+    const key = this.#selectedKey();
+    if (key === null) return null;
+    const spans = [...this.#drawn(key)].flatMap(({ rects, box }) => {
+      const point = markAnchor(rects, box);
+      return point ? [{ top: markTop(rects, box), bottom: point.y }] : [];
+    });
+    if (spans.length === 0) return null;
+    return {
+      top: Math.min(...spans.map(({ top }) => top)),
+      bottom: Math.max(...spans.map(({ bottom }) => bottom)),
+    };
+  }
+
+  *#drawn(key: string): Generator<{
+    rects: readonly PageRect[];
+    box: PageBox;
+  }> {
     for (const [index, annotations] of this.#deps.marks()) {
       const drawn = annotations.filter(
         ({ annotation }) => annotation.key === key,
@@ -1477,15 +1509,8 @@ export class MarkSelection implements Disposable {
       const page = drawn.length === 0 ? null : this.#deps.pageAt(index);
       if (!page) continue;
       const [target] = markTargets(page, drawn);
-      if (!target) continue;
-      const box = pageBoxOf(page);
-      const point = markAnchor(target.rects, box);
-      const view = this.#deps.pagesEl() ?? this.#deps.containerEl;
-      const shown =
-        point && anchorInView(view, point, markTop(target.rects, box));
-      if (shown) return shown;
+      if (target) yield { rects: target.rects, box: pageBoxOf(page) };
     }
-    return null;
   }
 }
 
@@ -1538,7 +1563,7 @@ function dragGhost(
   ghost.setCssProps({ left: `${clientX}px`, top: `${clientY}px` });
   const self = ghost.createDiv({ cls: "drag-ghost-self" });
   setIcon(self, typeIcon(type));
-  self.createSpan({ text: text || comment || "" });
+  self.createSpan({ text: markupToPlainText(text || comment || "") });
   dataTransfer.setDragImage(ghost, 0, 0);
   // oxlint-disable-next-line zotlit-obsidian/no-timer-yield -- the browser copies the drag image after dragstart returns; one deferral, not a loop.
   doc.win.setTimeout(() => ghost.remove(), 0);

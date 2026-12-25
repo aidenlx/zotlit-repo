@@ -82,7 +82,7 @@ it.each([
 
 it.each([
   { kind: "writable" },
-  { kind: "authorization-required", online: true },
+  { kind: "authorization-required", online: true, problem: "No key" },
 ] satisfies EditingCapability[])(
   "enables editing tools with %o",
   (capability) => {

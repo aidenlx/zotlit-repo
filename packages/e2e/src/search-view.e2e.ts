@@ -1,18 +1,29 @@
-import type { TFile } from "obsidian";
+import { copyFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { App, TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
+import {
+  ANNOTATIONS,
+  ATTACHMENTS,
+  COLLECTIONS,
+  ITEMS,
+} from "@zotlit/scripts/fixture";
 
+import { e2eFixture, e2eVaultPath } from "./e2e-run-fixture.ts";
 import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import { closeOtherWindow, focusMainWindow } from "./online-library.ts";
+import type { ObsidianContext } from "./page-context.ts";
+import {
+  CITED,
+  CITING,
+  landedAt,
+  newReader,
+  untilOnlyMarked,
+} from "./reader-landing.ts";
 import * as walk from "./walk/walk.ts";
-
-declare module "./page-helpers.ts" {
-  interface PageScratch {
-    searchViewReaders?: ReadonlySet<object>;
-  }
-}
 
 const OPENED = ANNOTATIONS.find(({ key }) => key === "HRK7BG32")!;
 const OPENED_WORD = "hard";
@@ -25,11 +36,11 @@ const INSIDE_WORD = { text: "sualiz", annotation: "K3JRFLFQ" };
 /** A word that only the body of the PDF has, on this page of it. */
 const PDF_WORD = { text: "networks", page: 7 };
 
-const CITED = {
-  ...ITEMS.find(({ citationKey }) => citationKey === "tufte1983")!,
-  search: "quantitative information",
-  referencePage: 7,
-};
+/** The Fixture has no file for this PDF. */
+const AWAY_PDF = ATTACHMENTS.find(({ key }) => key === "MISSLNK2")!;
+const AWAY_PAPER = ITEMS.find(
+  ({ itemID }) => itemID === AWAY_PDF.parentItemID,
+)!;
 
 const WORDLESS_IMAGE = ANNOTATIONS.find(({ key }) => key === "FDRFQ7C2")!;
 
@@ -49,6 +60,52 @@ const paperKeys = () =>
     ),
   );
 
+const searchShown = ({ app }: { app: App }) => {
+  const view =
+    app.workspace.getLeavesOfType("zotlit-search")[0]?.view.containerEl;
+  return {
+    text: view?.querySelector("[data-search-field]")?.textContent ?? "",
+    papers: Array.from(
+      view?.querySelectorAll<HTMLElement>("[data-search-paper]") ?? [],
+      (paper) => paper.dataset.searchPaper ?? "",
+    ).toSorted(),
+  };
+};
+
+/** The number of PDFs whose file is not on this computer. Null: ZotLit still reads the PDFs. */
+const countAwayPdfs = ({ zotlit }: ObsidianContext) =>
+  new Promise<number | null>((resolve) => {
+    const { bridge, pdfTextReading } = zotlit.services;
+    const stop = bridge.subscribe(pdfTextReading.changes, (pdfs) => {
+      resolve(
+        pdfs?._tag === "On" && pdfs.unread + pdfs.unindexed === 0
+          ? pdfs.fileMissing
+          : null,
+      );
+      queueMicrotask(() => stop());
+    });
+  });
+
+const keysOfAnnotated = (
+  matches: (annotation: (typeof ANNOTATIONS)[number]) => boolean,
+) =>
+  ITEMS.filter(({ itemID }) =>
+    ANNOTATIONS.some(
+      (annotation) =>
+        matches(annotation) &&
+        ATTACHMENTS.find((pdf) => pdf.itemID === annotation.parentItemID)
+          ?.parentItemID === itemID,
+    ),
+  ).map(({ key }) => key);
+
+const untilFound = (text: string, papers: readonly string[]) =>
+  obRunUntil(run.vaultId, searchShown, undefined, {
+    ready: (shown) =>
+      shown.text.trim() === text &&
+      shown.papers.join(" ") === papers.toSorted().join(" "),
+    what: `the papers ${papers.join(" ")} for ${text}`,
+  });
+
 async function searchFor(text: string): Promise<void> {
   await walk.command(run.vaultId, "zotlit:open-search-view");
   await walk.fill(
@@ -58,6 +115,20 @@ async function searchFor(text: string): Promise<void> {
   );
 }
 
+/** Presses Enter while an input method composes the text, then commits the text. */
+async function composeWithEnter(text: string): Promise<void> {
+  const window = await walk.focusedWindow(run.vaultId);
+  await walk.inWindow(window, (session) =>
+    session.send("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    }),
+  );
+  await walk.press(run.vaultId, "Enter");
+  await walk.type(run.vaultId, text);
+}
+
 const focusOnTitle = () =>
   obRun(
     run.vaultId,
@@ -65,66 +136,6 @@ const focusOnTitle = () =>
       activeDocument.activeElement?.matches(`${row} [data-search-title]`) ===
       true,
     PAPER_ROW,
-  );
-
-/** Notes the open readers, so that the next one is the one that the step opens, and closes that one at the end. */
-async function newReader(cleanup: AsyncDisposableStack): Promise<void> {
-  await obRun(run.vaultId, ({ page }) => {
-    page.scratch.searchViewReaders = new Set(page.reader.views());
-  });
-  cleanup.defer(() =>
-    obRun(run.vaultId, ({ page }) => {
-      const known = page.scratch.searchViewReaders;
-      for (const view of page.reader.views())
-        if (!known?.has(view)) view.leaf.detach();
-      delete page.scratch.searchViewReaders;
-    }),
-  );
-}
-
-/** Waits for that reader, and gives its attachment, its page and its selected annotations. */
-const landedAt = (annotationKey: string | null, pageNumber = 1) =>
-  obRun(
-    run.vaultId,
-    async ({ zotlit, page }, { annotationKey, pageNumber }) => {
-      await using cleanup = new AsyncDisposableStack();
-      const links = page.annotationLinkTools(() => zotlit.services);
-      links.restoreLedger(cleanup);
-      const known = page.scratch.searchViewReaders;
-      const view = await page.until("the Reader's new tab", () =>
-        page.reader.views().find((candidate) => !known?.has(candidate)),
-      );
-      const {
-        page: at,
-        selected,
-        attachment,
-      } = await links.landedIn(view.leaf, annotationKey, pageNumber);
-      return { page: at, selected, attachment };
-    },
-    { annotationKey, pageNumber },
-    { timeoutMs: 60_000 },
-  );
-
-/** A line end of a PDF has no space, or divides a word. */
-const lettersOf = (text: string) =>
-  text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
-
-const untilOnlyMarked = (words: string) =>
-  obRunUntil(
-    run.vaultId,
-    ({ page }) => {
-      const known = page.scratch.searchViewReaders;
-      const view = page.reader.views().find((each) => !known?.has(each));
-      return Array.from(
-        view?.containerEl.querySelectorAll('[data-zpr-highlight="text"]') ?? [],
-        (mark) => mark.textContent,
-      ).join("");
-    },
-    undefined,
-    {
-      ready: (marked) => lettersOf(marked) === lettersOf(words),
-      what: `the words "${words}" marked in the PDF`,
-    },
   );
 
 const closeViews = () =>
@@ -208,27 +219,59 @@ describe("Search View", () => {
     await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="text"]' });
   }, 180_000);
 
-  it("counts the papers of the library that cite a paper, and opens the PDF of one at its reference with the reference marked", async () => {
+  it("counts the papers of the library that cite a paper, and opens the PDF of one at the sentence that cites the paper with the sentence marked", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     const within = `${VIEW} [data-search-paper="${CITED.key}"]`;
     await searchFor(CITED.search);
-    // Three items of the library hold the PDF that cites the book.
     await walk.click(run.vaultId, {
       role: "button",
-      name: run.m.search_view_cited_by({ count: 1 }),
+      name: run.m.search_view_cited_by({ count: CITING.count }),
       within,
     });
     await newReader(cleanup);
     await walk.click(run.vaultId, {
-      sel: `[data-search-citing="${PAPER.key}"]`,
+      sel: `[data-citing-paper="${CITING.paper.key}"] a`,
       within,
     });
-    expect(await landedAt(null, CITED.referencePage)).toMatchObject({
-      page: CITED.referencePage,
-      attachment: PDF.key,
+    expect(await landedAt(null, null)).toMatchObject({
+      attachment: CITING.pdf.key,
     });
-    await untilOnlyMarked(CITED.title);
+    expect(await untilOnlyMarked(CITING.sentence.text)).toEqual([
+      CITING.sentence.page,
+    ]);
+  }, 180_000);
+
+  it("finds the papers that cite a paper that the person chooses by its title, one row for items with the same PDF, and opens the PDF at the sentence that cites the paper", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const search = `cites:${CITED.citationKey}`;
+
+    await searchFor("cites:");
+    await walk.type(run.vaultId, "quantitative");
+    await walk.sees(run.vaultId, {
+      sel: '[role="option"][aria-selected="true"]',
+      textIncludes: CITED.title,
+    });
+    await walk.press(run.vaultId, "Enter");
+    await untilFound(search, [CITING.paper.key]);
+
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: '[data-citation-place="Mention"]',
+      within: `${VIEW} [data-search-paper="${CITING.paper.key}"]`,
+    });
+    expect(await landedAt(null, null)).toMatchObject({
+      attachment: CITING.pdf.key,
+    });
+    expect(await untilOnlyMarked(CITING.sentence.text)).toEqual([
+      CITING.sentence.page,
+    ]);
+
+    await walk.command(run.vaultId, "zotlit:open-search-view");
+    const { date, key } = CITING.copy;
+    await walk.type(run.vaultId, `year:${date}`);
+    await untilFound(`${search} year:${date}`, [key]);
   }, 180_000);
 
   it("lists under a paper the annotation that meets the conditions of a search with no word, and opens it at its page", async () => {
@@ -275,7 +318,7 @@ describe("Search View", () => {
     expect(await activeNoteKey()).toBe(PAPER.key);
   }, 180_000);
 
-  it("narrows a search with a value that the field completes, and goes to the results from the keyboard", async () => {
+  it("narrows a search from the keyboard with a value that the field completes, also while an input method composes it, and goes to the results", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     const author = "Droettboom";
@@ -290,34 +333,14 @@ describe("Search View", () => {
     await walk.type(run.vaultId, " auth");
     await walk.press(run.vaultId, "ArrowDown");
     await walk.press(run.vaultId, "Enter");
-    await walk.type(run.vaultId, "droe");
+    await composeWithEnter("droe");
     await walk.sees(run.vaultId, {
       sel: '[role="option"][aria-selected="true"]',
       textIncludes: author,
     });
     await walk.press(run.vaultId, "Enter");
     const narrow = wide.filter(wrote).toSorted();
-    await obRunUntil(
-      run.vaultId,
-      ({ app }) => {
-        const view =
-          app.workspace.getLeavesOfType("zotlit-search")[0]?.view.containerEl;
-        return {
-          text: view?.querySelector("[data-search-field]")?.textContent ?? "",
-          papers: Array.from(
-            view?.querySelectorAll<HTMLElement>("[data-search-paper]") ?? [],
-            (paper) => paper.dataset.searchPaper ?? "",
-          ).toSorted(),
-        };
-      },
-      undefined,
-      {
-        ready: ({ text, papers }) =>
-          text.trim() === `the author:${author}` &&
-          JSON.stringify(papers) === JSON.stringify(narrow),
-        what: "the papers of the completed author",
-      },
-    );
+    await untilFound(`the author:${author}`, narrow);
     expect(narrow.length).toBeGreaterThan(0);
     expect(narrow.length).toBeLessThan(wide.length);
 
@@ -330,6 +353,82 @@ describe("Search View", () => {
         )?.dataset.searchPaper ?? null,
     );
     expect(narrow).toContain(reached);
+  }, 180_000);
+
+  it("narrows a search with the years, the collection and the colors that the person picks with the mouse", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const within = `${VIEW} [data-search-completion]`;
+    const keysOf = (items: readonly { key: string }[]) =>
+      items.map(({ key }) => key);
+
+    const inVenue = ITEMS.filter(({ venue }) => /personal/iu.test(venue ?? ""));
+    const inComment = keysOfAnnotated(({ comment }) =>
+      /personal/iu.test(comment ?? ""),
+    );
+    const wide = [...keysOf(inVenue), ...inComment];
+    await searchFor("personal");
+    await untilFound("personal", wide);
+    await walk.type(run.vaultId, " year:");
+    const chart = { sel: "[data-year-chart]", within };
+    await walk.sees(run.vaultId, chart);
+    // The papers of this search are from 2017 to 2026, so the drag covers 2017 to 2021.
+    await obRun(
+      run.vaultId,
+      async ({ page }, { sel, within }) => {
+        const { left, top, width, height } = document
+          .querySelector(`${within} ${sel}`)!
+          .getBoundingClientRect();
+        const y = top + height / 2;
+        await page
+          .trusted(window)
+          .drag({ x: left + width * 0.05, y }, { x: left + width * 0.45, y });
+      },
+      chart,
+    );
+    const inYears = wide.filter((key) => {
+      const year = Number.parseInt(
+        ITEMS.find((item) => item.key === key)!.date ?? "",
+        10,
+      );
+      return year >= 2017 && year <= 2021;
+    });
+    expect(inYears.length).toBeGreaterThan(0);
+    expect(inYears.length).toBeLessThan(wide.length);
+    await untilFound("personal year:2017..2021", inYears);
+
+    const { collectionID, name } = COLLECTIONS.find(
+      ({ parentCollectionID }) => parentCollectionID !== undefined,
+    )!;
+    await searchFor("personal collection:");
+    await walk.click(run.vaultId, {
+      role: "treeitem",
+      textIncludes: name,
+      within,
+    });
+    await untilFound(
+      `personal collection:"${name}"`,
+      keysOf(
+        ITEMS.filter(({ collectionIDs }) =>
+          collectionIDs.includes(collectionID),
+        ),
+      ),
+    );
+
+    const colored = (...hexes: readonly string[]) =>
+      keysOfAnnotated(({ color }) => hexes.includes(color));
+    await searchFor("color:");
+    for (const [label, text, papers] of [
+      ["Magenta", "color:magenta", colored("#e56eee")],
+      ["Red", "color:magenta,red", colored("#e56eee", "#ff6666")],
+    ] as const) {
+      await walk.click(run.vaultId, {
+        role: "option",
+        textIncludes: label,
+        within,
+      });
+      await untilFound(text, papers);
+    }
   }, 180_000);
 
   it("opens the PDF of a paper from its menu while its note is open, and Escape gives the focus back to the paper", async () => {
@@ -354,6 +453,47 @@ describe("Search View", () => {
       run.m.library_view_menu_open_pdf(),
     );
     expect(await landedAt(null)).toMatchObject({ attachment: PDF.key });
+  }, 180_000);
+
+  it("finds a page of a PDF that comes back to the computer, when the person comes back to Obsidian and types nothing", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const word = "methods";
+    const path = join(e2eFixture.linkedFilesDir, AWAY_PDF.path!);
+    await searchFor(word);
+    const away = await obRunUntil(run.vaultId, countAwayPdfs, undefined, {
+      ready: (count) => count !== null && count > 0,
+      what: "the count of the PDFs that are not on this computer",
+      tries: 120,
+    });
+    expect(await paperKeys()).not.toContain(AWAY_PAPER.key);
+
+    cleanup.defer(() => closeOtherWindow(run.vaultId));
+    cleanup.defer(() => focusMainWindow(run.vaultId, true));
+    await focusMainWindow(run.vaultId, false);
+    cleanup.defer(() => rm(path, { force: true }));
+    await copyFile(
+      join(e2eVaultPath, "attachments/pdf-reader/chrome.pdf"),
+      path,
+    );
+    await focusMainWindow(run.vaultId, true);
+    await walk.sees(
+      run.vaultId,
+      {
+        sel: '[data-search-hit="page"]',
+        within: `${VIEW} [data-search-paper="${AWAY_PAPER.key}"]`,
+      },
+      30_000,
+    );
+    await obRunUntil(run.vaultId, countAwayPdfs, undefined, {
+      ready: (count) => count === away! - 1,
+      what: "one PDF less that is not on this computer",
+    });
+    await obRunUntil(run.vaultId, searchShown, undefined, {
+      ready: ({ text, papers }) =>
+        text === word && papers.includes(AWAY_PAPER.key),
+      what: "the same search, with the paper of the PDF",
+    });
   }, 180_000);
 
   it("finds no word in a PDF after the person deletes the text of the PDFs, until the setting is on again", async () => {

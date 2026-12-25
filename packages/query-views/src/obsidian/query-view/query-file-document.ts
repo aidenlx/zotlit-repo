@@ -5,12 +5,7 @@ import type {
   QueryFileView,
   QueryFileViewEdit,
 } from "#core/query-view/query-file.ts";
-import { Effect } from "effect";
 
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { MatchTree } from "@zotlit/templates/facade";
 
@@ -27,21 +22,21 @@ import {
   withDisplayName,
   withFilters,
   withFormula,
+  withGroupName,
 } from "#core/query-view/query-file.ts";
 
-export type DocumentHost = Pick<
-  QueryViewHost,
-  "save" | "canSave" | "onSelectView"
->;
+export type DocumentHost = Pick<QueryViewHost, "text" | "onSelectView">;
+
+export interface ShownChange {
+  renamed?: boolean;
+  fromOutside?: boolean;
+}
 
 export interface DocumentEvents {
-  /** `renamed` when the shown view is the one shown before under its new name. */
-  show: (change?: { renamed: boolean }) => void;
+  show: (change?: ShownChange) => void;
   saveFailed: (failed: boolean) => void;
   win: () => Window;
 }
-
-export const SAVE_DELAY_MS = 500;
 
 export interface EditTiming {
   typed?: boolean;
@@ -54,10 +49,7 @@ export class QueryFileDocument {
   #file: QueryFile | null = null;
   #wanted: string | null = null;
   #shown = -1;
-  #typedSave: { text: string; timer: number; win: Window } | null = null;
-  #writing: Promise<void> = Promise.resolve();
-  #pending = 0;
-  #saves = 0;
+  #cleared = false;
 
   constructor(host: DocumentHost, events: DocumentEvents) {
     this.#host = host;
@@ -80,12 +72,33 @@ export class QueryFileDocument {
     return this.#wanted;
   }
 
+  follow(): () => void {
+    this.#take();
+    return this.#host.text.follow({
+      textChanged: () => this.#take(),
+      saveFailed: (failed) => this.#events.saveFailed(failed),
+    });
+  }
+
   setText(text: string): boolean {
-    if (text === this.#text) return false;
+    const changed = text !== this.#text;
+    this.#cleared = false;
+    this.#host.text.give(text);
+    this.#take();
+    return changed;
+  }
+
+  takeLatest(): Pick<QueryFileDocument, "file" | "view"> {
+    this.#take();
+    return { file: this.file, view: this.view };
+  }
+
+  #take(): void {
+    const { text } = this.#host.text;
+    if (this.#cleared || text === null || text === this.#text) return;
     this.#text = text;
     this.#file = parseQueryFile(text);
-    this.#choose();
-    return true;
+    this.#choose({ fromOutside: true });
   }
 
   selectView(name: string | null): void {
@@ -95,6 +108,7 @@ export class QueryFileDocument {
   }
 
   clear(): void {
+    this.#cleared = true;
     this.#text = null;
     this.#file = null;
   }
@@ -109,18 +123,18 @@ export class QueryFileDocument {
   }
 
   get canSave(): boolean {
-    return this.#host.canSave?.() ?? true;
+    return this.#host.text.canWrite;
   }
 
   editView(edit: QueryFileViewEdit, timing: EditTiming = {}): void {
-    const { file, view } = this;
+    const { file, view } = this.takeLatest();
     if (!file || !view) return;
     this.#commit(editView(file, view, edit), this.#shown, timing);
   }
 
   /** Saves nothing when the file stays the same, but still shows it, because the screen can hold a typed search. */
   replaceFile(next: QueryFile): void {
-    const file = this.#file;
+    const { file } = this.takeLatest();
     if (!file) return;
     if (serializeQueryFile(next) === serializeQueryFile(file))
       this.#events.show();
@@ -128,15 +142,25 @@ export class QueryFileDocument {
   }
 
   setFilters(section: FilterSection, filters: MatchTree | undefined): boolean {
-    const { file, view } = this;
+    const { file, view } = this.takeLatest();
     if (!file || !view) return false;
     const index = section === "all" ? null : this.#shown;
     this.#commit(withFilters(file, index, filters), this.#shown);
     return true;
   }
 
+  nameGroup(group: string, name: string): boolean {
+    const { file } = this.takeLatest();
+    if (!file || !this.view) return false;
+    this.#commit(
+      withGroupName(file, this.#shown, { group, name }),
+      this.#shown,
+    );
+    return true;
+  }
+
   renameProperty(property: string, name: string): boolean {
-    const { file, view } = this;
+    const { file, view } = this.takeLatest();
     if (!file || !view) return false;
     this.#commit(
       withDisplayName(file, property, name.trim() || undefined),
@@ -146,7 +170,7 @@ export class QueryFileDocument {
   }
 
   saveFormula(name: string, text: string, label?: string): boolean {
-    const { file, view } = this;
+    const { file, view } = this.takeLatest();
     if (!file || !view) return false;
     let next = withFormula(file, name, text);
     const property = formulaProperty(name);
@@ -165,14 +189,14 @@ export class QueryFileDocument {
   }
 
   removeFormula(name: string): boolean {
-    const { file, view } = this;
+    const { file, view } = this.takeLatest();
     if (!file || !view) return false;
     this.#commit(removeFormula(file, name), this.#shown);
     return true;
   }
 
   addView(base: string = m.query_view_new_view_name()): string {
-    const file = this.#file;
+    const { file } = this.takeLatest();
     if (!file) return base;
     const edit = edits.addView(file, base, this.view?.from ?? "annotations");
     this.#commit(edit.file, file.views.length);
@@ -180,7 +204,7 @@ export class QueryFileDocument {
   }
 
   renameView(index: number, name: string): void {
-    const file = this.#file;
+    const { file } = this.takeLatest();
     if (!file) return;
     this.#commit(edits.renameView(file, index, name), this.#shown, {
       typed: true,
@@ -189,13 +213,13 @@ export class QueryFileDocument {
   }
 
   duplicateView(index: number): void {
-    const file = this.#file;
+    const { file } = this.takeLatest();
     if (!file) return;
     this.#commit(edits.duplicateView(file, index).file, index + 1);
   }
 
   deleteView(index: number): void {
-    const file = this.#file;
+    const { file } = this.takeLatest();
     if (!file || file.views.length <= 1) return;
     const shown = this.#shown;
     this.#commit(
@@ -209,7 +233,7 @@ export class QueryFileDocument {
   }
 
   moveView(from: number, to: number): void {
-    const file = this.#file;
+    const { file } = this.takeLatest();
     if (!file || from === to) return;
     const shown = this.#shown;
     this.#commit(
@@ -225,28 +249,25 @@ export class QueryFileDocument {
   }
 
   setViewOption(index: number, key: string, value: unknown): void {
-    const file = this.#file;
+    const { file } = this.takeLatest();
     if (!file) return;
     this.#commit(edits.setViewOption(file, index, { key, value }), this.#shown);
   }
 
   setViewLayout(index: number, type: string): void {
-    const file = this.#file;
+    const { file } = this.takeLatest();
     if (!file) return;
     this.#commit(edits.setViewLayout(file, index, type), this.#shown);
   }
 
   setViewDataset(index: number, dataset: QueryFileDataset): void {
-    const file = this.#file;
+    const { file } = this.takeLatest();
     if (!file) return;
     this.#commit(edits.setViewDataset(file, index, dataset), this.#shown);
   }
 
   flush(): Promise<void> {
-    const typed = this.#typedSave;
-    this.#cancelTypedSave();
-    if (typed) this.#save(typed.text);
-    return this.#writing;
+    return this.#host.text.flush();
   }
 
   #commit(
@@ -267,49 +288,13 @@ export class QueryFileDocument {
       this.#events.show({ renamed });
       if (view.name !== before) this.#host.onSelectView?.(view.name);
     } else this.#choose();
-    this.#cancelTypedSave();
-    if (typed) {
-      const win = this.#events.win();
-      const timer = win.setTimeout(() => {
-        this.#typedSave = null;
-        this.#save(text);
-      }, SAVE_DELAY_MS);
-      this.#typedSave = { text, timer, win };
-    } else this.#save(text);
+    this.#host.text.edit(text, typed ? this.#events.win() : null);
   }
 
-  #cancelTypedSave(): void {
-    if (this.#typedSave)
-      this.#typedSave.win.clearTimeout(this.#typedSave.timer);
-    this.#typedSave = null;
-  }
-
-  #save(text: string): void {
-    if (!this.canSave) return;
-    const save = ++this.#saves;
-    const write = async () => {
-      let failed = false;
-      try {
-        await this.#host.save(text);
-      } catch (error) {
-        failed = true;
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning("A Query View could not save its file").pipe(
-            Effect.annotateLogs({ error }),
-            withLogCategory("views", "query-view"),
-          ),
-        );
-      }
-      this.#pending--;
-      if (save === this.#saves) this.#events.saveFailed(failed);
-    };
-    this.#writing = this.#pending++ === 0 ? write() : this.#writing.then(write);
-  }
-
-  #choose(): void {
+  #choose(change?: ShownChange): void {
     if (!this.#file) return;
     this.#shown = placeOf(this.#file, this.#wanted, this.#shown);
-    this.#events.show();
+    this.#events.show(change);
   }
 }
 

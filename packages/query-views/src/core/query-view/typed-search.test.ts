@@ -1,6 +1,7 @@
 import type { SearchReading } from "#core/search-input/field.ts";
 import { describe, expect, it } from "vitest";
 
+import type { FilterTree } from "@zotlit/filter-expression";
 import type { QuerySearch } from "@zotlit/item-query";
 
 import { parseQueryFile, serializeQueryFile } from "./query-file.ts";
@@ -8,6 +9,7 @@ import type { TypedSearch } from "./typed-search.ts";
 import {
   acceptSearch,
   dropSearch,
+  endWait,
   enterSearch,
   isUnsaved,
   savedSearch,
@@ -20,7 +22,7 @@ const fileOf = (more: string, shared = "") =>
     `${shared}views:\n  - type: table\n    name: Papers\n    from: items\n${more}`,
   );
 
-const filtersOf = (rows: readonly string[], indent = "") =>
+const filtersOf = (rows: readonly FilterTree[], indent = "") =>
   rows.length === 0
     ? ""
     : `${indent}filters:\n${indent}  and:\n${rows
@@ -28,7 +30,7 @@ const filtersOf = (rows: readonly string[], indent = "") =>
         .join("")}`;
 
 const rowsFile = (
-  rows: readonly string[],
+  rows: readonly FilterTree[],
   more = "",
   allViews: readonly string[] = [],
 ) => fileOf(more + filtersOf(rows, "    "), filtersOf(allViews));
@@ -156,6 +158,17 @@ describe("acceptSearch", () => {
       },
     },
     {
+      name: "keeps a text with a citation whole, for the papers that cite it later",
+      file: fileOf(""),
+      text: "memory tag:a cites:miller1956",
+      answer: answerOf("memory tag:a cites:miller1956", {
+        filter: 'hasTag("a") && ["AB12CD34"].contains(indexedKey)',
+        rest: "memory",
+        conditions: [[tag], [{ ...tag, key: "cites" }]],
+      }),
+      expected: { search: "memory tag:a cites:miller1956", filters: undefined },
+    },
+    {
       name: "holds a text with a fault",
       file: fileOf(""),
       text: "year:soon",
@@ -187,6 +200,11 @@ describe("acceptSearch of a color or a tag beside those of the view", () => {
     'value.colorName == "yellow"',
     '(value.colorName == "yellow" || value.colorName == "red")',
   );
+  const YEARS =
+    "(date.year == 2014 || (date.year >= 2016 && date.year <= 2018))";
+  const YEARS_GROUP = {
+    or: ["date.year == 2014", "(date.year >= 2016 && date.year <= 2018)"],
+  };
   const NOTE =
     'annotations.filter(value.colorName == "yellow" && value.type == "note").length > 0';
 
@@ -252,6 +270,18 @@ describe("acceptSearch of a color or a tag beside those of the view", () => {
       rows: ["date.year >= 2016"],
       added: "date.year == 2020",
       is: ["date.year >= 2016", "date.year == 2020"],
+    },
+    {
+      name: "a year or a span of years, which no one row holds",
+      rows: ["x"],
+      added: YEARS,
+      is: ["x", YEARS_GROUP],
+    },
+    {
+      name: "a group of years that the view has",
+      rows: [YEARS_GROUP, "x"],
+      added: YEARS,
+      is: [YEARS_GROUP, "x"],
     },
     {
       name: "a tag after a group with another condition",
@@ -557,16 +587,32 @@ describe("a typed search", () => {
       typed: { ...typedOf("tag:a", true), view: savedTag.views[0]! },
       search: null,
     },
-  ])("$name on Enter", ({ file: from = file, entered, typed, search }) => {
-    const next = enterSearch(from, 0, entered);
-    expect(next.typed).toEqual(typed);
-    expect(next.file?.views[0]!.search ?? null).toBe(search);
-  });
+    {
+      name: "keeps a condition unsaved in a view that gives no answer",
+      answers: false,
+      entered: typedOf("tag:a"),
+      typed: typedOf("tag:a"),
+      search: null,
+    },
+  ])(
+    "$name on Enter",
+    ({ file: from = file, answers = true, entered, typed, search }) => {
+      const next = enterSearch(from, 0, { typed: entered, answers });
+      expect(next.typed).toEqual(typed);
+      expect(next.file?.views[0]!.search ?? null).toBe(search);
+    },
+  );
 
   it("drops a text on Escape, and keeps one that waits for its answer to be saved", () => {
     expect(dropSearch(typedOf("tag:a"))).toBeNull();
     const waits = typedOf("tag:a", true);
     expect(dropSearch(waits)).toBe(waits);
+  });
+
+  it("is unsaved, and goes on Escape, after the wait for its answer ends", () => {
+    const ended = endWait(typedOf("tag:a", true));
+    expect(isUnsaved(ended, saved)).toBe(true);
+    expect(dropSearch(ended)).toBeNull();
   });
 
   it.each([

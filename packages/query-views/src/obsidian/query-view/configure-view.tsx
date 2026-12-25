@@ -106,10 +106,12 @@ export function ConfigureViewFields({
     const now = view.state.getState().file;
     const at = now?.views.findIndex((candidate) => candidate.name === name);
     const next = typed.trim();
-    if (!now || at === undefined || at < 0 || next === name) return;
-    if (viewNameIssue(now, at, next) !== null) return;
+    if (!now || at === undefined || at < 0) return false;
+    if (next === name) return true;
+    if (viewNameIssue(now, at, next) !== null) return false;
     view.document.renameView(at, next);
     onRenamed(next);
+    return true;
   });
   const issue = file && index >= 0 ? viewNameIssue(file, index, draft) : null;
   if (!shown) return null;

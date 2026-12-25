@@ -12,19 +12,25 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { windowOf } from "@zotlit/ui/window-of.ts";
 
-import type { Point } from "./hit-test.ts";
-import { keyboardHeight, MarkPopup } from "./mark-popup.tsx";
+import type { PopupAnchor, Span } from "./mark-popup.tsx";
+import { keyboardHeight, MarkPopup, scrollToText } from "./mark-popup.tsx";
 import type { ReaderSurface } from "./reader-surface-model.ts";
 import { current } from "./reader-surface-model.ts";
-import type { Floating, PopuplessFloating } from "./reader-surface-state.ts";
+import type {
+  Floating,
+  PopuplessFloating,
+  ReaderSurfaceState,
+} from "./reader-surface-state.ts";
 import {
   drawsNoPopup,
+  hasWords,
   selectFloatingHead,
   selectCanShowQuestion,
 } from "./reader-surface-state.ts";
 
 export interface MarkPopupVariant {
-  anchor: () => Point | null;
+  anchor: () => PopupAnchor | null;
+  text: () => Span | null;
   render: (content: HTMLElement) => ReactNode | undefined;
   unanchored?: (popup: { wasOpen: boolean }) => void;
 }
@@ -34,6 +40,7 @@ export interface MarkPopupHostDeps {
   doc: () => Document;
   surface: ReaderSurface;
   viewEl: HTMLElement;
+  pagesEl: () => HTMLElement | null;
   shown: () => boolean;
   variants: Record<
     Exclude<Floating["kind"], PopuplessFloating["kind"]>,
@@ -46,13 +53,15 @@ export class MarkPopupHost implements Disposable {
   readonly #surfaces = new DisposableStack();
   #popup: MarkPopup | null = null;
   #changedWhileCovered = false;
+  #scrolledFor: string | null = null;
 
   constructor(deps: MarkPopupHostDeps) {
     this.#deps = deps;
     this.#surfaces.defer(
-      watch(deps.surface.registry, deps.surface.model.popup, () =>
-        this.#place({ refresh: true }),
-      ),
+      watch(deps.surface.registry, deps.surface.model.popup, () => {
+        this.#place({ refresh: true });
+        this.#scrollToText();
+      }),
     );
     this.#followKeyboard();
     this.#place({ refresh: false });
@@ -89,7 +98,10 @@ export class MarkPopupHost implements Disposable {
    */
   #followKeyboard(): void {
     const { viewEl, doc } = this.#deps;
-    const sync = () => this.sync();
+    const sync = () => {
+      this.sync();
+      this.#scrollToText();
+    };
     const size = new (windowOf(viewEl).ResizeObserver)(sync);
     size.observe(viewEl);
     this.#surfaces.defer(() => size.disconnect());
@@ -98,11 +110,49 @@ export class MarkPopupHost implements Disposable {
     this.#surfaces.defer(() => height.disconnect());
   }
 
+  #scrollToText(): void {
+    const { surface, variants, doc, pagesEl } = this.#deps;
+    const state = current(surface);
+    const popup = this.#popup;
+    const pages = pagesEl();
+    const keyboard = keyboardHeight(doc());
+    const field = popup && keyboard > 0 ? openField(state) : null;
+    if (field === null || field === this.#scrolledFor) {
+      this.#scrolledFor = field;
+      return;
+    }
+    if (!popup || !pages || drawsNoPopup(state.floating)) return;
+    const box = pages.getBoundingClientRect();
+    const keyboardMoves =
+      box.bottom > windowOf(pages).innerHeight - keyboard + 1;
+    if (keyboardMoves) return;
+    this.#scrolledFor = field;
+    const text = variants[state.floating.kind].text();
+    if (text) {
+      const { free, hoverEl } = popup;
+      pages.scrollTop += scrollToText(text, {
+        popup: hoverEl.getBoundingClientRect(),
+        pages: {
+          top: Math.max(box.top, free.top),
+          bottom: Math.min(box.bottom, free.bottom),
+        },
+      });
+      this.sync();
+    }
+    if (selectFloatingHead(state).tagging)
+      popup.hoverEl
+        .querySelector("input:focus")
+        ?.scrollIntoView({ block: "nearest" });
+  }
+
   #place(options: { refresh: boolean }): void {
     const state = current(this.#deps.surface);
     const { floating } = state;
+    const adjusting =
+      floating.kind === "create" && floating.step === "adjusting";
     const variant =
       drawsNoPopup(floating) ||
+      adjusting ||
       (floating.kind === "selected" &&
         (floating.quiet ||
           (floating.adjust !== undefined &&
@@ -125,8 +175,9 @@ export class MarkPopupHost implements Disposable {
     const keyboardCoversMark = !anchor && keyboardHeight(this.#deps.doc()) > 0;
     const docks =
       keyboardCoversMark &&
+      !adjusting &&
       this.#popup !== null &&
-      (head.commenting || head.tagging);
+      holdsField(state);
     const action =
       !anchor && !docks
         ? this.#popup && "hide"
@@ -180,7 +231,8 @@ export class MarkPopupHost implements Disposable {
     const view = this.#deps.variants[floating.kind].render(content);
     if (view === undefined) return undefined;
     const { kind, key } = selectFloatingHead(state);
-    return createElement(Fragment, { key: `${kind}:${key}` }, view);
+    const shown = floating.kind === "create" ? floating.id : key;
+    return createElement(Fragment, { key: `${kind}:${shown}` }, view);
   }
 
   #hide(): void {
@@ -188,4 +240,18 @@ export class MarkPopupHost implements Disposable {
     this.#popup = null;
     popup?.hide();
   }
+}
+
+function openField(state: ReaderSurfaceState): string | null {
+  const { kind, key, commenting, tagging } = selectFloatingHead(state);
+  if (!commenting && !tagging) return null;
+  return `${tagging ? "tags" : "comment"} of ${kind} ${key}`;
+}
+
+function holdsField(state: ReaderSurfaceState): boolean {
+  const { floating } = state;
+  const { commenting, tagging } = selectFloatingHead(state);
+  return (
+    commenting || tagging || (floating.kind === "create" && hasWords(floating))
+  );
 }

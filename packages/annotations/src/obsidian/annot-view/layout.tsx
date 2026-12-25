@@ -196,6 +196,7 @@ export class AnnotationsLayout extends Component {
   readonly #listKeys = new Map<string, ReadonlySet<string>>();
   readonly #listAdded = new Map<string, string>();
   #known: ReadonlySet<string> | null = null;
+  #awaitingQuery: ReadonlySet<string> = new Set();
   readonly #landed = new Map<string, Landed>();
   readonly #reads = new Map<string, Disposable>();
   readonly #holdAttachmentsCommand = makeHoldAttachmentsCommand();
@@ -363,10 +364,32 @@ export class AnnotationsLayout extends Component {
 
   // #region the list
 
+  get annotationKeysAwaitingQuery(): readonly string[] {
+    return this.#recordsAwaitingQuery().map(({ key }) => key);
+  }
+
+  #recordsAwaitingQuery(): AnnotationRecord[] {
+    const known = this.#known;
+    if (!known || !this.#host.showNewRecords) return [];
+    return [...this.#landed.values()].flatMap(
+      (held) =>
+        held?.list.annotations.filter(
+          (record) => !known.has(recordId(record.parentKey, record.key)),
+        ) ?? [],
+    );
+  }
+
   showRows(
     rows: readonly LayoutRow[],
     also: readonly string[] = [],
+    rerun?: { storedKeys: ReadonlySet<string> },
   ): Promise<boolean> {
+    this.#awaitingQuery = new Set(
+      rerun &&
+        this.#recordsAwaitingQuery()
+          .filter(({ key }) => !rerun.storedKeys.has(key))
+          .map(({ parentKey, key }) => recordId(parentKey, key)),
+    );
     this.#rows = rows;
     this.#known = null;
     this.#listKeys.clear();
@@ -552,7 +575,11 @@ export class AnnotationsLayout extends Component {
       if (record) annotations.push(record);
       else unresolved.push(row.annotationKey);
     }
-    this.#known ??= new Set(records.keys());
+    this.#known ??= new Set(
+      [...records].flatMap(([id, { version }]) =>
+        version === null ? [] : [id],
+      ),
+    ).difference(this.#awaitingQuery);
     if (this.#host.showNewRecords && this.store.getState().groups === null)
       this.#placeNewRecords(annotations, landed, this.#known);
     return { annotations, sources, unresolved };

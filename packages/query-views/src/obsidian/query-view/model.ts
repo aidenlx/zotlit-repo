@@ -123,7 +123,8 @@ export function queryStateHandle(
 
 export const shownFile = (s: QueryViewState) => s.file;
 export const savedView = (s: QueryViewState) => s.saved;
-export const shownView = (s: QueryViewState) => s.typed?.view ?? s.saved;
+export const shownView = (s: QueryViewState) =>
+  s.saved && (s.typed?.view ?? s.saved);
 export const phaseOf = (s: QueryViewState) => s.phase;
 export const defaultsOf = (s: QueryViewState) => s.defaults;
 export const resultsOf = (s: QueryViewState) => s.results;

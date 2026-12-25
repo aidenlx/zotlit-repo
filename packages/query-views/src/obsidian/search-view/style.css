@@ -4,11 +4,3 @@
   padding: 0 0 var(--view-bottom-spacing, 0);
   overflow: hidden;
 }
-
-/* Outranks Obsidian's unlayered rules for a bare a, button and h3, so that the
-   titles, hits, chips, counts and Show more of the Search View take their look
-   from their utilities alone. */
-.zt-search-view :is(a, button, h3).zt-search-plain {
-  all: revert-layer;
-  font-family: inherit;
-}

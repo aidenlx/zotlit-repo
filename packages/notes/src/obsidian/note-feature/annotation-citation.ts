@@ -26,7 +26,6 @@ import { Template } from "#obsidian/template/service.ts";
 export const fileFreeResolvers: AnnotationResolvers = {
   filePath: () => null,
   fileLink: () => () => null,
-  commentToMarkdown: (html) => html,
   authorsShort: creatorSummary,
   annotationImageLink: () => null,
 };

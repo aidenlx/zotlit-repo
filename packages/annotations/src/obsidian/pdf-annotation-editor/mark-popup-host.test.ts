@@ -9,11 +9,13 @@ import type { Point } from "./hit-test.ts";
 import { MarkPopupHost } from "./mark-popup-host.ts";
 import { update } from "./reader-surface-model.ts";
 import {
+  adjustSelection,
   captureSelection,
   ingestAnnotationState,
   ingestRecords,
   selectMark,
   setCommenting,
+  typeComment,
 } from "./reader-surface-state.ts";
 
 import {
@@ -49,6 +51,7 @@ function variant(label: string, at: Point | null) {
       anchor = next;
     },
     anchor: () => anchor,
+    text: () => anchor && { top: anchor.y - 5, bottom: anchor.y },
     render: (content: HTMLElement) => {
       renders.push(content);
       return createElement("span", null, label);
@@ -67,11 +70,13 @@ function host() {
   const selected = variant("selected row", { x: 220, y: 182 });
   const create = variant("create row", { x: 100, y: 300 });
   let shown = true;
+  const pages = document.body.createDiv();
   const reads = { shown: 0 };
   const popupHost = new MarkPopupHost({
     parent,
     doc: () => document,
     viewEl: document.body,
+    pagesEl: () => pages,
     surface,
     shown: () => {
       reads.shown++;
@@ -83,6 +88,7 @@ function host() {
     surface,
     selected,
     create,
+    pages,
     host: popupHost,
     reads,
     cover(covered: boolean) {
@@ -167,7 +173,7 @@ it("keeps the comment editor while the keyboard of a phone covers its mark, also
     h.surface,
     ingestAnnotationState("WORD2222", {
       mutation: IDLE,
-      unsent: { kind: "waiting", onlyCopy: false },
+      unsent: { kind: "waiting", onlyCopy: false, mayHaveArrived: false },
       textDrafts: { comment: null, text: null },
       tagDraft: null,
       hidden: false,
@@ -179,4 +185,99 @@ it("keeps the comment editor while the keyboard of a phone covers its mark, also
   document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "0px");
   h.host.sync();
   expect(h.popup()).toBeNull();
+});
+
+it("scrolls the pages once for an open field, to the marked text above the keyboard, and then leaves them to the user", async () => {
+  using h = host();
+  const lowMark = window.innerHeight - 60;
+  const top = 100;
+  const pagesBox = vi.spyOn(h.pages, "getBoundingClientRect");
+  const pagesEnd = (y: number) =>
+    pagesBox.mockReturnValue(new DOMRect(0, top, 400, y - top));
+  pagesEnd(window.innerHeight);
+  const inPages = vi.spyOn(h.selected, "text");
+  inPages.mockImplementation(() => {
+    const y = lowMark - h.pages.scrollTop;
+    return { top: y - 5, bottom: y };
+  });
+  update(h.surface, selectMark("WORD2222"));
+  update(h.surface, setCommenting(true));
+  expect(h.pages.scrollTop).toBe(0);
+  const editor = h.popup();
+
+  pagesEnd(window.innerHeight - 263);
+  document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
+  await vi.waitFor(() => expect(h.pages.scrollTop).toBeGreaterThan(0));
+
+  const text = h.selected.text()!;
+  expect(text.top).toBeGreaterThanOrEqual(top);
+  expect(text.bottom).toBeLessThan(window.innerHeight - 263);
+  expect(h.popup()).toBe(editor);
+
+  h.pages.scrollTop = 7;
+  update(h.surface, ingestRecords([{ ...WORD, comment: "typed" }, LINE]));
+  expect(h.selected.renders.length).toBeGreaterThan(2);
+  expect(h.pages.scrollTop).toBe(7);
+});
+
+it("closes the popup of a new highlight with no comment when the keyboard covers its text", () => {
+  using h = host();
+  update(
+    h.surface,
+    captureSelection({
+      captured: CAPTURED,
+      anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
+    }),
+  );
+  expect(h.popup()).not.toBeNull();
+
+  document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
+  h.create.moveTo(null);
+  h.host.sync();
+
+  expect(h.popup()).toBeNull();
+});
+
+it("keeps the popup of a new highlight while the keyboard closes after its comment field", () => {
+  using h = host();
+  update(
+    h.surface,
+    captureSelection({
+      captured: CAPTURED,
+      anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
+    }),
+  );
+  update(h.surface, setCommenting(true));
+  update(h.surface, typeComment("worth quoting"));
+  const popup = h.popup();
+  document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
+  h.create.moveTo(null);
+
+  update(h.surface, setCommenting(false));
+  expect(h.popup()).toBe(popup);
+  expect(h.create.unanchored).not.toHaveBeenCalled();
+
+  document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "0px");
+  h.host.sync();
+  expect(h.popup()).toBeNull();
+});
+
+it("hides the popup of a new highlight while its selection is adjusted with the keyboard open, and shows it after", () => {
+  using h = host();
+  const draft = {
+    captured: CAPTURED,
+    anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
+  };
+  update(h.surface, captureSelection(draft));
+  update(h.surface, setCommenting(true));
+  update(h.surface, typeComment("worth quoting"));
+  document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
+
+  update(h.surface, adjustSelection);
+  h.host.sync();
+  expect(h.popup()).toBeNull();
+  expect(h.create.unanchored).not.toHaveBeenCalled();
+
+  update(h.surface, captureSelection(draft));
+  expect(h.popup()).not.toBeNull();
 });

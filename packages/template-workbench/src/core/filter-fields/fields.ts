@@ -755,6 +755,23 @@ export function parseFilterRow(
   return node.type === "binary" ? comparisonRow(node, fields) : null;
 }
 
+/** The text of each row of an "or" of one field that {@link parseFilterRow} cannot read as one row, such as a year or a span of years. Null for another text. */
+export function splitOrIntoRowTexts(
+  text: string,
+  fields: readonly FilterField[],
+): string[] | null {
+  const { ast } = parseExpressionAst(text);
+  if (!ast || parseFilterRow(text, fields)) return null;
+  const leaves = orLeaves(ast);
+  const rows = leaves.flatMap(
+    ({ from, to }) => parseFilterRow(text.slice(from, to), fields) ?? [],
+  );
+  const texts = rows.flatMap((row) =>
+    row.kind === rows[0]?.kind ? (formatFilterRow(row, fields) ?? []) : [],
+  );
+  return texts.length > 1 && texts.length === leaves.length ? texts : null;
+}
+
 const COMPLEMENTS: ReadonlyMap<FilterOperator, FilterOperator> = new Map([
   ["is", "not-is"],
   ["between", "not-between"],

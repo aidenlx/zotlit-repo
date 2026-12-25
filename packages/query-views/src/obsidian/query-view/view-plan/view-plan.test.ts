@@ -9,7 +9,7 @@ import type {
 import type { QueryViewRow } from "#worker/item-query/query-view.ts";
 import { describe, expect, it } from "vitest";
 
-import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
+import { anyOf, arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
 import {
   formatFilterRow,
   freshFilterRow,
@@ -122,6 +122,27 @@ views:
       plan(newQueryFileText({ items: "Items", annotations: "Annotations" }))
         .request,
     ).not.toHaveProperty("filter");
+  });
+});
+
+describe("the count of citing papers in a list of papers", () => {
+  const COUNT = "citingPaperCount";
+  const papers = (sort: string) =>
+    plan(`views:
+  - type: papers
+    name: Papers
+    from: items
+    sort:
+      - property: ${sort}
+        direction: DESC
+`).request;
+
+  it("is read only for a list that is sorted by it, so that another list costs nothing more", () => {
+    expect(papers(COUNT)).toMatchObject({
+      fields: arrayContaining([COUNT]),
+      sort: [{ field: COUNT, direction: "desc" }],
+    });
+    expect(papers("title").fields).not.toContain(COUNT);
   });
 });
 
@@ -612,6 +633,20 @@ views:
     expect(planned.key).toBe(
       planner({ context: () => ({ item: "ITEMAAAA" }) }).plan(file, view).key,
     );
+  });
+
+  it("lays the rows out again when a group gets a name", () => {
+    const colors = (names: string) => `views:
+  - type: annotations
+    name: Colours
+    from: annotations
+    groupBy:
+      property: colorName
+      direction: ASC
+${names}`;
+    const named = plan(colors("    groupNames:\n      yellow: Claim\n"));
+    expect(named.key).not.toBe(plan(colors("")).key);
+    expect(named.request).toEqual(plan(colors("")).request);
   });
 
   it("sends the selected Libraries, and the run key tells two selections apart", () => {

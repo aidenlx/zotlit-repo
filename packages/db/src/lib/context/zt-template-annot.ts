@@ -14,6 +14,7 @@ import type {
 } from "./zt-template-item.ts";
 
 import { defineToString } from "#lib/to-string.ts";
+import { markupToMarkdown, markupToPlainText } from "#lib/zt-annot-markup.ts";
 import { annotationTypeToName } from "#lib/zt-annot.ts";
 import { annotationColorToName } from "#lib/zt-color.ts";
 import { toTemplateTag } from "#lib/zt-tag.ts";
@@ -32,15 +33,21 @@ export interface TemplateAnnotationBaseData {
    */
   type: ResolvedAnnotationTypeName;
   /**
-   * The highlighted or underlined excerpt; `null` when the type carries none.
-   * Verbatim as Zotero stores it, so it can hold the attribute-free inline tags
-   * the reader's editor allows (`<i>`, `<b>`, `<sub>`, `<sup>`).
+   * The highlighted or underlined excerpt as Markdown, with the bold, italic,
+   * subscript and superscript of Zotero, `&lt;` for a `<` that Markdown can
+   * read as a tag, and `\$` for a `$` outside code and links; `null` when the
+   * type carries none.
    */
   text: string | null;
   /**
-   * Raw comment HTML as stored by Zotero — "plain text flavored with some HTML
-   * tags" (only `<i>`/`<b>`/`<sub>`/`<sup>` plus `\n` line breaks); `null` when
-   * there is no comment. For rendered Markdown use {@link comment}.
+   * The comment as Markdown, with the bold, italic, subscript and superscript
+   * of Zotero; `null` when there is no comment.
+   */
+  comment: string | null;
+  /**
+   * The comment as Zotero stores it: plain text with `\n` line breaks, in which
+   * only the pairs `<b>`, `<i>`, `<sub>` and `<sup>` are tags; `null` when there
+   * is no comment. For Markdown use {@link comment}.
    */
   commentHtml: string | null;
   /** Hex color, e.g. `"#ffd400"`. */
@@ -95,8 +102,6 @@ export interface TemplateAnnotation extends TemplateAnnotationBaseData {
    * ```
    */
   imgLink: TemplateLink | null;
-  /** {@link commentHtml} converted to Markdown; `null` when there is no comment. Computed at the app layer. */
-  comment: string | null;
   /**
    * Deprecated: use {@link backlink}. The link holds the file path on the
    * computer that rendered it, so it opens nothing on another computer or
@@ -165,6 +170,35 @@ export function withAnnotationCitation(
   }) as AnnotationTemplateContext;
 }
 
+export function annotationMarkupFields({
+  text,
+  comment,
+}: Pick<Annotation, "text" | "comment">): Pick<
+  TemplateAnnotationBaseData,
+  "text" | "comment" | "commentHtml"
+> {
+  return {
+    text: text ? emptyToNull(markupToMarkdown(text, { math: false })) : null,
+    comment: comment ? emptyToNull(markupToMarkdown(comment)) : null,
+    commentHtml: emptyToNull(comment),
+  };
+}
+
+export interface AnnotationPlainText {
+  readonly text: string | null;
+  readonly comment: string | null;
+}
+
+export function annotationPlainText({
+  text,
+  comment,
+}: Pick<Annotation, "text" | "comment">): AnnotationPlainText {
+  return {
+    text: text && markupToPlainText(text),
+    comment: comment && markupToPlainText(comment),
+  };
+}
+
 function annotationToTemplateBaseData(
   annotation: Annotation,
   tags: readonly ItemTag[],
@@ -175,8 +209,7 @@ function annotationToTemplateBaseData(
     indexedKey: annotation.indexedKey,
     libraryID: annotation.libraryID,
     type: annotationTypeToName(annotation.type),
-    text: emptyToNull(annotation.text),
-    commentHtml: emptyToNull(annotation.comment),
+    ...annotationMarkupFields(annotation),
     colorHex: annotation.color,
     colorName: annotationColorToName(annotation.color),
     pageLabel: emptyToNull(annotation.pageLabel),
@@ -194,7 +227,6 @@ export interface AnnotationTemplateDataInput {
   tags: readonly ItemTag[];
   getParentAttachment(this: void): TemplateAttachment;
   getParentItem(this: void): TemplateParentItemData | null;
-  commentToMarkdown: (html: string) => string;
   annotationImageLink: (annotation: Annotation) => TemplateLink | null;
   fileLink: (anchor?: AnnotationFileLinkAnchor) => FallibleTemplateLink;
 }
@@ -205,10 +237,8 @@ export function annotationToTemplateData({
   getParentAttachment,
   getParentItem,
   annotationImageLink,
-  commentToMarkdown,
   fileLink,
 }: AnnotationTemplateDataInput): TemplateAnnotation {
-  let comment: string | null | undefined;
   const baseData = annotationToTemplateBaseData(annotation, tags);
   return defineToString(
     {
@@ -222,14 +252,6 @@ export function annotationToTemplateData({
         });
       },
       imgLink: annotationImageLink(annotation),
-      get comment() {
-        if (comment === undefined) {
-          comment = baseData.commentHtml
-            ? emptyToNull(commentToMarkdown(baseData.commentHtml))
-            : null;
-        }
-        return comment ?? null;
-      },
       fileLink: fileLink(
         baseData.page === null
           ? undefined
@@ -243,7 +265,7 @@ export function annotationToTemplateData({
       },
     },
     function () {
-      return this.text ?? this.commentHtml ?? this.type;
+      return this.text ?? this.comment ?? this.type;
     },
   );
 }

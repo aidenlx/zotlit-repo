@@ -1,12 +1,21 @@
+import type { NoReading } from "#core/search-input/citations-text.ts";
 import type { SearchCut } from "#worker/item-query/search-cut.ts";
 import { Option, Schema } from "effect";
 
 import { SEARCH_KINDS } from "@zotlit/item-query";
-import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
+import type {
+  QuerySearch,
+  SearchIndexCoverage,
+  SearchIndexState,
+} from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { searchFold } from "@zotlit/shared/search-fold";
 import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
 
+import {
+  needsPdfText,
+  readingPdfsText,
+} from "#core/search-input/citations-text.ts";
 import { searchCut } from "#worker/item-query/search-cut.ts";
 
 const WORD = /[\p{Alphabetic}\p{N}]/u;
@@ -86,11 +95,14 @@ export type SearchCoverageKind =
   | "unavailable"
   | "building"
   | "cut"
-  | "updating";
+  | "updating"
+  | "unread-pdfs";
 
 export interface SearchCoverageNote {
   readonly kind: SearchCoverageKind;
   readonly text: string;
+  /** The setting that reads the PDFs brings what is missing. */
+  readonly needsReadingOn?: true;
 }
 
 type Coverage = Pick<
@@ -98,8 +110,10 @@ type Coverage = Pick<
   "index" | "state" | "cut" | "longPhrase" | "droppedTerms"
 >;
 
+type IndexKind = Exclude<SearchCoverageKind, "unread-pdfs">;
+
 const COVERAGE_ORDER: readonly {
-  readonly kind: SearchCoverageKind;
+  readonly kind: IndexKind;
   readonly holds: (coverage: Coverage) => boolean;
 }[] = [
   { kind: "unavailable", holds: ({ state }) => state._tag === "Unavailable" },
@@ -110,6 +124,34 @@ const COVERAGE_ORDER: readonly {
     holds: ({ state }) => state._tag === "Ready" && state.updating,
   },
 ];
+
+const unreadPdfsOf = (state: SearchIndexState): number =>
+  state._tag === "Ready" ? (state.unreadPdfs ?? 0) : 0;
+
+const UNREAD_PDFS_TEXT = {
+  counts: {
+    Off: m.query_view_citing_counts_unread_pdfs,
+    NoReader: m.query_view_citing_counts_unread_pdfs_need_reader,
+  },
+  search: {
+    Off: m.search_citations_unread_pdfs,
+    NoReader: m.search_citations_unread_pdfs_need_reader,
+  },
+};
+
+export function unreadPdfsNote(
+  what: keyof typeof UNREAD_PDFS_TEXT,
+  count: number,
+  noReading: NoReading,
+): SearchCoverageNote | null {
+  if (count === 0 || noReading === null) return null;
+  const setting = m.settings_search_read_pdfs_name();
+  return {
+    kind: "unread-pdfs",
+    text: UNREAD_PDFS_TEXT[what][noReading]({ count, setting }),
+    ...(noReading === "Off" && { needsReadingOn: true }),
+  };
+}
 
 function indexNames(found: readonly Coverage[]): string {
   const names = new Set(found.map(({ index }) => index));
@@ -150,8 +192,15 @@ export function shownCut(
   return { cut, indexes: same.map(({ coverage }) => coverage) };
 }
 
+const citationsText = (found: Coverage): string => {
+  if (found.state._tag !== "Unavailable") return readingPdfsText();
+  return found.state.reason === "pdf-text"
+    ? needsPdfText()
+    : m.search_view_index_failed();
+};
+
 function coverageText(
-  kind: SearchCoverageKind,
+  kind: IndexKind,
   found: readonly Coverage[],
   terms: Terms,
 ): string {
@@ -182,16 +231,47 @@ function coverageText(
   }
 }
 
+export function citingCountNote(
+  state: SearchIndexState,
+  noReading: NoReading,
+): SearchCoverageNote | null {
+  if (state._tag === "Unavailable")
+    return {
+      kind: "unavailable",
+      text:
+        state.reason === "pdf-text"
+          ? m.query_view_citing_counts_no_pdf_text({
+              setting: m.settings_search_read_pdfs_name(),
+            })
+          : m.search_view_index_failed(),
+    };
+  return state._tag === "Ready" && !state.updating
+    ? unreadPdfsNote("counts", unreadPdfsOf(state), noReading)
+    : { kind: "updating", text: m.query_view_citing_counts_reading_pdfs() };
+}
+
 export function searchCoverageNote({
   indexes,
   terms,
+  noReading,
 }: Pick<QuerySearch, "terms"> & {
   indexes: readonly Coverage[];
+  noReading: NoReading;
 }): SearchCoverageNote | null {
   for (const { kind, holds } of COVERAGE_ORDER) {
     const found = indexes.filter(holds);
-    if (found.length > 0)
-      return { kind, text: coverageText(kind, found, terms) };
+    if (found.length === 0) continue;
+    const citations = found.find(({ index }) => index === "citations");
+    const words = found.filter((coverage) => coverage !== citations);
+    const texts = [
+      ...(words.length > 0 ? [coverageText(kind, words, terms)] : []),
+      ...(citations ? [citationsText(citations)] : []),
+    ];
+    return { kind, text: texts.join(" ") };
   }
-  return null;
+  const unread = indexes.reduce(
+    (count, { state }) => count + unreadPdfsOf(state),
+    0,
+  );
+  return unreadPdfsNote("search", unread, noReading);
 }

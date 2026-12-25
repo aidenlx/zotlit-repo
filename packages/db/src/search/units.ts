@@ -3,7 +3,13 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
-import { UNIT_DDL } from "./ddl.ts";
+import { withCacheKiB } from "./cache-size.ts";
+import {
+  UNIT_BUILD_SETTINGS,
+  UNIT_DDL,
+  UNIT_MERGE_OFF_SETTINGS,
+  UNIT_SYNC_SETTINGS,
+} from "./ddl.ts";
 import { endUnitBuild } from "./sql/endUnitBuild.sql";
 import { nextItemRange } from "./sql/nextItemRange.sql";
 import { tablePresent } from "./sql/tablePresent.sql";
@@ -18,7 +24,20 @@ import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
 export const UNIT_INDEX_VERSION = 1;
 
-export const UNIT_RANGE = 128;
+// A step stops the engine, and the build takes one step before each read of a search
+// (29 reads for the median search of the Search View). So the length of a step sets
+// how long a search waits while the index is built. Measured at 100,000 papers on the
+// SQLite Engine on a Mac: with 512 items, a build takes 3 % fewer instructions, but
+// the p95 of a step goes from 61 to 135 ms and the median wait in the Search View from
+// 0.5 to 1.0 s. With 128, a build takes 14 % more instructions.
+export const UNIT_RANGE = 256;
+
+// A step holds more pending terms than a sync and takes the memory for them from
+// the page cache. With the usual 4 MiB of cache, a build takes the same number of
+// instructions, but its memory peak is 2 MiB higher. With 1 MiB, the peak is 0.3 MiB
+// lower, but a build of 100,000 papers reads 250,000 more pages from the file (14 %),
+// which is 1 to 6 s at the file read times of a Pixel 7a.
+const BUILD_CACHE_KIB = 2048;
 
 const UNIT_TABLES = [
   UNIT_TEXTS.words,
@@ -83,21 +102,44 @@ const unitText = (within: Within) =>
     cross join itemNotes as o on o.itemID = u.itemID
     where ${within(sql`u.itemID`)} and u.kind = 'note'`;
 
+/** The tables of the unit index hold the sync settings, except while `write` runs. */
+function withUnitSettings(
+  db: ZoteroDatabase,
+  settings: readonly string[],
+  write: () => void,
+): void {
+  for (const statement of settings) db.run(statement);
+  write();
+  for (const statement of UNIT_SYNC_SETTINGS) db.run(statement);
+}
+
 function deleteUnits(db: ZoteroDatabase, source: Sql, within: Within): void {
   const doomed = sql`select u.unitID from s cross join unitIndexUnits as u on u.itemID = s.itemID
     where ${within(sql`u.itemID`)}`;
-  deleteTexts(db, UNIT_TEXTS, sql`(${sources(source)} ${doomed})`);
+  // A setting writes to the file, and a refresh can name items that have no unit.
+  if (db.get(sql`${sources(source)} ${doomed} limit 1`) === undefined) return;
+  withUnitSettings(db, UNIT_MERGE_OFF_SETTINGS, () =>
+    deleteTexts(db, UNIT_TEXTS, sql`(${sources(source)} ${doomed})`),
+  );
   db.run(
     sql`${sources(source)} delete from unitIndexUnits where unitID in (${doomed})`,
   );
 }
 
-function rewriteUnits(db: ZoteroDatabase, source: Sql, within: Within): void {
+function rewriteUnits(
+  db: ZoteroDatabase,
+  source: Sql,
+  { within, work }: { within: Within; work: "build" | "sync" },
+): void {
   deleteUnits(db, source, within);
-  db.run(
-    sql`${sources(source)} insert into unitIndexUnits (kind, itemID, parentItemID, libraryID, key) ${unitRows(within)}`,
-  );
-  insertTexts(db, UNIT_TEXTS, sql`${sources(source)} ${unitText(within)}`);
+  const insert = () => {
+    db.run(
+      sql`${sources(source)} insert into unitIndexUnits (kind, itemID, parentItemID, libraryID, key) ${unitRows(within)}`,
+    );
+    insertTexts(db, UNIT_TEXTS, sql`${sources(source)} ${unitText(within)}`);
+  };
+  if (work === "build") withUnitSettings(db, UNIT_BUILD_SETTINGS, insert);
+  else insert();
 }
 
 const owned = (itemID: Sql) =>
@@ -170,7 +212,7 @@ export function restartUnitBuild(db: ZoteroDatabase): void {
 }
 
 export function writeUnits(db: ZoteroDatabase, sourceIDs: Sql): void {
-  rewriteUnits(db, sourceIDs, owned);
+  rewriteUnits(db, sourceIDs, { within: owned, work: "sync" });
   db.run(sql`${sources(sourceIDs)} update unitIndexUnits
     set parentItemID = (select ${paperOfAnnotation} from itemAnnotations as n where n.itemID = unitIndexUnits.itemID)
     where unitID in (select u.unitID from s
@@ -193,10 +235,12 @@ export function writeUnitStep(db: ZoteroDatabase): number {
     db.run(endUnitBuild());
     return 0;
   }
-  rewriteUnits(
-    db,
-    sql`(select itemID from items where itemID > ${after} and itemID <= ${high})`,
-    everyUnit,
+  withCacheKiB(db, BUILD_CACHE_KIB, () =>
+    rewriteUnits(
+      db,
+      sql`(select itemID from items where itemID > ${after} and itemID <= ${high})`,
+      { within: everyUnit, work: "build" },
+    ),
   );
   writeUnitIndexValues(db, { cursor: high });
   return count;

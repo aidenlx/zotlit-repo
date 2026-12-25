@@ -2,7 +2,10 @@ import type {
   QueryFileGroupValue,
   QueryFileSort,
 } from "#core/query-view/query-file.ts";
+import { useState } from "react";
 
+import { useChooserPageText } from "@zotlit/obsidian-kit/components/chooser.tsx";
+import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import {
   Dropdown,
   DropdownItem,
@@ -10,10 +13,11 @@ import {
 import { Select } from "@zotlit/obsidian-kit/components/select.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { composing } from "@zotlit/ui";
 
 import type { PropertyOption } from "./properties.ts";
 import { directionLabel } from "./properties.ts";
-import type { LayoutGroup } from "./rows.ts";
+import type { LayoutGroup, NameableGroup } from "./rows.ts";
 import {
   JoinedSelects,
   NotUsed,
@@ -45,6 +49,8 @@ export interface GroupEditorProps {
   unused?: boolean;
   labelOf?: (path: string) => string;
   onChange: (next: GroupSetting) => void;
+  nameable: readonly NameableGroup[];
+  onName: (group: string, name: string) => boolean;
 }
 
 export function groupEditorPresentation(value: GroupSetting): {
@@ -84,6 +90,8 @@ export function GroupEditor({
   unused = false,
   labelOf,
   onChange,
+  nameable,
+  onName,
 }: GroupEditorProps) {
   const { groupBy, groupOrder } = value;
   const manual = groupOrder !== undefined;
@@ -172,7 +180,65 @@ export function GroupEditor({
           onChange={(next) => onChange({ groupBy, groupOrder: next })}
         />
       )}
+      {groupBy && nameable.length > 0 && (
+        <GroupNamesSection
+          key={groupBy.property}
+          nameable={nameable}
+          onName={onName}
+        />
+      )}
     </>
+  );
+}
+
+function GroupNamesSection({
+  nameable,
+  onName,
+}: Pick<GroupEditorProps, "nameable" | "onName">) {
+  const [open, setOpen] = useState(false);
+  return (
+    <PopoverSection data-group-names="">
+      <Disclosure variant="heading" open={open} onOpenChange={setOpen}>
+        {m.query_view_group_names()}
+      </Disclosure>
+      {open &&
+        nameable.map((entry) => (
+          <GroupNameRow
+            key={entry.group}
+            {...entry}
+            onName={(name) => onName(entry.group, name)}
+          />
+        ))}
+    </PopoverSection>
+  );
+}
+
+function GroupNameRow({
+  group,
+  defaultLabel,
+  name: saved,
+  onName,
+}: NameableGroup & { onName: (name: string) => boolean }) {
+  const [text, setText, commit] = useChooserPageText(
+    saved,
+    (typed) => typed.trim() === saved || onName(typed),
+  );
+  return (
+    <label className="zt:flex zt:items-center zt:gap-(--size-4-2) zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-sm">
+      <span className="zt:w-2/5 zt:shrink-0 zt:truncate">{defaultLabel}</span>
+      <input
+        type="text"
+        className="zt:min-w-0 zt:flex-1"
+        data-group-name={group}
+        value={text}
+        placeholder={defaultLabel}
+        onInput={(event) => setText(event.currentTarget.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !composing(event)) commit();
+        }}
+      />
+    </label>
   );
 }
 

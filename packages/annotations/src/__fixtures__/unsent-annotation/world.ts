@@ -1,3 +1,4 @@
+import type { LibraryWord } from "#core/unsent-annotation/delivery.ts";
 import type { Choice } from "#core/unsent-annotation/gestures.ts";
 import type {
   ServerCopy,
@@ -11,14 +12,12 @@ import type { Answer, Zotero } from "./zotero.ts";
 import { deleteItem, liveItem, saveItem } from "./zotero.ts";
 
 import {
+  answeredBy,
   departed,
-  found,
   isSendable,
-  missing,
-  refusedBy,
-  saved,
   saveRequest,
 } from "#core/unsent-annotation/answers.ts";
+import { isTurnedDown, statusOf } from "#core/unsent-annotation/delivery.ts";
 import {
   answered,
   answeredForUnit,
@@ -74,6 +73,7 @@ export interface World {
   readonly replica: Replica;
   readonly download: Replica | null;
   readonly record: UnsentAnnotation | null;
+  readonly closedTo: "writes" | "all" | null;
   readonly answer: Answer | null;
   readonly editor: { readonly baseline: UnitValue; readonly stored: UnitValue };
   readonly deviceTexts: number;
@@ -98,6 +98,7 @@ export const SYNCED_MARK: World = {
   replica: { version: 1, row: FIRST_ITEM },
   download: null,
   record: null,
+  closedTo: null,
   answer: null,
   editor: { baseline: FIRST_COMMENT, stored: FIRST_COMMENT },
   deviceTexts: 0,
@@ -116,6 +117,19 @@ export const NEW_MARK: World = {
   wants: wantsOf(FIRST_FIELDS, true),
 };
 
+const wordFor = (
+  { closedTo }: Pick<World, "closedTo">,
+  record: UnsentAnnotation,
+): LibraryWord =>
+  closedTo === "all" || (closedTo === "writes" && nextStep(record) !== "read")
+    ? "library-read-only"
+    : "open";
+
+const besideOf = (world: World, record: UnsentAnnotation) => ({
+  row: rowOf(world),
+  turnedDown: isTurnedDown(record, wordFor(world, record)),
+});
+
 const rowOf = ({ replica: { row } }: World) => (row?.trashed ? null : row);
 
 function recordOf(world: World): UnsentAnnotation | null {
@@ -124,8 +138,10 @@ function recordOf(world: World): UnsentAnnotation | null {
 }
 
 function shownIn(world: World): UnitFields | null {
-  const row = rowOf(world);
-  return world.record ? shownFields(world.record, row) : (row?.fields ?? null);
+  const { record } = world;
+  return record
+    ? shownFields(record, besideOf(world, record))
+    : (rowOf(world)?.fields ?? null);
 }
 
 const isDownloaded = ({ replica }: World) => replica.version > 0;
@@ -141,10 +157,10 @@ const put = (world: World, record: UnsentAnnotation): World => ({
   record: isCovered(record, world.replica.version) ? null : record,
 });
 
-function requestOf({ wish }: UnsentAnnotation): UnitFields | null {
-  if (!("delivery" in wish) || wish.delivery.kind !== "unanswered") return null;
-  return wish.delivery.request === "delete" ? null : wish.delivery.request;
-}
+const requestOf = ({ delivery }: UnsentAnnotation): UnitFields | null =>
+  delivery.kind === "unanswered" && delivery.request !== "delete"
+    ? delivery.request
+    : null;
 
 function write(
   world: World,
@@ -153,7 +169,7 @@ function write(
   const record = recordOf(world);
   if (!record || edit.from === edit.to || !isDownloaded(world)) return null;
   const row = rowOf(world);
-  const next = edited(record, edit, row);
+  const next = edited(record, edit, besideOf(world, record));
   if (!next) return null;
   const isNewToZotero = [newestCopy(record, row)?.fields, requestOf(record)].every(
     (fields) => valueOf(fields ?? {}, edit.unit) !== edit.to,
@@ -261,13 +277,14 @@ const send =
     const { wish, server } = record;
     const step = nextStep(record);
     if (step === null || (step === "read" && !arrives)) return null;
-    if (step === "read")
-      return put(
-        world,
-        zotero.item
-          ? found(record, zotero.item)
-          : missing(record, zotero.version),
-      );
+    if (wordFor(world, record) !== "open") return null;
+    if (step === "read") {
+      const { item, version: libraryVersion } = zotero;
+      const answer = item
+        ? ({ kind: "item", item } as const)
+        : ({ kind: "no-item", libraryVersion } as const);
+      return put(world, answeredBy(record, { step, answer }));
+    }
     const out = departed(record);
     if (!arrives) return { ...world, record: out };
     if (wish.kind === "save") {
@@ -387,21 +404,61 @@ export const EVENTS = {
   keepZoteros: decide("zotero"),
   send: send(true),
   loseRequest: send(false),
+  /** Zotero also refuses the read of a left group that is not public. */
+  askLeftGroup: (world) => {
+    const { zotero, answer, record } = world;
+    if (zotero.writable || answer || !record || !isSendable(record))
+      return null;
+    const step = nextStep(record);
+    if (!step || wordFor(world, record) !== "open") return null;
+    const out = step === "read" ? record : departed(record);
+    const next = answeredBy(out, { step, answer: { kind: "forbidden" } });
+    return put({ ...world, closedTo: "all" }, next);
+  },
+  refuseThis: (world) => {
+    const { answer, record } = world;
+    if (answer || !record || !isSendable(record)) return null;
+    const step = nextStep(record);
+    if (!step || step === "read" || wordFor(world, record) !== "open")
+      return null;
+    const refusal = { kind: "too-large" } as const;
+    const refused = { kind: "refused", refusal } as const;
+    return put(world, answeredBy(departed(record), { step, answer: refused }));
+  },
+  tryAgain: (world) =>
+    world.record?.delivery.kind === "refused"
+      ? put(world, retried(world.record))
+      : null,
   receive: (world) => {
     const { answer, record } = world;
     if (!answer) return null;
-    if (!record || !isSendable(record))
-      throw new Error("an answer has no record");
     const next = { ...world, answer: null };
+    // The user discarded the annotation while the request was out.
+    if (!record) return next;
+    const step = requestOf(record) ? "save" : "delete";
     switch (answer.kind) {
-      case "saved":
-        return put(next, saved(record, answer.item));
-      case "deleted":
-        return put(next, missing(record, answer.version));
+      case "saved": {
+        const { item } = answer;
+        return put(
+          next,
+          answeredBy(record, { step, answer: { kind: "item", item } }),
+        );
+      }
+      case "deleted": {
+        const libraryVersion = answer.version;
+        const gone = { kind: "no-item", libraryVersion } as const;
+        return put(next, answeredBy(record, { step, answer: gone }));
+      }
       case "refused":
-        return put(next, refusedBy(record, { kind: "no-write-access" }));
+        return put(
+          { ...next, closedTo: "writes" },
+          answeredBy(record, { step, answer: { kind: "forbidden" } }),
+        );
       case "stale":
-        return next;
+        return put(
+          next,
+          answeredBy(record, { step, answer: { kind: "other-version" } }),
+        );
     }
   },
   loseAnswer: (world) => world.answer && { ...world, answer: null },
@@ -423,17 +480,23 @@ export const EVENTS = {
   }),
   changeAccess: (world) => {
     const writable = !world.zotero.writable;
-    const next = { ...world, zotero: { ...world.zotero, writable } };
-    return writable && next.record ? put(next, retried(next.record)) : next;
+    return { ...world, closedTo: null, zotero: { ...world.zotero, writable } };
   },
   giveUp: (world) => {
     const { record } = world;
-    if (!record || !isSendable(record)) return null;
-    if (record.wish.delivery.kind !== "refused") return null;
+    if (!record || !isTurnedDown(record, wordFor(world, record))) return null;
     const next = put(world, dropped(record));
     return record.wish.kind === "delete"
       ? { ...next, fieldsAtDelete: null }
       : { ...next, wants: {} };
+  },
+  /** The PDF is gone, so the user can only discard what does not go. */
+  discard: (world) => {
+    const { record } = world;
+    const status = record && statusOf(record, wordFor(world, record));
+    if (!status || status.kind === "waiting") return null;
+    const absent = { ...record, wish: { kind: "absent" } } as const;
+    return { ...put(world, absent), fieldsAtDelete: null, wants: {} };
   },
   commentOnComputer: writeOnComputer("comment"),
   colorOnComputer: writeOnComputer("color"),
@@ -489,14 +552,14 @@ function withSeen(world: World): World {
 }
 
 function checkThatEditsStartFromTheScreen(world: World): void {
-  const row = rowOf(world);
   const record = recordOf(world);
   const shown = shownIn(world);
   if (!record || !shown) return;
   for (const unit of UNITS) {
     const edit = { unit, from: valueOf(shown, unit), to: "probe" };
-    const next = edited(record, edit, row);
-    const nextShown = next && shownFields(next, row);
+    const beside = besideOf(world, record);
+    const next = edited(record, edit, beside);
+    const nextShown = next && shownFields(next, beside);
     if (!nextShown) continue;
     const isKept = UNITS.every(
       (of) =>
@@ -505,6 +568,21 @@ function checkThatEditsStartFromTheScreen(world: World): void {
     if (!isKept)
       throw new Error("an edit starts from values that the screen does not show");
   }
+}
+
+function checkThatTheStatusIsTrue(world: World): void {
+  const { record, closedTo, zotero, fieldsAtDelete } = world;
+  if (!record) return;
+  const status = statusOf(record, wordFor(world, record));
+  const isLost = record.delivery.kind === "unanswered";
+  if (status?.kind === "refused" && isLost && closedTo !== "all")
+    throw new Error("the screen says no, and Zotero can have the change");
+  if (status) return;
+  const item = liveItem(zotero);
+  const isTrue = fieldsAtDelete
+    ? item === null
+    : hasWants(world, item?.fields ?? null);
+  if (!isTrue) throw new Error("the screen says that Zotero has it");
 }
 
 function after(world: World, event: WorldEvent): World | null {
@@ -516,8 +594,9 @@ function after(world: World, event: WorldEvent): World | null {
   const shown = shownIn(next);
   const asks = record !== null && hasQuestion(record);
   const isRefused =
-    record?.wish.kind === "delete" && record.wish.delivery.kind === "refused";
+    record?.wish.kind === "delete" && besideOf(next, record).turnedDown;
   checkThatEditsStartFromTheScreen(next);
+  checkThatTheStatusIsTrue(next);
   if (asks && !shown) throw new Error("a question is on a hidden mark");
   if (!fieldsAtDelete && !hasWants(next, shown))
     throw new Error("a change of the user goes from the screen");
@@ -535,11 +614,12 @@ export const OPEN_EDITOR: World = [
 function checkThatWorkArrives(start: World): void {
   let world = after(start, EVENTS.receive) ?? start;
   if (!world.zotero.writable) world = after(world, EVENTS.changeAccess)!;
-  if (world.record) world = put(world, retried(world.record));
+  world = { ...world, closedTo: null };
   for (let round = 0; round < 8; round += 1)
     for (const event of [
       EVENTS.receive,
       EVENTS.keepMine,
+      EVENTS.tryAgain,
       EVENTS.send,
       EVENTS.startDownload,
       EVENTS.completeDownload,

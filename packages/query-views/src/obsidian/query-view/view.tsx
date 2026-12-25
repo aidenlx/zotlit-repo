@@ -24,7 +24,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type { Scope } from "obsidian";
 import { Component } from "obsidian";
 import type { ComponentType } from "react";
-import { useLayoutEffect, useMemo } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 
 import {
   CardDisplayContext,
@@ -43,12 +43,14 @@ import type { HistorySurface } from "@zotlit/annotations/obsidian/annotation-rep
 import type { HistoryDirection } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
+import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import type { NameDictionary, QueryContext } from "@zotlit/item-query";
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import {
   PaneMessage,
   PaneState,
 } from "@zotlit/obsidian-kit/components/pane-state.tsx";
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notifier.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
@@ -68,9 +70,14 @@ import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { SubscriptionRuntime } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { libraryAvailabilityRevisionAtom } from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
+import {
+  libraryScopeRevisionAtom,
+  libraryScopeStateAtom,
+} from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
+import type { LibraryScopeState } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { useUniqueId } from "@zotlit/ui";
 import {
+  citationsRevisionAtom,
   searchIndexRevisionAtom,
   zoteroRevisionAtom,
   zoteroQueryUnavailableRevisionAtom,
@@ -81,6 +88,8 @@ import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.t
 import type { QueryRowsUnread } from "./atoms.ts";
 import { makeRunQueryCommand, readEveryRow } from "./atoms.ts";
 import { CardsLayout } from "./cards-layout.tsx";
+import type { PdfReadingDeps } from "./coverage-text.tsx";
+import { CoverageText, useNoReading } from "./coverage-text.tsx";
 import type { QueryViewRevision } from "./datasets.ts";
 import { datasetSpec, grouping, revisionAffectsRows } from "./datasets.ts";
 import { DelayedAction } from "./delayed-action.ts";
@@ -97,6 +106,7 @@ import { MatchList } from "./matches-cell.tsx";
 import {
   defaultsOf,
   groupsOf,
+  isSearchUnsaved,
   phaseOf,
   QueryTaskProvider,
   rankedOf,
@@ -113,7 +123,10 @@ import {
 import { PapersLayout } from "./papers-layout.tsx";
 import { PropertiesMenu } from "./properties-menu.tsx";
 import { groupOptions } from "./properties.ts";
+import type { ShownChange } from "./query-file-document.ts";
 import { QueryFileDocument } from "./query-file-document.ts";
+import type { QueryFileText } from "./query-file-text.ts";
+import type { QueryFiles } from "./query-files.ts";
 import { ResultsMenu } from "./results-menu.tsx";
 import type {
   FormulaIssue,
@@ -130,7 +143,7 @@ import {
   shownRows,
 } from "./results.ts";
 import type { LayoutRows } from "./rows.ts";
-import { layoutRows } from "./rows.ts";
+import { layoutRows, nameableGroups } from "./rows.ts";
 import {
   FindRow,
   SearchButton,
@@ -159,18 +172,24 @@ import {
 import { DrawLatch } from "#core/query-view/draw-latch.ts";
 import {
   LITERATURE_NOTE,
+  parseQueryFile,
   PROBLEM_STOPS,
   sameSort,
   vaultName,
 } from "#core/query-view/query-file.ts";
 import {
   dropSearch,
+  endWait,
   enterSearch,
   savedSearch,
   searchedView,
 } from "#core/query-view/typed-search.ts";
-import { searchCoverageNote } from "#core/query-view/view-search.ts";
+import {
+  citingCountNote,
+  searchCoverageNote,
+} from "#core/query-view/view-search.ts";
 import { searchFault } from "#core/search-input/fault.ts";
+import { shortWordHint } from "#core/search-input/short-word.ts";
 import { queryRevisionAtom } from "#obsidian/item-query/atoms.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { contextHint } from "#obsidian/query-view/context-hint.ts";
@@ -190,6 +209,9 @@ export interface QueryViewDeps extends AnnotationsLayoutDeps {
   cardFocus: Pick<QueryCardFocus, "hold">;
   nearScreen: (el: HTMLElement, near: () => void) => () => void;
   literatureNotes: LiteratureNotes;
+  files: QueryFiles;
+  pdfTexts: Atom.Atom<PdfTextState | null>;
+  openSetting: (row: string) => void;
 }
 
 export interface QueryViewHost {
@@ -199,8 +221,8 @@ export interface QueryViewHost {
   contextSource?: ContextSource;
   keepsRowsOnRebind?: boolean;
   onSelectView?: (name: string) => void;
-  save: (text: string) => void | Promise<void>;
-  canSave?: () => boolean;
+  text: QueryFileText;
+  textInNote?: boolean;
   openFile?: (event: MouseEvent) => void;
   start?: Promise<void>;
   layout?: Pick<
@@ -381,6 +403,12 @@ const FORMULA_READ_FAULTS: ReadonlySet<string> = new Set([
   "unknown-formula",
 ]);
 
+/** A cleared field has no text to tell of: the view shows its saved search again. */
+export function noticeLostSearch({ text }: TypedSearch): void {
+  if (text.trim() !== "")
+    new BaseNotice(m.query_view_search_dropped({ search: text }));
+}
+
 export class QueryView extends Component implements HistorySurface {
   readonly model = makeQueryViewModel();
   readonly registry: ViewRegistryHandle;
@@ -403,7 +431,8 @@ export class QueryView extends Component implements HistorySurface {
     ViewServices
   > | null = null;
   #runRequest: string | null = null;
-  #runSearch: string | undefined;
+  #runQuery: ViewPlan["request"] | null = null;
+  #runScope: LibraryScopeState | null = null;
   #shownViewName: string | null = null;
   #shownDataset: QueryFileDataset | null = null;
   #shownBinding: string | null = null;
@@ -436,9 +465,7 @@ export class QueryView extends Component implements HistorySurface {
     this.#host = host;
     this.#document = new QueryFileDocument(host, {
       show: (change) => this.#choose(change),
-      saveFailed: (saveFailed) => {
-        if (this.#release) this.state.setState({ saveFailed });
-      },
+      saveFailed: (saveFailed) => this.state.setState({ saveFailed }),
       win: () => this.#win(),
     });
     this.#layout = new AnnotationsLayout(deps, {
@@ -473,6 +500,10 @@ export class QueryView extends Component implements HistorySurface {
     const attachmentKey = this.historyAttachment;
     if (attachmentKey !== null)
       this.#layout.stepHistory(direction, attachmentKey);
+  }
+
+  get pdfReading(): PdfReadingDeps {
+    return this.#deps;
   }
 
   get tableDeps(): {
@@ -556,7 +587,7 @@ export class QueryView extends Component implements HistorySurface {
         revisionAffectsRows(
           revision,
           this.state.getState().saved?.from,
-          this.#runSearch,
+          this.#runQuery ?? {},
         )
       )
         rerun();
@@ -568,12 +599,20 @@ export class QueryView extends Component implements HistorySurface {
     for (const [atom, revision] of [
       [zoteroRevisionAtom, "database"],
       [zoteroQueryUnavailableRevisionAtom, "database"],
-      [libraryAvailabilityRevisionAtom, "library-scope"],
       [searchIndexRevisionAtom, "search-index"],
+      [citationsRevisionAtom, "citations"],
     ] as const) {
       subscriptions.defer(this.registry.mount(atom));
       subscriptions.defer(this.registry.subscribe(atom, onRevision(revision)));
     }
+    subscriptions.defer(this.registry.mount(libraryScopeRevisionAtom));
+    subscriptions.defer(
+      this.registry.subscribe(libraryScopeRevisionAtom, () => {
+        // The Library View can answer the change of the scope first, with a run for other libraries.
+        if (this.#runScope !== this.registry.get(libraryScopeStateAtom))
+          rerun();
+      }),
+    );
     const replan = () => {
       this.#planner.notesChanged();
       this.contextChanged();
@@ -582,6 +621,7 @@ export class QueryView extends Component implements HistorySurface {
     subscriptions.defer(notes.on("changed", replan));
     subscriptions.defer(notes.on("frontmatter-changed", replan));
     subscriptions.defer(() => this.#cancelRerun());
+    subscriptions.defer(this.#document.follow());
   }
 
   #listChanged(): void {
@@ -645,6 +685,21 @@ export class QueryView extends Component implements HistorySurface {
     this.#document.setText(text);
   }
 
+  /** Includes a text that waits for its answer after Enter, because the file does not hold it yet. */
+  get unsavedSearch(): TypedSearch | null {
+    const state = this.state.getState();
+    return state.typed?.entered || isSearchUnsaved(state) ? state.typed : null;
+  }
+
+  /** Shows the first text of this view, with the typed search that an earlier view of the same block held. */
+  resumeSearch(text: string, typed: TypedSearch): void {
+    const { name } = typed.view;
+    if (parseQueryFile(text).views.some((view) => view.name === name))
+      this.selectView(name);
+    this.state.setState({ typed });
+    this.setText(text);
+  }
+
   contextChanged(): void {
     this.state.setState({ defaults: this.#host.defaults?.() ?? {} });
     const state = this.state.getState();
@@ -678,11 +733,16 @@ export class QueryView extends Component implements HistorySurface {
     return this.#document.canSave;
   }
 
+  get unsavedLine(): "open-note" | "not-saved" | null {
+    if (this.canSave && !this.state.getState().saveFailed) return null;
+    return this.#host.textInNote === true ? "open-note" : "not-saved";
+  }
+
   flush(): Promise<void> {
     return this.#document.flush();
   }
 
-  /** Drops also a text that waits for its answer after Enter. Runs the saved view, because the load of a next file with the same text runs nothing. */
+  /** Unlike Escape, drops also a text that waits for its answer after Enter, because the answer would save it. */
   discardTypedSearch(): void {
     if (this.state.getState().typed === null) return;
     this.state.setState({ typed: null });
@@ -713,14 +773,13 @@ export class QueryView extends Component implements HistorySurface {
   }
 
   enterSearch(): void {
-    const { file, view } = this.#document;
+    const { file, view } = this.#document.takeLatest();
     if (!file || !view) return;
-    const { typed, results } = this.state.getState();
-    const next = enterSearch(
-      file,
-      file.views.indexOf(view),
-      typed ?? savedSearch(view, results?.search ?? null),
-    );
+    const { typed, results, phase } = this.state.getState();
+    const next = enterSearch(file, file.views.indexOf(view), {
+      typed: typed ?? savedSearch(view, results?.search ?? null),
+      answers: phase !== "idle" && phase !== "failed",
+    });
     this.state.setState({ typed: next.typed });
     if (next.file) this.#document.replaceFile(next.file);
   }
@@ -814,13 +873,16 @@ export class QueryView extends Component implements HistorySurface {
     this.#document.pickView(name);
   }
 
+  /** Keeps the text also in a file with no views, because a person can still repair a mistake in its text. */
   #typedOver(
     file: QueryFile,
-    view: QueryFileView,
+    view: QueryFileView | null,
     { renamed }: { renamed: boolean },
   ): TypedSearch | null {
     const { typed } = this.state.getState();
-    if (!typed || (typed.view.name !== view.name && !renamed)) return null;
+    if (file.views.length === 0) return typed;
+    if (!typed || !view) return null;
+    if (typed.view.name !== view.name && !renamed) return null;
     const { runs, answer } = typed;
     if (runs === null) return { ...typed, view };
     const place = file.views.indexOf(view);
@@ -830,14 +892,17 @@ export class QueryView extends Component implements HistorySurface {
     };
   }
 
-  #choose(change = { renamed: false }): void {
+  #choose({ renamed = false, fromOutside = false }: ShownChange = {}): void {
     const { file, view, wanted, viewName } = this.#document;
     this.registry.set(this.model.wanted, viewName);
     if (!file) return;
-    const typed = view && this.#typedOver(file, view, change);
-    const shown = typed?.view ?? view;
+    const search = this.unsavedSearch;
+    const typed = this.#typedOver(file, view, { renamed });
+    const shown = view && (typed?.view ?? view);
     const { problems, textWarnings } = textProblems(file, shown, wanted);
     this.state.setState({ file, saved: view, typed, problems, textWarnings });
+    if (fromOutside && search !== null && typed === null)
+      noticeLostSearch(search);
     if (
       shown &&
       problems.length === 0 &&
@@ -961,6 +1026,7 @@ export class QueryView extends Component implements HistorySurface {
       this.#runRequest = null;
       void this.#show(null);
       this.state.setState({
+        typed: endWait(state.typed),
         phase: "idle",
         results: null,
         failure: null,
@@ -995,11 +1061,17 @@ export class QueryView extends Component implements HistorySurface {
     const completion = Promise.withResolvers<void>();
     this.#settled = completion.promise;
     this.#finishRun = () => completion.resolve();
-    this.#runSearch = plan.request.search;
+    this.#runQuery = plan.request;
+    this.#runScope = this.registry.get(libraryScopeStateAtom);
     this.registry.set(this.#runCommand, {
       request: plan.request,
       pass: run.pass,
-      land: (outcome) => this.#land(run, outcome, fromList),
+      awaitedKeys:
+        key === this.#shownRequest
+          ? this.#layout.annotationKeysAwaitingQuery
+          : [],
+      land: (outcome, storedKeys) =>
+        this.#land(run, outcome, { storedKeys, fromList }),
       fail: () =>
         this.#fail(
           run,
@@ -1013,7 +1085,10 @@ export class QueryView extends Component implements HistorySurface {
   async #land(
     run: ViewRun,
     outcome: QueryViewOutcome,
-    fromList = false,
+    {
+      storedKeys,
+      fromList,
+    }: { storedKeys: ReadonlySet<string>; fromList: boolean },
   ): Promise<void> {
     const { view, plan, key, listChanges } = run;
     switch (outcome.kind) {
@@ -1070,7 +1145,11 @@ export class QueryView extends Component implements HistorySurface {
           failure: null,
         });
         const current = shownView(this.state.getState()) ?? view;
-        await this.#show(key, drawsCards(current) ? shown.rows : null);
+        await this.#show(
+          key,
+          drawsCards(current) ? shown.rows : null,
+          rerun ? { storedKeys } : undefined,
+        );
         this.#shownViewName = view.name;
         this.#shownDataset = view.from ?? "annotations";
         this.#shownBinding = run.binding;
@@ -1100,8 +1179,9 @@ export class QueryView extends Component implements HistorySurface {
         ? diagnostic.location.span
         : undefined;
     const at = plan.fault?.at ?? (span ? plan.locate(span) : null);
-    this.state.setState((state) =>
-      failedSnapshot(state.results, kept, {
+    this.state.setState((state) => ({
+      typed: endWait(state.typed),
+      ...failedSnapshot(state.results, kept, {
         diagnostic,
         reader,
         filterIssue: at && {
@@ -1110,7 +1190,7 @@ export class QueryView extends Component implements HistorySurface {
         },
         formulaIssues: issues,
       }),
-    );
+    }));
   }
 
   #library(): LibraryRead {
@@ -1120,6 +1200,7 @@ export class QueryView extends Component implements HistorySurface {
   async #show(
     key: string | null,
     rows: Parameters<AnnotationsLayout["showRows"]>[0] | null = [],
+    rerun?: Parameters<AnnotationsLayout["showRows"]>[2],
   ): Promise<void> {
     this.#shownRequest = key;
     if (key === null) {
@@ -1131,7 +1212,7 @@ export class QueryView extends Component implements HistorySurface {
       this.#layout.clear();
       return;
     }
-    await this.#layout.showRows(rows, this.#host.attachments?.() ?? []);
+    await this.#layout.showRows(rows, this.#host.attachments?.() ?? [], rerun);
   }
 }
 
@@ -1260,7 +1341,11 @@ function Warnings({ view }: { view: QueryView }) {
     s.results ? firstRowsText(s.results, searching) : null,
   );
   const search = useQueryViewState(view, (s) => s.results?.search?.search);
-  const coverage = search ? searchCoverageNote(search) : null;
+  const citations = useQueryViewState(view, (s) => s.results?.citations);
+  const noReading = useNoReading(view.pdfReading);
+  const coverage =
+    (search ? searchCoverageNote({ ...search, noReading }) : null) ??
+    (citations ? citingCountNote(citations, noReading) : null);
   if (
     warnings.length === 0 &&
     textWarnings.length === 0 &&
@@ -1298,7 +1383,10 @@ function Warnings({ view }: { view: QueryView }) {
           className="zt:mx-3 zt:mt-2 zt:mb-0"
           data-query-search-coverage={coverage.kind}
         >
-          {coverage.text}
+          <CoverageText
+            note={coverage}
+            openSetting={view.pdfReading.openSetting}
+          />
         </Notice>
       )}
       {warnings.map((warning) => (
@@ -1332,6 +1420,9 @@ function NoResults({ view }: { view: QueryView }) {
     view,
     (s) => s.file?.filters !== undefined || s.saved?.filters !== undefined,
   );
+  const shortWord = useQueryViewState(view, (s) =>
+    shortWordHint(s.results?.search?.search),
+  );
   const Empty = view.empty;
   const sentence = datasetSpec(dataset).empty();
   return (
@@ -1341,6 +1432,11 @@ function NoResults({ view }: { view: QueryView }) {
       ) : (
         <>
           {sentence}
+          {shortWord !== null && (
+            <p className="zt:m-0 zt:mt-1" data-query-empty-short-word="">
+              {shortWord}
+            </p>
+          )}
           {filtered && (
             <p className="zt:m-0 zt:mt-1" data-query-empty-hint="">
               {m.query_view_no_results_filter_hint()}
@@ -1352,16 +1448,19 @@ function NoResults({ view }: { view: QueryView }) {
   );
 }
 
-function ReadOnlyNote({ view }: { view: QueryView }) {
+function UnsavedLine({ view }: { view: QueryView }) {
   useQueryViewState(view, phaseOf);
-  const saveFailed = useQueryViewState(view, (s) => s.saveFailed);
-  if (view.canSave && !saveFailed) return null;
+  useQueryViewState(view, (s) => s.saveFailed);
+  const line = view.unsavedLine;
+  if (line === null) return null;
   return (
     <p
       className="zt:mx-3 zt:mt-1 zt:mb-0 zt:text-xs zt:text-(--text-faint) zt:in-[.print]:hidden"
       data-query-read-only=""
     >
-      {m.query_view_read_only()}
+      {line === "open-note"
+        ? m.query_view_read_only()
+        : m.query_view_not_saved()}
     </p>
   );
 }
@@ -1521,6 +1620,7 @@ function GroupButton({ view }: { view: QueryView }) {
   const current = useQueryViewState(view, shownView);
   const groups = useQueryViewState(view, groupsOf);
   const properties = useViewProperties(view);
+  const [open, setOpen] = useState(false);
   if (!current || !properties) return null;
   return (
     <ToolbarPopover
@@ -1528,6 +1628,8 @@ function GroupButton({ view }: { view: QueryView }) {
       label={m.query_view_group()}
       active={current.groupBy !== undefined}
       hook="group"
+      onOpen={() => setOpen(true)}
+      onClose={() => setOpen(false)}
     >
       <GroupEditor
         value={{ groupBy: current.groupBy, groupOrder: current.groupOrder }}
@@ -1544,6 +1646,8 @@ function GroupButton({ view }: { view: QueryView }) {
             groupOrder: next.groupOrder,
           })
         }
+        nameable={open ? nameableGroups(current, groups) : []}
+        onName={(group, name) => view.document.nameGroup(group, name)}
       />
     </ToolbarPopover>
   );
@@ -1591,7 +1695,7 @@ function QueryViewBody({ view }: { view: QueryView }) {
           <FindRow view={view} bar={find} />
         </>
       )}
-      <ReadOnlyNote view={view} />
+      <UnsavedLine view={view} />
       <UnusedNote view={view} />
       {shows === "problem" ? (
         <PaneState>

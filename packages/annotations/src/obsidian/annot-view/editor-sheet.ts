@@ -39,6 +39,10 @@ const CARD_BOX = cn(
   "zt:-mx-1.5 zt:-my-1 zt:rounded-(--input-radius) zt:px-1.5 zt:py-1",
 );
 
+const POPUP_SCROLLING_FIELD = cn(
+  "zt:flex zt:min-h-[calc(1lh+0.5rem)] zt:flex-col zt:[&>.cm-editor]:min-h-0",
+);
+
 const POPUP_WIDTH = cn("zt:w-0 zt:min-w-[max(100%,12em)]");
 
 const SURFACE: Record<
@@ -71,10 +75,17 @@ const SURFACE: Record<
   popup: {
     sheet: themeHook.pdfCommentSheet,
     inset: cn("zt:px-1.5 zt:pb-1.5"),
-    field: cn("zt:rounded-(--radius-s)", POPUP_TEXT, FIELD_ENTER),
+    field: cn(
+      "zt:rounded-(--radius-s)",
+      POPUP_TEXT,
+      POPUP_SCROLLING_FIELD,
+      FIELD_ENTER,
+    ),
     view: cn("zt:rounded-(--radius-s)", POPUP_TEXT),
     viewFrame: POPUP_WIDTH,
-    panel: cn(POPUP_WIDTH, "zt:rounded-(--radius-s) zt:px-2 zt:py-1.5"),
+    panel: cn(
+      "zt:w-[min(18em,80vw-2rem)] zt:rounded-(--radius-s) zt:px-2 zt:py-1.5",
+    ),
   },
 };
 
@@ -155,7 +166,7 @@ export function renderEditorSheet(
   sheet.addClasses(`${look.sheet} ${look.inset}`.split(" ").filter(Boolean));
   const frame = sheet.createDiv({ cls: `${FIELD} ${look.field}` });
   const footer = sheet.createDiv({
-    cls: cn("zt:flex zt:flex-wrap zt:items-center zt:gap-2"),
+    cls: cn("zt:flex zt:shrink-0 zt:flex-wrap zt:items-center zt:gap-2"),
   });
   const hint = footer.createSpan({
     cls: cn(
@@ -448,7 +459,7 @@ export function renderConflictPanel(
   }
   buttons(
     box,
-    cn("zt:mt-2"),
+    cn("zt:mt-2", surface === "popup" && "zt:sticky zt:bottom-0 zt:bg-popover"),
     conflict.actions.map(({ kind, label }) => ({
       label,
       primary: false,

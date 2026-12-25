@@ -1,6 +1,7 @@
 import type { SetupActions } from "#desktop/welcome/setup-actions.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Layer, Stream } from "effect";
+import * as Atom from "effect/reactivity/Atom";
 import type { App } from "obsidian";
 import { Scope } from "obsidian";
 import { expect } from "vitest";
@@ -137,6 +138,7 @@ const makeCard = (registry: ReadingCardDeps["registry"], run: ViewRun) =>
       app: stubService<App>("App", { scope: new Scope() }),
       registry,
       run,
+      pdfTexts: Atom.make(null),
       opener: stubService<ReadingCardDeps["opener"]>("Opener", {}),
       literatureNotes: stubService<ReadingCardDeps["literatureNotes"]>(
         "LiteratureNotes",

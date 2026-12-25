@@ -57,7 +57,6 @@ export interface InertNoteResolverDeps<
     anchor?: AnnotationFileLinkAnchor,
   ) => FallibleTemplateLink;
   annotationCachePath: (annotation: Annotation) => string | null;
-  commentToMarkdown: (html: string) => string;
   authorsShort: (item: Item) => string;
   fileUrlLink: (absPath: string, defaultAlias: string) => TemplateLink;
   normalizeVaultPath: (path: string) => string;
@@ -78,7 +77,6 @@ export function buildInertNoteResolvers<File extends InertNoteFile>(
     annotation: {
       filePath: deps.attachmentAbsPath,
       fileLink: deps.attachmentFileLink,
-      commentToMarkdown: deps.commentToMarkdown,
       annotationImageLink: (annotation: Annotation) => {
         const cachePath = deps.annotationCachePath(annotation);
         if (cachePath == null) return null;

@@ -1448,6 +1448,15 @@
           "description": "The signal that set lastActivity: \"read\", \"note\", \"annotation\", \"added\", or \"use\" for a Use on this device."
         },
         {
+          "path": "citingPaperCount",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": true,
+          "description": "How many papers of the Library Scope cite the paper, as ZotLit found them in the text of the PDFs. The Target Libraries do not change it. Null when it found none."
+        },
+        {
           "path": "library",
           "type": "string",
           "filter": "string",
@@ -4002,6 +4011,15 @@
           "projection": true,
           "group": true,
           "sort": false
+        },
+        {
+          "path": "item.citingPaperCount",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false,
+          "description": "How many papers of the Library Scope cite the paper, as ZotLit found them in the text of the PDFs. The Target Libraries do not change it. Null when it found none."
         },
         {
           "path": "item.library",
@@ -6893,6 +6911,15 @@
           "sort": false
         },
         {
+          "path": "item.citingPaperCount",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false,
+          "description": "How many papers of the Library Scope cite the paper, as ZotLit found them in the text of the PDFs. The Target Libraries do not change it. Null when it found none."
+        },
+        {
           "path": "item.library",
           "type": "string",
           "filter": "string",
@@ -8028,6 +8055,22 @@
           "plum"
         ],
         "description": "The color of the annotation: a color name of ZotLit or a hex value with or without #."
+      },
+      {
+        "name": "cites",
+        "level": "paper",
+        "list": false,
+        "forms": ["cites:<citation key>", "cites:<Zotero item key>"],
+        "values": null,
+        "description": "The papers of the library whose PDF cites this paper. The value is its whole citation key or its Zotero item key; letter case does not count."
+      },
+      {
+        "name": "citedby",
+        "level": "paper",
+        "list": false,
+        "forms": ["citedby:<citation key>", "citedby:<Zotero item key>"],
+        "values": null,
+        "description": "The papers of the library that the PDF of this paper cites. The value is its whole citation key or its Zotero item key; letter case does not count."
       }
     ],
     "operators": [

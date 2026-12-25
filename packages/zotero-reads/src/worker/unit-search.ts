@@ -40,10 +40,12 @@ import type { WordLengths } from "@zotlit/db/search/limits";
 import {
   PAPER_LENGTHS,
   SHORT_WORD,
+  TEXT_START,
   textLengths,
   UNIT_WINDOW,
 } from "@zotlit/db/search/limits";
 import type {
+  FoundCitations,
   FoundUnits,
   MarksRequest,
   PaperNamesRequest,
@@ -55,7 +57,12 @@ import type {
   SearchRequest,
   UnitMarks,
 } from "@zotlit/item-query";
-import { foundNothing, PAGE_KIND, SEARCH_KINDS } from "@zotlit/item-query";
+import {
+  foundNothing,
+  noCitations,
+  PAGE_KIND,
+  SEARCH_KINDS,
+} from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { failureFacts } from "@zotlit/shared/log-text";
 
@@ -202,6 +209,11 @@ export const marksFailed =
   (error: unknown): Effect.Effect<readonly UnitMarks[]> =>
     Effect.as(warnUnread(error), noMarks(request));
 
+export const citationsFailed = (
+  error: unknown,
+): Effect.Effect<FoundCitations> =>
+  Effect.as(warnUnread(error), noCitations(INDEX_UNAVAILABLE));
+
 export const unreadAsNull = (error: unknown): Effect.Effect<null> =>
   Effect.as(warnUnread(error), null);
 
@@ -271,7 +283,7 @@ export const findUnits = <E>(
   {
     items,
     unitsUpdating,
-    textStart,
+    textStart = TEXT_START,
     window = UNIT_WINDOW,
     rowsPerTurn = WINDOW_UNITS_PER_TURN,
     cursor,
@@ -518,6 +530,7 @@ export const findUnits = <E>(
           cut: (query?.cut ?? false) || ranked.more || moved.more,
           ...(query?.longPhrase && { longPhrase: true }),
           ...(query?.droppedTerms && { droppedTerms: true }),
+          ...(query?.hasShortWord && { wordStartLetters: textStart }),
         },
         next: ranked.more
           ? {

@@ -2,12 +2,24 @@ import type {
   QueryFileDataset,
   QueryFileGroupValue,
 } from "#core/query-view/query-file.ts";
-import type { QueryViewRow } from "#worker/item-query/query-view.ts";
+import type {
+  QueryViewRequest,
+  QueryViewRow,
+} from "#worker/item-query/query-view.ts";
 
-import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/item-query";
+import { annotationColorToName } from "@zotlit/db/domain";
+import {
+  ANNOTATIONS,
+  ATTACHMENTS,
+  CITING_PAPER_COUNT,
+  ITEMS,
+} from "@zotlit/item-query";
 import type { QueryDataset } from "@zotlit/item-query";
 import { itemTypeLabel } from "@zotlit/notes/obsidian/profile-selection/describe.ts";
-import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
+import {
+  ANNOTATION_COLORS,
+  annotationColorLabel,
+} from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { PropertyKind } from "./properties.ts";
@@ -28,6 +40,7 @@ export interface Grouping {
   readonly label: () => string;
   readonly fields: readonly string[];
   place(row: QueryViewRow): Placement[];
+  readonly alwaysNameable?: () => { value: string; label: string }[];
 }
 
 function text(value: unknown): string | null {
@@ -100,6 +113,11 @@ const BY_COLOR: Grouping = {
     if (value === null) return each([]);
     return [{ value, label: hex ? annotationColorLabel(hex) : value }];
   },
+  alwaysNameable: () =>
+    ANNOTATION_COLORS.map((hex) => ({
+      value: annotationColorToName(hex) ?? hex,
+      label: annotationColorLabel(hex),
+    })),
 };
 
 const BY_ITEM_TYPE: Grouping = {
@@ -199,6 +217,7 @@ export const DATASETS: Readonly<Record<QueryFileDataset, DatasetSpec>> = {
       ["dateAdded", m.query_view_property_date_added, "date"],
       ["dateModified", m.query_view_property_date_modified, "date"],
       ["itemType", m.query_view_property_item_type, "text"],
+      [CITING_PAPER_COUNT, m.query_view_property_citing_paper_count, "number"],
     ],
     group: [
       BY_ITEM_TYPE,
@@ -228,14 +247,30 @@ export function usesAffectRows(dataset: QueryFileDataset | undefined): boolean {
 export type QueryViewRevision =
   | "query-data"
   | "database"
-  | "library-scope"
-  | "search-index";
+  | "search-index"
+  | "citations";
+
+type RevisionRequest = Pick<
+  QueryViewRequest,
+  "search" | "fields" | "sort" | "filter" | "formulas"
+>;
+
+function readsCitations(request: RevisionRequest): boolean {
+  const { search, fields, sort, filter, formulas } = request;
+  return (
+    search !== undefined ||
+    JSON.stringify([fields, sort, filter, formulas]).includes(
+      CITING_PAPER_COUNT,
+    )
+  );
+}
 
 export function revisionAffectsRows(
   revision: QueryViewRevision,
   dataset: QueryFileDataset | undefined,
-  search: string | undefined,
+  request: RevisionRequest,
 ): boolean {
-  if (revision === "search-index") return search !== undefined;
+  if (revision === "search-index") return request.search !== undefined;
+  if (revision === "citations") return readsCitations(request);
   return revision === "query-data" ? usesAffectRows(dataset) : true;
 }

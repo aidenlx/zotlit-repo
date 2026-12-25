@@ -144,8 +144,10 @@ function fixedPort(
     const { fields: _fields, pageLabel: _pageLabel, ...hit } = found;
     return hit;
   });
+  const { marks, citations } = searchModel(database.sqlite);
   return {
-    marks: searchModel(database.sqlite).marks,
+    marks,
+    citations,
     find: () =>
       Effect.succeed({
         hits,

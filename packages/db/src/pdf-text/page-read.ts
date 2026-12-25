@@ -1,5 +1,5 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { PageFacts, PageStructureRecord } from "#pdf-record/index.ts";
+import type { PageFacts } from "#pdf-record/index.ts";
 
 import type { PageLabel } from "./page-label.ts";
 import type { PageLines } from "./page-text.ts";
@@ -37,7 +37,7 @@ export const storedText = (
 
 export const storedLabels = (
   db: ZoteroDatabase,
-  { textID }: StoredText,
+  { textID }: Pick<StoredText, "textID">,
 ): PageLabel[] => db.all(labelsOf({ textID }));
 
 const DOCUMENT_PART = 0;
@@ -72,23 +72,13 @@ export function storedOutline(
   return rows;
 }
 
-/**
- * The record of a text that has pages. Each step decodes one part, so that the
- * caller can do other work between two steps.
- */
-export function* storedRecord(
+export const storedParts = (
   db: ZoteroDatabase,
-  { textID }: StoredText,
-  inflate: (data: Uint8Array) => string,
-): Generator<void, PageStructureRecord> {
-  const [document, ...parts] = db.all(partsOf({ textID }));
-  const pages: PageFacts[] = [];
-  for (const { data } of parts) {
-    pages.push(...decodePages(inflate(data)));
-    yield;
-  }
-  return { ...decodeRecord([inflate(document!.data)]), pages };
-}
+  textID: number,
+): Uint8Array<ArrayBuffer>[] =>
+  db
+    .all(partsOf({ textID }))
+    .map(({ data }) => data as Uint8Array<ArrayBuffer>);
 
 interface PageRange {
   readonly first: number;
@@ -96,12 +86,17 @@ interface PageRange {
   readonly inflate: (data: Uint8Array) => string;
 }
 
+interface StoredPage {
+  readonly page: PageFacts;
+  readonly lines: PageLines;
+}
+
 /** Can give fewer pages than the range: it stops at the end of the part of the record that holds `first`. */
-export function pagesOfPart(
+function pagesOfPart(
   db: ZoteroDatabase,
   { textID }: Pick<StoredText, "textID">,
   { first, end, inflate }: PageRange,
-): { readonly page: PageFacts; readonly lines: PageLines }[] {
+): StoredPage[] {
   const { part, at } = partOfPage(first);
   const [row] = db.all(partsAt({ parts: JSON.stringify([[textID, part]]) }));
   if (row === undefined) return [];
@@ -122,3 +117,26 @@ export const textsOfPart = (
   pagesOfPart(db, text, range).map(({ page, lines }) =>
     pageBodyWithBreaks(page, lines),
   );
+
+/** Gives fewer than `pageCount` when another window deletes the text. */
+export function* mapPagesInSteps<Result>(
+  db: ZoteroDatabase,
+  { textID, pageCount }: Pick<StoredText, "textID" | "pageCount">,
+  {
+    inflate,
+    use,
+  }: {
+    readonly inflate: PageRange["inflate"];
+    readonly use: (page: StoredPage) => Result;
+  },
+): Generator<void, Result[]> {
+  const results: Result[] = [];
+  while (results.length < pageCount) {
+    yield;
+    const part = { first: results.length, end: pageCount, inflate };
+    const pages = pagesOfPart(db, { textID }, part);
+    if (pages.length === 0) break;
+    results.push(...pages.map(use));
+  }
+  return results;
+}

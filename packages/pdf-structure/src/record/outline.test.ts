@@ -28,10 +28,7 @@ async function outlineOf(
     const record = await extractPageStructure(await task.promise, {
       contentHash: "hash",
     });
-    const steps = generateOutline(record, model);
-    let step = steps.next();
-    while (!step.done) step = steps.next();
-    return step.value;
+    return await generateOutline(record, model);
   } finally {
     await task.destroy();
   }

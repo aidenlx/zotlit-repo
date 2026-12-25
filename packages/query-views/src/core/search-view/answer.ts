@@ -13,12 +13,13 @@ import {
   PAGE_KIND,
   SEARCH_KINDS,
 } from "@zotlit/item-query";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { Ask, Hit, Marked, Paper, PaperMeta, Shown } from "./model.ts";
 import { hasWords } from "./model.ts";
 import { readKinds, searchSort } from "./tables.ts";
+
+import { creatorsText } from "#core/creators-text.ts";
 
 export const PAPERS_PAGE = 30;
 export const MORE_HITS = 20;
@@ -221,11 +222,7 @@ function annotationHit(
 }
 
 function metaOf(values: QueryViewRow["values"]): PaperMeta {
-  const line = creatorLineOf(values.creatorLine);
-  const names = line?.shortNames.join(", ") ?? "";
-  const creators = line?.etAl
-    ? m.query_view_papers_more_creators({ names })
-    : names;
+  const creators = creatorsText(creatorLineOf(values.creatorLine));
   return {
     creators: creators === "" ? null : creators,
     year: numberOrNull(values["date.year"]),
@@ -348,6 +345,7 @@ export function readAnswer(
       withGroup(paperOf(row, byKey), groups.get(row.indexedKey)),
     ),
     search: papers.search ?? null,
+    terms: papers.citationTerms ?? [],
     matched: papers.matchedCount,
     matchedAtLeast: papers.matchedAtLeast === true,
     more: papers.truncated,

@@ -1,7 +1,14 @@
-import type { MarkdownPostProcessorContext, Vault } from "obsidian";
+import type {
+  MarkdownPostProcessorContext,
+  MarkdownSectionInformation,
+  Vault,
+} from "obsidian";
 
 import { regex } from "@zotlit/config/regex";
-import { processLiveText } from "@zotlit/obsidian-kit/live-text.ts";
+import {
+  loadedTextFileView,
+  processLiveText,
+} from "@zotlit/obsidian-kit/live-text.ts";
 import type { LiveTextApp } from "@zotlit/obsidian-kit/live-text.ts";
 
 export type BlockWriteApp = LiveTextApp & {
@@ -30,6 +37,12 @@ function lineOffset(text: string, line: number): number {
   return offset;
 }
 
+/** False for a block of a callout or a list in Reading view, where other characters start each line. `replaceCode` of Obsidian writes only a source that starts the line. */
+export const startsLine = (
+  { text, lineStart }: Pick<MarkdownSectionInformation, "text" | "lineStart">,
+  source: string,
+): boolean => text.startsWith(source, lineOffset(text, lineStart + 1));
+
 export async function writeBlockCode(
   app: BlockWriteApp,
   { ctx, el }: RenderedBlock,
@@ -40,6 +53,8 @@ export async function writeBlockCode(
   const { replaceCode } = ctx;
   if (typeof replaceCode === "function") {
     replaceCode.call(ctx, next);
+    const file = app.vault.getFileByPath(ctx.sourcePath);
+    if (file) await loadedTextFileView(app, file)?.save();
     return;
   }
   await writeBlockAt(

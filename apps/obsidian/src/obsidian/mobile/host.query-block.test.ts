@@ -6,7 +6,6 @@ import type {
   PluginManifest,
 } from "obsidian";
 import { Component, Events } from "obsidian";
-import TurndownService from "turndown";
 import { expect, it, vi } from "vitest";
 
 import { keymapApp } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
@@ -65,19 +64,6 @@ it("renders the rows of a Query Block in a note from the online library on the M
   await using stack = new AsyncDisposableStack();
   setMockPlatform({ isMacOS: false });
   stack.defer(() => resetMockPlatform());
-  const priorTurndown = Object.getOwnPropertyDescriptor(
-    globalThis,
-    "TurndownService",
-  );
-  Object.defineProperty(globalThis, "TurndownService", {
-    configurable: true,
-    value: TurndownService,
-  });
-  stack.defer(() => {
-    if (priorTurndown)
-      Object.defineProperty(globalThis, "TurndownService", priorTurndown);
-    else Reflect.deleteProperty(globalThis, "TurndownService");
-  });
   const scenario = stack.use(openScenarioApi());
   const reads = stack.use(
     webApiReadsService(
@@ -138,7 +124,7 @@ it("renders the rows of a Query Block in a note from the online library on the M
       getFileByPath: () => null,
       adapter: stubService<App["vault"]["adapter"]>("DataAdapter", {}),
     }),
-    metadataCache: stubService<App["metadataCache"]>("MetadataCache", {}),
+    metadataCache: new Events() as App["metadataCache"],
     metadataTypeManager: undefined,
     workspace: Object.assign(new Events() as App["workspace"], {
       onLayoutReady: () => {},
@@ -154,6 +140,7 @@ it("renders the rows of a Query Block in a note from the online library on the M
     addCommand: (command) => command,
     addRibbonIcon: () => document.createElement("div"),
     registerEditorSuggest: () => {},
+    registerEditorExtension: () => {},
     registerEvent: () => {},
     register: () => {},
     registerDomEvent: () => {},
@@ -204,6 +191,7 @@ it("renders the rows of a Query Block in a note from the online library on the M
         "MarkdownPostProcessorContext",
         {
           sourcePath: "Reading list.md",
+          containerEl: printing,
           addChild: (child) => {
             note.addChild(child);
           },

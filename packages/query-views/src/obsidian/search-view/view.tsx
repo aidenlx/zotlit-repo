@@ -1,5 +1,5 @@
-import type { PdfPlace } from "#core/search-view/hits.ts";
 import type { Ask, AskInput, Hit, Paper } from "#core/search-view/model.ts";
+import type { CitingReads } from "#obsidian/citing-papers/reads.ts";
 import type { LiteratureNoteNavigation } from "#obsidian/query-view/note-ports.ts";
 import * as Atom from "effect/reactivity/Atom";
 import type {
@@ -28,30 +28,29 @@ import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import {
-  searchIndexRevisionAtom,
-  zoteroRevisionAtom,
-} from "@zotlit/zotero-reads/client/atoms.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { itemSelectUri } from "@zotlit/zotero-types/uri";
 
 import { SearchViewBody } from "./body.tsx";
-import type { CitingReads } from "./citing-reads.ts";
-import { makeCitingReads } from "./citing-reads.ts";
+import type { CitationReads } from "./citation-reads.ts";
+import { makeCitationReads } from "./citation-reads.ts";
+import { followPapers } from "./follow-papers.ts";
 import { openPaper } from "./open-paper.ts";
 import type { PaperMenuItem } from "./paper-menu.ts";
 import { searchesPdfs } from "./pdf-note.ts";
 import type { SearchRunner } from "./runner.ts";
 import { makeSearchRunner } from "./runner.ts";
 import { askState, FIRST_ASK, savedAsk } from "./saved.ts";
+import { onSearchData } from "./search-data.ts";
 import type { SearchSurface } from "./surface.ts";
 import "./style.css";
 import type { ValueReads } from "./value-reads.ts";
 import { makeValueReads } from "./value-reads.ts";
 
-import { pageQuote } from "#core/search-view/hits.ts";
 import { askOf, sameAsk } from "#core/search-view/model.ts";
 import { readKinds } from "#core/search-view/tables.ts";
+import { pageTarget } from "#obsidian/citing-papers/page-target.ts";
+import { makeCitingReads } from "#obsidian/citing-papers/reads.ts";
 
 export const SEARCH_VIEW_TYPE = "zotlit-search";
 
@@ -74,17 +73,6 @@ const paperUri = (indexedKey: string) => {
   return parsed && itemSelectUri(parsed.key, parsed.groupID);
 };
 
-const pageTarget = ({
-  attachmentKey,
-  pageIndex,
-  text,
-}: PdfPlace): OpenTarget => ({
-  kind: "page",
-  attachmentKey,
-  pageIndex,
-  ...pageQuote(text),
-});
-
 const annotationTarget = (
   hit: Extract<Hit, { kind: "annotation" }>,
 ): OpenTarget => ({
@@ -99,6 +87,7 @@ interface Session extends Disposable {
   readonly tasks: ViewRunner;
   readonly runner: SearchRunner;
   readonly citing: CitingReads;
+  readonly citations: CitationReads;
   readonly values: ValueReads;
 }
 
@@ -172,7 +161,18 @@ export class SearchView extends ItemView {
     const tasks = makeViewRunner(registry);
     const readsPdfs = () => searchesPdfs(registry.get(this.#deps.pdfTexts));
     const runner = makeSearchRunner(registry, tasks, readsPdfs);
-    const citing = makeCitingReads(registry, tasks, runner.state);
+    const citing = makeCitingReads(registry, tasks);
+    const citations = makeCitationReads(registry, tasks);
+    const stopFollowing = followPapers(registry, runner.state, {
+      listed: (shown, { again }) => {
+        citing.count(shown.papers.map(({ key }) => key));
+        citations.read(shown, { again });
+      },
+      clear: () => {
+        citing.clear();
+        citations.clear();
+      },
+    });
     const values = makeValueReads(registry, tasks, () =>
       readKinds(registry.get(this.#asked).kinds, readsPdfs()),
     );
@@ -180,8 +180,11 @@ export class SearchView extends ItemView {
       tasks,
       runner,
       citing,
+      citations,
       values,
       [Symbol.dispose]: () => {
+        stopFollowing();
+        citations[Symbol.dispose]();
         citing[Symbol.dispose]();
         runner[Symbol.dispose]();
         values[Symbol.dispose]();
@@ -214,14 +217,14 @@ export class SearchView extends ItemView {
     );
   }
 
-  #surface({ runner, citing, values }: Session): SearchSurface {
+  #surface({ runner, citing, citations, values }: Session): SearchSurface {
     const { registry, opener, paperMenu, openSetting } = this.#deps;
     const readers = viewTargetOpener(registry, opener);
-    const openPage = (page: PdfPlace, event: MouseEvent) =>
-      readers.open(pageTarget(page), Keymap.isModEvent(event));
     return {
       runner,
       citing,
+      places: citations.places,
+      readers,
       completion: {
         app: this.app,
         read: values.read,
@@ -236,7 +239,7 @@ export class SearchView extends ItemView {
             readers.open(annotationTarget(hit), Keymap.isModEvent(event));
             return;
           case "page":
-            openPage(hit, event);
+            readers.open(pageTarget(hit), Keymap.isModEvent(event));
             return;
           case "abstract":
           case "match":
@@ -244,7 +247,6 @@ export class SearchView extends ItemView {
             return;
         }
       },
-      openPage,
       openPaper: (paper, event) => this.#openPaper(paper.key, event),
       paperMenu: (paper: Paper, row, event) => {
         const menu = paperMenu({ indexedKey: paper.key, pdf: paper.pdf });
@@ -269,7 +271,6 @@ export class SearchView extends ItemView {
             return paperUri(paper.key);
         }
       },
-      pageHref: (page) => zoteroUri(pageTarget(page)),
       openSetting,
       focusSearch: () => this.focusSearch(),
     };
@@ -278,20 +279,12 @@ export class SearchView extends ItemView {
   protected override async onOpen(): Promise<void> {
     const { registry } = this.#deps;
     const session = this.#start();
-    const signals: readonly Atom.Atom<unknown>[] = [
-      searchIndexRevisionAtom,
-      zoteroRevisionAtom,
-      this.#deps.pdfTexts,
-    ];
-    for (const atom of signals) {
-      this.register(registry.mount(atom));
-      this.register(
-        registry.subscribe(atom, () => {
-          session.runner.again();
-          session.values.again();
-        }),
-      );
-    }
+    this.register(
+      onSearchData(registry, this.#deps.pdfTexts, () => {
+        session.runner.again();
+        session.values.again();
+      }),
+    );
     this.#root = createRoot(this.contentEl);
     this.#root.render(
       <ViewRegistryProvider registry={registry}>

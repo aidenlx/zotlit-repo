@@ -8,6 +8,13 @@ declare module "obsidian" {
     /** Run it for a file written directly to disk, before a link to it is used. */
     reconcileInternalFile(normalizedPath: string): Promise<void>;
   }
+  interface FileManager {
+    /** Keeps `text` in the File recovery core plugin when it is on. */
+    storeTextFileBackup?(path: string, text: string): Promise<void>;
+  }
+  interface TAbstractFile {
+    deleted?: boolean;
+  }
   interface TextFileView {
     /** `dirty` and `lastSavedData` are the boundaries of a three-way merge. */
     dirty: boolean;

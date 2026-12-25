@@ -1,7 +1,9 @@
 import type { WelcomeHostOptions } from "#__fixtures__/welcome.ts";
 // @vitest-environment happy-dom
 import type { SetupActions } from "#desktop/welcome/setup-actions.ts";
-import { Effect, Layer, Option, Stream } from "effect";
+import { it as effectIt } from "@effect/vitest";
+import { Effect, Layer, Option, Queue, Stream, SubscriptionRef } from "effect";
+import * as Atom from "effect/reactivity/Atom";
 import type { App, WorkspaceLeaf } from "obsidian";
 import { Menu as ObsidianMenu, Scope } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
@@ -13,11 +15,14 @@ import {
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import type { LibraryScopeState } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import type {
   LibrarySync,
   SyncActionView,
 } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { queryFilesAtQuit } from "@zotlit/query-views/__fixtures__/query-view/quit.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { QueryCardFocus } from "@zotlit/query-views/obsidian/query-view/card-focus.ts";
 import type {
@@ -28,6 +33,7 @@ import type {
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { noWorker } from "@zotlit/zotero-reads/client/settle-on-stop.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
+import { resolveLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { AvailableLibrary } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import type { ItemActions } from "./item-actions.ts";
@@ -79,6 +85,7 @@ async function openView(
   const plugin = new PluginStub(app, { __VERSION__: 10 });
   const settings = cleanup.use(await buildSettings({ plugin }));
   await settings.bridge.runPromise(settings.loaded);
+  const { files, quit } = queryFilesAtQuit();
   const host = cleanup.use(
     await makeLibraryHost({
       ...options,
@@ -109,6 +116,7 @@ async function openView(
           )
         : Option.none(),
       onDevice: Option.none(),
+      pdfTexts: Atom.make(null),
       sync,
       setupActions: {
         recovery: { kind: "locate-zotero", locate: Effect.void },
@@ -118,6 +126,7 @@ async function openView(
       annotationView: { showItem: Option.none() },
       items,
       cardFocus: new QueryCardFocus(app),
+      files,
       opener: stubService<LibraryViewDeps["opener"]>("Opener", {}),
       literatureNotes: stubService<LibraryViewDeps["literatureNotes"]>(
         "LiteratureNotes",
@@ -131,8 +140,17 @@ async function openView(
     }),
   );
   view.load();
-  return { plugin, view, saveData: vi.spyOn(plugin, "saveData") };
+  return { plugin, view, saveData: vi.spyOn(plugin, "saveData"), quit };
 }
+
+it("writes a search typed just before Obsidian quits", async () => {
+  const { plugin, view, quit } = await openView();
+  view.search.type("attention");
+  await Promise.all(quit());
+  expect(plugin.data).toMatchObject({
+    "library.document": objectContaining({ search: "attention" }),
+  });
+});
 
 it("waits for the settings to write a search typed just before the view closes", async () => {
   const { plugin, view, saveData } = await openView();
@@ -255,18 +273,22 @@ const LIST_ROWS = {
     returnedCount: 2,
     warnings: [],
     search: undefined,
+    citations: undefined,
     libraries: [],
   }),
 } as const;
 
-async function openWithList(list: ReturnType<QueryService["Service"]["run"]>) {
+async function openWithList(
+  list: ReturnType<QueryService["Service"]["run"]>,
+  scope: Layer.Layer<never> = libraryScopeLayer(),
+) {
   const requests: QueryViewRequest[] = [];
   const treeRequested = Promise.withResolvers<void>();
   const isList = (request: QueryViewRequest) =>
     request.sort?.[0]?.field === "lastActivity";
   const opened = await openView(
     Layer.merge(
-      libraryScopeLayer(),
+      scope,
       Layer.mock(QueryService, {
         run: (request) =>
           Effect.suspend(() => {
@@ -291,6 +313,56 @@ it("reads the tree once the list's read has ended, also when its rows never draw
   await treeRead();
   expect(view.query.state.getState().phase).toBe("ready");
 });
+
+effectIt.effect(
+  "reads the Recent papers one time when the person changes the libraries to search",
+  () =>
+    Effect.gen(function* () {
+      const both = resolveLibraryScope(
+        [
+          { libraryID: 1, type: "user", name: null, groupID: null },
+          { libraryID: 2, type: "group", name: "Lab", groupID: 7 },
+        ],
+        { mode: "all" },
+      );
+      const scope = yield* SubscriptionRef.make<LibraryScopeState>({
+        current: both,
+        all: both,
+        invalid: false,
+        effective: { mode: "all" },
+        libraryRows: null,
+      });
+      const listed = yield* Queue.unbounded<void>();
+      const { view, requests } = yield* Effect.promise(() =>
+        openWithList(
+          Effect.as(Queue.offer(listed, undefined), LIST_ROWS),
+          Layer.mock(LibraryScope, { changes: SubscriptionRef.changes(scope) }),
+        ),
+      );
+      const librariesRead = () =>
+        requests.flatMap(({ sort, libraries }) =>
+          sort?.[0]?.field === "lastActivity" && libraries?.mode === "selected"
+            ? [libraries.libraries.length]
+            : [],
+        );
+      const settled = Effect.promise(async () => {
+        await view.search.settled;
+        await view.query.settled;
+      });
+      yield* Effect.promise(() => view.onOpen());
+      yield* Queue.take(listed);
+      yield* settled;
+      expect(librariesRead()).toEqual([2]);
+
+      yield* SubscriptionRef.update(scope, (state) => ({
+        ...state,
+        current: { ...both, available: both.available.slice(0, 1) },
+      }));
+      yield* Queue.take(listed);
+      yield* settled;
+      expect(librariesRead()).toEqual([2, 1]);
+    }),
+);
 
 it("reads the tree once a list read has failed because the database worker is gone", async () => {
   const { view, treeRead } = await openWithList(
@@ -324,6 +396,7 @@ const PAPERS = {
     returnedCount: 2,
     warnings: [],
     search: undefined,
+    citations: undefined,
     libraries: [],
   }),
 } as const;
@@ -594,6 +667,7 @@ const NO_ROWS_READ = Effect.succeed({
     returnedCount: 0,
     warnings: [],
     search: undefined,
+    citations: undefined,
     libraries: [],
   }),
 } as const);

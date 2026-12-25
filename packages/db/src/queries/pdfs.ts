@@ -6,6 +6,7 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { pagesOfPapers } from "./sql/pagesOfPapers.sql";
 import { pdfAttachments } from "./sql/pdfAttachments.sql";
+import type { PdfsOfPapersRow } from "./sql/pdfsOfPapers.sql";
 import { pdfsOfPapers } from "./sql/pdfsOfPapers.sql";
 
 import { hitHolds } from "#search/hit-condition.ts";
@@ -27,10 +28,8 @@ export const getPdfAttachments = (db: ZoteroDatabase): PdfAttachmentRow[] =>
 export const getPdfsOfPapers = (
   db: ZoteroDatabase,
   paperIDs: readonly number[],
-): number[] =>
-  db
-    .all(pdfsOfPapers({ paperIDs: JSON.stringify(paperIDs) }))
-    .map(({ itemID }) => itemID);
+): PdfsOfPapersRow[] =>
+  db.all(pdfsOfPapers({ paperIDs: JSON.stringify(paperIDs) }));
 
 export const getPagesOfPapers = (
   db: ZoteroDatabase,

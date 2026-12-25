@@ -22,7 +22,7 @@ const read = (text: string, search: Partial<QuerySearch>) =>
 const condition = (
   key: QuerySearch["conditions"][number][number]["key"],
   value: string,
-  over: { readonly excluded?: boolean; readonly unknown?: true } = {},
+  over: Partial<QuerySearch["conditions"][number][number]> = {},
 ) => ({ key, value, excluded: false, ...over });
 
 const unknown = { unknown: true } as const;
@@ -153,6 +153,45 @@ describe("searchField", () => {
         ],
       },
       "a group with an open parenthesis": { _tag: "Shown", lines: [] },
+    });
+  });
+
+  it("names the papers of a citation by title, and says why one gives nothing", () => {
+    const lines = (...conditions: QuerySearch["conditions"]) => {
+      const { status } = read("cites:a", { conditions });
+      return status._tag === "Shown" ? status.lines : null;
+    };
+    expect({
+      "one paper": lines([
+        condition("cites", "a", { titles: ["A"], excluded: true }),
+      ]),
+      "one of two, and one that does not exist": lines([
+        condition("cites", "a", { titles: ["A"] }),
+        condition("cites", "b", { titles: ["B"] }),
+        condition("cites", "c", unknown),
+      ]),
+      "a paper with no title": lines([condition("citedby", "a")]),
+      "a paper whose PDF has no text": lines([
+        condition("citedby", "a", { titles: ["A"], unread: "no-text" }),
+      ]),
+    }).toEqual({
+      "one paper": [
+        { kind: "citations", key: "cites", excluded: true, titles: ["A"] },
+      ],
+      "one of two, and one that does not exist": [
+        {
+          kind: "citations",
+          key: "cites",
+          excluded: false,
+          titles: ["A", "B"],
+        },
+      ],
+      "a paper with no title": [
+        { kind: "citations", key: "citedby", excluded: false, titles: ["a"] },
+      ],
+      "a paper whose PDF has no text": [
+        { kind: "unread", reason: "no-text", title: "A" },
+      ],
     });
   });
 });

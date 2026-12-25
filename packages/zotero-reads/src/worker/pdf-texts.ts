@@ -1,18 +1,21 @@
 import type { LibraryScope } from "#contract/library-scope.ts";
 import type {
+  ChangeEvent,
+  CitationPair,
+  CitationPlace,
   CitingPaper,
   CitingPaperCounts,
   DbUnavailable,
-  GeneratedPdfOutline,
   LibraryPdf,
   PdfOutlineEntry,
-  PdfOutlineModel,
   PdfPagesRequest,
   PdfTextFacts,
   PdfTextFile,
   PdfTextRecord,
   ReadsConfig,
+  UnoutlinedPdf,
 } from "#contract/rpc.ts";
+import type { Stream } from "effect";
 import { Context, Effect, identity, Layer } from "effect";
 
 import type {
@@ -28,7 +31,12 @@ import type {
   SearchRequest,
   UnitMarks,
 } from "@zotlit/item-query";
-import { foundNothing, PAGE_KIND } from "@zotlit/item-query";
+import {
+  foundNothing,
+  NO_PDF_TEXT,
+  noCitations,
+  PAGE_KIND,
+} from "@zotlit/item-query";
 
 import type { Connection } from "./connection.ts";
 import type { ItemSearch } from "./item-search.ts";
@@ -64,10 +72,12 @@ export class PdfTexts extends Context.Service<
     readonly outline: (
       itemID: number,
     ) => Effect.Effect<readonly PdfOutlineEntry[], DbUnavailable>;
-    readonly generatedOutline: (
+    readonly unoutlined: (
       attachmentKey: string,
-    ) => Effect.Effect<GeneratedPdfOutline, DbUnavailable>;
-    readonly loadOutlineModel: (model: PdfOutlineModel) => Effect.Effect<void>;
+    ) => Effect.Effect<UnoutlinedPdf | null, DbUnavailable>;
+    readonly recordParts: (
+      textID: number,
+    ) => Effect.Effect<readonly Uint8Array<ArrayBuffer>[], DbUnavailable>;
     readonly pageTexts: (
       request: PdfPagesRequest,
     ) => Effect.Effect<readonly string[], DbUnavailable>;
@@ -79,6 +89,12 @@ export class PdfTexts extends Context.Service<
       readonly scope: LibraryScope | null;
       readonly paper: string;
     }) => Effect.Effect<readonly CitingPaper[], DbUnavailable>;
+    readonly citationPlaces: (request: {
+      readonly scope: LibraryScope | null;
+      readonly pairs: readonly CitationPair[];
+    }) => Effect.Effect<readonly (CitationPlace | null)[], DbUnavailable>;
+    readonly citations: SearchPort["citations"];
+    readonly changes?: Stream.Stream<ChangeEvent>;
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
   }
 >()("zotlit/zotero-reads/PdfTexts") {}
@@ -90,6 +106,7 @@ export const NO_PAGE_MARKS: UnitMarks = { pageLabel: null, fields: [] };
 export const NO_CITING_PAPERS: CitingPaperCounts = {
   counts: new Map(),
   settled: true,
+  unreadPdfs: 0,
 };
 
 export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
@@ -111,11 +128,11 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     ),
     facts: Effect.fn("PdfTexts.none.facts")(() => Effect.succeed(null)),
     outline: Effect.fn("PdfTexts.none.outline")(() => Effect.succeed([])),
-    generatedOutline: Effect.fn("PdfTexts.none.generatedOutline")(() =>
-      Effect.succeed({ _tag: "Unread" }),
+    unoutlined: Effect.fn("PdfTexts.none.unoutlined")(() =>
+      Effect.succeed(null),
     ),
-    loadOutlineModel: Effect.fn("PdfTexts.none.loadOutlineModel")(
-      () => Effect.void,
+    recordParts: Effect.fn("PdfTexts.none.recordParts")(() =>
+      Effect.succeed([]),
     ),
     pageTexts: Effect.fn("PdfTexts.none.pageTexts")(() => Effect.succeed([])),
     citingPaperCounts: Effect.fn("PdfTexts.none.citingPaperCounts")(() =>
@@ -124,13 +141,19 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     citingPapers: Effect.fn("PdfTexts.none.citingPapers")(() =>
       Effect.succeed([]),
     ),
+    citationPlaces: Effect.fn("PdfTexts.none.citationPlaces")(({ pairs }) =>
+      Effect.succeed(pairs.map(() => null)),
+    ),
+    citations: Effect.fn("PdfTexts.none.citations")(() =>
+      Effect.succeed(noCitations(NO_PDF_TEXT)),
+    ),
     configure: Effect.fn("PdfTexts.none.configure")(() => Effect.void),
   }),
 );
 
 export function searchWithPages(
   search: ItemSearch["Service"],
-  pages: Pick<PdfTexts["Service"], "find" | "marks">,
+  pages: Pick<PdfTexts["Service"], "find" | "marks" | "citations">,
 ): SearchPort {
   const withoutPages = (request: SearchRequest): SearchRequest => ({
     ...request,
@@ -167,6 +190,7 @@ export function searchWithPages(
     ),
     namedPapers: search.namedPapers,
     newestPapers: search.newestPapers,
+    citations: pages.citations,
     marks: Effect.fn("PdfTexts.search.marks")(function* ({ terms, units }) {
       const { pages: pageUnits = [], own = [] } = Object.groupBy(
         units,

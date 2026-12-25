@@ -1,4 +1,4 @@
-select c.citedItemID, c.itemID, f.key, f.textID, c.pageIndex, c.start, c.end
+select c.citedItemID, c.itemID, f.key, f.textID, t.pageCount, c.pageIndex, c.start, c.end
 from json_each(:citedItemIDs) as j
 cross join pdfCitation as c on c.sourceID = :sourceID and c.citedItemID = j.value
 cross join pdfFile as f on f.sourceID = c.sourceID and f.itemID = c.itemID

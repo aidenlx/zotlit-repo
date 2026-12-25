@@ -1,9 +1,9 @@
 import type { LockedVerb } from "#core/annotation-repository/lock.ts";
+import type { Where } from "#core/unsent-annotation/delivery.ts";
 import type { Choice, UnitEdit } from "#core/unsent-annotation/gestures.ts";
 import type {
   AnnotationIdentity,
-  ServerCopy,
-  Unit,
+  Beside,
   UnitFields,
   UnsentAnnotation,
 } from "#core/unsent-annotation/model.ts";
@@ -23,7 +23,7 @@ import type {
   MutationState,
   WriteFailure,
 } from "#obsidian/annotation-repository/write.ts";
-import { DateTime, Effect, Random } from "effect";
+import { DateTime, Effect, Equal, Random } from "effect";
 
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -31,6 +31,7 @@ import type { Found, makeLists } from "./lists.ts";
 import { ownRecord } from "./lists.ts";
 import type { Question } from "./questions.ts";
 import { nextQuestionOf } from "./questions.ts";
+import type { UnsentSender } from "./sender.ts";
 import {
   annotationUnits,
   drawnRecord,
@@ -39,7 +40,6 @@ import {
   acceptedText,
 } from "./units.ts";
 import type { UnsentAnnotations } from "./unsent-annotations.ts";
-import { refusalOf } from "./unsent-annotations.ts";
 
 import { lockRefuses } from "#core/annotation-repository/lock.ts";
 import {
@@ -82,12 +82,16 @@ const UNKNOWN: MutationState = failed({ kind: "unknown-annotation" });
 
 interface Applied {
   readonly outcome: MutationState;
+  readonly unsentBefore: UnsentAnnotation | null;
+  readonly fields: UnitFields | null;
   readonly before: AnnotationRecord | null;
   readonly after: AnnotationRecord | null;
   readonly asked: Question | null;
 }
 
 const NOTHING: Omit<Applied, "outcome"> = {
+  unsentBefore: null,
+  fields: null,
   before: null,
   after: null,
   asked: null,
@@ -98,13 +102,22 @@ type GestureEvent = (
   found: Found,
 ) => UnsentAnnotation | null;
 
+const looksOf = (shown: AnnotationRecord) => ({
+  text: shown.text,
+  comment: shown.comment,
+  color: shown.color,
+  tags: shown.tags.toSorted(),
+  pageLabel: shown.pageLabel,
+  position: shown.position,
+});
+
 const rowOf = ({ row }: Found) => row?.copy ?? null;
 
 const withUnsentChanges = (
   record: UnsentAnnotation,
-  row: ServerCopy | null,
+  beside: Beside,
 ): UnitFields => ({
-  ...shownFields(record, row),
+  ...shownFields(record, beside),
   ...("changes" in record.wish && wantedFields(record.wish.changes)),
 });
 
@@ -119,16 +132,42 @@ const drawnAs = (
     rows.contentType,
   );
 
+const recordIn = (
+  { rows, attachmentKey, row }: Found,
+  held: UnsentAnnotation | null,
+) =>
+  held ??
+  (row
+    ? opened(
+        {
+          key: row.record.key,
+          userID: rows.userID,
+          attachmentKey,
+          type: row.record.type,
+        },
+        row.copy,
+      )
+    : null);
+
+const fieldsIn = (found: Found, record: UnsentAnnotation | null) =>
+  record && shownFields(record, found.beside(record));
+
+const shownIn = (found: Found, record: UnsentAnnotation | null) => {
+  const fields = fieldsIn(found, record);
+  return record && fields && drawnAs(found, record, fields);
+};
+
 export const makeGestures = (deps: {
   readonly lists: Lists;
   readonly unsent: UnsentAnnotations["Service"];
+  readonly sender: UnsentSender["Service"];
   readonly history: HistoryHost;
   readonly blocked: (
     attachmentKey: string,
   ) => Effect.Effect<WriteFailure | null>;
   readonly tellShortened: Effect.Effect<void>;
 }) => {
-  const { lists, unsent, history } = deps;
+  const { lists, unsent, sender, history } = deps;
 
   const refusal = Effect.fnUntraced(function* (
     { attachmentKey, shown }: Found,
@@ -141,43 +180,45 @@ export const makeGestures = (deps: {
       : null;
   });
 
-  const identityOf = (found: Found, record: AnnotationRecord) => ({
-    key: record.key,
-    userID: found.rows.userID,
-    attachmentKey: found.attachmentKey,
-    type: record.type,
+  const store = Effect.fnUntraced(function* (
+    where: Where,
+    change: ReturnType<UnsentAnnotations["Service"]["change"]>,
+    { endsRequest }: { readonly endsRequest: boolean },
+  ) {
+    if (!endsRequest) yield* sender.touched(where);
+    const stored = yield* Effect.exit(change);
+    const made = stored._tag === "Success" ? stored.value : null;
+    // If the sender hears it sooner, the request that ends here can go again.
+    if (endsRequest && made?.after !== made?.before)
+      yield* sender.touched(where);
+    return stored;
   });
 
   const apply = Effect.fnUntraced(function* (
     annotationKey: string,
     event: GestureEvent,
+    {
+      write = "change",
+      endsRequest = false,
+    }: {
+      readonly write?: "change" | "changeTyped";
+      readonly endsRequest?: boolean;
+    } = {},
   ): Effect.fn.Return<Applied> {
     const found = yield* lists.find(annotationKey);
     if (!found) return { ...NOTHING, outcome: UNKNOWN };
-    const { rows } = found;
-    const change: {
-      before: AnnotationRecord | null;
-      next: UnsentAnnotation | null;
-    } = { before: null, next: null };
-    const stored = yield* Effect.exit(
-      unsent.change(
+    const { rows, attachmentKey } = found;
+    const stored = yield* store(
+      { key: annotationKey, attachmentKey },
+      unsent[write](
         {
           userID: rows.userID,
           key: annotationKey,
           replicaVersion: rows.libraryVersion,
         },
-        (held) => {
-          const record =
-            held ??
-            (found.row
-              ? opened(identityOf(found, found.row.record), found.row.copy)
-              : null);
-          const fields = record && shownFields(record, rowOf(found));
-          change.before = record && fields && drawnAs(found, record, fields);
-          change.next = event(record, found);
-          return change.next;
-        },
+        (held) => event(recordIn(found, held), found),
       ),
+      { endsRequest },
     );
     if (stored._tag === "Failure") {
       yield* Effect.logError(
@@ -186,36 +227,41 @@ export const makeGestures = (deps: {
       ).pipe(Effect.annotateLogs({ annotationKey }));
       return { ...NOTHING, outcome: failed({ kind: "not-stored" }) };
     }
-    const { before, next } = change;
-    if (!next) return { ...NOTHING, outcome: UNKNOWN };
-    const fields = shownFields(next, rowOf(found));
-    const asked = nextQuestionOf(next, rows.contentType);
+    const made = stored.value;
+    if (!made) return { ...NOTHING, outcome: UNKNOWN };
+    const unsentBefore = recordIn(found, made.before);
+    const next = recordIn(found, made.after);
+    const asked = next && nextQuestionOf(next, rows.contentType);
     return {
       outcome: asked ? { kind: "conflict", conflict: asked.conflict } : IDLE,
       asked,
-      before,
-      after: fields && drawnAs(found, next, fields),
+      unsentBefore,
+      fields: fieldsIn(found, unsentBefore),
+      before: shownIn(found, unsentBefore),
+      after: shownIn(found, next),
     };
   });
 
   const edit = Effect.fnUntraced(function* (
     annotationKey: string,
     editsOf: (shown: UnitFields) => readonly UnitEdit[],
+    options?: { readonly write: "changeTyped" },
   ) {
-    const units = new Set<Unit | null>();
-    const applied = yield* apply(annotationKey, (record, found) => {
-      const row = rowOf(found);
-      const shown = record && shownFields(record, row);
-      if (!shown) return null;
-      const edits = editsOf(shown);
-      for (const { unit } of edits) units.add(unit);
-      return edits.reduce<UnsentAnnotation | null>(
-        (held, change) => held && edited(held, change, row),
-        record,
-      );
-    });
+    const applied = yield* apply(
+      annotationKey,
+      (record, found) => {
+        const shown = fieldsIn(found, record);
+        if (!shown) return null;
+        return editsOf(shown).reduce<UnsentAnnotation | null>(
+          (held, change) => held && edited(held, change, found.beside(held)),
+          record,
+        );
+      },
+      options,
+    );
+    const { asked, fields } = applied;
     const askedAboutThisEdit =
-      applied.asked === null || units.has(applied.asked.unit);
+      !asked || editsOf(fields ?? {}).some(({ unit }) => unit === asked.unit);
     return askedAboutThisEdit ? applied : { ...applied, outcome: IDLE };
   });
 
@@ -316,15 +362,16 @@ export const makeGestures = (deps: {
     if (!found?.shown) return UNKNOWN;
     const refused = yield* refusal(found, "delete");
     if (refused) return failed(refused);
-    const undo: { whole: AnnotationRecord | null } = { whole: null };
-    const { outcome } = yield* apply(annotationKey, (record) => {
-      if (!record) return null;
-      const row = rowOf(found);
-      undo.whole = drawnAs(found, record, withUnsentChanges(record, row));
-      return erased(record, row);
-    });
-    const { whole } = undo;
-    if (outcome.kind !== "idle" || !whole) return outcome;
+    const { outcome, unsentBefore } = yield* apply(
+      annotationKey,
+      (held) => held && erased(held, rowOf(found)),
+    );
+    if (outcome.kind !== "idle" || !unsentBefore) return outcome;
+    const whole = drawnAs(
+      found,
+      unsentBefore,
+      withUnsentChanges(unsentBefore, found.beside(unsentBefore)),
+    );
     const { attachmentKey } = found;
     const applied = { kind: "deleted", annotationKey } as const;
     if (gather) gather.push({ attachmentKey, before: whole, applied });
@@ -392,7 +439,8 @@ export const makeGestures = (deps: {
         (count) => Math.floor(draws.pop()! * count),
         parsed.groupID,
       );
-    const stored = yield* Effect.exit(
+    const stored = yield* store(
+      { key, attachmentKey },
       unsent.change(
         { userID, key, replicaVersion: rows.libraryVersion },
         (record) =>
@@ -400,6 +448,7 @@ export const makeGestures = (deps: {
             ? created({ ...identity, key: key as NewAnnotationKey }, fields)
             : undeleted({ ...identity, key }, record, fields),
       ),
+      { endsRequest: annotationKey !== null },
     );
     if (stored._tag === "Failure") {
       yield* Effect.logError("A new annotation was not stored", stored.cause);
@@ -443,19 +492,27 @@ export const makeGestures = (deps: {
   const answer = Effect.fnUntraced(function* (
     annotationKey: string,
     choice: Choice,
+    asShown?: AnnotationRecord,
   ): Effect.fn.Return<MutationState> {
     const at = yield* recordAt(annotationKey);
     if (!at?.record) return IDLE;
     const asked = nextQuestionOf(at.record, at.found.rows.contentType);
     if (choice === "mine" && asked?.conflict.write === "delete")
       return yield* erase(annotationKey);
-    const { outcome } = yield* apply(annotationKey, (record) => {
-      if (!record) return null;
-      if (asked?.unit) return answeredForUnit(record, asked.unit, choice);
-      if (hasQuestion(record)) return answered(record, choice);
-      if (!refusalOf(record)) return record;
-      return choice === "mine" ? retried(record) : dropped(record);
-    });
+    const { outcome } = yield* apply(
+      annotationKey,
+      (record, found) => {
+        if (!record) return null;
+        const shown = shownIn(found, record);
+        if (asShown && shown && !Equal.equals(looksOf(shown), looksOf(asShown)))
+          return record;
+        if (asked?.unit) return answeredForUnit(record, asked.unit, choice);
+        if (hasQuestion(record)) return answered(record, choice);
+        if (!found.beside(record).turnedDown) return record;
+        return choice === "mine" ? retried(record) : dropped(record);
+      },
+      { endsRequest: choice === "zotero" },
+    );
     return outcome;
   });
 

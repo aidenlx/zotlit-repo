@@ -177,6 +177,7 @@ const downloadedWith = {
 const onlineRows = [
   names.source,
   names.status,
+  m.settings_online_unsent_name(),
   m.settings_online_language_name(),
   m.settings_online_remove_name(),
 ];
@@ -1781,6 +1782,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         [
           names.source,
           names.status,
+          m.settings_online_unsent_name(),
           m.settings_online_replace_name(),
           m.settings_online_language_name(),
           m.settings_online_remove_name(),

@@ -26,6 +26,14 @@ import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { clearNotices, readUntil, waitFor } from "./obsidian-cli.ts";
 import type { LibraryTabs } from "./page-library-types.ts";
 import type {} from "./page-library-types.ts";
+import {
+  CITED,
+  CITING,
+  landedAt,
+  newReader,
+  untilOnlyMarked,
+} from "./reader-landing.ts";
+import * as walk from "./walk/walk.ts";
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
@@ -980,6 +988,70 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       selected: null,
     });
   }, 180000);
+
+  it("counts in the Reading Card the papers of the library that cite the selected book, and opens the PDF of one at the sentence that cites the book with the sentence marked", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const saved = await obRun(
+      run.vaultId,
+      ({ app, zotlit }) => {
+        const { settings, bridge } = zotlit.services;
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (bridge.runSync(settings.current)["library.document"] ??
+            null) as StoredLibraryViewDocument | null,
+        };
+      },
+      undefined,
+    );
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app, zotlit }, { layout, document }) => {
+          const { settings, bridge } = zotlit.services;
+          bridge.runSync(settings.update({ "library.document": document }));
+          await bridge.runPromise(settings.flush);
+          await app.workspace.changeLayout(JSON.parse(layout));
+        },
+        saved,
+      ),
+    );
+    await suite.wideWindow(cleanup);
+    await obRun(
+      run.vaultId,
+      async ({ app, zotlit }, document) => {
+        app.workspace.detachLeavesOfType("zotlit-library");
+        const { settings, bridge } = zotlit.services;
+        bridge.runSync(settings.update({ "library.document": document }));
+        await bridge.runPromise(settings.flush);
+      },
+      MY_LIBRARY_DOCUMENT,
+    );
+    await walk.command(run.vaultId, "zotlit:open-library-view");
+    await walk.fill(
+      run.vaultId,
+      { sel: "[data-library-search] input" },
+      CITED.search,
+    );
+    await walk.click(run.vaultId, {
+      sel: `[data-query-item-row="${CITED.key}"]`,
+    });
+    await walk.click(run.vaultId, {
+      role: "button",
+      name: run.m.search_view_cited_by({ count: CITING.count }),
+      within: "[data-library-card]",
+    });
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: `[data-citing-paper="${CITING.paper.key}"] a`,
+      within: "[data-library-card]",
+    });
+    expect(await landedAt(null, null)).toMatchObject({
+      attachment: CITING.pdf.key,
+    });
+    expect(await untilOnlyMarked(CITING.sentence.text)).toEqual([
+      CITING.sentence.page,
+    ]);
+  }, 180_000);
 
   it("shows a Literature Note's Item in the Library View from its command, the Cited By toolbar and a Library Link, and keeps the search when a link names no Item, with Zotero closed", async () => {
     const snapshot = await obRun(

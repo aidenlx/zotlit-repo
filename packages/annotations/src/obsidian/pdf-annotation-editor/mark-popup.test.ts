@@ -8,7 +8,12 @@ import type {
   MarkPopupRow,
   MarkPopupRowInput,
 } from "./mark-popup.tsx";
-import { markPopupRow, popupHolds } from "./mark-popup.tsx";
+import {
+  markPopupRow,
+  popupHolds,
+  scrollToText,
+  widerSide,
+} from "./mark-popup.tsx";
 
 import { annotation } from "#__fixtures__/pdf-annotation-editor.ts";
 import { capabilityBlocks } from "#obsidian/annot-view/card-controls.ts";
@@ -105,5 +110,72 @@ describe("popupHolds", () => {
     ["a mark under it", { annotation: bare, stack: { index: 0, total: 2 } }],
   ])("opens the popup for a mark with %s", (_what, overrides) => {
     expect(popupHolds(rowInput({ ...overrides, offers: phone }))).toBe(true);
+  });
+});
+
+describe("widerSide", () => {
+  const free = { top: 76, bottom: 538 };
+
+  it.each([
+    ["low", 553, "above"],
+    ["in the middle", 389, "above"],
+    ["high", 221, "below"],
+    ["under the title bar", 40, "below"],
+  ])("keeps the popup of a %s mark in the free room", (_what, y, side) => {
+    const place = widerSide(y, free);
+    const top = side === "above" ? place.edge - place.room : place.edge;
+    expect(place.side).toBe(side);
+    expect(top).toBeGreaterThanOrEqual(free.top);
+    expect(top + place.room).toBeLessThanOrEqual(free.bottom);
+  });
+});
+
+describe("scrollToText", () => {
+  const upright = { top: 200, bottom: 430 };
+  const under = { top: 323, bottom: 430 };
+
+  it.each([
+    {
+      what: "in sight above its popup",
+      text: { top: 298, bottom: 303 },
+      popup: under,
+      pages: upright,
+    },
+    {
+      what: "in sight under its popup",
+      text: { top: 384, bottom: 388 },
+      popup: { top: 261, bottom: 368 },
+      pages: upright,
+    },
+  ])("leaves the pages for a text $what", ({ text, popup, pages }) => {
+    expect(scrollToText(text, { popup, pages })).toBe(0);
+  });
+
+  it.each([
+    ["behind the keyboard", { top: 549, bottom: 553 }],
+    ["behind its popup", { top: 350, bottom: 354 }],
+    ["above the pages", { top: 20, bottom: 24 }],
+    ["cut by the keyboard", { top: 420, bottom: 445 }],
+  ])("brings the whole text to the top from %s", (_what, text) => {
+    const distance = scrollToText(text, { popup: under, pages: upright });
+    expect(text.top - distance).toBeGreaterThanOrEqual(upright.top);
+    expect(text.bottom - distance).toBeLessThan(upright.top + 60);
+  });
+
+  it("brings the text to the bottom of the pages of a phone on its side, where the popup fits only above it", () => {
+    const text = { top: 271, bottom: 280 };
+    const distance = scrollToText(text, {
+      popup: { top: 102, bottom: 209 },
+      pages: { top: 143, bottom: 209 },
+    });
+    expect(text.bottom - distance).toBe(209);
+  });
+
+  it("shows the last lines of a text as tall as the pages, with room for the popup", () => {
+    const text = { top: 300, bottom: 600 };
+    const bottom =
+      text.bottom - scrollToText(text, { popup: under, pages: upright });
+    expect(bottom).toBeGreaterThan(upright.top + 80);
+    expect(bottom).toBeLessThanOrEqual(upright.bottom - 80);
   });
 });

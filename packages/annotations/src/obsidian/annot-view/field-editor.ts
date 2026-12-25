@@ -1,7 +1,4 @@
-import type {
-  CommentEdit,
-  CommentFormat,
-} from "#core/annot-view/comment-format.ts";
+import type { CommentEdit } from "#core/annot-view/comment-format.ts";
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import type { Extension } from "@codemirror/state";
 import type { Range } from "@codemirror/state";
@@ -16,6 +13,8 @@ import { Effect } from "effect";
 import type { App, ExtendedHotkey } from "obsidian";
 import { Menu, Scope } from "obsidian";
 
+import { parseMarkup } from "@zotlit/db/annotation-markup";
+import type { MarkupFormat } from "@zotlit/db/annotation-markup";
 import { overlapsSelection } from "@zotlit/obsidian-kit/editor-decoration.ts";
 import {
   menuEvent,
@@ -35,7 +34,6 @@ import {
   activeFormats,
   clearFormatting,
   htmlToComment,
-  parseComment,
   toggleFormat,
 } from "#core/annot-view/comment-format.ts";
 
@@ -198,14 +196,14 @@ export function createFieldEditor(opts: FieldEditorOptions): FieldEditor {
   };
 }
 
-const FORMAT_COMMANDS: Record<string, CommentFormat> = {
+const FORMAT_COMMANDS: Record<string, MarkupFormat> = {
   "editor:toggle-bold": "b",
   "editor:toggle-italics": "i",
 };
 
 function editorKeyScope(
   app: App,
-  run: { submit: () => void; toggle: (format: CommentFormat) => void },
+  run: { submit: () => void; toggle: (format: MarkupFormat) => void },
 ): Scope {
   const scope = new Scope(app.scope);
   scope.register(["Mod"], "Enter", () => {
@@ -343,7 +341,7 @@ function fillCommentMenu(menu: Menu, view: EditorView): void {
 }
 
 const FORMAT_ITEMS: {
-  format: CommentFormat;
+  format: MarkupFormat;
   title: () => string;
   icon: string;
 }[] = [
@@ -361,7 +359,7 @@ const FORMAT_ITEMS: {
   },
 ];
 
-function toggle(view: EditorView, format: CommentFormat): boolean {
+function toggle(view: EditorView, format: MarkupFormat): boolean {
   if (view.state.readOnly) return false;
   apply(view, toggleFormat(docOf(view), selOf(view), format));
   return true;
@@ -441,7 +439,7 @@ function diff(from: string, to: string) {
   };
 }
 
-const FORMAT_MARKS: Record<CommentFormat, Decoration> = {
+const FORMAT_MARKS: Record<MarkupFormat, Decoration> = {
   b: Decoration.mark({ tagName: "b" }),
   i: Decoration.mark({ tagName: "i" }),
   sub: Decoration.mark({ tagName: "sub" }),
@@ -455,7 +453,7 @@ const commentDecorations: Extension = EditorView.decorations.compute(
   (state) => {
     const ranges = state.selection.ranges;
     const decorations: Range<Decoration>[] = [];
-    for (const span of parseComment(state.doc.toString())) {
+    for (const span of parseMarkup(state.doc.toString())) {
       if (span.contentTo > span.contentFrom) {
         decorations.push(
           FORMAT_MARKS[span.format].range(span.contentFrom, span.contentTo),

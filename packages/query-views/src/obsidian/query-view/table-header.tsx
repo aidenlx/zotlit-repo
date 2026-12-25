@@ -28,7 +28,7 @@ import { propertyIcon } from "./property-icon.ts";
 import { useVaultPropertyNames, useVaultVersion } from "./vault-cell.tsx";
 import { viewSortOptions } from "./vault-sort.ts";
 import type { ViewProperties } from "./view-properties.ts";
-import { viewProperties } from "./view-properties.ts";
+import { fieldHint, viewProperties } from "./view-properties.ts";
 import type { QueryView } from "./view.tsx";
 import "./table-header.css";
 
@@ -469,6 +469,7 @@ export function TableHeader({
           ? undefined
           : sort?.find((entry) => entry.property === property.path);
         const label = cn(LABEL, sorted && SORTED_LABEL);
+        const hint = fieldHint(property.path);
         const name = (
           <span className={cn("zt:truncate", sorted && SORTED_NAME)}>
             {property.label}
@@ -522,7 +523,10 @@ export function TableHeader({
             })}
           >
             {property.issue === null ? (
-              <span className={label}>
+              <span
+                className={label}
+                {...(hint !== null && tooltipAttrs(hint))}
+              >
                 <Icon
                   name={icon}
                   data-query-icon={icon}

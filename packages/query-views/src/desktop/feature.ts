@@ -19,6 +19,7 @@ import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-re
 import { PdfTargetReader } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { PdfAnnotationEditor } from "@zotlit/annotations/obsidian/pdf-annotation-editor/service.ts";
 import { ZotlitPdfReader } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
+import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { interactiveCreation } from "@zotlit/notes/desktop/profile/dialogs.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
@@ -107,7 +108,10 @@ export const queryViews = extendFeature(obsidianQueryViews, {
     ),
     serviceGroup(
       "LocalMcp",
-      { provides: [LocalMcp], requires: [QueryService] },
+      {
+        provides: [LocalMcp],
+        requires: [PdfTextReading, QueryService, VaultDiskOption, ZoteroReads],
+      },
       layerLocalMcp,
     ),
     serviceGroup(
@@ -243,7 +247,7 @@ export const queryViews = extendFeature(obsidianQueryViews, {
       activeSurface: (): HistorySurface | null => {
         const view = bridge.runSync(workspace.activeView);
         if (view instanceof AnnotationView) return view;
-        if (view instanceof QueryFileView) return view.query;
+        if (view instanceof QueryFileView) return view.shownQuery;
         return (
           (view && deps.cardFocus.surfaceIn(view.containerEl)) ??
           bridge.runSync(pdfAnnotationEditor.bindingFor(view))

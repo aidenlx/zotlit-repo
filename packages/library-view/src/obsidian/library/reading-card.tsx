@@ -38,10 +38,25 @@ import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import {
+  citedCount,
+  listOf,
+  settledIn,
+  unreadPdfsIn,
+} from "@zotlit/query-views/core/citing-papers/citing.ts";
 import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
 import { useOnDevice } from "@zotlit/query-views/core/query-view/on-device.ts";
 import { serializeQueryFile } from "@zotlit/query-views/core/query-view/query-file.ts";
+import { unreadPdfsNote } from "@zotlit/query-views/core/query-view/view-search.ts";
 import type { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
+import { CitingPapers } from "@zotlit/query-views/obsidian/citing-papers/list.tsx";
+import { makeCitingReads } from "@zotlit/query-views/obsidian/citing-papers/reads.ts";
+import type { CitingReads } from "@zotlit/query-views/obsidian/citing-papers/reads.ts";
+import {
+  CoverageText,
+  useNoReading,
+} from "@zotlit/query-views/obsidian/query-view/coverage-text.tsx";
+import { QueryFileText } from "@zotlit/query-views/obsidian/query-view/query-file-text.ts";
 import {
   LOADING_TEXT,
   noteCellState,
@@ -53,6 +68,7 @@ import type {
   QueryViewDeps,
   QueryViewHost,
 } from "@zotlit/query-views/obsidian/query-view/view.tsx";
+import { onSearchData } from "@zotlit/query-views/obsidian/search-view/search-data.ts";
 import { useUniqueId } from "@zotlit/ui";
 
 import type { CardItem, Values } from "./card-data.ts";
@@ -115,6 +131,7 @@ export class ReadingCard extends Component {
   readonly model;
   readonly registry;
   readonly query: QueryView;
+  readonly citing: CitingReads;
   readonly #deps;
   readonly #host;
   readonly #scope: Scope;
@@ -129,6 +146,7 @@ export class ReadingCard extends Component {
     this.registry = deps.registry;
     this.model = makeCardModel(host.row);
     this.#release = this.registry.mount(this.model.session);
+    this.citing = makeCitingReads(this.registry, deps);
     this.#scope = new Scope(deps.app.scope);
     this.query = new QueryView(deps, {
       scope: this.#scope,
@@ -138,7 +156,7 @@ export class ReadingCard extends Component {
         return key === null ? undefined : { item: key };
       },
       libraries: () => cardLibraries(this.state.key),
-      save: () => {},
+      text: new QueryFileText({ write: () => {} }),
       layout: { onEscape: host.onEscape },
     });
   }
@@ -173,6 +191,7 @@ export class ReadingCard extends Component {
         if (key !== null && disclosures.annotations) this.#readAnnotations();
       }),
     );
+    this.#countCitingPapers();
     this.register(() => {
       this.#release?.();
       this.#release = null;
@@ -212,6 +231,23 @@ export class ReadingCard extends Component {
     this.#annotationsOf = key;
     this.query.setText(readingCardQueryText());
     this.query.contextChanged();
+  }
+
+  #countCitingPapers(): void {
+    const { citing, registry } = this;
+    const { target } = this.model;
+    const count = () => {
+      const key = registry.get(target);
+      if (key !== null) citing.count([key]);
+    };
+    this.register(
+      registry.subscribe(target, () => {
+        citing.clear();
+        count();
+      }),
+    );
+    this.register(onSearchData(registry, this.#deps.pdfTexts, count));
+    this.register(() => citing[Symbol.dispose]());
   }
 
   get items(): ItemActions {
@@ -886,6 +922,7 @@ function CardBody({ card }: { card: ReadingCard }) {
                       ))}
                   </div>
                 )}
+                <CitedBy card={card} itemKey={key} />
               </div>
             )}
             {item && item.annotations > 0 && (
@@ -939,6 +976,69 @@ function NoPaper({ stats: atom }: { stats: TreeModel["stats"] }) {
         </p>
       )}
     </PaneMessage>
+  );
+}
+
+const CITING_LIST = cn(
+  "zt:-mx-(--zt-sv-row) zt:mt-(--size-2-2) zt:text-(length:--font-ui-small) zt:[--zt-sv-bar:0px] zt:[--zt-sv-label-gap:var(--size-4-2)] zt:[--zt-sv-row:var(--size-4-2)] zt:[--zt-sv-step:0px]",
+);
+
+function CitedBy({ card, itemKey }: { card: ReadingCard; itemKey: string }) {
+  const { citing, readers } = card;
+  const state = useAtomValue(citing.state);
+  const headingId = useUniqueId();
+  const listId = useUniqueId();
+  const countRef = useRef<HTMLButtonElement>(null);
+  const count = citedCount(state, itemKey);
+  const noReading = useNoReading(card.query.pdfReading);
+  if (count === 0) return null;
+  const list = listOf(state, itemKey);
+  const unread = unreadPdfsNote("counts", unreadPdfsIn(state), noReading);
+  return (
+    <section aria-labelledby={headingId} data-library-card-part="cited-by">
+      <div
+        role="heading"
+        aria-level={3}
+        id={headingId}
+        className="zt:flex zt:tabular-nums"
+      >
+        <Disclosure
+          ref={countRef}
+          variant="link"
+          open={list !== null}
+          onOpenChange={() => citing.toggle(itemKey)}
+          aria-controls={list === null ? undefined : listId}
+          data-library-card-toggle="cited-by"
+        >
+          {m.search_view_cited_by({ count })}
+        </Disclosure>
+      </div>
+      {unread !== null && (
+        <p
+          className="zt:mx-0 zt:mt-(--size-2-1) zt:mb-0 zt:text-xs zt:text-muted-foreground"
+          data-library-card-unread-pdfs=""
+        >
+          <CoverageText
+            note={unread}
+            openSetting={card.query.pdfReading.openSetting}
+          />
+        </p>
+      )}
+      {list !== null && (
+        <div className={CITING_LIST}>
+          <CitingPapers
+            id={listId}
+            readers={readers}
+            list={list}
+            settled={settledIn(state)}
+            onRetry={() => {
+              countRef.current?.focus();
+              citing.retry(itemKey);
+            }}
+          />
+        </div>
+      )}
+    </section>
   );
 }
 

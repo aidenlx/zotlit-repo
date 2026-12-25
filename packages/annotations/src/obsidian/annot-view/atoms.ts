@@ -5,6 +5,7 @@ import type {
 import type { LoadTarget } from "#obsidian/annot-view/resolve-target.ts";
 import type { FollowMode } from "#obsidian/annot-view/state.ts";
 import type {
+  AnnotationRecord,
   HistoryDirection,
   MutationState,
   TextField,
@@ -128,7 +129,8 @@ type DraftRequest =
   | { kind: "edit-field"; key: string; field: TextField; text?: string }
   | { kind: "edit-tags"; key: string; names?: readonly string[] }
   | { kind: "discard-field"; key: string; field: TextField }
-  | { kind: "discard-tags" | "discard-conflict"; key: string };
+  | { kind: "discard-tags"; key: string }
+  | { kind: "discard-conflict"; key: string; asShown: AnnotationRecord };
 
 export const annotationDraftCommand = viewRuntime.fn((request: DraftRequest) =>
   Effect.gen(function* () {
@@ -157,7 +159,7 @@ export const annotationDraftCommand = viewRuntime.fn((request: DraftRequest) =>
         yield* repository.discardTagDraft(request.key);
         return false;
       case "discard-conflict":
-        yield* repository.discardConflict(request.key);
+        yield* repository.discardConflict(request.key, request.asShown);
         return false;
     }
   }),

@@ -13,7 +13,8 @@ import { afterAll } from "vitest";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
-import { MOBILE_TEXT_START } from "@zotlit/db/search/limits";
+import { unitQuery, unitTokens } from "@zotlit/db/search";
+import { MOBILE_TEXT_START, textLengths } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   HitCondition,
@@ -123,6 +124,55 @@ const keys = (db: ZoteroDatabase, search: string) =>
   Effect.map(find(db, search, { kinds: ["item"] }), ({ hits }) =>
     hits.map(({ key }) => key),
   );
+
+describe.skipIf(FIXTURE_LIBRARY === null)(`a short word${skip}`, () => {
+  const areShort = (db: ZoteroDatabase, words: readonly string[]) => {
+    const tokens = unitTokens(db, words);
+    return words.map(
+      (text, at) =>
+        unitQuery([[{ text, quoted: false, excluded: false }]], [tokens[at]!], {
+          lengths: textLengths(MOBILE_TEXT_START),
+        })?.hasShortWord,
+    );
+  };
+
+  it("has a short last part, in a script with spaces between words", () => {
+    using index = indexedFile("");
+    const short = {
+      par: true,
+      研究: false,
+      コピー: false,
+      ｺﾋﾟｰ: false,
+      연구: false,
+      วิจัย: false,
+      iPhoneケース: false,
+      ビタミンC: true,
+    };
+    const words = Object.keys(short);
+    const found = areShort(index.db, words);
+    expect(
+      Object.fromEntries(words.map((word, at) => [word, found[at]])),
+    ).toEqual(short);
+  });
+
+  it("is never one of the characters that the Search Tokenizer makes a token each", () => {
+    using index = indexedFile("");
+    const words = Array.from({ length: 0x11_00_00 }, (_, code) => code)
+      .filter((code) => code < 0xd8_00 || code > 0xdf_ff)
+      .map((code) => String.fromCodePoint(code))
+      .filter((character) => /[\p{L}\p{M}\p{N}]/u.test(character));
+    const whole = unitTokens(index.db, words).map(
+      (tokens, at) => tokens.length === 1 && tokens[0]![0] === words[at],
+    );
+    const terms = words.filter((_, at) => whole[at]);
+    const short = areShort(index.db, terms);
+    const split = unitTokens(
+      index.db,
+      terms.map((term) => term + term),
+    ).map((tokens) => tokens.length === 2);
+    expect(terms.filter((_, at) => short[at] === split[at])).toEqual([]);
+  });
+});
 
 describe.skipIf(FIXTURE_LIBRARY === null)(
   `the search of the item record${skip}`,
@@ -515,6 +565,10 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             );
           const mobile = { textStart: MOBILE_TEXT_START };
           const { hits } = yield* find(index.db, "monri");
+          const wordStartLetters = (search: string) =>
+            Effect.map(find(index.db, search, mobile), ({ indexes }) =>
+              indexes.map((coverage) => coverage.wordStartLetters),
+            );
           const [marks] = yield* markUnits(
             (f) => read(index.db, f),
             { ...request("mon"), units: hits },
@@ -524,12 +578,16 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             desktop: yield* found("mon"),
             mobile: yield* found("mon", mobile),
             mobileLonger: yield* found("monr", mobile),
+            mobileLeast: yield* wordStartLetters("mon"),
+            mobileLongerLeast: yield* wordStartLetters("monr"),
             mobileMarks: marks!.fields.flatMap(({ ranges }) => ranges),
             mobilePaper: yield* found("q", mobile),
           }).toEqual({
             desktop: ["MEXACT22", "MLNGER22"],
             mobile: [],
             mobileLonger: ["MEXACT22", "MLNGER22"],
+            mobileLeast: [undefined, MOBILE_TEXT_START],
+            mobileLongerLeast: [undefined, undefined],
             mobileMarks: [],
             mobilePaper: ["TWINKEY1", "TWINKEY2", "ZQUILL22"],
           });

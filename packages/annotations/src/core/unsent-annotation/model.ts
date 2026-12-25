@@ -31,22 +31,23 @@ export interface UnitChange {
 
 export type UnitChanges = Readonly<Partial<Record<Unit, UnitChange>>>;
 
+/** Zotero refuses this annotation. `delivery.ts` judges the access to its library. */
 export type Refusal =
-  | { readonly kind: "no-write-access" }
-  | { readonly kind: "library-read-only" }
   | { readonly kind: "pdf-not-in-zotero" }
   | { readonly kind: "too-large" }
   | { readonly kind: "invalid"; readonly message: string };
 
 export type Delivery =
   | { readonly kind: "ready" }
+  /** Zotero can have it. Only a read tells. */
   | { readonly kind: "unanswered"; readonly request: UnitFields | "delete" }
+  /** Zotero did not take it, because it has another version or none. */
+  | { readonly kind: "rejected" }
   | { readonly kind: "refused"; readonly refusal: Refusal };
 
 export type SaveWish = {
   readonly kind: "save";
   readonly changes: UnitChanges;
-  readonly delivery: Delivery;
 };
 
 export type DeleteWish = {
@@ -54,7 +55,6 @@ export type DeleteWish = {
   readonly saw: UnitFields;
   readonly changes: UnitChanges;
   readonly theirs: UnitFields | null;
-  readonly delivery: Delivery;
 };
 
 export type Wish =
@@ -73,6 +73,7 @@ export interface AnnotationIdentity {
 export interface UnsentAnnotation extends AnnotationIdentity {
   readonly server: ServerState;
   readonly wish: Wish;
+  readonly delivery: Delivery;
   readonly libraryVersion: number;
 }
 
@@ -104,6 +105,7 @@ export const wantedFields = (changes: UnitChanges): UnitFields =>
 export const copyOf = ({ server }: UnsentAnnotation): ServerCopy | null =>
   typeof server === "string" ? null : server;
 
+type Base = Omit<UnsentAnnotation, "server" | "wish" | "delivery">;
 type Unsaved = UnsentAnnotation & { readonly wish: SaveWish };
 
 export function created(
@@ -113,14 +115,12 @@ export function created(
   return withNoCopy({ ...identity, libraryVersion: 0 }, "never-sent", fields);
 }
 
-export const withUnknownCopy = (
-  base: Omit<UnsentAnnotation, "server" | "wish">,
-  fields: UnitFields,
-): Unsaved => withNoCopy(base, "unknown", fields);
+export const withUnknownCopy = (base: Base, fields: UnitFields): Unsaved =>
+  withNoCopy(base, "unknown", fields);
 
 /** With no copy from Zotero, the changes must hold the whole annotation. */
 function withNoCopy(
-  base: Omit<UnsentAnnotation, "server" | "wish">,
+  base: Base,
   server: "never-sent" | "unknown",
   fields: UnitFields,
 ): Unsaved {
@@ -133,7 +133,8 @@ function withNoCopy(
   return {
     ...base,
     server: server as NoCopy,
-    wish: { kind: "save", changes, delivery: READY },
+    wish: { kind: "save", changes },
+    delivery: READY,
   };
 }
 
@@ -159,32 +160,27 @@ export function hasQuestion({ wish }: UnsentAnnotation): boolean {
   }
 }
 
-const hasNothingToSave = (record: UnsentAnnotation, { changes }: SaveWish) =>
-  unitsOf(changes).length === 0 && !inTrash(record);
+/** Zotero needs nothing more for it. */
+function isDone(record: UnsentAnnotation): boolean {
+  const { wish, delivery } = record;
+  if (wish.kind !== "save") return wish.kind === "absent";
+  const hasChanges = unitsOf(wish.changes).length > 0 || inTrash(record);
+  return !hasChanges && delivery.kind !== "unanswered";
+}
 
 export function nextStep(record: UnsentAnnotation): NextStep | null {
-  const { wish } = record;
-  if (hasQuestion(record) || wish.kind === "absent") return null;
-  if (wish.kind === "deleted-there" || wish.delivery.kind === "refused")
+  const { wish, delivery } = record;
+  if (hasQuestion(record) || isDone(record) || delivery.kind === "refused")
     return null;
-  if (wish.delivery.kind === "unanswered") return "read";
-  if (wish.kind === "save")
-    return hasNothingToSave(record, wish) ? null : "save";
+  if (delivery.kind !== "ready") return "read";
+  if (wish.kind === "save") return "save";
   return copyOf(record) && !inTrash(record) ? "delete" : "read";
 }
 
-export function isCovered(
+export const isCovered = (
   record: UnsentAnnotation,
   replicaVersion: number,
-): boolean {
-  const { wish, libraryVersion } = record;
-  const settled =
-    wish.kind === "absent" ||
-    (wish.kind === "save" &&
-      wish.delivery.kind === "ready" &&
-      hasNothingToSave(record, wish));
-  return settled && replicaVersion >= libraryVersion;
-}
+): boolean => isDone(record) && replicaVersion >= record.libraryVersion;
 
 export function newestCopy(
   record: UnsentAnnotation,
@@ -194,16 +190,20 @@ export function newestCopy(
   return copy && row && row.version > copy.version ? row : copy;
 }
 
+export interface Beside {
+  /** The annotation in the replica. */
+  readonly row: ServerCopy | null;
+  /** Zotero does not take the change (`isTurnedDown`), so a deleted mark is back. */
+  readonly turnedDown: boolean;
+}
+
 export function shownFields(
   record: UnsentAnnotation,
-  row: ServerCopy | null,
+  { row, turnedDown }: Beside,
 ): UnitFields | null {
   const { wish } = record;
   if (wish.kind === "absent") return null;
-  if (
-    wish.kind === "delete" &&
-    (wish.theirs || wish.delivery.kind !== "refused")
-  )
+  if (wish.kind === "delete" && (wish.theirs || !turnedDown))
     return wish.theirs;
   return {
     ...newestCopy(record, row)?.fields,

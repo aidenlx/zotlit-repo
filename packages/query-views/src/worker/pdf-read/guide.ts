@@ -83,9 +83,11 @@ WHAT THE TEXT IS
   not in the text. The text is empty for a page with no text, such as a
   picture, and for a page that ZotLit could not read. To see a page as printed,
   open the file: from=attachments has its path.
-  The text is the copy of the researcher, under the copyright of the paper. It
-  stays on this computer. Quote short passages with their page, and do not
-  publish the text or send it to another service.
+  The text is the copy of the researcher, under the copyright of the paper.
+  ZotLit gives it only to the program that asks for it, and sends it nowhere
+  else. That program can send it to its AI provider, so ask only for the pages
+  that you need. Quote short passages with their page, and do not publish the
+  text or send it to any other service.
 
 DIAGNOSTICS
   A failed answer has ok false and diagnostic with code, message, and hint.

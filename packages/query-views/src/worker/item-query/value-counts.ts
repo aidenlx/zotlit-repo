@@ -1,5 +1,6 @@
 import { Order } from "effect";
 
+import type { CreatorLine, SearchIndexState } from "@zotlit/item-query";
 import { searchFold } from "@zotlit/shared/search-fold";
 
 export type AuthorNote =
@@ -27,9 +28,19 @@ export interface CollectionCount extends ValueCount {
   readonly path: readonly string[];
 }
 
+/** The value is a citation key that names only this paper, or else the indexed key of its first item. */
+export interface PaperCount extends ValueCount {
+  readonly title: string;
+  readonly creators: CreatorLine | null;
+  readonly year: number | null;
+  readonly citationKey: string | null;
+}
+
 export interface YearCount {
   readonly year: number;
   readonly papers: number;
+  /** For each of these papers that also has an item of an earlier year, the last such year: a span with both years counts the paper once. */
+  readonly earlier?: readonly number[];
 }
 
 /** The values of one key in the papers that the rest of a search leaves. */
@@ -57,7 +68,13 @@ export type SearchValues =
       readonly collections: readonly CollectionCount[];
     }
   /** Each value is a color name of ZotLit. */
-  | { readonly key: "color"; readonly values: readonly ValueCount[] };
+  | { readonly key: "color"; readonly values: readonly ValueCount[] }
+  | {
+      readonly key: "cites" | "citedby";
+      readonly values: readonly PaperCount[];
+      readonly cut: boolean;
+      readonly state: SearchIndexState;
+    };
 
 const WORD_START = /[^\p{L}\p{M}\p{N}]/u;
 const WORD_BREAKS = /[^\p{L}\p{M}\p{N}]+/u;
@@ -102,6 +119,20 @@ export function narrow<Entry extends ValueCount>(
 
 export const authorTexts = ({ value, note }: AuthorCount) =>
   note?._tag === "Name" ? [value, note.name] : [value];
+
+export function paperTexts({
+  value,
+  title,
+  creators,
+  year,
+  citationKey,
+}: PaperCount): readonly string[] {
+  const names = creators?.fullNames ?? [];
+  const about = [title, ...names, year ?? ""];
+  return [...about, citationKey ?? "", about.join(" "), value]
+    .map(String)
+    .filter((text) => text !== "");
+}
 
 const QUOTE = /["“”＂]/u;
 

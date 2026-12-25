@@ -1,3 +1,4 @@
+import type { Exchange } from "#core/unsent-annotation/answers.ts";
 import type {
   ServerCopy,
   UnsentAnnotation,
@@ -20,12 +21,9 @@ import {
   USER_ID,
 } from "#__fixtures__/online-annotations.ts";
 import {
+  answeredBy,
   departed,
-  found,
   isSendable,
-  missing,
-  refusedBy,
-  saved,
 } from "#core/unsent-annotation/answers.ts";
 import { shownFields } from "#core/unsent-annotation/model.ts";
 
@@ -60,25 +58,35 @@ const answerWith = (
   unsent.change({ userID: USER_ID, key, replicaVersion: 0 }, (record) =>
     record ? answer(record) : null,
   );
-const sent = (record: UnsentAnnotation) => {
+const sent = (record: UnsentAnnotation, exchange: Exchange) => {
   if (!isSendable(record)) throw new Error("Nothing to send");
-  const left = departed(record);
-  if (!isSendable(left)) throw new Error("Nothing to send");
-  return left;
+  return answeredBy(departed(record), exchange);
 };
+const fieldsOf = (record: UnsentAnnotation) =>
+  shownFields(record, { row: null, turnedDown: false })!;
+const found = (record: UnsentAnnotation, item: ServerCopy) =>
+  sent(record, { step: "read", answer: { kind: "item", item } });
+const missing = (record: UnsentAnnotation, libraryVersion: number) =>
+  sent(record, { step: "read", answer: { kind: "no-item", libraryVersion } });
+const tooLarge = (record: UnsentAnnotation) =>
+  sent(record, {
+    step: "save",
+    answer: { kind: "refused", refusal: { kind: "too-large" } },
+  });
 const savedAs = (version: number) => (record: UnsentAnnotation) =>
-  saved(sent(record), {
-    version,
-    fields: shownFields(record, null)!,
-    trashed: false,
-  } satisfies ServerCopy);
+  sent(record, {
+    step: "save",
+    answer: {
+      kind: "item",
+      item: { version, fields: fieldsOf(record), trashed: false },
+    },
+  });
 
 const changedOnComputer = (record: UnsentAnnotation) => {
-  const left = sent(record);
-  if (typeof left.server === "string") throw new Error("Nothing is synced");
-  return found(left, {
+  if (typeof record.server === "string") throw new Error("Nothing is synced");
+  return found(record, {
     version: 6,
-    fields: { ...left.server.fields, color: "#5fb236" },
+    fields: { ...record.server.fields, color: "#5fb236" },
     trashed: false,
   });
 };
@@ -232,7 +240,7 @@ describe("the same field changed on the computer", () => {
       yield* service.patchColor(NOTE, "#ff6666");
       yield* service.deleteAnnotation(NOTE);
       const changed = yield* nextChangeOf(service);
-      yield* service.discardConflict(NOTE);
+      yield* service.discardConflict(NOTE, (yield* shown(NOTE))!);
       yield* changed;
 
       (yield* expected(shown(NOTE))).toMatchObject({
@@ -267,7 +275,7 @@ describe("the same field changed on the computer", () => {
         (yield* expected(shown(HIGHLIGHT))).toMatchObject({ color: "#2ea8e5" });
 
         const changed = yield* nextChangeOf(service);
-        yield* service.discardConflict(NOTE);
+        yield* service.discardConflict(NOTE, (yield* shown(NOTE))!);
         yield* changed;
         (yield* expected(service.patchColor(NOTE, "#ff6666"))).toEqual({
           kind: "idle",
@@ -310,9 +318,7 @@ describe("the same field changed on the computer", () => {
       yield* service.deleteAnnotation(NOTE);
       yield* answerWith(online, NOTE, changedOnComputer);
       yield* service.deleteAnnotation(NOTE);
-      yield* answerWith(online, NOTE, (record) =>
-        refusedBy(sent(record), { kind: "no-write-access" }),
-      );
+      yield* answerWith(online, NOTE, tooLarge);
 
       (yield* expected(shown(NOTE))).toMatchObject({
         comment: "mine",
@@ -329,9 +335,9 @@ describe("the same field changed on the computer", () => {
       yield* service.patchColor(NOTE, "#ff6666");
       yield* service.patchComment(NOTE, "second");
       yield* answerWith(online, NOTE, (record) =>
-        found(sent(record), {
+        found(record, {
           version: 6,
-          fields: { ...shownFields(record, null)!, comment: "computer" },
+          fields: { ...fieldsOf(record), comment: "computer" },
           trashed: false,
         }),
       );
@@ -364,7 +370,7 @@ describe("the same field changed on the computer", () => {
         (yield* expected(shown(NOTE))).toMatchObject({ comment: "computer" });
         yield* service.deleteAnnotation(NOTE);
         (yield* expected(shown(NOTE))).toBeNull();
-        yield* answerWith(online, NOTE, (record) => missing(sent(record), 7));
+        yield* answerWith(online, NOTE, (record) => missing(record, 7));
         yield* service.undo(PDF);
 
         (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
@@ -378,9 +384,9 @@ describe("an annotation that was deleted on the computer", () => {
     const { service } = online;
     yield* service.patchComment(NOTE, "mine");
     yield* answerWith(online, NOTE, (record) =>
-      found(sent(record), {
+      found(record, {
         version: 6,
-        fields: shownFields(record, null)!,
+        fields: fieldsOf(record),
         trashed: true,
       }),
     );
@@ -406,13 +412,52 @@ describe("an annotation that was deleted on the computer", () => {
     Effect.gen(function* () {
       const { service, shown } = yield* trashed;
       const changed = yield* nextChangeOf(service);
-      yield* service.discardConflict(NOTE);
+      yield* service.discardConflict(NOTE, (yield* shown(NOTE))!);
       yield* changed;
 
       (yield* expected(shown(NOTE))).toBeNull();
     }),
   );
 });
+
+it.effect("asks about a deletion that syncs while the user types", () =>
+  Effect.gen(function* () {
+    const online = yield* open();
+    const { service, shown } = online;
+    yield* service.editTextField("comment", NOTE, "typed");
+    yield* online.sync(6, "delete from itemAnnotations where itemID = 52");
+
+    (yield* expected(shown(NOTE))).toMatchObject({ comment: "typed" });
+    yield* answerWith(online, NOTE, (record) => missing(record, 6));
+    (yield* expected(service.annotationState(NOTE))).toMatchObject({
+      unsent: { kind: "deleted-in-zotero" },
+      textDrafts: { comment: { text: "typed", state: { kind: "editing" } } },
+    });
+  }),
+);
+
+it.effect("discards an annotation only as the question showed it", () =>
+  Effect.gen(function* () {
+    const online = yield* open();
+    const { service, shown } = online;
+    yield* service.patchComment(NOTE, "first");
+    yield* answerWith(online, NOTE, (record) => missing(record, 6));
+    const asked = (yield* shown(NOTE))!;
+    yield* service.editTextField("comment", NOTE, "first and second");
+
+    yield* service.discardConflict(NOTE, asked);
+    yield* TestClock.adjust("1 second");
+    (yield* expected(shown(NOTE))).toMatchObject({
+      comment: "first and second",
+    });
+
+    const now = (yield* shown(NOTE))!;
+    yield* online.sync(7, "delete from itemAnnotations where itemID = 52");
+    yield* service.discardConflict(NOTE, now);
+    yield* TestClock.adjust("1 second");
+    (yield* expected(shown(NOTE))).toBeNull();
+  }),
+);
 
 it.effect("an automatic tag stays automatic when it comes back", () =>
   Effect.gen(function* () {
@@ -516,24 +561,6 @@ describe("a delete that the user may not do", () => {
 });
 
 describe("the edit access", () => {
-  const PROBING = { kind: "read-only", reason: "probing" } as const;
-
-  it.effect("stays while it is not known and a change waits", () =>
-    Effect.gen(function* () {
-      const disk = deviceDisk();
-      const first = yield* open({ disk });
-      yield* first.service.patchComment(NOTE, "mine");
-      yield* first.close;
-
-      const { service } = yield* open({ disk, capability: PROBING });
-      (yield* expected(service.capabilityFor(PDF))).toEqual({
-        kind: "writable",
-      });
-      const other = yield* open({ capability: PROBING });
-      (yield* expected(other.service.capabilityFor(PDF))).toEqual(PROBING);
-    }),
-  );
-
   it.effect("ends while the user types, and the text is stored", () =>
     Effect.gen(function* () {
       const { service, access, disk } = yield* open();
@@ -551,43 +578,31 @@ describe("the edit access", () => {
   );
 });
 
-it.effect(
-  "counts the records of another account, and does not show or remove them",
-  () =>
-    Effect.gen(function* () {
-      const disk = deviceDisk();
-      const first = yield* open({ disk });
-      yield* first.service.patchComment(NOTE, "mine");
-      yield* first.service.patchColor(HIGHLIGHT, "#ff6666");
-      yield* answerWith(first, HIGHLIGHT, (record) =>
-        refusedBy(sent(record), { kind: "no-write-access" }),
-      );
-      (yield* expected(first.service.annotationState(HIGHLIGHT))).toMatchObject(
-        {
-          unsent: { kind: "refused", onlyCopy: false },
-        },
-      );
-      yield* first.close;
-      const [, record] = disk.records();
-      const other = { ...record!, userID: 7, key: "ABCDEFGH" };
-      const online = yield* open({
-        disk: deviceDisk([...disk.records(), other]),
-      });
+it.effect("does not show or remove the records of another account", () =>
+  Effect.gen(function* () {
+    const disk = deviceDisk();
+    const first = yield* open({ disk });
+    yield* first.service.patchComment(NOTE, "mine");
+    yield* first.service.patchColor(HIGHLIGHT, "#ff6666");
+    yield* answerWith(first, HIGHLIGHT, tooLarge);
+    (yield* expected(first.service.annotationState(HIGHLIGHT))).toMatchObject({
+      unsent: { kind: "refused", onlyCopy: false },
+    });
+    yield* first.close;
+    const [, record] = disk.records();
+    const other = { ...record!, userID: 7, key: "ABCDEFGH" };
+    const online = yield* open({
+      disk: deviceDisk([...disk.records(), other]),
+    });
 
-      (yield* expected(online.shown("ABCDEFGH"))).toBeNull();
-      (yield* expected(online.unsent.summary(USER_ID))).toEqual({
-        waiting: 1,
-        refused: 1,
-        questions: 0,
-        otherAccounts: 1,
-      });
+    (yield* expected(online.shown("ABCDEFGH"))).toBeNull();
 
-      yield* online.unsent.removeAll(USER_ID);
-      expect(online.disk.records()).toEqual([other]);
-      (yield* expected(online.shown(NOTE))).toMatchObject({
-        comment: "some text comment",
-      });
-    }),
+    yield* online.unsent.removeAll(USER_ID);
+    expect(online.disk.records()).toEqual([other]);
+    (yield* expected(online.shown(NOTE))).toMatchObject({
+      comment: "some text comment",
+    });
+  }),
 );
 
 it.effect("reads again when a sync ends during the first read", () =>
@@ -631,6 +646,35 @@ it.effect("stores what the user types within half a second", () =>
 
     expect(disk.records()).toMatchObject([
       { wish: { changes: { comment: { to: "typed" } } } },
+    ]);
+  }),
+);
+
+it.effect("stores the last words when an earlier write ends after them", () =>
+  Effect.gen(function* () {
+    const { service, disk, shown } = yield* open();
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    disk.writing = () => {
+      started.resolve();
+      return gate.promise;
+    };
+    yield* service.editTextField("comment", NOTE, "first");
+    yield* TestClock.adjust("500 millis");
+    yield* Effect.promise(() => started.promise);
+    yield* service.editTextField("comment", NOTE, "first and second");
+    const ended = Promise.withResolvers<void>();
+    disk.writing = async () => ended.resolve();
+    gate.resolve();
+    yield* Effect.promise(() => gate.promise);
+    yield* TestClock.adjust("1 second");
+    yield* Effect.promise(() => ended.promise);
+
+    (yield* expected(shown(NOTE))).toMatchObject({
+      comment: "first and second",
+    });
+    expect(disk.records()).toMatchObject([
+      { wish: { changes: { comment: { to: "first and second" } } } },
     ]);
   }),
 );

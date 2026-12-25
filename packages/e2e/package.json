@@ -31,6 +31,7 @@
     "@zotlit/citations": "workspace:*",
     "@zotlit/cloud-testing": "workspace:*",
     "@zotlit/config": "workspace:*",
+    "@zotlit/db": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/library-view": "workspace:*",
     "@zotlit/notes": "workspace:*",

@@ -9,6 +9,7 @@ import type {
   AnnotationState,
   TagDraft,
   TextFieldDraft,
+  UnsentStatus,
 } from "#obsidian/annotation-repository/core/model.ts";
 import type {
   CreateOutcome,
@@ -204,7 +205,10 @@ export type AnnotationRepositoryShape = {
   retryWrite(
     annotationKey: string,
   ): Effect.Effect<MutationState, WriteRunFailed>;
-  discardConflict(annotationKey: string): Effect.Effect<void>;
+  discardConflict(
+    annotationKey: string,
+    asShown: AnnotationRecord,
+  ): Effect.Effect<void>;
   openHistory(attachmentKey: string): Effect.Effect<void>;
   closeHistory(attachmentKey: string): Effect.Effect<void>;
   canUndo(attachmentKey: string): Effect.Effect<boolean>;
@@ -226,6 +230,8 @@ export type AnnotationRepositoryShape = {
   readonly writeConflicts: Stream.Stream<{
     annotationKey: string;
     attachmentKey: string;
+    /** Only of the online library. */
+    unsent?: UnsentStatus;
   }>;
 };
 

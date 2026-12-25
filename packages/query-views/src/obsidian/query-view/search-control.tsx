@@ -7,6 +7,7 @@ import {
   useSetFilterQuery,
 } from "@zotlit/annotations/obsidian/annot-view/store.ts";
 import { SearchInput as FindInput } from "@zotlit/obsidian-kit/components/obsidian/search-input.tsx";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { composing, useUniqueId } from "@zotlit/ui";
@@ -132,6 +133,11 @@ function FieldRow({
   );
 }
 
+const unsavedText = () =>
+  Platform.hasPhysicalKeyboard
+    ? m.query_view_search_unsaved()
+    : m.query_view_search_unsaved_no_keyboard();
+
 export function SearchRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
   const text = useQueryViewState(view, searchTextOf);
   const reading = useQueryViewState(view, searchReadingOf);
@@ -154,7 +160,7 @@ export function SearchRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
         fault={fault}
         label={m.query_view_search_field()}
         placeholder={m.query_view_search_field()}
-        note={unsaved ? m.query_view_search_unsaved() : undefined}
+        note={unsaved ? unsavedText() : undefined}
       />
     </FieldRow>
   );

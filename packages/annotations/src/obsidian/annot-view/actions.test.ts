@@ -469,7 +469,7 @@ describe("the verbs that end a text field's draft", () => {
           retryTextDraft: call("retry"),
           retryWrite: call("retry write"),
           discardTextDraft: call("discard"),
-          discardConflict: call("discard conflict"),
+          discardConflict: (key) => call("discard conflict")(key),
         },
       ),
     });

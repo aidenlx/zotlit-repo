@@ -7,14 +7,14 @@ import { Fragment, useMemo, useRef, useSyncExternalStore } from "react";
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { resolveVenue } from "@zotlit/db";
-import { creatorLineOf } from "@zotlit/item-query";
+import { CITING_PAPER_COUNT, creatorLineOf } from "@zotlit/item-query";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import {
   FirstLine,
   Icon,
 } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { itemTypeIcon, PDF_ICON } from "@zotlit/obsidian-kit/item-type-icon.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -43,6 +43,7 @@ import type { LiteratureNotes } from "./table-notes.ts";
 import { isValueList } from "./value-text.ts";
 import type { QueryView } from "./view.tsx";
 
+import { creatorsText } from "#core/creators-text.ts";
 import { useItemRow } from "#core/query-view/item-rows.ts";
 import { useOnDevice } from "#core/query-view/on-device.ts";
 import { ExpanderSpace } from "#obsidian/query-view/expander-space.tsx";
@@ -97,14 +98,6 @@ function list(value: QueryViewValue | undefined): readonly QueryViewValue[] {
   return isValueList(value) ? value : [];
 }
 
-function creatorsText(value: QueryViewValue | undefined): string {
-  const line = creatorLineOf(value);
-  const shown = line?.shortNames.join(", ") ?? "";
-  return line?.etAl
-    ? m.query_view_papers_more_creators({ names: shown })
-    : shown;
-}
-
 function yearText(value: QueryViewValue | undefined): string {
   return typeof value === "number" ? String(value) : "";
 }
@@ -118,12 +111,17 @@ export function metaText(values: TableRecord["values"]): string {
     pages: null,
   });
   return [
-    creatorsText(values.creatorLine),
+    creatorsText(creatorLineOf(values.creatorLine)),
     yearText(values["date.year"]),
     venue ?? "",
   ]
     .filter((part) => part !== "")
     .join(" · ");
+}
+
+function citingPapersOf(values: TableRecord["values"]): number | null {
+  const count = values[CITING_PAPER_COUNT];
+  return typeof count === "number" ? count : null;
 }
 
 function mainAttachmentKind(values: TableRecord["values"]) {
@@ -165,7 +163,9 @@ export function PapersLayout({ view }: { view: QueryView }) {
         return {
           key: entry.key,
           kind:
-            metaText(row.values) !== "" || view.reason(row) !== null
+            metaText(row.values) !== "" ||
+            citingPapersOf(row.values) !== null ||
+            view.reason(row) !== null
               ? "row"
               : "line",
           item: row.indexedKey,
@@ -339,6 +339,7 @@ function PaperRow({
   const meta = [metaText(values), reason ?? ""]
     .filter((part) => part !== "")
     .join(" · ");
+  const citedBy = citingPapersOf(values);
   const kind = mainAttachmentKind(values);
   const pdfMark = kind?.type === "pdf" ? gestures?.pdfMark : undefined;
   const typeIcon = itemTypeIcon(text(values.itemType) || null);
@@ -373,12 +374,23 @@ function PaperRow({
           >
             {text(values.title)}
           </div>
-          {meta !== "" && (
-            <div
-              className="zt:truncate zt:text-xs zt:text-muted-foreground"
-              data-query-papers-meta=""
-            >
-              {meta}
+          {(meta !== "" || citedBy !== null) && (
+            <div className="zt:flex zt:gap-2 zt:text-xs zt:text-muted-foreground">
+              <div
+                className="zt:min-w-0 zt:flex-1 zt:truncate"
+                data-query-papers-meta=""
+              >
+                {meta}
+              </div>
+              {citedBy !== null && (
+                <div
+                  className="zt:shrink-0 zt:tabular-nums"
+                  data-query-papers-cited-by=""
+                  {...tooltipAttrs(m.search_view_cited_by({ count: citedBy }))}
+                >
+                  {m.query_view_paper_cited_by({ count: citedBy })}
+                </div>
+              )}
             </div>
           )}
           <MatchList value={values.matches} className="zt:mt-0.5 zt:text-xs" />

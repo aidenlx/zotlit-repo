@@ -428,10 +428,12 @@ it.effect(
       f.options.annotation = {
         ...card,
         type: "highlight",
-        text: "Captured text from the card",
+        text: "Captured <i>x<y</i> from the card",
+        comment: "A <b>card</b>",
       };
       const result = yield* f.insert();
-      expect(result?.text).toContain("Captured text from the card");
+      expect(result?.text).toContain("Captured _x&lt;y_ from the card");
+      expect(result?.text).toContain("A **card**");
       expect(f.render).toHaveBeenCalledTimes(1);
       expect(f.resolver.resolve).not.toHaveBeenCalled();
       const readdirResult = yield* read(() => readdir(f.root));

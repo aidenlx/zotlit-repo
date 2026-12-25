@@ -1,4 +1,4 @@
-import type { DateTime, Effect, Option, Stream } from "effect";
+import type { Array as Arr, DateTime, Effect, Option, Stream } from "effect";
 import { Context } from "effect";
 
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
@@ -8,8 +8,8 @@ import { formatSyncTime } from "./status.ts";
 
 export interface UnsentSummary {
   readonly waiting: number;
-  readonly refused: number;
-  readonly questions: number;
+  readonly notAllowed: number;
+  readonly decisions: number;
   /** The annotations of other Zotero accounts. They wait until that account is back. */
   readonly otherAccounts: number;
 }
@@ -19,15 +19,27 @@ export type SendCondition =
   | { readonly kind: "offline" }
   | { readonly kind: "paused"; readonly until: DateTime.Utc };
 
-export interface PaperToDecide {
-  readonly label: string | null;
+export interface AnnotationToOpen {
   readonly attachmentKey: string;
   readonly annotationKey: string;
 }
 
+/** A paper with its annotations, or one annotation of a paper that is not here. */
+export interface PaperToDecide {
+  readonly label: string;
+  readonly attachmentKey: string;
+  readonly annotationKeys: Arr.NonEmptyReadonlyArray<string>;
+}
+
+export interface AccessPrompt {
+  readonly reason: string;
+  readonly action: string;
+}
+
 export interface UnsentLibraryState {
   /** `null`: the number is not known, which is not 0. */
-  readonly summary: (UnsentSummary & { readonly notAllowed: number }) | null;
+  readonly summary: UnsentSummary | null;
+  readonly access: AccessPrompt | null;
   readonly toDecide: readonly PaperToDecide[];
   readonly condition: SendCondition;
 }
@@ -48,7 +60,7 @@ export class UnsentLibrary extends Context.Service<
   Option.Option<{
     /** Gives the present state first. */
     readonly changes: Stream.Stream<UnsentLibraryState>;
-    readonly open: (paper: PaperToDecide) => Effect.Effect<void>;
+    readonly open: (annotation: AnnotationToOpen) => Effect.Effect<void>;
     /** `null`: the number is not known, which is not 0. */
     readonly left: Effect.Effect<UnsentLeft | null>;
   }>
@@ -73,8 +85,7 @@ export function unsentLibraryLines({
   condition,
 }: UnsentLibraryState): string[] {
   if (summary === null) return [m.settings_online_unsent_unknown()];
-  const { waiting, notAllowed, otherAccounts } = summary;
-  const decisions = summary.refused + summary.questions;
+  const { waiting, notAllowed, decisions, otherAccounts } = summary;
   return [
     ...(waiting > 0 ? [waitingLine(waiting, condition)] : []),
     ...(notAllowed > 0

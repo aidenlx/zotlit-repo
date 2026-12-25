@@ -1,18 +1,24 @@
-import type { MarkdownPostProcessorContext, Plugin } from "obsidian";
-import { MarkdownRenderChild } from "obsidian";
+import { EditorView } from "@codemirror/view";
+import type { MarkdownPostProcessorContext, Plugin, TFile } from "obsidian";
+import { editorInfoField, MarkdownRenderChild } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import type { BlockSlot, SlottedBlock } from "./block-searches.ts";
+import { blockPlace, BlockSearches, queryBlocks } from "./block-searches.ts";
 import { NoteQueryHost } from "./note-host.ts";
 import { inPreview, renderPreviewPlaceholder } from "./preview-placeholder.ts";
+import { QueryFileText } from "./query-file-text.ts";
 import type { QueryViewDeps } from "./view.tsx";
+import { noticeLostSearch } from "./view.tsx";
 
 import {
   parseQueryFile,
   QUERY_FILE_EXTENSION,
 } from "#core/query-view/query-file.ts";
 import {
+  startsLine,
   writeBlockAt,
   writeBlockCode,
 } from "#obsidian/query-view/block-write.ts";
@@ -20,39 +26,80 @@ import {
 const IN_QUERY_VIEW = ".zt-query-view";
 const IN_COMMENT = ".zt-annot-comment";
 
-type QueryBlockPlugin = Pick<Plugin, "registerMarkdownCodeBlockProcessor">;
+type QueryBlockPlugin = Pick<
+  Plugin,
+  | "registerEditorExtension"
+  | "registerEvent"
+  | "registerMarkdownCodeBlockProcessor"
+>;
 
 export function registerQueryBlock(
   plugin: QueryBlockPlugin,
   deps: QueryViewDeps,
 ): void {
+  const searches = new BlockSearches(noticeLostSearch);
+  const { metadataCache, workspace } = deps.app;
+  plugin.registerEvent(
+    metadataCache.on("changed", (note, text) =>
+      searches.follow(note, queryBlocks(text), { saved: true }),
+    ),
+  );
+  // Obsidian gives the whole text of the note here before it saves the note. An editor can hold only a part of it, such as one table cell or one footnote.
+  plugin.registerEvent(
+    workspace.on("quick-preview", (note, text) =>
+      searches.follow(note, queryBlocks(text)),
+    ),
+  );
+  // An editor tells of its own pane only, which can get this text after the event above.
+  plugin.registerEditorExtension(
+    EditorView.updateListener.of(({ docChanged, state, view }) => {
+      const pane = view.scrollDOM;
+      const note = state.field(editorInfoField, false)?.file;
+      if (docChanged && note)
+        searches.follow(note, queryBlocks(state.doc.toString()), { pane });
+      searches.dropMoved(pane);
+    }),
+  );
   plugin.registerMarkdownCodeBlockProcessor(
     QUERY_FILE_EXTENSION,
     (source, el, ctx) => {
-      const block = new QueryBlock(el, deps, { ctx, source });
+      const block = new QueryBlock(el, deps, { ctx, source, searches });
       ctx.addChild(block);
       return block.shown;
     },
   );
 }
 
-class QueryBlock extends MarkdownRenderChild {
+class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   readonly #deps: QueryViewDeps;
   readonly #ctx: MarkdownPostProcessorContext;
+  readonly #searches: BlockSearches;
   #source: string;
   #host: NoteQueryHost | null = null;
+  #note: TFile | null = null;
+  /** False when Obsidian writes nothing and gives no error. */
+  #writable = true;
   #lineStart: number | null = null;
   #leaving = false;
 
   constructor(
     el: HTMLElement,
     deps: QueryViewDeps,
-    { ctx, source }: { ctx: MarkdownPostProcessorContext; source: string },
+    {
+      ctx,
+      source,
+      searches,
+    }: {
+      ctx: MarkdownPostProcessorContext;
+      source: string;
+      searches: BlockSearches;
+    },
   ) {
     super(el);
     this.#deps = deps;
     this.#ctx = ctx;
     this.#source = source;
+    this.#searches = searches;
   }
 
   override onload(): void {
@@ -68,23 +115,46 @@ class QueryBlock extends MarkdownRenderChild {
       return;
     }
     const sourcePath = this.#ctx.sourcePath;
+    this.#note = this.#deps.app.vault.getFileByPath(sourcePath);
+    const section = this.#ctx.getSectionInfo(this.containerEl);
+    if (section) this.#writable = startsLine(section, this.#source);
+    const text = new QueryFileText({
+      write: (file) => this.#save(file),
+      canWrite: () => this.#canSave(),
+    });
+    this.register(this.#deps.files.saveAtQuit(text).release);
     const host = new NoteQueryHost(this.#deps, {
       el: this.containerEl,
       sourcePath: () => sourcePath,
-      storage: {
-        save: (text) => this.#save(text),
-        canSave: () => this.#canSave(),
-      },
+      storage: { text, textInNote: true },
       view: this.#source,
     });
     this.addChild(host);
-    host.setText(this.#source);
+    host.onSearch((typed) => this.#searches.keep(this, typed));
+    const { slot } = this;
+    const typed = slot && this.#searches.take(slot);
+    if (typed) host.resumeSearch(this.#source, typed);
+    else host.setText(this.#source);
     this.#host = host;
   }
 
   override unload(): void {
     this.#leaving = true;
+    this.#searches.release(this);
     super.unload();
+  }
+
+  /** Also null when Obsidian does not give `containerEl`, which it does not document. A typed search then goes away with its block. */
+  get slot(): BlockSlot | null {
+    const { containerEl: pane } = this.#ctx;
+    const section = this.#ctx.getSectionInfo(this.containerEl);
+    if (this.#leaving || !pane || !this.#note || !section) return null;
+    const place = blockPlace(section);
+    return place && { pane, note: this.#note, place };
+  }
+
+  dropSearch(): void {
+    this.#host?.discardTypedSearch();
   }
 
   get shown(): Promise<void> {
@@ -94,7 +164,7 @@ class QueryBlock extends MarkdownRenderChild {
   #canSave(): boolean {
     if (this.#leaving) return this.#lineStart !== null;
     const el = this.containerEl;
-    if (el.closest(IN_COMMENT) !== null) return false;
+    if (!this.#writable || el.closest(IN_COMMENT) !== null) return false;
     const info = this.#ctx.getSectionInfo(el);
     if (info !== null) this.#lineStart = info.lineStart;
     return info !== null;

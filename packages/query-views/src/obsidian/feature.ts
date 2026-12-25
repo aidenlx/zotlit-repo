@@ -24,6 +24,7 @@ import { registerQueryBlock } from "./query-view/block.ts";
 import { QueryCardFocus } from "./query-view/card-focus.ts";
 import { whenNear } from "./query-view/note-host.ts";
 import { LiteratureNoteNavigation } from "./query-view/note-ports.ts";
+import { QueryFiles } from "./query-view/query-files.ts";
 import {
   queryFileFileMenu,
   queryFileFolderMenu,
@@ -37,7 +38,7 @@ import { registerSearchView } from "./search-view/view.tsx";
 function queryViewDeps(
   ctx: FeatureContext,
 ): QueryViewDeps & { readonly cardFocus: QueryCardFocus } {
-  const { app, runtime, read } = ctx;
+  const { plugin, app, manifest, runtime, read } = ctx;
   const registry = read(ViewRegistry);
   return {
     registry,
@@ -54,8 +55,20 @@ function queryViewDeps(
       metadata: read(MetadataCache),
     }),
     opener: read(TargetOpener),
+    files: new QueryFiles(plugin),
+    pdfTexts: pdfTextsAtom(ctx),
+    openSetting: (row) => revealSetting(app, manifest.id, row),
   };
 }
+
+const pdfTextsAtom = ({ read }: FeatureContext) =>
+  Option.match(read(Effect.serviceOption(PdfTextReading)), {
+    onNone: () => Atom.make(null),
+    onSome: ({ changes }) =>
+      Atom.map(Atom.make(changes), (result) =>
+        Option.getOrNull(AsyncResult.value(result)),
+      ),
+  });
 
 export const queryViews = defineFeature({
   name: "query views",
@@ -74,7 +87,7 @@ export const queryViews = defineFeature({
   },
   handles: (ctx) => ({ queryViewDeps: queryViewDeps(ctx) }),
   onload: (ctx) => {
-    const { plugin, app, manifest, bridge, read } = ctx;
+    const { plugin, app, bridge, read } = ctx;
     const { queryViewDeps: deps } = ctx.handlesOf(queryViews);
     registerQueryFileView(plugin, deps);
     registerQueryBlock(plugin, deps);
@@ -88,14 +101,8 @@ export const queryViews = defineFeature({
       opener: deps.opener,
       navigation: read(LiteratureNoteNavigation),
       paperMenu: (paper) => bridge.runSync(menus.menu(paper, menuHost)),
-      openSetting: (row) => revealSetting(app, manifest.id, row),
-      pdfTexts: Option.match(read(Effect.serviceOption(PdfTextReading)), {
-        onNone: () => Atom.make(null),
-        onSome: ({ changes }) =>
-          Atom.map(Atom.make(changes), (result) =>
-            Option.getOrNull(AsyncResult.value(result)),
-          ),
-      }),
+      openSetting: deps.openSetting,
+      pdfTexts: deps.pdfTexts,
     });
     return {
       fileMenu: { "query-file": queryFileFileMenu(app) },

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
-import { commentPlainText } from "@zotlit/annotations/core/annot-view/comment-format.ts";
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import {
   anyNumber,
   anyString,
@@ -622,12 +622,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               .closest<HTMLElement>(".zt-pinned-popover-body")!
               .querySelector<HTMLElement>(".zt-signature-hint"),
           );
-          const row = [
-            ...offered.list.querySelectorAll<HTMLElement>("li"),
-          ].find(
-            (li) =>
-              li.querySelector<HTMLElement>(".cm-completionLabel")
-                ?.textContent === "title",
+          // CodeMirror keeps a new list far above the window until it knows its place.
+          const row = await pageHelpers.stands(
+            () =>
+              [...offered.list.querySelectorAll<HTMLElement>("li")].find(
+                (li) =>
+                  li.querySelector<HTMLElement>(".cm-completionLabel")
+                    ?.textContent === "title",
+              ),
+            "the title row of the list",
           );
           const describe = (node: EventTarget | null) =>
             node instanceof Element
@@ -637,7 +640,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const box = node?.getBoundingClientRect();
             return box && [box.left, box.top, box.right, box.bottom];
           };
-          const box = row!.getBoundingClientRect();
+          const box = row.getBoundingClientRect();
           const point = {
             x: box.left + box.width / 2,
             y: box.top + box.height / 2,
@@ -647,7 +650,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const record = (event: MouseEvent) =>
             pressed.push(describe(event.target));
           el.doc.addEventListener("mousedown", record, { capture: true });
-          await input.click(row!);
+          await input.click(row);
           el.doc.removeEventListener("mousedown", record, { capture: true });
           await until("the click writes the entry", () =>
             editor.state.doc.toString().endsWith("(title"),
@@ -656,7 +659,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             throw new Error(
               `${String(error)}: ${JSON.stringify({
                 doc: editor.state.doc.toString(),
-                row: { id: row!.id, connected: row!.isConnected, point },
+                row: { id: row.id, connected: row.isConnected, point },
                 atPoint,
                 pressed,
                 list: rectOf(body?.querySelector(".cm-tooltip-autocomplete")),
@@ -4025,7 +4028,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(empty.rows.every((row) => row.cells.length === 0)).toBe(true);
   }, 180000);
 
-  it("groups a Query File by colour in a Manual order, hides a colour, and keeps it on reopen", async () => {
+  it("groups a Query File by colour in a Manual order, hides a colour, names another, and keeps it on reopen", async () => {
     const layout = await obRun(
       run.vaultId,
       async ({ app }) => {
@@ -4188,6 +4191,72 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ).length;
     expect(after.count).toBe(String(expectedCount));
 
+    const named = shown[0]!;
+    const nameField = (typed: string | null) =>
+      obRun(
+        run.vaultId,
+        async ({ app, page: pageHelpers }, { named, typed }) => {
+          const { press, until } = pageHelpers;
+          const el = (
+            app.workspace.getMostRecentLeaf()!
+              .view as import("obsidian").ItemView
+          ).contentEl;
+          const popover = await pageHelpers.openToolbarPopover(el, "group");
+          press(
+            await until("group names", () =>
+              popover.querySelector<HTMLElement>(
+                "[data-group-names] > button[aria-expanded=false]",
+              ),
+            ),
+            "group names",
+          );
+          const input = await until("group name field", () =>
+            popover.querySelector<HTMLInputElement>(
+              `[data-group-name="${named}"]`,
+            ),
+          );
+          const shown = input.value;
+          if (typed !== null) {
+            input.focus();
+            input.value = typed;
+            input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+          }
+          await pageHelpers.closeToolbarPopover(el, "group");
+          return shown;
+        },
+        { named, typed },
+      );
+    expect(await nameField("Key point")).toBe("");
+    const typedName = await tabWhen((tab) =>
+      tab.headings.includes("Key point"),
+    );
+    expect(typedName.headings).toEqual([
+      "Key point",
+      ...after.headings.slice(1),
+    ]);
+    expect(typedName.count).toBe(after.count);
+
+    const changedByHand = await waitFor(
+      () =>
+        obRun(
+          run.vaultId,
+          async ({ app }, { path }) => {
+            const file = app.vault.getFileByPath(path)!;
+            const text = await app.vault.process(file, (text) =>
+              text.replace("Key point", "Main claim"),
+            );
+            return text.includes("Main claim");
+          },
+          { path },
+        ),
+      30,
+    );
+    expect(changedByHand).toBe(true);
+    const withName = await tabWhen((tab) =>
+      tab.headings.includes("Main claim"),
+    );
+    expect(await nameField(null)).toBe("Main claim");
+
     await obRun(
       run.vaultId,
       async ({ app }) => {
@@ -4205,12 +4274,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { path },
       );
-      return text.includes(shownOrder);
+      return text.includes(shownOrder) && text.includes("groupNames");
     }, 30);
     expect(text).toContain(
       "    groupBy:\n      property: colorName\n      direction: ASC\n",
     );
     expect(text).toContain(shownOrder);
+    expect(text).toContain(`    groupNames:\n      ${named}: Main claim\n`);
     await obRun(
       run.vaultId,
       async ({ app }, { path }) => {
@@ -4222,7 +4292,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { path },
     );
     const reopened = await tabWhen((tab) => Boolean(tab.count));
-    expect(reopened.headings).toEqual(after.headings);
+    expect(reopened.headings).toEqual(withName.headings);
     expect(reopened.count).toBe(after.count);
   }, 180000);
 
@@ -4570,7 +4640,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { keys: range },
     );
     const copyExpected = selectedText
-      .map((row) => row.text || commentPlainText(row.comment ?? ""))
+      .map((row) => markupToPlainText(row.text || row.comment || ""))
       .join("\n\n");
     expect(copyExpected).not.toBe("");
     expect(await press("c", "Mod")).toBe(true);
@@ -4590,7 +4660,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(walk).toEqual(tags.cards.map((card) => card.place));
   }, 300000);
 
-  it("embeds a Query File in two notes, and a change in one embed saves the file and updates the other", async () => {
+  it("embeds a Query File in two notes, and a change in one embed saves the file, updates the other and keeps a change of another program", async () => {
     const queryPath = "query-files/Lab annotations.zotquery";
     const labNote = `literatures/${annotationItem.literatureNoteName ?? annotationItem.key}.md`;
     const overview = "query-files/Lab overview.md";
@@ -4912,6 +4982,32 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { blurred: true, sameId: true, unique: true },
       { blurred: true, sameId: true, unique: true },
     ]);
+
+    const written = await obRun(
+      run.vaultId,
+      async ({ app, page: pageHelpers }, { queryPath, overviewEmbed }) => {
+        const { adapter } = app.vault;
+        const query = (await pageHelpers.revealQueryView(overviewEmbed))
+          .zotlitQueryView!;
+        await adapter.write(
+          queryPath,
+          `properties:\n  comment:\n    displayName: Remark\n${await adapter.read(queryPath)}`,
+        );
+        await pageHelpers.until(
+          "the embed to show the change of another program",
+          () => query.document.text?.includes("displayName: Remark"),
+        );
+        query.document.editView({ limit: 50 });
+        await query.flush();
+        return adapter.read(queryPath);
+      },
+      { queryPath, overviewEmbed },
+    );
+    expect(
+      written,
+      "an edit in the embed beside the open tab keeps the change of another program",
+    ).toContain("displayName: Remark");
+    expect(written).toContain("limit: 50");
 
     const selection = await obRun(
       run.vaultId,

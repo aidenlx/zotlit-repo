@@ -44,7 +44,7 @@ import { readRowSearches } from "./row-searches.ts";
 import type { RowSearch, SearchColumn } from "./search-matches.ts";
 import type { SearchSet } from "./search-set.ts";
 import { hitsByKind, readSearchBelow } from "./search-set.ts";
-import type { QuerySearch } from "./search.ts";
+import type { QuerySearch, SearchIndexState } from "./search.ts";
 import { ItemQuerySearch } from "./search.ts";
 import type { Tuning } from "./tuning.ts";
 import { ItemQueryTuning } from "./tuning.ts";
@@ -84,6 +84,9 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly filter: FilterNode<never> | undefined;
   readonly search: SearchSet | null;
   readonly searchAnswer: QuerySearch | null;
+  readonly citations: SearchIndexState | undefined;
+  /** The paper of an item, by indexed key: only its first match in the scan is a row. Attachments and annotations have no entry, so each match is a row. Null: each match is a row. */
+  readonly paperOf: ReadonlyMap<string, string> | null;
   readonly searchColumns: readonly SearchColumn[];
   readonly otherMatchesShown: number;
   readonly query: ItemQuery;
@@ -122,12 +125,14 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       let search = run.search;
       const passed = new Set<number>();
       const walked = new Set<number>();
+      const papers = new Set<string>();
       const metadata = (): Omit<
         QueryMetadata,
         "returnedCount" | "truncated"
       > => ({
         query,
         warnings: run.warnings,
+        ...(run.citations && { citations: run.citations }),
         ...(run.formulaDiagnostics && {
           formulaDiagnostics: run.formulaDiagnostics,
         }),
@@ -135,7 +140,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           search: search
             ? {
                 ...run.searchAnswer,
-                indexes: search.indexes,
+                indexes: [...search.indexes, ...run.searchAnswer.indexes],
                 found: hitsByKind(search, passed),
               }
             : run.searchAnswer,
@@ -163,6 +168,15 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           const pause = run.betweenRows?.();
           if (pause) yield pause;
           if (!run.matches(item)) continue;
+          if (run.paperOf) {
+            const key = formatIndexedKey(
+              item.scan.key,
+              libraries[library]!.groupID,
+            );
+            const paper = run.paperOf.get(key) ?? key;
+            if (papers.has(paper)) continue;
+            papers.add(paper);
+          }
           if (search) passed.add(item.scan.itemID);
           const keys = run.keys(item);
           totalCount++;
@@ -632,7 +646,10 @@ const takesNewestPapers = <I extends { scan: ScanRow }>(
   run: QueryRun<I>,
   tuning: Tuning,
 ): boolean =>
-  !run.needsExactCount && soleDescendingField(run, tuning) === "dateModified";
+  !run.needsExactCount &&
+  // The walk goes in another order than the scan, so it can keep another item of a paper.
+  run.paperOf === null &&
+  soleDescendingField(run, tuning) === "dateModified";
 
 function topPapersReader<I extends { scan: ScanRow }>(
   run: QueryRun<I>,

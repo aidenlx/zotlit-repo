@@ -465,6 +465,8 @@ export const FileReadsConfigSchema = Schema.Struct({
   source: Schema.optionalKey(Schema.Literal("file")),
   databasePath: Schema.String,
   sourceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The base directory of Zotero for linked files. */
+  baseAttachmentPath: Schema.optionalKey(Schema.NullOr(Schema.String)),
   readMode: Schema.Literals(["auto", "reflink", "copy", "immutable"]),
   autoRefresh: Schema.Boolean,
   searchIndex: Schema.optionalKey(
@@ -548,6 +550,8 @@ export const ChangeEventSchema = Schema.Union([
   Schema.TaggedStruct("refreshing", { active: Schema.Boolean }),
   Schema.TaggedStruct("db-file-missing", {}),
   Schema.TaggedStruct("search-index", { state: SearchIndexStateSchema }),
+  /** ZotLit started to read the PDFs after an answer without some of them, or all PDFs are read and the search for the citations in them ended. */
+  Schema.TaggedStruct("citations-state-changed", {}),
 ]);
 export type ChangeEvent = typeof ChangeEventSchema.Type;
 
@@ -680,35 +684,11 @@ export const PdfOutlineEntrySchema = Schema.Struct({
 });
 export type PdfOutlineEntry = typeof PdfOutlineEntrySchema.Type;
 
-export const GeneratedPdfOutlineSchema = Schema.TaggedUnion({
-  /** The store does not have the PDF now. It can have it later. */
-  Unread: {},
-  /** The file has bookmarks, so ZotLit generates nothing. */
-  OwnOutline: {},
-  /** Send `LoadPdfOutlineModel`, and then ask again. */
-  ModelNeeded: {},
-  Generated: {
-    /** In reading order, a parent before its children. */
-    entries: Schema.Array(
-      Schema.Struct({
-        title: Schema.String,
-        /** From 1. */
-        level: Schema.Int,
-        pageIndex: Schema.Int,
-        /** The y value of the top of the heading, in points of the user space of the page. */
-        top: Schema.Finite,
-      }),
-    ),
-  },
+export const UnoutlinedPdfSchema = Schema.Struct({
+  textID: Schema.Int,
+  md5: Schema.String,
 });
-export type GeneratedPdfOutline = typeof GeneratedPdfOutlineSchema.Type;
-
-export const PdfOutlineModelSchema = Schema.Struct({
-  wasm: Transferable.Uint8Array,
-  net: Transferable.Uint8Array,
-  tree: Transferable.Uint8Array,
-});
-export type PdfOutlineModel = typeof PdfOutlineModelSchema.Type;
+export type UnoutlinedPdf = typeof UnoutlinedPdfSchema.Type;
 
 /** The pages from index `first` on and below `end`. */
 export const PdfPagesRequestSchema = Schema.Struct({
@@ -725,20 +705,56 @@ const CitingPaperCountsSchema = Schema.Struct({
   counts: Schema.ReadonlyMap(Schema.String, Schema.Int),
   /** False while a PDF waits for its text, or for the search for citations in it. */
   settled: Schema.Boolean,
+  /** While the reading of PDFs is off, the PDFs of the scope that are on this computer and have no text yet: each can add to the counts. */
+  unreadPdfs: Schema.Int,
 });
 export type CitingPaperCounts = typeof CitingPaperCountsSchema.Type;
+
+const TextRangeSchema = Schema.Tuple([Schema.Int, Schema.Int]);
+
+const MarkedTextSchema = Schema.Struct({
+  text: Schema.String,
+  ranges: Schema.Array(TextRangeSchema),
+});
+
+const placeInPdf = {
+  attachmentKey: Schema.String,
+  pageIndex: Schema.Int,
+  pageLabel: Schema.NullOr(Schema.String),
+};
+
+/** Where a paper cites another one. */
+const CitationPlaceSchema = Schema.TaggedUnion({
+  /** A sentence of the body. */
+  Mention: {
+    ...placeInPdf,
+    /** The sentence, with the marker of the citation, such as "[3–7]", as its range. */
+    text: MarkedTextSchema,
+    /** The part of the sentence that is on this page. */
+    onPage: TextRangeSchema,
+    /** How many times the body cites the paper. */
+    count: Schema.Int,
+  },
+  /** The reference list, because ZotLit is sure of no sentence. */
+  Reference: {
+    ...placeInPdf,
+    /** The part of the page around the reference, with the words that name the cited paper as its range. */
+    text: MarkedTextSchema,
+  },
+});
+export type CitationPlace = typeof CitationPlaceSchema.Type;
+
+/** Two papers, each by the keys of one or more of its items. */
+const CitationPairSchema = Schema.Struct({
+  citing: Schema.Array(Schema.String),
+  cited: Schema.Array(Schema.String),
+});
+export type CitationPair = typeof CitationPairSchema.Type;
 
 const CitingPaperSchema = Schema.Struct({
   indexedKey: Schema.String,
   title: Schema.String,
-  attachmentKey: Schema.String,
-  pageIndex: Schema.Int,
-  pageLabel: Schema.NullOr(Schema.String),
-  /** The part of the page around the reference, with the words that name the cited paper as its range. */
-  text: Schema.Struct({
-    text: Schema.String,
-    ranges: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])),
-  }),
+  place: CitationPlaceSchema,
 });
 export type CitingPaper = typeof CitingPaperSchema.Type;
 
@@ -962,15 +978,17 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.Array(PdfOutlineEntrySchema),
     error: DbUnavailable,
   }),
-  /** The outline that ZotLit makes from the text of a PDF with no bookmarks. */
-  Rpc.make("GeneratedPdfOutline", {
+  /** Null: the PDF has bookmarks or no text, or the store does not have it yet. */
+  Rpc.make("UnoutlinedPdf", {
     payload: { attachmentKey: Schema.String },
-    success: GeneratedPdfOutlineSchema,
+    success: Schema.NullOr(UnoutlinedPdfSchema),
     error: DbUnavailable,
   }),
-  /** The worker keeps the model until it stops. */
-  Rpc.make("LoadPdfOutlineModel", {
-    payload: PdfOutlineModelSchema,
+  /** The page-structure record of a text. Each part is compressed with raw deflate. */
+  Rpc.make("PdfRecordParts", {
+    payload: { textID: Schema.Int },
+    success: Schema.Array(Transferable.Uint8Array),
+    error: DbUnavailable,
   }),
   /** The lines and paragraphs of each page, without running heads and page numbers. Empty for a PDF that the store does not have. */
   Rpc.make("PdfPageTexts", {
@@ -991,6 +1009,15 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("CitingPapers", {
     payload: { scope: CitationScopeSchema, paper: Schema.String },
     success: Schema.Array(CitingPaperSchema),
+    error: DbUnavailable,
+  }),
+  /** For each pair, where the first paper cites the second. Null: no PDF of the Libraries shows it. */
+  Rpc.make("CitationPlaces", {
+    payload: {
+      scope: CitationScopeSchema,
+      pairs: Schema.Array(CitationPairSchema),
+    },
+    success: Schema.Array(Schema.NullOr(CitationPlaceSchema)),
     error: DbUnavailable,
   }),
   /** The PDFs of this source with a text to search. The call makes no store. Null: this source keeps no PDF text. */

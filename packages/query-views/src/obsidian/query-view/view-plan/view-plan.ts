@@ -19,6 +19,7 @@ import type {
 } from "#worker/item-query/query-view.ts";
 
 import type { QueryContext } from "@zotlit/item-query";
+import { CITING_PAPER_COUNT } from "@zotlit/item-query";
 import type { Span } from "@zotlit/template-workbench/core/language/index.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
@@ -140,6 +141,7 @@ export class ViewPlanner {
         view.limit ?? null,
         usedGroupBy(view) ?? null,
         view.groupOrder ?? null,
+        view.groupNames ?? null,
       ]),
       request: planned,
       fault: "fault" in vaultFilter ? vaultFilter.fault : null,
@@ -192,7 +194,9 @@ function layoutFields(view: QueryFileView): readonly string[] {
     case "table":
       return TABLE_FIELDS;
     case "papers":
-      return PAPERS_FIELDS;
+      return view.sort?.some(({ property }) => property === CITING_PAPER_COUNT)
+        ? [...PAPERS_FIELDS, CITING_PAPER_COUNT]
+        : PAPERS_FIELDS;
     default:
       return [];
   }

@@ -356,6 +356,7 @@ export function createAnnotActions(deps: AnnotActionDeps): AnnotActions {
           deps.registry.set(annotationDraftCommand, {
             kind: "discard-conflict",
             key: annot.key,
+            asShown: annot,
           }),
       });
   };

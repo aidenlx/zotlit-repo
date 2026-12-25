@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 
+import { NO_PDF_TEXT } from "@zotlit/item-query";
 import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 
 import type { Paper, SearchViewState, Shown } from "./model.ts";
 import { askOf } from "./model.ts";
 import {
+  asksAgain,
   fieldLine,
   indexLine,
   kindCounts,
   listShown,
+  rowsCanComeFromPdfs,
   liveStatus,
   moreHits,
 } from "./presentation.ts";
@@ -33,6 +36,9 @@ const units = (
 const pages = (
   state: SearchIndexCoverage["state"] = READY,
 ): SearchIndexCoverage => ({ index: "pages", state, cut: false });
+const citations = (
+  state: SearchIndexCoverage["state"] = READY,
+): SearchIndexCoverage => ({ index: "citations", state, cut: false });
 const CUT = units(READY, { cut: true });
 const DROPPED = units(READY, { cut: true, droppedTerms: true });
 const DROPPED_CUT = { cause: "terms", terms: 17, limit: 16 };
@@ -67,6 +73,7 @@ const paper = (over: Partial<Paper> = {}): Paper => ({
 const shown = (over: Partial<Shown> = {}): Shown => ({
   ask: askOf({ typed: "attention", kinds: [], sort: "relevance" }),
   papers: [paper()],
+  terms: [],
   search: searchOf([items(), units()]),
   matched: 1,
   matchedAtLeast: false,
@@ -104,6 +111,9 @@ describe("indexLine", () => {
       "building and unavailable": line(items(BUILDING), units(UNAVAILABLE)),
       "reading PDFs": line(items(), units(), pages(BUILDING)),
       "no PDF search": line(items(), units(), pages(UNAVAILABLE)),
+      "citations of PDFs still to read": line(items(), citations(UPDATING)),
+      "words and citations": line(items(UPDATING), citations(UPDATING)),
+      "no text of the PDFs": line(items(), citations(NO_PDF_TEXT)),
     }).toEqual({
       ready: null,
       cut: { _tag: "Cut", cut: { cause: "matches" } },
@@ -113,7 +123,22 @@ describe("indexLine", () => {
       "building and unavailable": UNAVAILABLE,
       "reading PDFs": null,
       "no PDF search": null,
+      "citations of PDFs still to read": { _tag: "ReadingPdfs" },
+      "words and citations": { _tag: "Updating" },
+      "no text of the PDFs": NO_PDF_TEXT,
     });
+  });
+});
+
+describe("asksAgain", () => {
+  it.each([
+    ["the citations update", citations(UPDATING), true],
+    ["the citations are complete", citations(), false],
+    ["the source has no text of the PDFs", citations(NO_PDF_TEXT), false],
+    ["the units build", units(BUILDING), true],
+    ["the units update", units(UPDATING), false],
+  ])("when %s", (_, coverage, again) => {
+    expect(asksAgain([items(), coverage])).toBe(again);
   });
 });
 
@@ -141,6 +166,9 @@ describe("listShown and fieldLine", () => {
       "no paper while an index builds": seen(
         answered(nothing(items(), units(BUILDING))),
       ),
+      "no paper with no text of the PDFs": seen(
+        answered(nothing(citations(NO_PDF_TEXT))),
+      ),
       "failed text after papers": seen(faulted(shown())),
       "failed read after no paper": seen({
         _tag: "Unread",
@@ -157,9 +185,78 @@ describe("listShown and fieldLine", () => {
       "no paper": ["NothingFound", false, null],
       "no paper in a part": ["Cut", false, null],
       "no paper while an index builds": ["Blank", false, "Index"],
+      "no paper with no text of the PDFs": ["Blank", false, "Index"],
       "failed text after papers": ["Rows", true, null],
       "failed read after no paper": ["NothingFound", true, "Failed"],
     });
+  });
+});
+
+describe("an answer with no paper", () => {
+  it("claims nothing for an unfinished value, and until the answer to the text that finishes it", () => {
+    const askTyped = (marked: string) =>
+      askOf({
+        typed: marked.replace("|", ""),
+        caret: marked.indexOf("|"),
+        kinds: [],
+        sort: "relevance",
+      });
+    const none = (
+      typed: string,
+      ...indexes: readonly SearchIndexCoverage[]
+    ) => ({
+      ...nothing(...indexes),
+      ask: askTyped(typed),
+    });
+    const said = (state: SearchViewState, unfinished: boolean) => [
+      listShown(state, unfinished)._tag,
+      liveStatus(state, unfinished)?._tag ?? null,
+    ];
+    const start = none("tag:me| author:Miller", items());
+    const next = (typed: string): SearchViewState => ({
+      _tag: "Asking",
+      ask: askTyped(typed),
+      shown: start,
+    });
+    expect({
+      "no value": said(answered(none("par|", items(), units())), false),
+      "an unfinished value": said(answered(start), true),
+      "an unfinished value with no index": said(
+        answered(none("par tag:me|", items(), units(UNAVAILABLE))),
+        true,
+      ),
+      "an unfinished value with papers": said(answered(shown()), true),
+      "a closed popup": said(answered(start), false),
+      "the same text again": said(next("tag:me| author:Miller"), false),
+      "a finished value": said(next("tag:method | author:Miller"), false),
+    }).toEqual({
+      "no value": ["NothingFound", "Nothing"],
+      "an unfinished value": ["Blank", null],
+      "an unfinished value with no index": ["Blank", "Index"],
+      "an unfinished value with papers": ["Rows", "Found"],
+      "a closed popup": ["NothingFound", "Nothing"],
+      "the same text again": ["NothingFound", null],
+      "a finished value": ["Blank", null],
+    });
+  });
+});
+
+describe("rowsCanComeFromPdfs", () => {
+  it("holds for papers that words or a citation condition found, and not for a year or no paper", () => {
+    const of = (typed: string, ...indexes: readonly SearchIndexCoverage[]) =>
+      shown({
+        ask: askOf({ typed, kinds: [], sort: "relevance" }),
+        search: searchOf(indexes),
+      });
+    const cites = of("cites:marsh2014", items(), citations(READY));
+    expect({
+      words: rowsCanComeFromPdfs(answered(of("rivers", items(), units()))),
+      cites: rowsCanComeFromPdfs(answered(cites)),
+      year: rowsCanComeFromPdfs(answered(of("year:2014", items()))),
+      "no paper": rowsCanComeFromPdfs(
+        answered({ ...cites, papers: [], matched: 0 }),
+      ),
+    }).toEqual({ words: true, cites: true, year: false, "no paper": false });
   });
 });
 
@@ -197,7 +294,16 @@ describe("liveStatus", () => {
         answered(nothing(items(), units(UNAVAILABLE))),
       ),
       "each kind counted": page(searchOf([items(), units()], counts)),
+      "words and a citation": page(
+        searchOf([items(), units(), citations()], counts),
+      ),
       "a full window": page(searchOf([items(), CUT], counts)),
+      "a full window for a short word": page(
+        searchOf(
+          [items(), units(READY, { cut: true, wordStartLetters: 4 })],
+          counts,
+        ),
+      ),
       "a part": page(searchOf([items(), DROPPED])),
       "papers while an index builds": whole(
         searchOf([items(), units(BUILDING)], { item: exact(2) }),
@@ -235,7 +341,17 @@ describe("liveStatus", () => {
         papers: exact(40),
         matches: exact(241),
       },
+      "words and a citation": {
+        _tag: "Found",
+        papers: exact(40),
+        matches: exact(241),
+      },
       "a full window": {
+        _tag: "Found",
+        papers: orMore(40),
+        matches: orMore(241),
+      },
+      "a full window for a short word": {
         _tag: "Found",
         papers: orMore(40),
         matches: orMore(241),

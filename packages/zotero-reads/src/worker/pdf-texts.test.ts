@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
 import type { FoundUnits, SearchHit, SearchKind } from "@zotlit/item-query";
+import { NO_PDF_TEXT, noCitations } from "@zotlit/item-query";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import type { ItemSearch } from "./item-search.ts";
@@ -40,7 +41,11 @@ const searchOf = (own: FoundUnits) =>
       namedPapers: () => Effect.succeed(null),
       newestPapers: () => Effect.succeed(null),
     }),
-    { find: () => Effect.succeed(pages), marks: () => Effect.succeed([]) },
+    {
+      find: () => Effect.succeed(pages),
+      marks: () => Effect.succeed([]),
+      citations: () => Effect.succeed(noCitations(NO_PDF_TEXT)),
+    },
   ).find(findRequest("etwork", { kinds: ["item", "annotation", "page"] }));
 
 it.effect(

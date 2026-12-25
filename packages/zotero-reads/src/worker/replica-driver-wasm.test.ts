@@ -24,6 +24,8 @@ import {
   consumeQuery,
   ItemQuerySearch,
   ITEMS,
+  NO_PDF_TEXT,
+  noCitations,
 } from "@zotlit/item-query";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 import type { SqliteWasm } from "@zotlit/sqlite/wasm";
@@ -389,6 +391,7 @@ const sizeCases = (count: number) => {
                   namedPapers: search.namedPapers,
                   newestPapers: search.newestPapers,
                   marks: search.marks,
+                  citations: () => Effect.succeed(noCitations(NO_PDF_TEXT)),
                 }),
               ),
             ),

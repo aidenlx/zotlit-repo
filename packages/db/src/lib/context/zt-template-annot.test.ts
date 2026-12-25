@@ -62,7 +62,6 @@ function makeTemplateData(
     tags: [],
     getParentAttachment: () => parentAttachment,
     getParentItem: () => null,
-    commentToMarkdown: (html) => `md(${html})`,
     annotationImageLink: () => null,
     fileLink,
   });
@@ -89,6 +88,28 @@ describe("fileLink", () => {
   it("anchors nothing for a position that carries no page", () => {
     expect(anchorsFor({ position: {} })).toEqual([undefined]);
     expect(makeTemplateData({ position: {} }).page).toBeNull();
+  });
+});
+
+describe("text", () => {
+  it("is Markdown that keeps the text after an angle bracket", () => {
+    const annotation = makeTemplateData({
+      text: "a <i>List<String></i> type",
+    });
+    expect(annotation.text).toBe("a _List&lt;String>_ type");
+    expect([annotation].map(String)).toEqual([annotation.text]);
+  });
+
+  it("shows its dollar signs as typed, while a comment can hold math", () => {
+    const typed =
+      "df$age and x<y$sex, `a$b`, <b>$5</b>, <https://a.b/$c>, https://a.b/?q=$c&r=$d www.a.b/$e";
+    const { text, comment } = makeTemplateData({ text: typed, comment: typed });
+    expect(text).toBe(
+      "df\\$age and x&lt;y\\$sex, `a$b`, **\\$5**, <https://a.b/$c>, https://a.b/?q=$c&r=$d www.a.b/$e",
+    );
+    expect(comment).toBe(
+      "df$age and x<y$sex, `a$b`, **$5**, <https://a.b/$c>, https://a.b/?q=$c&r=$d www.a.b/$e",
+    );
   });
 });
 

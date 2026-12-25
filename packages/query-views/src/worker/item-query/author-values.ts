@@ -10,7 +10,7 @@ export interface CreatorName {
 }
 
 interface Person extends CreatorName {
-  readonly papers: number[];
+  readonly papers: string[];
 }
 
 const NAME_BREAKS = /[^\p{L}\p{M}\p{N}]+/u;
@@ -34,12 +34,13 @@ function writtenName({ family, literal, fullName }: CreatorName): string {
 const readable = (name: string) =>
   name.replaceAll(QUOTES, " ").replaceAll(/\s+/gu, " ").trim();
 
-/** The papers of the people, each once. A large library has 100,000 people, most of them alone in what a value finds. */
+/** The number of papers of the people, each paper once. */
 function papersOf(people: readonly Person[]): number {
-  const [only, ...more] = people;
-  return more.length === 0
-    ? (only?.papers.length ?? 0)
-    : new Set(people.flatMap(({ papers }) => papers)).size;
+  const papers =
+    people.length === 1
+      ? people[0]!.papers
+      : people.flatMap(({ papers }) => papers);
+  return papers.length === 1 ? 1 : new Set(papers).size;
 }
 
 const sameItems = <A>(a: readonly A[], b: readonly A[]): boolean =>
@@ -65,14 +66,14 @@ const countOf = (value: string, people: readonly Person[]): AuthorCount => ({
 export class AuthorIndex {
   readonly #people = new Map<string, Person>();
 
-  add(paper: number, names: readonly CreatorName[]): void {
+  add(paper: string, names: readonly CreatorName[]): void {
     for (const name of names) {
       const key = searchFold(name.fullName);
       if (key === "") continue;
       const known = this.#people.get(key);
       if (known === undefined)
         this.#people.set(key, { ...name, papers: [paper] });
-      else if (known.papers.at(-1) !== paper) known.papers.push(paper);
+      else known.papers.push(paper);
     }
   }
 
@@ -114,13 +115,16 @@ export class AuthorIndex {
   #finder(): (value: string) => readonly Person[] {
     const byWord = new Map<string, Person[]>();
     const byForm = new Map<string, Person[]>();
+    const wordsByPerson = new Map<Person, ReadonlySet<string>>();
     const put = (index: Map<string, Person[]>, key: string, person: Person) => {
       const known = index.get(key);
       if (known) known.push(person);
       else index.set(key, [person]);
     };
     for (const [folded, person] of this.#people) {
-      for (const word of wordsOf(folded)) put(byWord, word, person);
+      const held = wordsOf(folded);
+      wordsByPerson.set(person, held);
+      for (const word of held) put(byWord, word, person);
       const parts = folded.split(" ");
       if (!parts.some((part) => JOINED.test(part))) continue;
       put(byForm, parts.join(""), person);
@@ -135,8 +139,8 @@ export class AuthorIndex {
       const named =
         words.length === 1
           ? rarest
-          : rarest.filter(({ fullName }) => {
-              const held = wordsOf(searchFold(fullName));
+          : rarest.filter((person) => {
+              const held = wordsByPerson.get(person)!;
               return words.every((word) => held.has(word));
             });
       const joined = JOINED.test(folded) ? byForm.get(folded) : undefined;

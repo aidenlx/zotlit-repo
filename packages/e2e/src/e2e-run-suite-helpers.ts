@@ -73,6 +73,30 @@ async function wideWindow(
     },
   );
 }
+/**
+ * Obsidian starts a save when it closes a changed view and gives no promise of
+ * it, so the cleanup saves before it closes the Workbench.
+ */
+async function restoreWorkbenchDocument(
+  cleanup: AsyncDisposableStack,
+  path: string,
+): Promise<void> {
+  const original = await readFile(join(e2eVaultPath, path), "utf-8");
+  cleanup.defer(() =>
+    obRun(
+      run.vaultId,
+      async ({ app }, { path, original }) => {
+        const type = "zotlit-template-workbench";
+        for (const { view } of app.workspace.getLeavesOfType(type))
+          if ("save" in view)
+            await (view as import("obsidian").TextFileView).save();
+        app.workspace.detachLeavesOfType(type);
+        await app.vault.modify(app.vault.getFileByPath(path)!, original);
+      },
+      { path, original },
+    ),
+  );
+}
 function libraryHeader(
   selection: string,
   items: readonly FixtureItem[],
@@ -468,6 +492,7 @@ async function quickSwitchCreate(
 
 export {
   wideWindow,
+  restoreWorkbenchDocument,
   libraryHeader,
   articlesProfile,
   bookMatch,

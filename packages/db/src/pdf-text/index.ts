@@ -1,19 +1,29 @@
 export type { CitableLibrary } from "./citations.ts";
 export { readCitableLibrary, settleCitations } from "./citations.ts";
-export type { CitingPaperPdf, PaperCopies } from "./citing-papers.ts";
+export type { CitationPlaceInPdf } from "./citation-places.ts";
+export { citationPlacesIn } from "./citation-places.ts";
+export type {
+  CitationPair,
+  CitingPaperPdf,
+  CitingPdf,
+  OnePaper,
+  PaperCopies,
+} from "./citing-papers.ts";
 export {
-  citationMarks,
+  citationsOfPairs,
+  citedItemsOf,
   citingPdfsOf,
   copiesOf,
+  papersCitedBy,
   papersCiting,
   readPaperCopies,
+  textsOfPdfsOf,
 } from "./citing-papers.ts";
 export { labelFromField } from "./page-label.ts";
-export type { StoredText } from "./page-read.ts";
 export {
   storedLabels,
   storedOutline,
-  storedRecord,
+  storedParts,
   storedText,
   textsOfPart,
 } from "./page-read.ts";
@@ -28,6 +38,7 @@ export type {
 } from "./store.ts";
 export {
   deletePdfTexts,
+  heldUntilWrite,
   holdsTexts,
   markSourceUsed,
   pdfCounter,

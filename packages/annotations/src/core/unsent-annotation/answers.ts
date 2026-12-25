@@ -1,6 +1,5 @@
 import type {
   DeleteWish,
-  Delivery,
   Refusal,
   SaveWish,
   ServerCopy,
@@ -28,6 +27,24 @@ export const isSendable = (
 ): record is SendableAnnotation =>
   record.wish.kind === "save" || record.wish.kind === "delete";
 
+export type ReadAnswer =
+  | { readonly kind: "item"; readonly item: ServerCopy }
+  | { readonly kind: "no-item"; readonly libraryVersion: number }
+  | { readonly kind: "forbidden" }
+  | { readonly kind: "busy" }
+  | { readonly kind: "failed" }
+  | { readonly kind: "offline" };
+
+export type WriteAnswer =
+  | ReadAnswer
+  | { readonly kind: "unchanged" }
+  | { readonly kind: "other-version" }
+  | { readonly kind: "refused"; readonly refusal: Refusal };
+
+export type Exchange =
+  | { readonly step: "read"; readonly answer: ReadAnswer }
+  | { readonly step: "save" | "delete"; readonly answer: WriteAnswer };
+
 export interface SaveRequest {
   /** 0: Zotero must not have the annotation. */
   readonly version: number;
@@ -48,29 +65,60 @@ export function saveRequest(
 /** Store this before the request leaves. */
 export function departed(record: SendableAnnotation): UnsentAnnotation {
   const { wish } = record;
-  return withDelivery(record, {
-    kind: "unanswered",
-    request: wish.kind === "save" ? wantedFields(wish.changes) : "delete",
-  });
+  const request = wish.kind === "save" ? wantedFields(wish.changes) : "delete";
+  return { ...record, delivery: { kind: "unanswered", request } };
 }
 
-const withDelivery = (
-  record: SendableAnnotation,
-  delivery: Delivery,
-): UnsentAnnotation => ({ ...record, wish: { ...record.wish, delivery } });
+/** `record` is as the user has it now: it can be newer than the request. */
+export function answeredBy(
+  record: UnsentAnnotation,
+  { step, answer }: Exchange,
+): UnsentAnnotation {
+  if (!isSendable(record)) return record;
+  switch (answer.kind) {
+    case "item":
+      return step === "read"
+        ? found(record, answer.item)
+        : saved(record, answer.item);
+    case "unchanged": {
+      const { version, fields } = copyOf(record)!;
+      const sent = sentFields(record);
+      return saved(record, {
+        version,
+        trashed: false,
+        fields: { ...fields, ...sent },
+      });
+    }
+    case "no-item":
+      return missing(record, answer.libraryVersion);
+    case "refused":
+      return {
+        ...record,
+        delivery: isSameRequest(record)
+          ? { kind: "refused", refusal: answer.refusal }
+          : READY,
+      };
+    case "forbidden":
+      // A refused read does not tell about the request before it.
+      return step === "read" ? record : { ...record, delivery: READY };
+    case "other-version":
+      return { ...record, delivery: { kind: "rejected" } };
+    case "busy":
+    case "failed":
+    case "offline":
+      return record;
+  }
+}
 
-const sentFields = ({ delivery }: SaveWish | DeleteWish): UnitFields =>
+const sentFields = ({ delivery }: UnsentAnnotation): UnitFields =>
   delivery.kind === "unanswered" && delivery.request !== "delete"
     ? delivery.request
     : {};
 
 /** Zotero saved the request. What it stored for a sent value is that value. */
-export function saved(
-  record: SendableAnnotation,
-  item: ServerCopy,
-): UnsentAnnotation {
+function saved(record: SendableAnnotation, item: ServerCopy): UnsentAnnotation {
   const { wish } = record;
-  const sent = sentFields(wish);
+  const sent = sentFields(record);
   const changes = mapChanges(wish.changes, (unit, change) => {
     if (!(unit in sent)) return change;
     return valueOf(sent, unit) === change.to
@@ -80,10 +128,10 @@ export function saved(
   const base = {
     ...record,
     server: item,
+    delivery: READY,
     libraryVersion: Math.max(record.libraryVersion, item.version),
   };
-  if (wish.kind === "save")
-    return { ...base, wish: { ...wish, changes, delivery: READY } };
+  if (wish.kind === "save") return { ...base, wish: { ...wish, changes } };
   const stored = Object.fromEntries(
     unitsOf(sent)
       .filter((unit) => valueOf(wish.saw, unit) === valueOf(sent, unit))
@@ -91,24 +139,17 @@ export function saved(
   );
   return {
     ...base,
-    wish: {
-      ...wish,
-      saw: { ...wish.saw, ...stored },
-      changes,
-      delivery: READY,
-    },
+    wish: { ...wish, saw: { ...wish.saw, ...stored }, changes },
   };
 }
 
-export function found(
-  record: SendableAnnotation,
-  item: ServerCopy,
-): UnsentAnnotation {
+function found(record: SendableAnnotation, item: ServerCopy): UnsentAnnotation {
   const { wish } = record;
-  const sent = sentFields(wish);
+  const sent = sentFields(record);
   const base = {
     ...record,
     server: item,
+    delivery: READY,
     libraryVersion: Math.max(record.libraryVersion, item.version),
   };
   const changes = rebased(wish.changes, item, sent);
@@ -124,12 +165,7 @@ export function found(
     });
     return {
       ...base,
-      wish: {
-        ...wish,
-        changes,
-        theirs: unchanged ? null : item.fields,
-        delivery: READY,
-      },
+      wish: { ...wish, changes, theirs: unchanged ? null : item.fields },
     };
   }
   const newlyTrashed = item.trashed && !inTrash(record);
@@ -138,27 +174,28 @@ export function found(
       return { ...base, wish: { kind: "absent" } };
     return { ...base, wish: { kind: "deleted-there", changes } };
   }
-  return { ...base, wish: { ...wish, changes, delivery: READY } };
+  return { ...base, wish: { ...wish, changes } };
 }
 
-export function missing(
+function missing(
   record: SendableAnnotation,
   libraryVersion: number,
 ): UnsentAnnotation {
-  const { wish } = record;
+  const { wish, delivery } = record;
   const copy = copyOf(record);
   const base = {
     ...record,
+    delivery: READY,
     libraryVersion: Math.max(record.libraryVersion, libraryVersion),
   };
   if (wish.kind === "delete") return { ...base, wish: { kind: "absent" } };
-  if (!copy) return { ...base, wish: { ...wish, delivery: READY } };
+  if (!copy) return { ...base, wish };
   const whole = withUnknownCopy(base, {
     ...copy.fields,
     ...wantedFields(wish.changes),
   });
   const ownDelete =
-    wish.delivery.kind === "unanswered" && wish.delivery.request === "delete";
+    delivery.kind === "unanswered" && delivery.request === "delete";
   if (ownDelete || copy.trashed) return whole;
   return {
     ...whole,
@@ -169,19 +206,9 @@ export function missing(
   };
 }
 
-export function refusedBy(
-  record: SendableAnnotation,
-  refusal: Refusal,
-): UnsentAnnotation {
-  return withDelivery(
-    record,
-    sameRequest(record.wish) ? { kind: "refused", refusal } : READY,
-  );
-}
-
-function sameRequest(wish: SaveWish | DeleteWish): boolean {
-  if (wish.delivery.kind !== "unanswered") return false;
-  const { request } = wish.delivery;
+function isSameRequest({ wish, delivery }: SendableAnnotation): boolean {
+  if (delivery.kind !== "unanswered") return false;
+  const { request } = delivery;
   if (wish.kind === "delete" || request === "delete")
     return wish.kind === "delete" && request === "delete";
   const now = wantedFields(wish.changes);

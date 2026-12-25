@@ -45,10 +45,18 @@ export {
   foundNothing,
   matchesOfHit,
   ItemQuerySearch,
+  NO_PDF_TEXT,
+  noCitations,
+  paperOfItems,
   PAGE_KIND,
   SEARCH_KINDS,
   searchIndexes,
 } from "./search.ts";
+export {
+  isCitationKey,
+  type CitationKey,
+  type CitationTerm,
+} from "./citation-conditions.ts";
 export {
   isOneOfKey,
   readSearch,
@@ -62,6 +70,8 @@ export {
   SNIPPET_TEXT,
 } from "./search-schema.ts";
 export type {
+  CitationsRequest,
+  FoundCitations,
   FoundCount,
   FoundUnits,
   FieldMarks,
@@ -69,6 +79,7 @@ export type {
   MarksRequest,
   MatchRange,
   PaperNamesRequest,
+  UnreadPaper,
   SearchField,
   SearchHit,
   SearchCursor,
@@ -138,6 +149,7 @@ export {
 } from "./subexpression-types.ts";
 export type { StaticType } from "./filter-plan.ts";
 export {
+  CITING_PAPER_COUNT,
   CREATOR_LINE_SIZE,
   creatorLineOf,
   projectedSortKey,

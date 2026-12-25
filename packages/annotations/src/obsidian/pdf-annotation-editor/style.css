@@ -1,6 +1,5 @@
 :where(.zt-pdf-annotation-overlay) {
   position: absolute;
-  z-index: 4;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -109,12 +108,12 @@
   cursor: text;
 }
 
-:where(.theme-light .zt-pdf-annotation-highlight) {
+:where(.zt-pdf-annotation-highlight) {
   opacity: 0.4;
   mix-blend-mode: multiply;
 }
 
-:where(.theme-dark .zt-pdf-annotation-highlight) {
+:where([data-zpr-inverted] .zt-pdf-annotation-highlight) {
   opacity: 0.3;
   mix-blend-mode: plus-lighter;
 }
@@ -129,26 +128,48 @@
   initial-value: 0px;
 }
 
+@property --zt-mark-popup-inset-right {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 @property --zt-mark-popup-inset-bottom {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
 }
 
+@property --zt-mark-popup-inset-header {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* Obsidian's `fit-content` counts only the room to the right of the popover, so
+   near the right edge its width would follow its former place. */
 .popover.zt-pdf-mark-popup {
+  width: max-content;
   --zt-mark-popup-inset-top: var(--safe-area-inset-top, 0px);
-  --zt-mark-popup-inset-bottom: var(--view-bottom-spacing, 0);
+  --zt-mark-popup-inset-bottom: var(--zotlit-covered-bottom, 0px);
 }
 
-/* The native bar of an iPhone takes touches from 49 px above it, and
-   --view-bottom-spacing clears only 10 px of them. */
-.is-ios.is-phone.has-native-chrome .popover.zt-pdf-mark-popup {
-  --zt-mark-popup-inset-bottom: calc(var(--view-bottom-spacing, 0px) + 40px);
+/* The native header of an iPhone also takes touches just under its buttons. */
+body.is-phone.has-native-chrome .popover.zt-pdf-mark-popup {
+  --zt-mark-popup-inset-header: calc(
+    var(--native-header-top, var(--safe-area-inset-top, 0px)) +
+      var(--view-header-height) + 8px
+  );
 }
 
-/* On Android, that bar starts 16 px above --view-bottom-spacing. */
-.is-android.is-phone.has-native-chrome .popover.zt-pdf-mark-popup {
-  --zt-mark-popup-inset-bottom: calc(var(--view-bottom-spacing, 0px) + 16px);
+/* While the keyboard is open, the app on an iPhone draws a round button that
+   closes it: 44 px wide, 8 px from the right edge. No variable of Obsidian
+   gives its place. */
+body.is-ios.is-phone.has-native-chrome .popover.zt-pdf-mark-popup {
+  --zt-mark-popup-inset-right: min(
+    var(--keyboard-height, 0px),
+    var(--safe-area-inset-right, 0px) + 52px
+  );
 }
 
 .popover.zt-pdf-mark-popup[data-zt-covered] {
@@ -213,6 +234,7 @@
   flex-direction: column;
   inline-size: 0;
   min-inline-size: max(100%, 12em);
+  min-block-size: 0;
 }
 
 .zt-pdf-comment-slot {

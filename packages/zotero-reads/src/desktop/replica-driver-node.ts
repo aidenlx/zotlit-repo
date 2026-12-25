@@ -102,7 +102,7 @@ export function nodeReplicaDriver(
           database = database.renew();
           return database;
         },
-        releaseStatements: () => undefined,
+        releaseMemory: () => undefined,
         close: () => sqlite.close(),
       };
     },

@@ -102,7 +102,7 @@ interface PageBodies {
   readonly next: string;
 }
 
-export function pageBodies(
+function pageBodies(
   db: ZoteroDatabase,
   sourceID: string,
   {

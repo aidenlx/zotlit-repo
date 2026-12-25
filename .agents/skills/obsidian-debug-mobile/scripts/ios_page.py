@@ -57,10 +57,9 @@ def parts(source: str) -> list[str]:
 
 def starter(source: str) -> str:
     return (
-        "globalThis.__probe = {done:false};"
-        "(async () => { try { const v = await (" + source + ");"
-        " globalThis.__probe = {done:true, value: typeof v === 'string' ? v : JSON.stringify(v)}; }"
-        " catch (e) { globalThis.__probe = {done:true, error: String(e && e.stack || e)}; } })(); 'started'"
+        "(async (__own) => { try { const v = await (" + source + ");"
+        " __own.value = typeof v === 'string' ? v : JSON.stringify(v); }"
+        " catch (e) { __own.error = String(e && e.stack || e); } __own.done = true; })(globalThis.__probe = {done:false}); 'started'"
     )
 
 

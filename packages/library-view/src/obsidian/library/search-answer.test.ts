@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Layer, Option, Stream } from "effect";
+import * as Atom from "effect/reactivity/Atom";
 import type { App, WorkspaceLeaf } from "obsidian";
 import { Scope } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
@@ -32,6 +33,7 @@ import type {
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { layerTestQueryService } from "@zotlit/query-views/__fixtures__/item-query.ts";
+import { queryFilesAtQuit } from "@zotlit/query-views/__fixtures__/query-view/quit.ts";
 import { queryJobRunner } from "@zotlit/query-views/desktop/item-query/job.ts";
 import { QueryCardFocus } from "@zotlit/query-views/obsidian/query-view/card-focus.ts";
 import { makeQueryJobRunner } from "@zotlit/query-views/worker/item-query/job.ts";
@@ -233,6 +235,7 @@ async function openLibraryView(
       registry: host.registry,
       welcome: Option.none(),
       onDevice: Option.none(),
+      pdfTexts: Atom.make(null),
       sync: Option.none(),
       setupActions: {
         recovery: { kind: "locate-zotero", locate: Effect.void },
@@ -242,6 +245,7 @@ async function openLibraryView(
       annotationView: { showItem: Option.none() },
       items: stubService<ItemActions>("ItemActions", {}),
       cardFocus: new QueryCardFocus(app),
+      files: queryFilesAtQuit().files,
       opener: stubService<LibraryViewDeps["opener"]>("Opener", {}),
       literatureNotes: stubService<LibraryViewDeps["literatureNotes"]>(
         "LiteratureNotes",

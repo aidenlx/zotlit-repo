@@ -12,10 +12,10 @@ import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts
 import type { Annotation, Attachment } from "@zotlit/db";
 import { annotationTypeToName, parseAnnotationPosition } from "@zotlit/db";
 import { linkModeToName } from "@zotlit/db/domain";
-import type { CliCommandHandler } from "@zotlit/obsidian-kit/cli-command.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { CliOutput } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import {
   catchRejection,
@@ -308,8 +308,8 @@ export const pdfReadHandler = Effect.gen(function* () {
   const env = yield* ObsidianEnv;
   const disk = yield* VaultDiskOption;
 
-  const answer: CliCommandHandler = Effect.fn("PdfReadCli.answer")(
-    function* (params) {
+  return Effect.fn("PdfReadCli.answer")(
+    function* (params: CliInput) {
       const request = yield* decodeCliParams(params, pdfReadParams, {
         command: PDF_READ_COMMAND,
       });
@@ -377,7 +377,6 @@ export const pdfReadHandler = Effect.gen(function* () {
     ),
     Effect.provideService(ZoteroReads, zotero),
   );
-  return answer;
 });
 
 export const layerPdfReadCli = Layer.effectDiscard(

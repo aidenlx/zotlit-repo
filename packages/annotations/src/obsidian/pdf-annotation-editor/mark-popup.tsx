@@ -80,7 +80,7 @@ export interface MarkPopupRow {
   color: string | null;
   stepper: MarkPopupStepper | null;
   comment: CardControl | null;
-  waiting: boolean;
+  waiting: UnsentStatus | null;
 }
 
 export interface MarkPopupRowInput {
@@ -142,7 +142,7 @@ export function markPopupRow({
   return {
     color: annotation.color,
     comment: offers.edits ? comment : null,
-    waiting: unsent?.kind === "waiting",
+    waiting: unsent?.kind === "waiting" ? unsent : null,
     verbs: [
       ...(offers.edits
         ? [
@@ -208,7 +208,10 @@ export function MarkPopupVerbs({
         </MarkPopupControl>
       )}
       {waiting && (
-        <UnsentMark className="zt:absolute zt:inset-y-0 zt:start-full zt:ms-1" />
+        <UnsentMark
+          unsent={waiting}
+          className="zt:absolute zt:inset-y-0 zt:start-full zt:ms-1"
+        />
       )}
     </>
   );
@@ -319,7 +322,7 @@ export function SelectedMarkPopup({
       <PopupColumn row={<MarkPopupVerbs row={row} activate={activate} />}>
         {comment && (
           <div className="zt-pdf-comment-slot zt:flex zt:h-24 zt:basis-[content] zt:flex-col">
-            <div className="zt:min-h-0 zt:overflow-y-auto">
+            <div className="zt:flex zt:min-h-0 zt:flex-col zt:overflow-y-auto">
               <PopupCommentBody app={app} comment={comment} />
             </div>
           </div>
@@ -364,17 +367,76 @@ function PopupCommentBody({
   }
 }
 
+export interface Span {
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export interface PopupAnchor extends Point {
+  readonly selection?: { readonly clearTop: number; readonly text: Span };
+}
+
 export interface MarkPopupDeps {
   parent: HoverParent;
-  anchor: Point;
+  anchor: PopupAnchor;
   doc: () => Document;
   render: (content: HTMLElement) => ReactNode | undefined;
   onHide?: () => void;
 }
 
 const EDGE_GAP = 4;
-/** From the anchor to a popover that Obsidian puts above it. */
+/** From the anchor to a popover that Obsidian puts above or below it. */
 const MARK_GAP = 20;
+const MIN_POPUP_HEIGHT = 80;
+
+export function scrollToText(
+  text: Span,
+  { popup, pages }: { popup: Span; pages: Span },
+): number {
+  const inView = text.top >= pages.top && text.bottom <= pages.bottom;
+  const underPopup = text.top < popup.bottom && text.bottom > popup.top;
+  if (inView && !underPopup) return 0;
+  const height = pages.bottom - pages.top;
+  const mostOfText = Math.min(
+    height / 2,
+    height - 2 * MARK_GAP - MIN_POPUP_HEIGHT,
+  );
+  if (mostOfText <= 0) return text.bottom - pages.bottom;
+  const shown = Math.min(text.bottom - text.top, mostOfText);
+  return text.bottom - (pages.top + MARK_GAP + shown);
+}
+
+interface PopupPlace {
+  readonly side: "above" | "below";
+  readonly edge: number;
+  readonly room: number;
+}
+
+export function widerSide(markBottom: number, free: Span): PopupPlace {
+  const above = Math.min(markBottom - MARK_GAP, free.bottom);
+  const below = Math.max(markBottom + MARK_GAP, free.top);
+  const roomAbove = above - free.top;
+  const roomBelow = free.bottom - below;
+  return roomAbove > roomBelow
+    ? { side: "above", edge: above, room: roomAbove }
+    : { side: "below", edge: below, room: roomBelow };
+}
+
+export function topAroundText(
+  { y, selection: { clearTop, text } }: Required<PopupAnchor>,
+  height: number,
+  free: Span,
+): number {
+  const lowest = free.bottom - height;
+  const below = Math.min(y + MARK_GAP, lowest);
+  if (below >= y) return below;
+  const highest = Math.min(clearTop - MARK_GAP, free.bottom) - height;
+  const above = Math.max(highest, free.top);
+  if (above + height <= clearTop) return above;
+  const middle = Math.max(free.top, (free.top + lowest) / 2);
+  const coversText = middle < text.bottom && middle + height > text.top;
+  return coversText && lowest >= text.bottom ? lowest : middle;
+}
 
 function pixels(length: string): number {
   const value = Number.parseFloat(length);
@@ -395,7 +457,7 @@ export class MarkPopup extends HoverPopover {
   readonly #root: Root;
   readonly #render;
   readonly #doc;
-  #anchor: Point;
+  #anchor: PopupAnchor;
   #dockedAtBottom = false;
   #mounted = true;
   #rendering = false;
@@ -428,7 +490,7 @@ export class MarkPopup extends HoverPopover {
     if (this.#mounted) this.position();
   }
 
-  retarget(anchor: Point): void {
+  retarget(anchor: PopupAnchor): void {
     this.#anchor = anchor;
     this.#dockedAtBottom = false;
     this.position();
@@ -472,39 +534,68 @@ export class MarkPopup extends HoverPopover {
       this.staticPos = this.#anchor;
       super.position();
     }
-    this.staticPos = { x: x - this.hoverEl.offsetWidth / 2, y };
+    const { offsetWidth } = this.hoverEl;
+    const end =
+      windowOf(this.hoverEl).innerWidth - this.#inset("right") - EDGE_GAP;
+    this.staticPos = {
+      x: Math.min(x - offsetWidth / 2, end - offsetWidth),
+      y,
+    };
     super.position();
-    this.#clearCovered(y);
+    this.#clearCovered();
     for (const { element, top } of scrolled) element.scrollTop = top;
     this.#watchResize();
   }
 
   /**
-   * Obsidian fits a popover to the window. It does not count its own bottom bar
-   * on a phone, and on iOS it does not count the keyboard.
+   * Obsidian fits a popover to the window: it does not count its native header
+   * and bottom bar on a phone, and on iOS it does not count the keyboard.
    */
-  #clearCovered(y: number): void {
+  get free(): Span {
     const { hoverEl } = this;
-    const win = windowOf(hoverEl);
-    const style = win.getComputedStyle(hoverEl);
-    const inset = (side: "top" | "bottom") =>
-      pixels(style.getPropertyValue(`--zt-mark-popup-inset-${side}`));
-    const start = inset("top") + EDGE_GAP;
-    const end =
-      win.innerHeight -
-      Math.max(inset("bottom"), keyboardHeight(hoverEl.doc)) -
-      EDGE_GAP;
-    const { top, bottom } = hoverEl.getBoundingClientRect();
-    if (!this.#dockedAtBottom && bottom <= end) return;
-    const above = Math.min(this.#dockedAtBottom ? end : y - MARK_GAP, end);
-    const roomAbove = above - start;
-    if (this.#dockedAtBottom || roomAbove > end - top)
+    const covered = Math.max(
+      this.#inset("bottom"),
+      keyboardHeight(hoverEl.doc),
+    );
+    return {
+      top: Math.max(this.#inset("top"), this.#inset("header")) + EDGE_GAP,
+      bottom: windowOf(hoverEl).innerHeight - covered - EDGE_GAP,
+    };
+  }
+
+  #clearCovered(): void {
+    const { hoverEl } = this;
+    const { x, y, selection } = this.#anchor;
+    const { free } = this;
+    const place = ({ side, edge, room }: PopupPlace) =>
       hoverEl.setCssProps({
-        top: "",
-        bottom: `${win.innerHeight - above}px`,
-        "max-height": `${roomAbove}px`,
+        top: side === "below" ? `${edge}px` : "",
+        bottom:
+          side === "above" ? `${windowOf(hoverEl).innerHeight - edge}px` : "",
+        "max-height": `${room}px`,
       });
-    else hoverEl.setCssProps({ "max-height": `${end - top}px` });
+    if (this.#dockedAtBottom) {
+      const { top, bottom } = free;
+      place({ side: "above", edge: bottom, room: bottom - top });
+      return;
+    }
+    if (selection) {
+      const anchor = { x, y, selection };
+      const top = topAroundText(anchor, hoverEl.scrollHeight, free);
+      place({ side: "below", edge: top, room: free.bottom - top });
+      return;
+    }
+    const { top, bottom } = hoverEl.getBoundingClientRect();
+    if (top >= free.top && bottom <= free.bottom) return;
+    place(widerSide(y, free));
+  }
+
+  #inset(side: "top" | "right" | "bottom" | "header"): number {
+    return pixels(
+      windowOf(this.hoverEl)
+        .getComputedStyle(this.hoverEl)
+        .getPropertyValue(`--zt-mark-popup-inset-${side}`),
+    );
   }
 
   #watchResize(): void {

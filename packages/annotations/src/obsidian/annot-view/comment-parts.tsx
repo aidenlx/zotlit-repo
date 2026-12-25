@@ -1,3 +1,4 @@
+import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import type { App } from "obsidian";
 import type { HTMLAttributes, RefObject } from "react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -285,7 +286,13 @@ export function HeldDraftSlot({
   return <div ref={ref} {...rest} />;
 }
 
-export function UnsentMark({ className }: { className?: string }) {
+export function UnsentMark({
+  unsent,
+  className,
+}: {
+  unsent: UnsentStatus;
+  className?: string;
+}) {
   return (
     <span
       role="img"
@@ -293,7 +300,11 @@ export function UnsentMark({ className }: { className?: string }) {
         "zt:flex zt:shrink-0 zt:items-center zt:text-muted-foreground",
         className,
       )}
-      {...tooltipAttrs(m.annot_view_unsent_waiting())}
+      {...tooltipAttrs(
+        unsent.mayHaveArrived
+          ? m.annot_view_unsent_unknown()
+          : m.annot_view_unsent_waiting(),
+      )}
     >
       <Icon name="cloud-upload" size="xs" />
     </span>

@@ -1,0 +1,20 @@
+body {
+  --zotlit-covered-bottom: var(--view-bottom-spacing, 0px);
+  /* With the keyboard open, --safe-area-inset-bottom is as high as the keyboard,
+     and Obsidian has already made the app shorter by --keyboard-height. */
+  --zotlit-view-padding-bottom: calc(
+    max(var(--safe-area-inset-bottom), var(--size-4-8)) - var(--keyboard-height)
+  );
+}
+
+/* The native bar of an iPhone takes touches from 49 px above what it draws. */
+body.is-ios.is-phone.has-native-chrome:not(.is-sidebar-web-view) {
+  --zotlit-covered-bottom: calc(
+    var(--native-toolbar-clearance, 76px) + 49px - var(--keyboard-height, 0px)
+  );
+}
+
+/* On Android, the native bar starts 16 px above --view-bottom-spacing. */
+body.is-android.is-phone.has-native-chrome:not(.is-sidebar-web-view) {
+  --zotlit-covered-bottom: calc(var(--view-bottom-spacing, 0px) + 16px);
+}
