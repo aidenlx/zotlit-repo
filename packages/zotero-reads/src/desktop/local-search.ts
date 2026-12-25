@@ -5,11 +5,13 @@ import type {
 } from "#contract/rpc.ts";
 import type { ReadCopy } from "#worker/connection.ts";
 import type { ReadWith } from "#worker/item-scan.ts";
-import type { ItemSearchRequest } from "#worker/item-search.ts";
+import type {
+  ItemSearchRequest,
+  SearchIndexEvent,
+} from "#worker/item-search.ts";
 import { Effect, Fiber, Layer, PubSub, Scope, Stream } from "effect";
-import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { readDatabaseLayout } from "@zotlit/db";
@@ -33,6 +35,12 @@ import type {
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { failureFacts } from "@zotlit/shared/log-text";
 
+import type { FileReplaced } from "./replaceable-file.ts";
+import {
+  deleteDatabase,
+  isDamaged,
+  openReplaceable,
+} from "./replaceable-file.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
 import {
@@ -71,10 +79,11 @@ type SearchIndexConfig = NonNullable<FileReadsConfig["searchIndex"]>;
 const SIZES = searchSizes(SEARCH_BUDGET_MIB);
 const PRAGMAS = localSearchPragmas(SIZES.cacheKiB);
 
+/** A replaced file gives a new connection to those that already hold the index. */
 interface LocalIndex {
   readonly config: SearchIndexConfig;
-  readonly sqlite: DatabaseSync;
-  readonly db: ZoteroWriteDatabase;
+  sqlite: DatabaseSync;
+  db: ZoteroWriteDatabase;
   attached: number | null;
 }
 
@@ -102,22 +111,19 @@ type IndexState =
 const STALE = Symbol("stale");
 const FAILED = Symbol("failed");
 
-function openIndex(config: SearchIndexConfig): LocalIndex {
-  mkdirSync(dirname(config.path), { recursive: true });
-  const sqlite = new DatabaseSync(config.path, {
-    allowExtension: true,
-    readBigInts: true,
-  });
-  try {
-    loadSearchTokenizer(sqlite, config.library);
-    sqlite.exec(PRAGMAS.index);
-  } catch (cause) {
-    sqlite.close();
-    throw cause;
-  }
-  const db = connectClient(sqlite);
-  return { config, sqlite, db, attached: null };
-}
+const openIndex = (
+  config: SearchIndexConfig,
+  onReplaced: () => void,
+): LocalIndex =>
+  openReplaceable(
+    config.path,
+    (sqlite) => {
+      loadSearchTokenizer(sqlite, config.library);
+      sqlite.exec(PRAGMAS.index);
+      return { config, sqlite, db: connectClient(sqlite), attached: null };
+    },
+    onReplaced,
+  );
 
 function detach(index: LocalIndex): void {
   index.attached = null;
@@ -198,13 +204,18 @@ export const layerLocalItemSearch = (
             return { _tag: "Incomplete", problem: state.message };
         }
       };
-      const events = yield* PubSub.unbounded<SearchIndexState>();
+      const events = yield* PubSub.unbounded<SearchIndexEvent | FileReplaced>();
+      const onReplaced = () =>
+        PubSub.publishUnsafe(events, {
+          _tag: "search-file-replaced",
+          file: "index",
+        });
       let published = viewOf();
       const announce = Effect.suspend(() => {
         const now = viewOf();
         if (sameSearchIndexState(published, now)) return Effect.void;
         published = now;
-        return PubSub.publish(events, now);
+        return PubSub.publish(events, searchIndexEvent(now));
       });
       const become = (next: IndexState) =>
         Effect.suspend(() => {
@@ -244,7 +255,7 @@ export const layerLocalItemSearch = (
           return null;
         if (index !== null) return index;
         try {
-          index = openIndex(search);
+          index = openIndex(search, onReplaced);
           return index;
         } catch (cause) {
           state = {
@@ -367,17 +378,29 @@ export const layerLocalItemSearch = (
         }
         yield* halt;
         state = { _tag: "Idle" };
+        const followClone = () => {
+          const db = attach(open, copy);
+          const next = followLocalSearchIndex(db, {
+            tokenizerVersion: open.config.version,
+            file: copy.file,
+            ...clone,
+          });
+          if (next._tag === "update" && next.changes <= SIZES.batchRows)
+            writeLocalSearchStep(db, next, SIZES.batchRows);
+          return next;
+        };
         const outcome = yield* Effect.try({
           try: () => {
-            const db = attach(open, copy);
-            const next = followLocalSearchIndex(db, {
-              tokenizerVersion: open.config.version,
-              file: copy.file,
-              ...clone,
-            });
-            if (next._tag === "update" && next.changes <= SIZES.batchRows)
-              writeLocalSearchStep(db, next, SIZES.batchRows);
-            return next;
+            try {
+              return followClone();
+            } catch (cause) {
+              if (!isDamaged(open.sqlite, cause)) throw cause;
+              open.sqlite.close();
+              deleteDatabase(open.config.path);
+              onReplaced();
+              Object.assign(open, openIndex(open.config, onReplaced));
+              return followClone();
+            }
           },
           catch: toDbUnavailable,
         }).pipe(Effect.result);
@@ -579,9 +602,7 @@ export const layerLocalItemSearch = (
 
       return ItemSearch.of({
         countRequest: gate.countRequest,
-        changes: Stream.map(Stream.fromPubSub(events), (now) =>
-          searchIndexEvent(now),
-        ),
+        changes: Stream.fromPubSub(events),
         search: Effect.fn("ItemSearch.local.search")(function* (
           request: ItemSearchRequest,
         ) {

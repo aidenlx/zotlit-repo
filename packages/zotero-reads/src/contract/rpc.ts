@@ -525,6 +525,9 @@ const readMode = {
 };
 export type EffectiveReadMode = NonNullable<(typeof readMode.readMode)["Type"]>;
 
+export const SearchFileSchema = Schema.Literals(["index", "pdf-texts"]);
+export type SearchFile = typeof SearchFileSchema.Type;
+
 export const ChangeEventSchema = Schema.Union([
   Schema.TaggedStruct("state", {
     state: Schema.Literals(["loading", "ready", "degraded"]),
@@ -548,6 +551,8 @@ export const ChangeEventSchema = Schema.Union([
   Schema.TaggedStruct("refreshing", { active: Schema.Boolean }),
   Schema.TaggedStruct("db-file-missing", {}),
   Schema.TaggedStruct("search-index", { state: SearchIndexStateSchema }),
+  /** A file of the search was damaged. ZotLit deleted it and makes it again. */
+  Schema.TaggedStruct("search-file-replaced", { file: SearchFileSchema }),
   /** ZotLit started to read the PDFs after an answer without some of them, or all PDFs are read and the search for the citations in them ended. */
   Schema.TaggedStruct("citations-state-changed", {}),
 ]);

@@ -83,7 +83,7 @@ export class ItemSearch extends Context.Service<
     ) => Effect.Effect<readonly UnitMarks[]>;
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
     readonly status: Effect.Effect<SearchIndexState>;
-    readonly changes?: Stream.Stream<SearchIndexEvent>;
+    readonly changes?: Stream.Stream<ChangeEvent>;
   }
 >()("zotlit/zotero-reads/ItemSearch") {}
 

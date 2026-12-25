@@ -29,9 +29,9 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
@@ -129,6 +129,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-categor
 import { failureFacts } from "@zotlit/shared/log-text";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import { openReplaceable } from "./replaceable-file.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
 import { resolveLibraryScope } from "#contract/library-scope.ts";
@@ -235,24 +236,23 @@ const unreadCounter = (db: ZoteroDatabase): UnreadCounter => {
   };
 };
 
-function openStore(config: FileReadsConfig): Store | null {
+function openStore(
+  config: FileReadsConfig,
+  onReplaced: () => void,
+): Store | null {
   const { searchIndex } = config;
   if (!searchIndex?.pdfTextPath) return null;
-  mkdirSync(dirname(searchIndex.pdfTextPath), { recursive: true });
-  const sqlite = new DatabaseSync(searchIndex.pdfTextPath, {
-    allowExtension: true,
-    readBigInts: true,
-  });
-  try {
-    loadSearchTokenizer(sqlite, searchIndex.library);
-    sqlite.exec(PRAGMAS);
-    const db = connectClient(sqlite);
-    openPdfTextStore(db, searchIndex.version);
-    return { sqlite, db, counts: pdfCounter(db), unread: unreadCounter(db) };
-  } catch (cause) {
-    sqlite.close();
-    throw cause;
-  }
+  return openReplaceable(
+    searchIndex.pdfTextPath,
+    (sqlite) => {
+      loadSearchTokenizer(sqlite, searchIndex.library);
+      sqlite.exec(PRAGMAS);
+      const db = connectClient(sqlite);
+      openPdfTextStore(db, searchIndex.version);
+      return { sqlite, db, counts: pdfCounter(db), unread: unreadCounter(db) };
+    },
+    onReplaced,
+  );
 }
 
 interface PapersInLibraries {
@@ -347,7 +347,15 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       yield* Effect.addFinalizer(() => close);
 
       const store = Effect.try({
-        try: () => (opened ??= config && openStore(config)),
+        try: () =>
+          (opened ??=
+            config &&
+            openStore(config, () =>
+              PubSub.publishUnsafe(events, {
+                _tag: "search-file-replaced",
+                file: "pdf-texts",
+              }),
+            )),
         catch: toDbUnavailable,
       });
 
