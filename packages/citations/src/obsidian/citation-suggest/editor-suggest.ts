@@ -38,6 +38,8 @@ import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
 import { CitedItemsAnswer, markCited } from "./cited-items.ts";
 import type { CitationSuggestDeps } from "./register.ts";
 
+import { titleOrKey } from "#core/item-title.ts";
+
 const TRIGGER = regex("[\\[【]@([^\\]】]*)$");
 const AT_TRIGGER = regex("(?:^|[\\s(\\[{（【「\"'])@([^\\s\\]】]*)$");
 
@@ -369,7 +371,7 @@ export async function resolveCitationInsert(
       if (!citationKey) {
         return {
           kind: "notice",
-          message: m.notice_no_citekey({ key: hit.item.key }),
+          message: m.notice_no_citekey({ title: titleOrKey(hit.item) }),
         };
       }
 

@@ -8,7 +8,7 @@ import {
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { DOCS_SITE_URL } from "@zotlit/plugin-kernel/constants.ts";
 
-import type { BelowFloorHost } from "./below-floor.ts";
+import type { SupportHost } from "./below-floor.ts";
 import {
   belowFloorNotice,
   belowFloorReport,
@@ -38,7 +38,7 @@ const UA = {
     "Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.6099.230 Mobile Safari/537.36  obsidian/1.15.1",
 };
 
-const HOST: BelowFloorHost = {
+const HOST: SupportHost = {
   plugin: "ZotLit Reader",
   version: "1.0.0",
   obsidian: "1.15.1",
@@ -197,7 +197,7 @@ it("shows the details and records the failure when the copy fails", async () => 
   );
   expect(failed.buttons.map(({ text }) => text)).toEqual(["Get help"]);
   expect(warn).toHaveBeenCalledWith(
-    "Could not copy the details of a below-floor start",
+    "Could not copy the details of a failed start",
     denied,
   );
 });

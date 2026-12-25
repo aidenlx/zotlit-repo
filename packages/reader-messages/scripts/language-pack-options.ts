@@ -15,6 +15,7 @@ export const INCLUDE_MESSAGE_PREFIXES = [
 
 export const INCLUDE_MESSAGES = [
   "modal_cancel",
+  "notice_get_help",
   "settings_failed_save",
   "settings_failed_language_pack_reset",
   "settings_page_advanced",

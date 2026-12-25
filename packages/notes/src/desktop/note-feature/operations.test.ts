@@ -3039,7 +3039,6 @@ describe("updateNote", () => {
     expect(result).toEqual({
       bodyUpdated: false,
       duplicateRegionCount: 0,
-      noManagedBlock: true,
     });
   });
 
