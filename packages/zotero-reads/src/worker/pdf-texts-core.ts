@@ -152,11 +152,25 @@ export function makePdfTextsCore({
     return unitQuery(terms, tokens, { lengths: textLengths() });
   });
 
+  const readBefore = ({ searchable, unindexed }: StoredPdfs) =>
+    reading() === "none" ? { pdfsReadBefore: searchable + unindexed } : {};
+
   const find = Effect.fnUntraced(function* (request: SearchRequest) {
     const held = yield* store;
     const { kinds, within, libraryIDs, hit } = request;
-    if (held === null)
-      return foundNothing(kinds, { _tag: "Unavailable", reason: "index" });
+    if (held === null) {
+      const nothing = foundNothing(kinds, {
+        _tag: "Unavailable",
+        reason: "index",
+      });
+      return {
+        ...nothing,
+        indexes: nothing.indexes.map((coverage) => ({
+          ...coverage,
+          ...readBefore({ searchable: 0, unindexed: 0 }),
+        })),
+      };
+    }
     const query = yield* queryOf(held, request.terms);
     const client = yield* borrow;
     const sourceID = yield* sourceIDOf(client);
@@ -226,6 +240,7 @@ export function makePdfTextsCore({
           ...(query?.longPhrase && { longPhrase: true as const }),
           ...(query?.droppedTerms && { droppedTerms: true as const }),
           ...(query?.hasShortWord && { wordStartLetters: TEXT_START }),
+          ...readBefore(counts),
         },
       ],
       next: null,

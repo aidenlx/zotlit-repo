@@ -69,6 +69,7 @@ export {
   SEARCH_SCHEMA,
   SNIPPET_TEXT,
 } from "./search-schema.ts";
+export type { RowSearch } from "./search-matches.ts";
 export type {
   CitationsRequest,
   FoundCitations,

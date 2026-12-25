@@ -105,7 +105,16 @@ function client(port: number, agent?: Agent) {
 const fixture = Effect.gen(function* () {
   const port = yield* Effect.promise(() => freePort());
   const db = yield* Effect.acquireDisposable(Effect.sync(openSearchDatabase));
-  const queries = yield* searchService(db.db);
+  const queries = yield* searchService(db.db, {
+    pages: [
+      {
+        key: "PDF2LIVE",
+        pageIndex: 3,
+        pageLabel: "705",
+        text: "Gephi draws large networks.",
+      },
+    ],
+  });
   const runs = { ...queries, readPdf: yield* pdfReadOf() };
   return { port, runs, token: () => Redacted.make("secret") };
 });
@@ -192,6 +201,15 @@ it.effect("runs the read-only tools for current and older clients", () =>
     const pages = yield* options.runs.readPdf(
       cliInput({ key: "PDF2LIVE", "pdf-pages": "3" }),
     );
+    const inPages = {
+      search: "networks",
+      "search-in": "page",
+      fields: "matches",
+    };
+    const found = yield* options.runs.query(cliInput(inPages));
+    expect(JSON.parse(found)).toMatchObject({
+      rows: [{ values: { matches: [{ key: "PDF2LIVE", pdfPage: 4 }] } }],
+    });
     for (const send of [older, modern]) {
       const listed = yield* send("tools/list");
       expect(listed.body).toMatchObject({
@@ -205,6 +223,10 @@ it.effect("runs the read-only tools for current and older clients", () =>
       const answer = yield* call("zotlit_query", { fields: "title", limit: 1 });
       expect(answer).toMatchObject({
         result: { isError: false, content: [{ type: "text", text: rows }] },
+      });
+      const pageSearch = yield* call("zotlit_query", inPages);
+      expect(pageSearch).toMatchObject({
+        result: { isError: false, content: [{ text: found }] },
       });
       const guide = yield* call("zotlit_query_guide", {});
       expect(guide).toMatchObject({ result: { isError: false } });

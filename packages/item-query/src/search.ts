@@ -73,6 +73,8 @@ export interface SearchIndexCoverage {
   readonly droppedTerms?: true;
   /** The fewest letters of a word that also matches the start of longer words in this index. Present only when a word of the search is too short to match each longer word that holds it (`UnitQuery.hasShortWord`). */
   readonly wordStartLetters?: number;
+  /** Only of the pages, while the reading of PDFs is off: how many PDFs it read before. The index has the pages of no other PDF. */
+  readonly pdfsReadBefore?: number;
 }
 
 export type SearchIndex = SearchIndexCoverage["index"];
@@ -84,6 +86,7 @@ const COUNTED_COVERAGE: ReadonlySet<string> = new Set([
   "state",
   "cut",
   "wordStartLetters",
+  "pdfsReadBefore",
 ]);
 
 /**

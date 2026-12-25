@@ -3,9 +3,13 @@ import type { CliData } from "obsidian";
 import { Context, Effect, Layer, Stream } from "effect";
 import type { Scope } from "effect";
 
+import { getAttachmentByKey } from "@zotlit/db";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import type { MatchRange, SearchRequest } from "@zotlit/item-query";
+import { PAGE_KIND } from "@zotlit/item-query";
 import type { CitationsModel } from "@zotlit/item-query/citations-model";
 import { modelCitations } from "@zotlit/item-query/citations-model";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
@@ -34,6 +38,15 @@ export interface SearchCliOptions {
   readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
   readonly itemIndex?: ItemIndexState;
   readonly citations?: CitationsModel;
+  readonly pages?: readonly PageOfPdf[];
+  readonly pdfsReadBefore?: number;
+}
+
+export interface PageOfPdf {
+  readonly key: string;
+  readonly pageIndex: number;
+  readonly pageLabel: string | null;
+  readonly text: string;
 }
 
 export type SearchCli = (params: CliData, name?: string) => Effect.Effect<string, Error>;
@@ -48,9 +61,67 @@ const layerCitations = (model: CitationsModel) =>
     ),
   ).pipe(Layer.provide(layerNoPdfTexts));
 
+const layerPages = (pages: readonly PageOfPdf[], pdfsReadBefore?: number) =>
+  Layer.effect(PdfTexts)(
+    Effect.gen(function* () {
+      const none = yield* PdfTexts;
+      const connection = yield* Connection;
+      const client = yield* Effect.scoped(connection.borrow).pipe(cannotFail("The fixture opened the database"));
+      const held = pages.map((page) => ({
+        ...page,
+        ...getAttachmentByKey(client, page.key, 1)!,
+      }));
+      const placesIn = (text: string, terms: SearchRequest["terms"]) =>
+        terms.map((group) =>
+          group.flatMap((term): MatchRange[] => {
+            const at = text.toLowerCase().indexOf(term.text.toLowerCase());
+            return at === -1 ? [] : [[at, at + term.text.length]];
+          }),
+        );
+      return PdfTexts.of({
+        ...none,
+        find: ({ terms }) =>
+          Effect.succeed({
+            hits: held
+              .filter(({ text }) => placesIn(text, terms).every((places) => places.length > 0))
+              .map(({ key, itemID, parentItemID, pageIndex }) => ({
+                kind: PAGE_KIND,
+                key,
+                libraryID: 1,
+                itemID,
+                attachmentID: itemID,
+                parentItemID,
+                pageIndex,
+              })),
+            indexes: [
+              {
+                index: "pages",
+                state: { _tag: "Ready", updating: false },
+                cut: false,
+                ...(pdfsReadBefore !== undefined && { pdfsReadBefore }),
+              },
+            ],
+            next: null,
+          }),
+        marks: ({ terms, units }) =>
+          Effect.succeed(
+            units.map((unit) => {
+              const { text, pageLabel } = held.find(
+                ({ itemID, pageIndex }) => itemID === unit.itemID && pageIndex === unit.pageIndex,
+              )!;
+              return {
+                pageLabel,
+                fields: [{ field: "page" as const, text, ranges: placesIn(text, terms).flat() }],
+              };
+            }),
+          ),
+      });
+    }),
+  ).pipe(Layer.provide(layerNoPdfTexts));
+
 export const searchService = Effect.fnUntraced(function* (
   db: NodeDatabaseClient,
-  { itemSearch, itemIndex, citations, host = "plugin" }: SearchCliOptions = {},
+  { itemSearch, itemIndex, citations, pages, pdfsReadBefore, host = "plugin" }: SearchCliOptions = {},
 ): Effect.fn.Return<QueryService["Service"], never, Scope.Scope> {
   const shared = layerRcRef(sharedClientOpener(db));
   const connection =
@@ -67,6 +138,7 @@ export const searchService = Effect.fnUntraced(function* (
   const client = inProcessClient(connection, {
     queryJobs: makeQueryJobRunner({ meter: {}, host }),
     ...(citations && { pdfTexts: layerCitations(citations) }),
+    ...(pages && { pdfTexts: layerPages(pages, pdfsReadBefore) }),
     itemSearch: itemSearch ?? layerFullTextItemSearch({ slipTerms: 8 }),
   });
   const readsContext = yield* Layer.build(layerZoteroReads(client));

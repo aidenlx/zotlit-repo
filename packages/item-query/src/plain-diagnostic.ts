@@ -137,19 +137,19 @@ function searchKindsProblem([, dataset, read, index, kind]: Extract<
       : `${known.slice(0, -1).join(", ")} ${joint} ${known.at(-1)}`;
   if (index === null)
     return fault(
-      `searchKinds names the kinds of units that the words of a search match, and ${read ? "the search has only conditions" : "the request has no search"}.`,
+      `search-in names the kinds of units that the words of a search match, and ${read ? "the search has only conditions" : "the request has no search"}.`,
       read
-        ? "Give a word in the search, or omit searchKinds."
-        : "Give a search with a word, or omit searchKinds.",
+        ? "Give a word in the search, or omit search-in."
+        : "Give a search with a word, or omit search-in.",
     );
   if (index === -1)
     return fault(
-      "searchKinds is empty, so the search reads no unit.",
-      `Name ${listed("or")} in searchKinds, or omit searchKinds to read each kind.`,
+      "search-in is empty, so the search reads no unit.",
+      `Name ${listed("or")} in search-in, or omit search-in to read each kind.`,
     );
   return fault(
-    `${dataset.family} searches ${listed("and")} units, and searchKinds[${index}] is ${JSON.stringify(kind)}.`,
-    `Name only ${listed("or")} in searchKinds, or omit searchKinds.`,
+    `${dataset.family} searches ${listed("and")} units, and search-in[${index}] is ${JSON.stringify(kind)}.`,
+    `Name only ${listed("or")} in search-in, or omit search-in.`,
   );
 }
 

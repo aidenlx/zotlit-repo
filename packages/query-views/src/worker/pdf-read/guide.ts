@@ -20,8 +20,10 @@ export const pdfReadSection = ({
   or an annotation in a PDF (from=annotations).
 
 FROM A QUESTION TO THE PAGE
-  zotlit:query search= reads titles, abstracts, notes and annotations. It does
-  not read the pages of a PDF, so it finds the paper and not the page.
+  When you know words of the passage, zotlit:query search=<words> search-in=page
+  gives the page. PDF PAGES in the guide topic search tells how. With no
+  search-in, a search reads titles, abstracts, notes and annotations, and
+  finds the paper but not the page:
   1. Find the paper with search or filter, and note its indexedKey:
        ${findPaper}
   2. Look at the outline, the sections of the PDF with the page of each:

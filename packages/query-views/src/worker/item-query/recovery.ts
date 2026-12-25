@@ -189,7 +189,11 @@ export function recoverQuery(
         argument === "filter" ||
         argument === "group"
       ) {
-        request = { ...request, [argument]: undefined };
+        request = {
+          ...request,
+          [argument]: undefined,
+          ...(argument === "search" && { searchKinds: undefined }),
+        };
       } else break;
     }
     error = check(request);

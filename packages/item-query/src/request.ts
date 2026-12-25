@@ -299,7 +299,10 @@ function searchKindsFault(
       indexAdvice: "search",
       reason: [
         "search-kinds",
-        { family: dataset.family, searchKinds: dataset.searchKinds },
+        {
+          family: dataset.family,
+          searchKinds: [...dataset.searchKinds, ...dataset.optInSearchKinds],
+        },
         !!read,
         index,
         index === null ? null : (kinds[index] ?? null),
@@ -395,10 +398,10 @@ function parseRequest(
       return ItemQueryError.make({
         dataset,
         location: {
-          argument: "searchKinds",
+          argument: "search-in",
           ...(found.index !== undefined && {
             index: found.index,
-            path: `searchKinds[${found.index}]`,
+            path: `search-in[${found.index}]`,
           }),
         },
         argumentText: JSON.stringify(request.searchKinds),

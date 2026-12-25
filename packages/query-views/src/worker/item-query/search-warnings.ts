@@ -65,9 +65,19 @@ function indexWarnings(
   coverage: SearchIndexCoverage,
   terms: readonly Term[],
 ): SearchAdvice[] {
-  const { index, state } = coverage;
+  const { index, state, pdfsReadBefore } = coverage;
   const warnings: SearchAdvice[] = [];
-  if (state._tag !== "Ready" || state.updating)
+  if (pdfsReadBefore !== undefined)
+    warnings.push(
+      warning("search-incomplete", {
+        message: line("reading-off", pdfsReadBefore),
+      }),
+    );
+  if (
+    state._tag === "Building" ||
+    (state._tag === "Ready" && state.updating) ||
+    (state._tag === "Unavailable" && pdfsReadBefore === undefined)
+  )
     warnings.push(
       warning("search-incomplete", {
         message: line("index-state", index, state),

@@ -332,11 +332,48 @@ VALUES OF A KEY
     ${example({ from: "annotations", group: "colorName", fields: "[]", limit: "1" })}`,
   );
 
+export const PDF_PAGES = section(
+  (example) => `PDF PAGES
+
+  search-in=page searches the pages of the PDFs, and gives the paper and the
+  page. It works on Items and needs a word in the search. Each word must
+  match on one page. Use it when a paper can say a thing that its record, its
+  notes and its annotations do not:
+    ${example({ search: '"large networks"', "search-in": "page", fields: "title,matches" })}
+  search-in takes a comma list of the kinds of text to search: item,
+  annotation, note, abstract and page. With no search-in, a search reads all
+  of these but page. To search everything:
+    ${example({ search: "networks", "search-in": "item,annotation,note,abstract,page", fields: "title,matches,matchCount" })}
+  The matches in pages come after those in the other kinds. matches has the
+  best pages of a paper, with the limit of MATCHES above, and matchCount
+  counts each page. Add a word to find fewer pages.
+  A match in a page has:
+    kind       page
+    key        the Zotero key of the PDF
+    pageLabel  the number that the paper prints on the page. Cite it. It is
+               absent when ZotLit knows none.
+    pdfPage    the place of the page in the file, where the first page is 1
+    link       the passage in the PDF. It goes after the URL of the file.
+    snippet and ranges, as in each match
+  To read the page around the match, and to get the URL of the file:
+    obsidian zotlit:read key=<key> pdf-pages=<pdfPage>
+  When the indexedKey of the row ends with g and a group ID, add the same
+  ending to key. attachment.url of that answer and the link of the match, with
+  nothing between them, are a link that opens ZotLit Reader at the passage.
+  Before you report that no PDF says a thing: ZotLit finds only the pages of
+  PDFs that it read. search-incomplete tells that it still reads, or that the
+  reading of PDFs is off in this vault. No warning tells that a PDF is a scan
+  or is not on this computer: zotlit:read with the key of the paper that you
+  expect tells this.`,
+);
+
 export const SEARCH_GUIDE_EXAMPLES: readonly SearchGuideExample[] =
   searchSection(HOST.plugin).examples;
 
 export const searchGuide = (host: Host) => ({
-  section: searchSection(host).text,
+  section: host.plugin
+    ? `${searchSection(host).text}\n\n${PDF_PAGES.text}`
+    : searchSection(host).text,
   limit: `
   A search in a small set of papers (Cut in topic=search) reads each match.
   Another search reads a window of the newest matches of each index. With a
