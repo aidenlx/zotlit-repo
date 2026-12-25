@@ -68,6 +68,7 @@ it.effect(
               new Error("Zotero image must keep its original path"),
             ),
           exists: () => Effect.succeed(false),
+          readerInstalled: Effect.succeed(true),
         },
       );
       const answer: unknown = JSON.parse(answerAnnotationImageResult);
@@ -111,6 +112,7 @@ it.effect.each(["rendered", "cache"] as const)(
               return "/temp/zotlit-excerpts/image.png";
             }),
           exists: () => Effect.succeed(true),
+          readerInstalled: Effect.succeed(true),
         },
       );
       const answer: unknown = JSON.parse(answerAnnotationImageResult);
@@ -154,6 +156,7 @@ it.effect.each(
         publish: () =>
           cannotFail("This answer publishes no bytes", new Error("No bytes")),
         exists: () => Effect.succeed(exists),
+        readerInstalled: Effect.succeed(true),
       },
     );
     const answer: unknown = JSON.parse(answerAnnotationImageResult);
@@ -169,7 +172,11 @@ it.effect.each(
 );
 
 it.effect.each([
-  { reader: { status: "absent" }, installed: false, step: "install and turn on" },
+  {
+    reader: { status: "absent" },
+    installed: false,
+    step: "install and turn on",
+  },
   { reader: { status: "absent" }, installed: true, step: "to turn on" },
   {
     reader: { status: "incompatible", reason: { outdated: "reader" } },
@@ -202,7 +209,7 @@ it.effect.each([
         diagnostic: {
           code: "reader-unavailable",
           message: stringMatching(/ZotLit Reader/u),
-          hint: stringMatching(new RegExp(`\\b${step}`, "u")),
+          hint: stringMatching(step),
         },
       });
     }),
@@ -223,6 +230,7 @@ it.effect("reports a failed read with the reader's own message", () =>
         publish: () =>
           cannotFail("This answer publishes no bytes", new Error("No bytes")),
         exists: () => Effect.succeed(false),
+        readerInstalled: Effect.succeed(true),
       },
     );
     const answer: unknown = JSON.parse(answerAnnotationImageResult);
@@ -250,6 +258,7 @@ it.effect("aborts the render when the answer is interrupted", () =>
         publish: () =>
           cannotFail("This answer publishes no bytes", new Error("No bytes")),
         exists: () => Effect.succeed(false),
+        readerInstalled: Effect.succeed(true),
       }),
     );
     const signal = yield* Deferred.await(rendering);
@@ -290,6 +299,7 @@ it.effect("reports a PNG the store cannot publish as a failed render", () =>
             }),
           ),
         exists: () => Effect.succeed(true),
+        readerInstalled: Effect.succeed(true),
       },
     );
     const answer: unknown = JSON.parse(answerAnnotationImageResult);

@@ -4,12 +4,14 @@ import type { ExcerptEngine } from "./renderer.ts";
 
 export const NO_READER_ENGINE_ID = "no-reader";
 
+export type MissingReader = Exclude<
+  ReaderConnectionState,
+  { status: "connected" }
+>;
+
 export type ExcerptEngineChoice =
   | { readonly kind: "engine"; readonly engine: ExcerptEngine }
-  | {
-      readonly kind: "unavailable";
-      readonly reader: Exclude<ReaderConnectionState, { status: "connected" }>;
-    };
+  | { readonly kind: "unavailable"; readonly reader: MissingReader };
 
 export function readerEngineId(pdfjsBuild: string): string {
   return `zotlit-reader:${pdfjsBuild}`;

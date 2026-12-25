@@ -365,7 +365,11 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
             } satisfies ExcerptOutcome;
           }
         }
-        return { kind: "unavailable" } satisfies ExcerptOutcome;
+        return (
+          context.engine.kind === "unavailable"
+            ? { kind: "unavailable", reader: context.engine.reader }
+            : { kind: "unavailable" }
+        ) satisfies ExcerptOutcome;
       });
       const admit = Effect.fnUntraced(function* (
         pendingKey: string,

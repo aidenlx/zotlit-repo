@@ -1,4 +1,5 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
+import type { ReaderStatus } from "#obsidian/reader-connection/status.ts";
 import type { PlatformError } from "effect";
 import { Cause, Effect, Result, Schema } from "effect";
 
@@ -17,11 +18,14 @@ import {
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
 import type { ExcerptRequest } from "./contract.ts";
+import type { MissingReader } from "./engine.ts";
 import type {
   ExcerptFilesUnavailable,
   ExcerptSourceUnavailable,
 } from "./request.ts";
 import type { ExcerptError, ExcerptOutcome } from "./service.ts";
+
+import { readerStatus } from "#obsidian/reader-connection/status.ts";
 
 const contractVersion = 2;
 
@@ -63,6 +67,7 @@ export interface AnnotationImagePorts {
     bytes: Uint8Array,
   ): Effect.Effect<string, PlatformError.PlatformError>;
   exists(path: string): Effect.Effect<boolean>;
+  readonly readerInstalled: Effect.Effect<boolean>;
 }
 
 class ImageAnswerError extends Schema.TaggedError<
@@ -180,12 +185,19 @@ const imageAnswer = Effect.fn("AnnotationImageCli.image")(function* ({
   const cacheExists =
     request.zoteroPngPath !== null &&
     (yield* ports.exists(request.zoteroPngPath));
-  return !pdfExists && !cacheExists
-    ? imageFailure(
-        "file-unavailable",
-        "The PDF and Zotero cache image are unavailable on this device.",
-      )
-    : imageFailure("render-failed", "The Excerpt Image could not be rendered.");
+  if (!pdfExists && !cacheExists)
+    return imageFailure(
+      "file-unavailable",
+      "The PDF and Zotero cache image are unavailable on this device.",
+    );
+  if (outcome.reader) {
+    const installed = yield* ports.readerInstalled;
+    return readerFailure(outcome.reader, installed);
+  }
+  return imageFailure(
+    "render-failed",
+    "The Excerpt Image could not be rendered.",
+  );
 });
 
 const IMAGE_HINTS = {
@@ -203,6 +215,37 @@ const IMAGE_HINTS = {
 
 const NEEDS_LOCAL_ZOTERO_HINT =
   "Ask the user to select Zotero on this computer as the library source in Settings → Zotero → Library source, then run the command again.";
+
+const READER_FAILURES: Record<
+  Exclude<ReaderStatus, "connected">,
+  { readonly state: string; readonly step: string }
+> = {
+  install: {
+    state: "is not installed",
+    step: "install and turn on ZotLit Reader",
+  },
+  "turn-on": { state: "is turned off", step: "turn on ZotLit Reader" },
+  "update-reader": {
+    state: "is too old for this ZotLit",
+    step: "update ZotLit Reader",
+  },
+  "update-zotlit": {
+    state: "needs a newer ZotLit",
+    step: "update ZotLit",
+  },
+};
+
+function readerFailure(reader: MissingReader, installed: boolean): string {
+  const { state, step } = READER_FAILURES[readerStatus(reader, installed)];
+  return envelope({
+    ok: false,
+    diagnostic: renderDiagnostic({
+      code: "reader-unavailable",
+      message: `ZotLit Reader draws this Excerpt Image, and it ${state}.`,
+      hint: `Ask the user to ${step} in Settings → Community plugins, then run the command again.`,
+    }),
+  });
+}
 
 function imageFailure(
   code: keyof typeof IMAGE_HINTS,
