@@ -22,6 +22,7 @@ import type {
 } from "./index.ts";
 import { ANNOTATIONS, collectQuery, ItemQuerySearch, ITEMS } from "./index.ts";
 import { ItemQueryScheduler } from "./scheduler.ts";
+import { rowMatch } from "./search-matches.ts";
 
 const { personal } = SCENARIO_LIBRARIES;
 
@@ -437,14 +438,35 @@ describe("the snippet of a match", () => {
     return { snippet: match!.snippet, ranges: match!.ranges };
   };
 
-  it("cuts 200 units from 40 units before the first range, with … at each cut side, and moves the ranges into the cut, clipped to it", async () => {
+  it("cuts 200 units from 40 units before the first range, with … at each cut side, and leaves out a word that the end would divide", async () => {
     expect(await snippet("quetzal", "RPT2NDTE")).toEqual({
-      snippet: `…${MIDDLE.slice(260, 460)}…`,
-      ranges: [
-        [41, 48],
-        [196, 201],
-      ],
+      snippet: `…${MIDDLE.slice(260, 455)}…`,
+      ranges: [[41, 48]],
     });
+  });
+
+  it("leaves out a word of a page that the start would divide", () => {
+    const text = `${filler(300)}wombat ${word(36)} quetzal ${word(114)} harbours ${filler(300)}`;
+    const ranges = ["wombat", "quetzal", "harbours"].map((each): MatchRange => {
+      const start = text.indexOf(each);
+      return [start, start + each.length];
+    });
+    const shown = rowMatch(
+      {
+        kind: "page",
+        libraryID: 1,
+        itemID: 9,
+        attachmentID: 9,
+        parentItemID: 8,
+        key: "PDF2PAGE",
+        pageIndex: 0,
+      },
+      { pageLabel: null, fields: [{ field: "page", text, ranges }] },
+    );
+    expect(
+      shown.ranges.map(([start, end]) => shown.snippet.slice(start, end)),
+    ).toEqual(["quetzal", "harbours"]);
+    expect(shown.snippet.startsWith(`… ${word(36)}`)).toBe(true);
   });
 
   it("starts the cut at the start of the text, with … only at its end", async () => {

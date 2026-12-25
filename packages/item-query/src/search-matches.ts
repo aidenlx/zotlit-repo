@@ -33,7 +33,7 @@ type RowMatch = {
   readonly pageLabel?: string;
   /** For a page only. Counts from 0. */
   readonly pageIndex?: number;
-  /** The stored text of the field, cut around its first range when it is longer than {@link SNIPPET_LENGTH}, with "…" at each side that is cut. */
+  /** The stored text of the field, cut around its first range when it is longer than {@link SNIPPET_LENGTH}, with "…" at each side that is cut and no part of another range. */
   readonly snippet: string;
   /** UTF-16 offsets in the snippet. */
   readonly ranges: readonly MatchRange[];
@@ -73,8 +73,14 @@ function snippetOf(
     text.length - SNIPPET_LENGTH,
   );
   const to = from + SNIPPET_LENGTH;
-  const start = splitsPair(text, from) ? from + 1 : from;
-  const end = splitsPair(text, to) ? to - 1 : to;
+  // A cut inside another range would mark a part of a word, so that range stays out whole.
+  const cutBy = (at: number) =>
+    ranges.find(
+      ([rangeStart, rangeEnd]) =>
+        rangeStart !== first && rangeStart < at && at < rangeEnd,
+    );
+  const start = cutBy(from)?.[1] ?? (splitsPair(text, from) ? from + 1 : from);
+  const end = cutBy(to)?.[0] ?? (splitsPair(text, to) ? to - 1 : to);
   const before = start > 0 ? CUT : "";
   const after = end < text.length ? CUT : "";
   const shift = before.length - start;

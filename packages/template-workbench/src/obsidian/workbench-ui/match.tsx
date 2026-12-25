@@ -42,6 +42,7 @@ import {
   canMove,
   freshGroup,
   freshRow,
+  offeredKinds,
   fitsVocabulary,
   fromFilter,
   groupVocabulary,
@@ -656,13 +657,15 @@ function Row<Row extends LabelledRow>({
                 searchable
                 aria-label={m.workbench_match_condition_kind()}
                 value={condition.kind}
-                options={vocabulary.kinds.map((entry) => ({
-                  value: entry.kind,
-                  label: entry.label,
-                  icon: entry.icon,
-                  detail: entry.detail,
-                  searchTerms: entry.searchTerms,
-                }))}
+                options={offeredKinds(vocabulary, condition.kind).map(
+                  (entry) => ({
+                    value: entry.kind,
+                    label: entry.label,
+                    icon: entry.icon,
+                    detail: entry.detail,
+                    searchTerms: entry.searchTerms,
+                  }),
+                )}
                 onChange={(next) =>
                   onChange(freshRow(vocabulary, next as Row["kind"]))
                 }

@@ -10,9 +10,10 @@ import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
+import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { menuAfterStillDrag } from "@zotlit/obsidian-kit/menu.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { fromFirstMatch } from "@zotlit/plugin-kernel/match-snippet.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -38,6 +39,7 @@ import {
   moreHits,
   moreHitsText,
 } from "#core/search-view/presentation.ts";
+import { drawnMarkup } from "#core/title-markup.ts";
 import { CitingPapers } from "#obsidian/citing-papers/list.tsx";
 import { PlaceRow } from "#obsidian/citing-papers/place-row.tsx";
 import {
@@ -74,12 +76,12 @@ function HitText({ hit }: { hit: Hit }) {
             {firstIsComment && (
               <span className="zt:sr-only">{m.search_view_comment()} </span>
             )}
-            <MarkedText marked={first} from={fromFirstMatch} />
+            <MarkedText marked={first} from={fromFirstMatch} markup />
           </span>
           {comment && (
             <span className={COMMENT} data-search-comment="">
               <span className="zt:sr-only">{m.search_view_comment()} </span>
-              <MarkedText marked={comment} from={fromFirstMatch} />
+              <MarkedText marked={comment} from={fromFirstMatch} markup />
             </span>
           )}
         </>
@@ -100,6 +102,11 @@ function HitText({ hit }: { hit: Hit }) {
       );
   }
 }
+
+/** Shows on the row that the pointer or the focus is on, and always on a touch screen, which has no hover. */
+const HIT_MENU = cn(
+  "zt:absolute zt:end-1 zt:top-(--size-2-1) zt:p-1 zt:opacity-0 zt:group-focus-within/hit:opacity-100 zt:group-hover/hit:opacity-100 zt:motion-safe:transition-opacity zt:pointer-coarse:opacity-100 zt:in-[.has-active-menu]:opacity-100 zt:[&.has-active-menu]:opacity-100",
+);
 
 function HitRow({
   surface,
@@ -123,37 +130,69 @@ function HitRow({
         } as CSSProperties)
       : undefined;
   return (
-    <a
-      className={HIT}
-      href={surface.hitHref(paper, hit) ?? undefined}
-      data-search-hit={hit.kind}
-      onClick={open}
-      onAuxClick={(event) => {
-        if (event.button === 1) open(event);
+    <div
+      className="zt:group/hit zt:relative"
+      onContextMenu={(event) => {
+        event.preventDefault();
+        surface.hitMenu(paper, hit, {
+          row: event.currentTarget,
+          event: event.nativeEvent,
+        });
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "F10" || !event.shiftKey) return;
+        event.preventDefault();
+        surface.hitMenu(paper, hit, { row: event.currentTarget, event: null });
       }}
     >
-      <span className="zt:sr-only">{hitName(hit)}: </span>
-      <span
-        aria-hidden="true"
-        data-search-bar=""
-        style={bar}
-        className={cn(
-          BAR,
-          bar && "zt:bg-(--zt-hit-bar) zt:in-[.theme-dark]:bg-(--zt-hit-color)",
-        )}
-      />
-      <span
-        className="zt:col-start-2 zt:row-start-1 zt:block zt:min-w-0"
-        data-search-text=""
+      <a
+        className={cn(HIT, "zt:pe-8")}
+        href={surface.hitHref(paper, hit) ?? undefined}
+        data-search-hit={hit.kind}
+        onDragStart={(event) => menuAfterStillDrag(event.nativeEvent)}
+        onClick={open}
+        onAuxClick={(event) => {
+          if (event.button === 1) open(event);
+        }}
       >
-        <HitText hit={hit} />
-      </span>
-      {label !== null && (
-        <span aria-hidden="true" className={LABEL} data-search-label="">
-          {label}
+        <span className="zt:sr-only">{hitName(hit)}: </span>
+        <span
+          aria-hidden="true"
+          data-search-bar=""
+          style={bar}
+          className={cn(
+            BAR,
+            bar &&
+              "zt:bg-(--zt-hit-bar) zt:in-[.theme-dark]:bg-(--zt-hit-color)",
+          )}
+        />
+        <span
+          className="zt:col-start-2 zt:row-start-1 zt:block zt:min-w-0"
+          data-search-text=""
+        >
+          <HitText hit={hit} />
         </span>
-      )}
-    </a>
+        {label !== null && (
+          <span aria-hidden="true" className={LABEL} data-search-label="">
+            {label}
+          </span>
+        )}
+      </a>
+      <IconButton
+        icon="more-horizontal"
+        size="s"
+        className={HIT_MENU}
+        aria-haspopup="menu"
+        data-search-hit-menu=""
+        {...tooltipAttrs(m.annot_view_more_tooltip())}
+        onClick={(event) =>
+          surface.hitMenu(paper, hit, {
+            row: event.currentTarget,
+            event: event.nativeEvent,
+          })
+        }
+      />
+    </div>
   );
 }
 
@@ -195,7 +234,9 @@ function CitationRows({
                 "zt:block zt:truncate zt:text-(length:--font-ui-smaller) zt:leading-snug zt:font-(--font-medium)",
               )}
             >
-              {TERM_NAMES[line.term.key]({ title: line.term.name })}
+              {TERM_NAMES[line.term.key]({
+                title: drawnMarkup({ text: line.term.name, ranges: [] }).text,
+              })}
             </span>
           )
         }
@@ -345,7 +386,7 @@ function PaperRow({
             }}
           >
             <span className="zt:line-clamp-2">
-              <MarkedText marked={paper.title} />
+              <MarkedText marked={paper.title} markup />
             </span>
           </a>
         </h3>
