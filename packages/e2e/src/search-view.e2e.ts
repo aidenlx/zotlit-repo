@@ -13,6 +13,7 @@ import {
 import { e2eFixture, e2eVaultPath } from "./e2e-run-fixture.ts";
 import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
+import { startDatabaseRefresh } from "./e2e-run-note-helpers.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { closeOtherWindow, focusMainWindow } from "./online-library.ts";
 import type { ObsidianContext } from "./page-context.ts";
@@ -24,6 +25,8 @@ import {
   untilOnlyMarked,
 } from "./reader-landing.ts";
 import * as walk from "./walk/walk.ts";
+import type { SavedTitle } from "./zotero-save-form.ts";
+import { writeTitleAsZoteroSaves } from "./zotero-save-form.ts";
 
 const OPENED = ANNOTATIONS.find(({ key }) => key === "HRK7BG32")!;
 const OPENED_WORD = "hard";
@@ -174,6 +177,15 @@ const closeViews = () =>
     PAPER.key,
   );
 
+const chooseInMenu = (label: string) =>
+  obRun(
+    run.vaultId,
+    async ({ page }, label) => {
+      (await page.menu("the open menu")).press(label);
+    },
+    label,
+  );
+
 const activeNoteKey = () =>
   obRunUntil(
     run.vaultId,
@@ -194,7 +206,7 @@ const activeNoteKey = () =>
 describe("Search View", () => {
   registerEndToEndRunHooks();
 
-  it("finds a paper by a word of the comment of an annotation, and opens the annotation at its page", async () => {
+  it("finds a paper by a word of the comment of an annotation, and opens the annotation at its page with the results still in sight", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     await searchFor(OPENED_WORD);
@@ -208,6 +220,7 @@ describe("Search View", () => {
       selected: [OPENED.key],
       attachment: PDF.key,
     });
+    await walk.sees(run.vaultId, title);
   }, 180_000);
 
   it("finds a paper by letters inside a word of an annotation, and opens the annotation", async () => {
@@ -247,6 +260,41 @@ describe("Search View", () => {
       page: PDF_WORD.page,
       attachment: PDF.key,
     });
+  }, 180_000);
+
+  it("finds a paper by a word in italics of its title, and names the paper with no tags", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const paper = ITEMS.find(({ key }) => key === INSIDE_TITLE.paper)!;
+    const save = async (saved: SavedTitle) => {
+      const before = writeTitleAsZoteroSaves(
+        e2eFixture.databasePath,
+        paper,
+        saved,
+      );
+      await startDatabaseRefresh(run.vaultId);
+      return before;
+    };
+    const before = await save({
+      title: "Marginalia of <i>Drosophila</i> in H<sub>2</sub>O",
+      dateModified: null,
+      clientDateModified: null,
+    });
+    cleanup.defer(async () => {
+      await save(before);
+    });
+    await searchFor("drosophila");
+    await obRunUntil(
+      run.vaultId,
+      (_context, sel) =>
+        document.querySelector(`${sel} [data-search-title]`)?.textContent ??
+        null,
+      `${VIEW} [data-search-paper="${paper.key}"]`,
+      {
+        ready: (shown) => shown === "Marginalia of Drosophila in H2O",
+        what: "the paper with its new title",
+      },
+    );
   }, 180_000);
 
   it("finds a paper by a word in the text of its PDF, and opens the PDF at the page of the word with the word marked", async () => {
@@ -513,13 +561,7 @@ describe("Search View", () => {
 
     await newReader(cleanup);
     await walk.press(run.vaultId, "Shift+F10");
-    await obRun(
-      run.vaultId,
-      async ({ page }, label) => {
-        (await page.menu("the menu of Shift+F10")).press(label);
-      },
-      run.m.library_view_menu_open_pdf(),
-    );
+    await chooseInMenu(run.m.library_view_menu_open_pdf());
     expect(await landedAt(null)).toMatchObject({ attachment: PDF.key });
   }, 180_000);
 
@@ -547,10 +589,7 @@ describe("Search View", () => {
     const hit = { sel: '[data-search-hit="annotation"]', within: PAPER_ROW };
     await searchFor(OPENED_WORD);
     await walk.rightClick(run.vaultId, hit);
-    await walk.click(run.vaultId, {
-      role: "menuitem",
-      name: run.m.library_view_menu_insert_citation(),
-    });
+    await chooseInMenu(run.m.library_view_menu_insert_citation());
     await obRunUntil(
       run.vaultId,
       ({ app }, path) => app.vault.read(app.vault.getFileByPath(path)!),
@@ -566,10 +605,7 @@ describe("Search View", () => {
       sel: "[data-search-hit-menu]",
       within: PAPER_ROW,
     });
-    await walk.click(run.vaultId, {
-      role: "menuitem",
-      name: run.m.search_view_menu_copy_link(),
-    });
+    await chooseInMenu(run.m.search_view_menu_copy_link());
     await obRunUntil(
       run.vaultId,
       () => window.__ztMemoryClipboard?.readText() ?? "",

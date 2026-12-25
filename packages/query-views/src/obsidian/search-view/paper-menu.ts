@@ -8,7 +8,6 @@ import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 export interface PaperMenuItem {
   readonly indexedKey: string;
   readonly pdf: boolean;
-  /** The match that the menu opened from. */
   readonly hit?: {
     /** Null for a match with no place in a PDF. */
     readonly open: ((pane: PaneType | boolean) => void) | null;

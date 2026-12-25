@@ -111,7 +111,6 @@ function kindOf<Row extends LabelledRow>(
   return entry;
 }
 
-/** The kinds that a person can choose for a row that has `shown`. */
 export const offeredKinds = <Row extends LabelledRow>(
   { kinds }: MatchVocabulary<Row>,
   shown: Row["kind"],
