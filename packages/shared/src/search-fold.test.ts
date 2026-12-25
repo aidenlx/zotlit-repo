@@ -33,6 +33,25 @@ describe("searchFold", () => {
     expect(searchFold("«a» ‹b›")).toBe("«a» ‹b›");
   });
 
+  it.each([
+    ["数据", "數據"],
+    ["台湾", "臺灣"],
+  ] as const)("finds %s and %s with each other", (simplified, traditional) => {
+    expect(searchFold(`大${traditional}中心`)).toContain(
+      searchFold(simplified),
+    );
+    expect(searchFold(`大${simplified}中心`)).toContain(
+      searchFold(traditional),
+    );
+  });
+
+  it.each(["峠込働円経気", "ガラスのコップ", "한국어 데이터"])(
+    "keeps %s, which has no Chinese variant",
+    (text) => {
+      expect(searchFold(text)).toBe(text);
+    },
+  );
+
   it("keeps kana voicing and Hangul syllables whole", () => {
     expect(searchFold("ガラス")).toBe("ガラス");
     expect(searchFold("ｶﾞﾗｽ")).toBe("ガラス");
@@ -132,6 +151,15 @@ describe("searchRanges", () => {
     ["Cœur", "oeu", [[1, 3]]],
     ["inter\u{ad}national", "national", [[6, 14]]],
     ["5″ wide", "5''", [[0, 2]]],
+    [
+      "大數據與Café數據",
+      "数据",
+      [
+        [1, 3],
+        [8, 10],
+      ],
+    ],
+    ["在台湾的研究", "臺灣", [[1, 3]]],
     ["any text", "", []],
   ] as const)(
     "marks the letters of %j that %j finds",

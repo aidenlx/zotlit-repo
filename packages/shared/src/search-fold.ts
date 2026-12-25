@@ -1,6 +1,8 @@
 import { dynamicRegExp } from "@zotlit/config/regex";
 import letters from "@zotlit/search-tokenizer/letters.json" with { type: "json" };
 
+import { foldChinese } from "./text-norm.ts";
+
 const ASCII = /^\p{ASCII}*$/u;
 const MARKS_AND_JOINER = /[\u{300}-\u{36f}]/gu;
 const MARK_RUN =
@@ -24,7 +26,7 @@ declare const folded: unique symbol;
 export type FoldedText = string & { readonly [folded]: true };
 
 /**
- * The fold of the Search Tokenizer (`zot_fold`): compatibility decomposition (NFKD), no marks U+0300 to U+036F, lower case, the letters of `packages/search-tokenizer/src/letters.json`, then canonical composition (NFC). So `cafe` finds `Café`, `muller` finds `Müller`, `lodz` finds `Łódź`, `strasse` finds `Straße` and `don't` finds `don’t`. Fold the text and the typed query, then compare.
+ * The fold of the Search Tokenizer (`zot_fold`): compatibility decomposition (NFKD), no marks U+0300 to U+036F, lower case, the letters of `packages/search-tokenizer/src/letters.json`, one form for the Chinese characters of each group of `chinese-variants.json` beside it, then canonical composition (NFC). So `cafe` finds `Café`, `muller` finds `Müller`, `lodz` finds `Łódź`, `strasse` finds `Straße`, `don't` finds `don’t` and `数据` finds `數據`. Fold the text and the typed query, then compare.
  * The fold takes linear time. A run of more than 30 marks that the fold keeps, such as Hebrew accents, keeps U+034F after each 30, and `zot_fold` gives no U+034F there.
  */
 export function searchFold(text: string): FoldedText {
@@ -39,7 +41,7 @@ export function searchFold(text: string): FoldedText {
     .replaceAll(MARKS_AND_JOINER, "")
     .toLowerCase()
     .replaceAll(LETTER, fold);
-  return streamSafe(unjoined).normalize("NFC") as FoldedText;
+  return streamSafe(foldChinese(unjoined)).normalize("NFC") as FoldedText;
 }
 
 /**
