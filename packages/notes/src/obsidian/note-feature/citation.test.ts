@@ -1,15 +1,21 @@
+import type {
+  CompiledTemplates,
+  TemplateFailure,
+} from "#obsidian/template/service.ts";
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { describe, expect, vi } from "vitest";
 
 import { citekeysToCiteTemplateData } from "@zotlit/db";
 import type { CiteRef } from "@zotlit/db";
+import { fixedLoad } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { inlineCitation } from "@zotlit/templates";
 import { TemplateFacade } from "@zotlit/templates/facade";
 import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 
 import { renderCitation } from "./citation.ts";
 
+import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 import { profileRuntimeOf } from "#__fixtures__/profile.ts";
 import { createTemplateHost } from "#__fixtures__/template.ts";
 import { CITATION_TEMPLATE_SOURCE } from "#core/template/defaults.ts";
@@ -22,7 +28,9 @@ function citationLayer(
 ) {
   return Layer.mergeAll(
     Layer.mock(Template, {
-      loaded: Effect.succeed(loaded.template ?? true),
+      ...((loaded.template ?? true)
+        ? templatesReady()
+        : fixedLoad<CompiledTemplates, TemplateFailure>({ state: "running" })),
       renderCitation: (refs, variant) =>
         Effect.sync(() => render(refs, variant)),
     }),

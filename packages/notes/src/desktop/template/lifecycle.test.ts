@@ -26,7 +26,7 @@ it.effect(
         "Templates/zotlit-note.liquid.md": "Loaded {{ zt.title }}",
       });
       const context = yield* Layer.build(templateOver(host));
-      yield* Context.get(context, Template).compiled;
+      yield* Context.get(context, Template).wait;
       yield* TestClock.adjust(500);
       const settings = yield* Context.get(context, PluginSettings).current;
       expect(settings["template.folder"]).toBe("Templates");
@@ -51,7 +51,7 @@ it.effect(
       const context = yield* Layer.build(templateOver(host));
       const settings = Context.get(context, PluginSettings);
       const template = Context.get(context, Template);
-      yield* template.compiled;
+      yield* template.wait;
       yield* settings.update({ "template.folder": "archive" });
       yield* TestClock.adjust(500);
       const current = yield* settings.current;
@@ -133,7 +133,7 @@ it.effect("runtime disposal waits for a partial unpack that has started", () =>
     const template = Object.assign(runtime.runSync(Template), {
       bridge: effectBridge(runtime),
     });
-    yield* template.compiled;
+    yield* template.wait;
     const plan = template.bridge.runSync(
       template.planPartialUnpack([
         { name: "venue-line", language: "liquid", source: "{{ zt.venue }}" },
@@ -174,7 +174,7 @@ it.effect("a later folder change supersedes a pending folder read", () =>
     });
     const services = yield* Layer.build(templateOver(host));
     const template = Context.get(services, Template);
-    yield* template.compiled;
+    yield* template.wait;
     const settings = Context.get(services, PluginSettings);
     const started = yield* Queue.unbounded<void>();
     const slow = Promise.withResolvers<string>();

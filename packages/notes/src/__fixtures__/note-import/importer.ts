@@ -32,6 +32,7 @@ import type { Settings } from "@zotlit/plugin-services/obsidian/settings/service
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { defaults } from "#__fixtures__/settings.ts";
+import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 
 export interface RealAttachmentImport {
   readonly settings: Pick<
@@ -108,7 +109,7 @@ export function layerNoteImporterOver(
             Effect.sync(() => fakes.noteIndex.getNotesByItemKey(indexedKey)),
         }),
         Layer.mock(Template, {
-          compiled: Effect.void,
+          ...templatesReady(),
           render: (name, data) =>
             Effect.sync(() => fakes.template.render(name, data)),
           renderCitation: (refs, variant) =>

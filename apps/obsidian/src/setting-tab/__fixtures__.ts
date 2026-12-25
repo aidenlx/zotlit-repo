@@ -16,6 +16,7 @@ import {
   PandocEngine,
 } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { Release } from "@zotlit/library-view/obsidian/release/service.ts";
+import { templatesReady } from "@zotlit/notes/__fixtures__/compiled-templates.ts";
 import { LinkNotes } from "@zotlit/notes/desktop/link-notes/service.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
@@ -167,11 +168,7 @@ export function profileRowServices(
     Context.add(
       Template,
       stubService<Template["Service"]>("Template", {
-        loaded: Effect.succeed(true),
-        javascriptTemplatesEnabled: Effect.succeed(false),
-        getPartialDocuments: Effect.succeed([]),
-        getReservedPartialFiles: Effect.succeed([]),
-        getUnrecognizedFiles: Effect.succeed([]),
+        ...templatesReady(),
         ...overrides.template,
       }),
     ),

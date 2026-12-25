@@ -12,6 +12,7 @@ import type {
 import { TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
+import { templatesReady } from "@zotlit/notes/__fixtures__/compiled-templates.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import { defaults } from "@zotlit/notes/__fixtures__/settings.ts";
 import {
@@ -118,9 +119,7 @@ const tabOver = Effect.fnUntraced(function* (
         ...fakes.profile,
       }),
       Layer.mock(Template, {
-        loaded: Effect.succeed(true),
-        getPartialDocuments: Effect.succeed([]),
-        getReservedPartialFiles: Effect.succeed([]),
+        ...templatesReady(),
       }),
       Layer.mock(Vault, {
         getFileByPath: () => Effect.succeed(null),
@@ -541,9 +540,7 @@ it.effect(
       using _answer = answerConfirmation(true);
       const deletePartial = vi.fn(() => Effect.void);
       const { ctx, rebuilt } = yield* partialsTabOver({
-        loaded: Effect.succeed(true),
-        getPartialDocuments: Effect.succeed([AUTHORS]),
-        getReservedPartialFiles: Effect.succeed([]),
+        ...templatesReady({ partials: [AUTHORS] }),
         deletePartial,
       });
       const more = renderRow(partialList(ctx).items![0]!)
@@ -569,9 +566,7 @@ it.effect("closes settings only once Add partial has created a document", () =>
     partialFile.path = AUTHORS.path;
     const { ctx, rebuilt, opens } = yield* partialsTabOver(
       {
-        loaded: Effect.succeed(true),
-        getPartialDocuments: Effect.succeed([]),
-        getReservedPartialFiles: Effect.succeed([]),
+        ...templatesReady(),
         getPartialNames: Effect.succeed([]),
         createPartial,
       },

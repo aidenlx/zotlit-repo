@@ -37,6 +37,7 @@ import type {
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { SettingTab } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
 import type { SettingTabEnv } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
+import { loadRows } from "@zotlit/plugin-services/obsidian/setting-tab/load-row.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -422,18 +423,13 @@ const rebuild = SettingTab.use((tab) => tab.update);
 export function partialItems(
   ctx: SettingTabContext,
 ): SettingDefinitionItem<SettingsKey>[] {
-  const documents = ctx.tab.sync(
-    Effect.gen(function* () {
-      const template = yield* Template;
-      if (!(yield* template.loaded)) return undefined;
-      return {
-        partials: yield* template.getPartialDocuments,
-        reserved: yield* template.getReservedPartialFiles,
-      };
-    }),
-  );
-  if (!documents) return [];
-  const { partials, reserved } = documents;
+  const templates = ctx.tab.outcome(Template);
+  if (templates.state !== "ready")
+    return loadRows(templates, {
+      id: "settings_partials_status",
+      name: m.settings_partials_heading(),
+    });
+  const { partials, reservedPartials } = templates.value;
   return [
     {
       type: "list",
@@ -488,7 +484,7 @@ export function partialItems(
         },
       })),
     },
-    ...reserved.map(({ name, path }) => ({
+    ...reservedPartials.map(({ name, path }) => ({
       id: `settings_partial_reserved:${path}`,
       name: m.settings_partial_reserved_name(),
       desc: m.settings_partial_reserved_desc({ name, path }),

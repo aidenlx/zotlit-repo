@@ -2,7 +2,7 @@ import type { ProfileMatch } from "#obsidian/profile-selection/index.ts";
 import type {
   LiteratureNoteTemplateStatus,
   TemplateFailure,
-  TemplateStatus,
+  CompiledTemplates,
 } from "#obsidian/template/service.ts";
 import {
   Cause,
@@ -52,6 +52,7 @@ import { FIELD_LITERATURE_NOTE_PROFILE } from "@zotlit/plugin-kernel/constants.t
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
 import { startAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
+import type { DeferredOutcome } from "@zotlit/plugin-kernel/graph-built.ts";
 import type {
   VaultError,
   FileExists,
@@ -272,7 +273,9 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     defaultDocument: undefined as string | undefined,
     defaultExcluded: false,
     loaded: false,
-    scannedTemplateStatus: undefined as TemplateStatus | undefined,
+    scannedTemplateStatus: undefined as
+      | DeferredOutcome<CompiledTemplates, TemplateFailure>
+      | undefined,
   });
   const defaultDocumentPath = Effect.fnUntraced(function* () {
     return yield* documentPathIn((yield* settings.current)["template.folder"]);
@@ -1218,7 +1221,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     void,
     TemplateFailure
   > {
-    const templateStatus = yield* template.status;
+    const templateStatus = yield* template.outcome;
     if (templateStatus === (yield* Ref.get(registry)).scannedTemplateStatus)
       return;
     const profiles: LiteratureNoteProfile[] = [];
@@ -1510,7 +1513,7 @@ export interface ProfileState {
   readonly profiles: readonly LiteratureNoteProfile[];
   readonly diagnostics: readonly ProfileDiagnostic[];
   readonly defaultDocumentPath: string;
-  readonly templateStatus: import("#obsidian/template/service.ts").TemplateStatus;
+  readonly templateStatus: DeferredOutcome<CompiledTemplates, TemplateFailure>;
   readonly failure?: Cause.Cause<TemplateFailure>;
 }
 type ProfileOperationErrors = {
@@ -1714,7 +1717,7 @@ export const layerProfile = (profileRevision: ProfileRevision) =>
           profiles: yield* engine.profiles,
           diagnostics: yield* engine.diagnostics,
           defaultDocumentPath: yield* engine.defaultDocumentPath(),
-          templateStatus: yield* template.status,
+          templateStatus: yield* template.outcome,
           ...(failure ? { failure } : {}),
         } satisfies ProfileState;
       });
@@ -1737,7 +1740,7 @@ export const layerProfile = (profileRevision: ProfileRevision) =>
       );
       const { wait: scanned } = yield* startAfterGraph(
         Effect.gen(function* () {
-          yield* template.compiled;
+          yield* Effect.ignore(template.wait);
           yield* scan;
           yield* Stream.runForEach(template.changes, () => scan).pipe(
             Effect.forkScoped({ startImmediately: true }),

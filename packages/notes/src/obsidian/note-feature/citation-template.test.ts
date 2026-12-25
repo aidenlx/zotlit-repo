@@ -8,6 +8,7 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
 import { citationTemplateOf } from "./citation-template.ts";
 
+import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 import {
   InertTemplateError,
   TemplateRenderError,
@@ -22,7 +23,7 @@ async function openTemplate(
   const runtime = buildRuntime(
     Layer.mergeAll(
       Layer.mock(Template, {
-        loaded: Effect.succeed(true),
+        ...templatesReady(),
         renderCitation: (refs, variant) =>
           Effect.try({
             try: () => render(refs, variant),

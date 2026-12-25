@@ -75,10 +75,7 @@ export async function makeNotesHost(deps: NotesHostDeps) {
             profiles: [],
             diagnostics: [],
             defaultDocumentPath: "",
-            templateStatus: {
-              state: "loaded" as const,
-              compileErrors: new Map(),
-            },
+            templateStatus: { state: "waiting" as const },
           })),
         ),
       }),

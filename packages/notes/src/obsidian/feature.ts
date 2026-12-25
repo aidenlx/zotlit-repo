@@ -93,7 +93,6 @@ export const notes = defineFeature({
     ],
     rebuild: [
       Effect.map(Profile, (profile) => Stream.drop(profile.changes, 1)),
-      Effect.map(Template, (template) => template.compileEvents),
       Effect.map(PluginSettings, (settings) =>
         settings.changes.pipe(
           Stream.map((current) => current["note.template-conversion-pending"]),

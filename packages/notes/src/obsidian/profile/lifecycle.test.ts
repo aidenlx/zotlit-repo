@@ -101,6 +101,7 @@ it.effect("a stalled Profile source save does not hold runtime disposal", () =>
     const creating = profile.bridge.runPromise(profile.materializeDefault);
     yield* TestClock.adjust(500);
     yield* Effect.promise(() => creating);
+    const source = profile.bridge.runSync(profile.getBuiltInSource);
     const started = Promise.withResolvers<void>();
     const release = Promise.withResolvers<string>();
     host.vault.cachedRead.mockImplementationOnce(() => {
@@ -122,7 +123,7 @@ it.effect("a stalled Profile source save does not hold runtime disposal", () =>
     yield* Effect.promise(() => runtime.dispose());
     const readingResult = yield* reading;
     expect(String(readingResult)).not.toContain("ManagedRuntime disposed");
-    release.resolve(profile.bridge.runSync(profile.getBuiltInSource));
+    release.resolve(source);
     yield* TestClock.adjust(500);
     expect([...host.vault.contents.keys()]).toEqual([
       "templates/zotlit-profile.default.md",

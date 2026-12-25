@@ -8,7 +8,10 @@ import { Template } from "#obsidian/template/service.ts";
 export const renderCitation = Effect.fn("NoteFeature.renderCitation")(
   function* (items: readonly CiteRef[], variant: CitationVariant) {
     const template = yield* Template;
-    if (!(yield* template.loaded) || !(yield* (yield* Profile).loaded))
+    if (
+      (yield* template.outcome).state !== "ready" ||
+      !(yield* (yield* Profile).loaded)
+    )
       return null;
     return yield* template.renderCitation(items, variant);
   },
