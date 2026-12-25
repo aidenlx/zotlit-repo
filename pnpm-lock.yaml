@@ -806,7 +806,7 @@ importers:
         version: link:../../packages/pdf-reader
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/6ee3e2866f01608ddcec74ae043c08a6f450fe1a.tgz
+        version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack

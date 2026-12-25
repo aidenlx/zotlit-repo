@@ -43,11 +43,11 @@
   },
   "packEntries": {
     "pdfjs-worker": {
-      "version": "6.5.438-zotlit.11",
-      "sha256": "6d144cbcc0514c8e6fe35d40ff15f0f1ed6ad0453ea66d9030c06df21efd11e3"
+      "version": "6.5.438-zotlit.12",
+      "sha256": "d1c7b40cfaf6bc9fb1929e0a828cae52389e9b458f736ec6823fe4088a86ec4c"
     },
     "pdfjs-data": {
-      "version": "6.5.438-zotlit.11",
+      "version": "6.5.438-zotlit.12",
       "sha256": "f65f585aad9bc13fa841d330a4fcb3a17d29fedca1b8efa6cb364f6252e636f7"
     },
     "pandoc-engine": {
