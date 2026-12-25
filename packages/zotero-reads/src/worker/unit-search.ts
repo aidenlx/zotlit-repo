@@ -19,9 +19,11 @@ import {
   itemWindowRanks,
   itemWindowRows,
   newestPapers as readNewestPapers,
+  PAPER_TEXTS,
   papersWithCreators,
   readUnitIndexMeta,
   searchByZoteroKey,
+  UNIT_TEXTS,
   unitBuildProgress,
   unitMarks,
   unitMatch,
@@ -47,6 +49,7 @@ import type {
   FoundCitations,
   FoundUnits,
   MarksRequest,
+  NewestPapersRequest,
   PaperNamesRequest,
   SearchHit,
   SearchCursor,
@@ -384,7 +387,7 @@ export const findUnits = <E>(
         attachmentID: null,
         parentItemID: itemID,
       });
-      const inside = asked ? insideMatch(query) : null;
+      const inside = asked ? insideMatch(query, PAPER_TEXTS) : null;
       const match =
         inside && cursor === undefined && !found.more
           ? { ...inside, strict: found.ranks.map(({ itemID }) => itemID) }
@@ -517,7 +520,7 @@ export const findUnits = <E>(
               modified,
             })),
           );
-      const match = asked && insideMatch(asked);
+      const match = asked && insideMatch(asked, UNIT_TEXTS);
       const inside =
         match && first && !ranked.more
           ? { ...match, strict: ranked.ranks.map(({ itemID }) => itemID) }
@@ -641,12 +644,12 @@ export const namedPapers = <E>(
 
 export const newestPapers = <E>(
   readWith: ReadWith<E>,
-  limit: number,
+  request: NewestPapersRequest,
   { items }: Pick<FindOptions, "items">,
 ) =>
   items._tag !== "Ready" || items.updating
     ? Effect.succeed(null)
-    : turnOf(readWith)((db) => readNewestPapers(db, limit)).pipe(
+    : turnOf(readWith)((db) => readNewestPapers(db, request)).pipe(
         Effect.catch((error) => unreadAsNull(error)),
       );
 

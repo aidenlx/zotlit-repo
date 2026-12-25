@@ -15,6 +15,7 @@ import { foundNothing } from "@zotlit/item-query";
 import type {
   FoundUnits,
   MarksRequest,
+  NewestPapersRequest,
   PaperNamesRequest,
   SearchCursor,
   SearchHit as UnitSearchHit,
@@ -74,7 +75,7 @@ export class ItemSearch extends Context.Service<
       request: PaperNamesRequest,
     ) => Effect.Effect<readonly number[] | null>;
     readonly newestPapers: (
-      limit: number,
+      request: NewestPapersRequest,
     ) => Effect.Effect<
       readonly Pick<UnitSearchHit, "itemID" | "libraryID">[] | null
     >;
@@ -83,7 +84,7 @@ export class ItemSearch extends Context.Service<
     ) => Effect.Effect<readonly UnitMarks[]>;
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
     readonly status: Effect.Effect<SearchIndexState>;
-    readonly changes?: Stream.Stream<SearchIndexEvent>;
+    readonly changes?: Stream.Stream<ChangeEvent>;
   }
 >()("zotlit/zotero-reads/ItemSearch") {}
 
@@ -269,10 +270,10 @@ export const layerFullTextItemSearch = (
             ),
         ),
         newestPapers: Effect.fn("ItemSearch.fullText.newestPapers")(
-          (limit: number) =>
+          (request: NewestPapersRequest) =>
             onIndex(
               () => null,
-              (readWith, items) => newestPapers(readWith, limit, { items }),
+              (readWith, items) => newestPapers(readWith, request, { items }),
               unreadAsNull,
             ),
         ),

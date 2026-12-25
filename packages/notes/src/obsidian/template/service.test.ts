@@ -1877,8 +1877,6 @@ partials:
         const { service, vault } = yield* Effect.promise(() =>
           makeHarness(undefined, context),
         );
-        expect(service.bridge.runSync(service.loaded)).toBe(true);
-
         const materialized = service.bridge.runPromise(
           service.materializeCitationTemplate,
         );

@@ -5,11 +5,13 @@ import type {
 } from "#contract/rpc.ts";
 import type { ReadCopy } from "#worker/connection.ts";
 import type { ReadWith } from "#worker/item-scan.ts";
-import type { ItemSearchRequest } from "#worker/item-search.ts";
+import type {
+  ItemSearchRequest,
+  SearchIndexEvent,
+} from "#worker/item-search.ts";
 import { Effect, Fiber, Layer, PubSub, Scope, Stream } from "effect";
-import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { readDatabaseLayout } from "@zotlit/db";
@@ -25,6 +27,7 @@ import {
 import { foundNothing } from "@zotlit/item-query";
 import type {
   MarksRequest,
+  NewestPapersRequest,
   PaperNamesRequest,
   SearchCursor,
   SearchIndexCoverage,
@@ -33,6 +36,12 @@ import type {
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { failureFacts } from "@zotlit/shared/log-text";
 
+import type { FileReplaced } from "./replaceable-file.ts";
+import {
+  deleteDatabase,
+  isMainFileDamaged,
+  openReplaceable,
+} from "./replaceable-file.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
 import {
@@ -102,22 +111,19 @@ type IndexState =
 const STALE = Symbol("stale");
 const FAILED = Symbol("failed");
 
-function openIndex(config: SearchIndexConfig): LocalIndex {
-  mkdirSync(dirname(config.path), { recursive: true });
-  const sqlite = new DatabaseSync(config.path, {
-    allowExtension: true,
-    readBigInts: true,
-  });
-  try {
-    loadSearchTokenizer(sqlite, config.library);
-    sqlite.exec(PRAGMAS.index);
-  } catch (cause) {
-    sqlite.close();
-    throw cause;
-  }
-  const db = connectClient(sqlite);
-  return { config, sqlite, db, attached: null };
-}
+const openIndex = (
+  config: SearchIndexConfig,
+  onReplaced: () => void,
+): LocalIndex =>
+  openReplaceable(
+    config.path,
+    (sqlite) => {
+      loadSearchTokenizer(sqlite, config.library);
+      sqlite.exec(PRAGMAS.index);
+      return { config, sqlite, db: connectClient(sqlite), attached: null };
+    },
+    onReplaced,
+  );
 
 function detach(index: LocalIndex): void {
   index.attached = null;
@@ -137,9 +143,6 @@ function attach(index: LocalIndex, copy: ReadCopy): ZoteroWriteDatabase {
   index.sqlite.exec(PRAGMAS.clone("zotero"));
   return index.db;
 }
-
-const detachAtEnd = (index: LocalIndex) =>
-  Effect.addFinalizer(() => Effect.sync(() => detach(index)));
 
 const logWarning = (message: string, error: unknown) =>
   Effect.logWarning(message).pipe(
@@ -198,13 +201,18 @@ export const layerLocalItemSearch = (
             return { _tag: "Incomplete", problem: state.message };
         }
       };
-      const events = yield* PubSub.unbounded<SearchIndexState>();
+      const events = yield* PubSub.unbounded<SearchIndexEvent | FileReplaced>();
+      const onReplaced = () =>
+        PubSub.publishUnsafe(events, {
+          _tag: "search-file-replaced",
+          file: "index",
+        });
       let published = viewOf();
       const announce = Effect.suspend(() => {
         const now = viewOf();
         if (sameSearchIndexState(published, now)) return Effect.void;
         published = now;
-        return PubSub.publish(events, now);
+        return PubSub.publish(events, searchIndexEvent(now));
       });
       const become = (next: IndexState) =>
         Effect.suspend(() => {
@@ -219,12 +227,14 @@ export const layerLocalItemSearch = (
           : Effect.void,
       );
 
-      const stop = Effect.andThen(
-        halt,
-        Effect.suspend(() => {
-          if (index !== null) detach(index);
-          return become({ _tag: "Idle" });
-        }),
+      const detachIndex = Effect.sync(() => {
+        if (index !== null) detach(index);
+      });
+      const detachAtEnd = Effect.addFinalizer(() => detachIndex);
+
+      const stop = halt.pipe(
+        Effect.andThen(detachIndex),
+        Effect.andThen(become({ _tag: "Idle" })),
       );
 
       const close = Effect.andThen(
@@ -244,7 +254,7 @@ export const layerLocalItemSearch = (
           return null;
         if (index !== null) return index;
         try {
-          index = openIndex(search);
+          index = openIndex(search, onReplaced);
           return index;
         } catch (cause) {
           state = {
@@ -254,6 +264,15 @@ export const layerLocalItemSearch = (
           };
           return null;
         }
+      };
+
+      const replace = (damaged: LocalIndex): LocalIndex => {
+        damaged.sqlite.close();
+        index = null;
+        deleteDatabase(damaged.config.path);
+        onReplaced();
+        index = openIndex(damaged.config, onReplaced);
+        return index;
       };
 
       const incomplete = () =>
@@ -295,7 +314,7 @@ export const layerLocalItemSearch = (
         Effect.scoped(
           Effect.gen(function* () {
             const client = yield* connection.borrow;
-            yield* detachAtEnd(open);
+            yield* detachAtEnd;
             if (connection.readCopy?.(client)?.sequence !== copy.sequence) {
               if (following(copy.sequence)) yield* become({ _tag: "Idle" });
               return;
@@ -351,7 +370,6 @@ export const layerLocalItemSearch = (
         );
 
       const prepare = Effect.fnUntraced(function* (
-        open: LocalIndex,
         copy: ReadCopy,
         clone: Omit<LocalSearchSource, "tokenizerVersion" | "file">,
       ) {
@@ -366,18 +384,28 @@ export const layerLocalItemSearch = (
               : null;
         }
         yield* halt;
+        const held = index;
+        if (held === null) return FAILED;
         state = { _tag: "Idle" };
+        const followClone = (open: LocalIndex) => {
+          const db = attach(open, copy);
+          const next = followLocalSearchIndex(db, {
+            tokenizerVersion: open.config.version,
+            file: copy.file,
+            ...clone,
+          });
+          if (next._tag === "update" && next.changes <= SIZES.batchRows)
+            writeLocalSearchStep(db, next, SIZES.batchRows);
+          return { open, follow: next };
+        };
         const outcome = yield* Effect.try({
           try: () => {
-            const db = attach(open, copy);
-            const next = followLocalSearchIndex(db, {
-              tokenizerVersion: open.config.version,
-              file: copy.file,
-              ...clone,
-            });
-            if (next._tag === "update" && next.changes <= SIZES.batchRows)
-              writeLocalSearchStep(db, next, SIZES.batchRows);
-            return next;
+            try {
+              return followClone(held);
+            } catch (cause) {
+              if (!isMainFileDamaged(held.sqlite, cause)) throw cause;
+              return followClone(replace(held));
+            }
           },
           catch: toDbUnavailable,
         }).pipe(Effect.result);
@@ -393,7 +421,7 @@ export const layerLocalItemSearch = (
           );
           return FAILED;
         }
-        const follow = outcome.success;
+        const { open, follow } = outcome.success;
         if (follow._tag === "update") {
           if (follow.changes <= SIZES.batchRows && !follow.units) {
             yield* become({ _tag: "Ready", sequence: copy.sequence });
@@ -435,27 +463,19 @@ export const layerLocalItemSearch = (
             });
           const open = opened(search, copy);
           yield* announce;
-          if (open === null) {
-            const failed = index;
-            if (failed === null) return FAILED;
-            yield* detachAtEnd(failed);
-            return {
-              client,
-              copy,
-              open: failed,
-              building: null,
-              incomplete: true,
-            };
-          }
-          yield* detachAtEnd(open);
-          const building = yield* prepare(open, copy, {
-            directory: dirname(databasePath),
-            layout: readDatabaseLayout(client),
-          });
+          yield* detachAtEnd;
+          const building =
+            open === null
+              ? FAILED
+              : yield* prepare(copy, {
+                  directory: dirname(databasePath),
+                  layout: readDatabaseLayout(client),
+                });
           if (building === STALE) return STALE;
-          if (building === FAILED)
-            return { client, copy, open, building: null, incomplete: true };
-          return { client, copy, open, building, incomplete: false };
+          if (index === null) return FAILED;
+          return building === FAILED
+            ? { client, copy, open: index, building: null, incomplete: true }
+            : { client, copy, open: index, building, incomplete: false };
         });
 
       const fullText = (
@@ -504,8 +524,8 @@ export const layerLocalItemSearch = (
           const open = copy === null ? null : opened(search, copy);
           yield* announce;
           if (copy === null || open === null) return;
-          yield* detachAtEnd(open);
-          yield* prepare(open, copy, {
+          yield* detachAtEnd;
+          yield* prepare(copy, {
             directory: dirname(config.databasePath),
             layout: readDatabaseLayout(client),
           });
@@ -579,9 +599,7 @@ export const layerLocalItemSearch = (
 
       return ItemSearch.of({
         countRequest: gate.countRequest,
-        changes: Stream.map(Stream.fromPubSub(events), (now) =>
-          searchIndexEvent(now),
-        ),
+        changes: Stream.fromPubSub(events),
         search: Effect.fn("ItemSearch.local.search")(function* (
           request: ItemSearchRequest,
         ) {
@@ -607,10 +625,10 @@ export const layerLocalItemSearch = (
             ),
         ),
         newestPapers: Effect.fn("ItemSearch.local.newestPapers")(
-          (limit: number) =>
+          (request: NewestPapersRequest) =>
             readOnIndex(
               { missing: null, failed: null, caught: unreadAsNull },
-              (readWith, items) => newestPapers(readWith, limit, { items }),
+              (readWith, items) => newestPapers(readWith, request, { items }),
             ),
         ),
         marks: Effect.fn("ItemSearch.local.marks")((request: MarksRequest) =>

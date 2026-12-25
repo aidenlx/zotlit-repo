@@ -27,9 +27,10 @@ export interface CustomizeRequest {
 
 export type ProfileTarget = TFile | DefaultProfileTarget;
 
-export interface DefaultProfileTarget {
-  readonly defaultDocumentPath: string;
-}
+export type DefaultProfileTarget = Pick<
+  Profile["Service"],
+  "defaultDocumentPath"
+>;
 
 export interface CustomizePorts {
   readonly openView: (
@@ -88,12 +89,7 @@ const profileTarget = Effect.fn("TemplateWorkbench.profileTarget")(function* (
   profileId: ProfileSelector,
 ) {
   const profile = yield* Profile;
-  if (profileId === DEFAULT_PROFILE) {
-    const target: ProfileTarget = {
-      defaultDocumentPath: yield* profile.defaultDocumentPath,
-    };
-    return target;
-  }
+  if (profileId === DEFAULT_PROFILE) return profile;
   const entry = (yield* profile.profiles).find(({ id }) => id === profileId);
   return entry ? yield* (yield* Vault).getFileByPath(entry.path) : null;
 });

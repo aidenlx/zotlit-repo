@@ -54,7 +54,7 @@ it.effect(
         const f = yield* Fiber.join(first);
         const changes = yield* Stream.toPull(f.pref.changes);
         expect((yield* changes)[0]).toMatchObject({
-          state: "degraded",
+          state: "loading-slow",
           dataDir: join(homedir(), "Zotero"),
           prefs: new Map(),
           resolvedProfileDir: null,
@@ -306,7 +306,7 @@ it.effect("bounds profile-root discovery and publishes its late result", () =>
     yield* Deferred.await(started);
     yield* TestClock.adjust("5 seconds");
     const f = yield* Fiber.join(first);
-    expect((yield* f.pref.current).state).toBe("degraded");
+    expect((yield* f.pref.current).state).toBe("loading-slow");
     yield* Deferred.succeed(root, "/custom-config/zotero/zotero");
     const ready = yield* Stream.runHead(
       Stream.filter(f.pref.changes, (s) => s.state === "ready"),

@@ -594,6 +594,20 @@ describe("a typed search", () => {
       typed: typedOf("tag:a"),
       search: null,
     },
+    {
+      name: "keeps words unsaved in a view that gives no answer",
+      answers: false,
+      entered: typedOf("new"),
+      typed: typedOf("new"),
+      search: null,
+    },
+    {
+      name: "removes the search in a view that gives no answer",
+      answers: false,
+      entered: typedOf(""),
+      typed: null,
+      search: null,
+    },
   ])(
     "$name on Enter",
     ({ file: from = file, answers = true, entered, typed, search }) => {

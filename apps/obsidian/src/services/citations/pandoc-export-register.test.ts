@@ -80,6 +80,7 @@ import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { fixedLoad } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
@@ -230,7 +231,7 @@ function openVault({
     Context.add(
       ProfileStyles,
       stubService<ProfileStyles["Service"]>("ProfileStyles", {
-        loaded: Effect.succeed(true),
+        ...fixedLoad({ state: "ready", value: null }),
         profileOf: (file) => Effect.succeed(reader.profileOf(file)),
         vaultStyleId: defaultProfileStyle,
       }),

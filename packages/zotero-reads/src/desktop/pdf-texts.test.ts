@@ -1,6 +1,6 @@
 import type { PdfTextFile } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Fiber, Layer, Option, Stream } from "effect";
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +28,7 @@ import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { layerPdfTexts } from "./pdf-texts.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
+import { damageFile } from "#__fixtures__/damage-file.ts";
 import { endsRows, unpairedRows } from "#__fixtures__/ends-rows.ts";
 import { findRequest } from "#__fixtures__/find-jobs.ts";
 import {
@@ -339,7 +340,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
-    "gives the outline with the level and the page of each entry, and no blank page label",
+    "gives the outline with the level, the page and the clean title of each entry, and no blank page label",
     Effect.fnUntraced(
       function* () {
         const texts = yield* PdfTexts;
@@ -356,8 +357,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
               detectedLabels: ["", "-", "iii"],
               outline: [
                 entry("Lakes\r", null, 0),
-                entry("Depth", 0, 1),
-                { ...entry("Web", 0, 0), target: null },
+                entry("Water\u0092depth", 0, 1),
+                { ...entry("Fo\u0007od-\u0084web", 0, 0), target: null },
                 entry("Rivers", null, 3),
               ],
             }),
@@ -367,8 +368,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         const outline = yield* texts.outline(12);
         expect(outline).toEqual([
           { title: "Lakes", level: 1, pageIndex: 0 },
-          { title: "Depth", level: 2, pageIndex: 1 },
-          { title: "Web", level: 2, pageIndex: null },
+          { title: "Water depth", level: 2, pageIndex: 1 },
+          { title: "Food-web", level: 2, pageIndex: null },
           { title: "Rivers", level: 1, pageIndex: null },
         ]);
         const facts = yield* texts.facts(12);
@@ -1134,6 +1135,42 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         findRequest("delta", { kinds: ["page"] }),
       );
       expect(found.hits).toHaveLength(1);
+    }),
+  );
+
+  it.effect(
+    "replaces a damaged file, says so, and finds the text that is read again",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      const file = pdf(11, "PDF00001", "rivers");
+      const inWindow = <A, E>(use: Effect.Effect<A, E, PdfTexts>) =>
+        use.pipe(Effect.provide(layerWindow(SEED, store)));
+      const readAgain = Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(file, RIVERS);
+        return yield* pagesFor("delta");
+      });
+      const before = yield* inWindow(readAgain);
+      damageFile(join(root, `${store}.sqlite`));
+
+      const { replaced, after } = yield* inWindow(
+        Effect.gen(function* () {
+          const texts = yield* PdfTexts;
+          const event = yield* texts.changes!.pipe(
+            Stream.filter(({ _tag }) => _tag === "search-file-replaced"),
+            Stream.runHead,
+            Effect.forkChild({ startImmediately: true }),
+          );
+          const after = yield* readAgain;
+          return { replaced: yield* Fiber.join(event), after };
+        }),
+      );
+      expect(before).toHaveLength(1);
+      expect(after).toEqual(before);
+      expect(replaced).toEqual(
+        Option.some({ _tag: "search-file-replaced", file: "pdf-texts" }),
+      );
     }),
   );
 

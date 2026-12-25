@@ -1,5 +1,7 @@
 import type {
+  ZoteroPrefRead,
   ZoteroPrefSnapshot,
+  ZoteroPrefValues,
   ZoteroProfileInfo,
 } from "#core/zotero-pref/service.ts";
 import type { PlatformError } from "effect";
@@ -7,6 +9,8 @@ import {
   Cause,
   Context,
   Effect,
+  Fiber,
+  FiberHandle,
   FileSystem,
   Layer,
   PubSub,
@@ -24,7 +28,7 @@ import {
 } from "@zotlit/plugin-kernel/constants.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { startupBarrier } from "@zotlit/plugin-kernel/effect-startup.ts";
+import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
 import { acceptedSourceIds, sourceIdFromUris } from "@zotlit/protocol";
 
 import {
@@ -84,17 +88,19 @@ export const layerZoteroPref = Layer.effect(
     const scope = yield* Effect.scope;
     const overrides = loadZoteroPathOverrides(app);
     const state = yield* SubscriptionRef.make(
-      snapshot({
-        profileDirOverride: overrides.profileDir,
-        dataDirOverride: overrides.dataDir,
-        state: "loading",
-        prefs: new Map(),
-        resolvedProfileDir: null,
-      }),
+      snapshot(
+        { state: "loading" },
+        {
+          profileDirOverride: overrides.profileDir,
+          dataDirOverride: overrides.dataDir,
+          prefs: new Map(),
+          resolvedProfileDir: null,
+        },
+      ),
     );
+    yield* Effect.addFinalizer(() => PubSub.shutdown(state.pubsub));
     const current = SubscriptionRef.get(state);
-    let generation = 0;
-    let closed = false;
+    const reading = yield* FiberHandle.make();
 
     const readProfiles = Effect.fn("ZoteroPref.readProfiles")(function* () {
       const root = yield* files.profilesRoot;
@@ -106,7 +112,6 @@ export const layerZoteroPref = Layer.effect(
     const reload = Effect.fn("ZoteroPref.reload")(function* (
       overrideDir: string | null,
     ) {
-      const gen = ++generation;
       let profileDir = overrideDir;
       const loaded = yield* Effect.gen(function* () {
         if (profileDir === null) {
@@ -121,49 +126,49 @@ export const layerZoteroPref = Layer.effect(
         const readResult = yield* files.read(join(profileDir, PREFS_FILENAME));
         return parsePrefsJs(readResult);
       }).pipe(Effect.exit);
-      if (closed || gen !== generation) return;
       if (loaded._tag === "Success") {
         yield* SubscriptionRef.update(state, (before) =>
-          snapshot({
-            ...before,
-            prefs: loaded.value,
-            resolvedProfileDir: profileDir,
-            state: "ready",
-          }),
+          snapshot(
+            { state: "ready" },
+            { ...before, prefs: loaded.value, resolvedProfileDir: profileDir },
+          ),
         );
         yield* Effect.logDebug("Loaded Zotero prefs").pipe(
           Effect.annotateLogs({ profileDir, count: loaded.value.size }),
         );
       } else {
-        if (Cause.hasInterruptsOnly(loaded.cause)) return;
+        const { cause } = loaded;
+        if (Cause.hasInterruptsOnly(cause)) return;
         yield* SubscriptionRef.update(state, (before) =>
-          snapshot({
-            ...before,
-            prefs: new Map(),
-            resolvedProfileDir: profileDir,
-            state: "degraded",
-          }),
+          snapshot(
+            { state: "degraded", cause },
+            { ...before, prefs: new Map(), resolvedProfileDir: profileDir },
+          ),
         );
         yield* Effect.logWarning("Failed to read Zotero prefs").pipe(
           Effect.annotateLogs({
-            error: Cause.squash(loaded.cause),
+            error: Cause.squash(cause),
             profileDir,
           }),
         );
       }
     }, withLogCategory("zotero-pref"));
+    const startRead = (overrideDir: string | null) =>
+      FiberHandle.run(reading, Effect.interruptible(reload(overrideDir)), {
+        startImmediately: true,
+      });
 
     const setDataDir = Effect.fn("ZoteroPref.setDataDir")(
       function* (dir: string | null) {
         const before = yield* current;
-        if (closed || dir === before.dataDirOverride) return;
+        if (isScopeClosed(scope) || dir === before.dataDirOverride) return;
         saveZoteroPathOverrides(app, {
           profileDir: before.profileDirOverride,
           dataDir: dir,
         });
         yield* SubscriptionRef.set(
           state,
-          snapshot({ ...before, dataDirOverride: dir }),
+          snapshot(before, { ...before, dataDirOverride: dir }),
         );
         yield* Effect.logDebug("Data dir override changed").pipe(
           Effect.annotateLogs({ dir }),
@@ -176,44 +181,41 @@ export const layerZoteroPref = Layer.effect(
     const setProfileDir = Effect.fn("ZoteroPref.setProfileDir")(
       function* (dir: string | null) {
         const before = yield* current;
-        if (closed || dir === before.profileDirOverride) return;
+        if (isScopeClosed(scope) || dir === before.profileDirOverride) return;
         saveZoteroPathOverrides(app, {
           profileDir: dir,
           dataDir: before.dataDirOverride,
         });
         yield* SubscriptionRef.set(
           state,
-          snapshot({ ...before, profileDirOverride: dir }),
+          snapshot(before, { ...before, profileDirOverride: dir }),
         );
         yield* Effect.logDebug(
           "Profile dir override changed; re-reading prefs",
         ).pipe(Effect.annotateLogs({ dir }));
-        yield* Effect.forkIn(Effect.interruptible(reload(dir)), scope, {
-          startImmediately: true,
-        });
+        yield* startRead(dir);
       },
       Effect.uninterruptible,
       withLogCategory("zotero-pref"),
     );
 
-    yield* startupBarrier(
-      reload(overrides.profileDir),
-      SubscriptionRef.update(state, (before) =>
-        before.state === "loading"
-          ? { ...before, state: "degraded" as const }
-          : before,
-      ).pipe(
-        Effect.andThen(
-          Effect.logWarning(
-            "Zotero preferences are still loading; using fallback paths",
+    const firstRead = yield* startRead(overrides.profileDir);
+    yield* Fiber.join(firstRead).pipe(
+      Effect.timeoutOrElse({
+        duration: "5 seconds",
+        orElse: () =>
+          SubscriptionRef.update(state, (before) =>
+            before.state === "loading"
+              ? snapshot({ state: "loading-slow" }, before)
+              : before,
+          ).pipe(
+            Effect.andThen(
+              Effect.logWarning(
+                "Zotero preferences are still loading; using fallback paths",
+              ),
+            ),
           ),
-        ),
-      ),
-    );
-    yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        closed = true;
-      }).pipe(Effect.andThen(PubSub.shutdown(state.pubsub))),
+      }),
     );
 
     return ZoteroPref.of({
@@ -264,13 +266,10 @@ export const layerZoteroPref = Layer.effect(
 );
 
 function snapshot(
+  read: ZoteroPrefRead,
   input: Pick<
-    ZoteroPrefSnapshot,
-    | "state"
-    | "prefs"
-    | "resolvedProfileDir"
-    | "profileDirOverride"
-    | "dataDirOverride"
+    ZoteroPrefValues,
+    "prefs" | "resolvedProfileDir" | "profileDirOverride" | "dataDirOverride"
   >,
 ): ZoteroPrefSnapshot {
   const get = (name: string) => input.prefs.get(PREF_BRANCH + name);
@@ -282,7 +281,11 @@ function snapshot(
       : join(homedir(), "Zotero"));
   const base = get("baseAttachmentPath");
   return {
-    ...input,
+    ...read,
+    prefs: input.prefs,
+    resolvedProfileDir: input.resolvedProfileDir,
+    profileDirOverride: input.profileDirOverride,
+    dataDirOverride: input.dataDirOverride,
     dataDir,
     databasePath: join(dataDir, ZOTERO_DB_FILENAME),
     sourceId: input.resolvedProfileDir

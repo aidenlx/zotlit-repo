@@ -14,6 +14,7 @@ import annotationSchema from "@zotlit/db/contract/annotation.schema.json";
 import citationSchema from "@zotlit/db/contract/citation.schema.json";
 import filenameSchema from "@zotlit/db/contract/filename.schema.json";
 import noteSchema from "@zotlit/db/contract/note.schema.json";
+import { templatesReady } from "@zotlit/notes/__fixtures__/compiled-templates.ts";
 import { defaults as settingsDefaults } from "@zotlit/notes/__fixtures__/settings.ts";
 import { InertTemplateError } from "@zotlit/notes/core/template/errors.ts";
 import {
@@ -978,7 +979,7 @@ async function createFixture(options?: {
     });
     const thrown = <A>(evaluate: () => A) => Effect.sync(evaluate);
     const template = stubService<Template["Service"]>("Template", {
-      compiled: Effect.void,
+      ...templatesReady(),
       compileErrors: Effect.succeed(
         options?.compileError
           ? new Map([

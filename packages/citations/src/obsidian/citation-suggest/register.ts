@@ -2,8 +2,6 @@ import type { CitationLookup } from "#obsidian/citation-index/lookup-service.ts"
 import type { CitationIndex } from "#obsidian/citation-index/service.ts";
 import type { App, Plugin } from "obsidian";
 
-import type { CitationVariant, CiteRef } from "@zotlit/db";
-
 import "./style.css";
 import type { WorkspaceShape } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -14,15 +12,7 @@ import type { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/serv
 
 import { CitationEditorSuggest } from "./editor-suggest.ts";
 import { InsertCitationModal } from "./insert-modal.ts";
-
-export type CitationTemplateAnswer = string | { readonly inert: string } | null;
-
-export interface CitationTemplate {
-  renderCitation(
-    citations: readonly CiteRef[],
-    variant: CitationVariant,
-  ): CitationTemplateAnswer;
-}
+import type { CitationTemplate } from "./template-answer.ts";
 
 export interface CitationSuggestDeps {
   app: App;

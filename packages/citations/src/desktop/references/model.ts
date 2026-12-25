@@ -390,7 +390,7 @@ function loadReferences(
       formattingFailed: failed,
       documentPresentationError: error,
     });
-    if (presented.kind === "unusable") return minimal(false, presented);
+    if (presented.kind !== "read") return minimal(false, presented);
     const outcome = yield* renders.render(
       presented.items,
       presented.presentation,

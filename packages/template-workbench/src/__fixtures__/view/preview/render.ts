@@ -73,6 +73,8 @@ import { inProcessReadsService, sharedClientOpener } from "@zotlit/zotero-reads/
 import { templateDataHandle } from "#__fixtures__/cli.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import { profilesReady } from "@zotlit/notes/__fixtures__/profile/registry.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 type EventSource = Pick<Events, "on" | "offref">;
 
@@ -267,7 +269,7 @@ export async function createRenderFixture(options: { existing?: string; javascri
       prepareLiteratureNoteTemplateSource: (source) => Effect.suspend(() => deps.templates.prepareLiteratureNoteTemplateSource(source)),
       compileEvents: Stream.unwrap(Effect.sync(() => deps.templates.compileEvents)),
     }),
-    Layer.mock(Profile, { resolveProfile: (selector) => Effect.suspend(() => deps.profile.resolveProfile(selector)), getBuiltInSource: Effect.suspend(() => deps.profile.getBuiltInSource), changes: Stream.unwrap(Effect.suspend(() => Effect.map(deps.profile.profiles, (profiles) => Stream.make({ loaded: true, profiles, diagnostics: [], defaultDocumentPath: "", templateStatus: templates.bridge.runSync(templates.status) })))) }),
+    Layer.mock(Profile, { resolveProfile: (selector) => Effect.suspend(() => deps.profile.resolveProfile(selector)), getBuiltInSource: Effect.suspend(() => deps.profile.getBuiltInSource), changes: Stream.unwrap(Effect.suspend(() => Effect.map(deps.profile.profiles, (profiles) => profilesReady({ profiles }).changes)).pipe(cannotFail("the fixture gives its Profiles"))) }),
     Layer.mock(CitationParse, { parse: (request) => Effect.suspend(() => deps.citationParse.parse(request)) }),
     Layer.mock(CitationLookup, { read: (request) => Effect.promise(() => deps.citationLookup.read(request)) }),
     Layer.mock(PandocEngine, { pack: PANDOC_ENGINE.pack, current: Effect.sync(() => deps.pandocEngine.status) }),
