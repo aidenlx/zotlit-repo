@@ -25,7 +25,6 @@ export function excerptEngine(
     kind: "engine",
     engine: {
       id: readerEngineId(api.pdfjsBuild),
-      borrows: true,
       load: (source, options) => api.loadDocument(source, options),
     },
   };
