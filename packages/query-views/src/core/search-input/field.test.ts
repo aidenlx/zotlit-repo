@@ -4,6 +4,7 @@ import type { QuerySearch } from "@zotlit/item-query";
 
 import { searchFault } from "./fault.ts";
 import { searchField } from "./field.ts";
+import type { SyntaxHint } from "./syntax-hint.ts";
 
 const answer = (search: Partial<QuerySearch>): QuerySearch => ({
   terms: [],
@@ -152,8 +153,54 @@ describe("searchField", () => {
           },
         ],
       },
-      "a group with an open parenthesis": { _tag: "Shown", lines: [] },
+      "a group with an open parenthesis": {
+        _tag: "Shown",
+        lines: [{ kind: "syntax", hint: { form: "open-group" } }],
+      },
     });
+  });
+
+  it.each<[string, Partial<QuerySearch>, SyntaxHint[]]>([
+    ["memory or attention", {}, [{ form: "or-word", text: "or" }]],
+    ["memory Ｏr", {}, []],
+    ['"memory or attention" -or x', {}, []],
+    [
+      'autor:Posner -autor:x 作者:x title:"working memory"',
+      {},
+      [
+        { form: "key", key: "autor:", near: "author" },
+        { form: "key", key: "title:", near: null },
+      ],
+    ],
+    [
+      "-tag:a -color:red AI：机遇 https://zotlit.com 10:30 Memory: a study tag:",
+      {},
+      [],
+    ],
+    [
+      "tag:a,b -collection:c，d",
+      {
+        conditions: [
+          [condition("tag", "a,b", unknown)],
+          [condition("collection", "c，d", { excluded: true, unknown: true })],
+        ],
+      },
+      [
+        { form: "list", key: "tag", excluded: false, values: ["a", "b"] },
+        { form: "list", key: "collection", excluded: true, values: ["c", "d"] },
+      ],
+    ],
+    ["tag:a,b", { conditions: [[condition("tag", "a,b")]] }, []],
+    ['tag:"a,b"', { conditions: [[condition("tag", "a,b", unknown)]] }, []],
+    ["(memory OR attention) (review", {}, []],
+  ])("gives the hints of %j", (text, search, hints) => {
+    const { status } = read(text, search);
+    expect(
+      status._tag === "Shown" &&
+        status.lines.flatMap((line) =>
+          line.kind === "syntax" ? [line.hint] : [],
+        ),
+    ).toEqual(hints);
   });
 
   it("names the papers of a citation by title, and says why one gives nothing", () => {

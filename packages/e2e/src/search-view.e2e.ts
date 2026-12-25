@@ -50,6 +50,8 @@ const AWAY_PAPER = ITEMS.find(
   ({ itemID }) => itemID === AWAY_PDF.parentItemID,
 )!;
 
+const UNSPACED = ITEMS.find(({ title }) => title === "长江流域的城市化研究")!;
+
 const WORDLESS_IMAGE = ANNOTATIONS.find(({ key }) => key === "FDRFQ7C2")!;
 
 const VIEW = '.workspace-leaf-content[data-type="zotlit-search"]';
@@ -327,6 +329,25 @@ describe("Search View", () => {
     await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="term"]' });
   }, 180_000);
 
+  it("tells that a long text with no spaces counts only in part, and finds the paper after the person shortens it", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(`${UNSPACED.title}方法综述`);
+    await walk.sees(run.vaultId, {
+      any: true,
+      within: VIEW,
+      textIncludes: run.m.search_view_index_cut_run({ limit: 12 }),
+    });
+    expect(await paperKeys()).toEqual([]);
+    await searchFor(UNSPACED.title);
+    await obRunUntil(run.vaultId, searchShown, undefined, {
+      ready: ({ text, papers }) =>
+        text === UNSPACED.title &&
+        papers.some((key) => key.startsWith(UNSPACED.key)),
+      what: "the paper of the title",
+    });
+  }, 180_000);
+
   it("runs a search that failed again with the same text, and goes on in the field", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
@@ -421,12 +442,18 @@ describe("Search View", () => {
     });
   }, 180_000);
 
-  it("finds the papers of a condition and an OR, and opens the note of one from the keyboard", async () => {
+  it("finds the papers of a condition and an OR, after the field tells that a small or is a word, and opens the note of one from the keyboard", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     const year = "2005";
     const inYear = (key: string) =>
       ITEMS.find((each) => each.key === key)?.date === year;
+    await searchFor("figure or findings");
+    await walk.sees(run.vaultId, {
+      any: true,
+      within: VIEW,
+      textIncludes: run.m.search_input_hint_or_word({ operator: "or" }),
+    });
     await searchFor("figure OR findings");
     await walk.sees(run.vaultId, title);
     const wide = await paperKeys();

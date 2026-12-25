@@ -4,6 +4,7 @@ import type { SearchKey } from "@zotlit/shared/search-string";
 import {
   parseSearch,
   SEARCH_KEYS,
+  searchKeyName,
   searchMarks,
 } from "@zotlit/shared/search-string";
 
@@ -53,7 +54,7 @@ const ALTERNATIVE_KEYS: ReadonlySet<SearchKey> = new Set([
 ]);
 
 const keyName = (text: string, { from, to }: Span) =>
-  text.slice(from, to - 1).toLowerCase() as SearchKey;
+  searchKeyName(text.slice(from, to - 1)) as SearchKey;
 
 /** A key of the text with its value; an open key has no value that the search can read. */
 interface KeyPart extends Span {

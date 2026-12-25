@@ -14,6 +14,7 @@ import {
   withGroupName,
   parseQueryFile,
   PROBLEM_STOPS,
+  withViewSearch,
   serializeQueryFile,
 } from "./query-file.ts";
 
@@ -420,8 +421,8 @@ describe("search", () => {
     expect(serializeQueryFile(file)).toBe(SEARCH);
   });
 
-  it("reads a blank search as no search, and keeps its key as it is", () => {
-    for (const blank of ['""', '"  "', ""]) {
+  it("names a blank search as a problem that lets the view run, and keeps its key as it is", () => {
+    for (const blank of ['""', '"  "', "~", ""]) {
       const text = `views:
   - type: table
     name: Items
@@ -429,10 +430,14 @@ describe("search", () => {
     search: ${blank}
 `;
       const file = parseQueryFile(text);
-      expect(file.views[0]!.problems).toEqual([]);
+      expect(file.views[0]!.problems).toEqual([{ code: "empty-search" }]);
+      expect(PROBLEM_STOPS["empty-search"]).toBe(false);
       expect(file.views[0]).not.toHaveProperty("search");
+      expect(withViewSearch(file, 0, "memory").views[0]!.problems).toEqual([]);
       expect(serializeQueryFile(file)).toBe(
-        blank === "" ? text.replace("search: ", "search: null") : text,
+        blank === "" || blank === "~"
+          ? text.replace(`search: ${blank}`, "search: null")
+          : text,
       );
     }
   });

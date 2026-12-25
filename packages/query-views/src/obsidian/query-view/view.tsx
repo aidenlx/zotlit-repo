@@ -323,6 +323,8 @@ export function problemText(problem: QueryFileProblem): string {
       return m.query_view_problem_search_not_text({
         value: JSON.stringify(problem.value),
       });
+    case "empty-search":
+      return m.query_view_problem_empty_search();
     case "file-search":
       return m.query_view_problem_file_search();
     case "unknown-key":

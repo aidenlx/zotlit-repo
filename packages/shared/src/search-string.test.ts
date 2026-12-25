@@ -226,6 +226,7 @@ describe("OR and parentheses", () => {
       parsed([or(bare("a"), bare("b")), or(bare("c"), bare("d")), bare("e")]),
     ],
     ["(tag:a OR TAG:b)", parsed([], [or(tag(bare("a")), tag(bare("b")))])],
+    ["ＴＡＧ:a Ｃolor：b", parsed([], [tag(bare("a")), color(bare("b"))])],
     ["or a Or b", parsed([bare("or"), bare("a"), bare("Or"), bare("b")])],
     ['"OR" a', parsed([phrase("OR"), bare("a")])],
     ['a OR"b"', parsed([bare("a"), bare("OR"), phrase("b")])],

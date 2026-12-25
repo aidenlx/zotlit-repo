@@ -89,6 +89,7 @@ const LINE_CLASSES = lazyClasses(
     unknown: cn("zt:text-error-text"),
     "unknown-more": cn("zt:text-error-text"),
     hint: "",
+    syntax: "",
     citations: "",
     unread: "",
     reading: "",

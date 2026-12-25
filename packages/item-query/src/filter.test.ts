@@ -963,8 +963,12 @@ describe("creators.named", () => {
     ['creators.named("Lovelace", publisher)', null],
   ]);
 
-  it("refuses creators.named() with no name", () => {
-    expect(problem("creators.named()")).toMatchObject({
+  it.each([
+    "creators.named()",
+    'creators.named("")',
+    'creators.named("Lovelace", " ")',
+  ])("refuses %s, which has no name or a blank one", (expression) => {
+    expect(problem(expression)).toMatchObject({
       code: "wrong-argument-count",
       reason: ["names", "creators.named"],
     });
