@@ -4227,6 +4227,7 @@
   "query_view_search_field": "Search this view",
   "query_view_search_unsaved": "Not saved yet. Press Enter to save this search in the view.",
   "query_view_search_unsaved_no_keyboard": "Not saved yet. Press the search key or Enter to save this search in the view.",
+  "query_view_search_unsaved_problem": "Not saved yet. To save this search, first resolve the problem below.",
   "query_view_search_dropped": "The search “{search}” was not saved. To use it, type it again in its view.",
   "query_view_find": "Find in these results",
   "query_view_property_item": "Item",

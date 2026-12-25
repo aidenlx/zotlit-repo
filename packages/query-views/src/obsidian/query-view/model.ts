@@ -18,7 +18,7 @@ import type {
 import { NO_RESULTS } from "./results.ts";
 import type { QueryView, QueryViewState } from "./view.tsx";
 
-import { isUnsaved } from "#core/query-view/typed-search.ts";
+import { canEnter, isUnsaved } from "#core/query-view/typed-search.ts";
 
 export const INITIAL_QUERY_STATE: QueryViewState = {
   file: null,
@@ -139,6 +139,14 @@ export const searchReadingOf = (s: QueryViewState): SearchReading | null =>
   s.typed ? s.typed.answer : (s.results?.search ?? null);
 export const isSearchUnsaved = (s: QueryViewState) =>
   isUnsaved(s.typed, s.saved);
+export const givesAnswers = ({ phase }: QueryViewState) =>
+  phase !== "idle" && phase !== "failed";
+/** What saves the unsaved search. A new run keeps the failure of the last one until its result, so the step stays the same while a person types. */
+export const saveStepOf = (s: QueryViewState): "enter" | "fix-view" | null => {
+  if (!isUnsaved(s.typed, s.saved)) return null;
+  const answers = givesAnswers(s) && s.failure === null;
+  return canEnter(s.typed.text, answers) ? "enter" : "fix-view";
+};
 export const isSearched = (s: QueryViewState) =>
   s.typed !== null || s.saved?.search !== undefined;
 export const searchTextOf = (s: QueryViewState) =>

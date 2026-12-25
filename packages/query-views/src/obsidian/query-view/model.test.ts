@@ -11,6 +11,7 @@ import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 import {
   defaultsOf,
   groupsOf,
+  INITIAL_QUERY_STATE,
   holdQueryViewModel,
   makeQueryViewModel,
   matchedOf,
@@ -19,6 +20,7 @@ import {
   rankedOf,
   recordsOf,
   resultsOf,
+  saveStepOf,
   shownFile,
   shownView,
   warningsOf,
@@ -150,5 +152,43 @@ describe("the readers of a Query View's state", () => {
       "recordsOf",
       "resultsOf",
     ]);
+  });
+});
+
+describe("the step that saves an unsaved search", () => {
+  const saved = parseQueryFile(`${TABLE}    search: old\n`).views[0]!;
+  const failure: QueryViewState["failure"] = {
+    diagnostic: { code: "query-failed", message: "", hint: "" },
+    reader: "",
+    filterIssue: null,
+    formulaIssues: nameDictionary(),
+  };
+  it.each([
+    { name: "a view that runs", phase: "ready", step: "enter" },
+    { name: "a view with a problem", phase: "idle", step: "fix-view" },
+    { name: "a run that failed", phase: "failed", failure, step: "fix-view" },
+    {
+      name: "the next run after a failure",
+      phase: "loading",
+      failure,
+      step: "fix-view",
+    },
+    {
+      name: "an empty text in a view that cannot run",
+      phase: "failed",
+      failure,
+      text: "",
+      step: "enter",
+    },
+    { name: "the saved text", phase: "ready", text: "old", step: null },
+  ] as const)("is $step for $name", ({ step, text = "new", ...state }) => {
+    expect(
+      saveStepOf({
+        ...INITIAL_QUERY_STATE,
+        ...state,
+        saved,
+        typed: { text, runs: text, answer: null, view: saved, entered: false },
+      }),
+    ).toBe(step);
   });
 });
