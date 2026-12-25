@@ -185,7 +185,7 @@ export class BatchModal extends Modal {
         "zt:shrink-0 zt:flex zt:items-center zt:gap-2 zt:mb-2 zt:text-xs zt:text-(--text-warning)",
       ),
     });
-    setIcon(warning.createSpan({ cls: ICON_CLS }), "triangle-alert");
+    setIcon(warning.createSpan({ cls: ICON_CLS() }), "triangle-alert");
     warning.createSpan({
       text:
         this.#options.text.progressWarning ?? m.batch_update_progress_warning(),
@@ -212,7 +212,7 @@ export class BatchModal extends Modal {
     details.toggle(false);
     this.#failedPanel = details;
     this.#failedPanelSummary = details.createEl("summary", {
-      cls: cn(SECTION_SUMMARY_CLS, "zt:text-(--text-error)"),
+      cls: cn(SECTION_SUMMARY_CLS(), "zt:text-(--text-error)"),
     });
     this.#failedPanelList = details.createEl("ul", {
       cls: cn("zt:m-0 zt:list-none zt:p-0"),

@@ -11,7 +11,7 @@ import type { MouseEvent, ReactNode } from "react";
 
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -40,7 +40,7 @@ export function CitationPopoverContent({
 }: CitationPopoverContentProps) {
   if (unavailable) {
     return (
-      <PopoverStatus className={cn(blockClass, "zt:text-destructive")}>
+      <PopoverStatus className={cn(blockClass(), "zt:text-destructive")}>
         {unavailable === "database"
           ? m.citation_popover_database_unavailable()
           : m.citation_popover_item_unavailable()}
@@ -75,7 +75,7 @@ function ProfileFailure({
 }) {
   return (
     <div
-      className={cn(blockClass, "zt:text-destructive")}
+      className={cn(blockClass(), "zt:text-destructive")}
       data-citation-popover-profile-error
     >
       {m.notice_imported_note_profile_unknown({
@@ -109,7 +109,7 @@ function EntryStack({
       {blocks.map((block, index) => (
         <div
           key={`${block.citekey}-${index}`}
-          className={blockClass}
+          className={blockClass()}
           data-citation-popover-block={block.citekey ?? ""}
         >
           {block.kind === "entry" ? (
@@ -138,8 +138,10 @@ function NoteCitation({
   pending: boolean;
 }) {
   return (
-    <div className={blockClass} data-citation-popover-note>
-      <div className={cn(entryTextClass, "zt:text-foreground zt:select-text")}>
+    <div className={blockClass()} data-citation-popover-note>
+      <div
+        className={cn(entryTextClass(), "zt:text-foreground zt:select-text")}
+      >
         <InlineContent nodes={note} />
       </div>
       <div className="zt:flex zt:flex-col zt:gap-1">
@@ -149,7 +151,7 @@ function NoteCitation({
             className="zt:grid zt:grid-cols-[max-content_minmax(0,1fr)] zt:items-center zt:gap-x-2"
             data-citation-popover-block={block.citekey ?? ""}
           >
-            <span className={cn(gutterClass, themeHook.entrySerial)}>
+            <span className={cn(gutterClass(), themeHook.entrySerial)}>
               {serialLabel(block, pending)}
             </span>
             {block.kind === "entry" ? (
@@ -175,7 +177,7 @@ function Broken({
     return (
       <div
         className={cn(
-          entryTextClass,
+          entryTextClass(),
           pending ? "zt:text-muted-foreground" : "zt:text-destructive",
         )}
       >
@@ -185,12 +187,12 @@ function Broken({
   }
   return (
     <div className="zt:flex zt:flex-col zt:gap-1">
-      <div className={cn(entryTextClass, "zt:text-destructive")}>
+      <div className={cn(entryTextClass(), "zt:text-destructive")}>
         {brokenCitationMessage(block, pending)}
       </div>
       <AmbiguousCandidates
         candidates={block.candidates}
-        textClass={entryTextClass}
+        textClass={entryTextClass()}
       />
     </div>
   );
@@ -218,16 +220,20 @@ export function serialLabel(
   );
 }
 
-const blockClass = cn(
-  "zt-citation-popover-block zt:flex zt:flex-col zt:gap-1 zt:border-t zt:border-border zt:px-3 zt:py-2 zt:first:border-t-0",
+const blockClass = lazyClasses(() =>
+  cn(
+    "zt-citation-popover-block zt:flex zt:flex-col zt:gap-1 zt:border-t zt:border-border zt:px-3 zt:py-2 zt:first:border-t-0",
+  ),
 );
 
-const entryTextClass = cn(
-  "zt:font-content zt:text-sm zt:leading-snug zt:break-words",
+const entryTextClass = lazyClasses(() =>
+  cn("zt:font-content zt:text-sm zt:leading-snug zt:break-words"),
 );
 
-const gutterClass = cn(
-  "zt:min-w-5 zt:text-right zt:text-xs zt:text-muted-foreground zt:tabular-nums",
+const gutterClass = lazyClasses(() =>
+  cn(
+    "zt:min-w-5 zt:text-right zt:text-xs zt:text-muted-foreground zt:tabular-nums",
+  ),
 );
 
 const NO_ENTRY = "⚠";
@@ -246,11 +252,13 @@ function Entry({ block }: { block: CitationEntryBlock }) {
       )}
     >
       {gutter !== null && (
-        <span className={gutterClass}>
+        <span className={gutterClass()}>
           {isInlineGutter(gutter) ? <InlineContent nodes={gutter} /> : gutter}
         </span>
       )}
-      <div className={cn(entryTextClass, "zt:text-foreground zt:select-text")}>
+      <div
+        className={cn(entryTextClass(), "zt:text-foreground zt:select-text")}
+      >
         {block.content === null ? (
           block.summary
         ) : (
@@ -345,7 +353,9 @@ export function runEntryAction(
   actions.onDone();
 }
 
-const compactIconButton = cn("zt:p-1 zt:[--icon-size:var(--icon-xs)]");
+const compactIconButton = lazyClasses(() =>
+  cn("zt:p-1 zt:[--icon-size:var(--icon-xs)]"),
+);
 
 function EntryAction({
   icon,
@@ -363,7 +373,7 @@ function EntryAction({
       onAuxClick={(event) => {
         if (event.button === 1) onClick(event);
       }}
-      className={compactIconButton}
+      className={compactIconButton()}
       {...tooltipAttrs(label)}
     />
   );

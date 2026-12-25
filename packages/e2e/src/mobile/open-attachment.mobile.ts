@@ -968,7 +968,7 @@ describe("Open an attachment on Android", () => {
     await closeSourceTabs();
   });
 
-  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, sees there the annotations that Zotero holds, reads the comment and tags of a mark from a tap, sees a new and a changed mark after a sync with the PDF open, selects and copies text of the PDF with a finger, tells the researcher that ZotLit Cloud does not hold the PDF of another item, and downloads, keeps and removes the PDF of an item from its row menu and from the pane menu of its tab, with a hollow check on a downloaded row and a filled one on a kept row, and shows the new file at the same page in the same tab once a PDF was replaced in Zotero", async ({
+  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, sees there the annotations that Zotero holds, reads the comment and tags of a mark from a tap, sees a new and a changed mark after a sync with the PDF open, selects and copies text of the PDF with a finger, tells the researcher that ZotLit Cloud does not hold the PDF of another item, and downloads, keeps and removes the PDF of an item from its row menu and from the pane menu of its tab, with a hollow check on a downloaded row and a filled one on a kept row, also after a cold start, and shows the new file at the same page in the same tab once a PDF was replaced in Zotero", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -1356,6 +1356,13 @@ describe("Open an attachment on Android", () => {
     );
     await pointOf(`[data-query-papers-row="${TO_KEEP.item}"]`);
     await capture("keep-list-marks");
+    await restartObsidian();
+    await showLibraryRow(TO_KEEP.item);
+    await markBecomes(
+      TO_KEEP.item,
+      "kept",
+      "the kept row to show as kept again after a cold start",
+    );
     expect(
       await rowMenu(TO_DOWNLOAD.item),
       "the row menu of a downloaded PDF",

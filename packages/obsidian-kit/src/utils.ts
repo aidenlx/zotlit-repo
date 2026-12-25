@@ -1,7 +1,7 @@
 import type { TooltipOptions } from "obsidian";
 import type { KeyboardEvent, MouseEvent } from "react";
 
-export { cn } from "@zotlit/plugin-kernel/tw.ts";
+export { cn, lazyClasses } from "@zotlit/plugin-kernel/tw.ts";
 
 export interface TooltipAttrs {
   "aria-label": string;

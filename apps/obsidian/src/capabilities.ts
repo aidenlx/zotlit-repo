@@ -8,6 +8,7 @@ import {
 import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
 import type { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import {
@@ -89,6 +90,7 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
             | Workspace
             | FileSystem.FileSystem
             | SearchTokenizer
+            | GraphBuilt
           >(),
           (context) =>
             ZoteroFileSource.of({

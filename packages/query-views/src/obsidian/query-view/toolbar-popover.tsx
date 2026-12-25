@@ -10,7 +10,7 @@ import { useRef, useState } from "react";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { PinnedPopover } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 import type { PinnedPopoverHandle } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 
 import { ToolbarButton } from "./toolbar-button.tsx";
 import "./toolbar-popover.css";
@@ -112,9 +112,11 @@ export function PopoverHeader({
   );
 }
 
-const rowClass = cn(
-  // oxlint-disable-next-line zotlit-css/native-control-layout -- a PopoverAction is a row of a Bases-style popover menu, and its whole look comes from these utilities, as an Obsidian menu item's does.
-  "zt:flex zt:w-full zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:[corner-shape:var(--corner-shape)] zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-start zt:text-sm zt:text-foreground zt:hover:bg-muted",
+const rowClass = lazyClasses(() =>
+  cn(
+    // oxlint-disable-next-line zotlit-css/native-control-layout -- a PopoverAction is a row of a Bases-style popover menu, and its whole look comes from these utilities, as an Obsidian menu item's does.
+    "zt:flex zt:w-full zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:[corner-shape:var(--corner-shape)] zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-start zt:text-sm zt:text-foreground zt:hover:bg-muted",
+  ),
 );
 
 export function PopoverActions({
@@ -148,7 +150,7 @@ export function PopoverAction({
       {...rest}
       className={cn(
         "zt-query-popover-action zt:cursor-(--cursor)",
-        rowClass,
+        rowClass(),
         className,
       )}
     >

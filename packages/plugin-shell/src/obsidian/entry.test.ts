@@ -11,8 +11,10 @@ import {
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
+import type { StartedShell } from "./entry.ts";
 import { shellEntry } from "./entry.ts";
 import type { PluginBuild } from "./plugin-version.ts";
+import { usableMeasure } from "./startup-marks.ts";
 
 const MINIMUM = {
   minElectronVersion: "43.0.0",
@@ -95,11 +97,13 @@ function entryInWindow(
     manifest = RELEASE.version,
     listed = true,
     app = {},
+    shell,
   }: {
     build?: PluginBuild;
     manifest?: string;
     listed?: boolean;
     app?: Partial<App>;
+    shell?: StartedShell;
   } = {},
 ) {
   const appended = Promise.withResolvers<() => void>();
@@ -115,7 +119,7 @@ function entryInWindow(
         }),
     },
   });
-  const start = () => Promise.resolve(undefined);
+  const start = () => Promise.resolve(shell);
   const load = vi.fn(() => Promise.resolve(start));
   const belowFloor = vi.fn(() => Promise.resolve(start));
   const Entry = shellEntry(
@@ -202,6 +206,22 @@ it.each([
     await plugin.onload();
     expect(load).not.toHaveBeenCalled();
     expect(belowFloor).toHaveBeenCalledOnce();
+  },
+);
+
+it.each([
+  ["has started", { services: {}, runCli: vi.fn(), unload: vi.fn() }, 1],
+  ["stops before it starts", undefined, 0],
+] as const)(
+  "measures onload to usable only when the shell %s",
+  async (_, shell, measures) => {
+    performance.clearMeasures();
+    const { plugin } = entryInWindow(FILLED, { shell });
+    Object.assign(window, FILLED);
+    await plugin.onload();
+    expect(performance.getEntriesByName(usableMeasure("zotlit"))).toHaveLength(
+      measures,
+    );
   },
 );
 

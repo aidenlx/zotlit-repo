@@ -8,7 +8,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { selectionControl } from "@zotlit/obsidian-kit/components/obsidian/selection-control.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { useOptionalEditor, useWorkbenchModel } from "./editor.tsx";
@@ -17,11 +17,12 @@ import { pendingView } from "./pending-view.ts";
 
 import { renderFailed } from "#core/render/index.ts";
 
-const sampleSuggesterTextTrigger = cn(
-  selectionControl({ kind: "trigger" }),
-  "zt:shrink-0",
+const sampleSuggesterTextTrigger = lazyClasses(() =>
+  cn(selectionControl()({ kind: "trigger" }), "zt:shrink-0"),
 );
-const sampleSuggesterTrigger = selectionControl({ kind: "icon" });
+const sampleSuggesterTrigger = lazyClasses(() =>
+  selectionControl()({ kind: "icon" }),
+);
 
 type ExampleSurface = "filename" | "properties";
 
@@ -166,7 +167,7 @@ export function ExampleActions({
         <button
           type="button"
           data-part="text-trigger"
-          className={sampleSuggesterTextTrigger}
+          className={sampleSuggesterTextTrigger()}
           data-action="choose-item"
           {...tooltipAttrs(chooseLabel)}
           onClick={onChooseItem}
@@ -179,7 +180,7 @@ export function ExampleActions({
         <button
           type="button"
           data-part="trigger"
-          className={sampleSuggesterTrigger}
+          className={sampleSuggesterTrigger()}
           data-action="retry-example"
           {...tooltipAttrs(m.workbench_example_retry())}
           onClick={onRetry}

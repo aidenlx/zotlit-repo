@@ -20,6 +20,7 @@ export const syncTemplate: Effect.Effect<
   Template
 > = Effect.gen(function* () {
   const template = yield* Template;
+  yield* template.compiled;
   const context = yield* Effect.context<never>();
   const runSync = Effect.runSyncWith(context);
   const read = <A>(effect: Effect.Effect<A, TemplateFailure>): A => {

@@ -38,6 +38,7 @@ export interface PluginBudget {
   /** Only the maintainer raises a start-up budget, this one and the next. */
   readonly startupDailyMs?: number;
   readonly startupUpdateMs?: number;
+  readonly onloadToUsableDailyMs?: number;
 }
 
 export const PUBLISHED_PLUGINS = {
@@ -57,6 +58,7 @@ export const PUBLISHED_PLUGINS = {
     budget: {
       startupDailyMs: 100,
       startupUpdateMs: 100,
+      onloadToUsableDailyMs: 120,
     },
     runtime: RUNTIMES.desktopRenderer,
     moduleLevelRuntime: RUNTIMES.mobileRenderer,
@@ -86,6 +88,7 @@ export const PUBLISHED_PLUGINS = {
     budget: {
       startupDailyMs: 30,
       startupUpdateMs: 50,
+      onloadToUsableDailyMs: 15,
     },
     runtime: OBSIDIAN_MODULE_ONLY,
   },

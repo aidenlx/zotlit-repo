@@ -118,9 +118,9 @@ function layoutOf(path: string) {
   return readDatabaseLayout(connectClient(copy));
 }
 
-const UNITS = `select u.unitID, u.kind, u.itemID, u.parentItemID, u.libraryID, u.key,
+const UNITS = `select u.itemID, u.kind, u.parentItemID, u.libraryID, u.key,
   (select group_concat(t.col || ':' || t.term, ' ' order by t.col, t."offset")
-    from temp.unitTerms as t where t.doc = u.unitID) as terms
+    from temp.unitTerms as t where t.doc = u.itemID) as terms
   from unitIndexUnits as u order by u.itemID, u.kind`;
 
 function unitRows(index: DatabaseSync): Record<string, unknown>[] {
@@ -131,9 +131,9 @@ function unitRows(index: DatabaseSync): Record<string, unknown>[] {
   return index
     .prepare(UNITS)
     .all()
-    .map(({ unitID, ...row }) => ({
+    .map((row) => ({
       ...row,
-      ends: ends.get(Number(unitID)),
+      ends: ends.get(Number(row.itemID)),
       itemID: Number(row.itemID),
       parentItemID: Number(row.parentItemID),
       libraryID: Number(row.libraryID),

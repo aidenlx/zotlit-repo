@@ -17,7 +17,7 @@ import { Chooser, useChooserOpenSearch } from "./chooser.tsx";
 import type { PinnedPopoverHandle } from "./pinned-popover.tsx";
 
 import { Icon } from "#components/obsidian/icon.tsx";
-import { cn } from "#utils.ts";
+import { cn, lazyClasses } from "#utils.ts";
 
 export interface SelectOption {
   value: string;
@@ -43,16 +43,20 @@ interface SelectRow extends ChooserItemRow {
   option: SelectOption;
 }
 
-const triggerClass = cn(
-  "zt:flex zt:h-(--input-height) zt:max-w-full zt:min-w-0 zt:items-center zt:gap-(--size-2-2) zt:overflow-hidden zt:whitespace-nowrap",
-  "zt:ps-(--size-4-2) zt:pe-(--size-2-3) zt:text-start zt:text-sm zt:leading-(--line-height-tight) zt:font-(--input-font-weight) zt:text-foreground",
-  "zt:cursor-(--cursor) zt:rounded-(--input-radius) zt:bg-(--dropdown-background) zt:shadow-(--input-shadow) zt:[corner-shape:var(--corner-shape)]",
-  "zt:not-aria-disabled:hover:bg-(--dropdown-background-hover) zt:not-aria-disabled:hover:shadow-(--input-shadow-hover) zt:data-open:bg-(--dropdown-background-hover)",
-  "zt:focus-visible:shadow-focus zt:focus-visible:outline-none",
+const triggerClass = lazyClasses(() =>
+  cn(
+    "zt:flex zt:h-(--input-height) zt:max-w-full zt:min-w-0 zt:items-center zt:gap-(--size-2-2) zt:overflow-hidden zt:whitespace-nowrap",
+    "zt:ps-(--size-4-2) zt:pe-(--size-2-3) zt:text-start zt:text-sm zt:leading-(--line-height-tight) zt:font-(--input-font-weight) zt:text-foreground",
+    "zt:cursor-(--cursor) zt:rounded-(--input-radius) zt:bg-(--dropdown-background) zt:shadow-(--input-shadow) zt:[corner-shape:var(--corner-shape)]",
+    "zt:not-aria-disabled:hover:bg-(--dropdown-background-hover) zt:not-aria-disabled:hover:shadow-(--input-shadow-hover) zt:data-open:bg-(--dropdown-background-hover)",
+    "zt:focus-visible:shadow-focus zt:focus-visible:outline-none",
+  ),
 );
 
-const glyphClass = cn(
-  "zt:flex zt:min-w-(--icon-s) zt:shrink-0 zt:items-center zt:text-(--icon-color) zt:[--icon-size:var(--icon-s)] zt:[--icon-stroke:var(--icon-s-stroke-width)]",
+const glyphClass = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-w-(--icon-s) zt:shrink-0 zt:items-center zt:text-(--icon-color) zt:[--icon-size:var(--icon-s)] zt:[--icon-stroke:var(--icon-s-stroke-width)]",
+  ),
 );
 
 export function Select({
@@ -186,10 +190,10 @@ function SelectBody({
           rest.onBlur?.(event);
           leave(event);
         }}
-        className={cn(triggerClass, className)}
+        className={cn(triggerClass(), className)}
       >
         {current?.icon !== undefined && (
-          <span aria-hidden className={glyphClass} data-select-icon="">
+          <span aria-hidden className={glyphClass()} data-select-icon="">
             {current.icon}
           </span>
         )}
@@ -224,7 +228,7 @@ function SelectBody({
               className="zt:group"
               leading={
                 glyphs ? (
-                  <span aria-hidden className={glyphClass}>
+                  <span aria-hidden className={glyphClass()}>
                     {row.option.icon}
                   </span>
                 ) : (

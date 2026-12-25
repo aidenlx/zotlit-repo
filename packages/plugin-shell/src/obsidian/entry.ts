@@ -23,6 +23,7 @@ import { hostVersion, isAtFloor } from "./host-version.ts";
 import { UnloadAwarePlugin } from "./lifecycle.ts";
 import type { PluginBuild } from "./plugin-version.ts";
 import { repairedFromKey, versionCheck } from "./plugin-version.ts";
+import { markOnload, measureUsable } from "./startup-marks.ts";
 
 export type ShellEntryPlugin = UnloadAwarePlugin & CliHost & RunningVersion;
 
@@ -112,6 +113,7 @@ export function shellEntry(
     }
 
     override async onload(): Promise<void> {
+      markOnload(this.manifest.id);
       await super.onload();
       const repaired = repairedFromKey(this.manifest.id);
       const repairedFrom: unknown = this.app.loadLocalStorage(repaired);
@@ -169,6 +171,7 @@ export function shellEntry(
       if (this.unloaded) return;
       this.#started = await start(this);
       if (!this.#started) return;
+      measureUsable(this.manifest.id);
       // The links that arrived before the start, in their order.
       const held = this.#heldLinks;
       this.#heldLinks = [];

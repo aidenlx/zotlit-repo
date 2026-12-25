@@ -831,7 +831,9 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       reportCreateFailure: ({ reason, mayHaveArrived }) =>
         this.#bridge.runAndForget(
           this.#notifier.show(
-            mayHaveArrived ? reason : m.pdf_create_failed({ reason }),
+            mayHaveArrived
+              ? m.pdf_create_unconfirmed()
+              : m.pdf_create_failed({ reason }),
           ),
         ),
       notifier: this.#notifier,

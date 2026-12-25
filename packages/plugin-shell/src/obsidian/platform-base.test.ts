@@ -10,6 +10,7 @@ import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { layerVaultFileSystem } from "@zotlit/obsidian-kit/vault-file-system.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
@@ -21,7 +22,6 @@ import type { ShellProvides } from "./compose.ts";
 import { featureServices, settingsDefinitionOf } from "./compose.ts";
 import type { OpenPorts } from "./feature.ts";
 import { defineFeature, serviceGroup } from "./feature.ts";
-import { makeGraphBuilt } from "./graph-built.ts";
 import { platformBase } from "./platform-base.ts";
 
 const fileSystem = defineFeature({

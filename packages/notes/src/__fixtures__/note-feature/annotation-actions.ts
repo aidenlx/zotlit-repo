@@ -49,6 +49,7 @@ export function annotationAction(
     Layer.mock(Profile, { profileOf: (file) => Effect.sync(() => profileReader().profileOf(file)) }),
     Layer.mock(ExcerptPreparation, { forCard: () => Effect.succeed({ helper: null, summary: () => summary }) }),
     Layer.mock(Template, {
+      compiled: Effect.void,
       renderProfileAnnotation: () => render.pipe(Effect.map((result) => { summary = result.summary; return result.text; })),
       renderCitation: () => Effect.succeed(""),
     }),

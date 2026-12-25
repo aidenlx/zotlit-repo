@@ -8,7 +8,7 @@ import type {
 } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { paneDivider } from "@zotlit/plugin-kernel/pane-divider.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
@@ -36,10 +36,12 @@ import {
   resizePanel,
 } from "./panel-layout.ts";
 
-const panelsPanel = cn(
-  "zt:flex zt:min-h-0 zt:shrink-0 zt:flex-col zt:overflow-auto zt:data-[state=fields]:w-(--zt-panel-width) zt:data-[state=preview]:w-(--zt-panel-width) zt:data-[state=below]:h-(--zt-panel-height)",
+const panelsPanel = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-h-0 zt:shrink-0 zt:flex-col zt:overflow-auto zt:data-[state=fields]:w-(--zt-panel-width) zt:data-[state=preview]:w-(--zt-panel-width) zt:data-[state=below]:h-(--zt-panel-height)",
+  ),
 );
-const panelsStatus = cn("zt:sr-only");
+const panelsStatus = lazyClasses(() => cn("zt:sr-only"));
 const panelsEdge = paneDivider({ flow: "inline", edge: "end" });
 const panelsSplit = paneDivider({ flow: "inline", edge: "bottom" });
 
@@ -308,7 +310,7 @@ function Panel({
         }
         data-part="panel"
         data-state={below ? "below" : side}
-        className={panelsPanel}
+        className={panelsPanel()}
       >
         {labelledBy === undefined && name.hiddenName}
         {content}
@@ -339,7 +341,7 @@ function FieldsStatusRegion() {
   const model = useWorkbenchModel();
   const status = useAtomValue(model.fieldsStatus);
   return (
-    <div role="status" data-part="status" className={panelsStatus}>
+    <div role="status" data-part="status" className={panelsStatus()}>
       {status && <span key={status.count}>{status.text}</span>}
     </div>
   );
@@ -352,7 +354,7 @@ function SizeStatus({ labels }: { labels: Record<PanelSide, string> }) {
   const size = useAtomValue(model.viewSize);
   const sizeText = useSizeText();
   return (
-    <div role="status" data-part="status" className={panelsStatus}>
+    <div role="status" data-part="status" className={panelsStatus()}>
       {sized &&
         m.workbench_panel_size_status({
           panel: labels[PANEL_HANDLES[sized].side],

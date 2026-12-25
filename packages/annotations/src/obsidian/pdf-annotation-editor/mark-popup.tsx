@@ -25,7 +25,7 @@ import { createRoot } from "react-dom/client";
 import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { HoverPopover } from "@zotlit/obsidian-kit/hover-popover.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { windowOf } from "@zotlit/ui/window-of.ts";
@@ -46,7 +46,11 @@ import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import { commentFrameClass } from "#obsidian/annot-view/editor-sheet.ts";
 import "./style.css";
 
-const CONTENT_CLASSES = [cn("zt:flex"), cn("zt:overflow-y-auto"), cn("zt:p-1")];
+const CONTENT_CLASSES = lazyClasses(() => [
+  cn("zt:flex"),
+  cn("zt:overflow-y-auto"),
+  cn("zt:p-1"),
+]);
 
 export type MarkPopupVerbId = "color" | "tags" | "copy" | "delete" | "reveal";
 
@@ -217,7 +221,7 @@ export function MarkPopupVerbs({
   );
 }
 
-const TINTED = cn("zt:[&_svg]:text-(--zt-verb-color)");
+const TINTED = lazyClasses(() => cn("zt:[&_svg]:text-(--zt-verb-color)"));
 
 export interface MarkPopupControlProps {
   id: string;
@@ -253,7 +257,7 @@ export function MarkPopupControl({
       pressed={pressed ?? undefined}
       data-zt-verb={id}
       {...tooltipAttrs(tooltip)}
-      className={cn(color !== null && TINTED, cls)}
+      className={cn(color !== null && TINTED(), cls)}
       style={style}
       onClick={(event) => onActivate(event.currentTarget)}
     >
@@ -488,7 +492,7 @@ export class MarkPopup extends HoverPopover {
     this.hoverEl.addClass(themeHook.pdfMarkPopup);
     this.#render = render;
     this.#content = this.hoverEl.createDiv({
-      cls: ["zt-root", ...CONTENT_CLASSES],
+      cls: ["zt-root", ...CONTENT_CLASSES()],
     });
     this.#root = createRoot(this.#content);
     this.register(() => {

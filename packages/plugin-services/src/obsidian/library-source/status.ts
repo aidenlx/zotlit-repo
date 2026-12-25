@@ -27,11 +27,15 @@ export type SyncPhase =
 
 export type OnlineLibraryStatus =
   | { readonly kind: "file-source" }
-  /** `hidden` when this device keeps a library that a key opens again. */
+  /**
+   * `hidden` when this device keeps a library that a key opens again.
+   * `keyGone` when the keychain no longer holds the chosen key.
+   */
   | {
       readonly kind: "no-key";
       readonly hidden?: true;
       readonly signIn?: true;
+      readonly keyGone?: true;
     }
   /** The account is signed in, but the researcher removed the data of this device. */
   | { readonly kind: "off" }
@@ -283,7 +287,9 @@ const withLastGood = (
 function noKeyText({
   hidden,
   signIn,
+  keyGone,
 }: Extract<OnlineLibraryStatus, { readonly kind: "no-key" }>): string {
+  if (keyGone) return m.settings_online_status_key_gone();
   if (hidden)
     return signIn
       ? m.settings_online_status_hidden()

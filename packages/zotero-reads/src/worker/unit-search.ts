@@ -3,13 +3,12 @@ import { Array as Arr, Effect } from "effect";
 import type { ZoteroDatabase } from "@zotlit/db";
 import type {
   ItemRank,
+  ItemWindowRanks,
   ItemWindowRow,
   MarkUnit,
   SearchScope,
   SearchToken,
   UnitQuery,
-  UnitRank,
-  UnitWindowRanks,
 } from "@zotlit/db/search";
 import {
   hasInsideItems,
@@ -28,7 +27,7 @@ import {
   unitMatch,
   unitQuery,
   unitSetRanks,
-  unitsOfPapers,
+  unitItemIDsOfPapers,
   unitTermText,
   unitTextLengths,
   unitTokens,
@@ -80,28 +79,27 @@ const SET_PAPERS_PER_TURN = 100;
 
 const SET_UNITS_PER_TURN = 5000;
 
-/** The span of the unit IDs of one turn: SQLite also reads the matches of other papers between them. A prefix costs the same in each turn, so it gets fewer turns. */
 const SET_UNIT_SPAN = 80_000;
 const SET_PREFIX_UNIT_SPAN = 160_000;
 
-const NO_RANKS: UnitWindowRanks = { more: false, ranks: [] };
+const NO_RANKS: ItemWindowRanks = { more: false, ranks: [] };
 
 const turnOf =
   <E>(readWith: ReadWith<E>): ReadWith<E> =>
   (f) =>
     Effect.andThen(Effect.yieldNow, readWith(f));
 
-function unitSpans(unitIDs: readonly number[], size: number): number[][] {
+function unitSpans(itemIDs: readonly number[], size: number): number[][] {
   const spans: number[][] = [];
-  for (const unitID of unitIDs.toSorted((a, b) => a - b)) {
+  for (const itemID of itemIDs.toSorted((a, b) => a - b)) {
     const last = spans.at(-1);
     if (
       last !== undefined &&
       last.length < SET_UNITS_PER_TURN &&
-      unitID - last[0]! < size
+      itemID - last[0]! < size
     )
-      last.push(unitID);
-    else spans.push([unitID]);
+      last.push(itemID);
+    else spans.push([itemID]);
   }
   return spans;
 }
@@ -436,14 +434,14 @@ export const findUnits = <E>(
     const size = query.positive.flat().some(({ prefix }) => prefix)
       ? SET_PREFIX_UNIT_SPAN
       : SET_UNIT_SPAN;
-    const unitIDs: number[] = [];
+    const itemIDs: number[] = [];
     for (const papers of Arr.chunksOf(within, SET_PAPERS_PER_TURN))
-      for (const unitID of yield* turn((db) => unitsOfPapers(db, papers)))
-        unitIDs.push(unitID);
-    const ranks: UnitRank[] = [];
-    for (const span of unitSpans(unitIDs, size))
+      for (const itemID of yield* turn((db) => unitItemIDsOfPapers(db, papers)))
+        itemIDs.push(itemID);
+    const ranks: ItemRank[] = [];
+    for (const span of unitSpans(itemIDs, size))
       for (const rank of yield* turn((db) =>
-        unitSetRanks(db, { match, unitIDs: span }),
+        unitSetRanks(db, { match, itemIDs: span }),
       ))
         ranks.push(rank);
     return ranks;
@@ -470,12 +468,11 @@ export const findUnits = <E>(
       });
       const asked =
         meta._tag === "outdated" || libraryIDs.length === 0 ? null : query;
-      const units = cursor?.units;
       const within = state._tag === "Ready" ? request.within : undefined;
       const read = (
         of: UnitQuery | null,
-        range: { readonly below?: number; readonly above?: number } = {},
-      ): Effect.Effect<UnitWindowRanks, E> => {
+        below?: number,
+      ): Effect.Effect<ItemWindowRanks, E> => {
         if (of === null) return Effect.succeed(NO_RANKS);
         if (within !== undefined)
           return Effect.map(setRanks(of, within), (ranks) => ({
@@ -483,31 +480,26 @@ export const findUnits = <E>(
             ranks,
           }));
         return turn((db) =>
-          unitWindowRanks(db, { match: unitMatch(of), window, ...range }),
+          unitWindowRanks(db, { match: unitMatch(of), window, below }),
         );
       };
       const first = cursor === undefined;
       const ranked = yield* read(
-        first || units !== undefined ? asked : null,
-        units && { below: units.below },
+        first || cursor.units !== undefined ? asked : null,
+        cursor?.units,
       );
-      const moved =
-        units === undefined || ranked.more
-          ? NO_RANKS
-          : yield* read(asked, { above: units.top });
-      const found = [...ranked.ranks, ...moved.ranks];
       const { ranks: holding } = yield* read(
         shortWord && first && asked !== null ? wholeWordQuery(asked) : null,
       );
-      const held = new Set(holding.map(({ unitID }) => unitID));
+      const held = new Set(holding.map(({ itemID }) => itemID));
       const startsMatch = asked?.positive.flat().some(({ prefix }) => prefix);
-      const groupOf = ({ unitID }: UnitRank): HitGroup =>
-        shortWord && (!startsMatch || held.has(unitID))
+      const groupOf = ({ itemID }: ItemRank): HitGroup =>
+        shortWord && (!startsMatch || held.has(itemID))
           ? HIT_GROUP.wholeWord
           : HIT_GROUP.rest;
       const rows: Ranked[] = [];
       for (const [group, ranks] of Map.groupBy(
-        [...holding, ...found.filter(({ unitID }) => !held.has(unitID))],
+        [...holding, ...ranked.ranks.filter(({ itemID }) => !held.has(itemID))],
         groupOf,
       ))
         for (const chunk of Arr.chunksOf(ranks, rowsPerTurn))
@@ -528,29 +520,22 @@ export const findUnits = <E>(
       const match = asked && insideMatch(asked);
       const inside =
         match && first && !ranked.more
-          ? { ...match, strict: found.map(({ unitID }) => unitID) }
+          ? { ...match, strict: ranked.ranks.map(({ itemID }) => itemID) }
           : match;
       return {
         ranked: rows,
         coverage: {
           index: "units",
           state,
-          cut: (query?.cut ?? false) || ranked.more || moved.more,
+          cut: (query?.cut ?? false) || ranked.more,
           ...(query?.longPhrase && { longPhrase: true }),
           ...(query?.droppedTerms && { droppedTerms: true }),
           ...(query?.hasShortWord && { wordStartLetters: textStart }),
         },
-        next: ranked.more
-          ? {
-              units: {
-                below: ranked.ranks.at(-1)!.unitID,
-                top: units?.top ?? ranked.ranks[0]!.unitID,
-              },
-            }
-          : {},
+        next: ranked.more ? { units: ranked.ranks.at(-1)!.itemID } : {},
         inside:
           inside &&
-          insideHits(within, found.length, (limit) =>
+          insideHits(within, ranked.ranks.length, (limit) =>
             turn((db) =>
               insideUnits(db, inside, {
                 kinds: unitKinds,

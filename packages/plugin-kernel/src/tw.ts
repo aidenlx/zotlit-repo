@@ -24,3 +24,12 @@ export const cn = createCn({
     },
   },
 });
+
+/**
+ * The `cn` package builds its merge engine at the first `cn` call, so the
+ * plugin start leaves the engine and these values unbuilt.
+ */
+export function lazyClasses<A>(make: () => A): () => A {
+  let made: { readonly value: A } | undefined;
+  return () => (made ??= { value: make() }).value;
+}

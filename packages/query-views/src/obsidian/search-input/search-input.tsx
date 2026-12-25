@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { hostedEditor } from "@zotlit/template-workbench/obsidian/workbench-ui/editor-extension.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -49,12 +49,14 @@ export interface SearchInputProps {
   onUnfinishedValue?: (unfinished: boolean) => void;
 }
 
-const box = cn(
-  "zt:flex zt:min-h-(--input-height) zt:w-full zt:min-w-0 zt:cursor-text zt:border-(length:--input-border-width) zt:border-solid zt:border-(--background-modifier-border) zt:bg-(--background-modifier-form-field) zt:shadow-(--input-shadow)",
-  "zt:rounded-[calc(min(var(--search-input-radius),var(--input-height)/2))] zt:ps-[calc(var(--search-icon-size)*2-2px)] zt:pe-2 zt:data-has-text:pe-7 zt:[.is-phone_&]:data-has-text:pe-(--touch-size-s)",
-  "zt:text-sm zt:[.is-phone_&]:text-base",
-  "zt:hover:border-(--background-modifier-border-hover) zt:hover:bg-(--background-modifier-form-field-hover) zt:focus-within:border-(--background-modifier-border-focus) zt:focus-within:shadow-focus",
-  "zt:[&_.cm-editor]:w-full zt:[&_.cm-editor]:min-w-0 zt:[&_.cm-scroller]:max-h-[calc(5*var(--zt-search-line)+2*var(--zt-search-pad))] zt:[&_.cm-scroller]:overflow-y-auto zt:[&_.cm-scroller]:overscroll-contain zt:data-folded:[&_.cm-scroller]:max-h-[calc(2*var(--zt-search-line)+var(--zt-search-pad))] zt:data-folded:[&_.cm-scroller]:overflow-hidden",
+const box = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-h-(--input-height) zt:w-full zt:min-w-0 zt:cursor-text zt:border-(length:--input-border-width) zt:border-solid zt:border-(--background-modifier-border) zt:bg-(--background-modifier-form-field) zt:shadow-(--input-shadow)",
+    "zt:rounded-[calc(min(var(--search-input-radius),var(--input-height)/2))] zt:ps-[calc(var(--search-icon-size)*2-2px)] zt:pe-2 zt:data-has-text:pe-7 zt:[.is-phone_&]:data-has-text:pe-(--touch-size-s)",
+    "zt:text-sm zt:[.is-phone_&]:text-base",
+    "zt:hover:border-(--background-modifier-border-hover) zt:hover:bg-(--background-modifier-form-field-hover) zt:focus-within:border-(--background-modifier-border-focus) zt:focus-within:shadow-focus",
+    "zt:[&_.cm-editor]:w-full zt:[&_.cm-editor]:min-w-0 zt:[&_.cm-scroller]:max-h-[calc(5*var(--zt-search-line)+2*var(--zt-search-pad))] zt:[&_.cm-scroller]:overflow-y-auto zt:[&_.cm-scroller]:overscroll-contain zt:data-folded:[&_.cm-scroller]:max-h-[calc(2*var(--zt-search-line)+var(--zt-search-pad))] zt:data-folded:[&_.cm-scroller]:overflow-hidden",
+  ),
 );
 
 const fieldTheme = EditorView.theme({
@@ -81,15 +83,17 @@ const fieldTheme = EditorView.theme({
   },
 });
 
-const LINE_CLASSES: { readonly [Kind in StatusLine["kind"]]: string } = {
-  fault: cn("zt:text-error-text"),
-  unknown: cn("zt:text-error-text"),
-  "unknown-more": cn("zt:text-error-text"),
-  hint: "",
-  citations: "",
-  unread: "",
-  reading: "",
-};
+const LINE_CLASSES = lazyClasses(
+  (): { readonly [Kind in StatusLine["kind"]]: string } => ({
+    fault: cn("zt:text-error-text"),
+    unknown: cn("zt:text-error-text"),
+    "unknown-more": cn("zt:text-error-text"),
+    hint: "",
+    citations: "",
+    unread: "",
+    reading: "",
+  }),
+);
 
 interface PopupIds {
   readonly popup: string;
@@ -302,7 +306,7 @@ export function SearchInput({
           />
           <div
             ref={host}
-            className={box}
+            className={box()}
             data-has-text={value === "" ? undefined : ""}
             data-folded={folded ? "" : undefined}
             onMouseDown={(event) => {
@@ -326,7 +330,7 @@ export function SearchInput({
               aria-label={m.search_input_clear()}
               className={cn(
                 "zt:absolute zt:end-0.5 zt:top-0 zt:h-(--input-height) zt:w-7 zt:[.is-phone_&]:w-(--touch-size-s)",
-                PHONE_TAP,
+                PHONE_TAP(),
               )}
               onClick={() => {
                 const editor = view.current;
@@ -361,7 +365,7 @@ export function SearchInput({
               key={line.kind + text}
               className={cn(
                 "zt:in-data-stale:opacity-50",
-                LINE_CLASSES[line.kind],
+                LINE_CLASSES()[line.kind],
               )}
             >
               {text}

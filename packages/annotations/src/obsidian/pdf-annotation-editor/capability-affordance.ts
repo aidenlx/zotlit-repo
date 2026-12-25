@@ -1,10 +1,14 @@
 import type { CapabilityAffordance } from "#obsidian/annotation-repository/capability-copy.ts";
 import { setIcon } from "obsidian";
 
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 
-const LAYOUT_CLASSES = [cn("zt:flex"), cn("zt:items-center"), cn("zt:gap-1")];
+const LAYOUT_CLASSES = lazyClasses(() => [
+  cn("zt:flex"),
+  cn("zt:items-center"),
+  cn("zt:gap-1"),
+]);
 
 const EDIT_GESTURE_KEYS = new Set([
   "h",
@@ -35,7 +39,7 @@ export function renderCapabilityAffordance(
     slot.createDiv({
       cls: [
         themeHook.pdfCapability,
-        ...LAYOUT_CLASSES,
+        ...LAYOUT_CLASSES(),
         cn("zt:text-muted-foreground"),
       ],
       attr: { role: "status" },

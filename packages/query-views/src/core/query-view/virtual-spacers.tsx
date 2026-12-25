@@ -1,10 +1,14 @@
 import type { CSSProperties } from "react";
 
-import { cn } from "@zotlit/plugin-kernel/tw.ts";
+import { cn, lazyClasses } from "@zotlit/plugin-kernel/tw.ts";
 
-export const LIST_GHOST = cn("zt-query-list-ghost zt:bg-repeat-y");
+export const LIST_GHOST = lazyClasses(() =>
+  cn("zt-query-list-ghost zt:bg-repeat-y"),
+);
 
-export const TABLE_GHOST = cn("zt-query-table-ghost zt:bg-repeat-y");
+export const TABLE_GHOST = lazyClasses(() =>
+  cn("zt-query-table-ghost zt:bg-repeat-y"),
+);
 
 export function ListSpacer({ height }: { height: number }) {
   return (

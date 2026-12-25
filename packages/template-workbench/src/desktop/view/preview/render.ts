@@ -541,8 +541,9 @@ const renderPreviewProfileEffect = Effect.fn(
     manifest.frontmatter?.forEach((entry, index) => {
       if ("js" in entry && !deps.templates.javascriptTemplatesEnabled)
         diagnostics.push({
-          code: "render-error",
-          message: m.profile_preview_javascript_disabled(),
+          code: "javascript-templates-off",
+          ...(entry.key === undefined ? {} : { params: { key: entry.key } }),
+          message: m.template_inert_profile(),
           part: "properties",
           position: index + 1,
         });

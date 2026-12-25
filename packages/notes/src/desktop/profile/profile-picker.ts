@@ -11,7 +11,7 @@ import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
 import type { FocusScope } from "@zotlit/obsidian-kit/focus-scope.ts";
 import { DEFAULT_PROFILE } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 export interface LiteratureNoteProfileChoice {
@@ -50,11 +50,13 @@ interface ProfilePickerOptions {
   styles?: readonly InstalledCslStyle[];
 }
 
-const PROFILE_BADGE_CLASS = cn(
-  "zt:rounded-sm zt:bg-muted zt:px-1.5 zt:py-0.5 zt:text-xs zt:leading-tight zt:whitespace-nowrap zt:text-muted-foreground",
+const PROFILE_BADGE_CLASS = lazyClasses(() =>
+  cn(
+    "zt:rounded-sm zt:bg-muted zt:px-1.5 zt:py-0.5 zt:text-xs zt:leading-tight zt:whitespace-nowrap zt:text-muted-foreground",
+  ),
 );
 
-const PROFILE_NOTE_CLASS = cn("zt:text-xs zt:leading-tight");
+const PROFILE_NOTE_CLASS = lazyClasses(() => cn("zt:text-xs zt:leading-tight"));
 
 export function profilePickerChoices(
   options: ProfilePickerOptions & { previews: readonly ProfilePreview[] },
@@ -239,22 +241,22 @@ export function renderProfileChoice(
     cls: cn("zt:flex zt:flex-wrap zt:items-center zt:gap-x-2 zt:gap-y-1"),
   });
   for (const text of profileChoiceBadges(choice))
-    label.createSpan({ text, cls: PROFILE_BADGE_CLASS });
+    label.createSpan({ text, cls: PROFILE_BADGE_CLASS() });
   if (choice.problem)
     el.createDiv({
       text: choice.problem,
-      cls: cn(PROFILE_NOTE_CLASS, "zt:text-(--text-warning)"),
+      cls: cn(PROFILE_NOTE_CLASS(), "zt:text-(--text-warning)"),
     });
   if (choice.detail)
     el.createDiv({
       text: choice.detail,
-      cls: cn(PROFILE_NOTE_CLASS, "zt:text-muted-foreground"),
+      cls: cn(PROFILE_NOTE_CLASS(), "zt:text-muted-foreground"),
     });
   if (choice.path)
     el.createDiv({
       text: choice.path,
       cls: cn(
-        PROFILE_NOTE_CLASS,
+        PROFILE_NOTE_CLASS(),
         "zt:font-mono zt:whitespace-pre-line zt:text-muted-foreground",
       ),
     });
@@ -263,7 +265,7 @@ export function renderProfileChoice(
     el.addClass("mod-downranked");
     el.createDiv({
       text: choice.unavailable,
-      cls: cn(PROFILE_NOTE_CLASS, "zt:text-destructive"),
+      cls: cn(PROFILE_NOTE_CLASS(), "zt:text-destructive"),
     });
   }
 }

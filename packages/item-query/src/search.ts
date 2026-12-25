@@ -178,7 +178,7 @@ export interface DatasetSearch {
 /** For each index that has matches that a read did not reach: where the next read of the index starts. */
 export interface SearchCursor {
   readonly items?: number;
-  readonly units?: { readonly below: number; readonly top: number };
+  readonly units?: number;
 }
 
 export const matchesOfHit = ({ unlisted = 0 }: SearchHit): number =>

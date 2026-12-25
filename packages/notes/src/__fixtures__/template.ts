@@ -12,8 +12,10 @@ import {
 import { loadedTextFileView } from "@zotlit/obsidian-kit/live-text.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
@@ -46,9 +48,12 @@ export function createTemplateHost(files: Record<string, string> = {}) {
   return { ...host, app, plugin, storage };
 }
 
-export function templateOver(host: ReturnType<typeof createTemplateHost>) {
+export function templateOver(
+  host: ReturnType<typeof createTemplateHost>,
+  graph: Layer.Layer<GraphBuilt> = layerBuiltGraph,
+) {
   return layerTemplate.pipe(
-    Layer.provide(layerHostApp(host.app)),
+    Layer.provide(Layer.mergeAll(layerHostApp(host.app), graph)),
     Layer.provideMerge(layerSettings(host.plugin)),
   );
 }
@@ -57,7 +62,9 @@ export const templateOf = Effect.fnUntraced(function* (
   host: ReturnType<typeof createTemplateHost>,
 ) {
   const context = yield* Layer.build(templateOver(host));
-  return Context.get(context, Template);
+  const template = Context.get(context, Template);
+  yield* template.compiled;
+  return template;
 });
 
 export function templateSettings(settings: PluginSettings["Service"]) {
@@ -82,6 +89,7 @@ export async function buildTemplate(
             loadedTextView: (file) =>
               Effect.sync(() => loadedTextFileView(options.app, file)),
           }),
+          layerBuiltGraph,
         ),
       ),
       Layer.provide(templateSettings(options.settings)),
@@ -90,6 +98,7 @@ export async function buildTemplate(
     stack,
   );
   await runtime.context();
+  await runtime.runPromise(Template.use((template) => template.compiled));
   const service = Object.assign(runtime.runSync(Template), {
     bridge: effectBridge(runtime),
     runtime,

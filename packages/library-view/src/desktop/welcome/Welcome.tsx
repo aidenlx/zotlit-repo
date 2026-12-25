@@ -10,7 +10,7 @@ import {
   communityUrl,
   companionDocsUrl,
 } from "@zotlit/obsidian-kit/docs-url.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -80,18 +80,22 @@ const BADGE_TEXT = {
   "get-started": m.welcome_badge,
 } satisfies Record<ReturnType<typeof bannerBadge>, () => string>;
 
-const COLUMN = cn(
-  "zt:col-start-1 zt:w-full zt:min-w-0 zt:@min-[760px]:mx-auto zt:@min-[760px]:max-w-[40rem]",
+const COLUMN = lazyClasses(() =>
+  cn(
+    "zt:col-start-1 zt:w-full zt:min-w-0 zt:@min-[760px]:mx-auto zt:@min-[760px]:max-w-[40rem]",
+  ),
 );
 
-const HANGING = cn("zt:-mx-[calc(--spacing(3)+1px)] zt:border zt:px-3");
+const HANGING = lazyClasses(() =>
+  cn("zt:-mx-[calc(--spacing(3)+1px)] zt:border zt:px-3"),
+);
 
 function Header({ titleId }: { titleId: string }) {
   const badge = BADGE_TEXT[useWelcomeState(bannerBadge)]();
   return (
     <header
       className={cn(
-        COLUMN,
+        COLUMN(),
         "zt:row-start-1 zt:flex zt:flex-wrap zt:content-start zt:items-center zt:gap-x-2.5 zt:gap-y-1 zt:@max-[760px]:pe-[calc(var(--icon-size)+var(--size-2-3)+var(--size-4-2))]",
       )}
     >
@@ -151,7 +155,7 @@ function StepRow({
       data-welcome-step={step.state}
       data-open={open ? "" : undefined}
       className={cn(
-        HANGING,
+        HANGING(),
         "zt:flex zt:flex-col zt:gap-0.5 zt:rounded-lg zt:border-transparent zt:py-1.5",
         open && "zt:border-primary-medium zt:bg-primary-subtle",
       )}
@@ -285,7 +289,7 @@ function FoldedChecklist({ connect }: { connect: boolean }) {
       <div
         data-welcome-setup-done=""
         className={cn(
-          HANGING,
+          HANGING(),
           "zt:flex zt:min-h-7 zt:items-center zt:gap-2 zt:border-transparent zt:py-1.5",
         )}
       >
@@ -341,8 +345,8 @@ function useOpenExternal(url: string) {
   };
 }
 
-const FOCUS_RING = cn(
-  "zt:focus-visible:ring-2 zt:focus-visible:ring-(--interactive-accent)",
+const FOCUS_RING = lazyClasses(() =>
+  cn("zt:focus-visible:ring-2 zt:focus-visible:ring-(--interactive-accent)"),
 );
 
 function HelpTile({
@@ -369,7 +373,7 @@ function HelpTile({
       data-welcome-help-tile=""
       className={cn(
         "zt-library-welcome-tile zt:grid zt:min-w-0 zt:cursor-pointer zt:grid-cols-[auto_minmax(0,1fr)] zt:items-center zt:gap-x-2 zt:gap-y-0.5 zt:rounded-lg zt:border zt:bg-background zt:px-2.5 zt:py-1.5 zt:transition-colors zt:hover:border-(--background-modifier-border-hover) zt:hover:bg-(--background-modifier-hover)",
-        FOCUS_RING,
+        FOCUS_RING(),
         primary
           ? "zt:col-span-2 zt:gap-x-2.5 zt:border-primary zt:hover:border-primary"
           : "zt:content-start zt:border-border",
@@ -406,7 +410,7 @@ function TextLink({ url, children }: { url: string; children: ReactNode }) {
       onClick={useOpenExternal(url)}
       className={cn(
         "zt-library-welcome-link zt:inline-flex zt:cursor-pointer zt:items-center zt:gap-1 zt:rounded-sm zt:decoration-(--text-muted) zt:underline-offset-2 zt:hover:decoration-(--text-normal)",
-        FOCUS_RING,
+        FOCUS_RING(),
       )}
     >
       {children}
@@ -494,7 +498,7 @@ function Callout({
     <div
       data-welcome-callout=""
       className={cn(
-        HANGING,
+        HANGING(),
         "zt:flex zt:flex-col zt:gap-0.5 zt:rounded-lg zt:py-2",
         tone === "muted" && "zt:border-border zt:bg-background",
         tone === "accent" && "zt:border-primary-medium zt:bg-primary-subtle",
@@ -701,7 +705,7 @@ export function Welcome() {
         <div
           data-welcome-column=""
           className={cn(
-            COLUMN,
+            COLUMN(),
             "zt:flex zt:flex-col zt:gap-3 zt:@min-[760px]:row-start-2",
           )}
         >

@@ -37,6 +37,7 @@ import type { WriteAuthorizationStore } from "./write-authorization.ts";
 import {
   API_VERSION,
   CLIENT_NAME,
+  connectionBroke,
   failureOf,
   invalid,
   isServerID,
@@ -220,10 +221,12 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       label,
       serverID,
       apiKey,
+      writes = false,
     }: {
       label: string;
       serverID: string | null;
       apiKey?: Redacted.Redacted<string>;
+      writes?: boolean;
     },
     call: (client: LocalApiClient) => Effect.Effect<A, LocalApiError>,
   ): Effect.Effect<LocalApiResult<A>> =>
@@ -241,7 +244,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
           const failure = serverFailure(answer.headers, serverID);
           return failure ? { failure } : { value: answer };
         }),
-        Effect.catch((error) => refusal(error, label)),
+        Effect.catch((error) => refusal(error, { label, writes })),
       );
     });
 
@@ -760,6 +763,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
         label: request.endpoint === "createItems" ? "create result" : "write",
         serverID,
         apiKey: key,
+        writes: true,
       },
       (client) => writeWith(client, request, serverID),
     );
@@ -1080,15 +1084,17 @@ function writeWith(
 
 function refusal(
   error: LocalApiError,
-  label: string,
+  { label, writes }: { label: string; writes: boolean },
 ): Effect.Effect<{ failure: LocalApiFailure }> {
   if (!HttpClientError.isHttpClientError(error)) {
     return Effect.succeed({ failure: failureOf(error, label) });
   }
   const failure = transportFailure(error, label);
   if (failure !== null) return Effect.succeed({ failure });
+  const kind =
+    writes && connectionBroke(error) ? "unknown-outcome" : "unreachable";
   return Effect.logDebug("Zotero's HTTP server did not answer").pipe(
     Effect.annotateLogs({ error: error.message }),
-    Effect.as({ failure: { kind: "unreachable" } }),
+    Effect.as({ failure: { kind } }),
   );
 }

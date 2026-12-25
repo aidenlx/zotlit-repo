@@ -222,9 +222,9 @@ const UNIT_CHANGES = [
   }),
 ];
 
-const UNITS = `select u.unitID, u.kind, u.key, p.key as paper,
+const UNITS = `select u.itemID, u.kind, u.key, p.key as paper,
   (select group_concat(t.col || ':' || t.term, ' ' order by t.col, t."offset")
-    from temp.unitTerms as t where t.doc = u.unitID) as terms
+    from temp.unitTerms as t where t.doc = u.itemID) as terms
   from unitIndexUnits as u join items as p on p.itemID = u.parentItemID
   order by u.key, u.kind`;
 
@@ -235,19 +235,19 @@ function unitRows(db: ZoteroDatabase) {
   const ends = endsRows((text) => db.all(text), "unit");
   return db
     .all<{
-      unitID: number;
+      itemID: number;
       kind: string;
       key: string;
       paper: string;
       terms: string;
     }>(UNITS)
-    .map(({ unitID, ...unit }) => ({ ...unit, ends: ends.get(unitID) }));
+    .map(({ itemID, ...unit }) => ({ ...unit, ends: ends.get(itemID) }));
 }
 
 const matched = (db: ZoteroDatabase, query: string) =>
   db
     .all<{ key: string }>(
-      `select u.key from unitIndex join unitIndexUnits as u on u.unitID = unitIndex.rowid
+      `select u.key from unitIndex join unitIndexUnits as u on u.itemID = unitIndex.rowid
         where unitIndex match '${query}' order by u.key`,
     )
     .map((row) => row.key);
@@ -255,7 +255,7 @@ const matched = (db: ZoteroDatabase, query: string) =>
 const insideOf = (db: ZoteroDatabase, letters: string) =>
   db
     .all<{ key: string }>(
-      `select u.key from unitEnds join unitIndexUnits as u on u.unitID = unitEnds.rowid
+      `select u.key from unitEnds join unitIndexUnits as u on u.itemID = unitEnds.rowid
         where unitEnds match '"${letters}" *' order by u.key`,
     )
     .map((row) => row.key);

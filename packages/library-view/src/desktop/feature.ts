@@ -3,13 +3,13 @@ import { Effect, Layer, Option } from "effect";
 import { TemplateMigrationPrompt } from "@zotlit/notes/desktop/template/migration.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { librarySync } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import {
   extendFeature,
   serviceGroup,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
-import { GraphBuilt } from "@zotlit/plugin-shell/obsidian/graph-built.ts";
 
 import {
   openWelcomeView,

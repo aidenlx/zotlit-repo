@@ -6,7 +6,7 @@ import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { surface as surfaceClass } from "@zotlit/obsidian-kit/components/surface.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 import { composing } from "@zotlit/ui";
@@ -19,27 +19,43 @@ import type { ViewSize } from "./panel-layout.ts";
 
 import { formatPath, isList, listItemValues } from "#core/data-tree/index.ts";
 
-const fieldDetailsDetailsBar = cn(
-  "zt:h-48 zt:max-h-1/2 zt:overflow-y-auto zt:border-t zt:border-border zt:bg-(--background-primary)",
+const fieldDetailsDetailsBar = lazyClasses(() =>
+  cn(
+    "zt:h-48 zt:max-h-1/2 zt:overflow-y-auto zt:border-t zt:border-border zt:bg-(--background-primary)",
+  ),
 );
-const fieldDetailsDetails = cn(
-  "zt:flex zt:flex-col zt:gap-3 zt:p-3 zt:text-sm zt:data-[state=bar]:gap-2 zt:data-[state=bar]:p-2 zt:data-[state=popover]:max-h-(--zt-pinned-max-height) zt:data-[state=popover]:w-72 zt:data-[state=popover]:overflow-y-auto",
+const fieldDetailsDetails = lazyClasses(() =>
+  cn(
+    "zt:flex zt:flex-col zt:gap-3 zt:p-3 zt:text-sm zt:data-[state=bar]:gap-2 zt:data-[state=bar]:p-2 zt:data-[state=popover]:max-h-(--zt-pinned-max-height) zt:data-[state=popover]:w-72 zt:data-[state=popover]:overflow-y-auto",
+  ),
 );
-const fieldDetailsValues = cn(
-  "zt:in-data-[state=bar]:order-2 zt:flex zt:max-h-40 zt:flex-col zt:gap-1 zt:overflow-auto zt:rounded-(--radius-s) zt:border zt:border-border zt:p-2 zt:text-green",
+const fieldDetailsValues = lazyClasses(() =>
+  cn(
+    "zt:in-data-[state=bar]:order-2 zt:flex zt:max-h-40 zt:flex-col zt:gap-1 zt:overflow-auto zt:rounded-(--radius-s) zt:border zt:border-border zt:p-2 zt:text-green",
+  ),
 );
-const fieldDetailsValue = cn(
-  "zt:in-data-[state=bar]:order-2 zt:max-h-40 zt:overflow-auto zt:rounded-(--radius-s) zt:border zt:border-border zt:p-2 zt:whitespace-pre-wrap zt:[overflow-wrap:anywhere] zt:text-green zt:data-[state=empty]:text-muted-foreground zt:data-[state=empty]:italic",
+const fieldDetailsValue = lazyClasses(() =>
+  cn(
+    "zt:in-data-[state=bar]:order-2 zt:max-h-40 zt:overflow-auto zt:rounded-(--radius-s) zt:border zt:border-border zt:p-2 zt:whitespace-pre-wrap zt:[overflow-wrap:anywhere] zt:text-green zt:data-[state=empty]:text-muted-foreground zt:data-[state=empty]:italic",
+  ),
 );
-const fieldDetailsItem = cn(
-  "zt:flex zt:flex-col zt:gap-0.5 zt:in-data-[state=bar]:data-[state=path]:order-3",
+const fieldDetailsItem = lazyClasses(() =>
+  cn(
+    "zt:flex zt:flex-col zt:gap-0.5 zt:in-data-[state=bar]:data-[state=path]:order-3",
+  ),
 );
-const fieldDetailsLabel = cn("zt:text-xs zt:text-muted-foreground");
-const fieldDetailsResult = cn(
-  "zt:flex zt:gap-1.5 zt:whitespace-pre-line zt:[overflow-wrap:anywhere] zt:text-green zt:data-[state=empty]:text-muted-foreground zt:data-[state=empty]:italic",
+const fieldDetailsLabel = lazyClasses(() =>
+  cn("zt:text-xs zt:text-muted-foreground"),
 );
-const fieldDetailsActions = cn(
-  "zt:flex zt:flex-wrap zt:gap-2 zt:in-data-[state=bar]:order-4 zt:in-data-[state=bar]:sticky zt:in-data-[state=bar]:bottom-0 zt:in-data-[state=bar]:-mx-2 zt:in-data-[state=bar]:bg-(--background-primary) zt:in-data-[state=bar]:px-2 zt:in-data-[state=bar]:py-2",
+const fieldDetailsResult = lazyClasses(() =>
+  cn(
+    "zt:flex zt:gap-1.5 zt:whitespace-pre-line zt:[overflow-wrap:anywhere] zt:text-green zt:data-[state=empty]:text-muted-foreground zt:data-[state=empty]:italic",
+  ),
+);
+const fieldDetailsActions = lazyClasses(() =>
+  cn(
+    "zt:flex zt:flex-wrap zt:gap-2 zt:in-data-[state=bar]:order-4 zt:in-data-[state=bar]:sticky zt:in-data-[state=bar]:bottom-0 zt:in-data-[state=bar]:-mx-2 zt:in-data-[state=bar]:bg-(--background-primary) zt:in-data-[state=bar]:px-2 zt:in-data-[state=bar]:py-2",
+  ),
 );
 
 export const DETAILS_BESIDE_MIN = 600;
@@ -106,7 +122,7 @@ export function FieldDetails({
       </Popover>
     );
   return (
-    <div ref={bar} data-part="details-bar" className={fieldDetailsDetailsBar}>
+    <div ref={bar} data-part="details-bar" className={fieldDetailsDetailsBar()}>
       <DetailsBody
         {...content}
         titleId={titleId}
@@ -172,7 +188,7 @@ function DetailsBody({
       data-part="details"
       data-state={state}
       className={cn(
-        fieldDetailsDetails,
+        fieldDetailsDetails(),
         state === "popover" && surfaceClass({ variant: "panel" }),
       )}
       onKeyDown={(event) => {
@@ -224,7 +240,7 @@ function DetailsBody({
         </button>
       </div>
       {values.length > 1 ? (
-        <ol data-part="values" className={fieldDetailsValues}>
+        <ol data-part="values" className={fieldDetailsValues()}>
           {values.map((text, index) => (
             <li
               key={index}
@@ -251,13 +267,13 @@ function DetailsBody({
         <p
           data-part="value"
           data-state={value === "" ? "empty" : undefined}
-          className={fieldDetailsValue}
+          className={fieldDetailsValue()}
         >
           {value === "" ? empty : value}
         </p>
       )}
-      <div data-part="item" data-state={"path"} className={fieldDetailsItem}>
-        <span data-part="label" className={fieldDetailsLabel}>
+      <div data-part="item" data-state={"path"} className={fieldDetailsItem()}>
+        <span data-part="label" className={fieldDetailsLabel()}>
           {m.workbench_fields_details_path()}
         </span>
         <code
@@ -272,12 +288,12 @@ function DetailsBody({
             : formatPath(node.path, "zt")}
         </code>
       </div>
-      <div data-part="item" data-state={"note"} className={fieldDetailsItem}>
+      <div data-part="item" data-state={"note"} className={fieldDetailsItem()}>
         <div
           data-part="item-header"
           className="zt:flex zt:flex-wrap zt:items-center zt:gap-x-2 zt:gap-y-1"
         >
-          <span id={formsId} data-part="label" className={fieldDetailsLabel}>
+          <span id={formsId} data-part="label" className={fieldDetailsLabel()}>
             {m.workbench_fields_details_in_note()}
           </span>
           {forms.some(isListForm) && (
@@ -314,7 +330,7 @@ function DetailsBody({
         <p
           data-part="result"
           data-state={result === null ? "empty" : undefined}
-          className={fieldDetailsResult}
+          className={fieldDetailsResult()}
         >
           <span
             aria-hidden="true"
@@ -326,7 +342,7 @@ function DetailsBody({
           <span>{result ?? empty}</span>
         </p>
       </div>
-      <div data-part="actions" className={fieldDetailsActions}>
+      <div data-part="actions" className={fieldDetailsActions()}>
         <Button
           variant="cta"
           icon="text-cursor-input"
