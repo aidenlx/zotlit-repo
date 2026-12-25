@@ -47,6 +47,7 @@ import type {
   FoundCitations,
   FoundUnits,
   MarksRequest,
+  NewestPapersRequest,
   PaperNamesRequest,
   SearchHit,
   SearchCursor,
@@ -641,12 +642,12 @@ export const namedPapers = <E>(
 
 export const newestPapers = <E>(
   readWith: ReadWith<E>,
-  limit: number,
+  request: NewestPapersRequest,
   { items }: Pick<FindOptions, "items">,
 ) =>
   items._tag !== "Ready" || items.updating
     ? Effect.succeed(null)
-    : turnOf(readWith)((db) => readNewestPapers(db, limit)).pipe(
+    : turnOf(readWith)((db) => readNewestPapers(db, request)).pipe(
         Effect.catch((error) => unreadAsNull(error)),
       );
 

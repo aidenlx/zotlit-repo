@@ -202,6 +202,11 @@ export interface SearchRequest {
   readonly otherMatchesShown?: number;
 }
 
+export interface NewestPapersRequest {
+  readonly field: "dateAdded" | "dateModified";
+  readonly limit: number;
+}
+
 export interface PaperNamesRequest {
   readonly libraryID: number;
   readonly names: readonly string[];
@@ -307,9 +312,9 @@ export interface SearchPort {
   readonly namedPapers: (
     request: PaperNamesRequest,
   ) => Effect.Effect<readonly number[] | null>;
-  /** Of every Library, in the order dateModified desc, then key. Null when the port cannot answer. Fewer papers than the limit means these are all of them. */
+  /** Of every Library, in the order of the field desc, then key. Null when the port cannot answer. Fewer papers than the limit means these are all of them. */
   readonly newestPapers: (
-    limit: number,
+    request: NewestPapersRequest,
   ) => Effect.Effect<readonly Pick<SearchHit, "itemID" | "libraryID">[] | null>;
   readonly citations: (
     request: CitationsRequest,

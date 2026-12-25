@@ -18,6 +18,7 @@ import { MOBILE_TEXT_START, textLengths } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   HitCondition,
+  NewestPapersRequest,
   SearchKind,
   SearchRequest,
 } from "@zotlit/item-query";
@@ -1383,19 +1384,28 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "gives the papers of every Library that changed last, and none while the index updates",
+      "gives the papers of every Library that changed last or came last, and none while the index updates",
       () =>
         Effect.gen(function* () {
           using index = indexedFile(`${SEED}
             update items set dateModified = '2030-01-01 00:00:00' where itemID in (8, 10);
-            update items set dateModified = '2031-01-01 00:00:00' where itemID in (9, 11);`);
-          const newest = (updating: boolean) =>
-            newestPapers((f) => read(index.db, f), 3, {
-              items: { _tag: "Ready", updating },
-            });
+            update items set dateModified = '2031-01-01 00:00:00' where itemID in (9, 11);
+            update items set dateAdded = '2032-01-01 00:00:00' where itemID in (10, 242);`);
+          const newest = (
+            updating: boolean,
+            field: NewestPapersRequest["field"] = "dateModified",
+          ) =>
+            newestPapers(
+              (f) => read(index.db, f),
+              { field, limit: 3 },
+              { items: { _tag: "Ready", updating } },
+            );
           expect((yield* newest(false))?.map(({ itemID }) => itemID)).toEqual([
             11, 9, 8,
           ]);
+          expect(
+            (yield* newest(false, "dateAdded"))?.map(({ itemID }) => itemID),
+          ).toEqual([242, 10, 2]);
           const updating = yield* newest(true);
           expect(updating).toBeNull();
         }),
