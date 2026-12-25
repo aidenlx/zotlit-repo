@@ -57,7 +57,7 @@ export const startsLine = (
   source: string,
 ): boolean => text.startsWith(source, lineOffset(text, lineStart + 1));
 
-/** The place of each block that holds exactly `code`, by the offset of its opening line. */
+/** The place of each Query Block that holds `code` and after it at most blank lines, by the offset of its opening line. */
 function placesOf(text: string, code: string): Map<number, CodeRange> {
   const places = new Map<number, CodeRange>();
   for (const opening of text.matchAll(OPENING_LINE)) {
@@ -95,13 +95,13 @@ interface CodeBlockWidget extends WidgetType {
   setPos?: (from: number, to: number) => void;
 }
 
-/** Null in Reading view. */
+/** Null in Reading view, and when Obsidian does not give `containerEl`, which it does not document. */
 function editorOf({ containerEl }: MarkdownPostProcessorContext) {
   const editor = containerEl && EditorView.findFromDOM(containerEl);
   return editor?.scrollDOM === containerEl ? editor : null;
 }
 
-/** CodeMirror moves its decorations with each change, so their place is never old. */
+/** Obsidian 1.16.2 moves the decoration of a code block with each change of the text, also when it does not draw the block again. So the place of the decoration is never old. */
 function shownInEditor(editor: EditorView, el: HTMLElement) {
   const { doc } = editor.state;
   for (const set of editor.state.facet(EditorView.decorations)) {
@@ -125,7 +125,7 @@ export function seenBlock({ ctx, el }: RenderedBlock): SeenBlock | null {
     : section;
 }
 
-/** False while a tab of the note holds another text than Reading view has drawn. `replaceCode` then cuts the new text at the offsets of the old one. In an embed of a part of the note, it also writes back an old text around that part. */
+/** False while a tab of the note holds another text than `drawn`, also for an embed that draws only a part of the note. In Reading view, `replaceCode` of Obsidian 1.16.2 cuts the new text at the offsets of the last draw. In an embed of a part, it also writes back the old text around that part. */
 function drewLatest(
   app: BlockWriteApp,
   sourcePath: string,
@@ -145,7 +145,7 @@ export function replaceInPane(
   { ctx, el }: RenderedBlock,
   { previous, next }: BlockEdit,
 ): boolean {
-  // `replaceCode` puts no line break between the new code and the closing fence of an empty block.
+  // When the two fences are on adjacent lines, `replaceCode` of Obsidian 1.16.2 puts no line break between the new code and the closing fence.
   if (typeof ctx.replaceCode !== "function" || previous === "") return false;
   const editor = editorOf(ctx);
   if (editor) {
@@ -153,7 +153,7 @@ export function replaceInPane(
     if (!shown?.widget.setPos) return false;
     const place = blockNow(shown.seen.text, shown.seen, previous);
     if (!place) throw notFound();
-    // The widget keeps the offsets of its last draw. Obsidian draws nothing while a mouse button is down, but the press also saves a property that was being typed, which moves the block.
+    // `replaceCode` of Obsidian 1.16.2 writes at the offsets that the widget got at its last draw, and checks nothing. Obsidian does not draw the block again while a mouse button is down, but the same press can save a property that the user typed, and this moves the block.
     shown.widget.setPos(place.from, place.to);
   } else {
     const section = ctx.getSectionInfo(el);

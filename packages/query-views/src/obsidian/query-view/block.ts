@@ -82,7 +82,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   #note: TFile | null = null;
   /** False when Obsidian writes nothing and gives no error. */
   #writable = true;
-  /** From the last time that the block was in its pane, because it can save after it leaves. */
+  /** The place that `#canSave` last found in the pane, because the block can save after it leaves. */
   #seen: SeenBlock | null = null;
   #leaving = false;
 

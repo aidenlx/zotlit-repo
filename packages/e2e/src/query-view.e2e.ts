@@ -70,7 +70,7 @@ async function openScratchNote(
   };
 }
 
-/** Makes the first or the second tab of the note active. The first call for the second tab opens it. */
+/** The first call for the second tab opens it, and only that call uses `open`. */
 const showTab = (
   path: string,
   tab: "first" | "second",
@@ -3141,7 +3141,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await walk.click(run.vaultId, {
         sel: `${activeLeaf} .cm-preview-code-block .edit-block-button`,
       });
-      // Obsidian draws the block again soon after the click, so Enter follows at once.
+      // The click on the field makes Obsidian draw the blocks again a moment later. One callback sends both, so that Enter comes before that.
       await obRun(
         run.vaultId,
         async ({ page }, { searchField }) => {
