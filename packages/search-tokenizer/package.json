@@ -12,6 +12,7 @@
     "./source-digest.ts": "./scripts/source-digest.ts",
     "./tokenizer-build.ts": "./scripts/tokenizer-build.ts",
     "./libraries/*": "./libraries/*",
+    "./unspaced.json": "./src/unspaced.json",
     "./package.json": "./package.json"
   },
   "scripts": {

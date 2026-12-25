@@ -24,6 +24,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/letters.json");
     println!("cargo:rerun-if-changed=src/entities.json");
+    println!("cargo:rerun-if-changed=src/unspaced.json");
     let mut out = BufWriter::new(
         File::create(Path::new(&env::var_os("OUT_DIR").unwrap()).join("unicode.rs")).unwrap(),
     );
@@ -74,6 +75,26 @@ fn main() {
         File::create(Path::new(&env::var_os("OUT_DIR").unwrap()).join("entities.rs")).unwrap(),
     );
     array(&mut out, "ENTITIES", "(&str, char)", &entities());
+    let mut out = BufWriter::new(
+        File::create(Path::new(&env::var_os("OUT_DIR").unwrap()).join("unspaced.rs")).unwrap(),
+    );
+    array(&mut out, "UNSPACED", "(u32, u32)", &unspaced());
+}
+
+fn unspaced() -> Vec<(u32, u32)> {
+    let ranges: Vec<(u32, u32)> = json_strings("src/unspaced.json")
+        .chunks_exact(2)
+        .map(|pair| {
+            let [first, last] = [0, 1].map(|end| u32::from_str_radix(&pair[end], 16).unwrap());
+            (first, last)
+        })
+        .collect();
+    assert!(
+        ranges.iter().all(|(first, last)| first <= last)
+            && ranges.windows(2).all(|pair| pair[0].1 < pair[1].0),
+        "src/unspaced.json: write the ranges in ascending order, with no overlap"
+    );
+    ranges
 }
 
 fn entities() -> Vec<(String, char)> {

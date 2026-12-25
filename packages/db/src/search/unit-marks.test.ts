@@ -79,11 +79,17 @@ describe("the spans of a text around its ranges, at token boundaries", () => {
       ]),
       tag: tokenSpans(tagged, [[tagged.indexOf("Strauss"), tagged.length - 2]]),
       han: tokenSpans("研究方法の歴史", [[5, 7]]),
+      rareHan: tokenSpans("学𠮷野家の話", [[1, 5]]),
+      longVowel: tokenSpans("サーバー", [[1, 2]]),
+      thai: tokenSpans("ภาษาไทย", [[4, 7]]),
     }).toEqual({
       hyphen: [[4, 18]],
       twoInOneWord: [[4, 18]],
       tag: [[2, tagged.length - 2]],
       han: [[5, 7]],
+      rareHan: [[1, 5]],
+      longVowel: [[1, 2]],
+      thai: [[4, 7]],
     });
   });
 });

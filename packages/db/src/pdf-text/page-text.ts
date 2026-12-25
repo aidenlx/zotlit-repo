@@ -2,13 +2,13 @@ import type { LineFacts, PageFacts } from "#pdf-record/index.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
 import { regex } from "@zotlit/config/regex";
+import { lineJoin, UNSPACED } from "@zotlit/shared/text-norm";
 
 import type { EdgeLine, SeenPage } from "./page-edges.ts";
 import { asSeen, edgeLines, isOnlyNumber } from "./page-edges.ts";
 import { printedNumbers } from "./page-label.ts";
 
 import { UNIT_PHRASE_TOKENS } from "#search/unit-limits.ts";
-import { UNSPACED } from "#search/unspaced.ts";
 
 /** The version of what the page index stores: `pageLines`, `pageBody`, `indexedPage` and the printed labels. An index of another version is made again from the records. */
 export const PAGE_RULES_VERSION = 1;
@@ -301,24 +301,11 @@ const joinLines = (
     .map((line, at) => joinedLine(line, lines[at + 1], { hyphens, lineEnd }))
     .join("");
 
-/** The letters of Chinese and Japanese, which have no space between words. */
-const LETTER = "\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}ー";
-/** The marks that have white space after them in the character. "〉" and "·" are not here, because a formula uses them too. The record has "，" as ",". */
-const WIDE_MARK = "[、。」』】》]";
-const UNSPACED_LINE_END = regex(
-  `[${LETTER}]\n[${LETTER}\\p{P}]|\\p{P}\n[${LETTER}]|${WIDE_MARK}\n(?!\\p{sc=Hangul})`,
-  "u",
-);
-
 const spaceBetween = (
   { text, endsParagraph }: Line,
   next: Line | undefined,
 ): string =>
-  !endsParagraph &&
-  next !== undefined &&
-  UNSPACED_LINE_END.test(`${text}\n${next.text}`)
-    ? ""
-    : " ";
+  endsParagraph || next === undefined ? " " : lineJoin(text, next.text);
 
 export const PAGE_BREAK = "\n";
 export const PAGE_BREAK_IN_WORD = "\u{ad}";

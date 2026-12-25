@@ -1,6 +1,7 @@
 import type { CitableItem, ItemDoi } from "#queries/citable-items.ts";
 
 import { regex } from "@zotlit/config/regex";
+import { CHINESE_JAPANESE } from "@zotlit/shared/text-norm";
 
 const MARKUP = /<\/?(?:i|b|sub|sup|sc|span)[^>]*>/gu;
 
@@ -24,8 +25,8 @@ export const plain = (text: string): string =>
     .replaceAll(/[‘’ʼ]/gu, "'")
     .toLowerCase();
 
-export const CJK =
-  /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+/** Thai is not here: its titles have as many letters as English ones. */
+export const CJK = regex.as(`[${CHINESE_JAPANESE}\\p{sc=Hangul}]`, "u");
 
 /** "10/abc" is the short form of a DOI. */
 const DOI = /(?<![\d.])10(?:\.\d{4,9}(?:\.\d+)*)?\/\S+/u;

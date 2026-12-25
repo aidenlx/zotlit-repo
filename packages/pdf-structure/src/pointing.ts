@@ -1,6 +1,8 @@
 import type { StructuredChar } from "#chars.ts";
 import type { TextColumn, TextLine } from "#columns.ts";
 
+import { isUnspaced } from "@zotlit/shared/text-norm";
+
 import { alongOf, gap, middle, overlaps } from "#columns.ts";
 
 interface Point {
@@ -192,8 +194,7 @@ function cutWords(text: string, cutHan?: WordCutter): readonly string[] {
 }
 
 const inWord = (char: StructuredChar) => WORD_CHARACTER.test(char.c);
-const unspaced = ({ c }: StructuredChar) =>
-  HAN.test(c) || KANA_OR_HANGUL.test(c);
+const unspaced = ({ c }: StructuredChar) => isUnspaced(c.codePointAt(0)!);
 
 /** Zotero sets `wordBreakAfter` at each line end, also inside a divided word. */
 function endsWord(chars: readonly StructuredChar[], index: number): boolean {
