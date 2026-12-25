@@ -8,16 +8,14 @@ import type {
   DbUnavailable,
   FileReadsConfig,
   LibraryPdf,
-  PdfPagesRequest,
-  PdfTextFacts,
   PdfTextFile,
   PdfTextRecord,
   ReadsConfig,
   UnoutlinedPdf,
 } from "#contract/rpc.ts";
+import type { PdfReading } from "#worker/pdf-texts-core.ts";
 import type { PdfTextsLayer } from "#worker/pdf-texts.ts";
 import {
-  Array as Arr,
   Clock,
   Effect,
   Equal,
@@ -61,13 +59,8 @@ import type {
   FileStamp,
   OnePaper,
   PaperCopies,
-  PageMarks,
-  PageRow,
-  PageScope,
   PdfCounter,
-  PdfCounts,
   PdfFileState,
-  StoredPdfs,
 } from "@zotlit/db/pdf-text";
 import {
   citationPlacesIn,
@@ -78,58 +71,30 @@ import {
   deletePdfTexts,
   heldUntilWrite,
   holdsTexts,
-  insidePages,
   markSourceUsed,
   syncAttachments,
   settleTexts,
   keepKnownFile,
   keepPdfText,
-  labelFromField,
-  matchingPages,
   openPdfTextStore,
-  pageMarks,
   papersCitedBy,
   papersCiting,
   pdfCounter,
   readCitableLibrary,
   readPaperCopies,
   settleCitations,
-  storedLabels,
   storedMd5,
   storedOutline,
   storedParts,
-  storedText,
   textsOfPdfsOf,
-  viewsOfPart,
 } from "@zotlit/db/pdf-text";
-import type { UnitQuery } from "@zotlit/db/search";
-import {
-  insideMatch,
-  PAGE_TEXTS,
-  unitMatch,
-  unitQuery,
-  unitTermText,
-  unitTokens,
-} from "@zotlit/db/search";
-import { TEXT_START, textLengths, UNIT_WINDOW } from "@zotlit/db/search/limits";
 import type {
   CitationsRequest,
   FoundCitations,
-  MarksRequest,
-  SearchHit,
-  SearchIndexState,
-  SearchRequest,
-  UnitMarks,
   UnreadPaper,
 } from "@zotlit/item-query";
-import {
-  foundNothing,
-  matchesOfHit,
-  NO_PDF_TEXT,
-  noCitations,
-} from "@zotlit/item-query";
+import { NO_PDF_TEXT, noCitations } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
-import type { LogicalPage } from "@zotlit/shared/document-view";
 import { failureFacts } from "@zotlit/shared/log-text";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -140,12 +105,9 @@ import { resolveLibraryScope } from "#contract/library-scope.ts";
 import { fileConfigOf } from "#contract/rpc.ts";
 import { Connection, read, toDbUnavailable } from "#worker/connection.ts";
 import { keyTargets, rowsByIndexedKey } from "#worker/items-by-indexed-keys.ts";
-import {
-  NO_CITING_PAPERS,
-  NO_PAGE_MARKS,
-  PdfTexts,
-} from "#worker/pdf-texts.ts";
-import { citationsFailed, indexFailed } from "#worker/unit-search.ts";
+import { labelOf, makePdfTextsCore, onStore } from "#worker/pdf-texts-core.ts";
+import { NO_CITING_PAPERS, PdfTexts } from "#worker/pdf-texts.ts";
+import { citationsFailed } from "#worker/unit-search.ts";
 
 /** Another window can write to the store. In a file that has tables, the vacuum mode has an effect only after a `vacuum`. */
 const PRAGMAS = `
@@ -154,33 +116,10 @@ const PRAGMAS = `
   pragma synchronous = normal;
   pragma busy_timeout = 5000;`;
 
-const MARK_PAGES_PER_TURN = 20;
-
 const deflate = (part: string): Uint8Array =>
   deflateRawSync(part, { level: 9 });
 const inflate = (data: Uint8Array): string =>
   inflateRawSync(data).toString("utf8");
-
-interface PaperPage extends PageRow {
-  readonly parentItemID: number;
-}
-
-function pageHits(pages: readonly PaperPage[]): SearchHit[] {
-  const ofFile = Map.groupBy(pages, ({ itemID }) => itemID);
-  return pages.map(({ matchingPageCount, ...page }) => {
-    const listed = ofFile.get(page.itemID)!;
-    const unlisted =
-      page.pageIndex === listed[0]!.pageIndex
-        ? matchingPageCount - listed.length
-        : 0;
-    return {
-      kind: "page",
-      ...page,
-      attachmentID: page.itemID,
-      ...(unlisted > 0 && { unlisted }),
-    };
-  });
-}
 
 interface Store {
   readonly sqlite: DatabaseSync;
@@ -271,42 +210,6 @@ const storeBytes = (path: string): number =>
     0,
   );
 
-/** "listing": the reading does not know the state of each file yet. */
-type Reading = "none" | "listing" | readonly PdfFileState[];
-
-function pagesState(
-  {
-    searchable,
-    unindexed,
-    noText = 0,
-    unread = 0,
-  }: StoredPdfs & Partial<PdfCounts>,
-  updating: boolean,
-): SearchIndexState {
-  const done = searchable + noText;
-  const total = done + unindexed + unread;
-  return done < total
-    ? { _tag: "Building", done, total }
-    : { _tag: "Ready", updating };
-}
-
-const labelOf = (
-  {
-    printed,
-    fallback,
-    pageIndex,
-    pageCount,
-  }: Pick<PageMarks, "printed" | "fallback" | "pageCount"> & {
-    readonly pageIndex: number;
-  },
-  field: string | undefined,
-): string | null =>
-  printed ??
-  (field === undefined
-    ? null
-    : labelFromField(field, { pageIndex, pageCount })) ??
-  fallback;
-
 const placeKey = ({ textID, citedItemID }: CitingPdf): string =>
   `${textID} ${citedItemID}`;
 
@@ -318,7 +221,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       const indexing = yield* Semaphore.make(1);
       let config = initial;
       let opened: Store | null = null;
-      let reading: Reading = "none";
+      let reading: PdfReading = "none";
       let listedSourceID: string | null = null;
       /** Held only until the Reader has read all PDFs. A refresh of the library gives a new `client`. */
       let citable: {
@@ -378,11 +281,13 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             : identity.id,
         );
 
-      const onStore = <A>({ db }: Store, use: (db: ZoteroWriteDatabase) => A) =>
-        Effect.andThen(
-          Effect.yieldNow,
-          Effect.try({ try: () => use(db), catch: toDbUnavailable }),
-        );
+      const core = makePdfTextsCore({
+        borrow: connection.borrow,
+        store: madeStore,
+        sourceIDOf,
+        inflate,
+        reading: () => reading,
+      });
 
       const runSteps = Effect.fnUntraced(function* <A>(
         { sqlite }: Store,
@@ -492,148 +397,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         Effect.forever,
         Effect.forkIn(scope),
       );
-
-      const queryOf = Effect.fnUntraced(function* (
-        held: Store,
-        terms: SearchRequest["terms"],
-      ): Effect.fn.Return<UnitQuery | null, DbUnavailable> {
-        const tokens = yield* onStore(held, (db) =>
-          unitTokens(db, terms.flat().map(unitTermText)),
-        );
-        return unitQuery(terms, tokens, { lengths: textLengths() });
-      });
-
-      const find = Effect.fnUntraced(function* (request: SearchRequest) {
-        const held = yield* madeStore;
-        const { kinds, within, libraryIDs, hit } = request;
-        if (held === null)
-          return foundNothing(kinds, { _tag: "Unavailable", reason: "index" });
-        const query = yield* queryOf(held, request.terms);
-        const client = yield* connection.borrow;
-        const sourceID = yield* sourceIDOf(client);
-        const files =
-          within === undefined
-            ? null
-            : yield* read(client, (c) =>
-                getPdfsOfPapers(c, within).map(({ itemID }) => itemID),
-              );
-        // Before the rows: a text that is indexed between the two reads must not make short rows look complete.
-        const counts = yield* onStore(held, () =>
-          typeof reading === "object"
-            ? held.counts.listed(sourceID, reading)
-            : held.counts.stored(sourceID),
-        );
-        const scope: PageScope = {
-          attachmentIDs: files,
-          pagesOfFile: request.otherMatchesShown,
-        };
-        const rowsOf = Effect.fnUntraced(function* (
-          search: (db: ZoteroDatabase) => readonly PageRow[],
-        ) {
-          const rows = yield* onStore(held, search);
-          const attachments = [
-            ...new Map(rows.map((row) => [row.itemID, row])).values(),
-          ];
-          const papers = yield* read(client, (c) =>
-            getPapersOfHits(c, { attachments, libraryIDs, hit }),
-          );
-          return rows.flatMap((row): PaperPage[] => {
-            const parentItemID = papers.get(row.itemID);
-            return parentItemID === undefined ? [] : [{ ...row, parentItemID }];
-          });
-        });
-        const strict = pageHits(
-          query === null
-            ? []
-            : yield* rowsOf((db) =>
-                matchingPages(db, sourceID, {
-                  ...scope,
-                  match: unitMatch(query),
-                }),
-              ),
-        );
-        const room =
-          UNIT_WINDOW - strict.reduce((sum, hit) => sum + matchesOfHit(hit), 0);
-        const match = query && insideMatch(query, PAGE_TEXTS);
-        const inside =
-          match === null || room <= 0
-            ? []
-            : yield* rowsOf((db) =>
-                insidePages(db, sourceID, { ...scope, match }),
-              );
-        const noRoom = match !== null && (room <= 0 || inside.length > room);
-        return {
-          hits: [
-            ...strict,
-            ...pageHits(inside.slice(0, Math.max(room, 0))).map((page) => ({
-              ...page,
-              inside: true as const,
-            })),
-          ],
-          indexes: [
-            {
-              index: "pages" as const,
-              state: pagesState(counts, reading === "listing"),
-              cut: (query?.cut ?? false) || noRoom,
-              ...(query?.longPhrase && { longPhrase: true as const }),
-              ...(query?.droppedTerms && { droppedTerms: true as const }),
-              ...(query?.hasShortWord && { wordStartLetters: TEXT_START }),
-            },
-          ],
-          next: null,
-        };
-      }, Effect.scoped);
-
-      const marks = Effect.fnUntraced(function* ({
-        terms,
-        units,
-      }: MarksRequest) {
-        const held = yield* madeStore;
-        const query = held && (yield* queryOf(held, terms));
-        if (held === null || query === null)
-          return units.map(() => NO_PAGE_MARKS);
-        const client = yield* connection.borrow;
-        const sourceID = yield* sourceIDOf(client);
-        const fields = yield* read(client, (c) =>
-          getPagesOfPapers(
-            c,
-            units.map(({ itemID }) => itemID),
-          ),
-        );
-        const turns = yield* Effect.forEach(
-          Arr.chunksOf(units, MARK_PAGES_PER_TURN),
-          (turn) =>
-            onStore(held, (db) =>
-              pageMarks(db, sourceID, {
-                pages: turn.map(({ itemID, pageIndex = 0 }) => ({
-                  itemID,
-                  pageIndex,
-                })),
-                query,
-                inflate,
-              }),
-            ),
-          { concurrency: 1 },
-        );
-        const found = turns.flat();
-        return units.map(({ itemID, pageIndex = 0 }, at): UnitMarks => {
-          const page = found[at];
-          return page
-            ? {
-                pageLabel: labelOf({ ...page, pageIndex }, fields.get(itemID)),
-                page: {
-                  md5: page.md5,
-                  end: page.end,
-                  sentences: page.sentences,
-                  rest: page.rest,
-                },
-                fields: [
-                  { field: "page", text: page.text, ranges: page.ranges },
-                ],
-              }
-            : NO_PAGE_MARKS;
-        });
-      }, Effect.scoped);
 
       const paperCopies = Effect.fnUntraced(function* (client: ZoteroDatabase) {
         const known = copiesByClient.get(client);
@@ -1125,58 +888,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         });
       }, Effect.scoped);
 
-      const facts = Effect.fnUntraced(function* (
-        itemID: number,
-      ): Effect.fn.Return<PdfTextFacts, DbUnavailable, Scope.Scope> {
-        if (!storePath()) return null;
-        const held = yield* madeStore;
-        const unread = {
-          _tag: "Unread" as const,
-          fileMissing:
-            typeof reading === "object" &&
-            reading.some(
-              (pdf) => pdf.itemID === itemID && pdf.file === "missing",
-            ),
-        };
-        if (held === null) return unread;
-        const client = yield* connection.borrow;
-        const sourceID = yield* sourceIDOf(client);
-        const field = yield* read(client, (c) => getPagesOfPapers(c, [itemID]));
-        return yield* onStore(held, (db): PdfTextFacts => {
-          const text = storedText(db, sourceID, itemID);
-          if (text === null) return unread;
-          if (text.unindexed > 0) return { _tag: "Unindexed" };
-          const { pageCount, textPages } = text;
-          return {
-            _tag: "Read",
-            pageCount,
-            textPages,
-            pageLabels: storedLabels(db, text).map((stored, pageIndex) =>
-              labelOf({ ...stored, pageIndex, pageCount }, field.get(itemID)),
-            ),
-          };
-        });
-      }, Effect.scoped);
-
-      const heldText = Effect.fnUntraced(function* (itemID: number) {
-        const held = yield* madeStore;
-        if (held === null) return null;
-        const client = yield* connection.borrow;
-        const sourceID = yield* sourceIDOf(client);
-        const text = yield* onStore(held, (db) =>
-          storedText(db, sourceID, itemID),
-        );
-        return text !== null && text.unindexed === 0 ? { held, text } : null;
-      }, Effect.scoped);
-
-      const outline = Effect.fnUntraced(function* (itemID: number) {
-        const found = yield* heldText(itemID);
-        if (found === null) return [];
-        return yield* onStore(found.held, (db) =>
-          storedOutline(db, found.text, inflate),
-        );
-      });
-
       const attachmentIDOf = Effect.fnUntraced(function* (
         attachmentKey: string,
       ) {
@@ -1193,7 +904,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         attachmentKey: string,
       ): Effect.fn.Return<UnoutlinedPdf | null, DbUnavailable> {
         const itemID = yield* attachmentIDOf(attachmentKey);
-        const found = itemID === undefined ? null : yield* heldText(itemID);
+        const found =
+          itemID === undefined ? null : yield* core.heldText(itemID);
         if (found === null || found.text.textPages === 0) return null;
         const { textID, md5 } = found.text;
         const own = yield* onStore(found.held, (db) =>
@@ -1224,33 +936,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         return held === null
           ? []
           : yield* onStore(held, (db) => storedParts(db, textID));
-      });
-
-      const pagesOf = Effect.fnUntraced(function* ({
-        itemID,
-        first,
-        end,
-        maxCharacters,
-      }: PdfPagesRequest) {
-        const pages: LogicalPage[] = [];
-        const found = yield* heldText(itemID);
-        if (found === null) return pages;
-        const { held, text } = found;
-        let length = 0;
-        while (first + pages.length < end && length < maxCharacters) {
-          const more = yield* onStore(held, (db) =>
-            viewsOfPart(db, text, {
-              first: first + pages.length,
-              end,
-              inflate,
-            }),
-          );
-          if (more.length === 0) break;
-          pages.push(...more);
-          for (const { blocks } of more)
-            for (const block of blocks) length += block.text.length;
-        }
-        return pages;
       });
 
       return PdfTexts.of({
@@ -1354,20 +1039,16 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
                 ),
             ),
         ),
-        find: Effect.fn("PdfTexts.find")((request: SearchRequest) =>
-          find(request).pipe(Effect.catch(indexFailed(request.kinds))),
+        find: core.find,
+        marks: core.marks,
+        facts: Effect.fn("PdfTexts.facts")((itemID: number) =>
+          storePath() ? core.facts(itemID) : Effect.succeed(null),
         ),
-        marks: Effect.fn("PdfTexts.marks")((request: MarksRequest) =>
-          marks(request).pipe(
-            Effect.orElseSucceed(() => request.units.map(() => NO_PAGE_MARKS)),
-          ),
-        ),
-        facts: Effect.fn("PdfTexts.facts")(facts),
-        outline: Effect.fn("PdfTexts.outline")(outline),
+        outline: core.outline,
         unoutlined: Effect.fn("PdfTexts.unoutlined")(unoutlined),
         storedMd5: Effect.fn("PdfTexts.storedMd5")(md5Of),
         recordParts: Effect.fn("PdfTexts.recordParts")(recordParts),
-        pages: Effect.fn("PdfTexts.pages")(pagesOf),
+        pages: core.pages,
         citingPaperCounts: Effect.fn("PdfTexts.citingPaperCounts")(
           citingPaperCounts,
         ),
