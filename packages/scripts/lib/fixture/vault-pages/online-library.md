@@ -241,7 +241,7 @@ Expected: **Reload to apply** shows with **Reload Obsidian**. **Zotero API key**
 
 3. Select **Reload Obsidian**, and open the page again.
 
-Expected: **Reload to apply** is gone. **Online library** says "Select the secret with your Zotero API key to sync your library." The Zotero database rows and the **Sync with Zotero** group are hidden. `data.json` of the plugin holds no source choice.
+Expected: **Reload to apply** is gone. **Online library** says "Select your Zotero API key to sync your library." The Zotero database rows and the **Sync with Zotero** group are hidden. `data.json` of the plugin holds no source choice.
 
 ## The key is a secret of Obsidian's keychain
 
@@ -361,7 +361,7 @@ Expected: the download runs again, and the date reads 1 February 2020.
 
 1. Uninstall ZotLit Resource Pack and reload Obsidian. Run **ZotLit: Insert citation** and type the title of an item, then open a literature note of an item.
 
-Expected: on desktop, **Online library** still shows "Up to date", and literature notes, citations and Query Views read your items. The search lists no item. Where the results would be, it says "To search your library on this device, ZotLit needs the search component of ZotLit Resource Pack." with the button **Open in Community plugins**, which opens the pack's page. The notice of the Resource Pack shows once. In the editor, `[@` followed by a title word shows one row with the same sentence and button; select it, or press `Enter`: the pack's page opens and nothing is inserted. The search box of the Library View shows the same sentence and **Open in Community plugins** in place of the list.
+Expected: on desktop, **Online library** still shows "Up to date", and literature notes, citations and Query Views read your items. The search lists no item. Where the results would be, it says "Install ZotLit Resource Pack to search your library on this device." with the button **Open in Community plugins**, which opens the pack's page. The notice of the Resource Pack shows once. In the editor, `[@` followed by a title word shows one row with the same sentence and button; select it, or press `Enter`: the pack's page opens and nothing is inserted. The search box of the Library View shows the same sentence and **Open in Community plugins** in place of the list.
 
 2. Install the pack again (from **Open in Community plugins**, or with `obsidian-vault.ts open`) with no reload, then type the title again in **ZotLit: Insert citation**, and type `[@` with a part of a Chinese title in a note.
 
@@ -455,7 +455,7 @@ Expected: a dialog "Remove online library data?" says that the copy of the libra
 
 2. Select **Remove**.
 
-Expected: **Online library** says "Select the secret with your Zotero API key to sync your library." The secret control is empty. **Settings → Keychain** still lists the secret. Search finds no item. No request goes to zotero.org until you select a secret again. On desktop, the `zotlit/<vault ID>` folder of this vault is gone, with no replica file left, and the folders of other vaults stay as they were. When you select the secret again, the next sync creates the folder again.
+Expected: **Online library** says "Select your Zotero API key to sync your library." The secret control is empty. **Settings → Keychain** still lists the secret. Search finds no item. No request goes to zotero.org until you select a secret again. On desktop, the `zotlit/<vault ID>` folder of this vault is gone, with no replica file left, and the folders of other vaults stay as they were. When you select the secret again, the next sync creates the folder again.
 
 ## Online library data of other vaults
 

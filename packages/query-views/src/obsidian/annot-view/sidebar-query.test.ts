@@ -73,7 +73,7 @@ views:
     );
   });
 
-  it("saves 'The item of the note that shows it' as item == this.item", () => {
+  it("saves 'The item of the note it is embedded in' as item == this.item", () => {
     expect(saved({ records: "note-item" })).toMatch(
       /^filters: item == this\.item$/m,
     );

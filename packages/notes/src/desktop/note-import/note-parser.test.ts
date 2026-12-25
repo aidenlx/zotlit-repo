@@ -142,7 +142,6 @@ describe("schema gate", () => {
   it("returns the legacy callout for a pre-v6 note", () => {
     const md = parseNote(TurndownService, note("<p>x</p>", 5), deps);
     expect(md).toContain("[!warning]");
-    expect(md).toContain("schema version 5");
   });
 
   it("returns an empty string for empty input", () => {

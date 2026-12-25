@@ -31,7 +31,7 @@ Expected, for each view, in this order:
 | References | "Loading references…" | Luhmann (1981), "Communicating with Slip Boxes: An Empirical Account" |
 | Notes that cite this | a short message, such as "Matching citations to your Zotero library…" | "4 notes · 4 citations" and the citing notes |
 
-The view **Notes that cite this** never shows "Some citations that use citation keys may be unavailable." The developer console shows no ZotLit warning or error from the start-up.
+The view **Notes that cite this** never shows "ZotLit cannot read your Zotero library, so some citations can be missing here." The developer console shows no ZotLit warning or error from the start-up.
 
 ## A ZotLit link that starts Obsidian
 
