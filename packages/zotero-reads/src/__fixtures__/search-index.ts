@@ -8,7 +8,7 @@ const reached = (
 ) =>
   Effect.gen(function* () {
     const ended = yield* search.changes!.pipe(
-      Stream.filter((event) => done(event.state)),
+      Stream.filter((event) => event._tag === "search-index" && done(event.state)),
       Stream.runHead,
       Effect.forkChild({ startImmediately: true }),
     );

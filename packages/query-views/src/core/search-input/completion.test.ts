@@ -6,7 +6,7 @@ import type { SearchIndexState } from "@zotlit/item-query";
 
 import { caretPlace } from "./caret.ts";
 import type { Completion, Step } from "./completion.ts";
-import { keyStep, moved, NO_COMPLETION } from "./completion.ts";
+import { isShown, keyStep, moved, NO_COMPLETION } from "./completion.ts";
 import { hasUnfinishedValue, popupOf } from "./popup.ts";
 
 const KEY_LABELS = {
@@ -466,3 +466,15 @@ it("waits with the list of keys after a space, and holds a closed popup until th
     "next value": "open",
   });
 });
+
+it.each([
+  { text: "", lineBelow: false, shown: true },
+  { text: "", lineBelow: true, shown: false },
+  { text: "ta", lineBelow: true, shown: true },
+])(
+  "shows ($shown) the list of keys for the text '$text' above a line ($lineBelow)",
+  ({ text, lineBelow, shown }) => {
+    const completion = moved(NO_COMPLETION, text, text.length);
+    expect(isShown(completion, { focused: true, lineBelow })).toBe(shown);
+  },
+);

@@ -16,6 +16,7 @@ import { datasetSpec } from "./datasets.ts";
 import {
   isSearched,
   isSearchUnsaved,
+  saveStepOf,
   searchReadingOf,
   searchTextOf,
   useQueryViewState,
@@ -133,15 +134,17 @@ function FieldRow({
   );
 }
 
-const unsavedText = () =>
-  Platform.hasPhysicalKeyboard
+function unsavedText(step: "enter" | "fix-view"): string {
+  if (step === "fix-view") return m.query_view_search_unsaved_problem();
+  return Platform.hasPhysicalKeyboard
     ? m.query_view_search_unsaved()
     : m.query_view_search_unsaved_no_keyboard();
+}
 
 export function SearchRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
   const text = useQueryViewState(view, searchTextOf);
   const reading = useQueryViewState(view, searchReadingOf);
-  const unsaved = useQueryViewState(view, isSearchUnsaved) && view.canSave;
+  const step = useQueryViewState(view, saveStepOf);
   const fault = useMemo(
     () => (text.trim() === "" ? null : searchFault(text)),
     [text],
@@ -160,7 +163,7 @@ export function SearchRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
         fault={fault}
         label={m.query_view_search_field()}
         placeholder={m.query_view_search_field()}
-        note={unsaved ? unsavedText() : undefined}
+        note={step && view.canSave ? unsavedText(step) : undefined}
       />
     </FieldRow>
   );

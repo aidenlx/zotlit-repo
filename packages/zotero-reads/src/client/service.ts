@@ -1,6 +1,6 @@
 import type { EffectiveReadMode } from "#contract/rpc.ts";
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
-import type { ChangeEvent, SnapshotId } from "#contract/rpc.ts";
+import type { ChangeEvent, SearchFile, SnapshotId } from "#contract/rpc.ts";
 import type { Scope } from "effect";
 import {
   Cause,
@@ -56,6 +56,7 @@ export interface ZoteroReadsState {
   readonly dbFileMissing: boolean;
   readonly activeReadMode: EffectiveReadMode | null;
   readonly served?: boolean | undefined;
+  readonly replacedFiles?: readonly SearchFile[] | undefined;
 }
 
 export const readsUnavailable = (
@@ -133,6 +134,7 @@ export function layerZoteroReads<R>(
         switch (event._tag) {
           case "state":
             yield* SubscriptionRef.update(state, (before) => ({
+              replacedFiles: before.replacedFiles,
               state: event.state,
               error: event.error,
               moved: event.moved ?? false,
@@ -146,13 +148,14 @@ export function layerZoteroReads<R>(
             }));
             break;
           case "changed":
-            yield* SubscriptionRef.set(state, {
-              state: "ready",
+            yield* SubscriptionRef.update(state, (before) => ({
+              state: "ready" as const,
               error: null,
               moved: false,
               dbFileMissing: false,
               activeReadMode: event.readMode ?? null,
-            });
+              replacedFiles: before.replacedFiles,
+            }));
             break;
           case "db-file-missing":
             yield* SubscriptionRef.update(state, (before) => ({
@@ -174,6 +177,14 @@ export function layerZoteroReads<R>(
               ...before,
               error: event.error,
               moved: event.moved,
+            }));
+            break;
+          case "search-file-replaced":
+            yield* SubscriptionRef.update(state, (before) => ({
+              ...before,
+              replacedFiles: [
+                ...new Set([...(before.replacedFiles ?? []), event.file]),
+              ],
             }));
             break;
           case "refreshing":

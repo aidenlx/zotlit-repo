@@ -279,6 +279,31 @@ describe("the index build of the online library behind its Worker", () => {
   );
 
   it.effect(
+    "indexes the whole library while a batch of notes holds one Snapshot",
+    () =>
+      Effect.gen(function* () {
+        const papers = syntheticLibrary(PAPERS);
+        const { reads } = yield* startReads(syntheticApi(papers, ACCOUNT));
+        const synced = yield* reads
+          .Refresh()
+          .pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* Effect.repeat(reads.SearchIndexStatus(), {
+          until: (state) => state._tag === "Ready" && state.updating,
+        });
+        const pull = yield* Stream.toPull(reads.Snapshot());
+        yield* pull;
+        expect(synced.pollUnsafe()).toBeUndefined();
+        yield* Fiber.join(synced);
+        const status = yield* reads.SearchIndexStatus();
+        expect(status).toEqual({
+          _tag: "Ready",
+          updating: false,
+        });
+      }).pipe(Effect.scoped),
+    20_000,
+  );
+
+  it.effect(
     "lets a sync end beside Snapshots that overlap with no gap",
     () =>
       Effect.gen(function* () {
