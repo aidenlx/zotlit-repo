@@ -25,6 +25,8 @@ import { captureInsertion, watchInsertionWorkspace } from "./async-insert.ts";
 import type { InsertFiber, InsertRunner } from "./insert-run.ts";
 import { startInsert } from "./insert-run.ts";
 
+import { excerptSummaryText } from "#obsidian/excerpt-image/summary-notice.ts";
+
 const SOURCE_TAG = "application/x-zotlit-annotation";
 
 export interface InsertDeps<R> extends InsertRunner<R> {
@@ -68,16 +70,13 @@ export function insertOutcomeMessage(
     case "source-unavailable":
       return m.annot_view_drag_unavailable();
     case "fallback":
-      return outcome.landed ? m.annot_view_drag_unavailable() : null;
+      return outcome.landed ? m.annot_view_inserted_plain() : null;
     case "inserted": {
       const { summary } = outcome;
       return summary.zotero !== 0 ||
         summary.unchecked !== 0 ||
         summary.unavailable !== 0
-        ? m.excerpt_image_summary({
-            ...summary,
-            notRefreshed: summary.notRefreshed ?? 0,
-          })
+        ? excerptSummaryText(summary)
         : null;
     }
     case "profile-error": {

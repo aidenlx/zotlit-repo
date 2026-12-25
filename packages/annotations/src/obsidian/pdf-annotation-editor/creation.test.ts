@@ -37,7 +37,7 @@ import type {
 } from "@zotlit/reader-api";
 import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
-import { POPUP_ROOM } from "./creation.ts";
+import { POPUP_ROOM, saveShortcutHint } from "./creation.ts";
 import type { PopupAnchor } from "./mark-popup.tsx";
 import { topAroundText } from "./mark-popup.tsx";
 import { current, update } from "./reader-surface-model.ts";
@@ -471,6 +471,16 @@ afterEach(() => {
   resetMockPlatform();
   document.body.empty();
 });
+
+it.each([
+  { isMobile: true, shown: false },
+  { isMobile: false, shown: true },
+])(
+  "tells the key that saves a comment: $shown, on a phone or a tablet: $isMobile",
+  ({ isMobile, shown }) => {
+    expect(saveShortcutHint({ isMobile, isMacOS: false }) !== null).toBe(shown);
+  },
+);
 
 it("opens the popup in create mode once the drag on the page has ended", async () => {
   await using open = await reader();
@@ -1307,7 +1317,7 @@ it("keeps a typed comment that cannot be saved, and says why once its text leave
   open.sync();
   expect(open.popup()).toBeNull();
   expect(open.reportCreateFailure.mock.calls).toEqual([
-    [blockedReason(LAPSED, NOW)],
+    [{ reason: blockedReason(LAPSED, NOW), mayHaveArrived: false }],
   ]);
 
   scrollBack(open);
@@ -1966,7 +1976,9 @@ it("says why when a Text Draft's create reply is lost, and takes the draft off t
   await open.settled();
 
   expect(open.drafts).toHaveLength(1);
-  expect(open.reportCreateFailure.mock.calls).toHaveLength(1);
+  expect(open.reportCreateFailure.mock.calls).toMatchObject([
+    [{ mayHaveArrived: true }],
+  ]);
   expect(selectTextDraft(current(open.surface))).toBeNull();
 });
 
@@ -1984,7 +1996,7 @@ it("says why a Text Draft finished after editing lapsed was not created", async 
 
   expect(open.drafts).toEqual([]);
   expect(open.reportCreateFailure.mock.calls).toEqual([
-    [blockedReason(lapsed, NOW)],
+    [{ reason: blockedReason(lapsed, NOW), mayHaveArrived: false }],
   ]);
   expect(open.gestures.reportBlockedGesture).not.toHaveBeenCalled();
   expect(selectTextDraft(current(open.surface))).toBeNull();
@@ -2482,7 +2494,7 @@ it("says why at the close when a refused comment waits behind a save and editing
   await open.settled();
 
   expect(open.reportCreateFailure.mock.calls).toEqual([
-    [blockedReason(LAPSED, NOW)],
+    [{ reason: blockedReason(LAPSED, NOW), mayHaveArrived: false }],
   ]);
 });
 

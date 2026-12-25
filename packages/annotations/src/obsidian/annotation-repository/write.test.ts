@@ -9,6 +9,7 @@ import {
   geometryPatch,
   tagsPatch,
   writeFailureMessage,
+  writeFailureReason,
 } from "./write.ts";
 
 const PERSONAL = { libraryType: "users", libraryID: 0 } as const;
@@ -47,6 +48,13 @@ function created(request: LocalWrite): Record<string, unknown> {
 it("reads a replayed write token as the same thing a stale version is", () => {
   expect(writeFailureMessage({ kind: "write-token-used" }, NOW)).toBe(
     writeFailureMessage({ kind: "conflict" }, NOW),
+  );
+});
+
+it("does not say that an edit was lost when no answer came from Zotero", () => {
+  const failure = { kind: "unknown-outcome" } as const;
+  expect(writeFailureMessage(failure, NOW)).toBe(
+    writeFailureReason(failure, NOW),
   );
 });
 
