@@ -11,7 +11,7 @@ import type { IconName } from "obsidian";
 import type { ReactNode } from "react";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
@@ -34,12 +34,11 @@ import {
 } from "#core/filter-fields/fields.ts";
 import { annotationFields } from "#core/filter-fields/one-annotation.ts";
 
-const matchControl = cn(
-  "zt:min-w-0 zt:max-w-full zt:[div&]:flex zt:[div&]:flex-col",
-);
-const matchInput = cn(
-  // oxlint-disable-next-line zotlit-css/native-control-layout -- the height is Obsidian's own --input-height, so that the bare number or date input of one row is as tall as the MatchInput of a text field in another row.
-  "zt:min-h-(--input-height) zt:min-w-0 zt:w-full zt:flex-auto zt:shrink-0",
+const matchInput = lazyClasses(() =>
+  cn(
+    // oxlint-disable-next-line zotlit-css/native-control-layout -- the height is Obsidian's own --input-height, so that the bare number or date input of one row is as tall as the MatchInput of a text field in another row.
+    "zt:min-h-(--input-height) zt:min-w-0 zt:w-full zt:flex-auto zt:shrink-0",
+  ),
 );
 
 export interface FilterValues {
@@ -289,7 +288,7 @@ function RowValue({
       <MatchSelect
         searchable={field.kind === "item-type" || field.kind === "library"}
         data-part="control"
-        className={matchControl}
+        className="zt:min-w-0 zt:max-w-full zt:[div&]:flex zt:[div&]:flex-col"
         aria-label={m.workbench_filter_value()}
         value={condition.value}
         onChange={(value) => onChange({ ...condition, value })}
@@ -302,7 +301,7 @@ function RowValue({
     const bound = (value: string, at: 0 | 1) => (
       <input
         data-part="input"
-        className={matchInput}
+        className={matchInput()}
         type="number"
         aria-label={
           at === 0 ? m.workbench_filter_from() : m.workbench_filter_to()
@@ -334,7 +333,7 @@ function RowValue({
       <>
         <input
           data-part="input"
-          className={matchInput}
+          className={matchInput()}
           type={field.type}
           {...valueName.attrs}
           placeholder={m.workbench_match_value_empty()}
@@ -350,7 +349,7 @@ function RowValue({
     <>
       <MatchInput
         data-part="input"
-        className={matchInput}
+        className={matchInput()}
         {...valueName.attrs}
         placeholder={placeholder}
         suggestions={suggestions}

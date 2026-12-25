@@ -70,6 +70,7 @@ export function planningContext(
     Context.add(
       Template,
       stubService<Template["Service"]>("Template", {
+        compiled: Effect.void,
         renderFilename: (data) =>
           Effect.try({
             try: () => sources.template.renderFilename(data),

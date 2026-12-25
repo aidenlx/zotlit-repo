@@ -271,7 +271,7 @@ function TreeToggle({ tree }: { tree: LibraryTree }) {
       <span className="zt:library-tree-over:flex zt:library-tree-beside:hidden">
         <IconButton
           icon="panel-left"
-          className={TOUCH_TARGET_CLASS}
+          className={TOUCH_TARGET_CLASS()}
           data-library-tree-toggle=""
           pressed={open}
           {...tooltipAttrs(m.library_view_show_tree())}
@@ -281,7 +281,7 @@ function TreeToggle({ tree }: { tree: LibraryTree }) {
       <span className="zt:library-tree-over:hidden zt:library-tree-beside:flex">
         <IconButton
           icon="panel-left"
-          className={TOUCH_TARGET_CLASS}
+          className={TOUCH_TARGET_CLASS()}
           data-library-tree-collapse=""
           pressed={!collapsed}
           {...tooltipAttrs(m.library_view_show_tree())}
@@ -521,7 +521,7 @@ function Facets({ tree }: { tree: LibraryTree }) {
             tabIndex={0}
             data-library-facet={facet}
             aria-pressed={facets.includes(facet)}
-            className={FILTER_CHIP_CLASS}
+            className={FILTER_CHIP_CLASS()}
             onClick={() => tree.toggleFacet(facet)}
             onKeyDown={(event) => {
               if (event.key !== "Enter" && event.key !== " ") return;

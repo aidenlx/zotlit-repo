@@ -38,6 +38,7 @@ import { ensureVaultFolder } from "@zotlit/obsidian-kit/vault-folder.ts";
 import { RESERVED_KEYS } from "@zotlit/plugin-kernel/constants.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
+import { startAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
 import {
   FileExists,
   VaultError,
@@ -2345,6 +2346,8 @@ export type TemplateFailure =
 export class Template extends Context.Service<
   Template,
   {
+    /** Waits for the first compile of the template folder. */
+    readonly compiled: Effect.Effect<void>;
     readonly status: Effect.Effect<TemplateStatus>;
     readonly changes: Stream.Stream<TemplateStatus>;
     readonly compileEvents: Stream.Stream<void>;
@@ -2693,50 +2696,65 @@ export const layerTemplate = Layer.effect(
         }).pipe(Effect.ensuring(Effect.sync(() => engine.intakeHandled()))),
       )
       .pipe(Effect.forkScoped({ startImmediately: true }));
-    yield* Effect.gen(function* () {
-      yield* forkEach(vault.changes, intake.callback("vault"));
-      yield* provide(engine.load());
-      yield* publishStatus();
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.sync(() => engine.failStartup()).pipe(
-          Effect.andThen(
-            SubscriptionRef.set(status, {
-              state: "init-failed",
-              cause,
-              compileErrors: new Map(engine.compileErrors),
-            }),
+    const compiled = yield* startAfterGraph(
+      Effect.gen(function* () {
+        yield* Effect.gen(function* () {
+          yield* forkEach(vault.changes, intake.callback("vault"));
+          yield* provide(engine.load());
+          yield* publishStatus();
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.sync(() => engine.failStartup()).pipe(
+              Effect.andThen(
+                SubscriptionRef.set(status, {
+                  state: "init-failed",
+                  cause,
+                  compileErrors: new Map(engine.compileErrors),
+                }),
+              ),
+              Effect.andThen(report("Template startup failed")(cause)),
+            ),
           ),
-          Effect.andThen(report("Template startup failed")(cause)),
-        ),
-      ),
+        );
+        yield* Stream.runForEach(settings.changes, (snapshot) =>
+          provide(engine.onSettingsChanged(snapshot)).pipe(
+            Effect.catchCause(report("Template settings update failed")),
+            Effect.andThen(PubSub.publish(settingsApplied, snapshot)),
+            Effect.forkIn(scope, { startImmediately: true }),
+          ),
+        ).pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* (yield* Workspace).layoutReady.pipe(
+          Effect.andThen(settings.current),
+          Effect.flatMap((current) =>
+            provide(engine.adoptFolderCase(current["template.folder"])),
+          ),
+          Effect.catchCause(report("Template folder case adoption failed")),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+      }),
     );
-    yield* Stream.runForEach(settings.changes, (snapshot) =>
-      provide(engine.onSettingsChanged(snapshot)).pipe(
-        Effect.catchCause(report("Template settings update failed")),
-        Effect.andThen(PubSub.publish(settingsApplied, snapshot)),
-        Effect.forkIn(scope, { startImmediately: true }),
-      ),
-    ).pipe(Effect.forkScoped({ startImmediately: true }));
-    yield* (yield* Workspace).layoutReady.pipe(
-      Effect.andThen(settings.current),
-      Effect.flatMap((current) =>
-        provide(engine.adoptFolderCase(current["template.folder"])),
-      ),
-      Effect.catchCause(report("Template folder case adoption failed")),
-      Effect.forkScoped({ startImmediately: true }),
-    );
+    const afterCompile = {
+      attempt: <A>(evaluate: () => A) =>
+        Effect.andThen(compiled, attempt(evaluate)),
+      render: <A>(evaluate: () => A) =>
+        Effect.andThen(compiled, attemptRender(evaluate)),
+    };
     let closed = false;
     const owned = <A, E>(
       effect: Effect.Effect<A, E>,
       uninterruptible = false,
     ) =>
-      closed
-        ? Effect.interrupt
-        : Effect.forkIn(effect, scope, {
-            startImmediately: true,
-            uninterruptible,
-          }).pipe(Effect.flatMap((fiber) => Fiber.join(fiber)));
+      Effect.andThen(
+        compiled,
+        Effect.suspend(() =>
+          closed
+            ? Effect.interrupt
+            : Effect.forkIn(effect, scope, {
+                startImmediately: true,
+                uninterruptible,
+              }).pipe(Effect.flatMap((fiber) => Fiber.join(fiber))),
+        ),
+      );
     const write = <A, E>(effect: Effect.Effect<A, E>) => owned(effect, true);
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
@@ -2745,30 +2763,34 @@ export const layerTemplate = Layer.effect(
       }).pipe(Effect.andThen(PubSub.shutdown(status.pubsub))),
     );
     return Template.of({
+      compiled,
       status: SubscriptionRef.get(status),
       changes: SubscriptionRef.changes(status),
       compileEvents: Stream.fromPubSub(compileEvents),
       settingsApplied: Stream.fromPubSub(settingsApplied),
-      compileErrors: attempt(() => engine.compileErrors),
+      compileErrors: afterCompile.attempt(() => engine.compileErrors),
       getLoadedDocumentSource: Effect.fn("Template.getLoadedDocumentSource")(
         function* (path: string) {
-          return yield* attempt(() => engine.getLoadedDocumentSource(path));
+          return yield* afterCompile.attempt(() =>
+            engine.getLoadedDocumentSource(path),
+          );
         },
       ),
-      shadowedFiles: attempt(() => engine.shadowedFiles),
-      inertEtaFiles: attempt(() => engine.inertEtaFiles),
-      javascriptTemplatesEnabled: attempt(
+      shadowedFiles: afterCompile.attempt(() => engine.shadowedFiles),
+      inertEtaFiles: afterCompile.attempt(() => engine.inertEtaFiles),
+      javascriptTemplatesEnabled: afterCompile.attempt(
         () => engine.javascriptTemplatesEnabled,
       ),
       loaded: attempt(() => engine.loaded),
-      getUnrecognizedFiles: attempt(() => engine.getUnrecognizedFiles()).pipe(
-        Effect.withSpan("Template.getUnrecognizedFiles"),
-      ),
-      getTemplateFileStatuses: attempt(() =>
-        engine.getTemplateFileStatuses(),
-      ).pipe(Effect.withSpan("Template.getTemplateFileStatuses")),
-      getCitationTemplateStatus: provide(
-        engine.getCitationTemplateStatus(),
+      getUnrecognizedFiles: afterCompile
+        .attempt(() => engine.getUnrecognizedFiles())
+        .pipe(Effect.withSpan("Template.getUnrecognizedFiles")),
+      getTemplateFileStatuses: afterCompile
+        .attempt(() => engine.getTemplateFileStatuses())
+        .pipe(Effect.withSpan("Template.getTemplateFileStatuses")),
+      getCitationTemplateStatus: Effect.andThen(
+        compiled,
+        provide(engine.getCitationTemplateStatus()),
       ).pipe(Effect.withSpan("Template.getCitationTemplateStatus")),
       materializeCitationTemplate: Effect.suspend(() =>
         write(
@@ -2787,14 +2809,14 @@ export const layerTemplate = Layer.effect(
       getLiteratureNoteTemplate: Effect.fn(
         "Template.getLiteratureNoteTemplate",
       )(function* (reference: string) {
-        return yield* attempt(() =>
+        return yield* afterCompile.attempt(() =>
           engine.getLiteratureNoteTemplate(reference),
         );
       }),
       prepareLiteratureNoteTemplateSource: Effect.fn(
         "Template.prepareLiteratureNoteTemplateSource",
       )(function* (source: string) {
-        return yield* attempt(() =>
+        return yield* afterCompile.attempt(() =>
           engine.prepareLiteratureNoteTemplateSource(source),
         );
       }),
@@ -2803,18 +2825,18 @@ export const layerTemplate = Layer.effect(
           data: T,
           options: { profile: ResolvedProfile },
         ) {
-          return yield* attemptRender(() =>
+          return yield* afterCompile.render(() =>
             engine.renderProfileAnnotation(data, options),
           );
         },
       ),
-      getLiteratureNoteTemplateStatuses: attempt(() =>
-        engine.getLiteratureNoteTemplateStatuses(),
-      ).pipe(Effect.withSpan("Template.getLiteratureNoteTemplateStatuses")),
+      getLiteratureNoteTemplateStatuses: afterCompile
+        .attempt(() => engine.getLiteratureNoteTemplateStatuses())
+        .pipe(Effect.withSpan("Template.getLiteratureNoteTemplateStatuses")),
       renderLiteratureNoteTemplateSource: Effect.fn(
         "Template.renderLiteratureNoteTemplateSource",
       )(function* <T extends object>(source: string, data: T) {
-        return yield* attemptRender(() =>
+        return yield* afterCompile.render(() =>
           engine.renderLiteratureNoteTemplateSource(source, data),
         );
       }),
@@ -2850,14 +2872,14 @@ export const layerTemplate = Layer.effect(
       ) {
         return yield* owned(provide(engine.waitUntilSettled(timeoutMs)));
       }),
-      frontmatterFields: attempt(() => engine.frontmatterFields),
-      getFrontmatterFieldStatus: attempt(() =>
-        engine.getFrontmatterFieldStatus(),
-      ).pipe(Effect.withSpan("Template.getFrontmatterFieldStatus")),
+      frontmatterFields: afterCompile.attempt(() => engine.frontmatterFields),
+      getFrontmatterFieldStatus: afterCompile
+        .attempt(() => engine.getFrontmatterFieldStatus())
+        .pipe(Effect.withSpan("Template.getFrontmatterFieldStatus")),
       evaluateFrontmatterFields: Effect.fn(
         "Template.evaluateFrontmatterFields",
       )(function* (fields: readonly FrontmatterField[], zt: object) {
-        return yield* attempt(() =>
+        return yield* afterCompile.attempt(() =>
           engine.evaluateFrontmatterFields(fields, zt),
         );
       }),
@@ -2865,42 +2887,52 @@ export const layerTemplate = Layer.effect(
         name: string,
         data: T,
       ) {
-        return yield* attemptRender(() => engine.render(name, data));
+        return yield* afterCompile.render(() => engine.render(name, data));
       }),
       renderManagedContent: Effect.fn("Template.renderManagedContent")(
         function* <T extends object>(data: T) {
-          return yield* attemptRender(() => engine.renderManagedContent(data));
+          return yield* afterCompile.render(() =>
+            engine.renderManagedContent(data),
+          );
         },
       ),
       renderCitation: Effect.fn("Template.renderCitation")(function* (
         refs: readonly CiteRef[],
         variant: CitationVariant,
       ) {
-        return yield* attemptRender(() => engine.renderCitation(refs, variant));
+        return yield* afterCompile.render(() =>
+          engine.renderCitation(refs, variant),
+        );
       }),
       renderCitationData: Effect.fn("Template.renderCitationData")(function* (
         data: CitationTemplateData,
       ) {
-        return yield* attemptRender(() => engine.renderCitationData(data));
+        return yield* afterCompile.render(() =>
+          engine.renderCitationData(data),
+        );
       }),
       getPartialDocument: Effect.fn("Template.getPartialDocument")(function* (
         name: string,
       ) {
-        return yield* attempt(() => engine.getPartialDocument(name));
+        return yield* afterCompile.attempt(() =>
+          engine.getPartialDocument(name),
+        );
       }),
-      getPartialNames: attempt(() => engine.getPartialNames()).pipe(
-        Effect.withSpan("Template.getPartialNames"),
-      ),
-      getPartialDocuments: attempt(() => engine.getPartialDocuments()).pipe(
-        Effect.withSpan("Template.getPartialDocuments"),
-      ),
-      getPartialEntries: attempt(() => engine.getPartialEntries()).pipe(
-        Effect.withSpan("Template.getPartialEntries"),
-      ),
+      getPartialNames: afterCompile
+        .attempt(() => engine.getPartialNames())
+        .pipe(Effect.withSpan("Template.getPartialNames")),
+      getPartialDocuments: afterCompile
+        .attempt(() => engine.getPartialDocuments())
+        .pipe(Effect.withSpan("Template.getPartialDocuments")),
+      getPartialEntries: afterCompile
+        .attempt(() => engine.getPartialEntries())
+        .pipe(Effect.withSpan("Template.getPartialEntries")),
       planPartialUnpack: Effect.fn("Template.planPartialUnpack")(function* (
         bundled: readonly LiteratureNoteTemplatePartial[],
       ) {
-        return yield* attempt(() => engine.planPartialUnpack(bundled));
+        return yield* afterCompile.attempt(() =>
+          engine.planPartialUnpack(bundled),
+        );
       }),
       unpackPartials: Effect.fn("Template.unpackPartials")(function* (
         plan: readonly LiteratureNotePartialUnpack[],
@@ -2912,9 +2944,9 @@ export const layerTemplate = Layer.effect(
           ),
         );
       }),
-      getReservedPartialFiles: attempt(() =>
-        engine.getReservedPartialFiles(),
-      ).pipe(Effect.withSpan("Template.getReservedPartialFiles")),
+      getReservedPartialFiles: afterCompile
+        .attempt(() => engine.getReservedPartialFiles())
+        .pipe(Effect.withSpan("Template.getReservedPartialFiles")),
       createPartial: Effect.fn("Template.createPartial")(function* (
         name: string,
         options: { source?: string; language?: TemplateLanguage } = {},
@@ -2935,13 +2967,13 @@ export const layerTemplate = Layer.effect(
       renderPartialSource: Effect.fn("Template.renderPartialSource")(function* <
         T extends object,
       >(source: string, data: T, options: { name: string }) {
-        return yield* attemptRender(() =>
+        return yield* afterCompile.render(() =>
           engine.renderPartialSource(source, data, options),
         );
       }),
       renderCitationSource: Effect.fn("Template.renderCitationSource")(
         function* (source: string, data: CitationTemplateData) {
-          return yield* attemptRender(() =>
+          return yield* afterCompile.render(() =>
             engine.renderCitationSource(source, data),
           );
         },
@@ -2949,11 +2981,13 @@ export const layerTemplate = Layer.effect(
       renderFilename: Effect.fn("Template.renderFilename")(function* <
         T extends object,
       >(data: T) {
-        return yield* attemptRender(() => engine.renderFilename(data));
+        return yield* afterCompile.render(() => engine.renderFilename(data));
       }),
       analyzeRootVariables: Effect.fn("Template.analyzeRootVariables")(
         function* (name: string) {
-          return yield* attempt(() => engine.analyzeRootVariables(name));
+          return yield* afterCompile.attempt(() =>
+            engine.analyzeRootVariables(name),
+          );
         },
       ),
       getTemplateSource: Effect.fn("Template.getTemplateSource")(function* (
@@ -2961,12 +2995,12 @@ export const layerTemplate = Layer.effect(
       ) {
         return yield* owned(provide(engine.getTemplateSource(name)));
       }),
-      getLegacyLiteratureNoteTemplateFiles: attempt(() =>
-        engine.getLegacyLiteratureNoteTemplateFiles(),
-      ).pipe(Effect.withSpan("Template.getLegacyLiteratureNoteTemplateFiles")),
-      getLegacyTemplateDocuments: attempt(() =>
-        engine.getLegacyTemplateDocuments(),
-      ).pipe(Effect.withSpan("Template.getLegacyTemplateDocuments")),
+      getLegacyLiteratureNoteTemplateFiles: afterCompile
+        .attempt(() => engine.getLegacyLiteratureNoteTemplateFiles())
+        .pipe(Effect.withSpan("Template.getLegacyLiteratureNoteTemplateFiles")),
+      getLegacyTemplateDocuments: afterCompile
+        .attempt(() => engine.getLegacyTemplateDocuments())
+        .pipe(Effect.withSpan("Template.getLegacyTemplateDocuments")),
       convertLegacyTemplateDocuments: Effect.fn(
         "Template.convertLegacyTemplateDocuments",
       )(function* (refs: readonly CiteRef[]) {
@@ -2987,7 +3021,7 @@ export const layerTemplate = Layer.effect(
       }),
       validateFrontmatterExpr: Effect.fn("Template.validateFrontmatterExpr")(
         function* (expr: string, language: FrontmatterLanguage) {
-          return yield* attempt(() =>
+          return yield* afterCompile.attempt(() =>
             engine.validateFrontmatterExpr(expr, language),
           );
         },

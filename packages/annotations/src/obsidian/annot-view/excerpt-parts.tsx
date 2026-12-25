@@ -12,7 +12,7 @@ import {
 import { isPageNumber } from "@zotlit/db";
 import { markupNodes, markupToPlainText } from "@zotlit/db/annotation-markup";
 import type { MarkupNode } from "@zotlit/db/annotation-markup";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { ExcerptImageOwnership } from "./excerpt-image-state.ts";
@@ -75,17 +75,17 @@ export function ExcerptText({
     },
     [text],
   );
-  return <p ref={ref} className={cn(EXCERPT_TEXT_CLASS, className)} />;
+  return <p ref={ref} className={cn(EXCERPT_TEXT_CLASS(), className)} />;
 }
 
-const EXCERPT_TEXT_CLASS = cn("zt:select-text");
+const EXCERPT_TEXT_CLASS = lazyClasses(() => cn("zt:select-text"));
 
 export function appendExcerptText(
   parent: HTMLElement,
   text: string,
   className?: string,
 ): HTMLParagraphElement {
-  const el = parent.createEl("p", { cls: cn(EXCERPT_TEXT_CLASS, className) });
+  const el = parent.createEl("p", { cls: cn(EXCERPT_TEXT_CLASS(), className) });
   appendMarkup(el, markupNodes(text));
   return el;
 }

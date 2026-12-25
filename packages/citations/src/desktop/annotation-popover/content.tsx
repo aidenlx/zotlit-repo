@@ -10,7 +10,7 @@ import {
 } from "@zotlit/annotations/obsidian/annot-view/excerpt-parts.tsx";
 import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type { ExcerptDisplayDemand } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { PopoverStatus } from "#desktop/citation-popover/status.tsx";
@@ -24,12 +24,14 @@ export type AnnotationPopoverContentProps =
       excerpt: ExcerptDisplayDemand | null;
     };
 
-const blockClass = cn("zt:flex zt:flex-col zt:gap-2 zt:px-3 zt:py-2");
+const blockClass = lazyClasses(() =>
+  cn("zt:flex zt:flex-col zt:gap-2 zt:px-3 zt:py-2"),
+);
 
 export function AnnotationPopoverContent(props: AnnotationPopoverContentProps) {
   if (props.kind === "unavailable") {
     return (
-      <PopoverStatus className={cn(blockClass, "zt:text-muted-foreground")}>
+      <PopoverStatus className={cn(blockClass(), "zt:text-muted-foreground")}>
         {m.annotation_popover_unavailable()}
       </PopoverStatus>
     );
@@ -39,7 +41,7 @@ export function AnnotationPopoverContent(props: AnnotationPopoverContentProps) {
   return (
     <div
       className={cn(
-        blockClass,
+        blockClass(),
         "zt:border-l-4",
         color ? "zt:border-(--zt-annot-color)" : "zt:border-border",
       )}

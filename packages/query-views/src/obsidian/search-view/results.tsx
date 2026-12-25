@@ -13,7 +13,7 @@ import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { menuAfterStillDrag } from "@zotlit/obsidian-kit/menu.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { fromFirstMatch } from "@zotlit/plugin-kernel/match-snippet.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -54,13 +54,17 @@ import {
 } from "#obsidian/citing-papers/row.tsx";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 
-const BAR = cn(
-  "zt:col-start-1 zt:row-start-1 zt:w-(--zt-sv-bar) zt:self-stretch zt:rounded-full zt:forced-color-adjust-none",
+const BAR = lazyClasses(() =>
+  cn(
+    "zt:col-start-1 zt:row-start-1 zt:w-(--zt-sv-bar) zt:self-stretch zt:rounded-full zt:forced-color-adjust-none",
+  ),
 );
 
-const COMMENT = cn(
-  USER_TEXT,
-  "zt:block zt:truncate zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
+const COMMENT = lazyClasses(() =>
+  cn(
+    USER_TEXT(),
+    "zt:block zt:truncate zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
+  ),
 );
 
 function HitText({ hit }: { hit: Hit }) {
@@ -72,14 +76,14 @@ function HitText({ hit }: { hit: Hit }) {
       const { first, firstIsComment, comment } = annotationLines(hit);
       return (
         <>
-          <span className={cn(USER_TEXT, "zt:line-clamp-2")}>
+          <span className={cn(USER_TEXT(), "zt:line-clamp-2")}>
             {firstIsComment && (
               <span className="zt:sr-only">{m.search_view_comment()} </span>
             )}
             <MarkedText marked={first} from={fromFirstMatch} markup />
           </span>
           {comment && (
-            <span className={COMMENT} data-search-comment="">
+            <span className={COMMENT()} data-search-comment="">
               <span className="zt:sr-only">{m.search_view_comment()} </span>
               <MarkedText marked={comment} from={fromFirstMatch} markup />
             </span>
@@ -89,14 +93,14 @@ function HitText({ hit }: { hit: Hit }) {
     }
     case "page":
       return (
-        <span className={cn(USER_TEXT, "zt:line-clamp-2")}>
+        <span className={cn(USER_TEXT(), "zt:line-clamp-2")}>
           <MarkedText marked={hit.text} from={fromFirstMatch} />
         </span>
       );
     case "abstract":
     case "match":
       return (
-        <span className={cn(USER_TEXT, "zt:block zt:truncate")}>
+        <span className={cn(USER_TEXT(), "zt:block zt:truncate")}>
           <MarkedText marked={hit.text} from={fromFirstMatch} />
         </span>
       );
@@ -104,8 +108,10 @@ function HitText({ hit }: { hit: Hit }) {
 }
 
 /** Shows on the row that the pointer or the focus is on, and always on a touch screen, which has no hover. */
-const HIT_MENU = cn(
-  "zt:absolute zt:end-1 zt:top-(--size-2-1) zt:p-1 zt:opacity-0 zt:group-focus-within/hit:opacity-100 zt:group-hover/hit:opacity-100 zt:motion-safe:transition-opacity zt:pointer-coarse:opacity-100 zt:in-[.has-active-menu]:opacity-100 zt:[&.has-active-menu]:opacity-100",
+const HIT_MENU = lazyClasses(() =>
+  cn(
+    "zt:absolute zt:end-1 zt:top-(--size-2-1) zt:p-1 zt:opacity-0 zt:group-focus-within/hit:opacity-100 zt:group-hover/hit:opacity-100 zt:motion-safe:transition-opacity zt:pointer-coarse:opacity-100 zt:in-[.has-active-menu]:opacity-100 zt:[&.has-active-menu]:opacity-100",
+  ),
 );
 
 function HitRow({
@@ -146,7 +152,7 @@ function HitRow({
       }}
     >
       <a
-        className={cn(HIT, "zt:pe-8")}
+        className={cn(HIT(), "zt:pe-8")}
         href={surface.hitHref(paper, hit) ?? undefined}
         data-search-hit={hit.kind}
         onDragStart={(event) => menuAfterStillDrag(event.nativeEvent)}
@@ -161,7 +167,7 @@ function HitRow({
           data-search-bar=""
           style={bar}
           className={cn(
-            BAR,
+            BAR(),
             bar &&
               "zt:bg-(--zt-hit-bar) zt:in-[.theme-dark]:bg-(--zt-hit-color)",
           )}
@@ -173,7 +179,7 @@ function HitRow({
           <HitText hit={hit} />
         </span>
         {label !== null && (
-          <span aria-hidden="true" className={LABEL} data-search-label="">
+          <span aria-hidden="true" className={LABEL()} data-search-label="">
             {label}
           </span>
         )}
@@ -181,7 +187,7 @@ function HitRow({
       <IconButton
         icon="more-horizontal"
         size="s"
-        className={HIT_MENU}
+        className={HIT_MENU()}
         aria-haspopup="menu"
         data-search-hit-menu=""
         {...tooltipAttrs(m.annot_view_more_tooltip())}
@@ -196,9 +202,11 @@ function HitRow({
   );
 }
 
-const PLACE_READING = cn(
-  ROW,
-  "zt:h-[calc(5lh+2*var(--size-4-1))] zt:@min-[24rem]:h-[calc(3lh+2*var(--size-4-1))] zt:text-(length:--font-ui-smaller) zt:leading-snug",
+const PLACE_READING = lazyClasses(() =>
+  cn(
+    ROW(),
+    "zt:h-[calc(5lh+2*var(--size-4-1))] zt:@min-[24rem]:h-[calc(3lh+2*var(--size-4-1))] zt:text-(length:--font-ui-smaller) zt:leading-snug",
+  ),
 );
 
 const TERM_NAMES = {
@@ -219,7 +227,7 @@ function CitationRows({
   return citationLines(terms, paper.key, places).map((line, at) =>
     line._tag === "Reading" ? (
       <div key={at} className="zt:@container" data-citation-reading="">
-        <div className={PLACE_READING} />
+        <div className={PLACE_READING()} />
       </div>
     ) : (
       <PlaceRow
@@ -230,7 +238,7 @@ function CitationRows({
           line.term && (
             <span
               className={cn(
-                USER_TEXT,
+                USER_TEXT(),
                 "zt:block zt:truncate zt:text-(length:--font-ui-smaller) zt:leading-snug zt:font-(--font-medium)",
               )}
             >
@@ -266,7 +274,7 @@ function PaperMetaLine({
       {!bare && (
         <span className="zt:flex zt:max-w-max zt:min-w-0 zt:grow zt:basis-24">
           {creators !== null && (
-            <span className={cn(USER_TEXT, "zt:min-w-0 zt:truncate")}>
+            <span className={cn(USER_TEXT(), "zt:min-w-0 zt:truncate")}>
               {creators}
             </span>
           )}
@@ -283,30 +291,36 @@ function PaperMetaLine({
 }
 
 /* oxlint-disable zotlit-css/native-control-layout -- the count of a paper takes its whole look from these utilities; row.css reverts Obsidian's button rules for it. */
-const COUNT = cn(
-  PLAIN,
-  FOCUS,
-  PHONE_TAP,
-  "zt:relative zt:col-start-2 zt:row-start-1 zt:inline-flex zt:h-5 zt:cursor-(--cursor) zt:items-center zt:gap-0.5 zt:self-baseline zt:rounded-full zt:bg-(--background-modifier-hover) zt:ps-1.75 zt:pe-1 zt:text-(length:--font-ui-smaller) zt:text-(--text-muted) zt:tabular-nums zt:hover:text-(--text-normal) zt:[.is-phone_&]:h-7 zt:[.is-phone_&]:ps-2.5 zt:[.is-phone_&]:pe-1.5",
+const COUNT = lazyClasses(() =>
+  cn(
+    PLAIN(),
+    FOCUS(),
+    PHONE_TAP(),
+    "zt:relative zt:col-start-2 zt:row-start-1 zt:inline-flex zt:h-5 zt:cursor-(--cursor) zt:items-center zt:gap-0.5 zt:self-baseline zt:rounded-full zt:bg-(--background-modifier-hover) zt:ps-1.75 zt:pe-1 zt:text-(length:--font-ui-smaller) zt:text-(--text-muted) zt:tabular-nums zt:hover:text-(--text-normal) zt:[.is-phone_&]:h-7 zt:[.is-phone_&]:ps-2.5 zt:[.is-phone_&]:pe-1.5",
+  ),
 );
 
 /* oxlint-enable zotlit-css/native-control-layout */
 
 /* oxlint-disable zotlit-css/native-control-layout -- the count of the citing papers takes its whole look from these utilities; row.css reverts Obsidian's button rules for it. */
-const CITED_BY = cn(
-  PLAIN,
-  FOCUS,
-  "zt:-my-1 zt:inline-flex zt:min-h-6 zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:gap-0.5 zt:rounded-(--radius-s) zt:text-(length:--font-ui-smaller) zt:font-(--font-medium) zt:whitespace-nowrap zt:text-(--text-muted) zt:tabular-nums zt:hover:text-(--text-normal)",
+const CITED_BY = lazyClasses(() =>
+  cn(
+    PLAIN(),
+    FOCUS(),
+    "zt:-my-1 zt:inline-flex zt:min-h-6 zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:gap-0.5 zt:rounded-(--radius-s) zt:text-(length:--font-ui-smaller) zt:font-(--font-medium) zt:whitespace-nowrap zt:text-(--text-muted) zt:tabular-nums zt:hover:text-(--text-normal)",
+  ),
 );
 
 /* oxlint-enable zotlit-css/native-control-layout */
 
-const TITLE = cn(
-  PLAIN,
-  FOCUS,
-  USER_TEXT,
-  PHONE_TAP,
-  "zt:relative zt:block zt:cursor-(--cursor-link) zt:rounded-(--radius-s) zt:leading-title zt:font-(--font-semibold) zt:text-balance zt:text-(--text-normal) zt:no-underline zt:hover:underline",
+const TITLE = lazyClasses(() =>
+  cn(
+    PLAIN(),
+    FOCUS(),
+    USER_TEXT(),
+    PHONE_TAP(),
+    "zt:relative zt:block zt:cursor-(--cursor-link) zt:rounded-(--radius-s) zt:leading-title zt:font-(--font-semibold) zt:text-balance zt:text-(--text-normal) zt:no-underline zt:hover:underline",
+  ),
 );
 
 function PaperRow({
@@ -356,7 +370,7 @@ function PaperRow({
     <section data-search-paper={paper.key}>
       <div
         className={cn(
-          ROW,
+          ROW(),
           "zt:grid zt:grid-cols-[minmax(0,1fr)_auto] zt:gap-x-(--size-4-2)",
         )}
         onContextMenu={(event) => {
@@ -371,12 +385,12 @@ function PaperRow({
       >
         <h3
           className={cn(
-            PLAIN,
+            PLAIN(),
             "zt:col-start-1 zt:row-start-1 zt:m-0 zt:text-(length:--font-ui-small)",
           )}
         >
           <a
-            className={TITLE}
+            className={TITLE()}
             href={surface.paperHref(paper) ?? undefined}
             data-search-title=""
             onDragStart={(event) => menuAfterStillDrag(event.nativeEvent)}
@@ -397,7 +411,7 @@ function PaperRow({
               <button
                 ref={citedByRef}
                 type="button"
-                className={CITED_BY}
+                className={CITED_BY()}
                 aria-expanded={citingList !== null}
                 aria-controls={citingList === null ? undefined : citingId}
                 data-search-cited-by=""
@@ -418,7 +432,7 @@ function PaperRow({
         {paper.hits.length > 0 && (
           <button
             type="button"
-            className={COUNT}
+            className={COUNT()}
             aria-expanded={open}
             aria-controls={hitsId}
             aria-label={matchesName(paper, lowerBound)}
@@ -552,15 +566,19 @@ export function Papers({
   );
 }
 
-const MESSAGE = cn(
-  "zt:px-(--zt-sv-row) zt:py-(--size-4-2) zt:leading-normal zt:text-(--text-muted)",
+const MESSAGE = lazyClasses(() =>
+  cn(
+    "zt:px-(--zt-sv-row) zt:py-(--size-4-2) zt:leading-normal zt:text-(--text-muted)",
+  ),
 );
 
 /* oxlint-disable zotlit-css/native-control-layout -- an example of the help takes its whole look from these utilities; row.css reverts Obsidian's button rules for it. */
-const EXAMPLE = cn(
-  PLAIN,
-  FOCUS,
-  "zt:flex zt:min-h-6 zt:cursor-(--cursor) zt:items-center zt:rounded-(--radius-s) zt:text-start zt:hover:text-(--text-normal) zt:[.is-phone_&]:min-h-(--touch-size-m)",
+const EXAMPLE = lazyClasses(() =>
+  cn(
+    PLAIN(),
+    FOCUS(),
+    "zt:flex zt:min-h-6 zt:cursor-(--cursor) zt:items-center zt:rounded-(--radius-s) zt:text-start zt:hover:text-(--text-normal) zt:[.is-phone_&]:min-h-(--touch-size-m)",
+  ),
 );
 /* oxlint-enable zotlit-css/native-control-layout */
 
@@ -591,7 +609,7 @@ function PdfNote({ surface }: { surface: SearchSurface }) {
 export function Help({ surface }: { surface: SearchSurface }) {
   const readsPdfs = searchesPdfs(useAtomValue(surface.pdfTexts));
   return (
-    <div className={MESSAGE} data-search-help="">
+    <div className={MESSAGE()} data-search-help="">
       <p className="zt:m-0">
         {readsPdfs
           ? m.search_view_help_intro_pdfs()
@@ -602,7 +620,7 @@ export function Help({ surface }: { surface: SearchSurface }) {
           <li key={example}>
             <button
               type="button"
-              className={EXAMPLE}
+              className={EXAMPLE()}
               onClick={() => {
                 surface.change({ typed: example });
                 surface.focusSearch();
@@ -638,7 +656,7 @@ export function NothingFound({
 }) {
   return (
     <div
-      className={cn(MESSAGE, "zt:data-stale:opacity-60")}
+      className={cn(MESSAGE(), "zt:data-stale:opacity-60")}
       data-search-nothing={cut ? "cut" : ""}
       data-stale={stale ? "" : undefined}
     >

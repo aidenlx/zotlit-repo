@@ -2,10 +2,12 @@ import type { ProfileNotePreview } from "#desktop/note-feature/index.ts";
 import { stringifyYaml } from "obsidian";
 
 import { heading } from "@zotlit/obsidian-kit/dialog-frame.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 
-const CODE_CLASS = cn(
-  "zt:m-0 zt:font-mono zt:text-xs zt:leading-normal zt:whitespace-pre-wrap zt:break-words zt:select-text zt:text-foreground",
+const CODE_CLASS = lazyClasses(() =>
+  cn(
+    "zt:m-0 zt:font-mono zt:text-xs zt:leading-normal zt:whitespace-pre-wrap zt:break-words zt:select-text zt:text-foreground",
+  ),
 );
 
 export function previewPanel(
@@ -26,7 +28,7 @@ export function previewPanel(
       cls: cn("zt:flex zt:flex-col zt:gap-1.5"),
     });
     heading(group, title);
-    return group.createEl(tag, { cls: [CODE_CLASS, cls ?? ""].join(" ") });
+    return group.createEl(tag, { cls: [CODE_CLASS(), cls ?? ""].join(" ") });
   };
   const path = block(titles.path, "code", cn("zt:break-all"));
   const properties = block(titles.properties, "pre");

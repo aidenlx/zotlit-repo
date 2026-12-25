@@ -9,8 +9,11 @@ import { join } from "node:path";
 
 import type { PdfCounts, PdfFileState } from "@zotlit/db/pdf-text";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
+import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { settingsFeed } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type {
@@ -124,7 +127,9 @@ const readingFixture = Effect.fnUntraced(function* ({
   getPage = onePage,
   current = () => true,
   pdfs = [PDF],
+  graph = layerBuiltGraph,
 }: {
+  readonly graph?: Layer.Layer<GraphBuilt>;
   readonly words: string;
   readonly withReader?: boolean;
   readonly getPage?: DocumentProxy["getPage"];
@@ -265,6 +270,7 @@ const readingFixture = Effect.fnUntraced(function* ({
           if (withReader) connect();
           return () => {};
         }),
+        graph,
       ]),
     ),
   );
@@ -306,6 +312,22 @@ const readingFixture = Effect.fnUntraced(function* ({
 });
 
 describe("the reading of the PDFs", () => {
+  it.effect(
+    "lists the PDFs after the plugin has started, not while the graph builds",
+    () =>
+      Effect.gen(function* () {
+        const graph = makeGraphBuilt();
+        const { library, isRead } = yield* readingFixture({
+          words: "words",
+          graph: graph.layer,
+        });
+        yield* TestClock.withLive(Effect.sleep("10 millis"));
+        expect(library.calls.has("LibraryPdfs")).toBe(false);
+        graph.settle();
+        yield* isRead("words");
+      }),
+  );
+
   it.effect(
     "reads a file again that has a new time and the same size, or a new size and the same time",
     () =>

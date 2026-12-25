@@ -10,7 +10,7 @@ import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { selectionControl } from "@zotlit/obsidian-kit/components/obsidian/selection-control.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -29,10 +29,16 @@ import { SAMPLE_ANNOTATIONS } from "#core/render/index.ts";
 
 export type AnnotationChoice = Pick<AnnotationExample, "id" | "root" | "plain">;
 
-const sampleSuggesterTrigger = selectionControl({ kind: "icon" });
-const annotationSectionBar = cn(bar, "zt:mb-2");
-const annotationPrimaryAction = cn(templateWorkbenchButton, "zt:ms-auto");
-const annotationSectionGo = cn(templateWorkbenchButton, "zt:ms-auto");
+const sampleSuggesterTrigger = lazyClasses(() =>
+  selectionControl()({ kind: "icon" }),
+);
+const annotationSectionBar = lazyClasses(() => cn(bar(), "zt:mb-2"));
+const annotationPrimaryAction = lazyClasses(() =>
+  cn(templateWorkbenchButton(), "zt:ms-auto"),
+);
+const annotationSectionGo = lazyClasses(() =>
+  cn(templateWorkbenchButton(), "zt:ms-auto"),
+);
 
 export function AnnotationSampleBar({
   id,
@@ -78,7 +84,7 @@ export function AnnotationSampleBar({
           id={id}
           type="button"
           data-part="trigger"
-          className={sampleSuggesterTrigger}
+          className={sampleSuggesterTrigger()}
           {...tooltipAttrs(title)}
           aria-label={title}
           aria-haspopup="dialog"
@@ -218,7 +224,7 @@ export function AnnotationSectionBar({
     ({ code }) => code === "missing-annotation-section",
   );
   return (
-    <div data-part="section-bar" className={annotationSectionBar}>
+    <div data-part="section-bar" className={annotationSectionBar()}>
       <span data-part="heading" className="zt:font-semibold">
         {m.workbench_section_heading()}
       </span>
@@ -230,7 +236,7 @@ export function AnnotationSectionBar({
           <button
             type="button"
             data-part="primary-action"
-            className={annotationPrimaryAction}
+            className={annotationPrimaryAction()}
             disabled={controller.readOnly}
             onClick={() => controller.repairAnnotationSection()}
           >
@@ -242,7 +248,7 @@ export function AnnotationSectionBar({
           <button
             type="button"
             data-part="section-go"
-            className={annotationSectionGo}
+            className={annotationSectionGo()}
             onClick={() => onGo({ ...section.header })}
           >
             {m.workbench_section_go()}

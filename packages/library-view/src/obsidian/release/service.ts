@@ -1,13 +1,14 @@
 import { Cause, Context, Deferred, Effect, Layer } from "effect";
 import { TFile } from "obsidian";
 
-import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type {
@@ -43,7 +44,7 @@ export function layerRelease(options: {
 }): Layer.Layer<
   Release,
   never,
-  ObsidianApp | Vault | Workspace | Notifier | PluginSettings
+  ObsidianApp | Vault | Workspace | Notifier | PluginSettings | GraphBuilt
 > {
   return Layer.effect(
     Release,
@@ -53,7 +54,6 @@ export function layerRelease(options: {
       const workspace = yield* Workspace;
       const settings = yield* PluginSettings;
       const checked = yield* Deferred.make<void>();
-      const events = yield* obsidianEvents<{ layoutReady: [] }>();
       const bridge = yield* scopedBridge;
       let stopped = false;
 
@@ -204,22 +204,17 @@ export function layerRelease(options: {
         }).pipe(Effect.andThen(Deferred.succeed(checked, undefined))),
       );
 
-      yield* workspace.layoutReady.pipe(
-        Effect.andThen(Effect.sync(() => events.callback("layoutReady")())),
-        Effect.forkScoped({ startImmediately: true }),
-      );
-      yield* events
-        .consume(() =>
-          runCheck().pipe(
-            Effect.catchCause((cause) =>
-              Effect.logError("Release check failed").pipe(
-                Effect.annotateLogs({ error: Cause.squash(cause) }),
-              ),
+      yield* forkAfterGraph(
+        workspace.layoutReady.pipe(
+          Effect.andThen(runCheck()),
+          Effect.catchCause((cause) =>
+            Effect.logError("Release check failed").pipe(
+              Effect.annotateLogs({ error: Cause.squash(cause) }),
             ),
-            Effect.ensuring(Deferred.succeed(checked, undefined)),
           ),
-        )
-        .pipe(Effect.forkScoped({ startImmediately: true }));
+          Effect.ensuring(Deferred.succeed(checked, undefined)),
+        ),
+      );
 
       return Release.of({
         version: options.version,

@@ -14,7 +14,7 @@ import {
   Icon,
 } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { itemTypeIcon, PDF_ICON } from "@zotlit/obsidian-kit/item-type-icon.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -68,8 +68,8 @@ export const PAPERS_FIELDS: readonly string[] = [
   ...TABLE_FIELDS,
 ];
 
-const MARK_SLOT = cn(
-  "zt:flex zt:w-(--icon-xs) zt:shrink-0 zt:items-center zt:justify-center",
+const MARK_SLOT = lazyClasses(() =>
+  cn("zt:flex zt:w-(--icon-xs) zt:shrink-0 zt:items-center zt:justify-center"),
 );
 
 const ATTACHMENT_KINDS = [
@@ -142,10 +142,12 @@ function useNotePath(notes: LiteratureNotes, itemKey: string): string | null {
 
 const ESTIMATES = { heading: HEADING_ESTIMATE, row: 46, line: 32 };
 
-const GHOST = cn(
-  "zt-query-papers-ghost zt:bg-repeat-y zt:[--zt-ghost:var(--background-modifier-hover)]",
-  "zt:[--zt-ghost-meta:calc(var(--font-ui-smaller)*var(--line-height-tight))] zt:[--zt-ghost-pad:var(--size-2-3)] zt:[--zt-ghost-title:calc(var(--font-ui-small)*var(--line-height-tight))]",
-  "zt:[--zt-ghost-icon:calc(var(--size-4-1)+var(--icon-xs)+3*var(--size-2-3))] zt:[--zt-ghost-text:calc(var(--zt-ghost-icon)+var(--icon-s)+var(--size-2-3))]",
+const GHOST = lazyClasses(() =>
+  cn(
+    "zt-query-papers-ghost zt:bg-repeat-y zt:[--zt-ghost:var(--background-modifier-hover)]",
+    "zt:[--zt-ghost-meta:calc(var(--font-ui-smaller)*var(--line-height-tight))] zt:[--zt-ghost-pad:var(--size-2-3)] zt:[--zt-ghost-title:calc(var(--font-ui-small)*var(--line-height-tight))]",
+    "zt:[--zt-ghost-icon:calc(var(--size-4-1)+var(--icon-xs)+3*var(--size-2-3))] zt:[--zt-ghost-text:calc(var(--zt-ghost-icon)+var(--icon-s)+var(--size-2-3))]",
+  ),
 );
 
 export function PapersLayout({ view }: { view: QueryView }) {
@@ -216,7 +218,7 @@ export function PapersLayout({ view }: { view: QueryView }) {
         kind: "list",
         as: "ul",
         props: { className: cn("zt:m-0 zt:list-none zt:p-0") },
-        ghost: GHOST,
+        ghost: GHOST(),
       }}
       draw={draw}
     />
@@ -271,7 +273,7 @@ export function DeviceSlot({
   if (files === undefined) return null;
   return (
     <span
-      className={cn(MARK_SLOT, "zt:w-auto zt:min-w-(--icon-xs)")}
+      className={cn(MARK_SLOT(), "zt:w-auto zt:min-w-(--icon-xs)")}
       data-query-papers-slot="device"
     >
       <DeviceMark files={files} itemKey={itemKey} />
@@ -401,7 +403,7 @@ function PaperRow({
             pdfMark && "zt:-my-1.5 zt:h-auto zt:self-stretch",
           )}
         >
-          <span className={MARK_SLOT} data-query-papers-slot="note">
+          <span className={MARK_SLOT()} data-query-papers-slot="note">
             {note !== null && (
               <span className="zt:flex" data-query-papers-note="">
                 <span className="zt:sr-only">
@@ -412,7 +414,7 @@ function PaperRow({
             )}
           </span>
           <span
-            className={cn(MARK_SLOT, pdfMark && "zt:w-auto")}
+            className={cn(MARK_SLOT(), pdfMark && "zt:w-auto")}
             data-query-papers-slot="attachment"
           >
             {pdfMark ? (
@@ -454,8 +456,10 @@ function PaperRow({
   );
 }
 
-const CHILD_ROW = cn(
-  "zt:flex zt:min-w-0 zt:items-center zt:gap-1.5 zt:rounded-sm zt:py-0.5 zt:ps-(--zt-indent) zt:pe-1 zt:text-xs zt:hover:bg-(--background-modifier-hover)",
+const CHILD_ROW = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-w-0 zt:items-center zt:gap-1.5 zt:rounded-sm zt:py-0.5 zt:ps-(--zt-indent) zt:pe-1 zt:text-xs zt:hover:bg-(--background-modifier-hover)",
+  ),
 );
 
 function ChildRows({
@@ -471,7 +475,7 @@ function ChildRows({
     return state.pending.map((child, at) => (
       <li
         key={id(child)}
-        className={cn(CHILD_ROW, "zt:text-muted-foreground")}
+        className={cn(CHILD_ROW(), "zt:text-muted-foreground")}
         style={
           { "--zt-indent": `calc(${depth} * var(--size-4-5))` } as CSSProperties
         }
@@ -484,7 +488,7 @@ function ChildRows({
           className="zt:shrink-0 zt:text-(--icon-color)"
         />
         {at === 0 && (
-          <span className={LOADING_TEXT} data-query-loading="">
+          <span className={LOADING_TEXT()} data-query-loading="">
             {m.query_view_table_loading()}
           </span>
         )}
@@ -493,7 +497,7 @@ function ChildRows({
   if (state.phase === "failed")
     return (
       <li
-        className={cn(CHILD_ROW, "zt:text-muted-foreground")}
+        className={cn(CHILD_ROW(), "zt:text-muted-foreground")}
         style={
           { "--zt-indent": `calc(${depth} * var(--size-4-5))` } as CSSProperties
         }
@@ -512,7 +516,7 @@ function ChildRows({
     return (
       <Fragment key={id(record)}>
         <li
-          className={CHILD_ROW}
+          className={CHILD_ROW()}
           style={
             {
               "--zt-indent": `calc(${depth} * var(--size-4-5))`,
@@ -557,7 +561,7 @@ function LiteratureNoteRow({
   if (!note) return null;
   return (
     <li
-      className={CHILD_ROW}
+      className={CHILD_ROW()}
       style={{ "--zt-indent": "calc(1 * var(--size-4-5))" } as CSSProperties}
       data-query-papers-child="literature-note"
     >

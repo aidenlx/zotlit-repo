@@ -31,7 +31,7 @@ import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { itemTypeIcon, PDF_ICON } from "@zotlit/obsidian-kit/item-type-icon.ts";
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
@@ -278,8 +278,8 @@ const FILE_ICONS: Readonly<Record<string, string>> = {
   image: "image",
 };
 
-const LABEL = cn(
-  "zt:m-0 zt:text-xs zt:font-(--font-medium) zt:text-muted-foreground",
+const LABEL = lazyClasses(() =>
+  cn("zt:m-0 zt:text-xs zt:font-(--font-medium) zt:text-muted-foreground"),
 );
 
 function Part({
@@ -298,7 +298,7 @@ function Part({
       data-library-card-part={name}
       className="zt:flex zt:flex-col zt:gap-(--size-2-2)"
     >
-      <div role="heading" aria-level={3} id={id} className={LABEL}>
+      <div role="heading" aria-level={3} id={id} className={LABEL()}>
         {label}
       </div>
       {children}
@@ -311,7 +311,7 @@ function Fields({ fields, id }: { fields: readonly CardField[]; id?: string }) {
     <dl id={id} className="zt:m-0 zt:grid zt:grid-cols-1 zt:gap-y-(--size-4-2)">
       {fields.map((field) => (
         <div key={field.name} data-library-card-fact={field.name}>
-          <dt className={LABEL}>{field.label}</dt>
+          <dt className={LABEL()}>{field.label}</dt>
           <dd className="zt:m-0 zt:min-w-0 zt:text-(length:--font-ui-small) zt:break-words zt:whitespace-pre-line zt:select-text">
             {field.href ? (
               <a
@@ -384,11 +384,15 @@ function Abstract({ abstract }: { abstract: string }) {
 
 const ABSTRACT_LINES_LENGTH = 180;
 
-const CHIP = cn(
-  "zt:inline-flex zt:max-w-full zt:min-w-0 zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:bg-(--background-modifier-hover) zt:px-(--size-4-2) zt:py-0.5 zt:text-xs zt:text-(--text-normal)",
+const CHIP = lazyClasses(() =>
+  cn(
+    "zt:inline-flex zt:max-w-full zt:min-w-0 zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:bg-(--background-modifier-hover) zt:px-(--size-4-2) zt:py-0.5 zt:text-xs zt:text-(--text-normal)",
+  ),
 );
 
-const FOCUS_RING = cn("zt:outline-hidden zt:focus-visible:shadow-focus");
+const FOCUS_RING = lazyClasses(() =>
+  cn("zt:outline-hidden zt:focus-visible:shadow-focus"),
+);
 
 function InfoLine({
   name,
@@ -412,7 +416,7 @@ function InfoLine({
     >
       <FirstLine
         className={
-          chips ? FILTER_CHIP_LINE_CLASS : "zt:text-(length:--font-ui-small)"
+          chips ? FILTER_CHIP_LINE_CLASS() : "zt:text-(length:--font-ui-small)"
         }
       >
         <Icon
@@ -463,7 +467,7 @@ function OpenPdfButton({
       {opening && (
         <IconButton
           icon="x"
-          className={TOUCH_TARGET_CLASS}
+          className={TOUCH_TARGET_CLASS()}
           {...tooltipAttrs(m.library_view_card_stop_open())}
           data-library-card-action="stop-open"
           onClick={() => items.stopPdf(itemKey)}
@@ -538,7 +542,7 @@ function CardTitle({
           role="button"
           tabIndex={0}
           aria-expanded={open}
-          className={FOCUS_RING}
+          className={FOCUS_RING()}
           data-library-card-title-toggle=""
           onClick={toggle}
           onKeyDown={(event) => {
@@ -585,7 +589,7 @@ function CardBody({ card }: { card: ReadingCard }) {
     <span className="zt:absolute zt:end-(--size-4-4) zt:top-(--size-4-4) zt:z-(--layer-cover) zt:flex zt:rounded-(--radius-s) zt:bg-(--background-primary)">
       <IconButton
         icon="x"
-        className={TOUCH_TARGET_CLASS}
+        className={TOUCH_TARGET_CLASS()}
         data-library-card-close=""
         {...tooltipAttrs(m.library_view_card_close())}
         onClick={card.host.close}
@@ -627,7 +631,7 @@ function CardBody({ card }: { card: ReadingCard }) {
         )}
         <IconButton
           icon="more-horizontal"
-          className={TOUCH_TARGET_CLASS}
+          className={TOUCH_TARGET_CLASS()}
           {...tooltipAttrs(m.library_view_card_more())}
           data-library-card-action="more"
           onClick={(event: ReactMouseEvent<HTMLElement>) =>
@@ -640,7 +644,7 @@ function CardBody({ card }: { card: ReadingCard }) {
         {Option.isSome(openInSidebar) && (
           <IconButton
             icon="highlighter"
-            className={TOUCH_TARGET_CLASS}
+            className={TOUCH_TARGET_CLASS()}
             data-library-card-action="sidebar"
             {...tooltipAttrs(m.library_view_card_open_in_annot_view())}
             onClick={() => openInSidebar.value(key)}
@@ -714,8 +718,8 @@ function CardBody({ card }: { card: ReadingCard }) {
               {item.doi && (
                 <a
                   className={cn(
-                    CHIP,
-                    FOCUS_RING,
+                    CHIP(),
+                    FOCUS_RING(),
                     "zt:no-underline zt:hover:bg-(--background-modifier-active-hover)",
                   )}
                   href={item.doi.href}
@@ -733,7 +737,7 @@ function CardBody({ card }: { card: ReadingCard }) {
               )}
               {item.citationKey && (
                 <span
-                  className={cn(CHIP, "zt:pe-0.5")}
+                  className={cn(CHIP(), "zt:pe-0.5")}
                   data-library-card-citekey=""
                 >
                   <Icon
@@ -765,7 +769,9 @@ function CardBody({ card }: { card: ReadingCard }) {
             data-library-card-loading=""
             className="zt:mt-(--size-4-4) zt:min-h-(--zt-card-body-height) zt:border-t-(length:--border-width) zt:border-(--background-modifier-border) zt:pt-(--size-4-4) zt:text-(length:--font-ui-small) zt:text-muted-foreground zt:@2xl/card:mt-0 zt:@2xl/card:border-t-0 zt:@2xl/card:pt-(--size-4-8)"
           >
-            <span className={LOADING_TEXT}>{m.query_view_table_loading()}</span>
+            <span className={LOADING_TEXT()}>
+              {m.query_view_table_loading()}
+            </span>
           </div>
         ) : (
           <div
@@ -823,7 +829,7 @@ function CardBody({ card }: { card: ReadingCard }) {
                             role="button"
                             tabIndex={0}
                             data-library-card-tag={tag}
-                            className={TAG_CHIP_CLASS}
+                            className={TAG_CHIP_CLASS()}
                             {...tooltipAttrs(
                               m.library_view_card_tag_filter({ tag }),
                             )}
@@ -979,8 +985,10 @@ function NoPaper({ stats: atom }: { stats: TreeModel["stats"] }) {
   );
 }
 
-const CITING_LIST = cn(
-  "zt:-mx-(--zt-sv-row) zt:mt-(--size-2-2) zt:text-(length:--font-ui-small) zt:[--zt-sv-bar:0px] zt:[--zt-sv-label-gap:var(--size-4-2)] zt:[--zt-sv-row:var(--size-4-2)] zt:[--zt-sv-step:0px]",
+const CITING_LIST = lazyClasses(() =>
+  cn(
+    "zt:-mx-(--zt-sv-row) zt:mt-(--size-2-2) zt:text-(length:--font-ui-small) zt:[--zt-sv-bar:0px] zt:[--zt-sv-label-gap:var(--size-4-2)] zt:[--zt-sv-row:var(--size-4-2)] zt:[--zt-sv-step:0px]",
+  ),
 );
 
 function CitedBy({ card, itemKey }: { card: ReadingCard; itemKey: string }) {
@@ -1025,7 +1033,7 @@ function CitedBy({ card, itemKey }: { card: ReadingCard; itemKey: string }) {
         </p>
       )}
       {list !== null && (
-        <div className={CITING_LIST}>
+        <div className={CITING_LIST()}>
           <CitingPapers
             id={listId}
             readers={readers}
@@ -1065,7 +1073,7 @@ function Annotations({
       className="zt:flex zt:flex-col zt:gap-(--size-4-3)"
     >
       <div className="zt:flex zt:flex-wrap zt:items-center zt:justify-between zt:gap-(--size-2-2)">
-        <div role="heading" aria-level={3} id={headingId} className={LABEL}>
+        <div role="heading" aria-level={3} id={headingId} className={LABEL()}>
           {m.library_view_card_your_annotations()}
         </div>
         {item.colours.length > 0 && (

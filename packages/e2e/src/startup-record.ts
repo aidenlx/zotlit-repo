@@ -10,6 +10,7 @@ export interface PluginStartup {
 
 export interface ModeStartup {
   readonly plugin: PluginStartup;
+  readonly onloadToUsable?: PluginStartup;
   readonly layoutToSnapshot?: PluginStartup;
   readonly layoutToCallbacksDone?: PluginStartup;
   readonly snapshotCapped: number;
@@ -20,12 +21,21 @@ export type StartupSummary = Record<
   Partial<Record<StartupMode, ModeStartup>>
 >;
 
-export const GATED_MODES = ["daily", "update"] as const;
-export type GatedMode = (typeof GATED_MODES)[number];
+export const STARTUP_BUDGETS = [
+  { name: "startupDailyMs", mode: "daily", metric: "plugin" },
+  { name: "startupUpdateMs", mode: "update", metric: "plugin" },
+  { name: "onloadToUsableDailyMs", mode: "daily", metric: "onloadToUsable" },
+] as const satisfies readonly {
+  readonly name: string;
+  readonly mode: StartupMode;
+  readonly metric: "plugin" | "onloadToUsable";
+}[];
+export type StartupBudget = (typeof STARTUP_BUDGETS)[number];
+export type StartupBudgetName = StartupBudget["name"];
 
 export type StartupBudgets = Record<
   string,
-  Partial<Record<GatedMode, number | undefined>>
+  Partial<Record<StartupBudgetName, number | undefined>>
 >;
 
 export const BUSY_LOAD_LIMIT = 10;
@@ -73,13 +83,13 @@ export function summarize(runs: readonly number[]): PluginStartup {
   };
 }
 
-export const MODE_BUDGET_NAME = {
-  daily: "startupDailyMs",
-  update: "startupUpdateMs",
-} as const satisfies Record<GatedMode, string>;
+const METRIC_TEXT = {
+  plugin: "communityPlugins",
+  onloadToUsable: "onload to usable",
+} as const satisfies Record<StartupBudget["metric"], string>;
 
-const isGated = (mode: StartupMode): mode is GatedMode =>
-  (GATED_MODES as readonly string[]).includes(mode);
+const formatStartup = ({ median, min, max }: PluginStartup): string =>
+  `median ${median} ms (${min}-${max})`;
 
 export function startupCheck(
   summary: StartupSummary,
@@ -90,24 +100,33 @@ export function startupCheck(
   for (const [id, modes] of Object.entries(summary)) {
     for (const mode of STARTUP_MODES) {
       const measured = modes[mode];
-      const budget = isGated(mode) ? budgets[id]?.[mode] : undefined;
-      if (!measured) {
-        if (budget !== undefined) {
-          failures.push(
-            `${id} ${mode}: no measurement to compare with ${budget} ms`,
-          );
-        }
-        continue;
-      }
+      if (!measured) continue;
+      const usable = measured.onloadToUsable
+        ? `, onload to usable ${formatStartup(measured.onloadToUsable)}`
+        : "";
       const snapshot = measured.layoutToSnapshot
         ? `, layout ready to snapshot gone ${measured.layoutToSnapshot.median} ms`
         : "";
       lines.push(
-        `${id} ${mode}: median ${measured.plugin.median} ms (${measured.plugin.min}-${measured.plugin.max})${snapshot}, ${isGated(mode) ? (budget === undefined ? `no ${MODE_BUDGET_NAME[mode]}` : `${MODE_BUDGET_NAME[mode]} ${budget} ms`) : "trend, no budget"}`,
+        `${id} ${mode}: ${formatStartup(measured.plugin)}${usable}${snapshot}`,
       );
-      if (budget !== undefined && measured.plugin.median > budget) {
+    }
+    for (const { name, mode, metric } of STARTUP_BUDGETS) {
+      const budget = budgets[id]?.[name];
+      const measured = modes[mode]?.[metric];
+      const what = `${id} ${mode} ${METRIC_TEXT[metric]}`;
+      if (budget === undefined) {
+        if (measured) lines.push(`${what}: no ${name}`);
+        continue;
+      }
+      if (!measured) {
+        failures.push(`${what}: no measurement to compare with ${budget} ms`);
+        continue;
+      }
+      lines.push(`${what}: median ${measured.median} ms, ${name} ${budget} ms`);
+      if (measured.median > budget) {
         failures.push(
-          `${id} ${mode}: median ${measured.plugin.median} ms is above its budget of ${budget} ms by ${Math.round((measured.plugin.median - budget) * 10) / 10} ms`,
+          `${what}: median ${measured.median} ms is above its budget of ${budget} ms by ${Math.round((measured.median - budget) * 10) / 10} ms`,
         );
       }
     }

@@ -4,7 +4,7 @@ import type { IconName } from "obsidian";
 import type { HTMLAttributes, ReactNode, Ref } from "react";
 
 import { Icon } from "#components/obsidian/icon.tsx";
-import { cn } from "#utils.ts";
+import { cn, lazyClasses } from "#utils.ts";
 
 export const notice = cva("", {
   variants: {
@@ -74,7 +74,7 @@ export const noticeIcon = cva("zt:mt-0.5 zt:shrink-0", {
   defaultVariants: { tone: "info" },
 });
 
-export const noticeBody = cn("zt:min-w-0 zt:flex-1");
+export const noticeBody = lazyClasses(() => cn("zt:min-w-0 zt:flex-1"));
 
 type NoticeTone = NonNullable<VariantProps<typeof notice>["tone"]>;
 
@@ -137,7 +137,7 @@ export function Notice({
       ) : (
         <>
           <Icon name={glyph} size="s" className={noticeIcon({ tone })} />
-          <div className={noticeBody}>{children}</div>
+          <div className={noticeBody()}>{children}</div>
         </>
       )}
     </div>

@@ -19,7 +19,7 @@ import {
   useRef,
 } from "react";
 
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -58,9 +58,11 @@ import {
 } from "#core/language/index.ts";
 import { codePane } from "#obsidian/workbench-ui/editor-extension.ts";
 
-const sliceEditorSliceEditor = cn(
-  "markdown-source-view mod-cm6 cm-s-obsidian zt:min-h-0",
-  themeHook.templateEditor,
+const sliceEditorSliceEditor = lazyClasses(() =>
+  cn(
+    "markdown-source-view mod-cm6 cm-s-obsidian zt:min-h-0",
+    themeHook.templateEditor,
+  ),
 );
 
 export type { SuggestionSource } from "#core/language/index.ts";
@@ -400,7 +402,7 @@ export function SliceEditor({
   }, [controller, slice, reveal, language, onScreen]);
 
   return (
-    <div data-part="slice-editor" className={sliceEditorSliceEditor}>
+    <div data-part="slice-editor" className={sliceEditorSliceEditor()}>
       <HiddenName id={nameId}>{label}</HiddenName>
       <div
         ref={host}

@@ -190,14 +190,14 @@ export function PreviewPanel({
       className="zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:scroll-pt-20 zt:flex-col zt:gap-3 zt:overflow-auto zt:p-3"
     >
       {status === "empty" && !ready && (
-        <p className={selectionHint}>
+        <p className={selectionHint()}>
           {annotationMode
             ? m.workbench_preview_choose_annotation()
             : m.workbench_preview_choose_item()}
         </p>
       )}
       {status === "loading" && (
-        <p role="status" className={selectionHint}>
+        <p role="status" className={selectionHint()}>
           {m.workbench_loading_item()}
         </p>
       )}
@@ -206,18 +206,18 @@ export function PreviewPanel({
           role="alert"
           className="zt:flex zt:min-w-0 zt:flex-col zt:items-start zt:gap-1.5"
         >
-          <p className={selectionHint}>
+          <p className={selectionHint()}>
             {error ?? m.workbench_example_missing_item()}
           </p>
           <div className="zt:flex zt:min-w-0 zt:flex-wrap zt:items-center zt:gap-2">
             <button
-              className={templateWorkbenchButton}
+              className={templateWorkbenchButton()}
               onClick={() => view.refresh()}
             >
               {m.workbench_example_retry()}
             </button>
             <button
-              className={templateWorkbenchButton}
+              className={templateWorkbenchButton()}
               onClick={() => view.startItemChoice()}
             >
               {m.template_data_explorer_choose_item()}
@@ -231,7 +231,7 @@ export function PreviewPanel({
             data-workbench-preview-header=""
             className={cn(
               "zt:sticky zt:-top-3 zt:z-10 zt:-mx-3 zt:-mt-3 zt:flex zt:min-w-0 zt:flex-col zt:gap-1 zt:border-b zt:border-border zt:px-3 zt:pt-3 zt:pb-2",
-              paneCover,
+              paneCover(),
             )}
           >
             <div className="zt:flex zt:min-w-0 zt:items-center zt:gap-2">
@@ -240,7 +240,7 @@ export function PreviewPanel({
               </h2>
               <PreviewActions view={view} showMarkdown={preview.showMarkdown} />
             </div>
-            {caption && <p className={selectionHint}>{caption}</p>}
+            {caption && <p className={selectionHint()}>{caption}</p>}
             {filename !== null && <PreviewFilenameLabel filename={filename} />}
           </header>
           <ResultBody

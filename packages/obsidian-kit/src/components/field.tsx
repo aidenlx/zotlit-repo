@@ -2,7 +2,7 @@ import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import type { HTMLAttributes, ReactNode } from "react";
 
-import { cn } from "#utils.ts";
+import { cn, lazyClasses } from "#utils.ts";
 
 export const field = cva("zt:flex zt:min-w-0 zt:gap-(--size-2-2)", {
   variants: {
@@ -14,8 +14,10 @@ export const field = cva("zt:flex zt:min-w-0 zt:gap-(--size-2-2)", {
   defaultVariants: { layout: "stacked" },
 });
 
-export const fieldCaption = cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-0.5");
-export const fieldLabel = cn("zt:text-foreground");
+export const fieldCaption = lazyClasses(() =>
+  cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-0.5"),
+);
+export const fieldLabel = lazyClasses(() => cn("zt:text-foreground"));
 export const fieldMessage = cva("zt:text-xs", {
   variants: {
     error: {
@@ -25,8 +27,10 @@ export const fieldMessage = cva("zt:text-xs", {
   },
   defaultVariants: { error: false },
 });
-export const fieldControl = cn(
-  "zt:flex zt:min-h-(--input-height) zt:items-center zt:*:min-w-0 zt:*:flex-1",
+export const fieldControl = lazyClasses(() =>
+  cn(
+    "zt:flex zt:min-h-(--input-height) zt:items-center zt:*:min-w-0 zt:*:flex-1",
+  ),
 );
 
 export interface FieldProps
@@ -58,8 +62,8 @@ export function Field({
   const Root = inline ? "div" : "label";
   return (
     <Root {...rest} className={cn(field({ layout }), className)}>
-      <span className={fieldCaption}>
-        <span id={labelId} className={fieldLabel}>
+      <span className={fieldCaption()}>
+        <span id={labelId} className={fieldLabel()}>
           {label}
         </span>
         {message != null && message !== false && message !== "" && (
@@ -68,7 +72,7 @@ export function Field({
           </span>
         )}
       </span>
-      {inline ? children : <span className={fieldControl}>{children}</span>}
+      {inline ? children : <span className={fieldControl()}>{children}</span>}
       {after}
     </Root>
   );

@@ -1,8 +1,8 @@
 import type { CitationParseClient } from "#core/citation-parse/client.ts";
 import { Context, Effect, Layer } from "effect";
 
-import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
 
 import { makeRecoveringParseClient } from "#core/citation-parse/recovering-client.ts";
 import { connectParseWorker } from "#core/citation-parse/worker-host.ts";
@@ -26,14 +26,9 @@ export const layerCitationParse = (workerSource: string) =>
       const client = yield* makeRecoveringParseClient(
         connectParseWorker(workerSource),
       );
-      const events = yield* obsidianEvents<{ layoutReady: [] }>();
-      yield* workspace.layoutReady.pipe(
-        Effect.andThen(Effect.sync(() => events.callback("layoutReady")())),
-        Effect.forkScoped({ startImmediately: true }),
+      yield* forkAfterGraph(
+        Effect.andThen(workspace.layoutReady, client.start),
       );
-      yield* events
-        .consume(() => client.start)
-        .pipe(Effect.forkScoped({ startImmediately: true }));
       return CitationParse.of(client);
     }),
   );
