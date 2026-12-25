@@ -156,6 +156,9 @@ export const withProgress = <A, E, R>(
     }),
   );
 
+const outcomeDuration = (message: NoticeMessage, plain: number): number =>
+  typeof message !== "string" && (message.actions ?? []).length > 0 ? 0 : plain;
+
 export interface OutcomeCopy<A> {
   readonly success: (result: A) => NoticeMessage | undefined;
   readonly error: (error: unknown) => NoticeMessage | undefined;
@@ -171,14 +174,18 @@ export const reportOutcome = Effect.fn("Notifier.reportOutcome")(function* <
   if (Exit.isSuccess(exit)) {
     const message = copy.success(exit.value);
     if (message !== undefined && message !== "")
-      yield* notifier.show(message, { duration: 2000 });
+      yield* notifier.show(message, {
+        duration: outcomeDuration(message, 2000),
+      });
     return;
   }
   if (Cause.hasInterruptsOnly(exit.cause))
     return yield* Effect.failCause(exit.cause);
   const message = yield* failureMessage(exit.cause, copy.error);
   if (message !== undefined && message !== "")
-    yield* notifier.show(message, { duration: 4000 });
+    yield* notifier.show(message, {
+      duration: outcomeDuration(message, 4000),
+    });
 });
 
 /**

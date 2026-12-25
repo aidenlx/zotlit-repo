@@ -103,6 +103,26 @@ describe("reportOutcome", () => {
     }),
   );
 
+  it.effect.each([
+    { outcome: "failure", task: Effect.fail("disk full") },
+    { outcome: "success", task: Effect.succeed("Paper") },
+  ])(
+    "keeps the notice of a $outcome with a button until it is closed",
+    ({ task }) =>
+      Effect.gen(function* () {
+        const notifier = testNotifier();
+        const withButton = () => ({
+          title: "Notice",
+          actions: [{ label: "Get help", run: () => {} }],
+        });
+        yield* reportOutcome<string, string, never>(task, {
+          success: withButton,
+          error: withButton,
+        }).pipe(Effect.provide(notifier.layer));
+        expect(notifier.notices.map(({ duration }) => duration)).toEqual([0]);
+      }),
+  );
+
   it.effect("shows nothing when the task aborts", () =>
     Effect.gen(function* () {
       const notifier = testNotifier();
