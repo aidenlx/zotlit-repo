@@ -1,6 +1,7 @@
 import type { RenderDiagnostic } from "#core/render/result.ts";
 import { describe, expect, it } from "vitest";
 
+import { InertTemplateError } from "@zotlit/notes/core/template/errors.ts";
 import { MissingTemplateError, TemplateError } from "@zotlit/templates/facade";
 import { PandocCitationError } from "@zotlit/templates/pandoc-citation";
 
@@ -176,6 +177,33 @@ describe("attribution", () => {
         },
       ).callSite,
     ).toEqual({ from: 0, to: '{% render "venue-line" %}'.length });
+  });
+
+  it("names the JavaScript setting, not a missing file, for a template it holds back", () => {
+    const error = InertTemplateError.make({
+      message: "JavaScript templates are off, so ZotLit cannot use lines.md.",
+      templateName: "venue-line",
+      cause: new MissingTemplateError("venue-line"),
+    });
+    const found = renderDiagnosis({
+      ...renderFailureDiagnosticWithCallSite(error, {
+        source: '{% render "venue-line" %}',
+        language: "liquid",
+      }),
+      part: "render",
+    });
+
+    expect(found).toMatchObject({
+      diagnostic: {
+        code: "javascript-templates-off",
+        params: { name: "venue-line" },
+        callSite: { from: 0, to: 25 },
+      },
+    });
+    expect(diagnosisExplanation(found)).toMatchObject({
+      condition: error.message,
+      suggestion: undefined,
+    });
   });
 
   it("keeps a Citation Template filter failure unclassified", () => {
