@@ -19,9 +19,11 @@ import {
   itemWindowRanks,
   itemWindowRows,
   newestPapers as readNewestPapers,
+  PAPER_TEXTS,
   papersWithCreators,
   readUnitIndexMeta,
   searchByZoteroKey,
+  UNIT_TEXTS,
   unitBuildProgress,
   unitMarks,
   unitMatch,
@@ -384,7 +386,7 @@ export const findUnits = <E>(
         attachmentID: null,
         parentItemID: itemID,
       });
-      const inside = asked ? insideMatch(query) : null;
+      const inside = asked ? insideMatch(query, PAPER_TEXTS) : null;
       const match =
         inside && cursor === undefined && !found.more
           ? { ...inside, strict: found.ranks.map(({ itemID }) => itemID) }
@@ -517,7 +519,7 @@ export const findUnits = <E>(
               modified,
             })),
           );
-      const match = asked && insideMatch(asked);
+      const match = asked && insideMatch(asked, UNIT_TEXTS);
       const inside =
         match && first && !ranked.more
           ? { ...match, strict: ranked.ranks.map(({ itemID }) => itemID) }
