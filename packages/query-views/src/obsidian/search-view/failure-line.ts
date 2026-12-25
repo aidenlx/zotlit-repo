@@ -25,7 +25,6 @@ const line = (
 
 const failed = () => line(m.search_view_failed(), { retry: true });
 
-/** The same search meets this failure again, so the line offers no new try. */
 const tooLarge = () => line(m.search_view_failed_too_large());
 
 /** The line of a search whose read failed for a cause outside its text, in the language of the UI. */

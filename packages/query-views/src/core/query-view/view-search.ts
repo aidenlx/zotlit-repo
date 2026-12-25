@@ -184,7 +184,6 @@ function cutText(cut: SearchCut, index: string): string {
 
 type Terms = QuerySearch["terms"];
 
-/** One lack of the rows of a search. An index that builds has its own progress. */
 type CoverageGap =
   | {
       readonly kind: "unavailable" | "updating";
@@ -216,7 +215,6 @@ function cutGaps(indexes: readonly Coverage[], terms: Terms): CoverageGap[] {
     }));
 }
 
-/** The lacks to say for the state that leaves out the most rows. A search is cut also while an index builds or cannot be read. */
 export function coverageGaps(
   kind: IndexKind,
   indexes: readonly Coverage[],

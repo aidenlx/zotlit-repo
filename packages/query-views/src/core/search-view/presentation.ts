@@ -39,7 +39,6 @@ export type IndexLine =
   | { readonly _tag: "ReadingPdfs" }
   | { readonly _tag: "Cut"; readonly cuts: readonly SearchCut[] };
 
-/** The cuts of the indexes that a search read, each cause once. */
 function cutsOf(
   indexes: readonly SearchIndexCoverage[],
   terms: readonly SearchTerm[],
