@@ -97,8 +97,7 @@ const turnReadingOn = () =>
     bridge.runSync(settings.update({ "search.read-pdfs": true }));
   });
 
-/** All vaults of the run share one text store, so the texts of an earlier file are still in it. */
-const readPdfsAgain = async () => {
+const clearSharedTextsAndReadPdfs = async () => {
   await obRun(run.vaultId, ({ zotlit }) => {
     const { bridge, pdfTextReading } = zotlit.services;
     return bridge.runPromise(pdfTextReading.deleteTexts);
@@ -543,7 +542,7 @@ describe("Search View", () => {
     cleanup.defer(closeViews);
     const word = "methods";
     const path = join(e2eFixture.linkedFilesDir, AWAY_PDF.path!);
-    await readPdfsAgain();
+    await clearSharedTextsAndReadPdfs();
     await searchFor(word);
     const away = await obRunUntil(run.vaultId, countAwayPdfs, undefined, {
       ready: (count) => count !== null && count > 0,
