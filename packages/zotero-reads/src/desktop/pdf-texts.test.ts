@@ -418,6 +418,40 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
+    "tells of a picture under a running head that the page has no text",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "tables"), {
+          parts: encodeRecord(
+            printedRecord([
+              ["73 RADIOISOTOPES Vol. 72, No. 1", "The dose is in Table 1."],
+              ["74 RADIOISOTOPES Vol. 72, No. 1"],
+              ["75 RADIOISOTOPES Vol. 72, No. 1"],
+            ]),
+          ),
+          pageCount: 3,
+          textPages: 3,
+        });
+
+        const read = yield* texts.pages({
+          itemID: 11,
+          first: 0,
+          end: 3,
+          maxCharacters: 1000,
+        });
+        expect(read).toMatchObject([
+          { quality: "read", blocks: [{ text: "The dose is in Table 1." }] },
+          { quality: "scanned-no-text", blocks: [] },
+          { quality: "scanned-no-text", blocks: [] },
+        ]);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
     "gives the outline with the level, the page and the clean title of each entry, and no blank page label",
     Effect.fnUntraced(
       function* () {
