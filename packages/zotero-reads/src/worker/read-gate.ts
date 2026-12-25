@@ -192,8 +192,11 @@ export const makeReadGate = Effect.gen(function* () {
     }),
     countRequest: Effect.uninterruptible(join("request")),
     buildTurn: Effect.gen(function* () {
+      // One yield to the host: a message that came during the last step is still in the queue of the Worker, where no count can see it.
       yield* Effect.yieldNow;
+      if (present.size === 0) return;
       yield* askFor(() => true);
+      // The last reader wakes this fiber before its answer goes out.
       yield* Effect.yieldNow;
     }),
     exclusive: (run, onBlocked) => exclusiveTimed(() => run, onBlocked),

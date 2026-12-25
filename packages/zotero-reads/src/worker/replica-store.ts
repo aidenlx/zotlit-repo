@@ -845,7 +845,10 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   const serving = (handle: ReplicaHandle) =>
     state.phase._tag === "Open" && state.phase.handle === handle;
 
-  const nextBuildStep = Effect.andThen(betweenSlices, gate.buildTurn);
+  const nextBuildStep = Effect.andThen(
+    options.betweenSlices ?? Effect.void,
+    gate.buildTurn,
+  );
 
   const buildItems = (handle: ReplicaHandle, tokenizerVersion: number) =>
     Effect.gen(function* () {

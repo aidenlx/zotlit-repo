@@ -172,7 +172,7 @@ export interface LocalItemSearchOptions {
 
 export const layerLocalItemSearch = (
   initial: FileReadsConfig | null,
-  { unitWindow, betweenSlices = Effect.yieldNow }: LocalItemSearchOptions = {},
+  { unitWindow, betweenSlices = Effect.void }: LocalItemSearchOptions = {},
 ): Layer.Layer<ItemSearch, never, Connection> =>
   Layer.effect(ItemSearch)(
     Effect.gen(function* () {
