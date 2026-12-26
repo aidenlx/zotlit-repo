@@ -151,15 +151,14 @@ function rangeOf(
   pageLabels: readonly (string | null)[],
 ): Effect.Effect<PlaceRange, PdfReadRefusal> {
   const pageCount = pageLabels.length;
+  const places =
+    pdfPages ?? (annotated && `${annotated.first + 1}-${annotated.end}`);
   const range =
-    pages === undefined
-      ? pdfPages === undefined
-        ? (annotated ?? {
-            first: 0,
-            end: Math.min(DEFAULT_READ_PAGES, pageCount),
-          })
-        : placeRange(pdfPages, pageCount)
-      : pageLabelRange(pages, pageLabels);
+    pages !== undefined
+      ? pageLabelRange(pages, pageLabels)
+      : places === null
+        ? { first: 0, end: Math.min(DEFAULT_READ_PAGES, pageCount) }
+        : placeRange(places, pageCount);
   return "fault" in range
     ? rangeRefusal(
         range,
