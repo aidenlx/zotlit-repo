@@ -1,5 +1,6 @@
 import {
   PAPER_INSIDE,
+  COMMON_WORD_SHARE,
   SHORT_WORD,
   TEXT_INSIDE,
   TEXT_START,
@@ -64,7 +65,7 @@ const keyLines = () =>
     .join("\n");
 
 const MATCH_LINES = wrapped(
-  `With a word in the search, fields takes two more paths. matchCount is the number of matches of the row. matches holds the match in the record, then the first 3 other matches of the row: the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. The matches by letters inside a longer word come after the others, in the same order of kinds. For one word of at most ${SHORT_WORD} letters, the matches with the whole word come first. Annotations of a paper with the same type, text, comment and position give one match in matches, and matchCount counts each of them. On Items, the matches of a paper are its record, its abstract, its child notes and the annotations of its files; on Attachments, the annotations of the file. Each match has kind (item, annotation, note or abstract), key (the Zotero key of the annotation or the note, or of the paper for its record and its abstract), field, pageLabel (for an annotation with a page label), snippet (${SNIPPET_TEXT}), and ranges (the UTF-16 offsets of the matched words in the snippet, or of the typed letters alone inside a longer word). field is the first field of the unit with a matched word, in the order title, shortTitle, creators, venue (the publication), year, comment, text, note, abstract.`,
+  `With a word in the search, fields takes two more paths. matchCount is the number of matches of the row. matches holds the match in the record, then the first 3 other matches of the row: the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. The matches by letters inside a longer word come after the others, in the same order of kinds. For one word of at most ${SHORT_WORD} letters, the matches with the whole word come first when it is in at least ${COMMON_WORD_SHARE * 100}% of the texts that match. Annotations of a paper with the same type, text, comment and position give one match in matches, and matchCount counts each of them. On Items, the matches of a paper are its record, its abstract, its child notes and the annotations of its files; on Attachments, the annotations of the file. Each match has kind (item, annotation, note or abstract), key (the Zotero key of the annotation or the note, or of the paper for its record and its abstract), field, pageLabel (for an annotation with a page label), snippet (${SNIPPET_TEXT}), and ranges (the UTF-16 offsets of the matched words in the snippet, or of the typed letters alone inside a longer word). field is the first field of the unit with a matched word, in the order title, shortTitle, creators, venue (the publication), year, comment, text, note, abstract.`,
   "  ",
 );
 
@@ -215,7 +216,8 @@ ORDER
   last group is in the order of the last change, newest first, and the
   citation key does not count. For one word of at most ${SHORT_WORD} letters, such
   as CI, each row with the whole word in any of its texts comes before a row
-  with only a longer word.
+  with only a longer word, when the whole word is in at least
+  ${COMMON_WORD_SHARE * 100}% of the texts that match (annotations, notes and abstracts).
   sort=-relevance reverses the order. Another sort orders the rows of the
   search as it orders all rows.
     ${example({ search: "visualization", sort: "-date", fields: "title,date" })}

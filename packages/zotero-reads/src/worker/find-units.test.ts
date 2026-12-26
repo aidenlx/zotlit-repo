@@ -1647,6 +1647,24 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
   `the order of a search of one short word${skip}`,
   () => {
     it.effect(
+      "puts each kind in its order when few of the texts that match hold the whole word, with the whole word first in a kind",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(`${SHORT_WORD_SEED}
+            update itemAnnotations set comment = comment || ' behave' where itemID not in (243, 244);
+            update itemNotes set note = '<p>to behold</p>';`);
+          const found = yield* find(index.db, "beh");
+          const { hits } = summary(found);
+          const texts = hits.filter((hit) => !hit.startsWith("item "));
+          expect(texts.length).toBeGreaterThan(10);
+          expect(hits.slice(0, 2)).toEqual([
+            "item FIGURES2",
+            "annotation FIGDRAW2",
+          ]);
+        }),
+    );
+
+    it.effect(
       "puts each hit with the whole word before a paper with only a longer word, and keeps the kinds in order from 4 letters",
       () =>
         Effect.gen(function* () {
