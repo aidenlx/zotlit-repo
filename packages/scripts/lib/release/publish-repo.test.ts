@@ -111,6 +111,7 @@ describe("the shell commit", () => {
         branch: "beta",
         parents: [main],
         movesMain: true,
+        firstRelease: true,
       });
       await pushShellCommit(publish, shell, "branch");
 
@@ -118,7 +119,7 @@ describe("the shell commit", () => {
       expect(await remoteRev("main")).toBe(shell.commit);
       expect(await git(empty, "tag", "--list")).toBe("");
       const next = await release("1.0.0-beta.1", "beta");
-      expect(next.movesMain).toBe(false);
+      expect(next).toMatchObject({ movesMain: false, firstRelease: false });
       expect(await remoteRev("main")).toBe(shell.commit);
     },
     SLOW,
