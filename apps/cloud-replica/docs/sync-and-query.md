@@ -32,7 +32,7 @@ A write holds the output gate until a return to the event loop waits for its con
 ## Reads
 
 - A read takes its reader in the order of the effects, so an erase waits for each read that started before it. To close a source, the object first stops the sync and then waits for the readers, so an erase never waits for a request to Zotero.
-- A read borrows the copy one time and keeps that borrow to its answer. A commit waits for the readers and lets no new one in, so a second borrow in the read would wait for the commit, and the commit for the read.
+- A read first takes a short borrow of the copy for the library size (`librarySizeOf`), and returns it. Then it borrows the copy one time for the answer, and keeps that borrow to the end of the answer. A commit waits for the readers and lets no new one in, so a second borrow inside that one would wait for the commit, and the commit for the read.
 - The store of `@zotlit/zotero-reads` makes a reader wait while it is `loading`, because the plugin opens it with a sync. The Replica opens it with no sync, so nothing would end that wait: a read asks the store first, and answers `source-unavailable` when it holds no committed copy.
 - No read rejects. A defect answers `internal-error` with no part of the query, and the detail goes to the log.
 
