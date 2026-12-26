@@ -344,15 +344,6 @@ const joinedLine = (
   return hyphens.includes(line.place) ? `${start}-` : start;
 };
 
-const joinLines = (
-  lines: readonly Line[],
-  hyphens: readonly number[],
-  lineEnd: (line: Line, next: Line | undefined) => string,
-): string =>
-  lines
-    .map((line, at) => joinedLine(line, lines[at + 1], { hyphens, lineEnd }))
-    .join("");
-
 const spaceBetween = (
   { text, endsParagraph }: Line,
   next: Line | undefined,
@@ -367,10 +358,12 @@ export const pageBody = (
   page: PageFacts,
   { furniture, hyphens }: PageLines,
 ): string =>
-  joinLines(bodyLines(linesOf(page), furniture), hyphens, spaceBetween).replace(
-    / $/u,
-    PAGE_BREAK,
-  );
+  bodyLines(linesOf(page), furniture)
+    .map((line, at, lines) =>
+      joinedLine(line, lines[at + 1], { hyphens, lineEnd: spaceBetween }),
+    )
+    .join("")
+    .replace(/ $/u, PAGE_BREAK);
 
 export interface BodyLine {
   readonly facts: LineFacts;
@@ -394,17 +387,46 @@ export function linesOfBody(
   });
 }
 
+export interface TextWithBreaks {
+  readonly body: string;
+  readonly readerText: string;
+  readonly placeInReaderText: (placeInBody: number) => number;
+}
+
 /** A word that the page end divides keeps its hyphen, because its rest is on the next page. */
-export function pageBodyWithBreaks(
+export function textWithBreaks(
   page: PageFacts,
   { furniture, hyphens }: PageLines,
-): string {
-  const lines = bodyLines(linesOf(page), furniture);
-  return joinLines(
-    lines,
-    [...hyphens, ...lines.slice(-1).map(({ place }) => place)],
-    ({ endsParagraph }) => (endsParagraph ? "\n\n" : "\n"),
-  ).trim();
+): TextWithBreaks {
+  const lines = linesOf(page);
+  const kept = [
+    ...hyphens,
+    ...bodyLines(lines, furniture)
+      .slice(-1)
+      .map(({ place }) => place),
+  ];
+  let end = 0;
+  const parts = lines.map((line) => {
+    const text = joinedLine(line, undefined, {
+      hyphens: kept,
+      lineEnd: ({ endsParagraph }) => (endsParagraph ? "\n\n" : "\n"),
+    });
+    const start = end;
+    end += text.length;
+    return { text, start, isFurniture: furniture.includes(line.place) };
+  });
+  const leftOut = parts.filter(({ isFurniture }) => isFurniture);
+  const textOf = (some: typeof parts) => some.map(({ text }) => text).join("");
+  return {
+    body: textOf(parts.filter(({ isFurniture }) => !isFurniture)).trim(),
+    readerText: textOf(parts),
+    placeInReaderText: (placeInBody) =>
+      leftOut.reduce(
+        (place, { text, start }) =>
+          start <= place ? place + text.length : place,
+        placeInBody,
+      ),
+  };
 }
 
 const WORD_REST = regex.as(`^[^\\s${UNSPACED}]*`, "u");
