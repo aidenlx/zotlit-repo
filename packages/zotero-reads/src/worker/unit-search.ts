@@ -39,6 +39,7 @@ import {
 } from "@zotlit/db/search";
 import type { WordLengths } from "@zotlit/db/search/limits";
 import {
+  COMMON_WORD_SHARE,
   PAPER_LENGTHS,
   SHORT_WORD,
   TEXT_START,
@@ -160,6 +161,8 @@ interface Ranked {
 /** The first pass of an index: its hits by whole words and word starts. */
 interface Found {
   readonly ranked: readonly Ranked[];
+  /** The search is one short word that is common in the texts, so the hits with it come before the order of the kinds. */
+  readonly wordFirst: boolean;
   readonly coverage: SearchIndexCoverage;
   readonly next: SearchCursor;
   /** The second pass. Null when no word of the search can match inside a word, and when the index cannot answer it. */
@@ -223,6 +226,7 @@ const unreadIndex = (
   state: SearchIndexState,
 ): Found => ({
   ranked: [],
+  wordFirst: false,
   coverage: { index, state, cut: false },
   next: {},
   inside: null,
@@ -236,9 +240,9 @@ const failedFor =
 const KIND_ORDER: readonly SearchKind[] = SEARCH_KINDS;
 
 const relevance =
-  (libraryPlace: ReadonlyMap<number, number>, shortWord: boolean) =>
+  (libraryPlace: ReadonlyMap<number, number>, wordFirst: boolean) =>
   (a: Ranked, b: Ranked): number => {
-    if (shortWord && holdsWord(a) !== holdsWord(b))
+    if (wordFirst && holdsWord(a) !== holdsWord(b))
       return holdsWord(a) ? -1 : 1;
     if (a.hit.kind !== b.hit.kind)
       return KIND_ORDER.indexOf(a.hit.kind) - KIND_ORDER.indexOf(b.hit.kind);
@@ -399,6 +403,7 @@ export const findUnits = <E>(
           score: row.score,
           modified: row.modified,
         })),
+        wordFirst: false,
         coverage: {
           index: "items",
           state: items,
@@ -500,6 +505,9 @@ export const findUnits = <E>(
         shortWord && (!startsMatch || held.has(itemID))
           ? HIT_GROUP.wholeWord
           : HIT_GROUP.rest;
+      const withWord = ranked.ranks.filter(
+        (rank) => groupOf(rank) === HIT_GROUP.wholeWord,
+      );
       const rows: Ranked[] = [];
       for (const [group, ranks] of Map.groupBy(
         [...holding, ...ranked.ranks.filter(({ itemID }) => !held.has(itemID))],
@@ -527,6 +535,9 @@ export const findUnits = <E>(
           : match;
       return {
         ranked: rows,
+        wordFirst:
+          shortWord &&
+          withWord.length >= COMMON_WORD_SHARE * ranked.ranks.length,
         coverage: {
           index: "units",
           state,
@@ -600,7 +611,7 @@ export const findUnits = <E>(
     }
     const order = relevance(
       new Map(libraryIDs.map((id, place) => [id, place])),
-      shortWord,
+      found.some(({ wordFirst }) => wordFirst),
     );
     return {
       hits: [
