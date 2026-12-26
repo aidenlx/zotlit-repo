@@ -50,8 +50,9 @@ const KIND_OF_COLUMN: Readonly<Record<UnitColumn, UnitKind>> = {
   note: "note",
 };
 
-interface UnitPhrase {
+export interface UnitPhrase {
   readonly text: string;
+  readonly quoted: boolean;
   readonly tokens: readonly SearchToken[];
   /** The phrase also matches where its last token is the start of a longer one. */
   readonly prefix: boolean;
@@ -148,6 +149,7 @@ export function unitQuery(
     return {
       ...phrase,
       group,
+      quoted: term.quoted,
       excluded: term.excluded,
       prefix,
       inside:
@@ -190,7 +192,8 @@ export function unitQuery(
   };
 }
 
-const quoted = (text: string): string => `"${text.replaceAll('"', '""')}"`;
+export const quoted = (text: string): string =>
+  `"${text.replaceAll('"', '""')}"`;
 
 type PhraseForms = Pick<UnitPhrase, "text" | "prefix" | "joined">;
 
@@ -208,13 +211,14 @@ const oneOf = (forms: readonly string[]): string =>
 const inColumns = ({ columns }: UnitQuery, expression: string): string =>
   columns === null ? expression : `${columns} : (${expression})`;
 
-const excludedForms = ({ excluded }: UnitQuery): string | null =>
+export const excludedForms = ({ excluded }: UnitQuery): string | null =>
   excluded.length === 0 ? null : excluded.map(phraseForms).join(" OR ");
 
+export const allGroups = (groups: UnitQuery["positive"]): string =>
+  groups.map((group) => oneOf(group.flatMap(formsOf))).join(" AND ");
+
 export function unitMatch(query: UnitQuery): string {
-  const body = query.positive
-    .map((group) => oneOf(group.flatMap(formsOf)))
-    .join(" AND ");
+  const body = allGroups(query.positive);
   const excluded = excludedForms(query);
   return inColumns(
     query,

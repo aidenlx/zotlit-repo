@@ -222,6 +222,105 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     ),
   );
 
+  const SURVEY = 0;
+  const DELTA = 2;
+  const CJK = 3;
+  const DIVIDED = '"in-dicated by the open panel"';
+  it.effect.each<
+    readonly [
+      what: string,
+      search: string,
+      found: readonly (readonly [page: number, marked: readonly string[]])[],
+    ]
+  >([
+    [
+      "a hyphen that the page dropped",
+      DIVIDED,
+      [[SURVEY, ["indicated by the open panel"]]],
+    ],
+    [
+      "a word that the page divides",
+      '"deltas store carbon in layers of wet mud"',
+      [[DELTA, ["deltas store car bon in layers of wet mud"]]],
+    ],
+    [
+      "a space that the phrase lost",
+      '"the survey resultsindicated by the open panel."',
+      [[SURVEY, ["The survey results indicated by the open panel"]]],
+    ],
+    [
+      "a last word that the person still types",
+      '"the survey results indicated by the op"',
+      [[SURVEY, ["The survey results indicated by the op"]]],
+    ],
+    [
+      "a Latin word in a Chinese phrase",
+      '"长江流域的 Car-bon 观测"',
+      [[CJK, ["长江流域的 Carbon 观测"]]],
+    ],
+    [
+      "another word on the page",
+      `${DIVIDED} stable`,
+      [[SURVEY, ["indicated by the open panel", "stable"]]],
+    ],
+    ["another word that is not on the page", `${DIVIDED} mud`, []],
+    ["an excluded word on the page", `${DIVIDED} -stable`, []],
+    ["an excluded phrase on the page", `${DIVIDED} -"three years"`, []],
+    [
+      "an excluded phrase on another page",
+      `${DIVIDED} -"wet mud"`,
+      [[SURVEY, ["indicated by the open panel"]]],
+    ],
+    [
+      "OR with a phrase that a page has",
+      `${DIVIDED} OR "wet mud"`,
+      [
+        [DELTA, ["wet mud"]],
+        [SURVEY, ["indicated by the open panel"]],
+      ],
+    ],
+    [
+      "OR with a word of the same page",
+      `${DIVIDED} OR stable`,
+      [[SURVEY, ["indicated by the open panel", "stable"]]],
+    ],
+    ["other digits", '"rates of 35 and 7 in the group"', []],
+    ["another word in its place", '"indicated by the wide open panel"', []],
+    ["another Japanese character in its place", '"物質の濃度は測定した"', []],
+    ["another Chinese character in its place", '"长江流域的水文观察"', []],
+    ["another Korean syllable in its place", '"강의 유량을 측정했다"', []],
+  ])(
+    "finds a quoted phrase whose words the page divides in another way: %s",
+    Effect.fnUntraced(
+      function* ([, search, expected]) {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "phrases"), {
+          parts: encodeRecord(
+            printedRecord([
+              [
+                "The survey results indicated by the open panel are stable over three years.",
+              ],
+              ["We saw rates of 3 5 and 7 in the group."],
+              ["River deltas store car bon in layers of wet mud."],
+              [
+                "放射性物質の濃度を測定した。长江流域的水文观测。강의 유량을 측정한다. 长江流域的 Carbon 观测。",
+              ],
+            ]),
+          ),
+          pageCount: 4,
+          textPages: 4,
+        });
+
+        const found = yield* pagesFor(search);
+        expect(
+          found.map(({ pageIndex, marked }) => [pageIndex, marked]),
+        ).toEqual(expected);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
   it.effect(
     "finds and marks Traditional Chinese for a Simplified query, and the reverse",
     Effect.fnUntraced(

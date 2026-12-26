@@ -9,19 +9,24 @@ import { Array as Arr, Effect } from "effect";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { getPagesOfPapers, getPapersOfHits, getPdfsOfPapers } from "@zotlit/db";
 import type {
+  LoosePhrase,
   PageMarks,
   PageRow,
   PageScope,
   PdfCounter,
   PdfCounts,
   PdfFileState,
+  PhraseParts,
   StoredPdfs,
 } from "@zotlit/db/pdf-text";
 import {
   insidePages,
   labelFromField,
+  loosePhrases,
   matchingPages,
   pageMarks,
+  pagesLikePhrase,
+  pagesWithPhrase,
   storedLabels,
   storedOutline,
   storedText,
@@ -53,10 +58,11 @@ import { NO_PAGE_MARKS } from "./pdf-texts.ts";
 import { indexFailed } from "./unit-search.ts";
 
 const MARK_PAGES_PER_TURN = 20;
+const CHECKED_PAGES = 8;
 
-interface PaperPage extends PageRow {
-  readonly parentItemID: number;
-}
+type PaperFile<Row> = Row & { readonly parentItemID: number };
+type PaperPage = PaperFile<PageRow>;
+type UncountedPage = Omit<PaperPage, "matchingPageCount">;
 
 function pageHits(pages: readonly PaperPage[]): SearchHit[] {
   const ofFile = Map.groupBy(pages, ({ itemID }) => itemID);
@@ -73,6 +79,31 @@ function pageHits(pages: readonly PaperPage[]): SearchHit[] {
       ...(unlisted > 0 && { unlisted }),
     };
   });
+}
+
+const placeOf = ({ itemID, pageIndex }: UncountedPage) =>
+  `${itemID} ${pageIndex}`;
+
+function countedPages(
+  pages: readonly UncountedPage[],
+  {
+    without,
+    ofFile = Number.MAX_SAFE_INTEGER,
+  }: {
+    readonly without: readonly UncountedPage[];
+    readonly ofFile: number | undefined;
+  },
+): PaperPage[] {
+  const places = new Map(pages.map((page) => [placeOf(page), page]));
+  for (const page of without) places.delete(placeOf(page));
+  return Map.groupBy(places.values(), ({ itemID }) => itemID)
+    .values()
+    .flatMap((listed) =>
+      listed
+        .slice(0, ofFile)
+        .map((page) => ({ ...page, matchingPageCount: listed.length })),
+    )
+    .toArray();
 }
 
 /** "listing": the reading does not know the state of each file yet. */
@@ -191,9 +222,9 @@ export function makePdfTextsCore({
       attachmentIDs: files,
       pagesOfFile: request.otherMatchesShown,
     };
-    const rowsOf = Effect.fnUntraced(function* (
-      search: (db: ZoteroDatabase) => readonly PageRow[],
-    ) {
+    const rowsOf = Effect.fnUntraced(function* <
+      Row extends Omit<PageRow, "matchingPageCount">,
+    >(search: (db: ZoteroDatabase) => readonly Row[]) {
       const rows = yield* onStore(held, search);
       const attachments = [
         ...new Map(rows.map((row) => [row.itemID, row])).values(),
@@ -201,21 +232,16 @@ export function makePdfTextsCore({
       const papers = yield* read(client, (c) =>
         getPapersOfHits(c, { attachments, libraryIDs, hit }),
       );
-      return rows.flatMap((row): PaperPage[] => {
+      return rows.flatMap((row): PaperFile<Row>[] => {
         const parentItemID = papers.get(row.itemID);
         return parentItemID === undefined ? [] : [{ ...row, parentItemID }];
       });
     });
-    const strict = pageHits(
-      query === null
-        ? []
-        : yield* rowsOf((db) =>
-            matchingPages(db, sourceID, {
-              ...scope,
-              match: unitMatch(query),
-            }),
-          ),
-    );
+    const pagesOf = (query: UnitQuery) =>
+      rowsOf((db) =>
+        matchingPages(db, sourceID, { ...scope, match: unitMatch(query) }),
+      );
+    const strict = pageHits(query === null ? [] : yield* pagesOf(query));
     const room =
       UNIT_WINDOW - strict.reduce((sum, hit) => sum + matchesOfHit(hit), 0);
     const match = query && insideMatch(query, PAGE_TEXTS);
@@ -223,10 +249,47 @@ export function makePdfTextsCore({
       match === null || room <= 0
         ? []
         : yield* rowsOf((db) => insidePages(db, sourceID, { ...scope, match }));
+    const known = strict.length + inside.length > 0;
+    const like: UncountedPage[] = [];
+    let unchecked = false;
+    const readLike = Effect.fnUntraced(function* (
+      phrase: LoosePhrase,
+      step: PhraseParts,
+    ) {
+      const pages = yield* rowsOf((db) =>
+        pagesLikePhrase(db, sourceID, {
+          phrase,
+          step,
+          known: known ? unitMatch(query!) : null,
+          attachmentIDs: files,
+          libraryIDs,
+        }),
+      );
+      const found = yield* onStore(held, (db) =>
+        pagesWithPhrase(db, sourceID, {
+          pages: pages.slice(0, CHECKED_PAGES),
+          phrase,
+          inflate,
+        }),
+      );
+      like.push(...found);
+      unchecked ||= found.length > 0 && pages.length > CHECKED_PAGES;
+      return found.length > 0;
+    });
+    for (const phrase of query === null ? [] : loosePhrases(query)) {
+      const isAsTyped =
+        known &&
+        (phrase.alone === null || (yield* pagesOf(phrase.alone)).length > 0);
+      if (isAsTyped) continue;
+      for (const step of phrase.steps) if (yield* readLike(phrase, step)) break;
+    }
     const noRoom = match !== null && (room <= 0 || inside.length > room);
     return {
       hits: [
         ...strict,
+        ...pageHits(
+          countedPages(like, { without: inside, ofFile: scope.pagesOfFile }),
+        ),
         ...pageHits(inside.slice(0, Math.max(room, 0))).map((page) => ({
           ...page,
           inside: true as const,
@@ -236,7 +299,7 @@ export function makePdfTextsCore({
         {
           index: "pages" as const,
           state: pagesState(counts, reading() === "listing"),
-          cut: (query?.cut ?? false) || noRoom,
+          cut: (query?.cut ?? false) || noRoom || unchecked,
           ...(query?.longPhrase && { longPhrase: true as const }),
           ...(query?.droppedTerms && { droppedTerms: true as const }),
           ...(query?.hasShortWord && { wordStartLetters: TEXT_START }),

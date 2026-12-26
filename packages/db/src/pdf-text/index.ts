@@ -36,7 +36,15 @@ export {
   viewsOfPart,
 } from "./page-read.ts";
 export type { PageMarks, PageRow, PageScope } from "./page-search.ts";
-export { insidePages, matchingPages, pageMarks } from "./page-search.ts";
+export {
+  insidePages,
+  matchingPages,
+  pageMarks,
+  pagesLikePhrase,
+  pagesWithPhrase,
+} from "./page-search.ts";
+export type { LoosePhrase, PhraseParts } from "./loose-phrase.ts";
+export { loosePhrases } from "./loose-phrase.ts";
 export type {
   FileStamp,
   PdfCounter,

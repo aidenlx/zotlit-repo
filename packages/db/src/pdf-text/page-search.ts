@@ -4,6 +4,8 @@ import type { InsideMatch, UnitQuery, UnitRange } from "#search/unit-search.ts";
 
 import { sql } from "@zotlit/sqlite";
 
+import type { LoosePhrase, PhraseParts } from "./loose-phrase.ts";
+import { loosePhrases, placesOfPhrase } from "./loose-phrase.ts";
 import type { PageLines } from "./page-text.ts";
 import { pageBody, withNextPage, withPageBreak } from "./page-text.ts";
 import type { PaperText } from "./paper-text.ts";
@@ -11,13 +13,14 @@ import { paperText } from "./paper-text.ts";
 import { sentencesOf } from "./sentence.ts";
 import { bestPages } from "./sql/bestPages.sql";
 import { pagesAt } from "./sql/pagesAt.sql";
+import { pagesWithParts } from "./sql/pagesWithParts.sql";
 import { partsAt } from "./sql/partsAt.sql";
 import type { PdfAttachment } from "./store.ts";
 
 import { decodePages, partOfPage, RECORD_VERSION } from "#pdf-record/index.ts";
 import { insideRows } from "#search/inside-rows.ts";
 import { PAGE_TEXTS } from "#search/text-index.ts";
-import { textMarks } from "#search/unit-marks.ts";
+import { mergedRanges, textMarks } from "#search/unit-marks.ts";
 
 export interface PageRow extends PdfAttachment {
   readonly pageIndex: number;
@@ -82,6 +85,68 @@ export function insidePages(
     );
 }
 
+const MOST_PAGES_WITH_PARTS = 64;
+
+/** The pages that can hold the phrase with other spaces or hyphens, those with the most parts of it first. A text of several attachments gives rows for each. */
+export function pagesLikePhrase(
+  db: ZoteroDatabase,
+  sourceID: string,
+  {
+    phrase: { otherGroups, excluded },
+    step: { parts, least },
+    known,
+    attachmentIDs,
+    libraryIDs,
+  }: Pick<PageScope, "attachmentIDs"> & {
+    readonly phrase: LoosePhrase;
+    readonly step: PhraseParts;
+    /** The match of the pages that the search has already. */
+    readonly known: string | null;
+    readonly libraryIDs: readonly number[];
+  },
+): Omit<PageRow, "matchingPageCount">[] {
+  return db.all(
+    pagesWithParts({
+      sourceID,
+      parts: JSON.stringify(parts),
+      least,
+      others: otherGroups,
+      excluded,
+      known,
+      itemIDs: attachmentIDs && JSON.stringify(attachmentIDs),
+      libraryIDs: JSON.stringify(libraryIDs),
+      limit: MOST_PAGES_WITH_PARTS,
+    }),
+  );
+}
+
+/** The pages where the phrase starts. */
+export function pagesWithPhrase<Page extends PageAt>(
+  db: ZoteroDatabase,
+  sourceID: string,
+  {
+    pages,
+    phrase,
+    inflate,
+  }: {
+    readonly pages: readonly Page[];
+    readonly phrase: LoosePhrase;
+    readonly inflate: (data: Uint8Array) => string;
+  },
+): Page[] {
+  const held = new Set(
+    pageBodies(db, sourceID, { pages, inflate })
+      .filter(({ body, next }) => {
+        const { text, nextStart } = withNextPage(body, next);
+        return placesOfPhrase(text, phrase.text).some(
+          ([start]) => start < nextStart,
+        );
+      })
+      .map(({ requestIndex }) => requestIndex),
+  );
+  return pages.filter((_, at) => held.has(at));
+}
+
 export interface PageMarks {
   readonly printed: string | null;
   readonly fallback: string | null;
@@ -101,6 +166,8 @@ export interface PageMarks {
 const placeOf = (textID: number, pageIndex: number) =>
   `${textID} ${partOfPage(pageIndex).part}`;
 
+type PageAt = Pick<PageRow, "itemID" | "pageIndex">;
+
 interface PageBodies {
   readonly requestIndex: number;
   readonly printed: string | null;
@@ -109,7 +176,7 @@ interface PageBodies {
   readonly md5: string;
   readonly body: string;
   readonly next: string;
-  readonly pages: PaperText;
+  readonly printedPages: Parameters<typeof paperText>[0];
 }
 
 function pageBodies(
@@ -119,7 +186,7 @@ function pageBodies(
     pages,
     inflate,
   }: {
-    readonly pages: readonly { itemID: number; pageIndex: number }[];
+    readonly pages: readonly PageAt[];
     readonly inflate: (data: Uint8Array) => string;
   },
 ): PageBodies[] {
@@ -178,7 +245,7 @@ function pageBodies(
         md5,
         body: pageBody(page.page, page.lines),
         next: next === null ? "" : pageBody(next.page, next.lines),
-        pages: paperText(next === null ? [page] : [page, next]),
+        printedPages: next === null ? [page] : [page, next],
       };
     },
   );
@@ -199,6 +266,23 @@ function sentencesWith(
   return { sentences, rest: goesOn ? paper.text.slice(text.length) : "" };
 }
 
+function pageRanges(
+  db: ZoteroDatabase,
+  texts: readonly string[],
+  query: UnitQuery,
+): UnitRange[][] {
+  let ranges = textMarks(db, texts, query);
+  for (const { phrase, text } of loosePhrases(query)) {
+    const asTyped = textMarks(db, texts, { ...query, positive: [[phrase]] });
+    ranges = ranges.map((found, at) =>
+      asTyped[at]!.length > 0
+        ? found
+        : mergedRanges([...found, ...placesOfPhrase(texts[at]!, text)]),
+    );
+  }
+  return ranges;
+}
+
 /** Null for a page that the store no longer has, or has in a record of another version. */
 export function pageMarks(
   db: ZoteroDatabase,
@@ -208,14 +292,14 @@ export function pageMarks(
     query,
     inflate,
   }: {
-    readonly pages: readonly { itemID: number; pageIndex: number }[];
+    readonly pages: readonly PageAt[];
     readonly query: UnitQuery;
     readonly inflate: (data: Uint8Array) => string;
   },
 ): (PageMarks | null)[] {
   const rows = pageBodies(db, sourceID, { pages, inflate });
   const texts = rows.map(({ body, next }) => withNextPage(body, next));
-  const ranges = textMarks(
+  const ranges = pageRanges(
     db,
     texts.map(({ text }) => text),
     query,
@@ -223,7 +307,7 @@ export function pageMarks(
   const marks = pages.map((): PageMarks | null => null);
   for (const [
     at,
-    { requestIndex, printed, fallback, pageCount, md5, pages: printedPages },
+    { requestIndex, printed, fallback, pageCount, md5, printedPages },
   ] of rows.entries()) {
     const marked = withPageBreak(texts[at]!, ranges[at]!);
     marks[requestIndex] = {
@@ -232,7 +316,7 @@ export function pageMarks(
       pageCount,
       md5,
       ...marked,
-      ...sentencesWith(printedPages, marked),
+      ...sentencesWith(paperText(printedPages), marked),
     };
   }
   return marks;
