@@ -2,6 +2,7 @@ import type {
   ChunkSettings,
   FileFacts,
   RowStore,
+  SegmentMove,
   StoredChunk,
 } from "./row-store.ts";
 
@@ -15,6 +16,7 @@ export function memoryRowStore(): MemoryRowStore {
   const files = new Map<string, FileFacts>();
   const chunks = new Map<string, Map<number, Uint8Array>>();
   const staged = new Map<string, Map<number, Uint8Array>>();
+  let moves: readonly (SegmentMove & { readonly file: string })[] = [];
   let undo: (() => void)[] | undefined;
 
   const chunksOf = (file: string, of = chunks) => {
@@ -39,6 +41,16 @@ export function memoryRowStore(): MemoryRowStore {
       else held.delete(index);
       rows.written++;
     };
+  const setMoves = (next: typeof moves) => {
+    const before = moves;
+    undo?.push(() => {
+      moves = before;
+    });
+    moves = next;
+    rows.written++;
+  };
+  const moveOf = (file: string, segment: number) =>
+    moves.find((move) => move.file === file && move.segment === segment);
   const setChunk = setIn(chunks);
   const setStaged = setIn(staged);
 
@@ -98,8 +110,18 @@ export function memoryRowStore(): MemoryRowStore {
       for (const [name, held] of staged)
         if (file === undefined || name === file)
           for (const segment of held.keys())
-            setStaged(name, segment, undefined);
+            if (!moveOf(name, segment)) setStaged(name, segment, undefined);
     },
+    readMoves: () => [...moves],
+    writeMove(file, move) {
+      setMoves([...moves, { file, ...move }]);
+    },
+    deleteSegment(file, segment) {
+      const move = moveOf(file, segment);
+      if (move) setMoves(moves.filter((other) => other !== move));
+      if (staged.get(file)?.has(segment)) setStaged(file, segment, undefined);
+    },
+    wipes: () => false,
     transaction(body) {
       if (undo) return body();
       const log: (() => void)[] = [];

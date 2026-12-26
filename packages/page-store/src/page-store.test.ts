@@ -1,6 +1,7 @@
 import type { PageStoreOptions, RowStore } from "#index.ts";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
 import { sql } from "@zotlit/sqlite";
@@ -9,6 +10,7 @@ import type { SqliteWasm } from "@zotlit/sqlite/wasm";
 import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
 import {
+  heldRowStore,
   memoryRowStore,
   openPageStore,
   PageStoreSettingsMismatch,
@@ -319,9 +321,9 @@ describe("a transaction above the spill limit", () => {
   const setup = async (
     rows: RowStore,
     notes = NOTES,
-    onFailedCommit?: () => void,
+    options: PageStoreOptions = {},
   ) => {
-    const loaded = await load(rows, { spillBytes: SPILL, onFailedCommit });
+    const loaded = await load(rows, { spillBytes: SPILL, ...options });
     const database = loaded.engine.open({ file: "library.sqlite" });
     database.exec(
       `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -256; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${notes}) insert into notes (id, body) select i, (i * 7919 % 100003) || hex(zeroblob(150)) from n`,
@@ -507,7 +509,6 @@ describe("a transaction above the spill limit", () => {
     database.exec("commit");
     expect(bodies(engine)).toEqual(after);
     expect(bodies(await reopen(rows))).toEqual(after);
-    expect(stagedSegments(rows)).toBe(0);
   });
 
   it("keeps the last commit when the engine stops in the preparation of a commit, which adds one segment at each step", async () => {
@@ -533,20 +534,22 @@ describe("a transaction above the spill limit", () => {
     });
   });
 
-  it("encodes almost nothing in a commit that it prepared, and writes the changes that came after the preparation", async () => {
+  it("encodes and writes little in a commit that it prepared, and writes the changes that came after the preparation", async () => {
     const rows = memoryRowStore();
     const { engine, pages, database } = await setup(rows);
     using _engine = engine;
-    const encodedInCommit = () => {
+    const commit = () => {
       pages.takeCounters();
       database.exec("commit");
-      return pages.takeCounters().rawBytesPut;
+      return pages.takeCounters();
     };
     database.exec(`begin; ${CHANGE}`);
-    const unprepared = encodedInCommit();
+    const unprepared = commit();
     database.exec(`begin; ${CHANGE} || 'again'`);
     while (pages.prepareCommit());
-    expect(encodedInCommit()).toBeLessThan(unprepared / 2);
+    const prepared = commit();
+    expect(prepared.rawBytesPut).toBeLessThan(unprepared.rawBytesPut / 2);
+    expect(prepared.rowsWritten).toBeLessThan(unprepared.rowsWritten / 10);
     database.exec(`begin; ${CHANGE} || 'last'`);
     while (pages.prepareCommit());
     database.exec(
@@ -557,12 +560,133 @@ describe("a transaction above the spill limit", () => {
     expect(bodies(await reopen(rows))).toEqual(expected);
   });
 
+  it.each([
+    { name: "with no held commit", limitBytes: 0 },
+    { name: "with a held commit before it", limitBytes: SPILL },
+  ])(
+    "gives the last commit or the prepared one, never a part of both, when the row store stops at any of its transactions from the commit to the last move, $name",
+    async ({ limitBytes }) => {
+      const run = async (stopAt: number) => {
+        const memory = memoryRowStore();
+        const state = { transactions: 0, stopAt: Infinity };
+        const held = heldRowStore(
+          {
+            ...memory,
+            transaction: (body) =>
+              memory.transaction(() => {
+                const stops = ++state.transactions >= state.stopAt;
+                const result = body();
+                if (stops) throw new Error("the test stops the row store");
+                return result;
+              }),
+          },
+          { limitBytes },
+        );
+        const { engine, pages, database } = await setup(held);
+        using _engine = engine;
+        held.flush();
+        const stored = bodiesOf(database);
+        database.exec("update notes set body = 'held' where id = 7");
+        const last = bodiesOf(database);
+        database.exec(`begin; ${CHANGE}; delete from notes where id = 8`);
+        while (pages.prepareCommit());
+        const prepared = bodiesOf(database);
+        state.transactions = 0;
+        state.stopAt = stopAt;
+        const answers: ReturnType<typeof bodiesOf>[] = [];
+        try {
+          database.exec("commit");
+          do answers.push(bodiesOf(database));
+          while (pages.moveCommitted());
+        } catch (error) {
+          if (state.transactions < stopAt) throw error;
+        }
+        const { transactions } = state;
+        for (const answer of answers) expect(answer).toEqual(prepared);
+
+        const second = await load(memory, { spillBytes: SPILL });
+        using _second = second.engine;
+        const read = bodies(second.engine);
+        const { integrity } = noteCount(second.engine, "library.sqlite");
+        while (second.pages.moveCommitted())
+          expect(bodies(second.engine)).toEqual(read);
+        return {
+          transactions,
+          stored: isDeepStrictEqual(read, stored),
+          last: isDeepStrictEqual(read, last),
+          prepared: isDeepStrictEqual(read, prepared),
+          integrity,
+          staged: memory.stagedRows(),
+        };
+      };
+
+      const { transactions, ...whole } = await run(Infinity);
+      expect(whole).toMatchObject({ prepared: true, integrity: "ok" });
+      const reads: string[] = [];
+      for (let stopAt = 1; stopAt <= transactions; stopAt++) {
+        const { stored, last, prepared, integrity, staged } = await run(stopAt);
+        expect({ stopAt, integrity, staged }).toEqual({
+          stopAt,
+          integrity: "ok",
+          staged: 0,
+        });
+        const before = limitBytes > 0 ? stored : last;
+        reads.push(prepared ? "prepared" : before ? "before" : "mixed");
+      }
+      const commit = reads.indexOf("prepared");
+      expect(commit).toBeGreaterThan(0);
+      expect(reads.length - commit).toBeGreaterThan(2);
+      expect(reads).toEqual(
+        reads.map((_, stop) => (stop < commit ? "before" : "prepared")),
+      );
+    },
+    120_000,
+  );
+
+  it("writes a commit over chunks that a prepared commit still has to move, also after a stop", async () => {
+    const rows = memoryRowStore();
+    const { engine, pages, database } = await setup(rows);
+    using _engine = engine;
+    database.exec(`begin; ${CHANGE}`);
+    while (pages.prepareCommit());
+    database.exec("commit");
+    expect(pages.moveCommitted()).toBe(true);
+
+    using second = await reopen(rows);
+    using writer = second.open({ file: "library.sqlite" });
+    writer.exec("update notes set body = 'later' where id % 100 = 0");
+    const later = bodiesOf(writer);
+    expect(later.filter(({ body }) => body === "later")).toHaveLength(
+      NOTES / 100,
+    );
+    expect(rows.stagedRows()).toBe(0);
+    expect(bodies(await reopen(rows))).toEqual(later);
+  });
+
   it("prepares nothing for a transaction that did not spill", async () => {
     const { engine, pages, database } = await setup(memoryRowStore());
     using _engine = engine;
     database.exec("begin; update notes set body = 'one' where id = 1");
     expect(pages.prepareCommit()).toBe(false);
     database.exec("commit");
+  });
+
+  it("prepares a transaction below the spill limit that changes more than 256 pages", async () => {
+    const rows = memoryRowStore();
+    const { engine, pages, database } = await setup(rows, 4 * NOTES, {
+      spillBytes: 64 * SPILL,
+    });
+    using _engine = engine;
+    database.exec(`begin; ${CHANGE}`);
+    expect(stagedSegments(rows)).toBe(0);
+    expect(pages.prepareCommit()).toBe(true);
+    while (pages.prepareCommit());
+    const changed = bodiesOf(database);
+    database.exec("commit");
+    expect(bodies(await reopen(rows))).toEqual(changed);
+    while (pages.moveCommitted());
+    expect(stagedSegments(rows)).toBe(0);
+    expect(bodies(await reopen(rows))).toEqual(changed);
   });
 
   it("writes a vacuum that shrinks the file above the spill limit", async () => {
@@ -583,7 +707,7 @@ describe("a transaction above the spill limit", () => {
     expect(stagedSegments(rows)).toBe(0);
   });
 
-  it("keeps no staged row once no transaction is open, reads its last commit, and commits only its own changes, after any sequence of spilled commits, rollbacks, failed statements, failed staged writes, prepared commits and deletes", async () => {
+  it("keeps no staged row once no transaction is open and no move is left, reads its last commit, and commits only its own changes, after any sequence of spilled commits, rollbacks, failed statements, failed staged writes, prepared commits and deletes", async () => {
     const memory = memoryRowStore();
     const failing = { stagedWritesLeft: Infinity };
     const rows: RowStore = {
@@ -667,6 +791,7 @@ describe("a transaction above the spill limit", () => {
         database.exec("commit");
         last = changed;
         expect(last[0]?.body.startsWith(`${round} `)).toBe(true);
+        for (let left = next(4); left > 0 && pages.moveCommitted(); left--);
       },
       "one-row commit": (round: string) => {
         pages.takeCounters();
@@ -692,12 +817,16 @@ describe("a transaction above the spill limit", () => {
         const name = names[next(names.length)]!;
         steps[name](`r${step}`, next(4));
         expect(bodiesOf(database)).toEqual(last);
-        expect({ step, name, staged: memory.stagedRows() }).toEqual({
+        const staged = memory.stagedRows();
+        expect({ step, name, moves: staged > 0 }).toEqual({
           step,
           name,
-          staged: 0,
+          moves: pages.moveCommitted(),
         });
+        expect(bodiesOf(database)).toEqual(last);
       }
+      while (pages.moveCommitted());
+      expect(memory.stagedRows()).toBe(0);
     } finally {
       database.close();
     }
@@ -811,8 +940,10 @@ describe("a transaction above the spill limit", () => {
       const memory = memoryRowStore();
       const { rows, state } = failing(memory);
       let failedCommits = 0;
-      const { engine, database } = await setup(rows, NOTES, () => {
-        failedCommits++;
+      const { engine, database } = await setup(rows, NOTES, {
+        onFailedCommit: () => {
+          failedCommits++;
+        },
       });
       using _engine = engine;
       using _database = database;

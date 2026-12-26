@@ -70,7 +70,8 @@ const withCommit = ({ files, bytes }: Held, writes: Layer): Held => {
  * Each write to `below` holds the files as they were at a SQLite commit. Thus
  * a stop loses only the held commits.
  * A chunk that several held commits change is one row.
- * Staged segments go directly to `below`.
+ * Staged segments go directly to `below`. A move names one of them, so it and
+ * the rest of its transaction go to `below` too, after the held commits.
  */
 export function heldRowStore(
   below: RowStore,
@@ -118,6 +119,15 @@ export function heldRowStore(
     if (!open) store.transaction(change);
     else if (writingThrough) direct();
     else change();
+  };
+
+  const writeThrough = (change: () => void) => {
+    if (!open) {
+      store.transaction(() => writeThrough(change));
+      return;
+    }
+    if (!writingThrough) startWriteThrough();
+    change();
   };
 
   const store: HeldRowStore = {
@@ -197,6 +207,11 @@ export function heldRowStore(
       below.readStaged(file, segment, range),
     writeStaged: (file, staged) => below.writeStaged(file, staged),
     deleteStaged: (file) => below.deleteStaged(file),
+    readMoves: () => below.readMoves(),
+    writeMove: (file, move) => writeThrough(() => below.writeMove(file, move)),
+    deleteSegment: (file, segment) =>
+      writeThrough(() => below.deleteSegment(file, segment)),
+    wipes: (file) => below.wipes(file),
     transaction(body) {
       if (open) return body();
       const before = held;

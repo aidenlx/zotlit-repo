@@ -168,6 +168,8 @@ export class TestReplica extends Replica {
   #waitsWithNoWrite = 0;
   #stopInPurge = false;
   #preparationSteps = 0;
+  readonly #moveCalls = { marks: 0, moves: 0 };
+  #stopAtMoveCall: number | undefined;
   #simulateTime = false;
   #syncClock: TestClock.TestClock | undefined;
   #stoppedClock: number | undefined;
@@ -235,6 +237,14 @@ export class TestReplica extends Replica {
             this.#stretchFrom ??= this.#rowsDone();
             store.writeChunk(file, chunk);
           },
+          writeMove: write((file, move) => {
+            this.#countMoveCall("marks");
+            store.writeMove(file, move);
+          }),
+          deleteSegment: write((file, segment) => {
+            this.#countMoveCall("moves");
+            store.deleteSegment(file, segment);
+          }),
           writeStaged: (file, staged) => {
             if (this.#failStagedWrites)
               throw new Error("SQLITE_IOERR: the test refuses this staged write");
@@ -324,6 +334,13 @@ export class TestReplica extends Replica {
     storeReadFailures.delete(ctx.id.toString());
   }
 
+  #countMoveCall(call: "marks" | "moves"): void {
+    this.#moveCalls[call]++;
+    const { marks, moves } = this.#moveCalls;
+    if (marks + moves === this.#stopAtMoveCall)
+      this.ctx.abort(`The test stops the object after ${marks} marks and ${moves} moves`);
+  }
+
   #rowsDone(): number {
     const { read, written } = this.rowCounts();
     return read + written;
@@ -405,6 +422,20 @@ export class TestReplica extends Replica {
 
   preparationSteps(): number {
     return this.#preparationSteps;
+  }
+
+  moveCalls(): { readonly marks: number; readonly moves: number } {
+    return this.#moveCalls;
+  }
+
+  stopAtMoveCall(call: number): void {
+    this.#stopAtMoveCall = call;
+  }
+
+  movesLeft(): { readonly moves: number; readonly staged: number } {
+    const count = (table: string) =>
+      Number(this.ctx.storage.sql.exec(`select count(*) as rows from ${table}`).toArray()[0]!.rows);
+    return { moves: count("page_store_moves"), staged: count("page_store_staged") };
   }
 
   incarnation(): number {

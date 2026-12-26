@@ -18,6 +18,17 @@ export interface StagedSegment {
   readonly data: Uint8Array;
 }
 
+export interface ChunkPlace {
+  readonly index: number;
+  readonly start: number;
+  readonly length: number;
+}
+
+export interface SegmentMove {
+  readonly segment: number;
+  readonly places: readonly ChunkPlace[];
+}
+
 export interface RowCounts {
   read: number;
   written: number;
@@ -43,10 +54,9 @@ export interface RowStore {
   deleteChunks(file: string, from: number): void;
   /**
    * A staged segment holds changed pages of an open transaction of the page
-   * store. No read of a chunk sees it: the commit writes each changed chunk and
-   * deletes the segments of its file in one transaction, so a stop before it
-   * keeps the chunks of the last commit. `readStaged` gives a segment, or
-   * `length` bytes of it from `start`.
+   * store, or chunks that a move names. Without a move, no read of a chunk sees
+   * it, so a stop before the commit keeps the chunks of the last commit.
+   * `readStaged` gives a segment, or `length` bytes of it from `start`.
    */
   readStaged(
     file: string,
@@ -54,8 +64,19 @@ export interface RowStore {
     range?: { readonly start: number; readonly length: number },
   ): Uint8Array | undefined;
   writeStaged(file: string, staged: StagedSegment): void;
-  /** Deletes each staged segment of `file`, or of each file. */
+  /** Deletes each staged segment of `file`, or of each file, that no move names. */
   deleteStaged(file?: string): void;
+  /**
+   * A move is the mark of a commit that left its chunks in a staged segment:
+   * the chunks at `places` are newer than the chunk rows of `file`. It stays
+   * until `deleteSegment`, also over a stop.
+   */
+  readMoves(): (SegmentMove & { readonly file: string })[];
+  writeMove(file: string, move: SegmentMove): void;
+  /** Deletes a staged segment of `file`, and its move when it has one. */
+  deleteSegment(file: string, segment: number): void;
+  /** Whether a delete leaves no byte of `file` in the storage. The staged segments of such a file must go together, because the delete of one can copy the bytes of the next one. */
+  wipes(file: string): boolean;
   /** Runs `body` so that all of its writes happen, or none of them. */
   transaction<T>(body: () => T): T;
 }
@@ -91,6 +112,10 @@ export function stopOnFailedWrite(
     readStaged: (file, segment, range) => rows.readStaged(file, segment, range),
     writeStaged: guard((file, staged) => rows.writeStaged(file, staged)),
     deleteStaged: guard((file) => rows.deleteStaged(file)),
+    readMoves: () => rows.readMoves(),
+    writeMove: guard((file, move) => rows.writeMove(file, move)),
+    deleteSegment: guard((file, segment) => rows.deleteSegment(file, segment)),
+    wipes: (file) => rows.wipes(file),
     transaction: (body) => guard(() => rows.transaction(body))(),
   };
 }

@@ -173,6 +173,8 @@ export interface ReplicaStore {
     request: ApplyRequest,
   ) => Effect.Effect<boolean, WebSyncProblem>;
   readonly downloadEnded: Effect.Effect<void>;
+  /** Ends the moves that a prepared commit left, also one before a stop. */
+  readonly moveCommitted: Effect.Effect<void, WebSyncProblem>;
   readonly buildIndex: Effect.Effect<void, WebSyncProblem>;
   readonly libraries: Effect.Effect<CommittedReplica, WebSyncProblem>;
   readonly report: () => ReplicaStoreReport;
@@ -924,6 +926,18 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       ),
     );
 
+  const moveCommitted = Effect.gen(function* () {
+    const { phase } = state;
+    if (phase._tag !== "Open") return;
+    const { besideReaders } = phase.handle;
+    if (!besideReaders) return;
+    const step = storage(
+      "The replica could not move the chunks of its last commit",
+      besideReaders.moveCommitted,
+    );
+    while (yield* step) yield* betweenSlices;
+  });
+
   const buildIndex = Effect.gen(function* () {
     const fullText = driver?.fullText;
     const { phase } = state;
@@ -1438,6 +1452,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     },
     apply,
     downloadEnded,
+    moveCommitted,
     buildIndex,
     libraries,
     report: () => ({

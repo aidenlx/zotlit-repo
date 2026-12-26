@@ -543,36 +543,50 @@ describe("the end of the PDF texts", () => {
   const largeTextWithSmallChunks = () =>
     `${randomBytes(1_000).toString("hex")}${" word".repeat(4_000)}`;
 
-  test("endPdfTexts() while a sync prepares its commit leaves no byte of a text, and the sync leaves the whole library", async () => {
-    const object = "purge in a preparation";
-    const sent = await withRandomTexts(object);
-    await worker.call(object, "writeEachCommit");
-    await worker.call(object, "spillAbove", 16 * 1024);
-    for (const [key, { data }] of server.api.user.items)
-      if (typeof data.abstractNote === "string")
-        server.api.user.updateItem(key, {
-          abstractNote: largeTextWithSmallChunks(),
-        });
-    await worker.call(object, "holdConfirms");
-    await worker.call(object, "sync", served);
-    const steps = () => worker.call<number>(object, "preparationSteps");
-    const pass = async () => {
-      await answered("a pause", worker.call(object, "confirmHeld"));
-      await worker.call(object, "passConfirm");
-    };
-    while ((await steps()) === 0) await pass();
-    const purge = worker.call(object, "endPdfTexts");
-    await pass();
-    await pass();
-    const stepsAtPurge = await steps();
-    await worker.call(object, "releaseConfirms");
-    await answered("the purge", purge);
-    expect((await waitForEnd(worker, object)).state).toBe("ready");
-    expect(await steps()).toBeGreaterThan(stepsAtPurge);
-    expect(await storage(object)).toMatchObject(GONE);
-    const library = await copyDigest(worker, object);
-    await synced("no texts");
-    expect(library).toEqual(await copyDigest(worker, "no texts"));
-    expect(await restartAndCountSamplesOnDisk(sent)).toBe(0);
-  });
+  test.each([
+    {
+      name: "prepares its commit",
+      stepsOf: (object: string) =>
+        worker.call<number>(object, "preparationSteps"),
+    },
+    {
+      name: "moves the chunks of its commit",
+      stepsOf: async (object: string) =>
+        (await worker.call<{ moves: number }>(object, "moveCalls")).moves,
+    },
+  ])(
+    "endPdfTexts() while a sync $name leaves no byte of a text, and the sync leaves the whole library",
+    async ({ name, stepsOf }) => {
+      const object = `purge while a sync ${name}`;
+      const sent = await withRandomTexts(object);
+      await worker.call(object, "writeEachCommit");
+      await worker.call(object, "spillAbove", 16 * 1024);
+      for (const [key, { data }] of server.api.user.items)
+        if (typeof data.abstractNote === "string")
+          server.api.user.updateItem(key, {
+            abstractNote: largeTextWithSmallChunks(),
+          });
+      await worker.call(object, "holdConfirms");
+      await worker.call(object, "sync", served);
+      const steps = () => stepsOf(object);
+      const pass = async () => {
+        await answered("a pause", worker.call(object, "confirmHeld"));
+        await worker.call(object, "passConfirm");
+      };
+      while ((await steps()) === 0) await pass();
+      const purge = worker.call(object, "endPdfTexts");
+      await pass();
+      await pass();
+      const stepsAtPurge = await steps();
+      await worker.call(object, "releaseConfirms");
+      await answered("the purge", purge);
+      expect((await waitForEnd(worker, object)).state).toBe("ready");
+      expect(await steps()).toBeGreaterThan(stepsAtPurge);
+      expect(await storage(object)).toMatchObject(GONE);
+      const library = await copyDigest(worker, object);
+      await synced("no texts");
+      expect(library).toEqual(await copyDigest(worker, "no texts"));
+      expect(await restartAndCountSamplesOnDisk(sent)).toBe(0);
+    },
+  );
 });

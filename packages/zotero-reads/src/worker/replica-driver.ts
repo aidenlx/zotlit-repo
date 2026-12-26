@@ -10,6 +10,8 @@ export interface BesideReaders {
   readonly openLastCommit: () => LastCommit;
   /** Does one step of the work of the commit ahead of it, and gives false when no step is left. */
   readonly prepareCommit: () => boolean;
+  /** Does one step of the work that a prepared commit left for after it, and gives false when no step is left. */
+  readonly moveCommitted: () => boolean;
 }
 
 export interface LastCommit {

@@ -296,6 +296,13 @@ export function layerWebApiSource(
           }),
         ),
       );
+      const chunksMoved = store.moveCommitted.pipe(
+        Effect.catch((problem) =>
+          logWarning("The replica could not move the chunks of its commit", {
+            problem: problem._tag,
+          }),
+        ),
+      );
 
       const changedBy = (applied: readonly AppliedLibraryResult[]) =>
         applied.some((library) => library.changed);
@@ -391,6 +398,7 @@ export function layerWebApiSource(
         if (opened._tag === "Failure")
           return yield* unavailableError(opened.failure);
         if (opened.success) yield* step({ _tag: "committed" });
+        yield* chunksMoved;
         yield* indexBuilt;
         const facts = yield* Effect.result(
           storage("The replica could not read its libraries", () =>
@@ -637,6 +645,7 @@ export function layerWebApiSource(
           });
         if (changed) {
           if (running) running.buildsIndex = true;
+          yield* chunksMoved;
           yield* indexBuilt;
         }
         yield* step({ _tag: "finished", changed });
