@@ -1299,7 +1299,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
-    "does not say that the reading is off after a look at the stored texts while it is on",
+    "says that the reading is off only after it stops, not after a look at the stored texts",
     Effect.fnUntraced(
       function* () {
         const texts = yield* PdfTexts;
@@ -1316,6 +1316,10 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         const on = yield* pageIndex;
         expect(on.state).toEqual({ _tag: "Ready", updating: false });
         expect(on.pdfsReadBefore).toBeUndefined();
+
+        yield* texts.stopReading;
+        const off = yield* pageIndex;
+        expect(off.pdfsReadBefore).toBe(1);
       },
       Effect.provide(layerWindow(SEED)),
     ),

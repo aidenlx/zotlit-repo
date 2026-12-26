@@ -724,7 +724,7 @@ describe.skipIf(TOKENIZER === null)("the citations that a search reads", () => {
       Effect.gen(function* () {
         const texts = yield* PdfTexts;
         yield* readAll([CITES_ALL]);
-        yield* texts.stored;
+        yield* texts.stopReading;
         yield* settledCount(ALL);
         const off = yield* ask("citing", [CITED]);
         expect(off.found).toEqual([[[keyOf(2)]]]);
@@ -782,7 +782,7 @@ describe.skipIf(TOKENIZER === null)("the PDFs that ZotLit did not read", () => {
     yield* settledCount(ALL);
   });
   const turnOff = Effect.gen(function* () {
-    yield* Effect.flatMap(PdfTexts, ({ stored }) => stored);
+    yield* Effect.flatMap(PdfTexts, ({ stopReading }) => stopReading);
     yield* settledCount(ALL);
   });
   const ready = { _tag: "Ready", updating: false };

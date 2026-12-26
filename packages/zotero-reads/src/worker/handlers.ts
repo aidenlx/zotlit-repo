@@ -686,6 +686,7 @@ export function handlersLayer(options: HandlersOptions) {
         SearchIndexStatus: () => itemSearch.status,
 
         LibraryPdfs: () => pdfTexts.library,
+        StopPdfReading: () => pdfTexts.stopReading,
         StoredPdfTexts: () => pdfTexts.stored,
         PdfTextBytes: () => pdfTexts.bytes,
         DeletePdfTexts: () => pdfTexts.deleteAll,
