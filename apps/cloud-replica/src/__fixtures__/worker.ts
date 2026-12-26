@@ -119,7 +119,6 @@ const asText = (value: unknown): string =>
     ? decoder.decode(value)
     : String(value);
 
-/** The stack of the caller, which can be deeper than the default limit of 10 frames. */
 function fullStack(): string {
   const limit = Error.stackTraceLimit;
   Error.stackTraceLimit = Infinity;

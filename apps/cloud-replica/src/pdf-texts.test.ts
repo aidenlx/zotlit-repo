@@ -540,16 +540,18 @@ describe("the end of the PDF texts", () => {
     expect(await keep(object, syncId, pdfs[0]!)).toEqual({ state: "off" });
   });
 
+  const largeTextWithSmallChunks = () =>
+    `${randomBytes(1_000).toString("hex")}${" word".repeat(4_000)}`;
+
   test("endPdfTexts() while a sync prepares its commit leaves no byte of a text, and the sync leaves the whole library", async () => {
     const object = "purge in a preparation";
     const sent = await withRandomTexts(object);
     await worker.call(object, "writeEachCommit");
     await worker.call(object, "spillAbove", 16 * 1024);
-    // The pages pass the cache of SQLite, and their chunks are too small to write over each freed byte of the texts.
     for (const [key, { data }] of server.api.user.items)
       if (typeof data.abstractNote === "string")
         server.api.user.updateItem(key, {
-          abstractNote: `${randomBytes(1_000).toString("hex")}${" word".repeat(4_000)}`,
+          abstractNote: largeTextWithSmallChunks(),
         });
     await worker.call(object, "holdConfirms");
     await worker.call(object, "sync", served);

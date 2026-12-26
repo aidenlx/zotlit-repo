@@ -88,7 +88,7 @@ test("a search during the apply of a sync gets the whole library of the last syn
 test("a word search ends when a sync starts to wait for it between two of its reads, and then the sync gets its turn", async () => {
   await using node = await nodeCopy(served);
   await node.sync();
-  const { search, sync } = node.searchBesideWriter({
+  const { search, sync } = node.searchWhileWriterWaits({
     search: "model",
     fields: '["title","matches"]',
   });

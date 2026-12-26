@@ -182,16 +182,18 @@ export async function nodeCopy({ apiKey, userID, baseUrl }: ServedCase) {
     sync: () => Effect.runPromise(connection.refresh),
     query: (args: CliArguments) =>
       Effect.runPromise(answerCli.query(args, source)),
-    /** A reader is in when the writer asks for its turn, and leaves when the search has its first borrow. */
-    searchBesideWriter: (args: CliArguments) => {
+    searchWhileWriterWaits: (args: CliArguments) => {
       const gate = Effect.runSync(makeReadGate);
       const enter = gate.enter("worker-paced");
       const earlierReader = Scope.makeUnsafe();
       Effect.runSync(Scope.provide(enter, earlierReader));
       const sync = Effect.runPromise(gate.exclusive(Effect.void));
+      const letWriterClose = Effect.andThen(
+        Scope.close(earlierReader, Exit.void),
+        pause,
+      );
       const borrow = Effect.andThen(enter, connection.borrow).pipe(
-        Effect.tap(() => Scope.close(earlierReader, Exit.void)),
-        Effect.tap(() => pause),
+        Effect.tap(() => letWriterClose),
       );
       const search = Effect.runPromise(
         answerCli.query(args, {
