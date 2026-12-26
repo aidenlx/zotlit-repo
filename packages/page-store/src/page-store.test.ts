@@ -510,6 +510,29 @@ describe("a transaction above the spill limit", () => {
     expect(stagedSegments(rows)).toBe(0);
   });
 
+  it("keeps the last commit when the engine stops in the preparation of a commit, which adds one segment at each step", async () => {
+    const rows = memoryRowStore();
+    const { engine, pages, database } = await setup(rows);
+    using _engine = engine;
+    using _database = database;
+    const before = bodiesOf(database);
+    database.exec("begin; update notes set body = hex(randomblob(150)) || id");
+    let segments = rows.stagedRows();
+    let steps = 0;
+    while (pages.prepareCommit()) {
+      expect(rows.stagedRows()).toBe(++segments);
+      steps++;
+    }
+    expect(steps).toBeGreaterThan(1);
+
+    using second = await reopen(rows);
+    expect(bodies(second)).toEqual(before);
+    expect(noteCount(second, "library.sqlite")).toEqual({
+      notes: NOTES,
+      integrity: "ok",
+    });
+  });
+
   it("encodes almost nothing in a commit that it prepared, and writes the changes that came after the preparation", async () => {
     const rows = memoryRowStore();
     const { engine, pages, database } = await setup(rows);

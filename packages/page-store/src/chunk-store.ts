@@ -191,20 +191,25 @@ export class ChunkStore {
     file: string,
     chunks: IteratorObject<{ index: number; bytes: Uint8Array }>,
   ): ReadyChunks["places"] {
-    const encoded: StoredChunk[] = [];
-    let encodedBytes = 0;
+    const indexes: number[] = [];
+    const slots: Uint8Array[] = [];
+    let slotBytes = 0;
     this.#readsWholeSegments = true;
     try {
       for (const { index, bytes } of chunks) {
         const data = this.#encode(bytes);
-        encoded.push({ index, data });
-        encodedBytes += data.length;
-        if (encodedBytes >= SEGMENT_BYTES) break;
+        indexes.push(index);
+        slots.push(data);
+        slotBytes += data.length;
+        if (slotBytes >= SEGMENT_BYTES) break;
       }
     } finally {
       this.#readsWholeSegments = false;
     }
-    return this.#stageReady(file, encoded).flatMap(({ places }) => places);
+    return this.#writeSegment(file, slots).map((place, slot) => ({
+      index: indexes[slot]!,
+      ...place,
+    }));
   }
 
   #stageReady(file: string, chunks: readonly StoredChunk[]): ReadyChunks[] {
