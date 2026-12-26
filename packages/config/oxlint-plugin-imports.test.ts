@@ -1,5 +1,7 @@
+import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
 import { narrowestEntry, noRestrictedModule } from "./oxlint-plugin-imports.ts";
@@ -174,6 +176,13 @@ tester.run("no-restricted-module", noRestrictedModule, {
 });
 
 const probe = inWorkspace("packages/entry-probe/src/probe.ts");
+const installed = mkdtempSync(join(realpathSync(tmpdir()), "narrowest-entry-"));
+after(() => rmSync(installed, { recursive: true, force: true }));
+cpSync(
+  inWorkspace("packages/entry-probe"),
+  join(installed, "node_modules/@zotlit/entry-probe"),
+  { recursive: true },
+);
 const narrower = (names: string, subpaths: string) => ({
   messageId: "narrower",
   data: { source: "@zotlit/entry-probe", names, subpaths },
@@ -208,6 +217,21 @@ tester.run("narrowest-entry", narrowestEntry, {
     {
       code: 'import { Effect } from "effect";',
       filename: probe,
+    },
+    {
+      code: 'import { Total } from "@zotlit/entry-probe";',
+      filename: probe,
+    },
+    {
+      code: 'import { Count } from "@zotlit/entry-probe/queries";',
+      filename: probe,
+    },
+    {
+      code: 'import { Count, Md5 } from "@zotlit/entry-probe";',
+      filename: join(
+        installed,
+        "node_modules/@zotlit/entry-probe/src/probe.ts",
+      ),
     },
   ],
   invalid: [
