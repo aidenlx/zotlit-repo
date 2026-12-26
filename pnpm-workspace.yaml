@@ -21,7 +21,7 @@ allowBuilds:
   workerd: true
 
 catalog:
-  "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/eca4c3d056900c243824165187ec2576f9988d4c.tgz"
+  "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/61656d3009932290eef6e40954e76354ecfb3ea1.tgz"
   "@zotlit/pdfjs": "https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz"
   "@stryker-mutator/core": 10.2.0
   "@stryker-mutator/vitest-runner": 10.2.0
