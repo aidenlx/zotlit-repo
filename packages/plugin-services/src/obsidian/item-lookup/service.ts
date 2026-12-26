@@ -55,7 +55,7 @@ import { LibrarySource } from "#obsidian/library-source/tag.ts";
 import { packNotice } from "#obsidian/managed-binary/pack-notice.ts";
 import { UseLedger } from "#obsidian/use-ledger/service.ts";
 
-export const DEFAULT_LIMIT = 50;
+export const DEFAULT_LIMIT = 100;
 
 export interface SearchOptions {
   limit?: number;

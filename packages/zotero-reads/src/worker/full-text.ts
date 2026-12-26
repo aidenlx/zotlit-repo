@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Number as Num, Order } from "effect";
 
 import { regex } from "@zotlit/config/regex";
 import { resolveIndexedKeyLibraryIn } from "@zotlit/db";
@@ -7,7 +7,7 @@ import {
   boundedPhrase,
   hasInsideItems,
   hasTermWithPrefix,
-  insideItems,
+  insideTitles,
   insideMatch,
   isBroadWord,
   joinedForm,
@@ -34,6 +34,7 @@ import type {
   SearchRow,
   SearchScope,
   SearchToken,
+  TitledRow,
 } from "@zotlit/db/search";
 import { PAPER_INSIDE, PAPER_LENGTHS } from "@zotlit/db/search/limits";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
@@ -66,6 +67,8 @@ export interface FullTextHit extends SearchRow {
 
 const RANK_WINDOW = 300;
 const NEWEST_PATHS: NewestPaths = { sparse: 2000, window: 50, budget: 40 };
+const INSIDE_CANDIDATES = 1000;
+const TITLE_WORD = regex("[\\p{L}\\p{M}\\p{N}]+", "gu");
 const SLIP_MIN = 4;
 const TWO_SLIPS_FROM = 8;
 const LATIN_START = regex("^[a-z]", "u");
@@ -100,6 +103,46 @@ function insideOf(words: readonly QueryWord[]): InsideMatch | null {
   );
   return query === null || query.cut ? null : insideMatch(query, PAPER_TEXTS);
 }
+
+interface TitlePlace {
+  readonly absent: number;
+  readonly letters: number;
+  readonly start: number;
+}
+
+function titlePlace({ title, found }: TitledRow): TitlePlace {
+  const words = title
+    .matchAll(TITLE_WORD)
+    .map(({ 0: { length }, index }) => ({ length, index }))
+    .toArray();
+  const held = found.filter((ranges) => ranges.length > 0);
+  const shortest = held.map((ranges) =>
+    Math.min(
+      ...words
+        .filter(({ length, index }) =>
+          ranges.some(([from]) => index <= from && from < index + length),
+        )
+        .map(({ length }) => length),
+    ),
+  );
+  return {
+    absent: found.length - held.length,
+    letters: Num.sumAll(shortest),
+    start: Math.min(...held.map(([first]) => first![0])),
+  };
+}
+
+const byTitle = Order.combineAll<TitlePlace>([
+  Order.mapInput(Order.Number, ({ absent }) => absent),
+  Order.mapInput(Order.Number, ({ letters }) => letters),
+  Order.mapInput(Order.Number, ({ start }) => start),
+]);
+
+const titlesFirst = (rows: readonly TitledRow[]): SearchRow[] =>
+  rows
+    .map((row) => ({ row, place: titlePlace(row) }))
+    .toSorted((a, b) => byTitle(a.place, b.place))
+    .map(({ row: { itemID, libraryID, key } }) => ({ itemID, libraryID, key }));
 
 interface Corrected {
   readonly match: string;
@@ -287,16 +330,22 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
     used: readonly string[],
     inside: InsideMatch | null = null,
   ) => {
-    // The papers with the letters inside a word only fill the room that the others leave.
     const finish = (db: ZoteroDatabase, rows: SearchRow[]) => {
       const room = within.limit - rows.length;
       const more =
         inside !== null && room > 0 && hasInsideItems(db)
-          ? insideItems(
-              db,
-              { ...inside, strict: rows.map(({ itemID }) => itemID) },
-              { within: undefined, libraryIDs, hit: null, limit: room },
-            )
+          ? titlesFirst(
+              insideTitles(
+                db,
+                { ...inside, strict: rows.map(({ itemID }) => itemID) },
+                {
+                  libraryIDs,
+                  limit: Math.max(room, INSIDE_CANDIDATES),
+                  words: used,
+                  inside: PAPER_INSIDE,
+                },
+              ),
+            ).slice(0, room)
           : [];
       return highlighted(
         db,
