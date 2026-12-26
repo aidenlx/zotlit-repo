@@ -12,8 +12,8 @@ import type {
   QueryViewRow,
 } from "#worker/item-query/query-view.ts";
 
-import { nameDictionary } from "@zotlit/item-query";
 import type { NameDictionary, SearchIndexState } from "@zotlit/item-query";
+import { nameDictionary } from "@zotlit/item-query/name-dictionary";
 import type { ReaderDiagnosticSource } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PlacedFault } from "@zotlit/template-workbench/core/language/index.ts";

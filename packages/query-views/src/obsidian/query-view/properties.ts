@@ -3,7 +3,7 @@ import type {
   QueryFileDirection,
 } from "#core/query-view/query-file.ts";
 
-import { fieldSearchTerms } from "@zotlit/item-query";
+import { fieldSearchTerms } from "@zotlit/item-query/field-search-terms";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { datasetSpec } from "./datasets.ts";

@@ -120,6 +120,7 @@ const repoLayer = defineConfig({
   jsPlugins: [
     jsPlugin("oxlint-plugin-build.ts"),
     jsPlugin("oxlint-plugin-db.ts"),
+    jsPlugin("oxlint-plugin-imports.ts"),
     jsPlugin("oxlint-plugin-popout-windows.ts"),
     jsPlugin("oxlint-plugin-private-api.ts"),
   ],
@@ -128,6 +129,7 @@ const repoLayer = defineConfig({
     "zotlit-build/no-undeclared-env": "error",
     "zotlit-build/no-app-path": "error",
     "zotlit-db/account-user-id": "error",
+    "zotlit-imports/narrowest-entry": "error",
     "zotlit-obsidian/no-obsidian-global-at-load": "error",
     "zotlit-obsidian/no-obsidian-sleep": "error",
     "zotlit-types/no-raw-retry-header": "error",

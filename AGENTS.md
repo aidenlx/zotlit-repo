@@ -46,6 +46,7 @@ Add a rule when its mistake happens the second time, with the strongest thing th
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Support only the current version of what is not released, such as ZotLit Reader or a stored format: change it in place, with one version in the code. A change of the Reader API still raises `READER_API` | `answerConnect` of `packages/reader-api` for the Reader, `pnpm lint:format-versions` for a version number that is raised too early, and review for the rest |
 | Block a merge only on a finding that occurs in real use                                                                                                                                                    | The merge gate of ZotLit Home                                                                                                                               |
+| Import a value of a workspace package from the narrowest public entry that exports it                                                                                                                      | `zotlit-imports/narrowest-entry`                                                                                                                            |
 
 ## Target users
 

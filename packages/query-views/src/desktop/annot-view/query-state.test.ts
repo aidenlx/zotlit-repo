@@ -1,7 +1,7 @@
 import type { FormulaIssue } from "#obsidian/query-view/results.ts";
 import { describe, expect, it } from "vitest";
 
-import { nameDictionary } from "@zotlit/item-query";
+import { nameDictionary } from "@zotlit/item-query/name-dictionary";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
 import { annotationQueryState } from "./query-state.ts";

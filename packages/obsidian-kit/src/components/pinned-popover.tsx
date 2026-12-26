@@ -14,7 +14,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-import { composing } from "@zotlit/ui";
+import { composing } from "@zotlit/ui/ime.ts";
 
 import { surface } from "./surface.tsx";
 

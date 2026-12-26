@@ -31,7 +31,7 @@ import {
 } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import type { SearchKey } from "@zotlit/shared/search-string";
 import { SEARCH_KEYS } from "@zotlit/shared/search-string";
-import { composing } from "@zotlit/ui";
+import { composing } from "@zotlit/ui/ime.ts";
 
 import {
   activeCell,

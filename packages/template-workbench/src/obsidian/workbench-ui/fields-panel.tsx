@@ -15,7 +15,7 @@ import { surface } from "@zotlit/obsidian-kit/components/surface.tsx";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
-import { composing } from "@zotlit/ui";
+import { composing } from "@zotlit/ui/ime.ts";
 
 import { useWorkbenchEditor, useWorkbenchModel } from "./editor.tsx";
 import { useWorkbenchHost } from "./host.tsx";

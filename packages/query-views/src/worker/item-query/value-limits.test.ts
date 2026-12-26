@@ -10,7 +10,7 @@ import {
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
-import { nameDictionary } from "@zotlit/item-query";
+import { nameDictionary } from "@zotlit/item-query/name-dictionary";
 import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
 import { answerView } from "./answer.ts";

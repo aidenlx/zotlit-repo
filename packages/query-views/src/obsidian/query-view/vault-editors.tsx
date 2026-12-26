@@ -41,7 +41,7 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { searchFold, searchRanges } from "@zotlit/shared/search-fold";
-import { composing } from "@zotlit/ui";
+import { composing } from "@zotlit/ui/ime.ts";
 
 import type { VaultPropertyType } from "./table-notes.ts";
 import { LIST_TYPES } from "./table-notes.ts";
