@@ -340,7 +340,7 @@ function* returnFreePages(db: ZoteroDatabase): Generator<void, void> {
 }
 
 /** A text that gets a file during this work stays, with old rules. */
-function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
+export function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
   const unused = db.all(unusedTexts());
   for (const { textID } of unused) {
     let outcome: StepOutcome = "more";

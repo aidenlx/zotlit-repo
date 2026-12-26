@@ -29,6 +29,8 @@ export default defineConfig({
       rules: { "zotlit-item-query/diagnostic-facts": "error" },
     },
     nodeAllowed(["src/**/*.test.ts", "src/__fixtures__/**", "scripts/**"]),
+    // The compatibility flag `nodejs_compat` of the script gives node:zlib.
+    nodeAllowed(["src/pdf-text-file.ts"]),
     promiseBridge(["scripts/**"]),
     {
       // On Cloudflare a call to the object gets in at a real timer of 0 ms; Effect.sleep(0) is the yield of Effect, not a timer.

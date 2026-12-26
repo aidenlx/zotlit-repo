@@ -28,6 +28,7 @@ import {
   SLICES,
   SPILL_BYTES,
 } from "#limits.ts";
+import { PDF_TEXT_FILE } from "#pdf-text-file.ts";
 import type { ReplicaEnv } from "#replica.ts";
 import { NO_HOOKS, Replica, STORE_STAMP } from "#replica.ts";
 import type { SlicePlan } from "#slices.ts";
@@ -70,6 +71,18 @@ export interface StorageWork {
 export interface QueryStatements {
   readonly run: number;
   readonly atCancel: number | null;
+}
+
+export interface StoredPdfTexts {
+  readonly holders: readonly { readonly key: string; readonly md5: string }[];
+  readonly texts: readonly { readonly md5: string; readonly bytes: number }[];
+  readonly files: readonly {
+    readonly itemID: number;
+    readonly key: string;
+    readonly md5: string;
+    readonly keyInLibrary?: unknown;
+  }[];
+  readonly freePages: number;
 }
 
 export interface TextHits {
@@ -150,6 +163,7 @@ export class TestReplica extends Replica {
   #stretchFrom: number | undefined;
   readonly #stretches: number[] = [];
   #waitsWithNoWrite = 0;
+  #stopInPurge = false;
   #simulateTime = false;
   #syncClock: TestClock.TestClock | undefined;
   #stoppedClock: number | undefined;
@@ -282,6 +296,11 @@ export class TestReplica extends Replica {
           this.ctx.abort("The test stops the object after a confirm");
       },
       confirmLimitMs: () => this.#confirmLimitMs,
+      betweenPurgeSteps: async () => {
+        if (!this.#stopInPurge) return;
+        await this.ctx.storage.sync();
+        this.ctx.abort("The test stops the object between the two steps of a purge");
+      },
       clock: () => this.#stoppedClock ?? NO_HOOKS.clock(),
       perform: async (effect, perform) => {
         const stop =
@@ -474,9 +493,16 @@ export class TestReplica extends Replica {
   progressMethods(): string[] {
     return Object.getOwnPropertyNames(Replica.prototype).filter(
       (name) =>
-        !["constructor", "alarm", "erase", "source", "guide", "cancel"].includes(
-          name,
-        ),
+        ![
+          "constructor",
+          "alarm",
+          "erase",
+          "source",
+          "guide",
+          "cancel",
+          "startPdfTexts",
+          "endPdfTexts",
+        ].includes(name),
     );
   }
 
@@ -649,9 +675,56 @@ export class TestReplica extends Replica {
   }
 
   async changeStoredCopy(change: string): Promise<void> {
-    await this.#openStoredCopy((_file, db) => {
-      db.run(change);
+    await this.#openStoredCopy((file, db) => {
+      if (file !== PDF_TEXT_FILE) db.run(change);
     });
+  }
+
+  async changePdfTexts(change: string): Promise<void> {
+    await this.#openStoredCopy((file, db) => {
+      if (file === PDF_TEXT_FILE) db.run(change);
+    });
+  }
+
+  stopInPurge(): void {
+    this.#stopInPurge = true;
+  }
+
+  async storedPdfTexts(): Promise<StoredPdfTexts | null> {
+    const keys = new Map<unknown, unknown>();
+    const texts: StoredPdfTexts[] = [];
+    await this.#openStoredCopy((file, db) => {
+      if (file !== PDF_TEXT_FILE)
+        for (const { itemID, key } of db.all<Record<string, unknown>>("select itemID, key from items"))
+          keys.set(itemID, key);
+      else
+        texts.push({
+          holders: db.all("select key, md5 from cloudPdfHolder order by key"),
+          texts: db.all("select md5, (select sum(length(data)) from pdfTextPart as p where p.textID = t.textID) as bytes from pdfText as t order by md5"),
+          files: db.all("select itemID, key, md5 from pdfFile join pdfText using (textID) order by key"),
+          freePages: db.all<{ pages: number }>("select freelist_count as pages from pragma_freelist_count")[0]!.pages,
+        });
+    });
+    return (
+      texts.map((stored) => ({
+        ...stored,
+        files: stored.files.map((file) => ({ ...file, keyInLibrary: keys.get(file.itemID) })),
+      }))[0] ?? null
+    );
+  }
+
+  pdfTextStorage(): { readonly rows: number; readonly choice: number; readonly databaseSize: number } {
+    const sql = this.ctx.storage.sql;
+    const count = (from: string) =>
+      Number(sql.exec(`select count(*) as rows from ${from}`).toArray()[0]!.rows);
+    return {
+      rows:
+        count("page_store_files where file like '%pdf-text%'") +
+        count("page_store_wiped_chunks where id >= 0") +
+        count("page_store_wiped_staged where id >= 0"),
+      choice: count("pdf_text_state"),
+      databaseSize: sql.databaseSize,
+    };
   }
 
   async itemIndexMeta(): Promise<Record<string, unknown>[]> {
@@ -668,7 +741,7 @@ export class TestReplica extends Replica {
       .toArray()
       .map(({ file }) => String(file))
       .filter((file) => !/-(?:journal|wal|shm)$/u.test(file));
-    const pages = openPageStore(durableObjectRowStore(this.ctx.storage));
+    const pages = openPageStore(durableObjectRowStore(this.ctx.storage, { wipedFile: PDF_TEXT_FILE }));
     const engine = await loadSqliteWasm({
       wasm: engineModule,
       storage: "custom",
@@ -701,7 +774,11 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/production") return production.fetch();
-    const { object, method, args } = (await request.json()) as {
+    const { object, method, args } = JSON.parse(await request.text(), (_key, value: unknown) =>
+      typeof value === "object" && value !== null && "base64" in value
+        ? Buffer.from(String(value.base64), "base64")
+        : value,
+    ) as {
       object: string;
       method: string;
       args: unknown[];

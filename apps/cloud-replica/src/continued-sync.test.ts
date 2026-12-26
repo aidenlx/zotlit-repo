@@ -163,6 +163,21 @@ test("each alarm of a sync is after the clock and after the alarm before it, als
   expect(Math.min(...gaps)).toBeGreaterThan(0);
 });
 
+const VALID_ARGS: Readonly<Record<string, readonly unknown[]>> = {
+  missingPdfTexts: ["no sync", 0, []],
+  keepPdfText: [
+    {
+      syncId: "no sync",
+      recordVersion: 0,
+      md5: "0".repeat(32),
+      pageCount: 0,
+      textPages: 0,
+      attachments: [],
+      parts: [],
+    },
+  ],
+};
+
 test.each(["first", "after erase"])(
   "each progress call repairs each lost wakeup of a sync (%s) once",
   async (start) => {
@@ -183,7 +198,11 @@ test.each(["first", "after erase"])(
         });
 
       const call = () =>
-        worker.call(object, method, method === "sync" ? served : {});
+        worker.call(
+          object,
+          method,
+          ...(method === "sync" ? [served] : (VALID_ARGS[method] ?? [{}])),
+        );
       const stored = () => worker.call<number | null>(object, "storedAlarm");
       let now = await probe(object);
       while (now.status.state === "syncing") {

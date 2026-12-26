@@ -17,7 +17,11 @@
     "plugins": [
       {
         "name": "@effect/language-service",
-        "allowedUnstableApis": ["effect/FileSystem", "effect/http"]
+        "allowedUnstableApis": [
+          "effect/crypto/SecureRandom#uuidV4Unsafe",
+          "effect/FileSystem",
+          "effect/http"
+        ]
       }
     ]
   },

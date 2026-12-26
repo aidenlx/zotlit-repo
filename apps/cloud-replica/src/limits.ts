@@ -2,10 +2,15 @@ import { workLimitFor } from "@zotlit/item-query";
 
 export const BUDGET_BYTES = 64 * 1024 * 1024;
 export const HELD_LIMIT_BYTES = BUDGET_BYTES / 8;
+export const WIPE_STEP_BYTES = BUDGET_BYTES / 8;
 export const SPILL_BYTES = BUDGET_BYTES / 4;
 export const CACHE_BYTES = BUDGET_BYTES / 2;
 export const SYNC_CACHE_BYTES = BUDGET_BYTES / 16;
 export const REQUEST_LIMIT_MS = 30_000;
+/** The most bytes of one part of a PDF record after its inflate. A part has 32 pages: at most 196 KB in the 30 records of papers and books of December 2026. */
+export const PDF_PART_BYTES = BUDGET_BYTES / 16;
+/** The most bytes of all parts of one PDF record as it is stored: 289 KB for the longest of those 30, a book of 398 pages. */
+export const PDF_TEXT_BYTES = BUDGET_BYTES / 4;
 
 /** Durable Objects docs, Platform, Limits, "Wall time limits by invocation type": alarm handlers have 15 minutes of wall time. */
 export const ALARM_WALL_MS = 15 * 60_000;
