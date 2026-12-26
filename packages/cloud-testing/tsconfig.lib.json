@@ -8,6 +8,7 @@
         "name": "@effect/language-service",
         "effectFn": ["inferred-span"],
         "allowedUnstableApis": [
+          "effect/ByteSize",
           "@effect/vitest",
           "effect/http",
           "effect/http-api",

@@ -21,6 +21,7 @@ import type { CloudConfig, CloudPage } from "./cloud.ts";
 import { cloudPageUrl } from "./cloud.ts";
 import { locateFile } from "./files.ts";
 import { endSessionUrl, oauthClient } from "./oauth.ts";
+import { makePdfTexts } from "./pdf-text.ts";
 import type { BrowserOpenFailed, PageEnd } from "./ports.ts";
 import { Browser, PendingStore } from "./ports.ts";
 import { failedRead } from "./read-failure.ts";
@@ -309,6 +310,9 @@ export const layerAccount = (options: AccountOptions) =>
             connection: outsideTokenLock(api.zotero.connection),
             checkKey: outsideTokenLock(api.zotero.checkKey),
           },
+          pdfText: makePdfTexts(requests.pdfText, (request) =>
+            outsideTokenLock(session.readMe(request)),
+          ),
         },
       });
     }),

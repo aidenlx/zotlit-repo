@@ -14,7 +14,6 @@ import {
 } from "@zotlit/cloud-contract";
 import type {
   Account as CloudAccount,
-  AttachmentFile,
   AttachmentKey,
   ErrorCode,
   ZoteroConnection,
@@ -22,12 +21,14 @@ import type {
 } from "@zotlit/cloud-contract";
 
 import type { AccountFiles } from "./files.ts";
+import type { AccountPdfTexts, PdfTextRequests } from "./pdf-text.ts";
 import { refusalOf } from "./refusal.ts";
 import {
   AccountRefreshUnsettled,
   AccountRefused,
   AccountSignedOut,
 } from "./state.ts";
+import { PDF_TEXT_DEADLINE, RequestDeadline } from "./transport.ts";
 
 export class AccountApiFailed extends Schema.TaggedError<
   AccountApiFailed,
@@ -55,6 +56,7 @@ export interface AccountApi {
     readonly connection: Effect.Effect<ZoteroConnection, AccountApiError>;
     readonly checkKey: Effect.Effect<ZoteroKeyCheck, AccountApiError>;
   };
+  readonly pdfText: AccountPdfTexts;
 }
 
 const ProblemBody = Schema.Struct({
@@ -170,31 +172,60 @@ const answered = (
     },
   );
 
+const read = <A, E extends object, R, Malformed>(
+  request: Effect.Effect<HttpClientResponse.HttpClientResponse, E, R>,
+  decode: (
+    response: HttpClientResponse.HttpClientResponse,
+  ) => Effect.Effect<A, Malformed>,
+): Effect.Effect<A, AccountApiError, R> =>
+  sealed(
+    Effect.flatMap(request, (response) =>
+      decode(response).pipe(Effect.catch(() => failedResponse(response))),
+    ),
+  );
+
 const decodeAccount = HttpApiClient.decodeResponse(ZotlitApi, {
   group: "account",
   endpoint: "retrieve",
 });
-
-const accountOf = (response: HttpClientResponse.HttpClientResponse) =>
-  decodeAccount(response).pipe(Effect.catch(() => failedResponse(response)));
-
 const decodeFile = HttpApiClient.decodeResponse(ZotlitApi, {
   group: "files",
   endpoint: "locate",
 });
-
-const fileOf = (response: HttpClientResponse.HttpClientResponse) =>
-  decodeFile(response).pipe(Effect.catch(() => failedResponse(response)));
-
 const decodeZoteroConnection = HttpApiClient.decodeResponse(ZotlitApi, {
   group: "zoteroConnection",
   endpoint: "retrieve",
 });
-
 const decodeZoteroKeyCheck = HttpApiClient.decodeResponse(ZotlitApi, {
   group: "zoteroConnection",
   endpoint: "check",
 });
+const decodePdfText = {
+  state: HttpApiClient.decodeResponse(ZotlitApi, {
+    group: "pdfText",
+    endpoint: "retrieve",
+  }),
+  start: HttpApiClient.decodeResponse(ZotlitApi, {
+    group: "pdfText",
+    endpoint: "start",
+  }),
+  remove: HttpApiClient.decodeResponse(ZotlitApi, {
+    group: "pdfText",
+    endpoint: "remove",
+  }),
+  check: HttpApiClient.decodeResponse(ZotlitApi, {
+    group: "pdfText",
+    endpoint: "check",
+  }),
+  upload: HttpApiClient.decodeResponse(ZotlitApi, {
+    group: "pdfText",
+    endpoint: "upload",
+  }),
+  search: HttpApiClient.decodeResponse(ZotlitApi, {
+    group: "pdfText",
+    endpoint: "search",
+  }),
+};
 
 interface AccountApiOptions<R> {
   readonly http: HttpClient.HttpClient;
@@ -206,13 +237,15 @@ interface AccountApiOptions<R> {
   >;
 }
 
+const responseMode = "response-only";
+
 export const makeAccountApi = Effect.fnUntraced(function* <R>({
   http,
   clientVersion,
   access,
 }: AccountApiOptions<R>) {
-  const client = yield* HttpApiClient.makeWith(ZotlitApi, {
-    httpClient: http.pipe(
+  const authorized = (transport: HttpClient.HttpClient) =>
+    transport.pipe(
       HttpClient.mapRequestEffect((request) =>
         Effect.map(access, (granted) =>
           request.pipe(
@@ -224,8 +257,23 @@ export const makeAccountApi = Effect.fnUntraced(function* <R>({
       HttpClient.transformResponse(
         Effect.flatMap((response) => answered(response)),
       ),
-    ),
-  }).pipe(
+    );
+  const [client, pdfText] = yield* Effect.all(
+    [
+      HttpApiClient.makeWith(ZotlitApi, { httpClient: authorized(http) }),
+      HttpApiClient.group(ZotlitApi, {
+        group: "pdfText",
+        httpClient: authorized(
+          // `transform` and not `transformResponse`: a refresh of the access
+          // token that this request waits for keeps the usual deadline.
+          HttpClient.transform(http, (response) =>
+            Effect.provideService(response, RequestDeadline, PDF_TEXT_DEADLINE),
+          ),
+        ),
+      }),
+    ],
+    { concurrency: 1 },
+  ).pipe(
     Effect.provide([
       HttpApiMiddleware.layerClient(BearerAuth, ({ next, request }) =>
         next(request),
@@ -234,41 +282,33 @@ export const makeAccountApi = Effect.fnUntraced(function* <R>({
     ]),
   );
   return {
-    me: sealed(
-      Effect.flatMap(
-        client.account.retrieve({ responseMode: "response-only" }),
-        (response) => accountOf(response),
+    me: read(client.account.retrieve({ responseMode }), decodeAccount),
+    file: (id: AttachmentKey) =>
+      read(
+        client.files.locate({ payload: { file: id }, responseMode }),
+        decodeFile,
       ),
+    zoteroConnection: read(
+      client.zoteroConnection.retrieve({ responseMode }),
+      decodeZoteroConnection,
     ),
-    file: (
-      id: AttachmentKey,
-    ): Effect.Effect<AttachmentFile, AccountApiError, R> =>
-      sealed(
-        Effect.flatMap(
-          client.files.locate({
-            payload: { file: id },
-            responseMode: "response-only",
-          }),
-          (response) => fileOf(response),
-        ),
-      ),
-    zoteroConnection: sealed(
-      Effect.flatMap(
-        client.zoteroConnection.retrieve({ responseMode: "response-only" }),
-        (response) =>
-          decodeZoteroConnection(response).pipe(
-            Effect.catch(() => failedResponse(response)),
-          ),
-      ),
+    zoteroKeyCheck: read(
+      client.zoteroConnection.check({ responseMode }),
+      decodeZoteroKeyCheck,
     ),
-    zoteroKeyCheck: sealed(
-      Effect.flatMap(
-        client.zoteroConnection.check({ responseMode: "response-only" }),
-        (response) =>
-          decodeZoteroKeyCheck(response).pipe(
-            Effect.catch(() => failedResponse(response)),
-          ),
+    pdfText: {
+      state: read(pdfText.retrieve({ responseMode }), decodePdfText.state),
+      start: read(
+        pdfText.start({ payload: {}, responseMode }),
+        decodePdfText.start,
       ),
-    ),
+      remove: read(pdfText.remove({ responseMode }), decodePdfText.remove),
+      check: (payload) =>
+        read(pdfText.check({ payload, responseMode }), decodePdfText.check),
+      upload: (payload) =>
+        read(pdfText.upload({ payload, responseMode }), decodePdfText.upload),
+      search: (payload) =>
+        read(pdfText.search({ payload, responseMode }), decodePdfText.search),
+    } satisfies PdfTextRequests<R>,
   };
 });

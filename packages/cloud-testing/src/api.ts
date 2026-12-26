@@ -15,6 +15,7 @@ import { layerFake } from "@zotlit/cloud-testing/fake";
 import type {
   FakeAccount,
   FakeFile,
+  FakeLibrary,
   FakeZoteroConnection,
 } from "@zotlit/cloud-testing/fake";
 
@@ -59,6 +60,7 @@ export interface ApiSettings {
         readonly account: StandInAccount;
         readonly plan: PlanState;
         readonly files: readonly FakeFile[];
+        readonly library?: FakeLibrary | undefined;
         readonly zotero?: FakeZoteroConnection | undefined;
       }
     | undefined;
@@ -123,6 +125,7 @@ export function startApi(settings: ApiSettings) {
         token: Redacted.make(authorizationHeader.slice(BEARER.length)),
         account: entry.account,
         files: entry.files,
+        ...(entry.library === undefined ? {} : { library: entry.library }),
         ...(entry.zotero === undefined ? {} : { zotero: entry.zotero }),
         scopes:
           typeof payload.scope === "string" ? payload.scope.split(" ") : [],

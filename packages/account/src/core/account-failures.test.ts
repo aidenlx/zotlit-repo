@@ -26,7 +26,7 @@ import {
   CLIENT_VERSION_HEADER,
   Unauthorized,
 } from "@zotlit/cloud-contract";
-import { AccountId } from "@zotlit/cloud-contract";
+import { AccountId, AttachmentKey } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -800,6 +800,48 @@ describe("a read that the cloud refuses", () => {
             .map(({ body }) => new URLSearchParams(body).get("token")),
           [SECRETS.refresh],
         );
+      }),
+  );
+});
+
+describe("an upload of the text of a PDF", () => {
+  it.effect(
+    "is sent again with a new access token when ZotLit Cloud refuses the first one",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.token = answers.json(200, {
+          ...TOKENS,
+          access_token: "AccessMarker2",
+        });
+        const md5 = "0123456789abcdef0123456789abcdef";
+        cloud.script.me = Effect.suspend(() =>
+          cloud.apiRequests().at(-1)?.headers["authorization"] ===
+          `Bearer ${SECRETS.access}`
+            ? unauthorized
+            : answers.json(200, { object: "pdf_text_record", id: md5 }),
+        );
+
+        const kept = yield* service.api.pdfText.upload({
+          sync_id: "sync",
+          record_version: 3,
+          md5,
+          page_count: 1,
+          text_pages: 1,
+          attachments: [
+            {
+              library: { type: "user", id: 4242 },
+              key: AttachmentKey.make("ABCD2345"),
+            },
+          ],
+          parts: [new Uint8Array([1, 2, 3])],
+        });
+
+        assert.strictEqual(kept.id, md5);
+        const [first, second] = cloud.apiRequests().slice(-2);
+        assert.include(first?.body, "AQID");
+        assert.strictEqual(second?.body, first?.body);
       }),
   );
 });
