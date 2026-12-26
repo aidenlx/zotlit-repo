@@ -26,7 +26,7 @@ import type {
   PdfTextUpload,
 } from "./interface.ts";
 import { PDF_TEXT_RULES } from "./interface.ts";
-import { PDF_PART_BYTES, PDF_TEXT_BYTES } from "./limits.ts";
+import { MAX_INDEXED_PAGES, PDF_PART_BYTES, PDF_TEXT_BYTES } from "./limits.ts";
 
 export const PDF_TEXT_FILE = "/pdf-text.sqlite";
 
@@ -39,9 +39,13 @@ export function refusalOfParts(
   if (parts.reduce((sum, part) => sum + part.length, 0) > PDF_TEXT_BYTES)
     return { state: "too-large" };
   try {
+    let pages = 0;
     for (const [at, part] of parts.entries())
       if (at === 0) decodeRecord([inflatePart(part)]);
-      else decodePages(inflatePart(part));
+      else {
+        pages += decodePages(inflatePart(part)).length;
+        if (pages > MAX_INDEXED_PAGES) return { state: "too-large" };
+      }
     return null;
   } catch (error) {
     return Error.isError(error) &&

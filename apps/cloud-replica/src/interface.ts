@@ -312,7 +312,7 @@ export interface PdfPageHit {
 export type PdfPageAnswer =
   | {
       readonly state: "searched";
-      /** Best first, at most 3 pages of one PDF. */
+      /** Best first. One PDF gives at most 3 pages with the whole words and 3 with their letters inside longer words. */
       readonly hits: readonly PdfPageHit[];
       /** `Building`: the search finds the pages of `done` of the `total` stored PDFs. */
       readonly index: Omit<SearchIndexCoverage, "index" | "pdfsReadBefore">;
@@ -354,7 +354,7 @@ export type PdfTextState =
       readonly bytes: number;
     };
 
-/** `too-large`: a part passes `PDF_PART_BYTES` after its inflate, or the parts pass `PDF_TEXT_BYTES`. */
+/** `too-large`: a part passes `PDF_PART_BYTES` after its inflate, the parts pass `PDF_TEXT_BYTES`, or the record has more than `MAX_INDEXED_PAGES` pages. */
 export type PdfTextKeepAnswer =
   | { readonly state: "kept" | "too-large" }
   | PdfTextRefusal

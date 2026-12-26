@@ -155,6 +155,7 @@ export class TestReplica extends Replica {
   #stop: StopPoint | undefined;
   #heldReads: PromiseWithResolvers<void> | undefined;
   #readsHeld = 0;
+  #rowsOfEachRead = 0;
   #readArrived = Promise.withResolvers<void>();
   #storeReadFailures: number;
   readonly #storageWork = {
@@ -198,6 +199,7 @@ export class TestReplica extends Replica {
         );
       },
       beforeRead: () => {
+        this.#readRows(this.#rowsOfEachRead);
         if (this.#heldReads === undefined) return Promise.resolve();
         this.#readsHeld++;
         this.#readArrived.resolve();
@@ -334,6 +336,12 @@ export class TestReplica extends Replica {
     storeReadFailures.delete(ctx.id.toString());
   }
 
+  #readRows(count: number): void {
+    const store = this.#stores.at(-1)!;
+    const end = store.rows.read + count;
+    while (store.rows.read < end) store.readChunks(PDF_TEXT_FILE, 0, count);
+  }
+
   #rowsDone(): number {
     const { read, written } = this.rowCounts();
     return read + written;
@@ -431,6 +439,11 @@ export class TestReplica extends Replica {
 
   sliceAt(plan: SlicePlan): void {
     this.#slices = plan;
+  }
+
+  /** As the searches of a library that is larger than the page cache. */
+  readRowsInEachSearch(rows: number): void {
+    this.#rowsOfEachRead = rows;
   }
 
   indexSlicesOf(rows: number): void {

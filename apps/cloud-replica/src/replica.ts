@@ -673,11 +673,13 @@ export class Replica
     if (texts === undefined) return true;
     const { held } = this.#copier!;
     const rowsDone = () => held.rows.read + held.rows.written;
-    const end = rowsDone() + this.#hooks.indexSliceRows();
+    let rowsLeft = this.#hooks.indexSliceRows();
     const steps = texts.file.index();
     while (this.#pdfTexts === texts && this.#life.phase === "indexing") {
+      const rowsBefore = rowsDone();
       const isComplete = steps.next().done === true;
-      if (isComplete || rowsDone() >= end) {
+      rowsLeft -= rowsDone() - rowsBefore;
+      if (isComplete || rowsLeft <= 0) {
         held.flush();
         await this.#confirmed();
         return isComplete;

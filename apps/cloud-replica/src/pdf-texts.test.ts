@@ -40,7 +40,11 @@ import {
   upload,
 } from "#__fixtures__/pdf-texts.ts";
 import { PDF_TEXT_RULES } from "#interface.ts";
-import { HELD_LIMIT_BYTES, PDF_PART_BYTES } from "#limits.ts";
+import {
+  HELD_LIMIT_BYTES,
+  MAX_INDEXED_PAGES,
+  PDF_PART_BYTES,
+} from "#limits.ts";
 
 const CASE = "small@0.1#1/scattered-edits";
 const PDFS = 5;
@@ -356,14 +360,14 @@ const search = (object: string, words: string, limit?: number) =>
     ...(limit !== undefined && { limit }),
   });
 
-const indexed = (object: string) =>
+const indexed = (object: string, timeout = 60_000) =>
   vi.waitFor(
     async () => {
       expect(await worker.call(object, "pdfTexts")).toMatchObject({
         unindexed: 0,
       });
     },
-    { timeout: 60_000, interval: 50 },
+    { timeout, interval: 50 },
   );
 
 const READY = { _tag: "Ready", updating: false };
@@ -516,6 +520,62 @@ describe("the search of the PDF pages", () => {
 });
 
 describe("the index of the PDF pages", () => {
+  test("has the PDF of the most pages, and the object refuses one with a page more", async () => {
+    const object = "most pages";
+    await synced(object);
+    const syncId = await worker.call<string>(object, "startPdfTexts");
+    const [longest, tooLong] = pdfsInZotero() as [PdfHolder, PdfHolder];
+    const pages = (count: number) => ({
+      parts: partsOf(
+        ...Array.from({ length: count }, (_, at) => md5Of(`${at}`)),
+      ).map(base64),
+    });
+    expect(
+      await keep(object, syncId, tooLong, pages(MAX_INDEXED_PAGES + 1)),
+    ).toEqual({ state: "too-large" });
+    expect(await check(object, syncId, [tooLong])).toMatchObject({
+      missing: [tooLong],
+    });
+    expect(
+      await keep(object, syncId, longest, pages(MAX_INDEXED_PAGES)),
+    ).toEqual({ state: "kept" });
+    await indexed(object);
+    expect(
+      await search(object, md5Of(`${MAX_INDEXED_PAGES - 1}`)),
+    ).toMatchObject({
+      hits: [{ key: longest.key, pdfPage: MAX_INDEXED_PAGES }],
+      index: { state: READY },
+    });
+    expect(await worker.call(object, "pdfTexts")).toMatchObject({ texts: 1 });
+  });
+
+  test.each([
+    [
+      "page rules",
+      [
+        "update pdfText set rules = rules - 1",
+        "update pageUnit set rules = rules - 1",
+      ],
+    ],
+    [
+      "tokenizer",
+      ["update pdfTextMeta set value = value - 1 where key = 'tokenizer'"],
+    ],
+  ])(
+    "starts again when the object starts with other %s",
+    async (what, changes) => {
+      const object = `other ${what}`;
+      const { pdfs } = await withTexts(object);
+      await indexed(object);
+      for (const change of changes)
+        await worker.call(object, "changePdfTexts", change);
+      await restart(object);
+      await indexed(object);
+      for (const pdf of pdfs)
+        expect(await search(object, pdf.md5)).toMatchObject(pagesOf(pdf));
+    },
+  );
+
   async function heldInAnIndexSlice(object: string) {
     await worker.call(object, "writeEachCommit");
     await synced(object);
@@ -552,6 +612,33 @@ describe("the index of the PDF pages", () => {
     ).toBeGreaterThan(syncAlarms + 2);
   });
 
+  test("ends while searches run without a pause, each with more rows than a slice", async () => {
+    const object = "nonstop searches";
+    await worker.call(object, "writeEachCommit");
+    await synced(object);
+    const rowsOfSlice = 100;
+    await worker.call(object, "indexSlicesOf", rowsOfSlice);
+    await worker.call(object, "readRowsInEachSearch", rowsOfSlice);
+    const syncId = await worker.call<string>(object, "startPdfTexts");
+    const [pdf] = pdfsInZotero() as [PdfHolder];
+    const pages = Array.from({ length: 400 }, (_, at) => md5Of(`${at}`));
+    await keep(object, syncId, pdf, { parts: partsOf(...pages).map(base64) });
+    let isIndexed = false;
+    const searches = Array.from({ length: 3 }, async () => {
+      while (!isIndexed) await search(object, "words");
+    });
+    try {
+      await indexed(object, 10_000);
+    } finally {
+      isIndexed = true;
+      await Promise.all(searches);
+    }
+    expect(await search(object, md5Of("399"))).toMatchObject({
+      hits: [{ key: pdf.key, pdfPage: 400 }],
+      index: { state: READY },
+    });
+  });
+
   test("lets a search and an upload in during a slice, and indexes the text that came", async () => {
     const object = "calls in a slice";
     const { syncId, pdfs } = await heldInAnIndexSlice(object);
@@ -571,15 +658,38 @@ describe("the index of the PDF pages", () => {
   test("ends its slice for a sync, and goes on after it", async () => {
     const object = "sync in a slice";
     const { pdfs } = await heldInAnIndexSlice(object);
-    await worker.call(object, "sync", served);
-    expect(await worker.call(object, "status")).toMatchObject({
-      state: "syncing",
-    });
-    await worker.call(object, "releaseConfirms");
+    const request = requestWithNewKey();
+    const hold = worker.holdKey(request.apiKey);
+    try {
+      await worker.call(object, "sync", request);
+      expect(await worker.call(object, "status")).toMatchObject({
+        state: "syncing",
+      });
+      await worker.call(object, "releaseConfirms");
+      await answered("the first request", hold.held);
+      await expect(indexed(object, 1000)).rejects.toThrow("unindexed");
+    } finally {
+      hold.release();
+    }
     expect((await waitForEnd(worker, object)).state).toBe("ready");
     await indexed(object);
     for (const pdf of pdfs)
       expect(await search(object, pdf.md5)).toMatchObject(pagesOf(pdf));
+  });
+
+  test("ends its slice for a purge, and indexes the texts of the next choice", async () => {
+    const object = "purge in a slice";
+    const { pdfs } = await heldInAnIndexSlice(object);
+    const incarnation = await worker.call(object, "incarnation");
+    const purge = worker.call(object, "endPdfTexts");
+    await worker.call(object, "releaseConfirms");
+    await purge;
+    const syncId = await worker.call<string>(object, "startPdfTexts");
+    const [pdf] = pdfs as [PdfHolder];
+    expect(await keep(object, syncId, pdf)).toEqual({ state: "kept" });
+    await indexed(object);
+    expect(await search(object, pdf.md5)).toMatchObject(pagesOf(pdf));
+    expect(await worker.call(object, "incarnation")).toBe(incarnation);
   });
 
   test("goes on after a stop of the object in a slice, with no call", async () => {
