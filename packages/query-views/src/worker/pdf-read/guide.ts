@@ -98,9 +98,8 @@ LINK A QUOTE TO ITS PASSAGE
   character:
     [p. 705](file:///Users/.../exact.pdf#page=4&exact=Visual+attention+...)
   In an Obsidian note, a click on it opens ZotLit Reader at the start of that
-  block and highlights its first words. A block of less than 8 characters links
-  to its page only. attachment.url is null when ZotLit does not know where the
-  file is: give the page label without a link.
+  block and highlights its first words. attachment.url is null when ZotLit does
+  not know where the file is: give the page label without a link.
 
 WHAT THE TEXT IS
   ZotLit reads the text from the text layer of the PDF. The lines and the

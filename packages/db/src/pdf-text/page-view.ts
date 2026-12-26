@@ -4,13 +4,14 @@ import type { PdfLocator } from "@zotlit/shared/anchor";
 import { quoteAt } from "@zotlit/shared/anchor-quote";
 import type { LogicalBlock, LogicalPage } from "@zotlit/shared/document-view";
 import { pageQuality } from "@zotlit/shared/page-quality";
+import { foldVariants, matchKey } from "@zotlit/shared/text-norm";
 
 import type { PageLines } from "./page-text.ts";
 import { pageBodyWithBreaks, WORD } from "./page-text.ts";
 
 const PARAGRAPH_END = "\n\n";
 
-const SHORTEST_UNIQUE_PASSAGE = 8;
+const SHORTEST_CLEAR_CHARACTERS = 8;
 const MIN_ANCHOR_LENGTH = 32;
 
 function endOfStart(paragraph: string): number {
@@ -21,26 +22,37 @@ function endOfStart(paragraph: string): number {
   return paragraph.length;
 }
 
+const keyOf = (text: string): string => foldVariants(matchKey(text).text);
+const onOneLine = (text: string): string => text.replaceAll(/\s+/gu, " ");
+
 type FilePage = Required<Pick<PdfLocator, "pageIndex" | "md5">>;
 
-function blocksOf(text: string, filePage: FilePage): LogicalBlock[] {
+function blocksOf(
+  text: string,
+  textWithFurniture: string,
+  filePage: FilePage,
+): LogicalBlock[] {
   if (text === "") return [];
+  const keyWithFurniture = keyOf(textWithFurniture);
   let next = 0;
   return text.split(PARAGRAPH_END).map((paragraph) => {
     const start = next;
     next += paragraph.length + PARAGRAPH_END.length;
-    const isPassage =
-      paragraph.replaceAll(/\s/gu, "").length >= SHORTEST_UNIQUE_PASSAGE;
+    const first = paragraph.slice(0, endOfStart(paragraph));
+    const key = keyOf(first);
     const { quote, at } = quoteAt(text, [
       start,
-      isPassage ? start + endOfStart(paragraph) : start,
+      key === "" ? start : start + first.length,
     ]);
+    const isClear =
+      first.replaceAll(/\s/gu, "").length >= SHORTEST_CLEAR_CHARACTERS &&
+      keyWithFurniture.indexOf(key) === keyWithFurniture.lastIndexOf(key);
     return {
       text: paragraph,
       anchor: {
-        exact: quote.exact.replaceAll(/\s+/gu, " "),
-        prefix: "",
-        suffix: "",
+        exact: onOneLine(quote.exact),
+        prefix: isClear ? "" : onOneLine(quote.prefix),
+        suffix: isClear ? "" : onOneLine(quote.suffix),
         hint: { kind: "pdf", ...filePage, at },
       },
     };
@@ -52,7 +64,11 @@ export const pageView = (
   filePage: FilePage,
 ): LogicalPage => {
   const quality = pageQuality(page.status === "failed" ? null : page.quality);
-  const blocks = blocksOf(pageBodyWithBreaks(page, lines), filePage);
+  const blocks = blocksOf(
+    pageBodyWithBreaks(page, lines),
+    pageBodyWithBreaks(page, { ...lines, furniture: [] }),
+    filePage,
+  );
   return {
     quality:
       quality === "read" && blocks.length === 0 ? "scanned-no-text" : quality,
