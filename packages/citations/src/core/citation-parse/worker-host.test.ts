@@ -1,6 +1,6 @@
 import type { AnchoredRecord } from "#worker/citation-index/store.ts";
 import { it } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber, Queue } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Queue, Stream } from "effect";
 import type { RpcMessage } from "effect/rpc";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
@@ -165,7 +165,7 @@ it.effect(
       const { spawned } = yield* fakeWorkers;
       const { created, revoked } = yield* objectUrls;
       const workers = yield* Effect.gen(function* () {
-        const client = yield* makeRecoveringParseClient(
+        const client = yield* makeRecoveringParseClient(() =>
           connectParseWorker("worker source"),
         );
         yield* client.start;
@@ -213,7 +213,7 @@ it.effect.each(["error"])(
   (type) =>
     Effect.gen(function* () {
       const { spawned } = yield* fakeWorkers;
-      const client = yield* makeRecoveringParseClient(
+      const client = yield* makeRecoveringParseClient(() =>
         connectParseWorker("worker source"),
       );
       yield* client.start;
@@ -243,7 +243,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { spawned } = yield* fakeWorkers;
-      const client = yield* makeRecoveringParseClient(
+      const client = yield* makeRecoveringParseClient(() =>
         connectParseWorker("worker source"),
       );
       yield* client.start;
@@ -292,7 +292,7 @@ it.effect(
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => vi.unstubAllGlobals()),
       );
-      const client = yield* makeRecoveringParseClient(
+      const client = yield* makeRecoveringParseClient(() =>
         connectParseWorker("worker source"),
       );
       yield* client.start;
@@ -312,6 +312,49 @@ it.effect(
         path: "draft.md",
         generation: 1,
       });
+    }),
+);
+
+it.effect(
+  "names the pack to a call while the worker waits for it, and serves the next call once the pack gives the worker",
+  () =>
+    Effect.gen(function* () {
+      const { spawned } = yield* fakeWorkers;
+      const installed = yield* Deferred.make<void>();
+      const client = yield* makeRecoveringParseClient((waiting) =>
+        waiting({ kind: "pack-absent" }).pipe(
+          Effect.andThen(Deferred.await(installed)),
+          Effect.andThen(connectParseWorker("worker source")),
+        ),
+      );
+      const parse = client.parse({
+        path: "draft.md",
+        generation: 1,
+        text: "",
+      });
+      yield* client.start;
+
+      const state = yield* client.state;
+      expect(state).toEqual({
+        state: "waiting-for-pack",
+        reason: { kind: "pack-absent" },
+      });
+      const refused = yield* Effect.flip(parse);
+      expect(refused.message).toContain("pack-absent");
+
+      yield* Deferred.succeed(installed, undefined);
+      const worker = yield* Queue.take(spawned);
+      worker.dispatchEvent(new MessageEvent("message", { data: [0] }));
+      yield* Stream.runHead(
+        Stream.filter(client.states, ({ state }) => state === "live"),
+      );
+      const pending = yield* Effect.forkChild(parse);
+      const request = yield* Queue.take(worker.sent);
+      if (request._tag !== "Request")
+        return yield* cannotFail("The parse request comes first", request);
+      worker.reply(request.id, "draft.md", 1);
+      const reply = yield* Fiber.join(pending);
+      expect(reply).toMatchObject({ path: "draft.md", generation: 1 });
     }),
 );
 

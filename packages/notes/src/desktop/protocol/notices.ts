@@ -9,6 +9,7 @@ import type {
 } from "@zotlit/obsidian-kit/notifier.ts";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { unreadableLibraryText } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import { linkOutcomeNotices } from "@zotlit/plugin-services/obsidian/protocol/notices.ts";
 
 import { NoteLinkOutcome } from "./outcome.ts";
@@ -64,7 +65,10 @@ const batchUpdateErrorNotice =
 function batchUpdateNotice(result: BatchUpdateResult): string | undefined {
   switch (result.outcome) {
     case "db-unavailable":
-      return m.batch_update_db_unavailable();
+      return unreadableLibraryText(
+        result.pack,
+        m.batch_update_db_unavailable(),
+      );
     case "empty-selection":
     case "not-found":
       return m.notice_protocol_item_not_found();
@@ -76,7 +80,10 @@ function batchUpdateNotice(result: BatchUpdateResult): string | undefined {
 function updateAllNotice(result: BatchUpdateResult): string | undefined {
   switch (result.outcome) {
     case "db-unavailable":
-      return m.batch_update_db_unavailable();
+      return unreadableLibraryText(
+        result.pack,
+        m.batch_update_db_unavailable(),
+      );
     case "empty-selection":
       return m.batch_update_all_empty();
     case "no-library-in-scope":

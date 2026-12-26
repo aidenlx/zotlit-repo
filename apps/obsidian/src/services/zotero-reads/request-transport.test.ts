@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { Effect, FileSystem, Layer } from "effect";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { requestUrl } from "obsidian";
@@ -12,7 +12,6 @@ import type { HttpPortSend } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
 import type { WebApiFetch } from "@zotlit/web-library/fake-zotero-api";
 import {
@@ -37,6 +36,8 @@ import {
   layerZoteroReadsWebWorker,
   ZoteroReadsWebWorker,
 } from "#obsidian/zotero-reads/web-worker-client.ts";
+import { floorWasm } from "#scripts/__fixtures__/floor-worker.ts";
+import { engineDevice } from "#scripts/__fixtures__/pack-pins.ts";
 
 vi.mock("obsidian", async (load) => ({
   ...(await load<typeof import("obsidian")>()),
@@ -56,6 +57,7 @@ afterAll(() => rmSync(folders, { recursive: true, force: true }));
 beforeEach(() => () => vi.unstubAllGlobals());
 
 const send: HttpPortSend = requestUrl;
+const decodeFetch = globalThis.fetch;
 
 const queryJobs = stubService<QueryJobRunner>("QueryJobRunner", {});
 
@@ -102,17 +104,20 @@ const hostServices = Layer.mergeAll(
     Effect.gen(function* () {
       const webWorker = yield* ZoteroReadsWebWorker;
       return ZoteroReadsWebWorker.of({
-        readWasm: () =>
-          Effect.succeed({
-            kind: "ready",
-            wasm: new Uint8Array(readFileSync(sqliteEngine())),
-            tokenizerVersion: 1,
-          }),
-        start: (engine, options, pack) =>
-          webWorker.start(engine, { ...options, storage: "memory" }, pack),
+        start: (options) => webWorker.start({ ...options, storage: "memory" }),
       });
     }),
-  ).pipe(Layer.provide(layerZoteroReadsWebWorker)),
+  ).pipe(
+    Layer.provide(layerZoteroReadsWebWorker),
+    Layer.provide(
+      Layer.unwrap(
+        Effect.map(
+          Effect.promise(async () => engineDevice(await floorWasm())),
+          (core) => layerPackDevice({ core }),
+        ),
+      ),
+    ),
+  ),
   layerPackDevice({}),
   FileSystem.layerNoop({}),
 );
@@ -138,9 +143,11 @@ describe.each(HOSTS)(
           const fetched: string[] = [];
           vi.stubGlobal(
             "fetch",
-            (url: URL, init: Parameters<WebApiFetch>[1]) => {
-              fetched.push(url.pathname);
-              return seeded.fetch(url, init);
+            (url: URL | string, init: Parameters<WebApiFetch>[1]) => {
+              if (typeof url === "string" && url.startsWith("data:"))
+                return decodeFetch(url);
+              fetched.push(String(url));
+              return seeded.fetch(new URL(url), init);
             },
           );
           const channel = yield* workerChannel;

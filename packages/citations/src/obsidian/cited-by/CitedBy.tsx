@@ -17,6 +17,7 @@ import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.
 import { showInLibraryCommand } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import { activeNoteAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -69,8 +70,8 @@ export function CitedBy() {
   const { expansions } = useAtomValue(model.note);
   const previews = useAtomValue(activePreviewsAtom);
   const facts = useAtomValue(activeSourceFactsAtom);
-  const { groups, coverage, resolution } = snapshot;
-  const statuses = citedByStatuses(coverage, resolution);
+  const { groups } = snapshot;
+  const statuses = citedByStatuses(snapshot);
   const visibleGroups = sortCitedByGroups(
     filterGroups(groups, { search, previews, moreContext, expansions }),
     sort,
@@ -94,11 +95,9 @@ export function CitedBy() {
       {searchVisible && <SearchFilter />}
       <Results
         activePath={activePath}
-        coverage={coverage}
         duplicateNames={duplicateNames}
         groups={groups}
         indexedKey={indexedKey}
-        resolution={resolution}
         statuses={statuses}
         visibleGroups={visibleGroups}
       />
@@ -108,32 +107,23 @@ export function CitedBy() {
 
 function Results({
   activePath,
-  coverage,
   duplicateNames,
   groups,
   indexedKey,
-  resolution,
   statuses,
   visibleGroups,
 }: {
   activePath: string | null;
-  coverage: CitedBySnapshot["coverage"];
   duplicateNames: ReadonlySet<string>;
   groups: readonly CitedByGroup[];
   indexedKey: string | null;
-  resolution: CitedBySnapshot["resolution"];
   statuses: readonly CitedByStatus[];
   visibleGroups: readonly CitedByGroup[];
 }) {
   if (!indexedKey) {
     return <EmptyState>{m.cited_by_open_literature_note()}</EmptyState>;
   }
-  if (
-    groups.length === 0 &&
-    coverage === "complete" &&
-    resolution !== null &&
-    resolution !== "failed"
-  ) {
+  if (groups.length === 0 && statuses.length === 0) {
     return <EmptyState>{m.cited_by_empty()}</EmptyState>;
   }
   if (groups.length === 0) {
@@ -311,10 +301,19 @@ export interface CitedByStatus {
   warning: boolean;
 }
 
-export function citedByStatuses(
-  coverage: CitedBySnapshot["coverage"],
-  resolution: CitedBySnapshot["resolution"],
-): readonly CitedByStatus[] {
+export function citedByStatuses({
+  coverage,
+  resolution,
+  pack,
+}: Omit<CitedBySnapshot, "groups">): readonly CitedByStatus[] {
+  if (pack)
+    return [
+      {
+        key: "pack",
+        message: m.cited_by_pack({ problem: packStatusSentence("core", pack) }),
+        warning: true,
+      },
+    ];
   const statuses: CitedByStatus[] = [];
   if (coverage === "indexing") {
     statuses.push({

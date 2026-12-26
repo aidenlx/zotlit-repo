@@ -14,6 +14,8 @@ import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { unreadableLibraryText } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
+import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 
 import type { CitationPopoverActions } from "./actions.ts";
 import { PopoverStatus } from "./status.tsx";
@@ -32,6 +34,7 @@ export interface CitationPopoverContentProps {
   actions: CitationPopoverActions;
   pending?: boolean;
   unavailable?: "database" | "item";
+  pack?: PackBinaryRefusal | undefined;
 }
 
 export function CitationPopoverContent({
@@ -41,12 +44,16 @@ export function CitationPopoverContent({
   actions,
   pending = false,
   unavailable,
+  pack,
 }: CitationPopoverContentProps) {
   if (unavailable) {
     return (
       <PopoverStatus className={cn(blockClass(), "zt:text-destructive")}>
         {unavailable === "database"
-          ? m.citation_popover_database_unavailable()
+          ? unreadableLibraryText(
+              pack,
+              m.citation_popover_database_unavailable(),
+            )
           : m.citation_popover_item_unavailable()}
       </PopoverStatus>
     );

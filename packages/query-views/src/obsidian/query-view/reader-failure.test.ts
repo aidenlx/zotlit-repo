@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { planItemFilter } from "@zotlit/item-query";
+import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 
 import type { LibraryRead } from "./reader-failure.ts";
 import { readerFailure, readerFailureText } from "./reader-failure.ts";
@@ -26,6 +27,20 @@ describe("the reader text of a failed Query View", () => {
       });
     },
   );
+
+  it("names the Resource Pack when the library has no worker because of it", () => {
+    const pack = { kind: "pack-absent" } as const;
+    expect(
+      readerFailureText(
+        {
+          code: "source-unavailable",
+          message: "",
+          hint: "",
+        },
+        { ...READS.degraded, error: { pack } },
+      ),
+    ).toBe(packStatusSentence("core", pack));
+  });
 
   it.each([
     ["online-read-busy", "online_library_read_queue_full"],

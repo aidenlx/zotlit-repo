@@ -149,6 +149,10 @@ export function citationIndexFixture(
             ZoteroReads,
             stubService<ZoteroReads["Service"]>("ZoteroReads", {
               current: deps.db.current,
+              changes: Stream.mapEffect(
+                Stream.prepend(deps.db.events, [undefined]),
+                () => deps.db.current,
+              ),
               snapshot: deps.db.snapshot,
               events: deps.db.events,
             }),

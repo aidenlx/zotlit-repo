@@ -82,6 +82,7 @@ import {
   FILLED_CIRCLE_CHECK_SVG,
   percentOf,
   stepItem,
+  UNREAD,
 } from "./item-files.ts";
 import { isStandalone } from "./open-attachment.ts";
 import type { StopActions } from "./stop-notice.ts";
@@ -244,6 +245,8 @@ export function keepFileMenu(
   };
 }
 
+type Items = ReadonlyMap<string, ItemFiles> | null;
+
 const fillTriggers = (reads: ZoteroReads["Service"], quiet: Duration.Input) =>
   Stream.mergeAll(
     [
@@ -284,19 +287,14 @@ export const layerKeepOnDevice = (
       const commands = yield* Semaphore.make(1);
       const reading = yield* Semaphore.make(1);
       addIcon(KEPT_ICON, FILLED_CIRCLE_CHECK_SVG);
-      const items = yield* SubscriptionRef.make<ReadonlyMap<string, ItemFiles>>(
-        new Map(),
-      );
-      let restored = false;
+      const items = yield* SubscriptionRef.make<Items>(null);
       const restore = Effect.gen(function* () {
-        if (restored) return;
+        if ((yield* SubscriptionRef.get(items)) !== null) return;
         const saved = yield* store.keptItems;
-        yield* SubscriptionRef.update(items, (current) => {
-          const next = new Map(current);
-          for (const key of saved) next.set(key, KEPT);
-          return next;
-        });
-        restored = true;
+        yield* SubscriptionRef.set(
+          items,
+          new Map(saved.map((key) => [key, KEPT])),
+        );
       });
       const restoreForFill = commands
         .withPermits(1)(restore)
@@ -336,16 +334,19 @@ export const layerKeepOnDevice = (
           : "partial";
       };
 
+      const stateIn = (current: Items, itemKey: string): ItemFiles =>
+        current === null
+          ? UNREAD
+          : (current.get(itemKey) ??
+            stepItem(CLOUD, { kind: "held", held: heldNow(itemKey) }));
+
       const transition =
-        (itemKey: string, event: ItemEvent) =>
-        (current: ReadonlyMap<string, ItemFiles>) => {
-          const known = current.get(itemKey);
-          const before =
-            known ?? stepItem(CLOUD, { kind: "held", held: heldNow(itemKey) });
+        (itemKey: string, event: ItemEvent) => (current: Items) => {
+          const before = stateIn(current, itemKey);
           const after = stepItem(before, event);
           return [
             [before, after] as const,
-            after === known
+            current === null || after === current.get(itemKey)
               ? Option.none()
               : Option.some(new Map(current).set(itemKey, after)),
           ] as const;
@@ -418,7 +419,7 @@ export const layerKeepOnDevice = (
           if (rows !== null)
             holdings = Map.groupBy(rows, ({ itemKey }) => itemKey);
           const known = yield* SubscriptionRef.get(items);
-          yield* Effect.forEach(known.keys(), (key) => learnHeld(key), {
+          yield* Effect.forEach(known?.keys() ?? [], (key) => learnHeld(key), {
             concurrency: 1,
             discard: true,
           });
@@ -623,9 +624,8 @@ export const layerKeepOnDevice = (
         }).pipe(Effect.ensuring(refreshHeld), Effect.annotateLogs({ itemKey }));
 
       const stateNow = (itemKey: string) =>
-        Effect.map(
-          SubscriptionRef.get(items),
-          (current) => current.get(itemKey) ?? CLOUD,
+        Effect.map(SubscriptionRef.get(items), (current) =>
+          stateIn(current, itemKey),
         );
 
       const withNotice = (itemKey: string) =>
@@ -753,9 +753,9 @@ export const layerKeepOnDevice = (
       });
 
       const fill = Effect.gen(function* () {
-        if (!restored) yield* restoreForFill;
+        if ((yield* SubscriptionRef.get(items)) === null) yield* restoreForFill;
         const current = yield* SubscriptionRef.get(items);
-        const waiting = Array.from(current).flatMap(([itemKey, state]) =>
+        const waiting = Array.from(current ?? []).flatMap(([itemKey, state]) =>
           isKept(state) || state.kind === "stopped" ? [itemKey] : [],
         );
         yield* Effect.forEach(
@@ -811,13 +811,15 @@ export const layerKeepOnDevice = (
       const watch = Effect.fn("KeepOnDevice.watch")(function* (
         itemKey: string,
       ) {
-        const known = (yield* SubscriptionRef.get(items)).get(itemKey);
-        if (known !== undefined) return known;
-        const event = { kind: "held", held: heldNow(itemKey) } as const;
+        const current = yield* SubscriptionRef.get(items);
+        const state = stateIn(current, itemKey);
+        if (current === null || current.has(itemKey)) return state;
         // The synchronous file menu cannot wait for an inventory commit.
-        yield* Effect.forkIn(step(itemKey, event), scope, {
-          startImmediately: true,
-        });
+        yield* Effect.forkIn(
+          step(itemKey, { kind: "held", held: heldNow(itemKey) }),
+          scope,
+          { startImmediately: true },
+        );
         if (pdfsUnknown(itemKey) && !learning.has(itemKey)) {
           learning.add(itemKey);
           yield* Effect.forkIn(
@@ -827,7 +829,7 @@ export const layerKeepOnDevice = (
             scope,
           );
         }
-        return stepItem(CLOUD, event);
+        return state;
       });
 
       const shape: KeepOnDeviceShape = {

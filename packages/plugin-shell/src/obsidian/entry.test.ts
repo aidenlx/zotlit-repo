@@ -433,3 +433,62 @@ it("shows the held notice again after Open plugin page, once", async () => {
   });
   expect(held.started()).toBe(false);
 });
+
+const REFUSED = "EACCES: permission denied, open 'manifest.json'";
+
+it.each<
+  [
+    string,
+    (app: ReturnType<typeof device>["app"], fails: () => boolean) => void,
+  ]
+>([
+  [
+    "write of the manifest",
+    ({ vault: { adapter } }, fails) => {
+      const write = adapter.write.bind(adapter);
+      adapter.write = (...args) =>
+        fails() ? Promise.reject(new Error(REFUSED)) : write(...args);
+    },
+  ],
+  [
+    "read of the new manifest",
+    ({ plugins }, fails) => {
+      plugins.loadManifest = () =>
+        fails() ? Promise.reject(new Error(REFUSED)) : Promise.resolve();
+    },
+  ],
+])(
+  "keeps a notice through a Repair whose %s fails, gives the reason, and lets the user repair again",
+  async (_, refuse) => {
+    const vault = device("2.2.7");
+    const refusal = { on: true };
+    refuse(vault.app, () => refusal.on);
+    const from = Notice.instances.length;
+    const visible = () =>
+      Notice.instances
+        .slice(from)
+        .filter(({ hidden }) => !hidden)
+        .map(({ message, buttons }) => ({
+          reason: typeof message === "string" && message.includes(REFUSED),
+          buttons: buttons.map(({ text }) => text),
+        }));
+    const held = await startOn(vault, { version: "2.2.6", development: false });
+
+    select("Repair");
+    expect(visible()).toEqual([{ reason: false, buttons: [] }]);
+    await vi.waitFor(() => {
+      expect(visible()).toEqual([{ reason: true, buttons: ["Repair"] }]);
+    });
+    expect(window.open).not.toHaveBeenCalled();
+
+    refusal.on = false;
+    select("Repair");
+    await vi.waitFor(() => {
+      expect(visible()).toEqual([
+        { reason: false, buttons: ["Open plugin page", "Start anyway"] },
+      ]);
+    });
+    expect(vault.manifestVersion()).toBe("2.2.6");
+    expect(held.started()).toBe(false);
+  },
+);

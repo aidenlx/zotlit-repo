@@ -20,8 +20,12 @@ import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { openPackPage } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
-import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
+import {
+  openPackPage,
+  packStatusSentence,
+  unreadableLibraryText,
+} from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
+import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
 import { useReferenceActions } from "./actions.ts";
 import { useReferencesModel } from "./model.ts";
@@ -53,6 +57,7 @@ export function References() {
     documentProfileRecovery(documentPresentationError);
   const { numbered, serials, guttered } = referencesListPresentation(listMode);
   const { path } = useAtomValue(referencesSelectionAtom);
+  const unreadable = useUnreadableText();
 
   return (
     <div className="zt:flex zt:h-full zt:flex-col zt:overflow-hidden">
@@ -108,7 +113,7 @@ export function References() {
           </PaneMessage>
         ) : (
           <PaneMessage size="compact" data-references-empty>
-            {referencesMessage(content)}
+            {referencesMessage(content, unreadable)}
           </PaneMessage>
         )}
       </div>
@@ -208,8 +213,14 @@ function Toolbar() {
   );
 }
 
+function useUnreadableText(): string {
+  const pack = useAtomValue(zoteroStateAtom, ({ error }) => error?.pack);
+  return unreadableLibraryText(pack, m.references_db_unavailable());
+}
+
 function referencesMessage(
   content: Exclude<ReferencesContent, "list" | "loading" | "scan-failed">,
+  unreadable: string,
 ): string {
   switch (content) {
     case "no-note":
@@ -217,7 +228,7 @@ function referencesMessage(
     case "empty":
       return m.references_empty();
     case "db-unavailable":
-      return m.references_db_unavailable();
+      return unreadable;
   }
 }
 
@@ -306,10 +317,12 @@ function Reference({
   const actions = useReferenceActions();
   const pending =
     useAtomValue(useReferencesModel().state).citekeyResolution === null;
+  const unreadable = useUnreadableText();
   const presentation = referencePresentation(entry, {
     numbered,
     serials,
     pending,
+    unreadable,
   });
   const { source } = presentation;
   const occurrenceCount = entry.occurrences.length;
@@ -332,7 +345,11 @@ function Reference({
       )}
       <div className="zt:min-w-0">
         <div className="zt:select-text">
-          <ReferenceBody entry={entry} pending={pending} />
+          <ReferenceBody
+            entry={entry}
+            pending={pending}
+            unreadable={unreadable}
+          />
         </div>
         <div className="zt:grid zt:grid-rows-[0fr] zt:transition-[grid-template-rows] zt:delay-0 zt:duration-150 zt:ease-out zt:group-focus-within:grid-rows-[1fr] zt:group-hover:grid-rows-[1fr] zt:group-hover:delay-100">
           <div className={cn("zt:overflow-hidden", revealOnHover())}>
@@ -396,7 +413,13 @@ export function referencePresentation(
     numbered,
     serials,
     pending,
-  }: { numbered: boolean; serials: boolean; pending: boolean },
+    unreadable,
+  }: {
+    numbered: boolean;
+    serials: boolean;
+    pending: boolean;
+    unreadable: string;
+  },
 ): {
   gutter: Inlines | number | string | undefined;
   warning: boolean;
@@ -433,7 +456,7 @@ export function referencePresentation(
       return {
         gutter: "⚠",
         warning: true,
-        noteLabel: m.references_db_unavailable(),
+        noteLabel: unreadable,
         noteDisabled: true,
         source: undefined,
       };
@@ -525,6 +548,7 @@ export function referencesListPresentation(
 export function referenceBodyText(
   entry: ReferenceEntry,
   pending: boolean,
+  unreadable: string,
 ): string | undefined {
   switch (entry.kind) {
     case "rendered":
@@ -533,7 +557,7 @@ export function referenceBodyText(
     case "unrendered":
       return entry.source.summary;
     case "unreadable":
-      return m.references_db_unavailable();
+      return unreadable;
     case "ineligible":
       return m.references_item_ineligible({ key: entry.key });
     case "missing":
@@ -564,9 +588,11 @@ export function referenceBodyText(
 function ReferenceBody({
   entry,
   pending,
+  unreadable,
 }: {
   entry: ReferenceEntry;
   pending: boolean;
+  unreadable: string;
 }) {
   const textClass = cn(
     "zt:font-content zt:text-sm zt:leading-snug zt:break-words",
@@ -582,7 +608,7 @@ function ReferenceBody({
       return (
         <div className="zt:flex zt:flex-col zt:gap-1">
           <span className={cn(textClass, "zt:text-destructive")}>
-            {referenceBodyText(entry, pending)}
+            {referenceBodyText(entry, pending, unreadable)}
           </span>
           <AmbiguousCandidates
             candidates={entry.candidates}
@@ -606,7 +632,7 @@ function ReferenceBody({
                   "zt:text-destructive",
           )}
         >
-          {referenceBodyText(entry, pending)}
+          {referenceBodyText(entry, pending, unreadable)}
         </span>
       );
   }

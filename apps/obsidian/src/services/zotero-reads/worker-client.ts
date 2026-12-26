@@ -2,11 +2,8 @@ import { Effect, FileSystem, Ref, Semaphore, Stream } from "effect";
 import workerScript from "virtual:zotero-reads-worker";
 
 import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
-import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
-import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
 import type { ZoteroReadMode } from "@zotlit/plugin-services/core/database/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -17,9 +14,8 @@ import {
   replicaFolder,
 } from "@zotlit/plugin-services/desktop/library-source/stored-replica.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
-import { packNotice } from "@zotlit/plugin-services/obsidian/managed-binary/pack-notice.ts";
-import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
-import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
+import { isUnread } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry-state.ts";
+import { makePackEntry } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
   connectWorker,
@@ -34,6 +30,7 @@ import {
   reapReadClones,
   reapWorkerSnapshots,
 } from "@zotlit/zotero-reads/desktop/reap-temps.ts";
+import type { SearchTokenizerFile } from "@zotlit/zotero-reads/desktop/replica-driver-node.ts";
 
 type Expect<T extends true> = T;
 type Equals<A, B> = [A, B] extends [B, A] ? true : false;
@@ -115,13 +112,12 @@ const queriesAfterConfigure = (
 export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const settings = yield* PluginSettings;
   const pref = yield* ZoteroPref;
-  const pack = (yield* ResourcePackPlatform).core;
   const { appId } = yield* ObsidianEnv;
   const workspace = yield* Workspace;
   const fs = yield* FileSystem.FileSystem;
   const tokenizer = yield* SearchTokenizer;
   yield* forkAfterGraph(reapReadClones());
-  const searchIndexOf = Effect.map(tokenizer.library, (library) => {
+  const searchIndexOf = (library: SearchTokenizerFile | null) => {
     if (library === null) return null;
     const userData = requireElectronRemote().app.getPath("userData");
     return {
@@ -129,9 +125,9 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
       path: localSearchPath(replicaFolder(userData, appId)),
       pdfTextPath: pdfTextPath(userData),
     };
-  });
-  const searchIndexOfResult = yield* searchIndexOf;
-  const searchIndex = yield* Ref.make(searchIndexOfResult);
+  };
+  const library = yield* tokenizer.library;
+  const searchIndex = yield* Ref.make(searchIndexOf(library));
   const configuration = Effect.gen(function* () {
     const current = yield* settings.current;
     const currentResult = yield* pref.current;
@@ -147,25 +143,19 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const configurationResult = yield* configuration;
   const config = yield* Ref.make<FileReadsConfig>(configurationResult);
   const opening = yield* Ref.make<"waiting" | "held" | "ready">("waiting");
-  const notices = yield* Effect.context<
-    DeviceStorage | Notifier | PluginHost
-  >();
-  const source = pack.readScript(workerScript).pipe(
-    Effect.catchTag("PackScriptRefused", ({ status }) =>
-      Effect.andThen(
-        packNotice("core", status).pipe(Effect.provide(notices)),
-        Effect.fail(
-          DbUnavailable.make({
-            message: packStatusSentence("core", status),
-            pack: status,
-          }),
-        ),
-      ),
-    ),
+  const script = yield* makePackEntry({
+    pack: "core",
+    source: workerScript,
+    label: "database worker",
+    noticeOnRefusal: true,
+    logCategory: ["zotero-reads"],
+  });
+  const source = Effect.mapError(script.read, ({ message, status }) =>
+    DbUnavailable.make({ message, pack: status }),
   );
   const reads = yield* makeWorkerReads(
-    Effect.flatMap(source, (script) =>
-      connectWorker(script, Ref.get(config), {
+    Effect.flatMap(source, ({ bytes }) =>
+      connectWorker(bytes, Ref.get(config), {
         reapSnapshots: reapWorkerSnapshots,
         deferOpen: Ref.modify(opening, (state) =>
           state === "ready" ? [false, state] : [true, "held" as const],
@@ -185,22 +175,24 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
     configuration,
     (next) => Effect.ignore(reads.Configure(next)),
   );
+  const pushIndex = (next: SearchTokenizerFile | null) =>
+    Effect.andThen(Ref.set(searchIndex, searchIndexOf(next)), push);
+  const connectAgain = Effect.flatMap(tokenizer.library, (next) =>
+    pushIndex(next),
+  ).pipe(Effect.andThen(Effect.ignore(reads.Refresh())));
   yield* Stream.mergeAll(
     [
-      Stream.as(settings.changes, undefined),
-      Stream.as(pref.changes, undefined),
-      Stream.as(pack.changes, "pack" as const),
+      Stream.as(settings.changes, push),
+      Stream.as(pref.changes, push),
+      Stream.map(tokenizer.libraries, (next) => pushIndex(next)),
+      script.states.pipe(
+        Stream.filter((state) => isUnread(state)),
+        Stream.as(connectAgain),
+      ),
     ],
     { concurrency: "unbounded" },
   ).pipe(
-    Stream.runForEach((change) =>
-      change === "pack"
-        ? Effect.andThen(
-            Effect.flatMap(searchIndexOf, (next) => Ref.set(searchIndex, next)),
-            Effect.andThen(push, Effect.ignore(reads.Refresh())),
-          )
-        : push,
-    ),
+    Stream.runForEach((followChange) => followChange),
     Effect.forkScoped({ startImmediately: true }),
   );
   yield* push;

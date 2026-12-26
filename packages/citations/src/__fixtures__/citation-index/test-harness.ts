@@ -29,6 +29,7 @@ import type { QueryClients } from "@zotlit/plugin-services/core/query-client/ser
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { LibraryScopeEvents } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { buildNoteIndex } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
+import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import {
   inProcessReadsService,
   memoryOpener,
@@ -327,9 +328,10 @@ export class DatabaseStub implements AsyncDisposable {
   readonly refreshing = Stream.empty;
   readonly "db-file-missing" = Stream.empty;
   readonly "refresh-requested" = Stream.empty;
+  #error: DbUnavailable | null = null;
   readonly current: Effect.Effect<ZoteroReadsState> = Effect.sync(() => ({
     state: this.state,
-    error: null,
+    error: this.#error,
     moved: false,
     dbFileMissing: false,
     activeReadMode: null,
@@ -544,11 +546,17 @@ export class DatabaseStub implements AsyncDisposable {
     this.notifyChanged();
   }
 
-  degrade({ served = false }: { served?: boolean } = {}): void {
+  degrade({
+    served = false,
+    pack,
+  }: { served?: boolean; pack?: PackBinaryRefusal } = {}): void {
     this.state = "degraded";
     this.served = served;
-    const error = DbUnavailable.make({ message: "Database unavailable" });
-    this.#degraded.emit(error);
+    this.#error = DbUnavailable.make({
+      message: "Database unavailable",
+      ...(pack && { pack }),
+    });
+    this.#degraded.emit(this.#error);
   }
 
   [Symbol.asyncDispose](): Promise<void> {

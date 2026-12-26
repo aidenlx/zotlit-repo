@@ -23,8 +23,10 @@ import {
   statusText,
   syncPhaseOf,
 } from "#obsidian/library-source/status.ts";
-import { openPackPage } from "#obsidian/managed-binary/pack-platform.ts";
-import { packStatusSentence } from "#obsidian/managed-binary/pack-row.ts";
+import {
+  openPackPage,
+  packStatusSentence,
+} from "#obsidian/managed-binary/pack-row.ts";
 
 export type SearchTarget =
   | { readonly kind: "setting"; readonly row: string }

@@ -457,6 +457,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
             "sea in each season.",
             "Table 1",
             "The delta grows.",
+            "-",
           ],
           [],
           ["Glaciers melt."],
@@ -502,16 +503,24 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           "Rivers carry sand from the hills to the\nsea in each season.",
           "Table 1",
           "The delta grows.",
+          "-",
           "Glaciers melt.",
         ]);
         const anchors = read[0]!.blocks.map(({ anchor }) => anchor);
         expect(anchors).toMatchObject([
           {
             exact: "Rivers carry sand from the hills",
+            prefix: "",
+            suffix: "",
             hint: { pageIndex: 0, at: 0, md5: "rivers" },
           },
+          {
+            exact: "Table 1",
+            prefix: "rom the hills to the sea in each season. ",
+            suffix: " The delta grows.",
+          },
+          { exact: "The delta grows.", prefix: "", suffix: "" },
           { exact: "" },
-          { exact: "The delta grows." },
         ]);
       },
       Effect.provide(layerWindow(SEED)),

@@ -1,5 +1,8 @@
 import type { CitationIndexHarness } from "#__fixtures__/citation-index/test-harness.ts";
-import type { CitationParseClient } from "#core/citation-parse/client.ts";
+import type {
+  CitationParseClient,
+  ParseWorkerState,
+} from "#core/citation-parse/client.ts";
 import { Effect, SubscriptionRef } from "effect";
 import { expect, it, vi } from "vitest";
 
@@ -53,14 +56,16 @@ function failingStore(store: MemoryStore) {
 
 function losingClient() {
   const lose = { text: "" };
-  const connected = Effect.runSync(SubscriptionRef.make(1));
+  const worker = Effect.runSync(
+    SubscriptionRef.make<ParseWorkerState>({ state: "live" }),
+  );
   return {
     lose,
     restart: () =>
-      Effect.runSync(SubscriptionRef.update(connected, (count) => count + 1)),
+      Effect.runSync(SubscriptionRef.set(worker, { state: "live" })),
     wrapClient: (client: CitationParseClient): CitationParseClient => ({
       ...client,
-      connections: SubscriptionRef.changes(connected),
+      states: SubscriptionRef.changes(worker),
       index: (appId, request) =>
         client.index(appId, request).pipe(
           Effect.filterOrFail(

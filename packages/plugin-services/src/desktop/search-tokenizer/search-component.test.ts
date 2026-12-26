@@ -32,7 +32,7 @@ const NOT_COMPLETE = "The search index is not complete: disk I/O error";
 const lookupWith = Effect.fnUntraced(function* (
   status: PackBinaryStatus,
   incomplete = false,
-  unsupported: string | null = null,
+  unsupportedSystem: string | null = null,
 ) {
   const client = Effect.map(
     inProcessClient(layerRcRef(memoryOpener(() => SEED).open)),
@@ -55,7 +55,7 @@ const lookupWith = Effect.fnUntraced(function* (
     current: Effect.succeed(status),
     check: Effect.succeed(status),
     changes: Stream.never,
-    unsupported: Effect.succeed(unsupported),
+    unsupportedSystem,
   });
   const layerZoteroReadsResult = layerZoteroReads(client);
   const subscriptionRef = yield* SubscriptionRef.make(
@@ -84,11 +84,11 @@ const lookupWith = Effect.fnUntraced(function* (
 const shownFor = (
   status: PackBinaryStatus,
   incomplete = false,
-  unsupported: string | null = null,
+  unsupportedSystem: string | null = null,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const lookup = yield* lookupWith(status, incomplete, unsupported);
+      const lookup = yield* lookupWith(status, incomplete, unsupportedSystem);
       const session = yield* lookup.openSession;
       const hits = yield* session.search("Main Study");
       const state = yield* lookup.state;
@@ -123,9 +123,9 @@ describe("item search over the local Zotero database", () => {
     ],
   ])(
     "lists no items and opens the place that repairs %s",
-    ([, status, unsupported, opens]) =>
+    ([, status, unsupportedSystem, opens]) =>
       Effect.gen(function* () {
-        const shown = yield* shownFor(status, false, unsupported);
+        const shown = yield* shownFor(status, false, unsupportedSystem);
         expect(shown).toEqual({ hits: [], guided: true, opens });
       }),
   );
