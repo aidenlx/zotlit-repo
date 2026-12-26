@@ -85,6 +85,7 @@ import {
   rowsByIndexedKey,
 } from "./items-by-indexed-keys.ts";
 import { listCollectionChoices } from "./membership.ts";
+import { pdfTargetOf } from "./pdf-target.ts";
 import type { PdfTextsLayer } from "./pdf-texts.ts";
 import { layerNoPdfTexts, PdfTexts, searchWithPages } from "./pdf-texts.ts";
 import type { SnapshotRevision } from "./snapshot/export.ts";
@@ -698,6 +699,8 @@ export function handlersLayer(options: HandlersOptions) {
         DeletePdfTexts: () => pdfTexts.deleteAll,
         KeepPdfText: ({ file, record }) => pdfTexts.keep(file, record),
         PdfTextProgress: ({ pdfs }) => pdfTexts.progress(pdfs),
+        PdfTarget: ({ indexedKey, snapshot }) =>
+          withClient(snapshot, (client) => pdfTargetOf(client, indexedKey)),
         PdfTextFacts: ({ itemID }) => pdfTexts.facts(itemID),
         PdfOutline: ({ itemID }) => pdfTexts.outline(itemID),
         UnoutlinedPdf: ({ attachmentKey }) =>

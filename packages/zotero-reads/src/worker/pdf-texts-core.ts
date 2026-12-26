@@ -155,7 +155,8 @@ export interface PdfTextsHost {
     client: ZoteroDatabase,
   ) => Effect.Effect<string, DbUnavailable>;
   readonly inflate: (data: Uint8Array) => string;
-  readonly reading: () => PdfReading;
+  /** "elsewhere": this host reads no PDF, and gets each text from another one. */
+  readonly reading: () => PdfReading | "elsewhere";
 }
 
 export const onStore = <Db, A>(
