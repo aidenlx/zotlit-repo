@@ -388,7 +388,7 @@ export const layerFake = (options: FakeOptions) => {
     const entry = yield* planned;
     const { account, library } = entry;
     if (!library) return yield* ZoteroNotConnected.make({});
-    const { state } = yield* copyOf(entry);
+    const { state, ready } = yield* copyOf(entry);
     if (state.status === "none") return yield* NotInLibraryCopy.make({});
     const inCopy = new Set(
       state.synced_at &&
@@ -396,18 +396,21 @@ export const layerFake = (options: FakeOptions) => {
           (key) => `user/${library.userId}/${key}`,
         ),
     );
-    return { accountId: account.id, state, inCopy };
+    return { accountId: account.id, state, ready, inCopy };
   });
   const pdfSync = Effect.fnUntraced(function* (call: {
     readonly sync_id: string;
     readonly record_version: number;
   }) {
-    const { accountId, state, inCopy } = yield* pdfCopy;
+    const { accountId, state, ready, inCopy } = yield* pdfCopy;
     const sync = pdfSyncs.get(accountId);
     if (sync?.id !== call.sync_id) return yield* PdfTextOff.make({});
     if (call.record_version !== PDF_RECORD_VERSION)
       return yield* PdfTextVersionRefused.make({});
-    if (state.status === "syncing") return yield* LibraryBusy.make({});
+    if (state.status === "syncing") {
+      if (ready) copies.set(accountId, ready);
+      return yield* LibraryBusy.make({});
+    }
     return { sync, inCopy };
   });
   const pdfText = HttpApiBuilder.group(ZotlitApi, "pdfText", (handlers) =>
