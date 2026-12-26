@@ -62,7 +62,7 @@ import {
   searchIndexEvent,
 } from "#worker/item-search.ts";
 import { makeReadGate } from "#worker/read-gate.ts";
-import { SEARCH_BUDGET_MIB } from "#worker/replica-driver.ts";
+import { INDEX_BUDGET_MIB } from "#worker/replica-driver.ts";
 import {
   findUnits,
   INDEX_UNAVAILABLE,
@@ -77,7 +77,7 @@ import {
 
 type SearchIndexConfig = NonNullable<FileReadsConfig["searchIndex"]>;
 
-const SIZES = searchSizes(SEARCH_BUDGET_MIB);
+const SIZES = searchSizes(INDEX_BUDGET_MIB);
 const PRAGMAS = localSearchPragmas(SIZES.cacheKiB);
 
 interface LocalIndex {

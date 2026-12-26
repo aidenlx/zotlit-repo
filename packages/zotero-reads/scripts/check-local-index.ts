@@ -20,9 +20,9 @@ import type { LocalSearchFollow } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { loadSearchTokenizer } from "#desktop/search-tokenizer.ts";
-import { SEARCH_BUDGET_MIB } from "#worker/replica-driver.ts";
+import { INDEX_BUDGET_MIB } from "#worker/replica-driver.ts";
 
-const SIZES = searchSizes(SEARCH_BUDGET_MIB);
+const SIZES = searchSizes(INDEX_BUDGET_MIB);
 const PRAGMAS = localSearchPragmas(SIZES.cacheKiB);
 const PROVES =
   "The update from the first copy to the second copy found the same records as a fresh build of the second copy. This holds for this pair of copies only. Both indexes come from the same record builder, so the check does not test the records themselves.";

@@ -3,6 +3,7 @@ with pdf as (
   select case
     when g.key = 'unread' then 'unread'
     when t.textPages = 0 then 'noText'
+    when t.textID in (select textID from pageUnit where tokenizer >= 0 and tokenizer < :tokenizer) then 'unindexed'
     when t.rules >= :rules then 'searchable'
     when t.rules < :rules then 'unindexed'
     when g.key = 'missing' then 'fileMissing'

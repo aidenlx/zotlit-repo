@@ -198,7 +198,7 @@ function openStore(
         sqlite,
         db,
         tokenizer,
-        counts: pdfCounter(db),
+        counts: pdfCounter(db, tokenizer),
         unread: unreadCounter(db),
       };
     },

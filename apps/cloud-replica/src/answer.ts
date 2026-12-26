@@ -54,7 +54,7 @@ import {
   PdfTexts,
   searchWithPages,
 } from "@zotlit/zotero-reads/worker/pdf-texts.ts";
-import { SEARCH_BUDGET_MIB } from "@zotlit/zotero-reads/worker/replica-driver.ts";
+import { INDEX_BUDGET_MIB } from "@zotlit/zotero-reads/worker/replica-driver.ts";
 
 import type { CliAnswer, CliArguments, NoCopyStatus } from "./interface.ts";
 import type { ReadCostRecorder } from "./read-cost.ts";
@@ -76,7 +76,7 @@ const NO_ATTACHMENT_FILES = { dataDir: null, baseAttachmentPath: null };
 const noFileSystem = FileSystem.layerNoop({});
 const layerSearch = Layer.merge(
   layerFullTextItemSearch({
-    slipTerms: searchSizes(SEARCH_BUDGET_MIB).slipTerms,
+    slipTerms: searchSizes(INDEX_BUDGET_MIB).slipTerms,
   }),
   layerNoPdfTexts,
 );

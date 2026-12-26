@@ -207,8 +207,12 @@ export function heldUntilWrite<Key extends readonly unknown[], A>(
   };
 }
 
-export function pdfCounter(db: ZoteroDatabase) {
-  const current = { version: RECORD_VERSION, rules: PAGE_RULES_VERSION };
+export function pdfCounter(db: ZoteroDatabase, tokenizer: number) {
+  const current = {
+    version: RECORD_VERSION,
+    rules: PAGE_RULES_VERSION,
+    tokenizer,
+  };
   return {
     stored: heldUntilWrite(db, (sourceID: string): StoredPdfs =>
       db.get(countStoredPdfs({ sourceID, ...current }))!,

@@ -36,6 +36,7 @@ import type {
 } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import type {
   DownloadEvent,
+  FileDownload,
   KeepOptions,
   KeepStop,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
@@ -44,6 +45,7 @@ import {
   itemKeep,
   writeWholeFile,
   KEEP_OPTIONS,
+  QUEUED,
   rangesToKeep,
   READ_STOP,
   storedPresence,
@@ -244,6 +246,9 @@ export function keepFileMenu(
       );
   };
 }
+
+const isFilled = (state: ItemFiles) =>
+  isKept(state) || state.kind === "stopped";
 
 type Items = ReadonlyMap<string, ItemFiles> | null;
 
@@ -533,19 +538,14 @@ export const layerKeepOnDevice = (
         return { download: unlessNotTheFile(attachment, download) };
       });
 
-      const downloadOf = Effect.fnUntraced(
+      const checkFile = Effect.fnUntraced(
         function* (
           attachment: AttachmentRef,
           itemKey: string,
-          report: (event: DownloadEvent) => Effect.Effect<void>,
-        ): Effect.fn.Return<
-          { readonly download: Effect.Effect<void, KeepStopped> } | null,
-          KeepStopped | StoreFailed
-        > {
+        ): Effect.fn.Return<FileDownload, StoreFailed> {
           const attachmentKey = attachment.key;
           const stored = yield* store.find(attachmentKey);
-          if (Option.isNone(stored))
-            return yield* fetchFile(attachment, itemKey, report);
+          if (Option.isNone(stored)) return QUEUED;
           const { file, owner } = stored.value;
           const named = yield* namedFile(attachment);
           const presence = yield* storedPresence(store, file, {
@@ -565,14 +565,14 @@ export const layerKeepOnDevice = (
               path: whole && current ? "stored" : "locate",
             }),
           );
-          const onDevice = Effect.andThen(
-            report({ kind: "start", done: file.size, total: file.size }),
-            report({ kind: "finish" }),
-          );
-          if (whole && current) return yield* Effect.as(onDevice, null);
-          return yield* fetchFile(attachment, itemKey, report);
+          return whole && current
+            ? { state: "done", total: file.size }
+            : QUEUED;
         },
         Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
+        Effect.catchTag("KeepStopped", ({ reason }) =>
+          Effect.succeed<FileDownload>({ state: "failed", reason, total: 0 }),
+        ),
       );
 
       const fillItem = (itemKey: string, onStep: Effect.Effect<void>) =>
@@ -590,22 +590,34 @@ export const layerKeepOnDevice = (
           if (pdfs !== null) pdfLists.set(itemKey, pdfs);
           const stepped = (event: ItemEvent) =>
             step(itemKey, event).pipe(
-              Effect.flatMap(([before, after]) =>
+              Effect.tap(([before, after]) =>
                 after === before ? Effect.void : onStep,
               ),
             );
-          yield* stepped({ kind: "files", files: pdfs });
           const reportOf = (key: string) => (event: DownloadEvent) =>
-            stepped({ kind: "file", key, event });
-          const sized: [string, Effect.Effect<void, KeepStopped>][] = [];
+            Effect.asVoid(stepped({ kind: "file", key, event }));
           const item = parseIndexedKey(itemKey);
           const groupID = item?.groupID ?? null;
+          const ownerKey = item?.key ?? itemKey;
+          const checked = new Map<string, FileDownload>();
           for (const key of pdfs ?? []) {
-            const next = yield* downloadOf(
+            const file = yield* checkFile({ key, groupID }, ownerKey);
+            checked.set(key, file);
+          }
+          const [, found] = yield* stepped({
+            kind: "checked",
+            files: pdfs === null ? null : checked,
+          });
+          if (found.kind !== "downloading") return checked.size;
+          const sized: [string, Effect.Effect<void, KeepStopped>][] = [];
+          for (const [key, file] of found.files) {
+            if (file.state !== "queued") continue;
+            const next = yield* fetchFile(
               { key, groupID },
-              item?.key ?? itemKey,
+              ownerKey,
               reportOf(key),
             ).pipe(
+              Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
               Effect.catchTag("KeepStopped", ({ reason }) =>
                 Effect.as(reportOf(key)({ kind: "fail", reason }), null),
               ),
@@ -620,7 +632,7 @@ export const layerKeepOnDevice = (
                   reportOf(key)({ kind: "fail", reason }),
                 ),
               );
-          return pdfs?.length ?? 0;
+          return checked.size;
         }).pipe(Effect.ensuring(refreshHeld), Effect.annotateLogs({ itemKey }));
 
       const stateNow = (itemKey: string) =>
@@ -756,7 +768,7 @@ export const layerKeepOnDevice = (
         if ((yield* SubscriptionRef.get(items)) === null) yield* restoreForFill;
         const current = yield* SubscriptionRef.get(items);
         const waiting = Array.from(current ?? []).flatMap(([itemKey, state]) =>
-          isKept(state) || state.kind === "stopped" ? [itemKey] : [],
+          isFilled(state) ? [itemKey] : [],
         );
         yield* Effect.forEach(
           waiting,
@@ -764,12 +776,10 @@ export const layerKeepOnDevice = (
             commands
               .withPermits(1)(
                 Effect.gen(function* () {
-                  const [before, after] = yield* step(itemKey, {
-                    kind: "download",
-                  });
-                  if (after.kind !== "downloading") return Option.none();
-                  if (before.kind === "downloading")
+                  const state = yield* stateNow(itemKey);
+                  if (state.kind === "downloading")
                     return yield* FiberMap.get(fibers, itemKey);
+                  if (!isFilled(state)) return Option.none();
                   const fiber = yield* FiberMap.run(
                     fibers,
                     itemKey,
