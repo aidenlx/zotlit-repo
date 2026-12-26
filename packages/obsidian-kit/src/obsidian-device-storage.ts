@@ -8,15 +8,6 @@ export type DeviceStorageSource = Pick<
   "loadLocalStorage" | "saveLocalStorage"
 >;
 
-export function appDeviceStorageSource(
-  app: DeviceStorageSource,
-): DeviceStorageSource {
-  return {
-    loadLocalStorage: (key): unknown => app.loadLocalStorage(key),
-    saveLocalStorage: (key, value) => app.saveLocalStorage(key, value),
-  };
-}
-
 export interface AllVaultsStorage {
   get(key: string): string | null;
   set(key: string, value: string): void;
@@ -104,8 +95,5 @@ export const layerDeviceStorage: Layer.Layer<
   ObsidianApp
 > = Layer.effect(
   DeviceStorage,
-  Effect.gen(function* () {
-    const obsidianApp = yield* ObsidianApp;
-    return makeDeviceStorage(appDeviceStorageSource(obsidianApp));
-  }),
+  Effect.map(ObsidianApp, (app) => makeDeviceStorage(app)),
 );
