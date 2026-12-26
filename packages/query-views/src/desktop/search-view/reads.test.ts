@@ -1,4 +1,5 @@
 import type { Ask } from "#core/search-view/model.ts";
+import type { PdfPages } from "#core/search-view/tables.ts";
 import type { QueryViewRequest } from "#worker/item-query/query-view.ts";
 import { describe, expect, it } from "vitest";
 
@@ -23,6 +24,22 @@ import {
 } from "#core/search-view/answer.ts";
 import { askOf } from "#core/search-view/model.ts";
 import { queryJobRunner } from "#desktop/item-query/job.ts";
+
+const cloudPage = (key: string, pageIndex: number) => ({
+  library: { type: "user" as const, id: 42 },
+  key,
+  pageIndex,
+  pageLabel: `p${pageIndex}`,
+  snippet: "…a chromatic scotoma of",
+  ranges: [[3, 12]] as const,
+  anchor: {
+    exact: "a chromatic scotoma of",
+    prefix: "",
+    suffix: "",
+    terms: ["chromatic"],
+    hint: { kind: "pdf" as const, pageIndex },
+  },
+});
 
 const KEYS = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ".repeat(2);
 
@@ -57,11 +74,16 @@ async function setup() {
       throw new Error(`the read failed: ${JSON.stringify(outcome)}`);
     return outcome.result;
   };
-  const answer = async (typed: string, kinds: Ask["kinds"] = []) => {
+  const answer = async (
+    typed: string,
+    kinds: Ask["kinds"] = [],
+    pdfPages: PdfPages = "none",
+  ) => {
     const ask = askOf({ typed, kinds, sort: "relevance" });
-    const papers = await run(papersRequest(ask));
+    const papers = await run(papersRequest(ask, { pdfPages }));
     const asked = answerHitsRequest(papers);
-    return readAnswer(ask, papers, asked && (await run(asked)));
+    const annotations = asked && (await run(asked));
+    return readAnswer(ask, papers, { annotations, pdfPages });
   };
   const more = async (request: QueryViewRequest) => {
     const read = await run(request);
@@ -139,6 +161,55 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       expect(abstracts.papers.map(({ key }) => key)).toEqual(["BK2MNTH2"]);
       expect(abstracts.search?.found).toEqual({
         abstract: { count: 1, atLeast: false },
+      });
+    });
+
+    it("lists under its paper each page that ZotLit Cloud gave, and leaves out a PDF that this copy of the library does not have", async () => {
+      await using h = await setup();
+      const shown = await h.answer("chromatic", [], {
+        pages: [cloudPage("PDF2GONE", 0), cloudPage("PDF2LIVE", 6)],
+        state: { _tag: "Ready", updating: false },
+        cut: false,
+      });
+      const { snippet, ranges, anchor } = cloudPage("PDF2LIVE", 6);
+      expect(shown.papers.map(({ key, hits }) => ({ key, hits }))).toEqual([
+        {
+          key: "ART2FULL",
+          hits: [
+            {
+              kind: "page",
+              key: "PDF2LIVE#6",
+              text: { text: snippet, ranges },
+              pageLabel: "p6",
+              pageIndex: 6,
+              attachmentKey: "PDF2LIVE",
+              anchor,
+            },
+          ],
+        },
+      ]);
+      expect(shown.search?.found).toMatchObject({
+        page: { count: 1, atLeast: false },
+      });
+    });
+
+    it("filters the pages of ZotLit Cloud with the conditions of the search, and says when its list is cut", async () => {
+      await using h = await setup();
+      const pages = {
+        pages: [cloudPage("PDF2LIVE", 6)],
+        state: { _tag: "Ready", updating: false },
+        cut: true,
+      } as const;
+      const other = await h.answer("type:book chromatic", [], pages);
+      expect(other.papers).toEqual([]);
+      const [cut] = other.search!.indexes.filter(
+        ({ index }) => index === "pages",
+      );
+      expect(cut).toMatchObject({ cut: true });
+      const same = await h.answer("type:journalArticle chromatic", [], pages);
+      expect(same.papers.map(({ key }) => key)).toEqual(["ART2FULL"]);
+      expect(same.search?.found).toMatchObject({
+        page: { count: 1, atLeast: true },
       });
     });
 

@@ -5,7 +5,7 @@ import type { CitationTerm, MatchRange, QuerySearch } from "@zotlit/item-query";
 import { searchHasWords } from "@zotlit/item-query";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 
-import type { HitKind, SearchSort } from "./tables.ts";
+import type { HitKind, PdfPages, SearchSort } from "./tables.ts";
 
 import { caretPlace, searchInUse } from "#core/search-input/caret.ts";
 import { searchFault } from "#core/search-input/fault.ts";
@@ -88,6 +88,7 @@ export interface Paper {
 export interface Shown {
   readonly ask: Ask;
   readonly papers: readonly Paper[];
+  readonly pdfPages: PdfPages;
   readonly search: QuerySearch | null;
   readonly terms: readonly (readonly CitationTerm[])[];
   readonly matched: number;
@@ -121,7 +122,7 @@ export type SearchViewState =
 
 export type SearchViewEvent =
   | { readonly _tag: "Asked"; readonly ask: Ask }
-  /** The answer without the PDF pages, while their read goes on. */
+  /** The answer without the PDF pages, while the search for them goes on. */
   | { readonly _tag: "Previewed"; readonly shown: Shown }
   | { readonly _tag: "Answered"; readonly shown: Shown }
   | { readonly _tag: "Failed"; readonly ask: Ask; readonly fault: Diagnostic }

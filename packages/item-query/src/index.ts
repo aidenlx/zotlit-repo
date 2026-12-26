@@ -1,3 +1,4 @@
+export type { CloudPages } from "./cloud-pages.ts";
 export {
   type FilterType,
   type ItemQuerySchema,
@@ -61,6 +62,7 @@ export {
   isOneOfKey,
   readSearch,
   searchHasWords,
+  searchWords,
   searchValueParts,
   type SearchProblem,
 } from "./search-conditions.ts";
@@ -79,6 +81,7 @@ export type {
   HitCondition,
   MarksRequest,
   MatchRange,
+  PageExcerpt,
   NewestPapersRequest,
   PaperNamesRequest,
   UnreadPaper,

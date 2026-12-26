@@ -621,7 +621,7 @@ const HELP = [
 ] as const;
 
 function PdfNote({ surface }: { surface: SearchSurface }) {
-  const pdfs = useAtomValue(surface.pdfTexts);
+  const pdfs = useAtomValue(surface.pdfs);
   const text = pdfNoteText(pdfs);
   return (
     text !== null && (
@@ -636,7 +636,7 @@ function PdfNote({ surface }: { surface: SearchSurface }) {
 }
 
 export function Help({ surface }: { surface: SearchSurface }) {
-  const readsPdfs = searchesPdfs(useAtomValue(surface.pdfTexts));
+  const readsPdfs = searchesPdfs(useAtomValue(surface.pdfs));
   return (
     <div className={MESSAGE()} data-search-help="">
       <p className="zt:m-0">

@@ -1,6 +1,8 @@
 import type { Effect, Option, Stream } from "effect";
 import { Context, Schema } from "effect";
 
+import type { CloudPages } from "@zotlit/item-query";
+
 export const CloudTextProblem = Schema.Literals([
   "sync-ended",
   "busy",
@@ -61,6 +63,7 @@ export interface CloudPdfTextCalls {
     call: PdfTextCall,
     text: PdfTextOfFile,
   ): Effect.Effect<void, CloudTextRefused>;
+  searchPages(words: string): Effect.Effect<CloudPages, CloudTextRefused>;
   readonly copyLibrary: Effect.Effect<void, CloudTextRefused>;
 }
 

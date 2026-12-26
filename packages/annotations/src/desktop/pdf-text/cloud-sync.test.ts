@@ -130,6 +130,7 @@ const makeCloud = Effect.gen(function* () {
           }),
         ),
       ),
+    searchPages: () => Effect.never,
     copyLibrary: Effect.asVoid(
       call("copyLibrary", () => {
         cloud.libraryCopy = new Set(cloud.nextLibraryCopy);

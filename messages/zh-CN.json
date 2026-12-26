@@ -1037,6 +1037,11 @@
       }
     }
   ],
+  "search_view_searching_pdfs": "正在搜索 PDF 正文…",
+  "search_view_phone_pdfs_off": "要在此设备上查找 PDF 正文中的词语，请在存有 Zotero 文库的电脑上打开 ZotLit 设置，并开启“{setting}”。",
+  "search_view_phone_pdfs_need_plan": "在此设备上查找 PDF 正文中的词语需要 ZotLit Cloud Sync 方案。",
+  "search_view_phone_pdfs_offline": "在此设备上查找 PDF 正文中的词语需要联网。",
+  "search_view_phone_pdfs_failed": "ZotLit Cloud 未能搜索 PDF 正文。请稍后重试。",
   "search_view_pdfs_searchable": [
     {
       "declarations": [

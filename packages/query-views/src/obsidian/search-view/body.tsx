@@ -217,7 +217,7 @@ function KindRow({
 }) {
   const { kinds } = useAtomValue(surface.asked);
   const labelId = useUniqueId();
-  const readsPdfs = searchesPdfs(useAtomValue(surface.pdfTexts));
+  const readsPdfs = searchesPdfs(useAtomValue(surface.pdfs));
   const chips = kindCounts(shown, readsPdfs).map(
     ({ kind, count, atLeast }) => ({
       kind,
@@ -420,7 +420,7 @@ function PdfFooter({
   surface: SearchSurface;
   listsMatches: boolean;
 }) {
-  const footer = pdfFooter(useAtomValue(surface.pdfTexts), listsMatches);
+  const footer = pdfFooter(useAtomValue(surface.pdfs), listsMatches);
   return (
     footer && (
       <p

@@ -33,6 +33,7 @@ import {
 import { literatureNotes } from "./query-view/table-notes.ts";
 import type { QueryViewDeps } from "./query-view/view.tsx";
 import { PaperMenu } from "./search-view/paper-menu.ts";
+import { pdfSearch } from "./search-view/pdf-search.ts";
 import { registerSearchView } from "./search-view/view.tsx";
 
 function queryViewDeps(
@@ -102,7 +103,7 @@ export const queryViews = defineFeature({
       navigation: read(LiteratureNoteNavigation),
       paperMenu: (paper) => bridge.runSync(menus.menu(paper, menuHost)),
       openSetting: deps.openSetting,
-      pdfTexts: deps.pdfTexts,
+      pdfs: read(pdfSearch(deps.pdfTexts)),
     });
     return {
       fileMenu: { "query-file": queryFileFileMenu(app) },

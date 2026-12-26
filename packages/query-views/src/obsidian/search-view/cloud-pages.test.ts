@@ -1,0 +1,123 @@
+import { assert, it } from "@effect/vitest";
+import { Effect, Fiber, Queue, Stream } from "effect";
+import { TestClock } from "effect/testing";
+
+import type { CloudPages } from "@zotlit/item-query";
+import type { CloudTextProblem } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
+import { CloudTextRefused } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
+
+import type { CloudPageStatus } from "./cloud-pages.ts";
+import { makeCloudPageSearch } from "./cloud-pages.ts";
+
+const READY: CloudPages = {
+  pages: [],
+  state: { _tag: "Ready", updating: false },
+  cut: false,
+};
+
+const setup = Effect.fnUntraced(function* () {
+  const cloud = {
+    signedIn: true,
+    syncId: "sync" as string | null,
+    problem: null as CloudTextProblem | null,
+    pages: READY,
+    words: [] as string[],
+  };
+  const online = yield* Queue.unbounded<void>();
+  const answer = <A>(value: () => A) =>
+    Effect.suspend(() =>
+      cloud.problem === null
+        ? Effect.succeed(value())
+        : Effect.fail(CloudTextRefused.make({ problem: cloud.problem })),
+    );
+  const { changes, search } = yield* makeCloudPageSearch(
+    {
+      signedIn: Effect.sync(() => cloud.signedIn),
+      signedInChanges: Stream.never,
+      runningSyncId: answer(() => cloud.syncId),
+      searchPages: (words) =>
+        Effect.andThen(
+          Effect.sync(() => cloud.words.push(words)),
+          answer(() => cloud.pages),
+        ),
+    },
+    Stream.fromQueue(online),
+  );
+  let now: CloudPageStatus = { state: null, checks: 0 };
+  yield* Effect.forkScoped(
+    Stream.runForEach(changes, (next) =>
+      Effect.sync(() => {
+        now = next;
+      }),
+    ),
+  );
+  const settle = TestClock.adjust("1 second");
+  yield* settle;
+  return {
+    cloud,
+    now: () => now,
+    goOnline: Effect.andThen(Queue.offer(online, undefined), settle),
+    search: Effect.fnUntraced(function* (words: string) {
+      const found = yield* Effect.forkChild(search(words));
+      yield* settle;
+      return yield* Fiber.join(found);
+    }),
+  };
+});
+
+it.effect(
+  "sends no words while the sync of the PDF texts is off or nobody is signed in",
+  () =>
+    Effect.gen(function* () {
+      const { cloud, now, search } = yield* setup();
+      cloud.signedIn = false;
+      const unsigned = yield* search("memory");
+      assert.isNull(unsigned);
+      assert.isNull(now().state);
+      cloud.signedIn = true;
+      cloud.syncId = null;
+      yield* search("memory");
+      assert.deepStrictEqual(now().state, { _tag: "CloudOff" });
+      assert.deepStrictEqual(cloud.words, []);
+      cloud.syncId = "sync";
+      yield* TestClock.adjust("1 minute");
+      const found = yield* search("memory");
+      assert.strictEqual(found, READY);
+      assert.deepStrictEqual(now().state, { _tag: "CloudReady" });
+    }),
+);
+
+it.effect(
+  "says that the pages need a connection, and that a search can find them once the phone is online",
+  () =>
+    Effect.gen(function* () {
+      const { cloud, now, search, goOnline } = yield* setup();
+      cloud.problem = "offline";
+      yield* search("memory");
+      assert.deepStrictEqual(now(), {
+        state: { _tag: "CloudOffline" },
+        checks: 0,
+      });
+      cloud.problem = null;
+      yield* goOnline;
+      assert.deepStrictEqual(now(), {
+        state: { _tag: "CloudReady" },
+        checks: 1,
+      });
+    }),
+);
+
+it.effect("gives the progress while ZotLit Cloud prepares the texts", () =>
+  Effect.gen(function* () {
+    const { cloud, now, search } = yield* setup();
+    const state = { _tag: "Building", done: 3, total: 9 } as const;
+    cloud.pages = { ...READY, state };
+    const found = yield* search("memory");
+    assert.deepStrictEqual(found?.state, state);
+    assert.deepStrictEqual(now().state, {
+      _tag: "CloudPreparing",
+      done: 3,
+      total: 9,
+    });
+  }),
+);

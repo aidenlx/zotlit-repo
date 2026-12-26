@@ -4,9 +4,9 @@ import type { SearchCompletion } from "#obsidian/search-input/use-completion.ts"
 import type * as Atom from "effect/reactivity/Atom";
 
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
-import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 
 import type { CitationReads } from "./citation-reads.ts";
+import type { SearchedPdfs } from "./pdf-note.ts";
 import type { SearchRunner } from "./runner.ts";
 
 /** What the rows of a Search View ask of the view that holds them. */
@@ -17,7 +17,7 @@ export interface SearchSurface {
   readonly readers: TargetOpenGesture;
   readonly completion: SearchCompletion;
   readonly asked: Atom.Atom<Ask>;
-  readonly pdfTexts: Atom.Atom<PdfTextState | null>;
+  readonly pdfs: Atom.Atom<SearchedPdfs | null>;
   change(change: Partial<AskInput>): void;
   openHit(paper: Paper, hit: Hit, event: MouseEvent): void;
   openPaper(paper: Paper, event: MouseEvent): void;

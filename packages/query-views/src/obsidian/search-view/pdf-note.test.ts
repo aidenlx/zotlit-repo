@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 
 import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 
-import { pdfFooter, searchesPdfs } from "./pdf-note.ts";
+import type { SearchedPdfs } from "./pdf-note.ts";
+import { pdfFooter, pdfNoteText, searchesPdfs } from "./pdf-note.ts";
 
 const DONE = {
   _tag: "On",
@@ -65,4 +66,37 @@ it("has the kind of the PDF pages only when a PDF can have a text, and says belo
     },
     "done, no file missing": { kind: true, withMatches: null, withNone: null },
   });
+});
+
+it("offers the PDF pages of ZotLit Cloud only while it can find them, and says one time why it cannot", () => {
+  const of = (pdfs: SearchedPdfs) => ({
+    kind: searchesPdfs(pdfs),
+    withMatches: pdfFooter(pdfs, true)?._tag ?? null,
+    withNone: pdfFooter(pdfs, false)?._tag ?? null,
+    note: pdfNoteText(pdfs) !== null,
+  });
+  const why = (_tag: string) => ({
+    kind: false,
+    withMatches: _tag,
+    withNone: null,
+    note: true,
+  });
+  const progress = (_tag: string | null) => ({
+    kind: true,
+    withMatches: _tag,
+    withNone: _tag,
+    note: false,
+  });
+  expect(of({ _tag: "CloudReady" })).toEqual(progress(null));
+  expect(of({ _tag: "CloudSearching" })).toEqual(progress("Searching"));
+  expect(of({ _tag: "CloudPreparing", done: 1, total: 2 })).toEqual(
+    progress("Preparing"),
+  );
+  for (const _tag of [
+    "CloudOff",
+    "CloudNoPlan",
+    "CloudOffline",
+    "CloudFailed",
+  ] as const)
+    expect(of({ _tag })).toEqual(why(_tag));
 });

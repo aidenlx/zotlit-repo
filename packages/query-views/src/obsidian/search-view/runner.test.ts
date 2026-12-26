@@ -8,10 +8,12 @@ import type {
 import { Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
+import type { CloudPages } from "@zotlit/item-query";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 
+import type { PageSource } from "./runner.ts";
 import { makeSearchRunner } from "./runner.ts";
 
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
@@ -47,7 +49,9 @@ function heldQueries() {
   return { reads, run, nth };
 }
 
-async function setup({ readsPdfs = false } = {}) {
+async function setup({
+  pageSource = "none",
+}: { readonly pageSource?: PageSource } = {}) {
   const queries = heldQueries();
   const context = await Effect.runPromise(
     Layer.build(
@@ -59,7 +63,7 @@ async function setup({ readsPdfs = false } = {}) {
   );
   const registry = makeViewRegistry(context, { idleTTL: 0 });
   const tasks = makeViewRunner(registry);
-  const runner = makeSearchRunner(registry, tasks, () => readsPdfs);
+  const runner = makeSearchRunner(registry, tasks, () => pageSource);
   const states: SearchViewState[] = [];
   const unsubscribe = registry.subscribe(runner.state, (state) =>
     states.push(state),
@@ -79,6 +83,14 @@ async function setup({ readsPdfs = false } = {}) {
     },
   };
 }
+
+const BUILDING = { _tag: "Building", done: 1, total: 2 } as const;
+
+const CLOUD_PAGES: CloudPages = {
+  pages: [],
+  state: { _tag: "Ready", updating: false },
+  cut: false,
+};
 
 const ask = (typed: string) => askOf({ typed, kinds: [], sort: "relevance" });
 
@@ -173,7 +185,7 @@ describe("the reads of the Search View", () => {
   });
 
   it("shows the other rows while the pages of the PDFs are read", async () => {
-    await using h = await setup({ readsPdfs: true });
+    await using h = await setup({ pageSource: "stored" });
     h.runner.ask(ask("attention"));
     const first = await h.queries.nth(0);
     expect(first.request.searchKinds).not.toContain("page");
@@ -189,6 +201,80 @@ describe("the reads of the Search View", () => {
     expect(h.state()).toMatchObject({
       shown: { papers: [{ key: "PAPER222" }, { key: "PAPER111" }] },
     });
+  });
+
+  it("shows the rows of the library before ZotLit Cloud answers, then reads them again with its pages, and asks it only for words", async () => {
+    const asked: string[] = [];
+    const cloud = Promise.withResolvers<CloudPages | null>();
+    await using h = await setup({
+      pageSource: (words) => {
+        asked.push(words);
+        return Effect.promise(() => cloud.promise);
+      },
+    });
+    h.runner.ask(ask("author:Posner attention"));
+    const library = await h.queries.nth(0);
+    expect(library.request.searchKinds).not.toContain("page");
+    library.answer(answered([paper("PAPER111")]));
+    await vi.waitFor(() =>
+      expect(h.state()).toMatchObject({
+        _tag: "Asking",
+        shown: { papers: [{ key: "PAPER111" }] },
+      }),
+    );
+    expect(h.queries.reads).toHaveLength(1);
+    cloud.resolve(CLOUD_PAGES);
+    const whole = await h.queries.nth(1);
+    expect(whole.request).toMatchObject({ cloudPages: CLOUD_PAGES });
+    whole.answer(answered([paper("PAPER111"), paper("PAPER222")]));
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    h.runner.again();
+    expect((await h.queries.nth(2)).request).toMatchObject({
+      cloudPages: CLOUD_PAGES,
+    });
+    expect(asked).toEqual(["attention"]);
+  });
+
+  it("asks ZotLit Cloud again some time after an answer that it gave while it prepares the texts", async () => {
+    vi.useFakeTimers();
+    try {
+      let searches = 0;
+      await using h = await setup({
+        pageSource: () =>
+          Effect.sync(() => {
+            searches += 1;
+            return searches === 1
+              ? { ...CLOUD_PAGES, state: BUILDING }
+              : CLOUD_PAGES;
+          }),
+      });
+      h.runner.ask(ask("attention"));
+      for (const at of [0, 1])
+        (await h.queries.nth(at)).answer(answered([paper("PAPER111")]));
+      await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+      expect(searches).toBe(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      (await h.queries.nth(2)).answer(answered([paper("PAPER111")]));
+      await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(searches).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the rows of the library when ZotLit Cloud gives no answer, also for a search of only the PDF pages", async () => {
+    await using h = await setup({ pageSource: () => Effect.succeed(null) });
+    h.runner.ask(ask("attention"));
+    (await h.queries.nth(0)).answer(answered([paper("PAPER111")]));
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    expect(h.queries.reads).toHaveLength(1);
+    h.runner.ask(
+      askOf({ typed: "attention", kinds: ["page"], sort: "relevance" }),
+    );
+    const all = await h.queries.nth(1);
+    expect(all.request.searchKinds).toContain("item");
+    expect(all.request.searchKinds).not.toContain("page");
   });
 
   it("starts no read after the view closes, also when Show more ends during a read that a change in Zotero asked", async () => {

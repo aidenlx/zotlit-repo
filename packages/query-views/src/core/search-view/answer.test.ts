@@ -87,7 +87,10 @@ const ANNOTATIONS = result([
 describe("the two reads of one answer", () => {
   it("asks for the annotations of the matches in the Library of their paper, and puts each mark in the field that matched", () => {
     expect(annotationKeys([GROUP_PAPER])).toEqual(["ANNTEXT2g7", "ANNCMNT2g7"]);
-    const [paper] = readAnswer(ASK, result([GROUP_PAPER]), ANNOTATIONS).papers;
+    const [paper] = readAnswer(ASK, result([GROUP_PAPER]), {
+      annotations: ANNOTATIONS,
+      pdfPages: "none",
+    }).papers;
     expect(paper).toMatchObject({
       key: "PAPER222g7",
       title: { text: "Attention in the brain", ranges: [[0, 9]] },
@@ -117,11 +120,10 @@ describe("the two reads of one answer", () => {
   });
 
   it("leaves out an annotation that Zotero deleted between the two reads", () => {
-    const [paper] = readAnswer(
-      ASK,
-      result([GROUP_PAPER]),
-      result([ANNOTATIONS.rows![0]!]),
-    ).papers;
+    const [paper] = readAnswer(ASK, result([GROUP_PAPER]), {
+      annotations: result([ANNOTATIONS.rows![0]!]),
+      pdfPages: "none",
+    }).papers;
     expect(paper!.hits.map(({ key }) => key)).toEqual(["ANNTEXT2g7"]);
   });
 });
@@ -141,7 +143,10 @@ describe("Show more", () => {
   });
 
   it("lists the pages of the PDFs after the first hits, and stops at the count of the paper", () => {
-    const shown = readAnswer(ASK, result([GROUP_PAPER]), ANNOTATIONS);
+    const shown = readAnswer(ASK, result([GROUP_PAPER]), {
+      annotations: ANNOTATIONS,
+      pdfPages: "none",
+    });
     const paper = shown.papers[0]!;
     const after = (pages: readonly ReturnType<typeof page>[]) =>
       withMoreHits(shown, {

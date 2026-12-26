@@ -17,7 +17,6 @@ import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/op
 import { zoteroUri } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
-import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import {
   focusBackOnHide,
   showMenuFromGesture,
@@ -37,7 +36,7 @@ import { makeCitationReads } from "./citation-reads.ts";
 import { followPapers } from "./follow-papers.ts";
 import { openPaper } from "./open-paper.ts";
 import type { PaperMenuItem } from "./paper-menu.ts";
-import { searchesPdfs } from "./pdf-note.ts";
+import type { PdfSearch } from "./pdf-search.ts";
 import type { SearchRunner } from "./runner.ts";
 import { makeSearchRunner } from "./runner.ts";
 import { askState, FIRST_ASK, savedAsk } from "./saved.ts";
@@ -65,7 +64,7 @@ interface SearchViewDeps {
   >;
   readonly paperMenu: (paper: PaperMenuItem) => Menu;
   readonly openSetting: (row: string) => void;
-  readonly pdfTexts: Atom.Atom<PdfTextState | null>;
+  readonly pdfs: PdfSearch;
 }
 
 const hitTarget = (hit: Hit): OpenTarget | null => {
@@ -172,8 +171,9 @@ export class SearchView extends ItemView {
     const { registry } = this.#deps;
     const release = registry.mount(this.#asked);
     const tasks = makeViewRunner(registry);
-    const readsPdfs = () => searchesPdfs(registry.get(this.#deps.pdfTexts));
-    const runner = makeSearchRunner(registry, tasks, readsPdfs);
+    const { pdfs } = this.#deps;
+    const pageSource = () => pdfs.source(registry.get(pdfs.state));
+    const runner = makeSearchRunner(registry, tasks, pageSource);
     const citing = makeCitingReads(registry, tasks);
     const citations = makeCitationReads(registry, tasks);
     const stopFollowing = followPapers(registry, runner.state, {
@@ -187,7 +187,7 @@ export class SearchView extends ItemView {
       },
     });
     const values = makeValueReads(registry, tasks, () =>
-      readKinds(registry.get(this.#asked).kinds, readsPdfs()),
+      readKinds(registry.get(this.#asked).kinds, pageSource() === "stored"),
     );
     const session: Session = {
       tasks,
@@ -258,7 +258,7 @@ export class SearchView extends ItemView {
         ask: (place) => values.ask(place),
       },
       asked: this.#asked,
-      pdfTexts: this.#deps.pdfTexts,
+      pdfs: this.#deps.pdfs.state,
       change: (change) => this.#change(change),
       openHit: (paper, hit, event) => {
         const target = hitTarget(hit);
@@ -294,7 +294,7 @@ export class SearchView extends ItemView {
     const { registry } = this.#deps;
     const session = this.#start();
     this.register(
-      onSearchData(registry, this.#deps.pdfTexts, () => {
+      onSearchData(registry, this.#deps.pdfs.data, () => {
         session.runner.again();
         session.values.again();
       }),

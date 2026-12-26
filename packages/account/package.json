@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@zotlit/cloud-contract": "catalog:",
+    "@zotlit/item-query": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
     "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/plugin-messages": "workspace:*",

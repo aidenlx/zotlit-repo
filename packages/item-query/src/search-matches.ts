@@ -250,7 +250,7 @@ function pageAnchor(
 /** `marks` is null for a hit whose text is not read. */
 export function rowMatch(hit: SearchHit, marks: UnitMarks | null): RowMatch {
   const { pageIndex } = hit;
-  const { pageLabel, fields, page } = marks ?? NO_MARKS;
+  const { pageLabel, fields, page, excerpt } = marks ?? NO_MARKS;
   const order = FIELD_ORDER[hit.kind];
   const own = order.flatMap((field) =>
     fields.filter((marks) => marks.field === field),
@@ -268,5 +268,6 @@ export function rowMatch(hit: SearchHit, marks: UnitMarks | null): RowMatch {
       }),
     }),
     ...(chosen ? snippetOfField(chosen) : { snippet: "", ranges: [] }),
+    ...excerpt,
   };
 }

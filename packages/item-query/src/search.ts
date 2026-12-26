@@ -2,6 +2,7 @@ import type { Effect } from "effect";
 import { Context } from "effect";
 
 import type { HitCondition } from "@zotlit/db/search";
+import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
 import type { SearchGroup, SearchKey } from "@zotlit/shared/search-string";
 
@@ -246,6 +247,15 @@ export interface UnitMarks {
   /** Each field of the unit that has text, with or without ranges. */
   readonly fields: readonly FieldMarks[];
   readonly page?: PageOfText;
+  /** The excerpt of a page whose text another host has. It stands for `fields` and `page`. */
+  readonly excerpt?: PageExcerpt;
+}
+
+export interface PageExcerpt {
+  readonly snippet: string;
+  /** UTF-16 offsets in the snippet. */
+  readonly ranges: readonly MatchRange[];
+  readonly anchor: DurableAnchor<PdfLocator>;
 }
 
 export interface PageOfText {
