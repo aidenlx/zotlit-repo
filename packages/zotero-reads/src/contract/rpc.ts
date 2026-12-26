@@ -671,6 +671,42 @@ export const PdfTextFactsSchema = Schema.NullOr(
 );
 export type PdfTextFacts = typeof PdfTextFactsSchema.Type;
 
+export const PdfFileSchema = Schema.Struct({
+  indexedKey: Schema.String,
+  file: Schema.NullOr(Schema.String),
+});
+
+export const PdfTargetSchema = Schema.TaggedUnion({
+  /** No such record, or it is in the trash. */
+  NoRecord: {},
+  NoPdf: {},
+  SeveralPdfs: { pdfs: Schema.Array(PdfFileSchema) },
+  NotAPdf: { indexedKey: Schema.String },
+  NoPaper: { indexedKey: Schema.String },
+  Pdf: {
+    itemID: Schema.Int,
+    pdf: PdfFileSchema,
+    paper: Schema.Struct({
+      indexedKey: Schema.String,
+      title: Schema.NullOr(Schema.String),
+    }),
+    annotation: Schema.NullOr(
+      Schema.Struct({
+        indexedKey: Schema.String,
+        type: Schema.String,
+        pageLabel: Schema.NullOr(Schema.String),
+        text: Schema.NullOr(Schema.String),
+        comment: Schema.NullOr(Schema.String),
+        /** The indexes of its pages, from `first` on and below `end`. Null: its position names no page. */
+        pages: Schema.NullOr(
+          Schema.Struct({ first: Schema.Int, end: Schema.Int }),
+        ),
+      }),
+    ),
+  },
+});
+export type PdfTarget = typeof PdfTargetSchema.Type;
+
 export const PdfOutlineEntrySchema = Schema.Struct({
   title: Schema.String,
   /** From 1. */
@@ -988,6 +1024,11 @@ export class ZoteroReads extends RpcGroup.make(
     },
     success: Schema.NullOr(FileStampSchema),
     error: DbUnavailable,
+  }),
+  Rpc.make("PdfTarget", {
+    payload: { indexedKey: Schema.String, ...snapshot },
+    success: PdfTargetSchema,
+    error: ReadError,
   }),
   Rpc.make("PdfTextFacts", {
     payload: { itemID: Schema.Int },

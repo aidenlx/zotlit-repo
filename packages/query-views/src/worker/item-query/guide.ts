@@ -881,15 +881,13 @@ function guideTopics(mode: HostName) {
   fields and defaults for one dataset. schema.url links to the catalog.
   Read topic=search for the conditions available on this library.`,
     values: valuesSection(host),
-    read: host.plugin
-      ? pdfReadSection({
-          findPaper: print({
-            filter: 'title.contains("Exact")',
-            fields: "title,attachments[].indexedKey",
-          }),
-          codes: codeList(Object.entries(PDF_READ_HINTS)),
-        })
-      : "",
+    read: pdfReadSection(host, {
+      findPaper: print({
+        filter: 'title.contains("Exact")',
+        fields: "title,attachments[].indexedKey",
+      }),
+      codes: codeList(Object.entries(PDF_READ_HINTS[mode])),
+    }),
     cancel: HOST[mode].cancellation
       ? `${CANCEL_SECTION}\n\n${annotation.cancel}`
       : "",
@@ -923,9 +921,7 @@ const CLOUD_LIBRARIES = libraryExamples(HOST.cloud, cloudExample);
 
 export function guideTopicNames(mode: HostName) {
   return GUIDE_TOPIC_NAMES.filter(
-    (topic) =>
-      (topic !== "cancel" || HOST[mode].cancellation) &&
-      (topic !== "read" || HOST[mode].plugin),
+    (topic) => topic !== "cancel" || HOST[mode].cancellation,
   );
 }
 
@@ -946,18 +942,15 @@ WORKFLOW
       : `1. Read the dataset fields and defaults with ${QUERY_SCHEMA_COMMAND}.`
   }
   2. Run a query with filter, fields, sort, and limit.
-  3. On ok false, read diagnostic.report before you change the request.${
-    HOST[mode].plugin
-      ? `
+  3. On ok false, read diagnostic.report before you change the request.
   4. To answer from the text of a paper, read its pages with ${PDF_READ_COMMAND}.
-     Read topic=read first.`
-      : ""
-  }
+     Read topic=read first.
 
 SYNOPSIS
   obsidian ${QUERY_SCHEMA_COMMAND}
   obsidian ${QUERY_VALUES_COMMAND} kind=<collections|tags> [library=<selector|all>] [match=<text>] [limit=<n|all>]
-  ${querySynopsis(mode)}${HOST[mode].cancellation ? `\n  obsidian ${QUERY_CANCEL_COMMAND} id=<id>` : ""}${HOST[mode].plugin ? `\n  ${PDF_READ_SYNOPSIS}` : ""}
+  ${querySynopsis(mode)}${HOST[mode].cancellation ? `\n  obsidian ${QUERY_CANCEL_COMMAND} id=<id>` : ""}
+  ${PDF_READ_SYNOPSIS}
   obsidian ${QUERY_GUIDE_COMMAND} [topic=<${names.join("|")}>]
 
 DEFAULTS

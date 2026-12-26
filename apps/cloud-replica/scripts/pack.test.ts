@@ -38,6 +38,7 @@ const METHODS = Object.keys({
   query: true,
   values: true,
   schema: true,
+  read: true,
   guide: true,
   erase: true,
   source: true,

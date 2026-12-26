@@ -315,7 +315,7 @@ export type PdfPageAnswer =
       /** Best first. One PDF gives at most 3 pages with the whole words and 3 with their letters inside longer words. */
       readonly hits: readonly PdfPageHit[];
       /** `Building`: the search finds the pages of `done` of the `total` stored PDFs. */
-      readonly index: Omit<SearchIndexCoverage, "index" | "pdfsReadBefore">;
+      readonly index: Omit<SearchIndexCoverage, "index">;
     }
   /**
    * `off`: the sync of PDF texts is off. `not-in-copy`: the object holds no copy.
@@ -391,6 +391,8 @@ export interface ReplicaMethods {
   values(args: CliArguments, id?: string): Promise<CostedAnswer>;
   /** `zotlit:query-schema`. `id` as in `query`. */
   schema(args: CliArguments, id?: string): Promise<CliAnswer>;
+  /** `zotlit:read`: pages of the text of one PDF, or its bookmarks. The object makes no outline. It takes no `id`, so `cancel` cannot stop it, and it counts no {@link ReadCost}. */
+  read(args: CliArguments): Promise<CliAnswer>;
   /**
    * Stops the read with this id at its next pause, and answers at once: the read answers `query-time-limit`. The clock of the object does not stop a read, because on Cloudflare it moves only by the length of a pause, so the caller calls `cancel` when its own limit for the read is reached (`QUERY_TIME_LIMIT_MS` after its call), and does not wait for the answer of the read.
    */

@@ -263,6 +263,7 @@ describe("the cloud copy answers as the Node driver does", () => {
       const search = await worker.read("library", "guide", { topic: "search" });
       const examples = [...guideCommands(search)];
       expect(examples.length).toBeGreaterThan(20);
+      await worker.call("library", "startPdfTexts");
       for (const { line, args } of examples) {
         const answer = await worker.read("library", "query", args);
         expect(answer, line).toBe(await node.query(args));

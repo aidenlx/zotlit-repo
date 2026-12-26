@@ -20,6 +20,7 @@ import type {
   PdfTextFacts,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
+import type { PdfTextsLayer } from "@zotlit/zotero-reads/worker/pdf-texts.ts";
 import { PdfTexts } from "@zotlit/zotero-reads/worker/pdf-texts.ts";
 
 import { pdfReadHandler } from "#desktop/pdf-read/cli.ts";
@@ -63,6 +64,8 @@ export interface PdfScenario {
   readonly outline?: PdfOutlineEntry[];
   readonly generated?: readonly OutlineNode[] | null;
   readonly pages?: readonly LogicalPage[];
+  /** In place of `facts`, `outline` and `pages`. */
+  readonly pdfTexts?: PdfTextsLayer;
 }
 
 export const layerPdfScenario = ({
@@ -71,6 +74,7 @@ export const layerPdfScenario = ({
   outline = OUTLINE,
   generated = null,
   pages = PAGES,
+  pdfTexts,
 }: PdfScenario = {}) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -80,16 +84,18 @@ export const layerPdfScenario = ({
         ),
       );
       const client = inProcessClient(layerRcRef(sharedClientOpener(db)), {
-        pdfTexts: Layer.mock(PdfTexts, {
-          changes: Stream.empty,
-          facts: () => Effect.succeed(facts),
-          outline: () => Effect.succeed(outline),
-          pages: ({ first, end }) => Effect.succeed(pages.slice(first, end)),
-          unoutlined: () =>
-            Effect.succeed(
-              outline.length === 0 ? { textID: 1, md5: PDF_MD5 } : null,
-            ),
-        }),
+        pdfTexts:
+          pdfTexts ??
+          Layer.mock(PdfTexts, {
+            changes: Stream.empty,
+            facts: () => Effect.succeed(facts),
+            outline: () => Effect.succeed(outline),
+            pages: ({ first, end }) => Effect.succeed(pages.slice(first, end)),
+            unoutlined: () =>
+              Effect.succeed(
+                outline.length === 0 ? { textID: 1, md5: PDF_MD5 } : null,
+              ),
+          }),
       });
       return Layer.mergeAll(
         layerZoteroReads(client),

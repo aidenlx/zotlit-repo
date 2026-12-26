@@ -80,7 +80,12 @@ function indexWarnings(
   )
     warnings.push(
       warning("search-incomplete", {
-        message: line("index-state", index, state),
+        message:
+          index === "pages" &&
+          state._tag === "Unavailable" &&
+          state.reason === "pdf-text"
+            ? line("text-sync-off")
+            : line("index-state", index, state),
       }),
     );
   return [

@@ -19,10 +19,11 @@ import {
   FIXTURE_LIBRARY,
   openSearchDatabase,
 } from "#__fixtures__/item-query/search-scenario.ts";
+import { HOST } from "#worker/item-query/advice.ts";
 import { DESCRIPTIONS, QUERY_COMMAND } from "#worker/item-query/contract.ts";
 import { guideFor, renderGuide } from "#worker/item-query/guide.ts";
 import { ENGINE_CODES, WARNING_CODES } from "#worker/item-query/render.ts";
-import { PDF_PAGES } from "#worker/item-query/search-guide.ts";
+import { pdfPagesSection } from "#worker/item-query/search-guide.ts";
 import { SEARCH_WARNING_HINTS } from "#worker/item-query/search-warnings.ts";
 
 class Scenario extends Context.Service<Scenario, { readonly run: SearchCli }>()(
@@ -177,7 +178,6 @@ it.each([
   "Add output=/tmp/rows.json",
   "Name the query with id=mine",
   "Add this-item=ABCD2345",
-  "Read the pages with zotlit:read",
 ])("detects advice that only the plugin can follow: %s", (text) => {
   expect(unsupportedFeature("cloud", text)).toBeDefined();
 });
@@ -371,7 +371,10 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       it.effect("each printed search example returns the expected keys", () =>
         Effect.gen(function* () {
           const { run } = yield* Scenario;
-          const records = renderGuide("search").replace(PDF_PAGES.text, "");
+          const records = renderGuide("search").replace(
+            pdfPagesSection(HOST.plugin).text,
+            "",
+          );
           const keys = yield* runExamples(records, run);
           expect(keys).toMatchSnapshot("indexed search");
         }),

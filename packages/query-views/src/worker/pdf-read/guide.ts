@@ -1,3 +1,5 @@
+import type { Host } from "#worker/item-query/advice.ts";
+
 import { DEFAULT_READ_PAGES, PDF_READ_COMMAND } from "./contract.ts";
 
 import { INLINE_MAX_BYTES } from "#worker/item-query/render.ts";
@@ -5,13 +7,10 @@ import { INLINE_MAX_BYTES } from "#worker/item-query/render.ts";
 export const PDF_READ_SYNOPSIS = `obsidian ${PDF_READ_COMMAND} key=<indexed-key> [pages=<label|from-to>]
     [pdf-pages=<n|from-to>] [outline=<all|from-to>]`;
 
-export const pdfReadSection = ({
-  findPaper,
-  codes,
-}: {
-  readonly findPaper: string;
-  readonly codes: string;
-}) => `READ THE TEXT OF A PDF
+export const pdfReadSection = (
+  host: Host,
+  { findPaper, codes }: { readonly findPaper: string; readonly codes: string },
+) => `READ THE TEXT OF A PDF
 
   ${PDF_READ_SYNOPSIS}
 
@@ -53,13 +52,19 @@ THE OUTLINE
     {"level","title","pdfPage","pageLabel"}
   Level 1 is the top, and an entry of level 2 belongs to the level 1 before it.
   Both page numbers are null when the entry leads to no page of the file.
-  outlineSource tells where the outline comes from:
+${
+  host.plugin
+    ? `  outlineSource tells where the outline comes from:
     native     the bookmarks that the file holds. They can leave sections out,
                or name figures and tables.
     generated  the file has no bookmarks, so ZotLit finds the headings on its
                pages. It can miss a section, or take another line for a heading:
                look at the page before you say that a section is not there.
-  When ZotLit cannot make an outline either, the answer is no-outline.
+  When ZotLit cannot make an outline either, the answer is no-outline.`
+    : `  The entries are the bookmarks that the file holds. They can leave sections
+  out, or name figures and tables. When the file has none, the answer is
+  no-outline.`
+}
   outline=1-100 gives a part of a long outline.
 
 THE ANSWER
@@ -76,7 +81,7 @@ THE ANSWER
   the inline limit of ${INLINE_MAX_BYTES} UTF-8 bytes; continue then reads the rest.
   A page has about 3,000 characters. With the links, an answer with 5 pages is
   about 35 KB, and can be 80 KB: a Chinese character takes 3 bytes. Ask for
-  fewer pages when your own tools cut a long output.
+  fewer pages when your own tools cut a long answer.
 
 CAN YOU TRUST A PAGE
   quality tells if the text of the page is what the page prints:
@@ -89,7 +94,9 @@ CAN YOU TRUST A PAGE
                      you or the researcher compare it with the page.
     failed           ZotLit could not read the page, and it has no blocks.
   Tell the researcher which pages you could not read or trust. Do not answer
-  for them from other pages. To see a page as printed, open the file:
+  for them from other pages.${
+    host.plugin
+      ? ` To see a page as printed, open the file:
   attachment.url is its address.
 
 LINK A QUOTE TO ITS PASSAGE
@@ -99,7 +106,14 @@ LINK A QUOTE TO ITS PASSAGE
     [p. 705](file:///Users/.../exact.pdf#page=4&exact=Visual+attention+...)
   In an Obsidian note, a click on it opens ZotLit Reader at the start of that
   block and highlights its first words. attachment.url is null when ZotLit does
-  not know where the file is: give the page label without a link.
+  not know where the file is: give the page label without a link.`
+      : `
+
+CITE A PASSAGE
+  Give the paper and the pageLabel with each passage that you quote.
+  attachment.url is null, because ZotLit Cloud does not have the file. The link
+  of a block is the place of the passage in the file, and opens nothing alone.`
+  }
 
 WHAT THE TEXT IS
   ZotLit reads the text from the text layer of the PDF. The lines and the
@@ -115,8 +129,7 @@ WHAT THE TEXT IS
   A table is only its lines, and an equation can lose its layout. Figures are
   not in the text.
   The text is the copy of the researcher, under the copyright of the paper.
-  ZotLit gives it only to the program that asks for it, and sends it nowhere
-  else. That program can send it to its AI provider, so ask only for the pages
+  ZotLit gives it only to the program that asks for it${host.plugin ? ", and sends it nowhere\n  else" : ""}. That program can send it to its AI provider, so ask only for the pages
   that you need. Quote short passages with their page, and do not publish the
   text or send it to any other service.
 
