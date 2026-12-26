@@ -19,7 +19,7 @@ export interface ReplicaHandle {
   readonly close: () => void;
 }
 
-/** The most SQLite memory that one search of the Search View may take. The largest one measured on a Pixel 7a took 14.27 MiB, in a library of 100,000 papers. */
+/** The most SQLite memory that one search of the Search View may take. */
 export const SEARCH_BUDGET_MIB = 16;
 
 /** The memory that `searchSizes` divides into the cache and the batches of an index build. */

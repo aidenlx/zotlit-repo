@@ -182,7 +182,6 @@ const capOf = (db: Pick<ZoteroDatabase, "get">, fileCap: number): number => {
     `The connection has temp_store ${tempStore}, which the gate has no cap for`,
   );
 };
-/** Of 638 searches in a library of 100,000 real papers, this one took the most memory. */
 const LARGEST_SEARCH =
   "comp cont inte pres tran stud diff anal the of and in to a for with";
 const UPDATED = 5_000;

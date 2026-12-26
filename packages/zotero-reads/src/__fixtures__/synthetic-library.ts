@@ -146,8 +146,6 @@ const ANNOTATIONS_PER_PAPER = 5;
 
 const PAPERS_PER_NOTE = 2;
 
-// The share of all words in the abstracts, notes and annotations of 100,000 real
-// papers. The memory of a search grows with the matches of its words.
 const FREQUENT_WORDS = [
   ["the", 0.0413],
   ["of", 0.0283],
@@ -158,7 +156,6 @@ const FREQUENT_WORDS = [
   ["for", 0.0059],
   ["with", 0.007],
 ] as const;
-/** Word start, share, and the count of different words with that start. */
 const FREQUENT_STARTS = [
   ["comp", 0.004, 1393],
   ["cont", 0.0031, 1208],
