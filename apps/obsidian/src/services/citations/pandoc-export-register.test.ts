@@ -91,9 +91,9 @@ import {
   packDevice,
   packFile,
 } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { CorePackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
 import { PackEntryRefused } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
 import { packPrompt } from "@zotlit/plugin-services/obsidian/managed-binary/pack-prompt.ts";
+import { RequiredPackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
@@ -282,7 +282,12 @@ function openVault({
     Context.add(PandocFilter, {
       source: filterHeld
         ? Effect.succeed(FILTER_SOURCE)
-        : Effect.fail(CorePackDamaged.make({ label: "Pandoc filter" })),
+        : Effect.fail(
+            RequiredPackDamaged.make({
+              pack: "ZotLit Resource Pack",
+              label: "Pandoc filter",
+            }),
+          ),
     }),
     Context.add(
       CitationParse,
@@ -650,11 +655,10 @@ describe("the Export note with citations command", () => {
             ...pandoc,
             install: {
               ...pandoc.install,
-              run: () =>
-                Effect.sync(() => {
-                  pandoc.put(file);
-                  pandoc.announce();
-                }).pipe(Effect.andThen(Deferred.succeed(installed, undefined))),
+              run: Effect.sync(() => {
+                pandoc.put(file);
+                pandoc.announce();
+              }).pipe(Effect.andThen(Deferred.succeed(installed, undefined))),
             },
           },
         );
@@ -711,7 +715,10 @@ describe("the Export note with citations command", () => {
       kind: "failed",
       problem: {
         kind: "engine",
-        detail: CorePackDamaged.make({ label: "Pandoc filter" }).message,
+        detail: RequiredPackDamaged.make({
+          pack: "ZotLit Resource Pack",
+          label: "Pandoc filter",
+        }).message,
       },
     });
   });

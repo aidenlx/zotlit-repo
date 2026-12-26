@@ -10,8 +10,8 @@ import { resolvePluginLocale } from "@zotlit/plugin-kernel/i18n/locale.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
 
-import { readCoreEntry } from "#obsidian/managed-binary/core-entry.ts";
 import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
+import { readRequiredEntry } from "#obsidian/managed-binary/required-entry.ts";
 
 export type LanguagePacks = Readonly<Record<string, PackScript>>;
 
@@ -27,8 +27,8 @@ export const layerLanguagePack = (packs: LanguagePacks) =>
       runtime.setTargetLocale(locale);
       const source = packs[locale];
       if (!source) return;
-      const { core } = yield* ResourcePackPlatform;
-      yield* readCoreEntry(core, source).pipe(
+      const { required } = yield* ResourcePackPlatform;
+      yield* readRequiredEntry(required, source).pipe(
         Effect.map(({ bytes }) =>
           runtime.install(
             JSON.parse(new TextDecoder().decode(bytes)) as LanguagePack,

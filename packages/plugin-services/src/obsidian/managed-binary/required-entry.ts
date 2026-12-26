@@ -7,28 +7,26 @@ import { readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import type { CorePackPorts } from "./pack-platform.ts";
+import type { RequiredPackPorts } from "./pack-platform.ts";
 
-import { PACKS } from "#core/managed-binary/resource-pack.ts";
-
-export interface CoreEntry {
+export interface RequiredEntry {
   readonly bytes: Uint8Array<ArrayBuffer>;
   readonly sha256: string;
 }
 
-export class CorePackDamaged extends Schema.TaggedError<
-  CorePackDamaged,
+export class RequiredPackDamaged extends Schema.TaggedError<
+  RequiredPackDamaged,
   { readonly brand: unique symbol }
->()("CorePackDamaged", { label: Schema.String }) {
+>()("RequiredPackDamaged", { pack: Schema.String, label: Schema.String }) {
   override get message(): string {
-    return m.settings_resource_pack_damaged({ pack: PACKS.core.name });
+    return m.settings_resource_pack_damaged({ pack: this.pack });
   }
 }
 
-export const readCoreEntry = Effect.fnUntraced(function* (
-  { locate, open, pin }: Pick<CorePackPorts, "locate" | "open" | "pin">,
+export const readRequiredEntry = Effect.fnUntraced(function* (
+  { locate, open, pin }: Pick<RequiredPackPorts, "locate" | "open" | "pin">,
   source: string | PackScript,
-): Effect.fn.Return<CoreEntry, PackFailure> {
+): Effect.fn.Return<RequiredEntry, PackFailure> {
   if (typeof source !== "string" && source.kind === "inline")
     return { bytes: new TextEncoder().encode(source.text), sha256: "inline" };
   const accepted = typeof source === "string" ? pin(source) : source.entry;
@@ -42,8 +40,8 @@ export const readCoreEntry = Effect.fnUntraced(function* (
   return read.ok ? read : yield* Effect.fail(read.failure);
 });
 
-export const coreEntry = (
-  core: CorePackPorts,
+export const requiredEntry = (
+  required: RequiredPackPorts,
   {
     source,
     label,
@@ -53,15 +51,17 @@ export const coreEntry = (
     readonly label: string;
     readonly logCategory?: readonly [string, ...string[]];
   },
-): Effect.Effect<CoreEntry, CorePackDamaged> =>
-  readCoreEntry(core, source).pipe(
+): Effect.Effect<RequiredEntry, RequiredPackDamaged> =>
+  readRequiredEntry(required, source).pipe(
     Effect.catch((failure) =>
-      Effect.logWarning("The Resource Pack gave no entry").pipe(
-        Effect.annotateLogs({ entry: label, failure }),
+      Effect.logWarning("The required pack gave no entry").pipe(
+        Effect.annotateLogs({ pack: required.name, entry: label, failure }),
         withLogCategory(...logCategory),
-        Effect.andThen(SubscriptionRef.set(core.damaged, true)),
-        Effect.andThen(Effect.fail(CorePackDamaged.make({ label }))),
+        Effect.andThen(SubscriptionRef.set(required.damaged, true)),
+        Effect.andThen(
+          Effect.fail(RequiredPackDamaged.make({ pack: required.name, label })),
+        ),
       ),
     ),
-    Effect.withSpan("CorePack.read", { attributes: { entry: label } }),
+    Effect.withSpan("RequiredPack.read", { attributes: { entry: label } }),
   );

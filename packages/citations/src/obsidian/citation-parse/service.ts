@@ -3,8 +3,8 @@ import { Context, Effect, Layer } from "effect";
 
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
-import { coreEntry } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { requiredEntry } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
 
 import { ParseWorkerUnavailable } from "#core/citation-parse/client.ts";
@@ -27,9 +27,9 @@ export const layerCitationParse = (workerScript: PackScript) =>
     CitationParse,
     Effect.gen(function* () {
       const workspace = yield* Workspace;
-      const { core } = yield* ResourcePackPlatform;
+      const { required } = yield* ResourcePackPlatform;
       const client = yield* makeRecoveringParseClient(
-        coreEntry(core, {
+        requiredEntry(required, {
           source: workerScript,
           label: "citation parse worker",
           logCategory: ["citation-parse"],

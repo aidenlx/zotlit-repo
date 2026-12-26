@@ -2,8 +2,8 @@
 
 The reusable, eval-free Message compiler, the JSON Language Pack runtime and
 locale resolution, consumed by ZotLit and other Obsidian plugins. Each host
-reads the Language Packs from its own store: ZotLit and ZotLit Reader read
-them as Pack Entries of the Resource Pack.
+reads the Language Packs from its own store: ZotLit reads
+them as Pack Entries of the Resource Pack, and ZotLit Reader of the Reader Pack.
 
 ## Language
 

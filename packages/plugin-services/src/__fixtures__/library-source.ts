@@ -53,7 +53,7 @@ import {
 import { layerLibrarySource, layerWebLibrarySource, LibrarySource, LibrarySourceActivity, ZoteroFileSource } from "#obsidian/library-source/service.ts";
 import { LIBRARY_SOURCE_KEY, WEB_API_KEY_SECRET_KEY, WEB_API_URL_KEY } from "#obsidian/library-source/storage-keys.ts";
 import type {
-  CorePackPorts,
+  RequiredPackPorts,
   PandocPackPorts,
 } from "#obsidian/managed-binary/pack-platform.ts";
 import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
@@ -586,7 +586,7 @@ export const setup = Effect.fn("setup")(function* (
         }),
         Layer.succeed(ResourcePackPlatform, {
           pandoc: stubService<PandocPackPorts>("PandocPackPorts", {}),
-          core: stubService<CorePackPorts>("CorePackPorts", {
+          required: stubService<RequiredPackPorts>("RequiredPackPorts", {
             locate: Effect.succeed(null),
           }),
         }),

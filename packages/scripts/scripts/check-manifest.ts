@@ -5,7 +5,7 @@ import { join, posix } from "node:path";
 
 import { manifestSourceErrors } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
-import { packVersionProblem, PRODUCTS } from "#release/lines";
+import { PACK_PAIRS, packVersionProblem, PRODUCTS } from "#release/lines";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
@@ -21,13 +21,15 @@ const versionOf = async (product: keyof typeof PRODUCTS) =>
       version: string;
     }
   ).version;
-const problem = packVersionProblem({
-  obsidian: await versionOf("obsidian"),
-  resources: await versionOf("resources"),
-});
-if (problem !== null) {
-  console.error(problem);
-  process.exitCode = 1;
+for (const pair of PACK_PAIRS) {
+  const problem = packVersionProblem(pair, {
+    host: await versionOf(pair.host),
+    pack: await versionOf(pair.pack),
+  });
+  if (problem !== null) {
+    console.error(problem);
+    process.exitCode = 1;
+  }
 }
 
 for (const { app } of Object.values(PUBLISHED_PLUGINS)) {

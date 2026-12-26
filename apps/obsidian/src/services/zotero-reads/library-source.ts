@@ -14,8 +14,8 @@ import {
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { ONLINE_LIBRARY_ROOT_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
-import { coreEntry } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { requiredEntry } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
 
 import {
   layerWebReplicaRoot,
@@ -41,8 +41,8 @@ const layerNodeReplicaRoot = Layer.effect(
     const app = yield* ObsidianApp;
     const fs = yield* FileSystem.FileSystem;
     const tokenizer = yield* SearchTokenizer;
-    const { core } = yield* ResourcePackPlatform;
-    const script = coreEntry(core, {
+    const { required } = yield* ResourcePackPlatform;
+    const script = requiredEntry(required, {
       source: workerScript,
       label: "online library worker",
       logCategory: ["zotero-reads"],
@@ -64,7 +64,7 @@ const layerNodeReplicaRoot = Layer.effect(
           });
           return { kind: "ready", client } as const;
         },
-        Effect.catchTag("CorePackDamaged", () =>
+        Effect.catchTag("RequiredPackDamaged", () =>
           Effect.succeed({ kind: "pack-damaged" } as const),
         ),
       ),

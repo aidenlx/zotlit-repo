@@ -1,29 +1,30 @@
 ---
-title: Resource Pack and Pandoc Pack installed, updated and uninstalled while Obsidian runs
+title: The packs installed, updated and uninstalled while Obsidian runs
 ---
-# Resource Pack and Pandoc Pack installed, updated and uninstalled while Obsidian runs
+# The packs installed, updated and uninstalled while Obsidian runs
 
 Use this page in the Fixture Vault (`docs/fixture.md` → **Use the Fixture
 Vault**), opened with `obsidian-vault.ts open`, which builds and installs the
-ZotLit Resource Pack and the ZotLit Pandoc Pack. Do every step in one session:
+ZotLit Resource Pack, the ZotLit Reader Pack and the ZotLit Pandoc Pack. Do every step in one session:
 no step needs a restart of Obsidian.
 
 Choice models are estimated in [@Hensher2011].
 
-ZotLit and ZotLit Reader start no feature without ZotLit Resource Pack. The
-Pandoc Pack is optional, and only the references and the export need it.
+ZotLit starts no feature without ZotLit Resource Pack, and ZotLit Reader none
+without ZotLit Reader Pack. The Pandoc Pack is optional, and only the references and the export need it.
 
 | Pack | Plugin folder in `.obsidian/plugins/` | Build folder |
 | --- | --- | --- |
 | ZotLit Resource Pack | `zotlit-resources` | `apps/resources/dist-dev` |
+| ZotLit Reader Pack | `zotlit-reader-pack` | `apps/reader-pack/dist-dev` |
 | ZotLit Pandoc Pack | `zotlit-pandoc` | `apps/pandoc-pack/dist-dev` |
 
 An edit of a pack file in the vault folder raises no report. To make Obsidian
 report an edited file as an update, run this in the developer console after
-the edit. It reloads each of the two packs that is installed:
+the edit. It reloads each pack that is installed:
 
 ```js
-for (const id of ["zotlit-resources", "zotlit-pandoc"]) {
+for (const id of ["zotlit-resources", "zotlit-reader-pack", "zotlit-pandoc"]) {
   const manifest = app.plugins.manifests[id];
   if (manifest) await app.plugins.loadManifest(manifest.dir);
 }
@@ -38,7 +39,7 @@ repository as `<repo>`:
 
 ```js
 app.plugins.installPlugin = async (_repo, _version, { id }) => {
-  const folder = { "zotlit-resources": "resources", "zotlit-pandoc": "pandoc-pack" }[id];
+  const folder = { "zotlit-resources": "resources", "zotlit-reader-pack": "reader-pack", "zotlit-pandoc": "pandoc-pack" }[id];
   const dir = `.obsidian/plugins/${id}`;
   await require("fs").promises.cp(`<repo>/apps/${folder}/dist-dev`, `${app.vault.adapter.basePath}/${dir}`, { recursive: true });
   await app.plugins.loadManifest(dir);
@@ -53,7 +54,7 @@ A reload of Obsidian removes this change.
 
 | Action | Expected result |
 | --- | --- |
-| Uninstall ZotLit Resource Pack in **Settings → Community plugins**. | ZotLit and ZotLit Reader start again at once, with no feature: their commands and views are gone. One notice, **ZotLit needs ZotLit Resource Pack to start**, says that the pack is not installed, and has the button **Install**. |
+| Uninstall ZotLit Resource Pack in **Settings → Community plugins**. | ZotLit starts again at once, with no feature: its commands and views are gone. ZotLit Reader goes on. One notice, **ZotLit needs ZotLit Resource Pack to start**, says that the pack is not installed, and has the button **Install**. |
 | Open **Settings → ZotLit**. | The page has the row **ZotLit Resource Pack**, with the same sentence and button, and the **Advanced** page. |
 | Before the console change above, select **Install**. | Obsidian says that it could not install the pack. The notice says so too, and has the button **Try again**. |
 | Run the console change, then select **Try again** in the row of the settings. | The settings stay on the page of ZotLit, which shows all its settings. The commands and views are back. A search for `流域` in the Library View finds `长江流域的城市化研究`. |
@@ -64,9 +65,14 @@ A reload of Obsidian removes this change.
 | Select **Install again**. | ZotLit starts again, and `流域` finds `长江流域的城市化研究`. |
 | Turn another community plugin off and on. | ZotLit goes on: the open views stay as they are. |
 
-ZotLit Reader accepts each pack that holds the entries that it pins. Without
-ZotLit in the vault, it shows the notice itself and installs the pack version
-that it pins.
+## ZotLit Reader Pack
+
+| Action | Expected result |
+| --- | --- |
+| Uninstall ZotLit Reader Pack in **Settings → Community plugins**. | ZotLit Reader starts again with no feature, and ZotLit goes on. One notice, **ZotLit Reader needs ZotLit Reader Pack to start**, has the button **Install**. |
+| Open **Settings → ZotLit Reader**. | The page has the row **ZotLit Reader Pack**, with the same sentence and button. |
+| Run the console change, then select **Install**. | ZotLit Reader starts its features, and a PDF of the vault opens in it. |
+| Change the version in `.obsidian/plugins/zotlit-reader-pack/manifest.json` to `0.0.1`, and run the first console lines. Then uninstall ZotLit Resource Pack too. | Each plugin shows its own notice, and each button installs the pack of that plugin only. |
 
 ## ZotLit Pandoc Pack
 
@@ -104,7 +110,7 @@ start the cases again in a vault that showed them, run
 The desktop check `pnpm e2e --project=desktop src/query-cli.e2e.ts -t 'starts no feature'`
 runs the uninstall, the version of another pack, the failed install, the
 install and the damaged pack for ZotLit Resource Pack, and
-`pnpm e2e --project=desktop src/reader.e2e.ts -t 'R-0'` runs ZotLit Reader alone.
+`pnpm e2e --project=desktop src/reader.e2e.ts -t 'R-0'` runs the gate of ZotLit Reader.
 The unit suites `packages/plugin-shell/src/obsidian/pack-gate.test.ts` and
 `pack-gate-state.test.ts` cover each state of the gate for both plugins, and
 `pack-binary.test.ts`, `pack-repair.test.ts` and `pack-row.test.ts` in

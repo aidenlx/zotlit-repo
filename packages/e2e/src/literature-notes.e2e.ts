@@ -2,7 +2,6 @@ import { chmod, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import {
   PROTOCOL_VERSION,
   PROTOCOL_VERSION_HEADER,
@@ -15,6 +14,7 @@ import {
   LIBRARIES,
   LITERATURE_NOTE_PROFILES,
 } from "@zotlit/scripts/fixture";
+import { installOption } from "@zotlit/scripts/vault-plugins";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { reachable } from "./e2e-run-fixture.ts";
@@ -154,7 +154,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       freshPath,
       "--vault-case",
       "fresh",
-      await installWithoutEnabling(workspaceRoot, freshPath, RESOURCE_PACK_ID),
+      await installWithoutEnabling(
+        workspaceRoot,
+        freshPath,
+        installOption.default,
+      ),
     ]);
     const freshId = created.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(freshId);

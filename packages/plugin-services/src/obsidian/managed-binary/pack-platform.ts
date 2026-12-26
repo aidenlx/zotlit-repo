@@ -1,4 +1,7 @@
-import type { PackName } from "#core/managed-binary/resource-pack.ts";
+import type {
+  PackName,
+  RequiredPackName,
+} from "#core/managed-binary/resource-pack.ts";
 import { Context, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
@@ -21,7 +24,8 @@ export interface PackPorts {
   pin(name: string): AcceptedEntry | null;
 }
 
-export interface CorePackPorts extends PackPorts {
+export interface RequiredPackPorts extends PackPorts {
+  readonly name: string;
   readonly damaged: SubscriptionRef.SubscriptionRef<boolean>;
 }
 
@@ -31,7 +35,7 @@ export interface PandocPackPorts extends PackPorts {
 
 export class ResourcePackPlatform extends Context.Service<
   ResourcePackPlatform,
-  { readonly core: CorePackPorts; readonly pandoc: PandocPackPorts }
+  { readonly required: RequiredPackPorts; readonly pandoc: PandocPackPorts }
 >()("zotlit/managed-binary/ResourcePackPlatform") {}
 
 export const pinIn =
@@ -41,34 +45,39 @@ export const pinIn =
     return pin ? { name, ...pin } : null;
   };
 
-export const layerResourcePackPlatform = Layer.effect(
-  ResourcePackPlatform,
-  Effect.gen(function* () {
-    const app = yield* ObsidianApp;
-    const portsOf = Effect.fnUntraced(function* (pack: PackName) {
-      return {
-        locate: Effect.sync(() => packLocation(app, pack)),
-        install: yield* makePackInstall(pack, app.plugins),
-        open: (url) => fetchRange(url),
-        pin: pinIn(__ACCEPTED_BINARIES__),
-      } satisfies PackPorts;
-    });
-    const core = yield* portsOf("core");
-    const pandoc = yield* portsOf("pandoc");
-    return ResourcePackPlatform.of({
-      core: { ...core, damaged: yield* SubscriptionRef.make(false) },
-      pandoc: {
-        ...pandoc,
-        changes: Stream.callback<void>((queue) => {
-          const manifest = () => app.plugins.manifests[PACKS.pandoc.id];
-          let seen = manifest();
-          return obsidianListener(app.plugins, "changed", () => {
-            if (manifest() === seen) return;
-            seen = manifest();
-            Queue.offerUnsafe(queue, undefined);
-          });
-        }),
-      },
-    });
-  }),
-);
+export const layerResourcePackPlatform = (requiredPack: RequiredPackName) =>
+  Layer.effect(
+    ResourcePackPlatform,
+    Effect.gen(function* () {
+      const app = yield* ObsidianApp;
+      const portsOf = Effect.fnUntraced(function* (pack: PackName) {
+        return {
+          locate: Effect.sync(() => packLocation(app, pack)),
+          install: yield* makePackInstall(pack, app.plugins),
+          open: (url) => fetchRange(url),
+          pin: pinIn(__ACCEPTED_BINARIES__),
+        } satisfies PackPorts;
+      });
+      const required = yield* portsOf(requiredPack);
+      const pandoc = yield* portsOf("pandoc");
+      return ResourcePackPlatform.of({
+        required: {
+          ...required,
+          name: PACKS[requiredPack].name,
+          damaged: yield* SubscriptionRef.make(false),
+        },
+        pandoc: {
+          ...pandoc,
+          changes: Stream.callback<void>((queue) => {
+            const manifest = () => app.plugins.manifests[PACKS.pandoc.id];
+            let seen = manifest();
+            return obsidianListener(app.plugins, "changed", () => {
+              if (manifest() === seen) return;
+              seen = manifest();
+              Queue.offerUnsafe(queue, undefined);
+            });
+          }),
+        },
+      });
+    }),
+  );

@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
-import { pluginsOption } from "@zotlit/scripts/vault-plugins";
+import { installOption, pluginsOption } from "@zotlit/scripts/vault-plugins";
 import { anyNumber } from "@zotlit/shared/__fixtures__/matchers";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
 import {
@@ -380,7 +379,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       const pack = await installWithoutEnabling(
         workspaceRoot,
         vaultPath,
-        RESOURCE_PACK_ID,
+        installOption.default,
       );
       const created = await runVaultScript(["open", vaultPath, plugins, pack]);
       vaultId = created.stdout.trim().split("\n")[0]!.trim();

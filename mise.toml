@@ -35,7 +35,7 @@ description = "The tests of the changed packages and of the packages that depend
 run = "node packages/scripts/scripts/verify.ts --tests"
 
 [tasks.release]
-description = "Prepare a release: commit the versions on a release branch and open its Release PR. Options: --obsidian (the Resource Pack goes with it), --zotero, --reader, --pandoc <bump or version>, --base next|stable, --dry-run"
+description = "Prepare a release: commit the versions on a release branch and open its Release PR. Options: --obsidian (the Resource Pack goes with it), --zotero, --reader (the Reader Pack goes with it), --pandoc <bump or version>, --base next|stable, --dry-run"
 run = "pnpm release"
 
 [tasks.startup]

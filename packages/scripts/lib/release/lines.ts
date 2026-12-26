@@ -60,6 +60,12 @@ export const PRODUCTS = {
     plugin: "resources",
     publish: true,
   },
+  "reader-pack": {
+    app: "apps/reader-pack",
+    tagPrefix: "reader-pack-",
+    plugin: "reader-pack",
+    publish: false,
+  },
   pandoc: {
     app: "apps/pandoc-pack",
     tagPrefix: "pandoc-",
@@ -78,18 +84,39 @@ export const PRODUCTS = {
 
 export type Product = keyof typeof PRODUCTS;
 
-export const ZOTLIT_PACK = "resources" satisfies Product;
+export interface PackPair {
+  readonly host: Product;
+  readonly hostName: string;
+  readonly pack: Product;
+  readonly packName: string;
+}
 
-export const PACK_WITH_ZOTLIT =
-  "The Resource Pack has the version of ZotLit and releases with it: pnpm release --obsidian <bump|version> sets both.";
+/** Each plugin that starts no feature without the pack of its own version. */
+export const PACK_PAIRS = [
+  {
+    host: "obsidian",
+    hostName: "ZotLit",
+    pack: "resources",
+    packName: "Resource Pack",
+  },
+  {
+    host: "reader",
+    hostName: "ZotLit Reader",
+    pack: "reader-pack",
+    packName: "Reader Pack",
+  },
+] as const satisfies readonly PackPair[];
+
+export const packRule = ({ host, hostName, packName }: PackPair): string =>
+  `The ${packName} has the version of ${hostName} and releases with it: pnpm release --${host} <bump|version> sets both.`;
 
 export function packVersionProblem(
-  versions: Readonly<Record<"obsidian" | typeof ZOTLIT_PACK, string>>,
+  pair: PackPair,
+  versions: { readonly host: string; readonly pack: string },
 ): string | null {
-  const { obsidian, [ZOTLIT_PACK]: pack } = versions;
-  return obsidian === pack
+  return versions.host === versions.pack
     ? null
-    : `${PRODUCTS[ZOTLIT_PACK].app} has the version ${pack}, and ${PRODUCTS.obsidian.app} has ${obsidian}. ${PACK_WITH_ZOTLIT}`;
+    : `${PRODUCTS[pair.pack].app} has the version ${versions.pack}, and ${PRODUCTS[pair.host].app} has ${versions.host}. ${packRule(pair)}`;
 }
 
 export function releaseTag(product: Product, version: string): string {

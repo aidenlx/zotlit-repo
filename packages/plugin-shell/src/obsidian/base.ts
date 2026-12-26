@@ -35,6 +35,7 @@ import {
   PluginHost,
 } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
+import type { RequiredPackName } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { layerLanguagePack } from "@zotlit/plugin-services/obsidian/language-pack.ts";
 import type { LanguagePacks } from "@zotlit/plugin-services/obsidian/language-pack.ts";
 import {
@@ -95,6 +96,7 @@ export function layerShellBase(
     readonly settings: PluginSettingsOptions;
     readonly languagePacks: LanguagePacks;
     readonly built: Layer.Layer<GraphBuilt>;
+    readonly requiredPack: RequiredPackName;
     readonly packProblem: PackProblem | null;
   },
 ): Layer.Layer<ShellBase> {
@@ -113,13 +115,18 @@ export function layerShellBase(
   // Logging acquires before the rest, so that each service start is recorded.
   // The Notifier acquires first, so that settings can tell of a failed save.
   // The language comes last, so that each feature, which stands on this base, renders in it.
-  return layerPackGate(plugin, options.packProblem).pipe(
+  return layerPackGate(plugin, {
+    requiredPack: options.requiredPack,
+    closedBy: options.packProblem,
+  }).pipe(
     startingAs("PackGate"),
     Layer.provideMerge(
       layerLanguagePack(options.languagePacks).pipe(startingAs("LanguagePack")),
     ),
     Layer.provideMerge(
-      layerResourcePackPlatform.pipe(startingAs("ResourcePackPlatform")),
+      layerResourcePackPlatform(options.requiredPack).pipe(
+        startingAs("ResourcePackPlatform"),
+      ),
     ),
     Layer.provideMerge(obsidian),
     Layer.provideMerge(

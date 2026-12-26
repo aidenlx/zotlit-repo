@@ -4,18 +4,13 @@ import type { App, Plugin } from "obsidian";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { obsidianListener } from "@zotlit/obsidian-kit/obsidian-event-source.ts";
-import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { RequiredPackName } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import {
   packRelease,
   PACKS,
-  RESOURCE_PACK_ID,
 } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
-import {
-  packHolds,
-  packLocation,
-} from "@zotlit/plugin-services/obsidian/managed-binary/pack-location.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 
 import type {
@@ -23,36 +18,24 @@ import type {
   PackGateState,
   PackProblem,
 } from "./pack-gate-state.ts";
-import {
-  entriesProblem,
-  gatePrompt,
-  gateState,
-  versionProblem,
-  ZOTLIT_ID,
-} from "./pack-gate-state.ts";
+import { gatePrompt, gateState, versionProblem } from "./pack-gate-state.ts";
 
-export type CorePackCheck = "own-version" | "pinned-entries";
+const packVersion = (
+  { plugins }: App,
+  pack: RequiredPackName,
+): string | undefined => plugins.manifests[PACKS[pack].id]?.version;
 
-export async function corePackProblem(
+export const requiredPackProblem = (
   app: App,
-  check: CorePackCheck,
-): Promise<PackProblem | null> {
-  const pack = packLocation(app, "core");
-  const pinned = packRelease("core").version;
-  if (check === "own-version") return versionProblem(pack?.version, pinned);
-  return entriesProblem({
-    installed: pack?.version,
-    pinned,
-    held: pack !== null && (await packHolds(pack, __ACCEPTED_BINARIES__)),
-    zotlit: app.plugins.manifests[ZOTLIT_ID]?.version,
-  });
-}
+  pack: RequiredPackName,
+): PackProblem | null =>
+  versionProblem(packVersion(app, pack), packRelease(pack).version);
 
 export class PackGate extends Context.Service<
   PackGate,
   {
     readonly prompts: Stream.Stream<GatePrompt | null>;
-    readonly act: Effect.Effect<void>;
+    readonly install: Effect.Effect<void>;
     readonly showPrompt: Effect.Effect<void>;
   }
 >()("zotlit/plugin-shell/PackGate") {}
@@ -63,25 +46,23 @@ declare module "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts" {
   }
 }
 
-const packVersion = ({ plugins }: App): string | undefined =>
-  plugins.manifests[RESOURCE_PACK_ID]?.version;
-
-const zotlitAsksFor = ({ plugins }: App, pinned: string): boolean =>
-  plugins.enabledPlugins.has(ZOTLIT_ID) &&
-  plugins.manifests[ZOTLIT_ID]?.version === pinned;
-
 export const layerPackGate = (
   { manifest }: Plugin,
-  closedBy: PackProblem | null,
+  {
+    requiredPack,
+    closedBy,
+  }: {
+    readonly requiredPack: RequiredPackName;
+    readonly closedBy: PackProblem | null;
+  },
 ): Layer.Layer<PackGate, never, ObsidianApp | ResourcePackPlatform> =>
   Layer.effect(
     PackGate,
     Effect.gen(function* () {
       const app = yield* ObsidianApp;
-      const { core } = yield* ResourcePackPlatform;
+      const { required } = yield* ResourcePackPlatform;
       const bridge = yield* scopedBridge;
       const { plugins, setting } = app;
-      const release = packRelease("core");
 
       let reloading: Promise<unknown> | undefined;
       const reload = () => {
@@ -95,49 +76,43 @@ export const layerPackGate = (
             if (inSettings) setting.openTabById(manifest.id);
           });
       };
-      const installed = packVersion(app);
+      const installed = packVersion(app, requiredPack);
       yield* obsidianListener(plugins, "changed", () => {
-        if (packVersion(app) !== installed) reload();
+        if (packVersion(app, requiredPack) !== installed) reload();
+      });
+
+      const names = {
+        plugin: manifest.name,
+        pack: required.name,
+        release: packRelease(requiredPack),
+      };
+      const promptOf = (state: PackGateState): GatePrompt | null =>
+        state.state === "ready" ? null : gatePrompt(state, names);
+      const install = Effect.map(required.install.run, (done) => {
+        if (done) reload();
       });
 
       let now: PackGateState = { state: "ready" };
-      const promptOf = (state: PackGateState): GatePrompt | null =>
-        state.state === "ready" ? null : gatePrompt(state, manifest, release);
-      const act = () => {
-        const action = promptOf(now)?.action;
-        if (action?.kind === "open-page")
-          window.open(showPluginPage(action.id));
-        if (action?.kind === "install")
-          bridge.runAndForget(
-            Effect.map(core.install.run(action.version), (done) => {
-              if (done) reload();
-            }),
-          );
-      };
-
-      const zotlitShowsNotice =
-        manifest.id !== ZOTLIT_ID &&
-        closedBy !== null &&
-        "pinned" in closedBy &&
-        zotlitAsksFor(app, closedBy.pinned);
       let notice: BaseNotice | undefined;
       const title =
         closedBy === null
-          ? m.notice_resource_pack({ pack: PACKS.core.name })
-          : m.settings_resource_pack_gate_title({
-              plugin: manifest.name,
-              pack: PACKS.core.name,
-            });
+          ? m.notice_resource_pack(names)
+          : m.settings_resource_pack_gate_title(names);
       const showPrompt = Effect.sync(() => {
         notice?.hide();
-        const prompt = zotlitShowsNotice ? null : promptOf(now);
+        const prompt = promptOf(now);
         // Obsidian shows a notice of its own while it installs.
-        notice = prompt?.action
+        notice = prompt?.install
           ? new BaseNotice(
               {
                 title,
                 lines: [prompt.text],
-                actions: [{ label: prompt.action.label, run: act }],
+                actions: [
+                  {
+                    label: prompt.install,
+                    run: () => bridge.runAndForget(install),
+                  },
+                ],
               },
               0,
             )
@@ -146,15 +121,12 @@ export const layerPackGate = (
       yield* Effect.addFinalizer(() => Effect.sync(() => notice?.hide()));
 
       const states = Stream.zipLatest(
-        SubscriptionRef.changes(core.damaged),
-        SubscriptionRef.changes(core.install.state),
+        SubscriptionRef.changes(required.damaged),
+        SubscriptionRef.changes(required.install.state),
       ).pipe(
         Stream.map(([damaged, install]) =>
           gateState(
-            closedBy ??
-              (damaged && installed !== undefined
-                ? { state: "damaged", installed }
-                : null),
+            closedBy ?? (damaged ? { state: "damaged" } : null),
             install,
           ),
         ),
@@ -168,7 +140,7 @@ export const layerPackGate = (
       );
       return PackGate.of({
         prompts: Stream.map(states, (state) => promptOf(state)),
-        act: Effect.sync(act),
+        install,
         showPrompt,
       });
     }),

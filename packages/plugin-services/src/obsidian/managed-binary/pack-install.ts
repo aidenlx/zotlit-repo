@@ -1,7 +1,4 @@
-import type {
-  PackName,
-  PackRelease,
-} from "#core/managed-binary/resource-pack.ts";
+import type { PackName } from "#core/managed-binary/resource-pack.ts";
 import { Effect, Fiber, Scope, SubscriptionRef } from "effect";
 import type { App } from "obsidian";
 
@@ -13,7 +10,7 @@ export type PackInstallState = "idle" | "installing" | "installed" | "failed";
 
 export interface PackInstall {
   readonly state: SubscriptionRef.SubscriptionRef<PackInstallState>;
-  readonly run: (version?: string) => Effect.Effect<boolean>;
+  readonly run: Effect.Effect<boolean>;
 }
 
 export const makePackInstall = Effect.fnUntraced(function* (
@@ -24,8 +21,9 @@ export const makePackInstall = Effect.fnUntraced(function* (
   const state = yield* SubscriptionRef.make<PackInstallState>("idle");
   let running: Fiber.Fiber<boolean> | null = null;
   const { id, name } = PACKS[pack];
-  const download = ({ repo, version }: Pick<PackRelease, "repo" | "version">) =>
-    SubscriptionRef.set(state, "installing").pipe(
+  const download = Effect.suspend(() => {
+    const { repo, version } = packRelease(pack);
+    return SubscriptionRef.set(state, "installing").pipe(
       Effect.andThen(
         Effect.tryPromise({
           try: () =>
@@ -45,16 +43,14 @@ export const makePackInstall = Effect.fnUntraced(function* (
       ),
       Effect.ensuring(Effect.sync(() => (running = null))),
     );
+  });
   return {
     state,
-    run: Effect.fn("PackInstall.run")(function* (version?: string) {
-      const release = packRelease(pack);
-      running ??= yield* Effect.forkIn(
-        download({ ...release, version: version ?? release.version }),
-        scope,
-        { startImmediately: true },
-      );
+    run: Effect.gen(function* () {
+      running ??= yield* Effect.forkIn(download, scope, {
+        startImmediately: true,
+      });
       return yield* Fiber.join(running);
-    }),
+    }).pipe(Effect.withSpan("PackInstall.run")),
   } satisfies PackInstall;
 });

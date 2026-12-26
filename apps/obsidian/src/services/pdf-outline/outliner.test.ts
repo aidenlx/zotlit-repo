@@ -61,7 +61,7 @@ const outlinerFixture = Effect.fnUntraced(function* ({
     layerPdfOutliner({ kind: "inline", text: "" }).pipe(
       Layer.provide(
         layerPackDevice({
-          core: {
+          required: {
             ...device,
             open: (url) => {
               reads.entries++;

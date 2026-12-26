@@ -49,7 +49,7 @@ const run = <A, E>(
     Effect.scoped(effect).pipe(
       Effect.provide(
         layerZoteroReadsWebWorker.pipe(
-          Layer.provide(layerPackDevice({ core })),
+          Layer.provide(layerPackDevice({ required: core })),
         ),
       ),
     ),
@@ -90,7 +90,7 @@ describe("ZoteroReadsWebWorker", () => {
       await engineDevice((await floorWasm()).slice(1)),
       refusedStart,
     );
-    expect(error._tag).toBe("CorePackDamaged");
+    expect(error._tag).toBe("RequiredPackDamaged");
   });
 
   it("fails the start with a typed error when the floor piece of main.js does not inflate", async () => {

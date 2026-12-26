@@ -101,7 +101,7 @@ describe("the Zotero language through the online library", () => {
           const worker = yield* Effect.map(
             Layer.build(
               layerZoteroReadsWebWorker.pipe(
-                Layer.provide(layerPackDevice({ core })),
+                Layer.provide(layerPackDevice({ required: core })),
               ),
             ),
             (context) => Context.get(context, ZoteroReadsWebWorker),

@@ -34,7 +34,10 @@ export async function buildUiFixture(): Promise<FixtureIdentity> {
     scopeCase: SCOPE_CASE,
     vaultCase: VAULT_CASE,
     plugins: ENABLED_PLUGINS.map((id) => ({ id, bundleDir: empty })),
-    installed: [{ id: "zotlit-resources", bundleDir: empty }],
+    installed: ["zotlit-resources", "zotlit-reader-pack"].map((id) => ({
+      id,
+      bundleDir: empty,
+    })),
     zoteroHttpPort: OFFLINE_ZOTERO_PORT,
   });
   await selectScopeCase(layout, SCOPE_CASE);

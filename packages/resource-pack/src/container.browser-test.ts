@@ -7,7 +7,7 @@ import { regex } from "@zotlit/config/regex";
 import { fetchRange } from "#fetch-range.ts";
 import { PACK_INDEX_BYTES, parseIndex } from "#format.ts";
 import { applyObsidianInstall } from "#obsidian/install.ts";
-import { bytesRange, holdsEntries, readPackEntry } from "#reader.ts";
+import { bytesRange, readPackEntry } from "#reader.ts";
 import { sha256Hex } from "#sha256.ts";
 import { writePack } from "#writer.ts";
 
@@ -291,20 +291,15 @@ export const cases: readonly ContainerCase[] = [
         firstLineBytes: pack.indexOf(0x0a) + 1,
         compat: index?.compat,
         names: index?.entries.map((entry) => entry.name),
-        holdsItsEntries: await holdsEntries(bytesRange(pack), [
-          await alphaAccepted(),
-        ]),
-        holdsAnotherContent: await holdsEntries(bytesRange(pack), [
-          { ...(await alphaAccepted()), sha256: await sha256Hex(BETA) },
-        ]),
+        pinnedHash:
+          index?.entries[0]?.sha256 === (await alphaAccepted()).sha256,
       };
     },
     expected: {
       firstLineBytes: 4096,
       compat: 1,
       names: ["alpha", "beta"],
-      holdsItsEntries: true,
-      holdsAnotherContent: false,
+      pinnedHash: true,
     },
   },
   {

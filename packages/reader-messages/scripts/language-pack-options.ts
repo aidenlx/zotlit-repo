@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-/** main.js holds these in each locale, because they render before or without the Language Pack of the Resource Pack. */
+/** main.js holds these in each locale, because they render before or without the Language Pack of the Reader Pack. */
 export const TARGET_LOCALE_MESSAGE_PREFIXES = [
   "notice_resource_pack",
   "settings_resource_pack_",

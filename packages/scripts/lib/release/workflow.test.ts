@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { PACK_PAIRS } from "./lines.ts";
 import {
   productProblems,
   releaseWorkflowProblems,
@@ -89,24 +90,27 @@ describe("releaseWorkflowProblems", () => {
     ]);
   });
 
-  it("wants the job of ZotLit to wait for a published Resource Pack", () => {
-    const products = ["obsidian", "resources"];
-    const text = (zotlit: object) =>
-      workflow(products, {
-        obsidian: { ...publish("obsidian"), ...zotlit },
-        resources: publish("resources"),
-      });
-    const needs = ["plan", "verify", "resources"];
-    const after = {
-      needs,
-      if: `${isNew("obsidian")} && needs.resources.result == 'success'`,
-    };
-    expect(releaseWorkflowProblems(text(after), products)).toEqual([]);
-    for (const early of [{}, { needs }, { if: after.if }])
-      expect(releaseWorkflowProblems(text(early), products)).toEqual([
-        expect.stringContaining("the job obsidian needs the job resources"),
-      ]);
-  });
+  it.each(PACK_PAIRS)(
+    "wants the job of $hostName to wait for a published $packName",
+    ({ host, pack }) => {
+      const products = [host, pack];
+      const text = (own: object) =>
+        workflow(products, {
+          [host]: { ...publish(host), ...own },
+          [pack]: publish(pack),
+        });
+      const needs = ["plan", "verify", pack];
+      const after = {
+        needs,
+        if: `${isNew(host)} && needs.${pack}.result == 'success'`,
+      };
+      expect(releaseWorkflowProblems(text(after), products)).toEqual([]);
+      for (const early of [{}, { needs }, { if: after.if }])
+        expect(releaseWorkflowProblems(text(early), products)).toEqual([
+          expect.stringContaining(`the job ${host} needs the job ${pack}`),
+        ]);
+    },
+  );
 
   it("names a job of a product that PRODUCTS does not have", () => {
     expect(releaseWorkflowProblems(READER, [])).toEqual([

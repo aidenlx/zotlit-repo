@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { releaseArgs, RELEASE_EXAMPLES } from "./args.ts";
 import { resolveVersionSpec } from "./bump.ts";
 import type { Product } from "./lines.ts";
-import { PRODUCTS } from "./lines.ts";
+import { PACK_PAIRS, PRODUCTS } from "./lines.ts";
 
 const parse = (args: readonly string[]) =>
   releaseArgs(args).fail(false).parseSync();
@@ -72,13 +72,16 @@ describe("releaseArgs", () => {
     },
   );
 
-  it("refuses a version of the Resource Pack alone, and names the command that sets it", () => {
-    for (const flags of [
-      ["--resources", "prerelease"],
-      ["--obsidian", "prerelease", "--resources", "prerelease"],
-    ])
-      expect(() => parse(flags)).toThrow(/pnpm release --obsidian/);
-  });
+  it.each(PACK_PAIRS)(
+    "refuses a version of the $packName alone, and names the command that sets it",
+    ({ host, pack }) => {
+      for (const flags of [
+        [`--${pack}`, "prerelease"],
+        [`--${host}`, "prerelease", `--${pack}`, "prerelease"],
+      ])
+        expect(() => parse(flags)).toThrow(`pnpm release --${host} `);
+    },
+  );
 
   it("refuses an unknown flag", () => {
     expect(() => parse(["--obsidan", "prerelease"])).toThrow();

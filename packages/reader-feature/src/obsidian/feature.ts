@@ -63,7 +63,7 @@ export const reader = defineFeature({
       displayName: m.reader_view_name(),
       platform: Platform,
       data: packPdfjsData(
-        read(ResourcePackPlatform).core,
+        read(ResourcePackPlatform).required,
         __ACCEPTED_BINARIES__,
         bridge,
       ),

@@ -2,7 +2,8 @@ import { parse } from "yaml";
 
 import { regex } from "@zotlit/config/regex";
 
-import { ZOTLIT_PACK } from "./lines.ts";
+import type { PackPair } from "./lines.ts";
+import { PACK_PAIRS } from "./lines.ts";
 
 export const RELEASE_WORKFLOW = ".github/workflows/release.yml";
 
@@ -61,7 +62,9 @@ export function releaseWorkflowProblems(
         if (![job?.needs].flat().includes(needed))
           problems.push(`the needs of the job ${name} lacks ${needed}.`);
     }
-    if (product === "obsidian") problems.push(...packFirstProblems(jobs, own));
+    for (const pair of PACK_PAIRS)
+      if (product === pair.host)
+        problems.push(...packFirstProblems(jobs, own, pair));
     if (
       jobs.plan?.outputs?.[product] !== `\${{ steps.plan.outputs.${product} }}`
     )
@@ -82,12 +85,13 @@ export function releaseWorkflowProblems(
 
 function packFirstProblems(
   jobs: Readonly<Record<string, Job | undefined>>,
-  zotlitJobs: readonly (readonly [string, Job | undefined])[],
+  hostJobs: readonly (readonly [string, Job | undefined])[],
+  { hostName, pack: product, packName }: PackPair,
 ): string[] {
   const packJobs = Object.keys(jobs).filter((name) =>
-    publishedBy(jobs[name]).includes(ZOTLIT_PACK),
+    publishedBy(jobs[name]).includes(product),
   );
-  return zotlitJobs.flatMap(([name, job]) =>
+  return hostJobs.flatMap(([name, job]) =>
     packJobs
       .filter(
         (pack) =>
@@ -96,7 +100,7 @@ function packFirstProblems(
       )
       .map(
         (pack) =>
-          `the job ${name} needs the job ${pack} and its result 'success': Obsidian must not offer a ZotLit version whose Resource Pack is not out.`,
+          `the job ${name} needs the job ${pack} and its result 'success': Obsidian must not offer a version of ${hostName} whose ${packName} is not out.`,
       ),
   );
 }

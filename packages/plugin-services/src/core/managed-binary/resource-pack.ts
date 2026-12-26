@@ -3,6 +3,10 @@ export const PACKS = {
     id: "zotlit-resources",
     name: "ZotLit Resource Pack",
   },
+  reader: {
+    id: "zotlit-reader-pack",
+    name: "ZotLit Reader Pack",
+  },
   pandoc: {
     id: "zotlit-pandoc",
     name: "ZotLit Pandoc Pack",
@@ -14,6 +18,9 @@ export const PACKS = {
 >;
 
 export type PackName = keyof typeof PACKS;
+
+/** The pack without which a plugin starts no feature: `core` for ZotLit, `reader` for ZotLit Reader. */
+export type RequiredPackName = Exclude<PackName, "pandoc">;
 
 export const RESOURCE_PACK_ID = PACKS.core.id;
 

@@ -15,7 +15,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { jsonLine } from "@zotlit/plugin-services/obsidian/log/vault-sink.ts";
 import { layerResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -97,9 +97,8 @@ async function startReader(options: {
     workspace,
     plugins: Object.assign(new Events(), {
       plugins: {},
-      enabledPlugins: new Set<string>(),
       manifests: Object.fromEntries(
-        options.pack ? [[RESOURCE_PACK_ID, packManifest]] : [],
+        options.pack ? [[PACKS.reader.id, packManifest]] : [],
       ) as Record<string, PluginManifest>,
       loadManifest: () => Promise.resolve(),
       installPlugin: () => Promise.resolve(false),
@@ -128,7 +127,10 @@ async function startReader(options: {
   const runtime = buildRuntime(
     Layer.mergeAll(
       notifier.layer,
-      Layer.provide(layerResourcePackPlatform, Layer.succeed(ObsidianApp, app)),
+      Layer.provide(
+        layerResourcePackPlatform("reader"),
+        Layer.succeed(ObsidianApp, app),
+      ),
       layerTestSettings(
         {
           loadData: async () => options.saved ?? null,
@@ -327,13 +329,13 @@ interface PdfjsWorkerModule {
 }
 
 const packManifest: PluginManifest = {
-  id: RESOURCE_PACK_ID,
-  name: "ZotLit Resource Pack",
+  id: PACKS.reader.id,
+  name: PACKS.reader.name,
   version: "1.0.0",
   minAppVersion: "1.15.1",
   author: "AidenLx",
   description: "",
-  dir: `.obsidian/plugins/${RESOURCE_PACK_ID}`,
+  dir: `.obsidian/plugins/${PACKS.reader.id}`,
 };
 
 async function packFile(file: string): Promise<Uint8Array<ArrayBuffer>> {
@@ -344,7 +346,7 @@ async function packFile(file: string): Promise<Uint8Array<ArrayBuffer>> {
   );
 }
 
-/** Answers as the Resource Pack Worker of the Reader does, from the files of its two entries. */
+/** Answers as the pack Worker of the Reader does, from the files of its two entries. */
 class InProcessPackWorker extends EventTarget {
   postMessage(): void {
     void Promise.all([

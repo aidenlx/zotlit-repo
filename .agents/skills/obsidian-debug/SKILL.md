@@ -47,8 +47,9 @@ pnpm exec turbo run build:dev --filter=@zotlit/reader
 They copy ZotLit and the reader into the vault, and both work on a fresh worktree: ZotLit's bundle
 needs no prerequisite build, and the reader's `build:dev` runs its generators first.
 
-The live `open` command installs the Resource Pack and the Pandoc Pack disabled, the state that they
-work in. Without the Resource Pack, ZotLit and ZotLit Reader start no feature.
+The live `open` command installs the Resource Pack, the Reader Pack and the Pandoc Pack disabled, the
+state that they work in. ZotLit starts no feature without the Resource Pack, and ZotLit Reader none
+without the Reader Pack.
 
 An edit to the Fixture Spec or its committed vault-page assets changes the next Fixture build, not
 the open Development Vault. Run the live `open` command before you look for those changes.

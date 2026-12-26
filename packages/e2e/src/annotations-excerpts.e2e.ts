@@ -2,7 +2,7 @@ import { readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import { installOption } from "@zotlit/scripts/vault-plugins";
 
 import { verifyAnnotationDrag } from "./annotation-drag.ts";
 import { verifyAnnotationInsert } from "./annotation-insert.ts";
@@ -522,7 +522,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const pack = await installWithoutEnabling(
       workspaceRoot,
       path,
-      RESOURCE_PACK_ID,
+      installOption.default,
     );
     const opened = await excerptVaultScript([
       "open",

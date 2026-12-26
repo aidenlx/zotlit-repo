@@ -11,6 +11,7 @@ export const buildConstants = {
   __ACCEPTED_BINARIES__: JSON.stringify({}),
   __PACK_RELEASES__: JSON.stringify({
     core: { repo: "zotlit/core-pack", version: "9.1.0", bytes: 25_000_000 },
+    reader: { repo: "zotlit/reader-pack", version: "9.1.0", bytes: 4_000_000 },
     pandoc: { repo: "zotlit/pandoc-pack", version: "9.2.0", bytes: 16_000_000 },
   }),
 };

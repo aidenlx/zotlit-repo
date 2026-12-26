@@ -35,7 +35,7 @@ const localeAfterStart = (
   return Layer.build(
     layerLanguagePack(packs).pipe(
       Layer.provide([
-        layerPackDevice({ core: packDevice(file) }),
+        layerPackDevice({ required: packDevice(file) }),
         layerTestObsidianEnv({ language }),
       ]),
     ),

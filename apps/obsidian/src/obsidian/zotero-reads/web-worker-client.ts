@@ -3,9 +3,9 @@ import { Context, Effect, Layer, Schema } from "effect";
 import type { RpcClient, RpcClientError } from "effect/rpc";
 import workerScript from "virtual:zotero-reads-web-worker";
 
-import type { CorePackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
-import { coreEntry } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import type { RequiredPackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
+import { requiredEntry } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
 import { acceptedTokenizerVersion } from "@zotlit/resource-pack/pins.ts";
 import type { StartWebWorkerOptions } from "@zotlit/zotero-reads/client/web-worker.ts";
 import type { ZoteroReadsWeb } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
@@ -29,7 +29,7 @@ export class ZoteroReadsWebWorker extends Context.Service<
       options: StartWebWorkerOptions,
     ): Effect.Effect<
       RpcClient.FromGroup<typeof ZoteroReadsWeb, RpcClientError.RpcClientError>,
-      WebWorkerCodeUnreadable | CorePackDamaged,
+      WebWorkerCodeUnreadable | RequiredPackDamaged,
       Scope.Scope
     >;
   }
@@ -48,13 +48,13 @@ const loadWebWorker = () =>
 export const layerZoteroReadsWebWorker = Layer.effect(
   ZoteroReadsWebWorker,
   Effect.gen(function* () {
-    const { core } = yield* ResourcePackPlatform;
-    const engine = coreEntry(core, {
+    const { required } = yield* ResourcePackPlatform;
+    const engine = requiredEntry(required, {
       source: SQLITE_ENGINE_ENTRY,
       label: "SQLite Engine",
       logCategory: ["zotero-reads"],
     });
-    const script = coreEntry(core, {
+    const script = requiredEntry(required, {
       source: workerScript,
       label: "online library worker",
       logCategory: ["zotero-reads"],
@@ -72,7 +72,7 @@ export const layerZoteroReadsWebWorker = Layer.effect(
             code: { source, floor },
             wasm,
             tokenizerVersion: acceptedTokenizerVersion(
-              core.pin(SQLITE_ENGINE_ENTRY)!,
+              required.pin(SQLITE_ENGINE_ENTRY)!,
             ),
           },
           options,
