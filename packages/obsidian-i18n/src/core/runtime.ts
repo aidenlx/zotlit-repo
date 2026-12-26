@@ -148,7 +148,7 @@ export function createLanguagePackRuntime(
     install(pack) {
       activePack = pack;
       reportedFallbacks.clear();
-      logger.info(
+      logger.debug(
         "Active Language Pack is {locale} with {messageCount} messages",
         {
           locale: pack.locale,
