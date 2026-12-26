@@ -60,4 +60,5 @@ export const SLICES = {
   slicesWithoutProgress: 3,
 } as const;
 
-export const INDEX_SLICE_ROWS = 40_000;
+/** The bound of one slice of the index of PDF pages, in rows of the storage. `SLICES.rows` would give the first slice about 260 s on Cloudflare, because the index is small then and more pages fit in its rows. In December 2026 a slice of 40,000 rows took at most 61.8 s there, with a page cache of 4 MiB. With `CACHE_BYTES` a page costs fewer rows: in local workerd the largest slice then took 1.49 times the CPU at 40,000 rows, and 1.13 times at this bound, which is about 70 s on Cloudflare. */
+export const INDEX_SLICE_ROWS = 30_000;
