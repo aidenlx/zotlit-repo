@@ -653,14 +653,87 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           linktext: "excerpt-rendering.pdf#page=3",
           sourcePath: note,
         });
-        const popover = await page.until(
-          "the hover preview's reader",
-          () =>
-            root.doc.querySelector<HTMLElement>(
-              '.hover-popover .zpr-root[data-zpr-kind="hover"]',
-            ),
-          10000,
-        );
+        const popover = await page
+          .until(
+            "the hover preview's reader",
+            () =>
+              root.doc.querySelector<HTMLElement>(
+                '.hover-popover .zpr-root[data-zpr-kind="hover"]',
+              ),
+            10000,
+          )
+          .catch((cause: unknown) => {
+            type Part = Record<string, unknown> & {
+              _children?: Part[];
+              reader?: PagePdfReaderView["reader"];
+            };
+            const owner =
+              (noteLeaf.view as { hoverPopover?: Part | null }).hoverPopover ??
+              null;
+            const readers: unknown[] = [];
+            const parts = owner ? [owner] : [];
+            for (const part of parts) {
+              if (part.reader) {
+                const { status, failure } = part.reader.state.get();
+                readers.push({
+                  kind: part.reader.root.dataset.zprKind,
+                  connected: part.reader.root.isConnected,
+                  status,
+                  failure,
+                });
+              }
+              parts.push(...(part._children ?? []));
+            }
+            const docs = [...new Set([document, root.doc])];
+            const state = {
+              linkConnected: link.isConnected,
+              linkInPreview: preview.contains(link),
+              hoverPopover: owner
+                ? {
+                    fields: Object.fromEntries(
+                      Object.entries(owner).filter(
+                        ([, value]) =>
+                          value === null ||
+                          ["string", "number", "boolean"].includes(
+                            typeof value,
+                          ),
+                      ),
+                    ),
+                    targetIsLink: owner.targetEl === link,
+                    hoverElConnected:
+                      (owner.hoverEl as HTMLElement | undefined)?.isConnected ??
+                      null,
+                    readers,
+                  }
+                : null,
+              pdfEmbed: typeof registries.embedRegistry.embedByExtension.pdf,
+              popovers: docs.flatMap((doc) =>
+                Array.from(doc.querySelectorAll(".hover-popover"), (el) => ({
+                  document: doc === document ? "main" : "other",
+                  className: el.className,
+                  children: el.childElementCount,
+                  roots: Array.from(
+                    el.querySelectorAll<HTMLElement>(".zpr-root"),
+                    (zpr) => ({
+                      kind: zpr.dataset.zprKind,
+                      children: zpr.childElementCount,
+                    }),
+                  ),
+                  errors: Array.from(
+                    el.querySelectorAll(
+                      '.zpr-static-message, [data-zpr-part="error"]',
+                    ),
+                    (error) => error.textContent.slice(0, 200),
+                  ),
+                  html: el.outerHTML.slice(0, 400),
+                })),
+              ),
+            };
+            throw new Error(
+              `${cause instanceof Error ? cause.message : String(cause)}; ${JSON.stringify(state)}`,
+              { cause },
+            );
+          });
         await page.until(
           "the hover preview's text",
           () => popover.querySelector(".textLayer span"),
