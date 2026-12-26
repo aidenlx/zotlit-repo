@@ -1789,13 +1789,7 @@ const CHANGES: Readonly<Record<string, ChangeCase>> = {
           "title",
           "Edited after a date in the future",
         ]);
-        save(
-          zotero,
-          [itemID],
-          DateTime.formatIso(DateTime.nowUnsafe())
-            .slice(0, 19)
-            .replace("T", " "),
-        );
+        save(zotero, [itemID], EDITED);
         return probeOf(zotero, itemID, true);
       },
     ],

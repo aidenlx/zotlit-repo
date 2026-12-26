@@ -8,6 +8,7 @@ import {
   declaredName,
   definitionOf,
   importOf,
+  isEffectEntry,
   isWindowMember,
   resolveSource,
 } from "./oxlint-ast.ts";
@@ -1860,6 +1861,12 @@ const PROCESS_CLOCKS = new Set([
   "threadCpuUsage",
   "resourceUsage",
 ]);
+/** Each one calls Date.now, so it ignores TestClock and follows fake timers. */
+const DATE_TIME_CLOCKS = new Set([
+  "nowUnsafe",
+  "isFutureUnsafe",
+  "isPastUnsafe",
+]);
 const FAKE_TIMER_CLOCKS = new Set([
   "Date.now",
   "new Date()",
@@ -1884,10 +1891,10 @@ export const noRealClock: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects, in a test file or a test fixture, a read of a real clock: Date.now, new Date() with no argument, performance.now, process.hrtime, process.cpuUsage, process.threadCpuUsage, process.resourceUsage and Temporal.Now (except timeZoneId), as a global, a member of globalThis, window or self, or an import of node:perf_hooks or node:process, and a call of deadlineStop of @zotlit/item-query with no clock argument. A local object of the same name is a fake and passes, as do a clock that the file replaces with vi.spyOn and, in a file that calls vi.useFakeTimers, Date, performance.now and process.hrtime. A read with the comment `real-clock: <reason>, until YYYY-MM-DD, approved by Aiden` on its line or the line above passes until that date.",
+        "Rejects, in a test file or a test fixture, a read of a real clock: Date.now, new Date() with no argument, performance.now, process.hrtime, process.cpuUsage, process.threadCpuUsage, process.resourceUsage and Temporal.Now (except timeZoneId), as a global, a member of globalThis, window or self, or an import of node:perf_hooks or node:process, nowUnsafe, isFutureUnsafe and isPastUnsafe of the DateTime module of Effect, and a call of deadlineStop of @zotlit/item-query with no clock argument. A local object of the same name is a fake and passes, as do a clock that the file replaces with vi.spyOn and, in a file that calls vi.useFakeTimers, Date, performance.now and process.hrtime. The three DateTime functions call Date.now, so they pass where Date.now passes. A read with the comment `real-clock: <reason>, until YYYY-MM-DD, approved by Aiden` on its line or the line above passes until that date.",
     },
     messages: {
-      read: "{{what}} reads the real clock, so the test passes or fails by the load of the machine. Inject a clock or use TestClock, count steps (the work units that @zotlit/item-query charges to its QueryStop), wait on a completion signal, or move CPU timing to a *.bench.ts, which CI does not run. Only a read that Aiden approved stays, with the comment `// real-clock: <reason>, until YYYY-MM-DD, approved by Aiden` on its line or the line above.",
+      read: "{{what}} reads the real clock, so the test passes or fails by the load of the machine. Inject a clock, read DateTime.now, DateTime.isFuture or DateTime.isPast under it.effect with TestClock, count steps (the work units that @zotlit/item-query charges to its QueryStop), wait on a completion signal, or move CPU timing to a *.bench.ts, which CI does not run. Only a read that Aiden approved stays, with the comment `// real-clock: <reason>, until YYYY-MM-DD, approved by Aiden` on its line or the line above.",
       exception:
         "Write a real-clock exception as `// real-clock: <reason>, until YYYY-MM-DD, approved by Aiden`, on the line of the read or the line above it.",
       expired:
@@ -1922,6 +1929,17 @@ export const noRealClock: Rule = {
         ? node.name
         : undefined;
     }
+    function isDateTime(node: AnyNode): boolean {
+      if (node.type !== "Identifier") return false;
+      const imported = importOf(definitionOf(context, node));
+      return (
+        imported !== undefined &&
+        (imported.name === "*"
+          ? imported.source === "effect/DateTime"
+          : imported.name === "DateTime" &&
+            isEffectEntry(imported.source, context.filename))
+      );
+    }
     function clockOf(node: AnyNode): string | undefined {
       if (node.type !== "MemberExpression") return undefined;
       const name = staticName(node);
@@ -1933,6 +1951,8 @@ export const noRealClock: Rule = {
       }
       if (PROCESS_CLOCKS.has(name) && clockObject(owner) === "process")
         return `process.${name}`;
+      if (DATE_TIME_CLOCKS.has(name) && isDateTime(owner))
+        return `DateTime.${name}`;
       return name !== "timeZoneId" &&
         owner.type === "MemberExpression" &&
         staticName(owner) === "Now" &&
@@ -1985,6 +2005,11 @@ export const noRealClock: Rule = {
             node,
             what: "deadlineStop with no clock argument",
           });
+        if (
+          imported?.source === "effect/DateTime" &&
+          DATE_TIME_CLOCKS.has(imported.name)
+        )
+          reads.push({ node, what: `DateTime.${imported.name}` });
       },
       "Program:exit"() {
         const exceptions = context.sourceCode
@@ -1993,7 +2018,8 @@ export const noRealClock: Rule = {
         const reported = new Set<unknown>();
         const today = Temporal.Now.plainDateISO();
         const counted = reads.filter(({ node, what }) => {
-          if (spied.has(what) || (fakeTimers && FAKE_TIMER_CLOCKS.has(what)))
+          const clock = what.startsWith("DateTime.") ? "Date.now" : what;
+          if (spied.has(clock) || (fakeTimers && FAKE_TIMER_CLOCKS.has(clock)))
             return false;
           const { line } = node.loc.start;
           const comment = exceptions.find(
