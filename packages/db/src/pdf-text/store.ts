@@ -282,7 +282,6 @@ export const storedMd5 = (
   file: FileStamp & { readonly sourceID: string; readonly itemID: number },
 ): string | null => db.get(md5OfFile(file))?.md5 ?? null;
 
-/** The PDFs of the source that have text. A scan has a record with no text. */
 export const pdfsWithText = (
   db: ZoteroDatabase,
   sourceID: string,

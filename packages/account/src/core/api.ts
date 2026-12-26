@@ -58,7 +58,6 @@ export interface AccountApi {
     readonly checkKey: Effect.Effect<ZoteroKeyCheck, AccountApiError>;
   };
   readonly library: {
-    /** Asks ZotLit Cloud to copy the Zotero library, or its changes. */
     readonly sync: Effect.Effect<CloudLibrary, AccountApiError>;
   };
   readonly pdfText: AccountPdfTexts;

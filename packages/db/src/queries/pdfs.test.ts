@@ -7,7 +7,7 @@ import type { PdfInZotero } from "./pdfs.ts";
 import {
   findPdfAttachments,
   getPdfAttachments,
-  getPdfsInZotero,
+  getPaperPdfsNewestFirst,
 } from "./pdfs.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
@@ -109,7 +109,7 @@ it("names the library at zotero.org of each PDF, the newest PDF first, and no PD
   ];
   const lab = { type: "group", id: GROUP };
 
-  expect(getPdfsInZotero(db, asked)).toEqual([
+  expect(getPaperPdfsNewestFirst(db, asked)).toEqual([
     { itemID: 11, key: "NEWESTAA", library: null },
     { itemID: 13, key: "MIDDLEAA", library: null },
     { itemID: 12, key: "OLDESTAA", library: lab },
@@ -118,9 +118,7 @@ it("names the library at zotero.org of each PDF, the newest PDF first, and no PD
   sqlite.exec(
     `insert into settings (setting, key, value) values ('account', 'userID', ${USER})`,
   );
-  expect(getPdfsInZotero(db, asked).map(({ library }) => library)).toEqual([
-    { type: "user", id: USER },
-    { type: "user", id: USER },
-    lab,
-  ]);
+  expect(
+    getPaperPdfsNewestFirst(db, asked).map(({ library }) => library),
+  ).toEqual([{ type: "user", id: USER }, { type: "user", id: USER }, lab]);
 });

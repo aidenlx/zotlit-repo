@@ -1645,8 +1645,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "ZotLit Cloud cannot keep the text of 1 PDF, because it is too long.",
-        "category=*": "ZotLit Cloud cannot keep the text of {formatted} PDFs, because they are too long."
+        "category=one": "ZotLit Cloud cannot keep the text of 1 PDF. This happens with a very long PDF.",
+        "category=*": "ZotLit Cloud cannot keep the text of {formatted} PDFs. This happens with very long PDFs."
       }
     }
   ],

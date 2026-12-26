@@ -2,8 +2,7 @@ import type { Effect, Option, Stream } from "effect";
 import { Context, Schema } from "effect";
 
 export const CloudTextProblem = Schema.Literals([
-  /** ZotLit Cloud ended the sync that the call belongs to, and deleted its texts. */
-  "off",
+  "sync-ended",
   "busy",
   "not-in-copy",
   "not-kept",
@@ -48,12 +47,9 @@ export interface PdfTextOfFile {
 export interface CloudPdfTextCalls {
   readonly signedIn: Effect.Effect<boolean>;
   readonly signedInChanges: Stream.Stream<boolean>;
-  /** The ID of the running sync, or null. */
-  readonly running: Effect.Effect<string | null, CloudTextRefused>;
-  /** Gives the ID of the sync. One that runs goes on. */
-  readonly start: Effect.Effect<string, CloudTextRefused>;
-  /** Ends the sync, and deletes each text in ZotLit Cloud. */
-  readonly remove: Effect.Effect<void, CloudTextRefused>;
+  readonly runningSyncId: Effect.Effect<string | null, CloudTextRefused>;
+  readonly startOrJoin: Effect.Effect<string, CloudTextRefused>;
+  readonly removeTexts: Effect.Effect<void, CloudTextRefused>;
   check<Pdf extends PdfInCloud & { readonly md5: string }>(
     call: PdfTextCall,
     pdfs: readonly Pdf[],
@@ -65,11 +61,9 @@ export interface CloudPdfTextCalls {
     call: PdfTextCall,
     text: PdfTextOfFile,
   ): Effect.Effect<void, CloudTextRefused>;
-  /** Asks ZotLit Cloud to copy the changes of the Zotero library. */
   readonly copyLibrary: Effect.Effect<void, CloudTextRefused>;
 }
 
-/** None: this build has no ZotLit Cloud. */
 export class CloudPdfTexts extends Context.Service<
   CloudPdfTexts,
   Option.Option<CloudPdfTextCalls>

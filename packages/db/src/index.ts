@@ -75,7 +75,7 @@ export {
   getPagesOfPapers,
   getPapersOfHits,
   getPdfAttachments,
-  getPdfsInZotero,
+  getPaperPdfsNewestFirst,
   getPdfsOfPapers,
 } from "./queries/pdfs.ts";
 export {

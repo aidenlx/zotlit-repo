@@ -44,7 +44,7 @@ import {
   getPagesOfPapers,
   getPapersOfHits,
   getPdfAttachments,
-  getPdfsInZotero,
+  getPaperPdfsNewestFirst,
   getPdfsOfPapers,
   getSearchHitItems,
   resolveIndexedKeyLibraries,
@@ -954,7 +954,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           ),
         );
         const pdfs = yield* read(client, (c) =>
-          getPdfsInZotero(c, [...texts.values()]),
+          getPaperPdfsNewestFirst(c, [...texts.values()]),
         );
         return pdfs.map(({ itemID, key, library }): PdfWithText => {
           const { textID, md5, pageCount, textPages } = texts.get(itemID)!;

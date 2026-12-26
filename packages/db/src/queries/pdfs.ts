@@ -48,11 +48,7 @@ export function findPdfAttachments(
   return pdfs.map((_pdf, at) => rows.get(at) ?? null);
 }
 
-/**
- * The PDFs that still have a paper, with the ID of their library at zotero.org,
- * the newest first. A database that never synced has no ID for My Library.
- */
-export const getPdfsInZotero = (
+export const getPaperPdfsNewestFirst = (
   db: ZoteroDatabase,
   pdfs: readonly { readonly itemID: number; readonly key: string }[],
 ): {

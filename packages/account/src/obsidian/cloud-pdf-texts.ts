@@ -20,7 +20,7 @@ import { Account } from "#core/account.ts";
 import { failedRead } from "#core/read-failure.ts";
 
 const PROBLEMS: Partial<Record<string, CloudTextProblem>> = {
-  pdf_text_off: "off",
+  pdf_text_off: "sync-ended",
   library_busy: "busy",
   not_in_library_copy: "not-in-copy",
   pdf_text_too_large: "not-kept",
@@ -115,18 +115,18 @@ export const cloudPdfTextCalls = ({
     Stream.map((now) => isSignedIn(now)),
     Stream.changes,
   ),
-  running: refusing(
+  runningSyncId: refusing(
     "state",
     Effect.map(pdfText.state, ({ sync }) => sync?.id ?? null),
   ),
-  start: refusing("start", pdfText.start).pipe(
+  startOrJoin: refusing("start", pdfText.start).pipe(
     Effect.flatMap(({ sync }) =>
       sync === null
         ? Effect.fail(CloudTextRefused.make({ problem: "failed" }))
         : Effect.succeed(sync.id),
     ),
   ),
-  remove: refusing("remove", Effect.asVoid(pdfText.remove)),
+  removeTexts: refusing("remove", Effect.asVoid(pdfText.remove)),
   check: Effect.fnUntraced(function* <
     Pdf extends PdfInCloud & { readonly md5: string },
   >(call: PdfTextCall, pdfs: readonly Pdf[]) {

@@ -1069,7 +1069,7 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.NullOr(Schema.String),
     error: DbUnavailable,
   }),
-  /** The PDFs that have a paper and a stored text, the newest first. A scan with no text is not one of them. */
+  /** The PDFs that have a paper and a stored text, the newest first. */
   Rpc.make("PdfsWithText", {
     success: Schema.Array(PdfWithTextSchema),
     error: DbUnavailable,

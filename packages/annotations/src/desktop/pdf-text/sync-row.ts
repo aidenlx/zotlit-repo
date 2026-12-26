@@ -22,14 +22,13 @@ const signedIn = PdfTextSync.use((sync) => sync.signedIn);
 export function pdfTextSyncRow(
   ctx: SettingTabContext,
 ): SettingGroupItem<SettingsKey> {
+  const canTurnOff = () => isOn(ctx.tab.sync(currentState));
   return {
     id: SYNC_PDF_TEXT_ROW,
     name: m.settings_search_sync_pdf_text_name(),
     desc: m.settings_search_sync_pdf_text_desc(),
-    // A person who leaves the Zotero of this computer can still delete the text.
     visible: () =>
-      ctx.tab.sync(signedIn) &&
-      (fileSourceActive(ctx) || isOn(ctx.tab.sync(currentState))),
+      ctx.tab.sync(signedIn) && (fileSourceActive(ctx) || canTurnOff()),
     render: (setting) => renderPdfTextSync(setting, ctx),
   };
 }
@@ -53,7 +52,9 @@ function renderPdfTextSync(
       const change = value
         ? PdfTextSync.use((sync) => sync.turnOn)
         : Effect.flatMap(confirmedOff(state, ctx), (confirmed) =>
-            confirmed ? PdfTextSync.use((sync) => sync.turnOff) : Effect.void,
+            confirmed
+              ? PdfTextSync.use((sync) => sync.turnOffAndDeleteTexts)
+              : Effect.void,
           );
       void ctx.tab.run(
         Effect.ensuring(
@@ -149,7 +150,7 @@ function offSentence(
       return m.account_zotero_not_connected();
     case "library-too-large":
       return m.settings_search_sync_pdf_text_library_too_large();
-    default:
+    case "sync-ended":
       return m.settings_search_sync_pdf_text_ended();
   }
 }

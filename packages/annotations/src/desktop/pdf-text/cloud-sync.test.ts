@@ -61,43 +61,40 @@ const refusal = (problem: CloudTextProblem, retryAt?: number) =>
 
 const isRefusal = Schema.is(CloudTextRefused);
 
-/** ZotLit Cloud as one account sees it, from each of its computers. */
 const makeCloud = Effect.gen(function* () {
   const signedIn = yield* SubscriptionRef.make(true);
-  const followed = yield* Queue.unbounded<void>();
+  const signInSeen = yield* Queue.unbounded<void>();
   const cloud = {
     calls: [] as string[],
     sync: null as string | null,
     syncs: 0,
     texts: new Map<string, string>(),
-    /** Null: ZotLit Cloud has no copy of the library. */
-    copy: new Set<string>() as Set<string> | null,
-    nextCopy: new Set<string>(),
-    /** The refusals of the next calls, each used one time. */
-    refusals: {} as Partial<Record<string, CloudTextRefused[]>>,
+    libraryCopy: new Set<string>() as Set<string> | null,
+    nextLibraryCopy: new Set<string>(),
+    nextRefusals: {} as Partial<Record<string, CloudTextRefused[]>>,
     tooLong: new Set<string>(),
     uploads: yield* Latch.make(true),
-    /** Each computer that began to follow the account, after which a choice that it holds takes effect. */
-    followed,
+    signInSeen,
   };
   const call = <A>(name: string, answer: () => A | CloudTextRefused) =>
     Effect.suspend(() => {
       cloud.calls.push(name);
-      const given = cloud.refusals[name.split(" ")[0]!]?.shift() ?? answer();
+      const given =
+        cloud.nextRefusals[name.split(" ")[0]!]?.shift() ?? answer();
       return isRefusal(given) ? Effect.fail(given) : Effect.succeed(given);
     });
   const calls: CloudPdfTextCalls = {
     signedIn: SubscriptionRef.get(signedIn),
     signedInChanges: SubscriptionRef.changes(signedIn).pipe(
-      Stream.tap(() => Queue.offer(followed, undefined)),
+      Stream.tap(() => Queue.offer(signInSeen, undefined)),
     ),
-    running: call("running", () => cloud.sync),
-    start: call("start", () =>
-      cloud.copy === null
+    runningSyncId: call("running", () => cloud.sync),
+    startOrJoin: call("start", () =>
+      cloud.libraryCopy === null
         ? refusal("not-in-copy")
         : (cloud.sync ??= `sync ${++cloud.syncs}`),
     ),
-    remove: Effect.asVoid(
+    removeTexts: Effect.asVoid(
       call("remove", () => {
         cloud.sync = null;
         cloud.texts.clear();
@@ -106,13 +103,13 @@ const makeCloud = Effect.gen(function* () {
     ),
     check: ({ syncId }, pdfs) =>
       call(`check ${pdfs.map(({ key }) => key).join(" ")}`, () => {
-        if (syncId !== cloud.sync) return refusal("off");
+        if (syncId !== cloud.sync) return refusal("sync-ended");
         const unheld = pdfs.filter(
           ({ library, key, md5 }) =>
             cloud.texts.get(`${library.type} ${key}`) !== md5,
         );
         const inCopy = ({ key }: { readonly key: string }) =>
-          cloud.copy?.has(key) === true;
+          cloud.libraryCopy?.has(key) === true;
         return {
           missing: unheld.filter((pdf) => inCopy(pdf)),
           notInCopy: unheld.filter((pdf) => !inCopy(pdf)),
@@ -124,7 +121,8 @@ const makeCloud = Effect.gen(function* () {
         Effect.andThen(
           cloud.uploads.await,
           Effect.suspend(() => {
-            if (syncId !== cloud.sync) return Effect.fail(refusal("off"));
+            if (syncId !== cloud.sync)
+              return Effect.fail(refusal("sync-ended"));
             if (cloud.tooLong.has(md5)) return Effect.fail(refusal("not-kept"));
             for (const { library, key } of pdfs)
               cloud.texts.set(`${library.type} ${key}`, md5);
@@ -134,7 +132,7 @@ const makeCloud = Effect.gen(function* () {
       ),
     copyLibrary: Effect.asVoid(
       call("copyLibrary", () => {
-        cloud.copy = new Set(cloud.nextCopy);
+        cloud.libraryCopy = new Set(cloud.nextLibraryCopy);
         return true;
       }),
     ),
@@ -143,7 +141,6 @@ const makeCloud = Effect.gen(function* () {
 });
 type Cloud = Effect.Success<typeof makeCloud>;
 
-/** One computer with its own storage; `restart` stops the plugin and starts it again. */
 const makeComputer = Effect.fnUntraced(function* (
   cloud: Cloud,
   pdfs: readonly PdfWithText[],
@@ -153,8 +150,8 @@ const makeComputer = Effect.fnUntraced(function* (
   const reading = yield* SubscriptionRef.make<PdfTextState | null>(null);
   const computer = { pdfs: [...pdfs] };
   for (const { key } of pdfs) {
-    cloud.copy?.add(key);
-    cloud.nextCopy.add(key);
+    cloud.libraryCopy?.add(key);
+    cloud.nextLibraryCopy.add(key);
   }
   const reads = stubService<ZoteroReadsApi>("reads", {
     PdfsWithText: (() =>
@@ -203,9 +200,8 @@ const makeComputer = Effect.fnUntraced(function* (
     until,
     state: Effect.suspend(() => now.sync.state),
     turnOn: Effect.suspend(() => now.sync.turnOn),
-    turnOff: Effect.suspend(() => now.sync.turnOff),
-    /** ZotLit read one more PDF of this computer. */
-    add: (pdf: PdfWithText) =>
+    turnOff: Effect.suspend(() => now.sync.turnOffAndDeleteTexts),
+    readAnotherPdf: (pdf: PdfWithText) =>
       Effect.suspend(() => {
         computer.pdfs.unshift(pdf);
         return SubscriptionRef.set(reading, null);
@@ -226,7 +222,7 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
       const cloud = yield* makeCloud;
       const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
 
-      yield* Queue.take(cloud.followed);
+      yield* Queue.take(cloud.signInSeen);
       yield* TestClock.adjust("2 hours");
 
       const state = yield* computer.state;
@@ -248,7 +244,7 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
           pdfOf("COPY5", { md5: "same", library: LAB }),
           pdfOf("UNSYNCED6", { library: null }),
         ]);
-        cloud.copy!.delete("ONLYHERE4");
+        cloud.libraryCopy!.delete("ONLYHERE4");
         cloud.tooLong.add("md5 of LONG2");
         yield* computer.turnOn;
 
@@ -266,8 +262,8 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
           notKept: 1,
         });
 
-        // The sync asks for a new copy of the library, which has the PDF now.
         yield* TestClock.adjust("31 minutes");
+        assert.include(cloud.calls, "copyLibrary");
         assert.deepStrictEqual(uploadsOf(cloud).slice(3), ["upload ONLYHERE4"]);
       }),
   );
@@ -287,8 +283,8 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
 
         yield* computer.restart;
         yield* computer.until("Ready");
-        cloud.copy!.add("PDF3");
-        yield* computer.add(pdfOf("PDF3"));
+        cloud.libraryCopy!.add("PDF3");
+        yield* computer.readAnotherPdf(pdfOf("PDF3"));
         yield* TestClock.adjust("1 minute");
         const state = yield* computer.state;
 
@@ -343,7 +339,7 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
         const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
         yield* computer.turnOn;
         yield* computer.until("Ready");
-        cloud.refusals["remove"] = [refusal("offline")];
+        cloud.nextRefusals["remove"] = [refusal("offline")];
 
         yield* computer.turnOff;
         const failed = yield* computer.until("PurgeFailed");
@@ -367,7 +363,7 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
         const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
         yield* computer.turnOn;
         yield* computer.until("Ready");
-        cloud.refusals["remove"] = [refusal("offline")];
+        cloud.nextRefusals["remove"] = [refusal("offline")];
         yield* computer.turnOff;
         yield* computer.until("PurgeFailed");
         cloud.sync = "sync of another computer";
@@ -401,12 +397,12 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
 
         yield* TestClock.adjust("31 minutes");
         const ended = yield* here.state;
-        yield* Queue.takeAll(cloud.followed);
+        yield* Queue.takeAll(cloud.signInSeen);
         yield* here.restart;
-        yield* Queue.take(cloud.followed);
+        yield* Queue.take(cloud.signInSeen);
         yield* TestClock.adjust("2 hours");
 
-        assert.deepStrictEqual(ended, { _tag: "Off", because: "off" });
+        assert.deepStrictEqual(ended, { _tag: "Off", because: "sync-ended" });
         const { _tag } = yield* here.state;
         assert.strictEqual(_tag, "Off");
         assert.strictEqual(uploadsOf(cloud).length, 2);
@@ -419,7 +415,7 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
       Effect.gen(function* () {
         const cloud = yield* makeCloud;
         const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
-        cloud.refusals["start"] = [refusal("no-plan")];
+        cloud.nextRefusals["start"] = [refusal("no-plan")];
         yield* computer.turnOn;
 
         const off = yield* computer.until("Off");
@@ -436,7 +432,7 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
       Effect.gen(function* () {
         const cloud = yield* makeCloud;
         const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
-        cloud.refusals["check"] = [refusal("version")];
+        cloud.nextRefusals["check"] = [refusal("version")];
         yield* computer.turnOn;
 
         const failed = yield* computer.until("Failed");
@@ -457,7 +453,7 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
           pdfOf("PDF2"),
         ]);
         const now = yield* Clock.currentTimeMillis;
-        cloud.refusals["upload"] = [refusal("too-many", now + 581_000)];
+        cloud.nextRefusals["upload"] = [refusal("too-many", now + 581_000)];
         yield* computer.turnOn;
         yield* computer.until("Uploading");
 
@@ -477,7 +473,7 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
     () =>
       Effect.gen(function* () {
         const cloud = yield* makeCloud;
-        cloud.copy = null;
+        cloud.libraryCopy = null;
         const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
         yield* computer.turnOn;
 

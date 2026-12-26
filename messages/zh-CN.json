@@ -2848,7 +2848,7 @@
       "declarations": ["input count", "local formatted = count: number"],
       "selectors": ["formatted"],
       "match": {
-        "formatted=*": "有 {formatted} 个 PDF 的文字过长，ZotLit Cloud 无法保存。"
+        "formatted=*": "有 {formatted} 个 PDF 的文字无法保存到 ZotLit Cloud。PDF 过长时会出现这种情况。"
       }
     }
   ],

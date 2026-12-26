@@ -1,4 +1,7 @@
-import type { PdfTextSyncState } from "#obsidian/pdf-text/cloud-sync.ts";
+import type {
+  PdfTextSyncState,
+  StartRefusal,
+} from "#obsidian/pdf-text/cloud-sync.ts";
 import {
   Array as Arr,
   Clock,
@@ -34,22 +37,19 @@ import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
 
 export const SYNC_CHOICE_KEY = "zotlit-pdf-text-sync";
 
-const SyncChoice = Schema.Struct({
-  /** Null until ZotLit Cloud starts the sync. */
-  syncId: Schema.NullOr(Schema.String),
-  /** The person turned the sync off, and ZotLit Cloud did not confirm the deletion. */
-  removing: Schema.Boolean,
+const SyncChoice = Schema.TaggedUnion({
+  Starting: {},
+  Sending: { syncId: Schema.String },
+  Removing: { syncId: Schema.NullOr(Schema.String) },
 });
 type SyncChoice = typeof SyncChoice.Type;
 const decodeChoice = Schema.decodeUnknownOption(SyncChoice);
 
-/** While ZotLit reads a library for the first time, each few seconds bring one more text. */
-const ROUND_GAP = "30 seconds";
-/** Nothing tells this computer that the copy of the library has a new PDF, or that another computer ended the sync. */
-const FULL_ROUND_GAP = "30 minutes";
+const GATHER_NEW_TEXTS_FOR = "30 seconds";
+const RECHECK_CLOUD_AFTER = "30 minutes";
 
 const RETRY_AFTER: Record<CloudTextProblem, Duration.Input> = {
-  off: 0,
+  "sync-ended": 0,
   busy: "15 seconds",
   "not-in-copy": "15 seconds",
   "not-kept": "30 minutes",
@@ -64,12 +64,10 @@ const RETRY_AFTER: Record<CloudTextProblem, Duration.Input> = {
   failed: "5 minutes",
 };
 
-/** With one of these, a person who just turned the switch on has something to do first. */
-const REFUSES_START: ReadonlySet<CloudTextProblem> = new Set([
-  "no-plan",
-  "no-zotero",
-  "library-too-large",
-]);
+const isStartRefusal = (problem: CloudTextProblem): problem is StartRefusal =>
+  problem === "no-plan" ||
+  problem === "no-zotero" ||
+  problem === "library-too-large";
 
 const waitAfter = ({ problem, retryAt }: CloudTextRefused) =>
   retryAt === undefined
@@ -93,7 +91,7 @@ const layerNoSync = Layer.succeed(
     state: Effect.succeed(OFF),
     changes: Stream.make(OFF),
     turnOn: Effect.void,
-    turnOff: Effect.void,
+    turnOffAndDeleteTexts: Effect.void,
   }),
 );
 
@@ -124,7 +122,7 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
       const state = yield* SubscriptionRef.make<PdfTextSyncState>(
         choice === null
           ? OFF
-          : choice.removing
+          : choice._tag === "Removing"
             ? { _tag: "Purging" }
             : { _tag: "Waiting", for: "answer" },
       );
@@ -143,8 +141,7 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
       ) {
         const { textID, md5, pageCount, textPages } = pdfs[0];
         const parts = yield* reads.PdfRecordParts({ textID });
-        // A person can delete the texts of this computer during the uploads.
-        if (parts.length === 0) return "gone" as const;
+        if (parts.length === 0) return "no-longer-stored" as const;
         return yield* cloud
           .upload(
             { syncId, recordVersion: RECORD_VERSION },
@@ -161,13 +158,14 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
       });
 
       const startSync = Effect.gen(function* () {
-        const syncId = yield* cloud.start;
-        yield* keep({ syncId, removing: false });
+        const syncId = yield* cloud.startOrJoin;
+        yield* keep({ _tag: "Sending", syncId });
         return syncId;
       });
 
       const round = Effect.gen(function* () {
-        const syncId = choice?.syncId ?? (yield* startSync);
+        const syncId =
+          choice?._tag === "Sending" ? choice.syncId : yield* startSync;
         const texts = yield* reads.PdfsWithText();
         if (texts.length === 0)
           return yield* show({ _tag: "Waiting", for: "texts" });
@@ -234,10 +232,10 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
       );
 
       const nextRound = Effect.gen(function* () {
-        yield* Effect.sleep(ROUND_GAP);
+        yield* Effect.sleep(GATHER_NEW_TEXTS_FOR);
         const changed = yield* Effect.timeoutOption(
           Queue.take(woken),
-          FULL_ROUND_GAP,
+          RECHECK_CLOUD_AFTER,
         );
         if (Option.isSome(changed)) return;
         inCloud.clear();
@@ -246,7 +244,7 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
           yield* Effect.ignore(cloud.copyLibrary);
       });
 
-      const end = (because: CloudTextProblem | "deleted") =>
+      const end = (because: "sync-ended" | "deleted" | StartRefusal) =>
         Effect.andThen(keep(null), show({ _tag: "Off", because }));
 
       const send = Effect.gen(function* () {
@@ -260,8 +258,8 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
           }
           const { problem } = refused;
           if (
-            problem === "off" ||
-            (choice?.syncId === null && REFUSES_START.has(problem))
+            problem === "sync-ended" ||
+            (choice?._tag === "Starting" && isStartRefusal(problem))
           )
             return yield* end(problem);
           if (problem === "busy" || problem === "not-in-copy")
@@ -272,15 +270,14 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
         }
       });
 
-      /** After a restart or a sign-in, the account can be another one, or another computer can have started a new sync. */
-      const removeOwn = Effect.gen(function* () {
-        const running = yield* cloud.running;
-        const own = choice?.syncId ?? null;
-        if (own === null || own === running) yield* cloud.remove;
+      const removeIfStillOurSync = Effect.gen(function* () {
+        const running = yield* cloud.runningSyncId;
+        const own = choice?._tag === "Removing" ? choice.syncId : null;
+        if (own === null || own === running) yield* cloud.removeTexts;
       });
 
       const purge = Effect.gen(function* () {
-        let remove = pressedOff ? cloud.remove : removeOwn;
+        let remove = pressedOff ? cloud.removeTexts : removeIfStillOurSync;
         pressedOff = false;
         yield* show({ _tag: "Purging" });
         for (;;) {
@@ -291,13 +288,13 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
           if (refused === null) return yield* end("deleted");
           yield* show({ _tag: "PurgeFailed", problem: refused.problem });
           yield* waitAfter(refused);
-          remove = removeOwn;
+          remove = removeIfStillOurSync;
         }
       });
 
       const followChoice = Effect.suspend(() => {
         if (choice === null) return Effect.void;
-        return choice.removing ? purge : send;
+        return choice._tag === "Removing" ? purge : send;
       }).pipe(
         Effect.catch((error) =>
           Effect.logWarning(
@@ -323,12 +320,18 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
         signedIn: cloud.signedIn,
         state: SubscriptionRef.get(state),
         changes: SubscriptionRef.changes(state),
-        turnOn: keep({ syncId: null, removing: false }).pipe(
+        turnOn: keep({ _tag: "Starting" }).pipe(
           Effect.andThen(show({ _tag: "Waiting", for: "answer" })),
           Effect.andThen(follow),
         ),
-        turnOff: Effect.suspend(() =>
-          keep({ syncId: choice?.syncId ?? null, removing: true }),
+        turnOffAndDeleteTexts: Effect.suspend(() =>
+          keep({
+            _tag: "Removing",
+            syncId:
+              choice === null || choice._tag === "Starting"
+                ? null
+                : choice.syncId,
+          }),
         ).pipe(
           Effect.andThen(
             Effect.suspend(() => {
