@@ -663,6 +663,27 @@ describe("a transaction above the spill limit", () => {
     expect(bodies(await reopen(rows))).toEqual(later);
   });
 
+  it("keeps the last commit while its moves are left after a stop and a new transaction spills and rolls back", async () => {
+    const rows = memoryRowStore();
+    const { engine, pages, database } = await setup(rows, 4 * NOTES, {
+      spillBytes: 64 * SPILL,
+    });
+    using _engine = engine;
+    database.exec(`begin; ${CHANGE}`);
+    while (pages.prepareCommit());
+    database.exec("commit");
+    const last = bodiesOf(database);
+    const left = stagedSegments(rows);
+    expect(left).toBeGreaterThan(0);
+
+    using second = await reopen(rows);
+    using writer = second.open({ file: "library.sqlite" });
+    writer.exec(`pragma cache_size = -256; begin; ${CHANGE} || 'again'`);
+    expect(stagedSegments(rows)).toBeGreaterThan(left);
+    writer.exec("rollback");
+    expect(bodies(await reopen(rows))).toEqual(last);
+  });
+
   it("prepares nothing for a transaction that did not spill", async () => {
     const { engine, pages, database } = await setup(memoryRowStore());
     using _engine = engine;

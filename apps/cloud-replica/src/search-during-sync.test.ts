@@ -142,6 +142,64 @@ test("an object that stops in the commit of a sync, or in a move after it, start
   ]);
 });
 
+test.each([
+  {
+    name: "a sync that stopped",
+    leaveMoves: async (object: string, request: ServedCase) => {
+      await worker.call(object, "holdConfirms");
+      await worker.call(object, "sync", request);
+      while ((await movesLeft(object)).moves === 0) {
+        await answered("a pause", worker.call(object, "confirmHeld"));
+        await worker.call(object, "passConfirm");
+      }
+      await expect(worker.call(object, "restart")).rejects.toThrow("again");
+    },
+  },
+  {
+    name: "a sync in which another library failed",
+    leaveMoves: async (object: string, request: ServedCase) => {
+      let failing = true;
+      server.api.inject({
+        match: ({ path }) => failing && path.startsWith("/groups/"),
+        times: Number.MAX_SAFE_INTEGER,
+        answer: { status: 400, body: "Bad request" },
+      });
+      const { state } = await syncToEnd(worker, object, request);
+      failing = false;
+      expect(state).toBe("failed");
+    },
+  },
+])(
+  "after $name, the next sync ends the moves that are left, a few at each pause, before its first write",
+  async ({ name, leaveMoves }) => {
+    const object = `moves left by ${name}`;
+    await worker.call(object, "writeEachCommit");
+    await worker.call(object, "spillAbove", 64 * 1024);
+    const request = await serveCase(server, CASE);
+    await syncToEnd(worker, object, request);
+    await advanceCase(server, CASE);
+    await leaveMoves(object, request);
+    const updated = await rows(object);
+    expect(JSON.stringify(updated)).toContain(NEW_TAG);
+
+    const staged = [(await movesLeft(object)).staged];
+    await worker.call(object, "holdConfirms");
+    await worker.call(object, "sync", request);
+    while (staged.at(-1)! > 0) {
+      await answered("a pause", worker.call(object, "confirmHeld"));
+      staged.push((await movesLeft(object)).staged);
+      await worker.call(object, "passConfirm");
+    }
+    await worker.call(object, "releaseConfirms");
+    expect(staged[0]).toBeGreaterThan(8);
+    const ended = staged.slice(1).map((left, pause) => staged[pause]! - left);
+    expect(Math.min(...ended)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...ended)).toBeLessThanOrEqual(4);
+    expect((await waitForEnd(worker, object)).state).toBe("ready");
+    expect(await rows(object)).toEqual(updated);
+  },
+);
+
 test("a word search ends when a sync starts to wait for it between two of its reads, and then the sync gets its turn", async () => {
   await using node = await nodeCopy(served);
   await node.sync();
