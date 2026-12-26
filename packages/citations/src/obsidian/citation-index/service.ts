@@ -32,11 +32,13 @@ import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { sameStatus } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry-state.ts";
 import {
   NoteIndex,
   resolveLiteratureNoteIn,
 } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   CitationLookupAnswer,
@@ -173,7 +175,13 @@ export interface CitedBySnapshot {
   groups: readonly CitedByGroup[];
   coverage: CitationCoverage;
   resolution: CitationKeyResolution;
+  pack: PackBinaryRefusal | null;
 }
+
+const sameRefusal = (
+  a: PackBinaryRefusal | null,
+  b: PackBinaryRefusal | null,
+): boolean => (a && b ? sameStatus(a, b) : a === b);
 
 export function citedBySnapshotsEqual(
   prev: CitedBySnapshot,
@@ -182,6 +190,7 @@ export function citedBySnapshotsEqual(
   if (
     prev.coverage !== next.coverage ||
     prev.resolution !== next.resolution ||
+    !sameRefusal(prev.pack, next.pack) ||
     prev.groups.length !== next.groups.length
   ) {
     return false;
@@ -370,6 +379,12 @@ function makeCitationIndex() {
     const changes = SubscriptionRef.changes(state).pipe(
       Stream.takeUntil((value) => value.stopped),
     );
+    const packRefusal = Effect.gen(function* () {
+      const worker = yield* parser.state;
+      return worker.state === "waiting-for-pack"
+        ? worker.reason
+        : ((yield* db.current).error?.pack ?? null);
+    });
     const bus = yield* PubSub.unbounded<CitationIndexEvent>();
     yield* Effect.addFinalizer(() => PubSub.shutdown(bus));
     const events = Stream.fromPubSub(bus);
@@ -1741,6 +1756,7 @@ function makeCitationIndex() {
         groups,
         coverage: getCoverage(),
         resolution: status === "pending" ? null : status,
+        pack: yield* packRefusal,
       };
     });
 
@@ -1888,6 +1904,13 @@ function makeCitationIndex() {
     yield* forkEach(
       parser.states.pipe(Stream.filter(({ state }) => state === "live")),
       () => restore,
+    ).pipe(Scope.provide(scope));
+    yield* forkEach(
+      Stream.merge(parser.states, db.changes).pipe(
+        Stream.mapEffect(() => packRefusal),
+        Stream.changesWith(sameRefusal),
+      ),
+      () => emit("cited-by-invalidated"),
     ).pipe(Scope.provide(scope));
     yield* workspace.layoutReady.pipe(
       Effect.andThen(Effect.sync(() => intake.callback("layoutReady")())),

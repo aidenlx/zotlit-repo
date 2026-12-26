@@ -2,8 +2,9 @@ import type {
   CitationIndexHarness,
   CitationIndexHarnessOptions,
 } from "#__fixtures__/citation-index/test-harness.ts";
+import type { ParseWorkerState } from "#core/citation-parse/client.ts";
 import { it } from "@effect/vitest";
-import { Effect, Stream } from "effect";
+import { Effect, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import type { CachedMetadata } from "obsidian";
 import { TFile } from "obsidian";
@@ -859,14 +860,63 @@ describe("CitationIndex resolution", () => {
         await recorded(snapshots, () =>
           expect(snapshots.at(-1)?.resolution).toBe("failed"),
         );
-        const { coverage, resolution } = snapshots.at(-1)!;
         expect(
-          citedByStatuses(coverage, resolution).map(({ message }) => message),
+          citedByStatuses(snapshots.at(-1)!).map(({ message }) => message),
         ).toEqual([
           expect.stringContaining(
             packStatusSentence("core", { kind: "pack-absent" }),
           ),
         ]);
+      }),
+  );
+
+  it.effect(
+    "names the Resource Pack in Cited By while the parse worker waits for it",
+    () =>
+      Effect.gen(function* () {
+        const worker = yield* SubscriptionRef.make<ParseWorkerState>({
+          state: "connecting",
+        });
+        const { runtime, ready } = yield* Effect.promise(() =>
+          makeHarness(
+            { "draft.md": "@doe2024." },
+            {
+              wrapClient: (client) => ({
+                ...client,
+                state: SubscriptionRef.get(worker),
+                states: SubscriptionRef.changes(worker),
+              }),
+              awaitReady: false,
+            },
+          ),
+        );
+        const snapshots: CitedBySnapshot[] = [];
+        yield* Effect.promise(() => runtime.context());
+        const index = runtime.runSync(CitationIndex);
+        runtime.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
+
+        yield* SubscriptionRef.set(worker, {
+          state: "waiting-for-pack",
+          reason: { kind: "pack-absent" },
+        });
+
+        yield* Effect.promise(() =>
+          recorded(snapshots, () =>
+            expect(
+              citedByStatuses(snapshots.at(-1)!).map(({ message }) => message),
+            ).toEqual([
+              expect.stringContaining(
+                packStatusSentence("core", { kind: "pack-absent" }),
+              ),
+            ]),
+          ),
+        );
+
+        yield* SubscriptionRef.set(worker, { state: "live" });
+        yield* Effect.promise(() =>
+          recorded(snapshots, () => expect(snapshots.at(-1)?.pack).toBeNull()),
+        );
+        yield* Effect.promise(() => ready);
       }),
   );
 

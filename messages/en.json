@@ -1929,6 +1929,7 @@
   "cited_by_resolving": "Matching citations to your Zotero library…",
   "cited_by_coverage_degraded": "ZotLit could not read some notes, so citations can be missing here.",
   "cited_by_resolution_degraded": "ZotLit cannot read your Zotero library, so some citations can be missing here. Check the connection in Settings → ZotLit → Zotero.",
+  "cited_by_pack": "Citations can be missing here. {problem}",
   "cited_by_preview_unavailable": "Preview unavailable",
   "cited_by_search_placeholder": "Search citations…",
   "cited_by_clear_search": "Clear search",
