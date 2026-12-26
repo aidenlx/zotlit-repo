@@ -54,7 +54,7 @@ export interface QueryJobEnv {
   readonly budgetBytes?: number;
   client: ZoteroDatabase;
   readonly libraryRevision?: (libraryID: number) => object;
-  readonly state?: (searchIndex: boolean) => string;
+  readonly state?: (readsSearchIndex: boolean) => string;
   readonly recentRows?: true;
   readonly search?: SearchPort;
   identity: Effect.Effect<QueryIdentity, DbUnavailable>;

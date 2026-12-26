@@ -67,8 +67,8 @@ export class ItemQueryDatabase extends Context.Service<
     readonly budgetBytes?: number;
     readonly libraryRevision?: (libraryID: number) => object;
     readonly recentRows?: true;
-    /** The state of the rows that a read sees, from a source that knows it better than SQLite: the same text means the same rows. With `searchIndex`, it also changes with each change of the search index. */
-    readonly state?: (searchIndex: boolean) => string;
+    /** The state of the rows that a read sees, in place of the state from SQLite: the same text means the same rows. With `readsSearchIndex`, it also changes with each write of the search index. */
+    readonly state?: (readsSearchIndex: boolean) => string;
   }
 >()("@zotlit/db/ItemQueryDatabase") {}
 
@@ -82,18 +82,17 @@ let clientsSeen = 0;
 
 /**
  * The state of the database that a read sees, so two reads that answer the
- * same state read the same rows. A source with its own `state` gives it, and
- * `searchIndex` says that the read also reads the search index. Otherwise it
- * changes with a new client, with each write of this connection
+ * same state read the same rows. A source with its own `state` gives it.
+ * Otherwise it changes with a new client, with each write of this connection
  * (`total_changes()`), and with each commit of another connection
  * (`data_version`).
  */
 export const readDatabaseState = (
-  searchIndex: boolean,
+  readsSearchIndex: boolean,
 ): Effect.Effect<string, ItemQueryDatabaseError, ItemQueryDatabase> =>
   Effect.gen(function* () {
     const { state: sourceState } = yield* ItemQueryDatabase;
-    if (sourceState) return sourceState(searchIndex);
+    if (sourceState) return sourceState(readsSearchIndex);
     const client = yield* itemQueryClient;
     let number = clientNumbers.get(client);
     if (number === undefined) {

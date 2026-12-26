@@ -187,10 +187,9 @@ export interface ReplicaStore {
     libraryID: number,
   ) => object;
   readonly databaseGeneration: (client: ZoteroDatabase) => number;
-  /** The same text means the same rows of the client. A write of the search index changes it only for a read with `searchIndex`. */
-  readonly databaseState: (
+  readonly itemQueryState: (
     client: ZoteroDatabase,
-    searchIndex: boolean,
+    readsSearchIndex: boolean,
   ) => string;
   readonly searchIndex: {
     readonly countRequest: Effect.Effect<void, never, Scope.Scope>;
@@ -453,8 +452,7 @@ function openBuild(
   return createIn(driver, file, { stamp, generation });
 }
 
-/** Of every store, so that no two clients with other rows share a number. */
-let commitsSeen = 0;
+let commitsOfEveryStore = 0;
 
 export const makeReplicaStore = Effect.fnUntraced(function* (
   options: ReplicaStoreOptions,
@@ -485,15 +483,18 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     }
     return revision;
   };
-  /** Each client that the store serves sees the rows of one commit: a sync commit serves a new client. The reader of the last commit beside an apply has the number of its writer. */
   const commits = new WeakMap<ZoteroDatabase, number>();
   const commitOf = (client: ZoteroDatabase) => {
     let commit = commits.get(client);
     if (commit === undefined) {
-      commit = ++commitsSeen;
+      commit = ++commitsOfEveryStore;
       commits.set(client, commit);
     }
     return commit;
+  };
+  const readsRowsOf = (reader: ZoteroDatabase, writer: ZoteroDatabase) => {
+    revisions.set(reader, revisionsOf(writer));
+    commits.set(reader, commitOf(writer));
   };
   let indexWrites = 0;
   let driver: ReplicaDriver | null = null;
@@ -1133,8 +1134,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         storage("The replica could not open its last commit", openLastCommit),
         ({ db }) =>
           Effect.suspend(() => {
-            revisions.set(db, revisionsOf(writer.db));
-            commits.set(db, commitOf(writer.db));
+            readsRowsOf(db, writer.db);
             return serve(db).pipe(
               Effect.andThen(
                 letReadersIn(Effect.andThen(written, prepared(prepareCommit))),
@@ -1495,9 +1495,9 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         });
       return generation;
     },
-    databaseState: (client, readsIndex) => {
+    itemQueryState: (client, readsSearchIndex) => {
       const rows = `replica:${commitOf(client)}`;
-      if (!readsIndex) return rows;
+      if (!readsSearchIndex) return rows;
       return `${rows}:${indexWrites}:${SubscriptionRef.getUnsafe(searchIndex)._tag}`;
     },
     searchIndex: {
