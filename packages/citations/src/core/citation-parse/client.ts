@@ -20,6 +20,13 @@ export class ParseWorkerDied extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
+export class ParseWorkerUnavailable extends Schema.TaggedError<
+  ParseWorkerUnavailable,
+  { readonly brand: unique symbol }
+>()("ParseWorkerUnavailable", {
+  message: Schema.String,
+}) {}
+
 export class ParseFailed extends Schema.TaggedError<
   ParseFailed,
   { readonly brand: unique symbol }
@@ -35,7 +42,11 @@ export class ParseSuperseded extends Schema.TaggedError<
   generation: Schema.Int,
 }) {}
 
-export type ParseError = ParseWorkerDied | ParseFailed | ParseSuperseded;
+export type ParseError =
+  | ParseWorkerDied
+  | ParseWorkerUnavailable
+  | ParseFailed
+  | ParseSuperseded;
 
 export interface ParseRequest {
   path: string;

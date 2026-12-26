@@ -19,7 +19,11 @@ import type {
   ParseWorkerDied,
   ParseWorkerState,
 } from "./client.ts";
-import { ParseFailed, ParseSuperseded } from "./client.ts";
+import {
+  ParseFailed,
+  ParseSuperseded,
+  ParseWorkerUnavailable,
+} from "./client.ts";
 import type { ParseConnection } from "./worker-host.ts";
 
 export interface RecoveringParseClient extends CitationParseClient {
@@ -71,9 +75,11 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
   );
 
   const unavailable = (message: string) =>
-    Effect.fail(ParseFailed.make({ message }));
+    Effect.fail(ParseWorkerUnavailable.make({ message }));
 
-  const liveOtherThan = (dead: Live | null): Effect.Effect<Live, ParseFailed> =>
+  const liveOtherThan = (
+    dead: Live | null,
+  ): Effect.Effect<Live, ParseWorkerUnavailable> =>
     Effect.suspend(() => {
       const now = SubscriptionRef.getUnsafe(worker);
       if (now.state === "live" && now !== dead) return Effect.succeed(now);
@@ -111,7 +117,11 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
         duration: "15 seconds",
         orElse: () =>
           Scope.close(live.scope, Exit.void).pipe(
-            Effect.andThen(unavailable("Citation parse timed out")),
+            Effect.andThen(
+              Effect.fail(
+                ParseFailed.make({ message: "Citation parse timed out" }),
+              ),
+            ),
           ),
       }),
       Effect.forkIn(lifetimeScope, { startImmediately: true }),
