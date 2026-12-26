@@ -68,6 +68,11 @@ declare module "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts" {
 const packVersion = ({ plugins }: App): string | undefined =>
   plugins.manifests[RESOURCE_PACK_ID]?.version;
 
+/** ZotLit pins the pack of its own version, so its gate already asks for this one. */
+const zotlitAsksFor = ({ plugins }: App, pinned: string): boolean =>
+  plugins.enabledPlugins.has(ZOTLIT_ID) &&
+  plugins.manifests[ZOTLIT_ID]?.version === pinned;
+
 /** `closedBy` keeps the features of the plugin off. Without it, the gate is open, and a damaged pack closes nothing. */
 export const layerPackGate = (
   { manifest }: Plugin,
@@ -115,6 +120,12 @@ export const layerPackGate = (
           );
       };
 
+      // Two notices for one pack would ask the user to install it two times.
+      const silent =
+        manifest.id !== ZOTLIT_ID &&
+        closedBy !== null &&
+        "pinned" in closedBy &&
+        zotlitAsksFor(app, closedBy.pinned);
       let notice: BaseNotice | undefined;
       const title =
         closedBy === null
@@ -125,7 +136,7 @@ export const layerPackGate = (
             });
       const showPrompt = Effect.sync(() => {
         notice?.hide();
-        const prompt = promptOf(now);
+        const prompt = silent ? null : promptOf(now);
         // Obsidian shows a notice of its own while it installs.
         notice = prompt?.action
           ? new BaseNotice(

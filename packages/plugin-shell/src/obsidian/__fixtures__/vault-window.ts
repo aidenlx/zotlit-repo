@@ -115,6 +115,7 @@ export function vaultWindow(download: Download) {
   };
   const appPlugins = Object.assign(events, {
     plugins: {},
+    enabledPlugins: new Set<string>(),
     manifests,
     loadManifest: () => Promise.resolve(),
     installPlugin: (
@@ -200,6 +201,7 @@ export function vaultWindow(download: Download) {
       for (const plugin of added) {
         plugins.set(plugin.id, plugin);
         loadManifest(plugin.id, plugin.version);
+        appPlugins.enabledPlugins.add(plugin.id);
       }
       for (const { id } of added) await appPlugins.enablePlugin(id);
     },

@@ -97,6 +97,7 @@ async function startReader(options: {
     workspace,
     plugins: Object.assign(new Events(), {
       plugins: {},
+      enabledPlugins: new Set<string>(),
       manifests: Object.fromEntries(
         options.pack ? [[RESOURCE_PACK_ID, packManifest]] : [],
       ) as Record<string, PluginManifest>,

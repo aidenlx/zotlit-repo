@@ -260,13 +260,13 @@ describe("ZotLit Reader", () => {
       .toEqual(["9.2.0"]);
   });
 
-  it("beside a newer ZotLit, gets the pack of ZotLit, so one select starts both", async () => {
+  it("beside a newer ZotLit, leaves the notice to ZotLit, so one select starts both", async () => {
     const window = openVault();
     const pins = await acceptedPins(contents("new"));
     const reader = plugin("zotlit-reader", "9.1.0", pins);
     const zotlit = plugin("zotlit", "9.2.0", pins);
     await window.enable(reader, zotlit);
-    await expect.poll(() => window.prompts()).toHaveLength(2);
+    await expect.poll(() => window.prompts()).toHaveLength(1);
 
     window.prompts()[0]!();
     await expect.poll(() => reader.runs).toHaveLength(1);
@@ -276,12 +276,26 @@ describe("ZotLit Reader", () => {
     expect(window.prompts()).toEqual([]);
   });
 
+  it("asks for the pack itself beside a ZotLit from before the pack", async () => {
+    const window = openVault();
+    const reader = plugin("zotlit-reader", "9.1.0");
+    const zotlit = plugin("zotlit", "9.0.0");
+    await window.enable(
+      { ...zotlit, start: () => Promise.resolve(undefined) },
+      reader,
+    );
+    await expect.poll(() => window.prompts()).toHaveLength(1);
+    window.prompts()[0]!();
+    await expect.poll(() => reader.runs).toHaveLength(1);
+    expect(window.installs.map(({ version }) => version)).toEqual(["9.1.0"]);
+  });
+
   it("beside ZotLit with another pin, leaves the pack of ZotLit and names the plugin to update", async () => {
     const window = openVault();
     const zotlit = plugin("zotlit", "9.2.0");
     const reader = plugin("zotlit-reader", "9.1.0");
     await window.enable(zotlit, reader);
-    await expect.poll(() => window.prompts()).toHaveLength(2);
+    await expect.poll(() => window.prompts()).toHaveLength(1);
 
     window.prompts()[0]!();
     await expect.poll(() => zotlit.runs).toHaveLength(1);
