@@ -9,6 +9,8 @@ import { searchTokenizerEntries } from "./search-tokenizer.ts";
 
 /** Mobile reads these at start, and iOS reads the whole file up to the end of a range, so they come first. A desktop read takes only its range. */
 const MOBILE_FIRST = [
+  "reader-language-zh-cn",
+  "zotlit-language-zh-cn",
   "citation-parse-worker",
   "zotero-reads-web-worker",
   "attachment-store-worker",
@@ -16,7 +18,7 @@ const MOBILE_FIRST = [
 
 export interface ResourcePackOptions {
   readonly pins: PackPins;
-  /** The worker scripts and the Lua filter of the ZotLit build. Empty for a development pack, unless ZOTLIT_PACK_SCRIPTS=1. */
+  /** The Pack Entries of the ZotLit and ZotLit Reader builds. Empty for a development pack, unless ZOTLIT_PACK_SCRIPTS=1. */
   readonly zotlit: readonly PackSource[];
   readonly pdfOutline: string;
   readonly pdfReader: string;

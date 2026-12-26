@@ -1,6 +1,14 @@
 import { fileURLToPath } from "node:url";
 
-export { TARGET_LOCALE_MESSAGE_PREFIXES } from "@zotlit/plugin-messages/language-pack-options";
+/** main.js holds these in each locale, because they render before or without the Language Pack of the Resource Pack. */
+export const TARGET_LOCALE_MESSAGE_PREFIXES = [
+  "pdf_reader_error_pack_",
+  "pdf_reader_error_reader_outdated",
+  "pdf_reader_open_community_plugins",
+  "notice_resource_pack",
+  "settings_resource_pack_",
+  "notice_version_mismatch_",
+] as const;
 
 export const INCLUDE_MESSAGE_PREFIXES = [
   "pdf_reader_",
@@ -9,8 +17,8 @@ export const INCLUDE_MESSAGE_PREFIXES = [
   "notice_below_floor_",
   "notice_installer_update_",
   "notice_version_mismatch_",
-  "notice_language_pack_",
-  "settings_language_pack_",
+  "notice_resource_pack",
+  "settings_resource_pack_",
   "settings_log_",
 ] as const;
 
@@ -18,7 +26,6 @@ export const INCLUDE_MESSAGES = [
   "modal_cancel",
   "notice_get_help",
   "settings_failed_save",
-  "settings_failed_language_pack_reset",
   "settings_rows_failed",
   "settings_page_advanced",
   "settings_page_advanced_desc",

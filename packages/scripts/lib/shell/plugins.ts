@@ -61,17 +61,27 @@ const tokenizerPins = (appPackage: unknown, appDir: string) =>
     }),
   });
 
+/** The apps whose build writes Pack Entries for the Resource Pack. */
+export const PACK_ENTRY_APPS = ["apps/obsidian", "apps/reader"] as const;
+
 /** A pack container outside the workspace, as in a test, holds no ZotLit entry. */
-const zotlitPins = async (appDir: string) =>
-  existsSync(join(appDir, zotlitPackEntriesDir("production")))
-    ? pinsOf(await readZotLitPackEntries(appDir))
-    : {};
+const zotlitPins = async (workspaceRoot: string) =>
+  pinsOf(
+    (
+      await Promise.all(
+        PACK_ENTRY_APPS.map((app) => join(workspaceRoot, app))
+          .filter((appDir) =>
+            existsSync(join(appDir, zotlitPackEntriesDir("production"))),
+          )
+          .map((appDir) => readZotLitPackEntries(appDir)),
+      )
+    ).flat(),
+  );
 
 export const PUBLISHED_PLUGINS = {
   desktop: {
     profile: bundledPlugin({
-      resources:
-        "Language Packs, template data JSON Schemas, and the Item Query Schema",
+      resources: "template data JSON Schemas and the Item Query Schema",
     }),
     app: "apps/obsidian",
     utilityPrefix: "zt",
@@ -103,7 +113,7 @@ export const PUBLISHED_PLUGINS = {
     ],
   },
   reader: {
-    profile: bundledPlugin({ resources: "Language Packs" }),
+    profile: bundledPlugin(),
     app: "apps/reader",
     utilityPrefix: "zpr",
     bundlePackage: "@zotlit/reader-plugin",
@@ -124,7 +134,7 @@ export const PUBLISHED_PLUGINS = {
       checkMain: async (mainJs, appPackage, appDir) =>
         checkPack(mainJs, {
           ...tokenizerPins(appPackage, appDir),
-          ...(await zotlitPins(join(appDir, "..", "..", "apps", "obsidian"))),
+          ...(await zotlitPins(join(appDir, "..", ".."))),
         }),
     },
     app: "apps/resources",

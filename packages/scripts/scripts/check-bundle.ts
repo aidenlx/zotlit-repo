@@ -25,7 +25,11 @@ import {
 import { installedPack, readsBack } from "#pack-gate";
 import { getWorkspaceRoot } from "#package-roots";
 import { cloudLineOf, RELEASE_LINES } from "#release/lines";
-import { BUILT_ROOTS, PUBLISHED_PLUGINS } from "#shell/plugins";
+import {
+  BUILT_ROOTS,
+  PACK_ENTRY_APPS,
+  PUBLISHED_PLUGINS,
+} from "#shell/plugins";
 import { pinsOf, readZotLitPackEntries } from "#shell/zotlit-pack-entries";
 
 await yargs(hideBin(process.argv))
@@ -127,8 +131,9 @@ async function cloudLineReports(
   ];
 }
 
-/** The Resource Pack builds with no cloud line, and a ZotLit build of each cloud line must find its worker scripts and Lua filter in that pack. */
-async function zotlitScriptsInPack(
+/** The Resource Pack builds with no cloud line, and a build of `app` on each cloud line must find its worker scripts, Lua filter and Language Packs in that pack. */
+async function entriesInPack(
+  app: string,
   cloudLine: string | null,
 ): Promise<BundleReport> {
   const pack = await readFile(
@@ -137,14 +142,10 @@ async function zotlitScriptsInPack(
   );
   const report = await readsBack(
     installedPack(pack),
-    pinsOf(
-      await readZotLitPackEntries(
-        join(workspaceRoot, PUBLISHED_PLUGINS.desktop.app),
-      ),
-    ),
+    pinsOf(await readZotLitPackEntries(join(workspaceRoot, app))),
   );
   return {
-    name: `ZotLit worker scripts in the Resource Pack, cloud line ${cloudLine ?? "none"}`,
+    name: `Pack Entries of ${app} in the Resource Pack, cloud line ${cloudLine ?? "none"}`,
     ...report,
   };
 }
@@ -155,8 +156,9 @@ for (const [cloudLine, bundles] of [...bundlesByCloudLine].toSorted(
 )) {
   await build(cloudLine, bundles);
   reports.push(...(await cloudLineReports(cloudLine, bundles)));
-  if (bundles.some(({ name }) => name === "desktop"))
-    reports.push(await zotlitScriptsInPack(cloudLine));
+  for (const app of PACK_ENTRY_APPS)
+    if (bundles.some(({ plugin }) => plugin.app === app))
+      reports.push(await entriesInPack(app, cloudLine));
 }
 reports.push({
   name: "Tailwind sources",

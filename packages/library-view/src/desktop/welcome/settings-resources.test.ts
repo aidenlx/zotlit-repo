@@ -11,7 +11,6 @@ import {
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import {
   PluginSettings,
@@ -116,21 +115,7 @@ function resourcesContext<S extends PluginSettings | Release>(
   app: Partial<SettingTabContext["app"]> = {},
 ) {
   return stubService<SettingTabContext>("SettingTabContext", {
-    tab: testSettingTab(
-      services.pipe(
-        Context.add(
-          LanguagePack,
-          stubService<LanguagePack["Service"]>("LanguagePack", {
-            situation: Effect.succeed({
-              kind: "active" as const,
-              pack: { fileName: "en.json", origin: "https://example.com" },
-            }),
-            plugin: "ZotLit",
-            endonym: "English",
-          }),
-        ),
-      ),
-    ).tab,
+    tab: testSettingTab(services).tab,
     app: stubService<SettingTabContext["app"]>("App", app),
     version: "2.3.0",
   });

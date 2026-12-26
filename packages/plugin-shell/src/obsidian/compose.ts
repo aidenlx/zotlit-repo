@@ -14,10 +14,7 @@ import type {
   Settings,
   SettingsDefinition,
 } from "@zotlit/plugin-services/core/settings/schema.ts";
-import type {
-  LanguagePackIdentity,
-  LanguagePackStartup,
-} from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
+import type { LanguagePacks } from "@zotlit/plugin-services/obsidian/language-pack.ts";
 import type { SettingTabEnv } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
 import type { SettingTab } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
 import type { PluginSettingsOptions } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -63,7 +60,7 @@ export type LinkActionsCheck<Registered, Given> = ([
 export interface HostDeclaration<F extends readonly Feature[]> {
   readonly features: F;
   readonly settings: PluginSettingsOptions;
-  readonly languagePack: LanguagePackIdentity;
+  readonly languagePacks: LanguagePacks;
   readonly settingTab: SettingTabOrder;
   readonly fileMenu: readonly string[];
   readonly folderMenu: readonly string[];
@@ -110,17 +107,14 @@ export function settingsDefinitionOf(
 export function pluginGraph<F extends readonly Feature[]>(
   plugin: Plugin & CliHost & RunningVersion,
   host: HostDeclaration<F>,
-  options: {
-    readonly languagePack: LanguagePackStartup;
-    readonly built: Layer.Layer<GraphBuilt>;
-  },
+  built: Layer.Layer<GraphBuilt>,
 ): Layer.Layer<ProvidesOf<F> | ShellBase | ShellProvides> {
   const services = featureServices(
     host.features,
     layerShellBase(plugin, {
       settings: host.settings,
-      languagePack: options.languagePack,
-      built: options.built,
+      languagePacks: host.languagePacks,
+      built,
     }),
   );
   return shellProvided(

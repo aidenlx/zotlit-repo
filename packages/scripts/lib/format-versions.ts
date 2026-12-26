@@ -67,11 +67,6 @@ export const formatVersions: readonly FormatVersion[] = [
     constant: "SESSION_RECORD_VERSION",
   },
   {
-    name: "Language Pack",
-    file: "packages/obsidian-i18n/src/core/validation.ts",
-    constant: "LANGUAGE_PACK_SCHEMA_VERSION",
-  },
-  {
     name: "Template data contract",
     file: "packages/shared/src/template-contract/roots.ts",
     movedFrom: "packages/db/src/contract/roots.ts",
