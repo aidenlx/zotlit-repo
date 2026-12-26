@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fieldSearchTerms } from "@zotlit/item-query";
+import { fieldSearchTerms } from "@zotlit/item-query/field-search-terms";
 
 import {
   fieldLabel,

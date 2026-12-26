@@ -30,7 +30,7 @@ import {
 import { generateAccount } from "@zotlit/web-library/fake-zotero-api/workload-library";
 import type { ProfileName } from "@zotlit/web-library/fake-zotero-api/workloads";
 import { PROFILES } from "@zotlit/web-library/fake-zotero-api/workloads";
-import { isSingleFieldCreator } from "@zotlit/zotero-api";
+import { isSingleFieldCreator } from "@zotlit/zotero-api/object";
 import {
   syntheticApi,
   syntheticLibrary,

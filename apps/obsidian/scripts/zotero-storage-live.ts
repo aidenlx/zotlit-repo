@@ -9,7 +9,7 @@ import {
   collectWhole,
   Md5,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
+import { WEB_API_ORIGIN } from "@zotlit/zotero-api/origin";
 
 const key = process.env["ZOTERO_API_KEY"]?.trim();
 if (!key)

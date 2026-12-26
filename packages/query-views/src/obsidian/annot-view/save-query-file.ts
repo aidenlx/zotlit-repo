@@ -18,7 +18,7 @@ import {
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { composing } from "@zotlit/ui";
+import { composing } from "@zotlit/ui/ime.ts";
 
 import type { SaveQueryFileInput, SavedRecords } from "./sidebar-query.ts";
 import { savedQueryFileText, sidebarSaveRefusal } from "./sidebar-query.ts";

@@ -29,7 +29,8 @@ import type {
 import type { AnnotationPositionRaw } from "@zotlit/db";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 import type { LogicalPage } from "@zotlit/shared/document-view";
-import { Count, Md5, WEB_API_ORIGIN } from "@zotlit/zotero-api";
+import { Count, Md5 } from "@zotlit/zotero-api/object";
+import { WEB_API_ORIGIN } from "@zotlit/zotero-api/origin";
 import type { ItemFields } from "@zotlit/zotero-types";
 
 import type {

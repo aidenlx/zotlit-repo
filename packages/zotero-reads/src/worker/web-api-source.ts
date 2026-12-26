@@ -47,7 +47,7 @@ import type {
   RequestPause,
   WebLibrarySyncError,
 } from "@zotlit/web-library";
-import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
+import { WEB_API_ORIGIN } from "@zotlit/zotero-api/origin";
 
 import { Connection, webApiSourceIdentity } from "./connection.ts";
 import { makeKeyPauses } from "./key-pauses.ts";

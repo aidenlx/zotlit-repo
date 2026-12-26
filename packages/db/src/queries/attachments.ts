@@ -3,7 +3,7 @@ import type { Attachment, AttachmentFile, LinkMode } from "#lib/zt-attach.ts";
 import { Schema } from "effect";
 
 import { sql } from "@zotlit/sqlite";
-import { Count, Md5 } from "@zotlit/zotero-api";
+import { Count, Md5 } from "@zotlit/zotero-api/object";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { fieldText, readByKeys } from "./_shared.ts";

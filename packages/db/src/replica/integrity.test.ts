@@ -5,8 +5,8 @@ import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import type { WebApiLibraryExport } from "@zotlit/db-testing/web-api";
 import { sql } from "@zotlit/sqlite";
-import { isSingleFieldCreator } from "@zotlit/zotero-api";
 import type { Item as WebApiItem } from "@zotlit/zotero-api";
+import { isSingleFieldCreator } from "@zotlit/zotero-api/object";
 
 import { openNodeReplica } from "./__fixtures__/parity.ts";
 import type {

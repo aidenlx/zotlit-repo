@@ -8,10 +8,6 @@ import {
 import type { HttpApi, HttpApiGroup } from "effect/http-api";
 import { HttpApiClient } from "effect/http-api";
 
-export const WEB_API_ORIGIN = "https://api.zotero.org";
-
-export const localOrigin = (port: number) => `http://127.0.0.1:${port}`;
-
 // zotlit-check-disable-next-line secret-sink -- names the header to remove from a failed keyless request, not to send a secret
 const API_KEY_HEADER = "zotero-api-key";
 
