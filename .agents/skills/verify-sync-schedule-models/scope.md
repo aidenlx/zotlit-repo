@@ -28,7 +28,7 @@ The checks are exhaustive only inside these bounds:
 - The joins that the models do not reach. SyncSchedule reaches a join only through Sync now. In the code, `syncStep(true)` also joins a sync that a key change or a change of the settings began (`configureNow`, `firstSync`), and `onJoin` keeps a change due there too.
 - The other fix of the join. The code keeps `due` through the join, so the outcome of the joined sync counts in `failures`. A fix in `syncStep` that begins its own sync after the join would count only its own sync, but it would begin that sync with no check of `active`. No row models it.
 
-- A key change: `libraryStream` starts a new session (`Stream.switchMap`) with `failures = 0` and a connection at once, also while the user is not active. `selectKeySecret`, `followKey`, `reconfigure` and `firstSync` start a sync on a change of the key, the settings or the Resource Pack. Each is the user's own action or a settings change, and each can repeat with no bound.
+- A key change: `libraryStream` starts a new session (`Stream.switchMap`) with `failures = 0` and a connection at once, also while the user is not active. `selectKeySecret`, `followKey`, `reconfigure` and `firstSync` start a sync on a change of the key or the settings. Each is the user's own action or a settings change, and each can repeat with no bound.
 - `changesNothing` and `committed`: a `topicUpdated` at the committed version makes no sync. The models let each real change make a sync.
 - The stop of a sync (`stopSync`), the Worker that stops (`halt`), a supersede on a key change (`runs.supersede`).
 - A `syncStep` that starts no Worker request (`!facade`, `unavailable`): the models count it as a sync.

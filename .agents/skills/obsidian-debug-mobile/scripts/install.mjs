@@ -39,9 +39,8 @@ that the owner left, and you run no restore.
            build runs. Builds of one version differ only in size: the size
            lines show which one is in.
            The Resource Pack (${RESOURCE_PACK}) stays disabled: ZotLit reads its
-           files. Install it too when the check needs the online library or
-           formatted citations: without it the online library reports
-           pack-absent.
+           files. Install it before the other builds: without it, ZotLit
+           and ZotLit Reader start no feature.
   keep     leaves the build of a put of this hold in the vault after the hold,
            for a trial that the owner asked for. --reason <text> says whose
            trial and why. A later put meets it and stops with that text.
