@@ -92,8 +92,9 @@ export function openPdfTextFile(driver: ReplicaDriver) {
       library: ZoteroDatabase,
       { md5, attachments, ...record }: PdfTextUpload,
     ): Generator<void, PdfTextKeepAnswer> {
-      const found = findPdfAttachments(library, attachments);
-      const kept = attachments.flatMap((pdf, at) => {
+      const holders = attachments.map((pdf) => ({ ...pdf, md5 }));
+      const found = findPdfAttachments(library, holders);
+      const kept = holders.flatMap((pdf, at) => {
         const inCopy = found[at];
         return inCopy ? [{ ...pdf, found: inCopy }] : [];
       });
