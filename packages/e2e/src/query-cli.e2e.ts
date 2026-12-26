@@ -46,6 +46,7 @@ import {
   expectQueryDiagnostic,
   itemsByModified,
 } from "./e2e-run-query-types.ts";
+import * as suite from "./e2e-run-suite-helpers.ts";
 import { obRun } from "./obsidian-cli.ts";
 import { obRunUntil } from "./obsidian-cli.ts";
 import { cli, cliCommand, readUntil, waitFor } from "./obsidian-cli.ts";
@@ -1736,6 +1737,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   }, 180_000);
 
   it("starts no feature while the Resource Pack is uninstalled or has another version, starts again after the one button of the gate, and repairs a damaged pack from its notice", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    await suite.wideWindow(cleanup);
     await using _install = await standInPackInstall(run.vaultId, "core");
     const pack = PACKS.core.name;
     const size = packSize("core");
