@@ -70,7 +70,7 @@ export const PRODUCTS = {
     app: "apps/pandoc-pack",
     tagPrefix: "pandoc-",
     plugin: "pandoc",
-    publish: false,
+    publish: true,
   },
 } as const satisfies Record<
   string,

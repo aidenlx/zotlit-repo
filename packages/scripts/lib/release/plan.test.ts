@@ -38,14 +38,10 @@ describe("planProduct", () => {
     });
   });
 
-  it("tags a Pandoc Pack version with its own prefix, and holds it while its publish switch is off", () => {
+  it("publishes a Pandoc Pack version under its own prefix while its tag is missing", () => {
     expect(
-      planProduct({ product: "pandoc", version: "1.0.0-beta.0", tags }),
-    ).toMatchObject({
-      publish: false,
-      tag: "pandoc-1.0.0-beta.0",
-      reason: "pandoc has its publish switch off.",
-    });
+      planProduct({ product: "pandoc", version: "1.0.0-beta.1", tags }),
+    ).toMatchObject({ publish: true, tag: "pandoc-1.0.0-beta.1" });
   });
 
   it("stops once the source repository has the release tag, the last step of a publish", () => {
