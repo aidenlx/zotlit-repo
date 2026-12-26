@@ -12,6 +12,7 @@ import {
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
+import { PDF_READ_COMMAND } from "@zotlit/query-views/worker/pdf-read/contract.ts";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { MAX_OBJECTS_PER_REQUEST } from "@zotlit/web-library";
 import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
@@ -30,11 +31,12 @@ import { buildFacts } from "#scripts/bundle.ts";
 import type { ReplicaWorker } from "./miniflare.ts";
 import { searchStatement } from "./search.ts";
 
-export const guideMethods = new Map<string, "query" | "values" | "schema" | "guide">([
+export const guideMethods = new Map<string, "query" | "values" | "schema" | "guide" | "read">([
   [QUERY_COMMAND, "query"],
   [QUERY_VALUES_COMMAND, "values"],
   [QUERY_SCHEMA_COMMAND, "schema"],
   [QUERY_GUIDE_COMMAND, "guide"],
+  [PDF_READ_COMMAND, "read"],
 ]);
 
 export interface ServedCase extends SyncRequest {
@@ -172,6 +174,7 @@ export async function nodeCopy({ apiKey, userID, baseUrl }: ServedCase) {
   );
   const source = {
     connection,
+    pdfTexts: () => "none" as const,
     budgetBytes: BUDGET_BYTES,
     stop: () => objectQueryStop(() => false),
     pluginVersion: buildFacts().pluginVersion,

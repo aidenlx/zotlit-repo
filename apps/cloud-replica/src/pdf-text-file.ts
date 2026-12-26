@@ -1,5 +1,3 @@
-import { inflateRawSync } from "node:zlib";
-
 import type { ZoteroDatabase } from "@zotlit/db";
 import { findPdfAttachments } from "@zotlit/db";
 import { decodePages, decodeRecord } from "@zotlit/db/pdf-record";
@@ -26,12 +24,10 @@ import type {
   PdfTextUpload,
 } from "./interface.ts";
 import { PDF_TEXT_RULES } from "./interface.ts";
-import { MAX_INDEXED_PAGES, PDF_PART_BYTES, PDF_TEXT_BYTES } from "./limits.ts";
+import { MAX_INDEXED_PAGES, PDF_TEXT_BYTES } from "./limits.ts";
+import { inflatePart } from "./pdf-text-reads.ts";
 
 export const PDF_TEXT_FILE = "/pdf-text.sqlite";
-
-export const inflatePart = (part: Uint8Array): string =>
-  inflateRawSync(part, { maxOutputLength: PDF_PART_BYTES }).toString("utf8");
 
 export function refusalOfParts(
   parts: readonly Uint8Array[],

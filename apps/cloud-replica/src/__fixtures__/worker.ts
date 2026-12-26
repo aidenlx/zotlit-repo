@@ -17,6 +17,7 @@ import production from "#index.ts";
 import type {
   CancelAnswer,
   CliArguments,
+  CostedAnswer,
   ReplicaStatus,
   SyncRequest,
 } from "#interface.ts";
@@ -177,6 +178,7 @@ export class TestReplica extends Replica {
   #stoppedClock: number | undefined;
   #statements = 0;
   #statementsAtCancel: number | null = null;
+  #atStatement: (() => void) | undefined;
   #readChunk: number | null = null;
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
@@ -188,6 +190,7 @@ export class TestReplica extends Replica {
         return answer.pipe(
           Effect.provideService(ItemQueryStatementObserver, () => {
             this.#statements++;
+            this.#atStatement?.();
           }),
           chunk === null
             ? (read) => read
@@ -372,6 +375,17 @@ export class TestReplica extends Replica {
   override async cancel(id: unknown): Promise<CancelAnswer> {
     this.#statementsAtCancel = this.#statements;
     return super.cancel(id);
+  }
+
+  async queryAndEndPdfTextsInIt(args: CliArguments): Promise<CostedAnswer> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.#atStatement = () => {
+      this.#atStatement = undefined;
+      resolve(this.endPdfTexts());
+    };
+    const answer = await this.query(args);
+    await promise;
+    return answer;
   }
 
   readInChunksOf(items: number | null): void {

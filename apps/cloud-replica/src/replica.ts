@@ -33,7 +33,7 @@ import {
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
-import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
+import { PDF_READ_COMMAND } from "@zotlit/query-views/worker/pdf-read/contract.ts";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
 import { failureFacts } from "@zotlit/shared/log-text";
 import { sqliteWasmTrampolines } from "@zotlit/sqlite/trampolines";
@@ -52,7 +52,7 @@ import {
   WebLibrarySync,
 } from "@zotlit/zotero-reads/worker/web-api-source.ts";
 
-import type { AnswerSource } from "./answer.ts";
+import type { AnswerSource, ReplicaCommand } from "./answer.ts";
 import { answerCli, noCopyAnswer, replicaFailure } from "./answer.ts";
 import { BUILD } from "./build.ts";
 import type {
@@ -110,6 +110,7 @@ import {
   PDF_TEXT_FILE,
   refusalOfParts,
 } from "./pdf-text-file.ts";
+import type { PdfTextsToRead } from "./pdf-text-reads.ts";
 import { objectQueryStop, pause } from "./query-stop.ts";
 import { librarySizeOf, recordReadCost } from "./read-cost.ts";
 import type { SliceClock, SlicedFetch, SlicePlan } from "./slices.ts";
@@ -130,7 +131,7 @@ const decodeCliArguments = Schema.decodeUnknownResult(CliArguments);
 const decodeQueryId = Schema.decodeUnknownResult(QueryId);
 const decodeReadId = Schema.decodeUnknownResult(Schema.UndefinedOr(QueryId));
 
-const internalError = (command: QueryCliCommand, error: unknown) =>
+const internalError = (command: ReplicaCommand, error: unknown) =>
   Effect.logError("ZotLit Query failed with an internal error").pipe(
     Effect.annotateLogs({ command, failure: failureFacts(error) }),
     Effect.as(replicaFailure(command, "internal-error")),
@@ -166,7 +167,7 @@ interface Source {
 interface OpenPdfTexts {
   readonly file: PdfTextFile;
   matched: boolean;
-  searchesEnded: Promise<unknown>;
+  readsEnded: Promise<unknown>;
 }
 
 const NO_PDF_TEXTS = { texts: 0, unindexed: 0, bytes: 0 };
@@ -451,7 +452,15 @@ export class Replica
   }
 
   query(input: unknown, id?: unknown): Promise<CostedAnswer> {
-    return this.#read({ command: QUERY_COMMAND, input, id }, answerCli.query);
+    return this.#read(
+      {
+        command: QUERY_COMMAND,
+        input,
+        id,
+        readsPdfTexts: (args) => args["search-in"] !== undefined,
+      },
+      answerCli.query,
+    );
   }
 
   values(input: unknown, id?: unknown): Promise<CostedAnswer> {
@@ -465,6 +474,14 @@ export class Replica
     const { answer } = await this.#read(
       { command: QUERY_SCHEMA_COMMAND, input, id },
       answerCli.schema,
+    );
+    return answer;
+  }
+
+  async read(input: unknown): Promise<CliAnswer> {
+    const { answer } = await this.#read(
+      { command: PDF_READ_COMMAND, input, readsPdfTexts: () => true },
+      answerCli.read,
     );
     return answer;
   }
@@ -655,7 +672,7 @@ export class Replica
       await this.#removePdfTexts();
       file = openPdfTextFile(sharedDriver);
     }
-    this.#pdfTexts = { file, matched: false, searchesEnded: Promise.resolve() };
+    this.#pdfTexts = { file, matched: false, readsEnded: Promise.resolve() };
     if (file.counts().unindexed > 0) this.#dispatch({ type: "index-due" });
     return this.#pdfTexts;
   }
@@ -694,12 +711,10 @@ export class Replica
     status: ReplicaStatus,
     request: PdfPageSearch,
   ): Promise<PdfPageAnswer | { readonly answer: Promise<PdfPageAnswer> }> {
-    if (this.#pdfTextSync() === undefined) return { state: "off" };
+    const texts = await this.#openTextsToRead(status);
+    if (texts === "off") return { state: texts };
     if (holdsNoCopy(status)) return { state: "not-in-copy" };
-    if (!this.#hasPdfTextFile()) return NO_PDF_PAGES;
-    if (status.state !== "syncing")
-      await this.#withPdfTexts(status, () => Promise.resolve());
-    const texts = await this.#openPdfTexts();
+    if (texts === "none") return NO_PDF_PAGES;
     const source = await this.#borrowSource();
     if ("state" in source) return { state: "not-in-copy" };
     const answer = Effect.runPromise(
@@ -712,26 +727,49 @@ export class Replica
     return { answer };
   }
 
-  #searchPages(
+  async #searchPages(
     { library, texts }: { library: ZoteroDatabase; texts: OpenPdfTexts },
     request: PdfPageSearch,
   ): Promise<PdfPageAnswer> {
-    const { file } = texts;
-    if (this.#pdfTexts !== texts) return Promise.resolve({ state: "off" });
-    if (!file.isMatchedTo(library)) return Promise.resolve({ state: "busy" });
-    const answer = this.#hooks
-      .beforeRead()
-      .then(() =>
-        Effect.runPromise(searchPages({ library, texts: file.held }, request)),
+    const { promise: ended, resolve: end } = Promise.withResolvers<void>();
+    const held = this.#holdTexts(texts, library, ended);
+    if (typeof held === "string") return { state: held };
+    try {
+      await this.#hooks.beforeRead();
+      return await Effect.runPromise(
+        searchPages({ library, texts: held }, request),
       );
-    texts.searchesEnded = Promise.allSettled([texts.searchesEnded, answer]);
-    return answer;
+    } finally {
+      end();
+    }
+  }
+
+  async #openTextsToRead(
+    status: ReplicaStatus,
+  ): Promise<OpenPdfTexts | "off" | "none"> {
+    if (this.#pdfTextSync() === undefined) return "off";
+    if (holdsNoCopy(status) || !this.#hasPdfTextFile()) return "none";
+    if (status.state !== "syncing")
+      await this.#withPdfTexts(status, () => Promise.resolve());
+    return this.#openPdfTexts();
+  }
+
+  /** Call it with the library that the read borrowed: a purge waits for `ended`, so the read then waits for no slice of a sync. */
+  #holdTexts(
+    texts: OpenPdfTexts,
+    library: ZoteroDatabase,
+    ended: Promise<void>,
+  ) {
+    if (this.#pdfTexts !== texts) return "off";
+    if (!texts.file.isMatchedTo(library)) return "busy";
+    texts.readsEnded = Promise.allSettled([texts.readsEnded, ended]);
+    return texts.file.held;
   }
 
   async #removePdfTexts(): Promise<void> {
     const texts = this.#pdfTexts;
     this.#pdfTexts = undefined;
-    await texts?.searchesEnded;
+    await texts?.readsEnded;
     texts?.file.close();
     if (!this.#hasPdfTextFile()) return;
     this.#copier ??= await this.#openCopier();
@@ -987,7 +1025,7 @@ export class Replica
   }
 
   async #answer(
-    command: QueryCliCommand,
+    command: ReplicaCommand,
     input: unknown,
     answer: (args: CliArguments) => Promise<CliAnswer>,
   ): Promise<CliAnswer> {
@@ -1006,10 +1044,12 @@ export class Replica
       command,
       input,
       id: idInput,
+      readsPdfTexts = () => false,
     }: {
-      readonly command: QueryCliCommand;
+      readonly command: ReplicaCommand;
       readonly input: unknown;
-      readonly id: unknown;
+      readonly id?: unknown;
+      readonly readsPdfTexts?: (args: CliArguments) => boolean;
     },
     answer: (
       args: CliArguments,
@@ -1032,11 +1072,15 @@ export class Replica
     const alone = this.#readsRunning++ === 0;
     const syncing = () => statusOf(this.#life).state === "syncing";
     const besideSync = syncing();
+    const { promise: ended, resolve: end } = Promise.withResolvers<void>();
     try {
       const answered = await this.#answer(command, input, async (args) => {
-        const source = await this.#admit(async (status) =>
-          holdsNoCopy(status) ? status : this.#borrowSource(),
-        );
+        let texts: OpenPdfTexts | Extract<PdfTextsToRead, string> = "none";
+        const source = await this.#admit(async (status) => {
+          if (holdsNoCopy(status)) return status;
+          if (readsPdfTexts(args)) texts = await this.#openTextsToRead(status);
+          return this.#borrowSource();
+        });
         if ("state" in source)
           return noCopyAnswer(command, await this.#withProgress(source));
         try {
@@ -1051,6 +1095,10 @@ export class Replica
             this.#hooks.read(
               answer(args, {
                 connection: source.connection,
+                pdfTexts: (library) =>
+                  typeof texts === "string"
+                    ? texts
+                    : this.#holdTexts(texts, library, ended),
                 budgetBytes: BUDGET_BYTES,
                 stop,
                 pluginVersion: BUILD.pluginVersion,
@@ -1067,6 +1115,7 @@ export class Replica
         cost.note({ beside: "read" });
       return costed(answered);
     } finally {
+      end();
       this.#readsRunning--;
       if (id !== undefined) this.#reads.delete(id);
     }
