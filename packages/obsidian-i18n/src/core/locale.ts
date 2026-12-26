@@ -3,7 +3,6 @@ export type LocaleCatalog<
   Translated extends string = string,
 > = {
   baseLocale: BaseLocale;
-  /** The locales other than the base one, each with a Language Pack. */
   translated: readonly Translated[];
 };
 

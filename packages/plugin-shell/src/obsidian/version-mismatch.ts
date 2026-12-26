@@ -169,7 +169,7 @@ export function showVersionMismatch(
   check: Held,
   { listed, startAnyway }: HeldEntry,
 ): void {
-  // The Language Pack loads at the start, so the notice reads the bundled target-locale subset.
+  // No Language Pack loads before the start, so the notice reads the bundled target-locale subset.
   runtime.setTargetLocale(resolvePluginLocale(getLanguage()));
   const { app, manifest } = plugin;
   const versionsOf = (held: Held): Versions => ({

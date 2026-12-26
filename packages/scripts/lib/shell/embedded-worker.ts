@@ -122,7 +122,7 @@ export function packedFile(options: {
   };
 }
 
-/** `virtual:language-packs`: a `PackScript` for each Language Pack in `dir`, by its locale. Its Pack Entry is `<plugin>-language-<locale>`. */
+/** `virtual:language-packs`: a `PackScript` for each Language Pack in `dir`, by its locale. Its Pack Entry is `<plugin>-language-<locale>`, in lower case. */
 export function languagePacks(options: {
   readonly plugin: string;
   readonly dir: string;

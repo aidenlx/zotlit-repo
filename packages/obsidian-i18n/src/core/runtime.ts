@@ -22,7 +22,6 @@ export type LanguagePackRuntime = {
   getLocale(): string;
   setLogger(logger: StructuredLogger): void;
   setTargetLocale(locale: string): void;
-  /** Reads the target-locale messages, then the active pack, then the base pack. */
   translate(messageId: string, inputs?: Record<string, unknown>): string;
 };
 
