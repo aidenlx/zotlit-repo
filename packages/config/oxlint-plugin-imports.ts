@@ -97,10 +97,8 @@ export const noRestrictedModule: Rule = {
 };
 
 interface PackageEntries {
-  /** The module that each value name of the root re-exports comes from. */
-  readonly origins: ReadonlyMap<string, string>;
-  /** The subpath that exports a module, such as `./object`. */
-  readonly subpaths: ReadonlyMap<string, string>;
+  readonly moduleOfName: ReadonlyMap<string, string>;
+  readonly subpathOfModule: ReadonlyMap<string, string>;
 }
 
 type ExportTarget = string | { readonly default?: unknown } | null | undefined;
@@ -117,7 +115,7 @@ const join = (...parts: string[]): string =>
     .split(sep)
     .join("/");
 
-const entriesOfRoot = new Map<string, PackageEntries | null>();
+const rootEntriesCache = new Map<string, PackageEntries | null>();
 
 function packageFolder(file: string): string | undefined {
   for (let dir = dirname(file); dirname(dir) !== dir; dir = dirname(dir))
@@ -125,9 +123,8 @@ function packageFolder(file: string): string | undefined {
   return undefined;
 }
 
-/** The entries of the workspace package whose root (`exports["."]`) is `file`, or null when `file` is no such root. */
-function entriesOf(file: string): PackageEntries | null {
-  const cached = entriesOfRoot.get(file);
+function packageRootEntries(file: string): PackageEntries | null {
+  const cached = rootEntriesCache.get(file);
   if (cached !== undefined) return cached;
   let entries: PackageEntries | null = null;
   const folder = packageFolder(file);
@@ -143,13 +140,13 @@ function entriesOf(file: string): PackageEntries | null {
     root !== undefined &&
     join(folder, root) === file
   ) {
-    const subpaths = new Map<string, string>();
+    const subpathOfModule = new Map<string, string>();
     for (const [key, value] of Object.entries(manifest?.exports ?? {})) {
       const target = exportTarget(value);
       if (key !== "." && !key.includes("*") && target?.match(/\.tsx?$/u))
-        subpaths.set(join(folder, target), key);
+        subpathOfModule.set(join(folder, target), key);
     }
-    const origins = new Map<string, string>();
+    const moduleOfName = new Map<string, string>();
     for (const statement of parseSync(file, readFileSync(file, "utf8")).program
       .body)
       if (
@@ -159,15 +156,15 @@ function entriesOf(file: string): PackageEntries | null {
       )
         for (const specifier of statement.specifiers)
           if (specifier.exportKind !== "type")
-            origins.set(
+            moduleOfName.set(
               specifier.exported.type === "Identifier"
                 ? specifier.exported.name
                 : String(specifier.exported.value),
               join(dirname(file), statement.source.value),
             );
-    entries = { origins, subpaths };
+    entries = { moduleOfName, subpathOfModule };
   }
-  entriesOfRoot.set(file, entries);
+  rootEntriesCache.set(file, entries);
   return entries;
 }
 
@@ -202,13 +199,15 @@ export const narrowestEntry: Rule = {
           .filter(({ importKind }) => importKind !== "type")
           .map(({ imported }) => String(imported?.name ?? imported?.value));
         if (names.length === 0) return;
-        const entries = entriesOf(resolveSource(source, context.filename));
+        const entries = packageRootEntries(
+          resolveSource(source, context.filename),
+        );
         if (entries === null) return;
         const subpaths = names.map((name) => {
-          const origin = entries.origins.get(name);
-          return origin === undefined
+          const module = entries.moduleOfName.get(name);
+          return module === undefined
             ? undefined
-            : entries.subpaths.get(origin);
+            : entries.subpathOfModule.get(module);
         });
         if (subpaths.some((subpath) => subpath === undefined)) return;
         context.report({
