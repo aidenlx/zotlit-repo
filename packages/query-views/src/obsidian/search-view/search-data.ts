@@ -14,14 +14,14 @@ const searchedLibrariesAtom = Atom.map(
 
 export function onSearchData(
   registry: ViewRegistryHandle,
-  pdfData: Atom.Atom<unknown>,
+  pdfRevision: Atom.Atom<unknown>,
   listener: () => void,
 ): () => void {
   const signals: readonly Atom.Atom<unknown>[] = [
     searchIndexRevisionAtom,
     zoteroRevisionAtom,
     searchedLibrariesAtom,
-    pdfData,
+    pdfRevision,
   ];
   const releases = signals.map((atom) =>
     registry.subscribe(atom, () => listener()),

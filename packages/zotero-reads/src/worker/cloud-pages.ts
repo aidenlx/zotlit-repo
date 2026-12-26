@@ -12,15 +12,14 @@ import type {
   SearchPort,
   SearchRequest,
 } from "@zotlit/item-query";
-import type { CloudPages } from "@zotlit/item-query";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { read } from "./connection.ts";
 import { NO_PAGE_MARKS } from "./pdf-texts.ts";
 import { indexFailed } from "./unit-search.ts";
 
-/** Finds the pages that ZotLit Cloud gave for the words, on the papers of this copy of the library. */
-export function searchCloudPages(
+export function cloudPagePort(
   client: ZoteroDatabase,
   { pages, state, cut }: CloudPages,
 ): Pick<SearchPort, "find" | "marks"> {

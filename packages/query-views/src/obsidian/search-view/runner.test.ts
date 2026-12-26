@@ -8,7 +8,7 @@ import type {
 import { Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
-import type { CloudPages } from "@zotlit/item-query";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
@@ -185,7 +185,7 @@ describe("the reads of the Search View", () => {
   });
 
   it("shows the other rows while the pages of the PDFs are read", async () => {
-    await using h = await setup({ pageSource: "stored" });
+    await using h = await setup({ pageSource: "on-device" });
     h.runner.ask(ask("attention"));
     const first = await h.queries.nth(0);
     expect(first.request.searchKinds).not.toContain("page");

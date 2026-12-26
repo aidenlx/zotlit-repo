@@ -77,8 +77,7 @@ const CLOUD_POLL = Duration.seconds(10);
 
 const LONGEST_REST_MS = 150;
 
-/** Where a search finds the pages of the PDFs. */
-export type PageSource = "none" | "stored" | SearchCloudPages;
+export type PageSource = "none" | "on-device" | SearchCloudPages;
 
 export interface SearchRunner extends Disposable {
   readonly state: Atom.Atom<SearchViewState>;
@@ -163,7 +162,7 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
     opened === null &&
     (inCloud
       ? !asksOnlyPages(ask.kinds)
-      : pageSource === "stored" && words !== null && pagesJoinLater(ask))
+      : pageSource === "on-device" && words !== null && pagesJoinLater(ask))
   ) {
     const first = yield* answerOf(papersRequest(ask));
     if (first.kind !== "read") return first;
@@ -176,7 +175,7 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
     if (!inCloud)
       yield* Effect.sleep(Math.min(pageRead.lastMs, LONGEST_REST_MS));
   }
-  let pdfPages: PdfPages = pageSource === "stored" ? "stored" : "none";
+  let pdfPages: PdfPages = pageSource === "on-device" ? "on-device" : "none";
   if (inCloud) {
     const held = typeof opened?.pdfPages === "object" ? opened.pdfPages : null;
     pdfPages = held ?? (yield* inCloud.search(inCloud.words)) ?? "none";
@@ -210,7 +209,6 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
   return { kind: "answer", shown } satisfies Answer;
 });
 
-/** ZotLit Cloud finds more pages later, once it has prepared the texts that it holds. */
 const cloudPrepares = ({ pdfPages }: Shown) =>
   typeof pdfPages === "object" && pdfPages.state._tag === "Building";
 
@@ -299,7 +297,7 @@ export function makeSearchRunner(
         if (stale) break;
         if (asksAgain(shownIndexes(shown))) askLater(ANSWER_POLL, again);
         else if (cloudPrepares(shown))
-          askLater(CLOUD_POLL, () => againFrom({ pdfPages: "none" }));
+          askLater(CLOUD_POLL, () => again({ refreshesCloud: true }));
         break;
       }
       case "failed":
@@ -340,11 +338,7 @@ export function makeSearchRunner(
     start(next, null);
   }
 
-  function again(): void {
-    againFrom({});
-  }
-
-  function againFrom(change: Partial<Opened>): void {
+  function again({ refreshesCloud = false } = {}): void {
     if (asking !== null || extensions.size > 0) {
       stale = true;
       return;
@@ -352,7 +346,10 @@ export function makeSearchRunner(
     const now = registry.get(state);
     const shown = shownOf(now);
     if (now._tag !== "Empty" && shown?.ask === now.ask)
-      return start(now.ask, { ...openedOf(shown), ...change });
+      return start(now.ask, {
+        ...openedOf(shown),
+        ...(refreshesCloud && { pdfPages: "none" }),
+      });
     const next = askAgain(now);
     if (next !== null) ask(next);
     else stale = false;

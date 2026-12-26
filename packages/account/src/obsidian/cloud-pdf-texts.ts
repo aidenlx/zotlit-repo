@@ -5,7 +5,8 @@ import { Array as Arr, Effect, Layer, Option, Stream } from "effect";
 
 import type { ErrorCode, PdfTextSearch } from "@zotlit/cloud-contract";
 import { AttachmentKey, MAX_PDF_TEXT_HOLDERS } from "@zotlit/cloud-contract";
-import type { CloudPages } from "@zotlit/item-query";
+import { CLOUD_PAGES_OF_PDF } from "@zotlit/item-query/cloud-pages";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import type {
   CloudPdfTextCalls,
   CloudTextProblem,
@@ -107,8 +108,6 @@ const nameOf = ({
 }) => `${type} ${id} ${key}`;
 
 const MOST_PAGES = 50;
-/** ZotLit Cloud gives no more pages of one PDF, and does not say when the PDF has more. */
-const MOST_PAGES_OF_PDF = 3;
 
 function pagesOf({ status, progress, hits, cut }: PdfTextSearch): CloudPages {
   const pages = hits.flatMap(
@@ -141,7 +140,7 @@ function pagesOf({ status, progress, hits, cut }: PdfTextSearch): CloudPages {
     cut:
       cut ||
       hits.length === MOST_PAGES ||
-      ofPdf.some(({ length }) => length >= MOST_PAGES_OF_PDF),
+      ofPdf.some(({ length }) => length >= CLOUD_PAGES_OF_PDF),
   };
 }
 

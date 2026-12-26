@@ -1,7 +1,7 @@
 import type { Effect, Option, Stream } from "effect";
 import { Context, Schema } from "effect";
 
-import type { CloudPages } from "@zotlit/item-query";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 
 export const CloudTextProblem = Schema.Literals([
   "sync-ended",

@@ -122,7 +122,7 @@ export type SearchViewState =
 
 export type SearchViewEvent =
   | { readonly _tag: "Asked"; readonly ask: Ask }
-  /** The answer without the PDF pages, while the search for them goes on. */
+  /** The answer without the PDF pages, while their read goes on. */
   | { readonly _tag: "Previewed"; readonly shown: Shown }
   | { readonly _tag: "Answered"; readonly shown: Shown }
   | { readonly _tag: "Failed"; readonly ask: Ask; readonly fault: Diagnostic }

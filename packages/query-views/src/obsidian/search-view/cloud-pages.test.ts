@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { Effect, Fiber, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
-import type { CloudPages } from "@zotlit/item-query";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import type { CloudTextProblem } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
 import { CloudTextRefused } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
 
@@ -43,7 +43,7 @@ const setup = Effect.fnUntraced(function* () {
     },
     Stream.fromQueue(online),
   );
-  let now: CloudPageStatus = { state: null, checks: 0 };
+  let now: CloudPageStatus = { state: null, revision: 0 };
   yield* Effect.forkScoped(
     Stream.runForEach(changes, (next) =>
       Effect.sync(() => {
@@ -96,13 +96,13 @@ it.effect(
       yield* search("memory");
       assert.deepStrictEqual(now(), {
         state: { _tag: "CloudOffline" },
-        checks: 0,
+        revision: 0,
       });
       cloud.problem = null;
       yield* goOnline;
       assert.deepStrictEqual(now(), {
         state: { _tag: "CloudReady" },
-        checks: 1,
+        revision: 1,
       });
     }),
 );

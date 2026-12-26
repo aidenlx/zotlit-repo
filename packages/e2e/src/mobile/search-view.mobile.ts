@@ -2,6 +2,9 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { AttachmentKey } from "@zotlit/cloud-contract";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+import { formatAnchorSubpath } from "@zotlit/shared/anchor-link";
 import {
   FakeZoteroApi,
   READ_ALL_ACCESS,
@@ -19,6 +22,19 @@ import {
   screenshot,
   waitForDevice,
 } from "./android.ts";
+import type { OnlineLibrary } from "./online-library.ts";
+import {
+  HELD,
+  noticeShows,
+  openPdfFromCard,
+  prepareOnlineLibraryVault,
+  restartObsidian,
+  SECOND,
+  showLibraryRow,
+  signInFromSignedOutNotice,
+  startOnlineLibrary,
+  ZOTERO as READER,
+} from "./online-library.ts";
 
 import { e2eResultsDir } from "#results-dir.ts";
 
@@ -301,6 +317,135 @@ const libraryCard = () =>
         )[0] ?? null,
     { type: LIBRARY_VIEW },
   );
+
+const PAGE_WORDS = "random seed";
+const PAGE_INDEX = 2;
+const PAGE_HIT = {
+  library: { type: "user", id: READER.userID },
+  key: AttachmentKey.make(SECOND.pdf),
+  page_label: "3",
+  pdf_page: PAGE_INDEX + 1,
+  link: formatAnchorSubpath({
+    exact: "this means that the random seed should be recorded",
+    prefix: "that involve random numbers, ",
+    suffix: ". This allows results",
+    terms: ["random", "seed"],
+    hint: { kind: "pdf", pageIndex: PAGE_INDEX },
+  }),
+  snippet: "…this means that the random seed should be recorded",
+  ranges: [[21, 32]],
+} as const;
+
+const passageText = () =>
+  inObsidian(({ all }) => {
+    const [mark] = all('[data-zpr-highlight="passage"]').filter(
+      (candidate) => candidate.offsetParent !== null,
+    );
+    const page = mark?.closest(".page");
+    if (!mark || !page) return null;
+    const { left, right, top, bottom } = mark.getBoundingClientRect();
+    return Array.from(page.querySelectorAll(".textLayer span"))
+      .filter((span) => {
+        const box = span.getBoundingClientRect();
+        const middle = (box.top + box.bottom) / 2;
+        return (
+          middle > top &&
+          middle < bottom &&
+          box.left < right &&
+          box.right > left
+        );
+      })
+      .map((span) => span.textContent)
+      .join(" ");
+  }, undefined);
+
+const footer = () =>
+  inObsidian(
+    ({ all }) => all("[data-search-footer]")[0]?.textContent.trim() ?? null,
+    undefined,
+  );
+
+const typeInField = async (text: string) => {
+  await tapOn("[data-search-field]");
+  await adb([
+    "shell",
+    `input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input text ${text.replaceAll(" ", "%s")}`,
+  ]);
+};
+
+describe("The PDF pages of the Search View on Android", () => {
+  let online: OnlineLibrary;
+
+  beforeAll(async () => {
+    online = await startOnlineLibrary();
+    online.cloud.setLibrary(online.accountId, {
+      userId: READER.userID,
+      version: 1,
+      items: 1,
+      initialCopy: "ready",
+      searchPdfTexts: (search) => (search === PAGE_WORDS ? [PAGE_HIT] : []),
+    });
+  });
+
+  afterAll(async () => {
+    await online?.close();
+  });
+
+  it("finds words that only a PDF has, opens the PDF at the marked sentence from a tap, and with no network keeps the papers and says that the PDFs need a connection", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(async () => {
+      await capture("pdf-pages-failure");
+      await writeFile(join(e2eResultsDir(), "logcat.txt"), await savedLogcat());
+    });
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(await prepareOnlineLibraryVault(online));
+    await showLibraryRow(HELD.item);
+    await openPdfFromCard(HELD.item);
+    await noticeShows(
+      m.notice_open_mobile_signed_out(),
+      "the signed-out notice after Open PDF",
+    );
+    await signInFromSignedOutNotice(online.cloud);
+
+    await openSearchView();
+    await typeInField(PAGE_WORDS);
+    const found = await waitForDevice(searchPapers, {
+      ready: (papers) => papers.length > 0,
+      what: "the Search View to show the paper whose PDF has the words",
+      timeoutMs: 60_000,
+    });
+    await capture("pdf-pages");
+    expect(found).toEqual([{ key: SECOND.item, hits: ["page"] }]);
+    await tapOn(
+      `[data-search-paper="${SECOND.item}"] [data-search-hit="page"]`,
+    );
+    const passage = await waitForDevice(passageText, {
+      ready: (text) => text !== null,
+      what: "the ZotLit Reader to mark the sentence of the hit",
+      timeoutMs: 60_000,
+    });
+    await capture("pdf-passage");
+    expect(passage).toContain("random seed");
+
+    await online.setNetwork(false);
+    try {
+      await restartObsidian();
+      await showLibraryRow(SECOND.item);
+      await openSearchView();
+      await typeInField("paper");
+      await waitForDevice(footer, {
+        ready: (text) => text === m.search_view_phone_pdfs_offline(),
+        what: "one line to say that the PDFs need a connection",
+      });
+      const kept = await searchPapers();
+      await capture("pdf-pages-offline");
+      expect(kept.map(({ key }) => key)).toContain(SECOND.item);
+    } finally {
+      await online.setNetwork(true);
+    }
+  });
+});
 
 describe("The Search View on Android", () => {
   const api = new FakeZoteroApi(ZOTERO);

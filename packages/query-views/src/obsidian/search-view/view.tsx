@@ -187,7 +187,7 @@ export class SearchView extends ItemView {
       },
     });
     const values = makeValueReads(registry, tasks, () =>
-      readKinds(registry.get(this.#asked).kinds, pageSource() === "stored"),
+      readKinds(registry.get(this.#asked).kinds, pageSource() === "on-device"),
     );
     const session: Session = {
       tasks,
@@ -294,7 +294,7 @@ export class SearchView extends ItemView {
     const { registry } = this.#deps;
     const session = this.#start();
     this.register(
-      onSearchData(registry, this.#deps.pdfs.data, () => {
+      onSearchData(registry, this.#deps.pdfs.revision, () => {
         session.runner.again();
         session.values.again();
       }),

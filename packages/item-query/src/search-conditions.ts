@@ -500,7 +500,7 @@ export function lowerSearch(
 const wordsText = (terms: readonly SearchGroup[]): string | null =>
   terms.length === 0 ? null : terms.map(groupText).join(" ");
 
-/** The search without its conditions, or null when it has no word. */
+/** The search without its conditions. Null when it has no word or cannot be read. */
 export function searchWords(text: string): string | null {
   const read = readSearch(text);
   return "problem" in read ? null : wordsText(read.terms);

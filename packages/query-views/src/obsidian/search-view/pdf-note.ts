@@ -7,12 +7,10 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { CloudPagesState } from "./cloud-pages.ts";
 
-/** What a search finds in the PDFs: in the texts on this device, or in those that ZotLit Cloud has. */
 export type SearchedPdfs = PdfTextState | CloudPagesState;
 
 type NoReading = Exclude<PdfTextState, { _tag: "On" }>;
 
-/** Why ZotLit Cloud finds no page, which the person can change. */
 const NO_CLOUD_PAGES = {
   CloudOff: () =>
     m.search_view_phone_pdfs_off({

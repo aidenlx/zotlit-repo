@@ -247,7 +247,7 @@ export interface UnitMarks {
   /** Each field of the unit that has text, with or without ranges. */
   readonly fields: readonly FieldMarks[];
   readonly page?: PageOfText;
-  /** The excerpt of a page whose text another host has. It stands for `fields` and `page`. */
+  /** Stands for `fields` and `page` when another host has the text. */
   readonly excerpt?: PageExcerpt;
 }
 

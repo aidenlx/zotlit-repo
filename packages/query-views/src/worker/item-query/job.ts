@@ -20,7 +20,7 @@ import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable
 import { cancelledItemQuery } from "@zotlit/zotero-reads/contract/item-query.ts";
 import type { QueryAnswerPart } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
-import { searchCloudPages } from "@zotlit/zotero-reads/worker/cloud-pages.ts";
+import { cloudPagePort } from "@zotlit/zotero-reads/worker/cloud-pages.ts";
 import type { QueryJobRunner } from "@zotlit/zotero-reads/worker/handlers.ts";
 import { searchWithPages } from "@zotlit/zotero-reads/worker/pdf-texts.ts";
 
@@ -98,7 +98,7 @@ function searchFor(
   return search === undefined || pages === undefined
     ? search
     : searchWithPages(search, {
-        ...searchCloudPages(client, pages),
+        ...cloudPagePort(client, pages),
         citations: search.citations,
       });
 }

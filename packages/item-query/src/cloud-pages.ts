@@ -8,8 +8,11 @@ export interface PageInCloud extends PageExcerpt {
   readonly pageLabel: string | null;
 }
 
-/** The pages that ZotLit Cloud found for the words of a search, best first. */
+/** ZotLit Cloud stops at this number of pages of one PDF and does not say when the PDF has more. */
+export const CLOUD_PAGES_OF_PDF = 3;
+
 export interface CloudPages {
+  /** Best first. */
   readonly pages: readonly PageInCloud[];
   readonly state: Exclude<SearchIndexState, { readonly _tag: "Unavailable" }>;
   /** ZotLit Cloud can have more matches than these pages. */

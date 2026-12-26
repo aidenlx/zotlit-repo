@@ -10,7 +10,7 @@ import type {
   SearchKind,
   SortSpec,
 } from "@zotlit/item-query";
-import type { CloudPages } from "@zotlit/item-query";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import type { Diagnostic, LibraryWire } from "./contract.ts";
@@ -30,7 +30,6 @@ export interface QueryViewRequest {
   readonly limit?: number | null;
   readonly otherMatchesShown?: number;
   readonly rowsWithPageText?: number;
-  /** The PDF pages of the words of the search, from ZotLit Cloud and not from this device. */
   readonly cloudPages?: CloudPages;
   readonly countMode?: "exact" | "at-least";
   readonly rowsFrom?: number;

@@ -12,6 +12,7 @@ import type { Cloud } from "@zotlit/cloud-testing";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
+import { OBSIDIAN_PACKAGE } from "@zotlit/scripts/android-emulator";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
   FAKE_FILE_HOST,
@@ -375,6 +376,11 @@ export async function startOnlineLibrary(): Promise<OnlineLibrary> {
     await cloud.stop().catch(() => undefined);
     throw error;
   }
+}
+
+export async function restartObsidian(): Promise<void> {
+  await adb(["shell", "am", "force-stop", OBSIDIAN_PACKAGE]);
+  await adb(["shell", "am", "start", "-n", OBSIDIAN]);
 }
 
 const notices = () =>

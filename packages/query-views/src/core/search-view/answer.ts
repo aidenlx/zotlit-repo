@@ -113,9 +113,11 @@ const matchesOf = (row: QueryViewRow): readonly RowMatch[] => {
 const groupOf = (indexedKey: string) =>
   parseIndexedKey(indexedKey)?.groupID ?? null;
 
+const isFromCloud = (pdfPages: PdfPages) => typeof pdfPages === "object";
+
 const kindsRead = (kinds: readonly HitKind[], pdfPages: PdfPages) => ({
   searchKinds: readKinds(kinds, pdfPages !== "none"),
-  ...(typeof pdfPages === "object" && { cloudPages: pdfPages }),
+  ...(isFromCloud(pdfPages) && { cloudPages: pdfPages }),
 });
 
 /** The papers of the pages from `page` on, `pages` of them. */
@@ -141,8 +143,7 @@ export function papersRequest(
     fields: words ? [...PAPER_FIELDS, ...MATCH_FIELDS] : PAPER_FIELDS,
     ...(words && {
       ...kindsRead(ask.kinds, pdfPages),
-      // ZotLit Cloud gives the text of each page with it.
-      ...(typeof pdfPages === "string" && { rowsWithPageText: withPageText }),
+      ...(!isFromCloud(pdfPages) && { rowsWithPageText: withPageText }),
     }),
     ...(spec.length > 0 && { sort: spec }),
     limit: PAPERS_PAGE * (page + pages),

@@ -74,6 +74,7 @@ import {
 } from "@zotlit/cloud-contract";
 import type {
   AttachmentKey,
+  PdfTextHit,
   PdfTextHolder,
   ZoteroAccess,
 } from "@zotlit/cloud-contract";
@@ -112,6 +113,8 @@ export interface FakeLibrary {
   readonly items: number;
   readonly initialCopy?: "ready" | "syncing";
   readonly pdfAttachmentKeys?: readonly string[];
+  /** The pages that a search finds. While it is set, the sync of the PDF texts is on. */
+  readonly searchPdfTexts?: (search: string) => readonly PdfTextHit[];
 }
 
 export const FAKE_ITEM_LIMIT = 100_000;
@@ -366,6 +369,14 @@ export const layerFake = (options: FakeOptions) => {
   >();
   const holderOf = ({ library, key }: Pick<PdfTextHolder, "library" | "key">) =>
     `${library.type}/${library.id}/${key}`;
+  const startPdfSync = (accountId: string) => {
+    if (!pdfSyncs.has(accountId))
+      pdfSyncs.set(accountId, {
+        id: SecureRandom.uuidV4Unsafe(),
+        md5ByHolder: new Map(),
+        bytesByMd5: new Map(),
+      });
+  };
   const pdfTextOf = (accountId: string) => {
     const sync = pdfSyncs.get(accountId);
     if (!sync) return PdfText.make({ status: "off", sync: null });
@@ -416,16 +427,14 @@ export const layerFake = (options: FakeOptions) => {
   const pdfText = HttpApiBuilder.group(ZotlitApi, "pdfText", (handlers) =>
     handlers
       .handle("retrieve", () =>
-        Effect.map(current, ({ account }) => pdfTextOf(account.id)),
+        Effect.map(current, ({ account, library }) => {
+          if (library?.searchPdfTexts) startPdfSync(account.id);
+          return pdfTextOf(account.id);
+        }),
       )
       .handle("start", () =>
         Effect.map(pdfCopy, ({ accountId }) => {
-          if (!pdfSyncs.has(accountId))
-            pdfSyncs.set(accountId, {
-              id: SecureRandom.uuidV4Unsafe(),
-              md5ByHolder: new Map(),
-              bytesByMd5: new Map(),
-            });
+          startPdfSync(accountId);
           return pdfTextOf(accountId);
         }),
       )
@@ -468,15 +477,16 @@ export const layerFake = (options: FakeOptions) => {
             return PdfTextRecord.make({ id: md5 });
           }),
       )
-      .handle("search", () =>
+      .handle("search", ({ payload: { search } }) =>
         Effect.gen(function* () {
           const { accountId, state } = yield* pdfCopy;
+          const { library } = yield* current;
           if (!pdfSyncs.has(accountId)) return yield* PdfTextOff.make({});
           if (!state.synced_at) return yield* NotInLibraryCopy.make({});
           return PdfTextSearch.make({
             status: "ready",
             progress: null,
-            hits: [],
+            hits: library?.searchPdfTexts?.(search) ?? [],
             cut: false,
           });
         }),

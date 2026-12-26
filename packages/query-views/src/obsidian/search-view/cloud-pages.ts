@@ -1,14 +1,13 @@
 import type { Stream as EffectStream } from "effect";
 import { Duration, Effect, Exit, Stream, SubscriptionRef } from "effect";
 
-import type { CloudPages } from "@zotlit/item-query";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import type {
   CloudPdfTextCalls,
   CloudTextProblem,
 } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
 import { CloudTextRefused } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
 
-/** What a search on a phone finds in the PDFs, whose text only ZotLit Cloud has. */
 export type CloudPagesState =
   | { readonly _tag: "CloudReady" | "CloudSearching" }
   | {
@@ -24,16 +23,13 @@ export type CloudPagesState =
         | "CloudFailed";
     };
 
-/** Null: ZotLit Cloud gave no answer, and the state says why. */
 export type SearchCloudPages = (
   words: string,
 ) => Effect.Effect<CloudPages | null>;
 
 export interface CloudPageStatus {
-  /** Null: nothing is known yet, or nobody is signed in. */
   readonly state: CloudPagesState | null;
-  /** Goes up when a search that had no answer from ZotLit Cloud can get one now. */
-  readonly checks: number;
+  readonly revision: number;
 }
 
 export interface CloudPageSearch {
@@ -41,8 +37,7 @@ export interface CloudPageSearch {
   readonly search: SearchCloudPages;
 }
 
-/** The person can still type. */
-const REST = Duration.millis(300);
+const TYPING_PAUSE = Duration.millis(300);
 const OFF_IS_KNOWN_FOR = Duration.minutes(1);
 const LONGEST_SEARCH = Duration.seconds(15);
 
@@ -79,7 +74,7 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
 ): Effect.fn.Return<CloudPageSearch> {
   const status = yield* SubscriptionRef.make<CloudPageStatus>({
     state: null,
-    checks: 0,
+    revision: 0,
   });
   const [syncId, forgetSync] = yield* Effect.cachedInvalidateWithTTL(
     Effect.uninterruptible(calls.runningSyncId),
@@ -102,7 +97,6 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
       yield* set(stateOf(problem));
       return null;
     });
-  // The words of a search leave the phone only when the sync is on.
   const isOn = Effect.gen(function* () {
     if (!(yield* calls.signedIn)) {
       yield* set(null);
@@ -117,9 +111,9 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
   }).pipe(
     Effect.catch((error) => refused(error)),
     Effect.andThen(
-      SubscriptionRef.update(status, ({ state, checks }) => ({
+      SubscriptionRef.update(status, ({ state, revision }) => ({
         state,
-        checks: checks + 1,
+        revision: revision + 1,
       })),
     ),
   );
@@ -137,7 +131,7 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
     search: Effect.fn("CloudPageSearch.search")(
       function* (words) {
         if (!(yield* isOn)) return null;
-        yield* Effect.sleep(REST);
+        yield* Effect.sleep(TYPING_PAUSE);
         yield* update(whileSearching);
         const found = yield* calls.searchPages(words).pipe(
           Effect.timeoutOrElse({

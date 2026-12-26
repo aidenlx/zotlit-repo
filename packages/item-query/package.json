@@ -13,6 +13,7 @@
     "./schema": "./src/schema.ts",
     "./field-search-terms": "./src/field-search-terms.ts",
     "./search-matches": "./src/search-matches.ts",
+    "./cloud-pages": "./src/cloud-pages.ts",
     "./name-dictionary": "./src/name-dictionary.ts",
     "./library-page": "./src/__fixtures__/library-page.ts",
     "./rate-sweep": "./src/__fixtures__/rate-sweep.ts",
