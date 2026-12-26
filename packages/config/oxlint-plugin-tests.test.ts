@@ -885,6 +885,8 @@ tester.run("no-real-clock", noRealClock, {
     'import { nowUnsafe } from "./date-time.ts"; const at = nowUnsafe();',
     'import { DateTime } from "effect"; vi.useFakeTimers(); const at = DateTime.nowUnsafe();',
     'import { DateTime } from "effect"; vi.spyOn(Date, "now").mockReturnValue(5); const at = DateTime.nowUnsafe();',
+    'import { Cron } from "effect"; const at = Cron.next(cron, now);',
+    'import { Cron } from "effect"; vi.useFakeTimers(); const at = Cron.next(cron);',
     {
       code: `${itemQueryImport}const stop = deadlineStop(1_000, () => now++);`,
       filename: stopTest,
@@ -952,6 +954,26 @@ tester.run("no-real-clock", noRealClock, {
     {
       code: 'import { DateTime } from "@zotlit/plugin-kernel/effect.ts"; const open = DateTime.isFutureUnsafe(end);',
       filename: inRepo("packages/annotations/src/obsidian/probe.test.ts"),
+      errors: read,
+    },
+    {
+      code: 'import { Cron } from "effect"; const at = Cron.prev(cron);',
+      errors: read,
+    },
+    {
+      code: 'import * as Cron from "effect/Cron"; const dates = Cron.sequence(cron);',
+      errors: read,
+    },
+    {
+      code: 'import { next as after } from "effect/Cron"; const at = after(cron);',
+      errors: read,
+    },
+    {
+      code: 'import { Cron } from "effect"; const at = Cron.next(cron, undefined);',
+      errors: read,
+    },
+    {
+      code: 'import { Cron } from "effect"; vi.spyOn(Date, "now").mockReturnValue(5); const at = Cron.next(cron);',
       errors: read,
     },
     {
