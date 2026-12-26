@@ -106,6 +106,9 @@ glossary → Localization gives ZotLit's base locale and aliases, and when a
 start reads the pack ([GLOSSARY-MAP.md](../../../GLOSSARY-MAP.md) lists both).
 Canonical locale names follow Inlang (`zh-CN`).
 
-A message that asks for the Resource Pack must show in the language of Obsidian
-without the pack: give its key a prefix of `TARGET_LOCALE_MESSAGE_PREFIXES` in
-the `language-pack-options.ts` of each plugin that shows it.
+A message that asks for a pack must show in the language of Obsidian without the
+Resource Pack. Name the pack in its English text ("ZotLit Resource Pack" or
+`{pack}`), and `main.js` holds it in each locale. For a text beside it that names no
+pack, such as a button, add the key to `TARGET_LOCALE_MESSAGE_PREFIXES` in the
+`language-pack-options.ts` of each plugin that shows it, and the surface to
+`apps/obsidian/src/pack-prompts.test.ts`.

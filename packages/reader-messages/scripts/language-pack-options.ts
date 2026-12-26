@@ -1,9 +1,9 @@
 import { fileURLToPath } from "node:url";
 
-/** main.js holds these in each locale, because they render before or without the Language Pack of the Resource Pack. */
+export { TARGET_LOCALE_MESSAGE_TEXT } from "@zotlit/plugin-messages/language-pack-options";
+
+/** main.js holds these in each locale too: they show in or beside a message that names a pack, or before the pack is read. */
 export const TARGET_LOCALE_MESSAGE_PREFIXES = [
-  "pdf_reader_error_pack_",
-  "pdf_reader_error_reader_outdated",
   "pdf_reader_open_community_plugins",
   "notice_resource_pack",
   "settings_resource_pack_",

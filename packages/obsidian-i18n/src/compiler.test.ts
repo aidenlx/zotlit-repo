@@ -389,6 +389,45 @@ describe("generateLanguagePacks", () => {
     });
   });
 
+  test("bundles a message whose base-locale text or input names match", async () => {
+    const projectPath = await createFixtureProject({
+      search_missing: "Install the Pack to search.",
+      export_missing: "This export needs {pack}.",
+      row_count: [
+        {
+          declarations: ["input count", "local category = count: plural"],
+          selectors: ["category"],
+          match: {
+            "category=one": "One pack is missing.",
+            "category=*": "{count} are missing.",
+          },
+        },
+      ],
+      partials_unpack: "Unpack partials",
+    });
+    await addLocale(projectPath, "zh-CN", {
+      search_missing: "安装后即可搜索。",
+      export_missing: "此导出需要 {pack}。",
+      row_count: "缺少 {count} 个。",
+      partials_unpack: "解包",
+    });
+    const outputDirectory = await createTemporaryDirectory();
+
+    await compile({
+      root: dirname(projectPath),
+      project: projectPath,
+      output: outputDirectory,
+      targetLocaleMessageText: /\bpack\b/i,
+    });
+
+    await using generated = await loadGeneratedModules(outputDirectory);
+    expect(Object.keys(generated.targetLocaleMessages["zh-CN"]!)).toEqual([
+      "export_missing",
+      "row_count",
+      "search_missing",
+    ]);
+  });
+
   test("renders target-locale text through the generated wrappers", async () => {
     const projectPath = await createFixtureProject({
       notice_pack_offer: "A pack for {language} is available.",

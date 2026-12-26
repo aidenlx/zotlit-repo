@@ -4096,7 +4096,17 @@
   "query_view_search_index_items": "条目",
   "query_view_search_index_units": "标注、Zotero 笔记和摘要",
   "query_view_search_index_all": "条目、标注、Zotero 笔记和摘要",
-  "query_view_search_unavailable_component": "要在此设备上搜索{index}，请安装或更新 ZotLit Resource Pack。",
+  "query_view_search_unavailable_component": [
+    {
+      "declarations": ["input indexes"],
+      "selectors": ["indexes"],
+      "match": {
+        "indexes=items": "要在此设备上搜索条目，请安装或更新 ZotLit Resource Pack。",
+        "indexes=units": "要在此设备上搜索标注、Zotero 笔记和摘要，请安装或更新 ZotLit Resource Pack。",
+        "indexes=*": "要在此设备上搜索条目、标注、Zotero 笔记和摘要，请安装或更新 ZotLit Resource Pack。"
+      }
+    }
+  ],
   "query_view_search_unavailable_index": "无法搜索{index}。请查看 ZotLit 设置中的“搜索索引”。",
   "query_view_search_building": "正在准备{index}以供搜索：{done} / {total}，可能还会出现更多行。",
   "query_view_search_cut_matches": "{index}中的匹配过多，可能缺少一些行。添加一个词或条件来缩小搜索范围。",

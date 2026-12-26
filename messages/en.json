@@ -4247,7 +4247,17 @@
   "query_view_search_index_items": "items",
   "query_view_search_index_units": "annotations, Zotero notes and abstracts",
   "query_view_search_index_all": "items, annotations, Zotero notes and abstracts",
-  "query_view_search_unavailable_component": "To search {index} on this device, install or update ZotLit Resource Pack.",
+  "query_view_search_unavailable_component": [
+    {
+      "declarations": ["input indexes"],
+      "selectors": ["indexes"],
+      "match": {
+        "indexes=items": "To search items on this device, install or update ZotLit Resource Pack.",
+        "indexes=units": "To search annotations, Zotero notes and abstracts on this device, install or update ZotLit Resource Pack.",
+        "indexes=*": "To search items, annotations, Zotero notes and abstracts on this device, install or update ZotLit Resource Pack."
+      }
+    }
+  ],
   "query_view_search_unavailable_index": "ZotLit cannot search {index}. See “Search index” in ZotLit's settings.",
   "query_view_search_building": "Preparing {index} for search: {done} of {total}. More rows can still come.",
   "query_view_search_cut_matches": "Too many matches in {index}, so some rows can be missing. Add a word or a condition to narrow the search.",
