@@ -41,10 +41,7 @@ import type {
   PandocExportDeps,
   PandocExportOutcome,
 } from "@zotlit/citations/desktop/pandoc-export/register.ts";
-import {
-  PandocFilter,
-  PandocFilterUnavailable,
-} from "@zotlit/citations/desktop/pandoc/filter-source.ts";
+import { PandocFilter } from "@zotlit/citations/desktop/pandoc/filter-source.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import type {
@@ -85,6 +82,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import {
@@ -286,7 +284,13 @@ function openVault({
       source:
         filter === null
           ? Effect.succeed(FILTER_SOURCE)
-          : Effect.fail(PandocFilterUnavailable.make({ status: filter })),
+          : Effect.fail(
+              PackEntryRefused.make({
+                pack: "core",
+                label: "Pandoc filter",
+                status: filter,
+              }),
+            ),
     }),
     Context.add(
       CitationParse,
@@ -655,7 +659,8 @@ describe("the Export note with citations command", () => {
 
         const missing = yield* Effect.promise(() => vault.export());
         expect(missing).toEqual({
-          kind: "engine-missing",
+          kind: "pack-missing",
+          pack: "pandoc",
           status: { kind: "pack-absent" },
         });
         yield* Effect.promise(() => vault.runFromPalette());
@@ -695,21 +700,39 @@ describe("the Export note with citations command", () => {
     dialog.confirm();
 
     expect(await dialog.outcome).toEqual({
-      kind: "engine-missing",
+      kind: "pack-missing",
+      pack: "pandoc",
       status: { kind: "pack-damaged" },
     });
   });
 
-  it("answers a pack that gives no Lua filter of ZotLit as a missing engine", async () => {
+  it("answers a pack that gives no Lua filter of ZotLit as a missing pack", async () => {
     const vault = openVault({ note: {}, filter: { kind: "pack-outdated" } });
 
     const dialog = await vault.openDialog();
     dialog.confirm();
 
     expect(await dialog.outcome).toEqual({
-      kind: "engine-missing",
+      kind: "pack-missing",
+      pack: "core",
       status: { kind: "pack-outdated" },
     });
+  });
+
+  it("names the pack that holds the Lua filter where that pack gives none", async () => {
+    const vault = openVault({ note: {}, filter: { kind: "pack-outdated" } });
+
+    const dialog = await vault.openDialogFromPalette();
+    dialog.confirm();
+    await dialog.run;
+    const shown = vault.notices.at(-1)!.messages.at(-1);
+
+    const { title, lines } = noticeContentOf(shown);
+    expect(lines).toEqual([
+      packStatusSentence("core", { kind: "pack-outdated" }),
+    ]);
+    expect(title).toContain(PACKS.core.name);
+    expect(title).not.toContain(PACKS.pandoc.name);
   });
 
   it("stops without a file where the export run is interrupted", async () => {

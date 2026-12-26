@@ -1475,7 +1475,7 @@
   "notice_pandoc_export_running": "正在使用 Pandoc 导出笔记…",
   "notice_pandoc_export_done": "已导出 {file}，引文使用 {style}。",
   "notice_pandoc_export_failed": "未导出任何文件",
-  "notice_pandoc_export_engine_missing": "内置导出需要 ZotLit Pandoc Pack。",
+  "notice_pandoc_export_pack_missing": "内置导出需要 {pack}。",
   "settings_template_folder_name": "模板文件夹",
   "settings_template_folder_desc": "创建和加载可编辑模板文件的位置。",
   "settings_template_trim_leading_name": "移除标签前的空白",

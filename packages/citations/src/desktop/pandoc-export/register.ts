@@ -27,6 +27,7 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { PackName } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { packReaderId } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
@@ -38,7 +39,7 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { PandocExportChoices, PandocExportModalOptions } from "./modal.ts";
 import type { ExportProblem } from "./notices.ts";
-import { engineMissingMessage, exportFailureMessage } from "./notices.ts";
+import { exportFailureMessage, packMissingMessage } from "./notices.ts";
 
 import { citationStyleLabel } from "#core/pandoc/citation-style.ts";
 import {
@@ -127,11 +128,11 @@ export function runPandocExport(
           run.pipe(
             Effect.flatMap((outcome) => {
               if (outcome.kind === "stopped") return Effect.interrupt;
-              if (outcome.kind === "engine-missing")
+              if (outcome.kind === "pack-missing")
                 return Effect.flatMap(packReaderId, (readerId) =>
                   Effect.fail(
                     PandocExportError.make({
-                      notice: engineMissingMessage(outcome.status, readerId),
+                      notice: packMissingMessage(outcome, readerId),
                     }),
                   ),
                 );
@@ -168,7 +169,7 @@ export function runPandocExport(
 }
 
 export type PandocExportOutcome =
-  | { kind: "engine-missing"; status: PackBinaryRefusal }
+  | { kind: "pack-missing"; pack: PackName; status: PackBinaryRefusal }
   | { kind: "failed"; problem: ExportProblem }
   | { kind: "stopped" }
   | { kind: "exported"; destination: string; styleTitle: string };
@@ -203,7 +204,11 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
   const refusal = engineRefusal(current);
   if (refusal)
     return {
-      run: Effect.succeed({ kind: "engine-missing", status: refusal }),
+      run: Effect.succeed({
+        kind: "pack-missing",
+        pack: pandocEngine.pack,
+        status: refusal,
+      }),
     };
   const profiles = yield* ProfileStyles;
   const metadata = yield* MetadataCache;
@@ -271,13 +276,11 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
     run: Effect.gen(function* (): Effect.fn.Return<PandocExportOutcome> {
       const conversion = yield* Effect.gen(function* () {
         const borrowed = yield* Effect.result(pandocEngine.getEngine);
-        if (borrowed._tag === "Failure")
-          return { missing: borrowed.failure.status };
+        if (borrowed._tag === "Failure") return { missing: borrowed.failure };
         const engine = borrowed.success;
         if (!engine) return yield* Effect.interrupt;
         const filter = yield* Effect.result(pandocFilter.source);
-        if (filter._tag === "Failure")
-          return { missing: filter.failure.status };
+        if (filter._tag === "Failure") return { missing: filter.failure };
         const markdown = yield* vault.cachedRead(file);
         const localApiEnabled =
           (yield* zoteroPref.get(LOCAL_API_PREF)) === true;
@@ -328,7 +331,11 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
         }),
       );
       if ("missing" in conversion)
-        return { kind: "engine-missing", status: conversion.missing };
+        return {
+          kind: "pack-missing",
+          pack: conversion.missing.pack,
+          status: conversion.missing.status,
+        };
       if ("error" in conversion)
         return { kind: "failed", problem: conversion.error };
       const written = yield* fileSystem
