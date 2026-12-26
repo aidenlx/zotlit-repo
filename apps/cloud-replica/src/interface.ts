@@ -1,6 +1,10 @@
 import { Schema } from "effect";
 
-import type { Diagnostic } from "@zotlit/item-query";
+import type {
+  Diagnostic,
+  MatchRange,
+  SearchIndexCoverage,
+} from "@zotlit/item-query";
 import {
   QUERY_ID_FORM,
   QUERY_ID_MAX_LENGTH,
@@ -202,6 +206,9 @@ export const PDF_TEXT_RULES = {
   key: "key must be the Zotero key of the attachment.",
   parts:
     "parts must be the Uint8Array parts of encodeRecord, each in raw deflate.",
+  search:
+    "The search must have a word to find on a page, and no condition like author: or year:.",
+  limit: "limit must be an integer from 1 to 50.",
   shape: "The argument must have the fields of its type.",
 } as const;
 
@@ -269,6 +276,54 @@ export const PdfTextCheck = Schema.Struct({
 }).annotate({ message: PDF_TEXT_RULES.shape });
 export type PdfTextCheck = typeof PdfTextCheck.Type;
 
+export const PdfPageSearch = Schema.Struct({
+  /** Words, "phrases", -excluded words and OR, as in the search box of ZotLit. */
+  search: ruled(Schema.String, "search"),
+  /** The most hits of the answer: 20 when absent. */
+  limit: Schema.optionalKey(
+    ruled(
+      Schema.Int.check(
+        Schema.isBetween(
+          { minimum: 1, maximum: 50 },
+          { message: PDF_TEXT_RULES.limit },
+        ),
+      ),
+      "limit",
+    ),
+  ),
+}).annotate({ message: PDF_TEXT_RULES.shape });
+export type PdfPageSearch = typeof PdfPageSearch.Type;
+
+export interface PdfPageHit {
+  readonly library: { readonly type: "user" | "group"; readonly id: number };
+  /** The Zotero key of the attachment. */
+  readonly key: string;
+  /** The label that the PDF or Zotero gives the page. Absent when it has none. */
+  readonly pageLabel?: string;
+  /** From 1. */
+  readonly pdfPage?: number;
+  /** The place of the marked sentences in the PDF, as the subpath of a ZotLit link. */
+  readonly link?: string;
+  readonly snippet: string;
+  /** UTF-16 offsets of the found words in the snippet. */
+  readonly ranges: readonly MatchRange[];
+}
+
+export type PdfPageAnswer =
+  | {
+      readonly state: "searched";
+      /** Best first. One PDF gives at most 3 pages with the whole words and 3 with their letters inside longer words. */
+      readonly hits: readonly PdfPageHit[];
+      /** `Building`: the search finds the pages of `done` of the `total` stored PDFs. */
+      readonly index: Omit<SearchIndexCoverage, "index" | "pdfsReadBefore">;
+    }
+  /**
+   * `off`: the sync of PDF texts is off. `not-in-copy`: the object holds no copy.
+   * `busy`: a running sync downloaded the library again, and the texts do not have its new item IDs yet. Try again after it.
+   */
+  | { readonly state: "off" | "not-in-copy" | "busy" }
+  | InvalidPdfTextRequest;
+
 export interface InvalidPdfTextRequest {
   readonly state: "invalid-request";
   readonly reason: string;
@@ -299,7 +354,7 @@ export type PdfTextState =
       readonly bytes: number;
     };
 
-/** `too-large`: a part passes `PDF_PART_BYTES` after its inflate, or the parts pass `PDF_TEXT_BYTES`. */
+/** `too-large`: a part passes `PDF_PART_BYTES` after its inflate, the parts pass `PDF_TEXT_BYTES`, or the record has more than `MAX_INDEXED_PAGES` pages. */
 export type PdfTextKeepAnswer =
   | { readonly state: "kept" | "too-large" }
   | PdfTextRefusal
@@ -352,6 +407,8 @@ export interface ReplicaMethods {
   ): Promise<PdfTextCheckAnswer>;
   /** Keeps the text of one PDF for each of its attachments that the copy has. A text goes when the copy has none of its attachments after a sync, or when an upload gives them another `md5`. */
   keepPdfText(upload: PdfTextUpload): Promise<PdfTextKeepAnswer>;
+  /** Finds the pages of the PDF texts that have the words, in every library of the copy. It also answers while the index is not complete, and during a sync. */
+  searchPdfPages(request: PdfPageSearch): Promise<PdfPageAnswer>;
   /** Turns off the sync of PDF texts and removes every PDF text and its index. A call with the earlier `syncId` then answers `off`. */
   endPdfTexts(): Promise<void>;
   /** Removes the copy, the PDF texts and each other row of the object. It stops a sync that runs, and waits for each read that started before it. */

@@ -62,6 +62,7 @@ import type {
   CostedAnswer,
   InvalidSyncRequest,
   NoCopyStatus,
+  PdfPageAnswer,
   PdfTextCheckAnswer,
   PdfTextKeepAnswer,
   PdfTextRefusal,
@@ -73,6 +74,7 @@ import type {
 } from "./interface.ts";
 import {
   CliArguments,
+  PdfPageSearch,
   PdfTextCheck,
   PdfTextUpload,
   QUERY_ID_RULE,
@@ -92,6 +94,7 @@ import {
   BUDGET_BYTES,
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
+  INDEX_SLICE_ROWS,
   ALARM_LOST_AFTER_MS,
   OUTPUT_GATE_TIMEOUT_MS,
   REQUEST_LIMIT_MS,
@@ -100,6 +103,7 @@ import {
   SYNC_CACHE_BYTES,
   WIPE_STEP_BYTES,
 } from "./limits.ts";
+import { searchPages } from "./page-search.ts";
 import type { PdfTextFile } from "./pdf-text-file.ts";
 import {
   openPdfTextFile,
@@ -114,6 +118,7 @@ import { slicedFetch } from "./slices.ts";
 const decodeSyncRequest = Schema.decodeUnknownResult(SyncRequest);
 const decodePdfTextUpload = Schema.decodeUnknownResult(PdfTextUpload);
 const decodePdfTextCheck = Schema.decodeUnknownResult(PdfTextCheck);
+const decodePdfPageSearch = Schema.decodeUnknownResult(PdfPageSearch);
 const requestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
 const invalidRequest = (issue: SchemaIssue.Issue): InvalidSyncRequest => ({
@@ -158,7 +163,18 @@ interface Source {
   stoppedFor: string | undefined;
 }
 
+interface OpenPdfTexts {
+  readonly file: PdfTextFile;
+  matched: boolean;
+  searchesEnded: Promise<unknown>;
+}
+
 const NO_PDF_TEXTS = { texts: 0, unindexed: 0, bytes: 0 };
+const NO_PDF_PAGES: PdfPageAnswer = {
+  state: "searched",
+  hits: [],
+  index: { state: { _tag: "Ready", updating: false }, cut: false },
+};
 
 const STATE_TABLE =
   "create table if not exists replica_state (id integer primary key check (id = 1), outcome text, started integer not null)";
@@ -247,6 +263,7 @@ export interface ReplicaHooks {
   readonly heldLimitBytes: () => number;
   readonly spillBytes: () => number;
   readonly slices: () => SlicePlan;
+  readonly indexSliceRows: () => number;
   readonly syncClock?: (
     scope: Scope.Scope,
   ) => (SliceClock & { clock: Clock.Clock }) | undefined;
@@ -274,6 +291,7 @@ export const NO_HOOKS: ReplicaHooks = {
   heldLimitBytes: () => HELD_LIMIT_BYTES,
   spillBytes: () => SPILL_BYTES,
   slices: () => SLICES,
+  indexSliceRows: () => INDEX_SLICE_ROWS,
   stopSync: (stop) => stop(),
   confirm: (confirm) => confirm(),
   confirmLimitMs: () => OUTPUT_GATE_TIMEOUT_MS,
@@ -295,7 +313,7 @@ export class Replica
   #effects: Promise<unknown> = Promise.resolve();
   #copier: Copier | undefined;
   #source: Source | undefined;
-  #pdfTexts: { readonly file: PdfTextFile; matched: boolean } | undefined;
+  #pdfTexts: OpenPdfTexts | undefined;
   #unconfirmed = false;
   #confirming: Promise<void> = Promise.resolve();
   #alarmAt = 0;
@@ -401,6 +419,8 @@ export class Replica
         return this.#checkCopy();
       case "match-pdf-texts":
         return this.#matchAfterSync();
+      case "index-pdf-texts":
+        return this.#openIndexSlice();
       case "answer":
         for (const waiter of effect.waiters) waiter();
     }
@@ -514,12 +534,22 @@ export class Replica
   async keepPdfText(input: unknown): Promise<PdfTextKeepAnswer> {
     const upload = decodePdfTextUpload(input);
     if (Result.isFailure(upload)) return invalidRequest(upload.failure.issue);
-    return this.#onPdfTexts(
-      upload.success,
-      async (file, library) =>
-        refusalOfParts(upload.success.parts) ??
-        this.#runSteps(file.keep(library, upload.success)),
+    return this.#onPdfTexts(upload.success, async (file, library) => {
+      const refusal = refusalOfParts(upload.success.parts);
+      if (refusal !== null) return refusal;
+      const answer = await this.#runSteps(file.keep(library, upload.success));
+      if (answer.state === "kept") this.#dispatch({ type: "index-due" });
+      return answer;
+    });
+  }
+
+  async searchPdfPages(input: unknown): Promise<PdfPageAnswer> {
+    const request = decodePdfPageSearch(input);
+    if (Result.isFailure(request)) return invalidRequest(request.failure.issue);
+    const search = await this.#admit((status) =>
+      this.#openSearch(status, request.success),
     );
+    return "answer" in search ? search.answer : search;
   }
 
   endPdfTexts(): Promise<void> {
@@ -625,12 +655,84 @@ export class Replica
       await this.#removePdfTexts();
       file = openPdfTextFile(sharedDriver);
     }
-    return (this.#pdfTexts = { file, matched: false });
+    this.#pdfTexts = { file, matched: false, searchesEnded: Promise.resolve() };
+    if (file.counts().unindexed > 0) this.#dispatch({ type: "index-due" });
+    return this.#pdfTexts;
+  }
+
+  async #openIndexSlice(): Promise<void> {
+    const texts = this.#hasPdfTextFile()
+      ? await this.#openPdfTexts()
+      : undefined;
+    this.#indexSlice(texts)
+      .then((isComplete) => this.#dispatch({ type: "indexed", isComplete }))
+      .catch((error: unknown) => this.#fail(error));
+  }
+
+  async #indexSlice(texts: OpenPdfTexts | undefined): Promise<boolean> {
+    if (texts === undefined) return true;
+    const { held } = this.#copier!;
+    const rowsDone = () => held.rows.read + held.rows.written;
+    let rowsLeft = this.#hooks.indexSliceRows();
+    const steps = texts.file.index();
+    while (this.#pdfTexts === texts && this.#life.phase === "indexing") {
+      const rowsBefore = rowsDone();
+      const isComplete = steps.next().done === true;
+      rowsLeft -= rowsDone() - rowsBefore;
+      if (isComplete || rowsLeft <= 0) {
+        held.flush();
+        await this.#confirmed();
+        return isComplete;
+      }
+      await this.#confirmed();
+      await Effect.runPromise(pause);
+    }
+    return true;
+  }
+
+  async #openSearch(
+    status: ReplicaStatus,
+    request: PdfPageSearch,
+  ): Promise<PdfPageAnswer | { readonly answer: Promise<PdfPageAnswer> }> {
+    if (this.#pdfTextSync() === undefined) return { state: "off" };
+    if (holdsNoCopy(status)) return { state: "not-in-copy" };
+    if (!this.#hasPdfTextFile()) return NO_PDF_PAGES;
+    if (status.state !== "syncing")
+      await this.#withPdfTexts(status, () => Promise.resolve());
+    const texts = await this.#openPdfTexts();
+    const source = await this.#borrowSource();
+    if ("state" in source) return { state: "not-in-copy" };
+    const answer = Effect.runPromise(
+      Effect.scoped(
+        Effect.flatMap(source.connection.borrow, (library) =>
+          Effect.promise(() => this.#searchPages({ library, texts }, request)),
+        ),
+      ),
+    ).finally(() => this.#returnSource(source));
+    return { answer };
+  }
+
+  #searchPages(
+    { library, texts }: { library: ZoteroDatabase; texts: OpenPdfTexts },
+    request: PdfPageSearch,
+  ): Promise<PdfPageAnswer> {
+    const { file } = texts;
+    if (this.#pdfTexts !== texts) return Promise.resolve({ state: "off" });
+    if (!file.isMatchedTo(library)) return Promise.resolve({ state: "busy" });
+    const answer = this.#hooks
+      .beforeRead()
+      .then(() =>
+        Effect.runPromise(searchPages({ library, texts: file.held }, request)),
+      );
+    texts.searchesEnded = Promise.allSettled([texts.searchesEnded, answer]);
+    return answer;
   }
 
   async #removePdfTexts(): Promise<void> {
-    this.#pdfTexts?.file.close();
+    const texts = this.#pdfTexts;
     this.#pdfTexts = undefined;
+    await texts?.searchesEnded;
+    texts?.file.close();
     if (!this.#hasPdfTextFile()) return;
     this.#copier ??= await this.#openCopier();
     const { held, sharedDriver } = this.#copier;
@@ -703,6 +805,7 @@ export class Replica
     const texts = await this.#openPdfTexts();
     texts.matched = false;
     await this.#withPdfTexts(statusOf(this.#life), () => Promise.resolve());
+    this.#dispatch({ type: "index-due" });
   }
 
   #saved(): Saved {
