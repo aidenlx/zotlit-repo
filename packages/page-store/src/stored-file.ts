@@ -227,7 +227,7 @@ export class StoredFile {
         perChunk,
         Math.ceil(this.#size / PAGE) - index * perChunk,
       );
-      this.#stage(index, place, (1 << pages) - 1);
+      this.#stage(index, place, 2 ** pages - 1);
       this.#dropDirty(index);
     }
     return true;
