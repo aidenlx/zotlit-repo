@@ -15,10 +15,10 @@ const SHOWN: readonly Shown[] = [
 
 export const gateTexts = (): readonly string[] =>
   SHOWN.flatMap((now) => {
-    const { text, install } = gatePrompt(now, {
+    const { text, installLabel } = gatePrompt(now, {
       plugin: "ZotLit",
       pack: "ZotLit Resource Pack",
       release: { version: "2.3.0", bytes: 6_400_000 },
     });
-    return install === null ? [text] : [text, install];
+    return installLabel === null ? [text] : [text, installLabel];
   });

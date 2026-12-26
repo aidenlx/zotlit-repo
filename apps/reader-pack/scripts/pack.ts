@@ -25,16 +25,14 @@ const LICENCES = [
 
 export interface ReaderPackOptions {
   readonly pins: PackPins;
-  /** The Pack Entries of the ZotLit Reader build. */
-  readonly reader: readonly PackSource[];
+  readonly readerEntries: readonly PackSource[];
   readonly pdfReader: string;
   readonly pdfjs: string;
 }
 
-/** The Language Packs come first: a start on mobile reads one, and iOS reads the whole file up to the end of a range. The PDF.js entries are the files that `pnpm --filter @zotlit/pdf-reader generate` writes to `src/generated/pack/`. */
 export async function readerPackContents({
   pins,
-  reader,
+  readerEntries,
   pdfReader,
   pdfjs,
 }: ReaderPackOptions): Promise<PackContents> {
@@ -66,7 +64,8 @@ export async function readerPackContents({
     ),
   );
   return {
-    entries: [...reader, ...sources],
+    // The Language Packs come first: a start on mobile reads one, and iOS reads the whole file up to the end of a range.
+    entries: [...readerEntries, ...sources],
     notice: [
       `${Object.keys(FILES).join(", ")}: the PDF.js worker and the CMaps, standard fonts and image decoders with which ZotLit Reader opens a PDF. They come from @zotlit/pdfjs ${version}, ZotLit's fork of Mozilla PDF.js, Copyright Mozilla Foundation, Apache-2.0. Source code: https://github.com/aidenlx/pdf.js-zotlit`,
       ...licences,

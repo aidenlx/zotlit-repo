@@ -55,8 +55,8 @@ describe("gatePrompt", () => {
     [{ state: "damaged" }, m.settings_resource_pack_reinstall()],
     [{ state: "installing" }, null],
     [{ state: "install-failed" }, m.settings_resource_pack_try_again()],
-  ])("offers the button that fits %o", (now, install) => {
-    expect(gatePrompt(now, names).install).toBe(install);
+  ])("offers the button that fits %o", (now, label) => {
+    expect(gatePrompt(now, names).installLabel).toBe(label);
   });
 
   it("speaks Chinese before the pack gives a language", () => {

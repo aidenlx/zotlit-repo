@@ -27,13 +27,16 @@ const packGateRow = (
     return tab.mount(
       paintEach(
         Stream.filter(gate.prompts, (prompt) => prompt !== null),
-        ({ text, install }) =>
+        ({ text, installLabel }) =>
           paint({
             text,
             button:
-              install === null
+              installLabel === null
                 ? null
-                : { label: install, run: () => void tab.run(gate.install) },
+                : {
+                    label: installLabel,
+                    run: () => void tab.run(gate.install),
+                  },
           }),
       ),
     );

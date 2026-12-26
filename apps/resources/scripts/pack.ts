@@ -16,7 +16,6 @@ const MOBILE_FIRST = [
 
 export interface ResourcePackOptions {
   readonly pins: PackPins;
-  /** The Pack Entries of the ZotLit build. */
   readonly zotlit: readonly PackSource[];
   readonly pdfOutline: string;
   readonly searchTokenizer: string;

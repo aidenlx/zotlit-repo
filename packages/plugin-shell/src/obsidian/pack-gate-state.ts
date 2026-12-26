@@ -42,8 +42,7 @@ export function gateState(
 
 export interface GatePrompt {
   readonly text: string;
-  /** The label of the button that installs the pinned version of the pack. */
-  readonly install: string | null;
+  readonly installLabel: string | null;
 }
 
 export function gatePrompt(
@@ -63,7 +62,7 @@ export function gatePrompt(
     case "absent":
       return {
         text: m.settings_resource_pack_status_absent({ pack, size }),
-        install: m.settings_resource_pack_install(),
+        installLabel: m.settings_resource_pack_install(),
       };
     case "mismatch": {
       const { installed } = now;
@@ -72,27 +71,27 @@ export function gatePrompt(
       return isOlder(installed, pinned)
         ? {
             text: m.settings_resource_pack_gate_older(names),
-            install: m.settings_resource_pack_update(),
+            installLabel: m.settings_resource_pack_update(),
           }
         : {
             text: m.settings_resource_pack_gate_newer(names),
-            install: m.settings_resource_pack_install(),
+            installLabel: m.settings_resource_pack_install(),
           };
     }
     case "damaged":
       return {
         text: m.settings_resource_pack_status_damaged({ pack, size }),
-        install: m.settings_resource_pack_reinstall(),
+        installLabel: m.settings_resource_pack_reinstall(),
       };
     case "installing":
       return {
         text: m.settings_resource_pack_status_installing({ pack }),
-        install: null,
+        installLabel: null,
       };
     case "install-failed":
       return {
         text: m.settings_resource_pack_status_install_failed({ pack }),
-        install: m.settings_resource_pack_try_again(),
+        installLabel: m.settings_resource_pack_try_again(),
       };
   }
 }

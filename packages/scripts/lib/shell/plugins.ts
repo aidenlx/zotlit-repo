@@ -1,5 +1,4 @@
 import type { Runtime } from "#runtime-table";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
@@ -10,11 +9,7 @@ import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
 
 import type { ContainerProfile, PluginProfile } from "./profiles.ts";
 import { bundledPlugin, containerPlugin } from "./profiles.ts";
-import {
-  pinsOf,
-  readZotLitPackEntries,
-  zotlitPackEntriesDir,
-} from "./zotlit-pack-entries.ts";
+import { pinsOf, readZotLitPackEntries } from "./zotlit-pack-entries.ts";
 
 import { checkPack } from "#pack-gate";
 import { RUNTIMES } from "#runtime-table";
@@ -63,20 +58,21 @@ const tokenizerPins = (appPackage: unknown, appDir: string) =>
     }),
   });
 
-/** The pack that `hostApp` requires: it also holds the Pack Entries of the build of `hostApp`. A pack container outside the workspace, as in a test, holds none. */
 const requiredPack = (
   hostApp: string,
   packPins: ContainerProfile["packPins"],
-): ContainerProfile => ({
-  ...containerPlugin(packPins),
-  checkMain: async (mainJs, appPackage, appDir) => {
-    const host = join(appDir, "..", "..", hostApp);
-    return checkPack(mainJs, {
-      ...packPins(appPackage, appDir),
-      ...(existsSync(join(host, zotlitPackEntriesDir("production"))) &&
-        pinsOf(await readZotLitPackEntries(host))),
-    });
-  },
+) => ({
+  hostApp,
+  profile: {
+    ...containerPlugin(packPins),
+    checkMain: async (mainJs, appPackage, appDir) =>
+      checkPack(mainJs, {
+        ...packPins(appPackage, appDir),
+        ...pinsOf(
+          await readZotLitPackEntries(join(appDir, "..", "..", hostApp)),
+        ),
+      }),
+  } satisfies ContainerProfile,
 });
 
 export const PUBLISHED_PLUGINS = {
@@ -130,8 +126,7 @@ export const PUBLISHED_PLUGINS = {
     runtime: OBSIDIAN_MODULE_ONLY,
   },
   resources: {
-    profile: requiredPack("apps/obsidian", tokenizerPins),
-    hostApp: "apps/obsidian",
+    ...requiredPack("apps/obsidian", tokenizerPins),
     app: "apps/resources",
     bundlePackage: "@zotlit/resources-plugin",
     repository: "aidenlx/zotlit-resources",
@@ -142,8 +137,7 @@ export const PUBLISHED_PLUGINS = {
     runtime: OBSIDIAN_MODULE_ONLY,
   },
   "reader-pack": {
-    profile: requiredPack("apps/reader", parsePackPins),
-    hostApp: "apps/reader",
+    ...requiredPack("apps/reader", parsePackPins),
     app: "apps/reader-pack",
     bundlePackage: "@zotlit/reader-pack-plugin",
     repository: "aidenlx/zotlit-reader-pack",

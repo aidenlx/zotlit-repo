@@ -19,8 +19,7 @@ export const PACKS = {
 
 export type PackName = keyof typeof PACKS;
 
-/** The pack without which a plugin starts no feature: `core` for ZotLit, `reader` for ZotLit Reader. */
-export type RequiredPackName = Exclude<PackName, "pandoc">;
+export type RequiredPackName = Extract<PackName, "core" | "reader">;
 
 export const RESOURCE_PACK_ID = PACKS.core.id;
 

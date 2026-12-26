@@ -13,7 +13,6 @@ export const zotlitPackEntriesDir = (
 ): string =>
   mode === "production" ? "dist/pack-entries" : "dist/pack-entries-dev";
 
-/** With `1`, a development build of ZotLit, ZotLit Reader and the pack of each puts the worker scripts, the Lua filter and the Language Packs in the pack, as a production build does. Build ZotLit and ZotLit Reader first. */
 export const ZOTLIT_PACK_SCRIPTS_ENV = "ZOTLIT_PACK_SCRIPTS";
 
 /** The emptied folder of the Pack Entries of a build of `appDir`, or undefined for a development build that holds them in its main.js. */
@@ -65,7 +64,6 @@ export async function readZotLitPackEntries(
   );
 }
 
-/** The entries of `appDir` for the pack of that plugin: none for a development pack, unless ZOTLIT_PACK_SCRIPTS=1. */
 export async function zotlitPackSources(
   appDir: string,
   mode: "production" | "development",

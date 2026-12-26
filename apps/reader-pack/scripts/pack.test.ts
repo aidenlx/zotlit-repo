@@ -15,7 +15,7 @@ const rootOf = (name: string) =>
 const language = new TextEncoder().encode('{"locale":"zh-CN"}');
 const options = {
   pins: parsePackPins(manifest),
-  reader: [
+  readerEntries: [
     {
       name: "reader-language-zh-cn",
       bytes: language,

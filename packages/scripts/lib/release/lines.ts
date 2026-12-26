@@ -91,7 +91,6 @@ export interface PackPair {
   readonly packName: string;
 }
 
-/** Each plugin that starts no feature without the pack of its own version. */
 export const PACK_PAIRS = [
   {
     host: "obsidian",

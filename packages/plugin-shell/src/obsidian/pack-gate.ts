@@ -102,14 +102,14 @@ export const layerPackGate = (
         notice?.hide();
         const prompt = promptOf(now);
         // Obsidian shows a notice of its own while it installs.
-        notice = prompt?.install
+        notice = prompt?.installLabel
           ? new BaseNotice(
               {
                 title,
                 lines: [prompt.text],
                 actions: [
                   {
-                    label: prompt.install,
+                    label: prompt.installLabel,
                     run: () => bridge.runAndForget(install),
                   },
                 ],

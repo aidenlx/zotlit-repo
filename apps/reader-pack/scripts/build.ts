@@ -25,7 +25,10 @@ await buildPack({
   contents: async (pins, mode) =>
     readerPackContents({
       pins,
-      reader: await zotlitPackSources(join(workspaceRoot, "apps/reader"), mode),
+      readerEntries: await zotlitPackSources(
+        join(workspaceRoot, "apps/reader"),
+        mode,
+      ),
       pdfReader: join(modules, "pdf-reader"),
       pdfjs: join(modules, "pdfjs"),
     }),
