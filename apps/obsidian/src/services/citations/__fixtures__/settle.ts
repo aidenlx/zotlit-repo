@@ -1,5 +1,3 @@
-import { DateTime, Duration } from "effect";
-
 import { delay } from "@zotlit/shared/async";
 
 export async function settleOn(
@@ -7,8 +5,9 @@ export async function settleOn(
   check: () => void,
   timeoutMs: number,
 ): Promise<void> {
-  const deadline = DateTime.add(DateTime.nowUnsafe(), {
-    milliseconds: timeoutMs,
+  let ended = false;
+  const timeout = delay(timeoutMs).then(() => {
+    ended = true;
   });
   for (;;) {
     const next = changed();
@@ -16,11 +15,8 @@ export async function settleOn(
       check();
       return;
     } catch (failure) {
-      const left = Duration.toMillis(
-        DateTime.distance(DateTime.nowUnsafe(), deadline),
-      );
-      if (left <= 0) throw failure;
-      await Promise.race([next, delay(left)]);
+      if (ended) throw failure;
+      await Promise.race([next, timeout]);
     }
   }
 }
