@@ -50,14 +50,16 @@ function renderPdfTextSync(
       const state = ctx.tab.sync(currentState);
       // `setValue` calls this too.
       if (value === isOn(state)) return;
+      const change = value
+        ? PdfTextSync.use((sync) => sync.turnOn)
+        : Effect.flatMap(confirmedOff(state, ctx), (confirmed) =>
+            confirmed ? PdfTextSync.use((sync) => sync.turnOff) : Effect.void,
+          );
       void ctx.tab.run(
-        value
-          ? PdfTextSync.use((sync) => sync.turnOn)
-          : Effect.flatMap(confirmedOff(state, ctx), (confirmed) =>
-              confirmed
-                ? PdfTextSync.use((sync) => sync.turnOff)
-                : Effect.sync(() => toggle.setValue(true)),
-            ),
+        Effect.ensuring(
+          change,
+          Effect.map(currentState, (now) => toggle.setValue(isOn(now))),
+        ),
         m.settings_failed_save(),
       );
     });

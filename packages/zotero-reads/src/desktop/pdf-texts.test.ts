@@ -741,6 +741,44 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
+    "lists the PDFs with a text of this version of the extraction, and no scan",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      const listed = Effect.map(PdfTexts, (texts) => texts.withText).pipe(
+        Effect.flatten,
+        Effect.map((pdfs) => pdfs.map(({ textID: _textID, ...pdf }) => pdf)),
+      );
+      const before = yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "rivers"), RIVERS);
+        yield* texts.keep(pdf(12, "PDF00002", "scan"), {
+          parts: encodeRecord(printedRecord([[]])),
+          pageCount: 1,
+          textPages: 0,
+        });
+        return yield* listed;
+      }).pipe(Effect.provide(layerWindow(SEED, store)));
+      expect(before).toEqual([
+        {
+          key: "PDF00001",
+          library: null,
+          md5: "rivers",
+          pageCount: 3,
+          textPages: 3,
+        },
+      ]);
+
+      using sqlite = new DatabaseSync(join(root, `${store}.sqlite`));
+      sqlite.exec("update pdfText set version = version - 1");
+      const after = yield* listed.pipe(
+        Effect.provide(layerWindow(SEED, store)),
+      );
+      expect(after).toEqual([]);
+    }),
+  );
+
+  it.effect(
     "gives no record of a PDF that has bookmarks, or that has no text",
     Effect.fnUntraced(
       function* () {

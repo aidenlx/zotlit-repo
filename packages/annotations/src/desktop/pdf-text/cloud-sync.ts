@@ -215,12 +215,6 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
 
       const refusalOfRound = round.pipe(
         Effect.as(null),
-        Effect.catchIf(
-          (error) =>
-            error._tag === "CloudTextRefused" &&
-            error.problem === "not-in-copy",
-          (error) => Effect.as(cloud.copyLibrary, error),
-        ),
         Effect.catch((error) =>
           error._tag === "CloudTextRefused"
             ? Effect.succeed(error)
@@ -228,6 +222,14 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
                 Effect.annotateLogs({ problem: error.message, error }),
                 Effect.as(CloudTextRefused.make({ problem: "failed" })),
               ),
+        ),
+        Effect.filterOrElse(
+          (refused) => refused?.problem !== "not-in-copy",
+          (refused) =>
+            cloud.copyLibrary.pipe(
+              Effect.as(refused),
+              Effect.catch((error) => Effect.succeed(error)),
+            ),
         ),
       );
 
