@@ -18,6 +18,7 @@ import {
   deletePdfTexts,
   keepPdfText,
   matchingPages,
+  MOST_PAGES_WITH_PARTS,
   openPdfTextStore,
   pdfCounter,
   settleTexts,
@@ -318,6 +319,95 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         ).toEqual(expected);
       },
       Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  const WITH_PHRASE =
+    "The survey results indicated by the open panel are stable.";
+  const withParts = (count: number) =>
+    Array.from(
+      { length: count },
+      (_, page) =>
+        `Site ${"a".repeat(page + 1)} is indicated by the open door and seen by the open panel.`,
+    );
+  it.effect.each<
+    readonly [
+      what: string,
+      pages: readonly string[],
+      expected: { readonly found: number; readonly cut: boolean },
+    ]
+  >([
+    [
+      "when the phrase is on the last page that it checks",
+      [...withParts(7), WITH_PHRASE],
+      { found: 1, cut: false },
+    ],
+    [
+      "when it checks each page and none has the phrase",
+      withParts(8),
+      { found: 0, cut: false },
+    ],
+    [
+      "when the phrase is on a page that it does not check",
+      [...withParts(8), WITH_PHRASE],
+      { found: 0, cut: true },
+    ],
+  ])(
+    "says cut only while a page that can have the quoted phrase is not checked: %s",
+    Effect.fnUntraced(
+      function* ([what, pages, { found, cut }]) {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", what), {
+          parts: encodeRecord(printedRecord(pages.map((text) => [text]))),
+          pageCount: pages.length,
+          textPages: pages.length,
+        });
+
+        const { hits, indexes } = yield* texts.find(
+          findRequest(DIVIDED, { kinds: ["page"] }),
+        );
+        expect(hits).toHaveLength(found);
+        expect(indexes).toMatchObject([{ index: "pages", cut }]);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
+    "says cut when the pages it read are all of papers that a condition leaves out",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const count = MOST_PAGES_WITH_PARTS;
+        yield* texts.keep(pdf(11, "PDF00001", "left-out"), {
+          parts: encodeRecord(
+            printedRecord(withParts(count).map((text) => [text])),
+          ),
+          pageCount: count,
+          textPages: count,
+        });
+        yield* texts.keep(pdf(12, "PDF00002", "phrase"), {
+          parts: encodeRecord(printedRecord([[WITH_PHRASE]])),
+          pageCount: 1,
+          textPages: 1,
+        });
+
+        const { hits, indexes } = yield* texts.find({
+          ...findRequest(DIVIDED, { kinds: ["page"] }),
+          hit: { colors: null, notColors: [], tags: [], notTags: ["read"] },
+        });
+        expect(hits).toEqual([]);
+        expect(indexes).toMatchObject([{ index: "pages", cut: true }]);
+      },
+      Effect.provide(
+        layerWindow(
+          `${SEED}
+          insert into tags (tagID, name) values (1, 'read');
+          insert into itemTags (itemID, tagID, type) values (1, 1, 0);`,
+        ),
+      ),
     ),
   );
 

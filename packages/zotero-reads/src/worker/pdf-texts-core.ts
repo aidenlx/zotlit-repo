@@ -24,6 +24,7 @@ import {
   labelFromField,
   loosePhrases,
   matchingPages,
+  MOST_PAGES_WITH_PARTS,
   pageMarks,
   pagesLikePhrase,
   pagesWithPhrase,
@@ -222,10 +223,9 @@ export function makePdfTextsCore({
       attachmentIDs: files,
       pagesOfFile: request.otherMatchesShown,
     };
-    const rowsOf = Effect.fnUntraced(function* <
+    const ofPapers = Effect.fnUntraced(function* <
       Row extends Omit<PageRow, "matchingPageCount">,
-    >(search: (db: ZoteroDatabase) => readonly Row[]) {
-      const rows = yield* onStore(held, search);
+    >(rows: readonly Row[]) {
       const attachments = [
         ...new Map(rows.map((row) => [row.itemID, row])).values(),
       ];
@@ -237,6 +237,9 @@ export function makePdfTextsCore({
         return parentItemID === undefined ? [] : [{ ...row, parentItemID }];
       });
     });
+    const rowsOf = <Row extends Omit<PageRow, "matchingPageCount">>(
+      search: (db: ZoteroDatabase) => readonly Row[],
+    ) => Effect.flatMap(onStore(held, search), (rows) => ofPapers(rows));
     const pagesOf = (query: UnitQuery) =>
       rowsOf((db) =>
         matchingPages(db, sourceID, { ...scope, match: unitMatch(query) }),
@@ -256,7 +259,7 @@ export function makePdfTextsCore({
       phrase: LoosePhrase,
       step: PhraseParts,
     ) {
-      const pages = yield* rowsOf((db) =>
+      const rows = yield* onStore(held, (db) =>
         pagesLikePhrase(db, sourceID, {
           phrase,
           step,
@@ -265,6 +268,7 @@ export function makePdfTextsCore({
           libraryIDs,
         }),
       );
+      const pages = yield* ofPapers(rows);
       const found = yield* onStore(held, (db) =>
         pagesWithPhrase(db, sourceID, {
           pages: pages.slice(0, CHECKED_PAGES),
@@ -273,7 +277,8 @@ export function makePdfTextsCore({
         }),
       );
       like.push(...found);
-      unchecked ||= found.length > 0 && pages.length > CHECKED_PAGES;
+      unchecked ||=
+        pages.length > CHECKED_PAGES || rows.length === MOST_PAGES_WITH_PARTS;
       return found.length > 0;
     });
     for (const phrase of query === null ? [] : loosePhrases(query)) {

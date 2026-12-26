@@ -87,7 +87,7 @@ export function insidePages(
     );
 }
 
-const MOST_PAGES_WITH_PARTS = 64;
+export const MOST_PAGES_WITH_PARTS = 64;
 
 /** The pages that can hold the phrase with other spaces or hyphens, those with the most parts of it first. A text of several attachments gives rows for each. */
 export function pagesLikePhrase(
