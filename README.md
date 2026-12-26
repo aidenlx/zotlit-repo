@@ -83,8 +83,6 @@ New here? Follow the [first-note lesson →](https://zotlit.com/learn/connect-zo
 > [!IMPORTANT]
 > **Network use**
 > Live updates run a local notification server so the Zotero companion can push changes to Obsidian. Connections stay on your machine (localhost); ZotLit does not send your data to any external service.
->
-> After you consent, ZotLit will download the `zh-CN.json` Language Pack from `github.com/aidenlx/zotlit`.
 
 > [!IMPORTANT]
 > **Shell command (macOS only)**

@@ -5,6 +5,7 @@ Data files that [ZotLit](https://github.com/aidenlx/zotlit) and ZotLit Reader us
 - The PDF engine of ZotLit Reader: the PDF.js worker, with the CMaps, standard fonts and image decoders with which it opens a PDF. ZotLit Reader needs the pack to open PDFs.
 - The Search Tokenizer, for item search in every language: a native library (a SQLite extension) for each desktop platform, macOS, Windows and Linux, each for x64 and arm64, and on mobile a part of the SQLite engine.
 - The SQLite engine, for the online library on mobile.
+- The Chinese (简体中文) interface of ZotLit and of ZotLit Reader. Without the pack, both show English.
 - The outline model, for the outline of a PDF that has no bookmarks, on desktop: `pdf-outline-runtime` runs the model, and `pdf-outline-net` and `pdf-outline-tree` hold its weights.
 
 The Pandoc engine is in a pack of its own, the [ZotLit Pandoc Pack](https://github.com/aidenlx/zotlit-pandoc).
