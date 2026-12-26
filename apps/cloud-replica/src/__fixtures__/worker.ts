@@ -435,7 +435,7 @@ export class TestReplica extends Replica {
   movesLeft(): { readonly moves: number; readonly staged: number } {
     const count = (table: string) =>
       Number(this.ctx.storage.sql.exec(`select count(*) as rows from ${table}`).toArray()[0]!.rows);
-    return { moves: count("page_store_moves"), staged: count("page_store_staged") };
+    return { moves: count("page_store_moves"), staged: count("page_store_segments") };
   }
 
   incarnation(): number {
@@ -471,14 +471,14 @@ export class TestReplica extends Replica {
   }
 
   refuseStoreTables(): void {
-    this.ctx.storage.sql.exec("drop table page_store_staged");
+    this.ctx.storage.sql.exec("drop table page_store_segments");
     this.ctx.storage.sql.exec(
-      "create index page_store_staged on page_store_files (size)",
+      "create index page_store_segments on page_store_files (size)",
     );
   }
 
   allowStoreTables(): void {
-    this.ctx.storage.sql.exec("drop index page_store_staged");
+    this.ctx.storage.sql.exec("drop index page_store_segments");
   }
 
   override async alarm(): Promise<void> {

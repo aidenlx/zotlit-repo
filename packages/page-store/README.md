@@ -13,11 +13,12 @@ No database can go into WAL. `xWrite` refuses a write of 2 to byte 18 or 19 of p
 
 ## Spill and staged segments
 
-A transaction whose changed pages pass `spillBytes` writes its oldest ones as staged segments: rows of `page_store_staged`, or of `page_store_wiped_staged` for [a wiped file](#a-wiped-file), each up to 256 KiB. A commit whose encoded chunks pass `commitBytes` stages them the same way first.
+A transaction whose changed pages pass `spillBytes` writes its oldest ones as staged segments: rows of `page_store_segments`, or of `page_store_wiped_staged` for [a wiped file](#a-wiped-file), each up to 256 KiB. A commit whose encoded chunks pass `commitBytes` stages them the same way first.
 
 - The commit is one block of the thread. [A prepared commit](#a-prepared-commit) keeps it short.
 - No read of a chunk sees a segment before the commit. The end of the transaction writes the changed chunks and deletes the segments of the file and its journals in one transaction, so a stop before it keeps the last commit.
 - `openPageStore` deletes the segments that a stopped transaction left, and keeps those that a move names.
+- The key of `page_store_segments` is the number of the segment alone. In a table `without rowid`, the key and the data are one record, and a seek reads all 256 KiB of each segment that it compares.
 - Each segment gets a number that no other segment had, so a cached slot of a dropped segment is never read again.
 - A journal record whose page equals the last commit keeps only its page number and checksum. The other bytes of a journal go to the stored file `<journal>-spill`, which never commits, and count in the limit.
 
