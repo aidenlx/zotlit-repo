@@ -46,7 +46,7 @@ type SyncChoice = typeof SyncChoice.Type;
 const decodeChoice = Schema.decodeUnknownOption(SyncChoice);
 
 const GATHER_NEW_TEXTS_FOR = "30 seconds";
-const RECHECK_CLOUD_AFTER = "30 minutes";
+const RECHECK_CLOUD_AFTER = Duration.minutes(30);
 
 const RETRY_AFTER: Record<CloudTextProblem, Duration.Input> = {
   "sync-ended": 0,
@@ -231,13 +231,22 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
         ),
       );
 
+      let recheckAt = 0;
+      const scheduleRecheck = Effect.map(Clock.currentTimeMillis, (now) => {
+        recheckAt = now + Duration.toMillis(RECHECK_CLOUD_AFTER);
+      });
+
       const nextRound = Effect.gen(function* () {
         yield* Effect.sleep(GATHER_NEW_TEXTS_FOR);
-        const changed = yield* Effect.timeoutOption(
-          Queue.take(woken),
-          RECHECK_CLOUD_AFTER,
-        );
-        if (Option.isSome(changed)) return;
+        const untilRecheck = recheckAt - (yield* Clock.currentTimeMillis);
+        if (untilRecheck > 0) {
+          const changed = yield* Effect.timeoutOption(
+            Queue.take(woken),
+            untilRecheck,
+          );
+          if (Option.isSome(changed)) return;
+        }
+        yield* scheduleRecheck;
         inCloud.clear();
         const now = yield* SubscriptionRef.get(state);
         if (now._tag === "Ready" && now.notInCopy > 0)
@@ -249,6 +258,7 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
 
       const send = Effect.gen(function* () {
         inCloud.clear();
+        yield* scheduleRecheck;
         yield* show({ _tag: "Waiting", for: "answer" });
         for (;;) {
           const refused = yield* refusalOfRound;

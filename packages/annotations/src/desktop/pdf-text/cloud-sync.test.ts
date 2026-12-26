@@ -305,6 +305,30 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
   );
 
   it.effect(
+    "asks for a new copy of the library each 30 minutes for a PDF that the copy does not have, also while ZotLit reads one PDF after another",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloud;
+        const computer = yield* makeComputer(cloud, [pdfOf("REPLACED")]);
+        cloud.libraryCopy!.delete("REPLACED");
+        yield* computer.turnOn;
+        yield* computer.until("Ready");
+
+        for (let minute = 1; minute <= 40; minute++) {
+          cloud.libraryCopy!.add(`READ${minute}`);
+          yield* computer.readAnotherPdf(pdfOf(`READ${minute}`));
+          yield* TestClock.adjust("1 minute");
+        }
+
+        assert.include(uploadsOf(cloud), "upload REPLACED");
+        assert.strictEqual(
+          cloud.calls.filter((call) => call === "copyLibrary").length,
+          1,
+        );
+      }),
+  );
+
+  it.effect(
     "stops an upload at once when a person turns it off, deletes the texts, and sends nothing after that",
     () =>
       Effect.gen(function* () {
