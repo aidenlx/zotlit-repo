@@ -589,6 +589,9 @@ describe("the index of the PDF pages", () => {
     return { syncId, pdfs };
   }
 
+  const dropAlarmSetDuringTheHold = (object: string) =>
+    worker.call(object, "loseAlarm");
+
   test("goes on in the alarms after it when a slice ends at its bound", async () => {
     const object = "slices";
     await worker.call(object, "writeEachCommit");
@@ -642,14 +645,26 @@ describe("the index of the PDF pages", () => {
   test("lets a search and an upload in during a slice, and indexes the text that came", async () => {
     const object = "calls in a slice";
     const { syncId, pdfs } = await heldInAnIndexSlice(object);
+    await dropAlarmSetDuringTheHold(object);
     const [pdf] = pdfs as [PdfHolder];
     expect(await answered("the search", search(object, pdf.md5))).toMatchObject(
       { index: { state: { _tag: "Building", total: PDFS } } },
     );
     const changed = { ...pdf, md5: md5Of("other bytes") };
-    const kept = keep(object, syncId, changed);
-    await worker.call(object, "releaseConfirms");
+    let isKept = false;
+    const kept = keep(object, syncId, changed).finally(() => {
+      isKept = true;
+    });
+    while (!isKept) {
+      await answered("an index step", worker.call(object, "confirmHeld"));
+      await worker.call(object, "passConfirm");
+    }
     expect(await kept).toEqual({ state: "kept" });
+    expect(await search(object, changed.md5)).toMatchObject({
+      hits: [],
+      index: { state: { _tag: "Building" } },
+    });
+    await worker.call(object, "releaseConfirms");
     await indexed(object);
     expect(await search(object, changed.md5)).toMatchObject(pagesOf(changed));
     expect(await search(object, pdf.md5)).toMatchObject({ hits: [] });
@@ -696,7 +711,7 @@ describe("the index of the PDF pages", () => {
     const object = "stop in a slice";
     const { pdfs } = await heldInAnIndexSlice(object);
     await restart(object);
-    await indexed(object);
+    await worker.call(object, "alarmsEnded");
     for (const pdf of pdfs)
       expect(await search(object, pdf.md5)).toMatchObject(pagesOf(pdf));
   });
