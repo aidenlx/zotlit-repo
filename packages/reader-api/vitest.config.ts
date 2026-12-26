@@ -1,14 +1,11 @@
-import { defineConfig } from "@zotlit/config/vitest";
-import { obsidianMock } from "@zotlit/obsidian-kit/vitest";
+import { defineConfig } from "@zotlit/obsidian-kit/vitest";
 
-export default defineConfig({
-  resolve: {
-    alias: {
-      obsidian: obsidianMock,
+export default defineConfig(
+  { packageRoot: import.meta.dirname, messages: false },
+  {
+    test: {
+      include: ["src/**/*.test.ts"],
+      environment: "node",
     },
   },
-  test: {
-    include: ["src/**/*.test.ts"],
-    environment: "node",
-  },
-});
+);

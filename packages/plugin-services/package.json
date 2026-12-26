@@ -49,7 +49,6 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@preact/preset-vite": "catalog:",
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
     "@zotlit/config": "workspace:*",

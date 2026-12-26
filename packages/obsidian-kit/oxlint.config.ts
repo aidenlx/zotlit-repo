@@ -1,6 +1,10 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { dateGlobals, promiseBridge } from "@zotlit/config/oxlint";
+import baseConfig, {
+  dateGlobals,
+  preactPresetPath,
+  promiseBridge,
+} from "@zotlit/config/oxlint";
 import {
   hoverPopoverPath,
   noticePath,
@@ -95,6 +99,15 @@ export default defineConfig({
         "no-restricted-globals": ["error", dateGlobals],
         "no-restricted-properties": "off",
         "obsidianmd/platform": "off",
+      },
+    },
+    {
+      files: ["vitest.preset.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(runtimeImports, { allow: [preactPresetPath] }),
+        ],
       },
     },
     {

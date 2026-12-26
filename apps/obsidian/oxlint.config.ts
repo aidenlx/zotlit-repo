@@ -6,6 +6,7 @@ import baseConfig, {
   nodeAllowed,
   nodeImportFix,
   parentImportPattern,
+  preactPresetPath,
 } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
@@ -19,7 +20,7 @@ import { restrictImports } from "@zotlit/config/restrict-imports";
 
 // A relative path reaches files that the @/ alias does not.
 const relativeImports = restrictImports(pluginTestImports, {
-  allow: [parentImportPattern],
+  allow: [parentImportPattern, preactPresetPath],
 });
 
 export default defineConfig({

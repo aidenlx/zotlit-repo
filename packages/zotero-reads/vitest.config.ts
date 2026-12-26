@@ -1,15 +1,9 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { sqlPlugin } from "@zotlit/config/sql-module";
-import { buildConstants, defineConfig } from "@zotlit/config/vitest";
-import {
-  obsidianMock,
-  obsidianSetupFile,
-  packageSource,
-} from "@zotlit/obsidian-kit/vitest";
-import { effectEntry } from "@zotlit/plugin-kernel/vite";
+import { buildConstants } from "@zotlit/config/vitest";
+import { defineConfig } from "@zotlit/obsidian-kit/vitest";
 
 const require = createRequire(import.meta.url);
 const sqliteWasmBrowserBuild = join(
@@ -17,34 +11,23 @@ const sqliteWasmBrowserBuild = join(
   "index.mjs",
 );
 
-export default defineConfig({
-  resolve: {
-    alias: [
-      { find: "obsidian", replacement: obsidianMock },
-      {
-        find: /^@sqlite\.org\/sqlite-wasm$/,
-        replacement: sqliteWasmBrowserBuild,
-      },
-    ],
-  },
-  define: buildConstants,
-  plugins: [
-    sqlPlugin(),
-    effectEntry("renderer", {
-      vitest: true,
-      scopes: [
-        fileURLToPath(new URL("./src/", import.meta.url)),
-        packageSource(import.meta.resolve("@zotlit/obsidian-kit/package.json")),
-        packageSource(
-          import.meta.resolve("@zotlit/obsidian-desktop/package.json"),
-        ),
+export default defineConfig(
+  { packageRoot: import.meta.dirname, messages: false },
+  {
+    resolve: {
+      alias: [
+        {
+          find: /^@sqlite\.org\/sqlite-wasm$/,
+          replacement: sqliteWasmBrowserBuild,
+        },
       ],
-    }),
-  ],
-  test: {
-    include: ["src/**/*.test.ts"],
-    environment: "node",
-    clearMocks: true,
-    setupFiles: [obsidianSetupFile],
+    },
+    define: buildConstants,
+    plugins: [sqlPlugin()],
+    test: {
+      include: ["src/**/*.test.ts"],
+      environment: "node",
+      clearMocks: true,
+    },
   },
-});
+);
