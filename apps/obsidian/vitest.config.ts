@@ -1,17 +1,10 @@
-import preact from "@preact/preset-vite";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { sqlPlugin } from "@zotlit/config/sql-module";
-import { buildConstants, defineConfig } from "@zotlit/config/vitest";
-import {
-  obsidianMock,
-  obsidianSetupFile,
-  reactDependents,
-} from "@zotlit/obsidian-kit/vitest";
-import { effectEntry } from "@zotlit/plugin-kernel/vite";
+import { buildConstants } from "@zotlit/config/vitest";
+import { defineConfig } from "@zotlit/obsidian-kit/vitest";
 import { MESSAGES_DIRECTORY } from "@zotlit/plugin-messages/language-pack-options";
-import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
 import { languagePacks } from "@zotlit/scripts/shell/embedded-worker";
 
 import { acceptedBinaries } from "./scripts/accepted-binaries.ts";
@@ -23,99 +16,79 @@ const HAPPY_DOM_NATIVE_RESPONSE_FILES = [
   "src/obsidian/mobile/host.query-block.test.ts",
 ];
 
-export default defineConfig({
-  resolve: {
-    alias: {
-      obsidian: obsidianMock,
-      "@chenglou/pretext": fileURLToPath(
-        import.meta
-          .resolve("@zotlit/query-views/package.json")
-          .replace(/package\.json$/, "__mocks__/pretext.ts"),
-      ),
-      "virtual:replica-benchmark-digest": resolve(
-        packageRoot,
-        "__mocks__/worker-source.ts",
-      ),
-      "virtual:citation-parse-worker": resolve(
-        packageRoot,
-        "__mocks__/worker-script.ts",
-      ),
-      "virtual:attachment-store-worker": resolve(
-        packageRoot,
-        "__mocks__/pack-script.ts",
-      ),
-      "virtual:zotero-reads-worker": resolve(
-        packageRoot,
-        "__mocks__/worker-script.ts",
-      ),
-      "virtual:pdf-outline-worker": resolve(
-        packageRoot,
-        "__mocks__/worker-script.ts",
-      ),
-      "virtual:pandoc-filter": resolve(
-        packageRoot,
-        "__mocks__/pandoc-filter.ts",
-      ),
-      "virtual:zotero-reads-web-worker": resolve(
-        packageRoot,
-        "__mocks__/worker-script.ts",
-      ),
-      "virtual:floor-piece": resolve(packageRoot, "__mocks__/floor-piece.ts"),
+export default defineConfig(
+  { packageRoot },
+  {
+    resolve: {
+      alias: {
+        "@chenglou/pretext": fileURLToPath(
+          import.meta
+            .resolve("@zotlit/query-views/package.json")
+            .replace(/package\.json$/, "__mocks__/pretext.ts"),
+        ),
+        "virtual:replica-benchmark-digest": resolve(
+          packageRoot,
+          "__mocks__/worker-source.ts",
+        ),
+        "virtual:citation-parse-worker": resolve(
+          packageRoot,
+          "__mocks__/worker-script.ts",
+        ),
+        "virtual:attachment-store-worker": resolve(
+          packageRoot,
+          "__mocks__/pack-script.ts",
+        ),
+        "virtual:zotero-reads-worker": resolve(
+          packageRoot,
+          "__mocks__/worker-script.ts",
+        ),
+        "virtual:pdf-outline-worker": resolve(
+          packageRoot,
+          "__mocks__/worker-script.ts",
+        ),
+        "virtual:pandoc-filter": resolve(
+          packageRoot,
+          "__mocks__/pandoc-filter.ts",
+        ),
+        "virtual:zotero-reads-web-worker": resolve(
+          packageRoot,
+          "__mocks__/worker-script.ts",
+        ),
+        "virtual:floor-piece": resolve(packageRoot, "__mocks__/floor-piece.ts"),
+      },
     },
-  },
-  define: {
-    ...buildConstants,
-    __ACCEPTED_BINARIES__: JSON.stringify(acceptedBinaries()),
-  },
-  plugins: [
-    sqlPlugin(),
-    languagePacks({
-      plugin: "zotlit",
-      dir: MESSAGES_DIRECTORY,
-      pack: undefined,
-    }),
-    effectEntry("renderer", {
-      vitest: true,
-      scopes: [
-        resolve(packageRoot, "src"),
-        resolve(packageRoot, "scripts"),
-        ...pluginPackages(packageRoot)
-          .filter(({ name }) => name !== PLUGIN_KERNEL)
-          .map(({ root }) => join(root, "src")),
+    define: {
+      ...buildConstants,
+      __ACCEPTED_BINARIES__: JSON.stringify(acceptedBinaries()),
+    },
+    plugins: [
+      sqlPlugin(),
+      languagePacks({
+        plugin: "zotlit",
+        dir: MESSAGES_DIRECTORY,
+        pack: undefined,
+      }),
+    ],
+    test: {
+      environment: "node",
+      clearMocks: true,
+      projects: [
+        {
+          extends: true,
+          test: {
+            include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
+            exclude: HAPPY_DOM_NATIVE_RESPONSE_FILES,
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: "happy-dom-native-response",
+            include: HAPPY_DOM_NATIVE_RESPONSE_FILES,
+            environment: "./vitest.env.happy-dom-native-response.ts",
+          },
+        },
       ],
-    }),
-    preact(),
-  ],
-  test: {
-    environment: "node",
-    clearMocks: true,
-    server: {
-      deps: {
-        inline: reactDependents(import.meta.dirname),
-      },
     },
-    setupFiles: [obsidianSetupFile],
-    globalSetup: [
-      fileURLToPath(
-        import.meta.resolve("@zotlit/plugin-messages/vitest-setup"),
-      ),
-    ],
-    projects: [
-      {
-        extends: true,
-        test: {
-          include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
-          exclude: HAPPY_DOM_NATIVE_RESPONSE_FILES,
-        },
-      },
-      {
-        extends: true,
-        test: {
-          name: "happy-dom-native-response",
-          include: HAPPY_DOM_NATIVE_RESPONSE_FILES,
-          environment: "./vitest.env.happy-dom-native-response.ts",
-        },
-      },
-    ],
   },
-});
+);

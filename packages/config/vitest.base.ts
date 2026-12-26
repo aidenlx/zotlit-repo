@@ -43,6 +43,7 @@ export const TEST_WORKERS = 4;
 const testDefaults = {
   maxWorkers: TEST_WORKERS,
   testTimeout: process.env.GITHUB_ACTIONS ? 15_000 : 5_000,
+  fsModuleCachePath: "node_modules/.vitest-cache",
   exclude: ["**/node_modules/**", "**/.git/**", "**/.scratch/**"],
   globalSetup: [ownFile("vitest-memory-gate")],
   reporters: [

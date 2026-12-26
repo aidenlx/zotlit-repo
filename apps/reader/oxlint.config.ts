@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import { nonEffectConfig } from "@zotlit/config/oxlint";
+import { nonEffectConfig, preactPresetPath } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -8,6 +8,7 @@ import {
   pluginCodeSettings,
   readerImports,
 } from "@zotlit/config/oxlint-plugin-code";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 export default defineConfig({
   extends: [nonEffectConfig],
@@ -22,6 +23,10 @@ export default defineConfig({
         "zotlit-build/strict-execution-order": "error",
         "effecttsgo/global-console": "off",
         "effecttsgo/global-console-in-effect": "off",
+        "no-restricted-imports": [
+          "error",
+          restrictImports(readerImports, { allow: [preactPresetPath] }),
+        ],
       },
     },
   ],

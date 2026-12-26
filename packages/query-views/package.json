@@ -49,7 +49,6 @@
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
     "@effect/vitest": "catalog:",
-    "@preact/preset-vite": "catalog:",
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
     "@types/react": "catalog:",

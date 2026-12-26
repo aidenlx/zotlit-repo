@@ -12,7 +12,7 @@ DOM handlers, component lifetimes and direct leaf edges stay on the Obsidian obj
 
 ## Test support
 
-- `src/__mocks__/obsidian.ts` is the Vitest stand-in for `obsidian`, and `vitest.setup.js` adds the Obsidian globals. A consumer's Vitest config takes both from `@zotlit/obsidian-kit/vitest` (`obsidianMock`, `obsidianSetupFile`). Extend the mock when code touches a new `obsidian` export.
+- `src/__mocks__/obsidian.ts` is the Vitest stand-in for `obsidian`, and `vitest.setup.js` adds the Obsidian globals. Extend the mock when code touches a new `obsidian` export.
 - **Change host types:** read [`src/typings/README.md`](src/typings/README.md) for the source/version, credit and consumer entrypoint.
 
 ## Styles

@@ -175,6 +175,12 @@ export const vitestDefineConfigPath = {
     "Import defineConfig from @zotlit/config/vitest. It adds the shared test defaults, such as the Memory Gate and the time zone.",
 };
 
+export const preactPresetPath = {
+  name: "@preact/preset-vite",
+  message:
+    "Import defineConfig from @zotlit/obsidian-kit/vitest. It adds the Obsidian test setup, with the Preact alias and the packages that have to use it.",
+};
+
 export const baseImports = restrictImports(
   { patterns: [], paths: [] },
   {
@@ -188,6 +194,7 @@ export const baseImports = restrictImports(
       fileSystemAdapterPath,
       sanitizeHtmlPath,
       vitestDefineConfigPath,
+      preactPresetPath,
       ...pluginServicesOwnFixturePaths,
     ],
   },

@@ -1,59 +1,31 @@
-import preact from "@preact/preset-vite";
-import { fileURLToPath } from "node:url";
+import { buildConstants } from "@zotlit/config/vitest";
 
-import { buildConstants, defineConfig } from "@zotlit/config/vitest";
-import { effectEntry } from "@zotlit/plugin-kernel/vite";
+import { defineConfig } from "./vitest.preset.ts";
 
-import {
-  obsidianMock,
-  obsidianSetupFile,
-  reactDependents,
-} from "./vitest.preset.ts";
-
-export default defineConfig({
-  resolve: {
-    alias: {
-      obsidian: obsidianMock,
+export default defineConfig(
+  { packageRoot: import.meta.dirname },
+  {
+    define: buildConstants,
+    test: {
+      environment: "node",
+      clearMocks: true,
+      projects: [
+        {
+          extends: true,
+          test: {
+            include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+            exclude: ["src/**/*.dom.test.{ts,tsx}"],
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: "dom",
+            include: ["src/**/*.dom.test.{ts,tsx}"],
+            environment: "happy-dom",
+          },
+        },
+      ],
     },
   },
-  define: buildConstants,
-  plugins: [
-    effectEntry("renderer", {
-      vitest: true,
-      scopes: [fileURLToPath(new URL("./src/", import.meta.url))],
-    }),
-    preact(),
-  ],
-  test: {
-    environment: "node",
-    clearMocks: true,
-    server: {
-      deps: {
-        inline: reactDependents(import.meta.dirname),
-      },
-    },
-    setupFiles: [obsidianSetupFile],
-    globalSetup: [
-      fileURLToPath(
-        import.meta.resolve("@zotlit/plugin-messages/vitest-setup"),
-      ),
-    ],
-    projects: [
-      {
-        extends: true,
-        test: {
-          include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
-          exclude: ["src/**/*.dom.test.{ts,tsx}"],
-        },
-      },
-      {
-        extends: true,
-        test: {
-          name: "dom",
-          include: ["src/**/*.dom.test.{ts,tsx}"],
-          environment: "happy-dom",
-        },
-      },
-    ],
-  },
-});
+);

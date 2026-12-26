@@ -1,50 +1,16 @@
-import preact from "@preact/preset-vite";
-import { fileURLToPath } from "node:url";
-
 import { sqlPlugin } from "@zotlit/config/sql-module";
-import { buildConstants, defineConfig } from "@zotlit/config/vitest";
-import {
-  obsidianMock,
-  obsidianSetupFile,
-  packageSource,
-  reactDependents,
-} from "@zotlit/obsidian-kit/vitest";
-import { effectEntry } from "@zotlit/plugin-kernel/vite";
+import { buildConstants } from "@zotlit/config/vitest";
+import { defineConfig } from "@zotlit/obsidian-kit/vitest";
 
-const pluginCode = [
-  fileURLToPath(new URL("./src/", import.meta.url)),
-  packageSource(import.meta.resolve("@zotlit/obsidian-kit/package.json")),
-  packageSource(import.meta.resolve("@zotlit/obsidian-desktop/package.json")),
-  packageSource(import.meta.resolve("@zotlit/zotero-reads/package.json")),
-  packageSource(import.meta.resolve("@zotlit/plugin-services/package.json")),
-];
-
-export default defineConfig({
-  resolve: {
-    alias: {
-      obsidian: obsidianMock,
+export default defineConfig(
+  { packageRoot: import.meta.dirname },
+  {
+    define: buildConstants,
+    plugins: [sqlPlugin()],
+    test: {
+      include: ["src/**/*.test.ts", "lint/**/*.test.ts"],
+      environment: "node",
+      clearMocks: true,
     },
   },
-  define: buildConstants,
-  plugins: [
-    sqlPlugin(),
-    effectEntry("renderer", { vitest: true, scopes: pluginCode }),
-    preact(),
-  ],
-  test: {
-    include: ["src/**/*.test.ts", "lint/**/*.test.ts"],
-    environment: "node",
-    clearMocks: true,
-    server: {
-      deps: {
-        inline: reactDependents(import.meta.dirname),
-      },
-    },
-    setupFiles: [obsidianSetupFile],
-    globalSetup: [
-      fileURLToPath(
-        import.meta.resolve("@zotlit/plugin-messages/vitest-setup"),
-      ),
-    ],
-  },
-});
+);

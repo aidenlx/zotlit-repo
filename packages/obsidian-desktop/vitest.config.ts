@@ -1,19 +1,14 @@
-import { fileURLToPath } from "node:url";
+import { buildConstants } from "@zotlit/config/vitest";
+import { defineConfig } from "@zotlit/obsidian-kit/vitest";
 
-import { buildConstants, defineConfig } from "@zotlit/config/vitest";
-import { effectEntry } from "@zotlit/plugin-kernel/vite";
-
-export default defineConfig({
-  define: buildConstants,
-  plugins: [
-    effectEntry("renderer", {
-      vitest: true,
-      scopes: [fileURLToPath(new URL("./src/", import.meta.url))],
-    }),
-  ],
-  test: {
-    include: ["src/**/*.test.ts"],
-    environment: "node",
-    clearMocks: true,
+export default defineConfig(
+  { packageRoot: import.meta.dirname, messages: false },
+  {
+    define: buildConstants,
+    test: {
+      include: ["src/**/*.test.ts"],
+      environment: "node",
+      clearMocks: true,
+    },
   },
-});
+);
