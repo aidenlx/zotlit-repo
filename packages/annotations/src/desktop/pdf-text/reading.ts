@@ -26,14 +26,13 @@ import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-
 import { windowFocus } from "@zotlit/plugin-services/obsidian/library-source/focus.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { DocumentSource, ReaderApi } from "@zotlit/reader-api";
-import { changed } from "@zotlit/zotero-reads/client/events.ts";
+import { changed, pdfFileChanged } from "@zotlit/zotero-reads/client/events.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   LibraryPdf,
   PdfTextRecord,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
-
-import { stampOf } from "./file-stamp.ts";
+import { stampOf } from "@zotlit/zotero-reads/desktop/file-stamp.ts";
 
 import { preparingProgress } from "#obsidian/pdf-text/counts.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
@@ -283,6 +282,7 @@ export const layerPdfTextReading = Layer.effect(
       Stream.mergeAll(
         [
           changed(zotero),
+          pdfFileChanged(zotero),
           files.resolutionsChanged,
           settings.changes.pipe(
             Stream.map((current) => current["search.read-pdfs"]),

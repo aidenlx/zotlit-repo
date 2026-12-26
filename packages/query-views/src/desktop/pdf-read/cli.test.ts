@@ -17,7 +17,7 @@ const SCAN: PdfTextFacts = {
   pageLabels: [null, null],
 };
 
-const UNREAD: PdfTextFacts = { _tag: "Unread", fileMissing: false };
+const UNREAD: PdfTextFacts = { _tag: "Unread", file: "unread" };
 
 const COUNTS = { searchable: 1, unindexed: 0, noText: 0, fileMissing: 0 };
 
@@ -158,10 +158,18 @@ describe("zotlit:read", () => {
       },
     ],
     [
+      "still-reading",
+      { key: "PDF2LIVE" },
+      {
+        facts: { _tag: "Unread", file: "changed" },
+        state: { _tag: "On", ...COUNTS, unread: 0 },
+      },
+    ],
+    [
       "not-read",
       { key: "PDF2LIVE" },
       {
-        facts: { _tag: "Unread", fileMissing: true },
+        facts: { _tag: "Unread", file: "missing" },
         state: { _tag: "On", ...COUNTS, unread: 3 },
       },
     ],

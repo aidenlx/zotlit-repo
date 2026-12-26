@@ -9,6 +9,7 @@ import { Array as Arr, Effect } from "effect";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { getPagesOfPapers, getPapersOfHits, getPdfsOfPapers } from "@zotlit/db";
 import type {
+  FileOfText,
   LoosePhrase,
   PageMarks,
   PageRow,
@@ -18,8 +19,10 @@ import type {
   PdfFileState,
   PhraseParts,
   StoredPdfs,
+  StoredText,
 } from "@zotlit/db/pdf-text";
 import {
+  filesOfTexts,
   insidePages,
   labelFromField,
   loosePhrases,
@@ -157,6 +160,10 @@ export interface PdfTextsHost {
   readonly inflate: (data: Uint8Array) => string;
   /** "elsewhere": this host reads no PDF, and gets each text from another one. */
   readonly reading: () => PdfReading | "elsewhere";
+  readonly itemsWithChangedFile?: (
+    client: ZoteroDatabase,
+    files: readonly FileOfText[],
+  ) => Effect.Effect<ReadonlySet<number>, DbUnavailable>;
 }
 
 export const onStore = <Db, A>(
@@ -174,7 +181,16 @@ export function makePdfTextsCore({
   sourceIDOf,
   inflate,
   reading,
+  itemsWithChangedFile,
 }: PdfTextsHost) {
+  const isChanged = (client: ZoteroDatabase, file: FileOfText) =>
+    itemsWithChangedFile === undefined
+      ? Effect.succeed(false)
+      : Effect.map(
+          itemsWithChangedFile(client, [file]),
+          ({ size }) => size > 0,
+        );
+
   const queryOf = Effect.fnUntraced(function* (
     held: OpenPdfTexts,
     terms: SearchRequest["terms"],
@@ -213,12 +229,19 @@ export function makePdfTextsCore({
         : yield* read(client, (c) =>
             getPdfsOfPapers(c, within).map(({ itemID }) => itemID),
           );
+    const changed =
+      itemsWithChangedFile === undefined
+        ? new Set<number>()
+        : yield* Effect.flatMap(
+            onStore(held, (db) => filesOfTexts(db, sourceID)),
+            (stored) => itemsWithChangedFile(client, stored),
+          );
     // Before the rows: a text that is indexed between the two reads must not make short rows look complete.
     const counts = yield* onStore(held, () => {
       const state = reading();
       return typeof state === "object"
         ? held.counts.listed(sourceID, state)
-        : held.counts.stored(sourceID);
+        : held.counts.stored(sourceID, changed);
     });
     const scope: PageScope = {
       attachmentIDs: files,
@@ -235,7 +258,9 @@ export function makePdfTextsCore({
       );
       return rows.flatMap((row): PaperFile<Row>[] => {
         const parentItemID = papers.get(row.itemID);
-        return parentItemID === undefined ? [] : [{ ...row, parentItemID }];
+        return parentItemID === undefined || changed.has(row.itemID)
+          ? []
+          : [{ ...row, parentItemID }];
       });
     });
     const rowsOf = <Row extends Omit<PageRow, "matchingPageCount">>(
@@ -367,30 +392,36 @@ export function makePdfTextsCore({
   ): Effect.fn.Return<PdfTextFacts, DbUnavailable, Scope.Scope> {
     const held = yield* store;
     const state = reading();
+    const isMissing =
+      typeof state === "object" &&
+      state.some((pdf) => pdf.itemID === itemID && pdf.file === "missing");
     const unread = {
       _tag: "Unread" as const,
-      fileMissing:
-        typeof state === "object" &&
-        state.some((pdf) => pdf.itemID === itemID && pdf.file === "missing"),
+      file: isMissing ? ("missing" as const) : ("unread" as const),
     };
     if (held === null) return unread;
     const client = yield* borrow;
     const sourceID = yield* sourceIDOf(client);
     const field = yield* read(client, (c) => getPagesOfPapers(c, [itemID]));
-    return yield* onStore(held, (db): PdfTextFacts => {
-      const text = storedText(db, sourceID, itemID);
-      if (text === null) return unread;
-      if (text.unindexed > 0) return { _tag: "Unindexed" };
-      const { pageCount, textPages } = text;
-      return {
-        _tag: "Read",
-        pageCount,
-        textPages,
-        pageLabels: storedLabels(db, text).map((stored, pageIndex) =>
+    const { text, found } = yield* onStore(
+      held,
+      (db): { text: StoredText | null; found: PdfTextFacts } => {
+        const text = storedText(db, sourceID, itemID);
+        if (text === null) return { text, found: unread };
+        if (text.unindexed > 0) return { text, found: { _tag: "Unindexed" } };
+        const { pageCount, textPages } = text;
+        const pageLabels = storedLabels(db, text).map((stored, pageIndex) =>
           labelOf({ ...stored, pageIndex, pageCount }, field.get(itemID)),
-        ),
-      };
-    });
+        );
+        return {
+          text,
+          found: { _tag: "Read", pageCount, textPages, pageLabels },
+        };
+      },
+    );
+    return text !== null && (yield* isChanged(client, text))
+      ? { _tag: "Unread", file: "changed" }
+      : found;
   }, Effect.scoped);
 
   const heldText = Effect.fnUntraced(function* (itemID: number) {
@@ -399,7 +430,8 @@ export function makePdfTextsCore({
     const client = yield* borrow;
     const sourceID = yield* sourceIDOf(client);
     const text = yield* onStore(held, (db) => storedText(db, sourceID, itemID));
-    return text !== null && text.unindexed === 0 ? { held, text } : null;
+    if (text === null || text.unindexed > 0) return null;
+    return (yield* isChanged(client, text)) ? null : { held, text };
   }, Effect.scoped);
 
   const outline = Effect.fnUntraced(function* (itemID: number) {

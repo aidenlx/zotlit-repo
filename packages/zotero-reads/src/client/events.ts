@@ -52,6 +52,10 @@ export function citationsStateChanged(
   );
 }
 
+export function pdfFileChanged(source: EventsSource): StreamType.Stream<void> {
+  return byTag(source, "pdf-file-changed").pipe(Stream.map(() => undefined));
+}
+
 export function searchIndex(
   source: EventsSource,
 ): StreamType.Stream<EventOf<"search-index">["state"]> {

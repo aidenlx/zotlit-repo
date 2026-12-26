@@ -2,8 +2,7 @@ import { Effect, Schema } from "effect";
 import { stat } from "node:fs/promises";
 
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-
-import { stampOf } from "./file-stamp.ts";
+import { stampOf } from "@zotlit/zotero-reads/desktop/file-stamp.ts";
 
 class StatFailed extends Schema.TaggedError<
   StatFailed,

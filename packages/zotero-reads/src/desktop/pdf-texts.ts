@@ -56,6 +56,7 @@ import type {
   CitationPlaceInPdf,
   CitingPaperPdf,
   CitingPdf,
+  FileOfText,
   FileStamp,
   OnePaper,
   PaperCopies,
@@ -98,6 +99,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-categor
 import { failureFacts } from "@zotlit/shared/log-text";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import { stampOf } from "./file-stamp.ts";
 import { openReplaceable } from "./replaceable-file.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
@@ -218,6 +220,16 @@ const storeBytes = (path: string): number =>
     0,
   );
 
+function hasNewStamp(path: string | null, read: FileStamp): boolean {
+  if (path === null) return false;
+  try {
+    const now = stampOf(statSync(path));
+    return now.size !== read.size || now.modifiedMs !== read.modifiedMs;
+  } catch {
+    return false;
+  }
+}
+
 const placeKey = ({ textID, citedItemID }: CitingPdf): string =>
   `${textID} ${citedItemID}`;
 
@@ -289,12 +301,47 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             : identity.id,
         );
 
+      const itemsWithChangedFile = Effect.fnUntraced(function* (
+        client: ZoteroDatabase,
+        files: readonly FileOfText[],
+      ) {
+        if (config === null) return new Set<number>();
+        const { databasePath, baseAttachmentPath = null } = config;
+        const dirs = { dataDir: dirname(databasePath), baseAttachmentPath };
+        const stored = new Map(files.map((file) => [file.itemID, file]));
+        const changed = yield* read(
+          client,
+          (c) =>
+            new Set(
+              getAttachmentsByIDs(c, [...stored.keys()])
+                .filter((attachment) => {
+                  const file = stored.get(attachment.itemID)!;
+                  return (
+                    file.key === attachment.key &&
+                    hasNewStamp(attachmentAbsPath(attachment, dirs), file)
+                  );
+                })
+                .map(({ itemID }) => itemID),
+            ),
+        );
+        const isNews = ({ itemID, file }: PdfFileState) =>
+          changed.has(itemID) && (file === "read" || file === "missing");
+        if (typeof reading === "object" && reading.some(isNews)) {
+          reading = reading.map((pdf) =>
+            isNews(pdf) ? { ...pdf, file: "unread" } : pdf,
+          );
+          yield* PubSub.publish(events, { _tag: "pdf-file-changed" });
+        }
+        return changed;
+      });
+
       const core = makePdfTextsCore({
         borrow: connection.borrow,
         store: madeStore,
         sourceIDOf,
         inflate,
         reading: () => reading,
+        itemsWithChangedFile,
       });
 
       const runSteps = Effect.fnUntraced(function* <A>(

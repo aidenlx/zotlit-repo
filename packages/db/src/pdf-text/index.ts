@@ -30,6 +30,7 @@ export {
   textsOfPdfsOf,
 } from "./citing-papers.ts";
 export { labelFromField } from "./page-label.ts";
+export type { StoredText } from "./page-read.ts";
 export {
   storedLabels,
   storedOutline,
@@ -49,6 +50,7 @@ export {
 export type { LoosePhrase, PhraseParts } from "./loose-phrase.ts";
 export { loosePhrases } from "./loose-phrase.ts";
 export type {
+  FileOfText,
   FileStamp,
   PdfCounter,
   PdfCounts,
@@ -57,6 +59,7 @@ export type {
 } from "./store.ts";
 export {
   deletePdfTexts,
+  filesOfTexts,
   heldUntilWrite,
   holdsTexts,
   markSourceUsed,
