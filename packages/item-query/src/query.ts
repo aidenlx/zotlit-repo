@@ -365,6 +365,7 @@ function consumeDatasetQuery<A, E, R>(
         libraryIDs: request.libraries.map((library) => library.libraryID),
         otherMatchesShown,
         ...(papers && { within: papers }),
+        ...(request.insideHits && { insideHits: request.insideHits }),
       }));
     const rank = (item: { scan: { itemID: number } }) =>
       search?.rows.get(item.scan.itemID)?.rank ?? null;

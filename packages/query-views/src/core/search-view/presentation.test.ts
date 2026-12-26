@@ -4,9 +4,10 @@ import { NO_PDF_TEXT } from "@zotlit/item-query";
 import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 
 import type { Paper, SearchViewState, Shown } from "./model.ts";
-import { askOf } from "./model.ts";
+import { askOf, searchViewStep } from "./model.ts";
 import {
   asksAgain,
+  countedShown,
   fieldLine,
   indexLine,
   kindCounts,
@@ -200,6 +201,32 @@ describe("listShown and fieldLine", () => {
       "failed text after papers": ["Rows", true, null],
       "failed read after no paper": ["NothingFound", true, "Failed"],
     });
+  });
+});
+
+it("keeps the line and the counts of the last whole answer while the first rows of the next one stand", () => {
+  const steps = (last: Shown) => {
+    const next = askOf({ typed: "attentio", kinds: [], sort: "relevance" });
+    const asked = searchViewStep(answered(last), { _tag: "Asked", ask: next });
+    const first = searchViewStep(asked, {
+      _tag: "Previewed",
+      shown: shown({ ask: next }),
+    });
+    const again = searchViewStep(first, {
+      _tag: "Asked",
+      ask: askOf({ typed: "attent", kinds: [], sort: "relevance" }),
+    });
+    expect(
+      [asked, first, again].map((state) => countedShown(state)?.ask.typed),
+    ).toEqual(["attention", "attention", "attention"]);
+    return [asked, first, again].map((state) => fieldLine(state)?._tag ?? null);
+  };
+  expect({
+    cut: steps(shown({ search: searchOf([items(), DROPPED]) })),
+    whole: steps(shown()),
+  }).toEqual({
+    cut: ["Index", "Index", "Index"],
+    whole: [null, null, null],
   });
 });
 

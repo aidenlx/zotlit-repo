@@ -394,6 +394,7 @@ export function answerView(
       ...(job.uses ? { uses: job.uses } : {}),
       search: view.search,
       searchKinds: view.searchKinds,
+      insideHits: view.insideHits,
       filter: view.filter,
       group: view.group,
       fields: view.fields,

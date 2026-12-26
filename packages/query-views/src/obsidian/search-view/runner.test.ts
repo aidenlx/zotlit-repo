@@ -191,6 +191,49 @@ describe("the reads of the Search View", () => {
     });
   });
 
+  it("shows the rows of whole words first and reads again for letters inside a word, only when the engine left some out", async () => {
+    await using h = await setup();
+    const words = (insideLeftOut: boolean): QueryViewOutcome => ({
+      kind: "result",
+      result: {
+        ...result([paper("PAPER111")]),
+        search: {
+          terms: [],
+          conditions: [],
+          filter: null,
+          rest: "attention",
+          hints: [],
+          indexes: [
+            {
+              index: "items",
+              state: { _tag: "Ready", updating: false },
+              cut: false,
+              ...(insideLeftOut && { insideLeftOut: true as const }),
+            },
+          ],
+        },
+      },
+    });
+    h.runner.ask(ask("at"));
+    (await h.queries.nth(0)).answer(words(false));
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    h.runner.ask(ask("attention"));
+    const first = await h.queries.nth(1);
+    expect(first.request.insideHits).toBe("leave-out");
+    first.answer(words(true));
+    const whole = await h.queries.nth(2);
+    expect(whole.request).not.toHaveProperty("insideHits");
+    expect(h.state()).toMatchObject({
+      _tag: "Asking",
+      shown: { ask: { typed: "attention" }, papers: [{ key: "PAPER111" }] },
+    });
+    whole.answer(answered([paper("PAPER111"), paper("PAPER222")]));
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    expect(h.state()).toMatchObject({
+      shown: { papers: [{ key: "PAPER111" }, { key: "PAPER222" }] },
+    });
+  });
+
   it("starts no read after the view closes, also when Show more ends during a read that a change in Zotero asked", async () => {
     await using h = await setup();
     h.runner.ask(ask("attention"));

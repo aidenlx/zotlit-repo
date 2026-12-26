@@ -19,7 +19,7 @@ import type { SearchTerm } from "@zotlit/shared/search-string";
 
 import { MORE_HITS } from "./answer.ts";
 import type { Paper, SearchViewState, Shown } from "./model.ts";
-import { hasWords, shownOf } from "./model.ts";
+import { hasWords, wholeOf } from "./model.ts";
 import type { HitKind } from "./tables.ts";
 import { HIT_KINDS } from "./tables.ts";
 
@@ -404,9 +404,9 @@ type ListShown =
 const failed = (state: SearchViewState) =>
   state._tag === "Faulted" || state._tag === "Unread";
 
-/** The answer whose counts the kind row shows: none while the rows of a failed text stay. */
+/** The answer whose counts the kind row shows: none while the rows of a failed text stay, and the last whole answer while the first rows stand. */
 export const countedShown = (state: SearchViewState): Shown | null =>
-  failed(state) ? null : shownOf(state);
+  failed(state) ? null : wholeOf(state);
 
 /** An answer with no paper says "nothing found" only when each index that the search read is ready, or is a page index that builds; else the index line is the whole answer. It says nothing while the value at the caret is unfinished, and until the answer to the text that finishes it, because the whole value can find papers that its typed part does not. */
 export function listShown(
@@ -480,14 +480,14 @@ type FieldLine =
   | { readonly _tag: "Failed"; readonly code: Diagnostic["code"] }
   | { readonly _tag: "Index"; readonly line: IndexLine };
 
-/** The line under the field: the first download of the library, else the failure of a read, else the state of the indexes, except a cut that the list already says. */
+/** The line under the field: the first download of the library, else the failure of a read, else the state of the indexes, except a cut that the list already says. First rows keep the state of the last whole answer, so that the line does not go and come back above them. */
 export function fieldLine(
   state: SearchViewState,
   download: FirstDownload | null = null,
 ): FieldLine | null {
   if (download !== null) return { _tag: "Downloading", download };
   if (state._tag === "Unread") return { _tag: "Failed", code: state.code };
-  const line = lineOf(shownOf(state));
+  const line = lineOf(wholeOf(state));
   if (line === null) return null;
   return line._tag === "Cut" && listShown(state)._tag === "Cut"
     ? null

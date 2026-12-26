@@ -74,16 +74,16 @@ export const searchSort = (sort: SearchSort) =>
   SEARCH_SORTS.find((entry) => entry.sort === sort)!;
 
 /**
- * The PDF pages take the longest read, so the other kinds do not wait for them.
- * The order of relevance puts a paper with only a page hit after the others, so
- * no paper that is shown moves. Each other sort can put it between them.
+ * The PDF pages and the letters inside a word take the longest reads, so the
+ * other matches do not wait for them. The order of relevance puts a paper with
+ * only such a match after the others, so the papers that are shown keep their
+ * order. Each other sort can put it between them.
  */
-export const pagesJoinLater = ({
+export const readsFirstRows = ({
   kinds,
   sort,
 }: {
   readonly kinds: readonly HitKind[];
   readonly sort: SearchSort;
 }): boolean =>
-  sort === "relevance" &&
-  (kinds.length === 0 || (kinds.length > 1 && kinds.includes(PAGE_KIND)));
+  sort === "relevance" && (kinds.length !== 1 || kinds[0] !== PAGE_KIND);

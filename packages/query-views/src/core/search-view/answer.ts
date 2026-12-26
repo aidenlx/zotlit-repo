@@ -110,6 +110,19 @@ const matchesOf = (row: QueryViewRow): readonly RowMatch[] => {
 const groupOf = (indexedKey: string) =>
   parseIndexedKey(indexedKey)?.groupID ?? null;
 
+/** The first rows of an answer: no PDF page and no letters inside a word. */
+export const firstRowsRequest = (ask: Ask): QueryViewRequest => ({
+  ...papersRequest(ask),
+  insideHits: "leave-out",
+});
+
+export const isWhole = (
+  { ask, search }: Pick<Shown, "ask" | "search">,
+  readsPdfs: boolean,
+): boolean =>
+  !readKinds(ask.kinds, readsPdfs).includes(PAGE_KIND) &&
+  search?.indexes.some(({ insideLeftOut }) => insideLeftOut) !== true;
+
 /** The papers of the pages from `page` on, `pages` of them. */
 export function papersRequest(
   ask: Ask,

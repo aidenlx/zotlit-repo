@@ -6,8 +6,8 @@ import type {
   Shown,
 } from "#core/search-view/model.ts";
 import { useAtomValue } from "@effect/atom-react";
-import type { CSSProperties, MouseEvent, ReactNode } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties, MouseEvent, ReactNode, RefObject } from "react";
+import { Component, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
@@ -489,6 +489,62 @@ function PaperRow({
   );
 }
 
+interface HeldRow {
+  readonly row: HTMLElement;
+  readonly top: number;
+}
+
+/**
+ * Keeps the row at the pointer in its place when the rest of an answer adds
+ * matches above it. A pointer that did not move since the text changed holds no
+ * row: the person types, and the list stays at its top.
+ */
+class PointedRow extends Component<{
+  list: RefObject<HTMLDivElement | null>;
+  ask: Ask;
+  busy: boolean;
+  children: ReactNode;
+}> {
+  #pointedIn: Ask | null = null;
+
+  override getSnapshotBeforeUpdate(
+    before: PointedRow["props"],
+  ): HeldRow | null {
+    const { ask, busy } = this.props;
+    const restCame = before.ask === ask && before.busy && !busy;
+    if (!restCame || this.#pointedIn !== ask) return null;
+    const row = Array.from(
+      this.props.list.current?.querySelectorAll<HTMLElement>(
+        "[data-search-paper]:hover, [data-search-hit]:hover",
+      ) ?? [],
+    ).at(-1);
+    return row ? { row, top: row.getBoundingClientRect().top } : null;
+  }
+
+  override componentDidUpdate(
+    _props: unknown,
+    _state: unknown,
+    held: HeldRow | null,
+  ): void {
+    const scroller = this.props.list.current?.parentElement;
+    if (held?.row.isConnected && scroller)
+      scroller.scrollTop += held.row.getBoundingClientRect().top - held.top;
+  }
+
+  override render(): ReactNode {
+    return (
+      <div
+        className="zt:contents"
+        onPointerMove={() => {
+          this.#pointedIn = this.props.ask;
+        }}
+      >
+        {this.props.children}
+      </div>
+    );
+  }
+}
+
 const readingIn = (extending: Extending, shown: Shown) =>
   extending.ask === shown.ask ? extending : null;
 
@@ -536,16 +592,18 @@ export function Papers({
       data-stale={stale ? "" : undefined}
       data-search-papers=""
     >
-      {shown.papers.map((paper) => (
-        <PaperRow
-          key={paper.key}
-          surface={surface}
-          paper={paper}
-          terms={shown.terms}
-          lowerBound={lowerBound}
-          reading={reads?.hits.get(paper.key) ?? null}
-        />
-      ))}
+      <PointedRow list={list} ask={shown.ask} busy={busy}>
+        {shown.papers.map((paper) => (
+          <PaperRow
+            key={paper.key}
+            surface={surface}
+            paper={paper}
+            terms={shown.terms}
+            lowerBound={lowerBound}
+            reading={reads?.hits.get(paper.key) ?? null}
+          />
+        ))}
+      </PointedRow>
       {shown.more && (
         <MoreButton
           reading={reads?.papers ?? null}

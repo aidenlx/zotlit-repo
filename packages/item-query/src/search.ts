@@ -71,6 +71,8 @@ export interface SearchIndexCoverage {
   readonly longPhrase?: true;
   /** The search has more terms than the index reads, so the index read only the first terms, and its rows can differ from the rows of all the terms. */
   readonly droppedTerms?: true;
+  /** The request leaves the inside hits out, and this index can have some. */
+  readonly insideLeftOut?: true;
   /** The fewest letters of a word that also matches the start of longer words in this index. Present only when a word of the search is too short to match each longer word that holds it (`UnitQuery.hasShortWord`). */
   readonly wordStartLetters?: number;
   /** Only of the pages, while the reading of PDFs is off: how many PDFs it read before. The index has the pages of no other PDF. */
@@ -85,6 +87,7 @@ const COUNTED_COVERAGE: ReadonlySet<string> = new Set([
   "index",
   "state",
   "cut",
+  "insideLeftOut",
   "wordStartLetters",
   "pdfsReadBefore",
 ]);
@@ -201,6 +204,8 @@ export interface SearchRequest {
   readonly hit: HitCondition | null;
   /** The item IDs of a small set of papers that has the paper of each row that the search can give. The port reads each match of these papers from an index that is Ready, with no window, and gives no cursor for it. */
   readonly within?: readonly number[];
+  /** Read only the hits by whole words and word starts, which come first. An index that can also have inside hits says `insideLeftOut`. */
+  readonly insideHits?: "leave-out";
   /** The port can stop at this number of page hits for a file and count its other pages (`unlisted`). Absent: each page is a hit. */
   readonly otherMatchesShown?: number;
 }

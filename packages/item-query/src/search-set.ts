@@ -118,6 +118,7 @@ const deeper = (
           ...coverage,
           state: merged(coverage.state, read.state),
           cut: read.cut,
+          ...(read.insideLeftOut && { insideLeftOut: true as const }),
         };
   });
 

@@ -26,7 +26,9 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import {
   answerHitsRequest,
+  firstRowsRequest,
   hitsToReopen,
+  isWhole,
   moreHitsRequest,
   openedOf,
   PAPERS_PAGE,
@@ -44,7 +46,7 @@ import {
   shownOf,
 } from "#core/search-view/model.ts";
 import { asksAgain, shownIndexes } from "#core/search-view/presentation.ts";
-import { pagesJoinLater } from "#core/search-view/tables.ts";
+import { readsFirstRows } from "#core/search-view/tables.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { diagnostic } from "#worker/item-query/contract.ts";
 
@@ -132,25 +134,29 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
   {
     readsPdfs,
     preview,
-    pageRead,
+    wholeRead,
   }: {
     readonly readsPdfs: boolean;
     readonly preview: (shown: Shown) => void;
-    readonly pageRead: { lastMs: number };
+    readonly wholeRead: { lastMs: number };
   },
 ) {
-  if (opened === null && readsPdfs && hasWords(ask) && pagesJoinLater(ask)) {
-    const first = yield* answerOf(papersRequest(ask));
+  if (opened === null && hasWords(ask) && readsFirstRows(ask)) {
+    const first = yield* answerOf(firstRowsRequest(ask));
     if (first.kind !== "read") return first;
     const shown = readAnswer(ask, first.papers, first.hits);
-    if (shown.papers.length > 0) preview(shown);
-    // The one worker of the database cannot stop a read, so the next key would wait for it.
-    yield* Effect.sleep(Math.min(pageRead.lastMs, LONGEST_REST_MS));
+    if (isWhole(shown, readsPdfs))
+      return { kind: "answer", shown } satisfies Answer;
+    if (shown.papers.length > 0) {
+      preview(shown);
+      // The one worker of the database cannot stop a read, so the next key would wait for it.
+      yield* Effect.sleep(Math.min(wholeRead.lastMs, LONGEST_REST_MS));
+    }
   }
   const [took, read] = yield* Effect.timed(
     answerOf(papersRequest(ask, { pages: opened?.paperPages ?? 1, readsPdfs })),
   );
-  pageRead.lastMs = Duration.toMillis(took);
+  wholeRead.lastMs = Duration.toMillis(took);
   if (read.kind !== "read") return read;
   let shown = readAnswer(ask, read.papers, read.hits);
   for (const more of opened ? hitsToReopen(shown, opened, readsPdfs) : []) {
@@ -193,7 +199,7 @@ export function makeSearchRunner(
   const answers = latestSlot(tasks.run);
   const polls = latestSlot(tasks.run);
   const extensions = new Set<Fiber.Fiber<unknown, unknown>>();
-  const pageRead = { lastMs: 0 };
+  const wholeRead = { lastMs: 0 };
   let asking: Ask | null = null;
   let stale = false;
 
@@ -267,7 +273,7 @@ export function makeSearchRunner(
       answerFor(next, opened, {
         readsPdfs: readsPdfs(),
         preview: (shown) => step({ _tag: "Previewed", shown }),
-        pageRead,
+        wholeRead,
       }).pipe(
         Effect.flatMap((outcome) => Effect.sync(() => land(next, outcome))),
         withLogCategory("search-view"),

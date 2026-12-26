@@ -21,6 +21,7 @@ export interface QueryViewRequest {
   readonly from: QueryDatasetId;
   readonly search?: string;
   readonly searchKinds?: readonly SearchKind[];
+  readonly insideHits?: "leave-out";
   readonly filter?: string;
   readonly fields?: readonly string[];
   readonly formulas?: Readonly<Record<string, string>>;

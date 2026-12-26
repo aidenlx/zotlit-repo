@@ -591,6 +591,10 @@ export const findUnits = <E>(
         indexes.push(coverage);
         continue;
       }
+      if (last && request.insideHits === "leave-out") {
+        indexes.push({ ...coverage, insideLeftOut: true });
+        continue;
+      }
       // An inside hit comes after each hit by a whole word or a word start, so the pass waits until no index has a next window.
       const { ranked, more } = last
         ? yield* secondPass

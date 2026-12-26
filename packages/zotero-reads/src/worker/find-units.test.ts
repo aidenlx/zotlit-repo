@@ -102,16 +102,18 @@ interface Find extends Partial<FindOptions> {
   readonly kinds?: readonly SearchKind[];
   readonly libraryIDs?: readonly number[];
   readonly hit?: HitCondition;
+  readonly insideHits?: SearchRequest["insideHits"];
 }
 
 const request = (
   search: string,
-  { kinds = SEARCH_KINDS, libraryIDs = [1], hit }: Find = {},
+  { kinds = SEARCH_KINDS, libraryIDs = [1], hit, insideHits }: Find = {},
 ): SearchRequest => ({
   terms: parseSearch(search, []).terms,
   kinds,
   libraryIDs,
   hit: hit ?? null,
+  ...(insideHits && { insideHits }),
 });
 
 const find = (db: ZoteroDatabase, search: string, options: Find = {}) =>
@@ -1523,6 +1525,33 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               cut: [false, false],
             },
           ]);
+        }),
+    );
+
+    it.effect(
+      "stay out of a request that leaves them out, whose hits start the whole answer, and each index that can have some says so",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(INSIDE_SEED);
+          const first = (search: string) =>
+            Effect.map(
+              find(index.db, search, { insideHits: "leave-out" }),
+              (found) => ({
+                ...answer(found),
+                leftOut: found.indexes.map(
+                  ({ insideLeftOut }) => insideLeftOut === true,
+                ),
+              }),
+            );
+          const whole = yield* answerOf(index.db, "figu");
+          const part = yield* first("figu");
+          expect(part).toEqual({
+            hits: ["annotation FIGDRAW2", "annotation FIGMARG2"],
+            cut: [false, false],
+            leftOut: [true, true],
+          });
+          expect(whole.hits.slice(0, part.hits.length)).toEqual(part.hits);
+          expect((yield* first("fi")).leftOut).toEqual([false, false]);
         }),
     );
 

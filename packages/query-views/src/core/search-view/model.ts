@@ -102,6 +102,8 @@ export type SearchViewState =
       readonly ask: Ask;
       readonly shown: Shown | null;
       readonly previewed?: true;
+      /** The last whole answer. First rows can stand in its place in `shown`. */
+      readonly whole?: Shown | null;
     }
   | { readonly _tag: "Answered"; readonly ask: Ask; readonly shown: Shown }
   /** The reader refused the text: the field marks it. */
@@ -121,7 +123,7 @@ export type SearchViewState =
 
 export type SearchViewEvent =
   | { readonly _tag: "Asked"; readonly ask: Ask }
-  /** The answer without the PDF pages, while their read goes on. */
+  /** The first rows of the answer, without the PDF pages and the letters inside a word, while the read of the whole answer goes on. */
   | { readonly _tag: "Previewed"; readonly shown: Shown }
   | { readonly _tag: "Answered"; readonly shown: Shown }
   | { readonly _tag: "Failed"; readonly ask: Ask; readonly fault: Diagnostic }
@@ -137,11 +139,45 @@ export const hasWords = ({ search }: Ask) => searchHasWords(search);
 export const shownOf = (state: SearchViewState): Shown | null =>
   state._tag === "Empty" ? null : state.shown;
 
+export const wholeOf = (state: SearchViewState): Shown | null =>
+  (state._tag === "Asking" ? state.whole : null) ?? shownOf(state);
+
 export const sameAsk = (a: Ask, b: Ask) =>
   a.typed === b.typed &&
   a.sort === b.sort &&
   a.kinds.length === b.kinds.length &&
   a.kinds.every((kind) => b.kinds.includes(kind));
+
+const continues = (a: Ask, b: Ask) =>
+  sameAsk(a, { ...b, typed: a.typed }) &&
+  (a.typed.startsWith(b.typed) || b.typed.startsWith(a.typed));
+
+function withLaterHits(first: Paper, before: Paper | undefined): Paper {
+  if (before === undefined || before.matchCount <= first.matchCount)
+    return first;
+  const keys = new Set(first.hits.map(({ key }) => key));
+  return {
+    ...before,
+    title: first.title,
+    hits: [
+      ...first.hits,
+      ...before.hits.filter(({ key }) => !keys.has(key)),
+    ].slice(0, Math.max(first.hits.length, before.hits.length)),
+  };
+}
+
+/** The first rows, then what only the last whole answer has: with one letter more or less, most of it comes back with the rest of the answer, so it must not go in between. */
+function withLaterRows(first: Shown, whole: Shown | null): Shown {
+  if (whole === null || first.more || !continues(first.ask, whole.ask))
+    return first;
+  const before = new Map(whole.papers.map((paper) => [paper.key, paper]));
+  const papers = first.papers.map((paper) => {
+    const later = withLaterHits(paper, before.get(paper.key));
+    before.delete(paper.key);
+    return later;
+  });
+  return { ...first, papers: [...papers, ...before.values()] };
+}
 
 export function searchViewStep(
   state: SearchViewState,
@@ -151,10 +187,19 @@ export function searchViewStep(
     case "Asked":
       return isBlank(event.ask)
         ? EMPTY
-        : { _tag: "Asking", ask: event.ask, shown: shownOf(state) };
+        : {
+            _tag: "Asking",
+            ask: event.ask,
+            shown: shownOf(state),
+            whole: wholeOf(state),
+          };
     case "Previewed":
       return state._tag === "Asking" && state.ask === event.shown.ask
-        ? { ...state, shown: event.shown, previewed: true }
+        ? {
+            ...state,
+            shown: withLaterRows(event.shown, wholeOf(state)),
+            previewed: true,
+          }
         : state;
     case "Answered":
       return state._tag === "Asking" && state.ask === event.shown.ask

@@ -78,6 +78,8 @@ export interface ItemQueryRequest {
    * The kinds of the search units that the words of the search match: item, annotation, note or abstract. With no searchKinds, the search reads each kind of the dataset: item, annotation, note and abstract on Items, and annotation on Attachments and Annotations. A color condition reads annotation alone, so with searchKinds abstract it finds no row. matches and matchCount give only the matches of these kinds. An empty list, a kind that the dataset does not search, and searchKinds with no word in the search are request errors.
    */
   readonly searchKinds?: readonly SearchKind[] | undefined;
+  /** With leave-out, the search does not look for letters inside a longer word: the rows, the matches and the counts are those of whole words and word starts. In the order of relevance, the full answer starts with these rows. */
+  readonly insideHits?: "leave-out" | undefined;
   /**
    * The Projection Paths and Formula paths of each row.
    *

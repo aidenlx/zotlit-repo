@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Ask, SearchViewState, Shown } from "./model.ts";
+import type { Ask, Paper, SearchViewState, Shown } from "./model.ts";
 import { askAgain, askOf, EMPTY, searchViewStep } from "./model.ts";
 
 import { diagnostic } from "#worker/item-query/contract.ts";
@@ -87,6 +87,56 @@ describe("searchViewStep", () => {
       ask: typed,
       fault: { text: typed.typed, problem: { problem: "form" } },
       shown: { ask: { typed: "memory" } },
+    });
+  });
+
+  it("keeps under the first rows what only the last whole answer has, when one text continues the other", () => {
+    const paper = (key: string, ...hits: readonly string[]): Paper => ({
+      key,
+      title: { text: key, ranges: [] },
+      meta: { creators: null, year: null },
+      pdf: false,
+      matchCount: hits.length,
+      hits: hits.map((hit) => ({
+        kind: "match",
+        key: hit,
+        text: { text: hit, ranges: [] },
+      })),
+      listed: hits.length,
+      exhausted: true,
+    });
+    const rows = (typed: string) => {
+      const before = { ...shownFor(ask("plast")) };
+      const whole: SearchViewState = {
+        _tag: "Answered",
+        ask: before.ask,
+        shown: {
+          ...before,
+          papers: [paper("A", "a1", "a2"), paper("B"), paper("INSIDE", "i1")],
+        },
+      };
+      const next = ask(typed);
+      const state = searchViewStep(
+        searchViewStep(whole, { _tag: "Asked", ask: next }),
+        {
+          _tag: "Previewed",
+          shown: { ...shownFor(next), papers: [paper("B"), paper("A", "a2")] },
+        },
+      );
+      return state._tag === "Asking"
+        ? state.shown?.papers.map(
+            ({ key, hits }) => `${key} ${hits.map((hit) => hit.key).join(" ")}`,
+          )
+        : null;
+    };
+    expect({
+      longer: rows("plasti"),
+      shorter: rows("plas"),
+      other: rows("memory"),
+    }).toEqual({
+      longer: ["B ", "A a2 a1", "INSIDE i1"],
+      shorter: ["B ", "A a2 a1", "INSIDE i1"],
+      other: ["B ", "A a2"],
     });
   });
 
