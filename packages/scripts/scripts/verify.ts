@@ -13,7 +13,7 @@ import {
   MEMORY_GATE_ADMITTED_ENV,
   passMemoryGateOrExit,
 } from "@zotlit/config/memory-gate";
-import { testDefaults } from "@zotlit/config/vitest";
+import { TEST_WORKERS } from "@zotlit/config/vitest";
 
 import { affectedBase, DEFAULT_AFFECTED_REF } from "#affected-base";
 import { isAgentDocsOnly } from "#agent-docs";
@@ -193,7 +193,7 @@ const admitted =
     ? false
     : await Effect.runPromise(
         passMemoryGateOrExit({
-          width: testConcurrency * testDefaults.maxWorkers,
+          width: testConcurrency * TEST_WORKERS,
         }),
       );
 const env = {

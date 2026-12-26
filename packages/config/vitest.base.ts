@@ -1,5 +1,9 @@
 import { fileURLToPath } from "node:url";
-import { configDefaults } from "vitest/config";
+import type {
+  ViteUserConfigExport,
+  ViteUserConfigFnPromise,
+} from "vitest/config";
+import { configDefaults, mergeConfig } from "vitest/config";
 
 import {
   DEFAULT_TEST_TZ,
@@ -34,8 +38,13 @@ const githubActionsReporter: [
   { jobSummary: { enabled: boolean } },
 ] = ["github-actions", { jobSummary: { enabled: false } }];
 
-/** The reporter, the time zone and the leak check of every test run, also for a config that sets its own other defaults. */
-export const testDiagnostics = {
+export const TEST_WORKERS = 4;
+
+const testDefaults = {
+  maxWorkers: TEST_WORKERS,
+  testTimeout: process.env.GITHUB_ACTIONS ? 15_000 : 5_000,
+  exclude: ["**/node_modules/**", "**/.git/**", "**/.scratch/**"],
+  globalSetup: [ownFile("vitest-memory-gate")],
   reporters: [
     ...configDefaults.reporters.map((reporter) =>
       reporter === "github-actions" ? githubActionsReporter : reporter,
@@ -46,10 +55,13 @@ export const testDiagnostics = {
   detectAsyncLeaks: process.env[TEST_LEAKS_ENV] === "1",
 };
 
-export const testDefaults = {
-  maxWorkers: 4,
-  testTimeout: process.env.GITHUB_ACTIONS ? 15_000 : 5_000,
-  exclude: ["**/node_modules/**", "**/.git/**", "**/.scratch/**"],
-  globalSetup: [ownFile("vitest-memory-gate")],
-  ...testDiagnostics,
-};
+/** Merges a config over the shared test defaults with Vite's `mergeConfig`: a value for a default list, such as `reporters`, adds to that list. */
+export function defineConfig(
+  config: ViteUserConfigExport,
+): ViteUserConfigFnPromise {
+  return async (env) =>
+    mergeConfig(
+      { test: testDefaults },
+      typeof config === "function" ? await config(env) : await config,
+    );
+}

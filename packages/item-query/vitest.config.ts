@@ -1,7 +1,5 @@
-import { defineConfig } from "vitest/config";
-
 import { sqlPlugin } from "@zotlit/config/sql-module";
-import { testDefaults } from "@zotlit/config/vitest";
+import { defineConfig } from "@zotlit/config/vitest";
 
 import { instrumentOperations } from "./scripts/instrument-work.ts";
 
@@ -10,7 +8,6 @@ const instrumented = ["src/rate-fuzz.test.ts", "src/operation-cost.test.ts"];
 export default defineConfig({
   plugins: [sqlPlugin()],
   test: {
-    ...testDefaults,
     environment: "node",
     projects: [
       {
@@ -18,7 +15,7 @@ export default defineConfig({
         test: {
           name: "highest",
           include: ["src/**/*.test.ts"],
-          exclude: [...testDefaults.exclude, ...instrumented],
+          exclude: instrumented,
         },
       },
       {

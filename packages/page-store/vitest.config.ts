@@ -1,8 +1,7 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { defineConfig } from "vitest/config";
 
-import { testDefaults } from "@zotlit/config/vitest";
+import { defineConfig } from "@zotlit/config/vitest";
 
 const require = createRequire(import.meta.url);
 const sqliteWasmBrowserBuild = join(
@@ -20,7 +19,6 @@ export default defineConfig({
     ],
   },
   test: {
-    ...testDefaults,
     include: ["src/**/*.test.ts"],
     environment: "node",
   },

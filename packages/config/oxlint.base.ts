@@ -168,6 +168,13 @@ export const sanitizeHtmlPath = {
     "The text and the comment of an annotation are plain text with four tags, and an HTML parser drops what follows a `<`. Read them with @zotlit/db/annotation-markup, and show them with ExcerptText or appendExcerptText of @zotlit/annotations.",
 };
 
+export const vitestDefineConfigPath = {
+  name: "vitest/config",
+  importNames: ["defineConfig"],
+  message:
+    "Import defineConfig from @zotlit/config/vitest. It adds the shared test defaults, such as the Memory Gate and the time zone.",
+};
+
 export const baseImports = restrictImports(
   { patterns: [], paths: [] },
   {
@@ -180,6 +187,7 @@ export const baseImports = restrictImports(
       ...uniqueIdPaths,
       fileSystemAdapterPath,
       sanitizeHtmlPath,
+      vitestDefineConfigPath,
       ...pluginServicesOwnFixturePaths,
     ],
   },

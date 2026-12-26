@@ -1,9 +1,8 @@
 import preact from "@preact/preset-vite";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
 
-import { testDefaults } from "@zotlit/config/vitest";
+import { defineConfig } from "@zotlit/config/vitest";
 import {
   obsidianMock,
   obsidianSetupFile,
@@ -45,7 +44,6 @@ export default defineConfig({
     preact(),
   ],
   test: {
-    ...testDefaults,
     include: ["src/**/*.test.ts"],
     environment: "node",
     clearMocks: true,
@@ -56,7 +54,6 @@ export default defineConfig({
     },
     setupFiles: [obsidianSetupFile],
     globalSetup: [
-      ...testDefaults.globalSetup,
       fileURLToPath(
         import.meta.resolve("@zotlit/reader-messages/vitest-setup"),
       ),

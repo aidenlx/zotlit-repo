@@ -1,7 +1,6 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
 
-import { buildConstants, testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, defineConfig } from "@zotlit/config/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 
 export default defineConfig({
@@ -13,7 +12,6 @@ export default defineConfig({
     }),
   ],
   test: {
-    ...testDefaults,
     include: ["src/**/*.test.ts"],
     environment: "node",
     clearMocks: true,
