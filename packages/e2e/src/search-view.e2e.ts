@@ -1,5 +1,5 @@
-import { copyFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { copyFile, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type { App, TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 
@@ -14,7 +14,8 @@ import { e2eFixture, e2eVaultPath } from "./e2e-run-fixture.ts";
 import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { startDatabaseRefresh } from "./e2e-run-note-helpers.ts";
-import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import type { ItemQueryReport } from "./e2e-run-query-types.ts";
+import { cliCommand, obRun, obRunUntil } from "./obsidian-cli.ts";
 import { closeOtherWindow, focusMainWindow } from "./online-library.ts";
 import type { ObsidianContext } from "./page-context.ts";
 import {
@@ -764,11 +765,23 @@ describe("Search View", () => {
     );
   }, 180_000);
 
-  it("finds a page of a PDF that comes back to the computer, when the person comes back to Obsidian and types nothing", async () => {
+  it("finds a page of a PDF that comes back to the computer, when the person comes back to Obsidian and types nothing, and a query does not say that the reading is off once each PDF is there", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     const word = "methods";
     const path = join(e2eFixture.linkedFilesDir, AWAY_PDF.path!);
+    const bringBack = async (to: string) => {
+      cleanup.defer(() => rm(to, { force: true }));
+      await mkdir(dirname(to), { recursive: true });
+      await copyFile(
+        join(e2eVaultPath, "attachments/pdf-reader/chrome.pdf"),
+        to,
+      );
+    };
+    const query = async (args: Record<string, string>) =>
+      JSON.parse(
+        await cliCommand(run.vaultId, "zotlit:query", { args }),
+      ) as ItemQueryReport;
     await clearSharedTextsAndReadPdfs();
     await searchFor(word);
     const away = await obRunUntil(run.vaultId, countAwayPdfs, undefined, {
@@ -781,11 +794,7 @@ describe("Search View", () => {
     cleanup.defer(() => closeOtherWindow(run.vaultId));
     cleanup.defer(() => focusMainWindow(run.vaultId, true));
     await focusMainWindow(run.vaultId, false);
-    cleanup.defer(() => rm(path, { force: true }));
-    await copyFile(
-      join(e2eVaultPath, "attachments/pdf-reader/chrome.pdf"),
-      path,
-    );
+    await bringBack(path);
     await focusMainWindow(run.vaultId, true);
     await walk.sees(
       run.vaultId,
@@ -804,6 +813,28 @@ describe("Search View", () => {
         text === word && papers.includes(AWAY_PAPER.key),
       what: "the same search, with the paper of the PDF",
     });
+
+    const { rows } = await query({
+      from: "attachments",
+      filter: "!exists",
+      fields: "path",
+      library: "all",
+      limit: "all",
+    });
+    await focusMainWindow(run.vaultId, false);
+    for (const { values } of rows!)
+      if (typeof values.path === "string") await bringBack(values.path);
+    await focusMainWindow(run.vaultId, true);
+    await obRunUntil(run.vaultId, countAwayPdfs, undefined, {
+      ready: (count) => count === 0,
+      what: "each PDF on this computer",
+      tries: 120,
+    });
+    await focusMainWindow(run.vaultId, false);
+    await focusMainWindow(run.vaultId, true);
+    const answer = await query({ search: word, "search-in": "page" });
+    expect(answer).toMatchObject({ ok: true });
+    expect(answer.warnings ?? []).toEqual([]);
   }, 180_000);
 
   it("finds the words of the annotations and of the PDFs again after both search files are damaged, and tells it in the row of the search index", async () => {
