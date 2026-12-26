@@ -5,7 +5,6 @@ import type {
   SettingTabContext,
 } from "#obsidian/setting-tab/context.ts";
 import { Clock, Effect } from "effect";
-import { strToU8, zipSync } from "fflate";
 import type { SettingGroupItem } from "obsidian";
 
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
@@ -116,7 +115,8 @@ export function loggingItems(
 
 export const saveLogArchive = Effect.fnUntraced(function* (path: string) {
   const text = yield* (yield* Vault).readPath(path);
-  const zipBytes = zipSync({ [LOG_FILENAME]: strToU8(text) });
+  const { zipLog } = yield* Effect.promise(() => import("./zip.ts"));
+  const zipBytes = zipLog(LOG_FILENAME, text);
   const blob = new Blob([zipBytes], { type: "application/zip" });
   const now = yield* Clock.currentTimeMillis;
   yield* saveFile(blob, `zotlit-logs-${exportTimestamp(now)}.zip`);
