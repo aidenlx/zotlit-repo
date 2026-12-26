@@ -73,12 +73,6 @@ export type SearchSort = (typeof SEARCH_SORTS)[number]["sort"];
 export const searchSort = (sort: SearchSort) =>
   SEARCH_SORTS.find((entry) => entry.sort === sort)!;
 
-/**
- * The PDF pages and the letters inside a word take the longest reads, so the
- * other matches do not wait for them. The order of relevance puts a paper with
- * only such a match after the others, so the papers that are shown keep their
- * order. Each other sort can put it between them.
- */
 export const readsFirstRows = ({
   kinds,
   sort,

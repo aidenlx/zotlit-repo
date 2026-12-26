@@ -166,7 +166,6 @@ function withLaterHits(first: Paper, before: Paper | undefined): Paper {
   };
 }
 
-/** The first rows, then what only the last whole answer has: with one letter more or less, most of it comes back with the rest of the answer, so it must not go in between. */
 function withLaterRows(first: Shown, whole: Shown | null): Shown {
   if (whole === null || first.more || !continues(first.ask, whole.ask))
     return first;

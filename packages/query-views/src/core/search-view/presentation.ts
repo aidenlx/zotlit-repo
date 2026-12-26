@@ -480,7 +480,7 @@ type FieldLine =
   | { readonly _tag: "Failed"; readonly code: Diagnostic["code"] }
   | { readonly _tag: "Index"; readonly line: IndexLine };
 
-/** The line under the field: the first download of the library, else the failure of a read, else the state of the indexes, except a cut that the list already says. First rows keep the state of the last whole answer, so that the line does not go and come back above them. */
+/** The line under the field: the first download of the library, else the failure of a read, else the state of the indexes, except a cut that the list already says. First rows keep the state of the last whole answer. */
 export function fieldLine(
   state: SearchViewState,
   download: FirstDownload | null = null,

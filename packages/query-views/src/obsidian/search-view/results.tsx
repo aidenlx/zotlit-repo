@@ -494,11 +494,6 @@ interface HeldRow {
   readonly top: number;
 }
 
-/**
- * Keeps the row at the pointer in its place when the rest of an answer adds
- * matches above it. A pointer that did not move since the text changed holds no
- * row: the person types, and the list stays at its top.
- */
 class PointedRow extends Component<{
   list: RefObject<HTMLDivElement | null>;
   ask: Ask;
