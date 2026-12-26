@@ -54,6 +54,7 @@ export interface QueryJobEnv {
   readonly budgetBytes?: number;
   client: ZoteroDatabase;
   readonly libraryRevision?: (libraryID: number) => object;
+  readonly state?: (readsSearchIndex: boolean) => string;
   readonly recentRows?: true;
   readonly search?: SearchPort;
   identity: Effect.Effect<QueryIdentity, DbUnavailable>;
@@ -70,6 +71,7 @@ export function runQueryJob(
     | "yieldToForeground"
     | "stop"
     | "libraryRevision"
+    | "state"
     | "recentRows"
     | "budgetBytes"
     | "search"
@@ -140,6 +142,7 @@ const onItemQueryDatabase =
     yieldToForeground,
     stop,
     libraryRevision,
+    state,
     recentRows,
     budgetBytes,
     search,
@@ -149,6 +152,7 @@ const onItemQueryDatabase =
     | "yieldToForeground"
     | "stop"
     | "libraryRevision"
+    | "state"
     | "recentRows"
     | "budgetBytes"
     | "search"
@@ -159,6 +163,7 @@ const onItemQueryDatabase =
         client,
         libraryRevision,
         budgetBytes,
+        ...(state && { state }),
         ...(recentRows && { recentRows }),
       }),
       Effect.provideService(ItemQuerySearch, search ?? null),
@@ -243,7 +248,10 @@ export const makeQueryJobRunner = ({
   yieldToForeground,
   stop,
 }: QueryJobRoot): QueryJobRunner => ({
-  run: (job, { client, libraryRevision, recentRows, budgetBytes, search }) =>
+  run: (
+    job,
+    { client, libraryRevision, state, recentRows, budgetBytes, search },
+  ) =>
     Effect.gen(function* () {
       return yield* runQueryJob(job, {
         yieldToForeground,
@@ -251,6 +259,7 @@ export const makeQueryJobRunner = ({
         budgetBytes,
         client,
         libraryRevision,
+        state,
         search,
         ...(recentRows && { recentRows }),
         attachmentFiles: yield* makeAttachmentFileResolver(job.attachmentPaths),
@@ -258,7 +267,15 @@ export const makeQueryJobRunner = ({
     }),
   answer: (
     job,
-    { client, identity, libraryRevision, recentRows, budgetBytes, search },
+    {
+      client,
+      identity,
+      libraryRevision,
+      state,
+      recentRows,
+      budgetBytes,
+      search,
+    },
   ) =>
     Stream.unwrap(
       Effect.map(
@@ -271,6 +288,7 @@ export const makeQueryJobRunner = ({
             budgetBytes,
             client,
             libraryRevision,
+            state,
             search,
             ...(recentRows && { recentRows }),
             attachmentFiles,

@@ -1249,6 +1249,66 @@ describe("A Query Block over an online library of 9,237 papers", () => {
     expect(after).toContain(seedItemKey(PAPERS + 1));
     expect(keys).toEqual(after);
   }, 120_000);
+
+  describe("while its search index builds", () => {
+    let building: QueryFixture;
+    const permits = Effect.runSync(Queue.unbounded<void>());
+    const taken = Effect.runSync(Queue.unbounded<void>());
+    const asked = Deferred.makeUnsafe<void>();
+    const letIndexWrite = Effect.andThen(
+      Queue.offerAll(permits, [undefined, undefined]),
+      Queue.takeN(taken, 2),
+    );
+
+    beforeAll(async () => {
+      const { reads } = stack.use(
+        webApiReadsService(
+          {
+            api: seeded.api,
+            key: seeded.key,
+            fetch: fakeApiFetch(seeded.api),
+          },
+          {
+            queryJobs: makeQueryJobRunner({ meter: {} }),
+            budgetBytes: PIXEL_7A_BUDGET,
+          },
+          {
+            slicing: { sliceMillis: Number.MAX_SAFE_INTEGER },
+            betweenSlices: Deferred.succeed(asked, undefined).pipe(
+              Effect.andThen(Queue.take(permits)),
+              Effect.andThen(Queue.offer(taken, undefined)),
+              Effect.asVoid,
+            ),
+          },
+        ),
+      );
+      building = await build(reads);
+      await Effect.runPromise(Deferred.await(asked));
+    }, 120_000);
+
+    it.effect(
+      "answers a new state for a search after an index step, and the same state with none",
+      () =>
+        Effect.gen(function* () {
+          const request = planned(`${BLOCK}    search: reading habits\n`);
+          const read = Effect.map(
+            Effect.promise(() => run(building, request)),
+            (outcome) => stateOf(outcome),
+          );
+          const before = yield* read;
+          expect(before?.to).toBe(before?.from);
+          const again = yield* read;
+          expect(again).toEqual(before);
+
+          yield* letIndexWrite;
+
+          const after = yield* read;
+          expect(after?.to).toBe(after?.from);
+          expect(after?.from).not.toBe(before?.from);
+        }),
+      60_000,
+    );
+  });
 });
 
 describe("A Query Block whose first paper alone is larger than the Worker's allowance", () => {

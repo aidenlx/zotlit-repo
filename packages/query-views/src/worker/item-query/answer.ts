@@ -387,8 +387,9 @@ export function answerView(
     view.libraries === undefined
       ? null
       : { scope: view.libraries, parameter: "library" as const };
+  const state = readDatabaseState(view.search !== undefined);
   return Effect.gen(function* () {
-    const before = yield* readDatabaseState;
+    const before = yield* state;
     const { available, inScope } = yield* targetLibraries(named, job.scope);
     const request: ItemQueryRequest = {
       ...(job.uses ? { uses: job.uses } : {}),
@@ -426,7 +427,7 @@ export function answerView(
         env.attachmentFiles ?? null,
       ),
     );
-    const after = yield* readDatabaseState;
+    const after = yield* state;
     return viewReply(command, {
       kind: "result",
       result: { ...result, libraryState: { from: before, to: after } },

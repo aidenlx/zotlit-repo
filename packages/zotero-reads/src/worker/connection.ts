@@ -67,6 +67,10 @@ export class Connection extends Context.Service<
       libraryID: number,
     ) => object;
     readonly databaseGeneration: (client: ZoteroDatabase) => number;
+    readonly itemQueryState?: (
+      client: ZoteroDatabase,
+      readsSearchIndex: boolean,
+    ) => string;
     readonly identity: (
       client: ZoteroDatabase,
     ) => Effect.Effect<SourceIdentity, DbUnavailable>;

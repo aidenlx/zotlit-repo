@@ -108,6 +108,7 @@ interface QueryRead {
   readonly budgetBytes?: number;
   readonly client: ZoteroDatabase;
   readonly libraryRevision?: (libraryID: number) => object;
+  readonly state?: (readsSearchIndex: boolean) => string;
   readonly recentRows?: true;
   readonly identity: Effect.Effect<SourceIdentity, DbUnavailable>;
   readonly search?: SearchPort;
@@ -424,6 +425,7 @@ export function handlersLayer(options: HandlersOptions) {
       const queryRead = (client: ZoteroDatabase) =>
         Effect.gen(function* (): Effect.fn.Return<QueryRead> {
           const revision = connection.libraryRevision;
+          const { itemQueryState } = connection;
           const recentRows =
             connection.recentRows !== undefined &&
             (yield* connection.recentRows);
@@ -434,6 +436,10 @@ export function handlersLayer(options: HandlersOptions) {
             budgetBytes: options.budgetBytes,
             ...(revision && {
               libraryRevision: (id: number) => revision(client, id),
+            }),
+            ...(itemQueryState && {
+              state: (readsSearchIndex: boolean) =>
+                itemQueryState(client, readsSearchIndex),
             }),
             ...(recentRows && { recentRows }),
           };
