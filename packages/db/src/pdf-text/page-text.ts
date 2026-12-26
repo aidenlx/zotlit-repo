@@ -277,18 +277,38 @@ const hasPartsOfCompounds = (
   last: string,
 ): boolean => lastParts.has(last) || (firstParts.has(first) && words.has(last));
 
-function isCompound(spelling: Spelling, start: string, rest: string): boolean {
-  const first = LAST_LETTERS.exec(start)?.[0].toLowerCase();
-  const last = FIRST_LETTERS.exec(rest)?.[0].toLowerCase();
+interface DividedWord {
+  readonly place: number;
+  readonly first: string | undefined;
+  readonly last: string | undefined;
+  readonly restIsLowerCase: boolean;
+}
+
+function dividedWord(
+  line: Line,
+  next: Line | undefined,
+): DividedWord | undefined {
+  const start = beforeHyphen(line);
+  if (start === null || next === undefined) return undefined;
+  return {
+    place: line.place,
+    first: LAST_LETTERS.exec(start)?.[0].toLowerCase(),
+    last: FIRST_LETTERS.exec(next.text)?.[0].toLowerCase(),
+    restIsLowerCase: LOWER_CASE_START.test(next.text),
+  };
+}
+
+function isCompound(
+  spelling: Spelling,
+  { first, last, restIsLowerCase }: DividedWord,
+): boolean {
   // One side has no letter, as in "COVID-19" or "12-month".
   if (first === undefined || last === undefined) return true;
   const compound = spelling.compounds.get(`${first}-${last}`) ?? 0;
   const whole = spelling.words.get(first + last) ?? 0;
   if (compound !== whole) return compound > whole;
   // The counts are equal. A capital keeps the hyphen ("Smith-Jones"); else the other compounds of the paper decide.
-  return (
-    !LOWER_CASE_START.test(rest) || hasPartsOfCompounds(spelling, first, last)
-  );
+  return !restIsLowerCase || hasPartsOfCompounds(spelling, first, last);
 }
 
 export function* pageLines(
@@ -296,30 +316,36 @@ export function* pageLines(
   labelOfEachPage: readonly (PrintedLabel | null)[],
 ): Generator<void, PageLines[]> {
   const { length: pageCount } = labelOfEachPage;
-  const furnitureOn = furnitureFinder(
-    pages,
-    labelOfEachPage.map((label) => label?.number ?? null),
+  const furnitureOn = holdLast(
+    2,
+    furnitureFinder(
+      pages,
+      labelOfEachPage.map((label) => label?.number ?? null),
+    ),
+  );
+  const bodyAt = holdLast(2, (page) =>
+    page < pageCount
+      ? bodyLines(linesOf(pages.at(page)), furnitureOn(page))
+      : [],
   );
   const { spelling, countNextPage } = wordCounter();
-  const furnitureOfPages = yield* mapInSteps(pageCount, (page) => {
-    const furniture = furnitureOn(page);
-    countNextPage(bodyLines(linesOf(pages.at(page)), furniture));
-    return furniture;
+  const found = yield* mapInSteps(pageCount, (page) => {
+    const lines = bodyAt(page);
+    countNextPage(lines);
+    return {
+      furniture: furnitureOn(page),
+      divided: lines
+        .map((line, at) =>
+          dividedWord(line, lines[at + 1] ?? bodyAt(page + 1)[0]),
+        )
+        .filter((word) => word !== undefined),
+    };
   });
-  const bodyAt = holdLast(2, (page) =>
-    bodyLines(linesOf(pages.at(page)), furnitureOfPages[page] ?? []),
-  );
-  return yield* mapInSteps(pageCount, (page) => ({
-    furniture: furnitureOfPages[page]!,
-    hyphens: bodyAt(page).flatMap((line, at, lines) => {
-      const start = beforeHyphen(line);
-      const rest = (lines[at + 1] ?? bodyAt(page + 1)[0])?.text;
-      return start !== null &&
-        rest !== undefined &&
-        isCompound(spelling, start, rest)
-        ? [line.place]
-        : [];
-    }),
+  return found.map(({ furniture, divided }) => ({
+    furniture,
+    hyphens: divided
+      .filter((word) => isCompound(spelling, word))
+      .map(({ place }) => place),
   }));
 }
 
@@ -435,8 +461,15 @@ function startOf(text: string): string {
   return last === undefined ? text : text.slice(0, last.index + last[0].length);
 }
 
-const endOf = (text: string): string =>
-  text.slice(wordsOf(text).toArray().at(-SEAM_WORDS)?.index ?? 0);
+/** Reads back from the end, because a page has many more words than a seam. */
+function endOf(text: string): string {
+  for (let length = SEAM_WORDS * 16; ; length *= 2) {
+    const from = text.lastIndexOf(" ", Math.max(0, text.length - length)) + 1;
+    const start = wordsOf(text.slice(from)).toArray().at(-SEAM_WORDS)?.index;
+    if (start !== undefined) return text.slice(from + start);
+    if (from === 0) return text;
+  }
+}
 
 export const withNextPage = (body: string, next: string): PageText => ({
   text: body === "" ? "" : `${body}${startOf(next)}`.trimEnd(),
