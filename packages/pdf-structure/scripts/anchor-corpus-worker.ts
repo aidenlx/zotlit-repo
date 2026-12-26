@@ -428,7 +428,7 @@ async function run(job: CorpusJob): Promise<CorpusResult> {
     },
     {
       name: "Paragraph of a read answer",
-      file: same,
+      file: noFurniture,
       samples: paragraphStarts(pdf),
       expected: ["exact"],
     },
