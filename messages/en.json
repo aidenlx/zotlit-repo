@@ -831,6 +831,7 @@
   "search_view_index_cut_run": "A text with no spaces is too long: only its first {limit} words count ({limit} characters in Chinese, Japanese or Korean). Put spaces between its words.",
   "search_view_cut_nothing": "No papers found",
   "search_view_live_cut": "No papers found. {reason}",
+  "search_view_cut_unchecked": "Not all possible matches were checked. Add a word to narrow the search.",
   "search_view_index_no_tokenizer": "To search annotations and abstracts on this device, install or update ZotLit Resource Pack.",
   "search_view_index_no_engine": "Search could not start. See “Online library” in ZotLit's settings.",
   "search_view_index_failed": "Search is not ready. See “Search index” in ZotLit's settings.",

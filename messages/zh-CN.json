@@ -858,6 +858,7 @@
   "search_view_index_cut_run": "没有空格的一段文字过长，只有前 {limit} 个词起作用（中文、日文或韩文为 {limit} 个字）。请用空格把词分开。",
   "search_view_cut_nothing": "没有找到文献",
   "search_view_live_cut": "没有找到文献。{reason}",
+  "search_view_cut_unchecked": "没有检查所有可能的匹配。添加一个词以缩小搜索范围。",
   "search_view_index_no_tokenizer": "要在此设备上搜索标注和摘要，请安装或更新 ZotLit Resource Pack。",
   "search_view_index_no_engine": "搜索未能启动。请查看 ZotLit 设置中的“在线文库”。",
   "search_view_index_failed": "搜索尚未就绪。请查看 ZotLit 设置中的“搜索索引”。",

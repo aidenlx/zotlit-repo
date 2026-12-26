@@ -351,6 +351,8 @@ export const PDF_PAGES = section(
   page has the phrase as you write it. The first or last word can then match a
   part of a longer word: "effective in the treatment of" can find a page with
   ineffective in the treatment of.
+  The search checks only the best of the pages that can have such a phrase.
+  search-incomplete tells that it left other pages unchecked: add a word.
   The matches in pages come after those in the other kinds. matches has the
   best pages of a paper, with the limit of MATCHES above, and matchCount
   counts each page. Add a word to find fewer pages.

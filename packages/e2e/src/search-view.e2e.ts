@@ -49,6 +49,11 @@ const PDF_WORD = {
 
 const COPIED_PHRASE = '"software plat-form for visualizing complex networks"';
 
+/** In no PDF. The pages with "in order to" are more than a search checks. */
+const COMMON_PHRASE = '"in order to dance"';
+/** In no PDF. A search checks each page that has a part of it. */
+const RARE_PHRASE = '"software platform for visualizing simple networks"';
+
 /** Letters inside "Marginalia", "argument" and "networks": in the title of one paper, in the abstract of {@link PAPER}, and in the body of its PDF. */
 const INSIDE_TITLE = { text: "arginal", paper: "PUBJRNL3" };
 const INSIDE_ABSTRACT = "rgument";
@@ -384,6 +389,45 @@ describe("Search View", () => {
     });
     expect(await untilOnlyMarked(PDF_WORD.sentence)).toEqual([PDF_WORD.page]);
     await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="term"]' });
+  }, 180_000);
+
+  it("tells that a phrase in no result can still be on a page that the search did not check, in the view and in a query, and not when it checked each page or found the phrase", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const shows = (textIncludes: string) =>
+      walk.sees(run.vaultId, { any: true, within: VIEW, textIncludes });
+    const warningsOf = async (search: string) => {
+      const answer = JSON.parse(
+        await cliCommand(run.vaultId, "zotlit:query", {
+          args: { search, "search-in": "page" },
+        }),
+      ) as ItemQueryReport;
+      return answer.warnings?.map(({ code }) => code);
+    };
+
+    await searchFor(COMMON_PHRASE);
+    await shows(run.m.search_view_cut_unchecked());
+    expect(await paperKeys()).toEqual([]);
+    expect(await warningsOf(COMMON_PHRASE)).toEqual(["search-incomplete"]);
+
+    await searchFor(RARE_PHRASE);
+    await shows(run.m.search_view_nothing());
+    expect(await warningsOf(RARE_PHRASE)).toEqual([]);
+
+    await searchFor(COPIED_PHRASE);
+    await walk.sees(run.vaultId, {
+      sel: '[data-search-hit="page"]',
+      within: PAPER_ROW,
+    });
+    expect(
+      await obRun(
+        run.vaultId,
+        (_context, view) =>
+          document.querySelector(`${view} [data-search-index]`) !== null,
+        VIEW,
+      ),
+    ).toBe(false);
+    expect(await warningsOf(COPIED_PHRASE)).toEqual([]);
   }, 180_000);
 
   it("tells that a long text with no spaces counts only in part, and finds the paper after the person shortens it", async () => {

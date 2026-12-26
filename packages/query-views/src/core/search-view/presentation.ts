@@ -146,6 +146,14 @@ function cutText(cut: SearchCut): string {
 
 const cutsText = (cuts: readonly SearchCut[]) => cuts.map(cutText).join(" ");
 
+/** With no paper on the screen, nothing tells whether a match exists outside the part that the search read. */
+const nothingCutText = (cuts: readonly SearchCut[]) =>
+  cuts
+    .map((cut) =>
+      cut.cause === "matches" ? m.search_view_cut_unchecked() : cutText(cut),
+    )
+    .join(" ");
+
 const ALL_KINDS: readonly SearchKind[] = [...SEARCH_KINDS, PAGE_KIND];
 
 /**
@@ -353,7 +361,7 @@ export function liveText(status: LiveStatus): string {
     case "Index":
       return indexLineText(status.line);
     case "Cut":
-      return m.search_view_live_cut({ reason: cutsText(status.cuts) });
+      return m.search_view_live_cut({ reason: nothingCutText(status.cuts) });
     case "Part":
       return m.search_view_live_part(livePapers(status.papers));
     case "Found": {
@@ -455,7 +463,7 @@ export const emptyAnswerText = (
   list: Extract<ListShown, { readonly _tag: "NothingFound" | "Cut" }>,
 ) =>
   list._tag === "Cut"
-    ? { title: m.search_view_cut_nothing(), hint: cutsText(list.cuts) }
+    ? { title: m.search_view_cut_nothing(), hint: nothingCutText(list.cuts) }
     : {
         title: m.search_view_nothing(),
         hint: shortWordHint(list.shown.search) ?? m.search_view_nothing_hint(),
