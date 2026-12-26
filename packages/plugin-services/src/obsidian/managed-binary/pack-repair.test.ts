@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
-import { Effect, SubscriptionRef } from "effect";
+import { Effect, Stream, SubscriptionRef } from "effect";
 import { onTestFinished, vi } from "vitest";
 
 import {
@@ -24,13 +24,16 @@ const repairOn = Effect.fnUntraced(function* (
 ) {
   const notifier = testNotifier();
   let runs = 0;
-  const repair = yield* makePackRepair({
-    state: yield* SubscriptionRef.make<PackInstallState>("idle"),
-    run: Effect.sync(() => {
-      runs += 1;
-      return installs;
-    }),
-  }).pipe(
+  const repair = yield* makePackRepair(
+    {
+      state: yield* SubscriptionRef.make<PackInstallState>("idle"),
+      run: Effect.sync(() => {
+        runs += 1;
+        return installs;
+      }),
+    },
+    Stream.never,
+  ).pipe(
     Effect.provide([
       notifier.layer,
       layerDeviceStorageFrom(storage),

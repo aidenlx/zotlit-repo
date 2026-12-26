@@ -105,13 +105,18 @@ export async function bibliographyRenderFixture(
         ),
         Layer.effect(
           PandocEngine,
-          Effect.map(makePackRepair(packDevice(null).install), (repair) =>
-            stubService<PandocEngine["Service"]>("PandocEngine", {
-              current: options.pandocEngine.binary.current,
-              getEngine: options.pandocEngine.binary.getEngine,
-              changes: options.pandocEngine.binary.changes,
-              showProblem: repair.showProblem,
-            }),
+          Effect.map(
+            makePackRepair(
+              packDevice(null).install,
+              options.pandocEngine.binary.changes,
+            ),
+            (repair) =>
+              stubService<PandocEngine["Service"]>("PandocEngine", {
+                current: options.pandocEngine.binary.current,
+                getEngine: options.pandocEngine.binary.getEngine,
+                changes: options.pandocEngine.binary.changes,
+                showProblem: repair.showProblem,
+              }),
           ),
         ).pipe(
           Layer.provide([

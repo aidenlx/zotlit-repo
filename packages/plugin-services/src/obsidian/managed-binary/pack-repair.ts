@@ -1,5 +1,4 @@
-import type { Stream } from "effect";
-import { Effect, Option, Schema, SubscriptionRef } from "effect";
+import { Effect, Option, Schema, Scope, Stream, SubscriptionRef } from "effect";
 
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -10,6 +9,7 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 
+import type { PackStatusApi } from "./pack-entry.ts";
 import type { PackInstall, PackInstallState } from "./pack-install.ts";
 import type { PackPrompt } from "./pack-prompt.ts";
 import { packPrompt, runPackButton } from "./pack-prompt.ts";
@@ -21,17 +21,15 @@ const decodeShown = Schema.decodeUnknownOption(Schema.Array(Schema.String));
 export interface PackRepair {
   readonly installs: Stream.Stream<PackInstallState>;
   readonly install: Effect.Effect<void>;
-  problemNotice(
-    problem: PackBinaryRefusal,
-    title: string,
-  ): Effect.Effect<NoticeContent>;
+  showNotice(problem: PackBinaryRefusal, title: string): Effect.Effect<void>;
   showProblem(problem: PackBinaryRefusal): Effect.Effect<void>;
 }
 
-export const makePackRepair = Effect.fnUntraced(function* ({
-  state,
-  run,
-}: PackInstall) {
+export const makePackRepair = Effect.fnUntraced(function* (
+  { state, run }: PackInstall,
+  changes: PackStatusApi["changes"],
+) {
+  const scope = yield* Scope.Scope;
   const notifier = yield* Notifier;
   const storage = yield* DeviceStorage;
   const { manifest } = yield* PluginHost;
@@ -56,18 +54,26 @@ export const makePackRepair = Effect.fnUntraced(function* ({
       ],
     }),
   });
-  const show = (prompt: PackPrompt) =>
-    notifier.show(contentOf(prompt, m.notice_resource_pack({ pack: name })), {
-      duration: 0,
-    });
+  const untilReady = changes.pipe(
+    Stream.takeUntil(({ kind }) => kind === "ready"),
+    Stream.runDrain,
+  );
+  const show = (
+    prompt: PackPrompt,
+    title: string = m.notice_resource_pack({ pack: name }),
+  ) =>
+    Effect.acquireUseRelease(
+      notifier.show(contentOf(prompt, title), { duration: 0 }),
+      () => untilReady,
+      (notice) => notice.hide,
+    ).pipe(Effect.forkIn(scope, { startImmediately: true }), Effect.asVoid);
   const install: Effect.Effect<void> = Effect.flatMap(run, (done) =>
-    done ? Effect.void : Effect.asVoid(show(packPrompt(null, "failed"))),
+    done ? Effect.void : show(packPrompt(null, "failed")),
   );
   return {
     installs: SubscriptionRef.changes(state),
     install,
-    problemNotice: (problem, title) =>
-      Effect.sync(() => contentOf(packPrompt(problem, "idle"), title)),
+    showNotice: (problem, title) => show(packPrompt(problem, "idle"), title),
     showProblem: Effect.fn("PackRepair.showProblem")(
       function* (problem) {
         if (problem.kind === "failed") return;
