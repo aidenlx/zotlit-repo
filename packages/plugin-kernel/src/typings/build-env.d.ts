@@ -11,6 +11,17 @@ declare global {
       }
     >
   >;
+  /** A build of ZotLit Reader holds only `core`. */
+  let __PACK_RELEASES__: Readonly<
+    Record<
+      "core" | "pandoc",
+      {
+        readonly repo: string;
+        readonly version: string;
+        readonly bytes: number;
+      }
+    >
+  >;
 }
 
 export {};

@@ -9,6 +9,10 @@ export const buildConstants = {
   __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(true),
   __DOCS_SITE_URL__: JSON.stringify("https://zotlit.com"),
   __ACCEPTED_BINARIES__: JSON.stringify({}),
+  __PACK_RELEASES__: JSON.stringify({
+    core: { repo: "zotlit/core-pack", version: "9.1.0", bytes: 25_000_000 },
+    pandoc: { repo: "zotlit/pandoc-pack", version: "9.2.0", bytes: 16_000_000 },
+  }),
 };
 
 export const testDefaults = {
