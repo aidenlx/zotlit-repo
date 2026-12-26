@@ -298,6 +298,7 @@ const readingFixture = Effect.fnUntraced(function* ({
       ),
     connectReader: Effect.sync(() => connect()),
     refreshed: PubSub.publish(events, { _tag: "changed" }),
+    fileFoundChanged: PubSub.publish(events, { _tag: "pdf-file-changed" }),
     focusWindow: Effect.sync(() => {
       focused = true;
       vaultWindow.dispatchEvent(new Event("focus"));
@@ -346,6 +347,20 @@ describe("the reading of the PDFs", () => {
         }
 
         expect(library.opened).toBe(3);
+      }),
+  );
+
+  it.effect(
+    "reads a changed file again after an answer found the change, with no change in the library",
+    () =>
+      Effect.gen(function* () {
+        const { root, isRead, fileFoundChanged } = yield* readingFixture({
+          words: "old words",
+        });
+        yield* isRead("old words");
+        yield* Effect.promise(() => replaceFile(root, "newer words"));
+        yield* fileFoundChanged;
+        yield* isRead("newer words");
       }),
   );
 

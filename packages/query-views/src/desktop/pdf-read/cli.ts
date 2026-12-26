@@ -34,21 +34,24 @@ function unread(
       code: "no-pdf-text",
       message: "ZotLit keeps no PDF text for the connected library source.",
     });
+  const why =
+    facts.file === "changed"
+      ? "The file of this PDF changed after ZotLit read it"
+      : "ZotLit has no text of this PDF";
   switch (state?._tag) {
     case "Off":
       return PdfReadRefusal.make({
         code: "reading-off",
-        message:
-          "ZotLit has no text of this PDF, and it does not read PDFs in this vault.",
+        message: `${why}, and ZotLit does not read PDFs in this vault.`,
       });
     case "NoReader":
       return PdfReadRefusal.make({
         code: "reader-missing",
-        message:
-          "ZotLit has no text of this PDF, and it reads PDFs only with the plugin ZotLit Reader.",
+        message: `${why}, and ZotLit reads PDFs only with the plugin ZotLit Reader.`,
       });
     case "On":
-      return state.unread > 0 && !facts.fileMissing
+      return facts.file === "changed" ||
+        (facts.file === "unread" && state.unread > 0)
         ? stillReading()
         : PdfReadRefusal.make({
             code: "not-read",

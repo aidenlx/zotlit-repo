@@ -364,6 +364,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
         case "search-index":
         case "search-file-replaced":
         case "citations-state-changed":
+        case "pdf-file-changed":
           break;
       }
       return yield* publish(event);

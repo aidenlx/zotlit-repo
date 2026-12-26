@@ -548,6 +548,7 @@ export const ChangeEventSchema = Schema.Union([
   Schema.TaggedStruct("search-file-replaced", { file: SearchFileSchema }),
   /** ZotLit started to read the PDFs after an answer without some of them, or all PDFs are read and the search for the citations in them ended. */
   Schema.TaggedStruct("citations-state-changed", {}),
+  Schema.TaggedStruct("pdf-file-changed", {}),
 ]);
 export type ChangeEvent = typeof ChangeEventSchema.Type;
 
@@ -654,8 +655,11 @@ export type PdfTextRecord = typeof PdfTextRecordSchema.Type;
 export const PdfTextFactsSchema = Schema.NullOr(
   Schema.TaggedUnion({
     Unread: {
-      /** The last `PdfTextProgress` said that the file is not on this computer. */
-      fileMissing: Schema.Boolean,
+      /**
+       * "changed": the store has only the text of an earlier file.
+       * "missing": the last `PdfTextProgress` said that the file is not on this computer.
+       */
+      file: Schema.Literals(["unread", "changed", "missing"]),
     },
     /** The store has the text, and can give it after it indexes the pages. */
     Unindexed: {},

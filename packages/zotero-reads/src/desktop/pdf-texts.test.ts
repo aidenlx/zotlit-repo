@@ -1,9 +1,16 @@
 import type { PdfTextFile } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Fiber, Layer, Option, Stream } from "effect";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { inflateRawSync } from "node:zlib";
 import { afterAll } from "vitest";
@@ -29,6 +36,7 @@ import { rowMatch } from "@zotlit/item-query/search-matches";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import type { LogicalPage } from "@zotlit/shared/document-view";
 
+import { stampOf } from "./file-stamp.ts";
 import { layerPdfTexts } from "./pdf-texts.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
@@ -180,9 +188,13 @@ const TOKENIZER_1 = { tokenizer: 1, inflate: asPlain };
 
 let stores = 0;
 
-const layerWindow = (seed: string, store = String(++stores)) =>
+const layerWindow = (
+  seed: string,
+  store = String(++stores),
+  databasePath = "/zotero.sqlite",
+) =>
   layerPdfTexts({
-    ...fileConfig("/zotero.sqlite", null),
+    ...fileConfig(databasePath, null),
     searchIndex: {
       library: LIBRARY!,
       version: 1,
@@ -527,7 +539,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           const other = yield* texts.facts(12);
           expect(other).toEqual({
             _tag: "Unread",
-            fileMissing: file === "missing",
+            file,
           });
         }
       },
@@ -1540,6 +1552,81 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       },
       Effect.provide(layerWindow(SEED)),
     ),
+  );
+
+  it.effect(
+    "gives no text of an earlier file after the file of a PDF changed, and asks for a new reading one time",
+    Effect.fnUntraced(function* () {
+      const dataDir = join(root, `${++stores}-zotero`);
+      const path = join(dataDir, "storage", "RVERSPDF", "a.pdf");
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, "rivers");
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        const events: string[] = [];
+        yield* texts.changes!.pipe(
+          Stream.runForEach(({ _tag }) => Effect.sync(() => events.push(_tag))),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        const answers = Effect.gen(function* () {
+          const { hits, indexes } = yield* texts.find(
+            findRequest("delta", { kinds: ["page"] }),
+          );
+          const facts = yield* texts.facts(11);
+          const outline = yield* texts.outline(11);
+          const { state, pdfsReadBefore } = indexes[0]!;
+          return {
+            pages: hits.length,
+            outline: outline.length,
+            facts,
+            state,
+            pdfsReadBefore,
+          };
+        });
+        yield* texts.library;
+        const stamp = stampOf(statSync(path));
+        yield* texts.keep(
+          { ...pdf(11, "RVERSPDF", "rivers"), ...stamp },
+          {
+            ...RIVERS,
+            parts: encodeRecord({
+              ...printedRecord([["The delta is flat."]]),
+              outline: [{ title: "Delta", parent: null, target: null }],
+            }),
+          },
+        );
+        yield* texts.progress([{ itemID: 11, file: "read" }]);
+        const before = yield* answers;
+        expect(before).toMatchObject({
+          pages: 1,
+          outline: 1,
+          facts: { _tag: "Read" },
+          state: { _tag: "Ready" },
+        });
+
+        writeFileSync(path, "lakes and rivers");
+        const nothing = {
+          pages: 0,
+          outline: 0,
+          facts: { _tag: "Unread", file: "changed" },
+        };
+        const on = yield* answers;
+        expect(on).toEqual({
+          ...nothing,
+          state: { _tag: "Building", done: 0, total: 1 },
+        });
+        yield* texts.stopReading;
+        const off = yield* answers;
+        expect(off).toMatchObject({ ...nothing, pdfsReadBefore: 0 });
+        expect(events.filter((tag) => tag === "pdf-file-changed")).toHaveLength(
+          1,
+        );
+      }).pipe(
+        Effect.provide(
+          layerWindow(KEYED, undefined, join(dataDir, "zotero.sqlite")),
+        ),
+      );
+    }),
   );
 
   it("forgets the files of a library that no vault used for 30 days, but not those of the one that a vault opens now, and only the texts that no other library has", () => {

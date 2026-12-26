@@ -161,6 +161,16 @@ export function syncAttachments(
   });
 }
 
+export interface FileOfText extends FileStamp {
+  readonly itemID: number;
+  readonly key: string;
+}
+
+export const filesOfTexts = (
+  db: ZoteroDatabase,
+  sourceID: string,
+): FileOfText[] => db.all(filesOf({ sourceID }));
+
 export function markSourceUsed(
   db: ZoteroDatabase,
   { sourceID, nowMs }: SourceUse,
@@ -213,10 +223,14 @@ export function pdfCounter(db: ZoteroDatabase, tokenizer: number) {
     rules: PAGE_RULES_VERSION,
     tokenizer,
   };
+  const stored = heldUntilWrite(
+    db,
+    (sourceID: string, without: string): StoredPdfs =>
+      db.get(countStoredPdfs({ sourceID, without, ...current }))!,
+  );
   return {
-    stored: heldUntilWrite(db, (sourceID: string): StoredPdfs =>
-      db.get(countStoredPdfs({ sourceID, ...current }))!,
-    ),
+    stored: (sourceID: string, without: Iterable<number> = []): StoredPdfs =>
+      stored(sourceID, JSON.stringify([...without])),
     listed: heldUntilWrite(
       db,
       (sourceID: string, pdfs: readonly PdfFileState[]): PdfCounts => {

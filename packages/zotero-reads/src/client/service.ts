@@ -190,6 +190,7 @@ export function layerZoteroReads<R>(
           case "refreshing":
           case "search-index":
           case "citations-state-changed":
+          case "pdf-file-changed":
             break;
         }
         if (event._tag !== "state") yield* PubSub.publish(events, event);
