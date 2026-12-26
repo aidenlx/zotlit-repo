@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import { Effect, Layer, Option, Stream } from "effect";
 
 import { PdfOutliner } from "@zotlit/annotations/desktop/pdf-text/outliner.ts";
@@ -112,12 +114,14 @@ export const layerPdfScenario = ({
               serverID: null,
               itemKey: null,
               openable: true,
-              absolutePath: "/Zotero/storage/PDF2LIVE/exact.pdf",
+              absolutePath: PDF_PATH,
             }),
         }),
       );
     }),
   );
+
+export const PDF_PATH = resolve("/Zotero/storage/PDF2LIVE/exact.pdf");
 
 export const pdfReadOf = (scenario?: PdfScenario) =>
   Effect.flatMap(Layer.build(layerPdfScenario(scenario)), (services) =>
