@@ -45,6 +45,7 @@ import {
   MY_LIBRARY_ID,
   personalLibrary,
 } from "#__fixtures__/citation-index/test-harness.ts";
+import { ParseWorkerUnavailable } from "#core/citation-parse/client.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 import { citedByStatuses } from "#obsidian/cited-by/CitedBy.tsx";
 
@@ -917,6 +918,58 @@ describe("CitationIndex resolution", () => {
           recorded(snapshots, () => expect(snapshots.at(-1)?.pack).toBeNull()),
         );
         yield* Effect.promise(() => ready);
+      }),
+  );
+
+  it.effect(
+    "reads the note again that a user opened while no parse worker was there",
+    () =>
+      Effect.gen(function* () {
+        const worker = yield* SubscriptionRef.make<ParseWorkerState>({
+          state: "waiting-for-pack",
+          reason: { kind: "pack-absent" },
+        });
+        const { draft, runtime, ready, workspace } = yield* Effect.promise(() =>
+          makeHarness(
+            { "draft.md": "@doe2024." },
+            {
+              wrapClient: (client) => ({
+                ...client,
+                state: SubscriptionRef.get(worker),
+                states: SubscriptionRef.changes(worker),
+                index: (...args) =>
+                  Effect.flatMap(SubscriptionRef.get(worker), ({ state }) =>
+                    state === "live"
+                      ? client.index(...args)
+                      : Effect.fail(
+                          ParseWorkerUnavailable.make({ message: "No pack" }),
+                        ),
+                  ),
+              }),
+              awaitReady: false,
+            },
+          ),
+        );
+        const snapshots: CitedBySnapshot[] = [];
+        yield* Effect.promise(() => runtime.context());
+        const index = runtime.runSync(CitationIndex);
+        workspace.layoutReady();
+        yield* Effect.promise(() =>
+          runtime.runPromiseExit(index.getFileScan(draft)),
+        );
+        runtime.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
+
+        yield* SubscriptionRef.set(worker, { state: "live" });
+
+        yield* Effect.promise(() => ready);
+        yield* Effect.promise(() =>
+          recorded(snapshots, () =>
+            expect(snapshots.at(-1)).toMatchObject({
+              coverage: "complete",
+              groups: [{ path: "draft.md" }],
+            }),
+          ),
+        );
       }),
   );
 
