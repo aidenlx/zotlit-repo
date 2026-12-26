@@ -233,7 +233,7 @@ export const READING_SETTING =
 export const TEXT_SYNC_OFF =
   "The sync of PDF text to ZotLit Cloud is off, so ZotLit Cloud has no text of the PDFs.";
 export const TEXT_SYNC_SETTING =
-  '"Search PDFs on your phone and in connected AI programs" in the ZotLit settings in Obsidian';
+  '"Search PDFs on your phone and in connected AI programs" in the ZotLit settings of Obsidian on the computer that has Zotero. The switch shows only there, while the user is signed in to ZotLit and "Library source" is "Zotero on this computer".';
 
 function readingOffWords(pdfsReadBefore: number): string {
   const covered =
@@ -557,7 +557,7 @@ function render({ code, params }: Diagnostic): string {
       return hint;
     }
     case "turn-on-text-sync": {
-      const hint = `Ask the user to turn on ${TEXT_SYNC_SETTING}. Search again after ZotLit has uploaded the text of the PDFs.`;
+      const hint = `Ask the user to turn on ${TEXT_SYNC_SETTING} Search again after ZotLit has uploaded the text of the PDFs.`;
       return hint;
     }
     case "reduce-memory":

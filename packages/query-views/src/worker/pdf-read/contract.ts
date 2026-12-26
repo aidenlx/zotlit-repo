@@ -117,11 +117,11 @@ export const PDF_READ_HINTS = {
     ...SHARED_HINTS,
     "source-unavailable": "Run the command again in a minute.",
     "not-a-pdf": "ZotLit reads PDF files only.",
-    "reading-off": `Ask the user to turn on ${TEXT_SYNC_SETTING}, then run the command again after ZotLit has uploaded the text of the PDFs.`,
+    "reading-off": `Ask the user to turn on ${TEXT_SYNC_SETTING} Run the command again after ZotLit has uploaded the text of the PDFs.`,
     "still-reading":
       "ZotLit Cloud prepares the text in the background. Run the command again in a minute.",
     "not-read":
-      "ZotLit reads a PDF on a computer of the user and then uploads its text. Ask the user to open Obsidian on the computer that has the PDF.",
+      'ZotLit reads a PDF on a computer of the user and then uploads its text. Ask the user to open Obsidian on the computer that has the PDF, and to check that "Read PDFs for search" is on in the ZotLit settings there.',
     "no-text":
       "The PDF is probably a scan, and ZotLit does not recognize text in images. Ask the user to run OCR on the file.",
   },
