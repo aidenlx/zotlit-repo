@@ -1,6 +1,6 @@
 {
   "name": "@zotlit/pandoc-pack",
-  "version": "1.0.0-beta.0",
+  "version": "1.0.0-beta.1",
   "private": true,
   "description": "The Pandoc engine for ZotLit: the built-in export and formatted citations and references. ZotLit reads it when the pack is installed.",
   "author": "AidenLx",
