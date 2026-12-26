@@ -19,7 +19,11 @@ export interface ReplicaHandle {
   readonly close: () => void;
 }
 
-export const SEARCH_BUDGET_MIB = 8;
+/** The most SQLite memory that one search of the Search View may take. */
+export const SEARCH_BUDGET_MIB = 16;
+
+/** The memory that `searchSizes` divides into the cache and the batches of an index build. */
+export const INDEX_BUDGET_MIB = 8;
 
 export const REPLICA_PAGE_SIZE = 4096;
 export const REPLICA_CACHE_BYTES = 4 * 1024 * 1024;

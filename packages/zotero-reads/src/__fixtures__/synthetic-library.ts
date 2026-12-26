@@ -146,18 +146,53 @@ const ANNOTATIONS_PER_PAPER = 5;
 
 const PAPERS_PER_NOTE = 2;
 
+const FREQUENT_WORDS = [
+  ["the", 0.0413],
+  ["of", 0.0283],
+  ["and", 0.0232],
+  ["in", 0.0154],
+  ["to", 0.0126],
+  ["a", 0.0125],
+  ["for", 0.0059],
+  ["with", 0.007],
+] as const;
+const FREQUENT_STARTS = [
+  ["comp", 0.004, 1393],
+  ["cont", 0.0031, 1208],
+  ["inte", 0.0034, 2720],
+  ["pres", 0.0019, 721],
+  ["tran", 0.0016, 1434],
+  ["stud", 0.0033, 267],
+  ["diff", 0.0018, 309],
+  ["anal", 0.0024, 434],
+] as const;
+
 const NOTE_WORDS = { least: 50, most: 500 } as const;
 
 function annotatedItems(papers: readonly SyntheticPaper[]) {
   const next = random(907);
+  const nextFrequent = random(1709);
+  const textWord = (rank: number) => {
+    let left = nextFrequent();
+    for (const [word, share] of FREQUENT_WORDS) {
+      left -= share;
+      if (left < 0) return word;
+    }
+    for (const [start, share, count] of FREQUENT_STARTS) {
+      left -= share;
+      if (left < 0)
+        return start + spelled(Math.floor(count ** nextFrequent()) - 1);
+    }
+    return spelled(rank);
+  };
   const words = (low: number, high: number) =>
     Array.from({ length: low + Math.floor(next() * (high - low + 1)) }, () =>
-      spelled(Math.floor(next() * next() * 20_000)),
+      textWord(Math.floor(next() * next() * 20_000)),
     ).join(" ");
   const nextOfNote = random(1201);
   const noteWords = (count: number) =>
     Array.from({ length: count }, () =>
-      spelled(Math.floor(nextOfNote() * nextOfNote() * 20_000)),
+      textWord(Math.floor(nextOfNote() * nextOfNote() * 20_000)),
     ).join(" ");
   const noteHtml = () => {
     const paragraphs: string[] = [];
