@@ -157,15 +157,20 @@ describe("the PDF texts of a copy", () => {
       bytes: 0,
     });
     const [first, second] = pdfsInZotero();
+    await worker.call(object, "holdAlarms");
     await keep(object, syncId, first!);
     await keep(object, syncId, second!, { textPages: 0, parts: [] });
-    await restart(object);
-    expect(await worker.call(object, "startPdfTexts")).toBe(syncId);
     const { bytes, ...state } = await worker.call<
       Extract<PdfTextState, { state: "on" }>
     >(object, "pdfTexts");
     expect(state).toEqual({ ...on, texts: 2, unindexed: 1 });
     expect(bytes).toBeGreaterThan(0);
+    await restart(object);
+    expect(await worker.call(object, "startPdfTexts")).toBe(syncId);
+    expect(await worker.call(object, "pdfTexts")).toMatchObject({
+      ...on,
+      texts: 2,
+    });
   });
 
   test("missingPdfTexts() names the PDFs with no text, those with other bytes, and those that the copy does not have", async () => {
