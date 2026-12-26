@@ -12,12 +12,16 @@ const SETTINGS = { chunkSize: CHUNK, codec: "zstd", level: 1 } as const;
 const pattern = (length: number, seed: number) =>
   Uint8Array.from({ length }, (_, at) => (at * 7 + seed) & 0xff);
 
-function open(rows: RowStore, spillBytes = CHUNK * 64) {
+function open(rows: RowStore, spillBytes = CHUNK * 64, chunkSize = CHUNK) {
   const facts = rows.readFile("file") ?? { size: 0 };
   return new StoredFile(
     "file",
     facts.size,
-    new ChunkStore(rows, SETTINGS, { cacheBytes: CHUNK * 8, spillBytes }),
+    new ChunkStore(
+      rows,
+      { ...SETTINGS, chunkSize },
+      { cacheBytes: CHUNK * 8, spillBytes },
+    ),
   );
 }
 
@@ -197,6 +201,28 @@ describe("a stored file", () => {
     expect(contents(open(rows))).toEqual(expected);
     expect(rows.stagedRows()).toBe(0);
   });
+
+  it.each(Array.from({ length: 32 }, (_, at) => at + 1))(
+    "reads its changes after the preparation of a commit and after the commit, with chunks of %i pages",
+    (perChunk) => {
+      const rows = memoryRowStore();
+      const reopen = () => open(rows, CHUNK * 128, perChunk * 4096);
+      const byPage = (from: number) =>
+        Uint8Array.from({ length: 300 * 4096 }, (_, at) => from + at / 4096);
+      const pagesOf = (file: StoredFile) =>
+        contents(file).filter((_, at) => at % 4096 === 0);
+      const changed = Uint8Array.from({ length: 300 }, (_, page) => 100 + page);
+      const file = reopen();
+      file.write(byPage(1), 0);
+      file.commit();
+      file.write(byPage(100), 0);
+      while (file.prepareCommit());
+
+      expect(pagesOf(file)).toEqual(changed);
+      file.commit();
+      expect(pagesOf(reopen())).toEqual(changed);
+    },
+  );
 
   it("keeps the row store unchanged until the commit", () => {
     const rows = memoryRowStore();
