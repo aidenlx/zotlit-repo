@@ -10,13 +10,19 @@ import type { Setting, SettingDefinition } from "obsidian";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
+import type {
+  PackBinaryRefusal,
+  PackBinaryStatus,
+} from "@zotlit/resource-pack/status.ts";
 
-import { openPackPage } from "./pack-platform.ts";
-import type { PackStatusApi } from "./pack-status.ts";
+import type { PackStatusApi } from "./pack-entry.ts";
 
 import { PACKS } from "#core/managed-binary/resource-pack.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
+
+export function openPackPage(pack: PackName): void {
+  window.open(showPluginPage(PACKS[pack].id));
+}
 
 export type PackBinaryTag = Effect.Effect<
   Pick<PackStatusApi, "pack" | "check" | "changes">,
@@ -72,6 +78,11 @@ export function packStatusSentence(
         : m.settings_resource_pack_status_failed({ detail: status.detail });
   }
 }
+
+export const unreadableLibraryText = (
+  pack: PackBinaryRefusal | null | undefined,
+  other: string,
+): string => (pack ? packStatusSentence("core", pack) : other);
 
 export const packReaderId: Effect.Effect<string, never, PluginHost> =
   Effect.gen(function* () {

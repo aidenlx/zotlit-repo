@@ -1,4 +1,4 @@
-import type { PackStatusApi } from "#obsidian/managed-binary/pack-status.ts";
+import type { PackStatusApi } from "#obsidian/managed-binary/pack-entry.ts";
 import {
   Context,
   Effect,
@@ -15,17 +15,17 @@ import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { acceptedTokenizerVersion } from "@zotlit/resource-pack/pins.ts";
-import { refusalStatus } from "@zotlit/resource-pack/status.ts";
-import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import type { SearchTokenizerFile } from "@zotlit/zotero-reads/desktop/replica-driver-node.ts";
 import { loadSearchTokenizer } from "@zotlit/zotero-reads/desktop/search-tokenizer.ts";
 
+import { isOutcome } from "#obsidian/managed-binary/pack-entry-state.ts";
+import { makePackEntry } from "#obsidian/managed-binary/pack-entry.ts";
 import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
-import { makePackStatus } from "#obsidian/managed-binary/pack-status.ts";
 
 export interface SearchTokenizerApi extends PackStatusApi {
   readonly library: Effect.Effect<SearchTokenizerFile | null>;
-  readonly unsupported: Effect.Effect<string | null>;
+  readonly libraries: Stream.Stream<SearchTokenizerFile | null>;
+  readonly unsupportedSystem: string | null;
 }
 
 export class SearchTokenizer extends Context.Service<
@@ -50,16 +50,6 @@ const SYSTEM: Readonly<Record<string, string>> = {
   linux: "Linux",
   win32: "Windows",
 };
-
-interface Prepared {
-  readonly status: PackBinaryStatus;
-  readonly library: SearchTokenizerFile | null;
-}
-
-const refused = (status: PackBinaryStatus): Prepared => ({
-  status,
-  library: null,
-});
 
 const sha256Of = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -109,90 +99,81 @@ const notStarted = (message: string, detail: string, library: string) =>
   Effect.logWarning(message).pipe(
     Effect.annotateLogs({ library, detail }),
     withLogCategory("managed-binary", "search-tokenizer"),
-    Effect.as(refused({ kind: "failed", detail })),
+    Effect.andThen(Effect.fail({ detail })),
   );
 
 export const makeSearchTokenizer = Effect.fn("SearchTokenizer.make")(function* (
   device: SearchTokenizerDevice,
 ) {
-  const platform = (yield* ResourcePackPlatform).core;
   const fs = yield* FileSystem.FileSystem;
-  const entry = `search-tokenizer-${device.platform}-${device.arch}`;
-  const unsupported = Effect.map(platform.accepts(entry), (accepted) =>
-    accepted
-      ? null
-      : `${SYSTEM[device.platform] ?? device.platform} ${device.arch}`,
-  );
-  const prepare = Effect.gen(function* () {
-    const location = yield* platform.locate;
-    if (!location) return refused({ kind: "pack-absent" });
-    const missing = yield* unsupported;
-    if (missing !== null)
-      return refused({
-        kind: "failed",
-        detail: m.settings_search_tokenizer_unsupported({ platform: missing }),
-      });
-    const read = yield* platform.readEntry(location, entry);
-    if (!read.ok) return refused(refusalStatus(read.failure));
-    const binDirectory = yield* device.binDirectory;
-    const library = join(
-      binDirectory,
-      `${read.sha256}.${SUFFIX[device.platform]}`,
+  const name = `search-tokenizer-${device.platform}-${device.arch}`;
+  const system = `${SYSTEM[device.platform] ?? device.platform} ${device.arch}`;
+  const accepted = (yield* ResourcePackPlatform).core.pin(name);
+  const pathOf = (sha256: string) =>
+    Effect.map(device.binDirectory, (folder) =>
+      join(folder, `${sha256}.${SUFFIX[device.platform]}`),
     );
-    const written = yield* writeLibrary(library, read).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.mapError((error) => messageOf(error)),
-      Effect.flip,
-      Effect.option,
-    );
-    if (written._tag === "Some")
-      return yield* notStarted(
-        "ZotLit could not write the Search Tokenizer",
-        m.settings_search_tokenizer_unwritable({
-          folder: dirname(library),
-          error: written.value,
-        }),
-        library,
+  const entry = yield* makePackEntry({
+    pack: "core",
+    source: name,
+    label: "Search Tokenizer",
+    unpinnedMessage: m.settings_search_tokenizer_unsupported({
+      platform: system,
+    }),
+    watched: true,
+    prepare: Effect.fnUntraced(function* (read) {
+      const library = yield* pathOf(read.sha256);
+      yield* writeLibrary(library, read).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.catch((error) =>
+          notStarted(
+            "ZotLit could not write the Search Tokenizer",
+            m.settings_search_tokenizer_unwritable({
+              folder: dirname(library),
+              error: messageOf(error),
+            }),
+            library,
+          ),
+        ),
       );
-    const loaded = yield* Effect.try({
-      try: () => probeLoad(library),
-      catch: messageOf,
-    }).pipe(Effect.flip, Effect.option);
-    if (loaded._tag === "Some")
-      return yield* notStarted(
-        "The system refused to load the Search Tokenizer",
-        m.settings_search_tokenizer_refused({ error: loaded.value }),
-        library,
+      yield* Effect.try({
+        try: () => probeLoad(library),
+        catch: (cause) => messageOf(cause),
+      }).pipe(
+        Effect.catch((error) =>
+          notStarted(
+            "The system refused to load the Search Tokenizer",
+            m.settings_search_tokenizer_refused({ error }),
+            library,
+          ),
+        ),
       );
-    const accepted = yield* platform.accepted(entry);
-    const version = acceptedTokenizerVersion(accepted);
-    return {
-      status: { kind: "ready", version: location.version },
-      library: { library, version },
-    } satisfies Prepared;
+    }),
   });
-  const { pack, publish, check, checkChanged, current, changes } =
-    yield* makePackStatus(
-      "core",
-      Effect.map(prepare, ({ status }) => status),
-    );
-  yield* platform.changes.pipe(
-    Stream.runForEach(() => checkChanged),
-    Effect.forkScoped({ startImmediately: true }),
-  );
+  const libraryOf = (sha256: string): Effect.Effect<SearchTokenizerFile> =>
+    Effect.map(pathOf(sha256), (library) => ({
+      library,
+      version: acceptedTokenizerVersion(accepted!),
+    }));
   return {
-    pack,
-    check,
-    current,
-    changes,
-    library: prepare.pipe(
-      Effect.tap(({ status }) => publish(status)),
-      Effect.map(({ library }) => library),
+    pack: entry.pack,
+    check: entry.check,
+    current: entry.current,
+    changes: entry.changes,
+    library: entry.read.pipe(
+      Effect.flatMap(({ sha256 }) => libraryOf(sha256)),
+      Effect.orElseSucceed(() => null),
       Effect.withSpan("SearchTokenizer.library"),
     ),
-    unsupported: unsupported.pipe(
-      Effect.withSpan("SearchTokenizer.unsupported"),
+    libraries: entry.states.pipe(
+      Stream.filter((state) => isOutcome(state)),
+      Stream.mapEffect((state) =>
+        state.state === "ready"
+          ? libraryOf(state.sha256)
+          : Effect.succeed(null),
+      ),
     ),
+    unsupportedSystem: accepted === null ? system : null,
   } satisfies SearchTokenizerApi;
 });
 

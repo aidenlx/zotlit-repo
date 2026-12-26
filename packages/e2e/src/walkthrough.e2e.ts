@@ -289,7 +289,9 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         },
         {
           PANDOC_PACK_ID,
-          title: m.notice_pandoc_export_engine_missing(),
+          title: m.notice_pandoc_export_pack_missing({
+            pack: PACKS.pandoc.name,
+          }),
           action: m.settings_resource_pack_open(),
         },
       ),

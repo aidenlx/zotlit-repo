@@ -1,6 +1,8 @@
 import type { StructuredChar } from "#chars.ts";
 import { describe, expect, it } from "vitest";
 
+import { pageView } from "@zotlit/db/__fixtures__/page-text";
+import { printedPage } from "@zotlit/db/__fixtures__/pdf-page";
 import type { SearchHit } from "@zotlit/item-query";
 import { rowMatch } from "@zotlit/item-query/search-matches";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
@@ -203,6 +205,52 @@ describe("a link that quoteAt wrote", () => {
         place: [{ start: before }],
       });
     }
+  });
+});
+
+describe("paragraphs with the same first words, under a running head that the Reader does not know", () => {
+  const words = "Adjusted odds ratio for the whole";
+  const lines = [
+    "Proceedings of the Conference on River Sediments and Floods in a Warm Climate",
+    ...[2019, 2020, 2021].map((year) => `${words} sample in ${year}`),
+  ];
+  const { resolver } = open([{ chars: charsOf(...lines) }]);
+  const printed = printedPage(lines);
+  const { blocks } = pageView(
+    {
+      page: {
+        ...printed,
+        lines: printed.lines.map((line) => ({ ...line, endsParagraph: true })),
+      },
+      lines: { furniture: [0], hyphens: [] },
+    },
+    { pageIndex: 0, md5: FILE },
+  );
+
+  it("opens the paragraph of each link of a read answer", async () => {
+    const found = [];
+    for (const { anchor } of blocks)
+      found.push(
+        await resolver.resolve(
+          parseAnchorSubpath(formatAnchorSubpath(anchor))!,
+        ),
+      );
+    const [head = 0, row = 0] = lines.map(
+      (line) => line.replaceAll(" ", "").length,
+    );
+    expect(found).toMatchObject(
+      [head, head + row, head + 2 * row].map((start) => ({
+        status: "exact",
+        place: [{ start }],
+      })),
+    );
+  });
+
+  it("is ambiguous for a link with no text around it", async () => {
+    for (const { anchor } of blocks)
+      expect(
+        await resolver.resolve({ ...anchor, prefix: "", suffix: "" }),
+      ).toMatchObject({ status: "ambiguous", candidates: { length: 3 } });
   });
 });
 

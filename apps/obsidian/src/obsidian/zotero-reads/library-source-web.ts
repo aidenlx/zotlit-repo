@@ -19,7 +19,6 @@ import {
   removeOriginDirectory,
   removeOtherPool,
 } from "@zotlit/plugin-services/obsidian/library-source/stored-replica.ts";
-import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 
 import { readOnlineAccess } from "./online-access.ts";
 import { readRefusalNotice } from "./read-refusal-notice.ts";
@@ -33,31 +32,26 @@ export const layerWebReplicaRoot = Layer.effect(
   Effect.gen(function* () {
     const app = yield* ObsidianApp;
     const worker = yield* ZoteroReadsWebWorker;
-    const pack = (yield* ResourcePackPlatform).core;
     const replicaDirectoryOf = Effect.map(
       Effect.promise(() => import("@zotlit/zotero-reads/client/web-worker.ts")),
       ({ replicaDirectory }) => replicaDirectory,
     );
     return ReplicaRoot.of({
       startWeb: Effect.fn("ReplicaRoot.startWeb")(function* (config) {
-        const read = yield* worker.readWasm(pack);
-        if (read.kind !== "ready") return read;
-        return yield* worker
-          .start(read, { config, send: requestUrl }, pack)
-          .pipe(
-            Effect.map((client): WebStart => ({ kind: "ready", client })),
-            Effect.catchTags({
-              PackScriptRefused: ({ status }) => Effect.succeed(status),
-              WebWorkerCodeUnreadable: (error) =>
-                Effect.as(
-                  Effect.logError(
-                    "The online library Worker did not load",
-                    error,
-                  ),
-                  { kind: "code-unreadable" } as const,
+        return yield* worker.start({ config, send: requestUrl }).pipe(
+          Effect.map((client): WebStart => ({ kind: "ready", client })),
+          Effect.catchTags({
+            PackEntryRefused: ({ status }) => Effect.succeed(status),
+            WebWorkerCodeUnreadable: (error) =>
+              Effect.as(
+                Effect.logError(
+                  "The online library Worker did not load",
+                  error,
                 ),
-            }),
-          );
+                { kind: "code-unreadable" } as const,
+              ),
+          }),
+        );
       }),
       poolDirectory: Effect.map(replicaDirectoryOf, (directory) =>
         directory(app.appId),

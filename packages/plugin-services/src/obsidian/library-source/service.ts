@@ -369,6 +369,10 @@ const makeLibrarySource = (
     const operations = yield* Queue.unbounded<Operation>();
     const queued = new Set<Operation>();
     const stopped = () => unavailable(textOf({ kind: "stopped" }));
+    const unavailableBy = (status: OnlineLibraryStatus) =>
+      status.kind === "pack"
+        ? DbUnavailable.make({ message: textOf(status), pack: status.refusal })
+        : unavailable(textOf(status));
 
     const isRunning = () => running !== null;
     const hasKey = () => running?.config.apiKey !== undefined;
@@ -578,7 +582,7 @@ const makeLibrarySource = (
           return false;
         }
         yield* status.set(next);
-        yield* facade.absent(unavailable(textOf(next)));
+        yield* facade.absent(unavailableBy(next));
         yield* stop;
         return true;
       });
@@ -1145,11 +1149,9 @@ const makeLibrarySource = (
             const now = running;
             const key = now && keyOf(now);
             if (!now || !key)
-              return yield* unavailable(
-                now?.withoutKey
-                  ? accountZoteroText(now.withoutKey)
-                  : textOf(shown),
-              );
+              return yield* now?.withoutKey
+                ? unavailable(accountZoteroText(now.withoutKey))
+                : unavailableBy(shown);
             return yield* beginSync(now, key);
           }),
         );
@@ -1380,7 +1382,7 @@ const makeLibrarySource = (
       const now = running;
       if (now) return asUnavailable(now.client.SyncStatus());
       return Effect.flatMap(status.get, (shown) =>
-        Effect.fail(unavailable(textOf(shown))),
+        Effect.fail(unavailableBy(shown)),
       );
     }).pipe(Effect.withSpan("LibrarySource.syncStatus"));
 
@@ -1421,8 +1423,7 @@ const makeLibrarySource = (
     ) {
       const now = running;
       if (!now) {
-        if (shown.kind !== "other-user")
-          return yield* unavailable(textOf(shown));
+        if (shown.kind !== "other-user") return yield* unavailableBy(shown);
         return yield* enqueue(
           Effect.gen(function* () {
             if (

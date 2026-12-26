@@ -49,7 +49,10 @@ import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-ap
 import { LocalMcp } from "@zotlit/query-views/desktop/mcp/service.ts";
 import { Customize } from "@zotlit/template-workbench/desktop/view/customize.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
+import type {
+  ZoteroReadsApi,
+  ZoteroReadsState,
+} from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 const FILE_SOURCE_VIEW: LibrarySourceView = {
@@ -64,6 +67,9 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(Template)({}),
   Layer.mock(ZoteroPref)({}),
   Layer.mock(ZoteroReads)({
+    current: Effect.succeed(
+      stubService<ZoteroReadsState>("ZoteroReadsState", { error: null }),
+    ),
     reads: stubService<ZoteroReadsApi>("ZoteroReads.reads", {}),
   }),
   Layer.mock(LibraryScope)({}),
@@ -111,7 +117,7 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(CitationIndex)({}),
   Layer.mock(PandocEngine)({ pack: PANDOC_ENGINE.pack }),
   Layer.mock(ItemLookup)({}),
-  Layer.mock(SearchTokenizer)({ pack: "core" }),
+  Layer.mock(SearchTokenizer)({ pack: "core", unsupportedSystem: null }),
   Layer.mock(AttachmentImport)({}),
   Layer.mock(Customize)({}),
   Layer.mock(TemplateWorkbenchLauncher)({}),

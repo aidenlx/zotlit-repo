@@ -58,7 +58,7 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
   ),
   Layer.mock(LocalServer)({}),
   Layer.mock(ItemLookup)({}),
-  Layer.mock(SearchTokenizer)({ pack: "core" }),
+  Layer.mock(SearchTokenizer)({ pack: "core", unsupportedSystem: null }),
   Layer.mock(AttachmentImport)({}),
   Layer.succeed(
     LanguagePack,

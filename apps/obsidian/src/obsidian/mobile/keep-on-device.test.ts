@@ -98,6 +98,7 @@ import {
   stopRow,
   until,
 } from "./__fixtures__/keep-stand.ts";
+import { itemLook } from "./item-files.ts";
 import type { KeepOnDeviceShape } from "./keep-on-device.ts";
 import { keepFileMenu, keepStopOf } from "./keep-on-device.ts";
 import { stopNotice } from "./stop-notice.ts";
@@ -113,6 +114,16 @@ afterEach(() => {
 
 const stateOf = (keep: KeepOnDeviceShape) =>
   Effect.map(keep.watch(ITEM), (state) => state.kind);
+
+const shownOf = (keep: KeepOnDeviceShape) =>
+  Effect.map(keep.watch(ITEM), (state) => {
+    const { mark, menu } = itemLook(state);
+    return {
+      state: state.kind,
+      mark: mark?.kind ?? null,
+      menu: menu.map(({ command }) => command),
+    };
+  });
 
 const KEPT = { kind: "kept" };
 
@@ -224,7 +235,7 @@ it.effect(
 );
 
 it.effect(
-  "starts before the kept items are read, makes a command wait for them, and shows them kept when they arrive",
+  "starts before the kept items are read, shows nothing for an item until then, makes a command wait for them, and shows them kept when they arrive",
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
@@ -244,7 +255,7 @@ it.effect(
         }),
       });
       const keep = someKeep(t.keep);
-      const before = yield* stateOf(keep);
+      const before = yield* shownOf(keep);
       const shownKept = yield* Effect.forkChild(stateWhen(keep, isKeptItem));
       const command = yield* Effect.forkChild(keep.send("NEXT2345", "keep"));
       yield* TestClock.withLive(Effect.sleep("10 millis"));
@@ -253,8 +264,48 @@ it.effect(
       yield* Deferred.succeed(read, undefined);
       yield* Fiber.join(shownKept);
       yield* Fiber.join(command);
-      const after = yield* stateOf(keep);
-      expect({ before, after }).toEqual({ before: "cloud", after: "kept" });
+      const after = yield* shownOf(keep);
+      expect({ before, after }).toEqual({
+        before: { state: "unread", mark: null, menu: [] },
+        after: { state: "kept", mark: "kept", menu: ["remove", "unkeep"] },
+      });
+    }),
+);
+
+it.effect(
+  "leaves an item unread when the read of the kept items fails, and reads them again at the next fill",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const folder = memoryStoreFolder();
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const t = yield* keepWith({ folder });
+          yield* keepToEnd(t);
+        }),
+      );
+      const refusal = { on: true };
+      const t = yield* keepWith({
+        folder,
+        store: (store) => ({
+          ...store,
+          keptItems: Effect.suspend(() =>
+            refusal.on
+              ? Effect.fail(StoreFailed.make({ message: "Read refused" }))
+              : store.keptItems,
+          ),
+        }),
+      });
+      const keep = someKeep(t.keep);
+      yield* keep.fill;
+      const refused = yield* stateOf(keep);
+      refusal.on = false;
+      yield* keep.fill;
+      yield* settled(keep);
+      expect({ refused, after: yield* stateOf(keep) }).toEqual({
+        refused: "unread",
+        after: "kept",
+      });
     }),
 );
 

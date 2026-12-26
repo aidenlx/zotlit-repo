@@ -36,6 +36,7 @@ import {
   packDevice,
 } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import { packFile } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { packNotice } from "@zotlit/plugin-services/obsidian/managed-binary/pack-notice.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -45,6 +46,7 @@ import type {
 } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
+import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import {
@@ -68,18 +70,6 @@ vi.mock("virtual:zotero-reads-worker", () => ({
     return script.current;
   },
 }));
-
-const notices = () => {
-  const notifier = testNotifier();
-  return {
-    notifier,
-    layer: Layer.mergeAll(
-      notifier.layer,
-      layerDeviceStorageFrom(new MemoryDeviceStorage()),
-      testPluginHost({ manifest: { id: "zotlit" } }).layer,
-    ),
-  };
-};
 
 const workerFixture = Effect.fn("workerFixture")(function* () {
   const spawned = yield* Queue.unbounded<StandInWorker>();
@@ -204,7 +194,19 @@ const workerFixture = Effect.fn("workerFixture")(function* () {
   const settings = yield* settingsOf({
     plugin: { loadData: async () => null, saveData: async () => undefined },
   });
-  const device = packDevice(null, "1.2.0", {});
+  const notifier = testNotifier();
+  const noticeContext = yield* Layer.build(
+    Layer.mergeAll(
+      notifier.layer,
+      layerDeviceStorageFrom(new MemoryDeviceStorage()),
+      testPluginHost({ manifest: { id: "zotlit" } }).layer,
+    ),
+  );
+  const device = {
+    ...packDevice(null, "1.2.0", {}),
+    notice: (status: PackBinaryStatus) =>
+      Effect.provide(packNotice("core", status), noticeContext),
+  };
   const packContext = yield* Layer.build(layerPackDevice({ core: device }));
   const pack = Context.get(packContext, ResourcePackPlatform);
   const host = new MemoryWorkspace();
@@ -221,6 +223,7 @@ const workerFixture = Effect.fn("workerFixture")(function* () {
     settings,
     pack,
     device,
+    notifier,
     host,
     workspace,
   };
@@ -228,7 +231,7 @@ const workerFixture = Effect.fn("workerFixture")(function* () {
 
 const noSearchTokenizer = stubService<SearchTokenizer["Service"]>(
   "SearchTokenizer",
-  { library: Effect.succeed(null) },
+  { library: Effect.succeed(null), libraries: Stream.empty },
 );
 
 it.effect("starts the worker with the loaded folders of the profile", () =>
@@ -248,7 +251,6 @@ it.effect("starts the worker with the loaded folders of the profile", () =>
           Effect.provideService(PluginSettings, worker.settings),
           Effect.provideService(ZoteroPref, f.pref),
           Effect.provideService(ResourcePackPlatform, worker.pack),
-          Effect.provide(notices().layer),
           Effect.provideService(ObsidianEnv, testObsidianEnv()),
           Effect.provideService(Workspace, worker.workspace),
           Effect.provideService(SearchTokenizer, noSearchTokenizer),
@@ -287,7 +289,6 @@ it.effect(
         Effect.provideService(PluginSettings, worker.settings),
         Effect.provideService(ZoteroPref, f.pref),
         Effect.provideService(ResourcePackPlatform, worker.pack),
-        Effect.provide(notices().layer),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
@@ -315,7 +316,6 @@ it.effect(
         Effect.provideService(PluginSettings, worker.settings),
         Effect.provideService(ZoteroPref, f.pref),
         Effect.provideService(ResourcePackPlatform, worker.pack),
-        Effect.provide(notices().layer),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
@@ -362,7 +362,6 @@ it.effect(
         Effect.provideService(PluginSettings, worker.settings),
         Effect.provideService(ZoteroPref, f.pref),
         Effect.provideService(ResourcePackPlatform, worker.pack),
-        Effect.provide(notices().layer),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
@@ -412,7 +411,6 @@ it.effect(
         Effect.provideService(PluginSettings, worker.settings),
         Effect.provideService(ZoteroPref, f.pref),
         Effect.provideService(ResourcePackPlatform, worker.pack),
-        Effect.provide(notices().layer),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
@@ -450,7 +448,6 @@ it.effect(
         Effect.provideService(PluginSettings, worker.settings),
         Effect.provideService(ZoteroPref, f.pref),
         Effect.provideService(ResourcePackPlatform, worker.pack),
-        Effect.provide(notices().layer),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
@@ -505,12 +502,10 @@ it.effect(
       );
       const worker = yield* workerFixture();
       const f = yield* zoteroPrefFixture();
-      const shown = notices();
       const reads = yield* workerClient().pipe(
         Effect.provideService(PluginSettings, worker.settings),
         Effect.provideService(ZoteroPref, f.pref),
         Effect.provideService(ResourcePackPlatform, worker.pack),
-        Effect.provide(shown.layer),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
@@ -523,7 +518,7 @@ it.effect(
         message: packStatusSentence("core", { kind: "pack-absent" }),
         pack: { kind: "pack-absent" },
       });
-      expect(shown.notifier.notices).toHaveLength(1);
+      expect(worker.notifier.notices).toHaveLength(1);
       const before = yield* Queue.size(worker.spawned);
       expect(before).toBe(0);
 
@@ -536,5 +531,68 @@ it.effect(
       yield* Queue.take(worker.refreshed);
       const identity = yield* reads.SourceIdentity({});
       expect(identity).toMatchObject({ id: "source-b" });
+    }),
+);
+
+it.effect(
+  "starts the worker from the Resource Pack that arrives during the first read without it",
+  () =>
+    Effect.gen(function* () {
+      const text = new TextEncoder().encode("(() => {})();\n");
+      script.current = {
+        kind: "pack",
+        entry: {
+          name: "zotero-reads-worker",
+          version: "1.0.0",
+          sha256: yield* Effect.promise(() => sha256Hex(text)),
+        },
+      };
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          script.current = { kind: "inline", text: "" };
+        }),
+      );
+      const worker = yield* workerFixture();
+      const f = yield* zoteroPrefFixture();
+      const installed = yield* Effect.promise(() =>
+        packFile({ "zotero-reads-worker": text }),
+      );
+      const { device } = worker;
+      let arrives = true;
+      const packContext = yield* Layer.build(
+        layerPackDevice({
+          core: {
+            ...device,
+            locate: Effect.tap(device.locate, () =>
+              Effect.sync(() => {
+                if (!arrives) return;
+                arrives = false;
+                device.install(installed);
+                device.announce();
+              }),
+            ),
+          },
+        }),
+      );
+      yield* workerClient().pipe(
+        Effect.provideService(PluginSettings, worker.settings),
+        Effect.provideService(ZoteroPref, f.pref),
+        Effect.provide(packContext),
+        Effect.provideService(ObsidianEnv, testObsidianEnv()),
+        Effect.provideService(Workspace, worker.workspace),
+        Effect.provideService(SearchTokenizer, noSearchTokenizer),
+        Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+        Effect.provide(layerBuiltGraph),
+        Effect.forkChild,
+      );
+
+      const spawned = yield* Queue.take(worker.spawned).pipe(
+        Effect.timeoutOption("2 seconds"),
+        TestClock.withLive,
+      );
+
+      expect(spawned._tag).toBe("Some");
+      if (spawned._tag === "Some") spawned.value.launch();
+      yield* Queue.take(worker.refreshed);
     }),
 );
