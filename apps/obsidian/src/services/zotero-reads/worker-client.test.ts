@@ -16,8 +16,10 @@ import { TestClock } from "effect/testing";
 import { join } from "node:path";
 import { expect, vi } from "vitest";
 
+import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { testObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
+import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import {
   layerWorkspaceFrom,
@@ -209,6 +211,11 @@ const workerFixture = Effect.fn("workerFixture")(function* () {
   };
 });
 
+const layerWindow = Layer.merge(
+  layerBuiltGraph,
+  layerDeviceStorageFrom(new MemoryDeviceStorage()),
+);
+
 const noSearchTokenizer = SearchTokenizer.of({
   status: Effect.succeed({ kind: "failed", detail: "not on this device" }),
 });
@@ -234,7 +241,7 @@ it.effect("starts the worker with the loaded folders of the profile", () =>
           Effect.provideService(Workspace, worker.workspace),
           Effect.provideService(SearchTokenizer, noSearchTokenizer),
           Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
-          Effect.provide(layerBuiltGraph),
+          Effect.provide(layerWindow),
         ),
       ),
       Effect.forkChild,
@@ -272,7 +279,7 @@ it.effect(
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
-        Effect.provide(layerBuiltGraph),
+        Effect.provide(layerWindow),
         Effect.forkChild,
       );
       const spawned = yield* Queue.take(worker.spawned);
@@ -299,7 +306,7 @@ it.effect(
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
-        Effect.provide(layerBuiltGraph),
+        Effect.provide(layerWindow),
         Effect.forkChild,
       );
       (yield* Queue.take(worker.spawned)).launch();
@@ -345,7 +352,7 @@ it.effect(
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
-        Effect.provide(layerBuiltGraph),
+        Effect.provide(layerWindow),
         Effect.forkChild,
       );
       (yield* Queue.take(worker.spawned)).launch();
@@ -394,7 +401,7 @@ it.effect(
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
-        Effect.provide(layerBuiltGraph),
+        Effect.provide(layerWindow),
         Effect.forkChild,
       );
       (yield* Queue.take(worker.spawned)).launch();
@@ -431,7 +438,7 @@ it.effect(
         Effect.provideService(Workspace, worker.workspace),
         Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
-        Effect.provide(layerBuiltGraph),
+        Effect.provide(layerWindow),
         Effect.forkChild,
       );
       (yield* Queue.take(worker.spawned)).launch();
@@ -491,7 +498,7 @@ const readsFromPack = Effect.fnUntraced(function* (
     Effect.provideService(Workspace, worker.workspace),
     Effect.provideService(SearchTokenizer, noSearchTokenizer),
     Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
-    Effect.provide(layerBuiltGraph),
+    Effect.provide(layerWindow),
   );
 });
 

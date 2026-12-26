@@ -117,17 +117,19 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const tokenizer = yield* SearchTokenizer;
   yield* forkAfterGraph(reapReadClones());
-  const searchIndexOf = (library: SearchTokenizerFile) => {
+  const searchIndexOf = Effect.fnUntraced(function* (
+    library: SearchTokenizerFile,
+  ) {
     const userData = requireElectronRemote().app.getPath("userData");
     return {
       ...library,
       path: localSearchPath(replicaFolder(userData, appId)),
-      pdfTextPath: pdfTextPath(userData),
+      pdfTextPath: yield* pdfTextPath(userData),
     };
-  };
+  });
   const search = yield* tokenizer.status;
   const searchIndex =
-    search.kind === "ready" ? searchIndexOf(search.file) : null;
+    search.kind === "ready" ? yield* searchIndexOf(search.file) : null;
   const configuration = Effect.gen(function* () {
     const current = yield* settings.current;
     const currentResult = yield* pref.current;
