@@ -2,6 +2,8 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { PageFacts } from "#pdf-record/index.ts";
 import type { InsideMatch, UnitQuery, UnitRange } from "#search/unit-search.ts";
 
+import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
+import { leftOutIn } from "@zotlit/shared/anchor-quote";
 import { sql } from "@zotlit/sqlite";
 
 import type { PageLines } from "./page-text.ts";
@@ -96,6 +98,7 @@ export interface PageMarks {
   readonly sentences: readonly UnitRange[];
   /** What follows `text` on the next page. Empty when no sentence of `sentences` goes on there. */
   readonly rest: string;
+  readonly leftOut: readonly LeftOutLine[];
 }
 
 const placeOf = (textID: number, pageIndex: number) =>
@@ -187,7 +190,7 @@ function pageBodies(
 function sentencesWith(
   paper: PaperText,
   { text, ranges }: Pick<PageMarks, "text" | "ranges">,
-): Pick<PageMarks, "sentences" | "rest"> {
+): Pick<PageMarks, "sentences" | "rest" | "leftOut"> {
   const sentences = sentencesOf(paper)
     .filter((sentence) =>
       ranges.some(
@@ -196,7 +199,12 @@ function sentencesWith(
     )
     .map(({ start, end }): UnitRange => [start, end]);
   const goesOn = (sentences.at(-1)?.[1] ?? 0) > text.length;
-  return { sentences, rest: goesOn ? paper.text.slice(text.length) : "" };
+  const rest = goesOn ? paper.text.slice(text.length) : "";
+  return {
+    sentences,
+    rest,
+    leftOut: leftOutIn(paper.leftOut, [0, text.length + rest.length]),
+  };
 }
 
 /** Null for a page that the store no longer has, or has in a record of another version. */

@@ -285,6 +285,7 @@ export function makePdfTextsCore({
               end: page.end,
               sentences: page.sentences,
               rest: page.rest,
+              leftOut: page.leftOut,
             },
             fields: [{ field: "page", text: page.text, ranges: page.ranges }],
           }

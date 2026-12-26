@@ -208,6 +208,28 @@ describe("a link that quoteAt wrote", () => {
   });
 });
 
+it("opens a passage of a page that the text leaves out two lines of", async () => {
+  const text = "Hills rest. The river carries sand to the sea. Ice melts.";
+  const start = text.indexOf("The river");
+  const { quote, at } = quoteAt(text, [start, text.indexOf(" Ice")], {
+    leftOut: ["carries", "to the"].map((word) => ({
+      insertAt: text.indexOf(word),
+      textWithSpace: "(a) ",
+    })),
+  });
+  const lines = ["Hills rest. The river", "(a)", "carries sand", "(a)"];
+  const { resolver } = open([
+    { chars: charsOf(...lines, "to the sea. Ice melts.") },
+    { chars: charsOf(text) },
+  ]);
+  expect(
+    await resolver.resolve({
+      ...quote,
+      hint: { kind: "pdf", pageIndex: 0, at },
+    }),
+  ).toMatchObject({ status: "exact", place: [{ pageIndex: 0 }] });
+});
+
 describe("paragraphs under a running head that the Reader does not know", () => {
   const head =
     "Proceedings of the Conference on River Sediments and Floods in a Warm Climate";
@@ -479,7 +501,7 @@ it("opens the copy that a search found on a long page, with no read of the whole
   const { snippet, anchor } = rowMatch(hit, {
     pageLabel: null,
     fields: [{ field: "page", text, ranges: [[start, start + 10]] }],
-    page: { md5: FILE, end: text.length, sentences: [], rest: "" },
+    page: { md5: FILE, end: text.length, sentences: [], rest: "", leftOut: [] },
   });
   expect(snippet).not.toContain(text);
 

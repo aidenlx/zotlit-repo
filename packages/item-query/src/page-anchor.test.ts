@@ -48,6 +48,7 @@ const anchorOf = ({
       end,
       sentences: placesInOrder(text + rest, sentences),
       rest,
+      leftOut: [],
     },
   }).anchor!;
 
@@ -190,6 +191,7 @@ describe("the anchor of a page hit", () => {
           ],
         ],
         rest: "",
+        leftOut: [],
       },
     });
     expect(match.snippet).toMatch(/^….*…$/su);

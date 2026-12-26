@@ -1,7 +1,7 @@
 import type { PageFacts } from "#pdf-record/index.ts";
 
 import type { PdfLocator } from "@zotlit/shared/anchor";
-import { quoteAt } from "@zotlit/shared/anchor-quote";
+import { quoteAt, withLeftOut } from "@zotlit/shared/anchor-quote";
 import type { LogicalBlock, LogicalPage } from "@zotlit/shared/document-view";
 import { pageQuality } from "@zotlit/shared/page-quality";
 import { foldVariants, matchKey } from "@zotlit/shared/text-norm";
@@ -28,24 +28,23 @@ const onOneLine = (text: string): string => text.replaceAll(/\s+/gu, " ");
 type FilePage = Required<Pick<PdfLocator, "pageIndex" | "md5">>;
 
 function blocksOf(
-  { body, readerText, placeInReaderText }: TextWithBreaks,
+  { body, leftOut }: TextWithBreaks,
   filePage: FilePage,
 ): LogicalBlock[] {
   if (body === "") return [];
-  const readerKey = keyOf(readerText);
+  const pageKey = keyOf(withLeftOut(body, leftOut));
   let next = 0;
   return body.split(PARAGRAPH_END).map((paragraph) => {
     const start = next;
     next += paragraph.length + PARAGRAPH_END.length;
     const first = paragraph.slice(0, endOfStart(paragraph));
     const key = keyOf(first);
-    const { quote, at } = quoteAt(readerText, [
-      placeInReaderText(start),
-      placeInReaderText(start + first.length - 1) + 1,
-    ]);
+    const { quote, at } = quoteAt(body, [start, start + first.length], {
+      leftOut,
+    });
     const isClear =
       first.replaceAll(/\s/gu, "").length >= SHORTEST_CLEAR_CHARACTERS &&
-      readerKey.indexOf(key) === readerKey.lastIndexOf(key);
+      pageKey.indexOf(key) === pageKey.lastIndexOf(key);
     return {
       text: paragraph,
       anchor: {

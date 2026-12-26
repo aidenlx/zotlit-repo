@@ -1,7 +1,11 @@
 import type { LineFacts, PageFacts } from "#pdf-record/index.ts";
 
+import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
+import { leftOutIn } from "@zotlit/shared/anchor-quote";
+
 import type { PageLines } from "./page-text.ts";
 import {
+  leftOutOfBody,
   linesOfBody,
   PAGE_BREAK,
   PAGE_BREAK_IN_WORD,
@@ -21,6 +25,7 @@ export interface PaperText {
   readonly text: string;
   readonly pageStarts: readonly number[];
   readonly lines: readonly PaperLine[];
+  readonly leftOut: readonly LeftOutLine[];
 }
 
 export function paperText(
@@ -47,6 +52,12 @@ export function paperText(
         facts,
       })),
     ),
+    leftOut: pages.flatMap(({ page, lines }, pageIndex) =>
+      leftOutOfBody(page, lines).map((line) => ({
+        ...line,
+        insertAt: pageStarts[pageIndex]! + line.insertAt,
+      })),
+    ),
   };
 }
 
@@ -59,6 +70,15 @@ export const pageTextOf = (
     pageStarts[pageIndex],
     (pageStarts[pageIndex + 1] ?? text.length) - 1,
   );
+
+export const leftOutOfPageText = (
+  { text, pageStarts, leftOut }: PaperText,
+  pageIndex: number,
+): LeftOutLine[] =>
+  leftOutIn(leftOut, [
+    pageStarts[pageIndex]!,
+    (pageStarts[pageIndex + 1] ?? text.length) - 1,
+  ]);
 
 export function lineIndexAt({ lines }: PaperText, offset: number): number {
   let first = 0;
