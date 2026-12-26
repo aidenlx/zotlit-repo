@@ -1,5 +1,16 @@
 import { fileURLToPath } from "node:url";
 
+import {
+  DEFAULT_TEST_TZ,
+  TEST_LEAKS_ENV,
+  TEST_TZ_ENV,
+} from "./vitest-diagnostics.ts";
+
+function ownFile(name: string): string {
+  const extension = import.meta.filename.endsWith(".ts") ? "ts" : "js";
+  return fileURLToPath(new URL(`./${name}.${extension}`, import.meta.url));
+}
+
 export const buildConstants = {
   __PLUGIN_ID__: JSON.stringify("zotlit"),
   __DEV__: JSON.stringify(true),
@@ -16,18 +27,17 @@ export const buildConstants = {
   }),
 };
 
+/** The reporter, the time zone and the leak check of every test run, also for a config that sets its own other defaults. */
+export const testDiagnostics = {
+  reporters: ["default", ownFile("vitest-diagnostics")],
+  env: { TZ: process.env[TEST_TZ_ENV] || DEFAULT_TEST_TZ },
+  detectAsyncLeaks: process.env[TEST_LEAKS_ENV] === "1",
+};
+
 export const testDefaults = {
   maxWorkers: 4,
   testTimeout: process.env.GITHUB_ACTIONS ? 15_000 : 5_000,
   exclude: ["**/node_modules/**", "**/.git/**", "**/.scratch/**"],
-  globalSetup: [
-    fileURLToPath(
-      new URL(
-        import.meta.filename.endsWith(".ts")
-          ? "./vitest-memory-gate.ts"
-          : "./vitest-memory-gate.js",
-        import.meta.url,
-      ),
-    ),
-  ],
+  globalSetup: [ownFile("vitest-memory-gate")],
+  ...testDiagnostics,
 };
