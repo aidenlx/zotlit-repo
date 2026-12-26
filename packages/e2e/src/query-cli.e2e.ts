@@ -819,7 +819,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const version = await obRun(
       run.vaultId,
       async ({ app }) => {
-        return app.plugins.plugins.zotlit!.manifest.version;
+        return app.plugins.plugins.zotlit!.version;
       },
       undefined,
     );

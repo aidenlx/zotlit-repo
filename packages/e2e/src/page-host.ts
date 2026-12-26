@@ -52,6 +52,7 @@ export type PageApp = Omit<App, "loadLocalStorage"> & {
       zotlit?: import("obsidian").Plugin & {
         _loaded: boolean;
         services: unknown;
+        readonly version: string;
       };
       "zotlit-reader"?: import("obsidian").Plugin & {
         _loaded: boolean;
