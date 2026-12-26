@@ -1,6 +1,7 @@
 export {
   decodePages,
   decodeRecord,
+  DOCUMENT_PART,
   encodeRecord,
   partOfPage,
 } from "./codec.ts";

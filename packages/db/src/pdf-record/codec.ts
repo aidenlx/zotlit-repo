@@ -9,6 +9,7 @@ import type {
 
 const PART_PAGES = 32;
 
+export const DOCUMENT_PART = 0;
 const PAGE_PARTS_FROM = 1;
 
 export const partOfPage = (pageIndex: number) => ({

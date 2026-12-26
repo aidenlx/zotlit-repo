@@ -4,6 +4,8 @@ import { regex } from "@zotlit/config/regex";
 
 import type { EdgeLine } from "./page-edges.ts";
 import { asSeen, edgeLines, endsOf } from "./page-edges.ts";
+import type { PageSource } from "./page-source.ts";
+import { STEP_PAGES } from "./page-source.ts";
 
 const FIRST_NUMBER = regex(
   "^[-–—\\s]*(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})(?![\\d.,:]*\\d)",
@@ -24,16 +26,14 @@ const PAGE_MARK = "p";
 const prefixOf = (letter: string): string =>
   letter === PAGE_MARK ? "" : letter.toUpperCase();
 
-type PageEdges = readonly EdgeLine[];
-
 /** With a fourth line, 418 labels of 45,387 pages change, some for the worse. */
 const LABEL_EDGE_LINES = 3;
 
 const prefixByCandidateNumber = (
-  edges: PageEdges,
+  ends: readonly EdgeLine[],
 ): ReadonlyMap<number, string> =>
   new Map(
-    endsOf(edges, LABEL_EDGE_LINES).flatMap(({ text }) =>
+    ends.flatMap(({ text }) =>
       [FIRST_NUMBER, LAST_NUMBER, NUMBER_OF_TOTAL].flatMap(
         (pattern): [number, string][] => {
           const found = pattern.exec(text)?.groups;
@@ -53,7 +53,7 @@ const mostFrequent = (texts: readonly string[]): string =>
     ([, a], [, b]) => b.length - a.length,
   )[0]![0];
 
-interface PrintedLabel {
+export interface PrintedLabel {
   readonly prefix: string;
   readonly number: number;
 }
@@ -80,16 +80,17 @@ function denseSpan(
 }
 
 /** The numbers at the page edges that go up by one with each page. */
-function seriesLabels(pages: readonly PageEdges[]): (PrintedLabel | null)[] {
-  const numbers = pages.map(prefixByCandidateNumber);
+function seriesLabels(
+  numbers: readonly ReadonlyMap<number, string>[],
+): (PrintedLabel | null)[] {
   const pagesOf = Map.groupBy(
     numbers.flatMap((found, page) =>
       Array.from(found.keys(), (number) => ({ page, shift: number - page })),
     ),
     ({ shift }) => shift,
   );
-  const enough = Math.max(2, Math.min(4, Math.ceil(pages.length * 0.3)));
-  const labels = pages.map((): PrintedLabel | null => null);
+  const enough = Math.max(2, Math.min(4, Math.ceil(numbers.length * 0.3)));
+  const labels = numbers.map((): PrintedLabel | null => null);
   for (const [shift, numbersOfShift] of [...pagesOf].toSorted(
     ([, a], [, b]) => b.length - a.length,
   )) {
@@ -101,7 +102,8 @@ function seriesLabels(pages: readonly PageEdges[]): (PrintedLabel | null)[] {
       found.map(({ page }) => numbers[page]!.get(page + shift)!),
     );
     const from = first <= SERIES_GAP ? 0 : first;
-    const to = pages.length - 1 - last <= SERIES_GAP ? pages.length - 1 : last;
+    const to =
+      numbers.length - 1 - last <= SERIES_GAP ? numbers.length - 1 : last;
     for (let page = from; page <= to; page++)
       if (labels[page] === null && page + shift > 0)
         labels[page] = { prefix, number: page + shift };
@@ -114,8 +116,8 @@ const UNDOTTED_PAGE_NUMBER = regex(
   "u",
 );
 
-function markedNumber(edges: PageEdges): number | null {
-  for (const { text } of endsOf(edges, LABEL_EDGE_LINES)) {
+function markedNumber(ends: readonly EdgeLine[]): number | null {
+  for (const { text } of ends) {
     const found = UNDOTTED_PAGE_NUMBER.exec(text)?.groups;
     if (found) return Number(found.first ?? found.last);
   }
@@ -123,8 +125,7 @@ function markedNumber(edges: PageEdges): number | null {
 }
 
 /** The numbers such as "p301" of a file with two paper pages on some of its pages. A protein such as p53 is on few page edges, or is the same on each. */
-function markedNumbers(pages: readonly PageEdges[]): (number | null)[] {
-  const numbers = pages.map(markedNumber);
+function markedNumbers(numbers: readonly (number | null)[]): (number | null)[] {
   const marked = numbers.filter((number) => number !== null);
   const goesUp = new Set(
     marked.filter(
@@ -136,24 +137,31 @@ function markedNumbers(pages: readonly PageEdges[]): (number | null)[] {
   return numbers.map((number) =>
     number !== null &&
     goesUp.has(number) &&
-    marked.length / pages.length >= MIN_SERIES_SHARE
+    marked.length / numbers.length >= MIN_SERIES_SHARE
       ? number
       : null,
   );
 }
 
-function printedLabels(pages: readonly PageEdges[]): (PrintedLabel | null)[] {
-  const marked = markedNumbers(pages);
-  return seriesLabels(pages).map((label, page) => {
-    const number = marked[page]!;
+export function* printedLabels(
+  pages: PageSource,
+): Generator<void, (PrintedLabel | null)[]> {
+  const candidates: ReadonlyMap<number, string>[] = [];
+  const marked: (number | null)[] = [];
+  for (let at = 0; ; at++) {
+    if (at % STEP_PAGES === 0) yield;
+    const page = pages.at(at);
+    if (page === undefined) break;
+    const ends = endsOf(edgeLines(asSeen(page)), LABEL_EDGE_LINES);
+    candidates.push(prefixByCandidateNumber(ends));
+    marked.push(markedNumber(ends));
+  }
+  const goingUp = markedNumbers(marked);
+  return seriesLabels(candidates).map((label, page) => {
+    const number = goingUp[page]!;
     return number === null ? label : { prefix: "", number };
   });
 }
-
-export const printedNumbers = (
-  pages: readonly PageEdges[],
-): (number | null)[] =>
-  printedLabels(pages).map((label) => label?.number ?? null);
 
 /** "-" is Zotero's label for a page before its page 1, and "" is an empty label of the file. */
 const NO_LABEL = /^[\s-]*$/u;
@@ -166,20 +174,17 @@ export interface PageLabel {
 const labelOrNull = (label: string | undefined): string | null =>
   label === undefined || NO_LABEL.test(label) ? null : label;
 
-export const pageLabels = ({
-  pages,
-  detectedLabels,
-  pageLabels: catalog,
-}: Pick<
-  PageStructureRecord,
-  "pages" | "detectedLabels" | "pageLabels"
->): PageLabel[] =>
-  printedLabels(pages.map((page) => edgeLines(asSeen(page)))).map(
-    (label, page) => ({
-      printed: label && `${label.prefix}${label.number}`,
-      fallback: labelOrNull((detectedLabels ?? catalog)?.[page]),
-    }),
-  );
+export const pageLabels = (
+  printed: readonly (PrintedLabel | null)[],
+  {
+    detectedLabels,
+    pageLabels: catalog,
+  }: Pick<PageStructureRecord, "detectedLabels" | "pageLabels">,
+): PageLabel[] =>
+  printed.map((label, page) => ({
+    printed: label && `${label.prefix}${label.number}`,
+    fallback: labelOrNull((detectedLabels ?? catalog)?.[page]),
+  }));
 
 const PAGE_RANGE = regex(
   "^\\s*(?<prefix>[A-Za-z]?)(?<first>\\d+)\\s*[-–—]+\\s*[A-Za-z]?(?<last>\\d+)\\s*$",

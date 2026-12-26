@@ -255,6 +255,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       const copiesByClient = new WeakMap<ZoteroDatabase, PaperCopies>();
       const citationsDue = yield* Queue.sliding<void>(1);
       let textsRevision = 0;
+      let indexedRevision = 0;
       /** A failed search also counts as ended. */
       let lastCitationSearch: {
         readonly client: ZoteroDatabase;
@@ -366,10 +367,20 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       });
 
       const settle = (held: Store) =>
-        runSteps(
-          held,
-          settleTexts(held.db, { tokenizer: held.tokenizer, inflate }),
-        ).pipe(Effect.ensuring(Queue.offer(citationsDue, undefined)));
+        Effect.suspend(() => {
+          const revision = textsRevision;
+          return runSteps(
+            held,
+            settleTexts(held.db, { tokenizer: held.tokenizer, inflate }),
+          ).pipe(
+            Effect.ensuring(
+              Effect.suspend(() => {
+                indexedRevision = revision;
+                return Queue.offer(citationsDue, undefined);
+              }),
+            ),
+          );
+        });
 
       const index = (held: Store) => settle(held).pipe(indexing.withPermits(1));
 
@@ -426,7 +437,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         const held = yield* madeStore;
         if (held === null) return;
         const client = yield* Effect.scoped(connection.borrow);
-        const taken = { client, textsRevision };
+        const taken = { client, textsRevision: indexedRevision };
         yield* Effect.gen(function* () {
           const source = yield* citableLibrary(held);
           if (source !== null)
