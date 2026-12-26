@@ -93,7 +93,7 @@ import {
   packDevice,
   packFile,
 } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { ManagedBinaryError } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
+import { PackEntryRefused } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
 import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
@@ -258,11 +258,12 @@ function openVault({
             engineStarts ? { kind: "ready", version: "test" } : null,
           ),
           getEngine: Effect.suspend(
-            (): Effect.Effect<unknown, ManagedBinaryError> => {
+            (): Effect.Effect<unknown, PackEntryRefused> => {
               if (engineStarts) return Effect.promise(() => getEngine());
               return Effect.fail(
-                ManagedBinaryError.make({
-                  message: "ZotLit Pandoc Pack gave no Pandoc engine",
+                PackEntryRefused.make({
+                  pack: "pandoc",
+                  label: "Pandoc engine",
                   status: { kind: "pack-damaged" },
                 }),
               );

@@ -12,11 +12,14 @@ import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 
-import { openPackPage } from "./pack-platform.ts";
-import type { PackStatusApi } from "./pack-status.ts";
+import type { PackStatusApi } from "./pack-entry.ts";
 
 import { PACKS } from "#core/managed-binary/resource-pack.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
+
+export function openPackPage(pack: PackName): void {
+  window.open(showPluginPage(PACKS[pack].id));
+}
 
 export type PackBinaryTag = Effect.Effect<
   Pick<PackStatusApi, "pack" | "check" | "changes">,

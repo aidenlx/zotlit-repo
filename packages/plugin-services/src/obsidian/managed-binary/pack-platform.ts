@@ -2,24 +2,27 @@ import type { PackName } from "#core/managed-binary/resource-pack.ts";
 import { Context, Effect, Layer, PubSub, Schema, Stream } from "effect";
 
 import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
+import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
+import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
-import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
+import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { fetchRange } from "@zotlit/resource-pack/fetch-range.ts";
 import type { AcceptedEntry, PackPins } from "@zotlit/resource-pack/pins.ts";
 import { readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import type { PackRead, ReadRange } from "@zotlit/resource-pack/reader.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
+import type {
+  PackBinaryRefusal,
+  PackBinaryStatus,
+} from "@zotlit/resource-pack/status.ts";
 import { refusalStatus } from "@zotlit/resource-pack/status.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { PackBinaryRefusalSchema } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { PACKS } from "#core/managed-binary/resource-pack.ts";
+import { packNotice } from "./pack-notice.ts";
 
-export function openPackPage(pack: PackName): void {
-  window.open(showPluginPage(PACKS[pack].id));
-}
+import { PACKS } from "#core/managed-binary/resource-pack.ts";
 
 /** The Resource Pack gave no worker script or Lua filter. */
 export class PackScriptRefused extends Schema.TaggedError<
@@ -43,15 +46,17 @@ export interface ResourcePackHostPorts {
   readonly locate: Effect.Effect<PackLocation | null>;
   open(url: string): ReadRange;
   readonly changes: Stream.Stream<void>;
+  /** Tells the user about the pack, one time per vault for each status. */
+  notice(status: PackBinaryStatus): Effect.Effect<void>;
 }
 
-export interface ResourcePackPorts {
-  readonly locate: Effect.Effect<PackLocation | null>;
+export interface ResourcePackPorts extends ResourcePackHostPorts {
+  /** The entry that this build of ZotLit accepts under the name. */
+  pin(name: string): AcceptedEntry | null;
   accepts(name: string): Effect.Effect<boolean>;
   accepted(name: string): Effect.Effect<AcceptedEntry>;
   readEntry(location: PackLocation, name: string): Effect.Effect<PackRead>;
   readScript(script: PackScript): Effect.Effect<Blob, PackScriptRefused>;
-  readonly changes: Stream.Stream<void>;
 }
 
 export type ResourcePacks = Readonly<Record<PackName, ResourcePackPorts>>;
@@ -75,7 +80,11 @@ export function resourcePackPorts(
         );
   };
   return {
-    locate: host.locate,
+    ...host,
+    pin: (name) => {
+      const pin = pins[name];
+      return pin ? { name, ...pin } : null;
+    },
     accepts: Effect.fn("ResourcePackPlatform.accepts")((name: string) =>
       Effect.succeed(Object.hasOwn(pins, name)),
     ),
@@ -103,7 +112,6 @@ export function resourcePackPorts(
       if (!read.ok) return yield* refuse(refusalStatus(read.failure));
       return blob(read.bytes);
     }),
-    changes: host.changes,
   };
 }
 
@@ -113,6 +121,9 @@ export const layerResourcePackPlatform = Layer.effect(
     const app = yield* ObsidianApp;
     const vault = yield* Vault;
     const events = yield* obsidianEvents<{ changed: [] }>();
+    const notices = yield* Effect.context<
+      DeviceStorage | Notifier | PluginHost
+    >();
     const watch = Effect.fnUntraced(function* (pack: PackName) {
       const manifest = () => app.plugins.manifests[PACKS[pack].id];
       const changed = yield* Effect.acquireRelease(
@@ -134,6 +145,8 @@ export const layerResourcePackPlatform = Layer.effect(
             };
           }),
           open: (url) => fetchRange(url),
+          notice: (status) =>
+            packNotice(pack, status).pipe(Effect.provide(notices)),
         },
         __ACCEPTED_BINARIES__,
       );
