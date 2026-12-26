@@ -2,6 +2,7 @@ import type { LibraryRead } from "#obsidian/query-view/reader-failure.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { unreadableLibraryText } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 
 import { readerFailure } from "#obsidian/query-view/reader-failure.ts";
 
@@ -39,9 +40,13 @@ export function failureLine(
   switch (failure.key) {
     case "query_view_failure_database_missing":
     case "query_view_failure_library_unavailable":
-      return line(m.search_view_source_unreadable(), {
-        row: LIBRARY_SOURCE_ROW,
-      });
+      return line(
+        unreadableLibraryText(
+          library.error?.pack,
+          m.search_view_source_unreadable(),
+        ),
+        { row: LIBRARY_SOURCE_ROW },
+      );
     case "query_view_failure_read_error":
       return line(m.search_view_source_unreadable(), {
         row: LIBRARY_SOURCE_ROW,

@@ -13,6 +13,7 @@ import {
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import type { DatabaseProblem } from "@zotlit/plugin-services/obsidian/protocol/outcome.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
   ZoteroReads,
@@ -40,16 +41,24 @@ export interface AmbiguousCitekey {
 }
 
 export type CitekeyEditorEvent =
-  | { readonly _tag: "db-unavailable"; readonly citekey: string }
+  | ({
+      readonly _tag: "db-unavailable";
+      readonly citekey: string;
+    } & DatabaseProblem)
   | { readonly _tag: "citekey-not-found"; readonly citekey: string }
-  | {
+  | ({
       readonly _tag: "item-unavailable";
       readonly reason: "database" | "item";
-    }
+    } & DatabaseProblem)
   | {
       readonly _tag: "citekey-ambiguous";
       readonly ambiguous: AmbiguousCitekey;
     };
+
+type UnreadEvent = Extract<
+  CitekeyEditorEvent,
+  { readonly _tag: "db-unavailable" | "item-unavailable" }
+>;
 
 export interface CitekeyTreatment {
   readonly navigationEnabled: boolean;
@@ -152,6 +161,10 @@ export const layerCitekeyEditor: Layer.Layer<
       (pubsub) => PubSub.shutdown(pubsub),
     );
     const report = (event: CitekeyEditorEvent) => PubSub.publish(events, event);
+    const reportUnread = (event: UnreadEvent) =>
+      Effect.flatMap(reads.current, ({ error }) =>
+        report({ ...event, pack: error?.pack }),
+      );
 
     const readItem = (indexedKey: string) =>
       reads.reads
@@ -249,7 +262,9 @@ export const layerCitekeyEditor: Layer.Layer<
                 cause,
               ).pipe(
                 Effect.annotateLogs({ citekey }),
-                Effect.andThen(report({ _tag: "db-unavailable", citekey })),
+                Effect.andThen(
+                  reportUnread({ _tag: "db-unavailable", citekey }),
+                ),
                 Effect.as(null),
               ),
           );
@@ -276,13 +291,14 @@ export const layerCitekeyEditor: Layer.Layer<
           }
           if (resolved.kind === "missing") {
             const readsNow = yield* reads.current;
-            const branch = readsReadable(readsNow)
-              ? "citekey-not-found"
-              : "db-unavailable";
+            const readable = readsReadable(readsNow);
+            const branch = readable ? "citekey-not-found" : "db-unavailable";
             yield* Effect.logDebug("Citekey open blocked").pipe(
               Effect.annotateLogs({ citekey, branch }),
             );
-            yield* report({ _tag: branch, citekey });
+            yield* readable
+              ? report({ _tag: "citekey-not-found", citekey })
+              : reportUnread({ _tag: "db-unavailable", citekey });
             return;
           }
 
@@ -304,14 +320,17 @@ export const layerCitekeyEditor: Layer.Layer<
           yield* notes.whenIndexed;
           const readsNow = yield* reads.current;
           if (readsUnavailable(readsNow)) {
-            yield* report({ _tag: "item-unavailable", reason: "database" });
+            yield* reportUnread({
+              _tag: "item-unavailable",
+              reason: "database",
+            });
             return;
           }
           const item = yield* reportFailure(readItem(indexedKey), (cause) =>
             Effect.logWarning("Cannot read Item for navigation", cause).pipe(
               Effect.annotateLogs({ indexedKey }),
               Effect.andThen(
-                report({ _tag: "item-unavailable", reason: "database" }),
+                reportUnread({ _tag: "item-unavailable", reason: "database" }),
               ),
               Effect.as(null),
             ),

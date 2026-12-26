@@ -10,7 +10,10 @@ import type { Setting, SettingDefinition } from "obsidian";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
+import type {
+  PackBinaryRefusal,
+  PackBinaryStatus,
+} from "@zotlit/resource-pack/status.ts";
 
 import type { PackStatusApi } from "./pack-entry.ts";
 
@@ -75,6 +78,11 @@ export function packStatusSentence(
         : m.settings_resource_pack_status_failed({ detail: status.detail });
   }
 }
+
+export const unreadableLibraryText = (
+  pack: PackBinaryRefusal | null | undefined,
+  other: string,
+): string => (pack ? packStatusSentence("core", pack) : other);
 
 export const packReaderId: Effect.Effect<string, never, PluginHost> =
   Effect.gen(function* () {
