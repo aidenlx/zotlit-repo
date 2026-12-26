@@ -41,6 +41,8 @@ import {
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { unreadableLibraryText } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
+import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import {
   ZoteroReads,
   readsUnavailable,
@@ -150,6 +152,7 @@ export const layerCitationPopover: Layer.Layer<
     const workspace = yield* Workspace;
     const metadata = yield* MetadataCache;
     const lookup = yield* CitationLookup;
+    const reads = yield* ZoteroReads;
     const render = yield* BibliographyRender;
     const showInLibrary = yield* ShowInLibrary;
     const notifier = yield* Notifier;
@@ -240,7 +243,11 @@ export const layerCitationPopover: Layer.Layer<
           bridge.subscribe(lookupStatusChanged(lookup), () => {
             const previous = freshness;
             freshness = bridge.runSync(lookup.current).status;
-            if (freshness === "failed") showFailure(currentVisit);
+            if (freshness === "failed")
+              showFailure(
+                currentVisit,
+                bridge.runSync(reads.current).error?.pack,
+              );
             else if (freshness === "fresh" && previous === "failed") draw();
           }),
         );
@@ -294,6 +301,7 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
 ): Effect.fn.Return<void, never, PopoverServices> {
   const { popover } = visit;
   const reads = yield* ZoteroReads;
+  const packOf = Effect.map(reads.current, ({ error }) => error?.pack);
   const read = yield* (
     "work" in request ? readCitationPopoverWork(request) : readBlocks(request)
   ).pipe(
@@ -304,19 +312,21 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
             path: "sourcePath" in request ? request.sourcePath : undefined,
             error: failureOf(cause),
           }),
-          Effect.andThen(Effect.sync(() => showFailure(visit))),
+          Effect.andThen(packOf),
+          Effect.andThen((pack) => Effect.sync(() => showFailure(visit, pack))),
         ),
       Effect.succeed(null),
     ),
   );
   if (read === null) return;
+  const pack = yield* packOf;
   if (
     read.unavailable === "database" &&
     visit.state.content != null &&
     visit.state.content !== false &&
     visit.state.content !== ""
   ) {
-    showFailure(visit);
+    showFailure(visit, pack);
     return;
   }
   const { blocks, note, profileFailure, pending, unavailable } = read;
@@ -352,6 +362,7 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
                   blocks={[]}
                   actions={actions}
                   unavailable={database === "unreadable" ? "database" : "item"}
+                  pack={pack}
                 />,
               );
               return null;
@@ -384,6 +395,7 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
         actions={actions}
         pending={pending}
         unavailable={unavailable}
+        pack={pack}
       />
     );
     return paint(visit, visit.state.content);
@@ -631,12 +643,15 @@ function paint(visit: PopoverVisit, reference: ReactNode): boolean {
   );
 }
 
-function showFailure(visit: PopoverVisit): void {
+function showFailure(
+  visit: PopoverVisit,
+  pack: PackBinaryRefusal | undefined,
+): void {
   paint(
     visit,
     <>
       <PopoverStatus data-citation-lookup-status="failed">
-        {m.citation_popover_database_unavailable()}
+        {unreadableLibraryText(pack, m.citation_popover_database_unavailable())}
       </PopoverStatus>
       {visit.state.content}
     </>,

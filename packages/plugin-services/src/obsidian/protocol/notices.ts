@@ -7,21 +7,22 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { LinkOutcomeVariants } from "./outcome.ts";
 import { LinkOutcome } from "./outcome.ts";
 
+import { unreadableLibraryText } from "#obsidian/managed-binary/pack-row.ts";
+
 export function linkOutcomeNotices<R>(
   show: (message: NoticeMessage) => Effect.Effect<void, never, R>,
   none: Effect.Effect<void, never, R>,
 ): {
-  readonly [K in keyof LinkOutcomeVariants]: () => Effect.Effect<
-    void,
-    never,
-    R
-  >;
+  readonly [K in keyof LinkOutcomeVariants]: (
+    outcome: LinkOutcomeVariants[K],
+  ) => Effect.Effect<void, never, R>;
 } {
   return {
     InvalidLink: () => show(m.notice_protocol_invalid()),
     ForeignSource: () => none,
     NeedsLocalZotero: () => show(m.notice_needs_local_zotero()),
-    DatabaseUnavailable: () => show(m.notice_protocol_db_unavailable()),
+    DatabaseUnavailable: ({ pack }) =>
+      show(unreadableLibraryText(pack, m.notice_protocol_db_unavailable())),
     ItemNotFound: () => show(m.notice_protocol_item_not_found()),
     Opened: () => none,
   };

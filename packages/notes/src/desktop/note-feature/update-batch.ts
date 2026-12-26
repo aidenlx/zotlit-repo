@@ -39,7 +39,8 @@ import {
   itemKeyFromFrontmatter,
   NoteIndex,
 } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import { databaseReady as sharedDatabaseReady } from "@zotlit/plugin-services/obsidian/protocol/link.ts";
+import { databaseProblem as sharedDatabaseProblem } from "@zotlit/plugin-services/obsidian/protocol/link.ts";
+import type { DatabaseProblem } from "@zotlit/plugin-services/obsidian/protocol/outcome.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { readDisplayRef } from "@zotlit/zotero-reads/client/display-ref.ts";
 import type { ItemDisplayRef } from "@zotlit/zotero-reads/client/display-ref.ts";
@@ -147,7 +148,7 @@ interface RunContext {
 }
 
 export type BatchUpdateResult =
-  | { outcome: "db-unavailable" }
+  | ({ outcome: "db-unavailable" } & DatabaseProblem)
   | { outcome: "empty-selection" }
   | { outcome: "no-library-in-scope" }
   | { outcome: "unavailable-target" }
@@ -167,8 +168,8 @@ export interface BatchUpdateOptions {
 
 const updateResult = (value: BatchUpdateResult): BatchUpdateResult => value;
 
-const databaseReady = Effect.flatMap(ZoteroReads, (zoteroReads) =>
-  sharedDatabaseReady(zoteroReads, "batch-update"),
+const databaseProblem = Effect.flatMap(ZoteroReads, (zoteroReads) =>
+  sharedDatabaseProblem(zoteroReads, "batch-update"),
 );
 
 const literatureNoteWithWarning = Effect.fnUntraced(function* (
@@ -187,12 +188,13 @@ export const batchUpdateItems = Effect.fn("batchUpdateItems")(function* (
 ) {
   const { scope = "full", unavailableLibraries = 0, profile } = opts;
   const create = scope === "full" && (opts.create ?? true);
-  if (!(yield* databaseReady)) {
+  const problem = yield* databaseProblem;
+  if (problem) {
     yield* Effect.logWarning("Batch update: database not ready").pipe(
       Effect.annotateLogs({ count: itemIDs.length }),
       logged,
     );
-    return updateResult({ outcome: "db-unavailable" });
+    return updateResult({ outcome: "db-unavailable", ...problem });
   }
 
   const [firstID, ...restIDs] = itemIDs;
@@ -896,11 +898,12 @@ export const runBatchUpdateAll = Effect.fn("runBatchUpdateAll")(function* (
   ports: BatchUpdatePorts,
   options: BatchTarget & Pick<BatchUpdateOptions, "create"> = {},
 ) {
-  if (!(yield* databaseReady)) {
+  const problem = yield* databaseProblem;
+  if (problem) {
     yield* Effect.logWarning("Batch update all: database not ready").pipe(
       logged,
     );
-    return updateResult({ outcome: "db-unavailable" });
+    return updateResult({ outcome: "db-unavailable", ...problem });
   }
 
   const plan = yield* planBatchScope("literature-items", options);
