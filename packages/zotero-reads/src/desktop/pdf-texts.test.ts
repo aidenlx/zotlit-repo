@@ -176,7 +176,6 @@ const plainParts = (parts: readonly string[]) =>
   parts.map((part) => Buffer.from(part));
 const asPlain = (part: Uint8Array) => Buffer.from(part).toString();
 const TOKENIZER_1 = { tokenizer: 1, inflate: asPlain };
-const TOKENIZER_0 = { ...TOKENIZER_1, tokenizer: 0 };
 
 let stores = 0;
 
@@ -775,14 +774,14 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           textPages: text === "scan" ? 0 : 3,
         });
       if (text !== "unindexed")
-        for (const _ of settleTexts(
-          db,
-          text === "older tokenizer" ? TOKENIZER_0 : TOKENIZER_1,
-        ));
+        for (const _ of settleTexts(db, {
+          ...TOKENIZER_1,
+          tokenizer: text === "older tokenizer" ? 0 : 1,
+        }));
       if (text === "earlier version")
         db.run("update pdfText set version = version - 1");
 
-      const counts = pdfCounter(db).listed(sourceID, [{ itemID: 11, file }]);
+      const counts = pdfCounter(db, 1).listed(sourceID, [{ itemID: 11, file }]);
       expect(counts).toEqual({ ...NO_PDFS, [state]: 1 });
     },
   );
@@ -793,7 +792,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     using other = openedStore(path);
     const { db } = own;
     const sourceID = "/zotero.sqlite";
-    const counter = pdfCounter(db);
+    const counter = pdfCounter(db, 1);
     const files = [{ itemID: 11, file: "read" }] as const;
     const counts = () => [
       counter.listed(sourceID, files),
