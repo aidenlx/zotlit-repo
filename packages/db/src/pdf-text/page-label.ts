@@ -4,8 +4,8 @@ import { regex } from "@zotlit/config/regex";
 
 import type { EdgeLine } from "./page-edges.ts";
 import { asSeen, edgeLines, endsOf } from "./page-edges.ts";
-import type { PageList } from "./page-list.ts";
-import { STEP_PAGES } from "./page-list.ts";
+import type { PageSource } from "./page-source.ts";
+import { STEP_PAGES } from "./page-source.ts";
 
 const FIRST_NUMBER = regex(
   "^[-–—\\s]*(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})(?![\\d.,:]*\\d)",
@@ -144,7 +144,7 @@ function markedNumbers(numbers: readonly (number | null)[]): (number | null)[] {
 }
 
 export function* printedLabels(
-  pages: PageList,
+  pages: PageSource,
 ): Generator<void, (PrintedLabel | null)[]> {
   const candidates: ReadonlyMap<number, string>[] = [];
   const marked: (number | null)[] = [];

@@ -1,7 +1,6 @@
 import type { PageFacts } from "#pdf-record/index.ts";
 
-/** Not an array, because all pages of a long book take too much memory at one time. */
-export interface PageList {
+export interface PageSource {
   readonly at: (page: number) => PageFacts | undefined;
 }
 

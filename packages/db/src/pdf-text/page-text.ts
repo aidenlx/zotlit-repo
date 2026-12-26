@@ -15,8 +15,8 @@ import {
   marginLines,
 } from "./page-edges.ts";
 import type { PrintedLabel } from "./page-label.ts";
-import type { PageList } from "./page-list.ts";
-import { holdLast, mapInSteps } from "./page-list.ts";
+import type { PageSource } from "./page-source.ts";
+import { holdLast, mapInSteps } from "./page-source.ts";
 
 import { UNIT_PHRASE_TOKENS } from "#search/unit-limits.ts";
 
@@ -33,6 +33,7 @@ export interface PageText {
 
 /** Found with all pages of the file at hand, as places of lines on one page. */
 export interface PageLines {
+  /** The running heads, the running feet, the page numbers and the stamps in the margin. */
   readonly furniture: readonly number[];
   /** The lines whose last hyphen stays, such as "self-" before "report". */
   readonly hyphens: readonly number[];
@@ -152,9 +153,8 @@ function sideStamps({ view: [left, , right], lines }: SeenPage): number[] {
 
 const NO_EDGES = { edges: [], ends: [] };
 
-/** The places of the lines of a page that are a running head, a running foot, a page number or a stamp in the margin. */
 function furnitureFinder(
-  pages: PageList,
+  pages: PageSource,
   numbers: readonly (number | null)[],
 ): (page: number) => number[] {
   const readPage = holdLast(NEAR_DISTANCES.length + 1, (page) => {
@@ -312,7 +312,7 @@ function isCompound(
 }
 
 export function* pageLines(
-  pages: PageList,
+  pages: PageSource,
   labelOfEachPage: readonly (PrintedLabel | null)[],
 ): Generator<void, PageLines[]> {
   const { length: pageCount } = labelOfEachPage;
@@ -461,7 +461,6 @@ function startOf(text: string): string {
   return last === undefined ? text : text.slice(0, last.index + last[0].length);
 }
 
-/** Reads back from the end, because a page has many more words than a seam. */
 function endOf(text: string): string {
   for (let length = SEAM_WORDS * 16; ; length *= 2) {
     const from = text.lastIndexOf(" ", Math.max(0, text.length - length)) + 1;
