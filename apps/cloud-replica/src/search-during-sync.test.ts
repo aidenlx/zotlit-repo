@@ -9,6 +9,7 @@ import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 import {
   advanceCase,
   answered,
+  nodeCopy,
   serveCase,
   syncToEnd,
   waitForEnd,
@@ -82,4 +83,17 @@ test("a search during the apply of a sync gets the whole library of the last syn
   expect(JSON.stringify(after)).toContain(NEW_TAG);
   for (const answer of await Promise.all(meetTheCommit))
     expect([before, after]).toContainEqual(answer);
+});
+
+test("a word search ends when a sync starts to wait for it between two of its reads, and then the sync gets its turn", async () => {
+  await using node = await nodeCopy(served);
+  await node.sync();
+  const { search, sync } = node.searchBesideWriter({
+    search: "model",
+    fields: '["title","matches"]',
+  });
+  expect(
+    JSON.parse(await answered("the word search", search, 10_000)),
+  ).toMatchObject({ ok: true });
+  await answered("the sync", sync, 10_000);
 });
