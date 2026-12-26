@@ -300,7 +300,7 @@ type ReplicaFile = (typeof REPLICA_FILES)[number];
 const otherFile = (file: ReplicaFile): ReplicaFile =>
   file === REPLICA_FILES[0] ? REPLICA_FILES[1] : REPLICA_FILES[0];
 
-function readGeneration(db: ZoteroDatabase): number {
+export function readGeneration(db: ZoteroDatabase): number {
   return Number(
     db.get<{ value: unknown }>(
       "select value from replicaSyncMeta where key = 'generation'",

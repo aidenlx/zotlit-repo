@@ -3,10 +3,12 @@ export { readCitableLibrary, settleCitations } from "./citations.ts";
 export type { CitationPlaceInPdf } from "./citation-places.ts";
 export { citationPlacesIn } from "./citation-places.ts";
 export {
+  CLOUD_SOURCE,
   cloudPdfTexts,
   hasTextsOfOtherVersion,
   keepCloudPdfText,
   matchCloudPdfs,
+  matchedLibraryGeneration,
   openCloudPdfHolders,
   unheldCloudPdfs,
 } from "./cloud-holders.ts";

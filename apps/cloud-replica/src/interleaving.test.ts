@@ -25,6 +25,7 @@ import {
   waitForEnd,
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
+import { pdfsInZotero, upload } from "#__fixtures__/pdf-texts.ts";
 
 const SHORT_SYNC_CASE = "small@0.02#1/scattered-edits";
 const QUERY: CliArguments = { fields: '["key"]', limit: "1" };
@@ -133,6 +134,12 @@ interface StartState {
   readonly setUp: (object: string, request: SyncRequest) => Promise<Release>;
 }
 
+async function keepTexts(object: string) {
+  const syncId = await worker.call<string>(object, "startPdfTexts");
+  for (const pdf of pdfsInZotero(server, 3))
+    await worker.call(object, "keepPdfText", upload(syncId, pdf));
+}
+
 const START_STATES: readonly StartState[] = [
   {
     name: "ready",
@@ -156,9 +163,29 @@ const START_STATES: readonly StartState[] = [
       return NO_HOLD;
     },
   },
+  {
+    name: "ready, and slices index the PDF texts",
+    setUp: async (object, request) => {
+      await worker.call(object, "writeEachCommit");
+      await worker.call(object, "indexSlicesOf", 20);
+      await syncReady(object, request);
+      await keepTexts(object);
+      return NO_HOLD;
+    },
+  },
 ];
 
 const STOP_STARTS: readonly StartState[] = [
+  {
+    name: "ready, and the first slice of the index held at its alarm",
+    setUp: async (object, request) => {
+      await syncReady(object, request);
+      await worker.call(object, "holdAlarms");
+      await keepTexts(object);
+      return () =>
+        void worker.call(object, "releaseAlarms").catch(() => undefined);
+    },
+  },
   {
     name: "a first sync held at its first request",
     setUp: (object, request) => holdSync(object, request),
@@ -517,6 +544,11 @@ describe("the lifecycle of the Replica under each order of calls", () => {
       start: "a first sync between two slices",
       erase: false,
       effects: ["open-slice", "set-alarm"],
+    },
+    {
+      start: "ready, and the first slice of the index held at its alarm",
+      erase: false,
+      effects: ["index-pdf-texts", "confirm"],
     },
     {
       start: "a first sync held at its first wait for the confirm",

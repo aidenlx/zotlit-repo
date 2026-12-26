@@ -46,6 +46,7 @@ const METHODS = Object.keys({
   pdfTexts: true,
   missingPdfTexts: true,
   keepPdfText: true,
+  searchPdfPages: true,
   endPdfTexts: true,
 } satisfies Record<keyof ReplicaMethods, true>);
 

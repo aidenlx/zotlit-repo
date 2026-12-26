@@ -165,6 +165,7 @@ test("each alarm of a sync is after the clock and after the alarm before it, als
 
 const VALID_ARGS: Readonly<Record<string, readonly unknown[]>> = {
   missingPdfTexts: ["no sync", 0, []],
+  searchPdfPages: [{ search: "words" }],
   keepPdfText: [
     {
       syncId: "no sync",

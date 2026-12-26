@@ -23,6 +23,7 @@ import type {
 import type { LifecycleEffect } from "#lifecycle.ts";
 import {
   HELD_LIMIT_BYTES,
+  INDEX_SLICE_ROWS,
   OUTPUT_GATE_TIMEOUT_MS,
   REQUEST_LIMIT_MS,
   SLICES,
@@ -142,8 +143,10 @@ export class TestReplica extends Replica {
   readonly #incarnation = ++incarnations;
   #alarmRuns = 0;
   #alarms = 0;
+  #ranSyncSlice = false;
   readonly #alarmRows: number[] = [];
   #slices: SlicePlan = SLICES;
+  #indexSliceRows = INDEX_SLICE_ROWS;
   #refuseStops = false;
   #refusedStops = 0;
   #heldAlarms: PromiseWithResolvers<void> | undefined;
@@ -152,6 +155,7 @@ export class TestReplica extends Replica {
   #stop: StopPoint | undefined;
   #heldReads: PromiseWithResolvers<void> | undefined;
   #readsHeld = 0;
+  #rowsOfEachRead = 0;
   #readArrived = Promise.withResolvers<void>();
   #storeReadFailures: number;
   readonly #storageWork = {
@@ -195,6 +199,7 @@ export class TestReplica extends Replica {
         );
       },
       beforeRead: () => {
+        this.#readRows(this.#rowsOfEachRead);
         if (this.#heldReads === undefined) return Promise.resolve();
         this.#readsHeld++;
         this.#readArrived.resolve();
@@ -267,6 +272,7 @@ export class TestReplica extends Replica {
       },
       heldLimitBytes: () => this.#heldLimitBytes,
       slices: () => this.#slices,
+      indexSliceRows: () => this.#indexSliceRows,
       syncClock: (scope) => {
         if (!this.#simulateTime) return undefined;
         const clock = Effect.runSync(Scope.provide(TestClock.make(), scope));
@@ -308,6 +314,12 @@ export class TestReplica extends Replica {
       },
       clock: () => this.#stoppedClock ?? NO_HOOKS.clock(),
       perform: async (effect, perform) => {
+        if (effect.type === "start-sync" || effect.type === "open-slice")
+          this.#ranSyncSlice = true;
+        if (effect.type === "match-pdf-texts" && this.#ranSyncSlice) {
+          this.#ranSyncSlice = false;
+          if (Replica.sourceOpen(this)) this.#answersWithSourceOpen.push("alarm");
+        }
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;
         if (stop !== undefined) this.#stop = undefined;
@@ -322,6 +334,12 @@ export class TestReplica extends Replica {
     });
     this.#storeReadFailures = storeReadFailures.get(ctx.id.toString()) ?? 0;
     storeReadFailures.delete(ctx.id.toString());
+  }
+
+  #readRows(count: number): void {
+    const store = this.#stores.at(-1)!;
+    const end = store.rows.read + count;
+    while (store.rows.read < end) store.readChunks(PDF_TEXT_FILE, 0, count);
   }
 
   #rowsDone(): number {
@@ -423,6 +441,15 @@ export class TestReplica extends Replica {
     this.#slices = plan;
   }
 
+  /** As the searches of a library that is larger than the page cache. */
+  readRowsInEachSearch(rows: number): void {
+    this.#rowsOfEachRead = rows;
+  }
+
+  indexSlicesOf(rows: number): void {
+    this.#indexSliceRows = rows;
+  }
+
   refuseStops(): void {
     this.#refuseStops = true;
   }
@@ -453,6 +480,7 @@ export class TestReplica extends Replica {
   override async alarm(): Promise<void> {
     this.#alarms++;
     this.#alarmRuns++;
+    this.#ranSyncSlice = false;
     try {
       if (this.#heldAlarms !== undefined) {
         this.#alarmArrived.resolve();
@@ -467,7 +495,7 @@ export class TestReplica extends Replica {
     } finally {
       this.#alarmRuns--;
     }
-    if (Replica.sourceOpen(this) && (await this.status()).state !== "syncing")
+    if (this.#ranSyncSlice && Replica.sourceOpen(this) && (await this.status()).state !== "syncing")
       this.#answersWithSourceOpen.push("alarm");
   }
 
@@ -689,7 +717,13 @@ export class TestReplica extends Replica {
     });
   }
 
+  async alarmsEnded(): Promise<void> {
+    while (this.#alarmRuns > 0 || (await this.storedAlarm()) !== null)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+
   async changePdfTexts(change: string): Promise<void> {
+    await this.alarmsEnded();
     await this.#openStoredCopy((file, db) => {
       if (file === PDF_TEXT_FILE) db.run(change);
     });
@@ -734,6 +768,20 @@ export class TestReplica extends Replica {
       choice: count("pdf_text_state"),
       databaseSize: sql.databaseSize,
     };
+  }
+
+  /** Miniflare names the file of an object by its ID. */
+  fileName(): string {
+    return this.ctx.id.toString();
+  }
+
+  pdfTextChunks(): string[] {
+    return ["page_store_wiped_chunks", "page_store_wiped_staged"].flatMap((table) =>
+      this.ctx.storage.sql
+        .exec(`select data from ${table} where id >= 0`)
+        .toArray()
+        .map(({ data }) => Buffer.from(data as ArrayBuffer).toString("base64")),
+    );
   }
 
   async itemIndexMeta(): Promise<Record<string, unknown>[]> {

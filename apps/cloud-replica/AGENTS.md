@@ -7,7 +7,7 @@ A Worker script for ZotLit Cloud. It exports the Durable Object class `Replica`:
 - `src/interface.ts`: the RPC interface. Each method takes and answers values that `JSON.stringify` keeps whole. The one exception is `parts` of `keepPdfText`, which are `Uint8Array`.
 - `src/lifecycle.ts`: `step()` is the only function that changes the lifecycle of an object. Change the lifecycle there, add its row to `lifecycle.test.ts`, and run `interleaving.test.ts`.
 - `src/replica.ts`: the object, which runs the effects of its lifecycle one at a time, in order.
-- `src/pdf-text-file.ts`: the file of the PDF texts. A rebuild of the library keeps it.
+- `src/pdf-text-file.ts`: the file of the PDF texts. A rebuild of the library keeps it. `src/page-search.ts` searches its pages.
 - `src/limits.ts`: each limit, with the Cloudflare limit or the measurement that it comes from. A limit that bounds the memory of a sync is a share of `BUDGET_BYTES`.
 - `scripts/perf.ts`: measures the syncs of a workload case in workerd: `node --import ./packages/config/sql-register.ts apps/cloud-replica/scripts/perf.ts [case]`.
 
