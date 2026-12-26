@@ -200,13 +200,15 @@ export async function pressPackNotice(
       const action = [
         ...(notice?.querySelectorAll<HTMLElement>('[role="button"]') ?? []),
       ].find((el) => el.textContent.trim() === button);
-      if (!action) return notices.map((el) => el.textContent);
-      page.press(action, button);
-      return [];
+      if (action) page.press(action, button);
+      return {
+        pressed: action !== undefined,
+        shown: notices.map((el) => el.textContent),
+      };
     },
     { text, button },
     {
-      ready: (others) => others.length === 0,
+      ready: ({ pressed }) => pressed,
       what: `the notice with the button ${button} and the text ${text}`,
     },
   );

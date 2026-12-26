@@ -1760,11 +1760,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await uninstallPack(run.vaultId, "core");
     await zotlitFeaturesRun(run.vaultId, false);
-    await obRun(run.vaultId, ({ app }) => {
-      app.vault.setConfig("settingsPopoutWindow", false);
-      app.setting.open();
-      app.setting.openTabById("zotlit");
-    });
+    await obRunUntil(
+      run.vaultId,
+      ({ app }) => {
+        app.vault.setConfig("settingsPopoutWindow", false);
+        app.setting.open();
+        return app.setting.openTabById("zotlit") !== null;
+      },
+      undefined,
+      { what: "the settings tab of ZotLit behind the gate" },
+    );
     await settingRowShows(run.vaultId, {
       rowName: pack,
       expected: run.m.settings_resource_pack_status_absent({ pack, size }),
