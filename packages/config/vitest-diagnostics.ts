@@ -130,7 +130,7 @@ function formatDiagnostics(diagnostics: TestDiagnostics): string[] {
       .slice(0, LISTED)
       .map((t) => `  slow   ${t.ms} ms  ${t.file} > ${t.test}`),
   ];
-  if (lines.length === 0) return [];
+  if (lines.length === 0 && !leaks) return [];
   const counts = [
     `flaky ${flaky.length}`,
     ...(leaks
@@ -142,8 +142,14 @@ function formatDiagnostics(diagnostics: TestDiagnostics): string[] {
     `slow tests ${slowTests.length}`,
   ].join(", ");
   return [
-    `Test diagnostics of ${diagnostics.run} in ${diagnostics.timeZone}: ${counts}`,
+    `Test diagnostics of ${diagnostics.run} in ${diagnostics.timeZone} (${TEST_TZ_ENV}): ${counts}`,
     ...lines,
+    ...(leaks
+      ? [
+          `  ${TEST_LEAKS_ENV}=1 makes tests several times slower and can time out a CPU-heavy test. Run a file that timed out again without it.`,
+        ]
+      : []),
+    ...(lines.length > 0 ? ["  Act on an entry that your change added."] : []),
   ];
 }
 

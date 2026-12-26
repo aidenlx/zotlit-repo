@@ -1,7 +1,6 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
 
-import { buildConstants, testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, defineConfig } from "@zotlit/config/vitest";
 import {
   obsidianMock,
   obsidianSetupFile,
@@ -21,13 +20,11 @@ export default defineConfig({
   define: buildConstants,
   plugins: [effectEntry("renderer", { vitest: true, scopes: pluginCode })],
   test: {
-    ...testDefaults,
     include: ["src/**/*.test.ts"],
     environment: "node",
     clearMocks: true,
     setupFiles: [obsidianSetupFile],
     globalSetup: [
-      ...testDefaults.globalSetup,
       fileURLToPath(
         import.meta.resolve("@zotlit/plugin-messages/vitest-setup"),
       ),

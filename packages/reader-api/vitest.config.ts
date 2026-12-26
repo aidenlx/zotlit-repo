@@ -1,6 +1,4 @@
-import { defineConfig } from "vitest/config";
-
-import { testDefaults } from "@zotlit/config/vitest";
+import { defineConfig } from "@zotlit/config/vitest";
 import { obsidianMock } from "@zotlit/obsidian-kit/vitest";
 
 export default defineConfig({
@@ -10,7 +8,6 @@ export default defineConfig({
     },
   },
   test: {
-    ...testDefaults,
     include: ["src/**/*.test.ts"],
     environment: "node",
   },

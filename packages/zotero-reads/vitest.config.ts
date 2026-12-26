@@ -1,10 +1,9 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
 
 import { sqlPlugin } from "@zotlit/config/sql-module";
-import { buildConstants, testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, defineConfig } from "@zotlit/config/vitest";
 import {
   obsidianMock,
   obsidianSetupFile,
@@ -43,7 +42,6 @@ export default defineConfig({
     }),
   ],
   test: {
-    ...testDefaults,
     include: ["src/**/*.test.ts"],
     environment: "node",
     clearMocks: true,

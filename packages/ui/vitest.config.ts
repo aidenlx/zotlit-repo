@@ -1,12 +1,9 @@
-import { defineConfig } from "vitest/config";
-
-import { testDefaults } from "@zotlit/config/vitest";
+import { defineConfig } from "@zotlit/config/vitest";
 
 const UI_TESTS = ["src/**/*.test.tsx"];
 
 export default defineConfig({
   test: {
-    ...testDefaults,
     environment: "happy-dom",
     projects: [
       {

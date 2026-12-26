@@ -1,9 +1,8 @@
 import preact from "@preact/preset-vite";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
 
 import { sqlPlugin } from "@zotlit/config/sql-module";
-import { buildConstants, testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, defineConfig } from "@zotlit/config/vitest";
 import {
   obsidianMock,
   obsidianSetupFile,
@@ -32,7 +31,6 @@ export default defineConfig({
     preact(),
   ],
   test: {
-    ...testDefaults,
     include: ["src/**/*.test.ts"],
     environment: "node",
     clearMocks: true,
@@ -43,7 +41,6 @@ export default defineConfig({
     },
     setupFiles: [obsidianSetupFile],
     globalSetup: [
-      ...testDefaults.globalSetup,
       fileURLToPath(
         import.meta.resolve("@zotlit/plugin-messages/vitest-setup"),
       ),

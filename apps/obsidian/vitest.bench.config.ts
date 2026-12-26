@@ -1,9 +1,8 @@
 import preact from "@preact/preset-vite";
 import { join, resolve } from "node:path";
-import { defineConfig } from "vitest/config";
 
 import { sqlPlugin } from "@zotlit/config/sql-module";
-import { buildConstants, testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, defineConfig } from "@zotlit/config/vitest";
 import {
   obsidianMock,
   obsidianSetupFile,
@@ -74,7 +73,6 @@ export default defineConfig({
     preact(),
   ],
   test: {
-    ...testDefaults,
     include: ["src/**/*.bench.ts"],
     environment: "node",
     server: {
