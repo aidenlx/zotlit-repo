@@ -3,11 +3,16 @@ import type { PageLines } from "#pdf-text/page-text.ts";
 
 import { printedLabels } from "#pdf-text/page-label.ts";
 import { pageLines } from "#pdf-text/page-text.ts";
-import { drain } from "#replica/writer.ts";
 
 export { bodyWithLines } from "#pdf-text/page-text.ts";
 export type { PageLines } from "#pdf-text/page-text.ts";
 export { pageView } from "#pdf-text/page-view.ts";
 
+function resultOf<Result>(steps: Generator<void, Result>): Result {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
 export const linesOfPages = (pages: readonly PageFacts[]): PageLines[] =>
-  drain(pageLines(pages, drain(printedLabels(pages))));
+  resultOf(pageLines(pages, resultOf(printedLabels(pages))));
