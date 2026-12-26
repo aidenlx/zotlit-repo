@@ -1585,7 +1585,7 @@
   "modal_delete_pdf_texts_content": "Your PDF files do not change. In all vaults on this computer, search finds no words inside your PDFs until ZotLit reads them again. This frees {size} and turns off “{setting}” in this vault.",
   "settings_failed_delete_pdf_texts": "Could not delete the text of your PDFs",
   "settings_search_sync_pdf_text_name": "Search PDFs on your phone and in connected AI programs",
-  "settings_search_sync_pdf_text_desc": "When this is on, ZotLit Cloud keeps the text of your PDFs, not the files, for your account only. This includes PDFs in your group libraries and linked files. ZotLit Cloud must read the text to search it, so the text is not end-to-end encrypted. AI programs that you connect to ZotLit Cloud can read the text and send it to their AI providers. Turn this off to delete the text from ZotLit Cloud.",
+  "settings_search_sync_pdf_text_desc": "When this is on, ZotLit Cloud keeps the text of your PDFs, not the files, for your account only. This includes PDFs in your group libraries and linked files. For this, ZotLit Cloud also keeps a copy of your Zotero library: items, notes and annotations. ZotLit Cloud must read both to search them, so they are not end-to-end encrypted. AI programs that you connect to ZotLit Cloud can read both and send them to their AI providers. Turn this off to delete the text, but not the library copy.",
   "settings_search_sync_pdf_text_off": "Off. This vault sends no text of your PDFs to ZotLit Cloud. Another vault or computer where this is on can still send text.",
   "settings_search_sync_pdf_text_deleted": "Off. The text of your PDFs is deleted from ZotLit Cloud.",
   "settings_search_sync_pdf_text_ended": "Off. ZotLit Cloud no longer has the text of your PDFs. This can happen after you turn this off in another vault or on another computer, after you disconnect Zotero or change its connection, or 7 days after your plan ends. Turn this on to send the text again.",
@@ -1632,8 +1632,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "1 PDF is not in your library at zotero.org, so ZotLit does not send its text. Sync your library in Zotero to add it. The file itself does not need to be there.",
-        "category=*": "{formatted} PDFs are not in your library at zotero.org, so ZotLit does not send their text. Sync your library in Zotero to add them. The files themselves do not need to be there."
+        "category=one": "1 PDF is not in your library at zotero.org, so ZotLit does not send its text. Sync your library in Zotero to add it. ZotLit can then take up to 30 minutes to send the text. The file itself does not need to be there.",
+        "category=*": "{formatted} PDFs are not in your library at zotero.org, so ZotLit does not send their text. Sync your library in Zotero to add them. ZotLit can then take up to 30 minutes to send the text. The files themselves do not need to be there."
       }
     }
   ],
@@ -1656,9 +1656,9 @@
   "settings_search_sync_pdf_text_plan_ended": "Your plan ended, so ZotLit sends no more text. ZotLit Cloud deletes the text that it has 7 days after the plan ends. To delete it now, turn this off.",
   "settings_search_sync_pdf_text_failed": "Could not send the text of your PDFs to ZotLit Cloud. ZotLit tries again by itself.",
   "settings_search_sync_pdf_text_deleting": "Deleting the text of your PDFs from ZotLit Cloud…",
-  "settings_search_sync_pdf_text_delete_failed": "The text of your PDFs is still in ZotLit Cloud, because ZotLit could not delete it. ZotLit sends no more text, and tries to delete it again while Obsidian is open and online.",
+  "settings_search_sync_pdf_text_delete_failed": "The text of your PDFs is still in ZotLit Cloud, because ZotLit could not delete it. ZotLit sends no more text, and tries to delete it again while Obsidian is open and online and you are signed in.",
   "modal_delete_cloud_pdf_text_title": "Delete the text of your PDFs from ZotLit Cloud?",
-  "modal_delete_cloud_pdf_text_content": "Your phone and the AI programs connected to ZotLit Cloud can then no longer search inside your PDFs. Your PDF files and the text on this computer do not change, so AI programs connected to Obsidian here can still read that text. This also turns the setting off in your other vaults and on your other computers.",
+  "modal_delete_cloud_pdf_text_content": "Your phone and the AI programs connected to ZotLit Cloud can then no longer search inside your PDFs. Your PDF files and the text on this computer do not change, so AI programs connected to Obsidian here can still read that text. The copy of your Zotero library (items, notes and annotations) stays in ZotLit Cloud. To delete it too, disconnect Zotero on your ZotLit account page. Your other vaults and computers turn this off at their next check, up to 30 minutes later while Obsidian is open. ZotLit Cloud refuses text that they send before that.",
   "modal_delete_cloud_pdf_text_action": "Delete and turn off",
   "settings_search_tokenizer_name": "Search component",
   "settings_search_tokenizer_desc": "Search needs this component to find items on this computer.",
