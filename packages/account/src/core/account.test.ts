@@ -26,8 +26,11 @@ import {
   OAUTH_POST_LOGOUT_REDIRECT_URI,
   OAUTH_REDIRECT_URI,
 } from "@zotlit/cloud-contract";
-import { AccountId } from "@zotlit/cloud-contract";
-import type { Account as CloudAccount } from "@zotlit/cloud-contract";
+import { AccountId, AttachmentKey } from "@zotlit/cloud-contract";
+import type {
+  Account as CloudAccount,
+  PdfTextUpload,
+} from "@zotlit/cloud-contract";
 import type { Cloud, StandInAccount } from "@zotlit/cloud-testing";
 import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
@@ -44,6 +47,7 @@ import {
   layerFileHttpClient,
   openCloudFile,
 } from "./file-source.ts";
+import type { AccountPdfTexts } from "./pdf-text.ts";
 import {
   AccountRead,
   AccountState,
@@ -1456,6 +1460,170 @@ describe("the files of an account in ZotLit Cloud", () => {
             noPlan: "plan-required",
           },
         );
+      }),
+  );
+});
+
+describe("the text of the PDFs of an account in ZotLit Cloud", () => {
+  const USER_ID = 4242;
+  const IN_COPY = AttachmentKey.make("ABCD2345");
+  const NOT_IN_COPY = AttachmentKey.make("ZZZZ2345");
+  const LIBRARY = {
+    userId: USER_ID,
+    version: 1,
+    items: 2,
+    initialCopy: "ready",
+    pdfAttachmentKeys: [IN_COPY],
+  } as const;
+  const attachment = (key: AttachmentKey) => ({
+    library: { type: "user", id: USER_ID } as const,
+    key,
+  });
+  const textOf = (sync_id: string, change: Partial<PdfTextUpload> = {}) => ({
+    sync_id,
+    record_version: 3,
+    md5: "0123456789abcdef0123456789abcdef",
+    page_count: 2,
+    text_pages: 2,
+    attachments: [attachment(IN_COPY)] as const,
+    parts: [new Uint8Array([1, 2, 3]), new Uint8Array([4, 5])],
+    ...change,
+  });
+
+  const vaultWithLibrary = Effect.gen(function* () {
+    const cloud = yield* cloudStandIn;
+    const account = yield* Effect.promise(() =>
+      cloud.createAccount({ ...ADA, ...PRO }),
+    );
+    cloud.setLibrary(account.id, LIBRARY);
+    const vault = yield* vaultOver(cloud);
+    yield* vault.signedIn;
+    yield* vault.settled;
+    return { cloud, account, pdfText: vault.service.api.pdfText };
+  });
+
+  const started = (pdfText: AccountPdfTexts) =>
+    Effect.map(pdfText.start, ({ sync }) => sync?.id ?? "");
+
+  it.effect(
+    "are off until a start, are kept by an upload, and are deleted for a person whose plan ended",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, account, pdfText } = yield* vaultWithLibrary;
+        const before = yield* pdfText.state;
+        const sync_id = yield* started(pdfText);
+        const text = textOf(sync_id);
+        const check = pdfText.check({
+          sync_id,
+          record_version: text.record_version,
+          holders: [IN_COPY, NOT_IN_COPY].map((key) => ({
+            ...attachment(key),
+            md5: text.md5,
+          })),
+        });
+        const unsent = yield* check;
+        yield* pdfText.upload(text);
+        const sent = yield* check;
+        const { sync } = yield* pdfText.state;
+        const found = yield* pdfText.search({ search: "heron" });
+        cloud.setPlan(account.id, { planUntil: null });
+        const after = yield* pdfText.remove;
+
+        const keys = ({ missing, not_in_copy }: typeof unsent) => ({
+          missing: missing.map(({ key }) => key),
+          notInCopy: not_in_copy.map(({ key }) => key),
+        });
+        assert.deepStrictEqual(
+          {
+            before: before.status,
+            unsent: keys(unsent),
+            sent: keys(sent),
+            sync,
+            search: found.status,
+            after: { status: after.status, sync: after.sync },
+          },
+          {
+            before: "off",
+            unsent: { missing: [IN_COPY], notInCopy: [NOT_IN_COPY] },
+            sent: { missing: [], notInCopy: [NOT_IN_COPY] },
+            sync: {
+              id: sync_id,
+              record_version: text.record_version,
+              texts: 1,
+              unindexed: 0,
+              bytes: 5,
+            },
+            search: "ready",
+            after: { status: "off", sync: null },
+          },
+        );
+      }),
+  );
+
+  it.effect("are refused with the reason of each refusal", () =>
+    Effect.gen(function* () {
+      const { cloud, account, pdfText } = yield* vaultWithLibrary;
+      const ended = yield* started(pdfText);
+      yield* pdfText.remove;
+      const sync_id = yield* started(pdfText);
+      const reasonOf = (text: PdfTextUpload) =>
+        Effect.map(Effect.flip(pdfText.upload(text)), (error) =>
+          error._tag === "PdfTextRefused" ? error.code : error._tag,
+        );
+
+      const off = yield* reasonOf(textOf(ended));
+      const version = yield* reasonOf(textOf(sync_id, { record_version: 4 }));
+      const tooLarge = yield* reasonOf(textOf(sync_id, { page_count: 1001 }));
+      const elsewhere = yield* reasonOf(
+        textOf(sync_id, {
+          md5: "1".repeat(32),
+          attachments: [attachment(NOT_IN_COPY)],
+        }),
+      );
+      const other = textOf(sync_id, { md5: "2".repeat(32) });
+      cloud.setLibrary(account.id, { ...LIBRARY, initialCopy: "syncing" });
+      const syncing = yield* reasonOf(other);
+      cloud.setLibrary(account.id, undefined);
+      const noZotero = yield* reasonOf(other);
+      cloud.setPlan(account.id, { planUntil: null });
+      const noPlan = yield* reasonOf(other);
+
+      assert.deepStrictEqual(
+        { off, version, tooLarge, elsewhere, syncing, noZotero, noPlan },
+        {
+          off: "pdf_text_off",
+          version: "pdf_text_version_refused",
+          tooLarge: "pdf_text_too_large",
+          elsewhere: "not_in_library_copy",
+          syncing: "library_busy",
+          noZotero: "zotero_not_connected",
+          noPlan: "plan_required",
+        },
+      );
+    }),
+  );
+
+  it.effect(
+    "send a text that is too large one time, and send the same PDF again after ZotLit reads it in a new way",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, pdfText } = yield* vaultWithLibrary;
+        const sync_id = yield* started(pdfText);
+        const text = textOf(sync_id, { page_count: 1001 });
+        const uploads = () =>
+          cloud
+            .apiRequests()
+            .filter((request) => request === "POST /v1/pdf_text_records")
+            .length;
+
+        const first = yield* Effect.flip(pdfText.upload(text));
+        const again = yield* Effect.flip(pdfText.upload(text));
+        const sent = uploads();
+        yield* Effect.flip(pdfText.upload({ ...text, record_version: 4 }));
+
+        assert.deepInclude(first, { code: "pdf_text_too_large" });
+        assert.deepInclude(again, { code: "pdf_text_too_large" });
+        assert.deepStrictEqual([sent, uploads()], [1, 2]);
       }),
   );
 });

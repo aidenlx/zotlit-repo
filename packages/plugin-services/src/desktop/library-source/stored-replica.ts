@@ -3,6 +3,7 @@ import type { PlatformError } from "effect";
 import { Effect, FileSystem, Schema } from "effect";
 import { join } from "node:path";
 
+import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { REPLICA_FILES } from "@zotlit/zotero-reads/contract/web-worker.ts";
 
@@ -24,9 +25,19 @@ export function localSearchPath(folder: string): string {
   return join(folder, SEARCH_FILE);
 }
 
-export function pdfTextPath(userData: string): string {
-  return join(userData, "zotlit", "pdf-text.sqlite");
-}
+export const DEV_VAULT_PDF_TEXT_PATH_KEY = "zotlit-pdf-text-path";
+
+export const pdfTextPath = Effect.fn("LibrarySource.pdfTextPath")(function* (
+  userData: string,
+) {
+  const storage = yield* DeviceStorage;
+  const own = yield* storage
+    .load(DEV_VAULT_PDF_TEXT_PATH_KEY)
+    .pipe(Effect.orElseSucceed(() => null));
+  return typeof own === "string"
+    ? own
+    : join(userData, "zotlit", "pdf-text.sqlite");
+});
 
 const VaultRegistry = Schema.fromJsonString(
   Schema.Struct({

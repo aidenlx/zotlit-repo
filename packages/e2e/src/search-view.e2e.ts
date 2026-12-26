@@ -914,10 +914,14 @@ describe("Search View", () => {
       const { remote } = require("electron") as {
         remote: { app: { getPath(name: "userData"): string } };
       };
-      const folder = join(remote.app.getPath("userData"), "zotlit");
       return [
-        join(folder, app.appId, "zotero-search.sqlite"),
-        join(folder, "pdf-text.sqlite"),
+        join(
+          remote.app.getPath("userData"),
+          "zotlit",
+          app.appId,
+          "zotero-search.sqlite",
+        ),
+        app.loadLocalStorage("zotlit-pdf-text-path") as string,
       ];
     });
 

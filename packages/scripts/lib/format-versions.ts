@@ -154,6 +154,11 @@ export const otherVersions: readonly OtherVersion[] = [
     contract:
       "CLI envelope (contract-version.json, read also by the zotlit-query skill)",
   },
+  {
+    file: "packages/cloud-testing/src/fake.ts",
+    constant: "PDF_RECORD_VERSION",
+    contract: "PDF text record that the engine of ZotLit Cloud accepts",
+  },
 ];
 
 export function latestReleaseTag(tags: readonly string[], prefix = ""): string {

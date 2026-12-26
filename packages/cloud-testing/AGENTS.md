@@ -6,6 +6,7 @@
 - **Api server.** It accepts the access tokens of the account server: each request verifies the bearer token against the account server's key set with the rules of the api Worker (EdDSA, issuer, audience, `at+jwt`, the client id in `azp`), and the token's subject selects the account.
 - **Cross-origin answers.** `src/cors.ts` follows the rule of the two Workers.
 - **File server.** It answers as R2 answers a presigned GET address, and its CORS rule is the bucket's.
+- **PDF texts.** They need a copy of the library, which `setLibrary` gives. A search finds nothing, because the stand-in keeps the size of a text and not the text.
 - **Refresh-token families.** As in the account Worker, a code or device-code sign-in starts a family, a refresh keeps it, and each access token names it in the claim `family`. A resend of a retired refresh token after the replay window, or a revocation of a rotated one, ends only that family: its refresh tokens go and the api refuses its access tokens. `endSignIns` ends every sign-in of the account.
 - **Revocation.** The root `patches/` holds the cloud's patch of `@better-auth/oauth-provider`, so that a second revocation of a refresh token answers 200 and keeps the other sign-ins of the account.
 

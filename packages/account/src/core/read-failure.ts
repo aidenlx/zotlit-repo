@@ -42,6 +42,11 @@ export const CODE_WARNINGS: Record<
   zotero_not_connected: other,
   library_too_large: other,
   zotero_key_refused: other,
+  library_busy: other,
+  not_in_library_copy: other,
+  pdf_text_off: other,
+  pdf_text_version_refused: other,
+  pdf_text_too_large: other,
   client_update_required: () => Warning.UpdateRequired(),
   internal_error: serverFailed,
 };

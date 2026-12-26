@@ -14,8 +14,13 @@ import {
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 
+import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
+import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+
 import {
   listGoneVaultReplicas,
+  DEV_VAULT_PDF_TEXT_PATH_KEY,
+  pdfTextPath,
   removeGoneVaultReplica,
   removeVaultReplica,
   replicaFolder,
@@ -30,6 +35,25 @@ describe("the replica folder of a vault on desktop", () => {
     );
   });
 });
+
+it.effect(
+  "the PDF text store is one for all vaults, but a Development Vault has its own",
+  () =>
+    Effect.gen(function* () {
+      const device = new MemoryDeviceStorage();
+      const path = pdfTextPath("/obsidian").pipe(
+        Effect.provide(layerDeviceStorageFrom(device)),
+      );
+      const shared = yield* path;
+      expect(shared).toBe(join("/obsidian", "zotlit", "pdf-text.sqlite"));
+      device.saveLocalStorage(
+        DEV_VAULT_PDF_TEXT_PATH_KEY,
+        "/vault/.zotlit/own.sqlite",
+      );
+      const own = yield* path;
+      expect(own).toBe("/vault/.zotlit/own.sqlite");
+    }),
+);
 
 const at = (iso: string) => DateTime.makeUnsafe(iso).epochMilliseconds / 1000;
 

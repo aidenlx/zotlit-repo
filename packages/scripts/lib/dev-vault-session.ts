@@ -1,4 +1,4 @@
-import { isAbsolute, relative, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { FIXTURE_PLUGIN_ID, getFixtureLayout } from "./fixture/layout.ts";
@@ -8,6 +8,7 @@ import { findVaultId } from "./obsidian-vault-registry.ts";
 import type { VaultPlugin } from "./vault-plugins.ts";
 
 export const ZOTERO_PATHS_KEY = "zotlit-zotero-paths";
+export const DEV_VAULT_PDF_TEXT_PATH_KEY = "zotlit-pdf-text-path";
 
 export type ObsidianCall = (args: string[]) => Promise<string>;
 
@@ -80,19 +81,26 @@ export async function seedFixturePaths(
     fixture,
   }: { host: string; vaultId: string; fixture: FixturePaths },
 ): Promise<void> {
-  const key = JSON.stringify(`${vaultId}-${ZOTERO_PATHS_KEY}`);
-  const value = JSON.stringify({
-    profileDir: fixture.profileDir,
-    dataDir: fixture.dataDir,
-  });
-  const stored = await session.evaluate(
-    `(()=>{localStorage.setItem(${key},${JSON.stringify(value)});return localStorage.getItem(${key})})()`,
-    host,
-  );
-  if (stored !== value) {
-    throw new Error(
-      `could not store the Fixture paths for vault ${vaultId}: ${stored}`,
+  const { path } = (await session.vaultList(host))[vaultId]!;
+  const values = {
+    [ZOTERO_PATHS_KEY]: {
+      profileDir: fixture.profileDir,
+      dataDir: fixture.dataDir,
+    },
+    [DEV_VAULT_PDF_TEXT_PATH_KEY]: join(path, ".zotlit", "pdf-text.sqlite"),
+  };
+  for (const [name, content] of Object.entries(values)) {
+    const key = JSON.stringify(`${vaultId}-${name}`);
+    const value = JSON.stringify(content);
+    const stored = await session.evaluate(
+      `(()=>{localStorage.setItem(${key},${JSON.stringify(value)});return localStorage.getItem(${key})})()`,
+      host,
     );
+    if (stored !== value) {
+      throw new Error(
+        `could not store the Fixture paths for vault ${vaultId}: ${stored}`,
+      );
+    }
   }
 }
 
