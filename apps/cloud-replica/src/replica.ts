@@ -98,6 +98,7 @@ import {
   SLICES,
   SPILL_BYTES,
   SYNC_CACHE_BYTES,
+  WIPE_STEP_BYTES,
 } from "./limits.ts";
 import type { PdfTextFile } from "./pdf-text-file.ts";
 import {
@@ -316,11 +317,12 @@ export class Replica
     const { life, effects } = start<Waiter>(this.#saved(), this.#stamp);
     this.#life = life;
     this.#run(effects);
+    const started = this.#effects;
+    void this.ctx.blockConcurrencyWhile(() => started);
     if (this.#pdfTextSync() === undefined)
       this.#inOrder(() => this.#removePdfTexts()).catch((error: unknown) =>
         this.#fail(error),
       );
-    void this.ctx.blockConcurrencyWhile(() => this.#effects);
   }
 
   static sourceOpen(replica: Replica): boolean {
@@ -334,7 +336,9 @@ export class Replica
       );
     let rows: RowStore;
     try {
-      rows = durableObjectRowStore(this.ctx.storage);
+      rows = durableObjectRowStore(this.ctx.storage, {
+        wipedFile: PDF_TEXT_FILE,
+      });
     } catch {
       return stop();
     }
@@ -613,10 +617,15 @@ export class Replica
 
   async #openPdfTexts() {
     this.#copier ??= await this.#openCopier();
-    return (this.#pdfTexts ??= {
-      file: openPdfTextFile(this.#copier.sharedDriver),
-      matched: false,
-    });
+    if (this.#pdfTexts !== undefined) return this.#pdfTexts;
+    const { sharedDriver } = this.#copier;
+    let file = openPdfTextFile(sharedDriver);
+    if (file.hasOtherVersion()) {
+      file.close();
+      await this.#removePdfTexts();
+      file = openPdfTextFile(sharedDriver);
+    }
+    return (this.#pdfTexts = { file, matched: false });
   }
 
   async #removePdfTexts(): Promise<void> {
@@ -624,8 +633,19 @@ export class Replica
     this.#pdfTexts = undefined;
     if (!this.#hasPdfTextFile()) return;
     this.#copier ??= await this.#openCopier();
-    this.#copier.sharedDriver.remove(PDF_TEXT_FILE);
-    this.#copier.held.flush();
+    const { held, sharedDriver } = this.#copier;
+    const { chunkSize } = held.readSettings()!;
+    const step = WIPE_STEP_BYTES / chunkSize;
+    const chunks = Math.ceil(held.readFile(PDF_TEXT_FILE)!.size / chunkSize);
+    const opensAfterStop = this.#pdfTextSync() !== undefined;
+    if (opensAfterStop) held.writeFile(PDF_TEXT_FILE, { size: 0 });
+    for (let from = chunks - step; from > 0; from -= step) {
+      held.deleteChunks(PDF_TEXT_FILE, from);
+      held.flush();
+      await this.#confirmed();
+    }
+    sharedDriver.remove(PDF_TEXT_FILE);
+    held.flush();
   }
 
   async #runSteps<A>(steps: Generator<void, A>): Promise<A> {

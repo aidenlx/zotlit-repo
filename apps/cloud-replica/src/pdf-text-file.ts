@@ -45,25 +45,16 @@ export function refusalOfParts(
   }
 }
 
-function openFile(driver: ReplicaDriver) {
+export function openPdfTextFile(driver: ReplicaDriver) {
   const file = driver.open(PDF_TEXT_FILE);
   // SQLite ignores a change from `auto_vacuum = none` after the file has a table.
   file.exec("pragma auto_vacuum = incremental");
   openPdfTextStore(file.db, BUILD.tokenizerVersion);
   openCloudPdfHolders(file.db);
-  return file;
-}
-
-export function openPdfTextFile(driver: ReplicaDriver) {
-  let file = openFile(driver);
-  if (hasTextsOfOtherVersion(file.db)) {
-    file.close();
-    driver.remove(PDF_TEXT_FILE);
-    file = openFile(driver);
-  }
   const { db } = file;
   return {
     close: () => file.close(),
+    hasOtherVersion: () => hasTextsOfOtherVersion(db),
     counts: () => cloudPdfTexts(db, BUILD.tokenizerVersion),
     match: (library: ZoteroDatabase) =>
       matchCloudPdfs(db, (pdfs) => findPdfAttachments(library, pdfs)),

@@ -22,6 +22,20 @@ A transaction whose changed pages pass `spillBytes` writes its oldest ones as st
 
 **Cost in billed rows:** one for each changed chunk, and one when the file size changes. A spilled transaction adds one row to write and one to delete for each segment, and one read for each spilled page that SQLite reads again. `src/workerd.test.ts` counts the rows of a build with no spill in Miniflare, as Cloudflare bills them.
 
+## A wiped file
+
+A delete of a row leaves its bytes in the free pages of the object, and a Durable Object refuses `pragma secure_delete`, `pragma auto_vacuum` and `vacuum`. So `durableObjectRowStore` takes a `wipedFile`. That file and its journals have two tables of their own, `page_store_wiped_chunks` and `page_store_wiped_staged`, and each delete there first writes zeros over the bytes. The free pages stay in the object, with zeros, and `databaseSize` does not count them.
+
+The zeros reach every byte because SQLite writes these rows in place and never moves them:
+
+- **An update to a value of the same length writes over the old one** (`btreeOverwriteCell` in `src/btree.c`). So each chunk has a slot of one fixed length, with the length of its data in the first 4 bytes. A slot that a smaller file no longer uses stays, with zeros.
+- **A new row at the end of the table moves no other row** (`balance_quick`). So the slots are made in the order of their index.
+- **The first split of a table does move rows**, and leaves a copy in its first page. So four rows of zeros, with IDs below 0, make that split before a chunk comes.
+
+`apps/cloud-replica/src/pdf-texts.test.ts` looks for the bytes in the file of the object after a purge. It fails without any one of these.
+
+**Cost:** each write of a chunk is one more billed row for a new slot, and a delete writes all bytes of the file. Delete the end of a large file in steps, with a wait for the confirm after each one.
+
 ## Memory
 
 The host sets `cacheBytes`, `spillBytes` and `commitBytes` as shares of its budget (the Replica: `apps/cloud-replica/src/limits.ts`). During a commit, the memory is `spillBytes`, the journal records, one segment and `commitBytes`. `takeCounters().heldPeakBytes` gives the peak of the changed pages and the memory files. The held store holds at most two times its limit and one chunk.

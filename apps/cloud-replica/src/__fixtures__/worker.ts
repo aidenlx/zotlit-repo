@@ -718,10 +718,10 @@ export class TestReplica extends Replica {
     const count = (from: string) =>
       Number(sql.exec(`select count(*) as rows from ${from}`).toArray()[0]!.rows);
     return {
-      rows: ["files", "chunks", "staged"].reduce(
-        (sum, table) => sum + count(`page_store_${table} where file like '%pdf-text%'`),
-        0,
-      ),
+      rows:
+        count("page_store_files where file like '%pdf-text%'") +
+        count("page_store_wiped_chunks where id >= 0") +
+        count("page_store_wiped_staged where id >= 0"),
       choice: count("pdf_text_state"),
       databaseSize: sql.databaseSize,
     };
@@ -741,7 +741,7 @@ export class TestReplica extends Replica {
       .toArray()
       .map(({ file }) => String(file))
       .filter((file) => !/-(?:journal|wal|shm)$/u.test(file));
-    const pages = openPageStore(durableObjectRowStore(this.ctx.storage));
+    const pages = openPageStore(durableObjectRowStore(this.ctx.storage, { wipedFile: PDF_TEXT_FILE }));
     const engine = await loadSqliteWasm({
       wasm: engineModule,
       storage: "custom",

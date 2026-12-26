@@ -8,6 +8,10 @@ import type {
   PdfTextState,
 } from "#interface.ts";
 import { createHash, randomBytes } from "node:crypto";
+import { globSync, mkdtempDisposableSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { deflateRawSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
@@ -29,7 +33,7 @@ import {
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 import { PDF_TEXT_RULES } from "#interface.ts";
-import { PDF_PART_BYTES } from "#limits.ts";
+import { HELD_LIMIT_BYTES, PDF_PART_BYTES } from "#limits.ts";
 
 const CASE = "small@0.1#1/scattered-edits";
 const PDFS = 5;
@@ -37,16 +41,21 @@ const PDFS = 5;
 let server: WorkloadServer;
 let served: ServedCase;
 let worker: ReplicaWorker;
+const disk = mkdtempDisposableSync(join(tmpdir(), "pdf-texts-"));
 
 beforeAll(async () => {
   server = await startWorkloadServer();
   served = await serveCase(server, CASE);
-  worker = await startReplicaWorker({ api: served.baseUrl });
+  worker = await startReplicaWorker({
+    api: served.baseUrl,
+    persist: disk.path,
+  });
 });
 
 afterAll(async () => {
   await worker?.[Symbol.asyncDispose]();
   await server?.close();
+  disk.remove();
 });
 
 const md5Of = (text: string) => createHash("md5").update(text).digest("hex");
@@ -390,6 +399,112 @@ describe("the end of the PDF texts", () => {
     );
     expect(await worker.call(object, "pdfTexts")).toEqual({ state: "off" });
     expect(await storage(object)).toMatchObject(GONE);
+  });
+
+  const SAMPLE_BYTES = 8;
+  const SAMPLE_STEP = 256;
+
+  async function restartAndCountSamplesOnDisk(parts: readonly Buffer[]) {
+    await worker.restart();
+    const samples = new Set<string>();
+    const starts = new Uint8Array(1 << 24);
+    for (const part of parts)
+      for (let at = 0; at + SAMPLE_BYTES <= part.length; at += SAMPLE_STEP) {
+        samples.add(part.toString("latin1", at, at + SAMPLE_BYTES));
+        starts[part.readUIntBE(at, 3)] = 1;
+      }
+    const found = new Set<string>();
+    for (const file of globSync("**/*.sqlite", {
+      cwd: disk.path,
+      exclude: (name) => name === "metadata.sqlite",
+    })) {
+      const path = join(disk.path, file);
+      using database = new DatabaseSync(path);
+      database.exec("pragma wal_checkpoint(truncate)");
+      const bytes = readFileSync(path);
+      for (let at = 0; at + SAMPLE_BYTES <= bytes.length; at++) {
+        const start =
+          (bytes[at]! << 16) | (bytes[at + 1]! << 8) | bytes[at + 2]!;
+        if (starts[start] === 0) continue;
+        const read = bytes.toString("latin1", at, at + SAMPLE_BYTES);
+        if (samples.has(read)) found.add(read);
+      }
+    }
+    return found.size;
+  }
+
+  async function withRandomTexts(object: string) {
+    const { syncId, pdfs } = await withTexts(object);
+    const sent: Buffer[] = [];
+    const keepRandom = async (pdf: PdfHolder, sizes: readonly number[]) => {
+      const parts = sizes.map((size) => deflateRawSync(randomBytes(size)));
+      sent.push(...parts);
+      const md5 = createHash("md5").update(parts[0]!).digest("hex");
+      expect(
+        await keep(
+          object,
+          syncId,
+          { ...pdf, md5 },
+          { parts: parts.map(base64) },
+        ),
+      ).toEqual({ state: "kept" });
+    };
+    const replacedSizes = [60_000, 90_000, 30_000];
+    for (const size of replacedSizes)
+      for (const pdf of pdfs) await keepRandom(pdf, [size]);
+    const partsOfStagedText = Array<number>(3).fill(
+      Math.floor(HELD_LIMIT_BYTES * 0.4),
+    );
+    await keepRandom(pdfs[0]!, partsOfStagedText);
+    expect(await restartAndCountSamplesOnDisk(sent)).toBeGreaterThan(1000);
+    return sent;
+  }
+
+  test("endPdfTexts() leaves no byte of a text in the storage", async () => {
+    const object = "bytes";
+    const sent = await withRandomTexts(object);
+    await worker.call(object, "endPdfTexts");
+    expect(await storage(object)).toMatchObject(GONE);
+    expect(await restartAndCountSamplesOnDisk(sent)).toBe(0);
+  });
+
+  test("a stop after the first bytes of a purge leaves no byte of a text after the next start", async () => {
+    const object = "bytes, stop";
+    const sent = await withRandomTexts(object);
+    await worker.call(object, "stopAt", { effect: "confirm", when: "after" });
+    await expect(worker.call(object, "endPdfTexts")).rejects.toThrow(
+      "after a confirm",
+    );
+    expect(await restartAndCountSamplesOnDisk(sent)).toBeGreaterThan(0);
+    expect(await worker.call(object, "pdfTexts")).toEqual({ state: "off" });
+    expect(await storage(object)).toMatchObject(GONE);
+    expect(await restartAndCountSamplesOnDisk(sent)).toBe(0);
+  });
+
+  test("a stop while the texts of another record version go leaves a file that opens with no text", async () => {
+    const object = "other version, stop";
+    await withRandomTexts(object);
+    await worker.call(
+      object,
+      "changePdfTexts",
+      "update pdfText set version = version - 1",
+    );
+    await restart(object);
+    await worker.call(object, "stopAt", { effect: "confirm", when: "after" });
+    await expect(worker.call(object, "pdfTexts")).rejects.toThrow(
+      "after a confirm",
+    );
+    expect(await worker.call(object, "pdfTexts")).toMatchObject({
+      state: "on",
+      texts: 0,
+    });
+    const [pdf] = pdfsInZotero() as [PdfHolder];
+    const { syncId } = await worker.call<{ syncId: string }>(
+      object,
+      "pdfTexts",
+    );
+    expect(await keep(object, syncId, pdf)).toEqual({ state: "kept" });
+    await expectTextsOf(object, [pdf]);
   });
 
   test("endPdfTexts() during a sync removes the texts, and the sync ends ready", async () => {
