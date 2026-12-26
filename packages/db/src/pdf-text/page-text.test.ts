@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   linesOfBody,
   pageBody,
-  pageBodyWithBreaks,
   pageLines,
+  textWithBreaks,
   withNextPage,
 } from "./page-text.ts";
 
@@ -498,7 +498,7 @@ describe("the body of a page with its breaks", () => {
     };
     const nextPages = ["13", "14"].map((number) => printedPage([number]));
     const [lines] = drain(pageLines([page, ...nextPages]));
-    expect(pageBodyWithBreaks(page, lines!)).toBe(text);
+    expect(textWithBreaks(page, lines!).body).toBe(text);
   });
 });
 

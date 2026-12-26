@@ -6,8 +6,8 @@ import type { LogicalBlock, LogicalPage } from "@zotlit/shared/document-view";
 import { pageQuality } from "@zotlit/shared/page-quality";
 import { foldVariants, matchKey } from "@zotlit/shared/text-norm";
 
-import type { PageLines } from "./page-text.ts";
-import { pageBodyWithBreaks, WORD } from "./page-text.ts";
+import type { PageLines, TextWithBreaks } from "./page-text.ts";
+import { textWithBreaks, WORD } from "./page-text.ts";
 
 const PARAGRAPH_END = "\n\n";
 
@@ -28,29 +28,28 @@ const onOneLine = (text: string): string => text.replaceAll(/\s+/gu, " ");
 type FilePage = Required<Pick<PdfLocator, "pageIndex" | "md5">>;
 
 function blocksOf(
-  text: string,
-  textWithFurniture: string,
+  { body, readerText, placeInReaderText }: TextWithBreaks,
   filePage: FilePage,
 ): LogicalBlock[] {
-  if (text === "") return [];
-  const keyWithFurniture = keyOf(textWithFurniture);
+  if (body === "") return [];
+  const readerKey = keyOf(readerText);
   let next = 0;
-  return text.split(PARAGRAPH_END).map((paragraph) => {
+  return body.split(PARAGRAPH_END).map((paragraph) => {
     const start = next;
     next += paragraph.length + PARAGRAPH_END.length;
     const first = paragraph.slice(0, endOfStart(paragraph));
     const key = keyOf(first);
-    const { quote, at } = quoteAt(text, [
-      start,
-      key === "" ? start : start + first.length,
+    const { quote, at } = quoteAt(readerText, [
+      placeInReaderText(start),
+      placeInReaderText(start + first.length - 1) + 1,
     ]);
     const isClear =
       first.replaceAll(/\s/gu, "").length >= SHORTEST_CLEAR_CHARACTERS &&
-      keyWithFurniture.indexOf(key) === keyWithFurniture.lastIndexOf(key);
+      readerKey.indexOf(key) === readerKey.lastIndexOf(key);
     return {
       text: paragraph,
       anchor: {
-        exact: onOneLine(quote.exact),
+        exact: key === "" ? "" : onOneLine(first),
         prefix: isClear ? "" : onOneLine(quote.prefix),
         suffix: isClear ? "" : onOneLine(quote.suffix),
         hint: { kind: "pdf", ...filePage, at },
@@ -64,11 +63,7 @@ export const pageView = (
   filePage: FilePage,
 ): LogicalPage => {
   const quality = pageQuality(page.status === "failed" ? null : page.quality);
-  const blocks = blocksOf(
-    pageBodyWithBreaks(page, lines),
-    pageBodyWithBreaks(page, { ...lines, furniture: [] }),
-    filePage,
-  );
+  const blocks = blocksOf(textWithBreaks(page, lines), filePage);
   return {
     quality:
       quality === "read" && blocks.length === 0 ? "scanned-no-text" : quality,
