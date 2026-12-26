@@ -2,7 +2,7 @@
 -- @nullable others
 -- @nullable excluded
 -- @nullable known
--- The subquery gives its order to the rows, so the limit stops the joins. The "limit -1" keeps SQLite from dropping that order.
+-- "limit -1" keeps SQLite from dropping the order by of this subquery.
 with found as materialized (
   select x.rowid as pageID, count(*) as parts
   from json_each(:parts) as j cross join pageIndex as x

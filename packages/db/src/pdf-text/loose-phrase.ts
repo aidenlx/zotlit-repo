@@ -26,7 +26,6 @@ export interface LoosePhrase {
 }
 
 const PART_WORDS = 3;
-/** From this many words on, the parts stand side by side: fewer reads of the index, and a page still has enough of them. */
 const LONG_PHRASE_WORDS = 9;
 
 function partsOf(words: readonly string[]): string[] {
@@ -48,7 +47,6 @@ function loosePhrase({
   text,
   tokens,
 }: UnitPhrase): Pick<LoosePhrase, "text" | "steps"> | null {
-  // The index has each character of a script with no spaces as a word, so the phrase as typed already finds it with other spaces.
   if (tokens.every(([word]) => isUnspaced(word.codePointAt(0)!))) return null;
   const bytes = UTF8.encode(text);
   const between = (start: number, end: number) =>
@@ -111,7 +109,6 @@ export const loosePhrases = (query: UnitQuery): LoosePhrase[] =>
 
 const DIGITS = /^\p{Nd}{2}$/u;
 
-/** The places of a phrase in a text that can have other spaces and hyphens, but not between two digits: "3 5" is not "35". */
 export function placesOfPhrase(text: string, phrase: string): UnitRange[] {
   const want = matchKey(phrase);
   const have = matchKey(text);

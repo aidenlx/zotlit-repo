@@ -85,7 +85,6 @@ export function insidePages(
     );
 }
 
-/** More pages than the check reads: some are of a paper in the trash or without a tag of the search. */
 const MOST_PAGES_WITH_PARTS = 64;
 
 /** The pages that can hold the phrase with other spaces or hyphens, those with the most parts of it first. A text of several attachments gives rows for each. */
@@ -267,7 +266,6 @@ function sentencesWith(
   return { sentences, rest: goesOn ? paper.text.slice(text.length) : "" };
 }
 
-/** A quoted phrase with no mark on a page can be there with other spaces or hyphens. */
 function pageRanges(
   db: ZoteroDatabase,
   texts: readonly string[],

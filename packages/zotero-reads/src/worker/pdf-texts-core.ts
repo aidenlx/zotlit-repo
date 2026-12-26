@@ -58,7 +58,6 @@ import { NO_PAGE_MARKS } from "./pdf-texts.ts";
 import { indexFailed } from "./unit-search.ts";
 
 const MARK_PAGES_PER_TURN = 20;
-/** For each phrase of a typed key: the check unpacks the text of each of these pages. */
 const CHECKED_PAGES = 8;
 
 type PaperFile<Row> = Row & { readonly parentItemID: number };
@@ -85,7 +84,6 @@ function pageHits(pages: readonly PaperPage[]): SearchHit[] {
 const placeOf = ({ itemID, pageIndex }: UncountedPage) =>
   `${itemID} ${pageIndex}`;
 
-/** Each page once, with no page of `without`. */
 function countedPages(
   pages: readonly UncountedPage[],
   {

@@ -47,7 +47,6 @@ const PDF_WORD = {
     "Cytoscape is a software platform for visualizing complex networks and integrating these with any type of attribute data.",
 };
 
-/** Words of the sentence of {@link PDF_WORD}, with the hyphen that a copy of a divided word keeps. */
 const COPIED_PHRASE = '"software plat-form for visualizing complex networks"';
 
 /** Letters inside "Marginalia", "argument" and "networks": in the title of one paper, in the abstract of {@link PAPER}, and in the body of its PDF. */
