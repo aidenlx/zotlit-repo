@@ -11,6 +11,7 @@ import { afterEach, describe, expect, vi } from "vitest";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
+import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 
 import type { CitationSyntax } from "./scan.ts";
 import type { CitedBySnapshot, Citation } from "./service.ts";
@@ -44,6 +45,7 @@ import {
   personalLibrary,
 } from "#__fixtures__/citation-index/test-harness.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
+import { citedByStatuses } from "#obsidian/cited-by/CitedBy.tsx";
 
 const harnesses: CitationIndexHarness[] = [];
 
@@ -838,6 +840,33 @@ describe("CitationIndex resolution", () => {
             groups: [{ path: "draft.md" }],
           }),
         );
+      }),
+  );
+
+  it.effect(
+    "names the Resource Pack in Cited By when the pack gives the library no worker",
+    () =>
+      Effect.promise(async () => {
+        const { db, index, workspace } = await makeHarness({
+          "draft.md": "@doe2024.",
+        });
+        const snapshots: CitedBySnapshot[] = [];
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
+        workspace.layoutReady();
+        await index.bridge.runPromise(index.whenIndexed);
+        db.degrade({ pack: { kind: "pack-absent" } });
+
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.resolution).toBe("failed"),
+        );
+        const { coverage, resolution } = snapshots.at(-1)!;
+        expect(
+          citedByStatuses(coverage, resolution).map(({ message }) => message),
+        ).toEqual([
+          expect.stringContaining(
+            packStatusSentence("core", { kind: "pack-absent" }),
+          ),
+        ]);
       }),
   );
 
