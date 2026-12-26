@@ -13,7 +13,7 @@ export const layerSearchComponent = Layer.effect(
       missing: Effect.gen(function* () {
         const status = (yield* tokenizer.current) ?? (yield* tokenizer.check);
         if (status.kind === "ready") return null;
-        const platform = yield* tokenizer.unsupported;
+        const platform = tokenizer.unsupportedSystem;
         return {
           component: "search-tokenizer",
           cause:

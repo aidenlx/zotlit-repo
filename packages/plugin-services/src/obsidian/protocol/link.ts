@@ -10,6 +10,7 @@ import {
   readsReadable,
 } from "@zotlit/zotero-reads/client/service.ts";
 
+import type { DatabaseProblem } from "./outcome.ts";
 import { LinkOutcome, refuse } from "./outcome.ts";
 
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
@@ -68,26 +69,26 @@ export function parseProtocolData<Query extends { sourceId: string }>(
   }).pipe(withLogCategory("protocol"));
 }
 
-export const databaseReady = Effect.fn("protocol.databaseReady")(function* (
+export const databaseProblem = Effect.fn("protocol.databaseProblem")(function* (
   zoteroReads: Pick<ZoteroReads["Service"], "changes">,
   action: string,
-) {
+): Effect.fn.Return<DatabaseProblem | null> {
   const settled = yield* Stream.runHead(
     Stream.filter(zoteroReads.changes, (state) => state.state !== "loading"),
   );
-  if (Option.isSome(settled) && readsReadable(settled.value)) return true;
+  if (Option.isSome(settled) && readsReadable(settled.value)) return null;
   yield* Effect.logWarning("Protocol handler: database not ready").pipe(
     Effect.annotateLogs({ action }),
     withLogCategory("protocol"),
   );
-  return false;
+  return Option.isSome(settled) ? { pack: settled.value.error?.pack } : {};
 });
 
 export const resolveProtocolItem = Effect.fn("protocol.resolveProtocolItem")(
   function* (query: { item: number }, action: string) {
     const zoteroReads = yield* ZoteroReads;
-    if (!(yield* databaseReady(zoteroReads, action)))
-      return refuse(LinkOutcome.DatabaseUnavailable());
+    const problem = yield* databaseProblem(zoteroReads, action);
+    if (problem) return refuse(LinkOutcome.DatabaseUnavailable(problem));
 
     const ref = yield* readDisplayRef(zoteroReads.reads, query.item);
     if (!ref) {

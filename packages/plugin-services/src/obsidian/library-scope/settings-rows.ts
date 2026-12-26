@@ -13,6 +13,7 @@ import { Menu } from "obsidian";
 
 import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import {
   compareSelectors,
   DEFAULT_LIBRARY_SCOPE,
@@ -28,8 +29,10 @@ import type {
 import { LibraryScope as LibraryScopeService } from "./service.ts";
 
 import { libraryLabel, selectorLabel } from "#core/library-scope/label.ts";
+import { unreadableLibraryText } from "#obsidian/managed-binary/pack-row.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
+const readsState = ZoteroReads.use((reads) => reads.current);
 const effectiveScope = LibraryScopeService.use((scope) => scope.effective);
 const resolvedScope = LibraryScopeService.use((scope) => scope.current);
 const savedScopeInvalid = LibraryScopeService.use((scope) => scope.invalid);
@@ -89,13 +92,20 @@ function isEditable(ctx: SettingTabContext): boolean {
   return ctx.tab.sync(resolvedScope) !== null;
 }
 
+export function unreadableScopeText(ctx: SettingTabContext): string {
+  return unreadableLibraryText(
+    ctx.tab.sync(readsState).error?.pack,
+    m.settings_library_scope_db_unavailable(),
+  );
+}
+
 function describeScope(ctx: SettingTabContext): DocumentFragment {
   const desc = createFragment();
   desc.append(m.settings_library_scope_desc());
   const warning = ctx.tab.sync(savedScopeInvalid)
     ? m.settings_library_scope_invalid()
     : ctx.tab.sync(resolvedScope) === null
-      ? m.settings_library_scope_db_unavailable()
+      ? unreadableScopeText(ctx)
       : null;
   if (warning) {
     desc.append(createEl("br"));

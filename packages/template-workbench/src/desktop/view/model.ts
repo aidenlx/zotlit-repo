@@ -34,6 +34,7 @@ import type {
 } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { unreadableLibraryText } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import {
   zoteroRevisionAtom,
   zoteroStateAtom,
@@ -157,7 +158,12 @@ export function makeTemplateWorkbenchModel() {
   );
   const unavailable = Atom.make((get): readonly string[] => [
     ...(readsUnavailable(get(zoteroStateAtom))
-      ? [m.template_workbench_database_unavailable()]
+      ? [
+          unreadableLibraryText(
+            get(zoteroStateAtom).error?.pack,
+            m.template_workbench_database_unavailable(),
+          ),
+        ]
       : []),
     ...(get(styles).unavailable
       ? [m.template_workbench_styles_unavailable()]

@@ -55,7 +55,11 @@ export const readChosenItem = Effect.fn("TemplateWorkbench.readChosenItem")(
     const db = yield* ZoteroReads;
     const readsNow = yield* db.current;
     if (readsUnavailable(readsNow))
-      return yield* ItemUnavailable.make({ indexedKey, reason: "degraded" });
+      return yield* ItemUnavailable.make({
+        indexedKey,
+        reason: "degraded",
+        ...(readsNow.error?.pack && { pack: readsNow.error.pack }),
+      });
     const items = yield* db.reads.ItemsByIndexedKeys({
       indexedKeys: [indexedKey],
     });

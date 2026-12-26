@@ -7,10 +7,9 @@ import {
   noCliParams,
   rejectionText,
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
+import type { PackEntryRefused } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { encodePrettyJson } from "@zotlit/shared/json";
-
-import type { PandocFilterUnavailable } from "./filter-source.ts";
 
 import { CONTRACT_VERSION } from "#core/pandoc/contract.ts";
 import {
@@ -41,7 +40,7 @@ export function pandocIntegrationFiles(
 
 export function createPandocIntegrationHandlers(
   pluginVersion: string,
-  filterSource: Effect.Effect<string, PandocFilterUnavailable>,
+  filterSource: Effect.Effect<string, PackEntryRefused>,
 ): PandocIntegrationHandlers {
   return {
     [PANDOC_FILES_COMMAND]: Effect.fn("PandocCli.files")(function* (

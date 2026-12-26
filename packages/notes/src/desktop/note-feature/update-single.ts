@@ -13,6 +13,8 @@ import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts"
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { FileExists } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
+import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type {
   CreateNoteResult,
@@ -37,10 +39,12 @@ export interface UpdateNoteCopy extends ProgressCopy<UpdateResult> {
 export const operationFailure = (
   title: string,
   error: unknown,
-): NoticeContent =>
-  isInertTemplateError(error)
-    ? { title, lines: [error.message] }
-    : failureWithHelp(title);
+): NoticeContent => {
+  if (isInertTemplateError(error)) return { title, lines: [error.message] };
+  if (Schema.is(DbUnavailable)(error) && error.pack)
+    return { title, lines: [packStatusSentence("core", error.pack)] };
+  return failureWithHelp(title);
+};
 
 export function renderFailureNotice(
   title: string,

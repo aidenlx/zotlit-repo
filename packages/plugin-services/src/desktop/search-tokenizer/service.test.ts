@@ -314,6 +314,7 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
         });
         yield* Deferred.succeed(release, undefined);
         yield* Fiber.join(interrupting);
+        yield* tokenizer.check;
 
         expect(readdirSync(device.folder)).toEqual([`${SHA256}${SUFFIX}`]);
         expect(readFileSync(join(device.folder, `${SHA256}${SUFFIX}`))).toEqual(
