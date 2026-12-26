@@ -49,6 +49,7 @@ export class PdfTexts extends Context.Service<
       readonly LibraryPdf[] | null,
       DbUnavailable
     >;
+    readonly stopReading: Effect.Effect<void>;
     readonly stored: Effect.Effect<StoredPdfs | null, DbUnavailable>;
     readonly bytes: Effect.Effect<number, DbUnavailable>;
     readonly deleteAll: Effect.Effect<void, DbUnavailable>;
@@ -117,6 +118,7 @@ export const NO_CITING_PAPERS: CitingPaperCounts = {
 export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
   PdfTexts.of({
     library: Effect.succeed(null),
+    stopReading: Effect.void,
     stored: Effect.succeed(null),
     bytes: Effect.succeed(0),
     deleteAll: Effect.void,

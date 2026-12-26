@@ -296,16 +296,12 @@ export const layerPdfTextReading = Layer.effect(
       () => Queue.offer(relist, undefined),
     );
 
-    const storedTexts = reads
-      .StoredPdfTexts()
-      .pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("The texts of the PDFs could not be found").pipe(
-            Effect.annotateLogs({ problem: error.message, error }),
-            Effect.as(null),
-          ),
-        ),
-      );
+    const orNoTexts = Effect.catch((error: { readonly message: string }) =>
+      Effect.logWarning("The texts of the PDFs could not be found").pipe(
+        Effect.annotateLogs({ problem: error.message, error }),
+        Effect.as(null),
+      ),
+    );
 
     // Another vault can add or delete texts.
     yield* forkEach(
@@ -316,7 +312,7 @@ export const layerPdfTextReading = Layer.effect(
       Effect.fnUntraced(function* (now) {
         if (now === null) return;
         if (now._tag === "On" && preparingProgress(now) === null) {
-          const stored = yield* storedTexts;
+          const stored = yield* orNoTexts(reads.StoredPdfTexts());
           if (stored === null) return;
           // No signal tells that the disk of a missing file is there again.
           if (now.fileMissing === 0 && stored.searchable >= now.searchable)
@@ -329,7 +325,9 @@ export const layerPdfTextReading = Layer.effect(
     const publishNoReading = Effect.fnUntraced(function* (
       _tag: "NoReader" | "Off",
     ) {
-      const stored = yield* storedTexts;
+      const stored = yield* reads
+        .StopPdfReading()
+        .pipe(Effect.andThen(reads.StoredPdfTexts()), orNoTexts);
       const next = stored && { _tag, ...stored };
       const now = yield* SubscriptionRef.get(state);
       if (!Equal.equals(now, next)) yield* SubscriptionRef.set(state, next);
