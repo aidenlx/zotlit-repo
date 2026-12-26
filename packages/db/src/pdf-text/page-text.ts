@@ -227,7 +227,7 @@ interface Spelling {
 const OTHER_HYPHENS = /[\u{2010}\u{2011}]/gu;
 const WRITTEN_WORD = /[\p{L}\p{M}]+(?:-[\p{L}\p{M}]+)*/gu;
 
-/** Counts the words of pages that come in their order. The paper does not write the parts of a divided word as words, so the count leaves them out. */
+/** The paper does not write the parts of a divided word as words, so the count leaves them out. */
 function wordCounter() {
   const words = new Map<string, number>();
   const compounds = new Map<string, number>();
@@ -245,7 +245,7 @@ function wordCounter() {
   };
   return {
     spelling: { words, compounds, firstParts, lastParts } satisfies Spelling,
-    countWords: (lines: readonly Line[]): void => {
+    countNextPage: (lines: readonly Line[]): void => {
       const text = lines
         .map(withoutDividedWords)
         .join("\n")
@@ -291,25 +291,25 @@ function isCompound(spelling: Spelling, start: string, rest: string): boolean {
   );
 }
 
-/** `labels` has one entry for each page. */
 export function* pageLines(
   pages: PageList,
-  labels: readonly (PrintedLabel | null)[],
+  labelOfEachPage: readonly (PrintedLabel | null)[],
 ): Generator<void, PageLines[]> {
+  const { length: pageCount } = labelOfEachPage;
   const furnitureOn = furnitureFinder(
     pages,
-    labels.map((label) => label?.number ?? null),
+    labelOfEachPage.map((label) => label?.number ?? null),
   );
-  const { spelling, countWords } = wordCounter();
-  const furnitureOfPages = yield* mapInSteps(labels.length, (page) => {
+  const { spelling, countNextPage } = wordCounter();
+  const furnitureOfPages = yield* mapInSteps(pageCount, (page) => {
     const furniture = furnitureOn(page);
-    countWords(bodyLines(linesOf(pages.at(page)), furniture));
+    countNextPage(bodyLines(linesOf(pages.at(page)), furniture));
     return furniture;
   });
   const bodyAt = holdLast(2, (page) =>
     bodyLines(linesOf(pages.at(page)), furnitureOfPages[page] ?? []),
   );
-  return yield* mapInSteps(labels.length, (page) => ({
+  return yield* mapInSteps(pageCount, (page) => ({
     furniture: furnitureOfPages[page]!,
     hyphens: bodyAt(page).flatMap((line, at, lines) => {
       const start = beforeHyphen(line);

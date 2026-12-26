@@ -143,7 +143,6 @@ function markedNumbers(numbers: readonly (number | null)[]): (number | null)[] {
   );
 }
 
-/** One entry for each page. */
 export function* printedLabels(
   pages: PageList,
 ): Generator<void, (PrintedLabel | null)[]> {

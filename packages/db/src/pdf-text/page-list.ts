@@ -1,6 +1,6 @@
 import type { PageFacts } from "#pdf-record/index.ts";
 
-/** Gives a page when it is asked for, because all pages of a long book take too much memory at one time. Undefined past the end. */
+/** Not an array, because all pages of a long book take too much memory at one time. */
 export interface PageList {
   readonly at: (page: number) => PageFacts | undefined;
 }
@@ -20,7 +20,6 @@ export function* mapInSteps<Result>(
   return results;
 }
 
-/** Holds the last `count` values that it read. */
 export function holdLast<Value>(
   count: number,
   read: (key: number) => Value,

@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import type { PageLines } from "@zotlit/db/__fixtures__/page-text";
 import {
   bodyWithLines,
-  pageLines,
+  linesOfPages,
   pageView,
 } from "@zotlit/db/__fixtures__/page-text";
 import type { PageStructureRecord, ReadPage } from "@zotlit/db/pdf-record";
@@ -148,13 +148,10 @@ export const md5Of = async (path: string): Promise<string> =>
 export async function corpusPdf(pdf: PdfFile, md5: string): Promise<CorpusPdf> {
   const record = await extractPageStructure(pdf, { contentHash: md5 });
   const live = await livePages(pdf);
-  const steps = pageLines(record.pages);
-  let step = steps.next();
-  while (!step.done) step = steps.next();
-  const linesOfPages = step.value;
+  const linesOfEachPage = linesOfPages(record.pages);
   const checks: TruthChecks = { lines: 0, linesDiffer: 0 };
   const bodies = record.pages.map((page, at): PageBody => {
-    const lines = linesOfPages[at]!;
+    const lines = linesOfEachPage[at]!;
     const { body: text, lines: linesOfText } = bodyWithLines(page, lines);
     const offsets = new Int32Array(text.length).fill(-1);
     const places = new Int32Array(text.length).fill(-1);
@@ -209,7 +206,7 @@ export async function corpusPdf(pdf: PdfFile, md5: string): Promise<CorpusPdf> {
     furniture: bodies.map(({ page, furniture }) =>
       furniture.map((place) => page!.lines[place]!.box),
     ),
-    lines: linesOfPages,
+    lines: linesOfEachPage,
     checks,
   };
 }

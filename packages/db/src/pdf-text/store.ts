@@ -1,4 +1,5 @@
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
+import type { PageFacts } from "#pdf-record/index.ts";
 
 import { sql } from "@zotlit/sqlite";
 
@@ -374,12 +375,14 @@ export function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
   if (unused.length > 0) yield* returnFreePages(db);
 }
 
-/** A text that another window deletes has no page from then on. */
+const NO_PAGES: readonly PageFacts[] = [];
+
+const PARTS_AROUND_A_PAGE = 2;
+
 function storedPages(partAt: (part: number) => string | undefined): PageList {
-  // The pages around a page are in two parts at most.
-  const pagesOf = holdLast(2, (part) => {
+  const pagesOf = holdLast(PARTS_AROUND_A_PAGE, (part) => {
     const text = partAt(part);
-    return text === undefined ? [] : decodePages(text);
+    return text === undefined ? NO_PAGES : decodePages(text);
   });
   return {
     at: (page) => {

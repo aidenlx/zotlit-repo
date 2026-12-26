@@ -1,3 +1,13 @@
-export { bodyWithLines, pageLines } from "#pdf-text/page-text.ts";
+import type { PageFacts } from "#pdf-record/index.ts";
+import type { PageLines } from "#pdf-text/page-text.ts";
+
+import { printedLabels } from "#pdf-text/page-label.ts";
+import { pageLines } from "#pdf-text/page-text.ts";
+import { drain } from "#replica/writer.ts";
+
+export { bodyWithLines } from "#pdf-text/page-text.ts";
 export type { PageLines } from "#pdf-text/page-text.ts";
 export { pageView } from "#pdf-text/page-view.ts";
+
+export const linesOfPages = (pages: readonly PageFacts[]): PageLines[] =>
+  drain(pageLines(pages, drain(printedLabels(pages))));

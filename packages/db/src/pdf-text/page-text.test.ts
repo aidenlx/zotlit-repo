@@ -1,22 +1,17 @@
-import type { LineFacts, PageFacts, ReadPage } from "#pdf-record/index.ts";
+import type { LineFacts, ReadPage } from "#pdf-record/index.ts";
 import { describe, expect, it } from "vitest";
 
-import { printedLabels } from "./page-label.ts";
 import {
   bodyWithLines,
   pageBody,
-  pageLines,
   textWithBreaks,
   withNextPage,
 } from "./page-text.ts";
 
+import { linesOfPages } from "#__fixtures__/page-text.ts";
 import { printedPage } from "#__fixtures__/pdf-page.ts";
-import { drain } from "#replica/writer.ts";
 
 type Box = LineFacts["box"];
-
-const linesOfPages = (pages: readonly PageFacts[]) =>
-  drain(pageLines(pages, drain(printedLabels(pages))));
 
 type Placed = readonly [
   height: number,
