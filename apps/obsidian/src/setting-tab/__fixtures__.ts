@@ -111,7 +111,7 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(CitationIndex)({}),
   Layer.mock(PandocEngine)({ pack: PANDOC_ENGINE.pack }),
   Layer.mock(ItemLookup)({}),
-  Layer.mock(SearchTokenizer)({ pack: "core" }),
+  Layer.mock(SearchTokenizer)({ pack: "core", unsupportedSystem: null }),
   Layer.mock(AttachmentImport)({}),
   Layer.mock(Customize)({}),
   Layer.mock(TemplateWorkbenchLauncher)({}),
