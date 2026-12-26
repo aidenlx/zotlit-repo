@@ -60,7 +60,7 @@ export type Hit =
   | {
       readonly kind: "page";
       readonly key: string;
-      readonly text: Marked;
+      readonly text: Marked | null;
       readonly pageLabel: string | null;
       readonly pageIndex: number;
       readonly attachmentKey: string;

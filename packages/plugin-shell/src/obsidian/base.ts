@@ -2,7 +2,6 @@ import { Layer } from "effect";
 import type { Plugin } from "obsidian";
 
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
-import { layerRequestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { layerNotifier, Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import {
@@ -36,15 +35,16 @@ import {
   PluginHost,
 } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
-import {
-  LanguagePack,
-  layerLanguagePack,
-} from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
-import type { LanguagePackStartup } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
+import { layerLanguagePack } from "@zotlit/plugin-services/obsidian/language-pack.ts";
+import type { LanguagePacks } from "@zotlit/plugin-services/obsidian/language-pack.ts";
 import {
   layerLogging,
   layerLogOutput,
 } from "@zotlit/plugin-services/obsidian/log/service.ts";
+import {
+  layerResourcePackPlatform,
+  ResourcePackPlatform,
+} from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import {
   layerPluginSettings,
   PluginSettings,
@@ -64,7 +64,7 @@ export type ShellBase =
   | Workspace
   | Vault
   | PluginHost
-  | LanguagePack
+  | ResourcePackPlatform
   | GraphBuilt;
 
 export const shellBaseKeys: ReadonlySet<string> = new Set(
@@ -79,7 +79,7 @@ export const shellBaseKeys: ReadonlySet<string> = new Set(
     Workspace,
     Vault,
     PluginHost,
-    LanguagePack,
+    ResourcePackPlatform,
     GraphBuilt,
   ].map((tag) => tag.key),
 );
@@ -88,7 +88,7 @@ export function layerShellBase(
   plugin: Plugin & CliHost & RunningVersion,
   options: {
     readonly settings: PluginSettingsOptions;
-    readonly languagePack: LanguagePackStartup;
+    readonly languagePacks: LanguagePacks;
     readonly built: Layer.Layer<GraphBuilt>;
   },
 ): Layer.Layer<ShellBase> {
@@ -106,9 +106,12 @@ export function layerShellBase(
   // Settings acquire before logging, so that logging starts at the stored level.
   // Logging acquires before the rest, so that each service start is recorded.
   // The Notifier acquires first, so that settings can tell of a failed save.
-  return layerLanguagePack(options.languagePack).pipe(
-    Layer.provide(layerRequestUrlHttpClient),
+  // The language comes last, so that each feature, which stands on this base, renders in it.
+  return layerLanguagePack(options.languagePacks).pipe(
     startingAs("LanguagePack"),
+    Layer.provideMerge(
+      layerResourcePackPlatform.pipe(startingAs("ResourcePackPlatform")),
+    ),
     Layer.provideMerge(obsidian),
     Layer.provideMerge(
       layerLogging.pipe(

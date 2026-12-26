@@ -42,6 +42,11 @@ const METHODS = Object.keys({
   erase: true,
   source: true,
   cancel: true,
+  startPdfTexts: true,
+  pdfTexts: true,
+  missingPdfTexts: true,
+  keepPdfText: true,
+  endPdfTexts: true,
 } satisfies Record<keyof ReplicaMethods, true>);
 
 const MEMBERS = `import { Replica } from "./worker.mjs";
@@ -218,7 +223,7 @@ describe("the packed Cloud Replica Worker", () => {
     expect(tags).toEqual(new Set(QUERY_DATASETS));
   }, 60000);
 
-  test("answers over RPC only the eight methods of its interface", async () => {
+  test("answers over RPC only the methods of its interface", async () => {
     await using workers = await startPacked(MEMBERS);
     const response = await workers.miniflare.dispatchFetch("http://caller/");
     const answers = (await response.json()) as Record<

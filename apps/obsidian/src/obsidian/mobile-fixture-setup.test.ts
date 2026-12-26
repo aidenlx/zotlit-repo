@@ -106,7 +106,7 @@ it("starts a vault without a Fixture marker without changing device settings", a
     return undefined;
   })(plugin);
   expect(started).toBe(true);
-  expect(device.keys()).toEqual([]);
+  expect([...device.values.keys()]).toEqual([]);
   expect(secrets.size).toBe(0);
 });
 

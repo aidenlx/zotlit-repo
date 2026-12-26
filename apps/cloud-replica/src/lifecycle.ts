@@ -63,6 +63,7 @@ export type LifecycleEffect<Waiter> =
   | { readonly type: "stop-sync" }
   | { readonly type: "delete-all" }
   | { readonly type: "check-copy" }
+  | { readonly type: "match-pdf-texts" }
   | { readonly type: "answer"; readonly waiters: readonly Waiter[] };
 
 export interface Step<Waiter> {
@@ -105,6 +106,7 @@ const CLOSE_SOURCE = { type: "close-source" } as const;
 const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
 const CHECK_COPY = { type: "check-copy" } as const;
+const MATCH_PDF_TEXTS = { type: "match-pdf-texts" } as const;
 
 export function start<Waiter>(
   { outcome, started }: Saved,
@@ -270,6 +272,7 @@ function onSynced<Waiter>(
     effects: [
       save(outcome, false),
       CLOSE_SOURCE,
+      ...(outcome.copy === null ? [] : [MATCH_PDF_TEXTS]),
       answer(...(life.phase === "syncing" ? [life.alarmWaiter] : [])),
     ],
   };

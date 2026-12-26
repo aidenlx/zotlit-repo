@@ -71,6 +71,7 @@ export {
   type AttachmentPathEntry,
 } from "./queries/attachments.ts";
 export {
+  findPdfAttachments,
   getPagesOfPapers,
   getPapersOfHits,
   getPdfAttachments,

@@ -1,4 +1,4 @@
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 import type {
   App,
   Plugin,
@@ -14,7 +14,7 @@ import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.t
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
+import { layerResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { settingsDefinitionOf } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
@@ -38,8 +38,8 @@ export const mobileHostBase = (
   features: typeof mobileFeatures,
   notifier = testNotifier(),
   onSettingTab: (tab: PluginSettingTab) => void = () => {},
-) =>
-  Layer.mergeAll(
+) => {
+  const base = Layer.mergeAll(
     layerHost(),
     layerTestObsidianEnv(),
     notifier.layer,
@@ -68,13 +68,6 @@ export const mobileHostBase = (
       version: "0.0.0",
       manifest: { id: "zotlit", version: "0.0.0" },
     }).layer,
-    Layer.mock(LanguagePack)({
-      locale: "en",
-      plugin: "ZotLit",
-      endonym: "English",
-      refresh: Option.none(),
-      situation: Effect.succeed({ kind: "unavailable" }),
-    }),
     layerBuiltGraph,
     Layer.succeed(
       ObsidianApp,
@@ -98,3 +91,5 @@ export const mobileHostBase = (
       { definition: settingsDefinitionOf(features) },
     ),
   );
+  return layerResourcePackPlatform.pipe(Layer.provideMerge(base));
+};

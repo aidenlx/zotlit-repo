@@ -2,6 +2,14 @@ export type { CitableLibrary } from "./citations.ts";
 export { readCitableLibrary, settleCitations } from "./citations.ts";
 export type { CitationPlaceInPdf } from "./citation-places.ts";
 export { citationPlacesIn } from "./citation-places.ts";
+export {
+  cloudPdfTexts,
+  hasTextsOfOtherVersion,
+  keepCloudPdfText,
+  matchCloudPdfs,
+  openCloudPdfHolders,
+  unheldCloudPdfs,
+} from "./cloud-holders.ts";
 export type {
   CitationPair,
   CitingPaperPdf,

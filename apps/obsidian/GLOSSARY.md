@@ -698,14 +698,14 @@ _Avoid_: Pandoc install (Pandoc CLI is a separate, user-owned install), bundled 
 
 **Managed Binary**:
 A binary that ZotLit depends on and that ships in the Resource Pack, outside ZotLit's own bundle: a WebAssembly module or a native library, in one Pack Entry, pinned to one version and its SHA-256. Each ZotLit build states the one SHA-256 that it accepts for each Managed Binary, taken at build time from the pins of the pack, and uses only bytes with that hash: the Pandoc Engine is pinned to its upstream release, the Search Tokenizer and the SQLite engine to the Tokenizer Build of the tree. For other bytes, the version that the entry records selects the state: pack too old, pack too new, or pack damaged when the version is the accepted one. Its absence is a normal mode, and its states (pack absent, pack too old, pack too new, pack damaged, ready, failed to start) each name themselves. The Pandoc Engine, the Search Tokenizer and the SQLite engine of the online library Worker are its instances.
-_Avoid_: dependency download (ZotLit downloads no binary), plugin asset (Language Packs and schemas ship on the Resource Release instead)
+_Avoid_: dependency download (ZotLit downloads no binary), plugin asset (schemas ship on the Resource Release instead)
 
 **Resource Pack**:
-The third published Obsidian plugin (ZotLit Resource Pack, plugin id `zotlit-resources`), which a user installs from Obsidian's community plugins and need not turn on: its file carries the Managed Binaries as Pack Entries, and ZotLit reads them from it. It has its own version line and one compatibility number that ZotLit checks.
-_Avoid_: resource plugin, companion pack, binary pack, Resource Release (the release that carries Language Packs and schemas), Language Pack (a translation), enhancement pack
+The third published Obsidian plugin (ZotLit Resource Pack, plugin id `zotlit-resources`), which a user installs from Obsidian's community plugins and need not turn on: its file carries the Managed Binaries, the worker scripts and the Language Packs as Pack Entries, and ZotLit and ZotLit Reader read them from it. It has its own version line and one compatibility number that ZotLit checks.
+_Avoid_: resource plugin, companion pack, binary pack, Resource Release (the release that carries the schemas), Language Pack (a translation, one of its Pack Entries), enhancement pack
 
 **Pack Entry**:
-One named Managed Binary inside the Resource Pack, with the SHA-256 that ZotLit checks before it uses the bytes.
+One named part of the Resource Pack: a Managed Binary, a worker script, the Lua filter or a Language Pack, with the SHA-256 that its reader checks before it uses the bytes.
 _Avoid_: pack asset, pack file (the Resource Pack is one file), resource, chunk
 
 **Embedded Item Data**:
@@ -989,7 +989,7 @@ _Avoid_: storage backend, replica location
 ### Releases and onboarding
 
 **Resource Release**:
-The version-matched release that carries downloadable resources outside the plugin bundle: Language Packs and template data JSON Schemas. One exists per plugin release, named for that version, holding assets built from the same commit; the plugin downloads Language Packs at runtime, while agents use CLI guides to download schemas when needed. The installed plugin supplies its matching Pandoc integration files through its own agent and UI surfaces.
+The version-matched release that carries the JSON Schemas of the template data and of the Item Query. One exists per ZotLit release, named for that version, holding assets built from the same commit; agents download a schema from the address that the ZotLit command line names. The installed plugin supplies its matching Pandoc integration files through its own agent and UI surfaces.
 _Avoid_: pack release, asset release
 
 **Pandoc Integration Pair**:
@@ -1022,13 +1022,15 @@ Plugin settings on disk written by ZotLit v1 — recognized by the absence of an
 
 ### Localization
 
-Message, Message Input, Language Pack, Language Pack Lifecycle, and Locale
+Message, Message Input, Language Pack, Target-Locale Messages, and Locale
 Alias use the canonical definitions in
 [`@zotlit/obsidian-i18n`](../../packages/obsidian-i18n/GLOSSARY.md).
 
 ZotLit configures English as its base locale, excludes the Messages of other
-hosts from plugin artifacts, maps Obsidian's `zh` Locale Alias to `zh-CN`, and owns its
-release locations, consent copy, notices, and settings UI.
+hosts from plugin artifacts and maps Obsidian's `zh` Locale Alias to `zh-CN`. ZotLit and
+ZotLit Reader each read the Language Pack of Obsidian's language from the Resource Pack
+one time at their start. Without the pack they show English until the next start, except
+the Target-Locale Messages, which ask for the pack.
 
 ### Protocol
 

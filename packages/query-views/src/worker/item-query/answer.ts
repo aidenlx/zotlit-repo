@@ -402,6 +402,7 @@ export function answerView(
       sort: view.sort,
       limit: view.limit ?? null,
       otherMatchesShown: view.otherMatchesShown,
+      rowsWithPageText: view.rowsWithPageText,
       countMode: view.countMode,
       context: view.context,
       libraries: available.map(queryLibrary),

@@ -157,13 +157,20 @@ export function unreadPdfsNote(
   };
 }
 
-function indexNames(found: readonly Coverage[]): string {
+const INDEX_NAMES = {
+  items: m.query_view_search_index_items,
+  units: m.query_view_search_index_units,
+  all: m.query_view_search_index_all,
+};
+
+function indexesOf(found: readonly Coverage[]): keyof typeof INDEX_NAMES {
   const names = new Set(found.map(({ index }) => index));
-  if (names.size > 1) return m.query_view_search_index_all();
-  return names.has("items")
-    ? m.query_view_search_index_items()
-    : m.query_view_search_index_units();
+  if (names.size > 1) return "all";
+  return names.has("items") ? "items" : "units";
 }
+
+const indexNames = (found: readonly Coverage[]): string =>
+  INDEX_NAMES[indexesOf(found)]();
 
 function cutText(cut: SearchCut, index: string): string {
   switch (cut.cause) {
@@ -252,12 +259,14 @@ export function coverageGaps(
 
 function gapText(gap: CoverageGap): string {
   switch (gap.kind) {
-    case "unavailable": {
-      const index = indexNames(gap.indexes);
+    case "unavailable":
       return gap.indexes.some(namesSearchIndex)
-        ? m.query_view_search_unavailable_index({ index })
-        : m.query_view_search_unavailable_component({ index });
-    }
+        ? m.query_view_search_unavailable_index({
+            index: indexNames(gap.indexes),
+          })
+        : m.query_view_search_unavailable_component({
+            indexes: indexesOf(gap.indexes),
+          });
     case "building":
       return m.query_view_search_building({
         index: indexNames([gap.index]),

@@ -58,7 +58,7 @@ describe("checkBundle", () => {
     const report = await checkBundle(
       "bundled",
       {
-        profile: bundledPlugin({ resources: "Language Packs" }),
+        profile: bundledPlugin(),
         runtime: OBSIDIAN_MODULE_ONLY,
         developmentOnly: PUBLISHED_PLUGINS.desktop.developmentOnly,
       },
@@ -82,7 +82,7 @@ describe("checkBundle", () => {
     const report = await checkBundle(
       "bundled",
       {
-        profile: bundledPlugin({ resources: "Language Packs" }),
+        profile: bundledPlugin(),
         runtime: OBSIDIAN_MODULE_ONLY,
       },
       dir,
@@ -216,7 +216,7 @@ describe("checkSelectors", () => {
     const report = await checkBundle(
       "costly-sheet",
       {
-        profile: bundledPlugin({ resources: "Language Packs" }),
+        profile: bundledPlugin(),
         runtime: OBSIDIAN_MODULE_ONLY,
       },
       dir,
@@ -290,7 +290,7 @@ describe("checkResetLayer", () => {
     const report = await checkBundle(
       "late-reset",
       {
-        profile: bundledPlugin({ resources: "Language Packs" }),
+        profile: bundledPlugin(),
         runtime: OBSIDIAN_MODULE_ONLY,
         utilityPrefix: PUBLISHED_PLUGINS.desktop.utilityPrefix,
       },
@@ -565,7 +565,7 @@ describe("checkModuleLevelRequires", () => {
       },
     );
     const plugin = {
-      profile: bundledPlugin({ resources: "Language Packs" }),
+      profile: bundledPlugin(),
       runtime: RUNTIMES.desktopRenderer,
     };
     expect((await checkBundle("desktop", plugin, dir)).failures).toEqual([]);
@@ -666,7 +666,7 @@ describe("checkFloorLoad", () => {
     const report = await checkBundle(
       "no-floor",
       {
-        profile: bundledPlugin({ resources: "Language Packs" }),
+        profile: bundledPlugin(),
         runtime: OBSIDIAN_MODULE_ONLY,
       },
       dir,

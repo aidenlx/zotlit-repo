@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
 
-import { LANGUAGE_PACK_LIMITS } from "@zotlit/obsidian-i18n";
 import { catalog } from "@zotlit/plugin-messages/catalog.ts";
 import basePack from "@zotlit/plugin-messages/en.json";
+import { targetLocaleMessages } from "@zotlit/plugin-messages/target-locale-messages.ts";
 
-test("the plugin pack contains its shared labels and fits the runtime cap", () => {
+test("the plugin pack contains its shared labels and no message of another host", () => {
   expect(basePack.messages).toMatchObject({
     workbench_title: "Template workbench",
     workbench_tab_match: "Match",
@@ -19,11 +19,21 @@ test("the plugin pack contains its shared labels and fits the runtime cap", () =
     ),
     "Another host's messages are in the Obsidian pack: add their prefix to EXCLUDE_MESSAGE_PREFIXES in packages/plugin-messages/scripts/language-pack-options.ts",
   ).toEqual([]);
-  expect(Object.keys(basePack.messages).length).toBeLessThanOrEqual(
-    LANGUAGE_PACK_LIMITS.messages,
-  );
   expect(catalog).toEqual({
     baseLocale: "en",
-    packs: { "zh-CN": { fileName: "zh-CN.json" } },
+    translated: ["zh-CN"],
   });
+});
+
+test("holds each message that names a pack in Chinese in main.js", () => {
+  const prompts = Object.entries(basePack.messages)
+    .filter(([, message]) =>
+      / Pack\b|"name":"pack"/.test(JSON.stringify(message)),
+    )
+    .map(([id]) => id);
+  expect(prompts).toContain("item_search_component_missing");
+  expect(
+    prompts.filter((id) => !(id in targetLocaleMessages["zh-CN"]!)),
+    "Add these to TARGET_LOCALE_MESSAGE_PREFIXES in packages/plugin-messages/scripts/language-pack-options.ts",
+  ).toEqual([]);
 });

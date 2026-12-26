@@ -191,6 +191,131 @@ export interface InternalErrorDiagnostic extends Omit<Diagnostic, "code"> {
   readonly code: "internal-error";
 }
 
+export const PDF_TEXT_RULES = {
+  syncId: "syncId must be a string: the answer of startPdfTexts.",
+  recordVersion:
+    "recordVersion must be an integer: the RECORD_VERSION of the caller.",
+  md5: "md5 must be the MD5 hash of the PDF file, 32 characters of 0-9 and a-f.",
+  count: "pageCount and textPages must be integers of 0 or more.",
+  library:
+    'library must have the type "user" or "group" and the ID of the user or the group at zotero.org.',
+  key: "key must be the Zotero key of the attachment.",
+  parts:
+    "parts must be the Uint8Array parts of encodeRecord, each in raw deflate.",
+  shape: "The argument must have the fields of its type.",
+} as const;
+
+const ruled = <S extends Schema.Top>(
+  schema: S,
+  rule: keyof typeof PDF_TEXT_RULES,
+) =>
+  schema
+    .annotate({ message: PDF_TEXT_RULES[rule] })
+    .annotateKey({ messageMissingKey: PDF_TEXT_RULES[rule] });
+
+const count = Schema.Number.check(
+  Schema.isInt({ message: PDF_TEXT_RULES.count }),
+  Schema.isGreaterThanOrEqualTo(0, { message: PDF_TEXT_RULES.count }),
+);
+
+const md5 = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{32}$/, { message: PDF_TEXT_RULES.md5 }),
+);
+
+const pdfAttachment = {
+  library: ruled(
+    Schema.Struct({
+      type: ruled(Schema.Literals(["user", "group"]), "library"),
+      id: ruled(
+        Schema.Number.check(Schema.isInt({ message: PDF_TEXT_RULES.library })),
+        "library",
+      ),
+    }),
+    "library",
+  ),
+  key: ruled(
+    Schema.String.check(
+      Schema.isPattern(/^[23456789A-NP-Z]{8}$/, {
+        message: PDF_TEXT_RULES.key,
+      }),
+    ),
+    "key",
+  ),
+};
+
+const pdfTextCall = {
+  syncId: ruled(Schema.String, "syncId"),
+  recordVersion: ruled(Schema.Int, "recordVersion"),
+};
+
+export const PdfTextUpload = Schema.Struct({
+  ...pdfTextCall,
+  md5: ruled(md5, "md5"),
+  pageCount: ruled(count, "count"),
+  textPages: ruled(count, "count"),
+  attachments: ruled(Schema.Array(Schema.Struct(pdfAttachment)), "shape"),
+  /** The parts of `encodeRecord`, each in raw deflate, as the plugin stores them. */
+  parts: ruled(Schema.Array(ruled(Schema.Uint8Array, "parts")), "parts"),
+}).annotate({ message: PDF_TEXT_RULES.shape });
+export type PdfTextUpload = typeof PdfTextUpload.Type;
+
+/** The attachment has the file with this hash. */
+const PdfHolder = Schema.Struct({ ...pdfAttachment, md5: ruled(md5, "md5") });
+export type PdfHolder = typeof PdfHolder.Type;
+
+export const PdfTextCheck = Schema.Struct({
+  ...pdfTextCall,
+  holders: ruled(Schema.Array(PdfHolder), "shape"),
+}).annotate({ message: PDF_TEXT_RULES.shape });
+export type PdfTextCheck = typeof PdfTextCheck.Type;
+
+export interface InvalidPdfTextRequest {
+  readonly state: "invalid-request";
+  readonly reason: string;
+}
+
+/**
+ * Why `missingPdfTexts` or `keepPdfText` refuses a call.
+ * `off`: the sync of this `syncId` ended, so the caller turns its switch off.
+ * `version`: the engine and the caller have another `RECORD_VERSION`.
+ * `busy`: a sync of the library runs. Try again after it.
+ * `not-in-copy`: the object holds no copy. For `keepPdfText` also: the copy has none of the named attachments as a PDF with a paper, outside the trash.
+ */
+export interface PdfTextRefusal {
+  readonly state: "off" | "version" | "busy" | "not-in-copy";
+}
+
+export type PdfTextState =
+  | { readonly state: "off" }
+  | {
+      readonly state: "on";
+      readonly syncId: string;
+      readonly recordVersion: number;
+      /** The stored records, one for each `md5`. A PDF with no text, such as a scan, counts too. */
+      readonly texts: number;
+      /** Those of them whose pages a search does not find yet. */
+      readonly unindexed: number;
+      /** The size of the tables of the texts and their index, before the compression of the storage. */
+      readonly bytes: number;
+    };
+
+/** `too-large`: a part passes `PDF_PART_BYTES` after its inflate, or the parts pass `PDF_TEXT_BYTES`. */
+export type PdfTextKeepAnswer =
+  | { readonly state: "kept" | "too-large" }
+  | PdfTextRefusal
+  | InvalidPdfTextRequest;
+
+export type PdfTextCheckAnswer =
+  | {
+      readonly state: "checked";
+      /** The object has no text of these bytes for these attachments: upload them. */
+      readonly missing: readonly PdfHolder[];
+      /** The copy has no such PDF, so an upload of them is refused. */
+      readonly notInCopy: readonly PdfHolder[];
+    }
+  | PdfTextRefusal
+  | InvalidPdfTextRequest;
+
 export interface SourceOffer {
   /** The address of the source repository of this Worker script (AGPL-3.0). */
   readonly repository: string;
@@ -217,7 +342,19 @@ export interface ReplicaMethods {
   cancel(id: string): Promise<CancelAnswer>;
   /** `zotlit:query-guide`. */
   guide(args: CliArguments): Promise<CliAnswer>;
-  /** Removes the copy and each row of the object. It stops a sync that runs, and waits for each read that started before it. */
+  /** Turns on the sync of PDF texts, and answers its `syncId`. When it is on, answers the `syncId` that it has. */
+  startPdfTexts(): Promise<string>;
+  pdfTexts(): Promise<PdfTextState>;
+  missingPdfTexts(
+    syncId: string,
+    recordVersion: number,
+    holders: readonly PdfHolder[],
+  ): Promise<PdfTextCheckAnswer>;
+  /** Keeps the text of one PDF for each of its attachments that the copy has. A text goes when the copy has none of its attachments after a sync, or when an upload gives them another `md5`. */
+  keepPdfText(upload: PdfTextUpload): Promise<PdfTextKeepAnswer>;
+  /** Turns off the sync of PDF texts and removes every PDF text and its index. A call with the earlier `syncId` then answers `off`. */
+  endPdfTexts(): Promise<void>;
+  /** Removes the copy, the PDF texts and each other row of the object. It stops a sync that runs, and waits for each read that started before it. */
   erase(): Promise<void>;
   source(): Promise<SourceOffer>;
 }

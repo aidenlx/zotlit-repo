@@ -15,7 +15,6 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
-import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -63,14 +62,6 @@ function ctx(): SettingTabContext {
           stubService<PandocEngine["Service"]>("PandocEngine", {
             current: Effect.succeed({ kind: "pack-absent" }),
             changes: Stream.empty,
-          }),
-        ),
-        Context.add(
-          LanguagePack,
-          stubService<LanguagePack["Service"]>("LanguagePack", {
-            situation: Effect.succeed({ kind: "unavailable" }),
-            plugin: "ZotLit",
-            endonym: "English",
           }),
         ),
         Context.add(

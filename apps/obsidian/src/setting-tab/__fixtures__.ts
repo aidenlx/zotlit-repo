@@ -38,7 +38,6 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
-import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import type { LibrarySourceView } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
@@ -121,10 +120,6 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(AttachmentImport)({}),
   Layer.mock(Customize)({}),
   Layer.mock(TemplateWorkbenchLauncher)({}),
-  Layer.succeed(
-    LanguagePack,
-    stubService<LanguagePack["Service"]>("LanguagePack", {}),
-  ),
   Layer.succeed(
     ExcerptImageService,
     stubService<ExcerptImageService["Service"]>("ExcerptImages", {}),

@@ -41,3 +41,11 @@ The clock of the caller moves, so ZotLit Cloud stops a query with `cancel(id)` a
 
 - A call gets in only at a pause, and a pause must be a timer of 0 ms: on Cloudflare a microtask lets no call in. A read pauses after `QUERY_PAUSE_STATEMENTS` statements or half of its work allowance. The statements of a word search have no pause between them: the longest search took 0.5 s in local workerd at 55,370 items.
 - The evaluator stops at `QUERY_WORK_LIMIT` between two pauses, and the whole read at `INVOCATION_WORK_LIMIT`. The count charges the evaluator and not the reads of SQLite, so a read of a large library can run past it. The last bound is then `INVOCATION_CPU_MS`, where Cloudflare resets the object and a running sync ends `failed`.
+
+## The PDF texts
+
+The PDF texts are in a second database file of the page store, `/pdf-text.sqlite`. One row of `pdf_text_state`, with the `syncId`, tells that the user turned them on.
+
+- **Item IDs:** a download of the whole library gives each item a new ID. So `cloudPdfHolder` holds each attachment by its library ID at zotero.org and its key, and `match` makes the rows of `pdfFile` from it: after each sync that leaves a copy, and before the first use of the file after a start, because the object can stop between the commit of the library and the match. `match` also forgets each attachment that the copy does not have, and then each text with no attachment.
+- **Order:** a call that writes a text runs its whole work in the order of the effects. During a sync it answers `busy`, because the page store does not bound a statement journal while two files have an open write transaction, and because a wait for the library there would hold the effect that opens the next slice.
+- **The purge:** `endPdfTexts` deletes the row, then writes zeros over the file from its end, in steps of `WIPE_STEP_BYTES` with a wait for the confirm after each one, and then deletes the file. A start that finds the file and no row does the same work again, after `blockConcurrencyWhile`, because the wait does not settle in it. The purge also runs during a sync. No byte of a text stays in the storage of the object: ["A wiped file"](../../../packages/page-store/README.md#a-wiped-file) tells why a delete alone leaves them. The restore points of Cloudflare keep them for up to 30 days.

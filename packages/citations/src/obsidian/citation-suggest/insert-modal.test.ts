@@ -338,7 +338,7 @@ describe("Insert Citation document citations", () => {
           await modal.getSuggestions(query);
         expect(search).toHaveBeenCalledTimes(5);
         expect(search).toHaveBeenLastCalledWith("doe", {
-          limit: 50,
+          limit: 100,
           cited: [KEY_A, KEY_B],
         });
         expect(index.db.citedItemsRequests).toBe(1);

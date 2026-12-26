@@ -54,6 +54,7 @@ export {
   hasInsideItems,
   hasTermWithPrefix,
   insideItems,
+  insideTitles,
   itemSetRanks,
   itemWindowRanks,
   itemWindowRows,
@@ -80,4 +81,5 @@ export {
   type SearchRow,
   type SearchScope,
   type SearchToken,
+  type TitledRow,
 } from "./statements.ts";

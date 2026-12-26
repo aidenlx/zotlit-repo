@@ -72,6 +72,7 @@ const CLOSE_SOURCE = { type: "close-source" } as const;
 const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
 const CHECK_COPY = { type: "check-copy" } as const;
+const MATCH_PDF_TEXTS = { type: "match-pdf-texts" } as const;
 const STOPPED_WITH_COPY: Outcome = {
   state: "failed",
   reason: STOPPED,
@@ -278,19 +279,19 @@ describe("the lifecycle of a Replica", () => {
         [STOP_SYNC],
       ],
       [
-        "syncing between two slices, synced: save the outcome and close the source of the sync",
+        "syncing between two slices, synced: save the outcome, close the source of the sync and match the PDF texts",
         between,
         synced,
         { phase: "idle", lastOutcome: REFUSED },
-        [save(REFUSED, false), CLOSE_SOURCE, answer()],
+        [save(REFUSED, false), CLOSE_SOURCE, MATCH_PDF_TEXTS, answer()],
       ],
       ["idle, synced", idle, synced, idle, []],
       [
-        "syncing, synced: save the outcome, close the source of the sync, answer the alarm",
+        "syncing, synced: save the outcome, close the source of the sync, match the PDF texts, answer the alarm",
         syncing,
         synced,
         { phase: "idle", lastOutcome: REFUSED },
-        [save(REFUSED, false), CLOSE_SOURCE, answer("alarm")],
+        [save(REFUSED, false), CLOSE_SOURCE, MATCH_PDF_TEXTS, answer("alarm")],
       ],
       [
         "stopping, synced: drop the outcome and remove each row",

@@ -10,7 +10,9 @@ import {
   reactDependents,
 } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
+import { MESSAGES_DIRECTORY } from "@zotlit/plugin-messages/language-pack-options";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
+import { languagePacks } from "@zotlit/scripts/shell/embedded-worker";
 
 import { acceptedBinaries } from "./scripts/accepted-binaries.ts";
 
@@ -54,6 +56,11 @@ export default defineConfig({
   },
   plugins: [
     sqlPlugin(),
+    languagePacks({
+      plugin: "zotlit",
+      dir: MESSAGES_DIRECTORY,
+      pack: undefined,
+    }),
     effectEntry("renderer", {
       vitest: true,
       scopes: [

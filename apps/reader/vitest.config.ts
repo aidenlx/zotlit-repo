@@ -12,6 +12,7 @@ import {
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 import { READER_MESSAGES_DIRECTORY } from "@zotlit/reader-messages/language-pack-options";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
+import { languagePacks } from "@zotlit/scripts/shell/embedded-worker";
 
 import { buildDefines } from "./build-defines.ts";
 
@@ -27,6 +28,11 @@ export default defineConfig({
   },
   define: buildDefines(true),
   plugins: [
+    languagePacks({
+      plugin: "reader",
+      dir: READER_MESSAGES_DIRECTORY,
+      pack: undefined,
+    }),
     effectEntry("renderer", {
       vitest: true,
       scopes: [
