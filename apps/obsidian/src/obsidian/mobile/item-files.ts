@@ -20,6 +20,7 @@ export type Held = "none" | "partial" | "whole";
 type Downloads = ReadonlyMap<string, FileDownload>;
 
 type Settled =
+  | { readonly kind: "unread" }
   | { readonly kind: "cloud"; readonly held: Exclude<Held, "whole"> }
   | { readonly kind: "downloaded" }
   | { readonly kind: "kept" }
@@ -57,13 +58,18 @@ export type ItemEvent =
   | { readonly kind: "held"; readonly held: Held }
   | { readonly kind: "open"; readonly open: RunningOpen | null };
 
+export const UNREAD = { kind: "unread" } as const satisfies ItemFiles;
 export const CLOUD = {
   kind: "cloud",
   held: "none",
 } as const satisfies ItemFiles;
 const DOWNLOADED: Settled = { kind: "downloaded" };
 export const KEPT = { kind: "kept" } as const satisfies ItemFiles;
-const UNREAD: FileDownload = { state: "failed", reason: "failed", total: 0 };
+const UNREAD_PDFS: FileDownload = {
+  state: "failed",
+  reason: "failed",
+  total: 0,
+};
 
 const downloading = (kept: boolean): Settled => ({
   kind: "downloading",
@@ -144,7 +150,9 @@ function stepFile(
 function withOpen(settled: Settled, open: RunningOpen | null): ItemFiles {
   if (open === null || open.kind === "on-device") return settled;
   if (open.kind === "asked")
-    return settled.kind === "kept" || settled.kind === "downloaded"
+    return settled.kind === "unread" ||
+      settled.kind === "kept" ||
+      settled.kind === "downloaded"
       ? settled
       : { kind: "opening", received: 0, total: null, settled };
   return {
@@ -156,6 +164,7 @@ function withOpen(settled: Settled, open: RunningOpen | null): ItemFiles {
 }
 
 function stepSettled(state: Settled, event: ItemEvent): Settled {
+  if (state.kind === "unread") return state;
   switch (event.kind) {
     case "keep":
       if (state.kind === "kept") return state;
@@ -195,7 +204,7 @@ function stepSettled(state: Settled, event: ItemEvent): Settled {
             state.kept,
             new Map(
               event.files === null
-                ? [["", UNREAD]]
+                ? [["", UNREAD_PDFS]]
                 : event.files.map((key) => [key, QUEUED]),
             ),
           )
@@ -310,6 +319,8 @@ export function itemLook(state: ItemFiles): ItemLook {
   switch (state.kind) {
     case "opening":
       return { ...itemLook(state.settled), mark: openingMark(state) };
+    case "unread":
+      return { menu: [], mark: null };
     case "cloud":
       return {
         menu:
