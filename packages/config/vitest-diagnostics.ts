@@ -148,7 +148,9 @@ function formatDiagnostics(diagnostics: TestDiagnostics): string[] {
       ? [
           `  ${TEST_LEAKS_ENV}=1 makes tests several times slower and can time out a CPU-heavy test. Run a file that timed out again without it.`,
         ]
-      : []),
+      : [
+          `  ${TEST_LEAKS_ENV}=1 also lists the files that leave a timer, handle or port open.`,
+        ]),
     ...(lines.length > 0 ? ["  Act on an entry that your change added."] : []),
   ];
 }
