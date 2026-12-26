@@ -39,6 +39,7 @@ export type { PageMarks, PageRow, PageScope } from "./page-search.ts";
 export {
   insidePages,
   matchingPages,
+  MOST_PAGES_WITH_PARTS,
   pageMarks,
   pagesLikePhrase,
   pagesWithPhrase,
