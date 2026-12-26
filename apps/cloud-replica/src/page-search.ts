@@ -41,6 +41,7 @@ export const searchPages = Effect.fnUntraced(function* (
     libraryIDs: [...refs.keys()],
     hit: null,
     otherMatchesShown: PAGES_OF_FILE,
+    most: limit,
   });
   const units = hits.slice(0, limit);
   const marks = yield* pages.marks({ terms, units });

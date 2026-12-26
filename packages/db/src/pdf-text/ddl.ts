@@ -14,7 +14,7 @@ export const PDF_TEXT_DDL: readonly string[] = [
     textID integer not null,
     part integer not null,
     data blob not null,
-    primary key (textID, part)) without rowid`,
+    primary key (textID, part))`,
   `create table pdfFile (
     sourceID text not null,
     itemID integer not null,
@@ -67,6 +67,7 @@ export const PAGE_INDEX_DDL: readonly string[] = [
     printed text,
     fallback text,
     lines text not null)`,
+  `create index pageUnitPlaces on pageUnit (pageID, textID, pageIndex)`,
   `create unique index pageUnitPages on pageUnit (textID, pageIndex)`,
   `create index pageUnitTokenizers on pageUnit (tokenizer)`,
 ];

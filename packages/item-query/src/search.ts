@@ -204,6 +204,8 @@ export interface SearchRequest {
   readonly within?: readonly number[];
   /** The port can stop at this number of page hits for a file and count its other pages (`unlisted`). Absent: each page is a hit. */
   readonly otherMatchesShown?: number;
+  /** The caller reads no hit after this number, so the port can leave out page hits after it. The coverage stays that of all hits. */
+  readonly most?: number;
 }
 
 export interface NewestPapersRequest {
