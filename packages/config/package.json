@@ -22,6 +22,7 @@
     "dist/runtime-zones.d.ts",
     "dist/src/worker/regex.d.ts",
     "dist/src/worker/repositories.d.ts",
+    "dist/vitest-diagnostics.d.ts",
     "dist/vitest-memory-gate.d.ts",
     "dist/vitest.base.d.ts",
     "tsconfig.base.json",
@@ -40,6 +41,7 @@
     "./oxfmt": "./oxfmt.base.ts",
     "./vitest": "./vitest.base.ts",
     "./vitest-memory-gate": "./vitest-memory-gate.ts",
+    "./vitest-diagnostics": "./vitest-diagnostics.ts",
     "./memory-gate": "./memory-gate.ts",
     "./memory-guard": "./memory-guard.ts",
     "./memory-host": "./memory-host.ts",
@@ -122,6 +124,10 @@
         "types": "./dist/vitest-memory-gate.d.ts",
         "default": "./dist/vitest-memory-gate.js"
       },
+      "./vitest-diagnostics": {
+        "types": "./dist/vitest-diagnostics.d.ts",
+        "default": "./dist/vitest-diagnostics.js"
+      },
       "./package.json": "./package.json"
     }
   },
@@ -146,12 +152,14 @@
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "postcss": "^8.5.23",
-    "tsrs": "catalog:"
+    "tsrs": "catalog:",
+    "vitest": "catalog:"
   },
   "peerDependencies": {
     "@effect/tsgo": "catalog:",
     "effect": "catalog:",
     "oxfmt": "catalog:",
-    "oxlint": "catalog:"
+    "oxlint": "catalog:",
+    "vitest": "catalog:"
   }
 }

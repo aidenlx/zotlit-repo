@@ -18,6 +18,7 @@
     "./runtime-zones.ts",
     "./src/worker/regex.ts",
     "./src/worker/repositories.ts",
+    "./vitest-diagnostics.ts",
     "./vitest-memory-gate.ts",
     "./vitest.base.ts"
   ]
