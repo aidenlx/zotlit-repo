@@ -72,16 +72,11 @@ export type CompileOptions = MessageDataOptions & {
     Record<`${string}-messages.ts`, readonly string[]>
   >;
   targetLocaleMessagePrefixes?: readonly string[];
-  /** Also selects a Message by its base-locale text, in which an input reads `{name}`. */
-  targetLocaleMessageText?: RegExp;
 };
 
 export type EmitOptions = Pick<
   CompileOptions,
-  | "targetLocaleMessagePrefixes"
-  | "targetLocaleMessageText"
-  | "includeMessages"
-  | "scopedMessageModules"
+  "targetLocaleMessagePrefixes" | "includeMessages" | "scopedMessageModules"
 >;
 
 export type RawSourceCatalog = {
@@ -445,26 +440,14 @@ export function emitObsidianArtifacts(
   data: MessageData,
   {
     targetLocaleMessagePrefixes = [],
-    targetLocaleMessageText,
     includeMessages = [],
     scopedMessageModules = {},
   }: EmitOptions = {},
 ): GeneratedArtifacts {
-  const targetLocaleMessageIds = new Set(
-    data.messages
-      .filter(
-        ({ id, messages }) =>
-          targetLocaleMessagePrefixes.some((prefix) => id.startsWith(prefix)) ||
-          targetLocaleMessageText?.test(
-            messageText(messages[data.baseLocale]!),
-          ),
-      )
-      .map(({ id }) => id),
-  );
+  const isTargetLocaleMessage = (bundleId: string): boolean =>
+    targetLocaleMessagePrefixes.some((prefix) => bundleId.startsWith(prefix));
   const sourceIndex = indexSources(data.sourceCatalogs);
-  const hasTargetLocaleMessages =
-    targetLocaleMessagePrefixes.length > 0 ||
-    targetLocaleMessageText !== undefined;
+  const hasTargetLocaleMessages = targetLocaleMessagePrefixes.length > 0;
   const runtime = generateRuntime(data.baseLocale, hasTargetLocaleMessages);
   const catalog = generateCatalog(data.baseLocale, data.locales);
   const messagesByLocale = new Map<string, Record<string, PackMessage>>();
@@ -510,7 +493,7 @@ export function emitObsidianArtifacts(
               fileName: TARGET_LOCALE_MESSAGES_FILE,
               contents: generateTargetLocaleMessages(messagesByLocale, {
                 baseLocale: data.baseLocale,
-                targetLocaleMessageIds,
+                isTargetLocaleMessage,
               }),
             },
           ]
@@ -835,17 +818,6 @@ function generateRuntime(
   ].join("\n");
 }
 
-function messageText(message: PackMessage): string {
-  if (typeof message === "string") return message;
-  return message.variants
-    .map(({ pattern }) =>
-      pattern
-        .map((part) => ("value" in part ? part.value : `{${part.name}}`))
-        .join(""),
-    )
-    .join("\n");
-}
-
 const TARGET_LOCALE_MESSAGES_FILE = "target-locale-messages.ts";
 const TARGET_LOCALE_MESSAGES_MODULE = "target-locale-messages.js";
 
@@ -853,10 +825,10 @@ function generateTargetLocaleMessages(
   messagesByLocale: ReadonlyMap<string, Record<string, PackMessage>>,
   {
     baseLocale,
-    targetLocaleMessageIds,
+    isTargetLocaleMessage,
   }: {
     baseLocale: string;
-    targetLocaleMessageIds: ReadonlySet<string>;
+    isTargetLocaleMessage: (bundleId: string) => boolean;
   },
 ): string {
   const subsets = Object.fromEntries(
@@ -867,7 +839,7 @@ function generateTargetLocaleMessages(
         locale,
         Object.fromEntries(
           Object.entries(messagesByLocale.get(locale)!).filter(([bundleId]) =>
-            targetLocaleMessageIds.has(bundleId),
+            isTargetLocaleMessage(bundleId),
           ),
         ),
       ]),

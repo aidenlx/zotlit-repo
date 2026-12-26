@@ -11,7 +11,6 @@ import {
   INCLUDE_MESSAGES,
   MESSAGES_DIRECTORY,
   TARGET_LOCALE_MESSAGE_PREFIXES,
-  TARGET_LOCALE_MESSAGE_TEXT,
 } from "@zotlit/plugin-messages/language-pack-options";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
@@ -134,7 +133,6 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
         excludeMessagePrefixes: EXCLUDE_MESSAGE_PREFIXES,
         includeMessages: INCLUDE_MESSAGES,
         targetLocaleMessagePrefixes: TARGET_LOCALE_MESSAGE_PREFIXES,
-        targetLocaleMessageText: TARGET_LOCALE_MESSAGE_TEXT,
       }),
       ...rendererPlugins,
       embeddedWorker(

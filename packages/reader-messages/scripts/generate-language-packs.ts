@@ -8,7 +8,6 @@ import {
   INCLUDE_MESSAGE_PREFIXES,
   INCLUDE_MESSAGES,
   TARGET_LOCALE_MESSAGE_PREFIXES,
-  TARGET_LOCALE_MESSAGE_TEXT,
 } from "./language-pack-options.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
@@ -20,7 +19,6 @@ const result = await compile({
   includeMessagePrefixes: INCLUDE_MESSAGE_PREFIXES,
   includeMessages: INCLUDE_MESSAGES,
   targetLocaleMessagePrefixes: TARGET_LOCALE_MESSAGE_PREFIXES,
-  targetLocaleMessageText: TARGET_LOCALE_MESSAGE_TEXT,
 });
 process.stdout.write(`Generated ${result.messageCount} Message wrappers\n`);
 if (result.warnings.length > 0) {

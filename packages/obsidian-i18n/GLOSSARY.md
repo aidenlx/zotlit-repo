@@ -42,9 +42,9 @@ A consumer-supplied mapping from an Obsidian language code to a locale in that
 consumer's catalog. An unmatched code resolves to the catalog's base locale.
 
 **Target-Locale Messages**:
-Messages that the consumer selects by key prefix or by base-locale text, and
-that always render in the resolved target locale from strings shipped with the
-plugin, also without its Language Pack. They exist so copy about installing the
-pack that brings a language is readable in that language.
+Messages selected by consumer-configured key prefixes that always render in
+the resolved target locale from strings shipped with the plugin, also without
+its Language Pack. They exist so copy about installing the pack that brings a
+language is readable in that language.
 _Avoid_: hint text, pinned messages, bundled messages (the base pack is also
 bundled)

@@ -12,7 +12,6 @@ import {
   INCLUDE_MESSAGES,
   READER_MESSAGES_DIRECTORY,
   TARGET_LOCALE_MESSAGE_PREFIXES,
-  TARGET_LOCALE_MESSAGE_TEXT,
 } from "@zotlit/reader-messages/language-pack-options";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
@@ -133,7 +132,6 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
         includeMessagePrefixes: INCLUDE_MESSAGE_PREFIXES,
         includeMessages: INCLUDE_MESSAGES,
         targetLocaleMessagePrefixes: TARGET_LOCALE_MESSAGE_PREFIXES,
-        targetLocaleMessageText: TARGET_LOCALE_MESSAGE_TEXT,
       }),
       languagePacks({
         plugin: "reader",
