@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Layer, Stream } from "effect";
+import { Context, Effect, FileSystem, Layer, Stream } from "effect";
 
 import { ItemQueryStatementMeter } from "@zotlit/db/item-query";
 import { searchSizes } from "@zotlit/db/search";
@@ -90,8 +90,18 @@ function answerJob(
   const answer = Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* connection.borrow;
-      const itemSearch = yield* ItemSearch;
-      const pdfTexts = yield* PdfTexts;
+      // Each part of the job reads through this borrow: a second one can wait for a sync that waits for this one.
+      const services = yield* Layer.build(
+        Layer.provide(
+          layerSearch,
+          Layer.succeed(Connection)({
+            ...connection,
+            borrow: Effect.succeed(client),
+          }),
+        ),
+      );
+      const itemSearch = Context.get(services, ItemSearch);
+      const pdfTexts = Context.get(services, PdfTexts);
       const revision = connection.libraryRevision;
       const recentRows =
         connection.recentRows !== undefined && (yield* connection.recentRows);
@@ -127,9 +137,6 @@ function answerJob(
       }),
     ),
     Stream.provide(noFileSystem),
-    Stream.provide(
-      Layer.provide(layerSearch, Layer.succeed(Connection)(connection)),
-    ),
   );
   return deliverAnswer({
     command: command.command,
