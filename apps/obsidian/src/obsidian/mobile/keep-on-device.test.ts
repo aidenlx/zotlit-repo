@@ -235,6 +235,75 @@ it.effect(
 );
 
 it.effect(
+  "shows a kept item as kept while a fill checks its files, and when the check finds them all",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      const folder = memoryStoreFolder();
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const t = yield* keepWith({ folder });
+          yield* keepToEnd(t);
+        }),
+      );
+      const asked = r2.asked.length;
+      const look = { now: Effect.void };
+      const t = yield* keepWith({
+        folder,
+        store: (store) => ({
+          ...store,
+          find: (key) =>
+            Effect.andThen(
+              Effect.suspend(() => look.now),
+              store.find(key),
+            ),
+        }),
+      });
+      const keep = someKeep(t.keep);
+      yield* keep.fill;
+      const seen: unknown[] = [];
+      look.now = Effect.map(shownOf(keep), (shown) => {
+        seen.push(shown);
+      });
+      yield* keep.fill;
+      yield* look.now;
+
+      const kept = { state: "kept", mark: "kept", menu: ["remove", "unkeep"] };
+      expect({ seen, asked: r2.asked.length - asked }).toEqual({
+        seen: [kept, kept],
+        asked: 0,
+      });
+    }),
+);
+
+it.effect(
+  "shows a kept item as downloading, with Stop download, once a fill finds a file missing",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      r2.holdFrom = 0;
+      const folder = memoryStoreFolder();
+      const before = yield* makeFileStore(folder);
+      yield* before.setKept(ITEM, true);
+      const t = yield* keepWith({ folder });
+      const keep = someKeep(t.keep);
+      yield* r2.requested(1);
+      const during = yield* shownOf(keep);
+      r2.release();
+      yield* stateWhen(keep, isKeptItem);
+
+      expect({ during, whole: yield* isWhole(t.store, FIRST) }).toEqual({
+        during: {
+          state: "downloading",
+          mark: "downloading",
+          menu: ["stop", "unkeep"],
+        },
+        whole: true,
+      });
+    }),
+);
+
+it.effect(
   "starts before the kept items are read, shows nothing for an item until then, makes a command wait for them, and shows them kept when they arrive",
   () =>
     Effect.gen(function* () {

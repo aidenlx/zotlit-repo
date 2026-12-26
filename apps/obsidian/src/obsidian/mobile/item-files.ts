@@ -49,7 +49,7 @@ export type ItemCommand = "keep" | "unkeep" | "download" | "stop" | "remove";
 
 export type ItemEvent =
   | { readonly kind: ItemCommand }
-  | { readonly kind: "files"; readonly files: readonly string[] | null }
+  | { readonly kind: "checked"; readonly files: Downloads | null }
   | {
       readonly kind: "file";
       readonly key: string;
@@ -187,8 +187,6 @@ function stepSettled(state: Settled, event: ItemEvent): Settled {
       switch (state.kind) {
         case "cloud":
           return downloading(false);
-        case "kept":
-          return downloading(true);
         case "stopped":
           return downloading(state.kept);
         default:
@@ -198,17 +196,18 @@ function stepSettled(state: Settled, event: ItemEvent): Settled {
       return state.kind === "downloading" ? CLOUD : state;
     case "remove":
       return state.kind === "cloud" && state.held === "none" ? state : CLOUD;
-    case "files":
-      return state.kind === "downloading"
-        ? settle(
-            state.kept,
-            new Map(
-              event.files === null
-                ? [["", UNREAD_PDFS]]
-                : event.files.map((key) => [key, QUEUED]),
-            ),
-          )
-        : state;
+    case "checked":
+      switch (state.kind) {
+        case "kept":
+        case "downloading":
+        case "stopped":
+          return settle(
+            isKept(state),
+            event.files ?? new Map([["", UNREAD_PDFS]]),
+          );
+        default:
+          return state;
+      }
     case "file":
       return state.kind === "downloading"
         ? stepFile(state, event.key, event.event)
