@@ -8,7 +8,7 @@ A SQLite VFS for the SQLite Engine that keeps each database file as rows of zstd
 - `src/page-store.ts`: `openPageStore` and the VFS methods.
 - `src/stored-file.ts`: one database file, its changed pages and its spill.
 - `src/journal-file.ts`: the rollback journal and the statement journal.
-- `src/chunk-store.ts`: the codec, the cache, the staged segments, and the write of a commit.
+- `src/chunk-store.ts`: the codec, the cache, the staged segments, the write of a commit, and the moves after it.
 - `src/held-row-store.ts`: a row store that holds commits in memory up to a limit.
 
 Before you change a commit, a journal or a spill, or how a host opens the store, read [README.md](README.md): it tells when SQLite commits, and what the limits do not bound.

@@ -1,4 +1,4 @@
-import type { RowStore, StoredChunk } from "./row-store.ts";
+import type { ChunkPlace, RowStore, StoredChunk } from "./row-store.ts";
 import { withWipedFile } from "./wiped-file.ts";
 
 interface SqlCursor {
@@ -22,8 +22,12 @@ const TABLES = [
   "create table if not exists page_store_settings (id integer primary key check (id = 1), chunk_size integer not null, codec text not null, level integer not null)",
   "create table if not exists page_store_files (file text primary key, size integer not null) without rowid",
   "create table if not exists page_store_chunks (file text not null, chunk integer not null, data blob not null, primary key (file, chunk)) without rowid",
-  "create table if not exists page_store_staged (file text not null, segment integer not null, data blob not null, primary key (file, segment)) without rowid",
+  "drop table if exists page_store_staged",
+  "create table if not exists page_store_segments (segment integer primary key, file text not null, data blob not null)",
+  "create table if not exists page_store_moves (segment integer primary key, file text not null, places text not null)",
 ];
+
+const WITH_NO_MOVE = "segment not in (select segment from page_store_moves)";
 
 export const storageHasFile = (
   { sql }: DurableObjectSqlStorage,
@@ -121,31 +125,62 @@ export function durableObjectRowStore(
     readStaged(file, segment, range) {
       const [row] = range
         ? run(
-            "select substr(data, ?, ?) as data from page_store_staged where file = ? and segment = ?",
+            "select substr(data, ?, ?) as data from page_store_segments where segment = ? and file = ?",
             range.start + 1,
             range.length,
-            file,
             segment,
+            file,
           )
         : run(
-            "select data from page_store_staged where file = ? and segment = ?",
-            file,
+            "select data from page_store_segments where segment = ? and file = ?",
             segment,
+            file,
           );
       return row ? new Uint8Array(row.data as ArrayBuffer) : undefined;
     },
     writeStaged(file, { segment, data }) {
       run(
-        "insert into page_store_staged (file, segment, data) values (?, ?, ?) on conflict (file, segment) do update set data = excluded.data",
-        file,
+        "insert into page_store_segments (segment, file, data) values (?, ?, ?)",
         segment,
+        file,
         data,
       );
     },
     deleteStaged(file) {
-      if (file === undefined) run("delete from page_store_staged");
-      else run("delete from page_store_staged where file = ?", file);
+      const deleted = `delete from page_store_segments where ${WITH_NO_MOVE}`;
+      if (file === undefined) run(deleted);
+      else run(`${deleted} and file = ?`, file);
     },
+    readMoves() {
+      return run(
+        "select file, segment, places from page_store_moves order by segment",
+      ).map((row) => ({
+        file: String(row.file),
+        segment: Number(row.segment),
+        places: JSON.parse(String(row.places)) as ChunkPlace[],
+      }));
+    },
+    writeMove(file, { segment, places }) {
+      run(
+        "insert into page_store_moves (segment, file, places) values (?, ?, ?)",
+        segment,
+        file,
+        JSON.stringify(places),
+      );
+    },
+    deleteSegment(file, segment) {
+      run(
+        "delete from page_store_segments where segment = ? and file = ?",
+        segment,
+        file,
+      );
+      run(
+        "delete from page_store_moves where segment = ? and file = ?",
+        segment,
+        file,
+      );
+    },
+    wipes: () => false,
     transaction: (body) => storage.transactionSync(body),
   };
   return wipedFile === undefined ? store : withWipedFile(store, run, wipedFile);

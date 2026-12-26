@@ -249,7 +249,7 @@ export class PageStoreObject {
       ...this.#read(database),
       stagedRows: Number(
         this.#ctx.storage.sql
-          .exec("select count(*) as n from page_store_staged")
+          .exec("select count(*) as n from page_store_segments")
           .toArray()[0]?.n,
       ),
     };
