@@ -1,13 +1,14 @@
 import type { PdfScenario } from "#__fixtures__/pdf-read.ts";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
+import { pathToFileURL } from "node:url";
 import { describe, expect } from "vitest";
 
 import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { PdfTextFacts } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { pdfReadOf } from "#__fixtures__/pdf-read.ts";
+import { PDF_PATH, pdfReadOf } from "#__fixtures__/pdf-read.ts";
 
 const SCAN: PdfTextFacts = {
   _tag: "Read",
@@ -23,6 +24,9 @@ const COUNTS = { searchable: 1, unindexed: 0, noText: 0, fileMissing: 0 };
 const read = (params: Record<string, string>, scenario?: PdfScenario) =>
   Effect.flatMap(pdfReadOf(scenario), (handler) => handler(cliInput(params)));
 
+const withStableUrl = (text: string) =>
+  text.replaceAll(pathToFileURL(PDF_PATH).href, "<attachment url>");
+
 const codeOf = (text: string): unknown => {
   const { ok, diagnostic } = JSON.parse(text) as {
     ok: boolean;
@@ -35,7 +39,7 @@ describe("zotlit:read", () => {
   it.effect("answers the key of an annotation with its page", () =>
     Effect.gen(function* () {
       const answer = yield* read({ key: "ANN2INK2" });
-      expect(answer).toMatchSnapshot("annotation");
+      expect(withStableUrl(answer)).toMatchSnapshot("annotation");
     }),
   );
 
@@ -99,7 +103,7 @@ describe("zotlit:read", () => {
   it.effect("answers a part of the outline with the page of each entry", () =>
     Effect.gen(function* () {
       const answer = yield* read({ key: "PDF2LIVE", outline: "2-" });
-      expect(answer).toMatchSnapshot("outline");
+      expect(withStableUrl(answer)).toMatchSnapshot("outline");
     }),
   );
 
@@ -116,7 +120,7 @@ describe("zotlit:read", () => {
   it.effect("lists the PDFs of a paper that has more than one", () =>
     Effect.gen(function* () {
       const answer = yield* read({ key: "ART2FULL" });
-      expect(answer).toMatchSnapshot("several PDFs");
+      expect(withStableUrl(answer)).toMatchSnapshot("several PDFs");
     }),
   );
 
