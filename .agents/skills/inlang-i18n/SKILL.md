@@ -108,7 +108,8 @@ Canonical locale names follow Inlang (`zh-CN`).
 
 A message that asks for a pack must show in the language of Obsidian without the
 Resource Pack. Name the pack in its English text ("ZotLit Resource Pack" or
-`{pack}`), and `main.js` holds it in each locale. For a text beside it that names no
-pack, such as a button, add the key to `TARGET_LOCALE_MESSAGE_PREFIXES` in the
-`language-pack-options.ts` of each plugin that shows it, and the surface to
+`{pack}`), and `main.js` holds it in each locale. A text that names no pack but
+shows beside such a message, such as a button, or before the pack is read, needs
+its key in `TARGET_LOCALE_MESSAGE_PREFIXES` in the `language-pack-options.ts` of
+each plugin that shows it. Add the surface to
 `apps/obsidian/src/pack-prompts.test.ts`.

@@ -13,10 +13,8 @@ export const INCLUDE_MESSAGES = [
   "zotero.prefs_notify_url",
 ] as const;
 
-/** main.js holds each message that names a pack in each locale, because it can ask for the pack that brings the language. */
 export const TARGET_LOCALE_MESSAGE_TEXT = /\bpacks?\b/i;
 
-/** main.js holds these in each locale too: they show in or beside a message that names a pack, or before the pack is read. */
 export const TARGET_LOCALE_MESSAGE_PREFIXES = [
   "settings_resource_pack_",
   "notice_resource_pack",
