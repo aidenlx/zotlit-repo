@@ -1,5 +1,6 @@
 import type { ChunkStore, StagedAt } from "./chunk-store.ts";
 import { PAGE } from "./chunk-store.ts";
+import type { FileBody } from "./memory-file.ts";
 
 interface StagedPages extends StagedAt {
   readonly slotPages: number;
@@ -13,6 +14,7 @@ export class StoredFile {
   readonly #chunks: ChunkStore;
   readonly #dirty = new Map<number, Uint8Array>();
   readonly #staged = new Map<number, StagedPages>();
+  readonly #prepared = new Map<number, StagedAt>();
   #segments = 0;
   #size: number;
   #storedSize: number;
@@ -68,6 +70,27 @@ export class StoredFile {
 
   readCommitted(dest: Uint8Array, offset: number): void {
     this.#lastCommitRead = undefined;
+    this.#readLastCommit(dest, offset);
+    this.#lastCommitRead = { offset, bytes: dest.slice() };
+  }
+
+  lastCommit(): FileBody {
+    const refuse = () => {
+      throw new Error(`a read-only connection writes to ${this.name}`);
+    };
+    const size = () => this.#storedSize;
+    return {
+      get size() {
+        return size();
+      },
+      read: (dest, offset) => this.#readLastCommit(dest, offset),
+      write: refuse,
+      truncate: refuse,
+      commit: () => undefined,
+    };
+  }
+
+  #readLastCommit(dest: Uint8Array, offset: number): number {
     dest.fill(0);
     const end = Math.min(offset + dest.length, this.#storedSize);
     const { chunkSize } = this.#chunks;
@@ -76,7 +99,7 @@ export class StoredFile {
       this.#readStored(dest.subarray(at - offset), at, next);
       at = next;
     }
-    this.#lastCommitRead = { offset, bytes: dest.slice() };
+    return Math.max(0, end - offset);
   }
 
   write(src: Uint8Array, offset: number): void {
@@ -104,6 +127,7 @@ export class StoredFile {
       at = next;
     }
     for (const { page, bytes, at } of changes) {
+      this.#prepared.delete(this.#chunkOf(page));
       if (!this.#dirty.delete(page)) this.#chunks.dirty(this, PAGE);
       this.#dirty.set(page, bytes);
       const start = page * PAGE;
@@ -139,6 +163,8 @@ export class StoredFile {
       this.#dirty.delete(page);
       this.#chunks.dirty(this, -PAGE);
     }
+    for (const index of this.#prepared.keys())
+      if (index >= this.#chunkOf(edge)) this.#prepared.delete(index);
     this.#dirty.get(edge)?.fill(0, size % PAGE);
     this.#size = size;
     this.#kept = Math.min(this.#kept, size);
@@ -169,6 +195,20 @@ export class StoredFile {
     for (const file of files) file.#segments = 0;
     this.#journals.clear();
     this.#endedTransactions++;
+  }
+
+  prepareCommit(): boolean {
+    if (this.#segments === 0) return false;
+    const left = new Set(this.#staged.keys());
+    for (const page of this.#dirty.keys()) left.add(this.#chunkOf(page));
+    for (const index of this.#prepared.keys()) left.delete(index);
+    if (left.size === 0) return false;
+    const places = this.#chunks.stageNextSegment(
+      this.name,
+      left.values().map((index) => ({ index, bytes: this.#chunkBytes(index) })),
+    );
+    for (const { index, ...place } of places) this.#prepared.set(index, place);
+    return true;
   }
 
   spill(bytes: number): void {
@@ -219,13 +259,12 @@ export class StoredFile {
     const shrunk = this.#kept < this.#storedSize;
     const ending = files.filter((file) => file.#segments > 0);
     const changed = new Set(
-      Array.from(this.#dirty.keys(), (page) =>
-        Math.floor((page * PAGE) / chunkSize),
-      ),
+      Array.from(this.#dirty.keys(), (page) => this.#chunkOf(page)),
     );
     if (shrunk && this.#kept % chunkSize !== 0)
       changed.add(Math.floor(this.#kept / chunkSize));
     for (const index of this.#staged.keys()) changed.delete(index);
+    for (const index of this.#prepared.keys()) changed.delete(index);
     if (
       changed.size === 0 &&
       this.#staged.size === 0 &&
@@ -237,8 +276,10 @@ export class StoredFile {
     try {
       this.#chunks.commit(this.name, {
         endsSegmentsOf: ending.map((file) => file.name),
+        prepared: this.#prepared,
         chunks: Iterator.from([this.#staged.keys(), changed.values()])
           .flatMap((indexes) => indexes)
+          .filter((index) => !this.#prepared.has(index))
           .map((index) => ({ index, bytes: this.#chunkBytes(index) })),
         deleteFrom: shrunk ? Math.ceil(this.#kept / chunkSize) : undefined,
         size: this.#size === this.#storedSize ? undefined : this.#size,
@@ -268,7 +309,12 @@ export class StoredFile {
     return true;
   }
 
+  #chunkOf(page: number): number {
+    return Math.floor((page * PAGE) / this.#chunks.chunkSize);
+  }
+
   #revert(page: number): void {
+    this.#prepared.delete(this.#chunkOf(page));
     if (this.#dirty.delete(page)) this.#chunks.dirty(this, -PAGE);
     const perChunk = this.#chunks.chunkSize / PAGE;
     const index = Math.floor(page / perChunk);
@@ -283,6 +329,7 @@ export class StoredFile {
     this.#chunks.dirty(this, -this.#dirty.size * PAGE);
     this.#dirty.clear();
     this.#staged.clear();
+    this.#prepared.clear();
     this.#size = this.#kept = this.#storedSize;
   }
 

@@ -106,7 +106,7 @@ import {
   PDF_TEXT_FILE,
   refusalOfParts,
 } from "./pdf-text-file.ts";
-import { objectQueryStop } from "./query-stop.ts";
+import { objectQueryStop, pause } from "./query-stop.ts";
 import { librarySizeOf, recordReadCost } from "./read-cost.ts";
 import type { SliceClock, SlicedFetch, SlicePlan } from "./slices.ts";
 import { slicedFetch } from "./slices.ts";
@@ -754,7 +754,10 @@ export class Replica
       install: pages.install,
       trampolines: sqliteWasmTrampolines,
     });
-    const driver = wasmReplicaDriver(engine, FULL_TEXT);
+    const driver = wasmReplicaDriver(engine, {
+      ...FULL_TEXT,
+      pages,
+    });
     return {
       held,
       pages,
@@ -798,10 +801,13 @@ export class Replica
       budgetBytes: BUDGET_BYTES,
       syncOnOpen: false,
       slicing: { sliceMillis: 0 },
-      betweenSlices: Effect.promise(async () => {
-        await this.#confirmed();
-        await slices.pause();
-      }),
+      betweenSlices: Effect.andThen(
+        Effect.promise(async () => {
+          await this.#confirmed();
+          await slices.pause();
+        }),
+        pause,
+      ),
     }).pipe(
       Layer.provide(
         FetchHttpClient.layer.pipe(

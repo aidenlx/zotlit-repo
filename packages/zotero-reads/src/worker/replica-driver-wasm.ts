@@ -1,6 +1,10 @@
 import type { SqliteWasm } from "@zotlit/sqlite/wasm";
 
-import type { ReplicaDriver, ReplicaHandle } from "./replica-driver.ts";
+import type {
+  BesideReaders,
+  ReplicaDriver,
+  ReplicaHandle,
+} from "./replica-driver.ts";
 import { replicaPragmas } from "./replica-driver.ts";
 
 const PRAGMAS = replicaPragmas([
@@ -10,9 +14,21 @@ const PRAGMAS = replicaPragmas([
   "pragma foreign_keys = off",
 ]);
 
+/** Small, because WebAssembly memory never gets smaller. */
+const READER_CACHE_BYTES = 1024 * 1024;
+
+const READER_PRAGMAS = `${replicaPragmas([])}; pragma cache_size = -${READER_CACHE_BYTES / 1024}`;
+
 export function wasmReplicaDriver(
   engine: SqliteWasm,
-  { tokenizerVersion = null }: { tokenizerVersion?: number | null } = {},
+  {
+    tokenizerVersion = null,
+    pages,
+  }: {
+    readonly tokenizerVersion?: number | null;
+    /** The page store of the files of `engine`: a read-only connection to it reads the last commit. */
+    readonly pages?: Pick<BesideReaders, "prepareCommit">;
+  } = {},
 ): ReplicaDriver {
   return {
     ...(tokenizerVersion !== null && {
@@ -63,6 +79,21 @@ export function wasmReplicaDriver(
         commitApply: () => run("commit"),
         checkpoint: () => undefined,
         renew: () => database.renew(),
+        ...(pages && {
+          besideReaders: {
+            prepareCommit: pages.prepareCommit,
+            openLastCommit: () => {
+              const reader = engine.open({ file, readOnly: true });
+              try {
+                reader.exec(READER_PRAGMAS);
+              } catch (cause) {
+                reader.close();
+                throw cause;
+              }
+              return { db: reader.db, close: () => reader.close() };
+            },
+          },
+        }),
         // FTS5 never makes the hash table of its pending terms smaller. After a
         // build it holds 0.43 MiB until the schema loads again. With that, the
         // memory test at 100,000 papers goes above its cap of 6.75 MiB.

@@ -51,8 +51,10 @@ import type {
 
 import type { OpenClient, RevocableBorrow } from "./connection.ts";
 import { makeClientRef } from "./connection.ts";
+import type { ClosedGate } from "./read-gate.ts";
 import { makeReadGate } from "./read-gate.ts";
 import type {
+  BesideReaders,
   FullTextIndex,
   ReplicaDriver,
   ReplicaHandle,
@@ -458,12 +460,16 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   let fileGeneration = 0;
   const clientGenerations = new WeakMap<ZoteroDatabase, number>();
   const revisions = new WeakMap<ZoteroDatabase, Map<number, object>>();
-  const libraryRevision = (client: ZoteroDatabase, libraryID: number) => {
+  const revisionsOf = (client: ZoteroDatabase) => {
     let libraries = revisions.get(client);
     if (!libraries) {
       libraries = new Map();
       revisions.set(client, libraries);
     }
+    return libraries;
+  };
+  const libraryRevision = (client: ZoteroDatabase, libraryID: number) => {
+    const libraries = revisionsOf(client);
     let revision = libraries.get(libraryID);
     if (!revision) {
       revision = {};
@@ -993,10 +999,30 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     });
   });
 
+  const prepared = (prepareCommit: () => boolean) => {
+    const step = storage(
+      "The replica could not prepare the commit of the apply",
+      prepareCommit,
+    );
+    return Effect.interruptible(
+      Effect.gen(function* () {
+        while (yield* step) yield* betweenSlices;
+      }),
+    );
+  };
+
   const applyIn = (
     writer: ReplicaHandle,
     request: ApplyRequest,
-    markComplete: boolean,
+    {
+      markComplete,
+      around = (written) => written,
+    }: {
+      readonly markComplete: boolean;
+      readonly around?: (
+        written: Effect.Effect<void, WebSyncProblem>,
+      ) => Effect.Effect<void, WebSyncProblem>;
+    },
   ) =>
     Effect.gen(function* () {
       const clock = yield* Clock.Clock;
@@ -1037,16 +1063,19 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           }
         } while (elapsed() - start < sliceMillis);
       });
-      yield* Effect.interruptible(
-        Effect.gen(function* () {
-          while (true) {
-            yield* slice;
-            if (done !== null) return;
-            yield* betweenSlices;
-          }
-        }),
-      );
-      yield* spent ? betweenSlices : Effect.yieldNow;
+      const written = Effect.gen(function* () {
+        yield* Effect.interruptible(
+          Effect.gen(function* () {
+            while (true) {
+              yield* slice;
+              if (done !== null) return;
+              yield* betweenSlices;
+            }
+          }),
+        );
+        yield* spent ? betweenSlices : Effect.yieldNow;
+      });
+      yield* around(written);
       yield* storage("The replica could not commit the apply", () => {
         if (markComplete)
           writer.run(
@@ -1064,6 +1093,31 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         writes: before ? since(writer, before) : null,
       };
     });
+
+  const whileReadersReadLastCommit =
+    (
+      writer: ReplicaHandle,
+      { openLastCommit, prepareCommit }: BesideReaders,
+      { letReadersIn }: ClosedGate,
+    ) =>
+    (written: Effect.Effect<void, WebSyncProblem>) =>
+      Effect.acquireUseRelease(
+        storage("The replica could not open its last commit", openLastCommit),
+        ({ db }) =>
+          Effect.suspend(() => {
+            revisions.set(db, revisionsOf(writer.db));
+            return serve(db).pipe(
+              Effect.andThen(
+                letReadersIn(Effect.andThen(written, prepared(prepareCommit))),
+              ),
+            );
+          }),
+        (reader) =>
+          Effect.andThen(
+            serve(writer.db),
+            Effect.sync(() => reader.close()),
+          ),
+      );
 
   const publish = (
     writer: ReplicaHandle,
@@ -1123,7 +1177,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       yield* open;
       return yield* gate.exclusiveTimed(
-        (closedMillis) =>
+        (closed) =>
           Effect.gen(function* () {
             const { phase } = state;
             if (phase._tag !== "Open")
@@ -1135,11 +1189,19 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
             const writer = phase.handle;
             transitions.began(writer);
             const exit = yield* Effect.exit(
-              applyIn(
-                writer,
-                request,
-                !state.committed.complete && request.complete !== false,
-              ),
+              applyIn(writer, request, {
+                markComplete:
+                  !state.committed.complete && request.complete !== false,
+                ...(request.incremental &&
+                  state.committed.complete &&
+                  writer.besideReaders && {
+                    around: whileReadersReadLastCommit(
+                      writer,
+                      writer.besideReaders,
+                      closed,
+                    ),
+                  }),
+              }),
             );
             if (Exit.isFailure(exit)) {
               const recovered = yield* Effect.exit(
@@ -1175,7 +1237,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
             const measured: ReplicaApplyTimes = {
               sequence: (state.lastApply?.sequence ?? 0) + 1,
               ...times,
-              closedMillis: closedMillis(),
+              closedMillis: closed.millis(),
             };
             transitions.measured(measured);
             if (writes)
@@ -1264,7 +1326,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     },
   ) =>
     gate.exclusiveTimed(
-      (closedMillis) =>
+      (closed) =>
         Effect.uninterruptible(
           Effect.gen(function* () {
             const previous = handleOf(state.phase);
@@ -1295,7 +1357,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
             const measured: ReplicaApplyTimes = {
               sequence: (state.lastApply?.sequence ?? 0) + 1,
               ...times,
-              closedMillis: closedMillis(),
+              closedMillis: closed.millis(),
             };
             transitions.measured(measured);
             observer?.swapped?.(swapped);
@@ -1317,7 +1379,9 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       const build = state.build;
       if (!build) return yield* notBuilding("The replica has no rebuild");
       const complete = request.complete !== false;
-      const exit = yield* Effect.exit(applyIn(build, request, complete));
+      const exit = yield* Effect.exit(
+        applyIn(build, request, { markComplete: complete }),
+      );
       if (Exit.isFailure(exit)) {
         dropBroken(build);
         return yield* Effect.failCause(exit.cause);

@@ -39,6 +39,7 @@ A write holds the output gate until a return to the event loop waits for its con
 
 The clock of the caller moves, so ZotLit Cloud stops a query with `cancel(id)` after `QUERY_TIME_LIMIT_MS`.
 
+- During the apply of a later sync, a read gets the last commit through a second, read-only client. The store makes readers wait only from the last step of the apply to the end of the commit. A first sync and a rebuild have no complete copy to read beside them.
 - A call gets in only at a pause, and a pause must be a timer of 0 ms: on Cloudflare a microtask lets no call in. A read pauses after `QUERY_PAUSE_STATEMENTS` statements or half of its work allowance. The statements of a word search have no pause between them: the longest search took 0.5 s in local workerd at 55,370 items.
 - The evaluator stops at `QUERY_WORK_LIMIT` between two pauses, and the whole read at `INVOCATION_WORK_LIMIT`. The count charges the evaluator and not the reads of SQLite, so a read of a large library can run past it. The last bound is then `INVOCATION_CPU_MS`, where Cloudflare resets the object and a running sync ends `failed`.
 

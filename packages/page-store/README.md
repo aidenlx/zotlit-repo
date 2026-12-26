@@ -15,6 +15,7 @@ No database can go into WAL. `xWrite` refuses a write of 2 to byte 18 or 19 of p
 
 A transaction whose changed pages pass `spillBytes` writes its oldest ones as staged segments: rows of `page_store_staged`, each up to 256 KiB. A commit whose encoded chunks pass `commitBytes` stages them the same way first.
 
+- The commit is one block of the thread. `prepareCommit()` does its reads and its encoding ahead of it, one segment at each call, so a host can let calls in between them. The commit then only moves the segments. A page that changes after that is encoded in the commit.
 - No read of a chunk sees a segment. The end of the transaction writes the changed chunks and deletes the segments of the file and its journals in one transaction, so a stop before it keeps the last commit.
 - `openPageStore` deletes the segments that a stopped transaction left.
 - Each segment gets a number that no other segment had, so a cached slot of a dropped segment is never read again.

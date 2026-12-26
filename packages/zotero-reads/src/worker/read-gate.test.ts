@@ -167,11 +167,8 @@ describe("the read gate", () => {
         const gate = yield* makeReadGate;
         const first = yield* hold(gate.enter("worker-paced"));
         const writer = yield* gate
-          .exclusiveTimed((closedMillis) =>
-            Effect.andThen(
-              Effect.sleep("10 millis"),
-              Effect.sync(closedMillis),
-            ),
+          .exclusiveTimed(({ millis }) =>
+            Effect.andThen(Effect.sleep("10 millis"), Effect.sync(millis)),
           )
           .pipe(Effect.forkChild(started));
         yield* TestClock.adjust("300 millis");
@@ -180,6 +177,67 @@ describe("the read gate", () => {
         yield* TestClock.adjust("10 millis");
         const closed = yield* Fiber.join(writer);
         expect(closed).toBe(10);
+      }),
+  );
+
+  it.effect(
+    "answers readers in the part of a step that lets them in, waits for them after it, and counts only the closed time",
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* makeReadGate;
+        const order: string[] = [];
+        const writer = yield* gate
+          .exclusiveTimed(({ letReadersIn, millis }) =>
+            Effect.gen(function* () {
+              yield* letReadersIn(Effect.sleep("50 millis"));
+              yield* Effect.sleep("10 millis");
+              order.push("commit");
+              return millis();
+            }),
+          )
+          .pipe(Effect.forkChild(started));
+        const during = yield* reading(gate, order, "during");
+        yield* Fiber.join(during);
+        const long = yield* hold(gate.enter("worker-paced"));
+        yield* TestClock.adjust("50 millis");
+        const later = yield* hold(gate.enter("worker-paced"));
+        yield* long.leave;
+        yield* settled;
+        const after = yield* reading(gate, order, "after");
+        yield* TestClock.adjust("20 millis");
+        expect(order).toEqual(["during"]);
+        yield* later.leave;
+        yield* settled;
+        yield* TestClock.adjust("10 millis");
+        const closedMillis = yield* Fiber.join(writer);
+        expect(closedMillis).toBeLessThan(40);
+        yield* Fiber.join(after);
+        expect(order).toEqual(["during", "commit", "after"]);
+      }),
+  );
+
+  it.effect(
+    "waits for the readers of a part that is interrupted before the step ends",
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* makeReadGate;
+        const order: string[] = [];
+        const writer = yield* gate
+          .exclusiveTimed(({ letReadersIn }) =>
+            letReadersIn(Effect.interruptible(Effect.never)).pipe(
+              Effect.ensuring(Effect.sync(() => order.push("rollback"))),
+            ),
+          )
+          .pipe(Effect.forkChild(started));
+        const reader = yield* hold(gate.enter("worker-paced"));
+        const stopping = yield* Fiber.interrupt(writer).pipe(
+          Effect.forkChild(started),
+        );
+        yield* settled;
+        expect(order).toEqual([]);
+        yield* reader.leave;
+        yield* Fiber.join(stopping);
+        expect(order).toEqual(["rollback"]);
       }),
   );
 
