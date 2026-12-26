@@ -75,6 +75,7 @@ export {
   getPagesOfPapers,
   getPapersOfHits,
   getPdfAttachments,
+  getPaperPdfsNewestFirst,
   getPdfsOfPapers,
 } from "./queries/pdfs.ts";
 export {

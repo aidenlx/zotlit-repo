@@ -5,6 +5,7 @@ import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
+import { CloudPdfTexts } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
 import { allVaultsStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
@@ -24,6 +25,7 @@ import {
   layerCloudFiles,
   layerNoCloudFiles,
 } from "./cloud-files.ts";
+import { layerCloudPdfTexts, layerNoCloudPdfTexts } from "./cloud-pdf-texts.ts";
 import { layerAccountEntry, layerNoAccountEntry } from "./entry.ts";
 import { layerAccountPlan, layerNoAccountPlan } from "./plan.ts";
 import { accountGroup } from "./settings-page.ts";
@@ -51,11 +53,20 @@ export const accountOff = defineFeature({
   services: [
     serviceGroup(
       "AccountEntry",
-      { provides: [AccountEntry, AccountPlan, CloudFiles, AccountZotero] },
+      {
+        provides: [
+          AccountEntry,
+          AccountPlan,
+          CloudFiles,
+          CloudPdfTexts,
+          AccountZotero,
+        ],
+      },
       Layer.mergeAll(
         layerNoAccountEntry,
         layerNoAccountPlan,
         layerNoCloudFiles,
+        layerNoCloudPdfTexts,
         layerNoAccountZotero,
       ),
     ),
@@ -85,6 +96,7 @@ export function accountOn(
             AccountEntry,
             AccountPlan,
             CloudFiles,
+            CloudPdfTexts,
             AccountZotero,
           ],
         },
@@ -125,6 +137,7 @@ export function accountOn(
               layerAccountEntry,
               layerAccountPlan,
               cloudFiles,
+              layerCloudPdfTexts,
               layerAccountZotero,
             ).pipe(
               Layer.provideMerge(layerSignInSurface),

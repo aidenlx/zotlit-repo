@@ -4,7 +4,11 @@ import { expect, it } from "vitest";
 import { createFixtureSchema } from "@zotlit/db-testing";
 
 import type { PdfInZotero } from "./pdfs.ts";
-import { findPdfAttachments, getPdfAttachments } from "./pdfs.ts";
+import {
+  findPdfAttachments,
+  getPdfAttachments,
+  getPaperPdfsNewestFirst,
+} from "./pdfs.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 
@@ -79,4 +83,42 @@ it("finds each PDF that getPdfAttachments gives by its library at zotero.org and
       .map(({ indexedKey: _indexedKey, ...row }) => row)
       .toSorted((a, b) => a.itemID - b.itemID),
   );
+});
+
+it("names the library at zotero.org of each PDF, the newest PDF first, and no PDF in the trash", () => {
+  using sqlite = new DatabaseSync(":memory:");
+  createFixtureSchema(sqlite);
+  sqlite.exec(`
+    insert into libraries (libraryID, type, editable, filesEditable) values (1, 'user', 1, 1), (7, 'group', 1, 1);
+    insert into groups (groupID, libraryID, name, description, version) values (${GROUP}, 7, 'Lab', '', 1);
+    insert into items (itemID, itemTypeID, libraryID, key, dateAdded) values
+      (1, 1, 1, 'PAPERONE', '2020-01-01'), (2, 1, 7, 'PAPERTWO', '2020-01-01'),
+      (11, 1, 1, 'NEWESTAA', '2024-01-01'), (12, 1, 7, 'OLDESTAA', '2022-01-01'),
+      (13, 1, 1, 'MIDDLEAA', '2023-01-01'), (14, 1, 1, 'TRASHPDF', '2025-01-01');
+    insert into itemAttachments (itemID, parentItemID, linkMode, contentType) values
+      (11, 1, 0, 'application/pdf'), (12, 2, 0, 'application/pdf'),
+      (13, 1, 0, 'application/pdf'), (14, 1, 0, 'application/pdf');
+    insert into deletedItems (itemID) values (14);
+  `);
+  const db = connectClient(sqlite);
+  const asked = [
+    { itemID: 11, key: "NEWESTAA" },
+    { itemID: 12, key: "OLDESTAA" },
+    { itemID: 13, key: "MIDDLEAA" },
+    { itemID: 14, key: "TRASHPDF" },
+  ];
+  const lab = { type: "group", id: GROUP };
+
+  expect(getPaperPdfsNewestFirst(db, asked)).toEqual([
+    { itemID: 11, key: "NEWESTAA", library: null },
+    { itemID: 13, key: "MIDDLEAA", library: null },
+    { itemID: 12, key: "OLDESTAA", library: lab },
+  ]);
+
+  sqlite.exec(
+    `insert into settings (setting, key, value) values ('account', 'userID', ${USER})`,
+  );
+  expect(
+    getPaperPdfsNewestFirst(db, asked).map(({ library }) => library),
+  ).toEqual([{ type: "user", id: USER }, { type: "user", id: USER }, lab]);
 });

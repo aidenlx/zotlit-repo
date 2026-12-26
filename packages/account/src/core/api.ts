@@ -16,6 +16,7 @@ import type {
   Account as CloudAccount,
   AttachmentKey,
   ErrorCode,
+  Library as CloudLibrary,
   ZoteroConnection,
   ZoteroKeyCheck,
 } from "@zotlit/cloud-contract";
@@ -55,6 +56,9 @@ export interface AccountApi {
   readonly zotero: {
     readonly connection: Effect.Effect<ZoteroConnection, AccountApiError>;
     readonly checkKey: Effect.Effect<ZoteroKeyCheck, AccountApiError>;
+  };
+  readonly library: {
+    readonly sync: Effect.Effect<CloudLibrary, AccountApiError>;
   };
   readonly pdfText: AccountPdfTexts;
 }
@@ -200,6 +204,10 @@ const decodeZoteroKeyCheck = HttpApiClient.decodeResponse(ZotlitApi, {
   group: "zoteroConnection",
   endpoint: "check",
 });
+const decodeLibrary = HttpApiClient.decodeResponse(ZotlitApi, {
+  group: "library",
+  endpoint: "sync",
+});
 const decodePdfText = {
   state: HttpApiClient.decodeResponse(ZotlitApi, {
     group: "pdfText",
@@ -295,6 +303,10 @@ export const makeAccountApi = Effect.fnUntraced(function* <R>({
     zoteroKeyCheck: read(
       client.zoteroConnection.check({ responseMode }),
       decodeZoteroKeyCheck,
+    ),
+    librarySync: read(
+      client.library.sync({ payload: {}, responseMode }),
+      decodeLibrary,
     ),
     pdfText: {
       state: read(pdfText.retrieve({ responseMode }), decodePdfText.state),

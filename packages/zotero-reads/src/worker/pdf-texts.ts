@@ -12,6 +12,7 @@ import type {
   PdfTextFacts,
   PdfTextFile,
   PdfTextRecord,
+  PdfWithText,
   ReadsConfig,
   UnoutlinedPdf,
 } from "#contract/rpc.ts";
@@ -81,6 +82,7 @@ export class PdfTexts extends Context.Service<
       readonly attachmentKey: string;
       readonly stamp: FileStamp;
     }) => Effect.Effect<string | null, DbUnavailable>;
+    readonly withText: Effect.Effect<readonly PdfWithText[], DbUnavailable>;
     readonly recordParts: (
       textID: number,
     ) => Effect.Effect<readonly Uint8Array<ArrayBuffer>[], DbUnavailable>;
@@ -139,6 +141,7 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     unoutlined: Effect.fn("PdfTexts.none.unoutlined")(() =>
       Effect.succeed(null),
     ),
+    withText: Effect.succeed([]),
     recordParts: Effect.fn("PdfTexts.none.recordParts")(() =>
       Effect.succeed([]),
     ),
