@@ -208,46 +208,66 @@ describe("a link that quoteAt wrote", () => {
   });
 });
 
-describe("paragraphs with the same first words, under a running head that the Reader does not know", () => {
-  const words = "Adjusted odds ratio for the whole";
-  const lines = [
-    "Proceedings of the Conference on River Sediments and Floods in a Warm Climate",
-    ...[2019, 2020, 2021].map((year) => `${words} sample in ${year}`),
-  ];
-  const { resolver } = open([{ chars: charsOf(...lines) }]);
-  const printed = printedPage(lines);
-  const { blocks } = pageView(
-    {
-      page: {
-        ...printed,
-        lines: printed.lines.map((line) => ({ ...line, endsParagraph: true })),
-      },
-      lines: { furniture: [0], hyphens: [] },
-    },
-    { pageIndex: 0, md5: FILE },
-  );
+describe("paragraphs under a running head that the Reader does not know", () => {
+  const head =
+    "Proceedings of the Conference on River Sediments and Floods in a Warm Climate";
+  const row = "Adjusted odds ratio for the whole sample";
 
-  it("opens the paragraph of each link of a read answer", async () => {
+  function linked(rows: readonly string[]) {
+    const lines = [head, ...rows];
+    const printed = printedPage(lines);
+    const { blocks } = pageView(
+      {
+        page: {
+          ...printed,
+          lines: printed.lines.map((line) => ({
+            ...line,
+            endsParagraph: true,
+          })),
+        },
+        lines: { furniture: [0], hyphens: [] },
+      },
+      { pageIndex: 0, md5: FILE },
+    );
+    const lengths = lines.map((line) => line.replaceAll(" ", "").length);
+    return {
+      resolver: open([{ chars: charsOf(...lines) }]).resolver,
+      anchors: blocks.map(({ anchor }) => anchor),
+      starts: rows.map((_, at) =>
+        lengths.slice(0, at + 1).reduce((sum, length) => sum + length, 0),
+      ),
+    };
+  }
+
+  it.for([
+    [
+      "with the same first words",
+      [2019, 2020, 2021].map((year) => `${row} in ${year}`),
+    ],
+    ["that are all the same", Array.from({ length: 12 }, () => row)],
+    [
+      "of which only the first is beside the running head",
+      ["Total", row, "Total", row, "Total", row],
+    ],
+  ] as const)("opens the paragraph of each link: rows %s", async ([, rows]) => {
+    const { resolver, anchors, starts } = linked(rows);
     const found = [];
-    for (const { anchor } of blocks)
+    for (const anchor of anchors)
       found.push(
         await resolver.resolve(
           parseAnchorSubpath(formatAnchorSubpath(anchor))!,
         ),
       );
-    const [head = 0, row = 0] = lines.map(
-      (line) => line.replaceAll(" ", "").length,
-    );
     expect(found).toMatchObject(
-      [head, head + row, head + 2 * row].map((start) => ({
-        status: "exact",
-        place: [{ start }],
-      })),
+      starts.map((start) => ({ status: "exact", place: [{ start }] })),
     );
   });
 
   it("is ambiguous for a link with no text around it", async () => {
-    for (const { anchor } of blocks)
+    const { resolver, anchors } = linked(
+      [2019, 2020, 2021].map((year) => `${row} in ${year}`),
+    );
+    for (const anchor of anchors)
       expect(
         await resolver.resolve({ ...anchor, prefix: "", suffix: "" }),
       ).toMatchObject({ status: "ambiguous", candidates: { length: 3 } });
