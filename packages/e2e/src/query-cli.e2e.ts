@@ -1825,9 +1825,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   it("removes the downloaded Managed Binaries and the dismissed install offers on the first start after the update, one time", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(() => removeDownloadedBinaries(run.vaultId));
+    const binaryFolders = ["chinese-segmenter", "pandoc-engine"];
+    const foldersOfOtherVaults = (
+      (await downloadedBinaries(run.vaultId)).folders ?? []
+    ).filter((name) => !binaryFolders.includes(name));
+    const foldersWithBinaries = [
+      ...foldersOfOtherVaults,
+      ...binaryFolders,
+    ].sort();
+    const foldersAfterRemoval =
+      foldersOfOtherVaults.length > 0 ? foldersOfOtherVaults : null;
     await seedDownloadedBinaries(run.vaultId);
     expect(await downloadedBinaries(run.vaultId)).toMatchObject({
-      folders: ["chinese-segmenter", "pandoc-engine"],
+      folders: foldersWithBinaries,
       dismissed: [
         "zotlit-chinese-segmenter-declined",
         "zotlit-pandoc-engine-declined",
@@ -1839,7 +1849,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
 
     expect(await downloadedBinaries(run.vaultId)).toEqual({
-      folders: null,
+      folders: foldersAfterRemoval,
       dismissed: [],
       cleaned: true,
     });
@@ -1850,7 +1860,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
 
     expect(await downloadedBinaries(run.vaultId)).toEqual({
-      folders: ["chinese-segmenter", "pandoc-engine"],
+      folders: foldersWithBinaries,
       dismissed: [
         "zotlit-chinese-segmenter-declined",
         "zotlit-pandoc-engine-declined",

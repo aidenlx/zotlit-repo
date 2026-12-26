@@ -336,15 +336,27 @@ export async function downloadedBinaries(
 export async function removeDownloadedBinaries(vaultId: string): Promise<void> {
   await obRun(
     vaultId,
-    async ({ app }, { root, keys, cleanupKey }) => {
-      try {
-        await (
-          await navigator.storage.getDirectory()
-        ).removeEntry(root, { recursive: true });
-      } catch (error) {
-        if (!(error instanceof DOMException && error.name === "NotFoundError"))
-          throw error;
-      }
+    async ({ app }, { root, folders, keys, cleanupKey }) => {
+      const unlessGone = async (step: () => Promise<void>) => {
+        try {
+          await step();
+        } catch (error) {
+          if (!(
+            error instanceof DOMException && error.name === "NotFoundError"
+          ))
+            throw error;
+        }
+      };
+      const origin = await navigator.storage.getDirectory();
+      await unlessGone(async () => {
+        const store = await origin.getDirectoryHandle(root);
+        for (const folder of folders)
+          await unlessGone(() =>
+            store.removeEntry(folder, { recursive: true }),
+          );
+        for await (const _ of store.keys()) return;
+        await origin.removeEntry(root);
+      });
       for (const key of keys) app.saveLocalStorage(key, null);
       app.saveLocalStorage(cleanupKey, true);
     },
