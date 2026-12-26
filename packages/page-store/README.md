@@ -32,7 +32,7 @@ The zeros reach every byte because SQLite writes these rows in place and never m
 - **A new row at the end of the table moves no other row** (`balance_quick`). So the slots are made in the order of their index.
 - **The first split of a table does move rows**, and leaves a copy in its first page. So four rows of zeros, with IDs below 0, make that split before a chunk comes.
 
-`apps/cloud-replica/src/pdf-texts.test.ts` looks for the bytes in the file of the object after a purge. It fails without any one of these.
+`apps/cloud-replica/src/pdf-texts.test.ts` looks for the bytes in the file of the object after a purge. It fails when the first or the third rule is broken. `src/wiped-file.test.ts` writes the last chunk first, and fails when the second is broken.
 
 **Cost:** each write of a chunk is one more billed row for a new slot, and a delete writes all bytes of the file. Delete the end of a large file in steps, with a wait for the confirm after each one.
 

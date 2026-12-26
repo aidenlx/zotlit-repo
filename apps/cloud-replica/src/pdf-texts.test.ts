@@ -487,6 +487,11 @@ describe("the end of the PDF texts", () => {
     await worker.call(
       object,
       "changePdfTexts",
+      "insert into pdfText (md5, version, pageCount, textPages, rules) with recursive n (i) as (select 1 union all select i + 1 from n where i < 200) select hex(randomblob(16)), 1, 1, 1, 1 from n",
+    );
+    await worker.call(
+      object,
+      "changePdfTexts",
       "update pdfText set version = version - 1",
     );
     await restart(object);
