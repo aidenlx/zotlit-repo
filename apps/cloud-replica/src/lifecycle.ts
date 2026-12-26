@@ -12,7 +12,8 @@ export interface Saved {
 
 export type Wakeup =
   | { readonly type: "start-sync"; readonly request: SyncCommand }
-  | { readonly type: "open-slice" };
+  | { readonly type: "open-slice" }
+  | { readonly type: "index-pdf-texts" };
 
 export type Lifecycle<Waiter> =
   | { readonly phase: "idle"; readonly lastOutcome: Outcome | null }
@@ -25,6 +26,13 @@ export type Lifecycle<Waiter> =
       readonly phase: "syncing";
       readonly lastOutcome: Outcome | null;
       readonly alarmWaiter: Waiter;
+    }
+  | {
+      readonly phase: "indexing";
+      readonly lastOutcome: Outcome | null;
+      readonly alarmWaiter: Waiter;
+      /** A text came after the start of this slice, which can have read the list of texts before it. */
+      readonly again: boolean;
     }
   | {
       readonly phase: "stopping";
@@ -48,7 +56,9 @@ export type LifecycleEvent<Waiter> =
   | { readonly type: "sliced" }
   | { readonly type: "synced"; readonly outcome: Outcome }
   | { readonly type: "erased" }
-  | { readonly type: "copy-lost" };
+  | { readonly type: "copy-lost" }
+  | { readonly type: "index-due" }
+  | { readonly type: "indexed"; readonly isComplete: boolean };
 
 export type LifecycleEffect<Waiter> =
   | { readonly type: "save"; readonly saved: Saved }
@@ -64,6 +74,7 @@ export type LifecycleEffect<Waiter> =
   | { readonly type: "delete-all" }
   | { readonly type: "check-copy" }
   | { readonly type: "match-pdf-texts" }
+  | { readonly type: "index-pdf-texts" }
   | { readonly type: "answer"; readonly waiters: readonly Waiter[] };
 
 export interface Step<Waiter> {
@@ -107,6 +118,7 @@ const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
 const CHECK_COPY = { type: "check-copy" } as const;
 const MATCH_PDF_TEXTS = { type: "match-pdf-texts" } as const;
+const INDEX_PDF_TEXTS = { type: "index-pdf-texts" } as const;
 
 export function start<Waiter>(
   { outcome, started }: Saved,
@@ -149,6 +161,10 @@ export function step<Waiter>(
       return onErased(life);
     case "copy-lost":
       return onCopyLost(life);
+    case "index-due":
+      return onIndexDue(life);
+    case "indexed":
+      return onIndexed(life, event.isComplete);
   }
 }
 
@@ -169,6 +185,15 @@ function waitForAlarm<Waiter>(
   };
 }
 
+const isSyncAsked = <Waiter>(life: Lifecycle<Waiter>): boolean =>
+  life.phase === "syncing" ||
+  (life.phase === "waiting" && life.wakeup.type !== "index-pdf-texts");
+
+const alarmWaiters = <Waiter>(life: Lifecycle<Waiter>): readonly Waiter[] =>
+  life.phase === "syncing" || life.phase === "indexing"
+    ? [life.alarmWaiter]
+    : [];
+
 function onSync<Waiter>(
   life: Lifecycle<Waiter>,
   request: SyncCommand,
@@ -176,12 +201,14 @@ function onSync<Waiter>(
 ): Step<Waiter> {
   switch (life.phase) {
     case "idle":
-      return waitForAlarm(life.lastOutcome, { type: "start-sync", request }, [
-        waiter,
-      ]);
     case "waiting":
     case "syncing":
-      return { life, effects: [answer(waiter)] };
+    case "indexing":
+      if (isSyncAsked(life)) return { life, effects: [answer(waiter)] };
+      return waitForAlarm(life.lastOutcome, { type: "start-sync", request }, [
+        ...alarmWaiters(life),
+        waiter,
+      ]);
     case "stopping":
     case "erasing":
       return {
@@ -210,20 +237,18 @@ function onErase<Waiter>(
     case "idle":
     case "waiting":
     case "syncing":
-      if (!runningSync(life))
-        return {
-          life: { phase: "erasing", syncAfterErase: null, waiters: [waiter] },
-          effects: [CLOSE_SOURCE, DELETE_ALL],
-        };
-      return {
-        life: {
-          phase: "stopping",
-          syncAfterErase: null,
-          waiters:
-            life.phase === "syncing" ? [life.alarmWaiter, waiter] : [waiter],
-        },
-        effects: [STOP_SYNC],
+    case "indexing": {
+      const next = {
+        syncAfterErase: null,
+        waiters: [...alarmWaiters(life), waiter],
       };
+      return runningSync(life)
+        ? { life: { phase: "stopping", ...next }, effects: [STOP_SYNC] }
+        : {
+            life: { phase: "erasing", ...next },
+            effects: [CLOSE_SOURCE, DELETE_ALL],
+          };
+    }
     case "stopping":
     case "erasing":
       return {
@@ -237,12 +262,24 @@ function onErase<Waiter>(
   }
 }
 
+const indexSlice = <Waiter>(
+  lastOutcome: Outcome | null,
+  alarmWaiter: Waiter,
+): Step<Waiter> => ({
+  life: { phase: "indexing", lastOutcome, alarmWaiter, again: false },
+  effects: [INDEX_PDF_TEXTS],
+});
+
 function onAlarm<Waiter>(
   life: Lifecycle<Waiter>,
   waiter: Waiter,
 ): Step<Waiter> {
+  // An object that stopped in an index slice starts idle, and gets the alarm of that slice.
+  if (life.phase === "idle" && life.lastOutcome?.copy != null)
+    return indexSlice(life.lastOutcome, waiter);
   if (life.phase !== "waiting") return { life, effects: [answer(waiter)] };
   const { wakeup, lastOutcome } = life;
+  if (wakeup.type === "index-pdf-texts") return indexSlice(lastOutcome, waiter);
   return {
     life: { phase: "syncing", lastOutcome, alarmWaiter: waiter },
     effects: [
@@ -273,7 +310,7 @@ function onSynced<Waiter>(
       save(outcome, false),
       CLOSE_SOURCE,
       ...(outcome.copy === null ? [] : [MATCH_PDF_TEXTS]),
-      answer(...(life.phase === "syncing" ? [life.alarmWaiter] : [])),
+      answer(...alarmWaiters(life)),
     ],
   };
 }
@@ -292,6 +329,28 @@ function onErased<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
   );
 }
 
+function onIndexDue<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
+  if (life.phase === "indexing")
+    return { life: { ...life, again: true }, effects: [] };
+  if (life.phase !== "idle" || life.lastOutcome?.copy == null)
+    return { life, effects: [] };
+  return waitForAlarm(life.lastOutcome, INDEX_PDF_TEXTS, []);
+}
+
+function onIndexed<Waiter>(
+  life: Lifecycle<Waiter>,
+  isComplete: boolean,
+): Step<Waiter> {
+  if (life.phase !== "indexing") return { life, effects: [] };
+  const { lastOutcome, alarmWaiter } = life;
+  if (!isComplete || life.again)
+    return waitForAlarm(lastOutcome, INDEX_PDF_TEXTS, [alarmWaiter]);
+  return {
+    life: { phase: "idle", lastOutcome },
+    effects: [answer(alarmWaiter)],
+  };
+}
+
 function onCopyLost<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
   if (
     life.phase === "stopping" ||
@@ -305,16 +364,19 @@ function onCopyLost<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
       : { ...life.lastOutcome, copy: null };
   return {
     life: { ...life, lastOutcome },
-    effects: [save(lastOutcome, life.phase !== "idle")],
+    effects: [save(lastOutcome, isSyncAsked(life))],
   };
 }
 
 export function statusOf<Waiter>(life: Lifecycle<Waiter>): ReplicaStatus {
   switch (life.phase) {
     case "idle":
+    case "indexing":
       return life.lastOutcome ?? { state: "never-synced" };
     case "waiting":
     case "syncing":
+      if (!isSyncAsked(life))
+        return life.lastOutcome ?? { state: "never-synced" };
       return {
         state: "syncing",
         progress: null,

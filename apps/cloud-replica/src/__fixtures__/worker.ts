@@ -23,6 +23,7 @@ import type {
 import type { LifecycleEffect } from "#lifecycle.ts";
 import {
   HELD_LIMIT_BYTES,
+  INDEX_SLICE_ROWS,
   OUTPUT_GATE_TIMEOUT_MS,
   REQUEST_LIMIT_MS,
   SLICES,
@@ -142,8 +143,10 @@ export class TestReplica extends Replica {
   readonly #incarnation = ++incarnations;
   #alarmRuns = 0;
   #alarms = 0;
+  #ranSyncSlice = false;
   readonly #alarmRows: number[] = [];
   #slices: SlicePlan = SLICES;
+  #indexSliceRows = INDEX_SLICE_ROWS;
   #refuseStops = false;
   #refusedStops = 0;
   #heldAlarms: PromiseWithResolvers<void> | undefined;
@@ -267,6 +270,7 @@ export class TestReplica extends Replica {
       },
       heldLimitBytes: () => this.#heldLimitBytes,
       slices: () => this.#slices,
+      indexSliceRows: () => this.#indexSliceRows,
       syncClock: (scope) => {
         if (!this.#simulateTime) return undefined;
         const clock = Effect.runSync(Scope.provide(TestClock.make(), scope));
@@ -308,6 +312,13 @@ export class TestReplica extends Replica {
       },
       clock: () => this.#stoppedClock ?? NO_HOOKS.clock(),
       perform: async (effect, perform) => {
+        if (effect.type === "start-sync" || effect.type === "open-slice")
+          this.#ranSyncSlice = true;
+        // The match opens a source of its own, with no key, when the object has PDF texts.
+        if (effect.type === "match-pdf-texts" && this.#ranSyncSlice) {
+          this.#ranSyncSlice = false;
+          if (Replica.sourceOpen(this)) this.#answersWithSourceOpen.push("alarm");
+        }
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;
         if (stop !== undefined) this.#stop = undefined;
@@ -423,6 +434,10 @@ export class TestReplica extends Replica {
     this.#slices = plan;
   }
 
+  indexSlicesOf(rows: number): void {
+    this.#indexSliceRows = rows;
+  }
+
   refuseStops(): void {
     this.#refuseStops = true;
   }
@@ -453,6 +468,7 @@ export class TestReplica extends Replica {
   override async alarm(): Promise<void> {
     this.#alarms++;
     this.#alarmRuns++;
+    this.#ranSyncSlice = false;
     try {
       if (this.#heldAlarms !== undefined) {
         this.#alarmArrived.resolve();
@@ -467,7 +483,7 @@ export class TestReplica extends Replica {
     } finally {
       this.#alarmRuns--;
     }
-    if (Replica.sourceOpen(this) && (await this.status()).state !== "syncing")
+    if (this.#ranSyncSlice && Replica.sourceOpen(this) && (await this.status()).state !== "syncing")
       this.#answersWithSourceOpen.push("alarm");
   }
 
@@ -734,6 +750,21 @@ export class TestReplica extends Replica {
       choice: count("pdf_text_state"),
       databaseSize: sql.databaseSize,
     };
+  }
+
+  /** Miniflare names the file of an object by its ID. */
+  fileName(): string {
+    return this.ctx.id.toString();
+  }
+
+  /** The chunks and staged segments of the PDF texts and their index, in base64. */
+  pdfTextChunks(): string[] {
+    return ["page_store_wiped_chunks", "page_store_wiped_staged"].flatMap((table) =>
+      this.ctx.storage.sql
+        .exec(`select data from ${table} where id >= 0`)
+        .toArray()
+        .map(({ data }) => Buffer.from(data as ArrayBuffer).toString("base64")),
+    );
   }
 
   async itemIndexMeta(): Promise<Record<string, unknown>[]> {

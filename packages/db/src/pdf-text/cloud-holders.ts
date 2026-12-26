@@ -11,14 +11,17 @@ import { forgetHolders } from "./sql/forgetHolders.sql";
 import { forgetOtherFiles } from "./sql/forgetOtherFiles.sql";
 import { heldPdfs } from "./sql/heldPdfs.sql";
 import { keepHolders } from "./sql/keepHolders.sql";
+import { pdfTextMeta } from "./sql/pdfTextMeta.sql";
 import { textVersion } from "./sql/textVersion.sql";
 import { writeFiles } from "./sql/writeFiles.sql";
+import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
 import type { PdfAttachment, StoredRecord } from "./store.ts";
 import { forgetUnused, inOneWrite, keepPdfText } from "./store.ts";
 
 import { RECORD_VERSION } from "#pdf-record/index.ts";
 
-const CLOUD_SOURCE = "cloud";
+export const CLOUD_SOURCE = "cloud";
+const MATCHED_GENERATION = "matchedGeneration";
 
 type CloudPdf = PdfInZotero;
 
@@ -90,9 +93,21 @@ export function* keepCloudPdfText(
   yield* forgetUnused(db);
 }
 
+/** The generation of the library file whose item IDs `pdfFile` holds. */
+export const matchedGeneration = (db: ZoteroDatabase): number | undefined =>
+  db.get(pdfTextMeta({ key: MATCHED_GENERATION }))?.value;
+
 export function* matchCloudPdfs(
   db: ZoteroWriteDatabase,
-  find: (pdfs: readonly CloudPdf[]) => readonly (PdfAttachment | null)[],
+  {
+    generation,
+    find,
+  }: {
+    readonly generation: number;
+    readonly find: (
+      pdfs: readonly CloudPdf[],
+    ) => readonly (PdfAttachment | null)[];
+  },
 ): Generator<void, void> {
   inOneWrite(db, (tx) => {
     const holders = tx
@@ -113,6 +128,7 @@ export function* matchCloudPdfs(
     tx.run(forgetHolders({ pdfs: JSON.stringify(gone) }));
     tx.run(forgetOtherFiles({ sourceID: CLOUD_SOURCE, files }));
     tx.run(writeFiles({ sourceID: CLOUD_SOURCE, files }));
+    tx.run(writePdfTextMeta({ key: MATCHED_GENERATION, value: generation }));
   });
   yield* forgetUnused(db);
 }

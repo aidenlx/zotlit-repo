@@ -3,6 +3,7 @@ import type { ReplicaWorker } from "#__fixtures__/miniflare.ts";
 import type { StoredPdfTexts } from "#__fixtures__/worker.ts";
 import type {
   PdfHolder,
+  PdfPageAnswer,
   PdfTextCheckAnswer,
   PdfTextKeepAnswer,
   PdfTextState,
@@ -13,10 +14,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { deflateRawSync } from "node:zlib";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
-import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
-import { encodeRecord, RECORD_VERSION } from "@zotlit/db/pdf-record";
+import { RECORD_VERSION } from "@zotlit/db/pdf-record";
 import {
   newApiKey,
   READ_ALL_ACCESS,
@@ -32,6 +32,13 @@ import {
   waitForEnd,
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
+import {
+  base64,
+  md5Of,
+  partsOf,
+  pdfsInZotero as pdfsOf,
+  upload,
+} from "#__fixtures__/pdf-texts.ts";
 import { PDF_TEXT_RULES } from "#interface.ts";
 import { HELD_LIMIT_BYTES, PDF_PART_BYTES } from "#limits.ts";
 
@@ -58,51 +65,7 @@ afterAll(async () => {
   disk.remove();
 });
 
-const md5Of = (text: string) => createHash("md5").update(text).digest("hex");
-
-const pdfsInZotero = (): PdfHolder[] => {
-  const { user, groups } = server.api;
-  return [
-    [user, PDFS - 1] as const,
-    [groups.values().next().value!, 1] as const,
-  ].flatMap(([{ ref, items }, count]) =>
-    [...items.values()]
-      .filter(
-        ({ data }) =>
-          data.contentType === "application/pdf" &&
-          data.linkMode !== "linked_url" &&
-          data.deleted !== 1 &&
-          typeof data.parentItem === "string" &&
-          items.get(data.parentItem)?.data.deleted !== 1,
-      )
-      .slice(0, count)
-      .map(({ data: { key } }) => ({ library: ref, key, md5: md5Of(key) })),
-  );
-};
-
-const base64 = (part: Uint8Array) => ({
-  base64: Buffer.from(part).toString("base64"),
-});
-
-const partsOf = (words: string) =>
-  encodeRecord(printedRecord([[words], [`${words} again`]])).map((part) =>
-    deflateRawSync(part),
-  );
-
-const upload = (
-  syncId: string,
-  { md5, ...attachment }: PdfHolder,
-  change: object = {},
-) => ({
-  syncId,
-  recordVersion: RECORD_VERSION,
-  md5,
-  pageCount: 2,
-  textPages: 2,
-  attachments: [attachment],
-  parts: partsOf(md5).map(base64),
-  ...change,
-});
+const pdfsInZotero = () => pdfsOf(server, PDFS);
 
 const keep = (object: string, ...of: Parameters<typeof upload>) =>
   worker.call<PdfTextKeepAnswer>(object, "keepPdfText", upload(...of));
@@ -115,6 +78,17 @@ const check = (object: string, syncId: string, holders: readonly PdfHolder[]) =>
     RECORD_VERSION,
     holders,
   );
+
+/** A record of a PDF with no page. Each part also holds `size` random bytes, which the decoder leaves out. */
+const randomParts = (sizes: readonly number[]) =>
+  sizes.map((size, at) => {
+    const facts =
+      at === 0
+        ? { version: 1, pageLabels: null, detectedLabels: null, outline: [] }
+        : { status: [], facts: {}, lines: {} };
+    const random = randomBytes(size).toString("base64");
+    return deflateRawSync(JSON.stringify({ ...facts, random }));
+  });
 
 const stored = (object: string) =>
   worker.call<StoredPdfTexts | null>(object, "storedPdfTexts");
@@ -269,7 +243,7 @@ describe("the PDF texts of a copy", () => {
     ];
     const longText = { ...trashed, md5: md5Of("long text") };
     await keep(object, syncId, longText, {
-      parts: [base64(deflateRawSync(randomBytes(200_000)))],
+      parts: randomParts([200_000]).map(base64),
     });
     await expectTextsOf(object, [deleted, longText, changed, ...others]);
     server.api.user.deleteItem(deleted.key);
@@ -332,6 +306,9 @@ describe("an upload that the object refuses", () => {
       notDeflate: await keep(object, syncId, pdf, {
         parts: [base64(new TextEncoder().encode("no deflate"))],
       }),
+      noJson: await keep(object, syncId, pdf, {
+        parts: [partsOf("a page")[0]!, deflateRawSync("no JSON")].map(base64),
+      }),
       badKey: await keep(object, syncId, { ...pdf, key: "secret words" }),
     }).toEqual({
       off: { state: "off" },
@@ -339,6 +316,7 @@ describe("an upload that the object refuses", () => {
       notInCopy: { state: "not-in-copy" },
       bomb: { state: "too-large" },
       notDeflate: { state: "invalid-request", reason: PDF_TEXT_RULES.parts },
+      noJson: { state: "invalid-request", reason: PDF_TEXT_RULES.parts },
       badKey: { state: "invalid-request", reason: PDF_TEXT_RULES.key },
     });
     expect(await worker.call(object, "pdfTexts")).toMatchObject({ texts: 0 });
@@ -365,6 +343,250 @@ describe("an upload that the object refuses", () => {
     }
     expect((await waitForEnd(worker, object)).state).toBe("ready");
     expect(await keep(object, syncId, pdf)).toEqual({ state: "kept" });
+  });
+});
+
+const search = (object: string, words: string, limit?: number) =>
+  worker.call<PdfPageAnswer>(object, "searchPdfPages", {
+    search: words,
+    ...(limit !== undefined && { limit }),
+  });
+
+const indexed = (object: string) =>
+  vi.waitFor(
+    async () => {
+      expect(await worker.call(object, "pdfTexts")).toMatchObject({
+        unindexed: 0,
+      });
+    },
+    { timeout: 60_000, interval: 50 },
+  );
+
+const READY = { _tag: "Ready", updating: false };
+
+const pagesOf = ({ library, key }: PdfHolder) => ({
+  state: "searched",
+  hits: [
+    { library, key },
+    { library, key },
+  ],
+  index: { state: READY, cut: false },
+});
+
+/** Another key than that of the shared case, so that the test can hold a sync of its own. */
+function ownRequest(): ServedCase {
+  const apiKey = newApiKey();
+  server.api.addKey(apiKey, READ_ALL_ACCESS);
+  return { ...served, apiKey };
+}
+
+async function duringASync(object: string, run: () => Promise<void>) {
+  const request = ownRequest();
+  const hold = worker.holdKey(request.apiKey);
+  try {
+    await worker.call(object, "sync", request);
+    await answered("the first request", hold.held);
+    await run();
+  } finally {
+    hold.release();
+  }
+  expect((await waitForEnd(worker, object)).state).toBe("ready");
+}
+
+describe("the search of the PDF pages", () => {
+  test("answers the page with the words first, with its place and its marks", async () => {
+    const object = "search";
+    await synced(object);
+    const syncId = await worker.call<string>(object, "startPdfTexts");
+    const [wanted, other] = pdfsInZotero() as [PdfHolder, PdfHolder];
+    const pages = ["Contents", "The hummingbird hovers over the red clover."];
+    await keep(object, syncId, other, {
+      parts: partsOf("A red bird.", "The clover is green.").map(base64),
+    });
+    await keep(object, syncId, wanted, {
+      parts: partsOf(...pages).map(base64),
+    });
+    await indexed(object);
+    const found = await search(object, "hummingbird clover");
+    expect(found).toEqual({
+      state: "searched",
+      hits: [
+        {
+          library: wanted.library,
+          key: wanted.key,
+          pdfPage: 2,
+          link: expect.stringContaining(wanted.md5) as string,
+          snippet: pages[1],
+          ranges: [
+            [4, 15],
+            [36, 42],
+          ],
+        },
+      ],
+      index: { state: READY, cut: false },
+    });
+    expect(await search(object, "clover", 1)).toMatchObject({ hits: [{}] });
+  });
+
+  test("answers how many texts it can search while the index is not complete", async () => {
+    const object = "building";
+    await synced(object);
+    await worker.call(object, "holdAlarms");
+    const syncId = await worker.call<string>(object, "startPdfTexts");
+    expect(await search(object, "words")).toMatchObject({
+      hits: [],
+      index: { state: READY },
+    });
+    const [pdf, later] = pdfsInZotero() as [PdfHolder, PdfHolder];
+    await keep(object, syncId, pdf);
+    await keep(object, syncId, later);
+    expect(await search(object, pdf.md5)).toMatchObject({
+      hits: [],
+      index: { state: { _tag: "Building", done: 0, total: 2 } },
+    });
+    await worker.call(object, "releaseAlarms");
+    await indexed(object);
+    expect(await search(object, pdf.md5)).toMatchObject(pagesOf(pdf));
+  });
+
+  test("goes on during a sync of the library, also in an object that started for that sync", async () => {
+    const object = "search during a sync";
+    const { pdfs } = await withTexts(object);
+    await indexed(object);
+    await restart(object);
+    const [pdf] = pdfs as [PdfHolder];
+    await duringASync(object, async () => {
+      expect(await search(object, pdf.md5)).toMatchObject(pagesOf(pdf));
+    });
+  });
+
+  test("answers busy during a sync while the texts have the item IDs of an earlier download", async () => {
+    const object = "earlier item IDs";
+    const { pdfs } = await withTexts(object);
+    await indexed(object);
+    await worker.call(
+      object,
+      "changePdfTexts",
+      "update pdfTextMeta set value = value - 1 where key = 'matchedGeneration'",
+    );
+    await restart(object);
+    const [pdf] = pdfs as [PdfHolder];
+    await duringASync(object, async () => {
+      expect(await search(object, pdf.md5)).toEqual({ state: "busy" });
+    });
+    expect(await search(object, pdf.md5)).toMatchObject(pagesOf(pdf));
+  });
+
+  test("finds the texts after the library downloads again", async () => {
+    const object = "search after a rebuild";
+    const { pdfs } = await withTexts(object);
+    await rebuildAtNextSync(object);
+    await synced(object);
+    await indexed(object);
+    for (const pdf of pdfs)
+      expect(await search(object, pdf.md5)).toMatchObject(pagesOf(pdf));
+  });
+
+  test("refuses with no texts, no copy, no word, or a condition", async () => {
+    const object = "refused search";
+    expect(await search(object, "words")).toEqual({ state: "off" });
+    await worker.call(object, "startPdfTexts");
+    expect(await search(object, "words")).toEqual({ state: "not-in-copy" });
+    await synced(object);
+    const refused = { state: "invalid-request", reason: PDF_TEXT_RULES.search };
+    const [pdf] = pdfsInZotero() as [PdfHolder];
+    const { syncId } = await worker.call<{ syncId: string }>(
+      object,
+      "pdfTexts",
+    );
+    await keep(object, syncId, pdf);
+    expect({
+      noWord: await search(object, " - "),
+      condition: await search(object, "clover year:2020"),
+      limit: await search(object, "clover", 0),
+    }).toEqual({
+      noWord: refused,
+      condition: refused,
+      limit: { state: "invalid-request", reason: PDF_TEXT_RULES.limit },
+    });
+  });
+});
+
+describe("the index of the PDF pages", () => {
+  /** The object stops between two steps of a text, at the wait for the confirm of the first one. */
+  async function inAnIndexSlice(object: string) {
+    await worker.call(object, "writeEachCommit");
+    await synced(object);
+    await worker.call(object, "holdAlarms");
+    const syncId = await worker.call<string>(object, "startPdfTexts");
+    const pdfs = pdfsInZotero();
+    for (const pdf of pdfs) await keep(object, syncId, pdf);
+    await worker.call(object, "holdConfirms");
+    await worker.call(object, "releaseAlarms");
+    await answered("an index step", worker.call(object, "confirmHeld"));
+    return { syncId, pdfs };
+  }
+
+  test("goes on in the alarms after it when a slice ends at its bound", async () => {
+    const object = "slices";
+    await worker.call(object, "writeEachCommit");
+    await synced(object);
+    await worker.call(object, "indexSlicesOf", 100);
+    const syncId = await worker.call<string>(object, "startPdfTexts");
+    const [pdf] = pdfsInZotero() as [PdfHolder];
+    const { length: syncAlarms } = await worker.call<number[]>(
+      object,
+      "alarmRows",
+    );
+    const pages = Array.from({ length: 400 }, (_, at) => md5Of(`${at}`));
+    await keep(object, syncId, pdf, { parts: partsOf(...pages).map(base64) });
+    await indexed(object);
+    expect(await search(object, md5Of("399"))).toMatchObject({
+      hits: [{ key: pdf.key, pdfPage: 400 }],
+      index: { state: READY },
+    });
+    expect(
+      (await worker.call<number[]>(object, "alarmRows")).length,
+    ).toBeGreaterThan(syncAlarms + 2);
+  });
+
+  test("lets a search and an upload in during a slice, and indexes the text that came", async () => {
+    const object = "calls in a slice";
+    const { syncId, pdfs } = await inAnIndexSlice(object);
+    const [pdf] = pdfs as [PdfHolder];
+    expect(await answered("the search", search(object, pdf.md5))).toMatchObject(
+      { index: { state: { _tag: "Building", total: PDFS } } },
+    );
+    const changed = { ...pdf, md5: md5Of("other bytes") };
+    const kept = keep(object, syncId, changed);
+    await worker.call(object, "releaseConfirms");
+    expect(await kept).toEqual({ state: "kept" });
+    await indexed(object);
+    expect(await search(object, changed.md5)).toMatchObject(pagesOf(changed));
+    expect(await search(object, pdf.md5)).toMatchObject({ hits: [] });
+  });
+
+  test("ends its slice for a sync, and goes on after it", async () => {
+    const object = "sync in a slice";
+    const { pdfs } = await inAnIndexSlice(object);
+    await worker.call(object, "sync", served);
+    expect(await worker.call(object, "status")).toMatchObject({
+      state: "syncing",
+    });
+    await worker.call(object, "releaseConfirms");
+    expect((await waitForEnd(worker, object)).state).toBe("ready");
+    await indexed(object);
+    for (const pdf of pdfs)
+      expect(await search(object, pdf.md5)).toMatchObject(pagesOf(pdf));
+  });
+
+  test("goes on after a stop of the object in a slice, with no call", async () => {
+    const object = "stop in a slice";
+    const { pdfs } = await inAnIndexSlice(object);
+    await restart(object);
+    await indexed(object);
+    for (const pdf of pdfs)
+      expect(await search(object, pdf.md5)).toMatchObject(pagesOf(pdf));
   });
 });
 
@@ -403,25 +625,33 @@ describe("the end of the PDF texts", () => {
 
   const SAMPLE_BYTES = 8;
   const SAMPLE_STEP = 256;
+  const FRAME_START_BYTES = 64;
 
-  async function restartAndCountSamplesOnDisk(parts: readonly Buffer[]) {
+  /** The files of other objects can have the same bytes, such as the chunks of an empty table. */
+  const fileOf = (object: string) => worker.call<string>(object, "fileName");
+
+  async function restartAndCountSamplesOnDisk(
+    parts: readonly Buffer[],
+    { from = 0, file }: { readonly from?: number; readonly file: string },
+  ) {
     await worker.restart();
     const samples = new Set<string>();
     const starts = new Uint8Array(1 << 24);
     for (const part of parts)
-      for (let at = 0; at + SAMPLE_BYTES <= part.length; at += SAMPLE_STEP) {
+      for (let at = from; at + SAMPLE_BYTES <= part.length; at += SAMPLE_STEP) {
+        if (new Set(part.subarray(at, at + SAMPLE_BYTES)).size < 6) continue;
         samples.add(part.toString("latin1", at, at + SAMPLE_BYTES));
         starts[part.readUIntBE(at, 3)] = 1;
       }
     const found = new Set<string>();
-    for (const file of globSync("**/*.sqlite", {
+    for (const path of globSync(`**/${file}.sqlite`, {
       cwd: disk.path,
       exclude: (name) => name === "metadata.sqlite",
     })) {
-      const path = join(disk.path, file);
-      using database = new DatabaseSync(path);
+      const stored = join(disk.path, path);
+      using database = new DatabaseSync(stored);
       database.exec("pragma wal_checkpoint(truncate)");
-      const bytes = readFileSync(path);
+      const bytes = readFileSync(stored);
       for (let at = 0; at + SAMPLE_BYTES <= bytes.length; at++) {
         const start =
           (bytes[at]! << 16) | (bytes[at + 1]! << 8) | bytes[at + 2]!;
@@ -437,7 +667,7 @@ describe("the end of the PDF texts", () => {
     const { syncId, pdfs } = await withTexts(object);
     const sent: Buffer[] = [];
     const keepRandom = async (pdf: PdfHolder, sizes: readonly number[]) => {
-      const parts = sizes.map((size) => deflateRawSync(randomBytes(size)));
+      const parts = randomParts(sizes);
       sent.push(...parts);
       const md5 = createHash("md5").update(parts[0]!).digest("hex");
       expect(
@@ -453,32 +683,99 @@ describe("the end of the PDF texts", () => {
     for (const size of replacedSizes)
       for (const pdf of pdfs) await keepRandom(pdf, [size]);
     const partsOfStagedText = Array<number>(3).fill(
-      Math.floor(HELD_LIMIT_BYTES * 0.4),
+      Math.floor(HELD_LIMIT_BYTES * 0.36),
     );
     await keepRandom(pdfs[0]!, partsOfStagedText);
-    expect(await restartAndCountSamplesOnDisk(sent)).toBeGreaterThan(1000);
-    return sent;
+    const file = await fileOf(object);
+    expect(await restartAndCountSamplesOnDisk(sent, { file })).toBeGreaterThan(
+      1000,
+    );
+    return { sent, file };
   }
 
   test("endPdfTexts() leaves no byte of a text in the storage", async () => {
     const object = "bytes";
-    const sent = await withRandomTexts(object);
+    const { sent, file } = await withRandomTexts(object);
     await worker.call(object, "endPdfTexts");
     expect(await storage(object)).toMatchObject(GONE);
-    expect(await restartAndCountSamplesOnDisk(sent)).toBe(0);
+    expect(await restartAndCountSamplesOnDisk(sent, { file })).toBe(0);
+  });
+
+  test("endPdfTexts() during a slice of the index leaves no byte of a text or of the index in the storage", async () => {
+    const object = "bytes, index";
+    await worker.call(object, "writeEachCommit");
+    await synced(object);
+    await worker.call(object, "holdAlarms");
+    const syncId = await worker.call<string>(object, "startPdfTexts");
+    const pdfs = pdfsInZotero();
+    const page = () =>
+      Array.from({ length: 200 }, () => randomBytes(6).toString("hex")).join(
+        " ",
+      );
+    for (const pdf of pdfs)
+      await keep(object, syncId, pdf, {
+        parts: partsOf(...Array.from({ length: 200 }, page)).map(base64),
+      });
+    const chunks = new Set<string>();
+    const readChunks = async () => {
+      for (const chunk of await worker.call<string[]>(object, "pdfTextChunks"))
+        chunks.add(chunk);
+    };
+    await readChunks();
+    await worker.call(object, "holdConfirms");
+    await worker.call(object, "releaseAlarms");
+    for (let step = 0; step < 12; step++) {
+      await answered("an index step", worker.call(object, "confirmHeld"));
+      await readChunks();
+      await worker.call(object, "passConfirm");
+    }
+    expect(await search(object, "word")).toMatchObject({
+      index: { state: { _tag: "Building" } },
+    });
+    const purge = worker.call(object, "endPdfTexts");
+    await worker.call(object, "releaseConfirms");
+    await purge;
+    expect(await storage(object)).toMatchObject(GONE);
+    const sent = [...chunks].map((chunk) => Buffer.from(chunk, "base64"));
+    expect(sent.length).toBeGreaterThan(100);
+    const file = await fileOf(object);
+    expect(
+      await restartAndCountSamplesOnDisk(sent, {
+        from: FRAME_START_BYTES,
+        file,
+      }),
+    ).toBe(0);
+  });
+
+  test("endPdfTexts() waits for a page search that runs", async () => {
+    const object = "purge during a search";
+    const { pdfs } = await withTexts(object);
+    await indexed(object);
+    const [pdf] = pdfs as [PdfHolder];
+    await worker.call(object, "holdReadsAfterCheck");
+    const found = search(object, pdf.md5);
+    await worker.call(object, "readHeld");
+    const purge = worker.call(object, "endPdfTexts");
+    await worker.call(object, "releaseReads");
+    expect(await found).toMatchObject(pagesOf(pdf));
+    await purge;
+    expect(await storage(object)).toMatchObject(GONE);
+    expect(await search(object, pdf.md5)).toEqual({ state: "off" });
   });
 
   test("a stop after the first bytes of a purge leaves no byte of a text after the next start", async () => {
     const object = "bytes, stop";
-    const sent = await withRandomTexts(object);
+    const { sent, file } = await withRandomTexts(object);
     await worker.call(object, "stopAt", { effect: "confirm", when: "after" });
     await expect(worker.call(object, "endPdfTexts")).rejects.toThrow(
       "after a confirm",
     );
-    expect(await restartAndCountSamplesOnDisk(sent)).toBeGreaterThan(0);
+    expect(await restartAndCountSamplesOnDisk(sent, { file })).toBeGreaterThan(
+      0,
+    );
     expect(await worker.call(object, "pdfTexts")).toEqual({ state: "off" });
     expect(await storage(object)).toMatchObject(GONE);
-    expect(await restartAndCountSamplesOnDisk(sent)).toBe(0);
+    expect(await restartAndCountSamplesOnDisk(sent, { file })).toBe(0);
   });
 
   test("a stop while the texts of another record version go leaves a file that opens with no text", async () => {

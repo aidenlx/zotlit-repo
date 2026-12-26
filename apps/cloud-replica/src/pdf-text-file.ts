@@ -2,16 +2,21 @@ import { inflateRawSync } from "node:zlib";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { findPdfAttachments } from "@zotlit/db";
+import { decodePages, decodeRecord } from "@zotlit/db/pdf-record";
 import {
   cloudPdfTexts,
   hasTextsOfOtherVersion,
   keepCloudPdfText,
   matchCloudPdfs,
+  matchedGeneration,
   openCloudPdfHolders,
   openPdfTextStore,
+  pdfCounter,
+  settleTexts,
   unheldCloudPdfs,
 } from "@zotlit/db/pdf-text";
 import type { ReplicaDriver } from "@zotlit/zotero-reads/worker/replica-driver.ts";
+import { readGeneration } from "@zotlit/zotero-reads/worker/replica-store.ts";
 
 import { BUILD } from "./build.ts";
 import type {
@@ -25,16 +30,19 @@ import { PDF_PART_BYTES, PDF_TEXT_BYTES } from "./limits.ts";
 
 export const PDF_TEXT_FILE = "/pdf-text.sqlite";
 
-const inflatePart = (part: Uint8Array): string =>
+export const inflatePart = (part: Uint8Array): string =>
   inflateRawSync(part, { maxOutputLength: PDF_PART_BYTES }).toString("utf8");
 
+/** Decodes the parts as the index does, because a part that the index cannot decode stops each slice. */
 export function refusalOfParts(
   parts: readonly Uint8Array[],
 ): PdfTextKeepAnswer | null {
   if (parts.reduce((sum, part) => sum + part.length, 0) > PDF_TEXT_BYTES)
     return { state: "too-large" };
   try {
-    for (const part of parts) inflatePart(part);
+    for (const [at, part] of parts.entries())
+      if (at === 0) decodeRecord([inflatePart(part)]);
+      else decodePages(inflatePart(part));
     return null;
   } catch (error) {
     return Error.isError(error) &&
@@ -56,8 +64,19 @@ export function openPdfTextFile(driver: ReplicaDriver) {
     close: () => file.close(),
     hasOtherVersion: () => hasTextsOfOtherVersion(db),
     counts: () => cloudPdfTexts(db, BUILD.tokenizerVersion),
+    held: { db, counts: pdfCounter(db, BUILD.tokenizerVersion) },
     match: (library: ZoteroDatabase) =>
-      matchCloudPdfs(db, (pdfs) => findPdfAttachments(library, pdfs)),
+      matchCloudPdfs(db, {
+        generation: readGeneration(library),
+        find: (pdfs) => findPdfAttachments(library, pdfs),
+      }),
+    isMatchedTo: (library: ZoteroDatabase) =>
+      matchedGeneration(db) === readGeneration(library),
+    index: () =>
+      settleTexts(db, {
+        tokenizer: BUILD.tokenizerVersion,
+        inflate: inflatePart,
+      }),
     check(
       library: ZoteroDatabase,
       holders: readonly PdfHolder[],

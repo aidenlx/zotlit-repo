@@ -52,6 +52,17 @@ const between: Life = {
   lastOutcome: READY,
   wakeup: { type: "open-slice" },
 };
+const indexWaiting: Life = {
+  phase: "waiting",
+  lastOutcome: READY,
+  wakeup: { type: "index-pdf-texts" },
+};
+const indexing: Life = {
+  phase: "indexing",
+  lastOutcome: READY,
+  alarmWaiter: "alarm",
+  again: false,
+};
 const stopping: Life = {
   phase: "stopping",
   syncAfterErase: null,
@@ -73,6 +84,7 @@ const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
 const CHECK_COPY = { type: "check-copy" } as const;
 const MATCH_PDF_TEXTS = { type: "match-pdf-texts" } as const;
+const INDEX_PDF_TEXTS = { type: "index-pdf-texts" } as const;
 const STOPPED_WITH_COPY: Outcome = {
   state: "failed",
   reason: STOPPED,
@@ -95,6 +107,7 @@ const alarm: LifecycleEvent<string> = { type: "alarm", waiter: "later alarm" };
 const synced: LifecycleEvent<string> = { type: "synced", outcome: REFUSED };
 const sliced: LifecycleEvent<string> = { type: "sliced" };
 const erased: LifecycleEvent<string> = { type: "erased" };
+const indexDue: LifecycleEvent<string> = { type: "index-due" };
 
 interface Row {
   readonly name: string;
@@ -218,11 +231,100 @@ describe("the lifecycle of a Replica", () => {
         [],
       ],
       [
-        "idle, alarm: nothing to sync",
+        "idle with no copy, alarm: nothing to do",
+        { ...idle, lastOutcome: null },
+        alarm,
+        { ...idle, lastOutcome: null },
+        [answer("later alarm")],
+      ],
+      [
+        "idle, alarm: the slice of the index that a stop of the object ended",
         idle,
         alarm,
+        { ...indexing, alarmWaiter: "later alarm" },
+        [INDEX_PDF_TEXTS],
+      ],
+      [
+        "idle, index due: set the alarm of the first slice, and save nothing",
         idle,
-        [answer("later alarm")],
+        indexDue,
+        indexWaiting,
+        [SET_ALARM, answer()],
+      ],
+      [
+        "idle with no copy, index due: the next sync indexes the texts",
+        { ...idle, lastOutcome: null },
+        indexDue,
+        { ...idle, lastOutcome: null },
+        [],
+      ],
+      ["syncing, index due", syncing, indexDue, syncing, []],
+      [
+        "waiting for an index slice, alarm: open it",
+        indexWaiting,
+        alarm,
+        { ...indexing, alarmWaiter: "later alarm" },
+        [INDEX_PDF_TEXTS],
+      ],
+      [
+        "waiting for an index slice, sync: the alarm starts the sync",
+        indexWaiting,
+        sync,
+        { ...waiting, wakeup: { type: "start-sync", request: SECOND } },
+        [save(READY, true), SET_ALARM, answer("later sync")],
+      ],
+      [
+        "indexing, sync: the slice ends, and the next alarm starts the sync",
+        indexing,
+        sync,
+        { ...waiting, wakeup: { type: "start-sync", request: SECOND } },
+        [save(READY, true), SET_ALARM, answer("alarm", "later sync")],
+      ],
+      [
+        "indexing, erase: remove each row, then answer the alarm too",
+        indexing,
+        erase,
+        {
+          phase: "erasing",
+          syncAfterErase: null,
+          waiters: ["alarm", "later erase"],
+        },
+        [CLOSE_SOURCE, DELETE_ALL],
+      ],
+      [
+        "indexing, indexed a part: set the alarm of the next slice, then answer the alarm",
+        indexing,
+        { type: "indexed", isComplete: false },
+        indexWaiting,
+        [SET_ALARM, answer("alarm")],
+      ],
+      [
+        "indexing, indexed all: answer the alarm",
+        indexing,
+        { type: "indexed", isComplete: true },
+        idle,
+        [answer("alarm")],
+      ],
+      [
+        "indexing, index due: one more slice after this one",
+        indexing,
+        indexDue,
+        { ...indexing, again: true },
+        [],
+      ],
+      [
+        "indexing with a text that came later, indexed all: open one more slice",
+        { ...indexing, again: true },
+        { type: "indexed", isComplete: true },
+        indexWaiting,
+        [SET_ALARM, answer("alarm")],
+      ],
+      [
+        "waiting for a sync, indexed by a slice that the sync ended",
+        waiting,
+        { type: "indexed", isComplete: true },
+        waiting,
+        [],
       ],
       [
         "waiting, alarm: start the sync",
@@ -371,6 +473,16 @@ describe("the lifecycle of a Replica", () => {
           alarmWaiter: "alarm",
         },
         [save({ state: "failed", reason: COPY_LOST, copy: null }, true)],
+      ],
+      [
+        "indexing, copy-lost: save a failure with no copy and no sync",
+        indexing,
+        copyLost,
+        {
+          ...indexing,
+          lastOutcome: { state: "failed", reason: COPY_LOST, copy: null },
+        },
+        [save({ state: "failed", reason: COPY_LOST, copy: null }, false)],
       ],
       [
         "idle with no copy, copy-lost: nothing",

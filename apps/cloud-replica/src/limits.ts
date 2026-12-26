@@ -59,3 +59,5 @@ export const SLICES = {
   wallMs: ALARM_WALL_MS * SLICE_SHARE_OF_WALL,
   slicesWithoutProgress: 3,
 } as const;
+
+export const INDEX_SLICE_ROWS = 40_000;
