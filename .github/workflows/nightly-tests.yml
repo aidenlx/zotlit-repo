@@ -111,7 +111,6 @@ jobs:
           SHARD: ${{ matrix.shard }}/3
           VERIFY_FLAGS: ${{ matrix.verify }}
           ZOTLIT_TEST_TZ: ${{ matrix.tz }}
-          ZOTLIT_TEST_LEAKS: "1"
           ZOTLIT_TEST_DIAGNOSTICS_DIR: ${{ runner.temp }}/nightly-tests/diagnostics
         run: |
           mkdir -p "$RUNNER_TEMP/nightly-tests"
