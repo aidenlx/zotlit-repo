@@ -190,5 +190,6 @@ _Avoid_: registry, npm
 The commit of a generated shell on the line's branch of the publish
 repository (`beta` or `main`). The version tag starts the publish repository's
 release workflow. A beta pushes its branch and tag in one atomic push. A stable
-version pushes its tag, and moves `main` after the release is public.
+version pushes its tag, and moves `main` after the release is public. The first
+release into an empty `main` pushes its branches, and then its tag.
 _Avoid_: release commit, publish commit

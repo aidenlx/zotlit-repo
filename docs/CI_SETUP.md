@@ -9,7 +9,7 @@ they are done. Each item names its state for ZotLit Reader
 - [ ] **Publish repository.** Create the repository that
       `PUBLISHED_PLUGINS` names, public, with an empty first commit on
       `main`. The first publish also fast-forwards that `main` to the shell
-      commit, so the tag starts the shell's
+      commit, and then pushes the tag, so the tag starts the shell's
       `.github/workflows/plugin-release.yml`. A new plugin's `main` holds its
       first beta shell until its first stable release (CONTRIBUTING.md
       "First release of a new plugin"). Reader: done.

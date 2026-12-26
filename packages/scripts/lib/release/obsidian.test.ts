@@ -123,6 +123,7 @@ describe("the push of a shell commit", () => {
         base: "b",
         movesMain: false,
         branchWaits: true,
+        tagWaits: false,
         ...shell,
       },
       pushShell: async (_, refs) => void did.push(refs),

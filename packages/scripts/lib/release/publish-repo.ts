@@ -22,6 +22,8 @@ export interface ShellCommit {
   movesMain: boolean;
   /** Obsidian offers the version that `main` names, so `main` moves once the release of the tag is public. */
   branchWaits: boolean;
+  /** GitHub starts no run for a tag that arrives in the push that first brings the release workflow, so the tag goes in a second push. */
+  tagWaits: boolean;
 }
 
 export interface PublishRepoOptions {
@@ -148,6 +150,7 @@ export async function prepareShellCommit(
       base: tagged,
       movesMain: false,
       branchWaits,
+      tagWaits: false,
     };
   }
 
@@ -176,6 +179,7 @@ export async function prepareShellCommit(
       base,
       movesMain,
       branchWaits,
+      tagWaits: mainIsEmpty,
     };
   }
   const commit = (
@@ -200,6 +204,7 @@ export async function prepareShellCommit(
     base,
     movesMain,
     branchWaits,
+    tagWaits: mainIsEmpty,
   };
 }
 

@@ -102,7 +102,7 @@ holds the pack to ZotLit's line.
 
 GitHub starts the tag's run only when `main` of the publish repository holds
 the shell's `.github/workflows/plugin-release.yml`. When `main` has no files,
-the first publish also moves `main` to the shell commit, so `main` holds the
-first beta shell until the first stable release. If GitHub lists no "Plugin
-release" workflow and starts no run, delete the version tag in the publish
-repository and push it again on the same commit.
+the first publish also moves `main` to the shell commit, and then pushes the
+tag in a second push. `main` holds the first beta shell until the first stable
+release. If GitHub lists no "Plugin release" workflow and starts no run, delete
+the version tag in the publish repository and push it again on the same commit.

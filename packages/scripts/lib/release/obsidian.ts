@@ -181,10 +181,16 @@ export async function pushShell({
     say("Pushed by an earlier run; nothing to push.");
     return;
   }
+  const branches = shell.movesMain ? `${branch}, main` : branch;
+  if (shell.tagWaits) {
+    step(`push: ${branches}, so that GitHub knows the release workflow`);
+    await push(shell, "branch");
+    step(`push: the tag ${tag}`);
+    await push(shell, "tag");
+    return;
+  }
   if (!shell.branchWaits) {
-    step(
-      `push: ${shell.movesMain ? `${branch}, main` : branch} and the tag ${tag}`,
-    );
+    step(`push: ${branches} and the tag ${tag}`);
     await push(shell, "all");
     return;
   }
