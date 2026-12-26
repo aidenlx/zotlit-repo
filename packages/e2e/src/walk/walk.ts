@@ -230,7 +230,11 @@ export async function hover(vaultId: string, loc: Loc): Promise<Acted> {
   return { window };
 }
 
-async function sendKey(session: CdpSession, chord: string) {
+async function sendKey(
+  session: CdpSession,
+  chord: string,
+  commands?: string[],
+) {
   const { text, ...key } = parseChord(chord);
   const base = {
     key: key.key,
@@ -243,6 +247,7 @@ async function sendKey(session: CdpSession, chord: string) {
     type: text === undefined ? "rawKeyDown" : "keyDown",
     ...base,
     ...(text === undefined ? {} : { text, unmodifiedText: text }),
+    ...(commands === undefined ? {} : { commands }),
   });
   await session.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
@@ -330,7 +335,11 @@ export async function fill(
   const { window, at } = await resolve(vaultId, loc);
   await inWindow(window, async (session) => {
     await mouse(session, at);
-    await sendKey(session, "Ctrl+a");
+    await sendKey(
+      session,
+      process.platform === "darwin" ? "Meta+a" : "Ctrl+a",
+      ["selectAll"],
+    );
     await insert(session, text);
   });
   await settle();
