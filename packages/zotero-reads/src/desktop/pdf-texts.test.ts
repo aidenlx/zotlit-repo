@@ -176,6 +176,7 @@ const plainParts = (parts: readonly string[]) =>
   parts.map((part) => Buffer.from(part));
 const asPlain = (part: Uint8Array) => Buffer.from(part).toString();
 const TOKENIZER_1 = { tokenizer: 1, inflate: asPlain };
+const TOKENIZER_0 = { ...TOKENIZER_1, tokenizer: 0 };
 
 let stores = 0;
 
@@ -738,7 +739,13 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   it.each<
     [
       file: PdfFileState["file"],
-      text: "none" | "scan" | "unindexed" | "indexed" | "earlier version",
+      text:
+        | "none"
+        | "scan"
+        | "unindexed"
+        | "older tokenizer"
+        | "indexed"
+        | "earlier version",
       state: keyof PdfCounts,
     ]
   >([
@@ -747,6 +754,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     ["unread", "indexed", "unread"],
     ["read", "indexed", "searchable"],
     ["read", "unindexed", "unindexed"],
+    ["read", "older tokenizer", "unindexed"],
     ["read", "scan", "noText"],
     ["read", "none", "unread"],
     ["failed", "none", "noText"],
@@ -766,7 +774,11 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           pageCount: 3,
           textPages: text === "scan" ? 0 : 3,
         });
-      if (text !== "unindexed") for (const _ of settleTexts(db, TOKENIZER_1));
+      if (text !== "unindexed")
+        for (const _ of settleTexts(
+          db,
+          text === "older tokenizer" ? TOKENIZER_0 : TOKENIZER_1,
+        ));
       if (text === "earlier version")
         db.run("update pdfText set version = version - 1");
 
@@ -1054,6 +1066,38 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     for (const _ of settleTexts(db, TOKENIZER_1));
     expect(writtenRows(db)).toBe(before);
   });
+
+  it.effect(
+    "says that the page index is building while a PDF has pages of an older tokenizer, and finds them at the end",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "rivers"), RIVERS);
+      }).pipe(Effect.provide(layerWindow(SEED, store)));
+      using otherWindow = openedStore(join(root, `${store}.sqlite`));
+      otherWindow.db.run("update pageUnit set tokenizer = 0");
+      for (const table of ["pageIndex", "pageEnds"])
+        otherWindow.db.run(`delete from ${table}`);
+
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        const search = Effect.map(
+          texts.find(findRequest("delta", { kinds: ["page"] })),
+          ({ hits, indexes }) => [hits.length, indexes[0]!.state],
+        );
+        const before = yield* search;
+        expect(before).toEqual([0, { _tag: "Building", done: 0, total: 1 }]);
+
+        yield* Effect.repeat(texts.stored, {
+          until: (stored) => stored?.unindexed === 0,
+        });
+        const after = yield* search;
+        expect(after).toEqual([1, { _tag: "Ready", updating: false }]);
+      }).pipe(Effect.provide(layerWindow(SEED, store)));
+    }),
+  );
 
   it.effect(
     "gives the best pages of each PDF, however many pages of a book are better, and counts its other pages",
