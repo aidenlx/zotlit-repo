@@ -148,13 +148,60 @@ describe.skipIf(!reachable)("Template settings", () => {
           },
         );
         page.press(turnOn, name);
-        const confirm = await page.until("the JavaScript confirmation", () =>
-          [
-            ...activeDocument.querySelectorAll<HTMLButtonElement>(
-              ".modal:not(.mod-settings) button.mod-cta",
-            ),
-          ].at(-1),
-        );
+        const confirm = await page
+          .until("the JavaScript confirmation", () =>
+            [
+              ...activeDocument.querySelectorAll<HTMLButtonElement>(
+                ".modal:not(.mod-settings) button.mod-cta",
+              ),
+            ].at(-1),
+          )
+          .catch((cause: unknown) => {
+            const now = page.settingRow(name)?.querySelector("button") ?? null;
+            const outcome = services.bridge.runSync(template.outcome);
+            const state = {
+              enabled: enabled(),
+              outcome: {
+                state: outcome.state,
+                javascriptTemplatesEnabled:
+                  outcome.state === "ready"
+                    ? outcome.value.javascriptTemplatesEnabled
+                    : null,
+              },
+              turnOn: {
+                connected: turnOn.isConnected,
+                text: turnOn.textContent,
+                className: turnOn.className,
+              },
+              rowButton: now
+                ? {
+                    sameAsTurnOn: now === turnOn,
+                    sameAsFirst: now === button,
+                    text: now.textContent,
+                    className: now.className,
+                  }
+                : null,
+              modals: Array.from(
+                activeDocument.querySelectorAll(".modal"),
+                (modal) => ({
+                  className: modal.className,
+                  title:
+                    modal.querySelector(".modal-title")?.textContent ?? null,
+                }),
+              ),
+              activeElement: activeDocument.activeElement
+                ? {
+                    tag: activeDocument.activeElement.tagName,
+                    className: activeDocument.activeElement.className,
+                    text: activeDocument.activeElement.textContent.slice(0, 80),
+                  }
+                : null,
+            };
+            throw new Error(
+              `${cause instanceof Error ? cause.message : String(cause)}; ${JSON.stringify(state)}`,
+              { cause },
+            );
+          });
         const offWhileAsked = !enabled();
         page.press(confirm, "Confirm JavaScript templates");
         await page.until("JavaScript templates to turn on", () => enabled());
