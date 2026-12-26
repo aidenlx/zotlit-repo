@@ -2802,14 +2802,15 @@
   "modal_delete_pdf_texts_content": "您的 PDF 文件不会改变。在 ZotLit 重新读取之前，这台电脑上的所有仓库都无法搜索 PDF 正文。这会释放 {size}，并关闭此仓库的“{setting}”。",
   "settings_failed_delete_pdf_texts": "无法删除 PDF 的文字",
   "settings_search_sync_pdf_text_name": "在手机和已连接的 AI 程序中搜索 PDF",
-  "settings_search_sync_pdf_text_desc": "打开后，ZotLit Cloud 会保存您的 PDF 的文字，不保存文件，并且只存放在您的账户中。群组文库中的 PDF 也包括在内。您连接到 ZotLit Cloud 的 AI 程序可以读取这些文字。关闭此项即可从 ZotLit Cloud 删除这些文字。",
+  "settings_search_sync_pdf_text_desc": "打开后，ZotLit Cloud 会保存 PDF 的文字，不保存文件，并且只存放在您的账户中。群组文库中的 PDF 和链接文件也包括在内。ZotLit Cloud 必须读取文字才能搜索，因此文字没有端到端加密。您连接到 ZotLit Cloud 的 AI 程序可以读取这些文字，并可能将其发送给它的 AI 服务商。关闭此项即可从 ZotLit Cloud 删除这些文字。",
   "settings_search_sync_pdf_text_off": "已关闭。此仓库不会将 PDF 的文字发送到 ZotLit Cloud。其他已打开此项的仓库或电脑仍可能发送文字。",
   "settings_search_sync_pdf_text_deleted": "已关闭。PDF 的文字已从 ZotLit Cloud 删除。",
-  "settings_search_sync_pdf_text_ended": "已关闭。ZotLit Cloud 不再保存您的 PDF 的文字。您在另一台电脑上关闭此项或重新连接 Zotero 后，可能会出现这种情况。打开此项即可重新发送。",
+  "settings_search_sync_pdf_text_ended": "已关闭。ZotLit Cloud 不再保存 PDF 的文字。您在其他仓库或电脑上关闭此项、断开 Zotero 或更改其连接后，或方案结束 7 天后，可能会出现这种情况。打开此项即可重新发送。",
   "settings_search_sync_pdf_text_needs_plan": "已关闭。此功能需要 ZotLit Cloud Sync 方案。ZotLit 没有发送任何文字。",
+  "settings_search_sync_pdf_text_needs_zotero": "已关闭。请在 ZotLit 账户页面将 Zotero 连接到您的 ZotLit 账户，然后重新打开此项。ZotLit 没有发送任何文字。",
   "settings_search_sync_pdf_text_library_too_large": "已关闭。您的 Zotero 文库的条目数超出了 ZotLit Cloud 可保存的上限。ZotLit 没有发送任何文字。",
   "settings_search_sync_pdf_text_connecting": "正在连接 ZotLit Cloud…",
-  "settings_search_sync_pdf_text_no_text": "暂无可发送的文字。仅当上方的“{setting}”打开时，ZotLit 才会读取 PDF。",
+  "settings_search_sync_pdf_text_no_text": "暂无可发送的文字。上方的“{setting}”打开时，ZotLit 会读取 PDF 并自动发送其文字。",
   "settings_search_sync_pdf_text_copying": "正在等待 ZotLit Cloud 复制您的 Zotero 文库（不含 PDF 文件）。完成后，ZotLit 会发送 PDF 的文字。",
   "settings_search_sync_pdf_text_progress": [
     {
@@ -2821,7 +2822,7 @@
       ],
       "selectors": ["doneFormatted"],
       "match": {
-        "doneFormatted=*": "正在发送文字。ZotLit Cloud 已有 {totalFormatted} 个 PDF 中 {doneFormatted} 个的文字。"
+        "doneFormatted=*": "正在发送文字。ZotLit Cloud 已有 {doneFormatted} / {totalFormatted} 个 PDF 的文字。"
       }
     }
   ],
@@ -2859,7 +2860,7 @@
   "settings_search_sync_pdf_text_deleting": "正在从 ZotLit Cloud 删除 PDF 的文字…",
   "settings_search_sync_pdf_text_delete_failed": "ZotLit 未能删除 PDF 的文字，它们仍在 ZotLit Cloud 中。ZotLit 不会再发送文字，并会在 Obsidian 打开且联网时重试删除。",
   "modal_delete_cloud_pdf_text_title": "从 ZotLit Cloud 删除 PDF 的文字？",
-  "modal_delete_cloud_pdf_text_content": "删除后，您的手机和连接到 ZotLit Cloud 的 AI 程序将无法再搜索 PDF 中的文字。您的 PDF 文件和这台电脑上的文字不会改变，因此连接到这台电脑上 Obsidian 的 AI 程序仍可读取这些文字。您其他电脑上的此项设置也会关闭。",
+  "modal_delete_cloud_pdf_text_content": "删除后，您的手机和连接到 ZotLit Cloud 的 AI 程序将无法再搜索 PDF 中的文字。您的 PDF 文件和这台电脑上的文字不会改变，因此连接到这台电脑上 Obsidian 的 AI 程序仍可读取这些文字。您其他仓库和电脑上的此项设置也会关闭。",
   "modal_delete_cloud_pdf_text_action": "删除并关闭",
   "settings_search_tokenizer_name": "搜索组件",
   "settings_search_tokenizer_desc": "在这台电脑上搜索条目需要此组件。",

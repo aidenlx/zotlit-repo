@@ -147,7 +147,7 @@ function offSentence(
     case "no-plan":
       return m.settings_search_sync_pdf_text_needs_plan();
     case "no-zotero":
-      return m.account_zotero_not_connected();
+      return m.settings_search_sync_pdf_text_needs_zotero();
     case "library-too-large":
       return m.settings_search_sync_pdf_text_library_too_large();
     case "sync-ended":
