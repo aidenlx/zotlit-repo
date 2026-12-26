@@ -1,4 +1,5 @@
 import {
+  ByteSize,
   Context,
   DateTime,
   Effect,
@@ -14,6 +15,7 @@ import { SecureRandom } from "effect/crypto";
 import {
   HttpBody,
   HttpEffect,
+  HttpIncomingMessage,
   HttpRouter,
   HttpServerRequest,
   HttpServerResponse,
@@ -37,8 +39,18 @@ import {
   InternalError,
   InvalidRequest,
   Library,
+  LibraryBusy,
   LibraryTooLarge,
+  MAX_REQUEST_BODY_BYTES,
+  NotInLibraryCopy,
   OAUTH_CLIENT_ID,
+  PdfText,
+  PdfTextCheck,
+  PdfTextOff,
+  PdfTextRecord,
+  PdfTextSearch,
+  PdfTextTooLarge,
+  PdfTextVersionRefused,
   Plan,
   PlanRequired,
   RateLimited,
@@ -60,7 +72,11 @@ import {
   storedBaseName,
   isOAuthClientId,
 } from "@zotlit/cloud-contract";
-import type { AttachmentKey, ZoteroAccess } from "@zotlit/cloud-contract";
+import type {
+  AttachmentKey,
+  PdfTextHolder,
+  ZoteroAccess,
+} from "@zotlit/cloud-contract";
 import { lineOrigins } from "@zotlit/cloud-contract/lines";
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -94,6 +110,9 @@ export interface FakeLibrary {
   readonly userId: number;
   readonly version: number;
   readonly items: number;
+  /** The copy in ZotLit Cloud before the first call that starts a sync; no value means no copy. */
+  readonly copy?: "ready" | "syncing";
+  readonly pdfAttachmentKeys?: readonly string[];
 }
 
 export const FAKE_ITEM_LIMIT = 100_000;
@@ -117,6 +136,10 @@ export interface FakeOptions {
   readonly filesUrl?: string;
   readonly quotaBytes?: number;
 }
+
+/** The record version that the engine of ZotLit Cloud reads. */
+const PDF_RECORD_VERSION = 3;
+const MAX_PDF_TEXT_PAGES = 1000;
 
 const randomText = (length: number) =>
   Array.from(
@@ -287,6 +310,25 @@ export const layerFake = (options: FakeOptions) => {
     libraries: [],
     reason: null,
   });
+  const copyOf = ({ account, library }: FakeAccount) =>
+    Effect.map(DateTime.now, (now) => {
+      const ready =
+        library &&
+        Library.make({
+          ...empty,
+          status: "ready",
+          synced_at: DateTime.toDateUtc(now),
+          libraries: [
+            { type: "user", id: library.userId, version: library.version },
+          ],
+        });
+      const state =
+        copies.get(account.id) ??
+        (library?.copy && ready
+          ? Library.make({ ...ready, status: library.copy })
+          : empty);
+      return { state, ready };
+    });
   const library = HttpApiBuilder.group(ZotlitApi, "library", (handlers) =>
     handlers
       .handle("retrieve", () =>
@@ -294,25 +336,9 @@ export const layerFake = (options: FakeOptions) => {
           const entry = yield* planned;
           if (!entry.library)
             return Library.make({ ...empty, status: "not_connected" });
-          const state = copies.get(entry.account.id) ?? empty;
-          if (state.status === "syncing") {
-            const now = yield* DateTime.now;
-            copies.set(
-              entry.account.id,
-              Library.make({
-                ...empty,
-                status: "ready",
-                synced_at: DateTime.toDateUtc(now),
-                libraries: [
-                  {
-                    type: "user",
-                    id: entry.library.userId,
-                    version: entry.library.version,
-                  },
-                ],
-              }),
-            );
-          }
+          const { state, ready } = yield* copyOf(entry);
+          if (state.status === "syncing" && ready)
+            copies.set(entry.account.id, ready);
           return state;
         }),
       )
@@ -320,7 +346,7 @@ export const layerFake = (options: FakeOptions) => {
         Effect.gen(function* () {
           const entry = yield* planned;
           if (!entry.library) return yield* ZoteroNotConnected.make({});
-          const before = copies.get(entry.account.id) ?? empty;
+          const { state: before } = yield* copyOf(entry);
           if (before.status === "none" && entry.library.items > FAKE_ITEM_LIMIT)
             return yield* LibraryTooLarge.make({
               item_count: entry.library.items,
@@ -329,6 +355,129 @@ export const layerFake = (options: FakeOptions) => {
           const state = Library.make({ ...before, status: "syncing" });
           copies.set(entry.account.id, state);
           return state;
+        }),
+      ),
+  );
+  const pdfSyncs = new Map<
+    string,
+    {
+      readonly id: string;
+      readonly md5ByHolder: Map<string, string>;
+      readonly bytesByMd5: Map<string, number>;
+    }
+  >();
+  const holderOf = ({ library, key }: Pick<PdfTextHolder, "library" | "key">) =>
+    `${library.type}/${library.id}/${key}`;
+  const pdfTextOf = (accountId: string) => {
+    const sync = pdfSyncs.get(accountId);
+    if (!sync) return PdfText.make({ status: "off", sync: null });
+    const texts = new Set(sync.md5ByHolder.values());
+    return PdfText.make({
+      status: "on",
+      sync: {
+        id: sync.id,
+        record_version: PDF_RECORD_VERSION,
+        texts: texts.size,
+        unindexed: 0,
+        bytes: [...texts].reduce(
+          (sum, md5) => sum + (sync.bytesByMd5.get(md5) ?? 0),
+          0,
+        ),
+      },
+    });
+  };
+  const pdfCopy = Effect.gen(function* () {
+    const entry = yield* planned;
+    const { account, library } = entry;
+    if (!library) return yield* ZoteroNotConnected.make({});
+    const { state } = yield* copyOf(entry);
+    if (state.status === "none") return yield* NotInLibraryCopy.make({});
+    const inCopy = new Set(
+      state.synced_at &&
+        library.pdfAttachmentKeys?.map(
+          (key) => `user/${library.userId}/${key}`,
+        ),
+    );
+    return { accountId: account.id, state, inCopy };
+  });
+  const pdfSync = Effect.fnUntraced(function* (call: {
+    readonly sync_id: string;
+    readonly record_version: number;
+  }) {
+    const { accountId, state, inCopy } = yield* pdfCopy;
+    const sync = pdfSyncs.get(accountId);
+    if (sync?.id !== call.sync_id) return yield* PdfTextOff.make({});
+    if (call.record_version !== PDF_RECORD_VERSION)
+      return yield* PdfTextVersionRefused.make({});
+    if (state.status === "syncing") return yield* LibraryBusy.make({});
+    return { sync, inCopy };
+  });
+  const pdfText = HttpApiBuilder.group(ZotlitApi, "pdfText", (handlers) =>
+    handlers
+      .handle("retrieve", () =>
+        Effect.map(current, ({ account }) => pdfTextOf(account.id)),
+      )
+      .handle("start", () =>
+        Effect.map(pdfCopy, ({ accountId }) => {
+          if (!pdfSyncs.has(accountId))
+            pdfSyncs.set(accountId, {
+              id: SecureRandom.uuidV4Unsafe(),
+              md5ByHolder: new Map(),
+              bytesByMd5: new Map(),
+            });
+          return pdfTextOf(accountId);
+        }),
+      )
+      .handle("remove", () =>
+        Effect.map(current, ({ account }) => {
+          pdfSyncs.delete(account.id);
+          return pdfTextOf(account.id);
+        }),
+      )
+      .handle("check", ({ payload: { holders, ...call } }) =>
+        Effect.map(pdfSync(call), ({ sync, inCopy }) => {
+          const unheld = holders.filter(
+            (holder) => sync.md5ByHolder.get(holderOf(holder)) !== holder.md5,
+          );
+          return PdfTextCheck.make({
+            missing: unheld.filter((holder) => inCopy.has(holderOf(holder))),
+            not_in_copy: unheld.filter(
+              (holder) => !inCopy.has(holderOf(holder)),
+            ),
+          });
+        }),
+      )
+      .handle(
+        "upload",
+        ({ payload: { md5, page_count, attachments, parts, ...call } }) =>
+          Effect.gen(function* () {
+            const { sync, inCopy } = yield* pdfSync(call);
+            if (page_count > MAX_PDF_TEXT_PAGES)
+              return yield* PdfTextTooLarge.make({});
+            const kept = attachments
+              .map(holderOf)
+              .filter((holder) => inCopy.has(holder));
+            if (kept.length === 0) return yield* NotInLibraryCopy.make({});
+            for (const holder of kept) sync.md5ByHolder.set(holder, md5);
+            if (!sync.bytesByMd5.has(md5))
+              sync.bytesByMd5.set(
+                md5,
+                parts.reduce((sum, part) => sum + part.length, 0),
+              );
+            return PdfTextRecord.make({ id: md5 });
+          }),
+      )
+      .handle("search", () =>
+        Effect.gen(function* () {
+          const { accountId, state } = yield* pdfCopy;
+          if (!pdfSyncs.has(accountId)) return yield* PdfTextOff.make({});
+          if (!state.synced_at) return yield* NotInLibraryCopy.make({});
+          return PdfTextSearch.make({
+            status: "ready",
+            progress: null,
+            hits: [],
+            cut: false,
+          });
         }),
       ),
   );
@@ -395,6 +544,7 @@ export const layerFake = (options: FakeOptions) => {
   const fallback = new Map<number, () => HttpServerRespondable.Respondable>([
     [400, () => InvalidRequest.make({})],
     [404, () => RouteMissing.make({})],
+    [413, () => PdfTextTooLarge.make({})],
     [500, () => InternalError.make({})],
     [503, () => ServiceUnavailable.make({})],
   ]);
@@ -447,7 +597,11 @@ export const layerFake = (options: FakeOptions) => {
             return result;
           }),
         );
-        return yield* app;
+        return yield* Effect.provideService(
+          app,
+          HttpIncomingMessage.MaxBodySize,
+          ByteSize.bytes(MAX_REQUEST_BODY_BYTES),
+        );
       }),
     ),
     { global: true },
@@ -455,9 +609,14 @@ export const layerFake = (options: FakeOptions) => {
   return Layer.mergeAll(
     HttpApiBuilder.layer(ZotlitApi).pipe(
       Layer.provide(
-        Layer.mergeAll(account, credentials, files, library, zotero).pipe(
-          Layer.provideMerge(Layer.mergeAll(auth, version, problems)),
-        ),
+        Layer.mergeAll(
+          account,
+          credentials,
+          files,
+          library,
+          pdfText,
+          zotero,
+        ).pipe(Layer.provideMerge(Layer.mergeAll(auth, version, problems))),
       ),
     ),
     conventions,

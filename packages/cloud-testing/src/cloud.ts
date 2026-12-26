@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 
 import type {
   FakeFile,
+  FakeLibrary,
   FakeZoteroConnection,
 } from "@zotlit/cloud-testing/fake";
 
@@ -79,6 +80,11 @@ export interface Cloud extends AsyncDisposable {
     accountId: string,
     zotero: FakeZoteroConnection | undefined,
   ) => void;
+  /** The Zotero library that ZotLit Cloud copies. No value means no connection. */
+  readonly setLibrary: (
+    accountId: string,
+    library: FakeLibrary | undefined,
+  ) => void;
   readonly putFile: (accountId: string, file: NewFile) => FakeFile;
   readonly removeFile: (accountId: string, key: string) => void;
   /** Method and path of each api request, without preflights. */
@@ -116,6 +122,7 @@ export async function startCloud({
       account: Account;
       plan: PlanState;
       files: StoredFile[];
+      library?: FakeLibrary | undefined;
       zotero?: FakeZoteroConnection | undefined;
     }
   >();
@@ -217,6 +224,9 @@ export async function startCloud({
     },
     setZotero: (accountId, zotero) => {
       entryOf(accountId).zotero = zotero;
+    },
+    setLibrary: (accountId, library) => {
+      entryOf(accountId).library = library;
     },
     putFile: (accountId, { key, name, bytes, kind = "raw", reportedSize }) => {
       const entry = entryOf(accountId);
