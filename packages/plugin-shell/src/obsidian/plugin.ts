@@ -8,7 +8,6 @@ import {
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { registerFileMenu } from "@zotlit/plugin-services/obsidian/file-menu.ts";
-import { startI18n } from "@zotlit/plugin-services/obsidian/language-pack/start.ts";
 
 import type { HostDeclaration, LinkActionsCheck } from "./compose.ts";
 import type { StartShell } from "./entry.ts";
@@ -31,17 +30,16 @@ export function shellStart<
   return async (plugin) => {
     if (__DEV__) enableStartupLogging();
 
-    const languagePack = startI18n(plugin, host.languagePack);
-
     await using stack = new AsyncDisposableStack();
 
     const lateRelease = await plugin.waitForPreviousAndHoldRelease(stack);
     if (plugin.unloaded) return undefined;
 
-    const { services, context } = await createShellRuntime(plugin, stack, {
+    const { services, context } = await createShellRuntime(
+      plugin,
+      stack,
       host,
-      languagePack,
-    }).catch((error: unknown) => reportStartupFailure(error, plugin.manifest));
+    ).catch((error: unknown) => reportStartupFailure(error, plugin.manifest));
     // The production logger has its sinks only after the graph is built.
     if (lateRelease) logLateRelease(plugin.manifest.id);
 

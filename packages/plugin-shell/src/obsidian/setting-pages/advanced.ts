@@ -5,7 +5,6 @@ import type {
 } from "obsidian";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { languagePackResetItem } from "@zotlit/plugin-services/obsidian/language-pack/reset.ts";
 import { loggingItems } from "@zotlit/plugin-services/obsidian/log/settings-rows.ts";
 import type {
   SettingsKey,
@@ -45,6 +44,9 @@ export function advancedPage(
 function advancedPageItems(
   ctx: SettingTabContext,
 ): SettingDefinitionItem<SettingsKey>[] {
+  const recovery = ctx.slot(
+    advancedPageSlots.recovery,
+  ) as SettingGroupItem<SettingsKey>[];
   return [
     ...ctx.slot(advancedPageSlots.general),
     ...ctx.slot(advancedPageSlots.templateEngine),
@@ -56,16 +58,15 @@ function advancedPageItems(
       heading: m.settings_advanced_logging_heading(),
       items: loggingItems(ctx),
     },
-    {
-      type: "group",
-      id: "settings_advanced_recovery",
-      heading: m.settings_advanced_recovery_heading(),
-      items: [
-        ...(ctx.slot(
-          advancedPageSlots.recovery,
-        ) as SettingGroupItem<SettingsKey>[]),
-        languagePackResetItem(ctx),
-      ],
-    },
+    ...(recovery.length > 0
+      ? [
+          {
+            type: "group" as const,
+            id: "settings_advanced_recovery",
+            heading: m.settings_advanced_recovery_heading(),
+            items: recovery,
+          },
+        ]
+      : []),
   ];
 }

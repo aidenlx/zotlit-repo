@@ -1,6 +1,6 @@
 import type { Runtime } from "#runtime-table";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import { dirname, join } from "node:path";
 import { constants, deflateRawSync } from "node:zlib";
@@ -50,26 +50,27 @@ const GENERATED_ENTRY = "embedded-worker-entry.js";
 export const packEntryName = (id: string): string =>
   id.replace(/^virtual:/u, "");
 
-async function scriptModule(
-  options: { readonly id: string; readonly pack?: ScriptPack | undefined },
-  text: string,
-): Promise<string> {
-  if (!options.pack) {
-    const script: PackScript = { kind: "inline", text };
-    return `export default ${JSON.stringify(script)};`;
-  }
-  const name = packEntryName(options.id);
+async function packScript(
+  name: string,
+  { text, pack }: { readonly text: string; readonly pack?: ScriptPack },
+): Promise<PackScript> {
+  if (!pack) return { kind: "inline", text };
   const bytes = new TextEncoder().encode(text);
   const pin = {
-    version: options.pack.version,
+    version: pack.version,
     sha256: createHash("sha256").update(bytes).digest("hex"),
   };
-  await mkdir(options.pack.dir, { recursive: true });
-  await writeFile(join(options.pack.dir, `${name}.js`), bytes);
-  await writeFile(join(options.pack.dir, `${name}.json`), JSON.stringify(pin));
-  const script: PackScript = { kind: "pack", entry: { name, ...pin } };
-  return `export default ${JSON.stringify(script)};`;
+  await mkdir(pack.dir, { recursive: true });
+  await writeFile(join(pack.dir, `${name}.js`), bytes);
+  await writeFile(join(pack.dir, `${name}.json`), JSON.stringify(pin));
+  return { kind: "pack", entry: { name, ...pin } };
 }
+
+const scriptModule = async (
+  { id, pack }: { readonly id: string; readonly pack?: ScriptPack },
+  text: string,
+): Promise<string> =>
+  `export default ${JSON.stringify(await packScript(packEntryName(id), { text, pack }))};`;
 
 const importsOf = (modules: readonly string[]) =>
   modules.map((module) => `import ${JSON.stringify(module)};`).join("\n");
@@ -117,6 +118,39 @@ export function packedFile(options: {
       if (id !== resolvedId) return null;
       this.addWatchFile(options.file);
       return scriptModule(options, await readFile(options.file, "utf8"));
+    },
+  };
+}
+
+/** `virtual:language-packs`: a `PackScript` for each Language Pack in `dir`, by its locale. Its Pack Entry is `<plugin>-language-<locale>`, in lower case. */
+export function languagePacks(options: {
+  readonly plugin: string;
+  readonly dir: string;
+  readonly pack: ScriptPack | undefined;
+}): Plugin {
+  const id = "virtual:language-packs";
+  return {
+    name: "language-packs",
+    resolveId: (source) => (source === id ? `\0${id}` : null),
+    async load(source) {
+      if (source !== `\0${id}`) return null;
+      const locales = (await readdir(options.dir))
+        .filter((file) => file.endsWith(".json") && file !== "en.json")
+        .map((file) => file.slice(0, -".json".length))
+        .toSorted();
+      const packs = await Promise.all(
+        locales.map(async (locale) => [
+          locale,
+          await packScript(
+            `${options.plugin}-language-${locale.toLowerCase()}`,
+            {
+              text: await readFile(join(options.dir, `${locale}.json`), "utf8"),
+              pack: options.pack,
+            },
+          ),
+        ]),
+      );
+      return `export default ${JSON.stringify(Object.fromEntries(packs))};`;
     },
   };
 }

@@ -19,7 +19,8 @@
         "@zotlit/zotero-compat#generate:client-data",
         "@zotlit/zotero-types#generate:fields",
         "@zotlit/pdf-reader#generate",
-        "@zotlit/obsidian#build"
+        "@zotlit/obsidian#build",
+        "@zotlit/reader#build"
       ]
     },
     "build:dev": {

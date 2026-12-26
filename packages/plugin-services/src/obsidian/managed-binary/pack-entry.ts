@@ -20,7 +20,7 @@ import type {
   PackBinaryRefusal,
   PackBinaryStatus,
 } from "@zotlit/resource-pack/status.ts";
-import { PackBinaryRefusalSchema } from "@zotlit/zotero-reads/contract/rpc.ts";
+import { PackBinaryRefusalSchema } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 
 import type {
   PackEntryFailure,

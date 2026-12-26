@@ -1,13 +1,8 @@
 import { describe, expect, test } from "vitest";
 
-import { resolveLocale } from "./core/index.ts";
+import { resolveLocale } from "./index.ts";
 
-const CATALOG = {
-  baseLocale: "en",
-  packs: {
-    "zh-CN": { fileName: "zh-CN.json" },
-  },
-} as const;
+const CATALOG = { baseLocale: "en", translated: ["zh-CN"] } as const;
 const ALIASES = { zh: "zh-CN" } as const;
 
 function _assertAliasesRejectUnknownTargets(): void {

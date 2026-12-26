@@ -2,7 +2,7 @@
   "name": "@zotlit/plugin-services",
   "version": "0.0.0",
   "private": true,
-  "description": "The platform services every ZotLit Obsidian plugin's features stand on: settings, logging, the Language Pack, the Zotero preferences and connections, the database and query clients, item search, the Literature Note index, and attachments",
+  "description": "The platform services every ZotLit Obsidian plugin's features stand on: settings, logging, the language of the interface, the Zotero preferences and connections, the database and query clients, item search, the Literature Note index, and attachments",
   "type": "module",
   "imports": {
     "#*": "./src/*"

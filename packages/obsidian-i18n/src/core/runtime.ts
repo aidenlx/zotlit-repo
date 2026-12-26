@@ -23,7 +23,6 @@ export type LanguagePackRuntime = {
   setLogger(logger: StructuredLogger): void;
   setTargetLocale(locale: string): void;
   translate(messageId: string, inputs?: Record<string, unknown>): string;
-  translateTarget(messageId: string, inputs?: Record<string, unknown>): string;
 };
 
 export type CreateLanguagePackRuntimeOptions = {
@@ -131,28 +130,19 @@ export function createLanguagePackRuntime(
   const translate = (
     messageId: string,
     inputs: Record<string, unknown> = {},
-  ): string =>
-    renderFrom(
-      {
-        messages: activePack.messages,
-        locale: activePack.locale,
-        source: activePack === basePack ? undefined : "active pack",
-      },
-      messageId,
-      inputs,
-    ) ?? renderFromBase(messageId, inputs);
-
-  const translateTarget = (
-    messageId: string,
-    inputs: Record<string, unknown> = {},
-  ): string =>
-    (target === undefined
-      ? undefined
-      : renderFrom(
-          { ...target, source: "target-locale subset" },
-          messageId,
-          inputs,
-        )) ?? renderFromBase(messageId, inputs);
+  ): string => {
+    const from =
+      target?.messages[messageId] === undefined
+        ? {
+            messages: activePack.messages,
+            locale: activePack.locale,
+            source: activePack === basePack ? undefined : "active pack",
+          }
+        : { ...target, source: "target-locale subset" };
+    return (
+      renderFrom(from, messageId, inputs) ?? renderFromBase(messageId, inputs)
+    );
+  };
 
   return {
     install(pack) {
@@ -183,7 +173,6 @@ export function createLanguagePackRuntime(
       reportedFallbacks.clear();
     },
     translate,
-    translateTarget,
   };
 }
 

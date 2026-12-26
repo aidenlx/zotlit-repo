@@ -204,7 +204,6 @@ describe("workLabel", () => {
     using stack = new DisposableStack();
     stack.defer(() => runtime.reset());
     runtime.install({
-      schemaVersion: 1,
       locale: "zh-CN",
       messages: {
         creator_summary: {
@@ -294,7 +293,7 @@ describe("creatorSummary", () => {
   });
 
   it("joins two primary creators in the locale the messages render in", () => {
-    runtime.install({ schemaVersion: 1, locale: "zh-CN", messages: {} });
+    runtime.install({ locale: "zh-CN", messages: {} });
     onTestFinished(() => runtime.reset());
 
     expect(
