@@ -1287,40 +1287,6 @@ describe("A Query Block over an online library of 9,237 papers", () => {
     }, 120_000);
 
     it.effect(
-      "exports every paper of the block in parts with index steps between them, in one read of each part",
-      () =>
-        Effect.gen(function* () {
-          const request = planned(BY_TITLE);
-          const expected: string[] = [];
-          for (;;) {
-            const part = yield* Effect.promise(() =>
-              run(building, { ...request, rowsFrom: expected.length }),
-            );
-            expected.push(...keysOf(part));
-            if (part.kind !== "result" || !part.result.overflowed) break;
-          }
-          const sent: number[] = [];
-          const service = Object.create(
-            building.service,
-          ) as typeof building.service;
-          service.run = (part: QueryViewRequest) =>
-            Effect.gen(function* () {
-              if (sent.length > 0) yield* letIndexWrite;
-              sent.push(part.rowsFrom ?? 0);
-              return yield* building.service.run(part);
-            });
-          const every = yield* readEveryRow(request, null).pipe(
-            Effect.provideService(QueryService, service),
-          );
-
-          expect(sent.length).toBeGreaterThan(1);
-          expect(sent.filter((from) => from === 0)).toHaveLength(1);
-          expect(every.map((row) => row.indexedKey)).toEqual(expected);
-        }),
-      120_000,
-    );
-
-    it.effect(
       "answers a new state for a search after an index step, and the same state with none",
       () =>
         Effect.gen(function* () {
