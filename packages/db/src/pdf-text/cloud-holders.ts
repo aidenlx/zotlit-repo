@@ -23,12 +23,6 @@ import { RECORD_VERSION } from "#pdf-record/index.ts";
 export const CLOUD_SOURCE = "cloud";
 const MATCHED_GENERATION = "matchedGeneration";
 
-type CloudPdf = PdfInZotero;
-
-interface CloudPdfHolder extends CloudPdf {
-  readonly md5: string;
-}
-
 interface CloudPdfTexts {
   readonly texts: number;
   readonly unindexed: number;
@@ -58,8 +52,8 @@ export function cloudPdfTexts(
 
 export function unheldCloudPdfs(
   db: ZoteroDatabase,
-  holders: readonly CloudPdfHolder[],
-): CloudPdfHolder[] {
+  holders: readonly PdfInZotero[],
+): PdfInZotero[] {
   const held = new Set(
     db
       .all(heldPdfs({ holders: JSON.stringify(holders) }))
@@ -75,7 +69,7 @@ export function* keepCloudPdfText(
     attachments,
   }: {
     readonly md5: string;
-    readonly attachments: readonly (CloudPdf & {
+    readonly attachments: readonly (PdfInZotero & {
       readonly found: PdfAttachment;
     })[];
   },
@@ -106,7 +100,7 @@ export function* matchCloudPdfs(
   }: {
     readonly generation: number;
     readonly find: (
-      pdfs: readonly CloudPdf[],
+      pdfs: readonly PdfInZotero[],
     ) => readonly (PdfAttachment | null)[];
   },
 ): Generator<void, void> {

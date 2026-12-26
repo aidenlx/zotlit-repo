@@ -30,6 +30,7 @@ export const getPdfAttachments = (db: ZoteroDatabase): PdfAttachmentRow[] =>
 export interface PdfInZotero {
   readonly library: { readonly type: "user" | "group"; readonly id: number };
   readonly key: string;
+  readonly md5: string;
 }
 
 export function findPdfAttachments(

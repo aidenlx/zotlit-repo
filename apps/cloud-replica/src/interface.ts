@@ -334,7 +334,7 @@ export interface InvalidPdfTextRequest {
  * `off`: the sync of this `syncId` ended, so the caller turns its switch off.
  * `version`: the engine and the caller have another `RECORD_VERSION`.
  * `busy`: a sync of the library runs. Try again after it.
- * `not-in-copy`: the object holds no copy. For `keepPdfText` also: the copy has none of the named attachments as a PDF with a paper, outside the trash.
+ * `not-in-copy`: the object holds no copy. For `keepPdfText` also: the copy has none of the named attachments as a PDF with a paper, outside the trash, with this `md5` or none.
  */
 export interface PdfTextRefusal {
   readonly state: "off" | "version" | "busy" | "not-in-copy";
@@ -365,7 +365,7 @@ export type PdfTextCheckAnswer =
       readonly state: "checked";
       /** The object has no text of these bytes for these attachments: upload them. */
       readonly missing: readonly PdfHolder[];
-      /** The copy has no such PDF, so an upload of them is refused. */
+      /** The copy has no such PDF, or has another `md5` of it, so an upload of them is refused. */
       readonly notInCopy: readonly PdfHolder[];
     }
   | PdfTextRefusal
@@ -407,7 +407,7 @@ export interface ReplicaMethods {
     recordVersion: number,
     holders: readonly PdfHolder[],
   ): Promise<PdfTextCheckAnswer>;
-  /** Keeps the text of one PDF for each of its attachments that the copy has. A text goes when the copy has none of its attachments after a sync, or when an upload gives them another `md5`. */
+  /** Keeps the text of one PDF for each of its attachments that the copy has. A text goes after a sync when the copy has none of its attachments, or has another `md5` of them. An upload also replaces the text of an attachment that has no `md5` in Zotero. */
   keepPdfText(upload: PdfTextUpload): Promise<PdfTextKeepAnswer>;
   /** Finds the pages of the PDF texts that have the words, in every library of the copy. It also answers while the index is not complete, and during a sync. */
   searchPdfPages(request: PdfPageSearch): Promise<PdfPageAnswer>;

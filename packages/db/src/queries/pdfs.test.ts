@@ -10,14 +10,17 @@ import { connectClient } from "#desktop/node-client.ts";
 
 const USER = 42;
 const GROUP = 5_100_000;
+const MD5 = "0123456789abcdef0123456789abcdef";
 const KINDS = {
-  PDFMYLIB: "",
+  PDFMYLIB: `storageHash = '${MD5}'`,
+  NOHASHPD: "",
+  REPLACED: "storageHash = 'fedcba9876543210fedcba9876543210'",
   NOPARENT: "parentItemID = null",
   LINKEDUR: "linkMode = 3",
   EPUBFILE: "contentType = 'application/epub+zip'",
 };
 
-it("finds each PDF that getPdfAttachments gives by its library at zotero.org and its key, and no other attachment", () => {
+it("finds each PDF that getPdfAttachments gives by its library at zotero.org and its key, unless Zotero has another md5 of it, and no other attachment", () => {
   using sqlite = new DatabaseSync(":memory:");
   createFixtureSchema(sqlite);
   sqlite.exec(`
@@ -58,19 +61,21 @@ it("finds each PDF that getPdfAttachments gives by its library at zotero.org and
       ["group", USER],
     ] as const
   ).flatMap(([type, id]) =>
-    keys.map((key): PdfInZotero => ({ library: { type, id }, key })),
+    keys.map((key): PdfInZotero => ({ library: { type, id }, key, md5: MD5 })),
   );
   const found = findPdfAttachments(db, asked);
   expect(found).toHaveLength(asked.length);
   expect(asked.filter((_pdf, at) => found[at] !== null)).toEqual([
-    { library: { type: "user", id: USER }, key: "PDFMYLIB" },
-    { library: { type: "group", id: GROUP }, key: "PDFMYLIB" },
-    { library: { type: "group", id: GROUP }, key: "PDFGROUP" },
+    { library: { type: "user", id: USER }, key: "PDFMYLIB", md5: MD5 },
+    { library: { type: "user", id: USER }, key: "NOHASHPD", md5: MD5 },
+    { library: { type: "group", id: GROUP }, key: "PDFMYLIB", md5: MD5 },
+    { library: { type: "group", id: GROUP }, key: "PDFGROUP", md5: MD5 },
   ]);
   expect(
     found.filter((row) => row !== null).toSorted((a, b) => a.itemID - b.itemID),
   ).toEqual(
     getPdfAttachments(db)
+      .filter(({ key }) => key !== "REPLACED")
       .map(({ indexedKey: _indexedKey, ...row }) => row)
       .toSorted((a, b) => a.itemID - b.itemID),
   );

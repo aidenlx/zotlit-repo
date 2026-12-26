@@ -34,6 +34,7 @@ import {
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 import {
   base64,
+  changeMd5InZotero,
   md5Of,
   partsOf,
   pdfsInZotero as pdfsOf,
@@ -70,6 +71,10 @@ afterAll(async () => {
 });
 
 const pdfsInZotero = () => pdfsOf(server, PDFS);
+
+const allowUploadsOfOtherBytes = (pdfs: readonly PdfHolder[]) => {
+  for (const pdf of pdfs) changeMd5InZotero(server, pdf, null);
+};
 
 const keep = (object: string, ...of: Parameters<typeof upload>) =>
   worker.call<PdfTextKeepAnswer>(object, "keepPdfText", upload(...of));
@@ -177,32 +182,36 @@ describe("the PDF texts of a copy", () => {
     });
   });
 
-  test("missingPdfTexts() names the PDFs with no text, those with other bytes, and those that the copy does not have", async () => {
+  test("missingPdfTexts() names the PDFs with no text, those that Zotero replaced, and those that the copy does not have", async () => {
     const object = "missing";
     await synced(object);
     const syncId = await worker.call<string>(object, "startPdfTexts");
-    const [held, changed, unread] = pdfsInZotero() as [
+    const [held, earlier, unread] = pdfsInZotero() as [
       PdfHolder,
       PdfHolder,
       PdfHolder,
     ];
     await keep(object, syncId, held);
-    await keep(object, syncId, changed);
-    const otherBytes = { ...changed, md5: md5Of("other bytes") };
+    await keep(object, syncId, earlier);
+    const replaced = { ...earlier, md5: md5Of("the new version") };
+    changeMd5InZotero(server, replaced, replaced.md5);
+    await synced(object);
+    const otherFile = { ...unread, md5: md5Of("other bytes") };
     const noSuchKey = { ...held, key: "ZZZZZZZZ" };
     const otherUser = { ...unread, library: { type: "user", id: 43 } } as const;
     expect(
       await check(object, syncId, [
         held,
-        otherBytes,
+        replaced,
         unread,
+        otherFile,
         noSuchKey,
         otherUser,
       ]),
     ).toEqual({
       state: "checked",
-      missing: [otherBytes, unread],
-      notInCopy: [noSuchKey, otherUser],
+      missing: [replaced, unread],
+      notInCopy: [otherFile, noSuchKey, otherUser],
     });
   });
 
@@ -240,8 +249,9 @@ describe("the PDF texts of a copy", () => {
     );
   });
 
-  test("go after a sync when Zotero deletes the attachment, and at an upload when the attachment has other bytes", async () => {
+  test("go after a sync when Zotero deletes the attachment, and at an upload of other bytes for an attachment with no md5 in Zotero", async () => {
     const object = "forget";
+    allowUploadsOfOtherBytes(pdfsInZotero());
     const { syncId, pdfs } = await withTexts(object);
     const [deleted, trashed, changed, ...others] = pdfs as [
       PdfHolder,
@@ -266,9 +276,10 @@ describe("the PDF texts of a copy", () => {
 
   test("stay while one of two attachments with the same bytes stays", async () => {
     const object = "two attachments";
+    const [first, copy] = pdfsInZotero() as [PdfHolder, PdfHolder];
+    changeMd5InZotero(server, copy, first.md5);
     await synced(object);
     const syncId = await worker.call<string>(object, "startPdfTexts");
-    const [first, copy] = pdfsInZotero() as [PdfHolder, PdfHolder];
     const attachments = [first, copy].map(({ library, key }) => ({
       library,
       key,
@@ -308,6 +319,7 @@ describe("an upload that the object refuses", () => {
         recordVersion: RECORD_VERSION + 1,
       }),
       notInCopy: await keep(object, syncId, { ...pdf, key: "ZZZZZZZZ" }),
+      otherFile: await keep(object, syncId, { ...pdf, md5: md5Of("earlier") }),
       bomb: await keep(object, syncId, pdf, {
         parts: [base64(deflateRawSync(Buffer.alloc(PDF_PART_BYTES + 1)))],
       }),
@@ -322,6 +334,7 @@ describe("an upload that the object refuses", () => {
       off: { state: "off" },
       version: { state: "version" },
       notInCopy: { state: "not-in-copy" },
+      otherFile: { state: "not-in-copy" },
       bomb: { state: "too-large" },
       notDeflate: { state: "invalid-request", reason: PDF_TEXT_RULES.parts },
       noJson: { state: "invalid-request", reason: PDF_TEXT_RULES.parts },
@@ -644,6 +657,7 @@ describe("the index of the PDF pages", () => {
 
   test("lets a search and an upload in during a slice, and indexes the text that came", async () => {
     const object = "calls in a slice";
+    allowUploadsOfOtherBytes(pdfsInZotero());
     const { syncId, pdfs } = await heldInAnIndexSlice(object);
     await dropAlarmSetDuringTheHold(object);
     const [pdf] = pdfs as [PdfHolder];
@@ -790,6 +804,7 @@ describe("the end of the PDF texts", () => {
   }
 
   async function withRandomTexts(object: string) {
+    allowUploadsOfOtherBytes(pdfsInZotero());
     const { syncId, pdfs } = await withTexts(object);
     const sent: Buffer[] = [];
     const keepRandom = async (pdf: PdfHolder, sizes: readonly number[]) => {
