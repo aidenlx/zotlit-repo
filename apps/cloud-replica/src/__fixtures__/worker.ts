@@ -96,6 +96,7 @@ export interface TextHits {
 let incarnations = 0;
 const otherBuilds = new Set<string>();
 const requestLimits = new Map<string, number>();
+const spillBytesOf = new Map<string, number>();
 const storeReadFailures = new Map<string, number>();
 
 const decoder = new TextDecoder("utf-8", { fatal: false });
@@ -133,12 +134,11 @@ function fullStack(): string {
 
 const inCommit = () => /\bChunkStore\d*\.commit\b/u.test(fullStack());
 const inPreparation = () =>
-  /\bChunkStore\d*\.stageNextSegment\b/u.test(fullStack());
+  /\bChunkStore\d*\.stageNextStep\b/u.test(fullStack());
 
 export class TestReplica extends Replica {
   readonly #stores: RowStore[] = [];
   #failStagedWrites = false;
-  #spillBytes = SPILL_BYTES;
   #commitReadsBeforeFailure: number | undefined;
   #heldLimitBytes = HELD_LIMIT_BYTES;
   readonly #incarnation = ++incarnations;
@@ -250,7 +250,7 @@ export class TestReplica extends Replica {
             store.writeMove(file, move);
           }),
           deleteSegment: write((file, segment) => {
-            this.#countMoveCall("moves");
+            if (this.#moveCalls.marks > 0) this.#countMoveCall("moves");
             store.deleteSegment(file, segment);
           }),
           writeStaged: (file, staged) => {
@@ -302,7 +302,7 @@ export class TestReplica extends Replica {
         this.#refusedStops++;
         return Promise.resolve(false);
       },
-      spillBytes: () => this.#spillBytes,
+      spillBytes: () => spillBytesOf.get(ctx.id.toString()) ?? SPILL_BYTES,
       confirm: async (confirm) => {
         if (this.#stretchFrom === undefined) this.#waitsWithNoWrite++;
         this.#endStretch();
@@ -479,7 +479,7 @@ export class TestReplica extends Replica {
   }
 
   spillAbove(bytes: number): void {
-    this.#spillBytes = bytes;
+    spillBytesOf.set(this.ctx.id.toString(), bytes);
   }
 
   sliceAt(plan: SlicePlan): void {
@@ -514,7 +514,7 @@ export class TestReplica extends Replica {
   refuseStoreTables(): void {
     this.ctx.storage.sql.exec("drop table page_store_segments");
     this.ctx.storage.sql.exec(
-      "create index page_store_segments on page_store_files (size)",
+      "create index page_store_segments on page_store_numbered_files (size)",
     );
   }
 
@@ -807,7 +807,7 @@ export class TestReplica extends Replica {
       Number(sql.exec(`select count(*) as rows from ${from}`).toArray()[0]!.rows);
     return {
       rows:
-        count("page_store_files where file like '%pdf-text%'") +
+        count("page_store_numbered_files where file like '%pdf-text%'") +
         count("page_store_wiped_chunks where id >= 0") +
         count("page_store_wiped_staged where id >= 0"),
       choice: count("pdf_text_state"),
@@ -839,7 +839,7 @@ export class TestReplica extends Replica {
 
   async #openStoredCopy(read: (file: string, db: ZoteroDatabase) => void): Promise<void> {
     const files = this.ctx.storage.sql
-      .exec("select file from page_store_files")
+      .exec("select file from page_store_numbered_files")
       .toArray()
       .map(({ file }) => String(file))
       .filter((file) => !/-(?:journal|wal|shm)$/u.test(file));

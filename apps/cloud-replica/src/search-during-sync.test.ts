@@ -194,7 +194,7 @@ test.each([
     expect(staged[0]).toBeGreaterThan(8);
     const ended = staged.slice(1).map((left, pause) => staged[pause]! - left);
     expect(Math.min(...ended)).toBeGreaterThanOrEqual(0);
-    expect(Math.max(...ended)).toBeLessThanOrEqual(4);
+    expect(Math.max(...ended)).toBe(1);
     expect((await waitForEnd(worker, object)).state).toBe("ready");
     expect(await rows(object)).toEqual(updated);
   },

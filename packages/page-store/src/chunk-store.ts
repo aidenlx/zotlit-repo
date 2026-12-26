@@ -42,8 +42,8 @@ interface Moves {
 const key = (file: string, index: number) => `${index}:${file}`;
 const slotKey = (file: string, { segment, start }: StagedAt) =>
   `g${segment}.${start}:${file}`;
-const SEGMENT_BYTES = 256 * 1024;
-const SEGMENTS_OF_A_MOVE = 4;
+const STEP_BYTES = 256 * 1024;
+const SEGMENT_BYTES = STEP_BYTES / 4;
 
 export class ChunkStore {
   readonly chunkSize: number;
@@ -54,6 +54,7 @@ export class ChunkStore {
   readonly #spillBytes: number;
   readonly #spillTargetBytes: number;
   readonly #commitBytes: number;
+  readonly #segmentsOfAMove: number;
   readonly #dirtyFiles = new Map<StoredFile, number>();
   readonly #segments = new Map<string, number[]>();
   readonly #moves = new Map<string, Moves>();
@@ -96,7 +97,7 @@ export class ChunkStore {
     this.chunkSize = settings.chunkSize;
     this.chunksPerSegment = Math.max(
       1,
-      Math.floor(SEGMENT_BYTES / settings.chunkSize),
+      Math.floor(STEP_BYTES / settings.chunkSize),
     );
     this.#rows = rows;
     this.#params = { [constants.ZSTD_c_compressionLevel]: settings.level };
@@ -104,6 +105,10 @@ export class ChunkStore {
     this.#spillBytes = spillBytes;
     this.#spillTargetBytes = (spillBytes * 7) / 8;
     this.#commitBytes = commitBytes;
+    this.#segmentsOfAMove = Math.max(
+      1,
+      Math.floor(spillBytes / 4 / SEGMENT_BYTES),
+    );
     this.#onFailedCommit = onFailedCommit;
     this.#rowsRead = rows.rows.read;
     this.#rowsWritten = rows.rows.written;
@@ -142,10 +147,15 @@ export class ChunkStore {
     return bytes;
   }
 
-  stage(file: string, slots: readonly Uint8Array[]): StagedAt[] {
+  stage(
+    file: string,
+    slots: readonly Uint8Array[],
+    ended: readonly number[],
+  ): StagedAt[] {
     return this.#writeSegment(
       file,
       slots.map((bytes) => this.#encode(bytes)),
+      ended,
     );
   }
 
@@ -265,7 +275,7 @@ export class ChunkStore {
   /** Takes the last segments first: where the host cuts the free pages off its file, those are at the end of it, and SQLite moves no other page. */
   #moveSegments(file: string): void {
     const { segments, places } = this.#moves.get(file)!;
-    const moved = segments.slice(-SEGMENTS_OF_A_MOVE);
+    const moved = segments.slice(-this.#segmentsOfAMove);
     const chunks = moved.flatMap((move) => {
       if (move.places.length === 0) return [];
       const data = this.#rows.readStaged(move.file, move.segment);
@@ -299,29 +309,28 @@ export class ChunkStore {
     this.forget(file, 0);
   }
 
-  stageNextSegment(
+  stageNextStep(
     file: string,
     chunks: IteratorObject<{ index: number; bytes: Uint8Array }>,
+    ended: readonly number[],
   ): (StagedAt & { readonly index: number })[] {
-    const indexes: number[] = [];
-    const slots: Uint8Array[] = [];
-    let slotBytes = 0;
+    const encoded: StoredChunk[] = [];
+    let encodedBytes = 0;
     this.#readsWholeSegments = true;
     try {
       for (const { index, bytes } of chunks) {
         const data = this.#encode(bytes);
-        indexes.push(index);
-        slots.push(data);
-        slotBytes += data.length;
-        if (slotBytes >= SEGMENT_BYTES) break;
+        encoded.push({ index, data });
+        encodedBytes += data.length;
+        if (encodedBytes >= STEP_BYTES) break;
       }
     } finally {
       this.#readsWholeSegments = false;
     }
-    return this.#writeSegment(file, slots).map((place, slot) => ({
-      index: indexes[slot]!,
-      ...place,
-    }));
+    this.endSegments(file, ended);
+    return this.#stageReady(file, encoded).flatMap(({ segment, places }) =>
+      places.map((place) => ({ segment, ...place })),
+    );
   }
 
   #stageReady(file: string, chunks: readonly StoredChunk[]): SegmentMove[] {
@@ -351,7 +360,11 @@ export class ChunkStore {
     return segments;
   }
 
-  #writeSegment(file: string, slots: readonly Uint8Array[]): StagedAt[] {
+  #writeSegment(
+    file: string,
+    slots: readonly Uint8Array[],
+    ended: readonly number[] = [],
+  ): StagedAt[] {
     const segment = this.#nextSegment++;
     const data = new Uint8Array(
       slots.reduce((sum, slot) => sum + slot.length, 0),
@@ -363,11 +376,26 @@ export class ChunkStore {
       places.push({ segment, start, length: slot.length });
       start += slot.length;
     }
-    this.#rows.transaction(() =>
-      this.#rows.writeStaged(file, { segment, data }),
-    );
+    this.#rows.transaction(() => {
+      this.#deleteEnded(file, ended);
+      this.#rows.writeStaged(file, { segment, data });
+    });
     this.#segments.getOrInsert(file, []).push(segment);
     return places;
+  }
+
+  endSegments(file: string, ended: readonly number[]): void {
+    this.#rows.transaction(() => this.#deleteEnded(file, ended));
+  }
+
+  #deleteEnded(file: string, ended: readonly number[]): void {
+    if (ended.length === 0 || this.#rows.wipes(file)) return;
+    for (const segment of ended) this.#rows.deleteSegment(file, segment);
+    const dropped = new Set(ended);
+    this.#segments.set(
+      file,
+      this.#segments.get(file)!.filter((segment) => !dropped.has(segment)),
+    );
   }
 
   dropSegments(files: readonly string[]): void {

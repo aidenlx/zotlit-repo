@@ -20,12 +20,13 @@ export interface DurableObjectSqlStorage {
 
 const TABLES = [
   "create table if not exists page_store_settings (id integer primary key check (id = 1), chunk_size integer not null, codec text not null, level integer not null)",
-  "create table if not exists page_store_files (file text primary key, size integer not null) without rowid",
-  "create table if not exists page_store_chunks (file text not null, chunk integer not null, data blob not null, primary key (file, chunk)) without rowid",
-  "drop table if exists page_store_staged",
+  "create table if not exists page_store_numbered_files (number integer primary key, file text not null, size integer not null)",
+  "create table if not exists page_store_numbered_chunks (id integer primary key, data blob not null)",
   "create table if not exists page_store_segments (segment integer primary key, file text not null, data blob not null)",
   "create table if not exists page_store_moves (segment integer primary key, file text not null, places text not null)",
 ];
+
+const CHUNKS_OF_A_FILE = 2 ** 32;
 
 const WITH_NO_MOVE = "segment not in (select segment from page_store_moves)";
 
@@ -34,10 +35,13 @@ export const storageHasFile = (
   file: string,
 ): boolean =>
   sql
-    .exec("select 1 from sqlite_master where name = 'page_store_files'")
+    .exec(
+      "select 1 from sqlite_master where name = 'page_store_numbered_files'",
+    )
     .toArray().length > 0 &&
-  sql.exec("select 1 from page_store_files where file = ?", file).toArray()
-    .length > 0;
+  sql
+    .exec("select 1 from page_store_numbered_files where file = ?", file)
+    .toArray().length > 0;
 
 export function durableObjectRowStore(
   storage: DurableObjectSqlStorage,
@@ -55,6 +59,28 @@ export function durableObjectRowStore(
     return result;
   };
   for (const table of TABLES) run(table);
+
+  const numbers = new Map<string, number>();
+  const numberOf = (file: string): number | undefined => {
+    const known = numbers.get(file);
+    if (known !== undefined) return known;
+    const [row] = run(
+      "select number from page_store_numbered_files where file = ?",
+      file,
+    );
+    if (row) numbers.set(file, Number(row.number));
+    return row && Number(row.number);
+  };
+  const addFile = (file: string, size: number): number => {
+    const [row] = run(
+      "insert into page_store_numbered_files (file, size) values (?, ?) returning number",
+      file,
+      size,
+    );
+    const number = Number(row!.number);
+    numbers.set(file, number);
+    return number;
+  };
 
   const store: RowStore = {
     rows,
@@ -80,46 +106,57 @@ export function durableObjectRowStore(
     },
     readFile(file) {
       const [row] = run(
-        "select size from page_store_files where file = ?",
+        "select size from page_store_numbered_files where file = ?",
         file,
       );
       return row ? { size: Number(row.size) } : undefined;
     },
     writeFile(file, { size }) {
-      run(
-        "insert into page_store_files (file, size) values (?, ?) on conflict (file) do update set size = excluded.size",
-        file,
-        size,
-      );
+      const number = numberOf(file);
+      if (number === undefined) addFile(file, size);
+      else
+        run(
+          "update page_store_numbered_files set size = ? where number = ?",
+          size,
+          number,
+        );
     },
     deleteFile(file) {
-      run("delete from page_store_chunks where file = ?", file);
-      run("delete from page_store_files where file = ?", file);
+      const number = numberOf(file);
+      if (number === undefined) return;
+      store.deleteChunks(file, 0);
+      run("delete from page_store_numbered_files where number = ?", number);
+      numbers.delete(file);
     },
     readChunks(file, from, to) {
+      const number = numberOf(file);
+      if (number === undefined) return [];
+      const first = number * CHUNKS_OF_A_FILE;
       return run(
-        "select chunk, data from page_store_chunks where file = ? and chunk >= ? and chunk < ? order by chunk",
-        file,
-        from,
-        to,
+        "select id, data from page_store_numbered_chunks where id >= ? and id < ? order by id",
+        first + from,
+        first + to,
       ).map((row): StoredChunk => ({
-        index: Number(row.chunk),
+        index: Number(row.id) - first,
         data: new Uint8Array(row.data as ArrayBuffer),
       }));
     },
     writeChunk(file, { index, data }) {
+      const number = numberOf(file) ?? addFile(file, 0);
       run(
-        "insert into page_store_chunks (file, chunk, data) values (?, ?, ?) on conflict (file, chunk) do update set data = excluded.data",
-        file,
-        index,
+        "insert into page_store_numbered_chunks (id, data) values (?, ?) on conflict (id) do update set data = excluded.data",
+        number * CHUNKS_OF_A_FILE + index,
         data,
       );
     },
     deleteChunks(file, from) {
+      const number = numberOf(file);
+      if (number === undefined) return;
+      const first = number * CHUNKS_OF_A_FILE;
       run(
-        "delete from page_store_chunks where file = ? and chunk >= ?",
-        file,
-        from,
+        "delete from page_store_numbered_chunks where id >= ? and id < ?",
+        first + from,
+        first + CHUNKS_OF_A_FILE,
       );
     },
     readStaged(file, segment, range) {
@@ -181,7 +218,14 @@ export function durableObjectRowStore(
       );
     },
     wipes: () => false,
-    transaction: (body) => storage.transactionSync(body),
+    transaction(body) {
+      try {
+        return storage.transactionSync(body);
+      } catch (error) {
+        numbers.clear();
+        throw error;
+      }
+    },
   };
   return wipedFile === undefined ? store : withWipedFile(store, run, wipedFile);
 }

@@ -13,12 +13,13 @@ No database can go into WAL. `xWrite` refuses a write of 2 to byte 18 or 19 of p
 
 ## Spill and staged segments
 
-A transaction whose changed pages pass `spillBytes` writes its oldest ones as staged segments: rows of `page_store_segments`, or of `page_store_wiped_staged` for [a wiped file](#a-wiped-file), each up to 256 KiB. A commit whose encoded chunks pass `commitBytes` stages them the same way first.
+A transaction whose changed pages pass `spillBytes` writes its oldest ones as staged segments: rows of `page_store_segments`, or of `page_store_wiped_staged` for [a wiped file](#a-wiped-file), each up to 256 KiB of pages before their encoding. A commit whose encoded chunks pass `commitBytes` stages them first, in segments of up to 64 KiB of encoded chunks. A read of one chunk of a segment walks the overflow pages in front of it, so a longer segment costs each such read more.
 
 - The commit is one block of the thread. [A prepared commit](#a-prepared-commit) keeps it short.
+- A chunk that is staged again leaves its last segment. The write of the next segment deletes, in the same transaction, each segment that no chunk needs now, so the new one takes its pages.
 - No read of a chunk sees a segment before the commit. The end of the transaction writes the changed chunks and deletes the segments of the file and its journals in one transaction, so a stop before it keeps the last commit.
 - `openPageStore` deletes the segments that a stopped transaction left, and keeps those that a move names.
-- The key of `page_store_segments` is the number of the segment alone. In a table `without rowid`, the key and the data are one record, and a seek reads all 256 KiB of each segment that it compares.
+- The key of `page_store_segments` is the number of the segment alone, and the key of `page_store_numbered_chunks` is one integer: the number of the file times 2^32, plus the index of the chunk. In a table `without rowid`, the key and the data are one record, and a seek reads all the data of each row that it compares.
 - Each segment gets a number that no other segment had, so a cached slot of a dropped segment is never read again.
 - A journal record whose page equals the last commit keeps only its page number and checksum. The other bytes of a journal go to the stored file `<journal>-spill`, which never commits, and count in the limit.
 
@@ -28,15 +29,15 @@ A transaction whose changed pages pass `spillBytes` writes its oldest ones as st
 
 A host that answers readers beside a large transaction does the work of its commit in steps, and lets calls in between them:
 
-| Step                                      | What it writes                                                                                                     | What a read gets                                | After a stop                                |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------- |
-| `prepareCommit()`, until it gives `false` | One staged segment of encoded chunks                                                                               | The last commit, through a read-only connection | The last commit                             |
-| The commit of SQLite, one transaction     | One row of `page_store_moves` for each segment, the chunks that changed after their preparation, and the file size | The new commit                                  | The last commit, or the new one             |
-| `moveCommitted()`, until it gives `false` | The chunks of up to 4 segments to their rows, and the delete of these segments and their moves, in one transaction | The new commit                                  | The new commit, and the moves that are left |
+| Step                                      | What it writes                                                                                                                              | What a read gets                                | After a stop                                |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------- |
+| `prepareCommit()`, until it gives `false` | 256 KiB of encoded chunks in some staged segments, or the delete of the segments that these ended                                           | The last commit, through a read-only connection | The last commit                             |
+| The commit of SQLite, one transaction     | One row of `page_store_moves` for each segment, the chunks that changed after their preparation, and the file size                          | The new commit                                  | The last commit, or the new one             |
+| `moveCommitted()`, until it gives `false` | The chunks of some segments (a quarter of `spillBytes`) to their rows, and the delete of these segments and their moves, in one transaction | The new commit                                  | The new commit, and the moves that are left |
 
 - A move names the places of the chunks in a segment. A read of a chunk with a move takes it from the segment, because it is newer than the chunk row. So the marks of the commit are its commit point.
 - The next commit of a file first does the moves that are left. A host calls `moveCommitted()` before its first write after a start, so that this is no long block.
-- The segments of the spill go in the same steps, not in the commit. Where the host has `auto_vacuum` `full`, the commit that deletes them also moves pages into their place.
+- The segments that are left of the spill go in the same steps, not in the commit. Where the host has `auto_vacuum` `full`, the commit that deletes them also moves pages into their place.
 - A transaction with at most 256 changed pages and no spill is not prepared, and neither are the pages that SQLite keeps in its own cache to the commit.
 - [A wiped file](#a-wiped-file) gets no moves: its commit writes the chunks and deletes the segments.
 

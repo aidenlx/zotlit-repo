@@ -318,6 +318,7 @@ describe("a transaction above the spill limit", () => {
   const NOTES = 2000;
   const CHANGE =
     "update notes set body = 'changed ' || id || hex(zeroblob(150))";
+  const RANDOM_CHANGE = "update notes set body = hex(randomblob(150)) || id";
   const setup = async (
     rows: RowStore,
     notes = NOTES,
@@ -511,20 +512,20 @@ describe("a transaction above the spill limit", () => {
     expect(bodies(await reopen(rows))).toEqual(after);
   });
 
-  it("keeps the last commit when the engine stops in the preparation of a commit, which adds one segment at each step", async () => {
+  it("keeps the last commit when the engine stops in the preparation of a commit, which adds a few segments at each step and leaves only the segments that it wrote", async () => {
     const rows = memoryRowStore();
     const { engine, pages, database } = await setup(rows);
     using _engine = engine;
     using _database = database;
     const before = bodiesOf(database);
-    database.exec("begin; update notes set body = hex(randomblob(150)) || id");
-    let segments = rows.stagedRows();
+    database.exec(`begin; ${RANDOM_CHANGE}`);
     let steps = 0;
-    while (pages.prepareCommit()) {
-      expect(rows.stagedRows()).toBe(++segments);
-      steps++;
+    for (let segments = rows.stagedRows(); pages.prepareCommit(); steps++) {
+      expect(rows.stagedRows()).toBeLessThanOrEqual(segments + 8);
+      segments = rows.stagedRows();
     }
     expect(steps).toBeGreaterThan(1);
+    expect(rows.stagedRows()).toBeLessThanOrEqual(8 * steps);
 
     using second = await reopen(rows);
     expect(bodies(second)).toEqual(before);
@@ -549,7 +550,7 @@ describe("a transaction above the spill limit", () => {
     while (pages.prepareCommit());
     const prepared = commit();
     expect(prepared.rawBytesPut).toBeLessThan(unprepared.rawBytesPut / 2);
-    expect(prepared.rowsWritten).toBeLessThan(unprepared.rowsWritten / 10);
+    expect(prepared.rowsWritten).toBeLessThan(unprepared.rowsWritten / 5);
     database.exec(`begin; ${CHANGE} || 'last'`);
     while (pages.prepareCommit());
     database.exec(
@@ -557,6 +558,25 @@ describe("a transaction above the spill limit", () => {
     );
     const expected = bodiesOf(database);
     database.exec("commit");
+    expect(bodies(await reopen(rows))).toEqual(expected);
+  });
+
+  it("commits what it prepared when a later statement of the transaction spills other pages", async () => {
+    const rows = memoryRowStore();
+    const { engine, pages, database } = await setup(rows, 4 * NOTES, {
+      spillBytes: 8 * SPILL,
+    });
+    using _engine = engine;
+    database.exec(`begin; ${RANDOM_CHANGE}`);
+    while (pages.prepareCommit());
+    database.exec(
+      `insert into notes (id, body) select id + ${4 * NOTES}, body from notes`,
+    );
+    const expected = bodiesOf(database);
+    database.exec("commit");
+    expect(bodies(await reopen(rows))).toEqual(expected);
+    while (pages.moveCommitted());
+    expect(rows.stagedRows()).toBe(0);
     expect(bodies(await reopen(rows))).toEqual(expected);
   });
 
@@ -588,7 +608,9 @@ describe("a transaction above the spill limit", () => {
         const stored = bodiesOf(database);
         database.exec("update notes set body = 'held' where id = 7");
         const last = bodiesOf(database);
-        database.exec(`begin; ${CHANGE}; delete from notes where id = 8`);
+        database.exec(
+          `begin; ${RANDOM_CHANGE}; delete from notes where id = 8`,
+        );
         while (pages.prepareCommit());
         const prepared = bodiesOf(database);
         state.transactions = 0;
@@ -630,8 +652,7 @@ describe("a transaction above the spill limit", () => {
           integrity: "ok",
           staged: 0,
         });
-        const before = limitBytes > 0 ? stored : last;
-        reads.push(prepared ? "prepared" : before ? "before" : "mixed");
+        reads.push(prepared ? "prepared" : stored || last ? "before" : "mixed");
       }
       const commit = reads.indexOf("prepared");
       expect(commit).toBeGreaterThan(0);

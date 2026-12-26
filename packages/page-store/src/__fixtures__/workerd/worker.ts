@@ -113,7 +113,9 @@ export class PageStoreObject {
     const rows = durableObjectRowStore(this.#ctx.storage);
     const stored = new Set(
       this.#ctx.storage.sql
-        .exec("select file, chunk from page_store_chunks")
+        .exec(
+          "select file, id % 4294967296 as chunk from page_store_numbered_chunks join page_store_numbered_files on number = id / 4294967296",
+        )
         .toArray()
         .map(({ file, chunk }) => `${String(file)}:${Number(chunk)}`),
     );
@@ -213,7 +215,7 @@ export class PageStoreObject {
     }
     const counters = pages.takeCounters();
     const [stored] = this.#ctx.storage.sql
-      .exec("select count(*) as chunkRows, sum(length(data)) as storedBytes from page_store_chunks where file = '/replica.sqlite'")
+      .exec("select count(*) as chunkRows, sum(length(data)) as storedBytes from page_store_numbered_chunks where id / 4294967296 = (select number from page_store_numbered_files where file = '/replica.sqlite')")
       .toArray();
     return {
       fileBytes: fileBytes(),

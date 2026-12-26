@@ -952,6 +952,13 @@ export class Replica
       objectsPerRequest: MAX_OBJECTS_PER_REQUEST,
       budgetBytes: BUDGET_BYTES,
       syncOnOpen: false,
+      observer: {
+        staged: () => undefined,
+        applied: () => {
+          if (!holdsNoCopy(statusOf(this.#life)))
+            copier.pages.setCacheBytes(CACHE_BYTES);
+        },
+      },
       slicing: { sliceMillis: 0 },
       betweenSlices: Effect.andThen(
         Effect.promise(async () => {
