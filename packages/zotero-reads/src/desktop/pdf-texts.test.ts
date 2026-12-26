@@ -1427,13 +1427,15 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       function* () {
         const texts = yield* PdfTexts;
         yield* texts.library;
-        yield* keepLines(pdf(11, "PDF00001", "book"), [
-          ...Array.from(
-            { length: UNIT_WINDOW },
+        const numbered = (words: string, length: number) =>
+          Array.from(
+            { length },
             (_, page) =>
               // A line that each page repeats is a header, and is no text.
-              `works ${Array.from(String(page), (digit) => DIGIT_WORDS[Number(digit)]).join(" ")}`,
-          ),
+              `${words} ${Array.from(String(page), (digit) => DIGIT_WORDS[Number(digit)]).join(" ")}`,
+          );
+        yield* keepLines(pdf(11, "PDF00001", "book"), [
+          ...numbered("works", UNIT_WINDOW),
           "A network.",
         ]);
         const found = (words: string) =>
@@ -1449,6 +1451,17 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         expect(full.hits).toHaveLength(1);
         const quoted = yield* found('"works"');
         expect(quoted.indexes).toMatchObject([{ cut: false }]);
+
+        yield* keepLines(
+          pdf(12, "PDF00002", "paper"),
+          numbered("works works", 101),
+        );
+        const { hits, indexes } = yield* texts.find({
+          ...findRequest("work", { kinds: ["page"] }),
+          most: 1,
+        });
+        expect(hits[0]).toMatchObject({ itemID: 12 });
+        expect(indexes).toEqual(full.indexes);
       },
       Effect.provide(layerWindow(SEED)),
     ),

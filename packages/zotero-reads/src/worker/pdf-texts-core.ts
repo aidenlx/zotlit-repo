@@ -63,6 +63,7 @@ import { indexFailed } from "./unit-search.ts";
 
 const MARK_PAGES_PER_TURN = 20;
 const CHECKED_PAGES = 8;
+const PAPER_PAGES_PER_TURN = 100;
 
 type PaperFile<Row> = Row & { readonly parentItemID: number };
 type PaperPage = PaperFile<PageRow>;
@@ -84,6 +85,9 @@ function pageHits(pages: readonly PaperPage[]): SearchHit[] {
     };
   });
 }
+
+const matchesIn = (hits: readonly SearchHit[]) =>
+  hits.reduce((sum, hit) => sum + matchesOfHit(hit), 0);
 
 const placeOf = ({ itemID, pageIndex }: UncountedPage) =>
   `${itemID} ${pageIndex}`;
@@ -266,13 +270,25 @@ export function makePdfTextsCore({
     const rowsOf = <Row extends Omit<PageRow, "matchingPageCount">>(
       search: (db: ZoteroDatabase) => readonly Row[],
     ) => Effect.flatMap(onStore(held, search), (rows) => ofPapers(rows));
-    const pagesOf = (query: UnitQuery) =>
-      rowsOf((db) =>
+    const pagesOf = Effect.fnUntraced(function* (query: UnitQuery) {
+      const rows = yield* onStore(held, (db) =>
         matchingPages(db, sourceID, { ...scope, match: unitMatch(query) }),
       );
-    const strict = pageHits(query === null ? [] : yield* pagesOf(query));
-    const room =
-      UNIT_WINDOW - strict.reduce((sum, hit) => sum + matchesOfHit(hit), 0);
+      const { most } = request;
+      if (most === undefined)
+        return yield* Effect.map(ofPapers(rows), (pages) => pageHits(pages));
+      let pages: PaperPage[] = [];
+      let hits: SearchHit[] = [];
+      for (const turn of Arr.chunksOf(rows, PAPER_PAGES_PER_TURN)) {
+        const found = yield* ofPapers(turn);
+        pages = pages.concat(found);
+        hits = pageHits(pages);
+        if (hits.length >= most && matchesIn(hits) >= UNIT_WINDOW) break;
+      }
+      return hits;
+    });
+    const strict = query === null ? [] : yield* pagesOf(query);
+    const room = UNIT_WINDOW - matchesIn(strict);
     const match = query && insideMatch(query, PAGE_TEXTS);
     const inside =
       match === null || room <= 0
