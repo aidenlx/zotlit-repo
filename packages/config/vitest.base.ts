@@ -45,7 +45,9 @@ const testDefaults = {
   testTimeout: process.env.GITHUB_ACTIONS ? 15_000 : 5_000,
   fsModuleCachePath: "node_modules/.vitest-cache",
   exclude: ["**/node_modules/**", "**/.git/**", "**/.scratch/**"],
-  globalSetup: [ownFile("vitest-memory-gate")],
+  globalSetup: process.env.GITHUB_ACTIONS
+    ? []
+    : [ownFile("vitest-memory-gate")],
   reporters: [
     ...configDefaults.reporters.map((reporter) =>
       reporter === "github-actions" ? githubActionsReporter : reporter,

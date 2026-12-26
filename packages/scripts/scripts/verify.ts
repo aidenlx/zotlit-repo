@@ -189,7 +189,7 @@ const planned = new Set<GateStep>(
 
 // One admission holds every step, so the Vitest runs of the Test step do not ask the gate again.
 const admitted =
-  agentDocsOnly && !tests
+  process.env.GITHUB_ACTIONS || (agentDocsOnly && !tests)
     ? false
     : await Effect.runPromise(
         passMemoryGateOrExit({
