@@ -8,6 +8,7 @@ import {
   clearVaultStorage,
   createVaultSession,
   openRegisteredVault,
+  DEV_VAULT_PDF_TEXT_PATH_KEY,
   trustVault,
   ZOTERO_PATHS_KEY,
 } from "./dev-vault-session.ts";
@@ -79,6 +80,7 @@ function fakeObsidian(specs: Record<string, VaultSpec>) {
     },
   };
   const zotlitRead: unknown[] = [];
+  const textStores: unknown[] = [];
   const windows = new Map<string, FakeWindow>();
   let pages = 0;
 
@@ -97,6 +99,7 @@ function fakeObsidian(specs: Record<string, VaultSpec>) {
     }
     const paths = readPaths(id) as FixturePaths | null;
     zotlitRead.push(paths);
+    textStores.push(storage.get(`${id}-${DEV_VAULT_PDF_TEXT_PATH_KEY}`));
     const dataDir = paths?.dataDir ?? PERSONAL.dataDir;
     const current = {
       resolvedProfileDir: paths?.profileDir ?? PERSONAL.profileDir,
@@ -213,6 +216,7 @@ function fakeObsidian(specs: Record<string, VaultSpec>) {
     storage,
     databases,
     zotlitRead,
+    textStores,
     manifests: (id: string) =>
       Object.keys(windows.get(id)!.app.plugins.manifests),
   };
@@ -234,6 +238,9 @@ describe("a new Development Vault leaving Restricted Mode", () => {
     await trustVault(obsidian.session, { ...start, plugins: PLUGINS });
 
     expect(obsidian.zotlitRead).toEqual([FIXTURE]);
+    expect(obsidian.textStores).toEqual([
+      JSON.stringify(join(DEV_PATH, ".zotlit", "pdf-text.sqlite")),
+    ]);
   });
 });
 
@@ -276,7 +283,11 @@ describe("a Development Vault cleared by sync --purge", () => {
 
     expect(obsidian.zotlitRead).toEqual([FIXTURE]);
     expect([...obsidian.storage.keys()].toSorted()).toEqual(
-      [`${DEV}-${ZOTERO_PATHS_KEY}`, `${HOST}-zotlit-settings`].toSorted(),
+      [
+        `${DEV}-${DEV_VAULT_PDF_TEXT_PATH_KEY}`,
+        `${DEV}-${ZOTERO_PATHS_KEY}`,
+        `${HOST}-zotlit-settings`,
+      ].toSorted(),
     );
     expect([...obsidian.databases]).toEqual([`${HOST}-zotlit-cache`]);
   });
