@@ -68,6 +68,10 @@ function renderPdfTextSync(
         const { changes } = yield* PdfTextSync;
         yield* paintEach(changes, (state) => {
           statusEl.setText(syncSentences(state).join(" "));
+          statusEl.toggleClass(
+            "mod-warning",
+            state._tag === "Failed" || state._tag === "PurgeFailed",
+          );
           toggle.setValue(isOn(state)).setDisabled(state._tag === "Purging");
         });
       }),
