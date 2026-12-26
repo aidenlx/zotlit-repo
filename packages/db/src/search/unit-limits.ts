@@ -21,7 +21,7 @@ export interface WordLengths {
   readonly inside: number;
 }
 
-/** For a phone or a tablet. A start of 3 letters also fits the budget of 8 MiB for a search, but the change to 3 waits for a run on a device. */
+/** For a phone or a tablet. */
 export const MOBILE_TEXT_START = 4;
 
 export const PAPER_LENGTHS: WordLengths = {

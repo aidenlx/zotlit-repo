@@ -18,19 +18,11 @@ import {
   LIBRARY_SOURCE_KEY,
   WEB_API_KEY_SECRET_KEY,
 } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
-import {
-  layerPackDevice,
-  packDevice,
-} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { resourcePackPorts } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
-import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
-import { writePack } from "@zotlit/resource-pack/writer.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
-import type { WebWorkerPack } from "@zotlit/zotero-reads/client/web-worker.ts";
 
 import {
   layerZoteroReadsWebWorker,
@@ -44,10 +36,7 @@ import {
   floorWorker,
   ROOTS,
 } from "#scripts/__fixtures__/floor-worker.ts";
-import {
-  PACK_PINS,
-  SQLITE_ENGINE_PIN,
-} from "#scripts/__fixtures__/pack-pins.ts";
+import { engineDevice } from "#scripts/__fixtures__/pack-pins.ts";
 
 const texts = vi.hoisted(() => ({
   worker: { kind: "inline" as const, text: "" },
@@ -68,28 +57,6 @@ beforeAll(async () => {
 }, 120_000);
 
 const API_URL = "https://api.zotero.test";
-
-async function pack(): Promise<WebWorkerPack> {
-  const bytes = await floorWasm();
-  const written = await writePack({
-    entries: [
-      {
-        name: "sqlite-engine",
-        bytes,
-        sha256: await sha256Hex(bytes),
-        upstreamVersion: SQLITE_ENGINE_PIN,
-      },
-    ],
-  });
-  return {
-    locate: Effect.succeed({ version: "1.0.0", url: "app://pack/main.js" }),
-    accepted: (name) => Effect.succeed({ name, ...PACK_PINS[name]! }),
-    readEntry: (_location, name) =>
-      Effect.promise(() =>
-        readPackEntry(bytesRange(written), { name, ...PACK_PINS[name]! }),
-      ),
-  };
-}
 
 const eventually = <A, EChanged, ERead>(
   changed: Effect.Effect<unknown, EChanged>,
@@ -121,7 +88,9 @@ describe("the Zotero language through the online library", () => {
         device.saveLocalStorage(LIBRARY_SOURCE_KEY, "web-api");
         device.saveLocalStorage(WEB_API_KEY_SECRET_KEY, "zotero-reading-key");
         const secrets = new Map([["zotero-reading-key", scenario.key]]);
-        const packed = yield* Effect.promise(() => pack());
+        const core = yield* Effect.promise(async () =>
+          engineDevice(await floorWasm()),
+        );
 
         const datesEffect = Effect.gen(function* () {
           const settings = yield* SubscriptionRef.make<Readonly<Settings>>({
@@ -129,25 +98,23 @@ describe("the Zotero language through the online library", () => {
             "zotero.language": "en-GB",
             "log.level": "info",
           } as Readonly<Settings>);
-          const worker = yield* Effect.provide(
-            Effect.map(ZoteroReadsWebWorker, (service) => service),
-            layerZoteroReadsWebWorker,
+          const worker = yield* Effect.map(
+            Layer.build(
+              layerZoteroReadsWebWorker.pipe(
+                Layer.provide(layerPackDevice({ core })),
+              ),
+            ),
+            (context) => Context.get(context, ZoteroReadsWebWorker),
           );
           const startWeb = Effect.fn(function* (
-            config: Parameters<typeof worker.start>[1]["config"],
+            config: Parameters<typeof worker.start>[0]["config"],
           ) {
-            const read = yield* worker.readWasm(packed);
-            if (read.kind !== "ready") return read;
-            const client = yield* worker.start(
-              read,
-              {
-                config,
-                storage: "memory",
-                spawn: (url) => floorWorker(url, floorOf(), scenario.api),
-                send: fakeRequestUrl(scenario.api),
-              },
-              resourcePackPorts(packDevice(null), {}),
-            );
+            const client = yield* worker.start({
+              config,
+              storage: "memory",
+              spawn: (url) => floorWorker(url, floorOf(), scenario.api),
+              send: fakeRequestUrl(scenario.api),
+            });
             return { kind: "ready", client } satisfies WebStart;
           }, cannotFail("The floor Worker of this test starts"));
           const context = yield* Layer.build(

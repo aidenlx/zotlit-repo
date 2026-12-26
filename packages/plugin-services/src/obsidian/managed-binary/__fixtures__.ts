@@ -93,6 +93,7 @@ export function packDevice(
   return {
     pins,
     changes: reports.stream,
+    notice: () => Effect.void,
     announce: () => {
       reports.emit();
     },

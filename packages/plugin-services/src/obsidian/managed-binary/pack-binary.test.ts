@@ -17,8 +17,7 @@ import {
   packFile,
 } from "./__fixtures__.ts";
 import type { PackBinary, PackBinaryApi } from "./pack-binary.ts";
-
-import { PACKS } from "#core/managed-binary/resource-pack.ts";
+import { packStatusSentence } from "./pack-row.ts";
 
 const BINARY = new Uint8Array(new TextEncoder().encode("test binary bytes"));
 const OTHER = new Uint8Array([1, 2, 3]);
@@ -106,7 +105,7 @@ describe.each(["core", "pandoc"] as const satisfies readonly PackName[])(
         expect(readout).toEqual({
           pack: name,
           status: { kind: "pack-absent" },
-          engine: `${PACKS[name].name} gave no Test binary: pack-absent`,
+          engine: packStatusSentence(name, { kind: "pack-absent" }),
         });
       }),
     );
@@ -121,7 +120,7 @@ describe.each(["core", "pandoc"] as const satisfies readonly PackName[])(
           expect(readout).toEqual({
             pack: name,
             status: { kind: "pack-outdated" },
-            engine: `${PACKS[name].name} gave no Test binary: pack-outdated`,
+            engine: packStatusSentence(name, { kind: "pack-outdated" }),
           });
         }),
     );
@@ -146,7 +145,7 @@ describe.each(["core", "pandoc"] as const satisfies readonly PackName[])(
           expect(readout).toEqual({
             pack: name,
             status: { kind: "plugin-outdated" },
-            engine: `${PACKS[name].name} gave no Test binary: plugin-outdated`,
+            engine: packStatusSentence(name, { kind: "plugin-outdated" }),
           });
         }),
     );
@@ -161,7 +160,7 @@ describe.each(["core", "pandoc"] as const satisfies readonly PackName[])(
         expect(readout).toEqual({
           pack: name,
           status: { kind: "pack-damaged" },
-          engine: `${PACKS[name].name} gave no Test binary: pack-damaged`,
+          engine: packStatusSentence(name, { kind: "pack-damaged" }),
         });
       }),
     );
@@ -191,7 +190,7 @@ describe.each(["core", "pandoc"] as const satisfies readonly PackName[])(
           expect(readout).toEqual({
             pack: name,
             status: { kind },
-            engine: `${PACKS[name].name} gave no Test binary: ${kind}`,
+            engine: packStatusSentence(name, { kind }),
           });
         }),
     );
@@ -217,7 +216,7 @@ describe("a Managed Binary of the Resource Pack", () => {
       });
 
       const error = yield* Effect.flip(service.getEngine);
-      expect(error.message).toBe("Not a wasm module");
+      expect(error.message).toContain("Not a wasm module");
       expect(error.status).toEqual({
         kind: "failed",
         detail: "Not a wasm module",

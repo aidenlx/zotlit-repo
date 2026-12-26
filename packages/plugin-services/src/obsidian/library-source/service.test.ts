@@ -318,6 +318,7 @@ it.effect(
       const error = yield* Effect.flip(source.reads.Libraries({}));
       expect(error).toMatchObject({
         _tag: "DbUnavailable",
+        pack: { kind: "pack-absent" },
       });
       built.setAnswer("ready");
       yield* built.packChanged;

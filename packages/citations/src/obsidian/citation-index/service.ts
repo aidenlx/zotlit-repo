@@ -32,11 +32,13 @@ import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { sameStatus } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry-state.ts";
 import {
   NoteIndex,
   resolveLiteratureNoteIn,
 } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   CitationLookupAnswer,
@@ -47,6 +49,7 @@ import { heldResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts
 import type { CitationLookupStatus } from "./lookup-service.ts";
 import { CitationLookup, lookupAnswerKey } from "./lookup-service.ts";
 
+import { ParseWorkerUnavailable } from "#core/citation-parse/client.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 export type { CitationLookupObservation } from "./lookup-service.ts";
 
@@ -173,7 +176,18 @@ export interface CitedBySnapshot {
   groups: readonly CitedByGroup[];
   coverage: CitationCoverage;
   resolution: CitationKeyResolution;
+  pack: PackBinaryRefusal | null;
 }
+
+type ScanFailure = "note" | "no-worker";
+
+const scanFailureOf = (error: VaultError | ParseError): ScanFailure =>
+  Schema.is(ParseWorkerUnavailable)(error) ? "no-worker" : "note";
+
+const sameRefusal = (
+  a: PackBinaryRefusal | null,
+  b: PackBinaryRefusal | null,
+): boolean => (a && b ? sameStatus(a, b) : a === b);
 
 export function citedBySnapshotsEqual(
   prev: CitedBySnapshot,
@@ -182,6 +196,7 @@ export function citedBySnapshotsEqual(
   if (
     prev.coverage !== next.coverage ||
     prev.resolution !== next.resolution ||
+    !sameRefusal(prev.pack, next.pack) ||
     prev.groups.length !== next.groups.length
   ) {
     return false;
@@ -330,7 +345,7 @@ function makeCitationIndex() {
         annotations: new Map(),
         annotationCitations: new Map(),
       };
-    const failedPaths = new Set<string>();
+    const failedPaths = new Map<string, ScanFailure>();
     const generations = new Map<string, number>();
     const droppedAt = new Map<string, number>();
     const adoptedAt = new Map<string, number>();
@@ -370,6 +385,12 @@ function makeCitationIndex() {
     const changes = SubscriptionRef.changes(state).pipe(
       Stream.takeUntil((value) => value.stopped),
     );
+    const packRefusal = Effect.gen(function* () {
+      const worker = yield* parser.state;
+      return worker.state === "waiting-for-pack"
+        ? worker.reason
+        : ((yield* db.current).error?.pack ?? null);
+    });
     const bus = yield* PubSub.unbounded<CitationIndexEvent>();
     yield* Effect.addFinalizer(() => PubSub.shutdown(bus));
     const events = Stream.fromPubSub(bus);
@@ -1273,8 +1294,19 @@ function makeCitationIndex() {
       build: number,
     ) {
       const markdownFiles = yield* vault.getMarkdownFiles;
-      yield* Effect.forEach(
-        markdownFiles,
+      yield* coverFiles(markdownFiles, build);
+      if (stale(build)) return;
+      const present = new Set(
+        (yield* vault.getMarkdownFiles).map((file) => file.path),
+      );
+      for (const path of entries.keys().toArray()) {
+        if (!present.has(path)) yield* drop(path);
+      }
+    });
+
+    const coverFiles = (files: readonly TFile[], build: number) =>
+      Effect.forEach(
+        files,
         (file) =>
           Effect.gen(function* () {
             if (stale(build)) return;
@@ -1282,7 +1314,7 @@ function makeCitationIndex() {
               Effect.catch((error) =>
                 Effect.gen(function* () {
                   if (stale(build)) return;
-                  yield* setFailed(file.path, true);
+                  yield* setFailure(file.path, scanFailureOf(error));
                   yield* log("warn", "Citation backfill could not parse note", {
                     path: file.path,
                     error,
@@ -1293,13 +1325,16 @@ function makeCitationIndex() {
           }),
         { concurrency: BACKFILL_CONCURRENCY, discard: true },
       );
-      if (stale(build)) return;
-      const present = new Set(
-        (yield* vault.getMarkdownFiles).map((file) => file.path),
-      );
-      for (const path of entries.keys().toArray()) {
-        if (!present.has(path)) yield* drop(path);
+
+    const coverFilesWithoutWorker = Effect.gen(function* () {
+      const files: TFile[] = [];
+      for (const [path, failure] of failedPaths.entries().toArray()) {
+        if (failure !== "no-worker") continue;
+        yield* setFailure(path, null);
+        const file = yield* vault.getFileByPath(path);
+        if (file) files.push(file);
       }
+      yield* coverFiles(files, activeBuildNumber);
     });
 
     function stale(build: number): boolean {
@@ -1359,14 +1394,14 @@ function makeCitationIndex() {
                 path: pending.path,
                 error: answer.error,
               });
-            yield* setFailed(pending.path, false);
+            yield* setFailure(pending.path, null);
             if (answer.changed)
               yield* emit("changed", pending.path, answer.shifts);
             measurement?.finish();
             return entry;
           }).pipe(
             Effect.catch((error) =>
-              setFailed(pending.path, true).pipe(
+              setFailure(pending.path, scanFailureOf(error)).pipe(
                 Effect.andThen(() => {
                   const retained = entries.get(pending.path);
                   return retained
@@ -1403,12 +1438,12 @@ function makeCitationIndex() {
       return backfillFailed || failedPaths.size > 0 ? "degraded" : "complete";
     }
 
-    const setFailed = Effect.fnUntraced(function* (
+    const setFailure = Effect.fnUntraced(function* (
       path: string,
-      failed: boolean,
+      failure: ScanFailure | null,
     ) {
       const coverage = getCoverage();
-      if (failed) failedPaths.add(path);
+      if (failure) failedPaths.set(path, failure);
       else failedPaths.delete(path);
       if (getCoverage() !== coverage) yield* emit("cited-by-invalidated");
     });
@@ -1480,7 +1515,7 @@ function makeCitationIndex() {
     });
 
     const drop = Effect.fn("CitationIndex.drop")(function* (path: string) {
-      yield* setFailed(path, false);
+      yield* setFailure(path, null);
       const generation = ++nextGeneration;
       generations.set(path, generation);
       droppedAt.set(path, generation);
@@ -1502,7 +1537,11 @@ function makeCitationIndex() {
       oldPath: string,
       path: string,
     ) {
-      if (failedPaths.delete(oldPath)) failedPaths.add(path);
+      const failure = failedPaths.get(oldPath);
+      if (failure) {
+        failedPaths.delete(oldPath);
+        failedPaths.set(path, failure);
+      }
       const generation = ++nextGeneration;
       generations.set(oldPath, generation);
       droppedAt.set(oldPath, generation);
@@ -1741,6 +1780,7 @@ function makeCitationIndex() {
         groups,
         coverage: getCoverage(),
         resolution: status === "pending" ? null : status,
+        pack: yield* packRefusal,
       };
     });
 
@@ -1886,8 +1926,19 @@ function makeCitationIndex() {
       yield* emit("cited-by-invalidated");
     }).pipe(recover, Effect.ensuring(Deferred.succeed(restored, undefined)));
     yield* forkEach(
-      parser.connections.pipe(Stream.filter((count) => count > 0)),
-      () => restore,
+      parser.states.pipe(Stream.filter(({ state }) => state === "live")),
+      () =>
+        Effect.andThen(
+          restore,
+          coverFilesWithoutWorker.pipe(recover, Effect.forkIn(scope)),
+        ),
+    ).pipe(Scope.provide(scope));
+    yield* forkEach(
+      Stream.merge(parser.states, db.changes).pipe(
+        Stream.mapEffect(() => packRefusal),
+        Stream.changesWith(sameRefusal),
+      ),
+      () => emit("cited-by-invalidated"),
     ).pipe(Scope.provide(scope));
     yield* workspace.layoutReady.pipe(
       Effect.andThen(Effect.sync(() => intake.callback("layoutReady")())),

@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Context, Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { expect } from "vitest";
 
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
@@ -7,7 +7,7 @@ import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
 
 import { layerPackDevice, packDevice } from "./__fixtures__.ts";
-import { ResourcePackPlatform } from "./pack-platform.ts";
+import { makePackEntry } from "./pack-entry.ts";
 
 const NAME = "zotero-reads-worker";
 const TEXT = new TextEncoder().encode("(() => {postMessage(1)})();\n");
@@ -29,19 +29,13 @@ const script = async (version: string): Promise<PackScript> => ({
   entry: { name: NAME, version, sha256: await sha256Hex(TEXT) },
 });
 
-const readScript = (file: Uint8Array | null, accepted: PackScript) =>
-  Effect.gen(function* () {
-    const context = yield* Layer.build(
-      layerPackDevice({ core: packDevice(file) }),
-    );
-    const pack = Context.get(context, ResourcePackPlatform).core;
-    return yield* pack.readScript(accepted).pipe(
-      Effect.flatMap((blob) => Effect.promise(() => blob.text())),
-      Effect.catchTag("PackScriptRefused", (refused) =>
-        Effect.succeed(refused.status),
-      ),
-    );
-  });
+const readScript = (file: Uint8Array | null, source: PackScript) =>
+  makePackEntry({ pack: "core", source, label: "worker" }).pipe(
+    Effect.flatMap((entry) => entry.read),
+    Effect.map(({ bytes }) => new TextDecoder().decode(bytes)),
+    Effect.catch(({ status }) => Effect.succeed(status)),
+    Effect.provide(layerPackDevice({ core: packDevice(file) })),
+  );
 
 it.effect("gives the text of an inline script, with no pack", () =>
   Effect.gen(function* () {

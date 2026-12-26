@@ -1,16 +1,11 @@
 import type { Scope } from "effect";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-import { packDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { resourcePackPorts } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
-import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
-import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
-import { writePack } from "@zotlit/resource-pack/writer.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import type { PackDevicePorts } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
-import type { WebWorkerPack } from "@zotlit/zotero-reads/client/web-worker.ts";
 
 import {
   layerZoteroReadsWebWorker,
@@ -26,12 +21,7 @@ import {
   floorWorker,
   ROOTS,
 } from "#scripts/__fixtures__/floor-worker.ts";
-import {
-  PACK_PINS,
-  SQLITE_ENGINE_PIN,
-} from "#scripts/__fixtures__/pack-pins.ts";
-
-const INLINE_PACK = resourcePackPorts(packDevice(null), {});
+import { engineDevice } from "#scripts/__fixtures__/pack-pins.ts";
 
 const texts = vi.hoisted(() => ({
   worker: { kind: "inline" as const, text: "" },
@@ -51,62 +41,33 @@ beforeAll(async () => {
   texts.floor = floor!;
 }, 120_000);
 
-async function packWithEngine(
-  version: string,
-  bytes: Uint8Array<ArrayBuffer>,
-): Promise<WebWorkerPack> {
-  const pack = await writePack({
-    entries: [
-      {
-        name: "sqlite-engine",
-        bytes,
-        sha256: await sha256Hex(bytes),
-        upstreamVersion: version,
-      },
-    ],
-  });
-  return {
-    locate: Effect.succeed({ version: "1.0.0", url: "app://pack/main.js" }),
-    accepted: (name) => Effect.succeed({ name, ...PACK_PINS[name]! }),
-    readEntry: (_location, name) =>
-      Effect.promise(() =>
-        readPackEntry(bytesRange(pack), { name, ...PACK_PINS[name]! }),
-      ),
-  };
-}
-
 const run = <A, E>(
+  core: PackDevicePorts,
   effect: Effect.Effect<A, E, ZoteroReadsWebWorker | Scope.Scope>,
 ) =>
   Effect.runPromise(
-    Effect.scoped(effect).pipe(Effect.provide(layerZoteroReadsWebWorker)),
+    Effect.scoped(effect).pipe(
+      Effect.provide(
+        layerZoteroReadsWebWorker.pipe(
+          Layer.provide(layerPackDevice({ core })),
+        ),
+      ),
+    ),
   );
 
 describe("ZoteroReadsWebWorker", () => {
-  it("reads the wasm of the Resource Pack's pinned SQLite engine and starts the Worker from the deflated texts of main.js", async () => {
+  it("starts the Worker with the pinned SQLite Engine of the Resource Pack and the deflated texts of main.js", async () => {
     using scenario = openScenarioApi();
     const libraries = await run(
+      await engineDevice(await floorWasm()),
       Effect.gen(function* () {
         const service = yield* ZoteroReadsWebWorker;
-        const packWithEngineResult = yield* Effect.promise(async () =>
-          packWithEngine(SQLITE_ENGINE_PIN, await floorWasm()),
-        );
-        const read = yield* service.readWasm(packWithEngineResult);
-        if (read.kind !== "ready")
-          return yield* cannotFail(
-            "The pack carries the pinned engine, so its wasm reads",
-            read.kind,
-          );
-        const reads = yield* service.start(
-          read,
-          {
-            config: floorConfig(scenario.key, "https://api.zotero.test"),
-            storage: "memory",
-            spawn: (url) => floorWorker(url, floorOf(), scenario.api),
-            send: fakeRequestUrl(scenario.api),
-          },
-          INLINE_PACK,
-        );
+        const reads = yield* service.start({
+          config: floorConfig(scenario.key, "https://api.zotero.test"),
+          storage: "memory",
+          spawn: (url) => floorWorker(url, floorOf(), scenario.api),
+          send: fakeRequestUrl(scenario.api),
+        });
         yield* reads.Refresh();
         return yield* reads.Libraries({});
       }),
@@ -114,17 +75,25 @@ describe("ZoteroReadsWebWorker", () => {
     expect(libraries.length).toBeGreaterThan(1);
   }, 60_000);
 
-  it("states that the pack is outdated for an older engine than the one ZotLit accepts", async () => {
-    const read = await run(
-      Effect.gen(function* () {
-        const service = yield* ZoteroReadsWebWorker;
-        const packWithEngineResult = yield* Effect.promise(async () =>
-          packWithEngine("0.9.0", (await floorWasm()).slice(1)),
-        );
-        return yield* service.readWasm(packWithEngineResult);
+  const refusedStart = Effect.gen(function* () {
+    const service = yield* ZoteroReadsWebWorker;
+    return yield* Effect.flip(
+      service.start({
+        config: floorConfig("unusedkey000000000000000", "http://127.0.0.1:9"),
+        send: fakeRequestUrl({ handle: fetch }),
       }),
     );
-    expect(read).toEqual({ kind: "pack-outdated" });
+  });
+
+  it("refuses the start with an outdated pack for an older engine than the one ZotLit accepts", async () => {
+    const error = await run(
+      await engineDevice((await floorWasm()).slice(1), "0.9.0"),
+      refusedStart,
+    );
+    expect(error).toMatchObject({
+      _tag: "PackEntryRefused",
+      status: { kind: "pack-outdated" },
+    });
   });
 
   it("fails the start with a typed error when the floor piece of main.js does not inflate", async () => {
@@ -132,22 +101,8 @@ describe("ZoteroReadsWebWorker", () => {
     texts.floor = "bm90IGRlZmxhdGVk";
     try {
       const error = await run(
-        Effect.gen(function* () {
-          const service = yield* ZoteroReadsWebWorker;
-          return yield* Effect.flip(
-            service.start(
-              { wasm: new Uint8Array(), tokenizerVersion: 1 },
-              {
-                config: floorConfig(
-                  "unusedkey000000000000000",
-                  "http://127.0.0.1:9",
-                ),
-                send: fakeRequestUrl({ handle: fetch }),
-              },
-              INLINE_PACK,
-            ),
-          );
-        }),
+        await engineDevice(await floorWasm()),
+        refusedStart,
       );
       expect(error._tag).toBe("WebWorkerCodeUnreadable");
     } finally {

@@ -56,7 +56,7 @@ import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/ser
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
 import type { PackBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
-import { ManagedBinaryError } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
+import { PackEntryRefused } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
 import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
@@ -509,8 +509,9 @@ class PandocEngineStub {
       if (!refusal) return Effect.promise(() => Promise.resolve(this.engine));
       this.setStatus(this.#afterRefusal ?? refusal);
       return Effect.fail(
-        ManagedBinaryError.make({
-          message: `No engine: ${refusal.kind}`,
+        PackEntryRefused.make({
+          pack: "pandoc",
+          label: "Pandoc engine",
           status: refusal,
         }),
       );
@@ -526,11 +527,11 @@ class PandocEngineStub {
   readonly runSync = Effect.runSync;
   readonly runPromise = Effect.runPromise;
 
-  #refusal: ManagedBinaryError["status"] | null = null;
+  #refusal: PackEntryRefused["status"] | null = null;
   #afterRefusal: PackBinaryStatus | null = null;
 
   refuseFirstRead(
-    refusal: ManagedBinaryError["status"],
+    refusal: PackEntryRefused["status"],
     after: PackBinaryStatus | null = null,
   ): void {
     this.#refusal = refusal;

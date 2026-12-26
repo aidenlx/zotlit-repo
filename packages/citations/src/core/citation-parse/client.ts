@@ -11,10 +11,19 @@ import type {
 import type { Effect, Stream } from "effect";
 import { Schema } from "effect";
 
+import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
+
 export class ParseWorkerDied extends Schema.TaggedError<
   ParseWorkerDied,
   { readonly brand: unique symbol }
 >()("ParseWorkerDied", {
+  message: Schema.String,
+}) {}
+
+export class ParseWorkerUnavailable extends Schema.TaggedError<
+  ParseWorkerUnavailable,
+  { readonly brand: unique symbol }
+>()("ParseWorkerUnavailable", {
   message: Schema.String,
 }) {}
 
@@ -33,7 +42,11 @@ export class ParseSuperseded extends Schema.TaggedError<
   generation: Schema.Int,
 }) {}
 
-export type ParseError = ParseWorkerDied | ParseFailed | ParseSuperseded;
+export type ParseError =
+  | ParseWorkerDied
+  | ParseWorkerUnavailable
+  | ParseFailed
+  | ParseSuperseded;
 
 export interface ParseRequest {
   path: string;
@@ -54,8 +67,17 @@ export interface ParseClient {
   ): Effect.Effect<ParseReply, ParseError>;
 }
 
+export type ParseWorkerState =
+  | { readonly state: "stopped" }
+  | { readonly state: "connecting" }
+  | { readonly state: "waiting-for-pack"; readonly reason: PackBinaryRefusal }
+  | { readonly state: "live" }
+  | { readonly state: "restarting" }
+  | { readonly state: "closed" };
+
 export interface IndexClient {
-  readonly connections: Stream.Stream<number>;
+  readonly state: Effect.Effect<ParseWorkerState>;
+  readonly states: Stream.Stream<ParseWorkerState>;
   index(
     appId: string,
     request: IndexRequest,

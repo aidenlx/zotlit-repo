@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { unreadableLibraryText } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 
 import { CitekeyEditor } from "./service.ts";
 
@@ -20,7 +21,10 @@ export const layerCitekeyEditorNotices = Layer.effectDiscard(
         switch (event._tag) {
           case "db-unavailable":
             new BaseNotice(
-              m.notice_citekey_db_unavailable({ citekey: event.citekey }),
+              unreadableLibraryText(
+                event.pack,
+                m.notice_citekey_db_unavailable({ citekey: event.citekey }),
+              ),
             );
             return;
           case "citekey-not-found":
@@ -31,7 +35,10 @@ export const layerCitekeyEditorNotices = Layer.effectDiscard(
           case "item-unavailable":
             new BaseNotice(
               event.reason === "database"
-                ? m.citation_popover_database_unavailable()
+                ? unreadableLibraryText(
+                    event.pack,
+                    m.citation_popover_database_unavailable(),
+                  )
                 : m.citation_popover_item_unavailable(),
             );
             return;

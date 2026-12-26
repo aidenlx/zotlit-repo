@@ -7,6 +7,8 @@ import type { NoteProfileFailure } from "#obsidian/pandoc/document-presentation.
 import { noticeList } from "@zotlit/obsidian-kit/notice.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import type { PackName } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import {
   openPackStatusPage,
   packStatusSentence,
@@ -14,20 +16,19 @@ import {
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 
 import { noteProfileFailureText } from "#obsidian/pandoc/document-presentation.ts";
-import { PANDOC_ENGINE } from "#obsidian/pandoc/service.ts";
 
-export function engineMissingMessage(
-  status: PackBinaryStatus,
+export function packMissingMessage(
+  { pack, status }: { pack: PackName; status: PackBinaryStatus },
   readerId: string,
 ): NoticeContent {
   return {
-    title: m.notice_pandoc_export_engine_missing(),
-    lines: [packStatusSentence(PANDOC_ENGINE.pack, status)],
+    title: m.notice_pandoc_export_pack_missing({ pack: PACKS[pack].name }),
+    lines: [packStatusSentence(pack, status)],
     actions: [
       {
         label: m.settings_resource_pack_open(),
         run: () => {
-          openPackStatusPage(PANDOC_ENGINE.pack, status, readerId);
+          openPackStatusPage(pack, status, readerId);
         },
       },
     ],
