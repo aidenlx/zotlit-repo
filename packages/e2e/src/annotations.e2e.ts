@@ -1130,15 +1130,35 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const listOpen = () =>
           document.querySelector<HTMLElement>(".cm-tooltip-autocomplete");
         await until("list opens", listOpen);
+        focusMoves.push("list opened");
         // The key of a user goes only to the focused window, but sendKey sends it to this page in all cases.
         await page.activateMainWindow();
+        focusMoves.push("window activated");
         const shown = await until(
           "list open with the focus in the field",
           () =>
             document.hasFocus() &&
             document.activeElement === content &&
             listOpen(),
-        );
+        ).catch((error: unknown) => {
+          const active = document.activeElement;
+          throw new Error(
+            `${error instanceof Error ? error.message : String(error)}; ${JSON.stringify(
+              {
+                windowFocus: document.hasFocus(),
+                activeWindow: activeWindow === window,
+                focus:
+                  active === content
+                    ? "field"
+                    : (active?.outerHTML.slice(0, 120) ?? null),
+                listOpen: listOpen() != null,
+                doc: editor.state.doc.toString(),
+                focusMoves,
+              },
+            )}`,
+            { cause: error },
+          );
+        });
         const beforeEscape = {
           selected: shown.querySelector("[aria-selected]") !== null,
           updating: shown.matches(".cm-tooltip-autocomplete-disabled"),
