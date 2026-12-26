@@ -65,8 +65,8 @@ jobs:
       attestations: read
 
   obsidian:
-    needs: [plan, verify]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.obsidian == 'true' }}
+    needs: [plan, verify, resources]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.obsidian == 'true' && (needs.plan.outputs.resources == 'false' || needs.resources.result == 'success') }}
     runs-on: ubuntu-latest
     environment: release
     permissions:

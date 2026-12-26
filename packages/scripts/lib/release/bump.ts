@@ -1,7 +1,7 @@
 import { gt, inc, prerelease, valid } from "semver";
 
-import type { PackProduct, ReleaseLine } from "./lines.ts";
-import { PACKS, releaseLine } from "./lines.ts";
+import type { ReleaseLine } from "./lines.ts";
+import { releaseLine } from "./lines.ts";
 
 declare const greaterThanCurrent: unique symbol;
 
@@ -48,18 +48,17 @@ export function bumpOptions(
   });
 }
 
-export function lineConflict(
-  next: { readonly obsidian?: string } & Partial<Record<PackProduct, string>>,
-): string | null {
-  const { obsidian } = next;
-  if (obsidian === undefined) return null;
+export function lineConflict({
+  obsidian,
+  pandoc,
+}: {
+  readonly obsidian?: string | undefined;
+  readonly pandoc?: string | undefined;
+}): string | null {
+  if (obsidian === undefined || pandoc === undefined) return null;
   const line = releaseLine(obsidian);
-  for (const pack of Object.keys(PACKS) as PackProduct[]) {
-    const version = next[pack];
-    if (version === undefined || releaseLine(version) === line) continue;
-    return `The ${PACKS[pack]} version ${version} is on the ${releaseLine(version)} line, and the ZotLit version ${obsidian} is on the ${line} line. A release of both takes the pack on ZotLit's line: give the pack a ${line === "beta" ? "pre-release" : "stable"} version.`;
-  }
-  return null;
+  if (releaseLine(pandoc) === line) return null;
+  return `The Pandoc Pack version ${pandoc} is on the ${releaseLine(pandoc)} line, and the ZotLit version ${obsidian} is on the ${line} line. A release of both takes the pack on ZotLit's line: give the pack a ${line === "beta" ? "pre-release" : "stable"} version.`;
 }
 
 export function resolveVersionSpec(

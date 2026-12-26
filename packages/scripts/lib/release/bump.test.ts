@@ -67,7 +67,7 @@ describe("nextVersion", () => {
 });
 
 describe("bumpOptions on a line", () => {
-  it("offers the Resource Pack the pre-release bumps alone in a beta release of ZotLit", () => {
+  it("offers the Pandoc Pack the pre-release bumps alone in a beta release of ZotLit", () => {
     expect(
       bumpOptions("1.0.0-beta.0", "beta").map(({ version }) => version),
     ).toEqual(["1.1.0-beta.0", "2.0.0-beta.0", "1.0.0-beta.1"]);
@@ -81,32 +81,20 @@ describe("bumpOptions on a line", () => {
 });
 
 describe("lineConflict", () => {
-  it("refuses a stable pack version in a beta release of ZotLit, and a beta one in a stable release", () => {
-    expect(
-      lineConflict({ obsidian: "2.4.0-beta.1", resources: "1.0.0" }),
-    ).toMatch(/1\.0\.0 .*stable.*2\.4\.0-beta\.1 .*beta/);
-    expect(
-      lineConflict({ obsidian: "2.4.0", resources: "1.0.0-beta.1" }),
-    ).not.toBeNull();
-    expect(
-      lineConflict({
-        obsidian: "2.4.0-beta.1",
-        resources: "1.1.0-beta.0",
-        pandoc: "1.0.0",
-      }),
-    ).toMatch(
+  it("refuses a stable Pandoc Pack in a beta release of ZotLit, and a beta one in a stable release", () => {
+    expect(lineConflict({ obsidian: "2.4.0-beta.1", pandoc: "1.0.0" })).toMatch(
       /^The Pandoc Pack version 1\.0\.0 .*stable.*2\.4\.0-beta\.1 .*beta/,
     );
+    expect(
+      lineConflict({ obsidian: "2.4.0", pandoc: "1.0.0-beta.1" }),
+    ).not.toBeNull();
   });
 
-  it("accepts versions of one line, and a pack released alone", () => {
+  it("accepts versions of one line, and each product released alone", () => {
     expect(
-      lineConflict({ obsidian: "2.4.0-beta.1", resources: "1.1.0-beta.0" }),
+      lineConflict({ obsidian: "2.4.0-beta.1", pandoc: "1.1.0-beta.0" }),
     ).toBeNull();
-    expect(
-      lineConflict({ obsidian: "2.4.0", resources: "1.0.0", pandoc: "1.0.0" }),
-    ).toBeNull();
-    expect(lineConflict({ resources: "1.0.0" })).toBeNull();
+    expect(lineConflict({ pandoc: "1.0.0" })).toBeNull();
     expect(lineConflict({ obsidian: "2.4.0" })).toBeNull();
   });
 });

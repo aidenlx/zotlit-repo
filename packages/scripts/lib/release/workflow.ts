@@ -2,6 +2,8 @@ import { parse } from "yaml";
 
 import { regex } from "@zotlit/config/regex";
 
+import { ZOTLIT_PACK } from "./lines.ts";
+
 export const RELEASE_WORKFLOW = ".github/workflows/release.yml";
 
 interface Job {
@@ -59,6 +61,7 @@ export function releaseWorkflowProblems(
         if (![job?.needs].flat().includes(needed))
           problems.push(`the needs of the job ${name} lacks ${needed}.`);
     }
+    if (product === "obsidian") problems.push(...packFirstProblems(jobs, own));
     if (
       jobs.plan?.outputs?.[product] !== `\${{ steps.plan.outputs.${product} }}`
     )
@@ -75,6 +78,27 @@ export function releaseWorkflowProblems(
           `the job ${name} publishes ${product}, which PRODUCTS does not have.`,
         );
   return problems;
+}
+
+function packFirstProblems(
+  jobs: Readonly<Record<string, Job | undefined>>,
+  zotlitJobs: readonly (readonly [string, Job | undefined])[],
+): string[] {
+  const packJobs = Object.keys(jobs).filter((name) =>
+    publishedBy(jobs[name]).includes(ZOTLIT_PACK),
+  );
+  return zotlitJobs.flatMap(([name, job]) =>
+    packJobs
+      .filter(
+        (pack) =>
+          ![job?.needs].flat().includes(pack) ||
+          !job?.if?.includes(`needs.${pack}.result == 'success'`),
+      )
+      .map(
+        (pack) =>
+          `the job ${name} needs the job ${pack} and its result 'success': Obsidian must not offer a ZotLit version whose Resource Pack is not out.`,
+      ),
+  );
 }
 
 export const SHELL_RUN_VALUES = [

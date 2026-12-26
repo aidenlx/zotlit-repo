@@ -59,7 +59,7 @@ Credentials:
 
 Publish repositories: obsidian ${PUBLISHED_PLUGINS.desktop.repository}, reader ${PUBLISHED_PLUGINS.reader.repository}, resources ${PUBLISHED_PLUGINS.resources.repository}, pandoc ${PUBLISHED_PLUGINS.pandoc.repository}, zotero ${RELEASE_REPOSITORY}. Source tags: obsidian <version>, zotero zt-<version>, reader reader-<version>, resources resources-<version>, pandoc pandoc-<version>.
 
-resources is the Resource Pack and pandoc the Pandoc Pack: the main.js of each holds the data files at byte offsets, so the build, the bundle package and the shell copy it byte for byte, and the check compares main.js alone. The version line of each pack is its own; its version picks its release line as for each product, and pnpm release holds that line to ZotLit's when one release carries both.
+resources is the Resource Pack and pandoc the Pandoc Pack: the main.js of each holds the data files at byte offsets, so the build, the bundle package and the shell copy it byte for byte, and the check compares main.js alone. The Resource Pack has the version of ZotLit, and release.yml publishes it before ZotLit. The Pandoc Pack has a version line of its own, and pnpm release holds it to ZotLit's release line when one release carries both.
 
 --dry-run publishes nothing: it reports the check of HEAD in place of refusing it, a local server takes the place of the package store, so the shell of the run names its address, a plugin's publish repository becomes the bare clone ${join(root, ".scratch/publish-remote/<plugin>.git")} (cloned and refreshed from the publish repository, read-only), and no tag is pushed. It prints each command a real run executes.`;
 

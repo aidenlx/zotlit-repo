@@ -29,8 +29,6 @@ describe("releaseArgs", () => {
         "2.3.0-beta.0",
         "--reader",
         "minor",
-        "--resources",
-        "prerelease",
         "--pandoc",
         "prepatch",
         "--base",
@@ -42,7 +40,6 @@ describe("releaseArgs", () => {
       obsidian: "prerelease",
       zotero: "2.3.0-beta.0",
       reader: "minor",
-      resources: "prerelease",
       pandoc: "prepatch",
       base: "stable",
       "dry-run": true,
@@ -74,6 +71,14 @@ describe("releaseArgs", () => {
       );
     },
   );
+
+  it("refuses a version of the Resource Pack alone, and names the command that sets it", () => {
+    for (const flags of [
+      ["--resources", "prerelease"],
+      ["--obsidian", "prerelease", "--resources", "prerelease"],
+    ])
+      expect(() => parse(flags)).toThrow(/pnpm release --obsidian/);
+  });
 
   it("refuses an unknown flag", () => {
     expect(() => parse(["--obsidan", "prerelease"])).toThrow();

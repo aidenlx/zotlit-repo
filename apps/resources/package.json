@@ -1,6 +1,6 @@
 {
   "name": "@zotlit/resources",
-  "version": "1.0.0-beta.0",
+  "version": "2.3.0-beta.0",
   "private": true,
   "description": "Data files for ZotLit: the PDF engine of ZotLit Reader, the search component for item search, the SQLite engine and the outline model. ZotLit and ZotLit Reader read them when the pack is installed.",
   "author": "AidenLx",

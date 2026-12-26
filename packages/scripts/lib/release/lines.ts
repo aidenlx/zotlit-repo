@@ -78,12 +78,20 @@ export const PRODUCTS = {
 
 export type Product = keyof typeof PRODUCTS;
 
-export const PACKS = {
-  resources: "Resource Pack",
-  pandoc: "Pandoc Pack",
-} as const satisfies Partial<Record<Product, string>>;
+/** Each ZotLit release carries this pack, at the version of ZotLit, and publishes it first: ZotLit starts no feature with another version of it. */
+export const ZOTLIT_PACK = "resources" satisfies Product;
 
-export type PackProduct = keyof typeof PACKS;
+export const PACK_WITH_ZOTLIT =
+  "The Resource Pack has the version of ZotLit and releases with it: pnpm release --obsidian <bump|version> sets both.";
+
+export function packVersionProblem(
+  versions: Readonly<Record<"obsidian" | typeof ZOTLIT_PACK, string>>,
+): string | null {
+  const { obsidian, [ZOTLIT_PACK]: pack } = versions;
+  return obsidian === pack
+    ? null
+    : `${PRODUCTS[ZOTLIT_PACK].app} has the version ${pack}, and ${PRODUCTS.obsidian.app} has ${obsidian}. ${PACK_WITH_ZOTLIT}`;
+}
 
 export function releaseTag(product: Product, version: string): string {
   return `${PRODUCTS[product].tagPrefix}${version}`;
