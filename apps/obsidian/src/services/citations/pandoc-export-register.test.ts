@@ -72,7 +72,6 @@ import {
   Modal,
   settingsOf,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
@@ -196,7 +195,6 @@ function openVault({
       return run;
     },
   };
-  const noticeWaiters: (() => void)[] = [];
   const opened = Promise.withResolvers<unknown>();
   const open = Object.getOwnPropertyDescriptor(Modal.prototype, "open")!
     .value as (this: Modal) => void;
@@ -316,14 +314,6 @@ function openVault({
       Notifier,
       Notifier.of({
         ...notifier.service,
-        progress: Effect.map(notifier.service.progress, (progress) => ({
-          setMessage: (message) =>
-            Effect.tap(progress.setMessage(message), () =>
-              Effect.sync(() => {
-                for (const resolve of noticeWaiters.splice(0)) resolve();
-              }),
-            ),
-        })),
         track: (notice) => runtime.runSync(Notifier).track(notice),
       }),
     ),
@@ -369,17 +359,6 @@ function openVault({
       palette.checkCallback?.(false);
       const run = runs[started]!;
       return Object.assign(await dialog(null), { run });
-    },
-    async noticeWhere<T>(
-      pick: (messages: NoticeMessage[]) => T | undefined,
-    ): Promise<T> {
-      for (;;) {
-        const found = pick(
-          notifier.notices.flatMap((notice) => notice.messages),
-        );
-        if (found !== undefined) return found;
-        await new Promise<void>((resolve) => noticeWaiters.push(resolve));
-      }
     },
   };
 
@@ -634,6 +613,7 @@ describe("the Export note with citations command", () => {
         const pins = yield* Effect.promise(() => acceptedPins(entries));
         const file = yield* Effect.promise(() => packFile(entries));
         const pandoc = packDevice(null, "1.0.0", pins);
+        const packNotifier = testNotifier();
         const installed = yield* Deferred.make<void>();
         const prepared: PreparedDocument = {
           citedIds: [],
@@ -661,6 +641,7 @@ describe("the Export note with citations command", () => {
               }).pipe(Effect.andThen(Deferred.succeed(installed, undefined))),
             },
           },
+          packNotifier,
         );
         const vault = openVault({ note: {}, engine, basePath });
 
@@ -670,12 +651,9 @@ describe("the Export note with citations command", () => {
           status: { kind: "pack-absent" },
         });
         yield* Effect.promise(() => vault.runFromPalette());
-        const shown = yield* Effect.promise(() =>
-          vault.noticeWhere((messages) =>
-            messages.find((message) => typeof message !== "string"),
-          ),
-        );
-        const notice = noticeContentOf(shown);
+        expect(vault.notices).toEqual([]);
+        expect(packNotifier.notices).toHaveLength(1);
+        const notice = noticeContentOf(packNotifier.notices[0]!.messages[0]);
         expect(Modal.instances).toHaveLength(0);
         expect(notice.lines).toEqual([
           packPrompt({ kind: "pack-absent" }, "idle").text,

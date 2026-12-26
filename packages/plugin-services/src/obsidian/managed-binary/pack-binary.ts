@@ -108,7 +108,7 @@ const makePackBinary = Effect.fn("PackBinary.make")(function* <
   });
   const { pandoc } = yield* ResourcePackPlatform;
   return {
-    ...(yield* makePackRepair(pandoc.install)),
+    ...(yield* makePackRepair(pandoc.install, entry.changes)),
     check: entry.check,
     current: entry.current,
     changes: entry.changes,

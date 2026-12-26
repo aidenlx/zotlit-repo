@@ -130,16 +130,14 @@ export function runPandocExport(
               if (outcome.kind === "pack-missing")
                 return PandocEngine.pipe(
                   Effect.flatMap((engine) =>
-                    engine.problemNotice(
+                    engine.showNotice(
                       outcome.status,
                       m.notice_pandoc_export_pack_missing({
                         pack: PACKS.pandoc.name,
                       }),
                     ),
                   ),
-                  Effect.flatMap((notice) =>
-                    Effect.fail(PandocExportError.make({ notice })),
-                  ),
+                  Effect.andThen(Effect.interrupt),
                 );
               if (outcome.kind === "failed")
                 return Effect.fail(
