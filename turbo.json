@@ -54,8 +54,11 @@
         "GITHUB_ACTIONS",
         "ZOTLIT_TEST_ELECTRON_PATH",
         "ZOTLIT_TEST_LARGE_LIBRARIES",
+        "ZOTLIT_TEST_LEAKS",
+        "ZOTLIT_TEST_TZ",
         "ZOTLIT_TEST_WEBKIT"
       ],
+      "passThroughEnv": ["GITHUB_STEP_SUMMARY", "ZOTLIT_TEST_DIAGNOSTICS_DIR"],
       "outputLogs": "errors-only"
     },
     "fixture": {

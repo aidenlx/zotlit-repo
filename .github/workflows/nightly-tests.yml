@@ -49,6 +49,7 @@ jobs:
             runner: macos-26
             scope: the shipped code
             verify: --shipped
+            tz: Pacific/Kiritimati
           - system: Windows
             runner: windows-2025
             scope: the shipped code
@@ -109,6 +110,9 @@ jobs:
           TURBO_FORCE: "true"
           SHARD: ${{ matrix.shard }}/3
           VERIFY_FLAGS: ${{ matrix.verify }}
+          ZOTLIT_TEST_TZ: ${{ matrix.tz }}
+          ZOTLIT_TEST_LEAKS: "1"
+          ZOTLIT_TEST_DIAGNOSTICS_DIR: ${{ runner.temp }}/nightly-tests/diagnostics
         run: |
           mkdir -p "$RUNNER_TEMP/nightly-tests"
           pnpm verify --pr --all --shard="$SHARD" $VERIFY_FLAGS 2>&1 | tee "$RUNNER_TEMP/nightly-tests/console.log"
