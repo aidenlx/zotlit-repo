@@ -115,6 +115,12 @@ const join = (...parts: string[]): string =>
     .split(sep)
     .join("/");
 
+const nameOf = (
+  name:
+    | { readonly type: "Identifier"; readonly name: string }
+    | { readonly type: string; readonly value?: unknown },
+): string => ("name" in name ? name.name : String(name.value));
+
 const rootEntriesCache = new Map<string, PackageEntries | null>();
 
 function packageFolder(file: string): string | undefined {
@@ -155,11 +161,12 @@ function packageRootEntries(file: string): PackageEntries | null {
         statement.exportKind !== "type"
       )
         for (const specifier of statement.specifiers)
-          if (specifier.exportKind !== "type")
+          if (
+            specifier.exportKind !== "type" &&
+            nameOf(specifier.exported) === nameOf(specifier.local)
+          )
             moduleOfName.set(
-              specifier.exported.type === "Identifier"
-                ? specifier.exported.name
-                : String(specifier.exported.value),
+              nameOf(specifier.exported),
               join(dirname(file), statement.source.value),
             );
     entries = { moduleOfName, subpathOfModule };

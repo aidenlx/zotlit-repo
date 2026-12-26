@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./object": "./src/object.ts",
+    "./queries": "./src/queries.ts",
     "./origin": { "types": "./src/origin.ts", "default": "./src/origin.ts" }
   }
 }
