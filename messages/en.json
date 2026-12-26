@@ -1600,7 +1600,7 @@
   "settings_resource_pack_status_failed": "It did not start: {detail}",
   "settings_resource_pack_status_restart": "It did not start ({detail}). Restart Obsidian. If it keeps failing, select “Report a bug” in ZotLit's settings.",
   "settings_resource_pack_status_installing": "Installing {pack}…",
-  "settings_resource_pack_status_install_failed": "{pack} was not installed. Obsidian's message gives the reason. Fix it, then select Try again.",
+  "settings_resource_pack_status_install_failed": "{pack} was not installed. Check your internet connection or Obsidian's message, then select Try again.",
   "settings_resource_pack_gate_title": "{plugin} needs {pack} to start",
   "settings_resource_pack_gate_older": "{plugin} was updated and now needs {pack} {pinned}. You have {installed}, which is older. Select Update to download the new version ({size}).",
   "settings_resource_pack_gate_newer": "{pack} {installed} is newer than this version of {plugin} can use. Update {plugin}, or select Install to go back to {pack} {pinned} ({size}).",

@@ -2815,7 +2815,7 @@
   "settings_resource_pack_status_failed": "未能启动：{detail}",
   "settings_resource_pack_status_restart": "未能启动（{detail}）。请重启 Obsidian。如果问题持续，请在 ZotLit 设置中选择“报告错误”。",
   "settings_resource_pack_status_installing": "正在安装 {pack}…",
-  "settings_resource_pack_status_install_failed": "未能安装 {pack}。Obsidian 的提示说明了原因，处理后请选择“重试”。",
+  "settings_resource_pack_status_install_failed": "未能安装 {pack}。请检查网络连接，或查看 Obsidian 的提示，然后选择“重试”。",
   "settings_resource_pack_gate_title": "{plugin} 需要 {pack} 才能启动",
   "settings_resource_pack_gate_older": "{plugin} 已更新，现在需要 {pack} {pinned}。当前安装的 {installed} 版本较旧。选择“更新”即可下载新版本（{size}）。",
   "settings_resource_pack_gate_newer": "{pack} {installed} 版本过新，无法与当前版本的 {plugin} 配合使用。请更新 {plugin}，或选择“安装”换回 {pack} {pinned}（{size}）。",

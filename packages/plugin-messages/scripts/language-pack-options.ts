@@ -19,6 +19,9 @@ export const TARGET_LOCALE_MESSAGE_PREFIXES = [
   "notice_resource_pack",
   "settings_citation_engine_",
   "notice_version_mismatch_",
+  "settings_page_advanced",
+  "settings_advanced_logging_heading",
+  "settings_log_",
 ] as const;
 
 export const MESSAGES_DIRECTORY = fileURLToPath(
