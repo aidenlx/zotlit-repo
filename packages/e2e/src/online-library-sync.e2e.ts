@@ -420,7 +420,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
 
     afterAll(async () => {
       if (vaultId) {
-        await obRun(
+        const poolRemovalFailure = await obRun(
           vaultId,
           async ({ app, page }, { urlKey }) => {
             await page.scratch.syncProbe?.stop();
@@ -447,18 +447,45 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
               recursive: true,
               force: true,
             });
+            const describeError = (error: unknown) =>
+              error instanceof Error || error instanceof DOMException
+                ? `${error.name}: ${error.message}`
+                : String(error);
+            const isNotFound = (error: unknown) =>
+              error instanceof DOMException && error.name === "NotFoundError";
+            const openShared = async () =>
+              await (
+                await navigator.storage.getDirectory()
+              ).getDirectoryHandle("zotlit");
             try {
               await (
-                await (
-                  await navigator.storage.getDirectory()
-                ).getDirectoryHandle("zotlit")
-              ).removeEntry(app.appId, { recursive: true });
-            } catch {
-              return;
+                await openShared()
+              ).removeEntry(app.appId, {
+                recursive: true,
+              });
+              return null;
+            } catch (removalError) {
+              if (isNotFound(removalError)) return null;
+              let namesLeft: string;
+              try {
+                const names: string[] = [];
+                const pool = await (
+                  await openShared()
+                ).getDirectoryHandle(app.appId);
+                for await (const name of pool.keys()) names.push(name);
+                namesLeft = JSON.stringify(names.sort());
+              } catch (listError) {
+                namesLeft = `not listed (${describeError(listError)})`;
+              }
+              return `${describeError(removalError)}; names left in zotlit/${app.appId}: ${namesLeft}`;
             }
           },
           { urlKey: WEB_API_URL_KEY },
         ).catch(() => undefined);
+        if (poolRemovalFailure)
+          console.warn(
+            `Could not remove the online library pool folder from OPFS: ${poolRemovalFailure}`,
+          );
       }
       await server?.close();
       await runVaultScript(["remove", vaultPath, "--purge"]);
