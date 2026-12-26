@@ -555,9 +555,9 @@ function checkThatEditsStartFromTheScreen(world: World): void {
   const record = recordOf(world);
   const shown = shownIn(world);
   if (!record || !shown) return;
+  const beside = besideOf(world, record);
   for (const unit of UNITS) {
     const edit = { unit, from: valueOf(shown, unit), to: "probe" };
-    const beside = besideOf(world, record);
     const next = edited(record, edit, beside);
     const nextShown = next && shownFields(next, beside);
     if (!nextShown) continue;
@@ -585,10 +585,17 @@ function checkThatTheStatusIsTrue(world: World): void {
   if (!isTrue) throw new Error("the screen says that Zotero has it");
 }
 
-function after(world: World, event: WorldEvent): World | null {
+function stepped(world: World, event: WorldEvent): World | null {
   const reached = event(world);
-  if (!reached) return null;
-  const next = withSeen(reached);
+  return reached && withSeen(reached);
+}
+
+function after(world: World, event: WorldEvent): World | null {
+  const next = stepped(world, event);
+  return next && checked(next);
+}
+
+function checked(next: World): World {
   if (!isDownloaded(next)) return next;
   const { record, fieldsAtDelete } = next;
   const shown = shownIn(next);
@@ -611,11 +618,18 @@ export const OPEN_EDITOR: World = [
   EVENTS.receive,
 ].reduce((world, event) => after(world, event)!, SYNCED_MARK);
 
-function checkThatWorkArrives(start: World): void {
+function checkThatWorkArrives(start: World, provenRounds: Set<string>): void {
   let world = after(start, EVENTS.receive) ?? start;
   if (!world.zotero.writable) world = after(world, EVENTS.changeAccess)!;
   world = { ...world, closedTo: null };
-  for (let round = 0; round < 8; round += 1)
+  let previousRoundStart: string | null = null;
+  for (let round = 0; round < 8; round += 1) {
+    const roundStart = JSON.stringify(world);
+    if (roundStart === previousRoundStart) break;
+    previousRoundStart = roundStart;
+    const provenRound = `${round} ${roundStart}`;
+    if (provenRounds.has(provenRound)) return;
+    provenRounds.add(provenRound);
     for (const event of [
       EVENTS.receive,
       EVENTS.keepMine,
@@ -625,6 +639,7 @@ function checkThatWorkArrives(start: World): void {
       EVENTS.completeDownload,
     ])
       world = after(world, event) ?? world;
+  }
   if (world.record) throw new Error("a record stays");
   const fields = liveItem(world.zotero)?.fields ?? null;
   const isDone = world.fieldsAtDelete
@@ -639,6 +654,7 @@ export function shortestLoss(
   length: number,
 ): { readonly order: string; readonly loss: unknown } | null {
   const reached = new Set<string>();
+  const provenRounds = new Set<string>();
   let ends: { world: World; order: string }[] = [{ world: start, order: "" }];
   for (let step = 0; step < length; step += 1) {
     const nextEnds: typeof ends = [];
@@ -646,11 +662,12 @@ export function shortestLoss(
       for (const [name, event] of Object.entries(events)) {
         const order = before === "" ? name : `${before} > ${name}`;
         try {
-          const next = after(world, event);
+          const next = stepped(world, event);
           const id = JSON.stringify(next);
           if (!next || reached.has(id)) continue;
           reached.add(id);
-          checkThatWorkArrives(next);
+          checked(next);
+          checkThatWorkArrives(next, provenRounds);
           nextEnds.push({ world: next, order });
         } catch (loss) {
           return { order, loss };
