@@ -35,6 +35,7 @@ import { Connection } from "./connection.ts";
 import { ItemSearch, layerFullTextItemSearch } from "./item-search.ts";
 import { wasmReplicaDriver } from "./replica-driver-wasm.ts";
 import {
+  INDEX_BUDGET_MIB,
   REPLICA_CACHE_BYTES,
   REPLICA_PAGE_SIZE,
   REPLICA_TEMP_CACHE_BYTES,
@@ -161,10 +162,11 @@ function heapPeak(engine: NonNullable<typeof loaded>): number {
 
 const ACCOUNT = { userID: 42, username: "reader" } as const;
 const WORKER_BUDGET = 32 * MiB;
-const BUDGET = SEARCH_BUDGET_MIB * MiB;
+const SEARCH_CAP = SEARCH_BUDGET_MIB * MiB;
+const INDEX_BUDGET = INDEX_BUDGET_MIB * MiB;
 const TEMP_STORE_FILE = 1;
 const TEMP_STORE_MEMORY = 2;
-const FILE_TEMP_CAP = searchSizes(SEARCH_BUDGET_MIB).cacheKiB * 1024 + 2 * MiB;
+const FILE_TEMP_CAP = searchSizes(INDEX_BUDGET_MIB).cacheKiB * 1024 + 2 * MiB;
 const INDEXED_SYNC_CAP = 6.75 * MiB;
 const PENDING_SYNC_CAP = 5.75 * MiB;
 const OTHER_TOKENIZER_VERSION = 0;
@@ -174,12 +176,15 @@ const capOf = (db: Pick<ZoteroDatabase, "get">, fileCap: number): number => {
   const tempStore = Number(
     db.get<{ temp_store: number }>("pragma temp_store")?.temp_store,
   );
-  if (tempStore === TEMP_STORE_MEMORY) return BUDGET;
+  if (tempStore === TEMP_STORE_MEMORY) return INDEX_BUDGET;
   if (tempStore === TEMP_STORE_FILE) return fileCap;
   throw new Error(
     `The connection has temp_store ${tempStore}, which the gate has no cap for`,
   );
 };
+/** Of 638 searches in a library of 100,000 real papers, this one took the most memory. */
+const LARGEST_SEARCH =
+  "comp cont inte pres tran stud diff anal the of and in to a for with";
 const UPDATED = 5_000;
 const REPLICA_SETUP_LIMIT = 300_000;
 const LARGE_LIBRARIES = ((value) => {
@@ -444,6 +449,14 @@ const sizeCases = (count: number) => {
         for (const query of queriesOf(papers))
           yield* itemQuery(ITEMS, { search: query, limit: 50 });
         withinBudget();
+        const largest = yield* itemQuery(ITEMS, {
+          search: LARGEST_SEARCH,
+          searchKinds: ["item", "annotation", "abstract"],
+          fields: ["title", "matches"],
+          limit: 50,
+        });
+        expect(largest.returnedCount).toBeGreaterThan(0);
+        expect(heapPeak(engine)).toBeLessThanOrEqual(SEARCH_CAP);
         const conditioned = {
           color: yield* itemQuery(ITEMS, {
             search: "drabe color:yellow",
@@ -496,7 +509,7 @@ const sizeCases = (count: number) => {
 };
 
 const TITLE =
-  "the full-text index of %i items on the SQLite Engine, at the search budget";
+  "the full-text index of %i items on the SQLite Engine, at the memory budgets";
 
 describe.each([10_000])(TITLE, sizeCases);
 
@@ -507,7 +520,7 @@ describe.skipIf(!LARGE_LIBRARIES).each([50_000, 100_000])(
 
 const AUTHORS_PER_PAPER = 1_000;
 
-describe("the full-text index of papers with long author lists on the SQLite Engine, at the search budget", () => {
+describe("the full-text index of papers with long author lists on the SQLite Engine, at the memory budgets", () => {
   effect.effect(
     `builds the index of a replica whose papers each have ${AUTHORS_PER_PAPER} authors and answers a query`,
     () =>
@@ -539,7 +552,7 @@ describe("the full-text index of papers with long author lists on the SQLite Eng
   );
 });
 
-const LOCAL_SIZES = searchSizes(SEARCH_BUDGET_MIB);
+const LOCAL_SIZES = searchSizes(INDEX_BUDGET_MIB);
 const LOCAL_PRAGMAS = localSearchPragmas(LOCAL_SIZES.cacheKiB);
 
 function followLocal(
@@ -625,7 +638,7 @@ const localCases = (count: number) => {
 };
 
 const LOCAL_TITLE =
-  "the index of a local Zotero database of %i items on the SQLite Engine, at the search budget";
+  "the index of a local Zotero database of %i items on the SQLite Engine, at the memory budgets";
 
 describe.each([10_000])(LOCAL_TITLE, localCases);
 
