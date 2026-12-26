@@ -78,7 +78,6 @@ export const PRODUCTS = {
 
 export type Product = keyof typeof PRODUCTS;
 
-/** Each ZotLit release carries this pack, at the version of ZotLit, and publishes it first: ZotLit starts no feature with another version of it. */
 export const ZOTLIT_PACK = "resources" satisfies Product;
 
 export const PACK_WITH_ZOTLIT =

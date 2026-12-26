@@ -8,7 +8,6 @@ import { CorePackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary
 import type { CorePackPorts } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 
-/** The PDF.js data from the core Resource Pack, read at the first PDF that the Reader opens. */
 export function packPdfjsData(
   core: Pick<CorePackPorts, "locate" | "damaged">,
   pins: PackPins,

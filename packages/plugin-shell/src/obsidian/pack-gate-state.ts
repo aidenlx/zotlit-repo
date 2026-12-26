@@ -8,7 +8,6 @@ import { isOlder } from "./plugin-version.ts";
 
 export const ZOTLIT_ID = "zotlit";
 
-/** Why the installed core Resource Pack does not serve this plugin. */
 export type PackProblem =
   | { readonly state: "absent"; readonly pinned: string }
   | {
@@ -16,7 +15,6 @@ export type PackProblem =
       readonly installed: string;
       readonly pinned: string;
     }
-  /** The pack is the one of the installed ZotLit, so another plugin does not replace it. */
   | {
       readonly state: "update-needed";
       readonly of: "zotlit" | "this-plugin";
@@ -30,7 +28,6 @@ export type PackGateState =
   | { readonly state: "installing" }
   | { readonly state: "install-failed"; readonly cause: PackProblem };
 
-/** ZotLit and the pack release together, so ZotLit works with the pack of its own version. */
 export function versionProblem(
   installed: string | undefined,
   pinned: string,
@@ -39,10 +36,6 @@ export function versionProblem(
   return installed === pinned ? null : { state: "mismatch", installed, pinned };
 }
 
-/**
- * For a plugin that reads the pack of ZotLit: the pack serves it when it holds the entries that the plugin pins.
- * `zotlit` is the version of the installed ZotLit. It decides the pack, so this plugin asks for no other one beside it.
- */
 export function entriesProblem({
   installed,
   pinned,
@@ -58,7 +51,6 @@ export function entriesProblem({
   if (installed === undefined)
     return {
       state: "absent",
-      // A ZotLit older than this pin can be one from before the pack, with no pack of its version.
       pinned: zotlit !== undefined && isOlder(pinned, zotlit) ? zotlit : pinned,
     };
   if (installed === pinned) return { state: "damaged", installed };
@@ -117,7 +109,6 @@ export function gatePrompt(
     action: {
       label,
       kind: "install",
-      // A damaged pack keeps its version, which can be the one that ZotLit chose.
       version: "pinned" in of ? of.pinned : of.installed,
     },
   });

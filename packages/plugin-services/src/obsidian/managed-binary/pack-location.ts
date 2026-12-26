@@ -23,7 +23,6 @@ export function packLocation(app: App, pack: PackName): PackLocation | null {
   };
 }
 
-/** Whether the index of the pack names each pinned entry with its hash. */
 export async function packHolds(
   { url }: Pick<PackLocation, "url">,
   pins: PackPins,

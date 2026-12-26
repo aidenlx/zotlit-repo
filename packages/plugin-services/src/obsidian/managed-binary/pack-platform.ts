@@ -21,13 +21,10 @@ export interface PackPorts {
   pin(name: string): AcceptedEntry | null;
 }
 
-/** The core pack, which the shell checks before a feature starts. A change of it starts the plugin again. */
 export interface CorePackPorts extends PackPorts {
-  /** True once an entry of the pack does not read as its pin. */
   readonly damaged: SubscriptionRef.SubscriptionRef<boolean>;
 }
 
-/** The Pandoc pack, which the user can install, update and remove while the plugin runs. */
 export interface PandocPackPorts extends PackPorts {
   readonly changes: Stream.Stream<void>;
 }

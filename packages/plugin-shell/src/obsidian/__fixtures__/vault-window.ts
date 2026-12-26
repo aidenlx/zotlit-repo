@@ -14,7 +14,6 @@ import { UnloadAwarePlugin } from "#obsidian/lifecycle.ts";
 
 export const DIR = ".obsidian/plugins";
 
-/** One plugin of the vault, with what its build defines. */
 export interface VaultPlugin {
   readonly id: string;
   readonly name: string;
@@ -38,11 +37,9 @@ class ShellPlugin extends UnloadAwarePlugin implements CliHost, RunningVersion {
 type Download = (version: string) => Promise<Uint8Array<ArrayBuffer> | null>;
 
 /**
- * The Obsidian window of one vault, with the plugin files on a disk in memory.
  * `app.plugins` installs, enables and disables a plugin in the order of Obsidian
  * 1.16.2 (app.js 139456, 139339, 139343, 139040), and closes the settings tab of
- * a plugin that it disables (177831). `download` answers for a GitHub
- * release: the main.js, or null for a failure.
+ * a plugin that it disables (177831).
  */
 export function vaultWindow(download: Download) {
   const files = new Map<string, string | Uint8Array<ArrayBuffer>>();
@@ -100,7 +97,6 @@ export function vaultWindow(download: Download) {
     didChange();
     return true;
   };
-  // The plugins of the test share the globals that a build defines, so one starts at a time.
   let lastStart: Promise<unknown> = Promise.resolve();
   const enable = async (id: string) => {
     const { start, pack, pins, version, name } = plugins.get(id)!;
@@ -185,18 +181,15 @@ export function vaultWindow(download: Download) {
     setting,
     files,
     installs,
-    /** The button of each notice on the screen, by the plugin that shows it. */
     prompts: () =>
       Notice.instances
         .filter((notice) => !notice.hidden && notice.buttons.length > 0)
         .map(({ buttons }) => () =>
           buttons[0]!.callback(new MouseEvent("click")),
         ),
-    /** Resolves when no install, start or stop of a plugin runs, and each `changed` event is sent. */
     async quiet(): Promise<void> {
       while (running.size > 0) await Promise.allSettled(running);
     },
-    /** Starts the plugins in order, after the manifest of each one is there. */
     async enable(...added: VaultPlugin[]): Promise<void> {
       for (const plugin of added) {
         plugins.set(plugin.id, plugin);

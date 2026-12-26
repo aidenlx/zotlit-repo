@@ -17,7 +17,6 @@ export interface PackPrompt {
   readonly button: PackButton | null;
 }
 
-/** What a feature says about the Pandoc pack, and the one button that helps. */
 export function packPrompt(
   status: PackBinaryStatus | null,
   install: PackInstallState,

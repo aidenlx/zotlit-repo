@@ -13,7 +13,6 @@ export type PackInstallState = "idle" | "installing" | "installed" | "failed";
 
 export interface PackInstall {
   readonly state: SubscriptionRef.SubscriptionRef<PackInstallState>;
-  /** Installs a release of the pack, by default the one that this build works with, or joins the install that runs. Obsidian shows the reason of a failure. */
   readonly run: (version?: string) => Effect.Effect<boolean>;
 }
 

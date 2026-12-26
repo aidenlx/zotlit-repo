@@ -17,7 +17,6 @@ const SHOWN: readonly Shown[] = [
   { state: "install-failed", cause: { state: "absent", pinned: PINNED } },
 ];
 
-/** Each text that the gate can show before the pack gives a language. */
 export const gateTexts = (): readonly string[] =>
   SHOWN.flatMap((now) => {
     const { text, action } = gatePrompt(

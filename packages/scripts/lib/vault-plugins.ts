@@ -50,7 +50,6 @@ export const openInstallOption = {
   default: Object.keys(PACKS).join(","),
 } as const;
 
-/** ZotLit has its services, and reads the Fixture, only with the Resource Pack in the vault. */
 export function startsZotLit(
   plugins: readonly { readonly id: string }[],
   installed: readonly { readonly id: string }[],

@@ -20,18 +20,14 @@ const decodeShown = Schema.decodeUnknownOption(Schema.Array(Schema.String));
 
 export interface PackRepair {
   readonly installs: Stream.Stream<PackInstallState>;
-  /** Installs the pack. Obsidian closes a notice when its button is pressed, so a failure shows a new one. */
   readonly install: Effect.Effect<void>;
-  /** The notice of a problem of the pack, with the button that repairs it. */
   problemNotice(
     problem: PackBinaryRefusal,
     title: string,
   ): Effect.Effect<NoticeContent>;
-  /** Shows the notice one time on this device for each kind of problem. */
   showProblem(problem: PackBinaryRefusal): Effect.Effect<void>;
 }
 
-/** The repair of the Pandoc pack, for the features that need it. */
 export const makePackRepair = Effect.fnUntraced(function* ({
   state,
   run,

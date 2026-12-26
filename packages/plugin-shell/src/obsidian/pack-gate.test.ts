@@ -42,7 +42,6 @@ const release = (version: Version) => ({
   bytes: 6_400_000,
 });
 
-/** A plugin of one feature, which says when it starts and reads an entry of the pack on demand. */
 function plugin(
   id: "zotlit" | "zotlit-reader",
   pack: Version,

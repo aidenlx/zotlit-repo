@@ -42,12 +42,6 @@ export const readCoreEntry = Effect.fnUntraced(function* (
   return read.ok ? read : yield* Effect.fail(read.failure);
 });
 
-/**
- * The read of one entry of the core Resource Pack, at each run of the Effect: on
- * iOS a read fetches the whole pack, so nothing reads before its first use. The
- * gate checked the pack, so a failure means that the pack is damaged, and the
- * gate asks to install it again.
- */
 export const coreEntry = (
   core: CorePackPorts,
   {

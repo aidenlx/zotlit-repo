@@ -113,7 +113,6 @@ export function layerShellBase(
   // Logging acquires before the rest, so that each service start is recorded.
   // The Notifier acquires first, so that settings can tell of a failed save.
   // The language comes last, so that each feature, which stands on this base, renders in it.
-  // The gate follows the language, because its prompt is the first text that a user reads.
   return layerPackGate(plugin, options.packProblem).pipe(
     startingAs("PackGate"),
     Layer.provideMerge(

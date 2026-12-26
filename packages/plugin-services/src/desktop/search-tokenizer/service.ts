@@ -21,7 +21,6 @@ export type SearchTokenizerStatus =
 export class SearchTokenizer extends Context.Service<
   SearchTokenizer,
   {
-    /** The library that this start of the plugin uses. The first read writes the file and loads it one time as a test. */
     readonly status: Effect.Effect<SearchTokenizerStatus>;
   }
 >()("zotlit/search-tokenizer/SearchTokenizer") {}

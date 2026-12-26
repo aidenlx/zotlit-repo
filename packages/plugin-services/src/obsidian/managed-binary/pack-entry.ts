@@ -87,7 +87,6 @@ export interface PackEntry extends PackStatusApi {
   ): Effect.Effect<A, PackEntryRefused, R>;
 }
 
-/** An entry of the Pandoc pack, read again at each change of the pack. */
 export const makePackEntry = Effect.fn("PackEntry.make")(function* (
   spec: PackEntrySpec,
 ) {

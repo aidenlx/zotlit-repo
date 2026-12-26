@@ -101,7 +101,6 @@ describe("gateState", () => {
       state: "install-failed",
       cause: absent,
     });
-    // The reload follows, so the prompt does not come back between the two.
     expect(gateState(absent, "installed").state).toBe("installing");
   });
 

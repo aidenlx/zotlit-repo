@@ -101,7 +101,6 @@ function unaccepted(
   };
 }
 
-/** Reads only the index, and compares the hash that it states for each accepted entry. */
 export async function holdsEntries(
   read: ReadRange,
   accepted: readonly AcceptedEntry[],

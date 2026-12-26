@@ -31,7 +31,6 @@ import {
   ZOTLIT_ID,
 } from "./pack-gate-state.ts";
 
-/** What a plugin asks of the installed core Resource Pack: the version of the plugin, or the entries that the plugin pins. */
 export type CorePackCheck = "own-version" | "pinned-entries";
 
 export async function corePackProblem(
@@ -53,7 +52,6 @@ export class PackGate extends Context.Service<
   PackGate,
   {
     readonly prompts: Stream.Stream<GatePrompt | null>;
-    /** Does what the button of the current prompt says. An install goes on when its caller closes. */
     readonly act: Effect.Effect<void>;
     readonly showPrompt: Effect.Effect<void>;
   }
@@ -68,12 +66,10 @@ declare module "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts" {
 const packVersion = ({ plugins }: App): string | undefined =>
   plugins.manifests[RESOURCE_PACK_ID]?.version;
 
-/** ZotLit pins the pack of its own version, so its gate already asks for this one. */
 const zotlitAsksFor = ({ plugins }: App, pinned: string): boolean =>
   plugins.enabledPlugins.has(ZOTLIT_ID) &&
   plugins.manifests[ZOTLIT_ID]?.version === pinned;
 
-/** `closedBy` keeps the features of the plugin off. Without it, the gate is open, and a damaged pack closes nothing. */
 export const layerPackGate = (
   { manifest }: Plugin,
   closedBy: PackProblem | null,
@@ -87,7 +83,6 @@ export const layerPackGate = (
       const { plugins, setting } = app;
       const release = packRelease("core");
 
-      // Outside the scope, which the reload closes.
       let reloading: Promise<unknown> | undefined;
       const reload = () => {
         // Obsidian empties the settings when the plugin of the open tab stops.
@@ -120,8 +115,7 @@ export const layerPackGate = (
           );
       };
 
-      // Two notices for one pack would ask the user to install it two times.
-      const silent =
+      const zotlitShowsNotice =
         manifest.id !== ZOTLIT_ID &&
         closedBy !== null &&
         "pinned" in closedBy &&
@@ -136,7 +130,7 @@ export const layerPackGate = (
             });
       const showPrompt = Effect.sync(() => {
         notice?.hide();
-        const prompt = silent ? null : promptOf(now);
+        const prompt = zotlitShowsNotice ? null : promptOf(now);
         // Obsidian shows a notice of its own while it installs.
         notice = prompt?.action
           ? new BaseNotice(

@@ -34,10 +34,6 @@ export function packSize(pack: PackName): string {
   return dataSize(mainBytes);
 }
 
-/**
- * Obsidian installs the pack from a copy of its files in place of its release.
- * The dispose installs the pack again, whatever the journey did to it.
- */
 export async function standInPackInstall(
   vaultId: string,
   pack: PackName,
@@ -115,7 +111,6 @@ export async function uninstallPack(
   );
 }
 
-/** Gives the installed core pack another version, as an update by Obsidian does. */
 export async function setPackVersion(
   vaultId: string,
   version: string,
@@ -135,7 +130,6 @@ export async function setPackVersion(
   );
 }
 
-/** Changes one byte of an entry of the core pack, which keeps its version. */
 export async function damagePack(
   vaultId: string,
   entryName: string,
@@ -183,7 +177,6 @@ export async function zotlitFeaturesRun(
   );
 }
 
-/** Waits for the one notice that has a button and this text, and presses the button. */
 export async function pressPackNotice(
   vaultId: string,
   { text, button }: { text: string; button: string },

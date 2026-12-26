@@ -68,7 +68,6 @@ export async function packFile(
   });
 }
 
-/** The pack with the same index and a broken first entry. */
 export function damagedPack(
   pack: Uint8Array<ArrayBuffer>,
 ): Uint8Array<ArrayBuffer> {

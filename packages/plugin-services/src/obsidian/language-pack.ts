@@ -28,7 +28,6 @@ export const layerLanguagePack = (packs: LanguagePacks) =>
       const source = packs[locale];
       if (!source) return;
       const { core } = yield* ResourcePackPlatform;
-      // The pack of a newer ZotLit can hold other messages than ZotLit Reader pins. English then stays.
       yield* readCoreEntry(core, source).pipe(
         Effect.map(({ bytes }) =>
           runtime.install(

@@ -25,7 +25,6 @@ export interface PackRelease {
   readonly bytes: number;
 }
 
-/** The release of the pack that this build works with. */
 export function packRelease(pack: PackName): PackRelease {
   return __PACK_RELEASES__[pack];
 }

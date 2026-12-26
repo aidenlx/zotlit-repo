@@ -23,7 +23,6 @@ export interface PackBinaryCopy {
   readonly id: string;
   readonly name: string;
   readonly desc: string;
-  /** What works without the pack. */
   readonly fallback: string;
   readonly licence: {
     readonly text: string;
@@ -36,7 +35,6 @@ export interface PackRowPrompt {
   readonly button: { readonly label: string; readonly run: () => void } | null;
 }
 
-/** Adds the status line and the one button of a pack to `setting`, and returns the function that paints them. */
 export function packPromptRow(
   setting: Setting,
   desc: DocumentFragment,

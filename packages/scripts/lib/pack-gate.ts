@@ -54,7 +54,6 @@ export async function checkPack(
 
 const SIZE_DRIFT = 0.05;
 
-/** Compares main.js with the `mainBytes` that ZotLit shows as the size of the download. */
 export function checkStatedSize(
   mainJs: string,
   mainBytes: number,

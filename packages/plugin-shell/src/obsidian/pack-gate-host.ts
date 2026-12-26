@@ -43,7 +43,6 @@ const packGate = defineFeature({
   settingTab: { entries: { [PACK_ENTRY]: (ctx) => [packGateRow(ctx)] } },
 });
 
-/** The plugin behind the closed gate: its settings are loaded and migrated, and none of its features starts. */
 export const gatedHost = (
   host: Pick<
     HostDeclaration<readonly Feature[]>,
