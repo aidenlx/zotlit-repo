@@ -103,6 +103,7 @@ test.each(PLANS)(
   "a first sync in slices of $name ends ready with no sync call after the first one, with the copy of a sync in one slice, in a bounded count of alarms",
   async ({ name, plan, perSlice }) => {
     const object = `sliced by ${name}`;
+    await worker.call(object, "writeEachCommit");
     await worker.call(object, "sliceAt", plan);
     const before = server.requests();
     const rowsBefore = await worker.call<{ read: number; written: number }>(
@@ -343,6 +344,7 @@ test("a first sync that does only row work in many slices takes the same alarms 
   const runs = [];
   for (const slicesWithoutProgress of [Number.MAX_SAFE_INTEGER, 3]) {
     const object = `row work, stop after ${slicesWithoutProgress}`;
+    await worker.call(object, "writeEachCommit");
     await worker.call(object, "sliceAt", {
       requests: Number.MAX_SAFE_INTEGER,
       rows: 4,
