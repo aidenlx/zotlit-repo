@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import { QUEUED } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import { anyString } from "@zotlit/shared/__fixtures__/matchers";
 
 import type { ItemEvent, ItemFiles } from "./item-files.ts";
@@ -17,8 +18,8 @@ const run = (state: ItemFiles, ...events: ItemEvent[]) =>
   events.reduce(stepItem, state);
 
 const files = (...keys: string[]): ItemEvent => ({
-  kind: "files",
-  files: keys,
+  kind: "checked",
+  files: new Map(keys.map((key) => [key, QUEUED])),
 });
 const start = (key: string, total: number): ItemEvent => ({
   kind: "file",
