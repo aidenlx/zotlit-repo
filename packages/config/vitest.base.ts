@@ -28,9 +28,20 @@ export const buildConstants = {
   }),
 };
 
+/** The diagnostics reporter writes the job summary; this one keeps only the annotations of failed tests. */
+const githubActionsReporter: [
+  "github-actions",
+  { jobSummary: { enabled: boolean } },
+] = ["github-actions", { jobSummary: { enabled: false } }];
+
 /** The reporter, the time zone and the leak check of every test run, also for a config that sets its own other defaults. */
 export const testDiagnostics = {
-  reporters: [...configDefaults.reporters, ownFile("vitest-diagnostics")],
+  reporters: [
+    ...configDefaults.reporters.map((reporter) =>
+      reporter === "github-actions" ? githubActionsReporter : reporter,
+    ),
+    ownFile("vitest-diagnostics"),
+  ],
   env: { TZ: process.env[TEST_TZ_ENV] || DEFAULT_TEST_TZ },
   detectAsyncLeaks: process.env[TEST_LEAKS_ENV] === "1",
 };
