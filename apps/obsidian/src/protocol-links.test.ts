@@ -256,14 +256,12 @@ function servicesFor(setup: Setup = {}) {
         stubService<ZoteroReadsState>("ZoteroReadsState", {
           state: setup.state ?? "ready",
           served: false,
-          error: null,
         }),
       ),
       changes: Stream.make(
         stubService<ZoteroReadsState>("ZoteroReadsState", {
           state: setup.state ?? "ready",
           served: false,
-          error: null,
         }),
       ),
       reads: readsApi,
@@ -552,7 +550,7 @@ describe("open-attachment protocol link", () => {
       const dispatchResult = yield* dispatch("zotlit/open-attachment", {
         item: "9",
       });
-      expect(dispatchResult).toEqual(LinkOutcome.DatabaseUnavailable({}));
+      expect(dispatchResult).toEqual(LinkOutcome.DatabaseUnavailable());
 
       expect(reads.AttachmentsAt).not.toHaveBeenCalled();
       expect(opener.open).not.toHaveBeenCalled();
@@ -819,7 +817,7 @@ describe("refused protocol links", () => {
       yield* register({ state: "degraded" });
 
       const dispatchResult = yield* dispatch("zotlit/open", { item: "1" });
-      expect(dispatchResult).toEqual(LinkOutcome.DatabaseUnavailable({}));
+      expect(dispatchResult).toEqual(LinkOutcome.DatabaseUnavailable());
 
       expect(reads.DisplayRefs).not.toHaveBeenCalled();
     }),

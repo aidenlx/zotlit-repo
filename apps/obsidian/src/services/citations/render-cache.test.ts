@@ -57,7 +57,7 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
 import type { PackBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
 import { PackEntryRefused } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
-import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
+import { packPrompt } from "@zotlit/plugin-services/obsidian/managed-binary/pack-prompt.ts";
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -231,10 +231,9 @@ it.effect(
       );
 
       expect(h.cache.notices).toHaveLength(1);
-      expect([
-        h.cache.storage.loadLocalStorage(PACKS.pandoc.noticeKey),
-        h.cache.storage.loadLocalStorage(PACKS.core.noticeKey),
-      ]).toEqual([["pack-absent"], null]);
+      expect(h.cache.storage.loadLocalStorage(PACKS.pandoc.noticeKey)).toEqual([
+        "pack-absent",
+      ]);
     }),
 );
 
@@ -273,7 +272,7 @@ it.effect(
         h.cache.notices.map(
           ({ messages }) => noticeContentOf(messages[0]).lines,
         ),
-      ).toEqual([[packStatusSentence("pandoc", { kind: "pack-outdated" })]]);
+      ).toEqual([[packPrompt({ kind: "pack-outdated" }, "idle").text]]);
     }),
 );
 
@@ -510,7 +509,6 @@ class PandocEngineStub {
       this.setStatus(this.#afterRefusal ?? refusal);
       return Effect.fail(
         PackEntryRefused.make({
-          pack: "pandoc",
           label: "Pandoc engine",
           status: refusal,
         }),

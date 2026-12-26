@@ -520,7 +520,7 @@ async function recoveringClient(connect: () => PromiseParseConnection) {
     Layer.buildWithScope(TestClock.layer(), scope),
   );
   const client = await Effect.runPromiseWith(context)(
-    makeRecoveringParseClient(() =>
+    makeRecoveringParseClient(
       Effect.gen(function* () {
         const connection = yield* Effect.try({
           try: connect,

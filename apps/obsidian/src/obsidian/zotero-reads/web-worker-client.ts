@@ -3,8 +3,8 @@ import { Context, Effect, Layer, Schema } from "effect";
 import type { RpcClient, RpcClientError } from "effect/rpc";
 import workerScript from "virtual:zotero-reads-web-worker";
 
-import type { PackEntryRefused } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
-import { makePackEntry } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
+import type { CorePackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
+import { coreEntry } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { acceptedTokenizerVersion } from "@zotlit/resource-pack/pins.ts";
 import type { StartWebWorkerOptions } from "@zotlit/zotero-reads/client/web-worker.ts";
@@ -29,7 +29,7 @@ export class ZoteroReadsWebWorker extends Context.Service<
       options: StartWebWorkerOptions,
     ): Effect.Effect<
       RpcClient.FromGroup<typeof ZoteroReadsWeb, RpcClientError.RpcClientError>,
-      WebWorkerCodeUnreadable | PackEntryRefused,
+      WebWorkerCodeUnreadable | CorePackDamaged,
       Scope.Scope
     >;
   }
@@ -49,26 +49,24 @@ export const layerZoteroReadsWebWorker = Layer.effect(
   ZoteroReadsWebWorker,
   Effect.gen(function* () {
     const { core } = yield* ResourcePackPlatform;
-    const engine = yield* makePackEntry({
-      pack: "core",
+    const engine = coreEntry(core, {
       source: SQLITE_ENGINE_ENTRY,
       label: "SQLite Engine",
       logCategory: ["zotero-reads"],
     });
-    const script = yield* makePackEntry({
-      pack: "core",
+    const script = coreEntry(core, {
       source: workerScript,
       label: "online library worker",
       logCategory: ["zotero-reads"],
     });
     return ZoteroReadsWebWorker.of({
       start: Effect.fn("ZoteroReadsWebWorker.start")(function* (options) {
-        const { bytes: wasm } = yield* engine.read;
+        const { bytes: wasm } = yield* engine;
         const { startWebWorker, floor } = yield* Effect.tryPromise({
           try: () => loadWebWorker(),
           catch: (cause) => WebWorkerCodeUnreadable.make({ cause }),
         });
-        const { bytes: source } = yield* script.read;
+        const { bytes: source } = yield* script;
         return yield* startWebWorker(
           {
             code: { source, floor },

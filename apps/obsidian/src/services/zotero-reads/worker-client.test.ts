@@ -9,36 +9,30 @@ import {
   Queue,
   Ref,
   Stream,
+  SubscriptionRef,
 } from "effect";
 import { RpcGroup, RpcServer, RpcWorker } from "effect/rpc";
 import { TestClock } from "effect/testing";
 import { join } from "node:path";
 import { expect, vi } from "vitest";
 
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { testObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
-import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
-import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import {
   layerWorkspaceFrom,
   Workspace,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
 import {
   layerPackDevice,
   packDevice,
+  packFile,
 } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { packFile } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { packNotice } from "@zotlit/plugin-services/obsidian/managed-binary/pack-notice.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
-import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type {
   QueryJob,
@@ -46,7 +40,6 @@ import type {
 } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
-import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import {
@@ -194,19 +187,7 @@ const workerFixture = Effect.fn("workerFixture")(function* () {
   const settings = yield* settingsOf({
     plugin: { loadData: async () => null, saveData: async () => undefined },
   });
-  const notifier = testNotifier();
-  const noticeContext = yield* Layer.build(
-    Layer.mergeAll(
-      notifier.layer,
-      layerDeviceStorageFrom(new MemoryDeviceStorage()),
-      testPluginHost({ manifest: { id: "zotlit" } }).layer,
-    ),
-  );
-  const device = {
-    ...packDevice(null, "1.2.0", {}),
-    notice: (status: PackBinaryStatus) =>
-      Effect.provide(packNotice("core", status), noticeContext),
-  };
+  const device = packDevice(null, "1.2.0", {});
   const packContext = yield* Layer.build(layerPackDevice({ core: device }));
   const pack = Context.get(packContext, ResourcePackPlatform);
   const host = new MemoryWorkspace();
@@ -223,16 +204,14 @@ const workerFixture = Effect.fn("workerFixture")(function* () {
     settings,
     pack,
     device,
-    notifier,
     host,
     workspace,
   };
 });
 
-const noSearchTokenizer = stubService<SearchTokenizer["Service"]>(
-  "SearchTokenizer",
-  { library: Effect.succeed(null), libraries: Stream.empty },
-);
+const noSearchTokenizer = SearchTokenizer.of({
+  status: Effect.succeed({ kind: "failed", detail: "not on this device" }),
+});
 
 it.effect("starts the worker with the loaded folders of the profile", () =>
   Effect.gen(function* () {
@@ -482,117 +461,69 @@ it.effect(
     }),
 );
 
-it.effect(
-  "without the Resource Pack, fails each read with the pack sentence and shows the pack prompt, and starts the worker from the pack once it is installed",
-  () =>
-    Effect.gen(function* () {
-      const text = new TextEncoder().encode("(() => {})();\n");
-      script.current = {
-        kind: "pack",
-        entry: {
-          name: "zotero-reads-worker",
-          version: "1.0.0",
-          sha256: yield* Effect.promise(() => sha256Hex(text)),
-        },
-      };
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          script.current = { kind: "inline", text: "" };
-        }),
-      );
-      const worker = yield* workerFixture();
-      const f = yield* zoteroPrefFixture();
-      const reads = yield* workerClient().pipe(
-        Effect.provideService(PluginSettings, worker.settings),
-        Effect.provideService(ZoteroPref, f.pref),
-        Effect.provideService(ResourcePackPlatform, worker.pack),
-        Effect.provideService(ObsidianEnv, testObsidianEnv()),
-        Effect.provideService(Workspace, worker.workspace),
-        Effect.provideService(SearchTokenizer, noSearchTokenizer),
-        Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
-        Effect.provide(layerBuiltGraph),
-      );
-      const refused = yield* Effect.flip(reads.SourceIdentity({}));
-      expect(refused).toMatchObject({
-        _tag: "DbUnavailable",
-        message: packStatusSentence("core", { kind: "pack-absent" }),
-        pack: { kind: "pack-absent" },
-      });
-      expect(worker.notifier.notices).toHaveLength(1);
-      const before = yield* Queue.size(worker.spawned);
-      expect(before).toBe(0);
-
-      const installed = yield* Effect.promise(() =>
-        packFile({ "zotero-reads-worker": text }),
-      );
-      worker.device.put(installed);
-      worker.device.announce();
-      (yield* Queue.take(worker.spawned)).launch();
-      yield* Queue.take(worker.refreshed);
-      const identity = yield* reads.SourceIdentity({});
-      expect(identity).toMatchObject({ id: "source-b" });
+const packScript = Effect.fnUntraced(function* () {
+  const text = new TextEncoder().encode("(() => {})();\n");
+  script.current = {
+    kind: "pack",
+    entry: {
+      name: "zotero-reads-worker",
+      version: "1.0.0",
+      sha256: yield* Effect.promise(() => sha256Hex(text)),
+    },
+  };
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      script.current = { kind: "inline", text: "" };
     }),
+  );
+  return yield* Effect.promise(() => packFile({ "zotero-reads-worker": text }));
+});
+
+const readsFromPack = Effect.fnUntraced(function* (
+  worker: Effect.Success<ReturnType<typeof workerFixture>>,
+) {
+  const { pref } = yield* zoteroPrefFixture();
+  return yield* workerClient().pipe(
+    Effect.provideService(PluginSettings, worker.settings),
+    Effect.provideService(ZoteroPref, pref),
+    Effect.provideService(ResourcePackPlatform, worker.pack),
+    Effect.provideService(ObsidianEnv, testObsidianEnv()),
+    Effect.provideService(Workspace, worker.workspace),
+    Effect.provideService(SearchTokenizer, noSearchTokenizer),
+    Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+    Effect.provide(layerBuiltGraph),
+  );
+});
+
+it.effect("starts the worker with the script of the Resource Pack", () =>
+  Effect.gen(function* () {
+    const pack = yield* packScript();
+    const worker = yield* workerFixture();
+    worker.device.put(pack);
+    const reads = yield* readsFromPack(worker);
+
+    const reading = yield* Effect.forkChild(reads.SourceIdentity({}));
+    (yield* Queue.take(worker.spawned)).launch();
+    const identity = yield* Fiber.join(reading);
+    expect(identity).toMatchObject({ id: "source-b" });
+  }),
 );
 
 it.effect(
-  "starts the worker from the Resource Pack that arrives during the first read without it",
+  "fails each read, starts no worker and tells the gate when the pack does not hold the script",
   () =>
     Effect.gen(function* () {
-      const text = new TextEncoder().encode("(() => {})();\n");
-      script.current = {
-        kind: "pack",
-        entry: {
-          name: "zotero-reads-worker",
-          version: "1.0.0",
-          sha256: yield* Effect.promise(() => sha256Hex(text)),
-        },
-      };
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          script.current = { kind: "inline", text: "" };
-        }),
-      );
+      yield* packScript();
       const worker = yield* workerFixture();
-      const f = yield* zoteroPrefFixture();
-      const installed = yield* Effect.promise(() =>
-        packFile({ "zotero-reads-worker": text }),
-      );
-      const { device } = worker;
-      let arrives = true;
-      const packContext = yield* Layer.build(
-        layerPackDevice({
-          core: {
-            ...device,
-            locate: Effect.tap(device.locate, () =>
-              Effect.sync(() => {
-                if (!arrives) return;
-                arrives = false;
-                device.put(installed);
-                device.announce();
-              }),
-            ),
-          },
-        }),
-      );
-      yield* workerClient().pipe(
-        Effect.provideService(PluginSettings, worker.settings),
-        Effect.provideService(ZoteroPref, f.pref),
-        Effect.provide(packContext),
-        Effect.provideService(ObsidianEnv, testObsidianEnv()),
-        Effect.provideService(Workspace, worker.workspace),
-        Effect.provideService(SearchTokenizer, noSearchTokenizer),
-        Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
-        Effect.provide(layerBuiltGraph),
-        Effect.forkChild,
-      );
+      const damaged = yield* Effect.promise(() => packFile({}));
+      worker.device.put(damaged);
+      const reads = yield* readsFromPack(worker);
 
-      const spawned = yield* Queue.take(worker.spawned).pipe(
-        Effect.timeoutOption("2 seconds"),
-        TestClock.withLive,
-      );
-
-      expect(spawned._tag).toBe("Some");
-      if (spawned._tag === "Some") spawned.value.launch();
-      yield* Queue.take(worker.refreshed);
+      const refused = yield* Effect.flip(reads.SourceIdentity({}));
+      expect(refused._tag).toBe("DbUnavailable");
+      const told = yield* SubscriptionRef.get(worker.device.damaged);
+      expect(told).toBe(true);
+      const spawned = yield* Queue.size(worker.spawned);
+      expect(spawned).toBe(0);
     }),
 );

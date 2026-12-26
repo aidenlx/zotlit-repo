@@ -6,13 +6,10 @@ import type { Diagnostic, ItemQueryErrorCode } from "@zotlit/item-query";
 import { readerText } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import type { ReaderDiagnosticSource } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { unreadableLibraryText } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
-import type { DatabaseProblem } from "@zotlit/plugin-services/obsidian/protocol/outcome.ts";
 
 export interface LibraryRead {
   readonly state: "loading" | "ready" | "degraded";
   readonly dbFileMissing: boolean;
-  readonly error?: DatabaseProblem | null;
 }
 
 export type ViewFailureCode =
@@ -192,13 +189,7 @@ export function readerSource(
   library: LibraryRead,
 ): ReaderDiagnosticSource | string {
   const failure = readerFailure(diagnostic.code, library);
-  if (failure.kind === "message")
-    return unreadableLibraryText(
-      failure.key === "query_view_failure_library_unavailable"
-        ? library.error?.pack
-        : null,
-      FAILURE_MESSAGES[failure.key](),
-    );
+  if (failure.kind === "message") return FAILURE_MESSAGES[failure.key]();
   return {
     ...diagnostic,
     hint: readerHint(diagnostic),

@@ -16,6 +16,8 @@ import {
 } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { BinaryHandle } from "@zotlit/plugin-services/obsidian/managed-binary/handle.ts";
+import { packDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { makePackRepair } from "@zotlit/plugin-services/obsidian/managed-binary/pack-repair.ts";
 import type { PackBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -24,7 +26,7 @@ import type { CitationEngine } from "#obsidian/pandoc/engine.ts";
 import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 import type { RenderReadError } from "#obsidian/pandoc/render-cache.ts";
 import { layerBibliographyRender } from "#desktop/pandoc/render-cache-layer.ts";
-import { PANDOC_ENGINE, PandocEngine } from "#obsidian/pandoc/service.ts";
+import { PandocEngine } from "#obsidian/pandoc/service.ts";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
 
 export function renderFailure(error: unknown): RenderReadError {
@@ -87,8 +89,6 @@ export async function bibliographyRenderFixture(
     Layer.provide(
       Layer.mergeAll(
         queryLayer,
-        notifier.layer,
-        layerDeviceStorageFrom(storage),
         NodeFileSystem.layer,
         Layer.succeed(
           ProfileStyles,
@@ -103,14 +103,22 @@ export async function bibliographyRenderFixture(
             events: options.db.events,
           }),
         ),
-        Layer.succeed(
+        Layer.effect(
           PandocEngine,
-          stubService<PandocEngine["Service"]>("PandocEngine", {
-            pack: PANDOC_ENGINE.pack,
-            current: options.pandocEngine.binary.current,
-            getEngine: options.pandocEngine.binary.getEngine,
-            changes: options.pandocEngine.binary.changes,
-          }),
+          Effect.map(makePackRepair(packDevice(null).install), (repair) =>
+            stubService<PandocEngine["Service"]>("PandocEngine", {
+              current: options.pandocEngine.binary.current,
+              getEngine: options.pandocEngine.binary.getEngine,
+              changes: options.pandocEngine.binary.changes,
+              showProblem: repair.showProblem,
+            }),
+          ),
+        ).pipe(
+          Layer.provide([
+            notifier.layer,
+            layerDeviceStorageFrom(storage),
+            testPluginHost({ manifest: { id: "zotlit" } }).layer,
+          ]),
         ),
         Layer.succeed(
           ZoteroPref,

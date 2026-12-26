@@ -16,7 +16,6 @@ import { reportOutcome, withProgress } from "@zotlit/obsidian-kit/notifier.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { unreadableLibraryText } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 
 import type { InteractiveCreationPorts } from "./creation-view.ts";
 import type { NoteOperationDiagnostic, UpdateScope } from "./operations.ts";
@@ -166,10 +165,7 @@ export function reimportNoteToast(options: {
 function reimportNoteNotice(result: ReimportResult): string {
   switch (result.outcome) {
     case "db-unavailable":
-      return unreadableLibraryText(
-        result.pack,
-        m.batch_update_db_unavailable(),
-      );
+      return m.batch_update_db_unavailable();
     case "not-found":
       return m.notice_protocol_item_not_found();
     case "created":
@@ -204,10 +200,7 @@ export function batchUpdateAllNotice(
 ): string | undefined {
   switch (result.outcome) {
     case "db-unavailable":
-      return unreadableLibraryText(
-        result.pack,
-        m.batch_update_db_unavailable(),
-      );
+      return m.batch_update_db_unavailable();
     case "empty-selection":
       return m.batch_update_all_empty();
     case "no-library-in-scope":

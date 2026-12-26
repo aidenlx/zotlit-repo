@@ -2,8 +2,6 @@ import { Schema } from "effect";
 
 import { formatErrorMessage } from "@zotlit/obsidian-kit/toast.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { unreadableLibraryText } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
-import { PackBinaryRefusalSchema } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 export class ItemUnavailable extends Schema.TaggedError<
   ItemUnavailable,
@@ -11,14 +9,10 @@ export class ItemUnavailable extends Schema.TaggedError<
 >()("ItemUnavailable", {
   indexedKey: Schema.String,
   reason: Schema.Literals(["missing", "child", "degraded"]),
-  pack: Schema.optionalKey(PackBinaryRefusalSchema),
 }) {
   override get message(): string {
     return this.reason === "degraded"
-      ? unreadableLibraryText(
-          this.pack,
-          m.template_workbench_database_unavailable(),
-        )
+      ? m.template_workbench_database_unavailable()
       : m.workbench_example_missing_item();
   }
 }

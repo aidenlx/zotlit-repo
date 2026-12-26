@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
+import { runtime } from "@zotlit/plugin-messages/runtime.ts";
+
+import { gateTexts } from "./__fixtures__/gate-texts.ts";
 import type {
   GateAction,
   PackGateState,
@@ -110,6 +113,14 @@ describe("gatePrompt", () => {
     ],
   ])("installs a version or opens a plugin page for %o", (now, target) => {
     expect(targetOf(gatePrompt(now, plugin, release).action)).toBe(target);
+  });
+
+  it("speaks Chinese before the pack gives a language", () => {
+    onTestFinished(() => runtime.reset());
+    runtime.setTargetLocale("zh-CN");
+    expect(gateTexts().filter((text) => !/\p{Script=Han}/u.test(text))).toEqual(
+      [],
+    );
   });
 
   it("says which side is older", () => {

@@ -99,6 +99,8 @@ export function vaultWindow(download: Download) {
     didChange();
     return true;
   };
+  // The plugins of the test share the globals that a build defines, so one starts at a time.
+  let lastStart: Promise<unknown> = Promise.resolve();
   const enable = async (id: string) => {
     const { start, pack, pins, version, name } = plugins.get(id)!;
     vi.stubGlobal("__PACK_RELEASES__", { core: pack });
@@ -124,7 +126,11 @@ export function vaultWindow(download: Download) {
       enabled.delete(id);
       didChange();
     },
-    enablePlugin: (id: string) => track(enable(id)),
+    enablePlugin: (id: string) => {
+      const started = lastStart.then(() => enable(id));
+      lastStart = started;
+      return track(started);
+    },
   });
   const vault = stubService<App["vault"]>("Vault", {
     configDir: ".obsidian",

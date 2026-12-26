@@ -1,6 +1,10 @@
 import type { PackName } from "#core/managed-binary/resource-pack.ts";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
+import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
+import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import type { PackEntryPin, PackPins } from "@zotlit/resource-pack/pins.ts";
@@ -12,32 +16,22 @@ import type { OldStoreDirectory } from "./old-store-cleanup.ts";
 import type { PackBinary, PackBinaryApi } from "./pack-binary.ts";
 import { layerPackBinary } from "./pack-binary.ts";
 import type { PackInstallState } from "./pack-install.ts";
-import type { ResourcePackHostPorts } from "./pack-platform.ts";
-import { ResourcePackPlatform, resourcePackPorts } from "./pack-platform.ts";
+import type { CorePackPorts, PandocPackPorts } from "./pack-platform.ts";
+import { pinIn, ResourcePackPlatform } from "./pack-platform.ts";
 
-export type PackDevicePorts = ResourcePackHostPorts & {
-  readonly pins: PackPins;
-};
+export type PackDevicePorts = CorePackPorts & PandocPackPorts;
 
 export type PackDevices = Partial<Record<PackName, PackDevicePorts>>;
 
-const devicePorts = (ports: PackDevicePorts = packDevice(null)) =>
-  resourcePackPorts(ports, ports.pins);
-
-export const layerPackDevice = (
-  devices: PackDevices,
-): Layer.Layer<ResourcePackPlatform> =>
-  Layer.effect(
-    ResourcePackPlatform,
-    Effect.map(SubscriptionRef.make(false), (damaged) => ({
-      core: { ...devicePorts(devices.core), damaged },
-      pandoc: devicePorts(devices.pandoc),
-    })),
-  );
+export const layerPackDevice = ({
+  core = packDevice(null),
+  pandoc = packDevice(null),
+}: PackDevices): Layer.Layer<ResourcePackPlatform> =>
+  Layer.succeed(ResourcePackPlatform, { core, pandoc });
 
 export function packBinary<Engine extends Disposable | AsyncDisposable>(
   binary: PackBinary<Engine>,
-  devices: PackDevices,
+  pandoc: PackDevicePorts,
 ) {
   class TestPackBinary extends Context.Service<
     TestPackBinary,
@@ -45,7 +39,12 @@ export function packBinary<Engine extends Disposable | AsyncDisposable>(
   >()("zotlit/managed-binary/TestPackBinary") {}
   return Layer.build(
     layerPackBinary(TestPackBinary, binary).pipe(
-      Layer.provide(layerPackDevice(devices)),
+      Layer.provide([
+        layerPackDevice({ pandoc }),
+        testNotifier().layer,
+        layerDeviceStorageFrom(new MemoryDeviceStorage()),
+        testPluginHost({ manifest: { id: "zotlit" } }).layer,
+      ]),
     ),
   ).pipe(Effect.map((context) => Context.get(context, TestPackBinary)));
 }
@@ -105,9 +104,9 @@ export function packDevice(
   let installed = file && { file, version };
   const reports = testEvent<void>();
   return {
-    pins,
+    pin: pinIn(pins),
     changes: reports.stream,
-    notice: () => Effect.void,
+    damaged: Effect.runSync(SubscriptionRef.make(false)),
     announce: () => {
       reports.emit();
     },

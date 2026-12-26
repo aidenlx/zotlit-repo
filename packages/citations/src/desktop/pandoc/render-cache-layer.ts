@@ -24,16 +24,11 @@ import {
 } from "effect";
 
 import type { CslItemData } from "@zotlit/db";
-import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
-import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { packNotice } from "@zotlit/plugin-services/obsidian/managed-binary/pack-notice.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { InstalledStyleCache } from "./styles.ts";
@@ -76,13 +71,8 @@ export const layerBibliographyRender = Layer.effect(
     const queries = yield* QueryClients;
     const scope = yield* Scope.Scope;
     const { runPromise } = yield* scopedBridge;
-    const noticeServices = yield* Effect.context<
-      DeviceStorage | Notifier | PluginHost
-    >();
-    const noticeRefusal = (status: PackBinaryRefusal) =>
-      packNotice(engine.pack, status).pipe(Effect.provide(noticeServices));
     const borrowEngine = Effect.suspend(() => engine.getEngine).pipe(
-      Effect.tapError((error) => noticeRefusal(error.status)),
+      Effect.tapError((error) => engine.showProblem(error.status)),
     );
     const styles = new InstalledStyleCache();
     const fileSystem = yield* FileSystem.FileSystem;
@@ -204,7 +194,7 @@ export const layerBibliographyRender = Layer.effect(
         const current = yield* engine.current;
         const refusal = engineRefusal(current);
         if (refusal) {
-          yield* noticeRefusal(refusal);
+          yield* engine.showProblem(refusal);
           return { reason: "engine-absent" } as const;
         }
         const selected = (yield* SubscriptionRef.get(state)).vaultPresentation;

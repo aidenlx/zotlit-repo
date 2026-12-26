@@ -8,7 +8,7 @@ import type {
   ReferencesCopyBlock,
   ReferencesState,
 } from "#obsidian/references/state.ts";
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { IconName } from "obsidian";
 import type { MouseEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -20,23 +20,22 @@ import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import {
-  openPackPage,
-  packStatusSentence,
-  unreadableLibraryText,
-} from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
-import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
+import { packPrompt } from "@zotlit/plugin-services/obsidian/managed-binary/pack-prompt.ts";
 
 import { useReferenceActions } from "./actions.ts";
 import { useReferencesModel } from "./model.ts";
 
 import { AmbiguousCandidates } from "#obsidian/citation-index/ambiguous-candidates.tsx";
 import {
+  installPandocPackCommand,
+  pandocPackInstallAtom,
+} from "#obsidian/pandoc/atoms.ts";
+import {
   noteProfileFailureText,
   profileSwitchPath,
 } from "#obsidian/pandoc/document-presentation.ts";
 import { InlineContent } from "#obsidian/pandoc/inline-content.tsx";
-import { engineUsable, PANDOC_ENGINE } from "#obsidian/pandoc/service.ts";
+import { engineUsable } from "#obsidian/pandoc/service.ts";
 import { referencesSelectionAtom } from "#obsidian/references/atoms.ts";
 
 export function References() {
@@ -57,7 +56,6 @@ export function References() {
     documentProfileRecovery(documentPresentationError);
   const { numbered, serials, guttered } = referencesListPresentation(listMode);
   const { path } = useAtomValue(referencesSelectionAtom);
-  const unreadable = useUnreadableText();
 
   return (
     <div className="zt:flex zt:h-full zt:flex-col zt:overflow-hidden">
@@ -113,7 +111,7 @@ export function References() {
           </PaneMessage>
         ) : (
           <PaneMessage size="compact" data-references-empty>
-            {referencesMessage(content, unreadable)}
+            {referencesMessage(content)}
           </PaneMessage>
         )}
       </div>
@@ -213,14 +211,8 @@ function Toolbar() {
   );
 }
 
-function useUnreadableText(): string {
-  const pack = useAtomValue(zoteroStateAtom, ({ error }) => error?.pack);
-  return unreadableLibraryText(pack, m.references_db_unavailable());
-}
-
 function referencesMessage(
   content: Exclude<ReferencesContent, "list" | "loading" | "scan-failed">,
-  unreadable: string,
 ): string {
   switch (content) {
     case "no-note":
@@ -228,7 +220,7 @@ function referencesMessage(
     case "empty":
       return m.references_empty();
     case "db-unavailable":
-      return unreadable;
+      return m.references_db_unavailable();
   }
 }
 
@@ -317,12 +309,10 @@ function Reference({
   const actions = useReferenceActions();
   const pending =
     useAtomValue(useReferencesModel().state).citekeyResolution === null;
-  const unreadable = useUnreadableText();
   const presentation = referencePresentation(entry, {
     numbered,
     serials,
     pending,
-    unreadable,
   });
   const { source } = presentation;
   const occurrenceCount = entry.occurrences.length;
@@ -345,11 +335,7 @@ function Reference({
       )}
       <div className="zt:min-w-0">
         <div className="zt:select-text">
-          <ReferenceBody
-            entry={entry}
-            pending={pending}
-            unreadable={unreadable}
-          />
+          <ReferenceBody entry={entry} pending={pending} />
         </div>
         <div className="zt:grid zt:grid-rows-[0fr] zt:transition-[grid-template-rows] zt:delay-0 zt:duration-150 zt:ease-out zt:group-focus-within:grid-rows-[1fr] zt:group-hover:grid-rows-[1fr] zt:group-hover:delay-100">
           <div className={cn("zt:overflow-hidden", revealOnHover())}>
@@ -413,13 +399,7 @@ export function referencePresentation(
     numbered,
     serials,
     pending,
-    unreadable,
-  }: {
-    numbered: boolean;
-    serials: boolean;
-    pending: boolean;
-    unreadable: string;
-  },
+  }: { numbered: boolean; serials: boolean; pending: boolean },
 ): {
   gutter: Inlines | number | string | undefined;
   warning: boolean;
@@ -456,7 +436,7 @@ export function referencePresentation(
       return {
         gutter: "⚠",
         warning: true,
-        noteLabel: unreadable,
+        noteLabel: m.references_db_unavailable(),
         noteDisabled: true,
         source: undefined,
       };
@@ -548,7 +528,6 @@ export function referencesListPresentation(
 export function referenceBodyText(
   entry: ReferenceEntry,
   pending: boolean,
-  unreadable: string,
 ): string | undefined {
   switch (entry.kind) {
     case "rendered":
@@ -557,7 +536,7 @@ export function referenceBodyText(
     case "unrendered":
       return entry.source.summary;
     case "unreadable":
-      return unreadable;
+      return m.references_db_unavailable();
     case "ineligible":
       return m.references_item_ineligible({ key: entry.key });
     case "missing":
@@ -588,11 +567,9 @@ export function referenceBodyText(
 function ReferenceBody({
   entry,
   pending,
-  unreadable,
 }: {
   entry: ReferenceEntry;
   pending: boolean;
-  unreadable: string;
 }) {
   const textClass = cn(
     "zt:font-content zt:text-sm zt:leading-snug zt:break-words",
@@ -608,7 +585,7 @@ function ReferenceBody({
       return (
         <div className="zt:flex zt:flex-col zt:gap-1">
           <span className={cn(textClass, "zt:text-destructive")}>
-            {referenceBodyText(entry, pending, unreadable)}
+            {referenceBodyText(entry, pending)}
           </span>
           <AmbiguousCandidates
             candidates={entry.candidates}
@@ -632,7 +609,7 @@ function ReferenceBody({
                   "zt:text-destructive",
           )}
         >
-          {referenceBodyText(entry, pending, unreadable)}
+          {referenceBodyText(entry, pending)}
         </span>
       );
   }
@@ -668,21 +645,27 @@ function EngineSurface({
   hintDismissed: boolean;
 }) {
   const actions = useReferenceActions();
+  const installing = useAtomValue(pandocPackInstallAtom) === "installing";
+  const install = useAtomSet(installPandocPackCommand);
 
   if (status === null) return null;
   switch (status.kind) {
     case "ready":
       return null;
     case "pack-absent":
-      return hintDismissed ? null : (
+      if (hintDismissed) return null;
+      if (installing)
+        return (
+          <Banner title={m.references_engine_hint_title()}>
+            {packPrompt(status, "installing").text}
+          </Banner>
+        );
+      return (
         <Banner
           title={m.references_engine_hint_title()}
           action={
-            <Button
-              variant="cta"
-              onClick={() => openPackPage(PANDOC_ENGINE.pack)}
-            >
-              {m.settings_resource_pack_open()}
+            <Button variant="cta" onClick={() => install()}>
+              {m.settings_resource_pack_install()}
             </Button>
           }
           onDismiss={actions.onDismissEngineHint}
@@ -704,7 +687,7 @@ function EngineSurface({
             </Button>
           }
         >
-          {packStatusSentence(PANDOC_ENGINE.pack, status)}
+          {packPrompt(status, "idle").text}
         </Banner>
       );
   }

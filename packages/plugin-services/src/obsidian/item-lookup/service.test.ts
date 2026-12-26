@@ -138,15 +138,14 @@ describe("ItemLookup", () => {
   );
 
   it.effect(
-    "holds a missing search component as the state of search, reads it again at each search of a dialog, names the Resource Pack once, and leaves that state when the component arrives with no search",
+    "holds a missing search component as the state of search, reads it again at each search of a dialog, and leaves that state when the component arrives with no search",
     () =>
       Effect.gen(function* () {
         const reads = yield* readsOver(() => seed(perLibraryRows()));
-        const notifier = testNotifier();
         const missing =
           yield* SubscriptionRef.make<SearchComponentMissing | null>({
             component: "search-tokenizer",
-            cause: { kind: "pack-absent" },
+            cause: { kind: "failed", detail: "library load disallowed" },
           });
         const layerZoteroReadsResult = layerZoteroReads(reads.client);
         const subscriptionRef = yield* SubscriptionRef.make(
@@ -157,7 +156,6 @@ describe("ItemLookup", () => {
             layerZoteroReadsResult,
             layerLibraryScopeOf(subscriptionRef),
             {
-              notifier: notifier.layer,
               component: Layer.succeed(
                 SearchComponent,
                 SearchComponent.of({
@@ -172,14 +170,11 @@ describe("ItemLookup", () => {
 
         const searchResult = yield* lookup.search("Alpha");
         expect(searchResult).toEqual([]);
-        const betaHits = yield* lookup.search("Beta");
-        expect(betaHits).toEqual([]);
-        expect(notifier.notices).toHaveLength(1);
         const stateResult = yield* lookup.state;
         expect(stateResult).toEqual({
           _tag: "ComponentMissing",
           component: "search-tokenizer",
-          cause: { kind: "pack-absent" },
+          cause: { kind: "failed", detail: "library load disallowed" },
         });
 
         yield* Effect.scoped(
@@ -255,7 +250,7 @@ describe("ItemLookup", () => {
         const missing =
           yield* SubscriptionRef.make<SearchComponentMissing | null>({
             component: "search-tokenizer",
-            cause: { kind: "pack-absent" },
+            cause: { kind: "failed", detail: "library load disallowed" },
           });
         const layerZoteroReadsResult = layerZoteroReads(client);
         const subscriptionRef = yield* SubscriptionRef.make(
@@ -308,7 +303,7 @@ describe("ItemLookup", () => {
         const reads = yield* readsOver(() => seed(perLibraryRows()));
         const missing = yield* Ref.make<SearchComponentMissing | null>({
           component: "sqlite-engine",
-          cause: { kind: "pack-absent" },
+          cause: { kind: "failed", detail: "library load disallowed" },
         });
         const layerZoteroReadsResult = layerZoteroReads(reads.client);
         const subscriptionRef = yield* SubscriptionRef.make(

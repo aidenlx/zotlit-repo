@@ -3,6 +3,7 @@ import type { App, Plugin } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
+import { obsidianListener } from "@zotlit/obsidian-kit/obsidian-event-source.ts";
 import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -90,14 +91,9 @@ export const layerPackGate = (
           .then(() => plugins.enablePlugin(manifest.id));
       };
       const installed = packVersion(app);
-      yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          plugins.on("changed", () => {
-            if (packVersion(app) !== installed) reload();
-          }),
-        ),
-        (ref) => Effect.sync(() => plugins.offref(ref)),
-      );
+      yield* obsidianListener(plugins, "changed", () => {
+        if (packVersion(app) !== installed) reload();
+      });
 
       let now: PackGateState = { state: "ready" };
       const promptOf = (state: PackGateState): GatePrompt | null =>

@@ -2,7 +2,6 @@ import { expect, test } from "vitest";
 
 import { catalog } from "@zotlit/plugin-messages/catalog.ts";
 import basePack from "@zotlit/plugin-messages/en.json";
-import { targetLocaleMessages } from "@zotlit/plugin-messages/target-locale-messages.ts";
 
 test("the plugin pack contains its shared labels and no message of another host", () => {
   expect(basePack.messages).toMatchObject({
@@ -23,17 +22,4 @@ test("the plugin pack contains its shared labels and no message of another host"
     baseLocale: "en",
     translated: ["zh-CN"],
   });
-});
-
-test("holds each message that names a pack in Chinese in main.js", () => {
-  const prompts = Object.entries(basePack.messages)
-    .filter(([, message]) =>
-      / Pack\b|"name":"pack"/.test(JSON.stringify(message)),
-    )
-    .map(([id]) => id);
-  expect(prompts).toContain("item_search_component_missing");
-  expect(
-    prompts.filter((id) => !(id in targetLocaleMessages["zh-CN"]!)),
-    "Add these to TARGET_LOCALE_MESSAGE_PREFIXES in packages/plugin-messages/scripts/language-pack-options.ts",
-  ).toEqual([]);
 });

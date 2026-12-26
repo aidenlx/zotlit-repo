@@ -3,9 +3,11 @@ import { Context, Effect, Layer } from "effect";
 
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
-import { makePackEntry } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
+import { coreEntry } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
+import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
 
+import { ParseWorkerUnavailable } from "#core/citation-parse/client.ts";
 import { makeRecoveringParseClient } from "#core/citation-parse/recovering-client.ts";
 import { connectParseWorker } from "#core/citation-parse/worker-host.ts";
 
@@ -25,16 +27,17 @@ export const layerCitationParse = (workerScript: PackScript) =>
     CitationParse,
     Effect.gen(function* () {
       const workspace = yield* Workspace;
-      const entry = yield* makePackEntry({
-        pack: "core",
-        source: workerScript,
-        label: "citation parse worker",
-        noticeOnRefusal: true,
-        logCategory: ["citation-parse"],
-      });
-      const client = yield* makeRecoveringParseClient((waiting) =>
-        Effect.flatMap(entry.whenReady(waiting), ({ bytes }) =>
-          connectParseWorker(bytes),
+      const { core } = yield* ResourcePackPlatform;
+      const client = yield* makeRecoveringParseClient(
+        coreEntry(core, {
+          source: workerScript,
+          label: "citation parse worker",
+          logCategory: ["citation-parse"],
+        }).pipe(
+          Effect.mapError(({ message }) =>
+            ParseWorkerUnavailable.make({ message }),
+          ),
+          Effect.flatMap(({ bytes }) => connectParseWorker(bytes)),
         ),
       );
       yield* forkAfterGraph(

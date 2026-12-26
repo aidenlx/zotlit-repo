@@ -12,11 +12,9 @@ import {
   packDevice,
   packFile,
 } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { readerT } from "@zotlit/reader-feature/obsidian/strings.ts";
-import basePack from "@zotlit/reader-messages/en.json";
+import { gateTexts } from "@zotlit/plugin-shell/obsidian/__fixtures__/gate-texts.ts";
 import { READER_MESSAGES_DIRECTORY } from "@zotlit/reader-messages/language-pack-options";
 import { runtime } from "@zotlit/reader-messages/runtime.ts";
-import { targetLocaleMessages } from "@zotlit/reader-messages/target-locale-messages.ts";
 
 import { host } from "./host.ts";
 
@@ -67,28 +65,10 @@ it.effect("brings its own Chinese Language Pack", () =>
   }),
 );
 
-it.effect.each([
-  "pdf_reader_error_pack_absent",
-  "pdf_reader_error_pack_outdated",
-  "pdf_reader_error_reader_outdated",
-  "pdf_reader_error_pack_damaged",
-  "pdf_reader_open_community_plugins",
-] as const)("asks in Chinese for the pack that brings Chinese: %s", (key) =>
-  Effect.gen(function* () {
-    yield* localeAfterStart("zh", { packs, file: null });
-    expect(readerT(key)).toMatch(/\p{Script=Han}/u);
-  }),
-);
-
-it("holds each message that names a pack in Chinese in main.js", () => {
-  const prompts = Object.entries(basePack.messages)
-    .filter(([, message]) =>
-      / Pack\b|"name":"pack"/.test(JSON.stringify(message)),
-    )
-    .map(([id]) => id);
-  expect(prompts).toContain("pdf_reader_error_pack_absent");
-  expect(
-    prompts.filter((id) => !(id in targetLocaleMessages["zh-CN"]!)),
-    "Add these to TARGET_LOCALE_MESSAGE_PREFIXES in packages/reader-messages/scripts/language-pack-options.ts",
-  ).toEqual([]);
+it("speaks Chinese at the gate before the pack gives a language", () => {
+  onTestFinished(() => runtime.reset());
+  runtime.setTargetLocale("zh-CN");
+  expect(gateTexts().filter((text) => !/\p{Script=Han}/u.test(text))).toEqual(
+    [],
+  );
 });

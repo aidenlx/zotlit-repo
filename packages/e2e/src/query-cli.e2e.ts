@@ -1,10 +1,8 @@
 import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { WorkspaceLeaf } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
 import {
   PACKS,
   RESOURCE_PACK_ID,
@@ -24,19 +22,16 @@ import {
   BYTE_ORDER_MARK,
   annotationItem,
   attachmentAnnotations,
-  booksProfile,
   e2eFixture,
   targetItem,
   workspaceRoot,
 } from "./e2e-run-fixture.ts";
-import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import {
   addMyLibraryItems,
   SYNTHETIC_CORPUS_SIZE,
   SYNTHETIC_MARKER,
   clickModalButton,
-  pressPromptKey,
   recordFrames,
   rendererHeap,
   startDatabaseRefresh,
@@ -51,21 +46,26 @@ import {
   expectQueryDiagnostic,
   itemsByModified,
 } from "./e2e-run-query-types.ts";
-import { wideWindow } from "./e2e-run-suite-helpers.ts";
 import { obRun } from "./obsidian-cli.ts";
 import { obRunUntil } from "./obsidian-cli.ts";
 import { cli, cliCommand, readUntil, waitFor } from "./obsidian-cli.ts";
 import { checkPerformanceBudgets } from "./performance-mode.ts";
 import { searchSettled } from "./query-search.ts";
 import {
+  damagePack,
   downloadedBinaries,
-  keepRunPack,
+  failPackInstalls,
+  packSize,
+  pressPackNotice,
   pressSettingRowAction,
   removeDownloadedBinaries,
   restartZotlit,
-  restoreRunPack,
   seedDownloadedBinaries,
+  setPackVersion,
   settingRowShows,
+  standInPackInstall,
+  uninstallPack,
+  zotlitFeaturesRun,
 } from "./resource-pack.ts";
 import type { SavedTitle } from "./zotero-save-form.ts";
 import { writeTitleAsZoteroSaves } from "./zotero-save-form.ts";
@@ -1735,528 +1735,91 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   }, 180_000);
 
-  it("follows the Resource Pack that Obsidian updates, uninstalls, installs damaged and repairs during the session, names the plugin to install or update once per state, and lists the paper in the open Library View and Workbench item chooser once the pack is back", async () => {
-    await using cleanup = new AsyncDisposableStack();
-    const componentRow = run.m.settings_search_tokenizer_name();
-    const packVersion = await obRun(
+  it("starts no feature while the Resource Pack is uninstalled or has another version, starts again after the one button of the gate, and repairs a damaged pack from its notice", async () => {
+    await using _install = await standInPackInstall(run.vaultId, "core");
+    const pack = PACKS.core.name;
+    const size = packSize("core");
+    const pinned = await obRun(
       run.vaultId,
       ({ app }, { RESOURCE_PACK_ID }) =>
         app.plugins.manifests[RESOURCE_PACK_ID]!.version,
       { RESOURCE_PACK_ID },
     );
-    const rowShows = (expected: string, what: string) =>
-      settingRowShows(run.vaultId, { rowName: componentRow, expected, what });
-    const searchShows = async (
-      searchTerm: string,
-      expected: { found: boolean; notice: string | null },
-      what: string,
-    ) => {
-      await obRunUntil(
-        run.vaultId,
-        async ({ zotlit }, { searchTerm, firstItemID }) => {
-          using session = zotlit.services.itemLookup.openSession();
-          const hits = await session.search(searchTerm);
-          const state = session.state();
-          return {
-            found: hits.some(function (hit) {
-              return hit.item.itemID === firstItemID;
-            }),
-            notice:
-              state._tag === "Idle" || state._tag === "Ready"
-                ? null
-                : state._tag === "ComponentMissing"
-                  ? state.cause.kind
-                  : state._tag,
-          };
-        },
-        { searchTerm, firstItemID: CHINESE_TITLE_ITEM.itemID },
-        {
-          ready: (value) =>
-            value.found === expected.found && value.notice === expected.notice,
-          what,
-        },
-      );
-    };
-    const wordInsideHits = (expected: boolean, what: string) =>
-      searchShows("流域", { found: expected, notice: null }, what);
-    const packNotices = async (count: number, what: string) =>
-      await obRunUntil(
-        run.vaultId,
-        () => document.querySelectorAll('.notice:has([role="button"])').length,
-        undefined,
-        { ready: (value) => value === count, what },
-      );
-    const installPack = async (change: "none" | "compat" | "tokenizer") => {
-      await obRun(
-        run.vaultId,
-        async ({ app, page: pageHelpers }, { change }) => {
-          const dir = pageHelpers.scratch.zotlitE2EPackManifest!.dir!;
-          const file = new Uint8Array(
-            pageHelpers.scratch.zotlitE2EPackFile!.slice(0),
-          );
-          const head = new TextDecoder().decode(file.subarray(0, 4096));
-          if (change === "compat") {
-            const field = '"compat":';
-            file[head.indexOf(field) + field.length]! += 1;
-          } else if (change === "tokenizer") {
-            const index = JSON.parse(
-              head.slice(head.indexOf("{"), head.lastIndexOf("}") + 1),
-            ) as { entries: { name: string; offset: number }[] };
-            const at = index.entries.find(
-              (entry) =>
-                entry.name ===
-                `search-tokenizer-${process.platform}-${process.arch}`,
-            )!.offset;
-            file[at] = file[at] === 0x41 ? 0x42 : 0x41;
-          }
-          await app.vault.adapter.writeBinary(`${dir}/main.js`, file.buffer);
-          await app.plugins.loadManifest(dir);
-          app.plugins.didChange();
-        },
-        { change },
-        { timeoutMs: 60_000 },
-      );
-    };
-
-    await keepRunPack(run.vaultId, { file: true });
-    cleanup.defer(() =>
-      restoreRunPack(
-        run.vaultId,
-        run.m.notice_resource_pack({ pack: PACKS.core.name }),
-      ),
-    );
-
-    await openProfilesSettings(run.vaultId, "settings_page_zotero");
-    await rowShows(
-      run.m.settings_resource_pack_status_ready({
-        pack: PACKS.core.name,
-        version: packVersion,
-      }),
-      "the Search component row to show the installed pack as ready",
-    );
-    await wordInsideHits(
-      true,
-      "a word inside the Chinese title to find its item with the installed pack",
-    );
-
-    await installPack("compat");
-    await rowShows(
-      run.m.settings_resource_pack_status_plugin_outdated({
-        pack: PACKS.core.name,
-      }),
-      "the open Search component row to name ZotLit as the plugin to update, with no restart",
-    );
-    await settingRowShows(run.vaultId, {
-      rowName: run.m.settings_search_index_name(),
-      expected: run.m.settings_resource_pack_status_plugin_outdated({
-        pack: PACKS.core.name,
-      }),
-      what: "the open Search index row to state the same as the Search component row",
-    });
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ zotlit }) => {
-          const { pandocEngine } = zotlit.services;
-          return (await pandocEngine.runPromise(pandocEngine.binary.check))
-            .kind;
-        },
-        undefined,
-      ),
-    ).toBe("ready");
-    expect(
-      (
-        await pressSettingRowAction(run.vaultId, {
-          rowName: componentRow,
-          actionLabel: run.m.settings_resource_pack_open(),
-        })
-      ).opened,
-    ).toEqual(["obsidian://show-plugin?id=zotlit"]);
-    await searchShows(
-      "流域",
-      { found: false, notice: "plugin-outdated" },
-      "the search to list no item and to name ZotLit as the plugin to update while the pack is too new",
-    );
-    await searchShows(
-      "长江流域",
-      { found: false, notice: "plugin-outdated" },
-      "a second search to show the same guidance with no second notice",
-    );
-    expect(
-      await packNotices(1, "one notice for the pack that is too new"),
-    ).toBe(1);
-
-    await obRun(
-      run.vaultId,
-      async ({ app }, { RESOURCE_PACK_ID }) => {
-        delete app.plugins.manifests[RESOURCE_PACK_ID];
-        app.plugins.didChange();
-      },
-      { RESOURCE_PACK_ID },
-    );
-    await rowShows(
-      run.m.settings_resource_pack_status_absent({ pack: PACKS.core.name }),
-      "the open Search component row to show that no pack is installed, with no restart",
-    );
-    await settingRowShows(run.vaultId, {
-      rowName: run.m.settings_search_index_name(),
-      expected: run.m.item_search_component_missing(),
-      what: "the open Search index row to show that no pack is installed, with no restart",
-    });
-    await searchShows(
-      "流域",
-      { found: false, notice: "pack-absent" },
-      "the search to list no item and to name the Resource Pack to install once the pack is gone",
-    );
-    await searchShows(
-      "长江流域",
-      { found: false, notice: "pack-absent" },
-      "the whole Chinese title to list no item either once the pack is gone",
-    );
-    expect(await packNotices(2, "a second notice, for the missing pack")).toBe(
-      2,
-    );
-
-    await installPack("tokenizer");
-    await rowShows(
-      run.m.settings_resource_pack_status_damaged({ pack: PACKS.core.name }),
-      "the open Search component row to show the damaged pack, with no restart",
-    );
-    await searchShows(
-      "流域",
-      { found: false, notice: "pack-damaged" },
-      "the search to list no item and to ask for a new install with the damaged pack",
-    );
-    expect(await packNotices(3, "a third notice, for the damaged pack")).toBe(
-      3,
-    );
-
-    await installPack("none");
-    await rowShows(
-      run.m.settings_resource_pack_status_ready({
-        pack: PACKS.core.name,
-        version: packVersion,
-      }),
-      "the open Search component row to show the repaired pack as ready, with no restart",
-    );
-    await wordInsideHits(
-      true,
-      "a word inside the Chinese title to find its item again with the repaired pack",
-    );
-    expect(
-      await obRun(
-        run.vaultId,
-        ({ app }, { noticeKey }) =>
-          app.loadLocalStorage(noticeKey) as string[] | null,
-        { noticeKey: PACKS.core.noticeKey },
-      ),
-    ).toEqual(["plugin-outdated", "pack-absent", "pack-damaged"]);
-    expect(await packNotices(3, "no further notice")).toBe(3);
-
-    const query = "流域";
-    const searchNote = "Search while the pack is away.md";
-    const template = `templates/${booksProfile.document}`;
-    const guidanceText = run.m.item_search_component_missing();
-    const libraryWasOpen = await obRun(
-      run.vaultId,
-      ({ app }) => app.workspace.getLeavesOfType("zotlit-library").length > 0,
-    );
-    cleanup.defer(() =>
-      obRun(
-        run.vaultId,
-        async ({ app, page }, { path, libraryWasOpen }) => {
-          const prompt =
-            activeDocument.querySelector<HTMLElement>(".prompt-input");
-          if (prompt !== null) page.input.legacyKeydown(prompt, "Escape");
-          for (const leaf of app.workspace.getLeavesOfType("zotlit-library"))
-            if (libraryWasOpen) {
-              const input =
-                leaf.view.containerEl.querySelector<HTMLInputElement>(
-                  "[data-library-search] input",
-                );
-              if (input) {
-                input.value = "";
-                input.dispatchEvent(new Event("input", { bubbles: true }));
-              }
-            } else leaf.detach();
-          for (const type of [
-            "zotlit-template-workbench",
-            "zotlit-template-data-explorer",
-          ])
-            app.workspace.detachLeavesOfType(type);
-          for (const leaf of app.workspace.getLeavesOfType("markdown"))
-            if (
-              (leaf.view as import("obsidian").MarkdownView).file?.path === path
-            )
-              leaf.detach();
-          const file = app.vault.getFileByPath(path);
-          if (file) await app.vault.delete(file);
-        },
-        { path: searchNote, libraryWasOpen },
-      ),
-    );
-    await wideWindow(cleanup);
-    await obRun(
-      run.vaultId,
-      ({ app }, { RESOURCE_PACK_ID }) => {
-        app.setting.close();
-        delete app.plugins.manifests[RESOURCE_PACK_ID];
-        app.plugins.didChange();
-      },
-      { RESOURCE_PACK_ID },
-    );
-    await searchShows(
-      query,
-      { found: false, notice: "pack-absent" },
-      "the search to name the missing pack once the pack is gone a second time",
-    );
-
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ app, page }, { path, query }) => {
-          const file =
-            app.vault.getFileByPath(path) ?? (await app.vault.create(path, ""));
-          const leaf = app.workspace.getLeaf("tab");
-          await leaf.openFile(file);
-          app.workspace.setActiveLeaf(leaf, { focus: true });
-          (leaf.view as import("obsidian").MarkdownView).editor.focus();
-          app.commands.executeCommandById("zotlit:insert-citation");
-          const input = await page.until("the insert citation dialog", () =>
-            activeDocument.querySelector<HTMLInputElement>(".prompt-input"),
-          );
-          input.value = query;
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-          const row = await page.until(
-            "the guidance where the results would be",
-            () =>
-              activeDocument.querySelector<HTMLElement>(
-                ".prompt-results .suggestion-empty:has(button)",
-              ),
-            15_000,
-          );
-          const native = window.open;
-          const opened: string[] = [];
-          window.open = (url) => {
-            opened.push(String(url));
-            return null;
-          };
-          try {
-            page.press(row.querySelector("button"), "the guidance action");
-          } finally {
-            window.open = native;
-          }
-          return { opened };
-        },
-        { path: searchNote, query },
-      ),
-    ).toEqual({
-      opened: [`obsidian://show-plugin?id=${RESOURCE_PACK_ID}`],
-    });
-    await obRunUntil(
-      run.vaultId,
-      () => activeDocument.querySelector(".prompt-input") === null,
-      undefined,
-      {
-        what: "the insert citation dialog to close when its guidance opens the Resource Pack page",
-      },
-    );
-
-    const libraryShows = (
-      what: string,
-      ready: (shown: { prompt: string | null; rows: string[] }) => boolean,
-    ) =>
+    const findsWordInsideTitle = () =>
       obRunUntil(
         run.vaultId,
-        ({ app }) => {
-          const el =
-            app.workspace.getLeavesOfType("zotlit-library")[0]?.view
-              .containerEl;
-          const prompt = el?.querySelector<HTMLElement>(
-            "[data-library-empty][data-search-component]",
-          );
-          return {
-            prompt: prompt?.getAttribute("data-search-component") ?? null,
-            rows: [
-              ...(el?.querySelectorAll<HTMLElement>("[data-query-item-row]") ??
-                []),
-            ].map((row) => row.getAttribute("data-query-item-row")!),
-          };
+        async ({ zotlit }, { firstItemID }) => {
+          const hits = await zotlit.services.itemLookup.search("流域");
+          return hits.some(function (hit) {
+            return hit.item.itemID === firstItemID;
+          });
         },
-        undefined,
-        { ready, what },
+        { firstItemID: CHINESE_TITLE_ITEM.itemID },
+        { what: "the search to find a word inside the Chinese title" },
       );
-    await obRun(
-      run.vaultId,
-      async ({ app, page }, { query }) => {
-        app.commands.executeCommandById("zotlit:open-library-view");
-        const leaf = await page.until(
-          "the Library View",
-          () =>
-            (
-              app.workspace.getLeavesOfType(
-                "zotlit-library",
-              ) as (WorkspaceLeaf & {
-                view: LibraryView;
-              })[]
-            )[0],
-          30_000,
-        );
-        await leaf.view.query.settled;
-        const input = leaf.view.contentEl.querySelector<HTMLInputElement>(
-          "[data-library-search] input",
-        )!;
-        input.focus();
-        input.value = query;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        await leaf.view.searched;
-      },
-      { query },
-    );
-    expect(
-      await libraryShows(
-        "the Library View to show the missing search component where the results would be",
-        (shown) => shown.prompt !== null,
-      ),
-    ).toEqual({ prompt: "pack-absent", rows: [] });
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ app, page }) => {
-          const el =
-            app.workspace.getLeavesOfType("zotlit-library")[0]!.view
-              .containerEl;
-          const native = window.open;
-          const opened: string[] = [];
-          window.open = (url) => {
-            opened.push(String(url));
-            return null;
-          };
-          try {
-            page.press(
-              el.querySelector<HTMLElement>(
-                '[data-library-empty-action="open-pack"]',
-              ),
-              "Open the Resource Pack from the Library search guidance",
-            );
-          } finally {
-            window.open = native;
-          }
-          return opened;
-        },
-        undefined,
-      ),
-    ).toEqual([`obsidian://show-plugin?id=${RESOURCE_PACK_ID}`]);
 
-    await obRun(
-      run.vaultId,
-      async ({ app }, { path, showPreview }) => {
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.setViewState({
-          type: "zotlit-template-workbench",
-          state: { file: path },
-          active: true,
-        });
-        await app.workspace.revealLeaf(leaf);
-        leaf.view.containerEl
-          .querySelector<HTMLElement>(
-            `.view-action[aria-label="${showPreview}"]`,
-          )
-          ?.click();
-      },
-      { path: template, showPreview: run.m.workbench_show_preview() },
-    );
-    await obRunUntil(
-      run.vaultId,
-      ({ page }, { path, label }) => {
-        const trigger = Array.from(
-          page.itemRow(page.workbench({ path }))?.querySelectorAll("button") ??
-            [],
-        ).find((button) => button.textContent.trim() === label);
-        if (!trigger) return false;
-        page.press(trigger, "Choose item in the item row");
-        return true;
-      },
-      { path: template, label: run.m.workbench_choose_item() },
-      { what: "the item row's Choose item" },
-    );
-    const chooserRows = (what: string, ready: (rows: string[]) => boolean) =>
-      obRunUntil(
-        run.vaultId,
-        (_, { query }) => {
-          const input =
-            activeDocument.querySelector<HTMLInputElement>(".prompt input");
-          if (!input) return null;
-          if (input.value !== query) {
-            input.value = query;
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-            return null;
-          }
-          const rows = [
-            ...activeDocument.querySelectorAll<HTMLElement>(
-              ".prompt .suggestion-item",
-            ),
-          ];
-          if (rows.some((row) => row.closest("[aria-busy]"))) return null;
-          return rows.map((row) => row.textContent);
-        },
-        { query },
-        { ready: (rows) => rows !== null && ready(rows), what },
-      );
-    await chooserRows(
-      "the Workbench item chooser to show the missing search component in place of results",
-      (rows) => rows.some((text) => text.includes(guidanceText)),
-    );
-
-    await installPack("none");
-    await chooserRows(
-      "the open Workbench item chooser to list the paper once the pack is back, with no keystroke",
-      (rows) =>
-        rows.some((text) => text.includes(CHINESE_TITLE_ITEM.title)) &&
-        !rows.some((text) => text.includes(guidanceText)),
-    );
-    await libraryShows(
-      "the open Library View to leave the missing search component once the pack is back, with no keystroke",
-      (shown) => shown.prompt === null,
-    );
-    await pressPromptKey(run.vaultId, "Escape");
-    await obRun(run.vaultId, async ({ app }) => {
-      const leaf = app.workspace.getLeavesOfType("zotlit-library")[0]!;
-      app.workspace.setActiveLeaf(leaf, { focus: true });
-      await app.workspace.revealLeaf(leaf);
+    await uninstallPack(run.vaultId, "core");
+    await zotlitFeaturesRun(run.vaultId, false);
+    await obRun(run.vaultId, ({ app }) => {
+      app.vault.setConfig("settingsPopoutWindow", false);
+      app.setting.open();
+      app.setting.openTabById("zotlit");
     });
-    const { groupID } = LIBRARIES.find(
-      ({ libraryID }) => libraryID === CHINESE_TITLE_ITEM.libraryID,
-    )!;
-    const paperRow =
-      groupID === null
-        ? CHINESE_TITLE_ITEM.key
-        : `${CHINESE_TITLE_ITEM.key}g${groupID}`;
-    expect(
-      await libraryShows(
-        "the Library View to list the paper that the search found with no keystroke",
-        (shown) => shown.rows.includes(paperRow),
-      ),
-    ).toMatchObject({ prompt: null });
+    await settingRowShows(run.vaultId, {
+      rowName: pack,
+      expected: run.m.settings_resource_pack_status_absent({ pack, size }),
+      what: "the settings of ZotLit to ask for the missing pack",
+    });
+    await failPackInstalls(run.vaultId, true);
+    await pressSettingRowAction(run.vaultId, {
+      rowName: pack,
+      actionLabel: run.m.settings_resource_pack_install(),
+    });
+    await settingRowShows(run.vaultId, {
+      rowName: pack,
+      expected: run.m.settings_resource_pack_status_install_failed({ pack }),
+      what: "the settings of ZotLit to say that the install failed",
+    });
+    await zotlitFeaturesRun(run.vaultId, false);
+    await failPackInstalls(run.vaultId, false);
+    await pressSettingRowAction(run.vaultId, {
+      rowName: pack,
+      actionLabel: run.m.settings_resource_pack_try_again(),
+    });
+    await zotlitFeaturesRun(run.vaultId, true);
+    await findsWordInsideTitle();
+
+    const older = "0.0.1";
+    await setPackVersion(run.vaultId, older);
+    await zotlitFeaturesRun(run.vaultId, false);
+    await pressPackNotice(run.vaultId, {
+      text: run.m.settings_resource_pack_gate_older({
+        plugin: "ZotLit",
+        pack,
+        pinned,
+        installed: older,
+        size,
+      }),
+      button: run.m.settings_resource_pack_update(),
+    });
+    await zotlitFeaturesRun(run.vaultId, true);
+    await findsWordInsideTitle();
+
+    await damagePack(
+      run.vaultId,
+      `search-tokenizer-${process.platform}-${process.arch}`,
+    );
+    await restartZotlit(run.vaultId, { asUpdated: false });
+    await pressPackNotice(run.vaultId, {
+      text: run.m.settings_resource_pack_status_damaged({ pack, size }),
+      button: run.m.settings_resource_pack_reinstall(),
+    });
+    await findsWordInsideTitle();
   }, 420_000);
 
-  it("removes the downloaded Managed Binaries and the dismissed install offers on the first start after the update, one time, and leaves the researcher with the Resource Pack to install", async () => {
+  it("removes the downloaded Managed Binaries and the dismissed install offers on the first start after the update, one time", async () => {
     await using cleanup = new AsyncDisposableStack();
-    await keepRunPack(run.vaultId, { file: false });
-    cleanup.defer(() =>
-      restoreRunPack(
-        run.vaultId,
-        run.m.notice_resource_pack({ pack: PACKS.core.name }),
-      ),
-    );
     cleanup.defer(() => removeDownloadedBinaries(run.vaultId));
-    await obRun(
-      run.vaultId,
-      async ({ app }, { RESOURCE_PACK_ID }) => {
-        delete app.plugins.manifests[RESOURCE_PACK_ID];
-      },
-      { RESOURCE_PACK_ID },
-    );
     await seedDownloadedBinaries(run.vaultId);
     expect(await downloadedBinaries(run.vaultId)).toMatchObject({
       folders: ["chinese-segmenter", "pandoc-engine"],
@@ -2275,50 +1838,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       dismissed: [],
       cleaned: true,
     });
-    expect(
-      await obRunUntil(
-        run.vaultId,
-        async ({ zotlit }) => {
-          const { itemLookup, pandocEngine } = zotlit.services;
-          const state = itemLookup.state();
-          return [
-            state._tag === "ComponentMissing" ? state.cause.kind : state._tag,
-            (await pandocEngine.runPromise(pandocEngine.binary.check)).kind,
-          ];
-        },
-        undefined,
-        {
-          ready: ([search]) => search === "pack-absent",
-          what: "the state of search to name the missing pack after the restart",
-        },
-      ),
-    ).toEqual(["pack-absent", "ready"]);
-    await obRunUntil(
-      run.vaultId,
-      async ({ zotlit }, { searchTerm, title }) => {
-        await zotlit.services.itemLookup.search(searchTerm);
-        return [...document.querySelectorAll<HTMLElement>(".notice")]
-          .map((notice) => notice.textContent)
-          .filter((text) => text.includes(title))
-          .map((text) =>
-            text.slice(text.indexOf(title) + title.length).trimStart(),
-          );
-      },
-      {
-        searchTerm: "流域",
-        title: run.m.notice_resource_pack({ pack: PACKS.core.name }),
-      },
-      {
-        ready: (value) =>
-          value.length === 1 &&
-          value[0] ===
-            run.m.settings_resource_pack_status_absent({
-              pack: PACKS.core.name,
-            }) +
-              run.m.settings_resource_pack_open(),
-        what: "a search to show the one notice that names the Resource Pack to install",
-      },
-    );
 
     await seedDownloadedBinaries(run.vaultId);
     expect(await restartZotlit(run.vaultId, { asUpdated: false })).toBe(

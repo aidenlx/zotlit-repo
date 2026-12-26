@@ -17,18 +17,7 @@ export const INCLUDE_MESSAGES = [
 export const TARGET_LOCALE_MESSAGE_PREFIXES = [
   "settings_resource_pack_",
   "notice_resource_pack",
-  "cited_by_pack",
-  "item_search_component_missing",
-  "notice_pandoc_export_pack_missing",
-  "profile_preview_citation_engine_absent",
-  "query_view_search_unavailable_component",
-  "references_engine_",
-  "search_view_index_no_",
-  "search_view_index_open_settings",
-  "settings_citation_engine_desc",
-  "settings_citation_engine_fallback",
-  "settings_citation_engine_licence",
-  "settings_online_status_pack_failed",
+  "settings_citation_engine_",
   "notice_version_mismatch_",
 ] as const;
 

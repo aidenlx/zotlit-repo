@@ -61,6 +61,7 @@ export type PageApp = Omit<App, "loadLocalStorage"> & {
     };
     manifests: Record<string, import("obsidian").PluginManifest>;
     loadManifests(): Promise<void>;
+    uninstallPlugin(id: string): Promise<void>;
     loadManifest(dir: string): Promise<void>;
     didChange(): void;
     disablePlugin(id: string): Promise<void>;

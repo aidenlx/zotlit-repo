@@ -17,14 +17,11 @@ import {
 } from "effect";
 
 import type { Item } from "@zotlit/db";
-import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { awaitOwned } from "@zotlit/plugin-kernel/effect-fiber.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
-import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import { searchIndex } from "@zotlit/zotero-reads/client/events.ts";
 import { readActionItem } from "@zotlit/zotero-reads/client/read-item.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -43,7 +40,6 @@ import { awaitingCopyOf, openSearchTarget } from "./guidance.ts";
 import { SearchComponent } from "./search-component.ts";
 import type {
   AwaitingCopy,
-  SearchComponentCause,
   SearchComponentMissing,
   SearchState,
 } from "./search-state.ts";
@@ -52,7 +48,6 @@ import { IDLE, sameSearchState, searchStateOf } from "./search-state.ts";
 import { LibraryScope, scopeChanges } from "#obsidian/library-scope/service.ts";
 import { ReadRefusalNotice } from "#obsidian/library-source/read-feedback.ts";
 import { LibrarySource } from "#obsidian/library-source/tag.ts";
-import { packNotice } from "#obsidian/managed-binary/pack-notice.ts";
 import { UseLedger } from "#obsidian/use-ledger/service.ts";
 
 export const DEFAULT_LIMIT = 100;
@@ -119,9 +114,6 @@ export const layerItemLookup = Layer.effect(
     const useLedger = yield* UseLedger;
     const component = yield* SearchComponent;
     const host = yield* PluginHost;
-    const notices = yield* Effect.context<
-      DeviceStorage | Notifier | PluginHost
-    >();
     const scope = yield* Scope.Scope;
     const oneShots = yield* FiberSet.make<SearchHit[]>();
     const prewarms = yield* FiberSet.make<void>();
@@ -200,13 +192,7 @@ export const layerItemLookup = Layer.effect(
             : null;
         const citedKeys = new Set(cited);
         const absent = yield* readComponent;
-        if (absent !== null) {
-          if (query.trim() !== "")
-            yield* packNotice("core", packStatusOf(absent.cause)).pipe(
-              Effect.provide(notices),
-            );
-          return [];
-        }
+        if (absent !== null) return [];
         const t0 = yield* Clock.currentTimeMillis;
         const hits = yield* reads.SearchItems({
           libraryIDs: libraries.map((library) => library.libraryID),
@@ -394,10 +380,6 @@ export const layerItemLookup = Layer.effect(
     });
   }).pipe(withLogCategory("item-lookup")),
 );
-
-function packStatusOf(cause: SearchComponentCause): PackBinaryStatus | null {
-  return cause.kind === "unsupported-platform" ? null : cause;
-}
 
 function logFailure(error: unknown): Effect.Effect<never, SearchFailed> {
   return Effect.logError("Search failed").pipe(

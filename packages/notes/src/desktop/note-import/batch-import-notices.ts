@@ -9,7 +9,6 @@ import type {
 import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import * as toast from "@zotlit/obsidian-kit/toast.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { unreadableLibraryText } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 
 import type { BatchImportResult } from "./batch-import.ts";
 import { NoteImportProfileError } from "./service.ts";
@@ -52,10 +51,7 @@ export function batchImportNotice(
 ): string | undefined {
   switch (result.outcome) {
     case "db-unavailable":
-      return unreadableLibraryText(
-        result.pack,
-        m.batch_update_db_unavailable(),
-      );
+      return m.batch_update_db_unavailable();
     case "empty-selection":
       return m.notice_protocol_item_not_found();
     case "not-found":

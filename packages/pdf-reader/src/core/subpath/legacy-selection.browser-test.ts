@@ -129,7 +129,6 @@ function counted(engine: PdfEngine): Counted {
       loads++;
       return engine.load(...args);
     },
-    watchData: (onChange) => engine.watchData(onChange),
     [Symbol.dispose]: () => {},
   };
 }

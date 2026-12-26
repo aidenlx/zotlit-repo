@@ -20,7 +20,6 @@ import {
   Redacted,
   Stream,
   SubscriptionRef,
-  Ref,
 } from "effect";
 import type { Socket } from "effect/socket";
 
@@ -55,7 +54,7 @@ import { layerLibrarySource, layerWebLibrarySource, LibrarySource, LibrarySource
 import { LIBRARY_SOURCE_KEY, WEB_API_KEY_SECRET_KEY, WEB_API_URL_KEY } from "#obsidian/library-source/storage-keys.ts";
 import type {
   CorePackPorts,
-  ResourcePackPorts,
+  PandocPackPorts,
 } from "#obsidian/managed-binary/pack-platform.ts";
 import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
@@ -258,7 +257,6 @@ export const setup = Effect.fn("setup")(function* (
     readonly lifetime?: Scope.Scope;
     readonly others?: readonly StoredReplicaFolder[];
     readonly othersUnreadable?: DbUnavailable;
-    readonly searchArrived?: Ref.Ref<boolean>;
     readonly startUnawaited?: boolean;
     readonly idle?: boolean;
     readonly webSocket?: Socket.WebSocketConstructor["Service"];
@@ -296,7 +294,6 @@ export const setup = Effect.fn("setup")(function* (
       ? { ...platformDefaults, "zotero.language": options.language }
       : platformDefaults,
   );
-  const packChanges = yield* PubSub.unbounded<void>();
   const focus = yield* SubscriptionRef.make(true);
   let answer: WebStart["kind"] = options.start ?? "ready";
   const behaviour: Behaviour = {
@@ -328,11 +325,7 @@ export const setup = Effect.fn("setup")(function* (
           "The test makes the Worker module fail",
           "the Worker module failed",
         );
-      if (answer === "code-unreadable") return { kind: answer } as const;
-      if (answer !== "ready")
-        return answer === "failed"
-          ? ({ kind: answer, detail: "unreadable" } as const)
-          : ({ kind: answer } as const);
+      if (answer !== "ready") return { kind: answer } as const;
       const broken = yield* Deferred.make<void, DbUnavailable>();
       const progress = yield* PubSub.unbounded<WebSyncProgress | null>();
       let listeners = 0;
@@ -560,9 +553,6 @@ export const setup = Effect.fn("setup")(function* (
           others = others.filter((folder) => folder.id !== id);
           crossed();
         }),
-      ...(options.searchArrived && {
-        searchArrived: Ref.get(options.searchArrived),
-      }),
       removeStoredReplica: (directory) =>
         Effect.andThen(
           Effect.sync(() => {
@@ -595,16 +585,9 @@ export const setup = Effect.fn("setup")(function* (
           changes: watched(SubscriptionRef.changes(settings)),
         }),
         Layer.succeed(ResourcePackPlatform, {
-          pandoc: stubService<ResourcePackPorts>("ResourcePackPorts", {}),
+          pandoc: stubService<PandocPackPorts>("PandocPackPorts", {}),
           core: stubService<CorePackPorts>("CorePackPorts", {
             locate: Effect.succeed(null),
-            changes: Stream.unwrap(
-              Effect.map(PubSub.subscribe(packChanges), (subscription) => {
-                watching++;
-                crossed();
-                return Stream.fromSubscription(subscription);
-              }),
-            ),
           }),
         }),
         Layer.succeed(
@@ -633,7 +616,7 @@ export const setup = Effect.fn("setup")(function* (
   );
   const idle = until(Effect.sync(() => expect(busy).toBe(0)));
   if (options.webOnly || source.active !== "file") {
-    yield* until(Effect.sync(() => expect(watching).toBeGreaterThanOrEqual(2)));
+    yield* until(Effect.sync(() => expect(watching).toBe(1)));
     if (!options.startUnawaited) yield* idle;
   }
   return {
@@ -658,7 +641,6 @@ export const setup = Effect.fn("setup")(function* (
     setAnswer: (next: WebStart["kind"]) => {
       answer = next;
     },
-    packChanged: PubSub.publish(packChanges, undefined),
     setFocus: (on: boolean) => SubscriptionRef.set(focus, on),
   };
 });

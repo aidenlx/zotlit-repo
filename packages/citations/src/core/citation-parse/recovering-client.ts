@@ -11,7 +11,6 @@ import {
 } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 
 import type {
   CitationParseClient,
@@ -42,9 +41,11 @@ const shownState = (now: WorkerState): ParseWorkerState =>
   now.state === "live" ? { state: "live" } : now;
 
 export const makeRecoveringParseClient = Effect.fnUntraced(function* (
-  connect: (
-    waiting: (reason: PackBinaryRefusal) => Effect.Effect<void>,
-  ) => Effect.Effect<ParseConnection, ParseWorkerDied, Scope.Scope>,
+  connect: Effect.Effect<
+    ParseConnection,
+    ParseWorkerDied | ParseWorkerUnavailable,
+    Scope.Scope
+  >,
 ): Effect.fn.Return<RecoveringParseClient, never, Scope.Scope> {
   const lifetimeScope = yield* Effect.scope;
   const worker = yield* SubscriptionRef.make<WorkerState>({ state: "stopped" });
@@ -55,15 +56,13 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
   const serve = Effect.gen(function* () {
     const attemptScope = yield* Scope.Scope;
     const scope = yield* Scope.fork(attemptScope);
-    const connection = yield* Scope.provide(
-      connect((reason) =>
-        SubscriptionRef.set(worker, { state: "waiting-for-pack", reason }),
-      ),
-      scope,
-    );
+    const connection = yield* Scope.provide(connect, scope);
     yield* SubscriptionRef.set(worker, { state: "live", connection, scope });
     return yield* yield* connection.died;
   }).pipe(
+    Effect.catchTag("ParseWorkerUnavailable", () =>
+      SubscriptionRef.set(worker, { state: "closed" }),
+    ),
     Effect.tapError((error) =>
       SubscriptionRef.set(worker, { state: "restarting" }).pipe(
         Effect.andThen(Effect.logWarning("Parse worker stopped; restarting")),
@@ -85,20 +84,14 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
       if (now.state === "live" && now !== dead) return Effect.succeed(now);
       return SubscriptionRef.changes(worker).pipe(
         Stream.filter((next) =>
-          next.state === "live"
-            ? next !== dead
-            : next.state === "waiting-for-pack" || next.state === "closed",
+          next.state === "live" ? next !== dead : next.state === "closed",
         ),
         Stream.runHead,
-        Effect.flatMap((found) => {
-          const next = Option.getOrNull(found);
-          if (next?.state === "live") return Effect.succeed(next);
-          return unavailable(
-            next?.state === "waiting-for-pack"
-              ? `The Resource Pack gave no parse worker: ${next.reason.kind}`
-              : "Parse worker unavailable",
-          );
-        }),
+        Effect.flatMap((next) =>
+          Option.isSome(next) && next.value.state === "live"
+            ? Effect.succeed(next.value)
+            : unavailable("Parse worker unavailable"),
+        ),
         Effect.timeoutOrElse({
           duration: "15 seconds",
           orElse: () => unavailable("Parse worker unavailable"),
@@ -156,7 +149,6 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
           )
         : Effect.void,
     ).pipe(Effect.withSpan("RecoveringParseClient.start")),
-    state: Effect.map(SubscriptionRef.get(worker), (now) => shownState(now)),
     states: Stream.map(SubscriptionRef.changes(worker), (now) =>
       shownState(now),
     ),

@@ -1,6 +1,5 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
 import type { PdfEngine, WatchedSource } from "#/core/engine/engine.ts";
-import type { PdfjsDataRefusal } from "#/core/engine/error.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type { PageViewport } from "#/pdfjs.ts";
@@ -116,15 +115,13 @@ export type FailureReason =
   | "too-large"
   | "password-cancelled"
   | "engine-disposed"
-  | PdfjsDataRefusal;
+  | "pdfjs-data";
 
 export interface ReaderState {
   readonly status: "loading" | "password" | "ready" | "failed";
   readonly failure: {
     readonly reason: FailureReason;
     readonly message: string;
-    /** Where the researcher installs or updates the PDF.js data, for a reason of `PdfjsDataRefusal`. */
-    readonly page?: string;
   } | null;
   readonly passwordRetry: boolean;
   readonly pageIndex: number;

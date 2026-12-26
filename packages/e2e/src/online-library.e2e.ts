@@ -51,7 +51,6 @@ import {
   focusMainWindow,
   GROUP_ITEM,
   GROUPS_ONLY,
-  installPackVariant,
   librarySourceRows,
   linkSecret,
   messagePattern,
@@ -87,10 +86,10 @@ import {
   oneCommentSearch,
 } from "./query-search.ts";
 import {
-  keepRunPack,
+  damagePack,
   pressSettingRowAction,
   restartZotlit,
-  restoreRunPack,
+  standInPackInstall,
 } from "./resource-pack.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import {
@@ -1897,110 +1896,10 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
     }, 240_000);
 
     it.runIf(!onWasm)(
-      "reads the online library with no Resource Pack, shows the search component sentence after [@ in place of results, and once the pack is installed searches and cites a paper found by a part of its Chinese title, with no restart",
+      "cites a paper found by a part of its Chinese title",
       async () => {
         const note = "Cite by a part of a Chinese title.md";
-        const typeCitation = async (text: string) => {
-          await obRun(
-            vaultId,
-            async ({ app }, { path, text }) => {
-              app.setting.close();
-              const file =
-                app.vault.getFileByPath(path) ??
-                (await app.vault.create(path, ""));
-              const leaf =
-                app.workspace
-                  .getLeavesOfType("markdown")
-                  .find(
-                    (leaf) =>
-                      (leaf.view as import("obsidian").MarkdownView).file
-                        ?.path === path,
-                  ) ?? app.workspace.getLeaf("tab");
-              await leaf.openFile(file);
-              app.workspace.setActiveLeaf(leaf, { focus: true });
-              const { editor } = leaf.view as import("obsidian").MarkdownView;
-              editor.focus();
-              editor.cm.dispatch({
-                changes: {
-                  from: 0,
-                  to: editor.cm.state.doc.length,
-                  insert: text,
-                },
-                selection: { anchor: text.length },
-                userEvent: "input.type",
-              });
-            },
-            { path: note, text },
-          );
-        };
-        const rows = async (
-          what: string,
-          ready: (shown: {
-            components: (string | null)[];
-            keys: string[];
-          }) => boolean,
-        ) =>
-          await obRunUntil(
-            vaultId,
-            ({ app }, { query }) => {
-              const suggest = app.workspace.editorSuggest.suggests.find(
-                (candidate) =>
-                  candidate.constructor.name === "CitationEditorSuggest",
-              );
-              if (
-                !suggest?.isOpen ||
-                suggest.context?.query !== query ||
-                suggest.suggestEl.hasAttribute("aria-busy")
-              )
-                return { components: [], keys: [] };
-              return {
-                components: [
-                  ...suggest.suggestEl.querySelectorAll<HTMLElement>(
-                    ".suggestion-item",
-                  ),
-                ].map((el) => el.getAttribute("data-search-component")),
-                keys: (suggest.suggestions.values ?? []).flatMap(
-                  (value: { item?: { key: string } }) =>
-                    value.item ? [value.item.key] : [],
-                ),
-              };
-            },
-            { query: CJK_ITEM.part },
-            { ready, what },
-          );
-        const choose = async (text: string) =>
-          await obRun(
-            vaultId,
-            ({ app }, { text }) => {
-              const suggest = app.workspace.editorSuggest.suggests.find(
-                (candidate) =>
-                  candidate.constructor.name === "CitationEditorSuggest",
-              )!;
-              const row = [
-                ...suggest.suggestEl.querySelectorAll<HTMLElement>(
-                  ".suggestion-item",
-                ),
-              ].find((el) => el.textContent.includes(text))!;
-              const native = window.open;
-              const opened: string[] = [];
-              window.open = (url) => {
-                opened.push(String(url));
-                return null;
-              };
-              try {
-                row.dispatchEvent(
-                  new MouseEvent("mousemove", { bubbles: true }),
-                );
-                row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-              } finally {
-                window.open = native;
-              }
-              return opened;
-            },
-            { text },
-          );
-
-        await ensureTitle(awayTitle);
+        await ensureOnline("main");
         await searchUntil(
           CJK_ITEM.part,
           (keys) => keys.includes(CJK_ITEM.key),
@@ -2009,57 +1908,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         const ledger = await obRun(vaultId, ({ app }) =>
           JSON.stringify(app.loadLocalStorage("zotlit-use-ledger") ?? null),
         );
-        await keepRunPack(vaultId, { file: true });
         try {
-          await obRun(
-            vaultId,
-            ({ app }, { packId }) => {
-              delete app.plugins.manifests[packId];
-              app.plugins.didChange();
-            },
-            { packId: RESOURCE_PACK_ID },
-          );
-          await restartZotlit(vaultId, { asUpdated: false });
-          await openZoteroPage();
-          await statusShows(upToDate, "the status with no pack");
-          expect(await titleOf(targetItem.key)).toBe(awayTitle);
-          expect(await searchItems(vaultId, awayTitle)).toEqual([]);
-
-          await typeCitation(`[@${CJK_ITEM.part}`);
-          expect(
-            await rows(
-              "the citation suggester to show the search component sentence in place of results",
-              (shown) => shown.components.length === 1,
-            ),
-          ).toEqual({ components: ["pack-absent"], keys: [] });
-          expect(await choose(m.settings_resource_pack_open())).toEqual([
-            `obsidian://show-plugin?id=${RESOURCE_PACK_ID}`,
-          ]);
-
-          await obRun(
-            vaultId,
-            async ({ app, page }) => {
-              const { dir } = page.scratch.zotlitE2EPackManifest!;
-              await app.vault.adapter.writeBinary(
-                `${dir!}/main.js`,
-                page.scratch.zotlitE2EPackFile!,
-              );
-              await app.plugins.loadManifest(dir!);
-              app.plugins.didChange();
-            },
-            undefined,
-            { timeoutMs: 60_000 },
-          );
-          await searchUntil(
-            CJK_ITEM.part,
-            (keys) => keys.includes(CJK_ITEM.key),
-            "the full-text search to start with the pack, with no restart of ZotLit",
-          );
-          await searchUntil(
-            awayTitle,
-            (keys) => keys.includes(targetItem.key),
-            "the item search to find the title of the replica with the pack, with no restart of ZotLit",
-          );
           await obRunUntil(
             vaultId,
             async ({ zotlit }, { citationKey }) => {
@@ -2076,12 +1925,51 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
               what: "the citation key of the paper to resolve",
             },
           );
-          await typeCitation(`[@${CJK_ITEM.part}`);
-          await rows(
-            "the citation suggester to find the paper by a part of its Chinese title",
-            (shown) => shown.keys.includes(CJK_ITEM.key),
+          await obRun(
+            vaultId,
+            async ({ app }, { path, text }) => {
+              app.setting.close();
+              const leaf = app.workspace.getLeaf("tab");
+              await leaf.openFile(await app.vault.create(path, ""));
+              app.workspace.setActiveLeaf(leaf, { focus: true });
+              const { editor } = leaf.view as import("obsidian").MarkdownView;
+              editor.focus();
+              editor.cm.dispatch({
+                changes: { from: 0, insert: text },
+                selection: { anchor: text.length },
+                userEvent: "input.type",
+              });
+            },
+            { path: note, text: `[@${CJK_ITEM.part}` },
           );
-          expect(await choose(CJK_ITEM.title)).toEqual([]);
+          await obRunUntil(
+            vaultId,
+            ({ app }, { query, title }) => {
+              const suggest = app.workspace.editorSuggest.suggests.find(
+                (candidate) =>
+                  candidate.constructor.name === "CitationEditorSuggest",
+              );
+              if (
+                !suggest?.isOpen ||
+                suggest.context?.query !== query ||
+                suggest.suggestEl.hasAttribute("aria-busy")
+              )
+                return false;
+              const row = [
+                ...suggest.suggestEl.querySelectorAll<HTMLElement>(
+                  ".suggestion-item",
+                ),
+              ].find((el) => el.textContent.includes(title));
+              if (!row) return false;
+              row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+              row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+              return true;
+            },
+            { query: CJK_ITEM.part, title: CJK_ITEM.title },
+            {
+              what: "the citation suggester to find the paper by a part of its Chinese title",
+            },
+          );
           expect(
             await obRunUntil(
               vaultId,
@@ -2124,10 +2012,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             },
             { path: note },
           );
-          await restoreRunPack(
-            vaultId,
-            m.notice_resource_pack({ pack: PACKS.core.name }),
-          );
           await turnZotlitOff(vaultId);
           await obRun(
             vaultId,
@@ -2149,55 +2033,19 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
     );
 
     it.runIf(onWasm)(
-      "names each state of the Resource Pack, and removes the online library data when no Worker runs",
+      "removes the online library data when a damaged Resource Pack starts no Worker",
       async () => {
         await ensureOnline("second");
-        await keepRunPack(vaultId, { file: true });
-        let restored = false;
-        try {
-          for (const [variant, text] of [
-            [
-              "older",
-              m.settings_resource_pack_status_pack_outdated({
-                pack: PACKS.core.name,
-              }),
-            ],
-            [
-              "newer",
-              m.settings_resource_pack_status_plugin_outdated({
-                pack: PACKS.core.name,
-              }),
-            ],
-            [
-              "damaged",
-              m.settings_resource_pack_status_damaged({
-                pack: PACKS.core.name,
-              }),
-            ],
-          ] as const) {
-            await installPackVariant(vaultId, variant);
-            await restartZotlit(vaultId, { asUpdated: false });
-            await openZoteroPage();
-            await statusShows(
-              exactly(text),
-              `the status with a ${variant} pack`,
-            );
-          }
-          await obRun(
-            vaultId,
-            ({ app }, { packId }) => {
-              delete app.plugins.manifests[packId];
-              app.plugins.didChange();
-            },
-            { packId: RESOURCE_PACK_ID },
-          );
+        {
+          await using _install = await standInPackInstall(vaultId, "core");
+          await damagePack(vaultId, "sqlite-engine");
           await restartZotlit(vaultId, { asUpdated: false });
           await openZoteroPage();
           await statusShows(
             exactly(
-              m.settings_resource_pack_status_absent({ pack: PACKS.core.name }),
+              m.settings_resource_pack_damaged({ pack: PACKS.core.name }),
             ),
-            "the status with no pack",
+            "the status with a damaged pack",
           );
           expect(SERVED_POOLS).toContainEqual(await replicaPoolNames(vaultId));
           await openQueryNote();
@@ -2238,18 +2086,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
               },
             ),
           ).toBeNull();
-
-          await restoreRunPack(
-            vaultId,
-            m.notice_resource_pack({ pack: PACKS.core.name }),
-          );
-          restored = true;
-        } finally {
-          if (!restored)
-            await restoreRunPack(
-              vaultId,
-              m.notice_resource_pack({ pack: PACKS.core.name }),
-            );
         }
         await restartZotlit(vaultId, { asUpdated: false });
         await openZoteroPage();

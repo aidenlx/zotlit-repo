@@ -1,5 +1,5 @@
 import type { ZoteroReadsWebWorker } from "#obsidian/zotero-reads/web-worker-client.ts";
-import { Effect, FileSystem, Layer, Ref } from "effect";
+import { Effect, FileSystem, Layer } from "effect";
 import { requestUrl } from "obsidian";
 import workerScript from "virtual:zotero-reads-worker";
 
@@ -14,8 +14,8 @@ import {
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { ONLINE_LIBRARY_ROOT_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
-import { makePackEntry } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
-import type { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { coreEntry } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
+import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 
 import {
   layerWebReplicaRoot,
@@ -35,57 +35,42 @@ const systemLanguage = Effect.sync((): string | null => {
 
 export const librarySourcePorts = sharedPorts(systemLanguage);
 
-type ReplicaWorker =
-  | { readonly state: "not-started" }
-  | { readonly state: "started"; readonly withSearch: boolean };
-
 const layerNodeReplicaRoot = Layer.effect(
   ReplicaRoot,
   Effect.gen(function* () {
     const app = yield* ObsidianApp;
     const fs = yield* FileSystem.FileSystem;
     const tokenizer = yield* SearchTokenizer;
-    const script = yield* makePackEntry({
-      pack: "core",
+    const { core } = yield* ResourcePackPlatform;
+    const script = coreEntry(core, {
       source: workerScript,
       label: "online library worker",
       logCategory: ["zotero-reads"],
     });
     const userData = () => requireElectronRemote().app.getPath("userData");
-    const worker = yield* Ref.make<ReplicaWorker>({ state: "not-started" });
     return ReplicaRoot.of({
       startWeb: Effect.fn("ReplicaRoot.startWeb")(
         function* (config) {
           const { startReplicaWorker } = yield* Effect.promise(
             () => import("@zotlit/zotero-reads/client/web-worker.ts"),
           );
-          const { bytes } = yield* script.read;
-          const searchTokenizer = yield* tokenizer.library;
-          yield* Effect.acquireRelease(
-            Ref.set(worker, {
-              state: "started",
-              withSearch: searchTokenizer !== null,
-            }),
-            () => Ref.set(worker, { state: "not-started" }),
-          );
+          const { bytes } = yield* script;
+          const search = yield* tokenizer.status;
           const client = yield* startReplicaWorker(bytes, {
             config,
             replicaFolder: config.poolDirectory,
-            searchTokenizer,
+            searchTokenizer: search.kind === "ready" ? search.file : null,
             send: requestUrl,
           });
           return { kind: "ready", client } as const;
         },
-        Effect.catch(({ status }) => Effect.succeed(status)),
+        Effect.catchTag("CorePackDamaged", () =>
+          Effect.succeed({ kind: "pack-damaged" } as const),
+        ),
       ),
       poolDirectory: Effect.sync(() =>
         replicaFolder(userData(), app.appId),
       ).pipe(Effect.withSpan("ReplicaRoot.poolDirectory")),
-      searchArrived: Effect.flatMap(Ref.get(worker), (now) =>
-        now.state === "started" && !now.withSearch
-          ? Effect.map(tokenizer.library, (library) => library !== null)
-          : Effect.succeed(false),
-      ),
       removeStoredReplica: Effect.fn("ReplicaRoot.removeStoredReplica")(
         function* () {
           yield* removeVaultReplica({

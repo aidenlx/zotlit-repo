@@ -105,7 +105,7 @@ it.effect(
       device.saveLocalStorage(LIBRARY_SOURCE_KEY, "web-api");
       const source = yield* Layer.build(
         withReplicaRoot(layerLibrarySource)({
-          startWeb: () => Effect.succeed({ kind: "pack-absent" }),
+          startWeb: () => Effect.succeed({ kind: "pack-damaged" }),
           poolDirectory: Effect.succeed("/zotlit/controls-test"),
           systemLanguage: Effect.succeed("en-US"),
           focused: Stream.make(true),

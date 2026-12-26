@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { discardFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
@@ -24,6 +24,12 @@ import {
   removeReaderProbe,
   writeProbeData,
 } from "./reader-probe.ts";
+import {
+  packSize,
+  pressPackNotice,
+  standInPackInstall,
+  uninstallPack,
+} from "./resource-pack.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import {
   clearVault,
@@ -118,70 +124,57 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     await discardFixture(fixture);
   }, 120_000);
 
-  it("asks for the Resource Pack while it is absent, and opens the PDF once the pack is installed (R-0)", async () => {
-    const outcome = await obRun(
+  it("starts no reader without the Resource Pack, and opens a PDF after the one button of its notice (R-0)", async () => {
+    const m = await import("@zotlit/plugin-messages/messages.ts");
+    await using _install = await standInPackInstall(vaultId, "core");
+    const readerRuns = (expected: boolean) =>
+      obRunUntil(
+        vaultId,
+        ({ app }, { type }) => type in app.viewRegistry.viewByType,
+        { type: READER_VIEW_TYPE },
+        {
+          ready: (value) => value === expected,
+          what: `the Reader to ${expected ? "start" : "stop"}`,
+        },
+      );
+    await uninstallPack(vaultId, "core");
+    await readerRuns(false);
+    await pressPackNotice(vaultId, {
+      text: m.settings_resource_pack_status_absent({
+        pack: PACKS.core.name,
+        size: packSize("core"),
+      }),
+      button: m.settings_resource_pack_install(),
+    });
+    await readerRuns(true);
+    const opened = await obRun(
       vaultId,
-      async ({ app, page }, { path, pack }) => {
-        await using cleanup = new AsyncDisposableStack();
-        cleanup.defer(() => {
-          for (const leaf of app.workspace.getLeavesOfType("zotlit-pdf"))
-            leaf.detach();
-        });
-        const { adapter } = app.vault;
-        const dir = app.plugins.manifests[pack]!.dir!;
-        const away = `${app.vault.configDir}/${pack}-away`;
-        const install = async () => {
-          if (!(await adapter.exists(away))) return;
-          await adapter.rename(away, dir);
-          await app.plugins.loadManifests();
-        };
-        cleanup.defer(install);
-        await adapter.rename(dir, away);
-        await app.plugins.loadManifests();
-
+      async ({ app, page }, { path }) => {
         const leaf = app.workspace.getLeaf("tab");
-        await leaf.setViewState({
-          type: "zotlit-pdf",
-          state: { file: path },
-          active: true,
-        });
-        const view = leaf.view as PagePdfReaderView;
-        const reader = await page.until("the reader", () => view.reader);
-        await page.until(
-          "the reader to ask for the pack",
-          () => reader.state.get().status === "failed",
-          20_000,
-        );
-        const { failure } = reader.state.get();
-        const asked = { reason: failure?.reason, page: failure?.page };
-
-        await install();
-        await page.until(
-          "the PDF to open",
-          () => reader.state.get().status === "ready",
-          20_000,
-        );
-        await reader.whenRendered(0);
-        return {
-          asked,
-          opened: {
+        try {
+          await leaf.setViewState({
+            type: "zotlit-pdf",
+            state: { file: path },
+            active: true,
+          });
+          const view = leaf.view as PagePdfReaderView;
+          const reader = await page.until("the reader", () => view.reader);
+          await reader.whenReady();
+          await reader.whenRendered(0);
+          return {
             pageCount: reader.state.get().pageCount,
             text:
               (reader.pageAt(0)?.textLayer?.querySelectorAll("span").length ??
                 0) > 0,
-          },
-        };
+          };
+        } finally {
+          leaf.detach();
+        }
       },
-      { path: CHROME_PDF, pack: RESOURCE_PACK_ID },
+      { path: CHROME_PDF },
       { timeoutMs: 60_000 },
     );
-    expect(outcome).toEqual({
-      asked: {
-        reason: "pack-absent",
-        page: "obsidian://show-plugin?id=zotlit-resources",
-      },
-      opened: { pageCount: 3, text: true },
-    });
+    expect(opened).toEqual({ pageCount: 3, text: true });
   });
 
   it("starts with no ZotLit and no error, and opens a PDF from the file explorer with text, page labels and zoom (R-1)", async () => {

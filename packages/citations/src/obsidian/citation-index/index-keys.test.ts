@@ -56,13 +56,11 @@ function failingStore(store: MemoryStore) {
 
 function losingClient() {
   const lose = { text: "" };
-  const worker = Effect.runSync(
-    SubscriptionRef.make<ParseWorkerState>({ state: "live" }),
-  );
+  const live: ParseWorkerState = { state: "live" };
+  const worker = Effect.runSync(SubscriptionRef.make(live));
   return {
     lose,
-    restart: () =>
-      Effect.runSync(SubscriptionRef.set(worker, { state: "live" })),
+    restart: () => Effect.runSync(SubscriptionRef.set(worker, live)),
     wrapClient: (client: CitationParseClient): CitationParseClient => ({
       ...client,
       states: SubscriptionRef.changes(worker),

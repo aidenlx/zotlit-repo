@@ -2,7 +2,6 @@ export const PACKS = {
   core: {
     id: "zotlit-resources",
     name: "ZotLit Resource Pack",
-    noticeKey: "zotlit-resource-pack-notices",
   },
   pandoc: {
     id: "zotlit-pandoc",
@@ -11,7 +10,7 @@ export const PACKS = {
   },
 } as const satisfies Record<
   string,
-  { readonly id: string; readonly name: string; readonly noticeKey: string }
+  { readonly id: string; readonly name: string; readonly noticeKey?: string }
 >;
 
 export type PackName = keyof typeof PACKS;

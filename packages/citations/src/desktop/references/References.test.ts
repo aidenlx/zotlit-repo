@@ -28,7 +28,6 @@ describe("References presentation", () => {
         numbered: true,
         serials: false,
         pending: true,
-        unreadable: "unreadable",
       }),
     ).toMatchObject({ gutter: "…", warning: false, noteDisabled: true });
     expect(
@@ -36,7 +35,6 @@ describe("References presentation", () => {
         numbered: true,
         serials: false,
         pending: false,
-        unreadable: "unreadable",
       }),
     ).toMatchObject({ gutter: "⚠", warning: true, noteDisabled: true });
   });

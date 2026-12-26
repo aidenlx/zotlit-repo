@@ -85,15 +85,12 @@ describe("ZoteroReadsWebWorker", () => {
     );
   });
 
-  it("refuses the start with an outdated pack for an older engine than the one ZotLit accepts", async () => {
+  it("refuses the start when the engine of the pack is not the one ZotLit accepts", async () => {
     const error = await run(
-      await engineDevice((await floorWasm()).slice(1), "0.9.0"),
+      await engineDevice((await floorWasm()).slice(1)),
       refusedStart,
     );
-    expect(error).toMatchObject({
-      _tag: "PackEntryRefused",
-      status: { kind: "pack-outdated" },
-    });
+    expect(error._tag).toBe("CorePackDamaged");
   });
 
   it("fails the start with a typed error when the floor piece of main.js does not inflate", async () => {

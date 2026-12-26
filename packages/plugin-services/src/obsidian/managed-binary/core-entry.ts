@@ -21,7 +21,7 @@ export class CorePackDamaged extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("CorePackDamaged", { label: Schema.String }) {
   override get message(): string {
-    return m.notice_resource_pack({ pack: PACKS.core.name });
+    return m.settings_resource_pack_damaged({ pack: PACKS.core.name });
   }
 }
 

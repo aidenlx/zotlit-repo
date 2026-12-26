@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import {
   OLD_BINARY_IDS,
   OLD_STORE_CLEANUP_KEY,
@@ -9,66 +12,203 @@ import {
   PANDOC_PACK_ID,
   RESOURCE_PACK_ID,
 } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import type { PackName } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { OldStoreCleanupOutcome } from "@zotlit/plugin-services/obsidian/managed-binary/old-store-cleanup.ts";
+import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
+import { PUBLISHED_PLUGINS } from "@zotlit/scripts/shell/plugins";
+import { dataSize } from "@zotlit/shared/storage-usage";
 
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { turnZotlitOff } from "./zotlit-restart.ts";
 
 export const PACK_PLUGINS = `${RESOURCE_PACK_ID},${PANDOC_PACK_ID}`;
 
-export async function keepRunPack(
+export function packSize(pack: PackName): string {
+  const { app } = PUBLISHED_PLUGINS[pack === "core" ? "resources" : "pandoc"];
+  const { mainBytes } = JSON.parse(
+    readFileSync(
+      join(import.meta.dirname, "../../..", app, "package.json"),
+      "utf8",
+    ),
+  ) as { readonly mainBytes: number };
+  return dataSize(mainBytes);
+}
+
+/**
+ * Obsidian installs the pack from a copy of its files in place of its release.
+ * The dispose installs the pack again, whatever the journey did to it.
+ */
+export async function standInPackInstall(
   vaultId: string,
-  { file }: { file: boolean },
+  pack: PackName,
+): Promise<AsyncDisposable> {
+  const { id, name } = PACKS[pack];
+  await obRun(
+    vaultId,
+    async ({ app, page }, { id }) => {
+      const { plugins, vault } = app;
+      const { adapter } = vault;
+      const dir = plugins.manifests[id]!.dir!;
+      const files: [path: string, bytes: ArrayBuffer][] = [];
+      for (const file of ["main.js", "manifest.json"])
+        files.push([
+          `${dir}/${file}`,
+          await adapter.readBinary(`${dir}/${file}`),
+        ]);
+      page.scratch.zotlitE2EPackInstall = { fails: false };
+      plugins.installPlugin = async (_repo, _version, wanted) => {
+        if (wanted.id !== id)
+          throw new Error(`No stand-in for a download of ${wanted.id}`);
+        if (page.scratch.zotlitE2EPackInstall?.fails) return false;
+        if (!(await adapter.exists(dir))) await adapter.mkdir(dir);
+        for (const [path, bytes] of files)
+          await adapter.writeBinary(path, bytes.slice(0));
+        await plugins.loadManifest(dir);
+        plugins.didChange();
+        return true;
+      };
+    },
+    { id },
+    { timeoutMs: 60_000 },
+  );
+  return {
+    [Symbol.asyncDispose]: async () => {
+      const besideZotlit = await obRun(
+        vaultId,
+        async ({ app, page }, { id, name }) => {
+          app.setting.close();
+          delete page.scratch.zotlitE2EPackInstall;
+          await app.plugins.installPlugin("", "", { id, name, version: "" });
+          Reflect.deleteProperty(app.plugins, "installPlugin");
+          return "zotlit" in app.plugins.manifests;
+        },
+        { id, name },
+        { timeoutMs: 60_000 },
+      );
+      if (besideZotlit) await zotlitFeaturesRun(vaultId, true);
+    },
+  };
+}
+
+export async function failPackInstalls(
+  vaultId: string,
+  fails: boolean,
 ): Promise<void> {
   await obRun(
     vaultId,
-    async ({ app, page }, { packId, noticeKey, keepFile }) => {
-      const manifest = app.plugins.manifests[packId]!;
-      page.scratch.zotlitE2EPackManifest = manifest;
-      if (keepFile)
-        page.scratch.zotlitE2EPackFile = await app.vault.adapter.readBinary(
-          `${manifest.dir!}/main.js`,
-        );
-      app.saveLocalStorage(noticeKey, null);
+    ({ page }, { fails }) => {
+      page.scratch.zotlitE2EPackInstall = { fails };
     },
-    {
-      packId: RESOURCE_PACK_ID,
-      noticeKey: PACKS.core.noticeKey,
-      keepFile: file,
-    },
+    { fails },
+  );
+}
+
+export async function uninstallPack(
+  vaultId: string,
+  pack: PackName,
+): Promise<void> {
+  await obRun(
+    vaultId,
+    ({ app }, { id }) => app.plugins.uninstallPlugin(id),
+    { id: PACKS[pack].id },
     { timeoutMs: 60_000 },
   );
 }
 
-export async function restoreRunPack(
+/** Gives the installed core pack another version, as an update by Obsidian does. */
+export async function setPackVersion(
   vaultId: string,
-  noticeTitle: string,
+  version: string,
 ): Promise<void> {
   await obRun(
     vaultId,
-    async ({ app, zotlit, page }, { noticeKey, title }) => {
-      app.setting.close();
-      for (const notice of document.querySelectorAll<HTMLElement>(".notice"))
-        if (notice.textContent.includes(title)) notice.click();
-      app.saveLocalStorage(noticeKey, null);
-      const manifest = page.scratch.zotlitE2EPackManifest;
-      const file = page.scratch.zotlitE2EPackFile;
-      delete page.scratch.zotlitE2EPackManifest;
-      delete page.scratch.zotlitE2EPackFile;
-      if (manifest?.dir) {
-        if (file)
-          await app.vault.adapter.writeBinary(`${manifest.dir}/main.js`, file);
-        await app.plugins.loadManifest(manifest.dir);
-        app.plugins.didChange();
-        await page.until(
-          "the state of search to read the restored pack",
-          () => zotlit.services.itemLookup.state()._tag !== "ComponentMissing",
-          30_000,
-        );
-      }
+    async ({ app, page }, { id, version }) => {
+      const { plugins, vault } = app;
+      const dir = plugins.manifests[id]!.dir!;
+      const path = `${dir}/manifest.json`;
+      const manifest = page.json<object>(await vault.adapter.read(path));
+      await vault.adapter.write(path, JSON.stringify({ ...manifest, version }));
+      await plugins.loadManifest(dir);
+      plugins.didChange();
     },
-    { noticeKey: PACKS.core.noticeKey, title: noticeTitle },
+    { id: RESOURCE_PACK_ID, version },
+  );
+}
+
+/** Changes one byte of an entry of the core pack, which keeps its version. */
+export async function damagePack(
+  vaultId: string,
+  entryName: string,
+): Promise<void> {
+  const head = await obRun(
+    vaultId,
+    async ({ app }, { id, bytes }) => {
+      const { dir } = app.plugins.manifests[id]!;
+      const file = await app.vault.adapter.readBinary(`${dir!}/main.js`);
+      return new TextDecoder().decode(new Uint8Array(file, 0, bytes));
+    },
+    { id: RESOURCE_PACK_ID, bytes: PACK_INDEX_BYTES },
     { timeoutMs: 60_000 },
+  );
+  const entry = parseIndex(new TextEncoder().encode(head))?.entries.find(
+    ({ name }) => name === entryName,
+  );
+  if (!entry) throw new Error(`The installed pack has no entry ${entryName}`);
+  await obRun(
+    vaultId,
+    async ({ app }, { id, at }) => {
+      const path = `${app.plugins.manifests[id]!.dir!}/main.js`;
+      const file = new Uint8Array(await app.vault.adapter.readBinary(path));
+      file[at] = file[at] === 0x41 ? 0x42 : 0x41;
+      await app.vault.adapter.writeBinary(path, file.buffer);
+    },
+    { id: RESOURCE_PACK_ID, at: entry.offset + Math.floor(entry.length / 2) },
+    { timeoutMs: 60_000 },
+  );
+}
+
+export async function zotlitFeaturesRun(
+  vaultId: string,
+  expected: boolean,
+): Promise<void> {
+  await obRunUntil(
+    vaultId,
+    ({ app }) => "zotlit:insert-citation" in app.commands.commands,
+    undefined,
+    {
+      ready: (value) => value === expected,
+      what: `the commands of ZotLit to be ${expected ? "there" : "gone"}`,
+      tries: 120,
+    },
+  );
+}
+
+/** Waits for the one notice that has a button and this text, and presses the button. */
+export async function pressPackNotice(
+  vaultId: string,
+  { text, button }: { text: string; button: string },
+): Promise<void> {
+  await obRunUntil(
+    vaultId,
+    ({ page }, { text, button }) => {
+      const notices = [
+        ...document.querySelectorAll<HTMLElement>(
+          '.notice:has([role="button"])',
+        ),
+      ];
+      const notice = notices.find((el) => el.textContent.includes(text));
+      const action = [
+        ...(notice?.querySelectorAll<HTMLElement>('[role="button"]') ?? []),
+      ].find((el) => el.textContent.trim() === button);
+      if (!action) return notices.map((el) => el.textContent);
+      page.press(action, button);
+      return [];
+    },
+    { text, button },
+    {
+      ready: (others) => others.length === 0,
+      what: `the notice with the button ${button} and the text ${text}`,
+    },
   );
 }
 
@@ -133,7 +273,6 @@ const OLD_DEVICE_DATA = {
   folders: OLD_BINARY_IDS,
   keys: OLD_BINARY_IDS.map(oldDeclinedKey),
   cleanupKey: OLD_STORE_CLEANUP_KEY,
-  noticeKey: PACKS.core.noticeKey,
 };
 
 export async function seedDownloadedBinaries(vaultId: string): Promise<void> {
@@ -217,11 +356,8 @@ export async function restartZotlit(
   await turnZotlitOff(vaultId);
   return await obRun(
     vaultId,
-    async ({ app, zotlit }, { cleanupKey, noticeKey, asUpdated }) => {
-      if (asUpdated) {
-        app.saveLocalStorage(cleanupKey, null);
-        app.saveLocalStorage(noticeKey, null);
-      }
+    async ({ app, zotlit }, { cleanupKey, asUpdated }) => {
+      if (asUpdated) app.saveLocalStorage(cleanupKey, null);
       await app.plugins.enablePlugin("zotlit");
       const s = zotlit.services;
       return await s.bridge.runPromise(s.oldStoreCleanup.outcome);

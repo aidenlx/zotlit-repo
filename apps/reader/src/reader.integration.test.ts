@@ -8,6 +8,7 @@ import { expect, it } from "vitest";
 import "@zotlit/pdfjs/worker";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import type { CapturedLogRecord } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -16,6 +17,7 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { jsonLine } from "@zotlit/plugin-services/obsidian/log/vault-sink.ts";
+import { layerResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { shellProvided } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import type { ShellPluginInstance } from "@zotlit/plugin-shell/obsidian/feature.ts";
@@ -125,6 +127,7 @@ async function startReader(options: {
   const runtime = buildRuntime(
     Layer.mergeAll(
       notifier.layer,
+      Layer.provide(layerResourcePackPlatform, Layer.succeed(ObsidianApp, app)),
       layerTestSettings(
         {
           loadData: async () => options.saved ?? null,

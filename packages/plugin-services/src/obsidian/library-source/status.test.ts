@@ -81,11 +81,7 @@ it.each<
     { kind: "other-user", accountUserID: 99 },
     [null, false, true],
   ],
-  [
-    "no Resource Pack",
-    { kind: "pack", refusal: { kind: "pack-absent" } },
-    [null, false, true],
-  ],
+  ["a damaged Resource Pack", { kind: "pack-damaged" }, [null, false, true]],
   ["connected", { ...running(), fromAccount: true }, [null, false, false]],
 ])(
   "gives the next step of the account, the key to check, and whether the library itself blocks editing: %s",

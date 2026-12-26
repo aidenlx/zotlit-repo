@@ -59,7 +59,7 @@ import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cac
 import { bibliographyRenderFixture } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
 import { FILTER_SOURCE } from "@zotlit/citations/core/pandoc/filter/__fixtures__.ts";
 import { PandocFilter } from "@zotlit/citations/desktop/pandoc/filter-source.ts";
-import { PANDOC_ENGINE, PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
+import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ProfileFixtureSettings as Settings } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ResolvedLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/bindings.ts";
@@ -337,7 +337,6 @@ export async function openCitationVault({
         cache.runtime.runSync(BibliographyRender),
       ),
       Layer.mock(PandocEngine, {
-        pack: PANDOC_ENGINE.pack,
         current: pandocEngine.binary.current,
         changes: pandocEngine.binary.changes,
       }),

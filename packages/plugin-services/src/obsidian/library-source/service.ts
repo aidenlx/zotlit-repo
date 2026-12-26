@@ -39,7 +39,6 @@ import {
 } from "@zotlit/obsidian-kit/obsidian-secret-storage.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
 import {
   settledOnStop,
@@ -93,7 +92,6 @@ import type {
 } from "./tag.ts";
 import { LibrarySource, ZoteroFileSource } from "./tag.ts";
 
-import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
 export { LibrarySource, ZoteroFileSource } from "./tag.ts";
@@ -129,8 +127,7 @@ export class SchemaVersionUnread extends Schema.TaggedError<
 
 export type WebStart =
   | { readonly kind: "ready"; readonly client: WebReadsClient }
-  | PackBinaryRefusal
-  | { readonly kind: "code-unreadable" };
+  | { readonly kind: "pack-damaged" | "code-unreadable" };
 
 export interface LibrarySourcePorts {
   readonly onReadRefused?: (error: ReadTooLarge) => Effect.Effect<void>;
@@ -164,7 +161,6 @@ export class ReplicaRoot extends Context.Service<
     removeOtherStoredReplica(
       id: string,
     ): Effect.Effect<void, DbUnavailable | OtherDataRefused>;
-    readonly searchArrived?: Effect.Effect<boolean>;
   }
 >()("zotlit/library-source/ReplicaRoot") {}
 
@@ -269,7 +265,6 @@ const makeLibrarySource = (
     const ports = { ...shared, ...(yield* ReplicaRoot) };
     const storage = yield* DeviceStorage;
     const settings = yield* PluginSettings;
-    const pack = (yield* ResourcePackPlatform).core;
     const account = yield* AccountZotero;
     const lifetime = yield* Scope.Scope;
 
@@ -370,9 +365,7 @@ const makeLibrarySource = (
     const queued = new Set<Operation>();
     const stopped = () => unavailable(textOf({ kind: "stopped" }));
     const unavailableBy = (status: OnlineLibraryStatus) =>
-      status.kind === "pack"
-        ? DbUnavailable.make({ message: textOf(status), pack: status.refusal })
-        : unavailable(textOf(status));
+      unavailable(textOf(status));
 
     const isRunning = () => running !== null;
     const hasKey = () => running?.config.apiKey !== undefined;
@@ -897,17 +890,10 @@ const makeLibrarySource = (
           .pipe(Scope.provide(scope));
         if (started.kind !== "ready") {
           yield* Scope.close(scope, Exit.void);
-          const changed = yield* halt(
-            started.kind === "code-unreadable"
-              ? { kind: "code-unreadable" }
-              : { kind: "pack", refusal: started },
-          );
+          const changed = yield* halt({ kind: started.kind });
           if (changed)
             yield* Effect.logWarning("The online library did not start").pipe(
-              Effect.annotateLogs({
-                reason: started.kind,
-                ...(started.kind === "failed" && { detail: started.detail }),
-              }),
+              Effect.annotateLogs({ reason: started.kind }),
             );
           return false;
         }
@@ -1144,7 +1130,7 @@ const makeLibrarySource = (
             const refusal = (yield* status.get).kind;
             const waitsForEvent =
               running === null &&
-              (refusal === "pack" || refusal === "code-unreadable");
+              (refusal === "pack-damaged" || refusal === "code-unreadable");
             if (!(scheduled && waitsForEvent)) yield* followKey(!scheduled);
             const now = running;
             const key = now && keyOf(now);
@@ -1163,23 +1149,13 @@ const makeLibrarySource = (
       if (!now) {
         const before = yield* status.get;
         if (
-          before.kind === "pack" ||
+          before.kind === "pack-damaged" ||
           before.kind === "code-unreadable" ||
           before.kind === "stopped"
         ) {
           const startResult = yield* start(false);
           yield* firstSync(startResult);
         }
-        return;
-      }
-      if (facade && ports.searchArrived && (yield* ports.searchArrived)) {
-        yield* Effect.logInfo(
-          "The online library starts again with the Search Tokenizer",
-        );
-        const restartResult = yield* facade.restart(
-          Effect.andThen(stop, start(false)),
-        );
-        yield* firstSync(restartResult);
         return;
       }
       yield* configureNow(now);
@@ -1214,10 +1190,7 @@ const makeLibrarySource = (
       yield* Stream.runForEach(userActivity(ports.focused, ports.input), (on) =>
         SubscriptionRef.set(userActive, on),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
-      yield* Stream.mergeAll(
-        [Stream.as(Stream.drop(settings.changes, 1), undefined), pack.changes],
-        { concurrency: "unbounded" },
-      ).pipe(
+      yield* Stream.drop(settings.changes, 1).pipe(
         Stream.runForEach(() =>
           Effect.suspend(() => {
             activity.began();
@@ -1526,11 +1499,7 @@ export const LibrarySourceActivity = Context.Reference<{
   defaultValue: () => ({ began: () => {}, ended: () => {} }),
 });
 
-type LibrarySourceEnv =
-  | AccountZotero
-  | DeviceStorage
-  | PluginSettings
-  | ResourcePackPlatform;
+type LibrarySourceEnv = AccountZotero | DeviceStorage | PluginSettings;
 
 export const layerLibrarySource = (
   ports: LibrarySourcePorts,

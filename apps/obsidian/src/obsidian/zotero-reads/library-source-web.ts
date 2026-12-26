@@ -41,7 +41,8 @@ export const layerWebReplicaRoot = Layer.effect(
         return yield* worker.start({ config, send: requestUrl }).pipe(
           Effect.map((client): WebStart => ({ kind: "ready", client })),
           Effect.catchTags({
-            PackEntryRefused: ({ status }) => Effect.succeed(status),
+            CorePackDamaged: () =>
+              Effect.succeed({ kind: "pack-damaged" } as const),
             WebWorkerCodeUnreadable: (error) =>
               Effect.as(
                 Effect.logError(

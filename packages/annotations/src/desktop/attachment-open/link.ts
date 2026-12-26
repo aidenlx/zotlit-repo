@@ -11,7 +11,7 @@ import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import {
-  databaseProblem,
+  databaseReady,
   parseProtocolData,
 } from "@zotlit/plugin-services/obsidian/protocol/link.ts";
 import { showLinkOutcome } from "@zotlit/plugin-services/obsidian/protocol/notices.ts";
@@ -73,8 +73,8 @@ const handleOpenAttachmentProtocol = Effect.fn(
   const query = parsed.success;
 
   const zoteroReads = yield* ZoteroReads;
-  const problem = yield* databaseProblem(zoteroReads, action);
-  if (problem) return LinkOutcome.DatabaseUnavailable(problem);
+  if (!(yield* databaseReady(zoteroReads, action)))
+    return LinkOutcome.DatabaseUnavailable();
 
   const attachments = yield* zoteroReads.reads.AttachmentsAt({
     itemID: query.item,
