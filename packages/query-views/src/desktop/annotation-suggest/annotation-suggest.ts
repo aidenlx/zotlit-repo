@@ -17,7 +17,6 @@ import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { CurrentAnswer } from "@zotlit/plugin-services/obsidian/item-lookup/current-answer.ts";
-import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import type { AnnotationInsertDeps } from "./annotation-insert.ts";
@@ -35,6 +34,8 @@ export interface AnnotationSuggestDeps extends AnnotationInsertDeps {
   commentRenderer: (owner: Component, sourcePath: string) => CommentRenderer;
 }
 
+const ANNOTATION_LIMIT = 50;
+
 export class AnnotationEditorSuggest extends EditorSuggest<AnnotationHit> {
   readonly #deps: AnnotationSuggestDeps;
   #searchController?: AbortController;
@@ -49,7 +50,7 @@ export class AnnotationEditorSuggest extends EditorSuggest<AnnotationHit> {
   constructor(deps: AnnotationSuggestDeps) {
     super(deps.app);
     this.#deps = deps;
-    this.limit = DEFAULT_LIMIT;
+    this.limit = ANNOTATION_LIMIT;
     this.suggestEl.addClass("zt-root");
     this.setInstructions([
       { command: "↑↓", purpose: m.instruction_navigate() },

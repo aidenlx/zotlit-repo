@@ -91,7 +91,28 @@ const WEAK = paper("LBRZZZZ2", {
   modified: "2005-01-01 00:00:00",
 });
 
-const SEED = `${matchRuleSeed([...MATCH_RULE_PAPERS, ...TWINS, ...IN_GROUP.map(strong), WEAK, ...BROAD_PAPERS, ...BROAD_IN_GROUP.map((key) => ({ ...BROAD_PAPERS[0]!, key, citationKey: `ck${key.toLowerCase()}` }))])}
+const INSIDE_TITLE = paper("NSDZZZZ2", {
+  title: "Prevexillum forms",
+  creator: "Arno",
+  venue: "Reef Notes",
+  modified: "2005-01-01 00:00:00",
+});
+
+const INSIDE_LONGER = paper("NSDZZZZ4", {
+  title: "Prevexillumlike forms",
+  creator: "Arno",
+  venue: "Reef Notes",
+  modified: "2005-01-01 00:00:00",
+});
+
+const INSIDE_VENUE = paper("NSDZZZZ3", {
+  title: "Reef forms",
+  creator: "Arno",
+  venue: "Prevexillum Letters",
+  modified: "2005-01-01 00:00:00",
+});
+
+const SEED = `${matchRuleSeed([...MATCH_RULE_PAPERS, ...TWINS, ...IN_GROUP.map(strong), WEAK, INSIDE_TITLE, INSIDE_VENUE, INSIDE_LONGER, ...BROAD_PAPERS, ...BROAD_IN_GROUP.map((key) => ({ ...BROAD_PAPERS[0]!, key, citationKey: `ck${key.toLowerCase()}` }))])}
   insert into libraries (libraryID, type, version, clientVersion) values (2, 'group', 1, 1);
   insert into groups (groupID, libraryID, name, description, version) values (7, 2, 'Lab', '', 1);
   update items set libraryID = 2 where key in (${[...IN_GROUP, ...BROAD_IN_GROUP].map((key) => `'${key}'`).join(", ")});`;
@@ -159,6 +180,23 @@ describe("the ranked window of a full-text search", () => {
         expect(searched(db, { query: "pellow", rankWindow: 300 })).toEqual([
           ...latest,
           "TWNZZZZ4",
+        ]);
+      }),
+  );
+});
+
+describe("the papers that hold the letters only inside a word", () => {
+  it.effect(
+    "come with those that have them in the title before the others and in the shortest word first, also when the limit leaves out a newer paper",
+    () =>
+      withDatabase((db) => {
+        expect(searched(db, { query: "vexill" })).toEqual([
+          INSIDE_TITLE.key,
+          INSIDE_LONGER.key,
+          INSIDE_VENUE.key,
+        ]);
+        expect(searched(db, { query: "vexill", limit: 1 })).toEqual([
+          INSIDE_TITLE.key,
         ]);
       }),
   );

@@ -667,7 +667,7 @@ describe("Citation Suggester document citations", () => {
         await h.refreshed;
         await h.suggest.getSuggestions({ ...context, file: index.draft });
         expect(h.search).toHaveBeenLastCalledWith("", {
-          limit: 50,
+          limit: 100,
           cited: [KEY_A],
         });
       }),
@@ -698,7 +698,7 @@ describe("Citation Suggester document citations", () => {
           await h.suggest.getSuggestions({ ...open, query });
         expect(h.search).toHaveBeenCalledTimes(5);
         expect(h.search).toHaveBeenLastCalledWith("doe", {
-          limit: 50,
+          limit: 100,
           cited: [KEY_A, KEY_B],
         });
         expect(index.db.citedItemsRequests).toBe(1);
@@ -774,7 +774,7 @@ describe("Citation Suggester document citations", () => {
       const error = DbUnavailable.make({ message: "Index unavailable" });
       using h = setup(vi.fn(() => Effect.fail(error)));
       await h.suggest.getSuggestions(context);
-      expect(h.search).toHaveBeenCalledWith("", { limit: 50, cited: [] });
+      expect(h.search).toHaveBeenCalledWith("", { limit: 100, cited: [] });
     }),
   );
 
@@ -809,14 +809,14 @@ describe("Citation Suggester document citations", () => {
         );
         expect(rows).toEqual([alpha]);
         expect(h.search).toHaveBeenCalledExactlyOnceWith("", {
-          limit: 50,
+          limit: 100,
           cited: [],
         });
         yield* Deferred.succeed(answer, ["AAAA2222"]);
         yield* Effect.promise(() => h.refreshed);
         yield* Effect.promise(() => h.suggest.getSuggestions(context));
         expect(h.search).toHaveBeenLastCalledWith("", {
-          limit: 50,
+          limit: 100,
           cited: ["AAAA2222"],
         });
         expect(h.renderSuggestions).not.toHaveBeenCalled();
