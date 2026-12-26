@@ -9,22 +9,30 @@ import {
 } from "@zotlit/plugin-services/core/managed-binary/old-store.ts";
 import {
   PACKS,
-  PANDOC_PACK_ID,
   RESOURCE_PACK_ID,
 } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { PackName } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { OldStoreCleanupOutcome } from "@zotlit/plugin-services/obsidian/managed-binary/old-store-cleanup.ts";
 import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
+import type { PublishedPlugin } from "@zotlit/scripts/shell/plugins";
 import { PUBLISHED_PLUGINS } from "@zotlit/scripts/shell/plugins";
 import { dataSize } from "@zotlit/shared/storage-usage";
 
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { turnZotlitOff } from "./zotlit-restart.ts";
 
-export const PACK_PLUGINS = `${RESOURCE_PACK_ID},${PANDOC_PACK_ID}`;
+export const PACK_PLUGINS = Object.values(PACKS)
+  .map(({ id }) => id)
+  .join(",");
+
+const PUBLISHED = {
+  core: PUBLISHED_PLUGINS.resources,
+  reader: PUBLISHED_PLUGINS["reader-pack"],
+  pandoc: PUBLISHED_PLUGINS.pandoc,
+} satisfies Record<PackName, PublishedPlugin>;
 
 export function packSize(pack: PackName): string {
-  const { app } = PUBLISHED_PLUGINS[pack === "core" ? "resources" : "pandoc"];
+  const { app } = PUBLISHED[pack];
   const { mainBytes } = JSON.parse(
     readFileSync(
       join(import.meta.dirname, "../../..", app, "package.json"),

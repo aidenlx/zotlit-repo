@@ -1,5 +1,4 @@
 import type { Runtime } from "#runtime-table";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
@@ -10,11 +9,7 @@ import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
 
 import type { ContainerProfile, PluginProfile } from "./profiles.ts";
 import { bundledPlugin, containerPlugin } from "./profiles.ts";
-import {
-  pinsOf,
-  readZotLitPackEntries,
-  zotlitPackEntriesDir,
-} from "./zotlit-pack-entries.ts";
+import { pinsOf, readZotLitPackEntries } from "./zotlit-pack-entries.ts";
 
 import { checkPack } from "#pack-gate";
 import { RUNTIMES } from "#runtime-table";
@@ -22,6 +17,8 @@ import { RUNTIMES } from "#runtime-table";
 export interface PublishedPlugin {
   readonly profile: PluginProfile;
   readonly app: string;
+  /** For a pack that holds the Pack Entries of another app: that app. */
+  readonly hostApp?: string;
   readonly bundlePackage: string;
   readonly repository: string;
   readonly versions: string;
@@ -61,22 +58,22 @@ const tokenizerPins = (appPackage: unknown, appDir: string) =>
     }),
   });
 
-/** The apps whose build writes Pack Entries for the Resource Pack. */
-export const PACK_ENTRY_APPS = ["apps/obsidian", "apps/reader"] as const;
-
-/** A pack container outside the workspace, as in a test, holds no ZotLit entry. */
-const zotlitPins = async (workspaceRoot: string) =>
-  pinsOf(
-    (
-      await Promise.all(
-        PACK_ENTRY_APPS.map((app) => join(workspaceRoot, app))
-          .filter((appDir) =>
-            existsSync(join(appDir, zotlitPackEntriesDir("production"))),
-          )
-          .map((appDir) => readZotLitPackEntries(appDir)),
-      )
-    ).flat(),
-  );
+const requiredPack = (
+  hostApp: string,
+  packPins: ContainerProfile["packPins"],
+) => ({
+  hostApp,
+  profile: {
+    ...containerPlugin(packPins),
+    checkMain: async (mainJs, appPackage, appDir) =>
+      checkPack(mainJs, {
+        ...packPins(appPackage, appDir),
+        ...pinsOf(
+          await readZotLitPackEntries(join(appDir, "..", "..", hostApp)),
+        ),
+      }),
+  } satisfies ContainerProfile,
+});
 
 export const PUBLISHED_PLUGINS = {
   desktop: {
@@ -129,19 +126,23 @@ export const PUBLISHED_PLUGINS = {
     runtime: OBSIDIAN_MODULE_ONLY,
   },
   resources: {
-    profile: {
-      ...containerPlugin(tokenizerPins),
-      checkMain: async (mainJs, appPackage, appDir) =>
-        checkPack(mainJs, {
-          ...tokenizerPins(appPackage, appDir),
-          ...(await zotlitPins(join(appDir, "..", ".."))),
-        }),
-    },
+    ...requiredPack("apps/obsidian", tokenizerPins),
     app: "apps/resources",
     bundlePackage: "@zotlit/resources-plugin",
     repository: "aidenlx/zotlit-resources",
     versions: "apps/resources/versions.json",
     readme: "apps/resources/README.md",
+    giscus: false,
+    budget: {},
+    runtime: OBSIDIAN_MODULE_ONLY,
+  },
+  "reader-pack": {
+    ...requiredPack("apps/reader", parsePackPins),
+    app: "apps/reader-pack",
+    bundlePackage: "@zotlit/reader-pack-plugin",
+    repository: "aidenlx/zotlit-reader-pack",
+    versions: "apps/reader-pack/versions.json",
+    readme: "apps/reader-pack/README.md",
     giscus: false,
     budget: {},
     runtime: OBSIDIAN_MODULE_ONLY,

@@ -15,10 +15,10 @@ it.effect("joins a second select to the install that runs", () =>
         return answer.promise;
       },
     });
-    const first = yield* Effect.forkChild(install.run(), {
+    const first = yield* Effect.forkChild(install.run, {
       startImmediately: true,
     });
-    const second = yield* Effect.forkChild(install.run(), {
+    const second = yield* Effect.forkChild(install.run, {
       startImmediately: true,
     });
     const during = yield* SubscriptionRef.get(install.state);
@@ -32,23 +32,18 @@ it.effect("joins a second select to the install that runs", () =>
   }),
 );
 
-it.effect("installs again after a failure, at the version of the caller", () =>
+it.effect("installs again after a failure", () =>
   Effect.gen(function* () {
     const answers = [
       () => Promise.reject(new Error("offline")),
       async () => true,
     ];
-    const versions: string[] = [];
     const install = yield* makePackInstall("core", {
-      installPlugin: (_repo, version) => {
-        versions.push(version);
-        return answers.shift()!();
-      },
+      installPlugin: () => answers.shift()!(),
     });
-    const first = yield* install.run("8.0.0");
+    const first = yield* install.run;
     const between = yield* SubscriptionRef.get(install.state);
-    const second = yield* install.run("8.0.0");
+    const second = yield* install.run;
     expect([first, between, second]).toEqual([false, "failed", true]);
-    expect(versions).toEqual(["8.0.0", "8.0.0"]);
   }),
 );

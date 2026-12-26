@@ -6,13 +6,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
-import {
-  PACKS,
-  RESOURCE_PACK_ID,
-} from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { ITEMS, NOTES } from "@zotlit/scripts/fixture";
-import { pluginsOption } from "@zotlit/scripts/vault-plugins";
+import { installOption, pluginsOption } from "@zotlit/scripts/vault-plugins";
 import {
   anyNumber,
   notStringMatching,
@@ -501,7 +498,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       const pack = await installWithoutEnabling(
         workspaceRoot,
         vaultPath,
-        RESOURCE_PACK_ID,
+        installOption.default,
       );
       const created = await runVaultScript(["open", vaultPath, plugins, pack]);
       vaultId = created.stdout.trim().split("\n")[0]!.trim();

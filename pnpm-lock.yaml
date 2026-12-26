@@ -792,12 +792,12 @@ importers:
       '@zotlit/plugin-messages':
         specifier: workspace:*
         version: link:../../packages/plugin-messages
+      '@zotlit/reader-pack':
+        specifier: workspace:*
+        version: link:../reader-pack
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack
-      '@zotlit/resources':
-        specifier: workspace:*
-        version: link:../resources
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../../packages/scripts
@@ -823,6 +823,42 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  apps/reader-pack:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.1.2
+      '@types/yargs':
+        specifier: 'catalog:'
+        version: 17.0.35
+      '@zotlit/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@zotlit/pdf-reader':
+        specifier: workspace:*
+        version: link:../../packages/pdf-reader
+      '@zotlit/pdfjs':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
+      '@zotlit/resource-pack':
+        specifier: workspace:*
+        version: link:../../packages/resource-pack
+      '@zotlit/scripts':
+        specifier: workspace:*
+        version: link:../../packages/scripts
+      oxlint:
+        specifier: 'catalog:'
+        version: 1.98.0
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      yargs:
+        specifier: 'catalog:'
+        version: 18.1.0
+
   apps/resources:
     devDependencies:
       '@types/node':
@@ -840,12 +876,6 @@ importers:
       '@zotlit/pdf-outline':
         specifier: workspace:*
         version: link:../../packages/pdf-outline
-      '@zotlit/pdf-reader':
-        specifier: workspace:*
-        version: link:../../packages/pdf-reader
-      '@zotlit/pdfjs':
-        specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/7433ba5366013126e5bc48df8b932a9d6f3988bd.tgz
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack

@@ -1,4 +1,3 @@
-import type { PackName } from "#core/managed-binary/resource-pack.ts";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -16,18 +15,22 @@ import type { OldStoreDirectory } from "./old-store-cleanup.ts";
 import type { PackBinary, PackBinaryApi } from "./pack-binary.ts";
 import { layerPackBinary } from "./pack-binary.ts";
 import type { PackInstallState } from "./pack-install.ts";
-import type { CorePackPorts, PandocPackPorts } from "./pack-platform.ts";
+import type { RequiredPackPorts, PandocPackPorts } from "./pack-platform.ts";
 import { pinIn, ResourcePackPlatform } from "./pack-platform.ts";
 
-export type PackDevicePorts = CorePackPorts & PandocPackPorts;
+import { PACKS } from "#core/managed-binary/resource-pack.ts";
 
-export type PackDevices = Partial<Record<PackName, PackDevicePorts>>;
+export type PackDevicePorts = RequiredPackPorts & PandocPackPorts;
+
+export type PackDevices = Partial<
+  Record<keyof ResourcePackPlatform["Service"], PackDevicePorts>
+>;
 
 export const layerPackDevice = ({
-  core = packDevice(null),
+  required = packDevice(null),
   pandoc = packDevice(null),
 }: PackDevices): Layer.Layer<ResourcePackPlatform> =>
-  Layer.succeed(ResourcePackPlatform, { core, pandoc });
+  Layer.succeed(ResourcePackPlatform, { required, pandoc });
 
 export function packBinary<Engine extends Disposable | AsyncDisposable>(
   binary: PackBinary<Engine>,
@@ -103,6 +106,7 @@ export function packDevice(
   let installed = file && { file, version };
   const reports = testEvent<void>();
   return {
+    name: PACKS.core.name,
     pin: pinIn(pins),
     changes: reports.stream,
     damaged: Effect.runSync(SubscriptionRef.make(false)),
@@ -122,7 +126,7 @@ export function packDevice(
     },
     install: {
       state: Effect.runSync(SubscriptionRef.make<PackInstallState>("idle")),
-      run: () => Effect.succeed(false),
+      run: Effect.succeed(false),
     },
     put: (next, nextVersion = version) => {
       installed = next && { file: next, version: nextVersion };

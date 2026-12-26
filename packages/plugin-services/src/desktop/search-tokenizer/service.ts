@@ -10,8 +10,8 @@ import { acceptedTokenizerVersion } from "@zotlit/resource-pack/pins.ts";
 import type { SearchTokenizerFile } from "@zotlit/zotero-reads/desktop/replica-driver-node.ts";
 import { loadSearchTokenizer } from "@zotlit/zotero-reads/desktop/search-tokenizer.ts";
 
-import { coreEntry } from "#obsidian/managed-binary/core-entry.ts";
 import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
+import { requiredEntry } from "#obsidian/managed-binary/required-entry.ts";
 
 export type SearchTokenizerStatus =
   | { readonly kind: "ready"; readonly file: SearchTokenizerFile }
@@ -98,16 +98,16 @@ export const makeSearchTokenizer = Effect.fn("SearchTokenizer.make")(function* (
   device: SearchTokenizerDevice,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const { core } = yield* ResourcePackPlatform;
+  const { required } = yield* ResourcePackPlatform;
   const name = `search-tokenizer-${device.platform}-${device.arch}`;
-  const accepted = core.pin(name);
+  const accepted = required.pin(name);
   const load = Effect.gen(function* () {
     if (accepted === null)
       return {
         kind: "unsupported-platform",
         platform: `${SYSTEM[device.platform] ?? device.platform} ${device.arch}`,
       } satisfies SearchTokenizerStatus;
-    const entry = yield* coreEntry(core, {
+    const entry = yield* requiredEntry(required, {
       source: name,
       label: "Search Tokenizer",
     });
@@ -146,7 +146,7 @@ export const makeSearchTokenizer = Effect.fn("SearchTokenizer.make")(function* (
     );
   });
   const status = yield* Effect.cached(
-    Effect.catchTag(load, "CorePackDamaged", ({ message }) =>
+    Effect.catchTag(load, "RequiredPackDamaged", ({ message }) =>
       Effect.succeed<SearchTokenizerStatus>({
         kind: "failed",
         detail: message,

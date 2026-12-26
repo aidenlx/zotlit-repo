@@ -13,7 +13,7 @@ declare global {
   >;
   let __PACK_RELEASES__: Readonly<
     Record<
-      "core" | "pandoc",
+      "core" | "reader" | "pandoc",
       {
         readonly repo: string;
         readonly version: string;

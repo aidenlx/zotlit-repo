@@ -4,8 +4,8 @@ import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
 
 import { connectAttachmentStore } from "#core/attachment-file/worker-host.ts";
-import { coreEntry } from "#obsidian/managed-binary/core-entry.ts";
 import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
+import { requiredEntry } from "#obsidian/managed-binary/required-entry.ts";
 import { storeFailed } from "#worker/attachment-file/file-store.ts";
 import { storeFolderPath } from "#worker/attachment-file/layout.ts";
 import { AttachmentStore } from "#worker/attachment-file/store.ts";
@@ -20,9 +20,9 @@ export const layerAttachmentStore = (workerScript: PackScript) =>
     AttachmentStore,
     Effect.gen(function* () {
       const app = yield* ObsidianApp;
-      const { core } = yield* ResourcePackPlatform;
+      const { required } = yield* ResourcePackPlatform;
       return yield* connectAttachmentStore(
-        coreEntry(core, {
+        requiredEntry(required, {
           source: workerScript,
           label: "attachment store worker",
         }).pipe(

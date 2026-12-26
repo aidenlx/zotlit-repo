@@ -43,12 +43,12 @@ jobs:
         env:
           ZOTLIT_TOKENIZER_ARTIFACT: ${{ needs.tokenizer.outputs.stored == 'false' && format('{0}/search-tokenizer-libraries', runner.temp) || '' }}
 
-      - name: Development builds of ZotLit, the Reader and the two packs
-        run: pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/reader --filter=@zotlit/resources --filter=@zotlit/pandoc-pack
+      - name: Development builds of ZotLit, the Reader and the packs
+        run: pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/reader --filter=@zotlit/resources --filter=@zotlit/reader-pack --filter=@zotlit/pandoc-pack
 
       - name: One folder per plugin id
         run: |
-          for app in obsidian reader resources pandoc-pack; do
+          for app in obsidian reader resources reader-pack pandoc-pack; do
             id=$(node -p "require('./apps/$app/dist-dev/manifest.json').id")
             mkdir -p "$RUNNER_TEMP/try/$id"
             cp apps/$app/dist-dev/main.js apps/$app/dist-dev/manifest.json "$RUNNER_TEMP/try/$id/"

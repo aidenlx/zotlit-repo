@@ -3,7 +3,7 @@ import yargs from "yargs";
 
 import { BUMP_KINDS, STABLE_ONLY_BUMPS } from "./bump.ts";
 import type { Product } from "./lines.ts";
-import { PACK_WITH_ZOTLIT } from "./lines.ts";
+import { PACK_PAIRS, packRule } from "./lines.ts";
 import { RELEASE_BASES } from "./prepare.ts";
 
 const BUMP = "<bump|version>";
@@ -25,6 +25,7 @@ const APP_OPTIONS = {
     describe: `${BUMP} of the Reader`,
   },
   resources: { type: "string", requiresArg: true, hidden: true },
+  "reader-pack": { type: "string", requiresArg: true, hidden: true },
   pandoc: {
     type: "string",
     requiresArg: true,
@@ -67,12 +68,13 @@ Release PR. With no app named, the script asks for each.`,
         "stop after the local commit; the PR body is in .scratch/release-pr.md",
     })
     .example(RELEASE_EXAMPLES.map(([flags, gives]) => [`$0 ${flags}`, gives]))
-    .check(({ resources }) => {
-      if (resources !== undefined) throw new Error(PACK_WITH_ZOTLIT);
+    .check((flags) => {
+      for (const pair of PACK_PAIRS)
+        if (flags[pair.pack] !== undefined) throw new Error(packRule(pair));
       return true;
     })
     .epilogue(
-      `${PACK_WITH_ZOTLIT}
+      `${PACK_PAIRS.map(packRule).join("\n")}
 
 ${BUMP} is a version greater than the current one, or a bump:
 ${BUMP_KINDS.join(", ")}.

@@ -78,7 +78,6 @@ export const mobileHostBase = (
         saveLocalStorage: () => {},
         plugins: Object.assign(new Events(), {
           plugins: {},
-          enabledPlugins: new Set<string>(),
           manifests: {},
           loadManifest: () => Promise.resolve(),
           installPlugin: () => Promise.resolve(false),
@@ -97,7 +96,7 @@ export const mobileHostBase = (
     ),
   );
   return Layer.mergeAll(
-    layerResourcePackPlatform,
+    layerResourcePackPlatform("core"),
     Layer.mock(PackGate)({}),
   ).pipe(Layer.provideMerge(base));
 };

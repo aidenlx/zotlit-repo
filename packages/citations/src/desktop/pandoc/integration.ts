@@ -7,7 +7,7 @@ import {
   noCliParams,
   rejectionText,
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
-import type { CorePackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
+import type { RequiredPackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { encodePrettyJson } from "@zotlit/shared/json";
 
@@ -40,7 +40,7 @@ export function pandocIntegrationFiles(
 
 export function createPandocIntegrationHandlers(
   pluginVersion: string,
-  filterSource: Effect.Effect<string, CorePackDamaged>,
+  filterSource: Effect.Effect<string, RequiredPackDamaged>,
 ): PandocIntegrationHandlers {
   return {
     [PANDOC_FILES_COMMAND]: Effect.fn("PandocCli.files")(function* (

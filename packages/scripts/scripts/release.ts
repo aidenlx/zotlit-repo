@@ -27,7 +27,7 @@ import {
   preidOf,
   resolveVersionSpec,
 } from "#release/bump";
-import { PRODUCTS, releaseLine, releaseTag, ZOTLIT_PACK } from "#release/lines";
+import { PACK_PAIRS, PRODUCTS, releaseLine, releaseTag } from "#release/lines";
 import {
   changeSubjects,
   isReleaseBase,
@@ -70,6 +70,11 @@ const APPS: Record<Product, AppMeta> = {
     name: "resources",
     display: "@zotlit/resources",
     pkgPath: join(workspaceRoot, "apps/resources/package.json"),
+  },
+  "reader-pack": {
+    name: "reader-pack",
+    display: "@zotlit/reader-pack",
+    pkgPath: join(workspaceRoot, "apps/reader-pack/package.json"),
   },
   pandoc: {
     name: "pandoc",
@@ -133,7 +138,7 @@ for (const app of targets) {
   if (next === null) cancel();
   bumps.push({ app, current, next });
 }
-await addPackForZotLit();
+await addRequiredPacks();
 const conflict = lineConflict({
   obsidian: bumps.find((b) => b.app.name === "obsidian")?.next,
   pandoc: bumps.find((b) => b.app.name === "pandoc")?.next,
@@ -169,6 +174,7 @@ async function completeRelease(): Promise<void> {
     await syncObsidian(bumps, stagedPaths);
     await syncVersions("reader", bumps, stagedPaths);
     await syncVersions("resources", bumps, stagedPaths);
+    await syncVersions("reader-pack", bumps, stagedPaths);
     await syncVersions("pandoc", bumps, stagedPaths);
     s.stop("Versions bumped");
 
@@ -219,13 +225,16 @@ async function completeRelease(): Promise<void> {
   );
 }
 
-async function addPackForZotLit(): Promise<void> {
-  const next = bumps.find((b) => b.app.name === "obsidian")?.next;
-  if (next === undefined) return;
-  const app = APPS[ZOTLIT_PACK];
-  const current = (await readPackageJson(app.pkgPath)).version;
-  p.log.info(`${app.display}: ${current} → ${next}, the version of ZotLit.`);
-  bumps.push({ app, current, next, reason: "it has the version of ZotLit" });
+async function addRequiredPacks(): Promise<void> {
+  for (const { host, hostName, pack } of PACK_PAIRS) {
+    const next = bumps.find((b) => b.app.name === host)?.next;
+    if (next === undefined) continue;
+    const app = APPS[pack];
+    const current = (await readPackageJson(app.pkgPath)).version;
+    const reason = `it has the version of ${hostName}`;
+    p.log.info(`${app.display}: ${current} → ${next}, because ${reason}.`);
+    bumps.push({ app, current, next, reason });
+  }
 }
 
 async function hasTag(tag: string): Promise<boolean> {
@@ -361,7 +370,10 @@ async function pickApps(): Promise<AppMeta[]> {
       },
       { value: "zotero", label: "Zotero (@zotlit/zotero)" },
       { value: "both", label: "Obsidian and Zotero" },
-      { value: "reader", label: "ZotLit Reader (@zotlit/reader)" },
+      {
+        value: "reader",
+        label: "ZotLit Reader (@zotlit/reader), with its Reader Pack",
+      },
       { value: "pandoc", label: "Pandoc Pack (@zotlit/pandoc-pack)" },
       { value: "with-pandoc", label: "Obsidian and the Pandoc Pack" },
     ] as const,
@@ -448,7 +460,7 @@ async function syncObsidian(
 }
 
 async function syncVersions(
-  name: "reader" | "resources" | "pandoc",
+  name: "reader" | "resources" | "reader-pack" | "pandoc",
   releases: Bump[],
   staged: Set<string>,
 ): Promise<void> {

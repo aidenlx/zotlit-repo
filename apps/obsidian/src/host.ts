@@ -12,7 +12,7 @@ export const host = defineHost({
   features,
   settings: withHost({}),
   languagePacks,
-  corePack: "own-version",
+  requiredPack: "core",
   settingTab: {
     top: ["resources", "account", "literature-notes"],
     pages: [

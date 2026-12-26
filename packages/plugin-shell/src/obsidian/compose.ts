@@ -10,6 +10,7 @@ import type {
   ViewServices,
 } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
+import type { RequiredPackName } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type {
   Settings,
   SettingsDefinition,
@@ -30,7 +31,6 @@ import type {
 } from "./feature.ts";
 import { shellProvided } from "./feature.ts";
 import type { PackProblem } from "./pack-gate-state.ts";
-import type { CorePackCheck } from "./pack-gate.ts";
 import { layerProtocolHandlers } from "./protocol.ts";
 import { layerSettingTab } from "./setting-tab/layer.ts";
 import type { SettingTabOrder } from "./setting-tab/tab.ts";
@@ -63,7 +63,7 @@ export interface HostDeclaration<F extends readonly Feature[]> {
   readonly features: F;
   readonly settings: PluginSettingsOptions;
   readonly languagePacks: LanguagePacks;
-  readonly corePack: CorePackCheck;
+  readonly requiredPack: RequiredPackName;
   readonly settingTab: SettingTabOrder;
   readonly fileMenu: readonly string[];
   readonly folderMenu: readonly string[];
@@ -123,6 +123,7 @@ export function pluginGraph<F extends readonly Feature[]>(
     layerShellBase(plugin, {
       settings: host.settings,
       languagePacks: host.languagePacks,
+      requiredPack: host.requiredPack,
       built,
       packProblem,
     }),

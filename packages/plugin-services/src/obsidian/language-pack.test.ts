@@ -30,7 +30,7 @@ const startIn = (language: string, file: Uint8Array | null) => {
   return Layer.build(
     layerLanguagePack(packs).pipe(
       Layer.provide([
-        layerPackDevice({ core: packDevice(file) }),
+        layerPackDevice({ required: packDevice(file) }),
         layerTestObsidianEnv({ language }),
       ]),
     ),

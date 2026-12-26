@@ -44,6 +44,7 @@ jobs:
       zotero: ${{ steps.plan.outputs.zotero }}
       reader: ${{ steps.plan.outputs.reader }}
       resources: ${{ steps.plan.outputs.resources }}
+      reader-pack: ${{ steps.plan.outputs.reader-pack }}
       pandoc: ${{ steps.plan.outputs.pandoc }}
     steps:
       - uses: actions/checkout@v7
@@ -58,7 +59,7 @@ jobs:
 
   verify:
     needs: [plan, tokenizer, tokenizer-store]
-    if: ${{ !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') && needs.plan.result == 'success' && (needs.plan.outputs.obsidian == 'true' || needs.plan.outputs.zotero == 'true' || needs.plan.outputs.reader == 'true' || needs.plan.outputs.resources == 'true' || needs.plan.outputs.pandoc == 'true') }}
+    if: ${{ !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') && needs.plan.result == 'success' && (needs.plan.outputs.obsidian == 'true' || needs.plan.outputs.zotero == 'true' || needs.plan.outputs.reader == 'true' || needs.plan.outputs.resources == 'true' || needs.plan.outputs.reader-pack == 'true' || needs.plan.outputs.pandoc == 'true') }}
     uses: ./.github/workflows/release-gate.yml
     permissions:
       contents: read
@@ -115,8 +116,8 @@ jobs:
           subject-path: ${{ steps.publish.outputs.attest }}
 
   reader:
-    needs: [plan, verify]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.reader == 'true' }}
+    needs: [plan, verify, reader-pack]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.reader == 'true' && (needs.plan.outputs.reader-pack == 'false' || needs.reader-pack.result == 'success') }}
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -153,6 +154,27 @@ jobs:
 
       - name: Publish
         run: pnpm release:publish resources
+        env:
+          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+
+  reader-pack:
+    needs: [plan, verify]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.reader-pack == 'true' }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Publish
+        run: pnpm release:publish reader-pack
         env:
           RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
 

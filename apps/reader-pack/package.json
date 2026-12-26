@@ -1,0 +1,51 @@
+{
+  "name": "@zotlit/reader-pack",
+  "version": "1.0.0-beta.0",
+  "private": true,
+  "description": "The PDF engine and the languages of ZotLit Reader. ZotLit Reader reads them when the pack is installed.",
+  "author": "AidenLx",
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "build:dev": "node scripts/build.ts --mode development",
+    "lint": "oxlint",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/yargs": "catalog:",
+    "@zotlit/config": "workspace:*",
+    "@zotlit/pdf-reader": "workspace:*",
+    "@zotlit/pdfjs": "catalog:",
+    "@zotlit/resource-pack": "workspace:*",
+    "@zotlit/scripts": "workspace:*",
+    "oxlint": "catalog:",
+    "tsrs": "catalog:",
+    "vitest": "catalog:",
+    "yargs": "catalog:"
+  },
+  "authorUrl": "https://github.com/aidenlx",
+  "mainBytes": 2592781,
+  "obsidian": {
+    "id": "zotlit-reader-pack",
+    "name": "ZotLit Reader Pack",
+    "minAppVersion": "1.16.2",
+    "isDesktopOnly": false,
+    "fundingUrl": {
+      "GitHub Sponsor": "https://github.com/sponsors/aidenlx"
+    }
+  },
+  "packEntries": {
+    "pdfjs-worker": {
+      "version": "6.5.438-zotlit.12",
+      "sha256": "d1c7b40cfaf6bc9fb1929e0a828cae52389e9b458f736ec6823fe4088a86ec4c"
+    },
+    "pdfjs-data": {
+      "version": "6.5.438-zotlit.12",
+      "sha256": "f65f585aad9bc13fa841d330a4fcb3a17d29fedca1b8efa6cb364f6252e636f7"
+    }
+  }
+}

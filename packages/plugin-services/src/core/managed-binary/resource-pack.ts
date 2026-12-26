@@ -3,6 +3,10 @@ export const PACKS = {
     id: "zotlit-resources",
     name: "ZotLit Resource Pack",
   },
+  reader: {
+    id: "zotlit-reader-pack",
+    name: "ZotLit Reader Pack",
+  },
   pandoc: {
     id: "zotlit-pandoc",
     name: "ZotLit Pandoc Pack",
@@ -14,6 +18,8 @@ export const PACKS = {
 >;
 
 export type PackName = keyof typeof PACKS;
+
+export type RequiredPackName = Extract<PackName, "core" | "reader">;
 
 export const RESOURCE_PACK_ID = PACKS.core.id;
 

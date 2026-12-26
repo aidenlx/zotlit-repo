@@ -60,7 +60,7 @@ export const makePackRepair = Effect.fnUntraced(function* ({
     notifier.show(contentOf(prompt, m.notice_resource_pack({ pack: name })), {
       duration: 0,
     });
-  const install: Effect.Effect<void> = Effect.flatMap(run(), (done) =>
+  const install: Effect.Effect<void> = Effect.flatMap(run, (done) =>
     done ? Effect.void : Effect.asVoid(show(packPrompt(null, "failed"))),
   );
   return {

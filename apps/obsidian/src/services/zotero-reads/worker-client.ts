@@ -14,8 +14,8 @@ import {
   replicaFolder,
 } from "@zotlit/plugin-services/desktop/library-source/stored-replica.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
-import { coreEntry } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { requiredEntry } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
   connectWorker,
@@ -143,8 +143,8 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const configurationResult = yield* configuration;
   const config = yield* Ref.make<FileReadsConfig>(configurationResult);
   const opening = yield* Ref.make<"waiting" | "held" | "ready">("waiting");
-  const { core } = yield* ResourcePackPlatform;
-  const source = coreEntry(core, {
+  const { required } = yield* ResourcePackPlatform;
+  const source = requiredEntry(required, {
     source: workerScript,
     label: "database worker",
     logCategory: ["zotero-reads"],

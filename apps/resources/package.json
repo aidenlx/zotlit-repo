@@ -2,7 +2,7 @@
   "name": "@zotlit/resources",
   "version": "2.3.0-beta.0",
   "private": true,
-  "description": "Data files for ZotLit: the PDF engine of ZotLit Reader, the search component for item search, the SQLite engine and the outline model. ZotLit and ZotLit Reader read them when the pack is installed.",
+  "description": "Data files for ZotLit: the search component for item search, the SQLite engine and the outline model. ZotLit reads them when the pack is installed.",
   "author": "AidenLx",
   "type": "module",
   "exports": {
@@ -20,8 +20,6 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/pdf-outline": "workspace:*",
-    "@zotlit/pdf-reader": "workspace:*",
-    "@zotlit/pdfjs": "catalog:",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/scripts": "workspace:*",
     "@zotlit/search-tokenizer": "workspace:*",
@@ -31,7 +29,7 @@
     "yargs": "catalog:"
   },
   "authorUrl": "https://github.com/aidenlx",
-  "mainBytes": 6394021,
+  "mainBytes": 3907786,
   "obsidian": {
     "id": "zotlit-resources",
     "name": "ZotLit Resource Pack",
@@ -42,14 +40,6 @@
     }
   },
   "packEntries": {
-    "pdfjs-worker": {
-      "version": "6.5.438-zotlit.12",
-      "sha256": "d1c7b40cfaf6bc9fb1929e0a828cae52389e9b458f736ec6823fe4088a86ec4c"
-    },
-    "pdfjs-data": {
-      "version": "6.5.438-zotlit.12",
-      "sha256": "f65f585aad9bc13fa841d330a4fcb3a17d29fedca1b8efa6cb364f6252e636f7"
-    },
     "pdf-outline-runtime": {
       "version": "1.0.0",
       "sha256": "1a5e20eb681d867bed0413e29df5420b6d56e6f702029a43dc27980996b758c5"

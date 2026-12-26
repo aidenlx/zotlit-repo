@@ -10,7 +10,7 @@ export const mobileHost = defineHost<typeof mobileFeatures, never>({
   features: mobileFeatures,
   settings: withHost({}),
   languagePacks,
-  corePack: "own-version",
+  requiredPack: "core",
   settingTab: {
     top: ["account", "literature-notes", "support"],
     pages: ["citations", "zotero", "advanced"],

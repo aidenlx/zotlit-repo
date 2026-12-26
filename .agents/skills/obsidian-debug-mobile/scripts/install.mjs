@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { BACKUP, defineBuilds, holder, keptText, putBuild, RECORD, SWAP_SECONDS } from "./builds.mjs";
-import { cli, EXIT_USAGE, fail, folderOfOpenVault, heldDevice, pageJson, RESOURCE_PACK } from "./phone.mjs";
+import { cli, EXIT_USAGE, fail, folderOfOpenVault, heldDevice, pageJson, PACKS } from "./phone.mjs";
 
 const { values, positionals } = cli({
   usage: "install.mjs put --vault <name> <build folder> | install.mjs keep --vault <name> --reason <text> <plugin id> | install.mjs restore --vault <name> [--end-keep] <plugin id>",
@@ -10,7 +10,7 @@ const { values, positionals } = cli({
   help: `
 Installs a plugin build in the open vault of the held phone for one hold. It
 works for each plugin of the vault: the plugin id comes from manifest.json,
-such as zotlit, zotlit-reader or ${RESOURCE_PACK}.
+such as zotlit, zotlit-reader, ${PACKS.join(" or ")}.
 Run it inside pnpm device-slot run --device <phone>.
 
 A put belongs to the hold that made it. When the hold ends, by the end of its
@@ -38,9 +38,9 @@ that the owner left, and you run no restore.
            loads main.js from the vault again, so exit 0 means that the new
            build runs. Builds of one version differ only in size: the size
            lines show which one is in.
-           The Resource Pack (${RESOURCE_PACK}) stays disabled: ZotLit reads its
-           files. Install it before the other builds: without it, ZotLit
-           and ZotLit Reader start no feature.
+           A pack (${PACKS.join(", ")}) stays disabled: its plugin reads its
+           files. Install it before the build of that plugin: without its
+           pack, ZotLit or ZotLit Reader starts no feature.
   keep     leaves the build of a put of this hold in the vault after the hold,
            for a trial that the owner asked for. --reason <text> says whose
            trial and why. A later put meets it and stops with that text.
@@ -74,7 +74,7 @@ if (!["put", "keep", "restore"].includes(command)) fail("usage: give put <build 
 if (command === "keep" && !values.reason) fail("keep needs --reason <text>: whose trial the build is for, and why it stays", EXIT_USAGE);
 const device = await heldDevice();
 const { hold } = device;
-const BUILDS = defineBuilds(RESOURCE_PACK);
+const BUILDS = defineBuilds(PACKS);
 
 const place = await folderOfOpenVault(device, { mustBe: values.vault });
 if (command === "put") {

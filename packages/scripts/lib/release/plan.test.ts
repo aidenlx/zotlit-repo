@@ -28,6 +28,16 @@ describe("planProduct", () => {
     expect(pack("2.3.0-beta.1")).toMatchObject({ publish: false, tag });
   });
 
+  it("holds ZotLit Reader while the publish switch of its pack is off", () => {
+    expect(
+      planProduct({ product: "reader", version: "1.0.0-beta.1", tags }),
+    ).toMatchObject({
+      publish: false,
+      reason:
+        "The Reader Pack has its publish switch off, and ZotLit Reader 1.0.0-beta.1 starts no feature without it.",
+    });
+  });
+
   it("tags a Pandoc Pack version with its own prefix, and holds it while its publish switch is off", () => {
     expect(
       planProduct({ product: "pandoc", version: "1.0.0-beta.0", tags }),

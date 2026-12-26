@@ -10,7 +10,7 @@ import {
   packDevice,
   packFile,
 } from "./__fixtures__.ts";
-import { coreEntry } from "./core-entry.ts";
+import { requiredEntry } from "./required-entry.ts";
 
 const NAME = "zotero-reads-worker";
 const TEXT = "(() => {postMessage(1)})();\n";
@@ -27,7 +27,7 @@ const read = Effect.fnUntraced(function* (
   source: string | PackScript,
 ) {
   const device = packDevice(file, "1.0.0", pins);
-  const text = yield* coreEntry(device, { source, label: "worker" }).pipe(
+  const text = yield* requiredEntry(device, { source, label: "worker" }).pipe(
     Effect.map((entry) => new TextDecoder().decode(entry.bytes)),
     Effect.catch(({ _tag }) => Effect.succeed(_tag)),
   );
@@ -51,6 +51,6 @@ it.effect.each<[string, Uint8Array]>([
 ])("calls a pack with %s damaged", ([, file]) =>
   Effect.gen(function* () {
     const answer = yield* read(file, NAME);
-    expect(answer).toEqual({ text: "CorePackDamaged", damaged: true });
+    expect(answer).toEqual({ text: "RequiredPackDamaged", damaged: true });
   }),
 );

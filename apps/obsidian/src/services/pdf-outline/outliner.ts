@@ -4,8 +4,8 @@ import { PdfOutliner } from "@zotlit/annotations/desktop/pdf-text/outliner.ts";
 import type { GeneratedEntry } from "@zotlit/pdf-outline";
 import { makeOutliner } from "@zotlit/pdf-outline/client/outliner.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { coreEntry } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { requiredEntry } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
 import type { OutlineNode } from "@zotlit/shared/document-view";
 
@@ -24,10 +24,14 @@ export const layerPdfOutliner = (workerScript: PackScript) =>
   Layer.effect(
     PdfOutliner,
     Effect.gen(function* () {
-      const { core } = yield* ResourcePackPlatform;
+      const { required } = yield* ResourcePackPlatform;
       const bytesOf = (source: string | PackScript, label: string) =>
         Effect.map(
-          coreEntry(core, { source, label, logCategory: ["pdf-outline"] }),
+          requiredEntry(required, {
+            source,
+            label,
+            logCategory: ["pdf-outline"],
+          }),
           ({ bytes }) => bytes,
         );
       const outliner = yield* makeOutliner({
@@ -55,7 +59,7 @@ export const layerPdfOutliner = (workerScript: PackScript) =>
               Effect.map((entries) => entries.map(nodeOf)),
               Effect.catchTags({
                 SourceFailed: ({ error }) => Effect.fail(error),
-                CorePackDamaged: () => Effect.succeed(null),
+                RequiredPackDamaged: () => Effect.succeed(null),
                 OutlineFailed: (error) =>
                   Effect.logWarning(
                     "The outline of a PDF could not be made",

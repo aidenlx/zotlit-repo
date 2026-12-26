@@ -1,4 +1,7 @@
-import type { PackName } from "#core/managed-binary/resource-pack.ts";
+import type {
+  PackName,
+  RequiredPackName,
+} from "#core/managed-binary/resource-pack.ts";
 import { it } from "@effect/vitest";
 import { Context, Effect, Fiber, Layer, Stream } from "effect";
 import type { App, DataAdapter, PluginManifest } from "obsidian";
@@ -15,7 +18,10 @@ import {
 
 import { PACKS } from "#core/managed-binary/resource-pack.ts";
 
-const platformOf = Effect.fnUntraced(function* (prefix: string) {
+const platformOf = Effect.fnUntraced(function* (
+  prefix: string,
+  requiredPack: RequiredPackName = "core",
+) {
   const events = new Events();
   const manifests: Record<string, PluginManifest> = {};
   const plugins = stubService<App["plugins"]>("Plugins", {
@@ -33,7 +39,7 @@ const platformOf = Effect.fnUntraced(function* (prefix: string) {
     }),
   });
   const context = yield* Layer.build(
-    layerResourcePackPlatform.pipe(
+    layerResourcePackPlatform(requiredPack).pipe(
       Layer.provide(Layer.succeed(ObsidianApp, app)),
     ),
   );
@@ -51,15 +57,18 @@ const platformOf = Effect.fnUntraced(function* (prefix: string) {
 });
 
 it.effect.each(
-  (["core", "pandoc"] as const).flatMap((pack) =>
+  (["core", "reader", "pandoc"] as const).flatMap((pack) =>
     (["app://vault/", "capacitor://localhost/_capacitor_file_/"] as const).map(
       (prefix) => [pack, prefix] as const,
     ),
   ),
 )("locates the %s pack under %s once Obsidian installs it", ([pack, prefix]) =>
   Effect.gen(function* () {
-    const platform = yield* platformOf(prefix);
-    const ports = platform.packs[pack];
+    const platform = yield* platformOf(
+      prefix,
+      pack === "pandoc" ? undefined : pack,
+    );
+    const ports = platform.packs[pack === "pandoc" ? pack : "required"];
     const before = yield* ports.locate;
     expect(before).toBeNull();
 

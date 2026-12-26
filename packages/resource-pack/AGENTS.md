@@ -1,6 +1,6 @@
 # @zotlit/resource-pack
 
-The Resource Pack container: the text format of the pack's `main.js`, the writer that the pack build runs (`apps/resources`), and the reader that every host loads.
+The pack container: the text format of a pack's `main.js`, the writer that the build of each pack runs (`apps/resources`, `apps/reader-pack`, `apps/pandoc-pack`), and the reader that every host loads.
 
 The package has no dependency (`dependencies` in its `package.json` is absent), so the reader stays standalone: a host loads it with no other package. Keep each type here a plain TypeScript type, and put a Schema of one in the package that sends it.
 

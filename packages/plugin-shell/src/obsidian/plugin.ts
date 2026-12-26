@@ -14,7 +14,7 @@ import type { StartShell } from "./entry.ts";
 import type { Feature, LinkActionsOf } from "./feature.ts";
 import { logLateRelease } from "./late-release.ts";
 import { gatedHost } from "./pack-gate-host.ts";
-import { corePackProblem, PackGate } from "./pack-gate.ts";
+import { PackGate, requiredPackProblem } from "./pack-gate.ts";
 import { createShellRuntime, runFeatureHooks } from "./runtime.ts";
 import { reportStartupFailure } from "./startup-notice.ts";
 
@@ -37,7 +37,7 @@ export function shellStart<
     const lateRelease = await plugin.waitForPreviousAndHoldRelease(stack);
     if (plugin.unloaded) return undefined;
 
-    const packProblem = await corePackProblem(plugin.app, host.corePack);
+    const packProblem = requiredPackProblem(plugin.app, host.requiredPack);
     const composed: HostDeclaration<readonly Feature[]> = packProblem
       ? gatedHost(host)
       : host;

@@ -25,11 +25,7 @@ import {
 import { installedPack, readsBack } from "#pack-gate";
 import { getWorkspaceRoot } from "#package-roots";
 import { cloudLineOf, RELEASE_LINES } from "#release/lines";
-import {
-  BUILT_ROOTS,
-  PACK_ENTRY_APPS,
-  PUBLISHED_PLUGINS,
-} from "#shell/plugins";
+import { BUILT_ROOTS, PUBLISHED_PLUGINS } from "#shell/plugins";
 import { pinsOf, readZotLitPackEntries } from "#shell/zotlit-pack-entries";
 
 await yargs(hideBin(process.argv))
@@ -131,21 +127,21 @@ async function cloudLineReports(
   ];
 }
 
-/** The Resource Pack builds with no cloud line, and a build of `app` on each cloud line must find its worker scripts, Lua filter and Language Packs in that pack. */
+/** A pack builds with no cloud line, and a build of its host app on each cloud line must find its worker scripts, Lua filter and Language Packs in that pack. */
 async function entriesInPack(
-  app: string,
+  { app, hostApp }: { readonly app: string; readonly hostApp: string },
   cloudLine: string | null,
 ): Promise<BundleReport> {
   const pack = await readFile(
-    join(workspaceRoot, PUBLISHED_PLUGINS.resources.app, "dist", "main.js"),
+    join(workspaceRoot, app, "dist", "main.js"),
     "utf8",
   );
   const report = await readsBack(
     installedPack(pack),
-    pinsOf(await readZotLitPackEntries(join(workspaceRoot, app))),
+    pinsOf(await readZotLitPackEntries(join(workspaceRoot, hostApp))),
   );
   return {
-    name: `Pack Entries of ${app} in the Resource Pack, cloud line ${cloudLine ?? "none"}`,
+    name: `Pack Entries of ${hostApp} in ${app}, cloud line ${cloudLine ?? "none"}`,
     ...report,
   };
 }
@@ -156,9 +152,9 @@ for (const [cloudLine, bundles] of [...bundlesByCloudLine].toSorted(
 )) {
   await build(cloudLine, bundles);
   reports.push(...(await cloudLineReports(cloudLine, bundles)));
-  for (const app of PACK_ENTRY_APPS)
-    if (bundles.some(({ plugin }) => plugin.app === app))
-      reports.push(await entriesInPack(app, cloudLine));
+  for (const { app, hostApp } of plugins.map(({ plugin }) => plugin))
+    if (hostApp && bundles.some(({ plugin }) => plugin.app === hostApp))
+      reports.push(await entriesInPack({ app, hostApp }, cloudLine));
 }
 reports.push({
   name: "Tailwind sources",

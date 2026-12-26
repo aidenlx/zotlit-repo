@@ -162,6 +162,9 @@ const config = {
     "apps/resources": {
       entry: ["scripts/*.ts"],
     },
+    "apps/reader-pack": {
+      entry: ["scripts/*.ts"],
+    },
     "packages/e2e": {
       entry: [
         "src/*.e2e.ts",

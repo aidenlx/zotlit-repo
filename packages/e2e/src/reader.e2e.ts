@@ -124,9 +124,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     await discardFixture(fixture);
   }, 120_000);
 
-  it("starts no reader without the Resource Pack, and opens a PDF after the one button of its notice (R-0)", async () => {
+  it("starts no reader without the Reader Pack, and opens a PDF after the one button of its notice (R-0)", async () => {
     const m = await import("@zotlit/plugin-messages/messages.ts");
-    await using _install = await standInPackInstall(vaultId, "core");
+    await using _install = await standInPackInstall(vaultId, "reader");
     const readerRuns = (expected: boolean) =>
       obRunUntil(
         vaultId,
@@ -137,12 +137,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           what: `the Reader to ${expected ? "start" : "stop"}`,
         },
       );
-    await uninstallPack(vaultId, "core");
+    await uninstallPack(vaultId, "reader");
     await readerRuns(false);
     await pressPackNotice(vaultId, {
       text: m.settings_resource_pack_status_absent({
-        pack: PACKS.core.name,
-        size: packSize("core"),
+        pack: PACKS.reader.name,
+        size: packSize("reader"),
       }),
       button: m.settings_resource_pack_install(),
     });

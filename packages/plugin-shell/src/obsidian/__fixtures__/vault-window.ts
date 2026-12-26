@@ -6,8 +6,11 @@ import type { CliCommand, CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import type { PackRelease } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import type {
+  PackRelease,
+  RequiredPackName,
+} from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 
 import type { StartedShell, StartShell } from "#obsidian/entry.ts";
 import { UnloadAwarePlugin } from "#obsidian/lifecycle.ts";
@@ -19,6 +22,7 @@ export interface VaultPlugin {
   readonly name: string;
   readonly version: string;
   readonly start: StartShell;
+  readonly requiredPack: RequiredPackName;
   readonly pack: PackRelease;
   readonly pins: typeof __ACCEPTED_BINARIES__;
 }
@@ -46,6 +50,7 @@ export function vaultWindow(download: Download) {
   const storage = new Map<string, unknown>();
   const plugins = new Map<string, VaultPlugin>();
   const enabled = new Map<string, ShellPlugin>();
+  const releases: Partial<Record<RequiredPackName, PackRelease>> = {};
   const events = new Events();
   const installs: { readonly repo: string; readonly version: string }[] = [];
   const running = new Set<Promise<unknown>>();
@@ -99,8 +104,9 @@ export function vaultWindow(download: Download) {
   };
   let lastStart: Promise<unknown> = Promise.resolve();
   const enable = async (id: string) => {
-    const { start, pack, pins, version, name } = plugins.get(id)!;
-    vi.stubGlobal("__PACK_RELEASES__", { core: pack });
+    const { start, requiredPack, pack, pins, version, name } = plugins.get(id)!;
+    releases[requiredPack] = pack;
+    vi.stubGlobal("__PACK_RELEASES__", releases);
     vi.stubGlobal("__ACCEPTED_BINARIES__", pins);
     const plugin = new ShellPlugin(app, { ...manifests[id]!, name, version });
     plugin.load();
@@ -111,7 +117,6 @@ export function vaultWindow(download: Download) {
   };
   const appPlugins = Object.assign(events, {
     plugins: {},
-    enabledPlugins: new Set<string>(),
     manifests,
     loadManifest: () => Promise.resolve(),
     installPlugin: (
@@ -194,18 +199,22 @@ export function vaultWindow(download: Download) {
       for (const plugin of added) {
         plugins.set(plugin.id, plugin);
         loadManifest(plugin.id, plugin.version);
-        appPlugins.enabledPlugins.add(plugin.id);
       }
       for (const { id } of added) await appPlugins.enablePlugin(id);
     },
-    putPack(version: string, main: Uint8Array<ArrayBuffer>): void {
-      files.set(`${DIR}/${RESOURCE_PACK_ID}/main.js`, main);
-      loadManifest(RESOURCE_PACK_ID, version);
+    putPack(
+      version: string,
+      main: Uint8Array<ArrayBuffer>,
+      pack: RequiredPackName = "core",
+    ): void {
+      const { id } = PACKS[pack];
+      files.set(`${DIR}/${id}/main.js`, main);
+      loadManifest(id, version);
       didChange();
     },
     removePack(): void {
-      files.delete(`${DIR}/${RESOURCE_PACK_ID}/main.js`);
-      delete manifests[RESOURCE_PACK_ID];
+      files.delete(`${DIR}/${PACKS.core.id}/main.js`);
+      delete manifests[PACKS.core.id];
       didChange();
     },
     announce: didChange,

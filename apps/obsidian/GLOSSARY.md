@@ -701,12 +701,16 @@ A binary that ZotLit depends on and that ships in the Resource Pack, outside Zot
 _Avoid_: dependency download (ZotLit downloads no binary), plugin asset (schemas ship on the Resource Release instead)
 
 **Resource Pack**:
-The third published Obsidian plugin (ZotLit Resource Pack, plugin id `zotlit-resources`), which a user installs from Obsidian's community plugins and need not turn on: its file carries the Managed Binaries, the worker scripts and the Language Packs as Pack Entries, and ZotLit and ZotLit Reader read them from it. It has its own version line and one compatibility number that ZotLit checks.
+The third published Obsidian plugin (ZotLit Resource Pack, plugin id `zotlit-resources`), which a user installs from Obsidian's community plugins and need not turn on: its file carries the Managed Binaries, the worker scripts and the Language Packs of ZotLit as Pack Entries. It has the version of ZotLit, and ZotLit starts no feature with another version.
 _Avoid_: resource plugin, companion pack, binary pack, Resource Release (the release that carries the schemas), Language Pack (a translation, one of its Pack Entries), enhancement pack
 
+**Reader Pack**:
+The published Obsidian plugin (ZotLit Reader Pack, plugin id `zotlit-reader-pack`) that is to ZotLit Reader what the Resource Pack is to ZotLit: it carries the PDF.js worker, its data and the Language Packs of ZotLit Reader, and has the version of ZotLit Reader.
+_Avoid_: PDF pack, Resource Pack (that of ZotLit)
+
 **Pack Entry**:
-One named part of the Resource Pack: a Managed Binary, a worker script, the Lua filter or a Language Pack, with the SHA-256 that its reader checks before it uses the bytes.
-_Avoid_: pack asset, pack file (the Resource Pack is one file), resource, chunk
+One named part of a pack (Resource Pack, Reader Pack, Pandoc Pack): a Managed Binary, a worker script, the Lua filter or a Language Pack, with the SHA-256 that its reader checks before it uses the bytes.
+_Avoid_: pack asset, pack file (a pack is one file), resource, chunk
 
 **Embedded Item Data**:
 A CSL-JSON snapshot of each cited Item, stored on the Zotero note container's `data-citation-items` attribute at citation-insertion time. The only source for cross-library cites and the fallback when the DB cannot resolve a ref; mapped into the zt item vocabulary by a schema-driven CSL→zt reverse mapping.
@@ -1028,9 +1032,9 @@ Alias use the canonical definitions in
 
 ZotLit configures English as its base locale, excludes the Messages of other
 hosts from plugin artifacts and maps Obsidian's `zh` Locale Alias to `zh-CN`. ZotLit and
-ZotLit Reader each read the Language Pack of Obsidian's language from the Resource Pack
-one time at their start. Without the pack they show English until the next start, except
-the Target-Locale Messages, which ask for the pack.
+ZotLit Reader each read the Language Pack of Obsidian's language from the pack of the
+plugin one time at their start. Without the pack they start no feature, and show only the
+Target-Locale Messages, which ask for the pack.
 
 ### Protocol
 

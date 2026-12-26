@@ -113,7 +113,7 @@ const hostServices = Layer.mergeAll(
       Layer.unwrap(
         Effect.map(
           Effect.promise(async () => engineDevice(await floorWasm())),
-          (core) => layerPackDevice({ core }),
+          (required) => layerPackDevice({ required }),
         ),
       ),
     ),

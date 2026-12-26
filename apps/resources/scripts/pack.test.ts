@@ -66,12 +66,6 @@ async function installedTokenizer(
 const pdfOutline = fileURLToPath(
   new URL(".", import.meta.resolve("@zotlit/pdf-outline/package.json")),
 );
-const pdfReader = fileURLToPath(
-  new URL(".", import.meta.resolve("@zotlit/pdf-reader/package.json")),
-);
-const pdfjs = fileURLToPath(
-  new URL(".", import.meta.resolve("@zotlit/pdfjs/package.json")),
-);
 const MANIFEST_PINS = manifest.packEntries;
 
 const PINS = {
@@ -98,8 +92,6 @@ describe("buildResourcePack", () => {
     const pack = await buildResourcePack({
       pins: PINS,
       pdfOutline,
-      pdfReader,
-      pdfjs,
       searchTokenizer: tokenizer.packageDir,
       tree: tokenizer.tree(),
     });
@@ -123,8 +115,6 @@ describe("buildResourcePack", () => {
     const pack = await buildResourcePack({
       pins: PINS,
       pdfOutline,
-      pdfReader,
-      pdfjs,
       searchTokenizer: tokenizer.packageDir,
       tree: tokenizer.tree(),
     });
@@ -136,36 +126,6 @@ describe("buildResourcePack", () => {
     expect(new TextDecoder().decode(pack)).toContain(
       "pdf-outline-runtime, pdf-outline-net, pdf-outline-tree: the model",
     );
-  });
-
-  it("packs the PDF.js entries of ZotLit Reader first, as their pins, with each licence", async () => {
-    await using tokenizer = await installedTokenizer();
-    const pack = await buildResourcePack({
-      pins: PINS,
-      pdfOutline,
-      pdfReader,
-      pdfjs,
-      searchTokenizer: tokenizer.packageDir,
-      tree: tokenizer.tree(),
-    });
-
-    const index = parseIndex(pack.subarray(0, PACK_INDEX_BYTES))!;
-    expect(index.entries.slice(0, 2).map(({ name }) => name)).toEqual([
-      "pdfjs-worker",
-      "pdfjs-data",
-    ]);
-    for (const name of ["pdfjs-worker", "pdfjs-data"] as const)
-      expect((await readPinned(pack, name)).ok).toBe(true);
-    const text = new TextDecoder().decode(pack);
-    for (const licence of [
-      "Apache License",
-      "Foxit standard fonts:",
-      "LIBERATION FONT SOFTWARE",
-      "OpenJPEG:",
-      "JBIG2 decoder (PDFium):",
-      "Adobe CMaps:",
-    ])
-      expect(text).toContain(licence);
   });
 
   it("packs the worker scripts of ZotLit as the ZotLit build pins them: those that mobile reads at start first, the desktop ones last", async () => {
@@ -185,8 +145,6 @@ describe("buildResourcePack", () => {
       zotlit,
       pins: PINS,
       pdfOutline,
-      pdfReader,
-      pdfjs,
       searchTokenizer: tokenizer.packageDir,
       tree: tokenizer.tree(),
     });
@@ -194,11 +152,10 @@ describe("buildResourcePack", () => {
     const names = parseIndex(pack.subarray(0, PACK_INDEX_BYTES))!.entries.map(
       ({ name }) => name,
     );
-    expect(names.slice(0, 4)).toEqual([
+    expect(names.slice(0, 3)).toEqual([
       "citation-parse-worker",
       "zotero-reads-web-worker",
       "attachment-store-worker",
-      "pdfjs-worker",
     ]);
     expect(names.slice(-2)).toEqual([
       "pdf-outline-worker",
@@ -226,8 +183,6 @@ describe("buildResourcePack", () => {
           "pdf-outline-net": { ...PINS["pdf-outline-net"], sha256: stale },
         },
         pdfOutline,
-        pdfReader,
-        pdfjs,
         searchTokenizer: tokenizer.packageDir,
         tree: tokenizer.tree(),
       }),
@@ -253,8 +208,6 @@ describe("buildResourcePack", () => {
     const built = await buildResourcePack({
       pins,
       pdfOutline,
-      pdfReader,
-      pdfjs,
       searchTokenizer: tokenizer.packageDir,
       tree: tokenizer.tree(),
     });
@@ -286,7 +239,7 @@ describe("the Search Tokenizer in the Resource Pack", () => {
   const pinsOf = (tokenizer: { readonly tree: () => TreeBuild }) =>
     packPins(MANIFEST, { tree: tokenizer.tree(), tokenizerVersion: 3 });
 
-  it("pins the outline model and PDF.js from the manifest and each binary of the Tokenizer Build at the version of the pack", async () => {
+  it("pins the outline model from the manifest and each binary of the Tokenizer Build at the version of the pack", async () => {
     await using tokenizer = await installedTokenizer(LIBRARIES);
     expect(pinsOf(tokenizer)).toEqual({
       ...MANIFEST_PINS,
@@ -318,8 +271,6 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     const pack = await buildResourcePack({
       pins,
       pdfOutline,
-      pdfReader,
-      pdfjs,
       searchTokenizer: tokenizer.packageDir,
       tree: tokenizer.tree(),
     });
@@ -356,8 +307,6 @@ describe("the Search Tokenizer in the Resource Pack", () => {
       buildResourcePack({
         pins: pinsOf(tokenizer),
         pdfOutline,
-        pdfReader,
-        pdfjs,
         searchTokenizer: tokenizer.packageDir,
         tree: tokenizer.tree(),
       }),
@@ -374,8 +323,6 @@ describe("the Search Tokenizer in the Resource Pack", () => {
       buildResourcePack({
         pins: pinsOf(tokenizer),
         pdfOutline,
-        pdfReader,
-        pdfjs,
         searchTokenizer: other.packageDir,
         tree: other.tree(),
       }),
@@ -390,8 +337,6 @@ describe("the Search Tokenizer in the Resource Pack", () => {
       buildResourcePack({
         pins: PINS,
         pdfOutline,
-        pdfReader,
-        pdfjs,
         searchTokenizer: tokenizer.packageDir,
         tree: tokenizer.tree(),
       }),

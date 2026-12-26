@@ -26,11 +26,10 @@ const repairOn = Effect.fnUntraced(function* (
   let runs = 0;
   const repair = yield* makePackRepair({
     state: yield* SubscriptionRef.make<PackInstallState>("idle"),
-    run: () =>
-      Effect.sync(() => {
-        runs += 1;
-        return installs;
-      }),
+    run: Effect.sync(() => {
+      runs += 1;
+      return installs;
+    }),
   }).pipe(
     Effect.provide([
       notifier.layer,
