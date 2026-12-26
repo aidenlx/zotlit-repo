@@ -46,6 +46,8 @@ export interface PageStore {
   readonly install: (sqlite3: Sqlite3Static) => string;
   /** Does one step of the work of the commit that an open transaction will make, ahead of it, and gives false when no step is left. */
   readonly prepareCommit: () => boolean;
+  /** Moves some chunks that a prepared commit left in staged segments to their rows, and gives false when none is left. A read gets the new chunks before and after a move. The next commit of a file first moves what is left of it. */
+  readonly moveCommitted: () => boolean;
   /** The counts since the last call. */
   readonly takeCounters: () => PageStoreCounters;
   /** Changes the byte limit of the cache of decoded chunks. */
@@ -108,6 +110,7 @@ export function openPageStore(
   return {
     install: (sqlite3) => installVfs(sqlite3, { rows, chunks, files }),
     prepareCommit: () => files.values().some((file) => file.prepareCommit()),
+    moveCommitted: () => chunks.moveCommitted(),
     takeCounters: () => chunks.takeCounters(),
     setCacheBytes: (bytes) => chunks.setCacheBytes(bytes),
   };
@@ -304,8 +307,7 @@ function installVfs(
             const file = storedFile(path, false);
             if (!file) return 0;
             file.rollBack();
-            rows.transaction(() => rows.deleteFile(path));
-            chunks.forget(path, 0);
+            chunks.deleteFile(path);
             stored.delete(path);
             return 0;
           } catch (error) {

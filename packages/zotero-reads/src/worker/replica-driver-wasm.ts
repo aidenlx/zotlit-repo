@@ -27,7 +27,7 @@ export function wasmReplicaDriver(
   }: {
     readonly tokenizerVersion?: number | null;
     /** The page store of the files of `engine`: a read-only connection to it reads the last commit. */
-    readonly pages?: Pick<BesideReaders, "prepareCommit">;
+    readonly pages?: Pick<BesideReaders, "prepareCommit" | "moveCommitted">;
   } = {},
 ): ReplicaDriver {
   return {
@@ -82,6 +82,7 @@ export function wasmReplicaDriver(
         ...(pages && {
           besideReaders: {
             prepareCommit: pages.prepareCommit,
+            moveCommitted: pages.moveCommitted,
             openLastCommit: () => {
               const reader = engine.open({ file, readOnly: true });
               try {

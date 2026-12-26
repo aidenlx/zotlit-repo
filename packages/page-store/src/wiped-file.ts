@@ -47,6 +47,7 @@ export function withWipedFile(
 
   return {
     ...below,
+    wipes: isWiped,
     deleteFile(name) {
       if (name === file) {
         wipeChunks(0);

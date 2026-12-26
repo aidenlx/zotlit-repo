@@ -377,6 +377,10 @@ export class Replica
       deleteChunks: marked((file, from) => store.deleteChunks(file, from)),
       writeStaged: marked((file, staged) => store.writeStaged(file, staged)),
       deleteStaged: marked((file) => store.deleteStaged(file)),
+      writeMove: marked((file, move) => store.writeMove(file, move)),
+      deleteSegment: marked((file, segment) =>
+        store.deleteSegment(file, segment),
+      ),
     };
   }
 
@@ -897,7 +901,14 @@ export class Replica
     });
     const driver = wasmReplicaDriver(engine, {
       ...FULL_TEXT,
-      pages,
+      pages: {
+        prepareCommit: () => {
+          const prepared = pages.prepareCommit();
+          if (prepared) held.flush();
+          return prepared;
+        },
+        moveCommitted: pages.moveCommitted,
+      },
     });
     return {
       held,
@@ -941,6 +952,13 @@ export class Replica
       objectsPerRequest: MAX_OBJECTS_PER_REQUEST,
       budgetBytes: BUDGET_BYTES,
       syncOnOpen: false,
+      observer: {
+        staged: () => undefined,
+        applied: () => {
+          if (!holdsNoCopy(statusOf(this.#life)))
+            copier.pages.setCacheBytes(CACHE_BYTES);
+        },
+      },
       slicing: { sliceMillis: 0 },
       betweenSlices: Effect.andThen(
         Effect.promise(async () => {

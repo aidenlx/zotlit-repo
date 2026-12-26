@@ -5,7 +5,7 @@ export const HELD_LIMIT_BYTES = BUDGET_BYTES / 8;
 export const WIPE_STEP_BYTES = BUDGET_BYTES / 8;
 export const SPILL_BYTES = BUDGET_BYTES / 4;
 export const CACHE_BYTES = BUDGET_BYTES / 2;
-export const SYNC_CACHE_BYTES = BUDGET_BYTES / 16;
+export const SYNC_CACHE_BYTES = BUDGET_BYTES / 4;
 export const REQUEST_LIMIT_MS = 30_000;
 /** The most bytes of one part of a PDF record after its inflate. A part has 32 pages: at most 196 KB in the 30 records of papers and books of December 2026. */
 export const PDF_PART_BYTES = BUDGET_BYTES / 16;
