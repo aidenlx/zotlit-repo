@@ -110,8 +110,7 @@ export interface FakeLibrary {
   readonly userId: number;
   readonly version: number;
   readonly items: number;
-  /** The copy in ZotLit Cloud before the first call that starts a sync; no value means no copy. */
-  readonly copy?: "ready" | "syncing";
+  readonly initialCopy?: "ready" | "syncing";
   readonly pdfAttachmentKeys?: readonly string[];
 }
 
@@ -137,7 +136,6 @@ export interface FakeOptions {
   readonly quotaBytes?: number;
 }
 
-/** The record version that the engine of ZotLit Cloud reads. */
 const PDF_RECORD_VERSION = 3;
 const MAX_PDF_TEXT_PAGES = 1000;
 
@@ -324,8 +322,8 @@ export const layerFake = (options: FakeOptions) => {
         });
       const state =
         copies.get(account.id) ??
-        (library?.copy && ready
-          ? Library.make({ ...ready, status: library.copy })
+        (library?.initialCopy && ready
+          ? Library.make({ ...ready, status: library.initialCopy })
           : empty);
       return { state, ready };
     });

@@ -80,7 +80,6 @@ export interface Cloud extends AsyncDisposable {
     accountId: string,
     zotero: FakeZoteroConnection | undefined,
   ) => void;
-  /** The Zotero library that ZotLit Cloud copies. No value means no connection. */
   readonly setLibrary: (
     accountId: string,
     library: FakeLibrary | undefined,

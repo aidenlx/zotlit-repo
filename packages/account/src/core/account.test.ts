@@ -1472,7 +1472,7 @@ describe("the text of the PDFs of an account in ZotLit Cloud", () => {
     userId: USER_ID,
     version: 1,
     items: 2,
-    copy: "ready",
+    initialCopy: "ready",
     pdfAttachmentKeys: [IN_COPY],
   } as const;
   const attachment = (key: AttachmentKey) => ({
@@ -1581,7 +1581,7 @@ describe("the text of the PDFs of an account in ZotLit Cloud", () => {
         }),
       );
       const other = textOf(sync_id, { md5: "2".repeat(32) });
-      cloud.setLibrary(account.id, { ...LIBRARY, copy: "syncing" });
+      cloud.setLibrary(account.id, { ...LIBRARY, initialCopy: "syncing" });
       const syncing = yield* reasonOf(other);
       cloud.setLibrary(account.id, undefined);
       const noZotero = yield* reasonOf(other);

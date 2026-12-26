@@ -26,7 +26,6 @@ const REFUSAL_CODES = [
 const PdfTextRefusalCode = Schema.Literals(REFUSAL_CODES);
 const isRefusalCode = Schema.is(PdfTextRefusalCode);
 
-/** A call that waits, such as one of too many uploads, fails with `AccountRefused` and its `retryAt`. */
 export class PdfTextRefused extends Schema.TaggedError<
   PdfTextRefused,
   { readonly brand: unique symbol }
@@ -38,7 +37,6 @@ export class PdfTextRefused extends Schema.TaggedError<
 export type PdfTextError = PdfTextRefused | AccountApiError;
 
 interface PdfTextCalls<E, R> {
-  /** `sync` is null while ZotLit Cloud keeps no text. */
   readonly state: Effect.Effect<PdfText, E, R>;
   readonly start: Effect.Effect<PdfText, E, R>;
   /** Deletes every text and ends the sync. It needs no plan. */
