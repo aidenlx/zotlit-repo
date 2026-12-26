@@ -46,6 +46,9 @@ const PDF_WORD = {
     "Cytoscape is a software platform for visualizing complex networks and integrating these with any type of attribute data.",
 };
 
+/** Words of the sentence of {@link PDF_WORD}, with the hyphen that a copy of a divided word keeps. */
+const COPIED_PHRASE = '"software plat-form for visualizing complex networks"';
+
 /** Letters inside "Marginalia", "argument" and "networks": in the title of one paper, in the abstract of {@link PAPER}, and in the body of its PDF. */
 const INSIDE_TITLE = { text: "arginal", paper: "PUBJRNL3" };
 const INSIDE_ABSTRACT = "rgument";
@@ -324,6 +327,23 @@ describe("Search View", () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     await searchFor(PDF_WORD.text);
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: '[data-search-hit="page"]',
+      within: PAPER_ROW,
+    });
+    expect(await landedAt(null, PDF_WORD.page)).toMatchObject({
+      page: PDF_WORD.page,
+      attachment: PDF.key,
+    });
+    expect(await untilOnlyMarked(PDF_WORD.sentence)).toEqual([PDF_WORD.page]);
+    await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="term"]' });
+  }, 180_000);
+
+  it("finds the page of a phrase that the person copied with a hyphen of a line end, and opens the PDF at its sentence with the phrase marked", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(COPIED_PHRASE);
     await newReader(cleanup);
     await walk.click(run.vaultId, {
       sel: '[data-search-hit="page"]',

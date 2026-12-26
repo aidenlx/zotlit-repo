@@ -344,6 +344,9 @@ export const PDF_PAGES = section(
   annotation, note, abstract and page. With no search-in, a search reads all
   of these but page. To search everything:
     ${example({ search: "networks", "search-in": "item,annotation,note,abstract,page", fields: "title,matches,matchCount" })}
+  A phrase in double quotes also finds a page that divides or joins its words
+  in another way, such as "in-dicated by" for indicated by, but only when no
+  page has the phrase as you write it.
   The matches in pages come after those in the other kinds. matches has the
   best pages of a paper, with the limit of MATCHES above, and matchCount
   counts each page. Add a word to find fewer pages.
