@@ -101,6 +101,21 @@ function unaccepted(
   };
 }
 
+export async function holdsEntries(
+  read: ReadRange,
+  accepted: readonly AcceptedEntry[],
+): Promise<boolean> {
+  const index = parseIndex(await read(0, PACK_INDEX_BYTES));
+  return (
+    index?.compat === PACK_COMPAT &&
+    accepted.every(({ name, sha256 }) =>
+      index.entries.some(
+        (entry) => entry.name === name && entry.sha256 === sha256,
+      ),
+    )
+  );
+}
+
 export type PackReads =
   | {
       readonly ok: true;

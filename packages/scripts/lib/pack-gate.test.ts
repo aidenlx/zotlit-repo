@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { writePack } from "@zotlit/resource-pack/writer.ts";
 
-import { checkPack } from "./pack-gate.ts";
+import { checkPack, checkStatedSize } from "./pack-gate.ts";
 
 const sha256 = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -105,6 +105,15 @@ describe("checkPack", () => {
     const report = await checkPack("module.exports = class {};\n", {});
     expect(report.failures).toEqual([
       "main.js does not start with a pack index",
+    ]);
+  });
+});
+
+describe("checkStatedSize", () => {
+  it("accepts a small drift from the stated size, and names the size to state after a larger one", () => {
+    expect(checkStatedSize("é".repeat(515), 1000)).toEqual([]);
+    expect(checkStatedSize("é".repeat(550), 1000)).toEqual([
+      expect.stringContaining("set mainBytes to 1100"),
     ]);
   });
 });

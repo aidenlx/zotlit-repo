@@ -31,8 +31,7 @@ import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/servic
 import type { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { lastmodFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/parse.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import { databaseProblem as sharedDatabaseProblem } from "@zotlit/plugin-services/obsidian/protocol/link.ts";
-import type { DatabaseProblem } from "@zotlit/plugin-services/obsidian/protocol/outcome.ts";
+import { databaseReady as sharedDatabaseReady } from "@zotlit/plugin-services/obsidian/protocol/link.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { ImportMode } from "@zotlit/protocol";
 import { readDisplayRef } from "@zotlit/zotero-reads/client/display-ref.ts";
@@ -113,7 +112,7 @@ interface NotFoundEntry {
 }
 
 export type BatchImportResult =
-  | ({ outcome: "db-unavailable" } & DatabaseProblem)
+  | { outcome: "db-unavailable" }
   | { outcome: "empty-selection" }
   | { outcome: "no-library-in-scope" }
   | { outcome: "unavailable-target" }
@@ -123,8 +122,8 @@ export type BatchImportResult =
   | { outcome: "single"; write: WriteOutcome; title: string }
   | { outcome: "cancelled" };
 
-const databaseProblem = Effect.flatMap(ZoteroReads, (zoteroReads) =>
-  sharedDatabaseProblem(zoteroReads, "batch-import"),
+const databaseReady = Effect.flatMap(ZoteroReads, (zoteroReads) =>
+  sharedDatabaseReady(zoteroReads, "batch-import"),
 );
 
 export const runBatchImport = Effect.fn("runBatchImport")(function* (
@@ -136,13 +135,12 @@ export const runBatchImport = Effect.fn("runBatchImport")(function* (
   },
 ) {
   const { mode, itemIDs, unavailableLibraries = 0 } = request;
-  const problem = yield* databaseProblem;
-  if (problem) {
+  if (!(yield* databaseReady)) {
     yield* Effect.logWarning("Batch import: database not ready").pipe(
       Effect.annotateLogs({ count: itemIDs.length }),
       logged,
     );
-    return result({ outcome: "db-unavailable", ...problem });
+    return result({ outcome: "db-unavailable" });
   }
   if (itemIDs.length === 0) return result({ outcome: "empty-selection" });
 
@@ -163,12 +161,11 @@ export const runBatchImportAll = Effect.fn("runBatchImportAll")(function* (
   ports: BatchImportPorts,
   target: BatchTarget = {},
 ) {
-  const problem = yield* databaseProblem;
-  if (problem) {
+  if (!(yield* databaseReady)) {
     yield* Effect.logWarning("Batch import all: database not ready").pipe(
       logged,
     );
-    return result({ outcome: "db-unavailable", ...problem });
+    return result({ outcome: "db-unavailable" });
   }
 
   const plan = yield* planBatchScope("notes", target);
@@ -844,13 +841,12 @@ export const runChildImportByKey = Effect.fn("runChildImportByKey")(function* (
   ports: BatchImportPorts,
   indexedKey: string,
 ) {
-  const problem = yield* databaseProblem;
-  if (problem) {
+  if (!(yield* databaseReady)) {
     yield* Effect.logWarning("Child-note import: database not ready").pipe(
       Effect.annotateLogs({ indexedKey }),
       logged,
     );
-    return result({ outcome: "db-unavailable", ...problem });
+    return result({ outcome: "db-unavailable" });
   }
   const itemID = yield* Effect.scoped(
     Effect.gen(function* () {
@@ -866,7 +862,7 @@ export const runChildImportByKey = Effect.fn("runChildImportByKey")(function* (
 });
 
 export type ReimportResult =
-  | ({ outcome: "db-unavailable" } & DatabaseProblem)
+  | { outcome: "db-unavailable" }
   | { outcome: "not-found" }
   | { outcome: WriteOutcome };
 
@@ -875,16 +871,12 @@ export const reimportNoteByKey = Effect.fn("reimportNoteByKey")(function* (
   noteKey: string,
   targetFile: TFile,
 ) {
-  const problem = yield* databaseProblem;
-  if (problem) {
+  if (!(yield* databaseReady)) {
     yield* Effect.logWarning("Imported note reimport: database not ready").pipe(
       Effect.annotateLogs({ noteKey }),
       logged,
     );
-    const unavailable: ReimportResult = {
-      outcome: "db-unavailable",
-      ...problem,
-    };
+    const unavailable: ReimportResult = { outcome: "db-unavailable" };
     return unavailable;
   }
 

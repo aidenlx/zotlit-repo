@@ -1,7 +1,5 @@
 import { expect, it } from "vitest";
 
-import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
-
 import { failureLine } from "./failure-line.ts";
 
 it.each([
@@ -17,16 +15,4 @@ it.each([
 ] as const)("offers a new try after %s: %s", (code, retry) => {
   const library = { state: "ready", dbFileMissing: false } as const;
   expect(failureLine(code, library).retry).toBe(retry);
-});
-
-it("names the Resource Pack when the library has no worker because of it", () => {
-  const pack = { kind: "pack-outdated" } as const;
-  const library = {
-    state: "degraded",
-    dbFileMissing: false,
-    error: { pack },
-  } as const;
-  expect(failureLine("source-unavailable", library).text).toBe(
-    packStatusSentence("core", pack),
-  );
 });

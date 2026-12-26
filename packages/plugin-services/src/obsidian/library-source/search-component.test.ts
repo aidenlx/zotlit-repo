@@ -3,12 +3,12 @@ import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { describe, expect } from "vitest";
 
 import { USER_LIBRARY_ID } from "@zotlit/db";
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { layerZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { makeReadsFacade, unavailable } from "./reads-facade.ts";
 import { layerLibrarySourceSearchComponent } from "./search-component.ts";
 import type { LibrarySourceView } from "./status.ts";
+import { formatSyncTime, statusText } from "./status.ts";
 import { LibrarySource } from "./tag.ts";
 
 import {
@@ -16,21 +16,20 @@ import {
   layerTestItemLookup,
   scopeState,
 } from "#obsidian/item-lookup/__fixtures__.ts";
+import { ONLINE_STATUS_ROW } from "#obsidian/item-lookup/search-component.ts";
 import { ItemLookup } from "#obsidian/item-lookup/service.ts";
-import { packStatusSentence } from "#obsidian/managed-binary/pack-row.ts";
 import { searchIndexLine } from "#obsidian/search-index/settings-row.ts";
 
 describe("the search component of the online library", () => {
   it.effect(
-    "names the pack refusal of a Worker that did not start, through the reads of the online library, and opens the page of ZotLit for a pack too new",
+    "names the damaged pack of a Worker that did not start, and opens the status of the online library",
     () =>
       Effect.gen(function* () {
-        const refusal: PackBinaryRefusal = { kind: "plugin-outdated" };
         const facade = yield* makeReadsFacade();
-        yield* facade.absent(unavailable(packStatusSentence("core", refusal)));
+        yield* facade.absent(unavailable("The pack is damaged"));
         const view: LibrarySourceView = {
           selected: "web-api",
-          status: { kind: "pack", refusal },
+          status: { kind: "pack-damaged" },
           actions: {
             syncNow: false,
             stopSync: false,
@@ -77,10 +76,14 @@ describe("the search component of the online library", () => {
         expect(state).toEqual({
           _tag: "ComponentMissing",
           component: "sqlite-engine",
-          cause: refusal,
+          cause: {
+            kind: "failed",
+            detail: statusText({ kind: "pack-damaged" }, formatSyncTime),
+          },
         });
         expect(searchIndexLine(state).action?.target).toEqual({
-          kind: "plugin-page",
+          kind: "setting",
+          row: ONLINE_STATUS_ROW,
         });
       }).pipe(Effect.scoped),
   );

@@ -1,5 +1,5 @@
 import type { Product } from "./lines.ts";
-import { PRODUCTS, releaseTag } from "./lines.ts";
+import { PRODUCTS, releaseTag, ZOTLIT_PACK } from "./lines.ts";
 
 export interface ProductPlan {
   product: Product;
@@ -26,6 +26,13 @@ export function planProduct(options: {
   }
   if (tags.has(tag)) {
     return { ...plan, publish: false, reason: `${tag} is released.` };
+  }
+  if (product === ZOTLIT_PACK && tags.has(releaseTag("obsidian", version))) {
+    return {
+      ...plan,
+      publish: false,
+      reason: `ZotLit ${version} is released, and its pack goes out before it.`,
+    };
   }
   return { ...plan, publish: true, reason: `${tag} is not released yet.` };
 }

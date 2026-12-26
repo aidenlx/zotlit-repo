@@ -27,10 +27,9 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { PackName } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
-import { packReaderId } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import { resolveLiteratureNoteIn } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
@@ -39,7 +38,7 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { PandocExportChoices, PandocExportModalOptions } from "./modal.ts";
 import type { ExportProblem } from "./notices.ts";
-import { exportFailureMessage, packMissingMessage } from "./notices.ts";
+import { exportFailureMessage } from "./notices.ts";
 
 import { citationStyleLabel } from "#core/pandoc/citation-style.ts";
 import {
@@ -129,11 +128,17 @@ export function runPandocExport(
             Effect.flatMap((outcome) => {
               if (outcome.kind === "stopped") return Effect.interrupt;
               if (outcome.kind === "pack-missing")
-                return Effect.flatMap(packReaderId, (readerId) =>
-                  Effect.fail(
-                    PandocExportError.make({
-                      notice: packMissingMessage(outcome, readerId),
-                    }),
+                return PandocEngine.pipe(
+                  Effect.flatMap((engine) =>
+                    engine.problemNotice(
+                      outcome.status,
+                      m.notice_pandoc_export_pack_missing({
+                        pack: PACKS.pandoc.name,
+                      }),
+                    ),
+                  ),
+                  Effect.flatMap((notice) =>
+                    Effect.fail(PandocExportError.make({ notice })),
                   ),
                 );
               if (outcome.kind === "failed")
@@ -169,7 +174,7 @@ export function runPandocExport(
 }
 
 export type PandocExportOutcome =
-  | { kind: "pack-missing"; pack: PackName; status: PackBinaryRefusal }
+  | { kind: "pack-missing"; status: PackBinaryRefusal }
   | { kind: "failed"; problem: ExportProblem }
   | { kind: "stopped" }
   | { kind: "exported"; destination: string; styleTitle: string };
@@ -204,11 +209,7 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
   const refusal = engineRefusal(current);
   if (refusal)
     return {
-      run: Effect.succeed({
-        kind: "pack-missing",
-        pack: pandocEngine.pack,
-        status: refusal,
-      }),
+      run: Effect.succeed({ kind: "pack-missing", status: refusal }),
     };
   const profiles = yield* ProfileStyles;
   const metadata = yield* MetadataCache;
@@ -279,8 +280,7 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
         if (borrowed._tag === "Failure") return { missing: borrowed.failure };
         const engine = borrowed.success;
         if (!engine) return yield* Effect.interrupt;
-        const filter = yield* Effect.result(pandocFilter.source);
-        if (filter._tag === "Failure") return { missing: filter.failure };
+        const filterSource = yield* pandocFilter.source;
         const markdown = yield* vault.cachedRead(file);
         const localApiEnabled =
           (yield* zoteroPref.get(LOCAL_API_PREF)) === true;
@@ -297,7 +297,7 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
         return yield* exportCitedDocument(
           request,
           exportPorts(metadata, engine, {
-            filterSource: filter.success,
+            filterSource,
             ...pref,
             localApiEnabled,
             localLibraryIDs: Option.match(service, {
@@ -333,7 +333,6 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
       if ("missing" in conversion)
         return {
           kind: "pack-missing",
-          pack: conversion.missing.pack,
           status: conversion.missing.status,
         };
       if ("error" in conversion)

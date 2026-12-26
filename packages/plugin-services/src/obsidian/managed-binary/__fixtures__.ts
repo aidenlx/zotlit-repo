@@ -1,7 +1,12 @@
 import type { PackName } from "#core/managed-binary/resource-pack.ts";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, SubscriptionRef } from "effect";
 
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
+import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
+import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import type { PackEntryPin, PackPins } from "@zotlit/resource-pack/pins.ts";
 import { bytesRange } from "@zotlit/resource-pack/reader.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
@@ -10,29 +15,23 @@ import { writePack } from "@zotlit/resource-pack/writer.ts";
 import type { OldStoreDirectory } from "./old-store-cleanup.ts";
 import type { PackBinary, PackBinaryApi } from "./pack-binary.ts";
 import { layerPackBinary } from "./pack-binary.ts";
-import type { ResourcePackHostPorts } from "./pack-platform.ts";
-import { ResourcePackPlatform, resourcePackPorts } from "./pack-platform.ts";
+import type { PackInstallState } from "./pack-install.ts";
+import type { CorePackPorts, PandocPackPorts } from "./pack-platform.ts";
+import { pinIn, ResourcePackPlatform } from "./pack-platform.ts";
 
-export type PackDevicePorts = ResourcePackHostPorts & {
-  readonly pins: PackPins;
-};
+export type PackDevicePorts = CorePackPorts & PandocPackPorts;
 
 export type PackDevices = Partial<Record<PackName, PackDevicePorts>>;
 
-const devicePorts = (ports: PackDevicePorts = packDevice(null)) =>
-  resourcePackPorts(ports, ports.pins);
-
-export const layerPackDevice = (
-  devices: PackDevices,
-): Layer.Layer<ResourcePackPlatform> =>
-  Layer.succeed(ResourcePackPlatform, {
-    core: devicePorts(devices.core),
-    pandoc: devicePorts(devices.pandoc),
-  });
+export const layerPackDevice = ({
+  core = packDevice(null),
+  pandoc = packDevice(null),
+}: PackDevices): Layer.Layer<ResourcePackPlatform> =>
+  Layer.succeed(ResourcePackPlatform, { core, pandoc });
 
 export function packBinary<Engine extends Disposable | AsyncDisposable>(
   binary: PackBinary<Engine>,
-  devices: PackDevices,
+  pandoc: PackDevicePorts,
 ) {
   class TestPackBinary extends Context.Service<
     TestPackBinary,
@@ -40,7 +39,12 @@ export function packBinary<Engine extends Disposable | AsyncDisposable>(
   >()("zotlit/managed-binary/TestPackBinary") {}
   return Layer.build(
     layerPackBinary(TestPackBinary, binary).pipe(
-      Layer.provide(layerPackDevice(devices)),
+      Layer.provide([
+        layerPackDevice({ pandoc }),
+        testNotifier().layer,
+        layerDeviceStorageFrom(new MemoryDeviceStorage()),
+        testPluginHost({ manifest: { id: "zotlit" } }).layer,
+      ]),
     ),
   ).pipe(Effect.map((context) => Context.get(context, TestPackBinary)));
 }
@@ -64,6 +68,14 @@ export async function packFile(
   });
 }
 
+export function damagedPack(
+  pack: Uint8Array<ArrayBuffer>,
+): Uint8Array<ArrayBuffer> {
+  const { offset } = parseIndex(pack.subarray(0, PACK_INDEX_BYTES))!
+    .entries[0]!;
+  return pack.slice().fill(0, offset, offset + 8);
+}
+
 export async function acceptedPins(
   entries: Readonly<Record<string, Uint8Array>>,
   version: string = PACK_ENTRY_VERSION,
@@ -85,15 +97,15 @@ export function packDevice(
   version = "1.0.0",
   pins: PackPins = {},
 ): PackDevicePorts & {
-  install(file: Uint8Array | null, version?: string): void;
+  put(file: Uint8Array | null, version?: string): void;
   announce(): void;
 } {
   let installed = file && { file, version };
   const reports = testEvent<void>();
   return {
-    pins,
+    pin: pinIn(pins),
     changes: reports.stream,
-    notice: () => Effect.void,
+    damaged: Effect.runSync(SubscriptionRef.make(false)),
     announce: () => {
       reports.emit();
     },
@@ -108,7 +120,11 @@ export function packDevice(
       if (!installed) throw new Error("No pack file");
       return bytesRange(installed.file)(offset, length);
     },
-    install: (next, nextVersion = version) => {
+    install: {
+      state: Effect.runSync(SubscriptionRef.make<PackInstallState>("idle")),
+      run: () => Effect.succeed(false),
+    },
+    put: (next, nextVersion = version) => {
       installed = next && { file: next, version: nextVersion };
     },
   };

@@ -14,8 +14,8 @@ import {
   replicaFolder,
 } from "@zotlit/plugin-services/desktop/library-source/stored-replica.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
-import { isUnread } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry-state.ts";
-import { makePackEntry } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
+import { coreEntry } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
+import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
   connectWorker,
@@ -117,8 +117,7 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const tokenizer = yield* SearchTokenizer;
   yield* forkAfterGraph(reapReadClones());
-  const searchIndexOf = (library: SearchTokenizerFile | null) => {
-    if (library === null) return null;
+  const searchIndexOf = (library: SearchTokenizerFile) => {
     const userData = requireElectronRemote().app.getPath("userData");
     return {
       ...library,
@@ -126,8 +125,9 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
       pdfTextPath: pdfTextPath(userData),
     };
   };
-  const library = yield* tokenizer.library;
-  const searchIndex = yield* Ref.make(searchIndexOf(library));
+  const search = yield* tokenizer.status;
+  const searchIndex =
+    search.kind === "ready" ? searchIndexOf(search.file) : null;
   const configuration = Effect.gen(function* () {
     const current = yield* settings.current;
     const currentResult = yield* pref.current;
@@ -136,23 +136,19 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
       baseAttachmentPath: currentResult.baseAttachmentPath,
       readMode: current["zotero.read-mode"],
       autoRefresh: current["zotero.auto-refresh"],
-      searchIndex: yield* Ref.get(searchIndex),
+      searchIndex,
       logLevel: current["log.level"],
     } satisfies FileReadsConfig;
   });
   const configurationResult = yield* configuration;
   const config = yield* Ref.make<FileReadsConfig>(configurationResult);
   const opening = yield* Ref.make<"waiting" | "held" | "ready">("waiting");
-  const script = yield* makePackEntry({
-    pack: "core",
+  const { core } = yield* ResourcePackPlatform;
+  const source = coreEntry(core, {
     source: workerScript,
     label: "database worker",
-    noticeOnRefusal: true,
     logCategory: ["zotero-reads"],
-  });
-  const source = Effect.mapError(script.read, ({ message, status }) =>
-    DbUnavailable.make({ message, pack: status }),
-  );
+  }).pipe(Effect.mapError(({ message }) => DbUnavailable.make({ message })));
   const reads = yield* makeWorkerReads(
     Effect.flatMap(source, ({ bytes }) =>
       connectWorker(bytes, Ref.get(config), {
@@ -175,24 +171,8 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
     configuration,
     (next) => Effect.ignore(reads.Configure(next)),
   );
-  const pushIndex = (next: SearchTokenizerFile | null) =>
-    Effect.andThen(Ref.set(searchIndex, searchIndexOf(next)), push);
-  const connectAgain = Effect.flatMap(tokenizer.library, (next) =>
-    pushIndex(next),
-  ).pipe(Effect.andThen(Effect.ignore(reads.Refresh())));
-  yield* Stream.mergeAll(
-    [
-      Stream.as(settings.changes, push),
-      Stream.as(pref.changes, push),
-      Stream.map(tokenizer.libraries, (next) => pushIndex(next)),
-      script.states.pipe(
-        Stream.filter((state) => isUnread(state)),
-        Stream.as(connectAgain),
-      ),
-    ],
-    { concurrency: "unbounded" },
-  ).pipe(
-    Stream.runForEach((followChange) => followChange),
+  yield* Stream.merge(settings.changes, pref.changes).pipe(
+    Stream.runForEach(() => push),
     Effect.forkScoped({ startImmediately: true }),
   );
   yield* push;

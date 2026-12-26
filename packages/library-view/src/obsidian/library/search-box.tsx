@@ -401,11 +401,7 @@ function EmptyList({
 }
 
 const actionName = (target: SearchTarget): string =>
-  target.kind === "setting"
-    ? "open-settings"
-    : target.kind === "pack-page"
-      ? "open-pack"
-      : "open-plugin";
+  target.kind === "setting" ? "open-settings" : "open-plugin";
 
 function SearchAllButton({
   search,

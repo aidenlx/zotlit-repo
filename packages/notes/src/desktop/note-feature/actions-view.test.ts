@@ -15,7 +15,6 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
@@ -122,7 +121,7 @@ it.each([
     title: m.batch_update_run_failed,
   },
 ])(
-  "names a failed $name, and gives the cause, the Resource Pack or a way to help",
+  "names a failed $name, and gives the cause or a way to help",
   ({ make, title }) => {
     const open = vi.fn();
     vi.stubGlobal("open", open);
@@ -133,12 +132,6 @@ it.each([
     expect(
       notice(InertTemplateError.make({ message: "Turn on the templates" })),
     ).toEqual({ title: title(), lines: ["Turn on the templates"] });
-
-    const pack = { kind: "pack-absent" } as const;
-    expect(notice(DbUnavailable.make({ message: "No worker", pack }))).toEqual({
-      title: title(),
-      lines: [packStatusSentence("core", pack)],
-    });
 
     const unexplained = notice(new Error("EACCES"));
     expect(unexplained.title).toBe(title());

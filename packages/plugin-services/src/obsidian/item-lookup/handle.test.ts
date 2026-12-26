@@ -92,7 +92,7 @@ it.effect(
       const missing = Effect.runSync(
         SubscriptionRef.make<SearchComponentMissing | null>({
           component: "search-tokenizer",
-          cause: { kind: "pack-absent" },
+          cause: { kind: "failed", detail: "library load disallowed" },
         }),
       );
       const runtime = buildRuntime(

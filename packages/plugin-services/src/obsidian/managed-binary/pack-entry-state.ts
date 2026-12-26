@@ -13,7 +13,6 @@ export type PackEntryFailure =
       readonly state: "start-failed";
       readonly sha256: string;
       readonly detail: string;
-      readonly restartable?: true;
     };
 
 export type PackEntryOutcome =
@@ -31,14 +30,6 @@ export type PackEntryState =
   | { readonly state: "reading"; readonly previous: PackEntryOutcome | null }
   | PackEntryOutcome
   | { readonly state: "closed" };
-
-export function isUnread(now: PackEntryState): boolean {
-  return now.state === "unread";
-}
-
-export function isOutcome(now: PackEntryState): now is PackEntryOutcome {
-  return outcomeOf(now) === now;
-}
 
 export function outcomeOf(now: PackEntryState): PackEntryOutcome | null {
   switch (now.state) {
@@ -59,11 +50,7 @@ export function failureStatus(failure: PackEntryFailure): PackBinaryRefusal {
     case "refused":
       return failure.reason;
     case "start-failed":
-      return {
-        kind: "failed",
-        detail: failure.detail,
-        ...(failure.restartable && { restartable: true }),
-      };
+      return { kind: "failed", detail: failure.detail, restartable: true };
   }
 }
 
@@ -101,7 +88,6 @@ export function readSettled(
   const last = outcomeOf(now);
   return outcome.state === "ready" &&
     last?.state === "start-failed" &&
-    last.restartable &&
     last.sha256 === outcome.sha256
     ? last
     : outcome;

@@ -154,7 +154,7 @@ export async function indexBenchmarkClient(source: string) {
   };
   try {
     const client = await Effect.runPromise(
-      makeRecoveringParseClient(() => connectParseWorker(source)).pipe(
+      makeRecoveringParseClient(connectParseWorker(source)).pipe(
         Scope.provide(scope),
       ),
     );

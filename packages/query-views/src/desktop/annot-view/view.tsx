@@ -86,7 +86,6 @@ import {
   activeNoteAtom,
   noteSourceAtom,
 } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
-import type { DatabaseProblem } from "@zotlit/plugin-services/obsidian/protocol/outcome.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { openTemplateDataExplorer } from "@zotlit/template-workbench/desktop/data-explorer/register.ts";
 import { startTemplateWorkbenchAction } from "@zotlit/template-workbench/desktop/editor/actions.ts";
@@ -162,7 +161,7 @@ export interface AnnotViewDeps extends QueryViewDeps {
 export class AnnotationView extends ItemView implements HistorySurface {
   override scope: Scope;
   readonly #query: QueryView;
-  #unreadable: DatabaseProblem | null = null;
+  #unreadable = false;
   get #queryText(): string | null {
     return this.#deps.registry.get(this.model.query);
   }
@@ -615,13 +614,11 @@ export class AnnotationView extends ItemView implements HistorySurface {
     const reads = this.#deps.registry.get(zoteroStateAtom);
     if (!readsReadable(reads)) {
       this.#clearState();
-      this.#unreadable = readsUnavailable(reads)
-        ? { pack: reads.error?.pack }
-        : null;
+      this.#unreadable = readsUnavailable(reads);
       this.#syncQueryProblem();
       return;
     }
-    this.#unreadable = null;
+    this.#unreadable = false;
     this.#syncQueryProblem();
     this.#loadTarget(this.#resolveTarget());
   }

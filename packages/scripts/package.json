@@ -154,6 +154,7 @@
     "./shell/floor-syntax": "./lib/shell/floor-syntax.ts",
     "./shell/host-build": "./lib/shell/host-build.ts",
     "./shell/pack-build": "./lib/shell/pack-build.ts",
+    "./shell/pack-releases": "./lib/shell/pack-releases.ts",
     "./shell/plugins": "./lib/shell/plugins.ts",
     "./shell/worker-loads": "./lib/shell/worker-loads.ts",
     "./zotlit-check": "./lib/zotlit-check.ts",

@@ -27,7 +27,6 @@ import type {
   ZoteroDatabaseIdentity,
 } from "@zotlit/db";
 import type { AnnotationPositionRaw } from "@zotlit/db";
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 import type { LogicalPage } from "@zotlit/shared/document-view";
 import { Count, Md5, WEB_API_ORIGIN } from "@zotlit/zotero-api";
@@ -38,11 +37,7 @@ import type {
   CitekeyResolution,
   SnapshotItem,
 } from "./citation-lookup.ts";
-import {
-  DbUnavailable,
-  PackBinaryRefusalSchema,
-  ReadTooLarge,
-} from "./db-unavailable.ts";
+import { DbUnavailable, ReadTooLarge } from "./db-unavailable.ts";
 import { Instant } from "./instant-codec.ts";
 import type {
   ItemQueryAnswer,
@@ -449,11 +444,6 @@ export const ItemSnapshotRequestSchema = Schema.Struct({
     }),
   ),
 });
-
-export { PackBinaryRefusalSchema };
-type _PackBinaryRefusal = Expect<
-  Equals<typeof PackBinaryRefusalSchema.Type, PackBinaryRefusal>
->;
 
 const readerConfig = {
   logLevel: Schema.NullOr(

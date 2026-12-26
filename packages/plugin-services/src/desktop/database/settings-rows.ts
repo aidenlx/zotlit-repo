@@ -18,8 +18,8 @@ import type {
 } from "obsidian";
 
 import { companionDocsUrl, docsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
+import { withProgress } from "@zotlit/obsidian-kit/notifier.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import {
   changed,
   degraded,
@@ -39,8 +39,6 @@ import {
   browseForDir,
 } from "#desktop/setting-tab/device-override.ts";
 import { PREFS_FILENAME } from "#desktop/zotero-pref/prefs-file.ts";
-import { refreshReads } from "#obsidian/database/actions.ts";
-import { unreadableLibraryText } from "#obsidian/managed-binary/pack-row.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
@@ -129,11 +127,17 @@ export function databaseLocationItems(
 
 interface DatabaseFileStatus {
   readonly state: ZoteroReadsState["state"];
-  readonly pack: PackBinaryRefusal | null;
   readonly refreshing: boolean;
   readonly refreshFailed: boolean;
   readonly errorMessage: string | null;
 }
+
+export const refreshReads = <E>(refresh: Effect.Effect<void, E>) =>
+  withProgress(refresh, {
+    loading: m.notice_db_refreshing(),
+    success: m.notice_db_refreshed(),
+    error: m.notice_db_refresh_failed(),
+  });
 
 function renderDatabaseFileRow(
   setting: Setting,
@@ -164,10 +168,7 @@ function renderDatabaseFileRow(
         : status.refreshing
           ? m.settings_db_status_refreshing()
           : status.state === "degraded"
-            ? unreadableLibraryText(
-                status.pack,
-                m.settings_db_status_degraded(),
-              )
+            ? m.settings_db_status_degraded()
             : status.refreshFailed
               ? m.settings_db_status_refresh_failed()
               : "";
@@ -196,11 +197,10 @@ function renderDatabaseFileRow(
         [
           reads.changes.pipe(
             Stream.map(
-              ({ state, error }) =>
+              ({ state }) =>
                 (current: DatabaseFileStatus): DatabaseFileStatus => ({
                   ...current,
                   state,
-                  pack: error?.pack ?? null,
                 }),
             ),
           ),
@@ -248,7 +248,6 @@ function renderDatabaseFileRow(
         Stream.scan(
           (): DatabaseFileStatus => ({
             state: initial.state,
-            pack: initial.error?.pack ?? null,
             refreshing: false,
             refreshFailed: false,
             errorMessage:

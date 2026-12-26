@@ -29,6 +29,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { unimplementedPlatformTabServices } from "@zotlit/plugin-services/__fixtures__/setting-tab-services.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
+import { PackGate } from "@zotlit/plugin-shell/obsidian/pack-gate.ts";
 import { layerSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/layer.ts";
 
 import { layerCloudFiles } from "./cloud-files.ts";
@@ -208,6 +209,7 @@ const settingTabOver = Effect.fnUntraced(function* (
       Layer.provide(testNotifier().layer),
       Layer.provide(
         Layer.mergeAll(
+          Layer.mock(PackGate, {}),
           unimplementedPlatformTabServices,
           layerBuiltGraph,
           Layer.succeed(

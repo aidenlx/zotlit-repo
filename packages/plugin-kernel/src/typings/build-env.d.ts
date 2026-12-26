@@ -11,6 +11,16 @@ declare global {
       }
     >
   >;
+  let __PACK_RELEASES__: Readonly<
+    Record<
+      "core" | "pandoc",
+      {
+        readonly repo: string;
+        readonly version: string;
+        readonly bytes: number;
+      }
+    >
+  >;
 }
 
 export {};

@@ -2,9 +2,8 @@ import type {
   CitationIndexHarness,
   CitationIndexHarnessOptions,
 } from "#__fixtures__/citation-index/test-harness.ts";
-import type { ParseWorkerState } from "#core/citation-parse/client.ts";
 import { it } from "@effect/vitest";
-import { Effect, Stream, SubscriptionRef } from "effect";
+import { Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { CachedMetadata } from "obsidian";
 import { TFile } from "obsidian";
@@ -12,7 +11,6 @@ import { afterEach, describe, expect, vi } from "vitest";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
-import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 
 import type { CitationSyntax } from "./scan.ts";
 import type { CitedBySnapshot, Citation } from "./service.ts";
@@ -45,9 +43,7 @@ import {
   MY_LIBRARY_ID,
   personalLibrary,
 } from "#__fixtures__/citation-index/test-harness.ts";
-import { ParseWorkerUnavailable } from "#core/citation-parse/client.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
-import { citedByStatuses } from "#obsidian/cited-by/CitedBy.tsx";
 
 const harnesses: CitationIndexHarness[] = [];
 
@@ -841,134 +837,6 @@ describe("CitationIndex resolution", () => {
             resolution: "failed",
             groups: [{ path: "draft.md" }],
           }),
-        );
-      }),
-  );
-
-  it.effect(
-    "names the Resource Pack in Cited By when the pack gives the library no worker",
-    () =>
-      Effect.promise(async () => {
-        const { db, index, workspace } = await makeHarness({
-          "draft.md": "@doe2024.",
-        });
-        const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
-        workspace.layoutReady();
-        await index.bridge.runPromise(index.whenIndexed);
-        db.degrade({ pack: { kind: "pack-absent" } });
-
-        await recorded(snapshots, () =>
-          expect(snapshots.at(-1)?.resolution).toBe("failed"),
-        );
-        expect(
-          citedByStatuses(snapshots.at(-1)!).map(({ message }) => message),
-        ).toEqual([
-          expect.stringContaining(
-            packStatusSentence("core", { kind: "pack-absent" }),
-          ),
-        ]);
-      }),
-  );
-
-  it.effect(
-    "names the Resource Pack in Cited By while the parse worker waits for it",
-    () =>
-      Effect.gen(function* () {
-        const worker = yield* SubscriptionRef.make<ParseWorkerState>({
-          state: "connecting",
-        });
-        const { runtime, ready } = yield* Effect.promise(() =>
-          makeHarness(
-            { "draft.md": "@doe2024." },
-            {
-              wrapClient: (client) => ({
-                ...client,
-                state: SubscriptionRef.get(worker),
-                states: SubscriptionRef.changes(worker),
-              }),
-              awaitReady: false,
-            },
-          ),
-        );
-        const snapshots: CitedBySnapshot[] = [];
-        yield* Effect.promise(() => runtime.context());
-        const index = runtime.runSync(CitationIndex);
-        runtime.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
-
-        yield* SubscriptionRef.set(worker, {
-          state: "waiting-for-pack",
-          reason: { kind: "pack-absent" },
-        });
-
-        yield* Effect.promise(() =>
-          recorded(snapshots, () =>
-            expect(
-              citedByStatuses(snapshots.at(-1)!).map(({ message }) => message),
-            ).toEqual([
-              expect.stringContaining(
-                packStatusSentence("core", { kind: "pack-absent" }),
-              ),
-            ]),
-          ),
-        );
-
-        yield* SubscriptionRef.set(worker, { state: "live" });
-        yield* Effect.promise(() =>
-          recorded(snapshots, () => expect(snapshots.at(-1)?.pack).toBeNull()),
-        );
-        yield* Effect.promise(() => ready);
-      }),
-  );
-
-  it.effect(
-    "reads the note again that a user opened while no parse worker was there",
-    () =>
-      Effect.gen(function* () {
-        const worker = yield* SubscriptionRef.make<ParseWorkerState>({
-          state: "waiting-for-pack",
-          reason: { kind: "pack-absent" },
-        });
-        const { draft, runtime, ready, workspace } = yield* Effect.promise(() =>
-          makeHarness(
-            { "draft.md": "@doe2024." },
-            {
-              wrapClient: (client) => ({
-                ...client,
-                state: SubscriptionRef.get(worker),
-                states: SubscriptionRef.changes(worker),
-                index: (...args) =>
-                  Effect.flatMap(SubscriptionRef.get(worker), ({ state }) =>
-                    state === "live"
-                      ? client.index(...args)
-                      : Effect.fail(
-                          ParseWorkerUnavailable.make({ message: "No pack" }),
-                        ),
-                  ),
-              }),
-              awaitReady: false,
-            },
-          ),
-        );
-        const snapshots: CitedBySnapshot[] = [];
-        yield* Effect.promise(() => runtime.context());
-        const index = runtime.runSync(CitationIndex);
-        workspace.layoutReady();
-        yield* Effect.promise(() =>
-          runtime.runPromiseExit(index.getFileScan(draft)),
-        );
-        runtime.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
-
-        yield* SubscriptionRef.set(worker, { state: "live" });
-
-        yield* Effect.promise(() => ready);
-        yield* Effect.promise(() =>
-          recorded(snapshots, () =>
-            expect(snapshots.at(-1)).toMatchObject({
-              coverage: "complete",
-              groups: [{ path: "draft.md" }],
-            }),
-          ),
         );
       }),
   );

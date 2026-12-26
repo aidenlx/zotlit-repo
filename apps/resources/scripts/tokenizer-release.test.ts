@@ -9,73 +9,7 @@ import { BINARIES } from "@zotlit/search-tokenizer/libraries.ts";
 import type { StoreAnswer } from "@zotlit/search-tokenizer/tokenizer-build.ts";
 
 import type { Verified } from "./tokenizer-release.ts";
-import {
-  checkTokenizerOrigin,
-  checkTokenizerRelease,
-} from "./tokenizer-release.ts";
-
-describe("the release check of the Search Tokenizer in the Resource Pack", () => {
-  let repository: string;
-  const git = (...args: string[]) =>
-    execFileSync(
-      "git",
-      [
-        "-c",
-        "user.name=probe",
-        "-c",
-        "user.email=probe@example.invalid",
-        "-c",
-        "commit.gpgSign=false",
-        "-c",
-        "tag.gpgSign=false",
-        ...args,
-      ],
-      { cwd: repository },
-    );
-  const source = () =>
-    join(repository, "packages", "search-tokenizer", "src", "lib.rs");
-
-  beforeEach(async () => {
-    repository = await mkdtemp(join(tmpdir(), "zotlit-tokenizer-release-"));
-    await mkdir(join(repository, "packages", "search-tokenizer", "src"), {
-      recursive: true,
-    });
-    git("init", "--quiet");
-    await writeFile(source(), "pub const VERSION: u32 = 3;\n");
-    await writeFile(join(repository, "README.md"), "one\n");
-    git("add", ".");
-    git("commit", "--quiet", "-m", "one");
-  });
-
-  afterEach(async () => {
-    await rm(repository, { recursive: true, force: true });
-  });
-
-  it("passes when the tokenizer source is the same as at the tag of the pack's version", async () => {
-    git("tag", "resources-1.0.0");
-    await writeFile(join(repository, "README.md"), "two\n");
-    git("commit", "--quiet", "--all", "-m", "two");
-    expect(checkTokenizerRelease(repository, "1.0.0").ok).toBe(true);
-  });
-
-  it("fails when the tokenizer source changed since the tag of the pack's version", async () => {
-    git("tag", "resources-1.0.0");
-    await writeFile(source(), "pub const VERSION: u32 = 4;\n");
-    git("commit", "--quiet", "--all", "-m", "two");
-    expect(checkTokenizerRelease(repository, "1.0.0")).toEqual({
-      ok: false,
-      message:
-        "raise the version of the Resource Pack: its Search Tokenizer changed since resources-1.0.0",
-    });
-  });
-
-  it("passes when the pack's version has no tag", async () => {
-    git("tag", "resources-1.0.0");
-    await writeFile(source(), "pub const VERSION: u32 = 4;\n");
-    git("commit", "--quiet", "--all", "-m", "two");
-    expect(checkTokenizerRelease(repository, "1.0.1").ok).toBe(true);
-  });
-});
+import { checkTokenizerOrigin } from "./tokenizer-release.ts";
 
 describe("the release check of the origin of the Tokenizer Build", () => {
   const DIGEST = "1".repeat(64);

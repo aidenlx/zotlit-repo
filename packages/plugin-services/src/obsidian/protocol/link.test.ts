@@ -3,9 +3,8 @@ import { Effect, Stream } from "effect";
 import { expect } from "vitest";
 
 import type { ZoteroReadsState } from "@zotlit/zotero-reads/client/service.ts";
-import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { databaseProblem } from "./link.ts";
+import { databaseReady } from "./link.ts";
 
 const settled = (state: Partial<ZoteroReadsState>) => {
   const reads: ZoteroReadsState = {
@@ -21,41 +20,24 @@ const settled = (state: Partial<ZoteroReadsState>) => {
 
 it.effect("treats a ready database as ready", () =>
   Effect.gen(function* () {
-    const problem = yield* databaseProblem(settled({}), "open");
-    expect(problem).toBeNull();
+    const ready = yield* databaseReady(settled({}), "open");
+    expect(ready).toBe(true);
   }),
 );
 
 it.effect("treats a degraded database with no client as not ready", () =>
   Effect.gen(function* () {
-    const problem = yield* databaseProblem(
-      settled({ state: "degraded" }),
-      "open",
-    );
-    expect(problem).not.toBeNull();
-  }),
-);
-
-it.effect("gives the Resource Pack as the problem when it is the cause", () =>
-  Effect.gen(function* () {
-    const pack = { kind: "pack-absent" } as const;
-    const problem = yield* databaseProblem(
-      settled({
-        state: "degraded",
-        error: DbUnavailable.make({ message: "No worker", pack }),
-      }),
-      "open",
-    );
-    expect(problem).toEqual({ pack });
+    const ready = yield* databaseReady(settled({ state: "degraded" }), "open");
+    expect(ready).toBe(false);
   }),
 );
 
 it.effect("treats a degraded database that serves a client as ready", () =>
   Effect.gen(function* () {
-    const problem = yield* databaseProblem(
+    const ready = yield* databaseReady(
       settled({ state: "degraded", served: true }),
       "open",
     );
-    expect(problem).toBeNull();
+    expect(ready).toBe(true);
   }),
 );

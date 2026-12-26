@@ -99,7 +99,6 @@ export const makeLocalParseClient = Effect.fnUntraced(function* (
     );
   return {
     parse: (request, isCurrent) => parser.parse(request, isCurrent),
-    state: Effect.succeed({ state: "live" }),
     states: Stream.make({ state: "live" }),
     index: (_appId, request) => index(request),
     restore: () =>

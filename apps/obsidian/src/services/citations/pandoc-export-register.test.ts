@@ -1,7 +1,9 @@
+// @vitest-environment happy-dom
 import { it as effectIt } from "@effect/vitest";
 import {
   Cause,
   Context,
+  Deferred,
   Effect,
   Exit,
   FileSystem,
@@ -64,7 +66,6 @@ import {
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
-// @vitest-environment happy-dom
 import {
   ButtonComponent,
   DropdownComponent,
@@ -82,7 +83,6 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import {
@@ -91,10 +91,10 @@ import {
   packDevice,
   packFile,
 } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { CorePackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
 import { PackEntryRefused } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
-import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
+import { packPrompt } from "@zotlit/plugin-services/obsidian/managed-binary/pack-prompt.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -135,7 +135,7 @@ interface VaultOptions {
       "citation.references-style"
     >;
   engineStarts?: boolean;
-  filter?: PackBinaryRefusal | null;
+  filterHeld?: boolean;
   engine?: PandocEngine["Service"];
   basePath?: string;
 }
@@ -144,7 +144,7 @@ function openVault({
   note,
   settings = {},
   engineStarts = true,
-  filter = null,
+  filterHeld = true,
   engine,
   basePath = BASE_PATH,
   fileSystem = nodeFileSystem,
@@ -260,7 +260,6 @@ function openVault({
               if (engineStarts) return Effect.promise(() => getEngine());
               return Effect.fail(
                 PackEntryRefused.make({
-                  pack: "pandoc",
                   label: "Pandoc engine",
                   status: { kind: "pack-damaged" },
                 }),
@@ -281,16 +280,9 @@ function openVault({
         }),
     ),
     Context.add(PandocFilter, {
-      source:
-        filter === null
-          ? Effect.succeed(FILTER_SOURCE)
-          : Effect.fail(
-              PackEntryRefused.make({
-                pack: "core",
-                label: "Pandoc filter",
-                status: filter,
-              }),
-            ),
+      source: filterHeld
+        ? Effect.succeed(FILTER_SOURCE)
+        : Effect.fail(CorePackDamaged.make({ label: "Pandoc filter" })),
     }),
     Context.add(
       CitationParse,
@@ -623,10 +615,9 @@ describe("the Export note with citations command", () => {
   });
 
   effectIt.effect(
-    "names ZotLit Pandoc Pack and opens its page where it is absent, and exports once Obsidian installs it",
+    "names ZotLit Pandoc Pack and installs it where it is absent, and then exports",
     () =>
       Effect.gen(function* () {
-        const open = vi.spyOn(window, "open").mockReturnValue(null);
         const basePath = yield* Effect.acquireRelease(
           Effect.promise(() => mkdtemp(join(tmpdir(), "zotlit-export-"))),
           (dir) =>
@@ -636,7 +627,9 @@ describe("the Export note with citations command", () => {
           [PANDOC_ENGINE.id]: new Uint8Array([0, 97, 115, 109]),
         };
         const pins = yield* Effect.promise(() => acceptedPins(entries));
+        const file = yield* Effect.promise(() => packFile(entries));
         const pandoc = packDevice(null, "1.0.0", pins);
+        const installed = yield* Deferred.make<void>();
         const prepared: PreparedDocument = {
           citedIds: [],
           withCitedIds: () => prepared,
@@ -653,14 +646,23 @@ describe("the Export note with citations command", () => {
                 }),
               ),
           },
-          { pandoc },
+          {
+            ...pandoc,
+            install: {
+              ...pandoc.install,
+              run: () =>
+                Effect.sync(() => {
+                  pandoc.put(file);
+                  pandoc.announce();
+                }).pipe(Effect.andThen(Deferred.succeed(installed, undefined))),
+            },
+          },
         );
         const vault = openVault({ note: {}, engine, basePath });
 
         const missing = yield* Effect.promise(() => vault.export());
         expect(missing).toEqual({
           kind: "pack-missing",
-          pack: "pandoc",
           status: { kind: "pack-absent" },
         });
         yield* Effect.promise(() => vault.runFromPalette());
@@ -672,16 +674,10 @@ describe("the Export note with citations command", () => {
         const notice = noticeContentOf(shown);
         expect(Modal.instances).toHaveLength(0);
         expect(notice.lines).toEqual([
-          packStatusSentence("pandoc", { kind: "pack-absent" }),
+          packPrompt({ kind: "pack-absent" }, "idle").text,
         ]);
         notice.actions?.[0]?.run();
-        expect(open.mock.calls).toEqual([
-          ["obsidian://show-plugin?id=zotlit-pandoc"],
-        ]);
-
-        const installed = yield* Effect.promise(() => packFile(entries));
-        pandoc.install(installed);
-        pandoc.announce();
+        yield* Deferred.await(installed);
         const dialog = yield* Effect.promise(() => vault.openDialog());
         dialog.confirm();
 
@@ -701,38 +697,23 @@ describe("the Export note with citations command", () => {
 
     expect(await dialog.outcome).toEqual({
       kind: "pack-missing",
-      pack: "pandoc",
       status: { kind: "pack-damaged" },
     });
   });
 
-  it("answers a pack that gives no Lua filter of ZotLit as a missing pack", async () => {
-    const vault = openVault({ note: {}, filter: { kind: "pack-outdated" } });
+  it("fails the export with the damaged pack where the pack gives no Lua filter of ZotLit", async () => {
+    const vault = openVault({ note: {}, filterHeld: false });
 
     const dialog = await vault.openDialog();
     dialog.confirm();
 
     expect(await dialog.outcome).toEqual({
-      kind: "pack-missing",
-      pack: "core",
-      status: { kind: "pack-outdated" },
+      kind: "failed",
+      problem: {
+        kind: "engine",
+        detail: CorePackDamaged.make({ label: "Pandoc filter" }).message,
+      },
     });
-  });
-
-  it("names the pack that holds the Lua filter where that pack gives none", async () => {
-    const vault = openVault({ note: {}, filter: { kind: "pack-outdated" } });
-
-    const dialog = await vault.openDialogFromPalette();
-    dialog.confirm();
-    await dialog.run;
-    const shown = vault.notices.at(-1)!.messages.at(-1);
-
-    const { title, lines } = noticeContentOf(shown);
-    expect(lines).toEqual([
-      packStatusSentence("core", { kind: "pack-outdated" }),
-    ]);
-    expect(title).toContain(PACKS.core.name);
-    expect(title).not.toContain(PACKS.pandoc.name);
   });
 
   it("stops without a file where the export run is interrupted", async () => {

@@ -1,17 +1,21 @@
 import type { Context, Scope } from "effect";
 import { Cause, Duration, Effect, Layer, RcRef, Schema } from "effect";
 
+import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import type {
   PackEntry,
   PackEntryRefused,
-  PackEntrySpec,
   PackStatusApi,
   ReadyPackEntry,
 } from "./pack-entry.ts";
 import { makePackEntry } from "./pack-entry.ts";
-import type { ResourcePackPlatform } from "./pack-platform.ts";
+import { ResourcePackPlatform } from "./pack-platform.ts";
+import type { PackRepair } from "./pack-repair.ts";
+import { makePackRepair } from "./pack-repair.ts";
 
 class EngineReleaseError extends Schema.TaggedError<
   EngineReleaseError,
@@ -24,17 +28,15 @@ class EngineReleaseError extends Schema.TaggedError<
 const messageOf = (cause: unknown) =>
   Error.isError(cause) ? cause.message : String(cause);
 
-export interface PackBinary<
-  Engine extends AsyncDisposable | Disposable,
-> extends Pick<PackEntrySpec, "pack" | "label"> {
+export interface PackBinary<Engine extends AsyncDisposable | Disposable> {
   readonly id: string;
+  readonly label: string;
   readonly logCategory: readonly [string, ...string[]];
   readonly createEngine: (binary: Uint8Array<ArrayBuffer>) => Promise<Engine>;
 }
 
-export interface PackBinaryApi<
-  Engine extends Disposable | AsyncDisposable,
-> extends PackStatusApi {
+export interface PackBinaryApi<Engine extends Disposable | AsyncDisposable>
+  extends PackStatusApi, PackRepair {
   /** The shared engine, or null when the plugin unloads. */
   readonly getEngine: Effect.Effect<
     Engine | null,
@@ -49,13 +51,17 @@ export function layerPackBinary<
 >(
   tag: Context.Service<Id, PackBinaryApi<Engine>>,
   binary: PackBinary<Engine>,
-): Layer.Layer<Id, never, ResourcePackPlatform> {
+): Layer.Layer<
+  Id,
+  never,
+  DeviceStorage | Notifier | PluginHost | ResourcePackPlatform
+> {
   return Layer.effect(tag, makePackBinary(binary));
 }
 
 const makePackBinary = Effect.fn("PackBinary.make")(function* <
   Engine extends Disposable | AsyncDisposable,
->({ pack, id, label, logCategory, createEngine }: PackBinary<Engine>) {
+>({ id, label, logCategory, createEngine }: PackBinary<Engine>) {
   const logError = (message: string, error: unknown) =>
     Effect.logError(message).pipe(
       Effect.annotateLogs({ binary: id, error }),
@@ -95,15 +101,14 @@ const makePackBinary = Effect.fn("PackBinary.make")(function* <
     idleTimeToLive: Duration.infinity,
   });
   const entry: PackEntry = yield* makePackEntry({
-    pack,
-    source: id,
+    name: id,
     label,
     logCategory,
-    watched: true,
     onPackChange: RcRef.invalidate(sharedEngine),
   });
+  const { pandoc } = yield* ResourcePackPlatform;
   return {
-    pack,
+    ...(yield* makePackRepair(pandoc.install)),
     check: entry.check,
     current: entry.current,
     changes: entry.changes,

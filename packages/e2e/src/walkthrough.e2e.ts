@@ -21,7 +21,14 @@ import type {
   WalkthroughRemote,
 } from "./page-walkthrough-types.ts";
 import { parseJson } from "./parse-json.ts";
-import { PACK_PLUGINS } from "./resource-pack.ts";
+import {
+  PACK_PLUGINS,
+  packSize,
+  pressPackNotice,
+  pressSettingRowAction,
+  standInPackInstall,
+  uninstallPack,
+} from "./resource-pack.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import {
   clearVault,
@@ -232,71 +239,41 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     );
     await using output = new AsyncDisposableStack();
     output.defer(() => rm(join(path, "Export display.html"), { force: true }));
-    const restorePandocPack = () =>
+    output.use(await standInPackInstall(vaultId, "pandoc"));
+    await uninstallPack(vaultId, "pandoc");
+    const prompt = output.adopt("Export prompt.md", (path) =>
       obRun(
         vaultId,
-        async ({ app, page }) => {
-          const manifest = page.scratch.zotlitE2EPackManifest;
-          delete page.scratch.zotlitE2EPackManifest;
-          if (!manifest?.dir) return;
-          await app.plugins.loadManifest(manifest.dir);
-          app.plugins.didChange();
+        async ({ app }, { path }) => {
+          for (const leaf of app.workspace.getLeavesOfType("markdown"))
+            if ((leaf.view as MarkdownView).file?.path === path) leaf.detach();
+          await app.vault.delete(app.vault.getFileByPath(path)!);
         },
-        undefined,
-      );
-    output.defer(restorePandocPack);
-    expect(
-      await obRun(
-        vaultId,
-        async ({ app: host, page }, { PANDOC_PACK_ID, title, action }) => {
-          const app = host as WalkthroughApp;
-          page.scratch.zotlitE2EPackManifest =
-            app.plugins.manifests[PANDOC_PACK_ID];
-          delete app.plugins.manifests[PANDOC_PACK_ID];
-          app.plugins.didChange();
-          await using cleanup = new AsyncDisposableStack();
-          const file = cleanup.adopt(
-            await app.vault.create("Export prompt.md", "A draft [@doe2020]."),
-            (file) => app.vault.delete(file),
-          );
-          const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
-            leaf.detach(),
-          );
-          await leaf.openFile(file);
-          app.workspace.setActiveLeaf(leaf, { focus: true });
-          app.commands.executeCommandById("zotlit:pandoc-export");
-          const notice = () =>
-            [...document.querySelectorAll<HTMLElement>(".notice")].find(
-              (candidate) => candidate.textContent.includes(title),
-            );
-          await page.until("the export notice", () => !!notice(), 30_000);
-          const button = [
-            ...notice()!.querySelectorAll<HTMLElement>('[role="button"]'),
-          ].find((candidate) => candidate.textContent.trim() === action);
-          const native = window.open;
-          const opened: string[] = [];
-          window.open = (url) => {
-            opened.push(String(url));
-            return null;
-          };
-          try {
-            page.press(button, action);
-          } finally {
-            window.open = native;
-          }
-          notice()?.click();
-          return opened;
-        },
-        {
-          PANDOC_PACK_ID,
-          title: m.notice_pandoc_export_pack_missing({
-            pack: PACKS.pandoc.name,
-          }),
-          action: m.settings_resource_pack_open(),
-        },
+        { path },
       ),
-    ).toEqual([`obsidian://show-plugin?id=${PANDOC_PACK_ID}`]);
-    await restorePandocPack();
+    );
+    await obRun(
+      vaultId,
+      async ({ app }, { path }) => {
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(
+          await app.vault.create(path, "A draft [@doe2020]."),
+        );
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        app.commands.executeCommandById("zotlit:pandoc-export");
+      },
+      { path: prompt },
+    );
+    await pressPackNotice(vaultId, {
+      text: m.notice_pandoc_export_pack_missing({ pack: PACKS.pandoc.name }),
+      button: m.settings_resource_pack_install(),
+    });
+    await obRunUntil(
+      vaultId,
+      ({ app }, { PANDOC_PACK_ID }) => PANDOC_PACK_ID in app.plugins.manifests,
+      { PANDOC_PACK_ID },
+      { what: "Obsidian to install the Pandoc pack" },
+    );
     await obRun(
       vaultId,
       async ({ app: host, page }, { source, confirm, done }) => {
@@ -2548,42 +2525,8 @@ Annotation.`,
       },
       undefined,
     );
-    await obRun(
-      vaultId,
-      async ({ app, page }, { PANDOC_PACK_ID }) => {
-        page.scratch.zotlitE2EPackManifest =
-          app.plugins.manifests[PANDOC_PACK_ID];
-        delete app.plugins.manifests[PANDOC_PACK_ID];
-      },
-      { PANDOC_PACK_ID },
-    );
-    const installPack = () =>
-      obRun(
-        vaultId,
-        async ({ app, zotlit, page }, { PANDOC_PACK_ID }) => {
-          const manifest = page.scratch.zotlitE2EPackManifest;
-          if (manifest) app.plugins.manifests[PANDOC_PACK_ID] = manifest;
-          delete page.scratch.zotlitE2EPackManifest;
-          const { pandocEngine } = zotlit.services;
-          return (await pandocEngine.runPromise(pandocEngine.binary.check))
-            .kind;
-        },
-        { PANDOC_PACK_ID },
-      );
-    cleanup.defer(async () => {
-      await obRun(
-        vaultId,
-        async ({ app: host }, { previous }) => {
-          const app = host as WalkthroughApp;
-          app.setting.close();
-          app.vault.setConfig("settingsPopoutWindow", previous);
-        },
-        { previous: popout },
-      );
-      await installPack();
-    });
-    expect(
-      await obRun(
+    const engineIs = (kind: string) =>
+      obRunUntil(
         vaultId,
         async ({ zotlit }) => {
           const { pandocEngine } = zotlit.services;
@@ -2591,8 +2534,22 @@ Annotation.`,
             ?.kind;
         },
         undefined,
+        { ready: (value) => value === kind, what: `the engine to be ${kind}` },
+      );
+    cleanup.use(await standInPackInstall(vaultId, "pandoc"));
+    cleanup.defer(() =>
+      obRun(
+        vaultId,
+        async ({ app: host }, { previous }) => {
+          const app = host as WalkthroughApp;
+          app.setting.close();
+          app.vault.setConfig("settingsPopoutWindow", previous);
+        },
+        { previous: popout },
       ),
-    ).toBe("pack-absent");
+    );
+    await uninstallPack(vaultId, "pandoc");
+    await engineIs("pack-absent");
 
     await obRun(
       vaultId,
@@ -2700,49 +2657,25 @@ Annotation.`,
         what: "the Open settings button to reveal the Pandoc engine row, with no pack installed",
         ready: (text) =>
           text ===
-          `${m.settings_resource_pack_status_absent({ pack: PACKS.pandoc.name })} ${m.settings_citation_engine_fallback()}`,
+          `${m.settings_resource_pack_status_absent({ pack: PACKS.pandoc.name, size: packSize("pandoc") })} ${m.settings_citation_engine_fallback()}`,
       },
     );
     expect(
       await obRun(
         vaultId,
-        async ({ app: host, page }) => {
-          const app = host as WalkthroughApp;
-          const row = app.setting.containerEl
-            .querySelector('a[href="https://github.com/jgm/pandoc"]')
-            ?.closest(".setting-item");
-          const buttons = Array.from(row?.querySelectorAll("button") ?? []);
-          const native = window.open;
-          const opened: string[] = [];
-          window.open = (url) => {
-            opened.push(String(url));
-            return null;
-          };
-          try {
-            page.press(buttons[0], "Pandoc pack action");
-          } finally {
-            window.open = native;
-          }
-          return {
-            opened,
-            source: row?.querySelector("a")?.getAttribute("href"),
-          };
-        },
-        undefined,
+        ({ page }) =>
+          page
+            .settingRow("Pandoc engine")
+            ?.querySelector("a")
+            ?.getAttribute("href") ?? null,
       ),
-    ).toEqual({
-      opened: [`obsidian://show-plugin?id=${PANDOC_PACK_ID}`],
-      source: "https://github.com/jgm/pandoc",
+    ).toBe("https://github.com/jgm/pandoc");
+    await pressSettingRowAction(vaultId, {
+      rowName: "Pandoc engine",
+      actionLabel: m.settings_resource_pack_install(),
     });
-    await obRun(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-        app.setting.close();
-      },
-      undefined,
-    );
-    expect(await installPack()).toBe("ready");
+    await engineIs("ready");
+    await obRun(vaultId, ({ app }) => app.setting.close());
     await obRunUntil(
       vaultId,
       async ({ page }, { hint }) => {

@@ -15,7 +15,6 @@ import {
   Scope,
   Stream,
   SubscriptionRef,
-  Ref,
 } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -75,7 +74,6 @@ import {
   webClientOf,
 } from "#__fixtures__/library-source.ts";
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
-import { layerPackDevice } from "#obsidian/managed-binary/__fixtures__.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
 const HIDDEN = { kind: "no-key", hidden: true } as const;
@@ -302,26 +300,20 @@ it.effect(
 );
 
 it.effect(
-  "names a missing Resource Pack, and starts once the pack is installed",
+  "names a damaged Resource Pack, and starts at Sync now once the pack is whole",
   () =>
     Effect.gen(function* () {
       const built = yield* setup({
         source: "web-api",
         key: KEY,
-        start: "pack-absent",
+        start: "pack-damaged",
       });
       const source = yield* serviceOf(built);
-      expect((yield* source.view).status).toEqual({
-        kind: "pack",
-        refusal: { kind: "pack-absent" },
-      });
+      expect((yield* source.view).status).toEqual({ kind: "pack-damaged" });
       const error = yield* Effect.flip(source.reads.Libraries({}));
-      expect(error).toMatchObject({
-        _tag: "DbUnavailable",
-        pack: { kind: "pack-absent" },
-      });
+      expect(error).toMatchObject({ _tag: "DbUnavailable" });
       built.setAnswer("ready");
-      yield* built.packChanged;
+      yield* source.syncNow;
       yield* until(
         Effect.gen(function* () {
           expect(built.workers).toHaveLength(1);
@@ -387,7 +379,7 @@ it.effect(
       const built = yield* setup({
         source: "web-api",
         key: KEY,
-        start: "pack-absent",
+        start: "pack-damaged",
       });
       const source = yield* serviceOf(built);
       yield* source.removeData;
@@ -396,76 +388,6 @@ it.effect(
       expect(keySecret).toBeNull();
       expect(built.secrets.get(SECRET_NAME)).toBe(KEY);
       expect((yield* source.view).status).toEqual({ kind: "no-key" });
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "starts the Worker again when the Search Tokenizer arrives with a pack, and keeps it on another pack change",
-  () =>
-    Effect.gen(function* () {
-      const arrived = yield* Ref.make(false);
-      const built = yield* setup({
-        source: "web-api",
-        key: KEY,
-        searchArrived: arrived,
-      });
-      expect(built.starts()).toBe(1);
-      const began = built.began();
-      yield* built.packChanged;
-      yield* until(
-        Effect.sync(() => expect(built.began()).toBeGreaterThan(began)),
-      );
-      yield* built.idle;
-      expect(built.starts()).toBe(1);
-      yield* Ref.set(arrived, true);
-      yield* built.packChanged;
-      yield* until(
-        Effect.sync(() => {
-          expect(built.starts()).toBe(2);
-          expect(built.workers.map((worker) => worker.stopped)).toEqual([
-            true,
-            false,
-          ]);
-        }),
-      );
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "asks the new Worker again for a read in flight when the online library starts again with the Search Tokenizer",
-  () =>
-    Effect.gen(function* () {
-      const arrived = yield* Ref.make(false);
-      const built = yield* setup({
-        source: "web-api",
-        key: KEY,
-        searchArrived: arrived,
-      });
-      const source = yield* serviceOf(built);
-      const gate = yield* Deferred.make<void>();
-      built.behaviour.refresh = Deferred.await(gate);
-      const refreshes = () =>
-        built.workers[0]!.calls.filter((call) => call === "Refresh").length;
-      const before = refreshes();
-      const read = yield* Effect.forkChild(
-        Effect.exit(source.reads.Refresh()),
-        {
-          startImmediately: true,
-        },
-      );
-      yield* until(
-        Effect.sync(() => expect(refreshes()).toBeGreaterThan(before)),
-      );
-      yield* Ref.set(arrived, true);
-      yield* built.packChanged;
-      yield* until(Effect.sync(() => expect(built.starts()).toBe(2)));
-      yield* Deferred.succeed(gate, undefined);
-      const readResult = yield* Fiber.join(read);
-      expect(Exit.isSuccess(readResult)).toBe(true);
-      expect(built.workers.map((worker) => worker.stopped)).toEqual([
-        true,
-        false,
-      ]);
     }).pipe(Effect.scoped),
 );
 
@@ -627,7 +549,7 @@ it.effect("asks for the Worker once at load when its start is refused", () =>
     const built = yield* setup({
       source: "web-api",
       key: KEY,
-      start: "pack-absent",
+      start: "pack-damaged",
     });
     yield* serviceOf(built);
     expect(built.starts()).toBe(1);
@@ -918,7 +840,6 @@ it.effect(
               current: SubscriptionRef.get(settings),
               changes: SubscriptionRef.changes(settings),
             }),
-            layerPackDevice({}),
             Layer.succeed(
               ObsidianEnv,
               stubService<ObsidianEnv["Service"]>("ObsidianEnv", {
@@ -935,13 +856,13 @@ it.effect(
 );
 
 it.effect(
-  "starts again after a refusal of the pack only on a pack change or Sync now, and retries a crashed start on the schedule",
+  "starts again after a damaged pack only on Sync now, and retries a crashed start on the schedule",
   () =>
     Effect.gen(function* () {
       const refused = yield* setup({
         source: "web-api",
         key: KEY,
-        start: "pack-absent",
+        start: "pack-damaged",
       });
       const source = yield* serviceOf(refused);
       expect(refused.starts()).toBe(1);
@@ -949,8 +870,6 @@ it.effect(
       expect(refused.starts()).toBe(1);
       yield* Effect.flip(source.syncNow);
       expect(refused.starts()).toBe(2);
-      yield* refused.packChanged;
-      yield* until(Effect.sync(() => expect(refused.starts()).toBe(3)));
 
       const crashed = yield* setup({ source: "web-api", key: KEY, die: true });
       yield* serviceOf(crashed);
@@ -1596,7 +1515,6 @@ it.effect(
             "tick",
             "remove",
             "replace",
-            "pack",
             "start-ok",
             "start-refused",
             "start-dies",
@@ -1628,21 +1546,13 @@ it.effect(
             case "replace":
               yield* call(step, source.replaceData(pick([7, 99])));
               break;
-            case "pack": {
-              const seen = built.began();
-              yield* built.packChanged;
-              yield* until(
-                Effect.sync(() => expect(built.began()).toBeGreaterThan(seen)),
-              );
-              break;
-            }
             case "start-ok":
               built.behaviour.die = false;
               built.setAnswer("ready");
               break;
             case "start-refused":
               built.behaviour.die = false;
-              built.setAnswer("pack-absent");
+              built.setAnswer("pack-damaged");
               break;
             case "start-dies":
               built.behaviour.die = true;
@@ -1797,7 +1707,6 @@ it.effect(
               current: SubscriptionRef.get(settings),
               changes: SubscriptionRef.changes(settings),
             }),
-            layerPackDevice({}),
             Layer.succeed(
               ObsidianEnv,
               stubService<ObsidianEnv["Service"]>("ObsidianEnv", {

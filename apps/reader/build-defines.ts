@@ -2,6 +2,8 @@ import { PDFJS_PACK_ENTRIES } from "@zotlit/pdf-reader/pack-entries";
 import { parsePackPins } from "@zotlit/resource-pack/pins.ts";
 import resources from "@zotlit/resources/package.json" with { type: "json" };
 import { parseDocsSiteUrl } from "@zotlit/scripts/docs-site-url";
+import { packRelease } from "@zotlit/scripts/shell/pack-releases";
+import { PUBLISHED_PLUGINS } from "@zotlit/scripts/shell/plugins";
 
 import packageJson from "./package.json" with { type: "json" };
 
@@ -26,4 +28,7 @@ export const buildDefines = (
   __DOCS_SITE_URL__: JSON.stringify(parseDocsSiteUrl(docsSiteUrl)),
   __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(false),
   __ACCEPTED_BINARIES__: JSON.stringify(readerPackPins()),
+  __PACK_RELEASES__: JSON.stringify({
+    core: packRelease(PUBLISHED_PLUGINS.resources, resources, { dev }),
+  }),
 });

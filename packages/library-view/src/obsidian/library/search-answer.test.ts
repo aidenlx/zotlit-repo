@@ -528,7 +528,7 @@ it.each([
 it("names no count and no loading while the search component is missing, and lists the match once the component arrives", async () => {
   let missing: SearchComponentMissing | null = {
     component: "search-tokenizer",
-    cause: { kind: "pack-absent" },
+    cause: { kind: "failed", detail: "library load disallowed" },
   };
   const arrived = testEvent<void>();
   const opened = await openLibraryView(localReads([DUNES, GLACIER]), {

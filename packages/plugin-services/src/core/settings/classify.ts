@@ -17,18 +17,17 @@ export type DiskClassification =
   | { kind: "future"; version: number }
   | { kind: "malformed"; reason: string };
 
-export type HydrationOrigin = "legacy" | "absent" | "malformed" | "current";
+export type HydrationOrigin = "absent" | "malformed" | "current";
 
 export function hydrationOriginOf(
   kind: DiskClassification["kind"],
 ): HydrationOrigin {
   switch (kind) {
-    case "legacy":
-      return "legacy";
     case "missing":
       return "absent";
     case "malformed":
       return "malformed";
+    case "legacy":
     case "v1":
     case "v2":
     case "v3":

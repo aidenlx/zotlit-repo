@@ -83,6 +83,8 @@ New here? Follow the [first-note lesson →](https://zotlit.com/learn/connect-zo
 > [!IMPORTANT]
 > **Network use**
 > Live updates run a local notification server so the Zotero companion can push changes to Obsidian. Connections stay on your machine (localhost); ZotLit does not send your data to any external service.
+>
+> When you select Install or Update for the ZotLit Resource Pack or the ZotLit Pandoc Pack, Obsidian downloads it from its GitHub release. ZotLit never installs it without your select, and never turns it on.
 
 > [!IMPORTANT]
 > **Shell command (macOS only)**

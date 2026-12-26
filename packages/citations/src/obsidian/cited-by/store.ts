@@ -83,7 +83,6 @@ export const EMPTY_CITED_BY_SNAPSHOT: CitedBySnapshot = {
   groups: [],
   coverage: "indexing",
   resolution: null,
-  pack: null,
 };
 
 export interface SourceFileFacts {

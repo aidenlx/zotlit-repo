@@ -3,6 +3,7 @@ import yargs from "yargs";
 
 import { BUMP_KINDS, STABLE_ONLY_BUMPS } from "./bump.ts";
 import type { Product } from "./lines.ts";
+import { PACK_WITH_ZOTLIT } from "./lines.ts";
 import { RELEASE_BASES } from "./prepare.ts";
 
 const BUMP = "<bump|version>";
@@ -23,11 +24,7 @@ const APP_OPTIONS = {
     requiresArg: true,
     describe: `${BUMP} of the Reader`,
   },
-  resources: {
-    type: "string",
-    requiresArg: true,
-    describe: `${BUMP} of the Resource Pack`,
-  },
+  resources: { type: "string", requiresArg: true, hidden: true },
   pandoc: {
     type: "string",
     requiresArg: true,
@@ -40,11 +37,10 @@ export const RELEASE_EXAMPLES = [
   ["--obsidian 2.3.0-beta.0 --zotero 2.3.0-beta.0", "an explicit version"],
   ["--obsidian minor --zotero minor", "a stable release"],
   ["--reader prerelease", "the next Reader beta"],
-  ["--resources prerelease", "the next Resource Pack beta"],
   ["--pandoc prerelease", "the next Pandoc Pack beta"],
   [
-    "--obsidian prerelease --resources prerelease",
-    "a ZotLit beta with a new pack",
+    "--obsidian prerelease --pandoc prerelease",
+    "a ZotLit beta with a new Pandoc Pack",
   ],
 ] as const;
 
@@ -71,8 +67,14 @@ Release PR. With no app named, the script asks for each.`,
         "stop after the local commit; the PR body is in .scratch/release-pr.md",
     })
     .example(RELEASE_EXAMPLES.map(([flags, gives]) => [`$0 ${flags}`, gives]))
+    .check(({ resources }) => {
+      if (resources !== undefined) throw new Error(PACK_WITH_ZOTLIT);
+      return true;
+    })
     .epilogue(
-      `${BUMP} is a version greater than the current one, or a bump:
+      `${PACK_WITH_ZOTLIT}
+
+${BUMP} is a version greater than the current one, or a bump:
 ${BUMP_KINDS.join(", ")}.
 A current pre-release version does not offer ${STABLE_ONLY_BUMPS.join(" and ")}.
 

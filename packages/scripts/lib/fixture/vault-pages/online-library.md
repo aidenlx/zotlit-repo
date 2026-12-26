@@ -124,9 +124,9 @@ pnpm fixture change <address> user 7700001 add-item NEWBK225 '{"itemType":"journ
 
 Expected: in **Recent**, the row of A paper with five authors shows "Lovelace, Babbage, Hopper et al. · 2026". Each row of Ten Simple Rules for Better Figures, which has three authors, shows "Rougier, Droettboom, Bourne" with no "et al.". Tap the new row: the Reading Card names all five authors, "Ada Lovelace, Charles Babbage, Grace Hopper, Alan Turing, Emmy Noether".
 
-7. Make a new copy of the phone vault and delete its folder `.obsidian/plugins/zotlit-resources`. Open the copy and run **ZotLit: Open Zotero library**.
+7. Make a new copy of the phone vault and delete its folder `.obsidian/plugins/zotlit-resources`. Open the copy and look for **ZotLit: Open Zotero library** in the command palette.
 
-Expected: the Library View shows "Your library is not ready", then "ZotLit Resource Pack is not installed. Install it from Community plugins. You do not need to turn it on.", and **Open settings**. **Open settings** opens **Settings → ZotLit → Zotero**.
+Expected: Obsidian has no such command: ZotLit starts no feature. One notice, "ZotLit needs ZotLit Resource Pack to start", has the button **Install**.
 
 ### Manual phone checklist
 
@@ -359,29 +359,23 @@ Expected: the download runs again, and the date reads 1 February 2020.
 
 ## Resource Pack
 
-1. Uninstall ZotLit Resource Pack and reload Obsidian. Run **ZotLit: Insert citation** and type the title of an item, then open a literature note of an item.
+ZotLit starts no feature without ZotLit Resource Pack: `resource-pack-session.md` has these cases.
 
-Expected: on desktop, **Online library** still shows "Up to date", and literature notes, citations and Query Views read your items. The search lists no item. Where the results would be, it says "Install ZotLit Resource Pack to search your library on this device." with the button **Open in Community plugins**, which opens the pack's page. The notice of the Resource Pack shows once. In the editor, `[@` followed by a title word shows one row with the same sentence and button; select it, or press `Enter`: the pack's page opens and nothing is inserted. The search box of the Library View shows the same sentence and **Open in Community plugins** in place of the list.
+1. Uninstall ZotLit Resource Pack, then install it from the notice (`resource-pack-session.md` tells how in a development build). Type the title of an item in **ZotLit: Insert citation**, and type `[@` with a part of a Chinese title in a note.
 
-2. Install the pack again (from **Open in Community plugins**, or with `obsidian-vault.ts open`) with no reload, then type the title again in **ZotLit: Insert citation**, and type `[@` with a part of a Chinese title in a note.
+Expected: ZotLit starts again after the install, **Online library** shows "Up to date", and the search finds the item with no reload of Obsidian. Select the item in the `[@` list: the note holds its citation key.
 
-Expected: the search finds the item, with no reload of Obsidian. The ZotLit log says "The online library starts again with the Search Tokenizer". Select the item in the `[@` list: the note holds its citation key.
-
-3. Write a pack that is too new for this ZotLit (command A of `resource-pack-search-tokenizer.md`, with the `compat` number of the index raised by one), reload Obsidian, and type a title word in **ZotLit: Insert citation**, after `[@`, and in the Library View.
-
-Expected: each place says "ZotLit Resource Pack is too new for this version of ZotLit. Update ZotLit." with **Open in Community plugins**, which opens the page of ZotLit. A pack that is too old says "Update ZotLit Resource Pack."; a damaged pack says to uninstall and install it again. Install the correct pack afterward.
-
-4. On macOS, quit Obsidian, mark the search component file as downloaded (`resource-pack-search-tokenizer.md`, last case), start Obsidian, and type a title word in **ZotLit: Insert citation**, after `[@`, and in the Library View.
+2. On macOS, quit Obsidian, mark the search component file as downloaded (`resource-pack-search-tokenizer.md`, last case of its first table), start Obsidian, and type a title word in **ZotLit: Insert citation**, after `[@`, and in the Library View.
 
 Expected: each place says "Search could not start. Open settings to see why." with **Open settings**, which opens **Settings → ZotLit → Zotero** at the **Search component** row and its reason. Remove the mark afterward.
 
-5. In a development build, run `app.saveLocalStorage("zotlit-online-library-root", "web")` in the console and reload Obsidian. This runs the Mobile engine on desktop.
+3. In a development build, run `app.saveLocalStorage("zotlit-online-library-root", "web")` in the console. This runs the Mobile engine on desktop. Change a letter in the long line of the `zotero-reads-web-worker` entry in the pack file (line 1 states the order of the entries), and reload Obsidian.
 
-Expected: **Online library** says "ZotLit Resource Pack is not installed. Install it from Community plugins. You do not need to turn it on."
+Expected: **Online library** says "ZotLit Resource Pack is damaged. In the notice “Check ZotLit Resource Pack”, select Install again." The notice shows one time.
 
-6. Install it again.
+4. Select **Install again** in the notice.
 
-Expected: the online library starts with no reload, and **Online library** shows "Up to date". Run `app.saveLocalStorage("zotlit-online-library-root", null)` and reload to go back to the desktop engine; that engine downloads the library again into its own file.
+Expected: ZotLit starts again, and **Online library** shows "Up to date". Run `app.saveLocalStorage("zotlit-online-library-root", null)` and reload to go back to the desktop engine; that engine downloads the library again into its own file.
 
 ## Search the online library on desktop
 
@@ -429,7 +423,7 @@ Expected: until the build ends, the search shows "Preparing search of your Zoter
 
 3. Keep the earlier ZotLit Resource Pack and update ZotLit only.
 
-Expected: the online library does not start. **Online library** says "ZotLit Resource Pack is too old for this version of ZotLit. Update ZotLit Resource Pack." **Search index** and each search say the same sentence with **Open in Community plugins**, which opens the pack's page. With a pack that is too new, they ask you to update ZotLit, and the button opens the ZotLit page.
+Expected: ZotLit starts no feature. The notice says that ZotLit was updated and needs the pack of its version, and has the button **Update**. Select it: the pack is downloaded, and ZotLit starts with the online library "Up to date".
 
 ## Where the library is stored on desktop
 

@@ -2,6 +2,7 @@ import eq from "semver/functions/eq";
 import gt from "semver/functions/gt";
 import gte from "semver/functions/gte";
 import lt from "semver/functions/lt";
+import major from "semver/functions/major";
 import valid from "semver/functions/valid";
 
 import type { HydrationOrigin } from "@zotlit/plugin-services/core/settings/classify.ts";
@@ -45,14 +46,6 @@ export function decideRelease(input: ReleaseCheckInput): ReleaseDecision {
   } = input;
   const recordVersion = currentVersion;
 
-  if (origin === "legacy") {
-    return {
-      branch: "welcome-upgraded",
-      recordVersion,
-      setMigrationPending: true,
-    };
-  }
-
   if (origin === "absent" && legacyTemplatesPresent) {
     return {
       branch: "welcome-upgraded",
@@ -75,6 +68,14 @@ export function decideRelease(input: ReleaseCheckInput): ReleaseDecision {
       recordVersion,
       setMigrationPending,
       setUpdatePending: false,
+    };
+  }
+
+  if (major(recordedVersion) < 2) {
+    return {
+      branch: "welcome-upgraded",
+      recordVersion,
+      setMigrationPending: true,
     };
   }
 

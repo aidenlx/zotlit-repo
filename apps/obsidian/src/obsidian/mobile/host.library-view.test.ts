@@ -117,7 +117,7 @@ it.effect(
       const opened = yield* openPdfOnMobile(ONE_PDF);
       expect(opened).toEqual({
         asked: [{ kind: "attachment", attachmentKey: "PDFA2345" }],
-        notices: 2,
+        notices: 1,
       });
     }),
 );
@@ -129,7 +129,7 @@ it.effect(
       const opened = yield* openPdfOnMobile(TWO_PDFS);
       expect(opened).toEqual({
         asked: [{ kind: "attachment", attachmentKey: "PDFB2345" }],
-        notices: 2,
+        notices: 1,
       });
     }),
 );

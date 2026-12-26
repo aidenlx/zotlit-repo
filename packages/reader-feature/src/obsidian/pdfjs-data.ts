@@ -1,63 +1,30 @@
-import type { App } from "obsidian";
+import { Effect, SubscriptionRef } from "effect";
 
-import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import type { PdfjsDataSource } from "@zotlit/pdf-reader";
-import { PdfjsDataError } from "@zotlit/pdf-reader";
-import type { PdfjsDataRefusal } from "@zotlit/pdf-reader";
 import { readPdfjsPack } from "@zotlit/pdf-reader/obsidian";
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { CorePackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary/core-entry.ts";
+import type { CorePackPorts } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
-import { refusalStatus } from "@zotlit/resource-pack/status.ts";
 
-const REFUSALS = {
-  "pack-absent": "pack-absent",
-  "pack-outdated": "pack-outdated",
-  "plugin-outdated": "reader-outdated",
-  "pack-damaged": "pack-damaged",
-} as const satisfies Record<
-  Exclude<ReturnType<typeof refusalStatus>["kind"], "failed">,
-  PdfjsDataRefusal
->;
-
-/** The PDF.js data from the installed Resource Pack, read at the first PDF that the Reader opens. */
 export function packPdfjsData(
-  app: App,
-  { readerId, pins }: { readonly readerId: string; readonly pins: PackPins },
+  core: Pick<CorePackPorts, "locate" | "damaged">,
+  pins: PackPins,
+  { runPromise }: Pick<EffectBridge, "runPromise">,
 ): PdfjsDataSource {
-  const refuse = (refusal: PdfjsDataRefusal, cause?: unknown) =>
-    PdfjsDataError.make({
-      refusal,
-      page: showPluginPage(
-        refusal === "reader-outdated" ? readerId : RESOURCE_PACK_ID,
-      ),
-      ...(cause === undefined ? {} : { cause }),
-    });
-  return {
-    read: async () => {
-      const dir = app.plugins.manifests[RESOURCE_PACK_ID]?.dir;
-      if (!dir) throw refuse("pack-absent");
-      const url = app.vault.adapter.getResourcePath(`${dir}/main.js`);
-      const query = url.lastIndexOf("?");
-      const read = await readPdfjsPack(
-        query < 0 ? url : url.slice(0, query),
-        pins,
-      );
-      if (read.ok) return read.data;
-      const { kind } = refusalStatus(read.failure);
-      throw refuse(
-        kind === "failed" ? "pack-damaged" : REFUSALS[kind],
-        read.failure,
-      );
-    },
-    watch: (onChange) => {
-      let seen = app.plugins.manifests[RESOURCE_PACK_ID];
-      const ref = app.plugins.on("changed", () => {
-        const next = app.plugins.manifests[RESOURCE_PACK_ID];
-        if (next === seen) return;
-        seen = next;
-        onChange();
-      });
-      return () => app.plugins.offref(ref);
-    },
-  };
+  const read = Effect.gen(function* () {
+    const location = yield* core.locate;
+    const answer = location
+      ? yield* Effect.promise(() => readPdfjsPack(location.url, pins))
+      : { ok: false as const, failure: { kind: "pack-absent" as const } };
+    if (answer.ok) return answer.data;
+    yield* Effect.logWarning("The Resource Pack gave no PDF.js data").pipe(
+      Effect.annotateLogs({ failure: answer.failure }),
+      withLogCategory("pdf-reader", "engine"),
+    );
+    yield* SubscriptionRef.set(core.damaged, true);
+    return yield* CorePackDamaged.make({ label: "PDF.js data" });
+  });
+  return { read: () => runPromise(read) };
 }

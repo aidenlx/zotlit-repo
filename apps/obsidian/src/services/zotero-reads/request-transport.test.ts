@@ -93,12 +93,12 @@ const hostServices = Layer.mergeAll(
       loadLocalStorage: () => null,
     }),
   ),
-  Layer.succeed(
-    SearchTokenizer,
-    stubService<SearchTokenizer["Service"]>("SearchTokenizer", {
-      library: Effect.succeed(null),
+  Layer.mock(SearchTokenizer, {
+    status: Effect.succeed({
+      kind: "failed" as const,
+      detail: "not on this device",
     }),
-  ),
+  }),
   Layer.effect(
     ZoteroReadsWebWorker,
     Effect.gen(function* () {

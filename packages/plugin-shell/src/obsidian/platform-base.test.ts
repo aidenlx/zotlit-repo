@@ -22,6 +22,7 @@ import type { ShellProvides } from "./compose.ts";
 import { featureServices, settingsDefinitionOf } from "./compose.ts";
 import type { OpenPorts } from "./feature.ts";
 import { defineFeature, serviceGroup } from "./feature.ts";
+import { PackGate } from "./pack-gate.ts";
 import { platformBase } from "./platform-base.ts";
 
 const fileSystem = defineFeature({
@@ -48,6 +49,7 @@ const base = Layer.mergeAll(
   testNotifier().layer,
   testPluginHost({ onViewCreated: () => Effect.succeed(false) }).layer,
   layerPackDevice({}),
+  Layer.succeed(PackGate, stubService<PackGate["Service"]>("PackGate", {})),
   makeGraphBuilt().layer,
   Layer.succeed(ObsidianApp, stubService<App>("App", {})),
   layerTestSettings(

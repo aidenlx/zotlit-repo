@@ -15,7 +15,6 @@ import { hideBin } from "yargs/helpers";
 import { $ } from "zx";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
-import { sourceDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 
 import { parseManifest as parseObsidianManifest } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
@@ -28,12 +27,11 @@ import {
   preidOf,
   resolveVersionSpec,
 } from "#release/bump";
-import { PACKS, PRODUCTS, releaseLine, releaseTag } from "#release/lines";
+import { PRODUCTS, releaseLine, releaseTag, ZOTLIT_PACK } from "#release/lines";
 import {
   changeSubjects,
   isReleaseBase,
   nightlyLine,
-  packBump,
   recoverySteps,
   RELEASE_BASES,
   releasePrBody,
@@ -125,7 +123,7 @@ for (const app of targets) {
   const spec = flags[app.name];
   const zotlit = bumps.find((b) => b.app.name === "obsidian")?.next;
   const line =
-    Object.hasOwn(PACKS, app.name) && zotlit !== undefined
+    app.name === "pandoc" && zotlit !== undefined
       ? releaseLine(zotlit)
       : undefined;
   const next =
@@ -136,18 +134,8 @@ for (const app of targets) {
   bumps.push({ app, current, next });
 }
 await addPackForZotLit();
-await addPackForTokenizer();
-if (
-  bumps.some((b) => b.app.name === "resources") &&
-  !bumps.some((b) => b.app.name === "obsidian")
-) {
-  fail(
-    "The Resource Pack holds the worker scripts of the ZotLit build at this commit, under the version of ZotLit. Without a ZotLit release they would not match the released ZotLit: release ZotLit with the pack.",
-  );
-}
 const conflict = lineConflict({
   obsidian: bumps.find((b) => b.app.name === "obsidian")?.next,
-  resources: bumps.find((b) => b.app.name === "resources")?.next,
   pandoc: bumps.find((b) => b.app.name === "pandoc")?.next,
 });
 if (conflict !== null) fail(conflict);
@@ -232,39 +220,12 @@ async function completeRelease(): Promise<void> {
 }
 
 async function addPackForZotLit(): Promise<void> {
-  const zotlit = bumps.find((b) => b.app.name === "obsidian")?.next;
-  if (zotlit === undefined || bumps.some((b) => b.app.name === "resources"))
-    return;
-  const current = (await readPackageJson(APPS.resources.pkgPath)).version;
-  const next = packBump(current, releaseLine(zotlit));
-  p.log.info(
-    `${APPS.resources.display}: ${current} → ${next}, because the Resource Pack holds the worker scripts of each ZotLit version.`,
-  );
-  bumps.push({
-    app: APPS.resources,
-    current,
-    next,
-    reason: "it holds the worker scripts of each ZotLit version",
-  });
-}
-
-async function addPackForTokenizer(): Promise<void> {
-  if (bumps.some((b) => b.app.name === "resources")) return;
-  const current = (await readPackageJson(APPS.resources.pkgPath)).version;
-  const tag = releaseTag("resources", current);
-  if (!(await hasTag(tag))) return;
-  if (sourceDigest(workspaceRoot, tag) === sourceDigest(workspaceRoot)) return;
-  const zotlit = bumps.find((b) => b.app.name === "obsidian")?.next;
-  const next = packBump(current, releaseLine(zotlit ?? current));
-  p.log.info(
-    `${APPS.resources.display}: ${current} → ${next}, because the Search Tokenizer changed since ${tag}.`,
-  );
-  bumps.push({
-    app: APPS.resources,
-    current,
-    next,
-    reason: `the Search Tokenizer changed since ${tag}`,
-  });
+  const next = bumps.find((b) => b.app.name === "obsidian")?.next;
+  if (next === undefined) return;
+  const app = APPS[ZOTLIT_PACK];
+  const current = (await readPackageJson(app.pkgPath)).version;
+  p.log.info(`${app.display}: ${current} → ${next}, the version of ZotLit.`);
+  bumps.push({ app, current, next, reason: "it has the version of ZotLit" });
 }
 
 async function hasTag(tag: string): Promise<boolean> {
@@ -394,21 +355,20 @@ async function pickApps(): Promise<AppMeta[]> {
   const selection = await p.select({
     message: "Which app(s) to release?",
     options: [
-      { value: "obsidian", label: "Obsidian (@zotlit/obsidian)" },
+      {
+        value: "obsidian",
+        label: "Obsidian (@zotlit/obsidian), with its Resource Pack",
+      },
       { value: "zotero", label: "Zotero (@zotlit/zotero)" },
       { value: "both", label: "Obsidian and Zotero" },
       { value: "reader", label: "ZotLit Reader (@zotlit/reader)" },
-      { value: "resources", label: "Resource Pack (@zotlit/resources)" },
-      { value: "with-pack", label: "Obsidian and the Resource Pack" },
       { value: "pandoc", label: "Pandoc Pack (@zotlit/pandoc-pack)" },
-      { value: "with-packs", label: "Obsidian and both packs" },
+      { value: "with-pandoc", label: "Obsidian and the Pandoc Pack" },
     ] as const,
   });
   if (p.isCancel(selection)) cancel();
   if (selection === "both") return [APPS.obsidian, APPS.zotero];
-  if (selection === "with-pack") return [APPS.obsidian, APPS.resources];
-  if (selection === "with-packs")
-    return [APPS.obsidian, APPS.resources, APPS.pandoc];
+  if (selection === "with-pandoc") return [APPS.obsidian, APPS.pandoc];
   return [APPS[selection]];
 }
 

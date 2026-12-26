@@ -89,6 +89,25 @@ describe("releaseWorkflowProblems", () => {
     ]);
   });
 
+  it("wants the job of ZotLit to wait for a published Resource Pack", () => {
+    const products = ["obsidian", "resources"];
+    const text = (zotlit: object) =>
+      workflow(products, {
+        obsidian: { ...publish("obsidian"), ...zotlit },
+        resources: publish("resources"),
+      });
+    const needs = ["plan", "verify", "resources"];
+    const after = {
+      needs,
+      if: `${isNew("obsidian")} && needs.resources.result == 'success'`,
+    };
+    expect(releaseWorkflowProblems(text(after), products)).toEqual([]);
+    for (const early of [{}, { needs }, { if: after.if }])
+      expect(releaseWorkflowProblems(text(early), products)).toEqual([
+        expect.stringContaining("the job obsidian needs the job resources"),
+      ]);
+  });
+
   it("names a job of a product that PRODUCTS does not have", () => {
     expect(releaseWorkflowProblems(READER, [])).toEqual([
       "the job reader publishes reader, which PRODUCTS does not have.",

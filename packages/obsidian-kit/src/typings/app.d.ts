@@ -21,8 +21,18 @@ declare module "obsidian" {
     appId: string;
     plugins: {
       plugins: Record<string, unknown>;
+      /** The plugins that the user turned on, also before each one starts. */
+      enabledPlugins: Set<string>;
       manifests: Record<string, PluginManifest>;
       loadManifest(dir: string): Promise<void>;
+      /** False when Obsidian could not install it. Obsidian has then said so in a notice. */
+      installPlugin(
+        repo: string,
+        version: string,
+        manifest: Pick<PluginManifest, "id" | "name" | "version">,
+      ): Promise<boolean>;
+      disablePlugin(id: string): Promise<void>;
+      enablePlugin(id: string): Promise<boolean>;
       on(name: "changed", callback: () => unknown): EventRef;
       offref(ref: EventRef): void;
     };

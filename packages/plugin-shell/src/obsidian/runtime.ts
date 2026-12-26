@@ -27,6 +27,7 @@ import type {
   ShellPluginInstance,
 } from "./feature.ts";
 import { shellProvided } from "./feature.ts";
+import type { PackProblem } from "./pack-gate-state.ts";
 
 export interface ShellHandles {
   readonly runtime: ManagedRuntime.ManagedRuntime<never, never>;
@@ -50,11 +51,17 @@ export interface ShellRuntime<F extends readonly Feature[]> {
 export async function createShellRuntime<F extends readonly Feature[]>(
   plugin: ShellPluginInstance,
   stack: AsyncDisposableStack,
-  host: HostDeclaration<F>,
+  {
+    host,
+    packProblem,
+  }: {
+    readonly host: HostDeclaration<F>;
+    readonly packProblem: PackProblem | null;
+  },
 ): Promise<ShellRuntime<F>> {
   const built = makeGraphBuilt();
   const runtime = await startRuntime(
-    pluginGraph(plugin, host, built.layer),
+    pluginGraph(plugin, host, { built: built.layer, packProblem }),
     stack,
   );
   built.settle();

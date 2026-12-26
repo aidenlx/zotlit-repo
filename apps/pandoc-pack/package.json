@@ -27,6 +27,7 @@
     "yargs": "catalog:"
   },
   "authorUrl": "https://github.com/aidenlx",
+  "mainBytes": 21722623,
   "obsidian": {
     "id": "zotlit-pandoc",
     "name": "ZotLit Pandoc Pack",

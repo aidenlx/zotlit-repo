@@ -7,7 +7,7 @@ import { regex } from "@zotlit/config/regex";
 import { fetchRange } from "#fetch-range.ts";
 import { PACK_INDEX_BYTES, parseIndex } from "#format.ts";
 import { applyObsidianInstall } from "#obsidian/install.ts";
-import { bytesRange, readPackEntry } from "#reader.ts";
+import { bytesRange, holdsEntries, readPackEntry } from "#reader.ts";
 import { sha256Hex } from "#sha256.ts";
 import { writePack } from "#writer.ts";
 
@@ -283,7 +283,7 @@ export const cases: readonly ContainerCase[] = [
     expected: "same",
   },
   {
-    name: "states the compatibility integer and each entry's name, offset, length and SHA-256 on line 1",
+    name: "states the compatibility integer and each entry's name, offset, length and pinned SHA-256 on line 1",
     run: async () => {
       const pack = await fixturePack();
       const index = parseIndex(pack.subarray(0, PACK_INDEX_BYTES));
@@ -291,21 +291,20 @@ export const cases: readonly ContainerCase[] = [
         firstLineBytes: pack.indexOf(0x0a) + 1,
         compat: index?.compat,
         names: index?.entries.map((entry) => entry.name),
-        hashesOfTheNamedRanges: await Promise.all(
-          (index?.entries ?? []).map(
-            async (entry) =>
-              (await sha256Hex(
-                pack.slice(entry.offset, entry.offset + entry.length),
-              )) === entry.sha256,
-          ),
-        ),
+        holdsItsEntries: await holdsEntries(bytesRange(pack), [
+          await alphaAccepted(),
+        ]),
+        holdsAnotherContent: await holdsEntries(bytesRange(pack), [
+          { ...(await alphaAccepted()), sha256: await sha256Hex(BETA) },
+        ]),
       };
     },
     expected: {
       firstLineBytes: 4096,
       compat: 1,
       names: ["alpha", "beta"],
-      hashesOfTheNamedRanges: [true, true],
+      holdsItsEntries: true,
+      holdsAnotherContent: false,
     },
   },
   {

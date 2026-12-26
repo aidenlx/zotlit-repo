@@ -68,10 +68,16 @@ directory listing of ZotLit Reader, then that ZotLit release.
 
 ### ZotLit and the packs
 
-The ZotLit Resource Pack (`apps/resources`) and the ZotLit Pandoc Pack
-(`apps/pandoc-pack`) each have their own version line. A new pin in the
-`packEntries` of a pack changes the hash that ZotLit accepts, so one release
-carries ZotLit and that pack, for example
+The ZotLit Resource Pack (`apps/resources`) has the version of ZotLit and
+releases with it: ZotLit starts no feature with another version of the pack.
+`pnpm release --obsidian <bump|version>` sets both, `pnpm lint` fails when they
+differ, and `release.yml` publishes the pack before ZotLit. A release of ZotLit
+Reader alone carries no pack: when an entry that the Reader pins changed since
+the last release of ZotLit, release both.
+
+The ZotLit Pandoc Pack (`apps/pandoc-pack`) has its own version line. A new pin
+in its `packEntries` changes the hash that ZotLit accepts, so one release
+carries ZotLit and that pack:
 `pnpm release --obsidian prerelease --pandoc prerelease`. `pnpm release` then
 holds the pack to ZotLit's line.
 

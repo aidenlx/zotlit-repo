@@ -76,7 +76,7 @@ const outlinerFixture = Effect.fnUntraced(function* ({
     outliner: Context.get(context, PdfOutliner),
     reads,
     installPack: Effect.sync(() => {
-      device.install(pack, "1.0.1");
+      device.put(pack, "1.0.1");
       device.announce();
     }),
   };

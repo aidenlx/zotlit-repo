@@ -3,10 +3,12 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { FIXTURE_PLUGIN_ID } from "#fixture/layout";
+import { FIXTURE_PLUGIN_ID, holdsZotLit } from "#fixture/layout";
 import { getWatcherCommand } from "#fixture/paired-run-node";
 import { parseManifest } from "#obsidian-manifest";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
+
+const RESOURCE_PACK_ID = "zotlit-resources";
 
 export interface VaultPlugin {
   readonly id: string;
@@ -24,11 +26,11 @@ export const installOption = {
   describe:
     "plugins to install without enabling, comma-separated (the Resource Pack: zotlit-resources, the Pandoc Pack: zotlit-pandoc)",
   type: "string",
-  default: "",
+  default: RESOURCE_PACK_ID,
 } as const;
 
 const PACKS = {
-  "zotlit-resources": {
+  [RESOURCE_PACK_ID]: {
     title: "the Resource Pack",
     externalBuildInputs: ["packages/search-tokenizer/libraries"],
   },
@@ -44,9 +46,18 @@ const isPackId = (id: string): id is PackId => Object.hasOwn(PACKS, id);
 
 export const openInstallOption = {
   ...installOption,
-  describe: `${installOption.describe}; --install= leaves both packs out`,
+  describe: `${installOption.describe}; --install= leaves both packs out, and ZotLit then starts no feature`,
   default: Object.keys(PACKS).join(","),
 } as const;
+
+export function startsZotLit(
+  plugins: readonly { readonly id: string }[],
+  installed: readonly { readonly id: string }[],
+): boolean {
+  return (
+    holdsZotLit(plugins) && installed.some(({ id }) => id === RESOURCE_PACK_ID)
+  );
+}
 
 export interface BuildInput {
   readonly path: string;

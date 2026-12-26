@@ -11,6 +11,7 @@ import {
   bridgeLog,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
+import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { defineFeature } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import * as m from "@zotlit/reader-messages/messages.ts";
@@ -61,10 +62,11 @@ export const reader = defineFeature({
       viewType: READER_VIEW_TYPE,
       displayName: m.reader_view_name(),
       platform: Platform,
-      data: packPdfjsData(plugin.app, {
-        readerId: plugin.manifest.id,
-        pins: __ACCEPTED_BINARIES__,
-      }),
+      data: packPdfjsData(
+        read(ResourcePackPlatform).core,
+        __ACCEPTED_BINARIES__,
+        bridge,
+      ),
       t: readerT,
       dateTime: isoDateText,
       report: (error, where) => {

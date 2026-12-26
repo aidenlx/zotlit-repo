@@ -106,6 +106,7 @@ glossary → Localization gives ZotLit's base locale and aliases, and when a
 start reads the pack ([GLOSSARY-MAP.md](../../../GLOSSARY-MAP.md) lists both).
 Canonical locale names follow Inlang (`zh-CN`).
 
-A message that asks for the Resource Pack must show in the language of Obsidian
-without the pack: give its key a prefix of `TARGET_LOCALE_MESSAGE_PREFIXES` in
+A message that can show before the Resource Pack is ready (the pack gate, the
+version mismatch notice) must show in the language of Obsidian without the
+pack: give its key a prefix of `TARGET_LOCALE_MESSAGE_PREFIXES` in
 the `language-pack-options.ts` of each plugin that shows it.
