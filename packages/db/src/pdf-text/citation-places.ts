@@ -10,7 +10,7 @@ import { mentionsOf, tellingMention } from "./mentions.ts";
 import type { PageLabel } from "./page-label.ts";
 import { mapPagesInSteps, storedLabels } from "./page-read.ts";
 import type { PaperText } from "./paper-text.ts";
-import { pageTextOf, paperText } from "./paper-text.ts";
+import { leftOutOfPageText, pageTextOf, paperText } from "./paper-text.ts";
 
 interface PdfPaper {
   readonly paper: PaperText;
@@ -51,7 +51,9 @@ function anchorOf(
   pageIndex: number,
   range: UnitRange,
 ): DurableAnchor<PdfLocator> {
-  const { quote, at } = quoteAt(pageTextOf(paper, pageIndex), range);
+  const { quote, at } = quoteAt(pageTextOf(paper, pageIndex), range, {
+    leftOut: leftOutOfPageText(paper, pageIndex),
+  });
   return { ...quote, hint: { kind: "pdf", pageIndex, at, md5 } };
 }
 

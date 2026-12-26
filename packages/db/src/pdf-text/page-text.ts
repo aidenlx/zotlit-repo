@@ -2,6 +2,7 @@ import type { LineFacts, PageFacts } from "#pdf-record/index.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
 import { regex } from "@zotlit/config/regex";
+import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
 import { lineJoin, UNSPACED } from "@zotlit/shared/text-norm";
 
 import type { EdgeLine, SeenPage } from "./page-edges.ts";
@@ -353,44 +354,54 @@ const spaceBetween = (
 export const PAGE_BREAK = "\n";
 export const PAGE_BREAK_IN_WORD = "\u{ad}";
 
-/** Ends with a page break when its last word is whole. */
-export const pageBody = (
-  page: PageFacts,
-  { furniture, hyphens }: PageLines,
-): string =>
-  bodyLines(linesOf(page), furniture)
-    .map((line, at, lines) =>
-      joinedLine(line, lines[at + 1], { hyphens, lineEnd: spaceBetween }),
-    )
-    .join("")
-    .replace(/ $/u, PAGE_BREAK);
-
 export interface BodyLine {
   readonly facts: LineFacts;
   /** In the body of the page: `slice(start, start + facts.text.length)`, with no hyphen that joins the line to the next one. */
   readonly start: number;
 }
 
-export function linesOfBody(
+interface BodyWithLines {
+  readonly body: string;
+  readonly lines: readonly BodyLine[];
+}
+
+export function bodyWithLines(
   page: PageFacts,
   { furniture, hyphens }: PageLines,
-): BodyLine[] {
-  const lines = bodyLines(linesOf(page), furniture);
-  let end = 0;
-  return lines.map((line, at) => {
-    const start = end;
-    end += joinedLine(line, lines[at + 1], {
-      hyphens,
-      lineEnd: spaceBetween,
-    }).length;
+): BodyWithLines {
+  let body = "";
+  const lines = bodyLines(linesOf(page), furniture).map((line, at, all) => {
+    const start = body.length;
+    body += joinedLine(line, all[at + 1], { hyphens, lineEnd: spaceBetween });
     return { facts: line, start };
+  });
+  return { body: body.replace(/ $/u, PAGE_BREAK), lines };
+}
+
+export const pageBody = (page: PageFacts, lines: PageLines): string =>
+  bodyWithLines(page, lines).body;
+
+export function leftOutLines(
+  page: PageFacts,
+  { furniture }: Pick<PageLines, "furniture">,
+  {
+    body,
+    lineStarts,
+  }: { readonly body: string; readonly lineStarts: readonly number[] },
+): LeftOutLine[] {
+  const lines = linesOf(page);
+  return furniture.map((place, linesBefore) => {
+    const { text } = lines[place]!;
+    const insertAt = lineStarts[place - linesBefore];
+    return insertAt === undefined
+      ? { insertAt: body.trimEnd().length, textWithSpace: ` ${text}` }
+      : { insertAt, textWithSpace: `${text} ` };
   });
 }
 
 export interface TextWithBreaks {
   readonly body: string;
-  readonly readerText: string;
-  readonly placeInReaderText: (placeInBody: number) => number;
+  readonly leftOut: readonly LeftOutLine[];
 }
 
 /** A word that the page end divides keeps its hyphen, because its rest is on the next page. */
@@ -398,34 +409,21 @@ export function textWithBreaks(
   page: PageFacts,
   { furniture, hyphens }: PageLines,
 ): TextWithBreaks {
-  const lines = linesOf(page);
-  const kept = [
-    ...hyphens,
-    ...bodyLines(lines, furniture)
-      .slice(-1)
-      .map(({ place }) => place),
-  ];
-  let end = 0;
-  const parts = lines.map((line) => {
-    const text = joinedLine(line, undefined, {
+  const lines = bodyLines(linesOf(page), furniture);
+  const kept = [...hyphens, ...lines.slice(-1).map(({ place }) => place)];
+  let text = "";
+  const lineStarts = lines.map((line) => {
+    const start = text.length;
+    text += joinedLine(line, undefined, {
       hyphens: kept,
       lineEnd: ({ endsParagraph }) => (endsParagraph ? "\n\n" : "\n"),
     });
-    const start = end;
-    end += text.length;
-    return { text, start, isFurniture: furniture.includes(line.place) };
+    return start;
   });
-  const leftOut = parts.filter(({ isFurniture }) => isFurniture);
-  const textOf = (some: typeof parts) => some.map(({ text }) => text).join("");
+  const body = text.trim();
   return {
-    body: textOf(parts.filter(({ isFurniture }) => !isFurniture)).trim(),
-    readerText: textOf(parts),
-    placeInReaderText: (placeInBody) =>
-      leftOut.reduce(
-        (place, { text, start }) =>
-          start <= place ? place + text.length : place,
-        placeInBody,
-      ),
+    body,
+    leftOut: leftOutLines(page, { furniture }, { body, lineStarts }),
   };
 }
 

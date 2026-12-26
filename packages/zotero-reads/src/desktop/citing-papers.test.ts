@@ -109,15 +109,17 @@ const layerLibrary = (
     ),
   );
 
+type PageLines = string | readonly string[];
+
 const keepPdf = Effect.fnUntraced(function* (
   { itemID, key, md5 }: Pdf,
-  pages: readonly string[] = ["A page of words.", REFERENCE],
+  pages: readonly PageLines[] = ["A page of words.", REFERENCE],
 ) {
   const texts = yield* PdfTexts;
   yield* texts.keep(
     { itemID, key, libraryID: 1, size: 1, modifiedMs: 1, md5 },
     {
-      parts: encodeRecord(printedRecord(pages.map((line) => [line]))),
+      parts: encodeRecord(printedRecord(pages.map((lines) => [lines].flat()))),
       pageCount: pages.length,
       textPages: pages.length,
     },
@@ -880,7 +882,7 @@ describe.skipIf(TOKENIZER === null)("the place of a citation", () => {
     return yield* texts.citationPlaces({ scope, pairs });
   });
   const keep = Effect.fnUntraced(function* (
-    pdfs: readonly (readonly [Pdf, readonly string[]])[],
+    pdfs: readonly (readonly [Pdf, readonly PageLines[]])[],
   ) {
     const texts = yield* PdfTexts;
     yield* texts.library;
@@ -961,6 +963,34 @@ describe.skipIf(TOKENIZER === null)("the place of a citation", () => {
             "The rain of Marsh (2014) leaves slow",
           ],
         ]);
+      }).pipe(Effect.provide(layerLibrary(papers)));
+    },
+  );
+
+  it.effect(
+    "links to a sentence with the running heads of the whole page around it",
+    () => {
+      const papers = [paper(2, "2020", ["a"])];
+      return Effect.gen(function* () {
+        yield* keep([
+          [
+            papers[0]!.pdfs[0]!,
+            [SENTENCE, "Lakes forget.", REFERENCE].map((text, at) => [
+              "River Studies",
+              text,
+              `${at + 1}`,
+            ]),
+          ],
+        ]);
+        const [place] = yield* placesFor([
+          { citing: [keyOf(2)], cited: [CITED] },
+        ]);
+        expect(place!.anchor).toMatchObject({
+          exact: SENTENCE,
+          prefix: "River Studies ",
+          suffix: " 1",
+          hint: { pageIndex: 0, at: 12 / 56 },
+        });
       }).pipe(Effect.provide(layerLibrary(papers)));
     },
   );

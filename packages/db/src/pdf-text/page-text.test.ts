@@ -2,7 +2,7 @@ import type { LineFacts, ReadPage } from "#pdf-record/index.ts";
 import { describe, expect, it } from "vitest";
 
 import {
-  linesOfBody,
+  bodyWithLines,
   pageBody,
   pageLines,
   textWithBreaks,
@@ -532,10 +532,12 @@ it("gives each line its place in the body of the page", () => {
     "河流保存",
     "记忆。",
   ]);
-  const lines = { furniture: [0], hyphens: [2] };
-  const body = pageBody(page, lines);
+  const { body, lines } = bodyWithLines(page, {
+    furniture: [0],
+    hyphens: [2],
+  });
   expect(
-    linesOfBody(page, lines).map(({ facts: { text }, start }) => [
+    lines.map(({ facts: { text }, start }) => [
       text,
       body.slice(start, start + text.length),
     ]),

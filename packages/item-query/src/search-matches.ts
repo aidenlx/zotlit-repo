@@ -1,5 +1,5 @@
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
-import { quoteAt } from "@zotlit/shared/anchor-quote";
+import { leftOutIn, quoteAt } from "@zotlit/shared/anchor-quote";
 import { matchKey } from "@zotlit/shared/text-norm";
 
 import type {
@@ -200,6 +200,7 @@ function pageAnchor(
     md5,
     sentences = [],
     rest = "",
+    leftOut = [],
   } = page ?? {};
   const text = marks.text + rest;
   const [shownStart, shownEnd] = windowAt(marks, densestStart(ranges) ?? 0);
@@ -222,10 +223,11 @@ function pageAnchor(
     matchKey(text.slice(...sentence)).text.length > LONGEST_PASSAGE_UNITS;
   const [start, stop] = isTooLong ? [first, Math.min(last, pageEnd)] : sentence;
   const goesOn = stop > pageEnd;
+  const quoted: MatchRange = [pageStart, goesOn ? text.length : pageEnd];
   const { quote, at } = quoteAt(
-    text.slice(pageStart, goesOn ? text.length : pageEnd),
+    text.slice(...quoted),
     [start - pageStart, stop - pageStart],
-    pageEnd - pageStart,
+    { leftOut: leftOutIn(leftOut, quoted), pageEnd: pageEnd - pageStart },
   );
   return {
     ...quote,

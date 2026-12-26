@@ -1008,6 +1008,34 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         hint: { pageIndex: 0, endPageIndex: 1 },
       },
     },
+    {
+      what: "with the running heads of the whole page around it",
+      pages: ["The delta grows.", "Lakes rest.", "Ice melts."].map(
+        (sentence, at) => ["River Studies", sentence, `${at + 1}`],
+      ),
+      words: "delta",
+      anchor: {
+        exact: "The delta grows.",
+        prefix: "River Studies ",
+        suffix: " 1",
+        hint: { pageIndex: 0, at: 12 / 27 },
+      },
+    },
+    {
+      what: "over the page end, with the running heads beside it",
+      pages: [
+        ["River Studies", "The delta grows where the", "1"],
+        ["River Studies", "river leaves its sand.", "2"],
+        ["River Studies", "Ice melts.", "3"],
+      ],
+      words: "delta",
+      anchor: {
+        exact: "The delta grows where the\nriver leaves its sand.",
+        prefix: "River Studies ",
+        suffix: " 2",
+        hint: { pageIndex: 0, endPageIndex: 1, at: 12 / 34 },
+      },
+    },
   ])("links a hit to its sentence: $what", ({ pages, words, anchor }) =>
     Effect.gen(function* () {
       const texts = yield* PdfTexts;

@@ -2,6 +2,7 @@ import type { Effect } from "effect";
 import { Context } from "effect";
 
 import type { HitCondition } from "@zotlit/db/search";
+import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
 import type { SearchGroup, SearchKey } from "@zotlit/shared/search-string";
 
 import type { FilterNode } from "./filter-plan.ts";
@@ -254,6 +255,7 @@ export interface PageOfText {
   readonly sentences: readonly MatchRange[];
   /** What follows the text of the field on the next page. Empty when no sentence with a match goes on there. */
   readonly rest: string;
+  readonly leftOut: readonly LeftOutLine[];
 }
 
 export interface MarksRequest {
