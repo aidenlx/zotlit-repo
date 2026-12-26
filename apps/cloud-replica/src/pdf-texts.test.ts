@@ -954,7 +954,9 @@ describe("the end of the PDF texts", () => {
 
   test("endPdfTexts() while a sync prepares its commit leaves no byte of a text, and the sync leaves the whole library", async () => {
     const object = "purge in a preparation";
-    const sent = await withRandomTexts(object);
+    const { sent, file } = await withRandomTexts(object);
+    await worker.call(object, "alarmsEnded");
+    await restart(object);
     await worker.call(object, "writeEachCommit");
     await worker.call(object, "spillAbove", 16 * 1024);
     for (const [key, { data }] of server.api.user.items)
@@ -982,6 +984,6 @@ describe("the end of the PDF texts", () => {
     const library = await copyDigest(worker, object);
     await synced("no texts");
     expect(library).toEqual(await copyDigest(worker, "no texts"));
-    expect(await restartAndCountSamplesOnDisk(sent)).toBe(0);
+    expect(await restartAndCountSamplesOnDisk(sent, { file })).toBe(0);
   });
 });
