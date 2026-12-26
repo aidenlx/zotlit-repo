@@ -561,11 +561,16 @@ describe("date filter", () => {
     },
   );
 
-  it("formats a plain date string via the builtin filter", () => {
+  it.each([
+    { text: "2023-06-15", expected: "2023-06-15 00:00" },
+    { text: "2023-06", expected: "2023-06-01 00:00" },
+  ])("reads the text $text as a local date", ({ text, expected }) => {
     const engine = createLiquidEngine();
     expect(
-      engine.parseAndRenderSync('{{ "2023-06-15" | date: "%d %b %Y" }}', {}),
-    ).toBe("15 Jun 2023");
+      engine.parseAndRenderSync('{{ text | date: "%Y-%m-%d %H:%M" }}', {
+        text,
+      }),
+    ).toBe(expected);
   });
 });
 
