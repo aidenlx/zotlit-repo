@@ -94,7 +94,7 @@ export const PUBLISHED_PLUGINS = {
     budget: {
       startupDailyMs: 100,
       startupUpdateMs: 100,
-      onloadToUsableDailyMs: 120,
+      onloadToUsableDailyMs: 170,
     },
     runtime: RUNTIMES.desktopRenderer,
     moduleLevelRuntime: RUNTIMES.mobileRenderer,

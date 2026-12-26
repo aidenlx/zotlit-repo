@@ -2,7 +2,10 @@ import type { Plugin } from "obsidian";
 import { getLanguage, normalizePath } from "obsidian";
 
 import { confirm } from "@zotlit/obsidian-kit/confirm.ts";
-import type { NoticeAction } from "@zotlit/obsidian-kit/notice.ts";
+import type {
+  NoticeAction,
+  NoticeContent,
+} from "@zotlit/obsidian-kit/notice.ts";
 import { BaseNotice, noticeSteps } from "@zotlit/obsidian-kit/notice.ts";
 import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import { resolvePluginLocale } from "@zotlit/plugin-kernel/i18n/locale.ts";
@@ -150,7 +153,16 @@ export interface HeldEntry {
   readonly startAnyway: () => void;
 }
 
-type HeldOutcome = Held | "started";
+type HeldState =
+  | Held
+  | { readonly kind: "repairing"; readonly held: Held }
+  | {
+      readonly kind: "repair-failed";
+      readonly held: Held;
+      readonly reason: string;
+    }
+  | { readonly kind: "confirming"; readonly held: Held }
+  | { readonly kind: "started" };
 
 export function showVersionMismatch(
   plugin: Plugin,
@@ -160,78 +172,101 @@ export function showVersionMismatch(
   // The Language Pack loads at the start, so the notice reads the bundled target-locale subset.
   runtime.setTargetLocale(resolvePluginLocale(getLanguage()));
   const { app, manifest } = plugin;
+  const versionsOf = (held: Held): Versions => ({
+    plugin: manifest.name,
+    running: held.running,
+    required: required(held),
+  });
   let shown: BaseNotice | undefined;
   plugin.register(() => shown?.hide());
-  const show = (held: Held): void => {
-    const versions = {
-      plugin: manifest.name,
-      running: held.running,
-      required: required(held),
-    };
-    const run: Record<
-      HeldAction,
-      { readonly label: string; readonly next: () => Promise<HeldOutcome> }
-    > = {
+  const notify = (content: NoticeContent): void => {
+    shown = new BaseNotice(content, 0);
+  };
+  const noticeOf = (held: Held) => {
+    const actions: Record<HeldAction, NoticeAction> = {
       repair: {
         label: m.notice_version_mismatch_repair(),
-        next: async () => {
-          await repairManifest(plugin, versions);
-          if (updateSource(listed, versions.required) === "plugin-page")
-            openPluginPage(plugin);
-          return {
-            kind: "repaired",
-            running: held.running,
-            required: versions.required,
-          };
-        },
+        run: () => enter({ kind: "repairing", held }),
       },
       "open-plugin-page": {
         label: m.notice_version_mismatch_open_plugin_page(),
-        next: () => {
+        run: () => {
           openPluginPage(plugin);
-          return Promise.resolve(held);
+          enter(held);
         },
       },
       "start-anyway": {
         label: m.notice_version_mismatch_start_anyway(),
-        next: async () => {
-          const confirmed = await confirm(
-            {
-              title: m.notice_version_mismatch_start_anyway_title(versions),
-              content: m.notice_version_mismatch_start_anyway_warning(versions),
-              action: m.notice_version_mismatch_start_anyway(),
-              cancel: m.notice_version_mismatch_cancel(),
-              destructive: true,
-            },
-            app,
-          );
-          if (!confirmed) return held;
-          app.saveLocalStorage(repairedFromKey(manifest.id), null);
-          startAnyway();
-          return "started";
-        },
+        run: () => enter({ kind: "confirming", held }),
       },
     };
-    const { title, lines, actions } = heldNotice(manifest.name, held, listed);
-    shown?.hide();
-    shown = new BaseNotice(
-      {
-        title,
-        lines,
-        actions: actions.map((action): NoticeAction => {
-          const { label, next } = run[action];
-          return {
-            label,
-            run: () => {
-              void next().then((outcome) => {
-                if (outcome !== "started") show(outcome);
-              });
-            },
-          };
-        }),
-      },
-      0,
-    );
+    const notice = heldNotice(manifest.name, held, listed);
+    return {
+      ...notice,
+      actions: notice.actions.map((action) => actions[action]),
+    };
   };
-  show(check);
+  const repair = async (held: Held): Promise<HeldState> => {
+    const versions = versionsOf(held);
+    try {
+      await repairManifest(plugin, versions);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return { kind: "repair-failed", held, reason };
+    }
+    if (updateSource(listed, versions.required) === "plugin-page")
+      openPluginPage(plugin);
+    return {
+      kind: "repaired",
+      running: held.running,
+      required: versions.required,
+    };
+  };
+  const confirmStart = async (held: Held): Promise<HeldState> => {
+    const versions = versionsOf(held);
+    const confirmed = await confirm(
+      {
+        title: m.notice_version_mismatch_start_anyway_title(versions),
+        content: m.notice_version_mismatch_start_anyway_warning(versions),
+        action: m.notice_version_mismatch_start_anyway(),
+        cancel: m.notice_version_mismatch_cancel(),
+        destructive: true,
+      },
+      app,
+    );
+    return confirmed ? { kind: "started" } : held;
+  };
+  const enter = (state: HeldState): void => {
+    shown?.hide();
+    switch (state.kind) {
+      case "older":
+      case "repaired":
+        return notify(noticeOf(state));
+      case "repairing":
+        notify({
+          title: m.notice_version_mismatch_repairing({ plugin: manifest.name }),
+          progress: "indeterminate",
+        });
+        void repair(state.held).then(enter);
+        return;
+      case "repair-failed": {
+        const { reason } = state;
+        const notice = noticeOf(state.held);
+        return notify({
+          ...notice,
+          lines: [
+            m.notice_version_mismatch_repair_failed({ reason }),
+            ...notice.lines,
+          ],
+        });
+      }
+      case "confirming":
+        void confirmStart(state.held).then(enter);
+        return;
+      case "started":
+        app.saveLocalStorage(repairedFromKey(manifest.id), null);
+        startAnyway();
+    }
+  };
+  enter(check);
 }

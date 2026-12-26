@@ -2344,6 +2344,8 @@
   "notice_version_mismatch_step_update": "On the plugin page, select Update.",
   "notice_version_mismatch_keeps_settings": "Obsidian downloads {plugin} again. Your settings stay as they are.",
   "notice_version_mismatch_repair": "Repair",
+  "notice_version_mismatch_repairing": "Repairing {plugin}…",
+  "notice_version_mismatch_repair_failed": "Repair did not finish: {reason}",
   "notice_version_mismatch_repaired_explanation": "This device still runs {plugin} {running}. {plugin} starts again when you update it to {required} or later. Until then, it does not change your settings.",
   "notice_version_mismatch_step_open": "Select Open plugin page.",
   "notice_version_mismatch_open_plugin_page": "Open plugin page",

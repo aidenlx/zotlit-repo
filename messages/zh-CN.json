@@ -1698,6 +1698,8 @@
   "notice_version_mismatch_step_update": "在插件页面中选择“更新”。",
   "notice_version_mismatch_keeps_settings": "Obsidian 会重新下载 {plugin}，你的设置保持不变。",
   "notice_version_mismatch_repair": "修复",
+  "notice_version_mismatch_repairing": "正在修复 {plugin}…",
+  "notice_version_mismatch_repair_failed": "修复未完成：{reason}",
   "notice_version_mismatch_repaired_explanation": "此设备仍在运行 {plugin} {running}。将它更新到 {required} 或更高版本后，{plugin} 才会再次启动。在此之前，它不会改动你的设置。",
   "notice_version_mismatch_step_open": "选择“打开插件页面”。",
   "notice_version_mismatch_open_plugin_page": "打开插件页面",
