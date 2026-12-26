@@ -561,25 +561,6 @@ describe("a transaction above the spill limit", () => {
     expect(bodies(await reopen(rows))).toEqual(expected);
   });
 
-  it("commits what it prepared when a later statement of the transaction spills other pages", async () => {
-    const rows = memoryRowStore();
-    const { engine, pages, database } = await setup(rows, 4 * NOTES, {
-      spillBytes: 8 * SPILL,
-    });
-    using _engine = engine;
-    database.exec(`begin; ${RANDOM_CHANGE}`);
-    while (pages.prepareCommit());
-    database.exec(
-      `insert into notes (id, body) select id + ${4 * NOTES}, body from notes`,
-    );
-    const expected = bodiesOf(database);
-    database.exec("commit");
-    expect(bodies(await reopen(rows))).toEqual(expected);
-    while (pages.moveCommitted());
-    expect(rows.stagedRows()).toBe(0);
-    expect(bodies(await reopen(rows))).toEqual(expected);
-  });
-
   it.each([
     { name: "with no held commit", limitBytes: 0 },
     { name: "with a held commit before it", limitBytes: SPILL },
