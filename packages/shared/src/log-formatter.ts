@@ -36,14 +36,17 @@ const LEVEL_ABBREVIATIONS: Record<LogLevel, string> = {
   fatal: "FTL",
 };
 
+let timeFormat: Intl.DateTimeFormat | undefined;
+
 function formatTimestamp(epochMs: number): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
+  timeFormat ??= new Intl.DateTimeFormat("en-US", {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
     fractionalSecondDigits: 3,
     hourCycle: "h23",
-  }).formatToParts(epochMs);
+  });
+  const parts = timeFormat.formatToParts(epochMs);
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((p) => p.type === type)?.value ?? "";
   return `${part("hour")}:${part("minute")}:${part("second")}.${part("fractionalSecond")}`;
