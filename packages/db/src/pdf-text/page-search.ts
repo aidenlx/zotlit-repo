@@ -9,7 +9,7 @@ import { sql } from "@zotlit/sqlite";
 import type { PageLines } from "./page-text.ts";
 import { pageBody, withNextPage, withPageBreak } from "./page-text.ts";
 import type { PaperText } from "./paper-text.ts";
-import { paperText } from "./paper-text.ts";
+import { leftOutOfPageText, paperText } from "./paper-text.ts";
 import { sentencesOf } from "./sentence.ts";
 import { bestPages } from "./sql/bestPages.sql";
 import { pagesAt } from "./sql/pagesAt.sql";
@@ -200,10 +200,16 @@ function sentencesWith(
     .map(({ start, end }): UnitRange => [start, end]);
   const goesOn = (sentences.at(-1)?.[1] ?? 0) > text.length;
   const rest = goesOn ? paper.text.slice(text.length) : "";
+  const leftOut = paper.pageStarts.flatMap((pageStart, pageIndex) =>
+    leftOutOfPageText(paper, pageIndex).map((line) => ({
+      ...line,
+      insertAt: pageStart + line.insertAt,
+    })),
+  );
   return {
     sentences,
     rest,
-    leftOut: leftOutIn(paper.leftOut, [0, text.length + rest.length]),
+    leftOut: leftOutIn(leftOut, [0, text.length + rest.length]),
   };
 }
 

@@ -4,8 +4,7 @@ import { readFile } from "node:fs/promises";
 
 import type { PageLines } from "@zotlit/db/__fixtures__/page-text";
 import {
-  linesOfBody,
-  pageBody,
+  bodyWithLines,
   pageLines,
   pageView,
 } from "@zotlit/db/__fixtures__/page-text";
@@ -156,7 +155,7 @@ export async function corpusPdf(pdf: PdfFile, md5: string): Promise<CorpusPdf> {
   const checks: TruthChecks = { lines: 0, linesDiffer: 0 };
   const bodies = record.pages.map((page, at): PageBody => {
     const lines = linesOfPages[at]!;
-    const text = pageBody(page, lines);
+    const { body: text, lines: linesOfText } = bodyWithLines(page, lines);
     const offsets = new Int32Array(text.length).fill(-1);
     const places = new Int32Array(text.length).fill(-1);
     if (page.status === "failed")
@@ -184,7 +183,7 @@ export async function corpusPdf(pdf: PdfFile, md5: string): Promise<CorpusPdf> {
       .keys()
       .filter((place) => !lines.furniture.includes(place))
       .toArray();
-    const bodyLines = linesOfBody(page, lines).map(({ facts, start }, i) => {
+    const bodyLines = linesOfText.map(({ facts, start }, i) => {
       const place = bodyPlaces[i]!;
       for (let unit = 0; unit < facts.text.length; unit++) {
         offsets[start + unit] = sources[place]?.offsets[unit] ?? -1;

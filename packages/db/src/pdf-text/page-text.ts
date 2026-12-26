@@ -354,41 +354,34 @@ const spaceBetween = (
 export const PAGE_BREAK = "\n";
 export const PAGE_BREAK_IN_WORD = "\u{ad}";
 
-/** Ends with a page break when its last word is whole. */
-export const pageBody = (
-  page: PageFacts,
-  { furniture, hyphens }: PageLines,
-): string =>
-  bodyLines(linesOf(page), furniture)
-    .map((line, at, lines) =>
-      joinedLine(line, lines[at + 1], { hyphens, lineEnd: spaceBetween }),
-    )
-    .join("")
-    .replace(/ $/u, PAGE_BREAK);
-
 export interface BodyLine {
   readonly facts: LineFacts;
   /** In the body of the page: `slice(start, start + facts.text.length)`, with no hyphen that joins the line to the next one. */
   readonly start: number;
 }
 
-export function linesOfBody(
-  page: PageFacts,
-  { furniture, hyphens }: PageLines,
-): BodyLine[] {
-  const lines = bodyLines(linesOf(page), furniture);
-  let end = 0;
-  return lines.map((line, at) => {
-    const start = end;
-    end += joinedLine(line, lines[at + 1], {
-      hyphens,
-      lineEnd: spaceBetween,
-    }).length;
-    return { facts: line, start };
-  });
+interface BodyWithLines {
+  readonly body: string;
+  readonly lines: readonly BodyLine[];
 }
 
-function leftOutLines(
+export function bodyWithLines(
+  page: PageFacts,
+  { furniture, hyphens }: PageLines,
+): BodyWithLines {
+  let body = "";
+  const lines = bodyLines(linesOf(page), furniture).map((line, at, all) => {
+    const start = body.length;
+    body += joinedLine(line, all[at + 1], { hyphens, lineEnd: spaceBetween });
+    return { facts: line, start };
+  });
+  return { body: body.replace(/ $/u, PAGE_BREAK), lines };
+}
+
+export const pageBody = (page: PageFacts, lines: PageLines): string =>
+  bodyWithLines(page, lines).body;
+
+export function leftOutLines(
   page: PageFacts,
   { furniture }: Pick<PageLines, "furniture">,
   {
@@ -405,15 +398,6 @@ function leftOutLines(
       : { insertAt, textWithSpace: `${text} ` };
   });
 }
-
-export const leftOutOfBody = (
-  page: PageFacts,
-  lines: PageLines,
-): LeftOutLine[] =>
-  leftOutLines(page, lines, {
-    body: pageBody(page, lines),
-    lineStarts: linesOfBody(page, lines).map(({ start }) => start),
-  });
 
 export interface TextWithBreaks {
   readonly body: string;
