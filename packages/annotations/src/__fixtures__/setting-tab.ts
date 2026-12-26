@@ -10,6 +10,7 @@ import { PackGate } from "@zotlit/plugin-shell/obsidian/pack-gate.ts";
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
+import { PdfTextSync } from "#obsidian/pdf-text/cloud-sync.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
 
 export const unimplementedTabServices = Layer.mergeAll(
@@ -18,6 +19,7 @@ export const unimplementedTabServices = Layer.mergeAll(
   unimplementedPlatformTabServices,
   Layer.mock(ZoteroLocalApi)({}),
   Layer.mock(PdfTextReading)({}),
+  Layer.mock(PdfTextSync)({}),
   Layer.succeed(
     ExcerptImageService,
     stubService<ExcerptImageService["Service"]>("ExcerptImages", {}),
