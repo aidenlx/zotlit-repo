@@ -36,7 +36,7 @@ it.effect.skipIf(FIXTURE_LIBRARY === null)(
       );
       const services = yield* Layer.build(
         layerPdfScenario({
-          positions: { [KEYS.annotationPastEnd]: POSITION_PAST_END },
+          positionsByKey: { [KEYS.annotationPastEnd]: POSITION_PAST_END },
           pdfTexts: layerPdfTexts({
             ...fileConfig("/zotero.sqlite", null),
             searchIndex: {

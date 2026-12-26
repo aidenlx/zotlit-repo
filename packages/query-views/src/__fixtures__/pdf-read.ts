@@ -66,8 +66,7 @@ export interface PdfScenario {
   readonly outline?: PdfOutlineEntry[];
   readonly generated?: readonly OutlineNode[] | null;
   readonly pages?: readonly LogicalPage[];
-  /** The position of each annotation with one of these keys. */
-  readonly positions?: Readonly<Record<string, string>>;
+  readonly positionsByKey?: Readonly<Record<string, string>>;
   /** In place of `facts`, `outline` and `pages`. */
   readonly pdfTexts?: PdfTextsLayer;
 }
@@ -78,7 +77,7 @@ export const layerPdfScenario = ({
   outline = OUTLINE,
   generated = null,
   pages = PAGES,
-  positions = {},
+  positionsByKey = {},
   pdfTexts,
 }: PdfScenario = {}) =>
   Layer.unwrap(
@@ -91,7 +90,7 @@ export const layerPdfScenario = ({
       const move = sqlite.prepare(
         "update itemAnnotations set position = ? where itemID in (select itemID from items where key = ?)",
       );
-      for (const [key, position] of Object.entries(positions))
+      for (const [key, position] of Object.entries(positionsByKey))
         move.run(position, key);
       const client = inProcessClient(layerRcRef(sharedClientOpener(db)), {
         pdfTexts:

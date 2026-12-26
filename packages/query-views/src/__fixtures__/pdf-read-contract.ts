@@ -57,7 +57,6 @@ export const CONTRACT_PDFS = {
 
 export type ContractPdf = keyof typeof CONTRACT_PDFS;
 
-/** The first page after the last one of the paper. */
 export const POSITION_PAST_END = '{"pageIndex":4,"rects":[[1,2,3,4]]}';
 
 const passage = (
