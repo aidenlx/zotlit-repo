@@ -35,6 +35,7 @@ export const layerPackDevice = ({
 export function packBinary<Engine extends Disposable | AsyncDisposable>(
   binary: PackBinary<Engine>,
   pandoc: PackDevicePorts,
+  notifier: ReturnType<typeof testNotifier> = testNotifier(),
 ) {
   class TestPackBinary extends Context.Service<
     TestPackBinary,
@@ -44,7 +45,7 @@ export function packBinary<Engine extends Disposable | AsyncDisposable>(
     layerPackBinary(TestPackBinary, binary).pipe(
       Layer.provide([
         layerPackDevice({ pandoc }),
-        testNotifier().layer,
+        notifier.layer,
         layerDeviceStorageFrom(new MemoryDeviceStorage()),
         testPluginHost({ manifest: { id: "zotlit" } }).layer,
       ]),

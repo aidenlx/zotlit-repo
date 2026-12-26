@@ -2,6 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect, Option, Stream } from "effect";
 import { describe, expect } from "vitest";
 
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { PACK_COMPAT } from "@zotlit/resource-pack/format.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
@@ -379,6 +380,26 @@ describe("a Managed Binary of the Pandoc pack", () => {
         kind: "ready",
         version: "1.3.0",
       });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("closes each notice of the pack when the pack is ready", () =>
+    Effect.gen(function* () {
+      const device = packDevice(null, "1.0.0", PINS);
+      const notifier = testNotifier();
+      const service = yield* packBinary(TEST_BINARY, device, notifier);
+      const hidden = () => notifier.notices.map((notice) => notice.hidden);
+      yield* service.showProblem({ kind: "pack-absent" });
+      yield* service.install;
+      yield* service.check;
+      expect(hidden()).toEqual([false, false]);
+
+      const packResult = yield* pack({ "test-binary": BINARY });
+      device.put(packResult);
+      device.announce();
+      yield* nextStatus(service, "ready");
+
+      expect(hidden()).toEqual([true, true]);
     }).pipe(Effect.scoped),
   );
 
