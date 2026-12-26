@@ -1,4 +1,4 @@
-import type { App, DataAdapter, PluginManifest } from "obsidian";
+import type { App, DataAdapter, PluginManifest, SettingTab } from "obsidian";
 import { Events } from "obsidian";
 import { vi } from "vitest";
 
@@ -40,7 +40,8 @@ type Download = (version: string) => Promise<Uint8Array<ArrayBuffer> | null>;
 /**
  * The Obsidian window of one vault, with the plugin files on a disk in memory.
  * `app.plugins` installs, enables and disables a plugin in the order of Obsidian
- * 1.16.2 (app.js 139456, 139339, 139343, 139040). `download` answers for a GitHub
+ * 1.16.2 (app.js 139456, 139339, 139343, 139040), and closes the settings tab of
+ * a plugin that it disables (177831). `download` answers for a GitHub
  * release: the main.js, or null for a failure.
  */
 export function vaultWindow(download: Download) {
@@ -124,6 +125,7 @@ export function vaultWindow(download: Download) {
     disablePlugin: async (id: string) => {
       enabled.get(id)?.unload();
       enabled.delete(id);
+      if (setting.activeTab?.id === id) setting.activeTab = null;
       didChange();
     },
     enablePlugin: (id: string) => {
@@ -131,6 +133,15 @@ export function vaultWindow(download: Download) {
       lastStart = started;
       return track(started);
     },
+  });
+  const setting: App["setting"] = stubService<App["setting"]>("SettingsModal", {
+    isOpen: false,
+    activeTab: null,
+    openTabById: (id) => {
+      setting.activeTab = stubService<SettingTab>("SettingTab", { id });
+      return setting.activeTab;
+    },
+    removeSettingTab: () => {},
   });
   const vault = stubService<App["vault"]>("Vault", {
     configDir: ".obsidian",
@@ -147,9 +158,7 @@ export function vaultWindow(download: Download) {
     }),
     metadataCache: new Events() as App["metadataCache"],
     fileManager: stubService<App["fileManager"]>("FileManager", {}),
-    setting: stubService<App["setting"]>("SettingsModal", {
-      removeSettingTab: () => {},
-    }),
+    setting,
     loadLocalStorage: (key: string): unknown => storage.get(key) ?? null,
     saveLocalStorage: (key: string, value: unknown) =>
       void storage.set(key, value),
@@ -172,6 +181,7 @@ export function vaultWindow(download: Download) {
 
   return {
     app,
+    setting,
     files,
     installs,
     /** The button of each notice on the screen, by the plugin that shows it. */
@@ -185,10 +195,13 @@ export function vaultWindow(download: Download) {
     async quiet(): Promise<void> {
       while (running.size > 0) await Promise.allSettled(running);
     },
-    async enable(plugin: VaultPlugin): Promise<void> {
-      plugins.set(plugin.id, plugin);
-      loadManifest(plugin.id, plugin.version);
-      await appPlugins.enablePlugin(plugin.id);
+    /** Starts the plugins in order, after the manifest of each one is there. */
+    async enable(...added: VaultPlugin[]): Promise<void> {
+      for (const plugin of added) {
+        plugins.set(plugin.id, plugin);
+        loadManifest(plugin.id, plugin.version);
+      }
+      for (const { id } of added) await appPlugins.enablePlugin(id);
     },
     putPack(version: string, main: Uint8Array<ArrayBuffer>): void {
       files.set(`${DIR}/${RESOURCE_PACK_ID}/main.js`, main);

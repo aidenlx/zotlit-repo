@@ -10,7 +10,7 @@ export const ZOTLIT_ID = "zotlit";
 
 /** Why the installed core Resource Pack does not serve this plugin. */
 export type PackProblem =
-  | { readonly state: "absent" }
+  | { readonly state: "absent"; readonly pinned: string }
   | {
       readonly state: "mismatch";
       readonly installed: string;
@@ -35,25 +35,36 @@ export function versionProblem(
   installed: string | undefined,
   pinned: string,
 ): PackProblem | null {
-  if (installed === undefined) return { state: "absent" };
+  if (installed === undefined) return { state: "absent", pinned };
   return installed === pinned ? null : { state: "mismatch", installed, pinned };
 }
 
-/** For a plugin that reads the pack of ZotLit: the pack serves it when it holds the entries that the plugin pins. */
+/**
+ * For a plugin that reads the pack of ZotLit: the pack serves it when it holds the entries that the plugin pins.
+ * `zotlit` is the version of the installed ZotLit. It decides the pack, so this plugin asks for no other one beside it.
+ */
 export function entriesProblem({
   installed,
   pinned,
   held,
-  besideZotlit,
+  zotlit,
 }: {
-  readonly installed: string;
+  readonly installed: string | undefined;
   readonly pinned: string;
   readonly held: boolean;
-  readonly besideZotlit: boolean;
+  readonly zotlit: string | undefined;
 }): PackProblem | null {
   if (held) return null;
+  if (installed === undefined)
+    return {
+      state: "absent",
+      // A ZotLit older than this pin can be one from before the pack, with no pack of its version.
+      pinned: zotlit !== undefined && isOlder(pinned, zotlit) ? zotlit : pinned,
+    };
   if (installed === pinned) return { state: "damaged", installed };
-  if (!besideZotlit) return { state: "mismatch", installed, pinned };
+  if (zotlit === undefined) return { state: "mismatch", installed, pinned };
+  if (isOlder(installed, zotlit))
+    return { state: "mismatch", installed, pinned: zotlit };
   return {
     state: "update-needed",
     of: isOlder(installed, pinned) ? "zotlit" : "this-plugin",
@@ -93,20 +104,27 @@ export interface GatePrompt {
 export function gatePrompt(
   now: Exclude<PackGateState, { state: "ready" }>,
   plugin: { readonly id: string; readonly name: string },
-  { bytes, version: pinned }: Pick<PackRelease, "bytes" | "version">,
+  { bytes }: Pick<PackRelease, "bytes">,
 ): GatePrompt {
   const pack = PACKS.core.name;
   const size = dataSize(bytes);
-  // A damaged pack keeps its version, which can be the one that ZotLit chose.
-  const problem = now.state === "install-failed" ? now.cause : now;
-  const version = problem.state === "damaged" ? problem.installed : pinned;
-  const install = (text: string, label: string): GatePrompt => ({
+  const install = (
+    of: PackProblem,
+    text: string,
+    label: string,
+  ): GatePrompt => ({
     text,
-    action: { label, kind: "install", version },
+    action: {
+      label,
+      kind: "install",
+      // A damaged pack keeps its version, which can be the one that ZotLit chose.
+      version: "pinned" in of ? of.pinned : of.installed,
+    },
   });
   switch (now.state) {
     case "absent":
       return install(
+        now,
         m.settings_resource_pack_status_absent({ pack, size }),
         m.settings_resource_pack_install(),
       );
@@ -114,10 +132,12 @@ export function gatePrompt(
       const names = { ...now, plugin: plugin.name, pack, size };
       return isOlder(now.installed, now.pinned)
         ? install(
+            now,
             m.settings_resource_pack_gate_older(names),
             m.settings_resource_pack_update(),
           )
         : install(
+            now,
             m.settings_resource_pack_gate_newer(names),
             m.settings_resource_pack_install(),
           );
@@ -138,6 +158,7 @@ export function gatePrompt(
     }
     case "damaged":
       return install(
+        now,
         m.settings_resource_pack_status_damaged({ pack, size }),
         m.settings_resource_pack_reinstall(),
       );
@@ -148,6 +169,7 @@ export function gatePrompt(
       };
     case "install-failed":
       return install(
+        now.cause,
         m.settings_resource_pack_status_install_failed({ pack }),
         m.settings_resource_pack_try_again(),
       );

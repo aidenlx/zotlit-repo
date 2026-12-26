@@ -157,6 +157,19 @@ describe("ZotLit behind the gate", () => {
     await expect.poll(() => zotlit.runs).toHaveLength(1);
   });
 
+  it("opens its settings again when the user installed the pack from them", async () => {
+    const window = openVault();
+    const zotlit = plugin("zotlit", "9.1.0");
+    await window.enable(zotlit);
+    await expect.poll(() => window.prompts()).toHaveLength(1);
+    window.setting.isOpen = true;
+    window.setting.openTabById("zotlit");
+
+    window.prompts()[0]!();
+    await expect.poll(() => zotlit.runs).toHaveLength(1);
+    await expect.poll(() => window.setting.activeTab?.id).toBe("zotlit");
+  });
+
   it("migrates its settings before the user installs the pack", async () => {
     const window = openVault();
     const data = `${DIR}/zotlit/data.json`;
@@ -247,12 +260,27 @@ describe("ZotLit Reader", () => {
       .toEqual(["9.2.0"]);
   });
 
+  it("beside a newer ZotLit, gets the pack of ZotLit, so one select starts both", async () => {
+    const window = openVault();
+    const pins = await acceptedPins(contents("new"));
+    const reader = plugin("zotlit-reader", "9.1.0", pins);
+    const zotlit = plugin("zotlit", "9.2.0", pins);
+    await window.enable(reader, zotlit);
+    await expect.poll(() => window.prompts()).toHaveLength(2);
+
+    window.prompts()[0]!();
+    await expect.poll(() => reader.runs).toHaveLength(1);
+    await expect.poll(() => zotlit.runs).toHaveLength(1);
+    await window.quiet();
+    expect(window.installs.map(({ version }) => version)).toEqual(["9.2.0"]);
+    expect(window.prompts()).toEqual([]);
+  });
+
   it("beside ZotLit with another pin, leaves the pack of ZotLit and names the plugin to update", async () => {
     const window = openVault();
     const zotlit = plugin("zotlit", "9.2.0");
     const reader = plugin("zotlit-reader", "9.1.0");
-    await window.enable(zotlit);
-    await window.enable(reader);
+    await window.enable(zotlit, reader);
     await expect.poll(() => window.prompts()).toHaveLength(2);
 
     window.prompts()[0]!();

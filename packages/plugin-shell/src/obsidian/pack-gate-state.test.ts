@@ -19,7 +19,7 @@ const PINNED = "2.3.0-beta.1";
 
 describe("versionProblem", () => {
   it.each<[string | undefined, PackProblem | null]>([
-    [undefined, { state: "absent" }],
+    [undefined, { state: "absent", pinned: PINNED }],
     [PINNED, null],
     [
       "2.3.0-beta.0",
@@ -32,21 +32,43 @@ describe("versionProblem", () => {
 });
 
 describe("entriesProblem", () => {
-  const beside = { pinned: PINNED, held: false, besideZotlit: true };
+  const alone = { pinned: PINNED, held: false, zotlit: undefined };
 
   it("accepts any pack version that holds the pinned entries", () => {
     expect(
-      entriesProblem({ ...beside, installed: "9.0.0", held: true }),
+      entriesProblem({
+        ...alone,
+        installed: "9.0.0",
+        held: true,
+        zotlit: "9.1.0",
+      }),
     ).toBeNull();
   });
 
-  it("names the plugin to update beside ZotLit, and offers no other pack", () => {
-    expect(entriesProblem({ ...beside, installed: "2.2.0" })).toEqual({
-      state: "update-needed",
-      of: "zotlit",
-      installed: "2.2.0",
+  it.each<[string, string | undefined, string]>([
+    ["its own pin without ZotLit", undefined, PINNED],
+    ["its own pin beside a ZotLit from before the pack", "2.2.0", PINNED],
+    ["the version of a newer ZotLit", "2.4.0", "2.4.0"],
+  ])("asks for %s when there is no pack", (_, zotlit, pinned) => {
+    expect(entriesProblem({ ...alone, installed: undefined, zotlit })).toEqual({
+      state: "absent",
+      pinned,
     });
-    expect(entriesProblem({ ...beside, installed: "2.4.0" })).toEqual({
+  });
+
+  it("asks for the pack of ZotLit when ZotLit was updated before the pack", () => {
+    expect(
+      entriesProblem({ ...alone, installed: "2.2.0", zotlit: "2.4.0" }),
+    ).toEqual({ state: "mismatch", installed: "2.2.0", pinned: "2.4.0" });
+  });
+
+  it("names the plugin to update beside the pack of ZotLit, and offers no other pack", () => {
+    expect(
+      entriesProblem({ ...alone, installed: "2.2.0", zotlit: "2.2.0" }),
+    ).toEqual({ state: "update-needed", of: "zotlit", installed: "2.2.0" });
+    expect(
+      entriesProblem({ ...alone, installed: "2.4.0", zotlit: "2.4.0" }),
+    ).toEqual({
       state: "update-needed",
       of: "this-plugin",
       installed: "2.4.0",
@@ -54,13 +76,15 @@ describe("entriesProblem", () => {
   });
 
   it("offers its own pinned pack without ZotLit", () => {
-    expect(
-      entriesProblem({ ...beside, installed: "2.4.0", besideZotlit: false }),
-    ).toEqual({ state: "mismatch", installed: "2.4.0", pinned: PINNED });
+    expect(entriesProblem({ ...alone, installed: "2.4.0" })).toEqual({
+      state: "mismatch",
+      installed: "2.4.0",
+      pinned: PINNED,
+    });
   });
 
   it("calls the pinned pack without its entries damaged", () => {
-    expect(entriesProblem({ ...beside, installed: PINNED })).toEqual({
+    expect(entriesProblem({ ...alone, installed: PINNED })).toEqual({
       state: "damaged",
       installed: PINNED,
     });
@@ -68,7 +92,7 @@ describe("entriesProblem", () => {
 });
 
 describe("gateState", () => {
-  const absent: PackProblem = { state: "absent" };
+  const absent: PackProblem = { state: "absent", pinned: PINNED };
 
   it("follows an install from the problem to its end", () => {
     expect(gateState(absent, "idle")).toBe(absent);
@@ -88,16 +112,19 @@ describe("gateState", () => {
 
 describe("gatePrompt", () => {
   const plugin = { id: "zotlit-reader", name: "ZotLit Reader" };
-  const release = { bytes: 6_400_000, version: PINNED };
+  const release = { bytes: 6_400_000 };
   const targetOf = (action: GateAction | null) =>
     action?.kind === "open-page" ? action.id : (action?.version ?? null);
 
   it.each<[Exclude<PackGateState, { state: "ready" }>, string | null]>([
-    [{ state: "absent" }, PINNED],
+    [{ state: "absent", pinned: PINNED }, PINNED],
     [{ state: "mismatch", installed: "2.2.0", pinned: PINNED }, PINNED],
     [{ state: "mismatch", installed: "2.4.0", pinned: PINNED }, PINNED],
     [{ state: "damaged", installed: "2.4.0" }, "2.4.0"],
-    [{ state: "install-failed", cause: { state: "absent" } }, PINNED],
+    [
+      { state: "install-failed", cause: { state: "absent", pinned: PINNED } },
+      PINNED,
+    ],
     [
       {
         state: "install-failed",

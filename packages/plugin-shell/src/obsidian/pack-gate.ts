@@ -40,13 +40,12 @@ export async function corePackProblem(
 ): Promise<PackProblem | null> {
   const pack = packLocation(app, "core");
   const pinned = packRelease("core").version;
-  if (pack === null || check === "own-version")
-    return versionProblem(pack?.version, pinned);
+  if (check === "own-version") return versionProblem(pack?.version, pinned);
   return entriesProblem({
-    installed: pack.version,
+    installed: pack?.version,
     pinned,
-    held: await packHolds(pack, __ACCEPTED_BINARIES__),
-    besideZotlit: app.plugins.manifests[ZOTLIT_ID] !== undefined,
+    held: pack !== null && (await packHolds(pack, __ACCEPTED_BINARIES__)),
+    zotlit: app.plugins.manifests[ZOTLIT_ID]?.version,
   });
 }
 
@@ -80,15 +79,21 @@ export const layerPackGate = (
       const app = yield* ObsidianApp;
       const { core } = yield* ResourcePackPlatform;
       const bridge = yield* scopedBridge;
-      const { plugins } = app;
+      const { plugins, setting } = app;
       const release = packRelease("core");
 
       // Outside the scope, which the reload closes.
       let reloading: Promise<unknown> | undefined;
       const reload = () => {
+        // Obsidian empties the settings when the plugin of the open tab stops.
+        const inSettings =
+          setting.isOpen && setting.activeTab?.id === manifest.id;
         reloading ??= plugins
           .disablePlugin(manifest.id)
-          .then(() => plugins.enablePlugin(manifest.id));
+          .then(() => plugins.enablePlugin(manifest.id))
+          .then(() => {
+            if (inSettings) setting.openTabById(manifest.id);
+          });
       };
       const installed = packVersion(app);
       yield* obsidianListener(plugins, "changed", () => {
