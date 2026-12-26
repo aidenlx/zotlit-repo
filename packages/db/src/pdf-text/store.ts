@@ -1,18 +1,16 @@
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
-import type { PageFacts } from "#pdf-record/index.ts";
 
 import { sql } from "@zotlit/sqlite";
 
 import { PAGE_INDEX_DDL, PDF_TEXT_DDL } from "./ddl.ts";
-import type { PageLabel } from "./page-label.ts";
-import { pageLabels } from "./page-label.ts";
+import { pageLabels, printedLabels } from "./page-label.ts";
+import type { PageList } from "./page-list.ts";
+import { holdLast, STEP_PAGES } from "./page-list.ts";
 import {
   indexedPage,
-  mapInSteps,
   PAGE_RULES_VERSION,
   pageBody,
   pageLines,
-  STEP_PAGES,
 } from "./page-text.ts";
 import { clearPages } from "./sql/clearPages.sql";
 import { clearParts } from "./sql/clearParts.sql";
@@ -30,7 +28,7 @@ import { forgetText } from "./sql/forgetText.sql";
 import { hasAnyText } from "./sql/hasAnyText.sql";
 import { keepRules } from "./sql/keepRules.sql";
 import { md5OfFile } from "./sql/md5OfFile.sql";
-import { partsOf } from "./sql/partsOf.sql";
+import { partsAt } from "./sql/partsAt.sql";
 import { pdfTextMeta } from "./sql/pdfTextMeta.sql";
 import { rulesOf } from "./sql/rulesOf.sql";
 import { storeTables } from "./sql/storeTables.sql";
@@ -49,6 +47,8 @@ import { DATABASE_STATE } from "#client/database-state.ts";
 import {
   decodePages,
   decodeRecord,
+  DOCUMENT_PART,
+  partOfPage,
   RECORD_VERSION,
 } from "#pdf-record/index.ts";
 import { hasShapeOf } from "#search/table-shape.ts";
@@ -374,20 +374,19 @@ export function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
   if (unused.length > 0) yield* returnFreePages(db);
 }
 
-function* textFacts(
-  parts: readonly Uint8Array[],
-  inflate: (data: Uint8Array) => string,
-): Generator<void, { pages: PageFacts[]; labels: PageLabel[] }> {
-  const [document, ...pageParts] = parts;
-  const pages: PageFacts[] = [];
-  if (document === undefined) return { pages, labels: [] };
-  for (const part of pageParts) {
-    yield;
-    pages.push(...decodePages(inflate(part)));
-  }
-  yield;
-  const facts = decodeRecord([inflate(document)]);
-  return { pages, labels: pageLabels({ ...facts, pages }) };
+/** A text that another window deletes has no page from then on. */
+function storedPages(partAt: (part: number) => string | undefined): PageList {
+  // The pages around a page are in two parts at most.
+  const pagesOf = holdLast(2, (part) => {
+    const text = partAt(part);
+    return text === undefined ? [] : decodePages(text);
+  });
+  return {
+    at: (page) => {
+      const { part, at } = partOfPage(page);
+      return pagesOf(part)[at];
+    },
+  };
 }
 
 /**
@@ -421,15 +420,22 @@ export function* settleTexts(
         tx.run(keepRules({ textID, rules: 0 }));
       });
     }
-    const parts = db.all(partsOf({ textID }));
-    const { pages, labels } = yield* textFacts(
-      parts.map(({ data }) => data),
-      inflate,
-    );
-    const lines = yield* pageLines(pages);
-    const bodies = yield* mapInSteps(pages, (page, at) =>
-      pageBody(page, lines[at]!),
-    );
+    const partAt = (part: number) => {
+      const row = db.get(partsAt({ parts: JSON.stringify([[textID, part]]) }));
+      return row && inflate(row.data);
+    };
+    const pages = storedPages(partAt);
+    const printed = yield* printedLabels(pages);
+    const document = partAt(DOCUMENT_PART);
+    const labels =
+      document === undefined
+        ? []
+        : pageLabels(printed, decodeRecord([document]));
+    const lines = yield* pageLines(pages, printed);
+    const bodyAt = holdLast(2, (at) => {
+      const page = pages.at(at);
+      return page === undefined ? "" : pageBody(page, lines[at]!);
+    });
     let outcome: StepOutcome = "more";
     while (outcome === "more") {
       yield;
@@ -439,12 +445,12 @@ export function* settleTexts(
           : "done",
       );
     }
-    for (let from = 0; from < pages.length; from += STEP_PAGES) {
+    for (let from = 0; from < lines.length; from += STEP_PAGES) {
       yield;
       inOneWrite(db, (tx) => {
         if (!hasOldRules(tx, textID)) return;
         const rows: [pageID: number, text: string, seam: string][] = [];
-        for (const [at, body] of bodies
+        for (const [at, ownLines] of lines
           .slice(from, from + STEP_PAGES)
           .entries()) {
           const pageIndex = from + at;
@@ -455,11 +461,13 @@ export function* settleTexts(
               rules: PAGE_RULES_VERSION,
               tokenizer,
               ...labels[pageIndex]!,
-              lines: JSON.stringify(lines[pageIndex]),
+              lines: JSON.stringify(ownLines),
             }),
           );
-          if (unit === undefined || body === "") continue;
-          const { text, seam } = indexedPage(body, bodies[pageIndex + 1] ?? "");
+          if (unit === undefined) continue;
+          const body = bodyAt(pageIndex);
+          if (body === "") continue;
+          const { text, seam } = indexedPage(body, bodyAt(pageIndex + 1));
           rows.push([unit.pageID, text, seam]);
         }
         insertTexts(

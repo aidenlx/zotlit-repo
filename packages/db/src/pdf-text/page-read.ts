@@ -17,6 +17,7 @@ import { textOf } from "./sql/textOf.sql";
 import {
   decodePages,
   decodeRecord,
+  DOCUMENT_PART,
   partOfPage,
   RECORD_VERSION,
 } from "#pdf-record/index.ts";
@@ -42,8 +43,6 @@ export const storedLabels = (
   db: ZoteroDatabase,
   { textID }: Pick<StoredText, "textID">,
 ): PageLabel[] => db.all(labelsOf({ textID }));
-
-const DOCUMENT_PART = 0;
 
 export interface OutlineRow {
   readonly title: string;

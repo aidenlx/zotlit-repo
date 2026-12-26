@@ -61,8 +61,8 @@ const quarterTurn = ([left, bottom, right, top]: Box): Box => [
 ];
 
 /** `rotate` turns the page clockwise. */
-export function asSeen(page: PageFacts): SeenPage {
-  if (page.status === "failed") return { view: [0, 0, 0, 0], lines: [] };
+export function asSeen(page: PageFacts | undefined): SeenPage {
+  if (page?.status !== "read") return { view: [0, 0, 0, 0], lines: [] };
   const { rotate } = page;
   const turned = (box: Box) => {
     let seen = box;

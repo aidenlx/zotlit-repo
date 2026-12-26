@@ -1,14 +1,18 @@
-import type { PageFacts } from "#pdf-record/index.ts";
+import type { PageFacts, PageStructureRecord } from "#pdf-record/index.ts";
 import { describe, expect, it } from "vitest";
 
-import { labelFromField, pageLabels } from "./page-label.ts";
+import { labelFromField, pageLabels, printedLabels } from "./page-label.ts";
 
 import { printedRecord } from "#__fixtures__/pdf-page.ts";
+import { drain } from "#replica/writer.ts";
+
+const labelsOf = ({ pages, ...document }: PageStructureRecord) =>
+  pageLabels(drain(printedLabels(pages)), document);
 
 describe("the label of a page", () => {
   it("is the number of the series that the pages print, also on a title page that prints none", () => {
     expect(
-      pageLabels(
+      labelsOf(
         printedRecord([
           ["A title", "2024"],
           ["102", "Text with 7 cases"],
@@ -40,13 +44,13 @@ describe("the label of a page", () => {
       };
     });
     expect(
-      pageLabels({ ...facts, pages: turned }).map(({ printed }) => printed),
+      labelsOf({ ...facts, pages: turned }).map(({ printed }) => printed),
     ).toEqual(["11", "12", "13"]);
   });
 
   it("is the first number of a page number with the page count", () => {
     expect(
-      pageLabels(
+      labelsOf(
         printedRecord([
           ["Rivers 2024, 16, 462 1 of 3", "Text 5"],
           ["Rivers 2024, 16, 462 2 of 3", "Text 6"],
@@ -62,7 +66,7 @@ describe("the label of a page", () => {
       `Report p${2 * at + 11}`,
     ]);
     expect(
-      pageLabels(
+      labelsOf(
         printedRecord([["Report", "Text"], ...spreads, ["Report", "p39"]]),
       ).map(({ printed }) => printed),
     ).toEqual([null, ...spreads.map((_, at) => String(2 * at + 10)), "39"]);
@@ -70,7 +74,7 @@ describe("the label of a page", () => {
 
   it("is the marked number of the page where it differs from the series", () => {
     expect(
-      pageLabels(
+      labelsOf(
         printedRecord([
           ["p10 Report", "Text"],
           ["p11 Report", "Text"],
@@ -86,7 +90,7 @@ describe("the label of a page", () => {
     const first = Array.from({ length: 9 }, (_, at) => String(at + 1));
     const second = Array.from({ length: 10 }, (_, at) => String(at + 11));
     expect(
-      pageLabels(
+      labelsOf(
         printedRecord([
           ["Rivers"],
           ["Foreword"],
@@ -102,7 +106,7 @@ describe("the label of a page", () => {
     ["that ends a line of few pages", ["p53", "", "", "", "", "p63"]],
   ] as const)("is no protein name %s", ([, names]) => {
     expect(
-      pageLabels(printedRecord(names.map((name) => ["Text", name]))).map(
+      labelsOf(printedRecord(names.map((name) => ["Text", name]))).map(
         ({ printed }) => printed,
       ),
     ).toEqual(names.map(() => null));
@@ -110,7 +114,7 @@ describe("the label of a page", () => {
 
   it("is no number of a date or a ratio, which does not go up with the pages", () => {
     expect(
-      pageLabels(
+      labelsOf(
         printedRecord([
           ["Downloaded 10/28", "Text"],
           ["Downloaded 10/28", "Text"],
@@ -135,7 +139,7 @@ describe("the label of a page", () => {
     "is, when the pages print no series, %s",
     ([, detectedLabels, fileLabels, fallbacks]) => {
       expect(
-        pageLabels(
+        labelsOf(
           printedRecord([["Text"], ["Text"]], {
             pageLabels: fileLabels,
             detectedLabels,

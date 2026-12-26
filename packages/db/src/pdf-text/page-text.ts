@@ -14,7 +14,9 @@ import {
   linesWithNumber,
   marginLines,
 } from "./page-edges.ts";
-import { printedNumbers } from "./page-label.ts";
+import type { PrintedLabel } from "./page-label.ts";
+import type { PageList } from "./page-list.ts";
+import { holdLast, mapInSteps } from "./page-list.ts";
 
 import { UNIT_PHRASE_TOKENS } from "#search/unit-limits.ts";
 
@@ -36,29 +38,14 @@ export interface PageLines {
   readonly hyphens: readonly number[];
 }
 
-/** So that a search does not wait for a whole book. */
-export const STEP_PAGES = 50;
-
-export function* mapInSteps<Page, Result>(
-  pages: readonly Page[],
-  use: (page: Page, at: number) => Result,
-): Generator<void, Result[]> {
-  const results: Result[] = [];
-  for (const [at, page] of pages.entries()) {
-    if (at % STEP_PAGES === 0) yield;
-    results.push(use(page, at));
-  }
-  return results;
-}
-
 interface Line extends LineFacts {
   readonly place: number;
 }
 
-const linesOf = (page: PageFacts): Line[] =>
-  page.status === "failed"
-    ? []
-    : page.lines.map((line, place) => ({ ...line, place }));
+const linesOf = (page: PageFacts | undefined): Line[] =>
+  page?.status === "read"
+    ? page.lines.map((line, place) => ({ ...line, place }))
+    : [];
 
 /** In points. A head keeps its distance from the top on a page of another size, and a foot from the bottom. Each limit of the rules for heads, feet and stamps was changed alone on 1,078 labelled pages: here, 6 misses a head or a foot on 1 more page, 10 gives the same result as 8, and 12 takes out 4 more lines of content. On all pages of the library, 10 takes out 62 more lines than 8. */
 const HEAD_HEIGHT_CHANGE = 8;
@@ -118,6 +105,8 @@ function pageNumberChange(
   return here === null || there === null ? distance : there - here;
 }
 
+type LinesAt = (page: number) => readonly EdgeLine[];
+
 /** Left and right pages can have different heads, so one repeat on a page of the same side is enough. Without this, a head or a foot stays on 18 more labelled pages. */
 function isRunning(
   line: EdgeLine,
@@ -125,10 +114,10 @@ function isRunning(
     isCounting,
     ...pageNumbers
   }: PageNumbers & { readonly isCounting: boolean },
-  linesOfPages: readonly (readonly EdgeLine[])[],
+  linesAt: LinesAt,
 ): boolean {
   const repeats = NEAR_DISTANCES.filter((distance) =>
-    linesOfPages[pageNumbers.page + distance]?.some(
+    linesAt(pageNumbers.page + distance).some(
       (other) =>
         line.words === other.words &&
         isAtSameHeight(line, other) &&
@@ -161,36 +150,36 @@ function sideStamps({ view: [left, , right], lines }: SeenPage): number[] {
   );
 }
 
-/** The places of the lines of each page that are a running head, a running foot, a page number or a stamp in the margin. */
-function* furnitureOf(
-  pages: readonly PageFacts[],
-): Generator<void, number[][]> {
-  const seenPages = pages.map(asSeen);
-  const edgesOfPages = yield* mapInSteps(seenPages, edgeLines);
-  const endsOfPages = edgesOfPages.map(endLines);
-  const numbers = printedNumbers(edgesOfPages);
-  return yield* mapInSteps(seenPages, (seenPage, page) => {
-    const edges = edgesOfPages[page]!;
-    const ends = endsOfPages[page]!;
+const NO_EDGES = { edges: [], ends: [] };
+
+/** The places of the lines of a page that are a running head, a running foot, a page number or a stamp in the margin. */
+function furnitureFinder(
+  pages: PageList,
+  numbers: readonly (number | null)[],
+): (page: number) => number[] {
+  const readPage = holdLast(NEAR_DISTANCES.length + 1, (page) => {
+    const seenPage = asSeen(pages.at(page));
+    const edges = edgeLines(seenPage);
+    return { seenPage, edges, ends: endLines(edges) };
+  });
+  const near = (page: number) => (page in numbers ? readPage(page) : NO_EDGES);
+  const edgesAt: LinesAt = (page) => near(page).edges;
+  const endsAt: LinesAt = (page) => near(page).ends;
+  return (page) => {
+    const { seenPage, edges, ends } = readPage(page);
     const pageNumber = numbers[page]!;
     const counting = countingLines(edges, pageNumber);
-    const isRunningIn = (
-      line: EdgeLine,
-      linesOfPages: readonly (readonly EdgeLine[])[],
-    ) =>
+    const isRunningIn = (line: EdgeLine, linesAt: LinesAt) =>
       isRunning(
         line,
         { page, numbers, isCounting: counting.includes(line) },
-        linesOfPages,
+        linesAt,
       );
     const heads = ends.filter(
-      (line) =>
-        isPageNumber(line, pageNumber) || isRunningIn(line, endsOfPages),
+      (line) => isPageNumber(line, pageNumber) || isRunningIn(line, endsAt),
     );
     const isOfBand = (line: EdgeLine) =>
-      ends.includes(line)
-        ? heads.includes(line)
-        : isRunningIn(line, edgesOfPages);
+      ends.includes(line) ? heads.includes(line) : isRunningIn(line, edgesAt);
     // A head or a foot can have more than EDGE_LINES lines.
     const bands = marginLines(edges).flatMap((lines) => {
       const bandEnd = lines.findIndex((line) => !isOfBand(line));
@@ -201,7 +190,7 @@ function* furnitureOf(
       pageNumber === null
         ? []
         : linesWithNumber(seenPage, pageNumber).filter((line) =>
-            isRunning(line, { page, numbers, isCounting: true }, endsOfPages),
+            isRunning(line, { page, numbers, isCounting: true }, endsAt),
           );
     return [
       ...new Set([
@@ -209,7 +198,7 @@ function* furnitureOf(
         ...sideStamps(seenPage),
       ]),
     ].toSorted((a, b) => a - b);
-  });
+  };
 }
 
 /** The Reader drops only "-" at a line end. */
@@ -228,23 +217,6 @@ const bodyLines = (
 const LAST_LETTERS = /[\p{L}\p{M}]+$/u;
 const FIRST_LETTERS = /^[\p{L}\p{M}]+/u;
 
-/** The paper does not write the parts of a divided word as words, so the count leaves them out. */
-function* textWithoutDividedWords(
-  pages: readonly (readonly Line[])[],
-): Generator<string, void> {
-  let divided = false;
-  for (const lines of pages)
-    yield lines
-      .map((line) => {
-        const start = beforeHyphen(line);
-        const text = start?.replace(LAST_LETTERS, "") ?? line.text;
-        const own = divided ? text.replace(FIRST_LETTERS, "") : text;
-        divided = start !== null;
-        return own;
-      })
-      .join("\n");
-}
-
 interface Spelling {
   readonly words: ReadonlyMap<string, number>;
   readonly compounds: ReadonlyMap<string, number>;
@@ -255,32 +227,45 @@ interface Spelling {
 const OTHER_HYPHENS = /[\u{2010}\u{2011}]/gu;
 const WRITTEN_WORD = /[\p{L}\p{M}]+(?:-[\p{L}\p{M}]+)*/gu;
 
-function* spellingOf(
-  pages: readonly (readonly Line[])[],
-): Generator<void, Spelling> {
+/** Counts the words of pages that come in their order. The paper does not write the parts of a divided word as words, so the count leaves them out. */
+function wordCounter() {
   const words = new Map<string, number>();
   const compounds = new Map<string, number>();
   const firstParts = new Set<string>();
   const lastParts = new Set<string>();
   const count = (counts: Map<string, number>, key: string) =>
     counts.set(key, (counts.get(key) ?? 0) + 1);
-  yield* mapInSteps([...textWithoutDividedWords(pages)], (page) => {
-    const text = page.toLowerCase().replaceAll(OTHER_HYPHENS, "-");
-    for (const word of text.match(WRITTEN_WORD) ?? []) {
-      if (!word.includes("-")) {
-        count(words, word);
-        continue;
+  let divided = false;
+  const withoutDividedWords = (line: Line): string => {
+    const start = beforeHyphen(line);
+    const text = start?.replace(LAST_LETTERS, "") ?? line.text;
+    const own = divided ? text.replace(FIRST_LETTERS, "") : text;
+    divided = start !== null;
+    return own;
+  };
+  return {
+    spelling: { words, compounds, firstParts, lastParts } satisfies Spelling,
+    countWords: (lines: readonly Line[]): void => {
+      const text = lines
+        .map(withoutDividedWords)
+        .join("\n")
+        .toLowerCase()
+        .replaceAll(OTHER_HYPHENS, "-");
+      for (const word of text.match(WRITTEN_WORD) ?? []) {
+        if (!word.includes("-")) {
+          count(words, word);
+          continue;
+        }
+        const parts = word.split("-");
+        for (const [at, part] of parts.slice(1).entries()) {
+          const before = parts[at]!;
+          count(compounds, `${before}-${part}`);
+          firstParts.add(before);
+          lastParts.add(part);
+        }
       }
-      const parts = word.split("-");
-      for (const [at, part] of parts.slice(1).entries()) {
-        const before = parts[at]!;
-        count(compounds, `${before}-${part}`);
-        firstParts.add(before);
-        lastParts.add(part);
-      }
-    }
-  });
-  return { words, compounds, firstParts, lastParts };
+    },
+  };
 }
 
 const LOWER_CASE_START = /^\p{Ll}/u;
@@ -306,20 +291,29 @@ function isCompound(spelling: Spelling, start: string, rest: string): boolean {
   );
 }
 
+/** `labels` has one entry for each page. */
 export function* pageLines(
-  pages: readonly PageFacts[],
+  pages: PageList,
+  labels: readonly (PrintedLabel | null)[],
 ): Generator<void, PageLines[]> {
-  const linesOfPages = pages.map(linesOf);
-  const furnitureOfPages = yield* furnitureOf(pages);
-  const bodies = linesOfPages.map((lines, at) =>
-    bodyLines(lines, furnitureOfPages[at]!),
+  const furnitureOn = furnitureFinder(
+    pages,
+    labels.map((label) => label?.number ?? null),
   );
-  const spelling = yield* spellingOf(bodies);
-  return yield* mapInSteps(bodies, (lines, page) => ({
+  const { spelling, countWords } = wordCounter();
+  const furnitureOfPages = yield* mapInSteps(labels.length, (page) => {
+    const furniture = furnitureOn(page);
+    countWords(bodyLines(linesOf(pages.at(page)), furniture));
+    return furniture;
+  });
+  const bodyAt = holdLast(2, (page) =>
+    bodyLines(linesOf(pages.at(page)), furnitureOfPages[page] ?? []),
+  );
+  return yield* mapInSteps(labels.length, (page) => ({
     furniture: furnitureOfPages[page]!,
-    hyphens: lines.flatMap((line, at) => {
+    hyphens: bodyAt(page).flatMap((line, at, lines) => {
       const start = beforeHyphen(line);
-      const rest = (lines[at + 1] ?? bodies[page + 1]?.[0])?.text;
+      const rest = (lines[at + 1] ?? bodyAt(page + 1)[0])?.text;
       return start !== null &&
         rest !== undefined &&
         isCompound(spelling, start, rest)

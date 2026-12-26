@@ -1,6 +1,7 @@
-import type { LineFacts, ReadPage } from "#pdf-record/index.ts";
+import type { LineFacts, PageFacts, ReadPage } from "#pdf-record/index.ts";
 import { describe, expect, it } from "vitest";
 
+import { printedLabels } from "./page-label.ts";
 import {
   bodyWithLines,
   pageBody,
@@ -13,6 +14,9 @@ import { printedPage } from "#__fixtures__/pdf-page.ts";
 import { drain } from "#replica/writer.ts";
 
 type Box = LineFacts["box"];
+
+const linesOfPages = (pages: readonly PageFacts[]) =>
+  drain(pageLines(pages, drain(printedLabels(pages))));
 
 type Placed = readonly [
   height: number,
@@ -36,7 +40,7 @@ const bodyOf = (word: string): Placed[] =>
 
 const pageTexts = (pages: readonly (readonly string[])[]) => {
   const read = pages.map(printedPage);
-  const lines = drain(pageLines(read));
+  const lines = linesOfPages(read);
   const bodies = read.map((page, at) => pageBody(page, lines[at]!));
   return bodies.map(
     (body, at) => withNextPage(body, bodies[at + 1] ?? "").text,
@@ -98,7 +102,7 @@ describe("the furniture of a page", () => {
       furniture: [[], [], []],
     },
   ])("is $what", ({ pages, furniture }) => {
-    const lines = drain(pageLines(pages.map(printedPage)));
+    const lines = linesOfPages(pages.map(printedPage));
     expect(lines.map((page) => page.furniture)).toEqual(furniture);
   });
 
@@ -321,7 +325,7 @@ describe("the furniture of a page", () => {
       furniture: [[0], [4], [0], [0]],
     },
   ])("is $what", ({ pages, furniture }) => {
-    const lines = drain(pageLines(pages.map(placedPage)));
+    const lines = linesOfPages(pages.map(placedPage));
     expect(lines.map((page) => page.furniture)).toEqual(furniture);
   });
 
@@ -338,7 +342,7 @@ describe("the furniture of a page", () => {
         view: [0, 0, 612, height] as const,
       };
     });
-    const lines = drain(pageLines(pages));
+    const lines = linesOfPages(pages);
     expect(lines.map(({ furniture }) => furniture)).toEqual([
       [0, 2],
       [0, 2],
@@ -381,7 +385,7 @@ describe("the furniture of a page", () => {
         ]),
         rotate,
       }));
-      const lines = drain(pageLines(pages));
+      const lines = linesOfPages(pages);
       expect(lines.map(({ furniture }) => furniture)).toEqual([
         [0, 2],
         [0, 2],
@@ -497,7 +501,7 @@ describe("the body of a page with its breaks", () => {
       })),
     };
     const nextPages = ["13", "14"].map((number) => printedPage([number]));
-    const [lines] = drain(pageLines([page, ...nextPages]));
+    const [lines] = linesOfPages([page, ...nextPages]);
     expect(textWithBreaks(page, lines!).body).toBe(text);
   });
 });

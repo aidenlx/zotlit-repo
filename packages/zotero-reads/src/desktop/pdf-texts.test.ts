@@ -12,6 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { inflateRawSync } from "node:zlib";
 import { afterAll } from "vitest";
 
@@ -52,6 +54,8 @@ import { layerRcRef } from "#worker/connection.ts";
 import { PdfTexts } from "#worker/pdf-texts.ts";
 
 const LIBRARY = hostLibrary();
+setFlagsFromString("--expose-gc");
+const collectGarbage = runInNewContext("gc") as () => void;
 const root = mkdtempSync(join(tmpdir(), "zotlit-pdf-texts-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -1777,5 +1781,56 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       attachmentIDs: null,
     });
     expect(rows).toHaveLength(pageCount);
+  });
+
+  const keepBook = (
+    db: ZoteroWriteDatabase,
+    pages: Parameters<typeof printedRecord>[0],
+  ) =>
+    keepPdfText(
+      db,
+      { ...pdf(11, "PDF00001", "book"), sourceID: "/zotero.sqlite" },
+      {
+        parts: plainParts(encodeRecord(printedRecord(pages))),
+        pageCount: pages.length,
+        textPages: pages.length,
+      },
+    );
+
+  it("holds few pages of a long book at one time while it indexes the book", () => {
+    using store = memoryStore();
+    keepBook(
+      store.db,
+      Array.from({ length: 1000 }, () => Array<string>(40).fill("A river.")),
+    );
+    const heap = () => {
+      collectGarbage();
+      return process.memoryUsage().heapUsed;
+    };
+    const before = heap();
+    let most = 0;
+    for (const _ of settleTexts(store.db, TOKENIZER_1))
+      most = Math.max(most, heap() - before);
+    expect(most / 2 ** 20).toBeLessThan(8);
+  });
+
+  it("finds the words over each page end of a long book", () => {
+    using store = memoryStore();
+    const { db } = store;
+    const wordOf = (page: number) =>
+      Array.from(String(page), (digit) => "abcdefghij"[Number(digit)]).join("");
+    const pages = Array.from({ length: 120 }, (_, page) => [
+      `${wordOf(page)}start of ${wordOf(page)}end`,
+    ]);
+    keepBook(db, pages);
+    for (const _ of settleTexts(db, TOKENIZER_1));
+
+    const found = pages.slice(1).map((_, page) =>
+      matchingPages(db, "/zotero.sqlite", {
+        match: `"${wordOf(page)}end ${wordOf(page + 1)}start"`,
+        attachmentIDs: null,
+      }).map(({ pageIndex }) => pageIndex),
+    );
+    expect(found).toEqual(pages.slice(1).map((_, page) => [page]));
   });
 });
