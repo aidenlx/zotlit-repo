@@ -1298,6 +1298,29 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     }),
   );
 
+  it.effect(
+    "does not say that the reading is off after a look at the stored texts while it is on",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        const file = pdf(11, "PDF00001", "rivers");
+        yield* texts.library;
+        yield* texts.keep(file, RIVERS);
+        yield* texts.progress([{ itemID: file.itemID, file: "read" }]);
+        const pageIndex = Effect.map(
+          texts.find(findRequest("delta", { kinds: ["page"] })),
+          ({ indexes }) => indexes[0]!,
+        );
+
+        yield* texts.stored;
+        const on = yield* pageIndex;
+        expect(on.state).toEqual({ _tag: "Ready", updating: false });
+        expect(on.pdfsReadBefore).toBeUndefined();
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
   it("forgets the files of a library that no vault used for 30 days, but not those of the one that a vault opens now, and only the texts that no other library has", () => {
     using store = memoryStore();
     const { db } = store;
