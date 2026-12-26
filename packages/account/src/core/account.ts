@@ -158,6 +158,11 @@ export const layerAccount = (options: AccountOptions) =>
             .readMe(requests.zoteroKeyCheck)
             .pipe(Effect.withSpan("Account.api.zotero.checkKey")),
         },
+        library: {
+          sync: session
+            .readMe(requests.librarySync)
+            .pipe(Effect.withSpan("Account.api.library.sync")),
+        },
       };
 
       const waitUntil = (retryAt: number, ended: AccountEvent) =>
@@ -310,6 +315,7 @@ export const layerAccount = (options: AccountOptions) =>
             connection: outsideTokenLock(api.zotero.connection),
             checkKey: outsideTokenLock(api.zotero.checkKey),
           },
+          library: { sync: outsideTokenLock(api.library.sync) },
           pdfText: makePdfTexts(requests.pdfText, (request) =>
             outsideTokenLock(session.readMe(request)),
           ),

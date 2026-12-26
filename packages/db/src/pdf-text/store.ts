@@ -36,6 +36,8 @@ import { rulesOf } from "./sql/rulesOf.sql";
 import { storeTables } from "./sql/storeTables.sql";
 import { textByHash } from "./sql/textByHash.sql";
 import { textOfOldTokenizer } from "./sql/textOfOldTokenizer.sql";
+import type { TextsOfSourceRow } from "./sql/textsOfSource.sql";
+import { textsOfSource } from "./sql/textsOfSource.sql";
 import { textWithOldRules } from "./sql/textWithOldRules.sql";
 import { unusedTexts } from "./sql/unusedTexts.sql";
 import { useSource } from "./sql/useSource.sql";
@@ -279,6 +281,13 @@ export const storedMd5 = (
   db: ZoteroDatabase,
   file: FileStamp & { readonly sourceID: string; readonly itemID: number },
 ): string | null => db.get(md5OfFile(file))?.md5 ?? null;
+
+/** The PDFs of the source that have text. A scan has a record with no text. */
+export const pdfsWithText = (
+  db: ZoteroDatabase,
+  sourceID: string,
+): TextsOfSourceRow[] =>
+  db.all(textsOfSource({ sourceID, version: RECORD_VERSION }));
 
 /** A record of the same bytes that another window wrote first stays. */
 export function keepPdfText(

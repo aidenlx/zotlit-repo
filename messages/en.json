@@ -1584,6 +1584,81 @@
   "modal_delete_pdf_texts_title": "Delete the PDF text used for search?",
   "modal_delete_pdf_texts_content": "Your PDF files do not change. In all vaults on this computer, search finds no words inside your PDFs until ZotLit reads them again. This frees {size} and turns off “{setting}” in this vault.",
   "settings_failed_delete_pdf_texts": "Could not delete the text of your PDFs",
+  "settings_search_sync_pdf_text_name": "Search PDFs on your phone and in connected AI programs",
+  "settings_search_sync_pdf_text_desc": "ZotLit Cloud keeps the text of your PDFs, not the files. This includes PDFs in your group libraries. ZotLit does not share the text publicly. Turn this off to delete the text from ZotLit Cloud.",
+  "settings_search_sync_pdf_text_off": "Off. This vault sends no text of your PDFs to ZotLit Cloud.",
+  "settings_search_sync_pdf_text_deleted": "Off. The text of your PDFs is deleted from ZotLit Cloud.",
+  "settings_search_sync_pdf_text_ended": "Off. ZotLit Cloud no longer has the text of your PDFs. This can happen after you turn this off on another computer or connect Zotero again. Turn this on to send the text again.",
+  "settings_search_sync_pdf_text_needs_plan": "Off. This needs a ZotLit Cloud Sync plan. ZotLit sent no text.",
+  "settings_search_sync_pdf_text_library_too_large": "Off. Your Zotero library has more items than ZotLit Cloud can keep. ZotLit sent no text.",
+  "settings_search_sync_pdf_text_connecting": "Connecting to ZotLit Cloud…",
+  "settings_search_sync_pdf_text_no_text": "Waiting for text to send. ZotLit gets the text of your PDFs while “{setting}” is on.",
+  "settings_search_sync_pdf_text_copying": "Waiting for ZotLit Cloud to copy your Zotero library. Then ZotLit sends the text of your PDFs.",
+  "settings_search_sync_pdf_text_progress": [
+    {
+      "declarations": [
+        "input done",
+        "input total",
+        "local doneFormatted = done: number",
+        "local totalFormatted = total: number"
+      ],
+      "selectors": ["doneFormatted"],
+      "match": {
+        "doneFormatted=*": "Sending text. ZotLit Cloud has the text of {doneFormatted} of {totalFormatted} PDFs."
+      }
+    }
+  ],
+  "settings_search_sync_pdf_text_ready": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "ZotLit Cloud has the text of 1 PDF.",
+        "category=*": "ZotLit Cloud has the text of {formatted} PDFs."
+      }
+    }
+  ],
+  "settings_search_sync_pdf_text_not_in_copy": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "1 PDF is not in your library at zotero.org, so ZotLit does not send its text. Sync Zotero to add it.",
+        "category=*": "{formatted} PDFs are not in your library at zotero.org, so ZotLit does not send their text. Sync Zotero to add them."
+      }
+    }
+  ],
+  "settings_search_sync_pdf_text_not_kept": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "ZotLit Cloud cannot keep the text of 1 PDF, because it is too long.",
+        "category=*": "ZotLit Cloud cannot keep the text of {formatted} PDFs, because they are too long."
+      }
+    }
+  ],
+  "settings_search_sync_pdf_text_offline": "Cannot connect to ZotLit Cloud. ZotLit sends the text when you are online again.",
+  "settings_search_sync_pdf_text_version": "This version of ZotLit cannot send the text of PDFs to ZotLit Cloud. Update ZotLit.",
+  "settings_search_sync_pdf_text_plan_ended": "Your plan ended, so ZotLit sends no more text. To delete the text from ZotLit Cloud now, turn this off.",
+  "settings_search_sync_pdf_text_failed": "Could not send the text of your PDFs to ZotLit Cloud. ZotLit tries again by itself.",
+  "settings_search_sync_pdf_text_deleting": "Deleting the text of your PDFs from ZotLit Cloud…",
+  "settings_search_sync_pdf_text_delete_failed": "The text of your PDFs is still in ZotLit Cloud, because ZotLit could not delete it. ZotLit sends no more text, and tries to delete it again by itself.",
+  "modal_delete_cloud_pdf_text_title": "Delete the text of your PDFs from ZotLit Cloud?",
+  "modal_delete_cloud_pdf_text_content": "Your phone and the AI programs connected to ZotLit Cloud can then no longer search inside your PDFs. Your PDF files and the text on this computer do not change. This also turns the setting off on your other computers.",
+  "modal_delete_cloud_pdf_text_action": "Delete and turn off",
   "settings_search_tokenizer_name": "Search component",
   "settings_search_tokenizer_desc": "Search needs this component to find items on this computer.",
   "settings_search_tokenizer_ready": "Ready.",

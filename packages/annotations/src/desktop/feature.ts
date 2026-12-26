@@ -1,6 +1,7 @@
 import type { LiteratureNoteServices } from "#obsidian/attachment-open/literature-note.ts";
 import { Effect, FileSystem, Layer } from "effect";
 
+import { CloudPdfTexts } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -33,10 +34,12 @@ import {
 } from "./excerpt-image/prepare.ts";
 import { layerAnnotationImageCli } from "./excerpt-image/register-cli.ts";
 import { layerExcerptRevalidation } from "./excerpt-image/revalidation.ts";
+import { layerPdfTextSync } from "./pdf-text/cloud-sync.ts";
 import { layerGeneratedOutlines } from "./pdf-text/generated-outline.ts";
 import { layerPdfTextReading } from "./pdf-text/reading.ts";
 import { pdfReadingRow } from "./pdf-text/settings-row.ts";
 import { storedMd5 } from "./pdf-text/stored-md5.ts";
+import { pdfTextSyncRow } from "./pdf-text/sync-row.ts";
 
 import { addAttachmentOpenActions } from "#obsidian/attachment-open/actions.ts";
 import { bindLiteratureNoteAttachments } from "#obsidian/attachment-open/handle.ts";
@@ -51,6 +54,7 @@ import { ExcerptReaders } from "#obsidian/excerpt-image/reader-borrow.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import { openExcerptStore } from "#obsidian/excerpt-image/store.ts";
 import { annotations as obsidianAnnotations } from "#obsidian/feature.ts";
+import { PdfTextSync } from "#obsidian/pdf-text/cloud-sync.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
 import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 
@@ -134,6 +138,14 @@ export const annotations = extendFeature(obsidianAnnotations, {
       },
       layerPdfTextReading,
     ),
+    serviceGroup(
+      "PdfTextSync",
+      {
+        provides: [PdfTextSync],
+        requires: [CloudPdfTexts, PdfTextReading, ZoteroReads],
+      },
+      layerPdfTextSync,
+    ),
   ],
   registrations: [
     registration("AnnotationImageCli", layerAnnotationImageCli),
@@ -144,7 +156,10 @@ export const annotations = extendFeature(obsidianAnnotations, {
   settingTab: {
     slots: {
       [advancedPageSlots.recovery]: (ctx) => [excerptCacheClearItem(ctx)],
-      [zoteroPageSlots.search]: (ctx) => [pdfReadingRow(ctx)],
+      [zoteroPageSlots.search]: (ctx) => [
+        pdfReadingRow(ctx),
+        pdfTextSyncRow(ctx),
+      ],
     },
   },
   handles: (ctx) => {
@@ -154,6 +169,7 @@ export const annotations = extendFeature(obsidianAnnotations, {
       excerptDisplay: read(ExcerptDisplays),
       targetOpener: read(TargetOpener),
       pdfTextReading: read(PdfTextReading),
+      pdfTextSync: read(PdfTextSync),
       literatureNoteAttachments: literatureNoteAttachmentsOf(ctx),
     };
   },

@@ -10,6 +10,7 @@ import type {
   LibraryPdf,
   PdfTextFile,
   PdfTextRecord,
+  PdfWithText,
   ReadsConfig,
   UnoutlinedPdf,
 } from "#contract/rpc.ts";
@@ -43,6 +44,7 @@ import {
   getPagesOfPapers,
   getPapersOfHits,
   getPdfAttachments,
+  getPdfsInZotero,
   getPdfsOfPapers,
   getSearchHitItems,
   resolveIndexedKeyLibraries,
@@ -80,6 +82,7 @@ import {
   papersCitedBy,
   papersCiting,
   pdfCounter,
+  pdfsWithText,
   readCitableLibrary,
   readPaperCopies,
   settleCitations,
@@ -940,6 +943,25 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         );
       }, Effect.scoped);
 
+      const withText = Effect.gen(function* () {
+        const held = yield* madeStore;
+        if (held === null) return [];
+        const client = yield* connection.borrow;
+        const sourceID = yield* sourceIDOf(client);
+        const texts = new Map(
+          (yield* onStore(held, (db) => pdfsWithText(db, sourceID))).map(
+            (text) => [text.itemID, text],
+          ),
+        );
+        const pdfs = yield* read(client, (c) =>
+          getPdfsInZotero(c, [...texts.values()]),
+        );
+        return pdfs.map(({ itemID, key, library }): PdfWithText => {
+          const { textID, md5, pageCount, textPages } = texts.get(itemID)!;
+          return { key, library, textID, md5, pageCount, textPages };
+        });
+      }).pipe(Effect.scoped, Effect.withSpan("PdfTexts.withText"));
+
       const recordParts = Effect.fnUntraced(function* (textID: number) {
         const held = yield* madeStore;
         return held === null
@@ -1058,6 +1080,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         outline: core.outline,
         unoutlined: Effect.fn("PdfTexts.unoutlined")(unoutlined),
         storedMd5: Effect.fn("PdfTexts.storedMd5")(md5Of),
+        withText,
         recordParts: Effect.fn("PdfTexts.recordParts")(recordParts),
         pages: core.pages,
         citingPaperCounts: Effect.fn("PdfTexts.citingPaperCounts")(

@@ -650,6 +650,22 @@ export const PdfTextRecordSchema = Schema.Struct({
 });
 export type PdfTextRecord = typeof PdfTextRecordSchema.Type;
 
+export const PdfWithTextSchema = Schema.Struct({
+  key: Schema.String,
+  /** The library at zotero.org. Null: this Zotero never synced, so My Library has no ID there. */
+  library: Schema.NullOr(
+    Schema.Struct({
+      type: Schema.Literals(["user", "group"]),
+      id: Schema.Int,
+    }),
+  ),
+  textID: Schema.Int,
+  md5: Schema.String,
+  pageCount: Schema.Int,
+  textPages: Schema.Int,
+});
+export type PdfWithText = typeof PdfWithTextSchema.Type;
+
 /** Null: this source keeps no PDF text. */
 export const PdfTextFactsSchema = Schema.NullOr(
   Schema.TaggedUnion({
@@ -1051,6 +1067,11 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("StoredPdfMd5", {
     payload: { attachmentKey: Schema.String, stamp: FileStampSchema },
     success: Schema.NullOr(Schema.String),
+    error: DbUnavailable,
+  }),
+  /** The PDFs that have a paper and a stored text, the newest first. A scan with no text is not one of them. */
+  Rpc.make("PdfsWithText", {
+    success: Schema.Array(PdfWithTextSchema),
     error: DbUnavailable,
   }),
   /** The page-structure record of a text. Each part is compressed with raw deflate. */

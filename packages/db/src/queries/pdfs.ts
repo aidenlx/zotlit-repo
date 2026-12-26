@@ -8,6 +8,7 @@ import { getAccountUserID } from "./account.ts";
 import { pagesOfPapers } from "./sql/pagesOfPapers.sql";
 import { pdfAttachments } from "./sql/pdfAttachments.sql";
 import { pdfsByKey } from "./sql/pdfsByKey.sql";
+import { pdfsInZotero } from "./sql/pdfsInZotero.sql";
 import type { PdfsOfPapersRow } from "./sql/pdfsOfPapers.sql";
 import { pdfsOfPapers } from "./sql/pdfsOfPapers.sql";
 
@@ -46,6 +47,34 @@ export function findPdfAttachments(
   );
   return pdfs.map((_pdf, at) => rows.get(at) ?? null);
 }
+
+/**
+ * The PDFs that still have a paper, with the ID of their library at zotero.org,
+ * the newest first. A database that never synced has no ID for My Library.
+ */
+export const getPdfsInZotero = (
+  db: ZoteroDatabase,
+  pdfs: readonly { readonly itemID: number; readonly key: string }[],
+): {
+  readonly itemID: number;
+  readonly key: string;
+  readonly library: PdfInZotero["library"] | null;
+}[] =>
+  db
+    .all(
+      pdfsInZotero({
+        pdfs: JSON.stringify(pdfs.map(({ itemID, key }) => ({ itemID, key }))),
+        userID: getAccountUserID(db),
+      }),
+    )
+    .map(({ itemID, key, libraryType, libraryID }) => ({
+      itemID,
+      key,
+      library:
+        libraryID === null
+          ? null
+          : { type: libraryType === "group" ? "group" : "user", id: libraryID },
+    }));
 
 export const getPdfsOfPapers = (
   db: ZoteroDatabase,

@@ -706,6 +706,7 @@ export function handlersLayer(options: HandlersOptions) {
         UnoutlinedPdf: ({ attachmentKey }) =>
           pdfTexts.unoutlined(attachmentKey),
         StoredPdfMd5: pdfTexts.storedMd5,
+        PdfsWithText: () => pdfTexts.withText,
         PdfRecordParts: ({ textID }) => pdfTexts.recordParts(textID),
         PdfPages: pdfTexts.pages,
         CitingPaperCounts: pdfTexts.citingPaperCounts,
