@@ -31,8 +31,7 @@ export type Lifecycle<Waiter> =
       readonly phase: "indexing";
       readonly lastOutcome: Outcome | null;
       readonly alarmWaiter: Waiter;
-      /** A text came after the start of this slice, which can have read the list of texts before it. */
-      readonly again: boolean;
+      readonly textCameLater: boolean;
     }
   | {
       readonly phase: "stopping";
@@ -266,7 +265,7 @@ const indexSlice = <Waiter>(
   lastOutcome: Outcome | null,
   alarmWaiter: Waiter,
 ): Step<Waiter> => ({
-  life: { phase: "indexing", lastOutcome, alarmWaiter, again: false },
+  life: { phase: "indexing", lastOutcome, alarmWaiter, textCameLater: false },
   effects: [INDEX_PDF_TEXTS],
 });
 
@@ -274,7 +273,6 @@ function onAlarm<Waiter>(
   life: Lifecycle<Waiter>,
   waiter: Waiter,
 ): Step<Waiter> {
-  // An object that stopped in an index slice starts idle, and gets the alarm of that slice.
   if (life.phase === "idle" && life.lastOutcome?.copy != null)
     return indexSlice(life.lastOutcome, waiter);
   if (life.phase !== "waiting") return { life, effects: [answer(waiter)] };
@@ -331,7 +329,7 @@ function onErased<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
 
 function onIndexDue<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
   if (life.phase === "indexing")
-    return { life: { ...life, again: true }, effects: [] };
+    return { life: { ...life, textCameLater: true }, effects: [] };
   if (life.phase !== "idle" || life.lastOutcome?.copy == null)
     return { life, effects: [] };
   return waitForAlarm(life.lastOutcome, INDEX_PDF_TEXTS, []);
@@ -343,7 +341,7 @@ function onIndexed<Waiter>(
 ): Step<Waiter> {
   if (life.phase !== "indexing") return { life, effects: [] };
   const { lastOutcome, alarmWaiter } = life;
-  if (!isComplete || life.again)
+  if (!isComplete || life.textCameLater)
     return waitForAlarm(lastOutcome, INDEX_PDF_TEXTS, [alarmWaiter]);
   return {
     life: { phase: "idle", lastOutcome },

@@ -166,8 +166,7 @@ interface Source {
 interface OpenPdfTexts {
   readonly file: PdfTextFile;
   matched: boolean;
-  /** Settles when each page search that has the library so far has ended. */
-  searches: Promise<unknown>;
+  searchesEnded: Promise<unknown>;
 }
 
 const NO_PDF_TEXTS = { texts: 0, unindexed: 0, bytes: 0 };
@@ -656,7 +655,7 @@ export class Replica
       await this.#removePdfTexts();
       file = openPdfTextFile(sharedDriver);
     }
-    this.#pdfTexts = { file, matched: false, searches: Promise.resolve() };
+    this.#pdfTexts = { file, matched: false, searchesEnded: Promise.resolve() };
     if (file.counts().unindexed > 0) this.#dispatch({ type: "index-due" });
     return this.#pdfTexts;
   }
@@ -670,7 +669,6 @@ export class Replica
       .catch((error: unknown) => this.#fail(error));
   }
 
-  /** Runs outside the order of the effects, so a call waits for one step and not for the slice. A sync, a purge or an erase ends the slice at its next step. */
   async #indexSlice(texts: OpenPdfTexts | undefined): Promise<boolean> {
     if (texts === undefined) return true;
     const { held } = this.#copier!;
@@ -690,7 +688,6 @@ export class Replica
     return true;
   }
 
-  /** The search itself runs outside the order of the effects, so the next slice of a sync does not wait for it. */
   async #openSearch(
     status: ReplicaStatus,
     request: PdfPageSearch,
@@ -713,7 +710,6 @@ export class Replica
     return { answer };
   }
 
-  /** The one borrow of the library is for the whole search. The purge waits only for a search that has it: a search that waits for the library can wait for the next slice of a sync, which comes after the purge. */
   #searchPages(
     { library, texts }: { library: ZoteroDatabase; texts: OpenPdfTexts },
     request: PdfPageSearch,
@@ -726,14 +722,14 @@ export class Replica
       .then(() =>
         Effect.runPromise(searchPages({ library, texts: file.held }, request)),
       );
-    texts.searches = Promise.allSettled([texts.searches, answer]);
+    texts.searchesEnded = Promise.allSettled([texts.searchesEnded, answer]);
     return answer;
   }
 
   async #removePdfTexts(): Promise<void> {
     const texts = this.#pdfTexts;
     this.#pdfTexts = undefined;
-    await texts?.searches;
+    await texts?.searchesEnded;
     texts?.file.close();
     if (!this.#hasPdfTextFile()) return;
     this.#copier ??= await this.#openCopier();

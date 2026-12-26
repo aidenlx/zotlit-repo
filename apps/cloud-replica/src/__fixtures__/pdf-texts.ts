@@ -9,7 +9,6 @@ import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 export const md5Of = (text: string) =>
   createHash("md5").update(text).digest("hex");
 
-/** PDFs of the user, then one of a group. */
 export const pdfsInZotero = (
   { api: { user, groups } }: WorkloadServer,
   count: number,

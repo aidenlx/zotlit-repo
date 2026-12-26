@@ -93,8 +93,9 @@ export function* keepCloudPdfText(
   yield* forgetUnused(db);
 }
 
-/** The generation of the library file whose item IDs `pdfFile` holds. */
-export const matchedGeneration = (db: ZoteroDatabase): number | undefined =>
+export const matchedLibraryGeneration = (
+  db: ZoteroDatabase,
+): number | undefined =>
   db.get(pdfTextMeta({ key: MATCHED_GENERATION }))?.value;
 
 export function* matchCloudPdfs(

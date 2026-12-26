@@ -300,7 +300,6 @@ type ReplicaFile = (typeof REPLICA_FILES)[number];
 const otherFile = (file: ReplicaFile): ReplicaFile =>
   file === REPLICA_FILES[0] ? REPLICA_FILES[1] : REPLICA_FILES[0];
 
-/** Each download of the whole library makes a file of the next generation, with new item IDs. */
 export function readGeneration(db: ZoteroDatabase): number {
   return Number(
     db.get<{ value: unknown }>(

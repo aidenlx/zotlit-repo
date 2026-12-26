@@ -314,7 +314,6 @@ export class TestReplica extends Replica {
       perform: async (effect, perform) => {
         if (effect.type === "start-sync" || effect.type === "open-slice")
           this.#ranSyncSlice = true;
-        // The match opens a source of its own, with no key, when the object has PDF texts.
         if (effect.type === "match-pdf-texts" && this.#ranSyncSlice) {
           this.#ranSyncSlice = false;
           if (Replica.sourceOpen(this)) this.#answersWithSourceOpen.push("alarm");
@@ -757,7 +756,6 @@ export class TestReplica extends Replica {
     return this.ctx.id.toString();
   }
 
-  /** The chunks and staged segments of the PDF texts and their index, in base64. */
   pdfTextChunks(): string[] {
     return ["page_store_wiped_chunks", "page_store_wiped_staged"].flatMap((table) =>
       this.ctx.storage.sql

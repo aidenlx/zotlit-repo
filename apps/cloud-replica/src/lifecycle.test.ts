@@ -61,7 +61,7 @@ const indexing: Life = {
   phase: "indexing",
   lastOutcome: READY,
   alarmWaiter: "alarm",
-  again: false,
+  textCameLater: false,
 };
 const stopping: Life = {
   phase: "stopping",
@@ -309,12 +309,12 @@ describe("the lifecycle of a Replica", () => {
         "indexing, index due: one more slice after this one",
         indexing,
         indexDue,
-        { ...indexing, again: true },
+        { ...indexing, textCameLater: true },
         [],
       ],
       [
         "indexing with a text that came later, indexed all: open one more slice",
-        { ...indexing, again: true },
+        { ...indexing, textCameLater: true },
         { type: "indexed", isComplete: true },
         indexWaiting,
         [SET_ALARM, answer("alarm")],

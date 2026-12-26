@@ -8,7 +8,7 @@ import {
   hasTextsOfOtherVersion,
   keepCloudPdfText,
   matchCloudPdfs,
-  matchedGeneration,
+  matchedLibraryGeneration,
   openCloudPdfHolders,
   openPdfTextStore,
   pdfCounter,
@@ -33,7 +33,6 @@ export const PDF_TEXT_FILE = "/pdf-text.sqlite";
 export const inflatePart = (part: Uint8Array): string =>
   inflateRawSync(part, { maxOutputLength: PDF_PART_BYTES }).toString("utf8");
 
-/** Decodes the parts as the index does, because a part that the index cannot decode stops each slice. */
 export function refusalOfParts(
   parts: readonly Uint8Array[],
 ): PdfTextKeepAnswer | null {
@@ -71,7 +70,7 @@ export function openPdfTextFile(driver: ReplicaDriver) {
         find: (pdfs) => findPdfAttachments(library, pdfs),
       }),
     isMatchedTo: (library: ZoteroDatabase) =>
-      matchedGeneration(db) === readGeneration(library),
+      matchedLibraryGeneration(db) === readGeneration(library),
     index: () =>
       settleTexts(db, {
         tokenizer: BUILD.tokenizerVersion,

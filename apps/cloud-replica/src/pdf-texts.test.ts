@@ -79,8 +79,7 @@ const check = (object: string, syncId: string, holders: readonly PdfHolder[]) =>
     holders,
   );
 
-/** A record of a PDF with no page. Each part also holds `size` random bytes, which the decoder leaves out. */
-const randomParts = (sizes: readonly number[]) =>
+const recordOfRandomBytes = (sizes: readonly number[]) =>
   sizes.map((size, at) => {
     const facts =
       at === 0
@@ -243,7 +242,7 @@ describe("the PDF texts of a copy", () => {
     ];
     const longText = { ...trashed, md5: md5Of("long text") };
     await keep(object, syncId, longText, {
-      parts: randomParts([200_000]).map(base64),
+      parts: recordOfRandomBytes([200_000]).map(base64),
     });
     await expectTextsOf(object, [deleted, longText, changed, ...others]);
     server.api.user.deleteItem(deleted.key);
@@ -373,15 +372,14 @@ const pagesOf = ({ library, key }: PdfHolder) => ({
   index: { state: READY, cut: false },
 });
 
-/** Another key than that of the shared case, so that the test can hold a sync of its own. */
-function ownRequest(): ServedCase {
+function requestWithNewKey(): ServedCase {
   const apiKey = newApiKey();
   server.api.addKey(apiKey, READ_ALL_ACCESS);
   return { ...served, apiKey };
 }
 
 async function duringASync(object: string, run: () => Promise<void>) {
-  const request = ownRequest();
+  const request = requestWithNewKey();
   const hold = worker.holdKey(request.apiKey);
   try {
     await worker.call(object, "sync", request);
@@ -513,8 +511,7 @@ describe("the search of the PDF pages", () => {
 });
 
 describe("the index of the PDF pages", () => {
-  /** The object stops between two steps of a text, at the wait for the confirm of the first one. */
-  async function inAnIndexSlice(object: string) {
+  async function heldInAnIndexSlice(object: string) {
     await worker.call(object, "writeEachCommit");
     await synced(object);
     await worker.call(object, "holdAlarms");
@@ -552,7 +549,7 @@ describe("the index of the PDF pages", () => {
 
   test("lets a search and an upload in during a slice, and indexes the text that came", async () => {
     const object = "calls in a slice";
-    const { syncId, pdfs } = await inAnIndexSlice(object);
+    const { syncId, pdfs } = await heldInAnIndexSlice(object);
     const [pdf] = pdfs as [PdfHolder];
     expect(await answered("the search", search(object, pdf.md5))).toMatchObject(
       { index: { state: { _tag: "Building", total: PDFS } } },
@@ -568,7 +565,7 @@ describe("the index of the PDF pages", () => {
 
   test("ends its slice for a sync, and goes on after it", async () => {
     const object = "sync in a slice";
-    const { pdfs } = await inAnIndexSlice(object);
+    const { pdfs } = await heldInAnIndexSlice(object);
     await worker.call(object, "sync", served);
     expect(await worker.call(object, "status")).toMatchObject({
       state: "syncing",
@@ -582,7 +579,7 @@ describe("the index of the PDF pages", () => {
 
   test("goes on after a stop of the object in a slice, with no call", async () => {
     const object = "stop in a slice";
-    const { pdfs } = await inAnIndexSlice(object);
+    const { pdfs } = await heldInAnIndexSlice(object);
     await restart(object);
     await indexed(object);
     for (const pdf of pdfs)
@@ -627,7 +624,6 @@ describe("the end of the PDF texts", () => {
   const SAMPLE_STEP = 256;
   const FRAME_START_BYTES = 64;
 
-  /** The files of other objects can have the same bytes, such as the chunks of an empty table. */
   const fileOf = (object: string) => worker.call<string>(object, "fileName");
 
   async function restartAndCountSamplesOnDisk(
@@ -667,7 +663,7 @@ describe("the end of the PDF texts", () => {
     const { syncId, pdfs } = await withTexts(object);
     const sent: Buffer[] = [];
     const keepRandom = async (pdf: PdfHolder, sizes: readonly number[]) => {
-      const parts = randomParts(sizes);
+      const parts = recordOfRandomBytes(sizes);
       sent.push(...parts);
       const md5 = createHash("md5").update(parts[0]!).digest("hex");
       expect(

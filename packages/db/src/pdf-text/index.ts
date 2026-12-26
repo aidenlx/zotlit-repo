@@ -8,7 +8,7 @@ export {
   hasTextsOfOtherVersion,
   keepCloudPdfText,
   matchCloudPdfs,
-  matchedGeneration,
+  matchedLibraryGeneration,
   openCloudPdfHolders,
   unheldCloudPdfs,
 } from "./cloud-holders.ts";
