@@ -324,7 +324,6 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
 
   const WITH_PHRASE =
     "The survey results indicated by the open panel are stable.";
-  /** Each page has its own words, because the index leaves out a line that pages repeat with another number. */
   const withParts = (count: number) =>
     Array.from(
       { length: count },

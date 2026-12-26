@@ -49,9 +49,7 @@ const PDF_WORD = {
 
 const COPIED_PHRASE = '"software plat-form for visualizing complex networks"';
 
-/** In no PDF. The pages with "in order to" are more than a search checks. */
 const COMMON_PHRASE = '"in order to dance"';
-/** In no PDF. A search checks each page that has a part of it. */
 const RARE_PHRASE = '"software platform for visualizing simple networks"';
 
 /** Letters inside "Marginalia", "argument" and "networks": in the title of one paper, in the abstract of {@link PAPER}, and in the body of its PDF. */

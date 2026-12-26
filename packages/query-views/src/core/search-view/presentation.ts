@@ -146,7 +146,6 @@ function cutText(cut: SearchCut): string {
 
 const cutsText = (cuts: readonly SearchCut[]) => cuts.map(cutText).join(" ");
 
-/** With no paper on the screen, nothing tells whether a match exists outside the part that the search read. */
 const nothingCutText = (cuts: readonly SearchCut[]) =>
   cuts
     .map((cut) =>
