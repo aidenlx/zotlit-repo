@@ -173,7 +173,7 @@ test("zotlit:read tells why it has no text or no outline of a PDF, and a page se
     (await read(object, { key, ...args })).diagnostic;
   const warnings = async () => (await searchPages(object)).warnings;
   const turnOn = expect.stringContaining(
-    "turn on the sync of PDF text",
+    'turn on "Search PDFs on your phone',
   ) as string;
 
   expect(await refusal()).toMatchObject({ code: "reading-off", hint: turnOn });

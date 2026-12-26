@@ -233,7 +233,7 @@ export const READING_SETTING =
 export const TEXT_SYNC_OFF =
   "The sync of PDF text to ZotLit Cloud is off, so ZotLit Cloud has no text of the PDFs.";
 export const TEXT_SYNC_SETTING =
-  "the sync of PDF text to ZotLit Cloud in the ZotLit settings in Obsidian";
+  '"Search PDFs on your phone and in connected AI programs" in the ZotLit settings in Obsidian';
 
 function readingOffWords(pdfsReadBefore: number): string {
   const covered =
