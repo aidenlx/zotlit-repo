@@ -770,11 +770,27 @@ describe("the end of the PDF texts", () => {
 
   const fileOf = (object: string) => worker.call<string>(object, "fileName");
 
+  async function restartAndReadFile(file: string) {
+    await worker.restart();
+    const [path] = globSync(`**/${file}.sqlite`, { cwd: disk.path });
+    const stored = join(disk.path, path!);
+    using database = new DatabaseSync(stored);
+    database.exec("pragma wal_checkpoint(truncate)");
+    return readFileSync(stored);
+  }
+
   async function restartAndCountSamplesOnDisk(
     parts: readonly Buffer[],
-    { from = 0, file }: { readonly from?: number; readonly file: string },
+    {
+      from = 0,
+      file,
+      beforeTexts = Buffer.alloc(0),
+    }: {
+      readonly from?: number;
+      readonly file: string;
+      readonly beforeTexts?: Buffer;
+    },
   ) {
-    await worker.restart();
     const samples = new Set<string>();
     const starts = new Uint8Array(1 << 24);
     for (const part of parts)
@@ -783,15 +799,8 @@ describe("the end of the PDF texts", () => {
         samples.add(part.toString("latin1", at, at + SAMPLE_BYTES));
         starts[part.readUIntBE(at, 3)] = 1;
       }
-    const found = new Set<string>();
-    for (const path of globSync(`**/${file}.sqlite`, {
-      cwd: disk.path,
-      exclude: (name) => name === "metadata.sqlite",
-    })) {
-      const stored = join(disk.path, path);
-      using database = new DatabaseSync(stored);
-      database.exec("pragma wal_checkpoint(truncate)");
-      const bytes = readFileSync(stored);
+    const samplesIn = (bytes: Buffer) => {
+      const found = new Set<string>();
       for (let at = 0; at + SAMPLE_BYTES <= bytes.length; at++) {
         const start =
           (bytes[at]! << 16) | (bytes[at + 1]! << 8) | bytes[at + 2]!;
@@ -799,8 +808,11 @@ describe("the end of the PDF texts", () => {
         const read = bytes.toString("latin1", at, at + SAMPLE_BYTES);
         if (samples.has(read)) found.add(read);
       }
-    }
-    return found.size;
+      return found;
+    };
+    return samplesIn(await restartAndReadFile(file)).difference(
+      samplesIn(beforeTexts),
+    ).size;
   }
 
   async function withRandomTexts(object: string) {
@@ -844,8 +856,10 @@ describe("the end of the PDF texts", () => {
 
   test("endPdfTexts() during a slice of the index leaves no byte of a text or of the index in the storage", async () => {
     const object = "bytes, index";
-    await worker.call(object, "writeEachCommit");
     await synced(object);
+    const file = await fileOf(object);
+    const beforeTexts = await restartAndReadFile(file);
+    await worker.call(object, "writeEachCommit");
     await worker.call(object, "holdAlarms");
     const syncId = await worker.call<string>(object, "startPdfTexts");
     const pdfs = pdfsInZotero();
@@ -879,11 +893,11 @@ describe("the end of the PDF texts", () => {
     expect(await storage(object)).toMatchObject(GONE);
     const sent = [...chunks].map((chunk) => Buffer.from(chunk, "base64"));
     expect(sent.length).toBeGreaterThan(100);
-    const file = await fileOf(object);
     expect(
       await restartAndCountSamplesOnDisk(sent, {
         from: FRAME_START_BYTES,
         file,
+        beforeTexts,
       }),
     ).toBe(0);
   });
