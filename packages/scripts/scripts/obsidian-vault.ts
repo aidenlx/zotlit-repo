@@ -54,6 +54,7 @@ import {
   openInstallOption,
   pluginsOption,
   resolveVaultPlugins,
+  startsZotLit,
 } from "#vault-plugins";
 import { purgeVault } from "#vault-purge";
 
@@ -264,7 +265,7 @@ async function create(
     fixture: holdsZotLit(plugins) ? fixtureLayout : undefined,
     retry: openCommand(),
   });
-  if (holdsZotLit(plugins)) await linkFixture(id);
+  if (startsZotLit(plugins, installed)) await linkFixture(id);
   if (localApi) {
     await setFixtureWriteAuthorization(id, grantLocalApiWrites ?? true);
   }
@@ -469,9 +470,7 @@ async function open(
     openCode: vaultOpenCode(abs),
     sync: () => sync(abs, seed),
   });
-  if (holdsZotLit(plugins)) {
-    await linkFixture(registered);
-  }
+  if (startsZotLit(plugins, installed)) await linkFixture(registered);
   if (localApi) {
     await setFixtureWriteAuthorization(registered, grantLocalApiWrites ?? true);
   }
