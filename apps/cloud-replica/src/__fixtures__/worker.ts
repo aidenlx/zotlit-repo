@@ -704,7 +704,13 @@ export class TestReplica extends Replica {
     });
   }
 
+  async alarmsEnded(): Promise<void> {
+    while (this.#alarmRuns > 0 || (await this.storedAlarm()) !== null)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+
   async changePdfTexts(change: string): Promise<void> {
+    await this.alarmsEnded();
     await this.#openStoredCopy((file, db) => {
       if (file === PDF_TEXT_FILE) db.run(change);
     });

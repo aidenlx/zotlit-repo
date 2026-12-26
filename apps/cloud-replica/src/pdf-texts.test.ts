@@ -767,6 +767,7 @@ describe("the end of the PDF texts", () => {
   test("a stop after the first bytes of a purge leaves no byte of a text after the next start", async () => {
     const object = "bytes, stop";
     const { sent, file } = await withRandomTexts(object);
+    await worker.call(object, "alarmsEnded");
     await worker.call(object, "stopAt", { effect: "confirm", when: "after" });
     await expect(worker.call(object, "endPdfTexts")).rejects.toThrow(
       "after a confirm",
