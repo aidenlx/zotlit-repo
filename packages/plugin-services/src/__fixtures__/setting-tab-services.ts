@@ -16,7 +16,6 @@ import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { AttachmentImport } from "#desktop/attachment-import/service.ts";
 import { SearchTokenizer } from "#desktop/search-tokenizer/service.ts";
-import { LanguagePack } from "#obsidian/language-pack/service.ts";
 import { LibraryScope } from "#obsidian/library-scope/service.ts";
 import { LibrarySource } from "#obsidian/library-source/service.ts";
 import type { LibrarySourceView } from "#obsidian/library-source/service.ts";
@@ -58,12 +57,8 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
   ),
   Layer.mock(LocalServer)({}),
   Layer.mock(ItemLookup)({}),
-  Layer.mock(SearchTokenizer)({ pack: "core" }),
+  Layer.mock(SearchTokenizer)({}),
   Layer.mock(AttachmentImport)({}),
-  Layer.succeed(
-    LanguagePack,
-    stubService<LanguagePack["Service"]>("LanguagePack", {}),
-  ),
   Layer.mock(NoteIndex)({}),
   Layer.mock(Vault)({}),
   Layer.mock(VaultDisk)({ basePath: "/vault" }),

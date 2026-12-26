@@ -2,10 +2,10 @@ import type { LineFacts, ReadPage } from "#pdf-record/index.ts";
 import { describe, expect, it } from "vitest";
 
 import {
-  linesOfBody,
+  bodyWithLines,
   pageBody,
-  pageBodyWithBreaks,
   pageLines,
+  textWithBreaks,
   withNextPage,
 } from "./page-text.ts";
 
@@ -498,7 +498,7 @@ describe("the body of a page with its breaks", () => {
     };
     const nextPages = ["13", "14"].map((number) => printedPage([number]));
     const [lines] = drain(pageLines([page, ...nextPages]));
-    expect(pageBodyWithBreaks(page, lines!)).toBe(text);
+    expect(textWithBreaks(page, lines!).body).toBe(text);
   });
 });
 
@@ -532,10 +532,12 @@ it("gives each line its place in the body of the page", () => {
     "河流保存",
     "记忆。",
   ]);
-  const lines = { furniture: [0], hyphens: [2] };
-  const body = pageBody(page, lines);
+  const { body, lines } = bodyWithLines(page, {
+    furniture: [0],
+    hyphens: [2],
+  });
   expect(
-    linesOfBody(page, lines).map(({ facts: { text }, start }) => [
+    lines.map(({ facts: { text }, start }) => [
       text,
       body.slice(start, start + text.length),
     ]),

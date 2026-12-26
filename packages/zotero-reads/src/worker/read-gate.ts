@@ -26,10 +26,11 @@ export type Presence = ReaderKind | "request";
  * What a writer does next, when it waits for those that were in when it asked.
  * They finish first, with the gate open: a started search borrows again inside
  * its borrow, and a closed gate would stop both. A build step then runs beside
- * a later reader. An exclusive step needs an empty replica: it closes the gate,
- * but not on a later window-paced reader, which can stay long. It holds back
- * new readers of that kind only, so that they cannot follow each other without
- * end.
+ * a later reader, and beside each window-paced one, because a batch of notes
+ * keeps one Snapshot until it ends. An exclusive step needs an empty replica: it
+ * closes the gate, but not on a later window-paced reader, which can stay long.
+ * It holds back new readers of that kind only, so that they cannot follow each
+ * other without end.
  */
 export function nextTurn(
   present: ReadonlyMap<number, Presence>,
@@ -68,10 +69,18 @@ export interface ReadGate {
     onBlocked?: () => void,
   ) => Effect.Effect<A, E>;
   readonly exclusiveTimed: <A, E>(
-    run: (closedMillis: () => number) => Effect.Effect<A, E>,
+    run: (closed: ClosedGate) => Effect.Effect<A, E>,
     onBlocked?: () => void,
   ) => Effect.Effect<A, E>;
   readonly waiting: () => boolean;
+}
+
+export interface ClosedGate {
+  readonly millis: () => number;
+  /** Opens the gate for `during`. After it, also when it fails or stops, the gate is closed again and no reader is in. */
+  readonly letReadersIn: <A, E>(
+    during: Effect.Effect<A, E>,
+  ) => Effect.Effect<A, E>;
 }
 
 interface Ask {
@@ -144,45 +153,64 @@ export const makeReadGate = Effect.gen(function* () {
     );
 
   const exclusiveTimed = <A, E>(
-    run: (closedMillis: () => number) => Effect.Effect<A, E>,
+    run: (closed: ClosedGate) => Effect.Effect<A, E>,
     onBlocked?: () => void,
   ): Effect.Effect<A, E> =>
-    Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
+    Effect.suspend(() => {
+      let closedAt = 0;
+      let closedBefore = 0;
+      const close = Effect.gen(function* () {
         const verdict = () => nextTurn(present, new Set());
         waiting = true;
         for (;;) {
           yield* openToWindowPaced.open;
           if (verdict() === "hold-window-paced") onBlocked?.();
-          yield* restore(readersLeave);
+          yield* readersLeave;
           if (verdict() !== "hold-window-paced") break;
           yield* openToWindowPaced.close;
-          yield* restore(
-            Effect.timeoutOption(
+          yield* Effect.timeoutOption(
+            Effect.interruptible(
               askFor((presence) => presence === "window-paced"),
-              WINDOW_PACED_HOLD,
             ),
+            WINDOW_PACED_HOLD,
           );
           if (verdict() !== "hold-window-paced") break;
         }
         // No yield since the verdict, so that no window-paced reader enters before this.
         Latch.closeUnsafe(open);
-        const closedAt = elapsed();
+        closedAt = elapsed();
         for (const revoke of revokes.values())
           Deferred.doneUnsafe(revoke, Exit.void);
-        yield* restore(readersLeave);
+        yield* readersLeave;
         waiting = false;
-        return yield* run(() => elapsed() - closedAt);
-      }).pipe(
-        Effect.ensuring(
+      });
+      const closed: ClosedGate = {
+        millis: () => closedBefore + elapsed() - closedAt,
+        letReadersIn: (during) =>
           Effect.gen(function* () {
-            waiting = false;
+            closedBefore += elapsed() - closedAt;
             yield* openToWindowPaced.open;
             yield* open.open;
+            const exit = yield* Effect.exit(during);
+            yield* close;
+            return yield* exit;
           }),
+      };
+      return Effect.uninterruptibleMask((restore) =>
+        Effect.andThen(
+          restore(close),
+          Effect.suspend(() => run(closed)),
+        ).pipe(
+          Effect.ensuring(
+            Effect.gen(function* () {
+              waiting = false;
+              yield* openToWindowPaced.open;
+              yield* open.open;
+            }),
+          ),
         ),
-      ),
-    ).pipe(writers.withPermits(1));
+      );
+    }).pipe(writers.withPermits(1));
 
   const gate: ReadGate = {
     enter: admit,
@@ -194,8 +222,9 @@ export const makeReadGate = Effect.gen(function* () {
     buildTurn: Effect.gen(function* () {
       // One yield to the host: a message that came during the last step is still in the queue of the Worker, where no count can see it.
       yield* Effect.yieldNow;
-      if (present.size === 0) return;
-      yield* askFor(() => true);
+      const counted = (presence: Presence) => presence !== "window-paced";
+      if (![...present.values()].some(counted)) return;
+      yield* askFor(counted);
       // The last reader wakes this fiber before its answer goes out.
       yield* Effect.yieldNow;
     }),

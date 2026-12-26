@@ -114,7 +114,7 @@ class EarlyMessageWorker extends EventTarget {
   }
 }
 
-export interface ParseConnection extends Omit<IndexClient, "connections"> {
+export interface ParseConnection extends Omit<IndexClient, "state" | "states"> {
   readonly died: Effect.Effect<ParseWorkerDied>;
   readonly parse: (
     request: ParseRequest,

@@ -8,6 +8,7 @@ import {
 } from "@zotlit/db/domain";
 import type {
   ActivitySignals,
+  AnnotationColors,
   ChildRelation,
   HydratedCreator,
   HydratedItem,
@@ -17,6 +18,7 @@ import type {
 import { FIELD_ALIASES, ZOTERO_DATE_FIELDS } from "@zotlit/zotero-types";
 import { FIELD_LABELS } from "@zotlit/zotero-types/field-labels";
 
+import { colorsOf } from "./annotation-colors.ts";
 import type { QueryAnnotation } from "./annotation-fields.ts";
 import type { AnnotationNeeds } from "./annotation-hydration.ts";
 import type { QueryAttachment } from "./attachment-fields.ts";
@@ -29,7 +31,7 @@ import {
   fromAccessDate,
   fromItemDate,
 } from "./filter-dates.ts";
-import type { FilterRegistry } from "./filter-plan.ts";
+import type { FilterNode, FilterRegistry } from "./filter-plan.ts";
 import type { FilterValue, FilterValueType } from "./filter-values.ts";
 import { isQueryRecord } from "./filter-values.ts";
 import { keyField, indexedKeyField } from "./key-fields.ts";
@@ -58,6 +60,7 @@ export interface QueryItem {
   readonly hydrated: HydratedItem;
   readonly activity?: ActivitySignals;
   readonly nonEmpty?: ReadonlyMap<ChildRelation, ReadonlySet<number>>;
+  readonly withColors?: ReadonlyMap<AnnotationColors, ReadonlySet<number>>;
   readonly customFieldNames: readonly string[];
   readonly attachments?: readonly QueryAttachment[];
   readonly annotations?: readonly QueryAnnotation[];
@@ -87,6 +90,7 @@ export interface FieldNeeds {
   readonly activity?: true;
   readonly citingPapers?: true;
   readonly nonEmpty?: readonly ChildRelation[];
+  readonly withColors?: readonly AnnotationColors[];
   readonly attachments?: readonly AttachmentNeeds[];
   readonly annotations?: readonly AnnotationNeeds[];
   readonly notes?: readonly NoteNeeds[];
@@ -768,6 +772,34 @@ function emptinessField(name: string): FilterField | undefined {
   };
 }
 
+const ELEMENT_COLORS: ReadonlyMap<string, typeof colorsOf> = new Map([
+  ["annotations", colorsOf],
+]);
+
+function filterEmptinessField(
+  node: FilterNode<never>,
+): FilterField | undefined {
+  if (
+    node.kind !== "element" ||
+    node.name !== "filter" ||
+    node.subject.kind !== "field"
+  )
+    return undefined;
+  const colors = ELEMENT_COLORS.get(node.subject.name)?.(node.expression);
+  if (!colors) return undefined;
+  return {
+    filterable: true,
+    needs: { withColors: [colors] },
+    value: {
+      type: "list",
+      read: (item) =>
+        item.withColors?.get(colors)?.has(item.scan.itemID)
+          ? [UNLOADED_ELEMENT]
+          : [],
+    },
+  };
+}
+
 export function customFilterValue(name: string): {
   value: FilterValueDefinition;
   needs: FieldNeeds;
@@ -784,6 +816,7 @@ export function customFilterValue(name: string): {
 export const itemFilterRegistry: FilterRegistry<QueryItem, FieldNeeds> = {
   field: filterField,
   emptinessField,
+  filterEmptinessField,
   custom: customFilterValue,
   longForms: LONG_FORMS.items,
 };

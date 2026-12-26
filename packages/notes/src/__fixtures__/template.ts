@@ -63,7 +63,7 @@ export const templateOf = Effect.fnUntraced(function* (
 ) {
   const context = yield* Layer.build(templateOver(host));
   const template = Context.get(context, Template);
-  yield* template.compiled;
+  yield* template.wait;
   return template;
 });
 
@@ -98,7 +98,7 @@ export async function buildTemplate(
     stack,
   );
   await runtime.context();
-  await runtime.runPromise(Template.use((template) => template.compiled));
+  await runtime.runPromise(Template.use((template) => template.wait));
   const service = Object.assign(runtime.runSync(Template), {
     bridge: effectBridge(runtime),
     runtime,

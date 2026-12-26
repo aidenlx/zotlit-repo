@@ -2,12 +2,15 @@ import type { CreatorFieldMode } from "#lib/zt-creator.ts";
 
 import { logText } from "@zotlit/shared/log-text";
 import { logLibrary } from "@zotlit/shared/logging";
-import { isSingleFieldCreator, storedFileFacts } from "@zotlit/zotero-api";
 import type {
   Collection as WebApiCollection,
   Item as WebApiItem,
   ItemData as WebApiItemData,
 } from "@zotlit/zotero-api";
+import {
+  isSingleFieldCreator,
+  storedFileFacts,
+} from "@zotlit/zotero-api/object";
 import {
   accessDateToSql,
   annotationColor,

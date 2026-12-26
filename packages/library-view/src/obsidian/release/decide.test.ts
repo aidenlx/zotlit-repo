@@ -20,12 +20,7 @@ function input(overrides: Partial<ReleaseCheckInput> = {}): ReleaseCheckInput {
 
 describe("decideRelease", () => {
   it("records the current version on every branch", () => {
-    for (const origin of [
-      "legacy",
-      "absent",
-      "malformed",
-      "current",
-    ] as const) {
+    for (const origin of ["absent", "malformed", "current"] as const) {
       expect(decideRelease(input({ origin })).recordVersion).toBe(CURRENT);
     }
   });
@@ -43,19 +38,11 @@ describe("decideRelease", () => {
     expect(decision.setTemplateFolder).toBe(V1_TEMPLATE_FOLDER);
   });
 
-  it("legacy origin → upgraded Welcome View and arms the Migration Prompt", () => {
-    const decision = decideRelease(
-      input({ origin: "legacy", recordedVersion: null }),
-    );
-    expect(decision.branch).toBe("welcome-upgraded");
-    expect(decision.setMigrationPending).toBe(true);
-  });
-
-  it("legacy origin wins over ejected templates → no folder reconstruction", () => {
+  it("a v1 version recorded → upgraded Welcome View, arms the Migration Prompt, keeps the template folder, even when update notices are off", () => {
     const decision = decideRelease(
       input({
-        origin: "legacy",
-        recordedVersion: null,
+        recordedVersion: "1.0.0",
+        noticesEnabled: false,
         legacyTemplatesPresent: true,
       }),
     );

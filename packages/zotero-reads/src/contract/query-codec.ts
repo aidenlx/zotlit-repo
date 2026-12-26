@@ -1,5 +1,6 @@
 import { Predicate, Schema, SchemaGetter } from "effect";
 
+import type { SearchKind } from "@zotlit/item-query";
 import { nameDictionary } from "@zotlit/item-query/name-dictionary";
 import type { NameDictionary } from "@zotlit/item-query/name-dictionary";
 import { DELIMITED_FORMATS } from "@zotlit/shared/delimited";
@@ -32,6 +33,14 @@ const Formulas = Schema.declare(
   ),
 );
 
+export const SEARCH_IN = [
+  "item",
+  "annotation",
+  "note",
+  "abstract",
+  "page",
+] as const satisfies readonly SearchKind[];
+
 export const QUERY_EXPORT_FORMATS = ["json", ...DELIMITED_FORMATS] as const;
 
 export const DecodedQuery = Schema.Struct({
@@ -41,6 +50,7 @@ export const DecodedQuery = Schema.Struct({
   group: Schema.optionalKey(Schema.String),
   filter: Schema.optionalKey(Schema.String),
   search: Schema.optionalKey(Schema.String),
+  searchKinds: Schema.optionalKey(Schema.Array(Schema.Literals(SEARCH_IN))),
   fields: Schema.optionalKey(Schema.Array(Schema.String)),
   formulas: Schema.optionalKey(Formulas),
   sort: Schema.optionalKey(

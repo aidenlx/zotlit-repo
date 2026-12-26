@@ -584,4 +584,54 @@ describe("the reads of the search fields", () => {
       })),
     );
   });
+
+  it("reads the PDF pages of the first rows only, and the other matches of each row", async () => {
+    const read: MarksRequest["units"][number][] = [];
+    const listed = listedPort(rows, read);
+    const port: SearchPort = {
+      ...listed,
+      find: (request) =>
+        Effect.map(listed.find(request), (found) => ({
+          ...found,
+          hits: found.hits.flatMap((hit): SearchHit[] => [
+            hit,
+            { ...hit, kind: "page", pageIndex: 6 },
+          ]),
+        })),
+      marks: (request) =>
+        Effect.sync(() => {
+          read.push(...request.units);
+          return request.units.map(({ kind }) => ({
+            pageLabel: null,
+            fields: [
+              {
+                field: kind === "page" ? "page" : "title",
+                text: `the ${kind} text`,
+                ranges: [],
+              },
+            ],
+          }));
+        }),
+    };
+
+    const { rows: returned } = await result(
+      { search: "any", fields: ["matches"], limit: 3, rowsWithPageText: 1 },
+      { port },
+    );
+
+    const matches = returned!.map((row) =>
+      (row.values.matches as object[]).map((match) => ({
+        ...match,
+        anchor: "anchor" in match,
+      })),
+    );
+    const item = { kind: "item", snippet: "the item text", anchor: false };
+    const unread = { kind: "page", pageIndex: 6, snippet: "", anchor: false };
+    expect(matches).toMatchObject([
+      [item, { ...unread, snippet: "the page text", anchor: true }],
+      [item, unread],
+      [item, unread],
+    ]);
+    expect(read.filter(({ kind }) => kind === "page")).toHaveLength(1);
+  });
 });

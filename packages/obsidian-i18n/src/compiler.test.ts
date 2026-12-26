@@ -22,7 +22,6 @@ import type {
   LanguagePackRuntime,
   TargetLocaleMessages,
 } from "./core/index.ts";
-import { validateLanguagePack } from "./core/index.ts";
 import {
   addLocale,
   addSourcePattern,
@@ -146,11 +145,9 @@ describe("generateLanguagePacks", () => {
       outputDirectory: secondOutputDirectory,
     });
 
-    const chinesePackText = await readFile(chinesePackPath, "utf8");
-    const chinesePack = parsePack(chinesePackText);
+    const chinesePack = await readPack(chinesePackPath);
     await expect(readFile(englishPackPath, "utf8")).resolves.toBeTruthy();
     expect(chinesePack).toMatchObject({
-      schemaVersion: 1,
       locale: "zh-CN",
       messages: {
         hello: "世界",
@@ -163,9 +160,6 @@ describe("generateLanguagePacks", () => {
         },
       },
     });
-    expect(
-      validateLanguagePack(chinesePackText, { expectedLocale: "zh-CN" }),
-    ).toEqual(chinesePack);
     const artifactNames = (await readdir(firstOutputDirectory)).sort();
     expect((await readdir(secondOutputDirectory)).sort()).toEqual(
       artifactNames,
@@ -192,10 +186,7 @@ describe("generateLanguagePacks", () => {
         "",
         "export const catalog = {",
         '  baseLocale: "en",',
-        "  packs: {",
-        '    "fr": { fileName: "fr.json" },',
-        '    "zh-CN": { fileName: "zh-CN.json" },',
-        "  },",
+        '  translated: ["fr","zh-CN"],',
         "} as const;",
         "",
       ].join("\n"),
@@ -223,6 +214,26 @@ describe("generateLanguagePacks", () => {
     await expect(
       readFile(join(outputDirectory, "zh-CN.json")),
     ).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  test("removes a stale Language Pack and keeps a JSON file of another tool", async () => {
+    const projectPath = await createFixtureProject({ greeting: "Hello" });
+    await addLocale(projectPath, "zh-CN", { greeting: "你好" });
+    const outputDirectory = await createTemporaryDirectory();
+    await generateLanguagePacks({ projectPath, outputDirectory });
+    const foreign = ["package.backup.json", "package.json"];
+    for (const name of foreign)
+      await writeFile(join(outputDirectory, name), '{"name":"other"}\n');
+
+    const settingsPath = join(projectPath, "settings.json");
+    const settings = parseJsonObject(await readFile(settingsPath, "utf8"));
+    settings["locales"] = ["en"];
+    await writeFile(settingsPath, JSON.stringify(settings));
+    await generateLanguagePacks({ projectPath, outputDirectory });
+
+    expect(
+      (await readdir(outputDirectory)).filter((name) => name.endsWith(".json")),
+    ).toEqual(["en.json", ...foreign]);
   });
 
   test("emits typed wrappers and a normalized base pack", async () => {
@@ -264,7 +275,6 @@ describe("generateLanguagePacks", () => {
     expect(runtime).toContain("runtime.translate.bind(runtime)");
     expect(facade).not.toContain('"hello"');
     expect(pack).toMatchObject({
-      schemaVersion: 1,
       locale: "en",
       messages: {
         hello: "world",
@@ -373,7 +383,6 @@ describe("generateLanguagePacks", () => {
       targetLocaleMessagePrefixes: TARGET_LOCALE_PREFIXES,
     });
 
-    const facade = await readFile(join(outputDirectory, "messages.ts"), "utf8");
     const runtime = await readFile(join(outputDirectory, "runtime.ts"), "utf8");
     await using generated = await loadGeneratedModules(outputDirectory);
     expect(generated.targetLocaleMessages).toEqual({
@@ -392,20 +401,8 @@ describe("generateLanguagePacks", () => {
         },
       },
     });
-    expect(facade).toContain(
-      "export const notice_pack_offer = (inputs: { language: string | number }): string => translateTarget(0, inputs);",
-    );
-    expect(facade).toContain(
-      "export const plugin_example = (): string => translate(1);",
-    );
-    expect(facade).toContain(
-      'import { translateAt as translate, translateTargetAt as translateTarget } from "./runtime.js";',
-    );
     expect(runtime).toContain(
       "createLanguagePackRuntime(basePack, { targetLocaleMessages })",
-    );
-    expect(runtime).toContain(
-      "export const translateTarget = runtime.translateTarget.bind(runtime);",
     );
     await typecheckGeneratedOutput(outputDirectory, {
       include: ["target-locale-messages.ts"],
@@ -436,7 +433,6 @@ describe("generateLanguagePacks", () => {
     }>(outputDirectory);
     generated.runtime.setTargetLocale("zh-CN");
     generated.runtime.install({
-      schemaVersion: 1,
       locale: "zh-CN",
       messages: {
         notice_pack_offer: "来自语言包",
@@ -457,7 +453,6 @@ describe("generateLanguagePacks", () => {
     const projectPath = await createFixtureProject({
       translate: "Translate this text.",
       "translate-1": "Translate the next line.",
-      translateTarget: "Target locale text.",
       DatetimeInput: [
         {
           declarations: [
@@ -468,9 +463,6 @@ describe("generateLanguagePacks", () => {
         },
       ],
     });
-    await addLocale(projectPath, "zh-CN", {
-      translateTarget: "目标语言文本。",
-    });
     const outputDirectory = await createTemporaryDirectory();
 
     await compile({
@@ -478,22 +470,19 @@ describe("generateLanguagePacks", () => {
       project: projectPath,
       output: outputDirectory,
       includeMessages: ["translate-1"],
-      targetLocaleMessagePrefixes: ["translateTarget"],
+      targetLocaleMessagePrefixes: ["translate"],
     });
 
     await typecheckGeneratedOutput(outputDirectory);
     await using generated = await loadGeneratedModules<{
       translate(): string;
       "translate-1"(): string;
-      translateTarget(): string;
       DatetimeInput(inputs: { when: number }): string;
     }>(outputDirectory);
-    generated.runtime.setTargetLocale("zh-CN");
     expect(generated.messages.translate()).toBe("Translate this text.");
     expect(generated.messages["translate-1"]()).toBe(
       "Translate the next line.",
     );
-    expect(generated.messages.translateTarget()).toBe("目标语言文本。");
     expect(generated.messages.DatetimeInput({ when: 0 })).toBe(
       "Date: January 1, 1970",
     );
@@ -511,17 +500,11 @@ describe("generateLanguagePacks", () => {
       output: outputDirectory,
     });
 
-    const facade = await readFile(join(outputDirectory, "messages.ts"), "utf8");
     const runtime = await readFile(join(outputDirectory, "runtime.ts"), "utf8");
     expect(await readdir(outputDirectory)).not.toContain(
       "target-locale-messages.ts",
     );
-    expect(facade).toContain(
-      'import { translateAt as translate } from "./runtime.js";',
-    );
-    expect(facade).not.toContain("translateTarget");
     expect(runtime).toContain("createLanguagePackRuntime(basePack)");
-    expect(runtime).not.toContain("translateTarget");
   });
 
   test("removes the stale target-locale artifact after the prefixes are dropped", async () => {
@@ -1241,7 +1224,6 @@ describe("message data", () => {
       },
     ]);
     expect(await readPack(join(outputDirectory, "zh-CN.json"))).toEqual({
-      schemaVersion: 1,
       locale: "zh-CN",
       messages: { greeting: "你好" },
     });

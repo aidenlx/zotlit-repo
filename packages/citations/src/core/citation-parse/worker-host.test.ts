@@ -8,7 +8,12 @@ import { expect, vi } from "vitest";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { ParseError } from "./client.ts";
-import { ParseFailed, ParseSuperseded, ParseWorkerDied } from "./client.ts";
+import {
+  ParseFailed,
+  ParseSuperseded,
+  ParseWorkerDied,
+  ParseWorkerUnavailable,
+} from "./client.ts";
 import { makeRecoveringParseClient } from "./recovering-client.ts";
 import { connectParseWorker } from "./worker-host.ts";
 
@@ -312,6 +317,30 @@ it.effect(
         path: "draft.md",
         generation: 1,
       });
+    }),
+);
+
+it.effect(
+  "fails each call and starts no worker again when the pack gives none",
+  () =>
+    Effect.gen(function* () {
+      let connects = 0;
+      const client = yield* makeRecoveringParseClient(
+        Effect.suspend(() => {
+          connects += 1;
+          return Effect.fail(
+            ParseWorkerUnavailable.make({ message: "The pack is damaged" }),
+          );
+        }),
+      );
+      yield* client.start;
+
+      const failed = yield* Effect.flip(
+        client.parse({ path: "draft.md", generation: 1, text: "" }),
+      );
+      expect(failed).toBeInstanceOf(ParseWorkerUnavailable);
+      yield* TestClock.adjust("1 minute");
+      expect(connects).toBe(1);
     }),
 );
 

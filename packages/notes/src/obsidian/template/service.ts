@@ -1,8 +1,8 @@
 import type { TemplateName } from "#core/template/defaults.ts";
 import type { EngineFaultSpan } from "#core/template/errors.ts";
 import type { ResolvedProfile } from "#obsidian/profile/bindings.ts";
-import type { Cause } from "effect";
 import {
+  Cause,
   Context,
   Effect,
   Fiber,
@@ -12,7 +12,6 @@ import {
   Schema,
   Scope,
   Stream,
-  SubscriptionRef,
 } from "effect";
 import type { App, TAbstractFile } from "obsidian";
 import { TFile, TFolder } from "obsidian";
@@ -37,8 +36,10 @@ import type { UnknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stam
 import { ensureVaultFolder } from "@zotlit/obsidian-kit/vault-folder.ts";
 import { RESERVED_KEYS } from "@zotlit/plugin-kernel/constants.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { startAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
+import type { DeferredLoad } from "@zotlit/plugin-kernel/graph-built.ts";
 import {
   FileExists,
   VaultError,
@@ -135,6 +136,7 @@ interface TemplateEngineOptions {
   app: App;
   snapshot: Readonly<Settings>;
   changed: () => Effect.Effect<void>;
+  closed: () => boolean;
   flushRequested: () => void;
   intakePending: () => number;
   schedule: (millis: number, task: () => void) => Effect.Effect<() => void>;
@@ -401,7 +403,8 @@ interface SettledWaiter {
   resolve: () => void;
 }
 
-export type SettleOutcome = "settled" | "timeout" | "init-failed";
+type EngineSettleOutcome = "settled" | "timeout";
+export type SettleOutcome = EngineSettleOutcome | "init-failed";
 
 const wrapManagedContent = managedRegionTransform(MANAGED_CONTENT_TEMPLATE);
 
@@ -419,8 +422,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
         coreContentIsVaultBacked() ? wrapManagedContent(name, output) : output,
       javascript: javascriptConsent(javascriptTemplatesEnabled),
     }),
-    closed: false,
-    initFailed: false,
     compileErrors: new Map<string, CompileError>(),
     loadedDocumentSources: new Map<string, string>(),
     winners: new Map<string, TemplateWinner>(),
@@ -445,7 +446,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     flushTimer: null as (() => void) | null,
     settlingTasks: 0,
     folderGeneration: 0,
-    loaded: false,
     lastTemplateFolder: "",
     lastAutoTrim: [false, false] as [AutoTrim, AutoTrim],
     app: options.app,
@@ -455,6 +455,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     intakePending: options.intakePending,
     schedule: options.schedule,
     changed: options.changed,
+    closed: options.closed,
     javascriptTemplatesEnabled,
   };
   function readCompileErrors(): ReadonlyMap<string, CompileError> {
@@ -472,27 +473,17 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   function readJavascriptTemplatesEnabled(): boolean {
     return state.javascriptTemplatesEnabled;
   }
-  function readLoaded(): boolean {
-    return state.loaded;
-  }
   function getUnrecognizedFiles(): readonly string[] {
-    coreRequireLoaded("getUnrecognizedFiles");
     return [...state.unrecognizedFiles].sort();
   }
   function getTemplateFileStatuses(): readonly TemplateFileStatus[] {
-    coreRequireLoaded("getTemplateFileStatuses");
     return state.settings.current?.["note.template-conversion-pending"] === true
       ? coreGetTemplateFileStatuses(TEMPLATE_NAMES)
       : [];
   }
   const getCitationTemplateStatus = Effect.fn(
     "Template.core.getCitationTemplateStatus",
-  )(function* (): Effect.fn.Return<
-    CitationTemplateStatus,
-    TemplateFailure,
-    Vault
-  > {
-    yield* attempt(() => coreRequireLoaded("getCitationTemplateStatus"));
+  )(function* (): Effect.fn.Return<CitationTemplateStatus, never, Vault> {
     const path = citationPath(coreCurrentTemplateFolder());
     const inertPath = state.inertEta.get(CITATION_TEMPLATE_NAME) ?? null;
     return {
@@ -507,7 +498,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   const materializeCitationTemplate = Effect.fn(
     "Template.core.materializeCitationTemplate",
   )(function* (): Effect.fn.Return<TFile, TemplateFailure, Vault> {
-    yield* attempt(() => coreRequireLoaded("materializeCitationTemplate"));
     const path = citationPath(coreCurrentTemplateFolder());
     const existing = yield* (yield* Vault).getFileByPath(path);
     if (existing) return existing;
@@ -519,7 +509,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   const restoreCitationTemplate = Effect.fn(
     "Template.core.restoreCitationTemplate",
   )(function* (): Effect.fn.Return<void, TemplateFailure, Vault | FileManager> {
-    yield* attempt(() => coreRequireLoaded("restoreCitationTemplate"));
     const file = yield* (yield* Vault).getFileByPath(
       citationPath(coreCurrentTemplateFolder()),
     );
@@ -552,7 +541,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   function getLiteratureNoteTemplate(
     reference: string,
   ): ResolvedLiteratureNoteTemplate | undefined {
-    coreRequireLoaded("getLiteratureNoteTemplate");
     const error = state.literatureNoteDocumentErrors.get(reference);
     if (error) throw error;
     const entry = state.literatureNoteDocuments.get(reference);
@@ -566,7 +554,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   function prepareLiteratureNoteTemplateSource(
     source: string,
   ): ResolvedLiteratureNoteTemplate {
-    coreRequireLoaded("prepareLiteratureNoteTemplateSource");
     const document = state.facade.parseLiteratureNoteTemplate(source);
     return coreResolveLiteratureDocument(
       { document, path: "source override" },
@@ -682,14 +669,12 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
       }
       return document.renderAnnotation(data);
     }
-    coreRequireLoaded("renderProfileAnnotation");
     return state.facade.render("annotation", data, {
       source: DEFAULT_TEMPLATES.annotation,
       language: "liquid",
     });
   }
   function getLiteratureNoteTemplateStatuses(): readonly LiteratureNoteTemplateStatus[] {
-    coreRequireLoaded("getLiteratureNoteTemplateStatuses");
     const references = new Set([
       ...state.literatureNoteDocuments.keys(),
       ...state.literatureNoteDocumentErrors.keys(),
@@ -758,7 +743,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     reference: string,
     options: { includeFolders?: boolean } = {},
   ): Effect.fn.Return<string, TemplateFailure, Vault | Workspace> {
-    yield* attempt(() => coreRequireLoaded("exportLiteratureNotePack"));
     const reconciled = state.literatureNoteDocuments.get(reference);
     if (!reconciled) {
       return yield* Effect.fail(
@@ -788,7 +772,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
       onMissingPartial?: (name: string) => void;
     } = {},
   ): Effect.fn.Return<string, TemplateFailure, Vault | Workspace> {
-    yield* attempt(() => coreRequireLoaded("exportLiteratureNotePackSource"));
     const partials = (yield* Effect.forEach(
       [...state.winners.entries()],
       ([name, winner]) =>
@@ -833,11 +816,10 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   const waitUntilSettled = Effect.fn("Template.core.waitUntilSettled")(
     function* (
       timeoutMs: number,
-    ): Effect.fn.Return<SettleOutcome, never, never> {
+    ): Effect.fn.Return<EngineSettleOutcome, never, never> {
       if (timeoutMs <= 0) return "timeout";
-      if (state.initFailed) return "init-failed";
-      if (state.closed || coreIsSettled()) return "settled";
-      return yield* Effect.callback<SettleOutcome>((resume) => {
+      if (state.closed() || coreIsSettled()) return "settled";
+      return yield* Effect.callback<EngineSettleOutcome>((resume) => {
         const waiter = { resolve: () => resume(Effect.succeed("settled")) };
         state.settledWaiters.add(waiter);
         coreResolveSettledWaiters();
@@ -876,7 +858,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     errors: Readonly<Record<string, string>>;
     inertKeys: readonly string[];
   } {
-    coreRequireLoaded("evaluateFrontmatterFields");
     const { compiled, inertKeys } =
       state.facade.compileFrontmatterFields(fields);
     const errors: Record<string, string> = {};
@@ -886,7 +867,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     return { values, errors, inertKeys };
   }
   function render<T extends object>(name: string, data: T): string {
-    coreRequireLoaded("render");
     const inertPath = state.inertEta.get(name);
     if (inertPath !== undefined) {
       throw InertTemplateError.make({
@@ -920,7 +900,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     return inlineCitation(render(CITATION_TEMPLATE_NAME, data));
   }
   function getPartialDocument(name: string): SharedPartialDocument | null {
-    coreRequireLoaded("getPartialDocument");
     const registered = state.partials.get(name);
     if (registered)
       return { name, path: registered.path, language: registered.language };
@@ -932,7 +911,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
       : { name, path, language: "liquid" };
   }
   function getPartialNames(): readonly string[] {
-    coreRequireLoaded("getPartialNames");
     return [...state.partialNames].sort();
   }
   function getPartialDocuments(): readonly SharedPartialDocument[] {
@@ -941,7 +919,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
       .filter((document) => document !== null);
   }
   function getPartialEntries(): readonly LiteratureNoteTemplatePartial[] {
-    coreRequireLoaded("getPartialEntries");
     return getPartialNames().flatMap((name) => {
       const registered = state.partials.get(name);
       if (registered)
@@ -955,7 +932,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   function planPartialUnpack(
     bundled: readonly LiteratureNoteTemplatePartial[],
   ): readonly LiteratureNotePartialUnpack[] {
-    coreRequireLoaded("planPartialUnpack");
     const held = new Map<
       string,
       Pick<LiteratureNoteTemplatePartial, "language" | "source"> | null
@@ -998,7 +974,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     TemplateFailure,
     Vault | Workspace
   > {
-    yield* attempt(() => coreRequireLoaded("unpackPartials"));
     const replace = new Set(options.replace);
     const folder = coreCurrentTemplateFolder();
     const written: string[] = [];
@@ -1085,7 +1060,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     name: string;
     path: string;
   }[] {
-    coreRequireLoaded("getReservedPartialFiles");
     return [...state.reservedPartialFiles]
       .map(([name, path]) => ({ name, path }))
       .sort((left, right) => left.name.localeCompare(right.name));
@@ -1094,7 +1068,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     name: string,
     options: { source?: string; language?: TemplateLanguage } = {},
   ): Effect.fn.Return<TFile, TemplateFailure, Vault> {
-    yield* attempt(() => coreRequireLoaded("createPartial"));
     const refusal = partialNameRefusal(name, state.partialNames);
     if (refusal)
       return yield* Effect.fail(
@@ -1116,7 +1089,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   const deletePartial = Effect.fn("Template.core.deletePartial")(function* (
     name: string,
   ): Effect.fn.Return<void, TemplateFailure, Vault | FileManager> {
-    yield* attempt(() => coreRequireLoaded("deletePartial"));
     const file = yield* (yield* Vault).getFileByPath(
       partialPath(coreCurrentTemplateFolder(), name),
     );
@@ -1129,7 +1101,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     data: T,
     options: { name: string },
   ): string {
-    coreRequireLoaded("renderPartialSource");
     return coreRenderPlainSource(source, data, {
       name: options.name,
       path: partialPath(coreCurrentTemplateFolder(), options.name),
@@ -1159,7 +1130,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     source: string,
     data: CitationTemplateData,
   ): string {
-    coreRequireLoaded("renderCitationSource");
     return inlineCitation(
       coreRenderPlainSource(source, data, {
         name: CITATION_TEMPLATE_NAME,
@@ -1171,14 +1141,12 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     return toSingleLine(render("filename", data));
   }
   function analyzeRootVariables(name: string): RootVariableUse[] | null {
-    coreRequireLoaded("analyzeRootVariables");
     return state.facade.analyzeRootVariables(name);
   }
   const getTemplateSource = Effect.fn("Template.core.getTemplateSource")(
     function* (
       name: TemplateName,
     ): Effect.fn.Return<string, TemplateFailure, Vault> {
-      yield* attempt(() => coreRequireLoaded("getTemplateSource"));
       const winner = state.winners.get(name) ?? EMBEDDED_DEFAULT_WINNER;
       if (winner.source.kind === "vault") {
         const file = yield* (yield* Vault).getFileByPath(winner.source.path);
@@ -1230,7 +1198,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
       .filter(({ paths }) => paths.length > 0);
   }
   function getLegacyTemplateDocuments(): LegacyTemplateDocuments {
-    coreRequireLoaded("getLegacyTemplateDocuments");
     const citation: LegacyTemplateFile[] = [];
     const partials: LegacyTemplateFile[] = [];
     for (const name of [...state.winners.keys()].sort()) {
@@ -1250,7 +1217,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     TemplateFailure,
     Vault
   > {
-    yield* attempt(() => coreRequireLoaded("convertLegacyTemplateDocuments"));
     const folder = coreCurrentTemplateFolder();
     const { citation, partials } = getLegacyTemplateDocuments();
     const documents: { path: string; source: string }[] = [];
@@ -1380,9 +1346,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     readonly filename: object;
     readonly annotation?: object;
   }): Effect.fn.Return<ConvertedLegacyProfileDocument, TemplateFailure, Vault> {
-    yield* attempt(() =>
-      coreRequireLoaded("convertLegacyLiteratureNoteTemplates"),
-    );
     const statuses = coreGetTemplateFileStatuses(TEMPLATE_NAMES);
     const inert = statuses.find(
       (status) =>
@@ -1454,7 +1417,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   )(function* (
     enabled: boolean,
   ): Effect.fn.Return<void, TemplateFailure, Vault> {
-    yield* attempt(() => coreRequireLoaded("setJavascriptTemplatesEnabled"));
     if (enabled === state.javascriptTemplatesEnabled) return;
 
     state.app.saveLocalStorage(JS_TEMPLATES_STORAGE_KEY, enabled ? "1" : null);
@@ -1483,13 +1445,8 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     state.facade.setAutoTrim(state.lastAutoTrim);
     coreCompileFrontmatter(snapshot["note.frontmatter-fields"]);
     yield* coreRebuildFolder(state.lastTemplateFolder);
-    state.loaded = true;
   });
-  function failStartup(): void {
-    state.initFailed = true;
-  }
   function close(): void {
-    state.closed = true;
     state.folderGeneration += 1;
     coreCancelFlush();
     for (const bucket of templateWorkBuckets(state.pending)) bucket.clear();
@@ -1515,7 +1472,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     function* (
       settings: Readonly<Settings>,
     ): Effect.fn.Return<void, never, Vault | PluginSettings> {
-      if (state.closed) return;
+      if (state.closed()) return;
       const folder = normalizeVaultPath(settings["template.folder"]);
       if (
         folder !== state.lastTemplateFolder &&
@@ -1655,7 +1612,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   });
   const coreScheduleFlush = Effect.fn("Template.core.coreScheduleFlush")(
     function* (): Effect.fn.Return<void, never, never> {
-      if (state.closed || state.flushTimer !== null) return;
+      if (state.closed() || state.flushTimer !== null) return;
       state.flushTimer = yield* state.schedule(FLUSH_DEBOUNCE_MS, () => {
         state.flushTimer = null;
         state.flushRequested();
@@ -2167,11 +2124,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     }
     state.settledWaiters.clear();
   }
-  function coreRequireLoaded(method: string): void {
-    if (!state.loaded) {
-      throw new Error(`TemplateService.${method}(): service is not ready`);
-    }
-  }
   return {
     get compileErrors() {
       return readCompileErrors();
@@ -2185,9 +2137,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     },
     get javascriptTemplatesEnabled() {
       return readJavascriptTemplatesEnabled();
-    },
-    get loaded() {
-      return readLoaded();
     },
     getUnrecognizedFiles,
     getTemplateFileStatuses,
@@ -2233,7 +2182,6 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     validateFrontmatterExpr,
     setJavascriptTemplatesEnabled,
     load,
-    failStartup,
     close,
     onSettingsChanged,
     adoptFolderCase,
@@ -2317,15 +2265,16 @@ function toSingleLine(rendered: string): string {
   return rendered.trim().replaceAll(/\s*\n\s*/g, "");
 }
 
-export type TemplateStatus = {
-  readonly compileErrors: ReadonlyMap<string, CompileError>;
-} & (
-  | { readonly state: "loading" | "loaded" }
-  | {
-      readonly state: "init-failed";
-      readonly cause: Cause.Cause<never>;
-    }
-);
+export interface CompiledTemplates {
+  readonly javascriptTemplatesEnabled: boolean;
+  readonly citation: CitationTemplateStatus;
+  readonly partials: readonly SharedPartialDocument[];
+  readonly reservedPartials: readonly {
+    readonly name: string;
+    readonly path: string;
+  }[];
+  readonly unrecognizedFiles: readonly string[];
+}
 
 export type TemplateFailure =
   | TemplateError
@@ -2345,11 +2294,7 @@ export type TemplateFailure =
 
 export class Template extends Context.Service<
   Template,
-  {
-    /** Waits for the first compile of the template folder. */
-    readonly compiled: Effect.Effect<void>;
-    readonly status: Effect.Effect<TemplateStatus>;
-    readonly changes: Stream.Stream<TemplateStatus>;
+  DeferredLoad<CompiledTemplates, TemplateFailure> & {
     readonly compileEvents: Stream.Stream<void>;
     readonly settingsApplied: Stream.Stream<Readonly<Settings>>;
     readonly compileErrors: Effect.Effect<
@@ -2371,7 +2316,6 @@ export class Template extends Context.Service<
       boolean,
       TemplateFailure
     >;
-    readonly loaded: Effect.Effect<boolean, TemplateFailure>;
     readonly getUnrecognizedFiles: Effect.Effect<
       readonly string[],
       TemplateFailure
@@ -2536,7 +2480,6 @@ type TemplateCoreOperations = Pick<
   | "shadowedFiles"
   | "inertEtaFiles"
   | "javascriptTemplatesEnabled"
-  | "loaded"
   | "getUnrecognizedFiles"
   | "getTemplateFileStatuses"
   | "getCitationTemplateStatus"
@@ -2594,8 +2537,8 @@ export const layerTemplate = Layer.effect(
     const app = yield* ObsidianApp;
     const vault = yield* Vault;
     const settings = yield* PluginSettings;
-    const scopeResult = yield* Scope.Scope;
-    const scope = yield* Scope.fork(scopeResult);
+    const layerScope = yield* Scope.Scope;
+    const scope = yield* Scope.fork(layerScope);
     const context = yield* Effect.context<
       Vault | FileManager | Workspace | PluginSettings
     >();
@@ -2606,12 +2549,6 @@ export const layerTemplate = Layer.effect(
         Vault | FileManager | Workspace | PluginSettings
       >,
     ) => Effect.provideContext(effect, context);
-    const status = yield* SubscriptionRef.make<TemplateStatus>({
-      state: "loading",
-      compileErrors: new Map(),
-    });
-    const compileEvents = yield* PubSub.unbounded<void>();
-    yield* Effect.addFinalizer(() => PubSub.shutdown(compileEvents));
     const settingsApplied = yield* PubSub.unbounded<Readonly<Settings>>();
     yield* Effect.addFinalizer(() => PubSub.shutdown(settingsApplied));
     const logs = yield* obsidianEvents<{
@@ -2640,10 +2577,12 @@ export const layerTemplate = Layer.effect(
       app,
       snapshot: yield* settings.current,
       changed: () =>
-        publishStatus().pipe(
-          Effect.andThen(PubSub.publish(compileEvents, undefined)),
-          Effect.asVoid,
+        load.replace((now) =>
+          now.state === "ready"
+            ? Effect.asSome(compiledTemplates)
+            : Effect.succeedNone,
         ),
+      closed: () => isScopeClosed(layerScope),
       flushRequested: intake.callback("flush"),
       intakePending: () => intake.pending,
       schedule: Effect.fnUntraced(function* (millis, task) {
@@ -2655,15 +2594,17 @@ export const layerTemplate = Layer.effect(
       }),
       log: logs.callback("log"),
     });
-    const publishStatus = () =>
-      SubscriptionRef.update(status, (previous) => ({
-        ...(previous.state === "init-failed"
-          ? previous
-          : {
-              state: engine.loaded ? ("loaded" as const) : ("loading" as const),
-            }),
-        compileErrors: new Map(engine.compileErrors),
-      }));
+    const compiledTemplates = Effect.gen(
+      function* (): Effect.fn.Return<CompiledTemplates> {
+        return {
+          javascriptTemplatesEnabled: engine.javascriptTemplatesEnabled,
+          citation: yield* provide(engine.getCitationTemplateStatus()),
+          partials: engine.getPartialDocuments(),
+          reservedPartials: engine.getReservedPartialFiles(),
+          unrecognizedFiles: engine.getUnrecognizedFiles(),
+        };
+      },
+    );
     const report = (message: string) => (cause: unknown) =>
       Effect.logWarning(message).pipe(
         Effect.annotateLogs({ cause }),
@@ -2696,26 +2637,10 @@ export const layerTemplate = Layer.effect(
         }).pipe(Effect.ensuring(Effect.sync(() => engine.intakeHandled()))),
       )
       .pipe(Effect.forkScoped({ startImmediately: true }));
-    const compiled = yield* startAfterGraph(
+    const load = yield* startAfterGraph(
       Effect.gen(function* () {
-        yield* Effect.gen(function* () {
-          yield* forkEach(vault.changes, intake.callback("vault"));
-          yield* provide(engine.load());
-          yield* publishStatus();
-        }).pipe(
-          Effect.catchCause((cause) =>
-            Effect.sync(() => engine.failStartup()).pipe(
-              Effect.andThen(
-                SubscriptionRef.set(status, {
-                  state: "init-failed",
-                  cause,
-                  compileErrors: new Map(engine.compileErrors),
-                }),
-              ),
-              Effect.andThen(report("Template startup failed")(cause)),
-            ),
-          ),
-        );
+        yield* forkEach(vault.changes, intake.callback("vault"));
+        yield* provide(engine.load());
         yield* Stream.runForEach(settings.changes, (snapshot) =>
           provide(engine.onSettingsChanged(snapshot)).pipe(
             Effect.catchCause(report("Template settings update failed")),
@@ -2731,42 +2656,45 @@ export const layerTemplate = Layer.effect(
           Effect.catchCause(report("Template folder case adoption failed")),
           Effect.forkScoped({ startImmediately: true }),
         );
-      }),
+        return yield* compiledTemplates;
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : report("Template startup failed")(cause).pipe(
+                Effect.andThen(
+                  Effect.fail(templateFailure(Cause.squash(cause))),
+                ),
+              ),
+        ),
+      ),
     );
     const afterCompile = {
       attempt: <A>(evaluate: () => A) =>
-        Effect.andThen(compiled, attempt(evaluate)),
+        Effect.andThen(load.wait, attempt(evaluate)),
       render: <A>(evaluate: () => A) =>
-        Effect.andThen(compiled, attemptRender(evaluate)),
+        Effect.andThen(load.wait, attemptRender(evaluate)),
     };
-    let closed = false;
     const owned = <A, E>(
       effect: Effect.Effect<A, E>,
       uninterruptible = false,
     ) =>
       Effect.andThen(
-        compiled,
-        Effect.suspend(() =>
-          closed
-            ? Effect.interrupt
-            : Effect.forkIn(effect, scope, {
-                startImmediately: true,
-                uninterruptible,
-              }).pipe(Effect.flatMap((fiber) => Fiber.join(fiber))),
-        ),
+        load.wait,
+        Effect.forkIn(effect, scope, {
+          startImmediately: true,
+          uninterruptible,
+        }).pipe(Effect.flatMap((fiber) => Fiber.join(fiber))),
       );
     const write = <A, E>(effect: Effect.Effect<A, E>) => owned(effect, true);
-    yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        closed = true;
-        engine.close();
-      }).pipe(Effect.andThen(PubSub.shutdown(status.pubsub))),
-    );
+    yield* Effect.addFinalizer(() => Effect.sync(() => engine.close()));
     return Template.of({
-      compiled,
-      status: SubscriptionRef.get(status),
-      changes: SubscriptionRef.changes(status),
-      compileEvents: Stream.fromPubSub(compileEvents),
+      ...load,
+      compileEvents: load.changes.pipe(
+        Stream.drop(1),
+        Stream.filter((outcome) => outcome.state === "ready"),
+        Stream.map(() => undefined),
+      ),
       settingsApplied: Stream.fromPubSub(settingsApplied),
       compileErrors: afterCompile.attempt(() => engine.compileErrors),
       getLoadedDocumentSource: Effect.fn("Template.getLoadedDocumentSource")(
@@ -2781,7 +2709,6 @@ export const layerTemplate = Layer.effect(
       javascriptTemplatesEnabled: afterCompile.attempt(
         () => engine.javascriptTemplatesEnabled,
       ),
-      loaded: attempt(() => engine.loaded),
       getUnrecognizedFiles: afterCompile
         .attempt(() => engine.getUnrecognizedFiles())
         .pipe(Effect.withSpan("Template.getUnrecognizedFiles")),
@@ -2789,7 +2716,7 @@ export const layerTemplate = Layer.effect(
         .attempt(() => engine.getTemplateFileStatuses())
         .pipe(Effect.withSpan("Template.getTemplateFileStatuses")),
       getCitationTemplateStatus: Effect.andThen(
-        compiled,
+        load.wait,
         provide(engine.getCitationTemplateStatus()),
       ).pipe(Effect.withSpan("Template.getCitationTemplateStatus")),
       materializeCitationTemplate: Effect.suspend(() =>
@@ -2870,7 +2797,9 @@ export const layerTemplate = Layer.effect(
       waitUntilSettled: Effect.fn("Template.waitUntilSettled")(function* (
         timeoutMs: number,
       ) {
-        return yield* owned(provide(engine.waitUntilSettled(timeoutMs)));
+        return yield* owned(provide(engine.waitUntilSettled(timeoutMs))).pipe(
+          Effect.orElseSucceed(() => "init-failed" as const),
+        );
       }),
       frontmatterFields: afterCompile.attempt(() => engine.frontmatterFields),
       getFrontmatterFieldStatus: afterCompile

@@ -27,9 +27,10 @@ import type {
   ZoteroDatabaseIdentity,
 } from "@zotlit/db";
 import type { AnnotationPositionRaw } from "@zotlit/db";
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
-import { Count, Md5, WEB_API_ORIGIN } from "@zotlit/zotero-api";
+import type { LogicalPage } from "@zotlit/shared/document-view";
+import { Count, Md5 } from "@zotlit/zotero-api/object";
+import { WEB_API_ORIGIN } from "@zotlit/zotero-api/origin";
 import type { ItemFields } from "@zotlit/zotero-types";
 
 import type {
@@ -37,11 +38,7 @@ import type {
   CitekeyResolution,
   SnapshotItem,
 } from "./citation-lookup.ts";
-import {
-  DbUnavailable,
-  PackBinaryRefusalSchema,
-  ReadTooLarge,
-} from "./db-unavailable.ts";
+import { DbUnavailable, ReadTooLarge } from "./db-unavailable.ts";
 import { Instant } from "./instant-codec.ts";
 import type {
   ItemQueryAnswer,
@@ -449,11 +446,6 @@ export const ItemSnapshotRequestSchema = Schema.Struct({
   ),
 });
 
-export { PackBinaryRefusalSchema };
-type _PackBinaryRefusal = Expect<
-  Equals<typeof PackBinaryRefusalSchema.Type, PackBinaryRefusal>
->;
-
 const readerConfig = {
   logLevel: Schema.NullOr(
     Schema.Literals(["trace", "debug", "info", "warning", "error", "fatal"]),
@@ -526,6 +518,9 @@ const readMode = {
 };
 export type EffectiveReadMode = NonNullable<(typeof readMode.readMode)["Type"]>;
 
+export const SearchFileSchema = Schema.Literals(["index", "pdf-texts"]);
+export type SearchFile = typeof SearchFileSchema.Type;
+
 export const ChangeEventSchema = Schema.Union([
   Schema.TaggedStruct("state", {
     state: Schema.Literals(["loading", "ready", "degraded"]),
@@ -549,6 +544,8 @@ export const ChangeEventSchema = Schema.Union([
   Schema.TaggedStruct("refreshing", { active: Schema.Boolean }),
   Schema.TaggedStruct("db-file-missing", {}),
   Schema.TaggedStruct("search-index", { state: SearchIndexStateSchema }),
+  /** A file of the search was damaged. ZotLit deleted it and makes it again. */
+  Schema.TaggedStruct("search-file-replaced", { file: SearchFileSchema }),
   /** ZotLit started to read the PDFs after an answer without some of them, or all PDFs are read and the search for the citations in them ended. */
   Schema.TaggedStruct("citations-state-changed", {}),
 ]);
@@ -674,6 +671,42 @@ export const PdfTextFactsSchema = Schema.NullOr(
 );
 export type PdfTextFacts = typeof PdfTextFactsSchema.Type;
 
+export const PdfFileSchema = Schema.Struct({
+  indexedKey: Schema.String,
+  file: Schema.NullOr(Schema.String),
+});
+
+export const PdfTargetSchema = Schema.TaggedUnion({
+  /** No such record, or it is in the trash. */
+  NoRecord: {},
+  NoPdf: {},
+  SeveralPdfs: { pdfs: Schema.Array(PdfFileSchema) },
+  NotAPdf: { indexedKey: Schema.String },
+  NoPaper: { indexedKey: Schema.String },
+  Pdf: {
+    itemID: Schema.Int,
+    pdf: PdfFileSchema,
+    paper: Schema.Struct({
+      indexedKey: Schema.String,
+      title: Schema.NullOr(Schema.String),
+    }),
+    annotation: Schema.NullOr(
+      Schema.Struct({
+        indexedKey: Schema.String,
+        type: Schema.String,
+        pageLabel: Schema.NullOr(Schema.String),
+        text: Schema.NullOr(Schema.String),
+        comment: Schema.NullOr(Schema.String),
+        /** The indexes of its pages, from `first` on and below `end`. Null: its position names no page. */
+        pages: Schema.NullOr(
+          Schema.Struct({ first: Schema.Int, end: Schema.Int }),
+        ),
+      }),
+    ),
+  },
+});
+export type PdfTarget = typeof PdfTargetSchema.Type;
+
 export const PdfOutlineEntrySchema = Schema.Struct({
   title: Schema.String,
   /** From 1. */
@@ -730,6 +763,18 @@ export const PdfAnchorSchema: Schema.Codec<DurableAnchor<PdfLocator>> =
       md5: Schema.optionalKey(Schema.String),
     }),
   });
+
+const LogicalPageSchema: Schema.Codec<LogicalPage> = Schema.Struct({
+  quality: Schema.Literals([
+    "read",
+    "scanned-no-text",
+    "broken-cmap",
+    "failed",
+  ]),
+  blocks: Schema.Array(
+    Schema.Struct({ text: Schema.String, anchor: PdfAnchorSchema }),
+  ),
+});
 
 const placeInPdf = {
   attachmentKey: Schema.String,
@@ -980,6 +1025,11 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.NullOr(FileStampSchema),
     error: DbUnavailable,
   }),
+  Rpc.make("PdfTarget", {
+    payload: { indexedKey: Schema.String, ...snapshot },
+    success: PdfTargetSchema,
+    error: ReadError,
+  }),
   Rpc.make("PdfTextFacts", {
     payload: { itemID: Schema.Int },
     success: PdfTextFactsSchema,
@@ -1009,10 +1059,10 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.Array(Transferable.Uint8Array),
     error: DbUnavailable,
   }),
-  /** The lines and paragraphs of each page, without running heads and page numbers. Empty for a PDF that the store does not have. */
-  Rpc.make("PdfPageTexts", {
+  /** Empty for a PDF that the store does not have. */
+  Rpc.make("PdfPages", {
     payload: PdfPagesRequestSchema,
-    success: Schema.Array(Schema.String),
+    success: Schema.Array(LogicalPageSchema),
     error: DbUnavailable,
   }),
   /** How many papers of the scope have a PDF whose text cites each paper. */
@@ -1039,6 +1089,8 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.Array(Schema.NullOr(CitationPlaceSchema)),
     error: DbUnavailable,
   }),
+  /** This vault reads no PDFs until the next `LibraryPdfs`. A search then says that it has only the texts of an earlier reading. */
+  Rpc.make("StopPdfReading"),
   /** The PDFs of this source with a text to search. The call makes no store. Null: this source keeps no PDF text. */
   Rpc.make("StoredPdfTexts", {
     success: Schema.NullOr(StoredPdfsSchema),

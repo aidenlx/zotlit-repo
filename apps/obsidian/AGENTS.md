@@ -13,15 +13,11 @@ Use `/obsidian-settings` for settings pages.
 
 For UI changes, run `/obsidian-css`; for rendered behavior, use `/obsidian-debug`.
 
-## Commands
-
-- Development versions have no Resource Release, so non-English development needs the Language Pack server of `pnpm --filter @zotlit/obsidian dev:i18n`; otherwise the bundled English pack remains active.
-
 ## CLI
 
 For a `zotlit:*` command, read `packages/obsidian-kit/src/cli-command.ts` and `worker/cli-params.ts`; `packages/query-views/src/worker/item-query/decode.ts` shows parameter decoding. CLI guide sources live beside their handlers.
 
-For a CLI schema or downloadable resource, read `packages/template-workbench/src/core/cli/schema.ts` and `packages/scripts/lib/shell/templates/.github/workflows/plugin-release.yml` for the pinned Resource Release contract.
+For a CLI schema or downloadable resource, read `packages/template-workbench/src/core/cli/schema.ts` and `packages/scripts/lib/shell/templates/.github/workflows/plugin-release-resources.yml` for the pinned Resource Release contract.
 
 ## Tests and private APIs
 

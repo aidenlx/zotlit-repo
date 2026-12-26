@@ -1,5 +1,5 @@
 import { errorValueText } from "./filter-values.ts";
-import { SEARCH_KINDS } from "./search.ts";
+import { PAGE_KIND, SEARCH_KINDS } from "./search.ts";
 
 export type ProjectionJson =
   | null
@@ -31,12 +31,11 @@ const LINE_BREAK = /\r\n|[\r\n]/g;
 function matchText(value: ProjectionJson): string | null {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     return null;
-  const { kind, key, field, pageLabel, snippet, ranges } = value as Readonly<
-    Record<string, ProjectionJson>
-  >;
+  const { kind, key, field, pageLabel, pdfPage, snippet, ranges } =
+    value as Readonly<Record<string, ProjectionJson>>;
   if (
     typeof kind !== "string" ||
-    !SEARCH_KINDS.some((name) => name === kind) ||
+    (kind !== PAGE_KIND && !SEARCH_KINDS.some((name) => name === kind)) ||
     typeof key !== "string" ||
     typeof field !== "string" ||
     typeof snippet !== "string" ||
@@ -46,6 +45,7 @@ function matchText(value: ProjectionJson): string | null {
   const place = [kind, field];
   if (typeof pageLabel === "string" && pageLabel !== "")
     place.push(`p. ${pageLabel}`);
+  else if (typeof pdfPage === "number") place.push(`PDF page ${pdfPage}`);
   return `[${place.join(", ")}] ${snippet.replaceAll(LINE_BREAK, " ")}`;
 }
 

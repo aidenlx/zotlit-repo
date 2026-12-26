@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Layer, Option } from "effect";
+import { Effect, FileSystem, Layer } from "effect";
 import type { App } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -15,13 +15,14 @@ import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
+import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { ShellProvides } from "./compose.ts";
 import { featureServices, settingsDefinitionOf } from "./compose.ts";
 import type { OpenPorts } from "./feature.ts";
 import { defineFeature, serviceGroup } from "./feature.ts";
+import { PackGate } from "./pack-gate.ts";
 import { platformBase } from "./platform-base.ts";
 
 const fileSystem = defineFeature({
@@ -47,13 +48,8 @@ const base = Layer.mergeAll(
   layerTestObsidianEnv(),
   testNotifier().layer,
   testPluginHost({ onViewCreated: () => Effect.succeed(false) }).layer,
-  Layer.mock(LanguagePack)({
-    locale: "en",
-    plugin: "ZotLit",
-    endonym: "English",
-    refresh: Option.none(),
-    situation: Effect.succeed({ kind: "unavailable" }),
-  }),
+  layerPackDevice({}),
+  Layer.succeed(PackGate, stubService<PackGate["Service"]>("PackGate", {})),
   makeGraphBuilt().layer,
   Layer.succeed(ObsidianApp, stubService<App>("App", {})),
   layerTestSettings(

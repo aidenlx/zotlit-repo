@@ -23,6 +23,7 @@ export interface StagedAt {
 
 export interface ChunkCommit {
   readonly endsSegmentsOf: readonly string[];
+  readonly prepared: ReadonlyMap<number, StagedAt>;
   readonly chunks: IteratorObject<{ index: number; bytes: Uint8Array }>;
   readonly deleteFrom: number | undefined;
   readonly size: number | undefined;
@@ -57,7 +58,7 @@ export class ChunkStore {
       }
     | undefined;
   #cacheLimit: number;
-  #committing = false;
+  #readsWholeSegments = false;
   readonly #onFailedCommit: (error: unknown) => void;
   #cacheBytes = 0;
   #rowsRead: number;
@@ -129,14 +130,21 @@ export class ChunkStore {
 
   commit(
     file: string,
-    { endsSegmentsOf, chunks, deleteFrom, size }: ChunkCommit,
+    { endsSegmentsOf, prepared, chunks, deleteFrom, size }: ChunkCommit,
   ): void {
     if (deleteFrom !== undefined) this.forget(file, deleteFrom);
     const written = new Set<number>();
-    const ready: ReadyChunks[] = [];
+    const ready = Array.from(
+      Map.groupBy(prepared, ([, { segment }]) => segment),
+      ([segment, places]): ReadyChunks => ({
+        segment,
+        places: places.map(([index, place]) => ({ index, ...place })),
+      }),
+    );
+    for (const index of prepared.keys()) this.#drop(key(file, index));
     let encoded: StoredChunk[] = [];
     let encodedBytes = 0;
-    this.#committing = true;
+    this.#readsWholeSegments = true;
     try {
       for (const { index, bytes } of chunks) {
         written.add(index);
@@ -174,9 +182,34 @@ export class ChunkStore {
       this.#onFailedCommit(error);
       throw error;
     } finally {
-      this.#committing = false;
+      this.#readsWholeSegments = false;
       for (const ended of endsSegmentsOf) this.#forgetSegments(ended);
     }
+  }
+
+  stageNextSegment(
+    file: string,
+    chunks: IteratorObject<{ index: number; bytes: Uint8Array }>,
+  ): ReadyChunks["places"] {
+    const indexes: number[] = [];
+    const slots: Uint8Array[] = [];
+    let slotBytes = 0;
+    this.#readsWholeSegments = true;
+    try {
+      for (const { index, bytes } of chunks) {
+        const data = this.#encode(bytes);
+        indexes.push(index);
+        slots.push(data);
+        slotBytes += data.length;
+        if (slotBytes >= SEGMENT_BYTES) break;
+      }
+    } finally {
+      this.#readsWholeSegments = false;
+    }
+    return this.#writeSegment(file, slots).map((place, slot) => ({
+      index: indexes[slot]!,
+      ...place,
+    }));
   }
 
   #stageReady(file: string, chunks: readonly StoredChunk[]): ReadyChunks[] {
@@ -291,7 +324,6 @@ export class ChunkStore {
     return counters;
   }
 
-  /** A commit reads the slots in segment order, so it reads a whole segment once; a read in a transaction reads one slot. */
   #stagedData(file: string, at: StagedAt): Uint8Array {
     const last = this.#lastSegment;
     if (last?.file === file && last.segment === at.segment)
@@ -299,11 +331,13 @@ export class ChunkStore {
     const data = this.#rows.readStaged(
       file,
       at.segment,
-      this.#committing ? undefined : { start: at.start, length: at.length },
+      this.#readsWholeSegments
+        ? undefined
+        : { start: at.start, length: at.length },
     );
     if (!data)
       throw new Error(`the staged segment ${at.segment} of ${file} is missing`);
-    if (!this.#committing) return data;
+    if (!this.#readsWholeSegments) return data;
     this.#lastSegment = { file, segment: at.segment, data };
     return data.subarray(at.start, at.start + at.length);
   }

@@ -39,7 +39,7 @@ export interface ItemQueryErrorLocation {
     | "libraries"
     | "filter"
     | "search"
-    | "searchKinds"
+    | "search-in"
     | "fields"
     | "sort"
     | "limit"

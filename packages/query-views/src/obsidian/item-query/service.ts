@@ -509,7 +509,7 @@ function decodeOrAnswer<A>(
     Effect.catch((rejection) =>
       Effect.flatMap(
         recovery
-          ? queryRejection(rejection, "index", recovery)
+          ? queryRejection(rejection, "plugin", recovery)
           : Effect.succeed(rejectionDiagnostic(rejection)),
         (diagnostic) => Effect.fail(failure(command, diagnostic)),
       ),

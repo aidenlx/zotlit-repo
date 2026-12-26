@@ -12,11 +12,6 @@ import { RpcClient, RpcWorker } from "effect/rpc";
 import { layerHostLogPort } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
 import type { HttpPortSend } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { layerHostHttpPort } from "@zotlit/plugin-kernel/worker/http-port.ts";
-import type { AcceptedEntry } from "@zotlit/resource-pack/pins.ts";
-import { acceptedTokenizerVersion } from "@zotlit/resource-pack/pins.ts";
-import type { PackRead } from "@zotlit/resource-pack/reader.ts";
-import { refusalStatus } from "@zotlit/resource-pack/status.ts";
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 import { MAX_OBJECTS_PER_REQUEST } from "@zotlit/web-library";
@@ -30,61 +25,25 @@ import {
   WebWorkerInitSchema,
   ZoteroReadsWeb as ZoteroReadsWebGroup,
 } from "#contract/web-worker-rpc.ts";
-import {
-  SQLITE_ENGINE_ENTRY,
-  FLOOR_PIECE_URL_GLOBAL,
-} from "#contract/web-worker.ts";
+import { FLOOR_PIECE_URL_GLOBAL } from "#contract/web-worker.ts";
 import {
   REPLICA_WORKER,
   WORKER_REQUEST_CONCURRENCY,
 } from "#contract/worker-signal.ts";
-
-export interface WebWorkerPackLocation {
-  readonly version: string;
-  readonly url: string;
-}
-
-export interface WebWorkerPack {
-  readonly locate: Effect.Effect<WebWorkerPackLocation | null>;
-  accepted(name: string): Effect.Effect<AcceptedEntry>;
-  readEntry(
-    location: WebWorkerPackLocation,
-    name: string,
-  ): Effect.Effect<PackRead>;
-}
 
 export interface WebWorkerEngine {
   readonly wasm: Uint8Array<ArrayBuffer>;
   readonly tokenizerVersion: number;
 }
 
-export type WebWorkerWasm =
-  | ({ readonly kind: "ready" } & WebWorkerEngine)
-  | PackBinaryRefusal;
-
 export interface WebWorkerCode {
-  readonly source: Blob;
+  readonly source: BlobPart;
   readonly floor: Blob;
 }
 
 export function replicaDirectory(vaultId: string): string {
   return `/zotlit/${vaultId}`;
 }
-
-export const readWebWorkerWasm = Effect.fn("ZoteroReadsWeb.readWasm")(
-  function* (pack: WebWorkerPack): Effect.fn.Return<WebWorkerWasm> {
-    const location = yield* pack.locate;
-    if (!location) return { kind: "pack-absent" };
-    const engine = yield* pack.readEntry(location, SQLITE_ENGINE_ENTRY);
-    if (!engine.ok) return refusalStatus(engine.failure);
-    const accepted = yield* pack.accepted(SQLITE_ENGINE_ENTRY);
-    return {
-      kind: "ready",
-      wasm: engine.bytes,
-      tokenizerVersion: acceptedTokenizerVersion(accepted),
-    };
-  },
-);
 
 export const WEB_WORKER_NAME = "zotlit-zotero-reads-web";
 

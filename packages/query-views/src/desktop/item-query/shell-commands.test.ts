@@ -1,4 +1,4 @@
-import type { WordSearch } from "#worker/item-query/search-help.ts";
+import type { HostName } from "#worker/item-query/advice.ts";
 import { describe, expect, it } from "vitest";
 
 import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
@@ -6,10 +6,13 @@ import { NO_PDF_TEXT } from "@zotlit/item-query";
 import { SEARCH_KEYS } from "@zotlit/shared/search-string";
 
 import { unsupportedFeature } from "#__fixtures__/item-query/guide-commands.ts";
-import { noCorrection } from "#worker/item-query/advice.ts";
+import { HOST, noCorrection } from "#worker/item-query/advice.ts";
 import { guideFor, GUIDE_TOPIC_NAMES } from "#worker/item-query/guide.ts";
 import { serializeReply } from "#worker/item-query/render.ts";
-import { SEARCH_HELP } from "#worker/item-query/search-help.ts";
+import {
+  SEARCH_WARNING_HINTS,
+  searchWarnings,
+} from "#worker/item-query/search-warnings.ts";
 
 const word = (text: string) => ({ text, quoted: false, excluded: false });
 
@@ -69,45 +72,43 @@ const SEARCHES = [
   ),
 ];
 
-const MODES = Object.keys(SEARCH_HELP) as WordSearch[];
-const SURFACES = MODES.map((wordSearch) => {
-  const render = guideFor({ wordSearch });
-  const help = SEARCH_HELP[wordSearch];
-  const warnings = SEARCHES.flatMap((search) => help.warnings(search)).map(
-    ({ diagnostic }) => serializeReply(noCorrection(diagnostic)),
-  );
-  return { wordSearch, render, warnings, hints: help.hints };
-});
+const warnings = SEARCHES.flatMap((search) => searchWarnings(search)).map(
+  ({ diagnostic }) => serializeReply(noCorrection(diagnostic)),
+);
+const SURFACES = (Object.keys(HOST) as HostName[]).map((host) => ({
+  host,
+  render: guideFor(host),
+}));
 
 it.each(SURFACES)(
-  "renders every topic and warning for wordSearch=$wordSearch",
-  ({ wordSearch, render, warnings, hints }) => {
+  "renders every topic and warning for host=$host",
+  ({ host, render }) => {
     expect(new Set(warnings.map((w) => w.code))).toEqual(
-      new Set(Object.keys(hints)),
+      new Set(Object.keys(SEARCH_WARNING_HINTS)),
     );
     for (const topic of [null, ...GUIDE_TOPIC_NAMES]) {
       expect(
-        unsupportedFeature(wordSearch, render(topic)),
+        unsupportedFeature(host, render(topic)),
         topic ?? "full guide",
       ).toBeUndefined();
     }
     for (const { message, hint, report, code } of warnings) {
       expect(report).toEqual([message, hint]);
-      expect(
-        unsupportedFeature(wordSearch, report.join(" ")),
-        code,
-      ).toBeUndefined();
+      expect(unsupportedFeature(host, report.join(" ")), code).toBeUndefined();
     }
   },
 );
 
-const TEXTS = SURFACES.flatMap(({ wordSearch, render, warnings }) => [
-  { source: `guide (${wordSearch})`, text: render(null) },
+const TEXTS = [
+  ...SURFACES.map(({ host, render }) => ({
+    source: `guide (${host})`,
+    text: render(null),
+  })),
   {
-    source: `warnings (${wordSearch})`,
+    source: "warnings",
     text: warnings.flatMap((w) => w.report).join("\n"),
   },
-]);
+];
 
 const COMMAND = /zotlit:[a-z-]+/g;
 const SPACE = /^\s+/;

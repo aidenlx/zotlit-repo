@@ -132,7 +132,10 @@ async function setup(
   before: (fixture: ReturnType<typeof workspaceFixture>) => void = () => {},
   renderCitation: ItemActionsDeps["citationTemplate"]["renderCitation"] = (
     cites,
-  ) => cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
+  ) => ({
+    kind: "text",
+    text: cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
+  }),
   opens: ItemActionsDeps["opens"] = Option.none(),
 ) {
   const fixture = workspaceFixture();
@@ -329,22 +332,36 @@ it("names a paper without a citation key by its title when its citation is inser
   ]);
 });
 
-it("shows the message of an inert Citation Template and inserts nothing", async () => {
-  const env = await setup(undefined, () => ({
-    inert: "The Citation Template is inert",
-  }));
-  const draft = env.note("Draft.md");
-  env.activate(draft);
-  env.activate(env.library);
+it.each([
+  {
+    refusal: { kind: "inert" as const, message: "The template is inert" },
+    message: "The template is inert",
+  },
+  {
+    refusal: { kind: "loading" as const },
+    message: "Templates are still loading. Try again in a moment.",
+  },
+  {
+    refusal: { kind: "failed" as const, reason: "Vault unavailable" },
+    message: "ZotLit could not load your templates: Vault unavailable",
+  },
+])(
+  "says why $refusal.kind templates insert nothing",
+  async ({ refusal, message }) => {
+    const env = await setup(undefined, () => refusal);
+    const draft = env.note("Draft.md");
+    env.activate(draft);
+    env.activate(env.library);
 
-  await env.actions.insertCitation(KEY);
+    await env.actions.insertCitation(KEY);
 
-  expect(draft.text()).toBe("LEFT RIGHT");
-  expect(env.record).not.toHaveBeenCalled();
-  expect(env.notifier.notices.map((notice) => notice.messages)).toEqual([
-    ["The Citation Template is inert"],
-  ]);
-});
+    expect(draft.text()).toBe("LEFT RIGHT");
+    expect(env.record).not.toHaveBeenCalled();
+    expect(env.notifier.notices.map((notice) => notice.messages)).toEqual([
+      [message],
+    ]);
+  },
+);
 
 it("passes over a note in Reading view, which shows no editor, and inserts nowhere where it finds no note", async () => {
   const env = await setup();

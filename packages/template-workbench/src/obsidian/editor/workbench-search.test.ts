@@ -96,13 +96,13 @@ it.effect(
 );
 
 it.effect(
-  "refreshes the missing-pack result through an empty idle answer to the ready paper",
+  "refreshes the missing-component result through an empty idle answer to the ready paper",
   () =>
     Effect.gen(function* () {
       const { search, state } = yield* fixture({
         _tag: "ComponentMissing",
         component: "search-tokenizer",
-        cause: { kind: "pack-absent" },
+        cause: { kind: "failed", detail: "library load disallowed" },
       });
       const items = yield* search.items("流域");
       expect(items).toMatchObject([{ id: "search-notice" }]);

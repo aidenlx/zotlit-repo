@@ -84,7 +84,7 @@ function testActions(deps: AnnotActionDeps, view = hosts) {
 
 function inertActionDeps(): Partial<AnnotActionDeps> {
   return {
-    now: () => toInstant(DateTime.nowUnsafe()),
+    now: () => toInstant(DateTime.makeUnsafe("2026-12-19T12:00:00Z")),
     opener: stubService<AnnotActionDeps["opener"]>("TargetOpener", {}),
     excerptImageRequest: async () => null,
     controls: () => stubService<CardControls>("CardControls", {}),

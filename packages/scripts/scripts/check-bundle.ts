@@ -127,24 +127,21 @@ async function cloudLineReports(
   ];
 }
 
-/** The Resource Pack builds with no cloud line, and a ZotLit build of each cloud line must find its worker scripts and Lua filter in that pack. */
-async function zotlitScriptsInPack(
+/** A pack builds with no cloud line, and a build of its host app on each cloud line must find its worker scripts, Lua filter and Language Packs in that pack. */
+async function entriesInPack(
+  { app, hostApp }: { readonly app: string; readonly hostApp: string },
   cloudLine: string | null,
 ): Promise<BundleReport> {
   const pack = await readFile(
-    join(workspaceRoot, PUBLISHED_PLUGINS.resources.app, "dist", "main.js"),
+    join(workspaceRoot, app, "dist", "main.js"),
     "utf8",
   );
   const report = await readsBack(
     installedPack(pack),
-    pinsOf(
-      await readZotLitPackEntries(
-        join(workspaceRoot, PUBLISHED_PLUGINS.desktop.app),
-      ),
-    ),
+    pinsOf(await readZotLitPackEntries(join(workspaceRoot, hostApp))),
   );
   return {
-    name: `ZotLit worker scripts in the Resource Pack, cloud line ${cloudLine ?? "none"}`,
+    name: `Pack Entries of ${hostApp} in ${app}, cloud line ${cloudLine ?? "none"}`,
     ...report,
   };
 }
@@ -155,8 +152,9 @@ for (const [cloudLine, bundles] of [...bundlesByCloudLine].toSorted(
 )) {
   await build(cloudLine, bundles);
   reports.push(...(await cloudLineReports(cloudLine, bundles)));
-  if (bundles.some(({ name }) => name === "desktop"))
-    reports.push(await zotlitScriptsInPack(cloudLine));
+  for (const { app, hostApp } of plugins.map(({ plugin }) => plugin))
+    if (hostApp && bundles.some(({ plugin }) => plugin.app === hostApp))
+      reports.push(await entriesInPack({ app, hostApp }, cloudLine));
 }
 reports.push({
   name: "Tailwind sources",

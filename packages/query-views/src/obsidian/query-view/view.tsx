@@ -105,6 +105,7 @@ import { withLoadingNotice } from "./loading-notice.ts";
 import { MatchList } from "./matches-cell.tsx";
 import {
   defaultsOf,
+  givesAnswers,
   groupsOf,
   isSearchUnsaved,
   phaseOf,
@@ -775,10 +776,11 @@ export class QueryView extends Component implements HistorySurface {
   enterSearch(): void {
     const { file, view } = this.#document.takeLatest();
     if (!file || !view) return;
-    const { typed, results, phase } = this.state.getState();
+    const state = this.state.getState();
+    const { typed, results } = state;
     const next = enterSearch(file, file.views.indexOf(view), {
       typed: typed ?? savedSearch(view, results?.search ?? null),
-      answers: phase !== "idle" && phase !== "failed",
+      answers: givesAnswers(state),
     });
     this.state.setState({ typed: next.typed });
     if (next.file) this.#document.replaceFile(next.file);

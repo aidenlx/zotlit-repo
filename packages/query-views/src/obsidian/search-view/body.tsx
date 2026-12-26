@@ -366,6 +366,7 @@ function useEnterToResults(state: SearchViewState, typed: string) {
 export function SearchViewBody({ surface }: { surface: SearchSurface }) {
   const state = useAtomValue(surface.runner.state);
   const { typed } = useAtomValue(surface.asked);
+  const downloading = useFirstDownload() !== null;
   const { root, goToResults } = useEnterToResults(state, typed);
   const reading = useMemo(() => readingOf(state), [state]);
   const fault = useMemo(() => faultOf(state), [state]);
@@ -388,6 +389,7 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
           fault={fault}
           label={m.search_view_field_label()}
           placeholder={m.search_view_field_label()}
+          lineBelow={downloading}
           trailing={<SettingsButton surface={surface} />}
           completion={surface.completion}
           onUnfinishedValue={setUnfinished}
@@ -398,7 +400,10 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
           <KindRow surface={surface} shown={countedShown(state)} />
         )}
       </div>
-      <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">
+      <div
+        data-search-scroll=""
+        className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)"
+      >
         <List surface={surface} state={state} unfinished={unfinished} />
       </div>
       <PdfFooter surface={surface} listsMatches={rowsCanComeFromPdfs(state)} />

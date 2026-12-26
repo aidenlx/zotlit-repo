@@ -251,6 +251,10 @@ function element<Item>(
   node: Extract<FilterNode<Item>, { kind: "element" }>,
   context: Context<Item>,
 ): FilterValue {
+  if (node.emptiness) {
+    context.clock.work?.charge(WORK_UNITS.field);
+    return node.emptiness(context.item, context.clock.work);
+  }
   const subject = valueOf(node.subject, context);
   if (!isList(subject)) return wrongSubject(subject, `${node.name}()`);
   const args = valuesOf(node.args, context);

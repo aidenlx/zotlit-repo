@@ -1,17 +1,25 @@
 import { describe, expect, it } from "vitest";
 
 import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import { QUEUED } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import { anyString } from "@zotlit/shared/__fixtures__/matchers";
 
 import type { ItemEvent, ItemFiles } from "./item-files.ts";
-import { CLOUD, itemLook, KEPT, KEPT_ICON, stepItem } from "./item-files.ts";
+import {
+  CLOUD,
+  itemLook,
+  KEPT,
+  KEPT_ICON,
+  stepItem,
+  UNREAD,
+} from "./item-files.ts";
 
 const run = (state: ItemFiles, ...events: ItemEvent[]) =>
   events.reduce(stepItem, state);
 
 const files = (...keys: string[]): ItemEvent => ({
-  kind: "files",
-  files: keys,
+  kind: "checked",
+  files: new Map(keys.map((key) => [key, QUEUED])),
 });
 const start = (key: string, total: number): ItemEvent => ({
   kind: "file",
@@ -255,7 +263,7 @@ describe("the menu entries and the list mark of each state", () => {
     });
   });
 
-  it("marks an open with its percent when its size is known and its bytes when it is not, and shows none on an item that the device holds", () => {
+  it("marks an open with its percent when its size is known and its bytes when it is not, and shows none on an item that the device holds or that is not read yet", () => {
     const opening = (received: number, total: number | null) =>
       itemLook(
         stepItem(CLOUD, {
@@ -265,6 +273,9 @@ describe("the menu entries and the list mark of each state", () => {
       ).mark?.progress;
     expect({
       asked: markOf(stepItem(CLOUD, { kind: "open", open: { kind: "asked" } })),
+      unread: markOf(
+        stepItem(UNREAD, { kind: "open", open: { kind: "asked" } }),
+      ),
       bytes: [opening(420_000, null), opening(2_500_000, null)],
       percent: opening(2_500_000, 10_000_000),
       kept: itemLook(stepItem(KEPT, { kind: "open", open: { kind: "asked" } }))
@@ -280,6 +291,7 @@ describe("the menu entries and the list mark of each state", () => {
         progress: null,
         stopReason: null,
       },
+      unread: null,
       bytes: ["420 KB", "2.5 MB"],
       percent: "25%",
       kept: "kept",

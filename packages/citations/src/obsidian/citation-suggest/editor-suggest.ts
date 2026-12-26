@@ -37,6 +37,7 @@ import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
 
 import { CitedItemsAnswer, markCited } from "./cited-items.ts";
 import type { CitationSuggestDeps } from "./register.ts";
+import { citationRefusalText } from "./template-answer.ts";
 
 import { titleOrKey } from "#core/item-title.ts";
 
@@ -414,11 +415,9 @@ export async function resolveCitationInsert(
             [{ citationKey, item }],
             variant,
           );
-          if (rendered === null)
-            return { kind: "notice", message: m.notice_template_not_ready() };
-          return typeof rendered === "string"
-            ? { kind: "insert", text: rendered }
-            : { kind: "notice", message: rendered.inert };
+          return rendered.kind === "text"
+            ? { kind: "insert", text: rendered.text }
+            : { kind: "notice", message: citationRefusalText(rendered) };
         },
         catch: (cause) =>
           CitationRenderError.make({

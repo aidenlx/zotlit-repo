@@ -1,8 +1,7 @@
 import preact from "@preact/preset-vite";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
 
-import { buildConstants, testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, defineConfig } from "@zotlit/config/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 
 import {
@@ -26,7 +25,6 @@ export default defineConfig({
     preact(),
   ],
   test: {
-    ...testDefaults,
     environment: "node",
     clearMocks: true,
     server: {
@@ -36,7 +34,6 @@ export default defineConfig({
     },
     setupFiles: [obsidianSetupFile],
     globalSetup: [
-      ...testDefaults.globalSetup,
       fileURLToPath(
         import.meta.resolve("@zotlit/plugin-messages/vitest-setup"),
       ),
@@ -46,7 +43,7 @@ export default defineConfig({
         extends: true,
         test: {
           include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
-          exclude: [...testDefaults.exclude, "src/**/*.dom.test.{ts,tsx}"],
+          exclude: ["src/**/*.dom.test.{ts,tsx}"],
         },
       },
       {

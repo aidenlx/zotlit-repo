@@ -2,6 +2,7 @@ import type { Effect } from "effect";
 import { Context } from "effect";
 
 import type { HitCondition } from "@zotlit/db/search";
+import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
 import type { SearchGroup, SearchKey } from "@zotlit/shared/search-string";
 
 import type { FilterNode } from "./filter-plan.ts";
@@ -73,6 +74,8 @@ export interface SearchIndexCoverage {
   readonly droppedTerms?: true;
   /** The fewest letters of a word that also matches the start of longer words in this index. Present only when a word of the search is too short to match each longer word that holds it (`UnitQuery.hasShortWord`). */
   readonly wordStartLetters?: number;
+  /** Only of the pages, while the reading of PDFs is off: how many PDFs it read before. The index has the pages of no other PDF. */
+  readonly pdfsReadBefore?: number;
 }
 
 export type SearchIndex = SearchIndexCoverage["index"];
@@ -84,6 +87,7 @@ const COUNTED_COVERAGE: ReadonlySet<string> = new Set([
   "state",
   "cut",
   "wordStartLetters",
+  "pdfsReadBefore",
 ]);
 
 /**
@@ -202,6 +206,11 @@ export interface SearchRequest {
   readonly otherMatchesShown?: number;
 }
 
+export interface NewestPapersRequest {
+  readonly field: "dateAdded" | "dateModified";
+  readonly limit: number;
+}
+
 export interface PaperNamesRequest {
   readonly libraryID: number;
   readonly names: readonly string[];
@@ -242,6 +251,11 @@ export interface PageOfText {
   readonly md5: string;
   /** Where the page ends in the text of its field. The next page starts one character after it. */
   readonly end: number;
+  /** The sentences with a match, in order, as offsets in the text of the field and then `rest`. */
+  readonly sentences: readonly MatchRange[];
+  /** What follows the text of the field on the next page. Empty when no sentence with a match goes on there. */
+  readonly rest: string;
+  readonly leftOut: readonly LeftOutLine[];
 }
 
 export interface MarksRequest {
@@ -296,7 +310,7 @@ export const NO_PDF_TEXT: SearchIndexState = {
 };
 
 export interface SearchPort {
-  /** The hits of the newest window of matches of each index, in the order of `SEARCH_KINDS` with the best of each kind first. For a search of one word, also from outside that window: the papers that hold the whole word or that the word names as a Zotero key or as the start of a citation key. For one word of at most `SHORT_WORD` letters, the hits of each kind with the whole word come first, also from outside that window. The page index has no window for these hits: each PDF that matches gives its best pages. When no index has a next window, the inside hits (`SearchHit.inside`) follow, in the room that the other hits leave in the window. An index with more of them, or that did not look for them, says cut. */
+  /** The hits of the newest window of matches of each index, in the order of `SEARCH_KINDS` with the best of each kind first. For a search of one word, also from outside that window: the papers that hold the whole word or that the word names as a Zotero key or as the start of a citation key. For one word of at most `SHORT_WORD` letters that is common in the texts (`COMMON_WORD_SHARE`), the hits of each kind with the whole word come first, also from outside that window. The page index has no window for these hits: each PDF that matches gives its best pages. When no index has a next window, the inside hits (`SearchHit.inside`) follow, in the room that the other hits leave in the window. An index with more of them, or that did not look for them, says cut. */
   readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
   /** The hits of the next window of matches of each index of the cursor, and in the last window the inside hits. The inside hits and the coverage are of each index but the pages. */
   readonly findNext: (
@@ -307,9 +321,9 @@ export interface SearchPort {
   readonly namedPapers: (
     request: PaperNamesRequest,
   ) => Effect.Effect<readonly number[] | null>;
-  /** Of every Library, in the order dateModified desc, then key. Null when the port cannot answer. Fewer papers than the limit means these are all of them. */
+  /** Of every Library, in the order of the field desc, then key. Null when the port cannot answer. Fewer papers than the limit means these are all of them. */
   readonly newestPapers: (
-    limit: number,
+    request: NewestPapersRequest,
   ) => Effect.Effect<readonly Pick<SearchHit, "itemID" | "libraryID">[] | null>;
   readonly citations: (
     request: CitationsRequest,

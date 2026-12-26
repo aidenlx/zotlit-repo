@@ -416,6 +416,23 @@ describe("statements", () => {
     expect(openStatements(database)).toBe(base + 11);
   });
 
+  it("reads each row of a statement with no column", () => {
+    using database = sqlite.open({ file: nextFile() });
+    database.exec(
+      "pragma auto_vacuum = incremental; create table note (body blob); insert into note values (zeroblob(100000)); delete from note",
+    );
+    const freePages = () =>
+      database.db.get<{ free: number }>(
+        sql.raw("select freelist_count as free from pragma_freelist_count"),
+      )!.free;
+    const free = freePages();
+    expect(free).toBeGreaterThan(1);
+    expect(
+      database.db.all(sql.raw("pragma incremental_vacuum(1000)")),
+    ).toHaveLength(free);
+    expect(freePages()).toBe(0);
+  });
+
   it("finalizes a schema change after its first run and holds it from its second run", () => {
     using database = openNotes();
     const base = openStatements(database);

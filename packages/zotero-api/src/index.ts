@@ -7,8 +7,9 @@ import { WebApi } from "./web-api.ts";
 import { WebWrite } from "./web-write.ts";
 
 export { BETTER_CSL_JSON, BetterBibtex } from "./better-bibtex.ts";
-export { WEB_API_ORIGIN, localOrigin, makeClient } from "./client.ts";
+export { makeClient } from "./client.ts";
 export { supportedVersions } from "./compat.ts";
+export { WEB_API_ORIGIN, localOrigin } from "./origin.ts";
 export { LocalRead } from "./local-read.ts";
 export {
   AnnotationDraft,

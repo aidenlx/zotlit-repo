@@ -2,6 +2,9 @@ import { parse } from "yaml";
 
 import { regex } from "@zotlit/config/regex";
 
+import type { PackPair } from "./lines.ts";
+import { PACK_PAIRS } from "./lines.ts";
+
 export const RELEASE_WORKFLOW = ".github/workflows/release.yml";
 
 interface Job {
@@ -59,6 +62,9 @@ export function releaseWorkflowProblems(
         if (![job?.needs].flat().includes(needed))
           problems.push(`the needs of the job ${name} lacks ${needed}.`);
     }
+    for (const pair of PACK_PAIRS)
+      if (product === pair.host)
+        problems.push(...packFirstProblems(jobs, own, pair));
     if (
       jobs.plan?.outputs?.[product] !== `\${{ steps.plan.outputs.${product} }}`
     )
@@ -75,6 +81,28 @@ export function releaseWorkflowProblems(
           `the job ${name} publishes ${product}, which PRODUCTS does not have.`,
         );
   return problems;
+}
+
+function packFirstProblems(
+  jobs: Readonly<Record<string, Job | undefined>>,
+  hostJobs: readonly (readonly [string, Job | undefined])[],
+  { hostName, pack: product, packName }: PackPair,
+): string[] {
+  const packJobs = Object.keys(jobs).filter((name) =>
+    publishedBy(jobs[name]).includes(product),
+  );
+  return hostJobs.flatMap(([name, job]) =>
+    packJobs
+      .filter(
+        (pack) =>
+          ![job?.needs].flat().includes(pack) ||
+          !job?.if?.includes(`needs.${pack}.result == 'success'`),
+      )
+      .map(
+        (pack) =>
+          `the job ${name} needs the job ${pack} and its result 'success': Obsidian must not offer a version of ${hostName} whose ${packName} is not out.`,
+      ),
+  );
 }
 
 export const SHELL_RUN_VALUES = [

@@ -1,5 +1,5 @@
-import { copyFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { copyFile, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type { App, TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 
@@ -14,7 +14,8 @@ import { e2eFixture, e2eVaultPath } from "./e2e-run-fixture.ts";
 import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { startDatabaseRefresh } from "./e2e-run-note-helpers.ts";
-import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import type { ItemQueryReport } from "./e2e-run-query-types.ts";
+import { cliCommand, obRun, obRunUntil } from "./obsidian-cli.ts";
 import { closeOtherWindow, focusMainWindow } from "./online-library.ts";
 import type { ObsidianContext } from "./page-context.ts";
 import {
@@ -25,8 +26,10 @@ import {
   untilOnlyMarked,
 } from "./reader-landing.ts";
 import * as walk from "./walk/walk.ts";
+import { reloadWindow } from "./window-reload.ts";
 import type { SavedTitle } from "./zotero-save-form.ts";
 import { writeTitleAsZoteroSaves } from "./zotero-save-form.ts";
+import { disableZotlitAndAwaitRelease } from "./zotlit-restart.ts";
 
 const OPENED = ANNOTATIONS.find(({ key }) => key === "HRK7BG32")!;
 const OPENED_WORD = "hard";
@@ -37,12 +40,24 @@ const PAPER = ITEMS.find(({ itemID }) => itemID === PDF.parentItemID)!;
 const INSIDE_WORD = { text: "sualiz", annotation: "K3JRFLFQ" };
 
 /** A word that only the body of the PDF has, on this page of it. */
-const PDF_WORD = { text: "networks", page: 7 };
+const PDF_WORD = {
+  text: "networks",
+  page: 7,
+  sentence:
+    "Cytoscape is a software platform for visualizing complex networks and integrating these with any type of attribute data.",
+};
+
+const COPIED_PHRASE = '"software plat-form for visualizing complex networks"';
+
+const COMMON_PHRASE = '"in order to dance"';
+const RARE_PHRASE = '"software platform for visualizing simple networks"';
 
 /** Letters inside "Marginalia", "argument" and "networks": in the title of one paper, in the abstract of {@link PAPER}, and in the body of its PDF. */
 const INSIDE_TITLE = { text: "arginal", paper: "PUBJRNL3" };
 const INSIDE_ABSTRACT = "rgument";
 const INSIDE_PDF = "etworks";
+
+const COMMON_WORD = "of";
 
 /** The Fixture has no file for this PDF. */
 const AWAY_PDF = ATTACHMENTS.find(({ key }) => key === "MISSLNK2")!;
@@ -278,6 +293,33 @@ describe("Search View", () => {
     });
   }, 180_000);
 
+  it("marks the word on the PDF pages at the end of a long list when the person scrolls to them", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(COMMON_WORD);
+    await walk.sees(run.vaultId, { sel: "[data-search-page-reading]" });
+    const lastPaper = `${VIEW} [data-search-paper]:last-of-type`;
+    await obRun(
+      run.vaultId,
+      (_context, sel) => activeDocument.querySelector(sel)?.scrollIntoView(),
+      lastPaper,
+    );
+    await obRunUntil(
+      run.vaultId,
+      (_context, sel) =>
+        Array.from(
+          activeDocument.querySelectorAll(`${sel} [data-search-hit="page"]`),
+          (page) => page.querySelector("mark")?.textContent?.toLowerCase(),
+        ),
+      lastPaper,
+      {
+        ready: (marked) =>
+          marked.length > 0 && marked.every((word) => word === COMMON_WORD),
+        what: "the marked word on each page of the last paper",
+      },
+    );
+  }, 180_000);
+
   it("finds a paper by a word in italics of its title, and names the paper with no tags", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
@@ -313,7 +355,7 @@ describe("Search View", () => {
     );
   }, 180_000);
 
-  it("finds a paper by a word in the text of its PDF, and opens the PDF at the page of the word with the word marked", async () => {
+  it("finds a paper by a word in the text of its PDF, and opens the PDF at the sentence of the word with the word marked", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     await searchFor(PDF_WORD.text);
@@ -326,7 +368,64 @@ describe("Search View", () => {
       page: PDF_WORD.page,
       attachment: PDF.key,
     });
+    expect(await untilOnlyMarked(PDF_WORD.sentence)).toEqual([PDF_WORD.page]);
     await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="term"]' });
+  }, 180_000);
+
+  it("finds the page of a phrase that the person copied with a hyphen of a line end, and opens the PDF at its sentence with the phrase marked", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(COPIED_PHRASE);
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: '[data-search-hit="page"]',
+      within: PAPER_ROW,
+    });
+    expect(await landedAt(null, PDF_WORD.page)).toMatchObject({
+      page: PDF_WORD.page,
+      attachment: PDF.key,
+    });
+    expect(await untilOnlyMarked(PDF_WORD.sentence)).toEqual([PDF_WORD.page]);
+    await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="term"]' });
+  }, 180_000);
+
+  it("tells that a phrase in no result can still be on a page that the search did not check, in the view and in a query, and not when it checked each page or found the phrase", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const shows = (textIncludes: string) =>
+      walk.sees(run.vaultId, { any: true, within: VIEW, textIncludes });
+    const warningsOf = async (search: string) => {
+      const answer = JSON.parse(
+        await cliCommand(run.vaultId, "zotlit:query", {
+          args: { search, "search-in": "page" },
+        }),
+      ) as ItemQueryReport;
+      return answer.warnings?.map(({ code }) => code);
+    };
+
+    await searchFor(COMMON_PHRASE);
+    await shows(run.m.search_view_cut_unchecked());
+    expect(await paperKeys()).toEqual([]);
+    expect(await warningsOf(COMMON_PHRASE)).toEqual(["search-incomplete"]);
+
+    await searchFor(RARE_PHRASE);
+    await shows(run.m.search_view_nothing());
+    expect(await warningsOf(RARE_PHRASE)).toEqual([]);
+
+    await searchFor(COPIED_PHRASE);
+    await walk.sees(run.vaultId, {
+      sel: '[data-search-hit="page"]',
+      within: PAPER_ROW,
+    });
+    expect(
+      await obRun(
+        run.vaultId,
+        (_context, view) =>
+          document.querySelector(`${view} [data-search-index]`) !== null,
+        VIEW,
+      ),
+    ).toBe(false);
+    expect(await warningsOf(COPIED_PHRASE)).toEqual([]);
   }, 180_000);
 
   it("tells that a long text with no spaces counts only in part, and finds the paper after the person shortens it", async () => {
@@ -346,6 +445,73 @@ describe("Search View", () => {
         papers.some((key) => key.startsWith(UNSPACED.key)),
       what: "the paper of the title",
     });
+  }, 180_000);
+
+  it("shows the papers of a search and of a query file when the Zotero database comes back after Obsidian started", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const queryFile = "Library back.zotquery";
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app }, path) => {
+          app.workspace.detachLeavesOfType("zotlit-query-file");
+          await app.vault.delete(app.vault.getFileByPath(path)!);
+        },
+        queryFile,
+      ),
+    );
+    await obRun(
+      run.vaultId,
+      async ({ app }, path) => {
+        const file = await app.vault.create(
+          path,
+          "views:\n  - type: table\n    name: All\n    from: items\n    order:\n      - title\n",
+        );
+        await app.workspace.getLeaf("tab").openFile(file);
+      },
+      queryFile,
+    );
+    const queryView = '.workspace-leaf-content[data-type="zotlit-query-file"]';
+    const queryRow = {
+      any: true,
+      sel: `${queryView} tr[data-query-table-row="item"]`,
+    };
+    await walk.sees(run.vaultId, queryRow);
+
+    const { databasePath } = e2eFixture;
+    const away = `${databasePath}.away`;
+    await rename(databasePath, away);
+    let isAway = true;
+    const bringBack = async () => {
+      if (isAway) await rename(away, databasePath);
+      isAway = false;
+    };
+    cleanup.defer(bringBack);
+    await reloadWindow(run.vaultId);
+    await walk.sees(run.vaultId, {
+      any: true,
+      within: queryView,
+      textIncludes: run.m.query_view_failure_database_missing({
+        view: run.m.library_view_name(),
+        action: run.m.library_view_locate(),
+      }),
+    });
+    await walk.click(run.vaultId, {
+      any: true,
+      within: ".notice",
+      textIncludes: run.m.notice_db_not_found_on_device(),
+    });
+    await searchFor(OPENED_WORD);
+    await walk.sees(run.vaultId, {
+      any: true,
+      within: VIEW,
+      textIncludes: run.m.search_view_source_unreadable(),
+    });
+
+    await bringBack();
+    await walk.sees(run.vaultId, title);
+    await walk.sees(run.vaultId, queryRow);
   }, 180_000);
 
   it("runs a search that failed again with the same text, and goes on in the field", async () => {
@@ -659,11 +825,23 @@ describe("Search View", () => {
     );
   }, 180_000);
 
-  it("finds a page of a PDF that comes back to the computer, when the person comes back to Obsidian and types nothing", async () => {
+  it("finds a page of a PDF that comes back to the computer, when the person comes back to Obsidian and types nothing, and a query does not say that the reading is off once each PDF is there", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     const word = "methods";
     const path = join(e2eFixture.linkedFilesDir, AWAY_PDF.path!);
+    const bringBack = async (to: string) => {
+      cleanup.defer(() => rm(to, { force: true }));
+      await mkdir(dirname(to), { recursive: true });
+      await copyFile(
+        join(e2eVaultPath, "attachments/pdf-reader/chrome.pdf"),
+        to,
+      );
+    };
+    const query = async (args: Record<string, string>) =>
+      JSON.parse(
+        await cliCommand(run.vaultId, "zotlit:query", { args }),
+      ) as ItemQueryReport;
     await clearSharedTextsAndReadPdfs();
     await searchFor(word);
     const away = await obRunUntil(run.vaultId, countAwayPdfs, undefined, {
@@ -676,11 +854,7 @@ describe("Search View", () => {
     cleanup.defer(() => closeOtherWindow(run.vaultId));
     cleanup.defer(() => focusMainWindow(run.vaultId, true));
     await focusMainWindow(run.vaultId, false);
-    cleanup.defer(() => rm(path, { force: true }));
-    await copyFile(
-      join(e2eVaultPath, "attachments/pdf-reader/chrome.pdf"),
-      path,
-    );
+    await bringBack(path);
     await focusMainWindow(run.vaultId, true);
     await walk.sees(
       run.vaultId,
@@ -699,6 +873,77 @@ describe("Search View", () => {
         text === word && papers.includes(AWAY_PAPER.key),
       what: "the same search, with the paper of the PDF",
     });
+
+    const { rows } = await query({
+      from: "attachments",
+      filter: "!exists",
+      fields: "path",
+      library: "all",
+      limit: "all",
+    });
+    await focusMainWindow(run.vaultId, false);
+    for (const { values } of rows!)
+      if (typeof values.path === "string") await bringBack(values.path);
+    await focusMainWindow(run.vaultId, true);
+    await obRunUntil(run.vaultId, countAwayPdfs, undefined, {
+      ready: (count) => count === 0,
+      what: "each PDF on this computer",
+      tries: 120,
+    });
+    await focusMainWindow(run.vaultId, false);
+    await focusMainWindow(run.vaultId, true);
+    const answer = await query({ search: word, "search-in": "page" });
+    expect(answer).toMatchObject({ ok: true });
+    expect(answer.warnings ?? []).toEqual([]);
+  }, 180_000);
+
+  it("finds the words of the annotations and of the PDFs again after both search files are damaged, and tells it in the row of the search index", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const pageHit = { sel: '[data-search-hit="page"]', within: PAPER_ROW };
+    const annotationHit = {
+      sel: '[data-search-hit="annotation"]',
+      within: PAPER_ROW,
+    };
+    await searchFor(OPENED_WORD);
+    await walk.sees(run.vaultId, annotationHit);
+    await searchFor(PDF_WORD.text);
+    await walk.sees(run.vaultId, pageHit);
+    const files = await obRun(run.vaultId, ({ app }) => {
+      const { join } = require("node:path") as typeof import("node:path");
+      const { remote } = require("electron") as {
+        remote: { app: { getPath(name: "userData"): string } };
+      };
+      const folder = join(remote.app.getPath("userData"), "zotlit");
+      return [
+        join(folder, app.appId, "zotero-search.sqlite"),
+        join(folder, "pdf-text.sqlite"),
+      ];
+    });
+
+    await disableZotlitAndAwaitRelease(run.vaultId);
+    for (const path of files)
+      await writeFile(path, Buffer.alloc((await stat(path)).size, 0xab));
+    await obRun(
+      run.vaultId,
+      ({ app }) => app.plugins.enablePlugin("zotlit"),
+      undefined,
+      { timeoutMs: 120_000 },
+    );
+
+    await searchFor(OPENED_WORD);
+    await walk.sees(run.vaultId, annotationHit, 60_000);
+    await searchFor(PDF_WORD.text);
+    await walk.sees(run.vaultId, pageHit, 60_000);
+    await openProfilesSettings(run.vaultId, "settings_page_zotero");
+    for (const textIncludes of [
+      run.m.settings_search_index_replaced(),
+      run.m.settings_search_pdf_texts_replaced({
+        setting: run.m.settings_search_read_pdfs_name(),
+      }),
+    ])
+      await walk.sees(run.vaultId, { any: true, textIncludes });
+    await obRun(run.vaultId, ({ app }) => app.setting.close());
   }, 180_000);
 
   it("finds no word in a PDF after the person deletes the text of the PDFs, until the setting is on again", async () => {

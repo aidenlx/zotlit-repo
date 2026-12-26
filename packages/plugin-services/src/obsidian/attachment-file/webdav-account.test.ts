@@ -25,7 +25,6 @@ const accountOf = (
           if (value) device.set(key, value);
           else device.delete(key);
         },
-        keys: () => [...device.keys()],
       }),
       Layer.succeed(
         ObsidianApp,

@@ -28,6 +28,7 @@ export interface QueryViewRequest {
   readonly group?: string;
   readonly limit?: number | null;
   readonly otherMatchesShown?: number;
+  readonly rowsWithPageText?: number;
   readonly countMode?: "exact" | "at-least";
   readonly rowsFrom?: number;
   readonly libraries?: LibraryScope;

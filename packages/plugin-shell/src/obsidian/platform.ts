@@ -41,10 +41,6 @@ import {
   OldStoreCleanup,
 } from "@zotlit/plugin-services/obsidian/managed-binary/old-store-cleanup.ts";
 import {
-  layerResourcePackPlatform,
-  ResourcePackPlatform,
-} from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
-import {
   layerNoteIndex,
   NoteIndex,
 } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -74,11 +70,6 @@ export const platform = extendFeature(platformBase, {
   ],
   services: [
     serviceGroup("UseLedger", { provides: [UseLedger] }, layerUseLedger),
-    serviceGroup(
-      "ResourcePackPlatform",
-      { provides: [ResourcePackPlatform] },
-      layerResourcePackPlatform,
-    ),
     serviceGroup(
       "OldStoreCleanup",
       { provides: [OldStoreCleanup] },

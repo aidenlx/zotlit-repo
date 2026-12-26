@@ -10,7 +10,7 @@ import {
   ItemQueryStatementMeter,
   ItemQueryStatementObserver,
 } from "@zotlit/db/item-query";
-import { nameDictionary } from "@zotlit/item-query";
+import { nameDictionary } from "@zotlit/item-query/name-dictionary";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import type { SqliteDriver } from "@zotlit/sqlite";
 import { SqliteDatabase } from "@zotlit/sqlite";
@@ -79,7 +79,7 @@ const JOBS: Readonly<Record<string, readonly [AnswerJob, shape: object]>> = {
 };
 
 const env = {
-  wordSearch: "none",
+  host: "cloud",
   identity: Effect.succeed({
     vault: { name: "Research", path: "/vaults/research" },
     source: {

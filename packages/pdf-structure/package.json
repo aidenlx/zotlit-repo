@@ -29,7 +29,6 @@
     "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/item-query": "workspace:*",
-    "@zotlit/pdf-outline": "workspace:*",
     "@zotlit/pdfjs": "catalog:",
     "@zotlit/scripts": "workspace:*",
     "oxlint": "catalog:",

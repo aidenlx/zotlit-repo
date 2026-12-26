@@ -1,11 +1,13 @@
 import type { LineFacts, PageFacts } from "#pdf-record/index.ts";
 
+import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
+
 import type { PageLines } from "./page-text.ts";
 import {
-  linesOfBody,
+  bodyWithLines,
+  leftOutLines,
   PAGE_BREAK,
   PAGE_BREAK_IN_WORD,
-  pageBody,
 } from "./page-text.ts";
 
 export interface PaperLine {
@@ -16,38 +18,39 @@ export interface PaperLine {
   readonly facts: LineFacts;
 }
 
+interface PaperPage {
+  readonly page: PageFacts;
+  readonly lines: PageLines;
+}
+
 /** The bodies of all pages as one text, with one page break after each page. */
 export interface PaperText {
+  readonly pages: readonly PaperPage[];
   readonly text: string;
   readonly pageStarts: readonly number[];
   readonly lines: readonly PaperLine[];
 }
 
-export function paperText(
-  pages: readonly { readonly page: PageFacts; readonly lines: PageLines }[],
-): PaperText {
+export function paperText(pages: readonly PaperPage[]): PaperText {
   const pageStarts: number[] = [];
   const texts: string[] = [];
+  const paperLines: PaperLine[] = [];
   let length = 0;
-  for (const { page, lines } of pages) {
-    const body = pageBody(page, lines);
+  for (const [pageIndex, { page, lines }] of pages.entries()) {
+    const { body, lines: placed } = bodyWithLines(page, lines);
     const text = body.endsWith(PAGE_BREAK) ? body : body + PAGE_BREAK_IN_WORD;
     pageStarts.push(length);
     texts.push(text);
+    for (const { facts, start } of placed)
+      paperLines.push({
+        pageIndex,
+        start: length + start,
+        end: length + start + facts.text.length,
+        facts,
+      });
     length += text.length;
   }
-  return {
-    text: texts.join(""),
-    pageStarts,
-    lines: pages.flatMap(({ page, lines }, pageIndex) =>
-      linesOfBody(page, lines).map(({ facts, start }) => ({
-        pageIndex,
-        start: pageStarts[pageIndex]! + start,
-        end: pageStarts[pageIndex]! + start + facts.text.length,
-        facts,
-      })),
-    ),
-  };
+  return { pages, text: texts.join(""), pageStarts, lines: paperLines };
 }
 
 /** Without the break after it. */
@@ -59,6 +62,20 @@ export const pageTextOf = (
     pageStarts[pageIndex],
     (pageStarts[pageIndex + 1] ?? text.length) - 1,
   );
+
+export function leftOutOfPageText(
+  paper: PaperText,
+  pageIndex: number,
+): LeftOutLine[] {
+  const { page, lines } = paper.pages[pageIndex]!;
+  const pageStart = paper.pageStarts[pageIndex]!;
+  return leftOutLines(page, lines, {
+    body: pageTextOf(paper, pageIndex),
+    lineStarts: paper.lines
+      .filter((line) => line.pageIndex === pageIndex)
+      .map(({ start }) => start - pageStart),
+  });
+}
 
 export function lineIndexAt({ lines }: PaperText, offset: number): number {
   let first = 0;

@@ -1,5 +1,8 @@
 import type { CitedWork } from "#obsidian/citekey-navigation/index.ts";
-import type { ProfilePresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
+import type {
+  ProfilePresentationFailure,
+  ProfilesLoadFailure,
+} from "#obsidian/pandoc/document-presentation.ts";
 import type { RenderedCitation } from "#obsidian/pandoc/engine.ts";
 
 import type { SectionRange } from "@zotlit/obsidian-kit/reading-view.ts";
@@ -56,7 +59,7 @@ export interface ShownCitation {
 
 export interface DocumentCitations {
   lookup: CitationLookupAnswer;
-  presentationFailure?: ProfilePresentationFailure;
+  presentationFailure?: ProfilePresentationFailure | ProfilesLoadFailure;
   formatted: ReadonlyMap<string, readonly FormattedOccurrence[]>;
   entrySerials: boolean;
   summaries: ReadonlyMap<string, string>;

@@ -145,6 +145,29 @@ describe("AttachmentImport", () => {
       }),
   );
 
+  it.effect(
+    "tells that the approved folders are not read yet, then gives them",
+    () =>
+      Effect.gen(function* () {
+        const storage = new MemoryDeviceStorage();
+        const granted = yield* makeService({ storage });
+        yield* granted.service.approveFolder(outsideDir);
+
+        const graph = makeGraphBuilt();
+        const { service } = yield* makeService({ storage, graph: graph.layer });
+        const states = yield* Stream.runCollect(
+          service.changes.pipe(Stream.take(3)),
+        ).pipe(Effect.forkChild({ startImmediately: true }));
+        graph.settle();
+        const seen = yield* Fiber.join(states);
+        expect(seen).toEqual([
+          { state: "waiting" },
+          { state: "running" },
+          { state: "ready", value: [outsideDir] },
+        ]);
+      }),
+  );
+
   it.effect("returns a file URI link when import is disabled", () =>
     Effect.gen(function* () {
       const { service } = yield* makeService({ importEnabled: false });
@@ -308,7 +331,10 @@ describe("AttachmentImport", () => {
 
         expect(batch.decide(stored, "storage").approved).toBe(false);
         const rebuilt = yield* Stream.runCollect(
-          service.rootsChanges.pipe(Stream.drop(1), Stream.take(1)),
+          service.rootsChanges.pipe(
+            Stream.filter(() => batch.decide(stored, "storage").approved),
+            Stream.take(1),
+          ),
         ).pipe(Effect.forkChild({ startImmediately: true }));
 
         yield* moveZotero({ dataDir: movedDataDir, baseAttachmentPath: null });
@@ -619,9 +645,9 @@ describe("AttachmentImport approved folders", () => {
       const linked = yield* makeFile(outsideDir, "scan.pdf");
       yield* service.approveFolder(outsideDir);
 
-      yield* service.revokeFolder((yield* service.approvedFolders)[0]!);
+      yield* service.revokeFolder((yield* service.wait)[0]!);
 
-      const approvedFolders = yield* service.approvedFolders;
+      const approvedFolders = yield* service.wait;
       expect(approvedFolders).toEqual([]);
       expect(
         (yield* service.prepare("Notes/A.md")).decide(linked, "linked-absolute")
@@ -640,7 +666,7 @@ describe("AttachmentImport approved folders", () => {
         const linked = yield* makeFile(outsideDir, "scan.pdf");
 
         const restarted = yield* makeService({ storage });
-        const approvedFolders = yield* restarted.service.approvedFolders;
+        const approvedFolders = yield* restarted.service.wait;
         expect(approvedFolders).toEqual([outsideDir]);
         expect(
           (yield* restarted.service.prepare("Notes/A.md")).decide(
@@ -652,13 +678,13 @@ describe("AttachmentImport approved folders", () => {
         const otherVault = yield* makeService({
           storage: new MemoryDeviceStorage(),
         });
-        const otherVaultFolders = yield* otherVault.service.approvedFolders;
+        const otherVaultFolders = yield* otherVault.service.wait;
         expect(otherVaultFolders).toEqual([]);
       }),
   );
 
   it.effect(
-    "starts with no approved folder when the device storage refuses the read",
+    "tells why the approved folders are unreadable, and takes a new approval",
     () =>
       Effect.gen(function* () {
         const storage = new MemoryDeviceStorage();
@@ -667,8 +693,15 @@ describe("AttachmentImport approved folders", () => {
         };
         const { service } = yield* makeService({ storage });
 
-        const approvedFolders = yield* service.approvedFolders;
-        expect(approvedFolders).toEqual([]);
+        const error = yield* Effect.flip(service.wait);
+        expect(error.message).toContain("The storage is locked");
+        const stored = yield* makeFile(storageDir, "IMG12345/image.png");
+        const batch = yield* service.prepare("Notes/A.md");
+        expect(batch.decide(stored, "storage").approved).toBe(true);
+
+        yield* service.approveFolder(outsideDir);
+        const approvedFolders = yield* service.wait;
+        expect(approvedFolders).toEqual([outsideDir]);
       }),
   );
 
@@ -715,7 +748,7 @@ describe("AttachmentImport approved folders", () => {
           join(dataDir, "casedir"),
         );
         expect(caseVariantApproval).toBe(folder);
-        const approvedFolders = yield* service.approvedFolders;
+        const approvedFolders = yield* service.wait;
         expect(approvedFolders).toEqual([folder]);
       }),
   );
@@ -757,7 +790,7 @@ describe("AttachmentImport approved folders", () => {
         join(dataDir, "gone"),
       );
       expect(approveFolderResult).toBeNull();
-      const approvedFolders = yield* service.approvedFolders;
+      const approvedFolders = yield* service.wait;
       expect(approvedFolders).toEqual([]);
     }),
   );

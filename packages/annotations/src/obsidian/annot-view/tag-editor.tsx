@@ -17,7 +17,7 @@ import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { TagsInput, useTagsInput, useUniqueId } from "@zotlit/ui";
-import { composing } from "@zotlit/ui";
+import { composing } from "@zotlit/ui/ime.ts";
 
 import type { HeldTags } from "./card-controls.ts";
 import { sameHeldTags } from "./card-controls.ts";

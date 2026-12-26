@@ -8,6 +8,7 @@ import baseConfig, {
   jsPlugin,
   nodeAllowed,
   scriptImports,
+  vitestDefineConfigPath,
 } from "./oxlint.repo.ts";
 import { restrictImports } from "./restrict-imports.ts";
 
@@ -107,6 +108,20 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           restrictImports(baseImports, { allow: [fileSystemAdapterPath] }),
+        ],
+      },
+    },
+    {
+      files: [
+        "packages/e2e/vitest{,.docs-walk,.ios-reader,.mobile}.config.ts",
+        "packages/e2e/src/__fixtures__/setup-error/vitest.config.ts",
+      ],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(baseImports, {
+            allow: [vitestDefineConfigPath],
+          }),
         ],
       },
     },

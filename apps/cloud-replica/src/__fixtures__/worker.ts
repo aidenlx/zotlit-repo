@@ -17,17 +17,20 @@ import production from "#index.ts";
 import type {
   CancelAnswer,
   CliArguments,
+  CostedAnswer,
   ReplicaStatus,
   SyncRequest,
 } from "#interface.ts";
 import type { LifecycleEffect } from "#lifecycle.ts";
 import {
   HELD_LIMIT_BYTES,
+  INDEX_SLICE_ROWS,
   OUTPUT_GATE_TIMEOUT_MS,
   REQUEST_LIMIT_MS,
   SLICES,
   SPILL_BYTES,
 } from "#limits.ts";
+import { PDF_TEXT_FILE } from "#pdf-text-file.ts";
 import type { ReplicaEnv } from "#replica.ts";
 import { NO_HOOKS, Replica, STORE_STAMP } from "#replica.ts";
 import type { SlicePlan } from "#slices.ts";
@@ -72,6 +75,18 @@ export interface QueryStatements {
   readonly atCancel: number | null;
 }
 
+export interface StoredPdfTexts {
+  readonly holders: readonly { readonly key: string; readonly md5: string }[];
+  readonly texts: readonly { readonly md5: string; readonly bytes: number }[];
+  readonly files: readonly {
+    readonly itemID: number;
+    readonly key: string;
+    readonly md5: string;
+    readonly keyInLibrary?: unknown;
+  }[];
+  readonly freePages: number;
+}
+
 export interface TextHits {
   readonly storageRows: number;
   readonly copyRows: number;
@@ -106,16 +121,19 @@ const asText = (value: unknown): string =>
     ? decoder.decode(value)
     : String(value);
 
-/** Whether the caller runs in `ChunkStore.commit`, which reads the chunks deeper than the default stack limit of 10 frames. */
-function inCommit(): boolean {
+function fullStack(): string {
   const limit = Error.stackTraceLimit;
   Error.stackTraceLimit = Infinity;
   try {
-    return /\bChunkStore\d*\.commit\b/u.test(new Error().stack ?? "");
+    return new Error().stack ?? "";
   } finally {
     Error.stackTraceLimit = limit;
   }
 }
+
+const inCommit = () => /\bChunkStore\d*\.commit\b/u.test(fullStack());
+const inPreparation = () =>
+  /\bChunkStore\d*\.stageNextSegment\b/u.test(fullStack());
 
 export class TestReplica extends Replica {
   readonly #stores: RowStore[] = [];
@@ -126,8 +144,10 @@ export class TestReplica extends Replica {
   readonly #incarnation = ++incarnations;
   #alarmRuns = 0;
   #alarms = 0;
+  #ranSyncSlice = false;
   readonly #alarmRows: number[] = [];
   #slices: SlicePlan = SLICES;
+  #indexSliceRows = INDEX_SLICE_ROWS;
   #refuseStops = false;
   #refusedStops = 0;
   #heldAlarms: PromiseWithResolvers<void> | undefined;
@@ -136,6 +156,7 @@ export class TestReplica extends Replica {
   #stop: StopPoint | undefined;
   #heldReads: PromiseWithResolvers<void> | undefined;
   #readsHeld = 0;
+  #rowsOfEachRead = 0;
   #readArrived = Promise.withResolvers<void>();
   #storeReadFailures: number;
   readonly #storageWork = {
@@ -150,11 +171,14 @@ export class TestReplica extends Replica {
   #stretchFrom: number | undefined;
   readonly #stretches: number[] = [];
   #waitsWithNoWrite = 0;
+  #stopInPurge = false;
+  #preparationSteps = 0;
   #simulateTime = false;
   #syncClock: TestClock.TestClock | undefined;
   #stoppedClock: number | undefined;
   #statements = 0;
   #statementsAtCancel: number | null = null;
+  #atStatement: (() => void) | undefined;
   #readChunk: number | null = null;
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
@@ -166,6 +190,7 @@ export class TestReplica extends Replica {
         return answer.pipe(
           Effect.provideService(ItemQueryStatementObserver, () => {
             this.#statements++;
+            this.#atStatement?.();
           }),
           chunk === null
             ? (read) => read
@@ -177,6 +202,7 @@ export class TestReplica extends Replica {
         );
       },
       beforeRead: () => {
+        this.#readRows(this.#rowsOfEachRead);
         if (this.#heldReads === undefined) return Promise.resolve();
         this.#readsHeld++;
         this.#readArrived.resolve();
@@ -221,6 +247,7 @@ export class TestReplica extends Replica {
             if (this.#failStagedWrites)
               throw new Error("SQLITE_IOERR: the test refuses this staged write");
             if (inCommit()) work.stagedInCommit++;
+            if (inPreparation()) this.#preparationSteps++;
             if (work.depth === 0) work.writesOutside++;
             this.#stretchFrom ??= this.#rowsDone();
             store.writeStaged(file, staged);
@@ -248,6 +275,7 @@ export class TestReplica extends Replica {
       },
       heldLimitBytes: () => this.#heldLimitBytes,
       slices: () => this.#slices,
+      indexSliceRows: () => this.#indexSliceRows,
       syncClock: (scope) => {
         if (!this.#simulateTime) return undefined;
         const clock = Effect.runSync(Scope.provide(TestClock.make(), scope));
@@ -282,8 +310,19 @@ export class TestReplica extends Replica {
           this.ctx.abort("The test stops the object after a confirm");
       },
       confirmLimitMs: () => this.#confirmLimitMs,
+      betweenPurgeSteps: async () => {
+        if (!this.#stopInPurge) return;
+        await this.ctx.storage.sync();
+        this.ctx.abort("The test stops the object between the two steps of a purge");
+      },
       clock: () => this.#stoppedClock ?? NO_HOOKS.clock(),
       perform: async (effect, perform) => {
+        if (effect.type === "start-sync" || effect.type === "open-slice")
+          this.#ranSyncSlice = true;
+        if (effect.type === "match-pdf-texts" && this.#ranSyncSlice) {
+          this.#ranSyncSlice = false;
+          if (Replica.sourceOpen(this)) this.#answersWithSourceOpen.push("alarm");
+        }
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;
         if (stop !== undefined) this.#stop = undefined;
@@ -298,6 +337,12 @@ export class TestReplica extends Replica {
     });
     this.#storeReadFailures = storeReadFailures.get(ctx.id.toString()) ?? 0;
     storeReadFailures.delete(ctx.id.toString());
+  }
+
+  #readRows(count: number): void {
+    const store = this.#stores.at(-1)!;
+    const end = store.rows.read + count;
+    while (store.rows.read < end) store.readChunks(PDF_TEXT_FILE, 0, count);
   }
 
   #rowsDone(): number {
@@ -330,6 +375,17 @@ export class TestReplica extends Replica {
   override async cancel(id: unknown): Promise<CancelAnswer> {
     this.#statementsAtCancel = this.#statements;
     return super.cancel(id);
+  }
+
+  async queryAndEndPdfTextsInIt(args: CliArguments): Promise<CostedAnswer> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.#atStatement = () => {
+      this.#atStatement = undefined;
+      resolve(this.endPdfTexts());
+    };
+    const answer = await this.query(args);
+    await promise;
+    return answer;
   }
 
   readInChunksOf(items: number | null): void {
@@ -379,6 +435,10 @@ export class TestReplica extends Replica {
     return { writesOutside, readsInside, stagedInCommit };
   }
 
+  preparationSteps(): number {
+    return this.#preparationSteps;
+  }
+
   incarnation(): number {
     return this.#incarnation;
   }
@@ -393,6 +453,15 @@ export class TestReplica extends Replica {
 
   sliceAt(plan: SlicePlan): void {
     this.#slices = plan;
+  }
+
+  /** As the searches of a library that is larger than the page cache. */
+  readRowsInEachSearch(rows: number): void {
+    this.#rowsOfEachRead = rows;
+  }
+
+  indexSlicesOf(rows: number): void {
+    this.#indexSliceRows = rows;
   }
 
   refuseStops(): void {
@@ -425,6 +494,7 @@ export class TestReplica extends Replica {
   override async alarm(): Promise<void> {
     this.#alarms++;
     this.#alarmRuns++;
+    this.#ranSyncSlice = false;
     try {
       if (this.#heldAlarms !== undefined) {
         this.#alarmArrived.resolve();
@@ -439,7 +509,7 @@ export class TestReplica extends Replica {
     } finally {
       this.#alarmRuns--;
     }
-    if (Replica.sourceOpen(this) && (await this.status()).state !== "syncing")
+    if (this.#ranSyncSlice && Replica.sourceOpen(this) && (await this.status()).state !== "syncing")
       this.#answersWithSourceOpen.push("alarm");
   }
 
@@ -474,9 +544,16 @@ export class TestReplica extends Replica {
   progressMethods(): string[] {
     return Object.getOwnPropertyNames(Replica.prototype).filter(
       (name) =>
-        !["constructor", "alarm", "erase", "source", "guide", "cancel"].includes(
-          name,
-        ),
+        ![
+          "constructor",
+          "alarm",
+          "erase",
+          "source",
+          "guide",
+          "cancel",
+          "startPdfTexts",
+          "endPdfTexts",
+        ].includes(name),
     );
   }
 
@@ -649,9 +726,76 @@ export class TestReplica extends Replica {
   }
 
   async changeStoredCopy(change: string): Promise<void> {
-    await this.#openStoredCopy((_file, db) => {
-      db.run(change);
+    await this.#openStoredCopy((file, db) => {
+      if (file !== PDF_TEXT_FILE) db.run(change);
     });
+  }
+
+  async alarmsEnded(): Promise<void> {
+    while (this.#alarmRuns > 0 || (await this.storedAlarm()) !== null)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+
+  async changePdfTexts(change: string): Promise<void> {
+    await this.alarmsEnded();
+    await this.#openStoredCopy((file, db) => {
+      if (file === PDF_TEXT_FILE) db.run(change);
+    });
+  }
+
+  stopInPurge(): void {
+    this.#stopInPurge = true;
+  }
+
+  async storedPdfTexts(): Promise<StoredPdfTexts | null> {
+    const keys = new Map<unknown, unknown>();
+    const texts: StoredPdfTexts[] = [];
+    await this.#openStoredCopy((file, db) => {
+      if (file !== PDF_TEXT_FILE)
+        for (const { itemID, key } of db.all<Record<string, unknown>>("select itemID, key from items"))
+          keys.set(itemID, key);
+      else
+        texts.push({
+          holders: db.all("select key, md5 from cloudPdfHolder order by key"),
+          texts: db.all("select md5, (select sum(length(data)) from pdfTextPart as p where p.textID = t.textID) as bytes from pdfText as t order by md5"),
+          files: db.all("select itemID, key, md5 from pdfFile join pdfText using (textID) order by key"),
+          freePages: db.all<{ pages: number }>("select freelist_count as pages from pragma_freelist_count")[0]!.pages,
+        });
+    });
+    return (
+      texts.map((stored) => ({
+        ...stored,
+        files: stored.files.map((file) => ({ ...file, keyInLibrary: keys.get(file.itemID) })),
+      }))[0] ?? null
+    );
+  }
+
+  pdfTextStorage(): { readonly rows: number; readonly choice: number; readonly databaseSize: number } {
+    const sql = this.ctx.storage.sql;
+    const count = (from: string) =>
+      Number(sql.exec(`select count(*) as rows from ${from}`).toArray()[0]!.rows);
+    return {
+      rows:
+        count("page_store_files where file like '%pdf-text%'") +
+        count("page_store_wiped_chunks where id >= 0") +
+        count("page_store_wiped_staged where id >= 0"),
+      choice: count("pdf_text_state"),
+      databaseSize: sql.databaseSize,
+    };
+  }
+
+  /** Miniflare names the file of an object by its ID. */
+  fileName(): string {
+    return this.ctx.id.toString();
+  }
+
+  pdfTextChunks(): string[] {
+    return ["page_store_wiped_chunks", "page_store_wiped_staged"].flatMap((table) =>
+      this.ctx.storage.sql
+        .exec(`select data from ${table} where id >= 0`)
+        .toArray()
+        .map(({ data }) => Buffer.from(data as ArrayBuffer).toString("base64")),
+    );
   }
 
   async itemIndexMeta(): Promise<Record<string, unknown>[]> {
@@ -668,7 +812,7 @@ export class TestReplica extends Replica {
       .toArray()
       .map(({ file }) => String(file))
       .filter((file) => !/-(?:journal|wal|shm)$/u.test(file));
-    const pages = openPageStore(durableObjectRowStore(this.ctx.storage));
+    const pages = openPageStore(durableObjectRowStore(this.ctx.storage, { wipedFile: PDF_TEXT_FILE }));
     const engine = await loadSqliteWasm({
       wasm: engineModule,
       storage: "custom",
@@ -701,7 +845,11 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/production") return production.fetch();
-    const { object, method, args } = (await request.json()) as {
+    const { object, method, args } = JSON.parse(await request.text(), (_key, value: unknown) =>
+      typeof value === "object" && value !== null && "base64" in value
+        ? Buffer.from(String(value.base64), "base64")
+        : value,
+    ) as {
       object: string;
       method: string;
       args: unknown[];

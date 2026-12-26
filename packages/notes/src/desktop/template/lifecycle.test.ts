@@ -1,9 +1,10 @@
 import { it } from "@effect/vitest";
-import { Context, Effect, Fiber, Layer, Queue, Stream } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, expectTypeOf, vi } from "vitest";
 
 import { layerHostApp } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
+import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -26,7 +27,7 @@ it.effect(
         "Templates/zotlit-note.liquid.md": "Loaded {{ zt.title }}",
       });
       const context = yield* Layer.build(templateOver(host));
-      yield* Context.get(context, Template).compiled;
+      yield* Context.get(context, Template).wait;
       yield* TestClock.adjust(500);
       const settings = yield* Context.get(context, PluginSettings).current;
       expect(settings["template.folder"]).toBe("Templates");
@@ -51,7 +52,7 @@ it.effect(
       const context = yield* Layer.build(templateOver(host));
       const settings = Context.get(context, PluginSettings);
       const template = Context.get(context, Template);
-      yield* template.compiled;
+      yield* template.wait;
       yield* settings.update({ "template.folder": "archive" });
       yield* TestClock.adjust(500);
       const current = yield* settings.current;
@@ -133,7 +134,7 @@ it.effect("runtime disposal waits for a partial unpack that has started", () =>
     const template = Object.assign(runtime.runSync(Template), {
       bridge: effectBridge(runtime),
     });
-    yield* template.compiled;
+    yield* template.wait;
     const plan = template.bridge.runSync(
       template.planPartialUnpack([
         { name: "venue-line", language: "liquid", source: "{{ zt.venue }}" },
@@ -174,7 +175,7 @@ it.effect("a later folder change supersedes a pending folder read", () =>
     });
     const services = yield* Layer.build(templateOver(host));
     const template = Context.get(services, Template);
-    yield* template.compiled;
+    yield* template.wait;
     const settings = Context.get(services, PluginSettings);
     const started = yield* Queue.unbounded<void>();
     const slow = Promise.withResolvers<string>();
@@ -250,8 +251,9 @@ it.effect(
         layerTemplateMigration({
           loadVerificationData: () =>
             Effect.fail(TemplateDataError.make({ cause })),
-          openPrompt: () => {},
+          openPrompt: Effect.void,
         }).pipe(
+          Layer.provide(layerBuiltGraph),
           Layer.provideMerge(templateOver(host)),
           Layer.provide(layerHostApp(host.app)),
         ),
@@ -268,6 +270,36 @@ it.effect(
           message: "verification data unavailable",
         },
       });
+    }),
+);
+
+it.effect(
+  "lets the plugin start while the templates of the conversion check load",
+  () =>
+    Effect.gen(function* () {
+      const host = createTemplateHost();
+      const reading = yield* Deferred.make<void>();
+      const layer = layerTemplateMigration({
+        loadVerificationData: () => Effect.never,
+        openPrompt: Effect.void,
+      }).pipe(
+        Layer.provide(
+          Layer.mock(Template, {
+            getLegacyTemplateDocuments: Deferred.succeed(
+              reading,
+              undefined,
+            ).pipe(Effect.andThen(Effect.never)),
+          }),
+        ),
+        Layer.provide(layerBuiltGraph),
+        Layer.provide(templateOver(host)),
+        Layer.provide(layerHostApp(host.app)),
+      );
+      const built = yield* Layer.build(layer).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.await(reading);
+      expect(built.pollUnsafe()).toBeDefined();
     }),
 );
 

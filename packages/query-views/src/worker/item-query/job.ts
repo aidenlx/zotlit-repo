@@ -22,6 +22,7 @@ import type { QueryAnswerPart } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { QueryJobRunner } from "@zotlit/zotero-reads/worker/handlers.ts";
 
+import type { HostName } from "./advice.ts";
 import type { AnswerSink } from "./answer.ts";
 import {
   encodeCommand,
@@ -33,7 +34,6 @@ import {
 import { makeAttachmentFileResolver } from "./attachment-files.ts";
 import type { QueryIdentity } from "./contract.ts";
 import { LOCAL_QUERY_TIME_LIMIT_MS } from "./contract.ts";
-import type { WordSearch } from "./search-help.ts";
 import type { QueryMeter, WorkerMeasurement } from "./trace.ts";
 import { createTrace, finishTrace } from "./trace.ts";
 import type {
@@ -48,12 +48,13 @@ const oneDeadlineForJob = () => {
 };
 
 export interface QueryJobEnv {
-  readonly wordSearch?: WordSearch;
+  readonly host?: HostName;
   readonly yieldToForeground?: boolean;
   readonly stop?: () => QueryStop;
   readonly budgetBytes?: number;
   client: ZoteroDatabase;
   readonly libraryRevision?: (libraryID: number) => object;
+  readonly state?: (readsSearchIndex: boolean) => string;
   readonly recentRows?: true;
   readonly search?: SearchPort;
   identity: Effect.Effect<QueryIdentity, DbUnavailable>;
@@ -70,6 +71,7 @@ export function runQueryJob(
     | "yieldToForeground"
     | "stop"
     | "libraryRevision"
+    | "state"
     | "recentRows"
     | "budgetBytes"
     | "search"
@@ -109,7 +111,7 @@ export function answerParts(
             job,
             {
               identity: env.identity,
-              wordSearch: env.wordSearch,
+              host: env.host,
               attachmentFiles: env.attachmentFiles,
               instrument: trace?.instrument,
               onAnswerStep: trace && ((ms: number) => answerSteps.push(ms)),
@@ -140,6 +142,7 @@ const onItemQueryDatabase =
     yieldToForeground,
     stop,
     libraryRevision,
+    state,
     recentRows,
     budgetBytes,
     search,
@@ -149,6 +152,7 @@ const onItemQueryDatabase =
     | "yieldToForeground"
     | "stop"
     | "libraryRevision"
+    | "state"
     | "recentRows"
     | "budgetBytes"
     | "search"
@@ -159,6 +163,7 @@ const onItemQueryDatabase =
         client,
         libraryRevision,
         budgetBytes,
+        ...(state && { state }),
         ...(recentRows && { recentRows }),
       }),
       Effect.provideService(ItemQuerySearch, search ?? null),
@@ -231,7 +236,7 @@ export function answerStream<E, R>(
 }
 
 export interface QueryJobRoot {
-  readonly wordSearch?: WordSearch;
+  readonly host?: HostName;
   readonly yieldToForeground?: boolean;
   readonly stop?: () => QueryStop;
   readonly meter: QueryMeter;
@@ -239,11 +244,14 @@ export interface QueryJobRoot {
 
 export const makeQueryJobRunner = ({
   meter,
-  wordSearch = "index",
+  host = "plugin",
   yieldToForeground,
   stop,
 }: QueryJobRoot): QueryJobRunner => ({
-  run: (job, { client, libraryRevision, recentRows, budgetBytes, search }) =>
+  run: (
+    job,
+    { client, libraryRevision, state, recentRows, budgetBytes, search },
+  ) =>
     Effect.gen(function* () {
       return yield* runQueryJob(job, {
         yieldToForeground,
@@ -251,6 +259,7 @@ export const makeQueryJobRunner = ({
         budgetBytes,
         client,
         libraryRevision,
+        state,
         search,
         ...(recentRows && { recentRows }),
         attachmentFiles: yield* makeAttachmentFileResolver(job.attachmentPaths),
@@ -258,19 +267,28 @@ export const makeQueryJobRunner = ({
     }),
   answer: (
     job,
-    { client, identity, libraryRevision, recentRows, budgetBytes, search },
+    {
+      client,
+      identity,
+      libraryRevision,
+      state,
+      recentRows,
+      budgetBytes,
+      search,
+    },
   ) =>
     Stream.unwrap(
       Effect.map(
         makeAttachmentFileResolver(job.attachmentPaths),
         (attachmentFiles) =>
           answerParts(job, {
-            wordSearch,
+            host,
             yieldToForeground,
             stop: stop ?? oneDeadlineForJob(),
             budgetBytes,
             client,
             libraryRevision,
+            state,
             search,
             ...(recentRows && { recentRows }),
             attachmentFiles,

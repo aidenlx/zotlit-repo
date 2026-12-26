@@ -51,6 +51,11 @@ export function moved(
   return { ...before, text, place, active: null, cursor: null };
 }
 
+export const isShown = (
+  { shows, text }: Pick<Completion, "shows" | "text">,
+  { focused, lineBelow }: { focused: boolean; lineBelow: boolean },
+): boolean => focused && shows === "open" && !(lineBelow && text.trim() === "");
+
 export interface KeyPress {
   readonly key: string;
   readonly shiftKey: boolean;

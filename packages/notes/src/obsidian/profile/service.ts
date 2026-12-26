@@ -2,21 +2,19 @@ import type { ProfileMatch } from "#obsidian/profile-selection/index.ts";
 import type {
   LiteratureNoteTemplateStatus,
   TemplateFailure,
-  TemplateStatus,
+  CompiledTemplates,
 } from "#obsidian/template/service.ts";
+import type { Stream } from "effect";
 import {
   Cause,
   Context,
   Effect,
   Fiber,
   Layer,
-  PubSub,
-  Ref,
+  Option,
   Schema,
   Scope,
   Semaphore,
-  Stream,
-  SubscriptionRef,
 } from "effect";
 import { customAlphabet } from "nanoid";
 import type { TFile } from "obsidian";
@@ -50,8 +48,12 @@ import type {
 import { ensureVaultParentFolder } from "@zotlit/obsidian-kit/vault-folder.ts";
 import { FIELD_LITERATURE_NOTE_PROFILE } from "@zotlit/plugin-kernel/constants.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
+import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { startAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
+import type {
+  DeferredLoad,
+  DeferredOutcome,
+} from "@zotlit/plugin-kernel/graph-built.ts";
 import type {
   VaultError,
   FileExists,
@@ -230,14 +232,130 @@ export interface ProfileDeletionResult {
 }
 
 export interface ProfileReader {
-  readonly loaded: boolean;
+  readonly outcome: DeferredOutcome<unknown, unknown>;
   readonly profiles: readonly LiteratureNoteProfile[];
   resolveProfile(selector: ProfileSelector): ResolvedProfile | undefined;
   profileOf(file?: TFile): NoteProfile;
   readonly changed: Stream.Stream<void>;
 }
+
+const log = (message: string, fields: Record<string, unknown>) =>
+  Effect.logDebug(message).pipe(
+    Effect.annotateLogs(fields),
+    withLogCategory("profile"),
+  );
+
+const scanProfiles = Effect.fn("Profile.scan")(function* (
+  compiled: CompiledTemplates,
+): Effect.fn.Return<
+  ProfileRegistry,
+  TemplateFailure,
+  Template | PluginSettings
+> {
+  const template = yield* Template;
+  const settings = yield* PluginSettings;
+  const profiles: LiteratureNoteProfile[] = [];
+  const diagnostics: ProfileDiagnostic[] = [];
+  let defaultDocument: string | undefined;
+  let defaultExcluded = false;
+  const statuses = (yield* template.getLiteratureNoteTemplateStatuses).filter(
+    ({ reference }) => reference.startsWith("zotlit-profile."),
+  );
+  for (const status of statuses) {
+    const validation = status.validation;
+    const id = documentId(status);
+    if (
+      validation.state === "invalid" ||
+      (id !== DEFAULT_PROFILE && !isProfileId(id!))
+    ) {
+      diagnostics.push({
+        code: "invalid-profile-document",
+        path: status.path,
+        ...(validation.state === "valid"
+          ? { reason: "invalid-profile-id" as const }
+          : {}),
+        message:
+          validation.state === "invalid"
+            ? validation.error.message
+            : PROFILE_ID_RULE,
+      });
+      yield* log("Excluded invalid Profile document {path}", {
+        path: status.path,
+        id,
+      });
+      if (
+        id === DEFAULT_PROFILE ||
+        status.reference === DEFAULT_PROFILE_DOCUMENT
+      ) {
+        defaultExcluded = true;
+        defaultDocument = status.reference;
+      }
+    }
+  }
+  const groups = Map.groupBy(
+    statuses.filter((status) => {
+      const id = documentId(status);
+      return id === DEFAULT_PROFILE || (id !== undefined && isProfileId(id));
+    }),
+    documentId,
+  );
+  for (const [id, group] of groups) {
+    if (group.length > 1) {
+      const paths = group.map(({ path }) => path);
+      yield* log("Excluded duplicate Profile ID {id} in {paths}", {
+        id,
+        paths,
+      });
+      for (const { path } of group)
+        diagnostics.push({
+          code: "duplicate-profile-id",
+          path,
+          paths,
+          message: `Profile ID '${id}' is shared by ${paths.join(", ")}.`,
+        });
+      if (id === DEFAULT_PROFILE) defaultExcluded = true;
+      continue;
+    }
+    const status = group[0]!;
+    if (status.validation.state !== "valid") continue;
+    if (id === DEFAULT_PROFILE) {
+      defaultDocument = status.reference;
+      continue;
+    }
+    const entry = seedProfileEntry(status.validation.manifest, {
+      document: status.reference,
+      path: status.path,
+    });
+    if (entry.match.state === "unevaluable")
+      yield* log("Profile match cannot be evaluated", {
+        id: entry.id,
+        problem: entry.match.problem,
+      });
+    profiles.push(entry);
+  }
+  yield* log(
+    "Profile scan completed with {profiles} Profiles and {diagnostics} diagnostics",
+    {
+      profiles: profiles.length,
+      diagnostics: diagnostics.length,
+      defaultDocument,
+      defaultExcluded,
+    },
+  );
+  const saved = yield* settings.current;
+  return {
+    profiles,
+    diagnostics,
+    defaultDocument,
+    defaultDocumentPath: defaultDocumentPathIn(saved, defaultDocument),
+    defaultExcluded,
+    compiled,
+  };
+});
+
 const makeProfileEngine = Effect.fnUntraced(function* (
-  changed: () => Effect.Effect<void>,
+  registry: Effect.Effect<ProfileRegistry, ProfileOperationError>,
+  rescan: Effect.Effect<void, TemplateFailure>,
   profileRevision: ProfileRevision,
 ) {
   const metadata = yield* MetadataCache;
@@ -261,45 +379,20 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     );
   const ensureParent = (path: string) =>
     ensureVaultParentFolder(path).pipe(Effect.provideService(Vault, vault));
-  const log = (message: string, fields: Record<string, unknown>) =>
-    Effect.logDebug(message).pipe(
-      Effect.annotateLogs(fields),
-      withLogCategory("profile"),
-    );
-  const registry = yield* Ref.make({
-    profiles: [] as LiteratureNoteProfile[],
-    diagnostics: [] as ProfileDiagnostic[],
-    defaultDocument: undefined as string | undefined,
-    defaultExcluded: false,
-    loaded: false,
-    scannedTemplateStatus: undefined as TemplateStatus | undefined,
-  });
-  const defaultDocumentPath = Effect.fnUntraced(function* () {
-    return yield* documentPathIn((yield* settings.current)["template.folder"]);
-  });
-  const documentPathIn = Effect.fnUntraced(function* (folder: string) {
-    return join(
-      folder,
-      (yield* Ref.get(registry)).defaultDocument ?? DEFAULT_PROFILE_DOCUMENT,
-    );
-  });
+  const defaultDocumentPath = registry.pipe(
+    Effect.map((found) => found.defaultDocumentPath),
+  );
   const resolveProfile = Effect.fn("Profile.resolveProfile")(function* (
     selector: ProfileSelector,
   ): Effect.fn.Return<ResolvedProfile | undefined, ProfileOperationError> {
-    if (!(yield* Ref.get(registry)).loaded)
-      return yield* operationError(new Error("ProfileService is not ready"));
+    const found = yield* registry;
     const saved = yield* settings.current;
     if (selector === DEFAULT_PROFILE) {
-      return (yield* Ref.get(registry)).defaultExcluded
+      return found.defaultExcluded
         ? undefined
-        : bindProfile(saved, {
-            selector,
-            document: (yield* Ref.get(registry)).defaultDocument,
-          });
+        : bindProfile(saved, { selector, document: found.defaultDocument });
     }
-    const entry = (yield* Ref.get(registry)).profiles.find(
-      ({ id }) => id === selector,
-    );
+    const entry = found.profiles.find(({ id }) => id === selector);
     return (
       entry && bindProfile(saved, { selector, document: entry.document, entry })
     );
@@ -501,10 +594,10 @@ const makeProfileEngine = Effect.fnUntraced(function* (
   });
   const documentPath = Effect.fn("Profile.documentPath")(function* (
     profile: ResolvedProfile,
-  ): Effect.fn.Return<string, never> {
+  ): Effect.fn.Return<string, ProfileOperationError> {
     return profile.document
       ? join((yield* settings.current)["template.folder"], profile.document)
-      : yield* defaultDocumentPath();
+      : yield* defaultDocumentPath;
   });
   const writeDocument = Effect.fn("Profile.writeDocument")(function* (
     path: string,
@@ -579,7 +672,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     return yield* mutate(
       Effect.gen(function* () {
         yield* settle();
-        const profile = (yield* Ref.get(registry)).profiles.find(
+        const profile = (yield* registry).profiles.find(
           (entry) => entry.id === id,
         );
         if (!profile)
@@ -655,7 +748,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
         let copyLabel = base;
         let number = 2;
         while (
-          (yield* Ref.get(registry)).profiles.some(
+          (yield* registry).profiles.some(
             (entry) =>
               // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a duplicate check of Profile names, where Études and Etudes are two names
               entry.label.toLocaleLowerCase() === copyLabel.toLocaleLowerCase(),
@@ -773,7 +866,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     if (
       !slug ||
       slug === DEFAULT_PROFILE ||
-      (yield* Ref.get(registry)).profiles.some(
+      (yield* registry).profiles.some(
         (profile) =>
           // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a duplicate check of Profile names, where Études and Etudes are two names
           profile.label.toLocaleLowerCase() === label.toLocaleLowerCase(),
@@ -805,7 +898,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
         yield* vault.create(path, content);
       }
       yield* settle();
-      const entry = (yield* Ref.get(registry)).profiles.find(
+      const entry = (yield* registry).profiles.find(
         (profile) => profile.id === id,
       );
       if (!entry)
@@ -999,7 +1092,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
                 );
               }
               yield* settle();
-              const imported = (yield* Ref.get(registry)).profiles.find(
+              const imported = (yield* registry).profiles.find(
                 (profile) => profile.id === id,
               );
               if (!imported)
@@ -1028,7 +1121,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
         status.reference.startsWith("zotlit-profile.") &&
         documentId(status) === id,
     );
-    const held = (yield* Ref.get(registry)).profiles.find(
+    const held = (yield* registry).profiles.find(
       (profile) => profile.id === id,
     );
     if (matches.length > 1 || (matches.length > 0 && !held))
@@ -1059,7 +1152,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
       | VaultFolderBlockedError
       | TemplateFailure
     > {
-      const path = yield* defaultDocumentPath();
+      const path = yield* defaultDocumentPath;
       yield* ensureParent(path);
       const builtInSource = yield* getBuiltInSource();
       const { file, created } = yield* vault.create(path, builtInSource).pipe(
@@ -1082,7 +1175,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
       void,
       ProfileOperationError | VaultError | TemplateFailure
     > {
-      const path = yield* defaultDocumentPath();
+      const path = yield* defaultDocumentPath;
       const file = yield* vault.getFileByPath(path);
       if (file) yield* fileManager.trashFile(file);
       yield* settle();
@@ -1092,7 +1185,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
   const prepareDelete = Effect.fn("Profile.prepareDelete")(function* (
     id: ProfileId,
   ): Effect.fn.Return<ProfileDeletionPlan, ProfileOperationError> {
-    const source = (yield* Ref.get(registry)).profiles.find(
+    const source = (yield* registry).profiles.find(
       (profile) => profile.id === id,
     );
     if (!source)
@@ -1102,7 +1195,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
       yield* noteIndex.getNotesByProfile(id);
     const selectors: ProfileSelector[] = [
       DEFAULT_PROFILE,
-      ...(yield* Ref.get(registry)).profiles
+      ...(yield* registry).profiles
         .filter((profile) => profile.id !== id)
         .map(({ id }) => id),
     ];
@@ -1212,115 +1305,9 @@ const makeProfileEngine = Effect.fnUntraced(function* (
       return yield* operationError(
         new Error("Profile documents did not finish scanning"),
       );
-    yield* scan();
-  });
-  const scan = Effect.fn("Profile.scan")(function* (): Effect.fn.Return<
-    void,
-    TemplateFailure
-  > {
-    const templateStatus = yield* template.status;
-    if (templateStatus === (yield* Ref.get(registry)).scannedTemplateStatus)
-      return;
-    const profiles: LiteratureNoteProfile[] = [];
-    const diagnostics: ProfileDiagnostic[] = [];
-    let defaultDocument: string | undefined;
-    let defaultExcluded = false;
-    const statuses = (yield* template.getLiteratureNoteTemplateStatuses).filter(
-      ({ reference }) => reference.startsWith("zotlit-profile."),
-    );
-    for (const status of statuses) {
-      const validation = status.validation;
-      const id = documentId(status);
-      if (
-        validation.state === "invalid" ||
-        (id !== DEFAULT_PROFILE && !isProfileId(id!))
-      ) {
-        diagnostics.push({
-          code: "invalid-profile-document",
-          path: status.path,
-          ...(validation.state === "valid"
-            ? { reason: "invalid-profile-id" as const }
-            : {}),
-          message:
-            validation.state === "invalid"
-              ? validation.error.message
-              : PROFILE_ID_RULE,
-        });
-        yield* log("Excluded invalid Profile document {path}", {
-          path: status.path,
-          id,
-        });
-        if (
-          id === DEFAULT_PROFILE ||
-          status.reference === DEFAULT_PROFILE_DOCUMENT
-        ) {
-          defaultExcluded = true;
-          defaultDocument = status.reference;
-        }
-      }
-    }
-    const groups = Map.groupBy(
-      statuses.filter((status) => {
-        const id = documentId(status);
-        return id === DEFAULT_PROFILE || (id !== undefined && isProfileId(id));
-      }),
-      documentId,
-    );
-    for (const [id, group] of groups) {
-      if (group.length > 1) {
-        const paths = group.map(({ path }) => path);
-        yield* log("Excluded duplicate Profile ID {id} in {paths}", {
-          id,
-          paths,
-        });
-        for (const { path } of group)
-          diagnostics.push({
-            code: "duplicate-profile-id",
-            path,
-            paths,
-            message: `Profile ID '${id}' is shared by ${paths.join(", ")}.`,
-          });
-        if (id === DEFAULT_PROFILE) defaultExcluded = true;
-        continue;
-      }
-      const status = group[0]!;
-      if (status.validation.state !== "valid") continue;
-      if (id === DEFAULT_PROFILE) {
-        defaultDocument = status.reference;
-        continue;
-      }
-      const entry = seedProfileEntry(status.validation.manifest, {
-        document: status.reference,
-        path: status.path,
-      });
-      if (entry.match.state === "unevaluable")
-        yield* log("Profile match cannot be evaluated", {
-          id: entry.id,
-          problem: entry.match.problem,
-        });
-      profiles.push(entry);
-    }
-    yield* log(
-      "Profile scan completed with {profiles} Profiles and {diagnostics} diagnostics",
-      {
-        profiles: profiles.length,
-        diagnostics: diagnostics.length,
-        defaultDocument: defaultDocument,
-        defaultExcluded: defaultExcluded,
-      },
-    );
-    yield* Ref.set(registry, {
-      profiles,
-      diagnostics,
-      defaultDocument,
-      defaultExcluded,
-      loaded: true,
-      scannedTemplateStatus: templateStatus,
-    });
-    yield* changed();
+    yield* rescan;
   });
   return {
-    documentPathIn,
     resolveProfile,
     profileOf,
     prepareCreate,
@@ -1336,16 +1323,20 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     restoreDefault,
     prepareDelete,
     delete: deleteProfile,
-    scan,
     create,
-    defaultDocumentPath,
-    loaded: Ref.get(registry).pipe(Effect.map((value) => value.loaded)),
-    profiles: Ref.get(registry).pipe(Effect.map((value) => value.profiles)),
-    diagnostics: Ref.get(registry).pipe(
-      Effect.map((value) => value.diagnostics),
-    ),
   };
 });
+
+function defaultDocumentPathIn(
+  settings: Readonly<Settings>,
+  document: string | undefined,
+): string {
+  return join(
+    settings["template.folder"],
+    document ?? DEFAULT_PROFILE_DOCUMENT,
+  );
+}
+
 export function bindDraftProfile(
   settings: Readonly<Settings>,
   selector: ProfileSelector,
@@ -1505,13 +1496,13 @@ export class ProfileDocumentMissingError extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-export interface ProfileState {
-  readonly loaded: boolean;
+export interface ProfileRegistry {
   readonly profiles: readonly LiteratureNoteProfile[];
   readonly diagnostics: readonly ProfileDiagnostic[];
+  readonly defaultDocument: string | undefined;
   readonly defaultDocumentPath: string;
-  readonly templateStatus: import("#obsidian/template/service.ts").TemplateStatus;
-  readonly failure?: Cause.Cause<TemplateFailure>;
+  readonly defaultExcluded: boolean;
+  readonly compiled: CompiledTemplates;
 }
 type ProfileOperationErrors = {
   resolveProfile: ProfileOperationError;
@@ -1595,13 +1586,16 @@ export type ProfileShare = Omit<PreparedProfileShare, "render"> & {
 };
 export class Profile extends Context.Service<
   Profile,
-  {
-    readonly state: Effect.Effect<ProfileState>;
-    readonly changes: Stream.Stream<ProfileState>;
-    readonly loaded: Effect.Effect<boolean>;
-    readonly profiles: Effect.Effect<readonly LiteratureNoteProfile[]>;
-    readonly diagnostics: Effect.Effect<readonly ProfileDiagnostic[]>;
-    readonly defaultDocumentPath: Effect.Effect<string>;
+  DeferredLoad<ProfileRegistry, TemplateFailure> & {
+    readonly profiles: Effect.Effect<
+      readonly LiteratureNoteProfile[],
+      ProfileOperationError
+    >;
+    readonly diagnostics: Effect.Effect<
+      readonly ProfileDiagnostic[],
+      ProfileOperationError
+    >;
+    readonly defaultDocumentPath: Effect.Effect<string, ProfileOperationError>;
     resolveProfile(
       selector: ProfileSelector,
     ): Effect.Effect<
@@ -1702,88 +1696,73 @@ export const layerProfile = (profileRevision: ProfileRevision) =>
       const settings = yield* PluginSettings;
       const template = yield* Template;
       const scope = yield* Scope.Scope;
+      const services = yield* Effect.context<Template | PluginSettings>();
+      const scan = (compiled: CompiledTemplates) =>
+        Effect.provideContext(scanProfiles(compiled), services);
+      const load = yield* startAfterGraph(
+        Effect.flatMap(template.wait, (compiled) => scan(compiled)).pipe(
+          Effect.tapCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.void
+              : Effect.logWarning("Profile scan failed", cause),
+          ),
+        ),
+      );
+      const registry = Effect.mapError(load.wait, (failure) =>
+        operationError(failure),
+      );
+      const rescan = (compiled: CompiledTemplates) =>
+        load.replace((now) =>
+          now.state === "ready" && now.value.compiled === compiled
+            ? Effect.succeedNone
+            : Effect.asSome(scan(compiled)),
+        );
       const engine = yield* makeProfileEngine(
-        (): Effect.Effect<void> => publish(),
+        registry,
+        Effect.flatMap(template.wait, (compiled) => rescan(compiled)),
         profileRevision,
       );
-      const snapshot = Effect.fnUntraced(function* (
-        failure?: ProfileState["failure"],
-      ): Effect.fn.Return<ProfileState> {
-        return {
-          loaded: yield* engine.loaded,
-          profiles: yield* engine.profiles,
-          diagnostics: yield* engine.diagnostics,
-          defaultDocumentPath: yield* engine.defaultDocumentPath(),
-          templateStatus: yield* template.status,
-          ...(failure ? { failure } : {}),
-        } satisfies ProfileState;
-      });
-      const snapshotResult = yield* snapshot();
-      const state = yield* SubscriptionRef.make(snapshotResult);
-      const publish = Effect.fnUntraced(function* (): Effect.fn.Return<void> {
-        const snapshotResult = yield* snapshot();
-        yield* SubscriptionRef.set(state, snapshotResult);
-      });
-      const scan = engine.scan().pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.interrupt
-            : Effect.gen(function* () {
-                const snapshotResult = yield* snapshot(cause);
-                yield* SubscriptionRef.set(state, snapshotResult);
-                yield* Effect.logWarning("Profile scan failed", cause);
-              }),
+      yield* forkEach(
+        template.changes,
+        Effect.fnUntraced(function* (outcome) {
+          if (outcome.state !== "ready") return;
+          yield* Effect.exit(load.wait);
+          yield* rescan(outcome.value);
+        }),
+      );
+      yield* forkEach(settings.changes, (saved) =>
+        load.replace((now) =>
+          Effect.succeed(
+            now.state === "ready"
+              ? Option.some({
+                  ...now.value,
+                  defaultDocumentPath: defaultDocumentPathIn(
+                    saved,
+                    now.value.defaultDocument,
+                  ),
+                })
+              : Option.none(),
+          ),
         ),
       );
-      const scanned = yield* startAfterGraph(
-        Effect.gen(function* () {
-          yield* template.compiled;
-          yield* scan;
-          yield* Stream.runForEach(template.changes, () => scan).pipe(
-            Effect.forkScoped({ startImmediately: true }),
-          );
-          return (yield* SubscriptionRef.get(state)).failure;
-        }),
-      );
-      const afterScan = <A, E>(effect: Effect.Effect<A, E>) =>
-        Effect.andThen(scanned, effect);
-      yield* Stream.runForEach(
-        settings.changes,
-        Effect.fnUntraced(function* (saved) {
-          const path = yield* engine.documentPathIn(saved["template.folder"]);
-          yield* SubscriptionRef.update(state, (previous) => ({
-            ...previous,
-            defaultDocumentPath: path,
-          }));
-        }),
-      ).pipe(Effect.forkScoped({ startImmediately: true }));
-      yield* Effect.addFinalizer(() => PubSub.shutdown(state.pubsub));
       const owned = <A, E>(effect: Effect.Effect<A, E>) =>
-        Effect.flatMap(
-          scanned,
-          (startupFailure): Effect.Effect<A, E | TemplateFailure> =>
-            startupFailure
-              ? Effect.failCause(startupFailure)
-              : isScopeClosed(scope)
-                ? Effect.interrupt
-                : Effect.forkIn(effect, scope, { startImmediately: true }).pipe(
-                    Effect.flatMap((fiber) => Fiber.join(fiber)),
-                  ),
+        Effect.andThen(
+          load.wait,
+          Effect.forkIn(effect, scope, { startImmediately: true }).pipe(
+            Effect.flatMap((fiber) => Fiber.join(fiber)),
+          ),
         );
       return Profile.of({
-        state: SubscriptionRef.get(state),
-        changes: SubscriptionRef.changes(state),
-        loaded: engine.loaded,
-        profiles: afterScan(engine.profiles),
-        diagnostics: afterScan(engine.diagnostics),
-        defaultDocumentPath: afterScan(engine.defaultDocumentPath()),
-        resolveProfile: Effect.fn("Profile.resolveProfile")((selector) =>
-          afterScan(engine.resolveProfile(selector)),
+        ...load,
+        profiles: Effect.map(registry, (found) => found.profiles),
+        diagnostics: Effect.map(registry, (found) => found.diagnostics),
+        defaultDocumentPath: Effect.map(
+          registry,
+          (found) => found.defaultDocumentPath,
         ),
-        profileOf: Effect.fn("Profile.profileOf")((file) =>
-          afterScan(engine.profileOf(file)),
-        ),
-        getBuiltInSource: afterScan(engine.getBuiltInSource()),
+        resolveProfile: engine.resolveProfile,
+        profileOf: engine.profileOf,
+        getBuiltInSource: engine.getBuiltInSource(),
         create: Effect.fn("Profile.create")(
           (...args: Parameters<Profile["Service"]["create"]>) =>
             owned(engine.create(...args)),

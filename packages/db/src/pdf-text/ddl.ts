@@ -63,8 +63,17 @@ export const PAGE_INDEX_DDL: readonly string[] = [
     textID integer not null,
     pageIndex integer not null,
     rules integer not null,
+    tokenizer integer not null,
     printed text,
     fallback text,
     lines text not null)`,
   `create unique index pageUnitPages on pageUnit (textID, pageIndex)`,
+  `create index pageUnitTokenizers on pageUnit (tokenizer)`,
 ];
+
+export const CLOUD_HOLDER_DDL = `create table if not exists cloudPdfHolder (
+    libraryType text not null,
+    libraryID integer not null,
+    key text not null,
+    md5 text not null,
+    primary key (libraryType, libraryID, key)) without rowid`;

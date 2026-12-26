@@ -5,18 +5,10 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  expectTypeOf,
-  test,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { cloudExamples } from "@zotlit/query-views/__fixtures__/item-query/guide-commands.ts";
 import { INLINE_MAX_BYTES } from "@zotlit/query-views/worker/item-query/contract.ts";
-import type { WordSearch } from "@zotlit/query-views/worker/item-query/search-help.ts";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import { QUERY_DATASETS } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
@@ -46,10 +38,17 @@ const METHODS = Object.keys({
   query: true,
   values: true,
   schema: true,
+  read: true,
   guide: true,
   erase: true,
   source: true,
   cancel: true,
+  startPdfTexts: true,
+  pdfTexts: true,
+  missingPdfTexts: true,
+  keepPdfText: true,
+  searchPdfPages: true,
+  endPdfTexts: true,
 } satisfies Record<keyof ReplicaMethods, true>);
 
 const MEMBERS = `import { Replica } from "./worker.mjs";
@@ -129,10 +128,9 @@ describe("the packed Cloud Replica Worker", () => {
 
   test("names the commit and the search mode", () => {
     expect(build.revision).toBe(HEAD);
-    expectTypeOf(build.manifest.wordSearch).toEqualTypeOf<WordSearch>();
     expect(
       JSON.parse(new TextDecoder().decode(build.files.get("manifest.json"))),
-    ).toMatchObject({ wordSearch: "none" });
+    ).toMatchObject({ wordSearch: "index" });
   });
 
   test("puts the commit only in the place of BUILD.commit", () => {
@@ -179,15 +177,20 @@ describe("the packed Cloud Replica Worker", () => {
     };
   }
 
-  test("each cloud command and expression fits inline on every dataset it advertises", async () => {
+  test("each cloud command and expression outside the search topic fits inline on every dataset it advertises", async () => {
     await using server = await startWorkloadServer();
     await using packed = await library(server);
     const { worker, served } = packed;
     await syncToEnd(worker, "library", served);
     const full = await worker.call<string>("library", "guide", {});
+    const search = await worker.call<string>("library", "guide", {
+      topic: "search",
+    });
     const authors = new Set<string>();
     const tags = new Set<string>();
-    for (const { command, args, line } of cloudExamples(full)) {
+    for (const { command, args, line } of cloudExamples(
+      full.replace(search, ""),
+    )) {
       const method = guideMethods.get(command);
       if (!method) throw new Error(line);
       if (method === "guide") {
@@ -222,7 +225,7 @@ describe("the packed Cloud Replica Worker", () => {
     expect(tags).toEqual(new Set(QUERY_DATASETS));
   }, 60000);
 
-  test("answers over RPC only the eight methods of its interface", async () => {
+  test("answers over RPC only the methods of its interface", async () => {
     await using workers = await startPacked(MEMBERS);
     const response = await workers.miniflare.dispatchFetch("http://caller/");
     const answers = (await response.json()) as Record<

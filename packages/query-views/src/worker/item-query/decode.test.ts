@@ -62,16 +62,19 @@ const rejected = (parameter: string) => ({
 });
 
 it.effect(
-  "checks word search and custom fields before replaying a Cloud correction",
+  "checks the search and custom fields before replaying a Cloud correction",
   () =>
     Effect.gen(function* () {
       const request = yield* desktopDecodeQuery(cliInput({}));
       const valid = { ...request, fields: ["title"] };
       const replayed: DecodedQuery[] = [];
       yield* checkedAdvice(
-        "none",
+        "cloud",
         advice(diagnostic("invalid-argument"), [
-          { request: { ...request, search: "sampling" }, changes: ["search"] },
+          {
+            request: { ...request, search: "sampling OR -b" },
+            changes: ["search"],
+          },
           {
             request: { ...request, fields: ['custom["missing"]'] },
             changes: ["fields"],
@@ -110,6 +113,8 @@ describe("decodeQuery without arguments", () => {
           cliInput({
             library: '["group:4815","personal"]',
             filter: "true",
+            search: "networks",
+            "search-in": "annotation, page",
             fields: '["title"]',
             sort: '[{"field":"title","direction":"asc"}]',
             limit: "3",
@@ -120,6 +125,7 @@ describe("decodeQuery without arguments", () => {
           }),
         );
         expect(decoded.output).toBe("/exports/items.json");
+        expect(decoded.searchKinds).toEqual(["annotation", "page"]);
         expect(acrossSeam(decoded)).toStrictEqual(decoded);
         expect(Object.getPrototypeOf(acrossSeam(decoded).formulas)).toBeNull();
       }),
@@ -955,7 +961,7 @@ it.effect.each<{ name: string; args: CliData; second: object }>([
 ])("reports the place of each mistake for $name", ({ args, second }) =>
   Effect.gen(function* () {
     const rejection = yield* Effect.flip(desktopDecodeQuery(cliInput(args)));
-    const reply = yield* queryRejection(rejection, "index", {
+    const reply = yield* queryRejection(rejection, "plugin", {
       decodeQuery: desktopDecodeQuery,
       replay: () => Effect.succeed(true),
     });

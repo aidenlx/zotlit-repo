@@ -8103,7 +8103,7 @@
           "snippet": "string of 200 characters of the field at most, with … at each side that is cut",
           "ranges": "list of [start, end] UTF-16 offsets in the snippet"
         },
-        "description": "The match in the item record, then the first 3 other matches of the row: the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. The matches by letters inside a longer word come after the others. For one word of at most 3 letters, the matches with the whole word come first. Annotations of a paper with the same type, text, comment and position give one match in this list; it needs a word in the search and works only in fields."
+        "description": "The match in the item record, then the first 3 other matches of the row: the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. The matches by letters inside a longer word come after the others. For one word of at most 3 letters, the matches with the whole word come first when it is in at least 10% of the texts that match. Annotations of a paper with the same type, text, comment and position give one match in this list; it needs a word in the search and works only in fields."
       },
       {
         "path": "matchCount",

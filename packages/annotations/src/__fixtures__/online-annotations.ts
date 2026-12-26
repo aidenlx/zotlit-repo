@@ -21,7 +21,7 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { AccessAnswer, OnlineAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 import { onlineAccessOf } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type { KeyDescription } from "@zotlit/zotero-api";
-import { GroupRoles } from "@zotlit/zotero-api";
+import { GroupRoles } from "@zotlit/zotero-api/object";
 
 import {
   FIXTURE_ROWS,

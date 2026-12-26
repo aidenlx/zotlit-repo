@@ -29,7 +29,6 @@
     "@zotlit/item-query": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
-    "@zotlit/pdf-outline": "workspace:*",
     "@zotlit/pdf-structure": "workspace:*",
     "@zotlit/pdfjs": "catalog:",
     "@zotlit/plugin-kernel": "workspace:*",

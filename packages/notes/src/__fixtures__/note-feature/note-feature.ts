@@ -48,6 +48,7 @@ import type { NoteFeatureServices } from "#desktop/note-feature/service.ts";
 
 import { planningContext } from "./planning-context.ts";
 import type { PlanningSources } from "./planning-context.ts";
+import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 
 export interface NoteFeatureApp {
   vault: VaultSource;
@@ -143,7 +144,7 @@ export function noteFeatureServices(
   const plain = Context.make(
     Template,
     stubService<Template["Service"]>("Template", {
-      compiled: Effect.void,
+      ...templatesReady(),
       render: (name, data) =>
         Effect.sync(() => sources.template.render(name, data)),
       renderManagedContent: (data) =>

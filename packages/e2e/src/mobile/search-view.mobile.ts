@@ -205,6 +205,17 @@ const popupAboveKeyboard = () =>
     return keyboard > 0 && bottom <= page.win.innerHeight - keyboard;
   }, undefined);
 
+const downloadLineInSight = () =>
+  inObsidian(({ all }) => {
+    const line = all("[data-search-view] [data-search-downloading]")[0];
+    if (!line?.ownerDocument.activeElement?.matches("[data-search-field]"))
+      return false;
+    const { left, top, width, height } = line.getBoundingClientRect();
+    return line.contains(
+      line.ownerDocument.elementFromPoint(left + width / 2, top + height / 2),
+    );
+  }, undefined);
+
 async function tapOnRested(selector: string) {
   let last = "";
   await waitForDevice(
@@ -366,6 +377,12 @@ describe("The Search View on Android", () => {
     ]);
     await openSearchView();
     await tapOn("[data-search-field]");
+    await waitForDevice(downloadLineInSight, {
+      ready: (inSight) => inSight,
+      what: "the line of the download to be in sight under the empty field with the focus",
+      timeoutMs: 60_000,
+    });
+    await capture("first-download-empty");
     await adb(["shell", "input", "text", WORD]);
     await waitForDevice(
       () =>

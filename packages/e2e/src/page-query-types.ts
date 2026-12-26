@@ -38,8 +38,7 @@ declare module "./page-helpers.ts" {
       requests: { count: number; snapshot: string }[];
       restore: () => void;
     };
-    zotlitE2EPackManifest?: import("obsidian").PluginManifest;
-    zotlitE2EPackFile?: ArrayBuffer;
+    zotlitE2EPackInstall?: { fails: boolean };
     zotlitE2ELogStart?: number;
     zotlitE2EPanes?: { wide: WorkspaceLeaf; narrow: WorkspaceLeaf };
     zotlitE2EPastEdge?: WorkspaceLeaf;

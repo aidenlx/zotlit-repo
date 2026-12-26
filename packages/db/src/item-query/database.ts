@@ -67,6 +67,8 @@ export class ItemQueryDatabase extends Context.Service<
     readonly budgetBytes?: number;
     readonly libraryRevision?: (libraryID: number) => object;
     readonly recentRows?: true;
+    /** The state of the rows that a read sees, in place of the state from SQLite: the same text means the same rows. With `readsSearchIndex`, it also changes with each write of the search index. */
+    readonly state?: (readsSearchIndex: boolean) => string;
   }
 >()("@zotlit/db/ItemQueryDatabase") {}
 
@@ -79,36 +81,38 @@ const clientNumbers = new WeakMap<object, number>();
 let clientsSeen = 0;
 
 /**
- * The state of the database that a read sees. It changes with a new client,
- * with each write of this connection (`total_changes()`), and with each commit
- * of another connection (`data_version`), so two reads that answer the same
- * state read the same rows.
+ * The state of the database that a read sees, so two reads that answer the
+ * same state read the same rows. A source with its own `state` gives it.
+ * Otherwise it changes with a new client, with each write of this connection
+ * (`total_changes()`), and with each commit of another connection
+ * (`data_version`).
  */
-export const readDatabaseState: Effect.Effect<
-  string,
-  ItemQueryDatabaseError,
-  ItemQueryDatabase
-> = Effect.gen(function* () {
-  const client = yield* itemQueryClient;
-  let number = clientNumbers.get(client);
-  if (number === undefined) {
-    number = ++clientsSeen;
-    clientNumbers.set(client, number);
-  }
-  const state = yield* Effect.try({
-    try: () => {
-      const row = client.get(DATABASE_STATE);
-      if (!row) throw new Error("SQLite returned no state of the database");
-      return row;
-    },
-    catch: (cause) =>
-      databaseError(
-        { reader: "database-state", query: DATABASE_STATE.text },
-        cause,
-      ),
+export const readDatabaseState = (
+  readsSearchIndex: boolean,
+): Effect.Effect<string, ItemQueryDatabaseError, ItemQueryDatabase> =>
+  Effect.gen(function* () {
+    const { state: sourceState } = yield* ItemQueryDatabase;
+    if (sourceState) return sourceState(readsSearchIndex);
+    const client = yield* itemQueryClient;
+    let number = clientNumbers.get(client);
+    if (number === undefined) {
+      number = ++clientsSeen;
+      clientNumbers.set(client, number);
+    }
+    const state = yield* Effect.try({
+      try: () => {
+        const row = client.get(DATABASE_STATE);
+        if (!row) throw new Error("SQLite returned no state of the database");
+        return row;
+      },
+      catch: (cause) =>
+        databaseError(
+          { reader: "database-state", query: DATABASE_STATE.text },
+          cause,
+        ),
+    });
+    return `${number}:${state.version}:${state.changes}`;
   });
-  return `${number}:${state.version}:${state.changes}`;
-});
 
 export type ItemQueryReaderError =
   | ItemQueryLayoutError
@@ -156,6 +160,7 @@ export const ITEM_QUERY_READERS = [
   "max-creator-id",
   "creator-names",
   "creator-use",
+  "paper-creators",
   "hydrate-chunk",
   "activity-signals",
   "top-papers-by-activity",

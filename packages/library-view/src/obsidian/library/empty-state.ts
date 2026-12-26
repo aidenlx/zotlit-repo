@@ -8,8 +8,6 @@ import {
   formatSyncTime,
   statusText,
 } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
-import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 
 import type { LibraryRecovery } from "./host-port.ts";
 
@@ -52,16 +50,6 @@ function onlineEmptyState(status: OnlineLibraryStatus): EmptyState {
     action: deviceKeyRefused(status)
       ? { kind: "open-key", label: m.library_view_sync_check_key() }
       : openSettings(),
-    more: [],
-  };
-}
-
-/** The Resource Pack gave the file library no worker. */
-export function packEmptyState(refusal: PackBinaryRefusal): EmptyState {
-  return {
-    title: m.library_view_online_unavailable(),
-    body: packStatusSentence("core", refusal),
-    action: openSettings(),
     more: [],
   };
 }

@@ -1,3 +1,8 @@
+import { regex } from "@zotlit/config/regex";
+
+/** JavaScript reads an ISO date with no time as UTC midnight; a template means the local day. */
+const ISO_DAY = regex("^(?<year>\\d{4})-(?<month>\\d{2})(?:-(?<day>\\d{2}))?$");
+
 interface ItemDateLike {
   kind: "date" | "yearMonth" | "year" | "text";
   year: number | null;
@@ -30,6 +35,16 @@ export function toLiquidDate(v: unknown): unknown {
   }
   if (v instanceof Temporal.PlainYearMonth) {
     return localDate(v.year, v.month, 1);
+  }
+  if (typeof v === "string") {
+    const groups = ISO_DAY.exec(v)?.groups;
+    if (groups) {
+      return localDate(
+        Number(groups.year),
+        Number(groups.month),
+        Number(groups.day ?? "1"),
+      );
+    }
   }
   if (isItemDateLike(v)) {
     switch (v.kind) {

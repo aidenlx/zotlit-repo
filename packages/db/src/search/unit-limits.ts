@@ -10,8 +10,10 @@ export const TEXT_START = 3;
 export const PAPER_INSIDE = 3;
 export const TEXT_INSIDE = 4;
 
-/** A word this short is often an acronym (CI, BEH), and many longer words start with its letters. So a hit of any kind with the whole word comes before a paper whose record has only a longer word. */
+/** A word this short is often an acronym (CI, BEH), and many longer words start with its letters. So a hit of any kind with the whole word comes before a paper whose record has only a longer word, if the whole word is common (`COMMON_WORD_SHARE`). */
 export const SHORT_WORD = 3;
+/** The least share of the texts that a short word matches in which the whole word stands, for the word to be common. */
+export const COMMON_WORD_SHARE = 0.1;
 
 /** The fewest letters of a typed word that also match the start of a longer word, and those that also match inside one. */
 export interface WordLengths {
@@ -19,7 +21,7 @@ export interface WordLengths {
   readonly inside: number;
 }
 
-/** For a phone or a tablet. A start of 3 letters also fits the budget of 8 MiB for a search, but the change to 3 waits for a run on a device. */
+/** For a phone or a tablet. */
 export const MOBILE_TEXT_START = 4;
 
 export const PAPER_LENGTHS: WordLengths = {

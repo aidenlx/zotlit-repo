@@ -92,6 +92,11 @@ function compareVersions(a: Version, b: Version): number {
   return a.pre.length - b.pre.length;
 }
 
+export function isOlder(version: string, than: string): boolean {
+  const [a, b] = [parseVersion(version), parseVersion(than)];
+  return a !== undefined && b !== undefined && compareVersions(a, b) < 0;
+}
+
 export function versionCheck(
   { version, development }: PluginBuild,
   manifest: string,

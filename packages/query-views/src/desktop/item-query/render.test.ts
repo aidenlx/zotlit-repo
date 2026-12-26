@@ -148,14 +148,14 @@ it.effect.each<{
   }),
 );
 
-it.effect.each(["index", "none"] as const)(
+it.effect.each(["plugin", "cloud"] as const)(
   "warns about the formula and not about the filter on %s",
-  (wordSearch) =>
+  (host) =>
     Effect.gen(function* () {
       const db = yield* Effect.acquireDisposable(
         Effect.sync(() => openScenarioDatabase(connectClient)),
       );
-      const run = yield* searchCli(db.db, { wordSearch });
+      const run = yield* searchCli(db.db, { host });
       const text = yield* run({
         filter: 'title == "not-a-title"',
         fields: "formula.n",

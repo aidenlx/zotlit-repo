@@ -24,23 +24,18 @@ const library = {
   dbFileMissing: false,
 };
 
-const shortFault = checkQuery(
-  ITEMS,
-  { formulas: { short: "title.nope()" }, fields: ["formula.short"] },
-  true,
-)!.diagnostic;
+const shortFault = checkQuery(ITEMS, {
+  formulas: { short: "title.nope()" },
+  fields: ["formula.short"],
+})!.diagnostic;
 
 function outcome(formulas: Record<string, string>): QueryViewOutcome {
-  const error = checkQuery(
-    ITEMS,
-    {
-      formulas,
-      fields: Object.keys(formulas).map((name) => `formula.${name}`),
-      filter: `formula.${Object.keys(formulas)[0]} > 0`,
-      onFormulaFault: "leave-out",
-    },
-    true,
-  )!;
+  const error = checkQuery(ITEMS, {
+    formulas,
+    fields: Object.keys(formulas).map((name) => `formula.${name}`),
+    filter: `formula.${Object.keys(formulas)[0]} > 0`,
+    onFormulaFault: "leave-out",
+  })!;
   return {
     kind: "failed",
     diagnostic: engineReply(error),

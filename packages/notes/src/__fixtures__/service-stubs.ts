@@ -16,6 +16,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { Profile } from "#obsidian/profile/service.ts";
 import { Template } from "#obsidian/template/service.ts";
+import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 
 const nodeFileSystem = Effect.runSync(
   Effect.scoped(Layer.build(NodeFileSystem.layer)),
@@ -51,7 +52,7 @@ export function serviceStubs(
     ),
     Context.make(
       Template,
-      stubService<Template["Service"]>("Template", { compiled: Effect.void }),
+      stubService<Template["Service"]>("Template", { ...templatesReady() }),
     ),
     Context.make(
       ZoteroPref,

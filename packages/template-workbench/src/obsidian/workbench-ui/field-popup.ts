@@ -3,7 +3,7 @@ import type { Extension } from "@codemirror/state";
 import type { App } from "obsidian";
 import { Scope } from "obsidian";
 
-import { composing } from "@zotlit/ui";
+import { composing } from "@zotlit/ui/ime.ts";
 
 import { fieldPopupKeyHost } from "#core/language/index.ts";
 import { onEditorWindowMigrated } from "#core/workbench-ui/editor-migration.ts";

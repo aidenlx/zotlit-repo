@@ -42,8 +42,10 @@ import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
-import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
+import {
+  GraphBuilt,
+  makeGraphBuilt,
+} from "@zotlit/plugin-kernel/graph-built.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
@@ -782,15 +784,16 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
           Layer.mock(ShowInLibrary, { show: showInLibrary }),
           Layer.mock(CitationPopover, citationPopover),
           settings.layer,
-          options.graph ?? layerBuiltGraph,
         ),
       ),
+      Layer.provideMerge(options.graph ?? layerBuiltGraph),
     ),
     scope,
   );
   const service = Context.get(context, GraphCitations);
   const noteIndex = Context.get(context, NoteIndex);
   yield* noteIndex.whenIndexed;
+  if (!options.graph) yield* Context.get(context, GraphBuilt).started;
   const engines: FakeEngine[] = [];
   const advance = (millis: number) =>
     Effect.gen(function* () {

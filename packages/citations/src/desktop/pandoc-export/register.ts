@@ -1,6 +1,7 @@
 import type { CslStyleRequest } from "#core/pandoc/csl-style.ts";
 import type { BibliographyItemRef } from "#desktop/pandoc/bibliography.ts";
 import type { ExportPorts } from "#desktop/pandoc/export.ts";
+import type { DocumentPresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { CitationEngine } from "#obsidian/pandoc/engine.ts";
 import type { Context } from "effect";
 import { Cause, Effect, FileSystem, Option, Schema } from "effect";
@@ -26,9 +27,9 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
-import { packReaderId } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import { resolveLiteratureNoteIn } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
@@ -37,7 +38,7 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { PandocExportChoices, PandocExportModalOptions } from "./modal.ts";
 import type { ExportProblem } from "./notices.ts";
-import { engineMissingMessage, exportFailureMessage } from "./notices.ts";
+import { exportFailureMessage } from "./notices.ts";
 
 import { citationStyleLabel } from "#core/pandoc/citation-style.ts";
 import {
@@ -53,6 +54,7 @@ import {
   documentPresentation,
   profileReaderOf,
   effectivePresentation,
+  profileSwitchPath,
   styleSourceOf,
   vaultPresentation,
 } from "#obsidian/pandoc/document-presentation.ts";
@@ -125,13 +127,17 @@ export function runPandocExport(
           run.pipe(
             Effect.flatMap((outcome) => {
               if (outcome.kind === "stopped") return Effect.interrupt;
-              if (outcome.kind === "engine-missing")
-                return Effect.flatMap(packReaderId, (readerId) =>
-                  Effect.fail(
-                    PandocExportError.make({
-                      notice: engineMissingMessage(outcome.status, readerId),
-                    }),
+              if (outcome.kind === "pack-missing")
+                return PandocEngine.pipe(
+                  Effect.flatMap((engine) =>
+                    engine.showNotice(
+                      outcome.status,
+                      m.notice_pandoc_export_pack_missing({
+                        pack: PACKS.pandoc.name,
+                      }),
+                    ),
                   ),
+                  Effect.andThen(Effect.interrupt),
                 );
               if (outcome.kind === "failed")
                 return Effect.fail(
@@ -166,7 +172,7 @@ export function runPandocExport(
 }
 
 export type PandocExportOutcome =
-  | { kind: "engine-missing"; status: PackBinaryRefusal }
+  | { kind: "pack-missing"; status: PackBinaryRefusal }
   | { kind: "failed"; problem: ExportProblem }
   | { kind: "stopped" }
   | { kind: "exported"; destination: string; styleTitle: string };
@@ -201,7 +207,7 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
   const refusal = engineRefusal(current);
   if (refusal)
     return {
-      run: Effect.succeed({ kind: "engine-missing", status: refusal }),
+      run: Effect.succeed({ kind: "pack-missing", status: refusal }),
     };
   const profiles = yield* ProfileStyles;
   const metadata = yield* MetadataCache;
@@ -212,24 +218,11 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
     file,
     profileReaderOf(profiles, Effect.runSyncWith(context)),
   );
-  if (declared.kind === "unusable") {
+  if (declared.kind !== "read") {
     return {
       run: Effect.succeed({
         kind: "failed",
-        problem:
-          declared.property === "profile"
-            ? {
-                kind: "document-profile-invalid",
-                stamp: declared.diagnostic.stamp,
-                target: declared.target,
-                recover: () => requestProfileSwitch(app, declared.target),
-              }
-            : {
-                kind:
-                  declared.property === "language"
-                    ? "document-language-invalid"
-                    : "document-style-invalid",
-              },
+        problem: documentProblem(app, declared),
       }),
     };
   }
@@ -282,13 +275,10 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
     run: Effect.gen(function* (): Effect.fn.Return<PandocExportOutcome> {
       const conversion = yield* Effect.gen(function* () {
         const borrowed = yield* Effect.result(pandocEngine.getEngine);
-        if (borrowed._tag === "Failure")
-          return { missing: borrowed.failure.status };
+        if (borrowed._tag === "Failure") return { missing: borrowed.failure };
         const engine = borrowed.success;
         if (!engine) return yield* Effect.interrupt;
-        const filter = yield* Effect.result(pandocFilter.source);
-        if (filter._tag === "Failure")
-          return { missing: filter.failure.status };
+        const filterSource = yield* pandocFilter.source;
         const markdown = yield* vault.cachedRead(file);
         const localApiEnabled =
           (yield* zoteroPref.get(LOCAL_API_PREF)) === true;
@@ -305,7 +295,7 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
         return yield* exportCitedDocument(
           request,
           exportPorts(metadata, engine, {
-            filterSource: filter.success,
+            filterSource,
             ...pref,
             localApiEnabled,
             localLibraryIDs: Option.match(service, {
@@ -339,7 +329,10 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
         }),
       );
       if ("missing" in conversion)
-        return { kind: "engine-missing", status: conversion.missing };
+        return {
+          kind: "pack-missing",
+          status: conversion.missing.status,
+        };
       if ("error" in conversion)
         return { kind: "failed", problem: conversion.error };
       const written = yield* fileSystem
@@ -372,6 +365,27 @@ const exportPresentation = Effect.fn("PandocExport.exportPresentation")(
     return { locale: style.locale, title: citationStyleLabel() };
   },
 );
+
+function documentProblem(
+  app: App,
+  failure: DocumentPresentationFailure,
+): ExportProblem {
+  if (failure.kind !== "unusable" || failure.property === "profile") {
+    const note = profileSwitchPath(failure);
+    return {
+      kind: "document-profile-invalid",
+      failure,
+      recover:
+        note === undefined ? undefined : () => requestProfileSwitch(app, note),
+    };
+  }
+  return {
+    kind:
+      failure.property === "language"
+        ? "document-language-invalid"
+        : "document-style-invalid",
+  };
+}
 
 function exportPorts(
   metadata: MetadataCache["Service"],

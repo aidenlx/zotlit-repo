@@ -85,13 +85,10 @@ describe("generateShell", () => {
     const readme = await read("README.md");
     expect(readme).toMatch(/^# ZotLit Reader\n/);
     expect(readme).toContain("## About this repository");
-    const workflow = await read(".github/workflows/plugin-release.yml");
-    expect(workflow).toContain(
-      '"${{ steps.meta.outputs.resources }}"/* --clobber',
+    expect(readme).not.toContain("Resource Release");
+    expect(await read(".github/workflows/plugin-release.yml")).not.toContain(
+      "zotlit.com",
     );
-    expect(workflow).toContain("Language Packs.");
-    expect(workflow).not.toContain("Item Query Schema");
-    expect(workflow).not.toContain("zotlit.com");
     await expect(read("giscus.json")).rejects.toThrow();
   });
 
@@ -158,7 +155,7 @@ describe("generateShell", () => {
     expect(readme).toContain("## About this repository");
   });
 
-  it("runs one pinned Obsidian action in strict mode before each shell publishes, and gives the Resource Pack no Resource Release", async () => {
+  it("runs one pinned Obsidian action in strict mode before each shell publishes, and gives a Resource Release only to ZotLit, for its JSON Schemas", async () => {
     const gates = new Set<string | undefined>();
     const withResourceRelease: string[] = [];
     for (const plugin of Object.keys(
@@ -193,6 +190,6 @@ describe("generateShell", () => {
       if (workflow.includes("res-")) withResourceRelease.push(plugin);
     }
     expect(gates.size).toBe(1);
-    expect(withResourceRelease).toEqual(["desktop", "reader"]);
+    expect(withResourceRelease).toEqual(["desktop"]);
   });
 });

@@ -1,3 +1,5 @@
+import type { Host } from "#worker/item-query/advice.ts";
+
 import { DEFAULT_READ_PAGES, PDF_READ_COMMAND } from "./contract.ts";
 
 import { INLINE_MAX_BYTES } from "#worker/item-query/render.ts";
@@ -5,13 +7,10 @@ import { INLINE_MAX_BYTES } from "#worker/item-query/render.ts";
 export const PDF_READ_SYNOPSIS = `obsidian ${PDF_READ_COMMAND} key=<indexed-key> [pages=<label|from-to>]
     [pdf-pages=<n|from-to>] [outline=<all|from-to>]`;
 
-export const pdfReadSection = ({
-  findPaper,
-  codes,
-}: {
-  readonly findPaper: string;
-  readonly codes: string;
-}) => `READ THE TEXT OF A PDF
+export const pdfReadSection = (
+  host: Host,
+  { findPaper, codes }: { readonly findPaper: string; readonly codes: string },
+) => `READ THE TEXT OF A PDF
 
   ${PDF_READ_SYNOPSIS}
 
@@ -20,8 +19,10 @@ export const pdfReadSection = ({
   or an annotation in a PDF (from=annotations).
 
 FROM A QUESTION TO THE PAGE
-  zotlit:query search= reads titles, abstracts, notes and annotations. It does
-  not read the pages of a PDF, so it finds the paper and not the page.
+  When you know words of the passage, zotlit:query search=<words> search-in=page
+  gives the page. PDF PAGES in the guide topic search tells how. With no
+  search-in, a search reads titles, abstracts, notes and annotations, and
+  finds the paper but not the page:
   1. Find the paper with search or filter, and note its indexedKey:
        ${findPaper}
   2. Look at the outline, the sections of the PDF with the page of each:
@@ -32,7 +33,8 @@ FROM A QUESTION TO THE PAGE
   4. Read on with the arguments in continue.
   With no range and no outline you get the first ${DEFAULT_READ_PAGES} pages:
        obsidian ${PDF_READ_COMMAND} key=ART2FULL
-  The key of an annotation gives the text of the page that it is on:
+  The key of an annotation gives the text of its page, or of both pages when
+  it goes on at the next page:
        obsidian ${PDF_READ_COMMAND} key=ANN2HGHT
 
 THE TWO PAGE NUMBERS
@@ -46,31 +48,76 @@ THE TWO PAGE NUMBERS
   that goes past the last page ends at the last page.
 
 THE OUTLINE
-  outline=all gives each entry of the outline (the bookmarks of the file) in
-  reading order. An entry is
+  outline=all gives each entry of the outline in reading order. An entry is
     {"level","title","pdfPage","pageLabel"}
   Level 1 is the top, and an entry of level 2 belongs to the level 1 before it.
   Both page numbers are null when the entry leads to no page of the file.
-  ZotLit does not make an outline of its own. Nearly half of all PDFs have none,
-  and the answer is then no-outline. An outline can also leave sections out, or
-  name figures and tables. outline=1-100 gives a part of a long one.
+${
+  host.plugin
+    ? `  outlineSource tells where the outline comes from:
+    native     the bookmarks that the file holds. They can leave sections out,
+               or name figures and tables.
+    generated  the file has no bookmarks, so ZotLit finds the headings on its
+               pages. It can miss a section, or take another line for a heading:
+               look at the page before you say that a section is not there.
+  When ZotLit cannot make an outline either, the answer is no-outline.`
+    : `  The entries are the bookmarks that the file holds. They can leave sections
+  out, or name figures and tables. When the file has none, the answer is
+  no-outline.`
+}
+  outline=1-100 gives a part of a long outline.
 
 THE ANSWER
   The answer is JSON with contractVersion, command, ok, identity, item,
   attachment, annotation (for the key of an annotation), pageLabels (the first
   and the last), pageCount, truncated, continue, and pages. Each page is
-    {"pdfPage","pageLabel","text"}
-  An answer to outline has outlineCount and outline in place of pages.
+    {"pdfPage","pageLabel","quality","blocks"}
+  Each block is one paragraph, title, note or line of a table:
+    {"text","link"}
+  An answer to outline has outlineSource, outlineCount and outline in place of
+  pages.
   continue has the arguments of the call that reads the next pages or entries,
   and is null after the last one. truncated is true when the range did not fit
   the inline limit of ${INLINE_MAX_BYTES} UTF-8 bytes; continue then reads the rest.
-  A page has about 3,000 characters. An answer with 5 pages is about 24 KB,
-  and can be 50 KB: a Chinese character takes 3 bytes. Ask for fewer pages when
-  your own tools cut a long output.
+  A page has about 3,000 characters. With the links, an answer with 5 pages is
+  about 35 KB, and can be 80 KB: a Chinese character takes 3 bytes. Ask for
+  fewer pages when your own tools cut a long answer.
+
+CAN YOU TRUST A PAGE
+  quality tells if the text of the page is what the page prints:
+    read             Yes.
+    scanned-no-text  The page has no blocks, because it has no text other than a
+                     running head or a page number: it is a scan, a picture or
+                     an empty page. ZotLit does not read text in images.
+    broken-cmap      A font of the PDF gives wrong characters, so words and
+                     numbers of the text can be wrong. Do not quote it before
+                     you or the researcher compare it with the page.
+    failed           ZotLit could not read the page, and it has no blocks.
+  Tell the researcher which pages you could not read or trust. Do not answer
+  for them from other pages.${
+    host.plugin
+      ? ` To see a page as printed, open the file:
+  attachment.url is its address.
+
+LINK A QUOTE TO ITS PASSAGE
+  Give a link with each passage that you quote. Join attachment.url and the link
+  of the block that has the passage, with nothing between them, and change no
+  character:
+    [p. 705](file:///Users/.../exact.pdf#page=4&exact=Visual+attention+...)
+  In an Obsidian note, a click on it opens ZotLit Reader at the start of that
+  block and highlights its first words. attachment.url is null when ZotLit does
+  not know where the file is: give the page label without a link.`
+      : `
+
+CITE A PASSAGE
+  Give the paper and the pageLabel with each passage that you quote.
+  attachment.url is null, because ZotLit Cloud does not have the file. The link
+  of a block is the place of the passage in the file, and opens nothing alone.`
+  }
 
 WHAT THE TEXT IS
   ZotLit reads the text from the text layer of the PDF. The lines and the
-  paragraphs are those of the page. Running heads and page numbers are left
+  blocks are those of the page. Running heads and page numbers are left
   out, and a word that a line end divides is whole again, except a few that
   keep the hyphen: correct "collabo-rated" when you quote it.
   The parts of a page come in the order of the file. On a few pages a title
@@ -80,12 +127,9 @@ WHAT THE TEXT IS
   Footnotes come after the body of their page. A sentence or a word that goes
   on at the next page is thus divided by them, and is not joined.
   A table is only its lines, and an equation can lose its layout. Figures are
-  not in the text. The text is empty for a page with no text, such as a
-  picture, and for a page that ZotLit could not read. To see a page as printed,
-  open the file: from=attachments has its path.
+  not in the text.
   The text is the copy of the researcher, under the copyright of the paper.
-  ZotLit gives it only to the program that asks for it, and sends it nowhere
-  else. That program can send it to its AI provider, so ask only for the pages
+  ZotLit gives it only to the program that asks for it${host.plugin ? ", and sends it nowhere\n  else" : ""}. That program can send it to its AI provider, so ask only for the pages
   that you need. Quote short passages with their page, and do not publish the
   text or send it to any other service.
 

@@ -5,7 +5,7 @@ import type { App, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { MarkdownView } from "obsidian";
 
 import {
-  profileStateAtom,
+  profileRegistryAtom,
   fileProfileValueAtom,
 } from "@zotlit/notes/obsidian/profile/atoms.ts";
 import { templateFolderAtom } from "@zotlit/notes/obsidian/template/atoms.ts";
@@ -40,7 +40,7 @@ type RegistrationDeps = TemplateWorkbenchDeps &
   };
 
 function workbenchTargets(app: App, deps: RegistrationDeps) {
-  const state = () => deps.registry.get(profileStateAtom);
+  const registry = () => deps.registry.get(profileRegistryAtom);
   const isPlainDocument = (file: TFile | null): file is TFile =>
     file !== null &&
     templateDocumentKind(file, deps.registry.get(templateFolderAtom)) !==
@@ -48,8 +48,10 @@ function workbenchTargets(app: App, deps: RegistrationDeps) {
   const isProfile = (file: TFile | null): file is TFile =>
     file !== null &&
     file.extension === "md" &&
-    (file.path === state()?.defaultDocumentPath ||
-      (state()?.profiles ?? []).some((profile) => profile.path === file.path) ||
+    (file.path === registry()?.defaultDocumentPath ||
+      (registry()?.profiles ?? []).some(
+        (profile) => profile.path === file.path,
+      ) ||
       file.basename.startsWith("zotlit-profile."));
   const noteProfile = (file: TFile | null) => {
     if (!file || !itemKeyFromFrontmatter(app.metadataCache.getFileCache(file)))
@@ -65,7 +67,7 @@ function workbenchTargets(app: App, deps: RegistrationDeps) {
       };
     if (resolved.profile.selector === "default")
       return { kind: "open" as const, target: deps.defaultProfile };
-    const profile = (state()?.profiles ?? []).find(
+    const profile = (registry()?.profiles ?? []).find(
       (entry) => entry.id === resolved.profile.selector,
     );
     const target = profile ? app.vault.getFileByPath(profile.path) : null;

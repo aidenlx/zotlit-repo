@@ -411,6 +411,69 @@ it.each(["attachments", "annotations", "notes"] as const)(
   },
 );
 
+it("tests the colors of the annotations of a paper without a read of the annotations", async () => {
+  using source = openScenarioDatabase(connectClient);
+  const { sqlite } = source;
+  sqlite.exec(`
+    insert into items (itemID, itemTypeID, libraryID, key)
+      select 9000 + paper.key * 10 + child.value ->> 0, t.itemTypeID, 1, 'CLR9' || paper.key || (child.value ->> 1)
+      from json_each('["#ffd400", "#FFD400", "#ff6666", "#abcdef", "#ABCDEF", "", "#ffd400", "#ffd400"]') as paper,
+        json_each('[[0, "PPR", "book"], [1, "PDF", "attachment"], [2, "ANN", "annotation"]]') as child
+        join itemTypesCombined as t on t.typeName = child.value ->> 2;
+    insert into itemAttachments (itemID, parentItemID, linkMode, contentType)
+      select itemID, itemID - 1, 0, 'application/pdf' from items where key like 'CLR9_PDF';
+    insert into itemAnnotations (itemID, parentItemID, type, color, sortIndex, position, isExternal)
+      select 9000 + paper.key * 10 + 2, 9000 + paper.key * 10 + 1, 1, nullif(paper.value, ''), '0', '{}', 0
+      from json_each('["#ffd400", "#FFD400", "#ff6666", "#abcdef", "#ABCDEF", "", "#ffd400", "#ffd400"]') as paper;
+    insert into deletedItems (itemID) values (9061), (9072);`);
+  const find = async (filter: string) => {
+    const { exit, events } = await runEffect(
+      collectQuery(ITEMS, {
+        libraries: [SCENARIO_LIBRARIES.personal],
+        filter: `key.startsWith("CLR9") && ${filter}`,
+        fields: [],
+        sort: [],
+      }),
+      { client: source.db },
+    );
+    if (exit._tag === "Failure") throw Cause.squash(exit.cause);
+    return {
+      papers: exit.value.rows!.map((row) => row.indexedKey[4]).join(""),
+      readsAnnotations: events.some(
+        (event) =>
+          event.type === "statement" &&
+          event.statement.reader === "item-annotations",
+      ),
+    };
+  };
+  for (const [test, papers, others] of [
+    ['value.colorName == "yellow"', "01", "234567"],
+    ['value.color == "#ffd400"', "0", "1234567"],
+    ['value.color == "#abcdef"', "3", "0124567"],
+    ['"red" == value.colorName || value.color == "#ABCDEF"', "24", "013567"],
+    ['value.colorName == "no color"', "", "01234567"],
+  ] as const) {
+    const list = `annotations.filter(${test})`;
+    const loaded = `annotations.filter(${test}).filter(value.key != "")`;
+    for (const [filter, expected] of [
+      [`${list}.length > 0`, papers],
+      [`!(${list}.length > 0)`, others],
+      [`${list}.isEmpty()`, others],
+    ] as const)
+      expect(await find(filter), filter).toEqual({
+        papers: expected,
+        readsAnnotations: false,
+      });
+    expect(await find(`${loaded}.length > 0`), loaded).toEqual({
+      papers,
+      readsAnnotations: true,
+    });
+  }
+  expect(
+    await find('annotations.filter(value.colorName == "yellow").length == 1'),
+  ).toEqual({ papers: "01", readsAnnotations: true });
+});
+
 it("lists the number of marks on each file", async () => {
   const { exit } = await runEffect(
     collectQuery(ATTACHMENTS, {

@@ -7,7 +7,7 @@
 - The clock does not move while a turn runs. It moves only by the length of a wait, so no time slice ends inside a turn, and no deadline or timer in the object stops a query.
 - workerd drops an alarm that a handler sets to the time of that handler, and sometimes one that it sets to the current time. So each alarm is 1 ms after the later of the clock and the alarm before it.
 - While the handler of an alarm runs, `getAlarm()` gives no alarm.
-- An alarm can still be lost ([issue 1289](https://github.com/aidenlx/zotlit-repo/issues/1289)), and the object has no other timer. So each valid `sync`, `status`, `query`, `values` or `schema` call checks the wakeup and sets a lost alarm again. A due alarm stays for `ALARM_LOST_AFTER_MS`, because its handler can still start.
+- An alarm can still be lost ([issue 1289](https://github.com/aidenlx/zotlit-repo/issues/1289)), and the object has no other timer. So each valid `sync`, `status`, `query`, `values`, `schema`, `read` or `searchPdfPages` call checks the wakeup and sets a lost alarm again. A due alarm stays for `ALARM_LOST_AFTER_MS`, because its handler can still start.
 - Only an alarm takes the wakeup: a call never starts a slice itself. An alarm in a slice only answers, so a late one opens no second slice.
 
 ## The slices of a sync
@@ -32,6 +32,7 @@ A write holds the output gate until a return to the event loop waits for its con
 ## Reads
 
 - A read takes its reader in the order of the effects, so an erase waits for each read that started before it. To close a source, the object first stops the sync and then waits for the readers, so an erase never waits for a request to Zotero.
+- A read first takes a short borrow of the copy for the library size (`librarySizeOf`), and returns it. Then it borrows the copy one time for the answer, and keeps that borrow to the end of the answer. A commit waits for the readers and lets no new one in, so a second borrow inside that one would wait for the commit, and the commit for the read.
 - The store of `@zotlit/zotero-reads` makes a reader wait while it is `loading`, because the plugin opens it with a sync. The Replica opens it with no sync, so nothing would end that wait: a read asks the store first, and answers `source-unavailable` when it holds no committed copy.
 - No read rejects. A defect answers `internal-error` with no part of the query, and the detail goes to the log.
 
@@ -39,5 +40,18 @@ A write holds the output gate until a return to the event loop waits for its con
 
 The clock of the caller moves, so ZotLit Cloud stops a query with `cancel(id)` after `QUERY_TIME_LIMIT_MS`.
 
-- A call gets in only at a pause, and a pause must be a timer of 0 ms: on Cloudflare a microtask lets no call in. A read pauses after `QUERY_PAUSE_STATEMENTS` statements or half of its work allowance.
+- During the apply of a later sync, a read gets the last commit through a second, read-only client. The store makes readers wait only from the last step of the apply to the end of the commit. A first sync and a rebuild have no complete copy to read beside them.
+- A call gets in only at a pause, and a pause must be a timer of 0 ms: on Cloudflare a microtask lets no call in. A read pauses after `QUERY_PAUSE_STATEMENTS` statements or half of its work allowance. The statements of a word search have no pause between them: the longest search took 0.5 s in local workerd at 55,370 items.
 - The evaluator stops at `QUERY_WORK_LIMIT` between two pauses, and the whole read at `INVOCATION_WORK_LIMIT`. The count charges the evaluator and not the reads of SQLite, so a read of a large library can run past it. The last bound is then `INVOCATION_CPU_MS`, where Cloudflare resets the object and a running sync ends `failed`.
+
+## The PDF texts
+
+The PDF texts are in a second database file of the page store, `/pdf-text.sqlite`. One row of `pdf_text_state`, with the `syncId`, tells that the user turned them on.
+
+- **Item IDs:** a download of the whole library gives each item a new ID. So `cloudPdfHolder` holds each attachment by its library ID at zotero.org and its key, and `match` makes the rows of `pdfFile` from it: after each sync that leaves a copy, and before the first use of the file after a start, because the object can stop between the commit of the library and the match. `match` also forgets each attachment that the copy does not have, and then each text with no attachment.
+- **Order:** a call that writes a text runs its whole work in the order of the effects. During a sync it answers `busy`, because the page store does not bound a statement journal while two files have an open write transaction, and because a wait for the library there would hold the effect that opens the next slice.
+- **The index:** the pages of an uploaded text come into the search index in slices of their own, in the one alarm of the object, after the upload, after a sync, and when the file opens with a text of an earlier tokenizer or page rule. A slice ends at `INDEX_SLICE_ROWS`, and counts only the rows of its own steps: with the rows of the searches beside it, searches without a pause end each slice before it writes a page. It keeps nothing for the next one, because each step of `settleTexts` commits its pages and a new run goes on after them. The status stays that of the last sync, so uploads and queries go on between two steps. A sync, a purge or an erase ends the slice at its next step, and the index goes on after the sync. A stop of the object in a slice leaves its alarm, so an alarm of an idle object with a copy opens a slice.
+- **A read of the texts** (`searchPdfPages`, `read`, or a `query` with `search-in`) has one borrow of the library for its whole job, and runs outside the order of the effects. During a sync it answers from the copy before the sync. It has no text (`busy`) when the sync already serves a new download of the library and `match` did not run yet: `pdfTextMeta.matchedGeneration` holds the generation of the library file that `pdfFile` has the item IDs of.
+- **No outline is made:** `read` gives the bookmarks that the file holds. For a PDF with none it answers `no-outline`.
+- **An upload is decoded** before the object keeps it, with the decoder of the index. A part that the index cannot decode would stop each slice and, with it, the object. The object also refuses a record of more than `MAX_INDEXED_PAGES` pages: the index holds all pages of one PDF in memory, so a longer one could reset the object at each slice.
+- **The purge:** `endPdfTexts` deletes the row, waits for each read of the texts that already has the library (one that still waits for the library can need the next slice of a sync, which comes after the purge), then writes zeros over the file from its end, in steps of `WIPE_STEP_BYTES` with a wait for the confirm after each one, and then deletes the file. A start that finds the file and no row does the same work again, after `blockConcurrencyWhile`, because the wait does not settle in it. The purge also runs during a sync. No byte of a text stays in the storage of the object: ["A wiped file"](../../../packages/page-store/README.md#a-wiped-file) tells why a delete alone leaves them. The restore points of Cloudflare keep them for up to 30 days.

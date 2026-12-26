@@ -19,7 +19,7 @@ import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { registerKeymap } from "@zotlit/obsidian-kit/disposables.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { composing } from "@zotlit/ui";
+import { composing } from "@zotlit/ui/ime.ts";
 
 import { DATASETS } from "./datasets.ts";
 import { shownView, useQueryViewState } from "./model.ts";

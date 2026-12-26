@@ -69,6 +69,7 @@ export {
   SEARCH_SCHEMA,
   SNIPPET_TEXT,
 } from "./search-schema.ts";
+export type { RowSearch } from "./search-matches.ts";
 export type {
   CitationsRequest,
   FoundCitations,
@@ -78,6 +79,7 @@ export type {
   HitCondition,
   MarksRequest,
   MatchRange,
+  NewestPapersRequest,
   PaperNamesRequest,
   UnreadPaper,
   SearchField,
@@ -152,6 +154,7 @@ export {
   CITING_PAPER_COUNT,
   CREATOR_LINE_SIZE,
   creatorLineOf,
+  fullName,
   projectedSortKey,
   type CreatorLine,
   type LastActivitySource,

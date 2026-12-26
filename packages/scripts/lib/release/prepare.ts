@@ -1,10 +1,5 @@
-import { inc, prerelease } from "semver";
-
 import { regex } from "@zotlit/config/regex";
 
-import type { NextVersion } from "./bump.ts";
-import { nextVersion } from "./bump.ts";
-import type { ReleaseLine } from "./lines.ts";
 import { releaseLine } from "./lines.ts";
 
 export const RELEASE_BASES = ["next", "stable"] as const;
@@ -12,21 +7,6 @@ export type ReleaseBase = (typeof RELEASE_BASES)[number];
 
 export function isReleaseBase(value: string): value is ReleaseBase {
   return (RELEASE_BASES as readonly string[]).includes(value);
-}
-
-export function packBump(current: string, line: ReleaseLine): NextVersion {
-  const next = nextVersion(
-    current,
-    line === "beta"
-      ? inc(
-          current,
-          prerelease(current) === null ? "prepatch" : "prerelease",
-          "beta",
-        )
-      : inc(current, prerelease(current) === null ? "patch" : "minor"),
-  );
-  if (next === null) throw new Error(`No ${line} version follows ${current}.`);
-  return next;
 }
 
 export function recoverySteps(options: {

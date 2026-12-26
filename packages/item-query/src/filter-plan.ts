@@ -97,6 +97,8 @@ export type FilterNode<Item = QueryItem> = NodeBase &
         readonly scope: readonly string[];
         readonly expression: FilterNode<Item>;
         readonly args: readonly FilterNode<Item>[];
+        /** Gives a list that is empty when the list of this node is, for a caller that asks no more. */
+        readonly emptiness?: FilterValueDefinition<Item>["read"];
       }
     | {
         readonly kind: "unary";
@@ -203,6 +205,9 @@ const quote = (text: string): string => JSON.stringify(text);
 export interface FilterRegistry<Item, Needs = FieldNeeds> {
   readonly field: (name: string) => FilterField<Item, Needs> | undefined;
   readonly emptinessField?: FilterRegistry<Item, Needs>["field"];
+  readonly filterEmptinessField?: (
+    node: FilterNode<never>,
+  ) => FilterField<Item, Needs> | undefined;
   readonly custom: (name: string) => {
     value: FilterValueDefinition<Item>;
     needs: Needs;
@@ -1230,10 +1235,21 @@ class Validator<Item, Needs> {
         from: callee.to - callee.property.length,
         to: callee.to,
       };
+      const planned = this.#needs.length;
       const subject = this.node(callee.object);
       const call = { name: callee.property, nameSpan, subject };
       if (methodsNamed(call.name).some(([, method]) => method.scope)) {
-        return this.#elementCall({ ...call, args: ast.args }, span);
+        const element = this.#elementCall({ ...call, args: ast.args }, span);
+        const field = this.#testedForEmpty.has(ast)
+          ? this.registry.filterEmptinessField?.(element)
+          : undefined;
+        if (!field?.filterable || element.kind !== "element") return element;
+        this.#needs.length = planned;
+        this.#needs.push(field.needs);
+        return this.#track(
+          { ...element, emptiness: field.value.read },
+          this.#navigation.get(element),
+        );
       }
       const args = ast.args.map((arg) => this.node(arg));
       return this.#methodCall({ ...call, args }, span);

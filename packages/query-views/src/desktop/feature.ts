@@ -9,6 +9,7 @@ import {
 } from "effect";
 import { isAbsolute } from "node:path";
 
+import { PdfOutliner } from "@zotlit/annotations/desktop/pdf-text/outliner.ts";
 import { createCommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
 import type { InsertRunner } from "@zotlit/annotations/obsidian/annot-view/insert-run.ts";
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
@@ -30,6 +31,7 @@ import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ANNOTATION_SUGGESTER_ENABLED } from "@zotlit/plugin-kernel/constants.ts";
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
@@ -110,7 +112,14 @@ export const queryViews = extendFeature(obsidianQueryViews, {
       "LocalMcp",
       {
         provides: [LocalMcp],
-        requires: [PdfTextReading, QueryService, VaultDiskOption, ZoteroReads],
+        requires: [
+          AttachmentResolver,
+          PdfOutliner,
+          PdfTextReading,
+          QueryService,
+          VaultDiskOption,
+          ZoteroReads,
+        ],
       },
       layerLocalMcp,
     ),

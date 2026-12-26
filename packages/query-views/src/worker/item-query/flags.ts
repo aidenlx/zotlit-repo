@@ -24,6 +24,11 @@ export const queryFlags = {
     description:
       "Words and conditions to find, such as author:Posner (attention OR vigilance); read zotlit:query-guide topic=search",
   },
+  "search-in": {
+    value: "<list|json>",
+    description:
+      "Kinds of text that the words of search match: a comma list of item, annotation, note, abstract and page, the pages of the PDFs (default: all but page)",
+  },
   fields: {
     value: "<list|json>",
     description:

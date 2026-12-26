@@ -10,7 +10,7 @@ import type {
 import { useCallback, useRef } from "react";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { composing } from "@zotlit/ui";
+import { composing } from "@zotlit/ui/ime.ts";
 
 import type { ChooserItemRow } from "./chooser-logic.ts";
 import { Chooser, useChooserOpenSearch } from "./chooser.tsx";

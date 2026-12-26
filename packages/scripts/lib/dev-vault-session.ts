@@ -285,7 +285,7 @@ export async function checkFixtureLink(
   if (!id || vaults[id]?.open !== true) return undefined;
 
   const raw = await session.evaluate(
-    `{const plugin=app.plugins.plugins[${JSON.stringify(FIXTURE_PLUGIN_ID)}];plugin?JSON.stringify({profileDir:plugin.services.bridge.runSync(plugin.services.zoteroPref.current).resolvedProfileDir,databasePath:plugin.services.bridge.runSync(plugin.services.zoteroPref.current).databasePath}):"absent"}`,
+    `{const plugin=app.plugins.plugins[${JSON.stringify(FIXTURE_PLUGIN_ID)}];plugin?.services?JSON.stringify({profileDir:plugin.services.bridge.runSync(plugin.services.zoteroPref.current).resolvedProfileDir,databasePath:plugin.services.bridge.runSync(plugin.services.zoteroPref.current).databasePath}):"absent"}`,
     id,
   );
   if (raw === "absent") return undefined;

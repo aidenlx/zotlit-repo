@@ -24,7 +24,7 @@ Each common job has one script in [`scripts/`](scripts/). Each script works on A
    | Print the vault folder; put files in the vault | `vault.mjs` |
    | Make a disposable vault for the hold | `disposable-vault.mjs` |
    | Serve a folder of the Mac to the page while a command runs | `serve.mjs` |
-   | Install a plugin build or the Resource Pack for the hold; keep it after the hold for a trial | `install.mjs` |
+   | Install a plugin build or a pack for the hold; keep it after the hold for a trial | `install.mjs` |
 
    Page templates for `eval.mjs`: `ios-ping.js`, `startup-time.js`, `worker-probe.js`. `cdp-watch.mjs` shows the console of Android Workers.
 

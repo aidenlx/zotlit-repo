@@ -1,0 +1,99 @@
+import type { ServedCase } from "#__fixtures__/library.ts";
+import type { ReplicaWorker } from "#__fixtures__/miniflare.ts";
+import type { ReplicaStatus } from "#interface.ts";
+import { afterAll, beforeAll, expect, test } from "vitest";
+
+import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
+import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
+
+import {
+  advanceCase,
+  answered,
+  nodeCopy,
+  serveCase,
+  syncToEnd,
+  waitForEnd,
+} from "#__fixtures__/library.ts";
+import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
+
+const CASE = "small@2#1/bulk-tag";
+const NEW_TAG = "to read 2026";
+const ALL = { fields: '["key","tags"]', sort: "key", limit: "all" };
+
+let server: WorkloadServer;
+let served: ServedCase;
+let worker: ReplicaWorker;
+
+beforeAll(async () => {
+  server = await startWorkloadServer();
+  served = await serveCase(server, CASE);
+  worker = await startReplicaWorker({ api: served.baseUrl });
+});
+
+afterAll(async () => {
+  await worker?.[Symbol.asyncDispose]();
+  await server?.close();
+});
+
+const rows = async (): Promise<unknown[]> => {
+  const answer = JSON.parse(
+    await answered(
+      "a search beside the sync",
+      worker.read("copy", "query", ALL),
+    ),
+  ) as { ok: boolean; rows: unknown[] };
+  expect(answer).toMatchObject({ ok: true });
+  return answer.rows;
+};
+
+test("a search during the apply of a sync gets the whole library of the last sync, and one that meets the commit gets the old library or the new one, never a part of both", async () => {
+  await worker.call("copy", "writeEachCommit");
+  await worker.call("copy", "spillAbove", 64 * 1024);
+  await syncToEnd(worker, "copy", served);
+  const before = await rows();
+  expect(before.length).toBeGreaterThan(0);
+  expect(JSON.stringify(before)).not.toContain(NEW_TAG);
+  await advanceCase(server, CASE);
+
+  await worker.call("copy", "holdConfirms");
+  await worker.call("copy", "sync", served);
+  const ended = waitForEnd(worker, "copy");
+  const duringTheApply: unknown[][] = [];
+  const meetTheCommit: Promise<unknown[]>[] = [];
+  while (
+    await Promise.race([
+      worker.call("copy", "confirmHeld").then(() => true),
+      ended.then(() => false),
+    ])
+  ) {
+    const status = await worker.call<ReplicaStatus>("copy", "status");
+    const progress = status.state === "syncing" ? status.progress : null;
+    if (progress?.phase === "apply" && progress.done > 0) {
+      duringTheApply.push(await rows());
+      meetTheCommit.push(rows());
+    }
+    await worker.call("copy", "passConfirm");
+  }
+  await worker.call("copy", "releaseConfirms");
+  expect((await ended).state).toBe("ready");
+  expect(duringTheApply.length).toBeGreaterThan(0);
+  for (const answer of duringTheApply) expect(answer).toEqual(before);
+
+  const after = await rows();
+  expect(JSON.stringify(after)).toContain(NEW_TAG);
+  for (const answer of await Promise.all(meetTheCommit))
+    expect([before, after]).toContainEqual(answer);
+});
+
+test("a word search ends when a sync starts to wait for it between two of its reads, and then the sync gets its turn", async () => {
+  await using node = await nodeCopy(served);
+  await node.sync();
+  const { search, sync } = node.searchWhileWriterWaits({
+    search: "model",
+    fields: '["title","matches"]',
+  });
+  expect(
+    JSON.parse(await answered("the word search", search, 10_000)),
+  ).toMatchObject({ ok: true });
+  await answered("the sync", sync, 10_000);
+});

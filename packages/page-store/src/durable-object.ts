@@ -1,4 +1,5 @@
 import type { RowStore, StoredChunk } from "./row-store.ts";
+import { withWipedFile } from "./wiped-file.ts";
 
 interface SqlCursor {
   toArray(): Record<string, unknown>[];
@@ -24,8 +25,19 @@ const TABLES = [
   "create table if not exists page_store_staged (file text not null, segment integer not null, data blob not null, primary key (file, segment)) without rowid",
 ];
 
+export const storageHasFile = (
+  { sql }: DurableObjectSqlStorage,
+  file: string,
+): boolean =>
+  sql
+    .exec("select 1 from sqlite_master where name = 'page_store_files'")
+    .toArray().length > 0 &&
+  sql.exec("select 1 from page_store_files where file = ?", file).toArray()
+    .length > 0;
+
 export function durableObjectRowStore(
   storage: DurableObjectSqlStorage,
+  { wipedFile }: { readonly wipedFile?: string } = {},
 ): RowStore {
   const rows = { read: 0, written: 0 };
   const run = (
@@ -40,7 +52,7 @@ export function durableObjectRowStore(
   };
   for (const table of TABLES) run(table);
 
-  return {
+  const store: RowStore = {
     rows,
     readSettings() {
       const [row] = run(
@@ -136,4 +148,5 @@ export function durableObjectRowStore(
     },
     transaction: (body) => storage.transactionSync(body),
   };
+  return wipedFile === undefined ? store : withWipedFile(store, run, wipedFile);
 }

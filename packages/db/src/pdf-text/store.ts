@@ -35,6 +35,7 @@ import { pdfTextMeta } from "./sql/pdfTextMeta.sql";
 import { rulesOf } from "./sql/rulesOf.sql";
 import { storeTables } from "./sql/storeTables.sql";
 import { textByHash } from "./sql/textByHash.sql";
+import { textOfOldTokenizer } from "./sql/textOfOldTokenizer.sql";
 import { textWithOldRules } from "./sql/textWithOldRules.sql";
 import { unusedTexts } from "./sql/unusedTexts.sql";
 import { useSource } from "./sql/useSource.sql";
@@ -206,8 +207,12 @@ export function heldUntilWrite<Key extends readonly unknown[], A>(
   };
 }
 
-export function pdfCounter(db: ZoteroDatabase) {
-  const current = { version: RECORD_VERSION, rules: PAGE_RULES_VERSION };
+export function pdfCounter(db: ZoteroDatabase, tokenizer: number) {
+  const current = {
+    version: RECORD_VERSION,
+    rules: PAGE_RULES_VERSION,
+    tokenizer,
+  };
   return {
     stored: heldUntilWrite(db, (sourceID: string): StoredPdfs =>
       db.get(countStoredPdfs({ sourceID, ...current }))!,
@@ -335,7 +340,7 @@ function* returnFreePages(db: ZoteroDatabase): Generator<void, void> {
 }
 
 /** A text that gets a file during this work stays, with old rules. */
-function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
+export function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
   const unused = db.all(unusedTexts());
   for (const { textID } of unused) {
     let outcome: StepOutcome = "more";
@@ -373,22 +378,35 @@ function* textFacts(
 
 /**
  * Each step has at most one transaction. A stop leaves its text marked, and the next run
- * goes on with it. A page that another window wrote stays.
+ * goes on with it. A page that another window wrote with this tokenizer or a newer one stays.
  */
 export function* settleTexts(
   db: ZoteroWriteDatabase,
-  inflate: (data: Uint8Array) => string,
+  {
+    tokenizer,
+    inflate,
+  }: {
+    readonly tokenizer: number;
+    readonly inflate: (data: Uint8Array) => string;
+  },
 ): Generator<void, void> {
   yield* forgetUnused(db);
   for (;;) {
-    const next = db.get(
-      textWithOldRules({
-        version: RECORD_VERSION,
-        rules: PAGE_RULES_VERSION,
-      }),
+    const version = RECORD_VERSION;
+    const withOldRules = db.get(
+      textWithOldRules({ version, rules: PAGE_RULES_VERSION }),
     );
+    const next =
+      withOldRules ?? db.get(textOfOldTokenizer({ version, tokenizer }));
     if (next === undefined) return;
     const { textID } = next;
+    if (withOldRules === undefined) {
+      yield;
+      inOneWrite(db, (tx) => {
+        tx.run(expirePages({ textID }));
+        tx.run(keepRules({ textID, rules: 0 }));
+      });
+    }
     const parts = db.all(partsOf({ textID }));
     const { pages, labels } = yield* textFacts(
       parts.map(({ data }) => data),
@@ -421,6 +439,7 @@ export function* settleTexts(
               textID,
               pageIndex,
               rules: PAGE_RULES_VERSION,
+              tokenizer,
               ...labels[pageIndex]!,
               lines: JSON.stringify(lines[pageIndex]),
             }),

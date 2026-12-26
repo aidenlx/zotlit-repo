@@ -33,7 +33,9 @@ export type CslErrorCode =
   | "file-not-found"
   | "style-property-invalid"
   | "language-property-invalid"
-  | "profile-unavailable";
+  | "profile-unavailable"
+  | "profiles-loading"
+  | "profiles-failed";
 
 export interface CslError {
   code: CslErrorCode;
@@ -119,7 +121,7 @@ export const resolveDocumentCslStyle = Effect.fn("Csl.resolveDocument")(
           message: `No vault note at "${absolutePath}".`,
         },
       ]);
-    if (read.kind === "unusable")
+    if (read.kind !== "read")
       return errorResponse([documentError(read, absolutePath)]);
     const { styleId, source } = read;
     yield* Effect.logDebug("Resolving the style one note selects").pipe(
@@ -147,6 +149,16 @@ function documentError(
   unusable: DocumentPresentationFailure,
   absolutePath: string,
 ): CslError {
+  if (unusable.kind === "profiles-loading")
+    return {
+      code: "profiles-loading",
+      message: `ZotLit still reads the profiles of the vault, so the style of "${absolutePath}" is not known yet. Try again in a moment.`,
+    };
+  if (unusable.kind === "profiles-failed")
+    return {
+      code: "profiles-failed",
+      message: `ZotLit could not load the profiles of the vault, so the style of "${absolutePath}" is not known. ${unusable.reason}`,
+    };
   switch (unusable.property) {
     case "style":
       return {

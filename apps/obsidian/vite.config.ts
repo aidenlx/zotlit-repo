@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, rm } from "node:fs/promises";
+import { cp, mkdir, readdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { UserConfig } from "vite";
@@ -9,11 +9,13 @@ import { obsidianI18n } from "@zotlit/obsidian-i18n/vite";
 import {
   EXCLUDE_MESSAGE_PREFIXES,
   INCLUDE_MESSAGES,
+  MESSAGES_DIRECTORY,
   TARGET_LOCALE_MESSAGE_PREFIXES,
 } from "@zotlit/plugin-messages/language-pack-options";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
   embeddedWorker,
+  languagePacks,
   packedFile,
 } from "@zotlit/scripts/shell/embedded-worker";
 import {
@@ -28,10 +30,7 @@ import {
   BUNDLE_PACKAGE_DIR,
   PUBLISHED_PLUGINS,
 } from "@zotlit/scripts/shell/plugins";
-import {
-  ZOTLIT_PACK_SCRIPTS_ENV,
-  zotlitPackEntriesDir,
-} from "@zotlit/scripts/shell/zotlit-pack-entries";
+import { emptyScriptPack } from "@zotlit/scripts/shell/zotlit-pack-entries";
 
 import packageJson from "./package.json" with { type: "json" };
 import { pluginBuildBase, pluginCode } from "./scripts/build-base.ts";
@@ -59,12 +58,6 @@ const PANDOC_FILTER = resolve(
   workspaceRoot,
   "packages/citations/src/core/pandoc/filter/zotlit-cite.lua",
 );
-const messagesDirectory = fileURLToPath(
-  new URL(
-    "./generated/",
-    import.meta.resolve("@zotlit/plugin-messages/package.json"),
-  ),
-);
 const queryMeasureModule = normalizePath(
   fileURLToPath(
     import.meta.resolve("@zotlit/query-views/desktop/item-query/measure.ts"),
@@ -77,21 +70,11 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
   const isProd = mode === "production";
   const isDev = mode === "development";
   const outDir = isProd ? "dist" : "dist-dev";
-  const pack =
-    isProd || process.env[ZOTLIT_PACK_SCRIPTS_ENV] === "1"
-      ? {
-          dir: resolve(
-            import.meta.dirname,
-            zotlitPackEntriesDir(isProd ? "production" : "development"),
-          ),
-          version: packageJson.version,
-        }
-      : undefined;
-  if (pack) await rm(pack.dir, { recursive: true, force: true });
+  const pack = await emptyScriptPack(import.meta.dirname, {
+    mode,
+    version: packageJson.version,
+  });
   const bundleDir = isProd ? BUNDLE_PACKAGE_DIR : outDir;
-  const i18nDevServerPort = isDev
-    ? parseI18nDevServerPort(process.env.I18N_DEV_SERVER)
-    : undefined;
 
   const {
     resolve: resolveConfig,
@@ -146,14 +129,10 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
       nodeHttpModules(),
       obsidianI18n({
         project: join(workspaceRoot, "project.inlang"),
-        output: messagesDirectory,
+        output: MESSAGES_DIRECTORY,
         excludeMessagePrefixes: EXCLUDE_MESSAGE_PREFIXES,
         includeMessages: INCLUDE_MESSAGES,
         targetLocaleMessagePrefixes: TARGET_LOCALE_MESSAGE_PREFIXES,
-        servePacks:
-          i18nDevServerPort === undefined
-            ? undefined
-            : { port: i18nDevServerPort },
       }),
       ...rendererPlugins,
       embeddedWorker(
@@ -171,6 +150,7 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
       ),
       embeddedWorker(attachmentStoreRoot(mode, pack)),
       packedFile({ id: "virtual:pandoc-filter", file: PANDOC_FILTER, pack }),
+      languagePacks({ plugin: "zotlit", dir: MESSAGES_DIRECTORY, pack }),
       entryGraph(import.meta.dirname, {
         entry: "src/zt-main.ts",
         follow: "static",
@@ -204,9 +184,6 @@ async function stageResources(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true });
   const contractDir = dirname(fullContractIRPath);
   const sources = [
-    ...(await readdir(messagesDirectory))
-      .filter((name) => name.endsWith(".json") && name !== "en.json")
-      .map((name) => join(messagesDirectory, name)),
     ...(await readdir(contractDir))
       .filter((name) => name.endsWith(".schema.json"))
       .map((name) => join(contractDir, name)),
@@ -215,10 +192,4 @@ async function stageResources(dir: string): Promise<void> {
   await Promise.all(
     sources.map((source) => cp(source, join(dir, basename(source)))),
   );
-}
-
-function parseI18nDevServerPort(value: string | undefined): number | undefined {
-  if (!value || value === "false") return undefined;
-  const port = Number(value);
-  return Number.isInteger(port) && port > 0 ? port : 9092;
 }

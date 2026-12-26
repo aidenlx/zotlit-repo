@@ -12,6 +12,7 @@ import {
   appendDeviceOverrideNote,
   browseForDir,
 } from "#desktop/setting-tab/device-override.ts";
+import { loadRows } from "#obsidian/setting-tab/load-row.ts";
 
 export function approvedFoldersPage(
   ctx: SettingTabContext,
@@ -43,11 +44,17 @@ function approvedFoldersPolicy(): SettingDefinitionItem<SettingsKey> {
 function approvedFolderItems(
   ctx: SettingTabContext,
 ): SettingDefinitionItem<SettingsKey>[] {
-  const folders = ctx.tab.sync(
-    AttachmentImport.use((service) => service.approvedFolders),
-  );
+  const approved = ctx.tab.outcome(AttachmentImport);
+  const status = loadRows(approved, {
+    id: "settings_attachment_approved_status",
+    name: m.settings_attachment_approved_name(),
+  });
+  if (approved.state === "waiting" || approved.state === "running")
+    return [approvedFoldersPolicy(), ...status];
+  const folders = approved.state === "ready" ? approved.value : [];
   return [
     approvedFoldersPolicy(),
+    ...status,
     {
       id: "settings_attachment_approved_list",
       type: "list",

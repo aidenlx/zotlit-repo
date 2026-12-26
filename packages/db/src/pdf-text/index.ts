@@ -2,6 +2,16 @@ export type { CitableLibrary } from "./citations.ts";
 export { readCitableLibrary, settleCitations } from "./citations.ts";
 export type { CitationPlaceInPdf } from "./citation-places.ts";
 export { citationPlacesIn } from "./citation-places.ts";
+export {
+  CLOUD_SOURCE,
+  cloudPdfTexts,
+  hasTextsOfOtherVersion,
+  keepCloudPdfText,
+  matchCloudPdfs,
+  matchedLibraryGeneration,
+  openCloudPdfHolders,
+  unheldCloudPdfs,
+} from "./cloud-holders.ts";
 export type {
   CitationPair,
   CitingPaperPdf,
@@ -25,10 +35,19 @@ export {
   storedOutline,
   storedParts,
   storedText,
-  textsOfPart,
+  viewsOfPart,
 } from "./page-read.ts";
 export type { PageMarks, PageRow, PageScope } from "./page-search.ts";
-export { insidePages, matchingPages, pageMarks } from "./page-search.ts";
+export {
+  insidePages,
+  matchingPages,
+  MOST_PAGES_WITH_PARTS,
+  pageMarks,
+  pagesLikePhrase,
+  pagesWithPhrase,
+} from "./page-search.ts";
+export type { LoosePhrase, PhraseParts } from "./loose-phrase.ts";
+export { loosePhrases } from "./loose-phrase.ts";
 export type {
   FileStamp,
   PdfCounter,

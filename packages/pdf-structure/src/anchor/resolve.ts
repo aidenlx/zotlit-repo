@@ -5,13 +5,13 @@ import type {
   PdfLocator,
   UnresolvableReason,
 } from "@zotlit/shared/anchor";
+import { pageQuality } from "@zotlit/shared/page-quality";
 
 import { CONTEXT_GATE, CONTEXT_PER_EDIT, fuzzyHits } from "./fuzzy.ts";
 import type { Hit, Quote } from "./match.ts";
 import { hitsOverLines, quoteOf, spanOfHit, textHits } from "./match.ts";
 import type { AnchorPage, PageRun, PageText, PdfSpan } from "./page-run.ts";
 import { pageRun, pageText, placeOf } from "./page-run.ts";
-import { pageQuality } from "./quality.ts";
 
 import { NO_UNICODE } from "#chars.ts";
 
@@ -245,15 +245,15 @@ function hitOfHint(
   hint: Pick<PdfLocator, "pageIndex" | "at">,
   hits: readonly Hit[],
 ): Hit | null {
-  const near = hits
-    .map((hit) => {
-      const place = placeOf(hit.run, hit.parts[0][0]);
-      return {
-        hit,
-        pagesAway: Math.abs(place.pageIndex - hint.pageIndex),
-        distance: hint.at === undefined ? 0 : Math.abs(place.at - hint.at),
-      };
-    })
+  const places = hits.map((hit) => {
+    const place = placeOf(hit.run, hit.parts[0][0]);
+    return {
+      hit,
+      pagesAway: Math.abs(place.pageIndex - hint.pageIndex),
+      distance: hint.at === undefined ? 0 : Math.abs(place.at - hint.at),
+    };
+  });
+  const near = places
     .filter(
       ({ pagesAway, distance }) =>
         pagesAway <= HINT_REACH && distance <= HEIGHT_TOLERANCE,
@@ -267,5 +267,8 @@ function hitOfHint(
       other.distance <=
         nearest.distance + (other.pagesAway > 0 ? HEIGHT_MARGIN : 0),
   );
-  return hasRival ? null : nearest.hit;
+  const isChosenByHeightAlone =
+    nearest.hit.context < CONTEXT_GATE &&
+    places.some((other) => other !== nearest && other.pagesAway === 0);
+  return hasRival || isChosenByHeightAlone ? null : nearest.hit;
 }

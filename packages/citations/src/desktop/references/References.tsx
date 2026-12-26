@@ -8,7 +8,7 @@ import type {
   ReferencesCopyBlock,
   ReferencesState,
 } from "#obsidian/references/state.ts";
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { IconName } from "obsidian";
 import type { MouseEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -20,15 +20,22 @@ import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { openPackPage } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
-import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
+import { packPrompt } from "@zotlit/plugin-services/obsidian/managed-binary/pack-prompt.ts";
 
 import { useReferenceActions } from "./actions.ts";
 import { useReferencesModel } from "./model.ts";
 
 import { AmbiguousCandidates } from "#obsidian/citation-index/ambiguous-candidates.tsx";
+import {
+  installPandocPackCommand,
+  pandocPackInstallAtom,
+} from "#obsidian/pandoc/atoms.ts";
+import {
+  noteProfileFailureText,
+  profileSwitchPath,
+} from "#obsidian/pandoc/document-presentation.ts";
 import { InlineContent } from "#obsidian/pandoc/inline-content.tsx";
-import { engineUsable, PANDOC_ENGINE } from "#obsidian/pandoc/service.ts";
+import { engineUsable } from "#obsidian/pandoc/service.ts";
 import { referencesSelectionAtom } from "#obsidian/references/atoms.ts";
 
 export function References() {
@@ -218,14 +225,17 @@ function referencesMessage(
 }
 
 export function documentProfileRecovery(failure: DocumentPresentationFailure) {
-  return failure.property === "profile"
-    ? { target: failure.target, label: m.profile_switch_recovery() }
-    : null;
+  const target = profileSwitchPath(failure);
+  return target === undefined
+    ? null
+    : { target, label: m.profile_switch_recovery() };
 }
 
 export function documentPresentationTitle(
   failure: DocumentPresentationFailure,
 ): string {
+  if (failure.kind !== "unusable")
+    return m.references_document_profile_failed_title();
   switch (failure.property) {
     case "language":
       return m.references_document_language_failed_title();
@@ -241,14 +251,12 @@ export function documentPresentationTitle(
 export function documentPresentationBody(
   failure: DocumentPresentationFailure,
 ): string {
+  if (failure.kind !== "unusable") return noteProfileFailureText(failure);
   switch (failure.property) {
     case "language":
       return m.references_document_language_failed_body();
     case "profile":
-      return m.notice_imported_note_profile_unknown({
-        stamp: failure.diagnostic.stamp,
-        target: failure.target,
-      });
+      return noteProfileFailureText(failure);
     case "profile-style":
       return m.references_profile_style_failed_body({
         style: failure.styleId,
@@ -637,21 +645,27 @@ function EngineSurface({
   hintDismissed: boolean;
 }) {
   const actions = useReferenceActions();
+  const installing = useAtomValue(pandocPackInstallAtom) === "installing";
+  const install = useAtomSet(installPandocPackCommand);
 
   if (status === null) return null;
   switch (status.kind) {
     case "ready":
       return null;
     case "pack-absent":
-      return hintDismissed ? null : (
+      if (hintDismissed) return null;
+      if (installing)
+        return (
+          <Banner title={m.references_engine_hint_title()}>
+            {packPrompt(status, "installing").text}
+          </Banner>
+        );
+      return (
         <Banner
           title={m.references_engine_hint_title()}
           action={
-            <Button
-              variant="cta"
-              onClick={() => openPackPage(PANDOC_ENGINE.pack)}
-            >
-              {m.settings_resource_pack_open()}
+            <Button variant="cta" onClick={() => install()}>
+              {m.settings_resource_pack_install()}
             </Button>
           }
           onDismiss={actions.onDismissEngineHint}
@@ -673,7 +687,7 @@ function EngineSurface({
             </Button>
           }
         >
-          {packStatusSentence(PANDOC_ENGINE.pack, status)}
+          {packPrompt(status, "idle").text}
         </Banner>
       );
   }

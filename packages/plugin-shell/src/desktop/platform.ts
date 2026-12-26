@@ -179,9 +179,6 @@ export const desktopPlatform = defineFeature({
       Effect.map(LocalServer, (server) =>
         Stream.drop(server.effectivePortChanges, 1),
       ),
-      Effect.map(AttachmentImport, (attachments) =>
-        Stream.drop(attachments.approvedFoldersChanges, 1),
-      ),
     ],
   },
   handles: ({ read }) => ({

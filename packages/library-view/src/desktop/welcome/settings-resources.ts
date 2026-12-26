@@ -6,10 +6,6 @@ import type {
 } from "obsidian";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { toastLanguagePackInstall } from "@zotlit/plugin-services/obsidian/language-pack/notices.ts";
-import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
-import { languagePackSettingCopy } from "@zotlit/plugin-services/obsidian/language-pack/setting-copy.ts";
-import { languagePackDefinition } from "@zotlit/plugin-services/obsidian/language-pack/settings-row.ts";
 import type {
   SettingsKey,
   SettingTabContext,
@@ -104,17 +100,6 @@ export function resourcesGroup(
   const pending = current["release.migration-pending"] === true;
   const templateConversionPending =
     current["note.template-conversion-pending"] === true;
-  const pack = ctx.tab.sync(LanguagePack);
-  const languagePack = languagePackSettingCopy({
-    plugin: pack.plugin,
-    endonym: pack.endonym,
-    situation: ctx.tab.sync(pack.situation),
-    install: () =>
-      void ctx.tab.run(
-        toastLanguagePackInstall,
-        m.settings_failed_language_pack_install(),
-      ),
-  });
   return {
     type: "group",
     id: "settings_resources",
@@ -123,7 +108,6 @@ export function resourcesGroup(
       ...(templateConversionPending
         ? [templateConversionReminderItem(ctx)]
         : []),
-      ...(languagePack ? [languagePackDefinition(languagePack)] : []),
       ...resourcesItems(ctx),
     ],
   };
@@ -169,7 +153,6 @@ function resourcesItems(
 
 declare module "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts" {
   interface SettingTabServiceRegistry {
-    LanguagePack: LanguagePack;
     Release: Release;
   }
 }

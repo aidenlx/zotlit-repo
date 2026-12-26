@@ -82,7 +82,7 @@ export const templateWorkbench = extendFeature(obsidianTemplateWorkbench, {
   }),
   onload: (ctx) => {
     const { plugin, app, manifest, bridge, read } = ctx;
-    const { defaultProfile } = ctx.handlesOf(notes);
+    const { profile: defaultProfile } = ctx.handlesOf(notes);
     const registry = read(ViewRegistry);
     const itemLookup = bindItemLookup(bridge, read(ItemLookup));
     const settings = read(PluginSettings);

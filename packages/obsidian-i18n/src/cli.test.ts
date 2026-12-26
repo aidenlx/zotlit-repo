@@ -78,7 +78,7 @@ describe("runCli", () => {
     ]);
   });
 
-  test("routes target-locale prefixes into the generated wrappers", async () => {
+  test("routes target-locale prefixes into the generated runtime", async () => {
     const projectPath = await createFixtureProject(
       { notice_pack_offer: "A pack is available.", plugin_message: "Plugin" },
       { prefix: "obsidian-i18n-cli-" },
@@ -99,15 +99,12 @@ describe("runCli", () => {
       io,
     );
 
-    const facade = await readFile(
-      join(root, "generated", "messages.ts"),
+    const runtime = await readFile(
+      join(root, "generated", "runtime.ts"),
       "utf8",
     );
-    expect(facade).toContain(
-      "export const notice_pack_offer = (): string => translateTarget(0);",
-    );
-    expect(facade).toContain(
-      "export const plugin_message = (): string => translate(1);",
+    expect(runtime).toContain(
+      "createLanguagePackRuntime(basePack, { targetLocaleMessages })",
     );
   });
 

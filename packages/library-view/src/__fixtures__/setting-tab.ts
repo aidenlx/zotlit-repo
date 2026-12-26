@@ -7,10 +7,12 @@ import { settingTabHarness } from "@zotlit/plugin-services/__fixtures__/setting-
 import { unimplementedPlatformTabServices } from "@zotlit/plugin-services/__fixtures__/setting-tab-services.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { Customize } from "@zotlit/template-workbench/desktop/view/customize.ts";
+import { PackGate } from "@zotlit/plugin-shell/obsidian/pack-gate.ts";
 
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 
 export const unimplementedTabServices = Layer.mergeAll(
+  Layer.mock(PackGate, {}),
   layerUnreadViewServices,
   unimplementedPlatformTabServices,
   Layer.mock(ZoteroLocalApi)({}),

@@ -1,4 +1,4 @@
-import { isSingleFieldCreator } from "@zotlit/zotero-api";
+import { isSingleFieldCreator } from "@zotlit/zotero-api/object";
 import type { Creator as WebApiCreator } from "@zotlit/zotero-api";
 
 import type { FakeLibrary, FakeZoteroApi } from "./fake-zotero-api.ts";

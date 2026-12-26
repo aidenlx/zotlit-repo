@@ -4,41 +4,9 @@ import {
   changelogText,
   changeSubjects,
   nightlyLine,
-  packBump,
   recoverySteps,
   releasePrBody,
 } from "./prepare.ts";
-
-describe("packBump", () => {
-  it.each([
-    {
-      name: "the next beta of a beta",
-      current: "1.0.0-beta.0",
-      line: "beta",
-      next: "1.0.0-beta.1",
-    },
-    {
-      name: "a beta after a stable version",
-      current: "1.0.0",
-      line: "beta",
-      next: "1.0.1-beta.0",
-    },
-    {
-      name: "the stable version of a beta",
-      current: "1.0.0-beta.3",
-      line: "stable",
-      next: "1.0.0",
-    },
-    {
-      name: "a patch of a stable version",
-      current: "1.0.0",
-      line: "stable",
-      next: "1.0.1",
-    },
-  ] as const)("gives $name", ({ current, line, next }) => {
-    expect(packBump(current, line)).toBe(next);
-  });
-});
 
 describe("recoverySteps", () => {
   const steps = (pushed: boolean) =>
@@ -83,7 +51,7 @@ describe("releasePrBody", () => {
         display: "@zotlit/resources",
         current: "1.0.0-beta.0",
         next: "1.0.0-beta.1",
-        reason: "the Search Tokenizer changed since resources-1.0.0-beta.0",
+        reason: "it has the version of ZotLit",
       },
     ],
     changelog: {
@@ -109,7 +77,7 @@ describe("releasePrBody", () => {
       "| @zotlit/obsidian | 2.3.0-beta.0 | 2.3.0-beta.1 | beta | requested |",
     );
     expect(body).toContain(
-      "| @zotlit/resources | 1.0.0-beta.0 | 1.0.0-beta.1 | beta | the Search Tokenizer changed since resources-1.0.0-beta.0 |",
+      "| @zotlit/resources | 1.0.0-beta.0 | 1.0.0-beta.1 | beta | it has the version of ZotLit |",
     );
   });
 

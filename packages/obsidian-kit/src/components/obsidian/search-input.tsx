@@ -1,6 +1,6 @@
 import type { InputHTMLAttributes, Ref } from "react";
 
-import { unlessComposing } from "@zotlit/ui";
+import { unlessComposing } from "@zotlit/ui/ime.ts";
 
 import { cn, tooltipAttrs } from "#utils.ts";
 

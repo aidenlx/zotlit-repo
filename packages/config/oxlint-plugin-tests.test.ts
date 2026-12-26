@@ -878,6 +878,15 @@ tester.run("no-real-clock", noRealClock, {
     'vi.spyOn(Temporal.Now, "instant").mockReturnValue(at); it("stamps", () => { expect(stamp(Temporal.Now.instant())).toBe(1); });',
     "const zone = Temporal.Now.timeZoneId();",
     'const at = new Date("2026-12-19");',
+    'import { DateTime } from "effect"; it.effect("stamps", () => Effect.gen(function* () { const at = yield* DateTime.now; }));',
+    "const DateTime = { nowUnsafe: () => 5 }; const at = DateTime.nowUnsafe();",
+    'import { DateTime } from "./date-time.ts"; const at = DateTime.nowUnsafe();',
+    'import * as DateTime from "./date-time.ts"; const at = DateTime.nowUnsafe();',
+    'import { nowUnsafe } from "./date-time.ts"; const at = nowUnsafe();',
+    'import { DateTime } from "effect"; vi.useFakeTimers(); const at = DateTime.nowUnsafe();',
+    'import { DateTime } from "effect"; vi.spyOn(Date, "now").mockReturnValue(5); const at = DateTime.nowUnsafe();',
+    'import { Cron } from "effect"; const at = Cron.next(cron, now);',
+    'import { Cron } from "effect"; vi.useFakeTimers(); const at = Cron.next(cron);',
     {
       code: `${itemQueryImport}const stop = deadlineStop(1_000, () => now++);`,
       filename: stopTest,
@@ -926,6 +935,47 @@ tester.run("no-real-clock", noRealClock, {
     { code: "const at = Temporal.Now.instant();", errors: read },
     { code: "const at = Date.now();", errors: read },
     { code: "const at = new Date();", errors: read },
+    {
+      code: 'import { DateTime } from "effect"; const at = DateTime.nowUnsafe();',
+      errors: read,
+    },
+    {
+      code: 'import { DateTime as Time } from "effect"; const ended = Time.isPastUnsafe(end);',
+      errors: read,
+    },
+    {
+      code: 'import * as DateTime from "effect/DateTime"; const open = DateTime.isFutureUnsafe(end);',
+      errors: read,
+    },
+    {
+      code: 'import { isPastUnsafe as ended } from "effect/DateTime"; const done = ended(end);',
+      errors: read,
+    },
+    {
+      code: 'import { DateTime } from "@zotlit/plugin-kernel/effect.ts"; const open = DateTime.isFutureUnsafe(end);',
+      filename: inRepo("packages/annotations/src/obsidian/probe.test.ts"),
+      errors: read,
+    },
+    {
+      code: 'import { Cron } from "effect"; const at = Cron.prev(cron);',
+      errors: read,
+    },
+    {
+      code: 'import * as Cron from "effect/Cron"; const dates = Cron.sequence(cron);',
+      errors: read,
+    },
+    {
+      code: 'import { next as after } from "effect/Cron"; const at = after(cron);',
+      errors: read,
+    },
+    {
+      code: 'import { Cron } from "effect"; const at = Cron.next(cron, undefined);',
+      errors: read,
+    },
+    {
+      code: 'import { Cron } from "effect"; vi.spyOn(Date, "now").mockReturnValue(5); const at = Cron.next(cron);',
+      errors: read,
+    },
     {
       code: "const clock = { now: () => performance.now() };",
       errors: read,

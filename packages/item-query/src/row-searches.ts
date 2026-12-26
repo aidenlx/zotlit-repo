@@ -6,7 +6,7 @@ import type { RowSearch } from "./search-matches.ts";
 import { NO_MARKS, rowMatch } from "./search-matches.ts";
 import type { SearchSet } from "./search-set.ts";
 import type { SearchHit } from "./search.ts";
-import { ItemQuerySearch, matchesOfHit } from "./search.ts";
+import { ItemQuerySearch, matchesOfHit, PAGE_KIND } from "./search.ts";
 import { shownHits } from "./shown-hits.ts";
 
 const shownHitsOf = Effect.fnUntraced(function* (
@@ -29,14 +29,21 @@ const shownHitsOf = Effect.fnUntraced(function* (
 export const readRowSearches = Effect.fnUntraced(function* (
   search: SearchSet,
   itemIDs: readonly number[],
-  otherMatchesShown: number,
+  {
+    otherMatchesShown,
+    rowsWithPageText,
+  }: { readonly otherMatchesShown: number; readonly rowsWithPageText: number },
 ) {
   const rows = itemIDs.map((itemID) => search.rows.get(itemID)?.hits ?? []);
   const shown =
     otherMatchesShown === 0
       ? rows.map(() => [])
       : yield* shownHitsOf(rows, otherMatchesShown);
-  const units = shown.flat();
+  const isRead = ({ kind }: SearchHit, row: number) =>
+    kind !== PAGE_KIND || row < rowsWithPageText;
+  const units = shown.flatMap((hits, row) =>
+    hits.filter((hit) => isRead(hit, row)),
+  );
   const port = yield* ItemQuerySearch;
   const marks =
     port === null || units.length === 0
@@ -56,7 +63,7 @@ export const readRowSearches = Effect.fnUntraced(function* (
     return rows.map((hits, index): RowSearch => ({
       matchCount: hits.reduce((sum, hit) => sum + matchesOfHit(hit), 0),
       matches: shown[index]!.map((hit) =>
-        rowMatch(hit, marks[place++] ?? NO_MARKS),
+        rowMatch(hit, isRead(hit, index) ? (marks[place++] ?? NO_MARKS) : null),
       ),
     }));
   });

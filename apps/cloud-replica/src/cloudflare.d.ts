@@ -3,6 +3,7 @@ declare module "cloudflare:workers" {
     readonly storage: import("@zotlit/page-store/durable-object").DurableObjectSqlStorage & {
       setAlarm(scheduledTime: number): Promise<void>;
       getAlarm(): Promise<number | null>;
+      readonly sql: { readonly databaseSize: number };
       deleteAlarm(): Promise<void>;
       deleteAll(): Promise<void>;
       sync(): Promise<void>;

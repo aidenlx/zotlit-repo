@@ -44,6 +44,8 @@ export interface PageStoreOptions {
 export interface PageStore {
   /** Registers the VFS in the engine; give it to `loadSqliteWasm` as the `install` of the storage `custom`. */
   readonly install: (sqlite3: Sqlite3Static) => string;
+  /** Does one step of the work of the commit that an open transaction will make, ahead of it, and gives false when no step is left. */
+  readonly prepareCommit: () => boolean;
   /** The counts since the last call. */
   readonly takeCounters: () => PageStoreCounters;
   /** Changes the byte limit of the cache of decoded chunks. */
@@ -68,6 +70,7 @@ interface Handle {
   readonly name: string;
   readonly body: FileBody;
   readonly deleteOnClose: boolean;
+  readonly readOnly: boolean;
 }
 
 export function openPageStore(
@@ -101,8 +104,10 @@ export function openPageStore(
     commitBytes,
     onFailedCommit,
   });
+  const files = new Map<string, StoredFile>();
   return {
-    install: (sqlite3) => installVfs(sqlite3, rows, chunks),
+    install: (sqlite3) => installVfs(sqlite3, { rows, chunks, files }),
+    prepareCommit: () => files.values().some((file) => file.prepareCommit()),
     takeCounters: () => chunks.takeCounters(),
     setCacheBytes: (bytes) => chunks.setCacheBytes(bytes),
   };
@@ -110,11 +115,17 @@ export function openPageStore(
 
 function installVfs(
   sqlite3: Sqlite3Static,
-  rows: RowStore,
-  chunks: ChunkStore,
+  {
+    rows,
+    chunks,
+    files: stored,
+  }: {
+    readonly rows: RowStore;
+    readonly chunks: ChunkStore;
+    readonly files: Map<string, StoredFile>;
+  },
 ): string {
   const { capi, wasm } = sqlite3;
-  const stored = new Map<string, StoredFile>();
   const memory = new Map<string, FileBody>();
   const handles = new Map<number, Handle>();
   let temporary = 0;
@@ -223,8 +234,9 @@ function installVfs(
         },
         xLock: () => 0,
         xUnlock: () => 0,
-        xCheckReservedLock(_file, out) {
-          wasm.poke32(out, 0);
+        xCheckReservedLock(file, out) {
+          // Without the lock, a read-only connection takes the journal of an open transaction for the journal of a stopped one, and fails to roll it back.
+          wasm.poke32(out, handle(file).readOnly ? 1 : 0);
           return 0;
         },
         xFileControl(file, op) {
@@ -250,9 +262,11 @@ function installVfs(
             const deleteOnClose =
               (flags & capi.SQLITE_OPEN_DELETEONCLOSE) !== 0;
             const create = (flags & capi.SQLITE_OPEN_CREATE) !== 0;
+            const readOnly = (flags & capi.SQLITE_OPEN_READONLY) !== 0;
             let body: FileBody | undefined;
             if ((flags & capi.SQLITE_OPEN_MAIN_DB) !== 0 && !deleteOnClose) {
-              body = storedFile(path, create);
+              const file = storedFile(path, create);
+              body = readOnly ? file?.lastCommit() : file;
             } else {
               body = memory.get(path);
               if (!body && create) {
@@ -272,6 +286,7 @@ function installVfs(
               name: path,
               body,
               deleteOnClose,
+              readOnly,
             });
             const opened = new capi.sqlite3_file(file);
             opened.$pMethods = io.pointer;

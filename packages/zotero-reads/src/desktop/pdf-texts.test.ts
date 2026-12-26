@@ -1,6 +1,6 @@
 import type { PdfTextFile } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Fiber, Layer, Option, Stream } from "effect";
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,23 +11,28 @@ import { afterAll } from "vitest";
 import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
 import { connectClient } from "@zotlit/db/client/node";
+import type { ReadPage } from "@zotlit/db/pdf-record";
 import { encodeRecord } from "@zotlit/db/pdf-record";
 import type { PdfCounts, PdfFileState } from "@zotlit/db/pdf-text";
 import {
   deletePdfTexts,
   keepPdfText,
   matchingPages,
+  MOST_PAGES_WITH_PARTS,
   openPdfTextStore,
   pdfCounter,
   settleTexts,
   syncAttachments,
 } from "@zotlit/db/pdf-text";
 import { UNIT_WINDOW } from "@zotlit/db/search/limits";
+import { rowMatch } from "@zotlit/item-query/search-matches";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
+import type { LogicalPage } from "@zotlit/shared/document-view";
 
 import { layerPdfTexts } from "./pdf-texts.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
+import { damageFile } from "#__fixtures__/damage-file.ts";
 import { endsRows, unpairedRows } from "#__fixtures__/ends-rows.ts";
 import { findRequest } from "#__fixtures__/find-jobs.ts";
 import {
@@ -105,6 +110,9 @@ const NUMBERED = {
   ),
 };
 
+const blockTexts = (pages: readonly LogicalPage[]) =>
+  pages.flatMap(({ blocks }) => blocks.map(({ text }) => text));
+
 const NO_PDFS: PdfCounts = {
   searchable: 0,
   unindexed: 0,
@@ -168,6 +176,7 @@ const memoryStore = () => openedStore(":memory:");
 const plainParts = (parts: readonly string[]) =>
   parts.map((part) => Buffer.from(part));
 const asPlain = (part: Uint8Array) => Buffer.from(part).toString();
+const TOKENIZER_1 = { tokenizer: 1, inflate: asPlain };
 
 let stores = 0;
 
@@ -211,6 +220,194 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         }
       },
       Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  const SURVEY = 0;
+  const DELTA = 2;
+  const CJK = 3;
+  const DIVIDED = '"in-dicated by the open panel"';
+  it.effect.each<
+    readonly [
+      what: string,
+      search: string,
+      found: readonly (readonly [page: number, marked: readonly string[]])[],
+    ]
+  >([
+    [
+      "a hyphen that the page dropped",
+      DIVIDED,
+      [[SURVEY, ["indicated by the open panel"]]],
+    ],
+    [
+      "a word that the page divides",
+      '"deltas store carbon in layers of wet mud"',
+      [[DELTA, ["deltas store car bon in layers of wet mud"]]],
+    ],
+    [
+      "a space that the phrase lost",
+      '"the survey resultsindicated by the open panel."',
+      [[SURVEY, ["The survey results indicated by the open panel"]]],
+    ],
+    [
+      "a last word that the person still types",
+      '"the survey results indicated by the op"',
+      [[SURVEY, ["The survey results indicated by the op"]]],
+    ],
+    [
+      "a Latin word in a Chinese phrase",
+      '"长江流域的 Car-bon 观测"',
+      [[CJK, ["长江流域的 Carbon 观测"]]],
+    ],
+    [
+      "another word on the page",
+      `${DIVIDED} stable`,
+      [[SURVEY, ["indicated by the open panel", "stable"]]],
+    ],
+    ["another word that is not on the page", `${DIVIDED} mud`, []],
+    ["an excluded word on the page", `${DIVIDED} -stable`, []],
+    ["an excluded phrase on the page", `${DIVIDED} -"three years"`, []],
+    [
+      "an excluded phrase on another page",
+      `${DIVIDED} -"wet mud"`,
+      [[SURVEY, ["indicated by the open panel"]]],
+    ],
+    [
+      "OR with a phrase that a page has",
+      `${DIVIDED} OR "wet mud"`,
+      [
+        [DELTA, ["wet mud"]],
+        [SURVEY, ["indicated by the open panel"]],
+      ],
+    ],
+    [
+      "OR with a word of the same page",
+      `${DIVIDED} OR stable`,
+      [[SURVEY, ["indicated by the open panel", "stable"]]],
+    ],
+    ["other digits", '"rates of 35 and 7 in the group"', []],
+    ["another word in its place", '"indicated by the wide open panel"', []],
+    ["another Japanese character in its place", '"物質の濃度は測定した"', []],
+    ["another Chinese character in its place", '"长江流域的水文观察"', []],
+    ["another Korean syllable in its place", '"강의 유량을 측정했다"', []],
+  ])(
+    "finds a quoted phrase whose words the page divides in another way: %s",
+    Effect.fnUntraced(
+      function* ([, search, expected]) {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "phrases"), {
+          parts: encodeRecord(
+            printedRecord([
+              [
+                "The survey results indicated by the open panel are stable over three years.",
+              ],
+              ["We saw rates of 3 5 and 7 in the group."],
+              ["River deltas store car bon in layers of wet mud."],
+              [
+                "放射性物質の濃度を測定した。长江流域的水文观测。강의 유량을 측정한다. 长江流域的 Carbon 观测。",
+              ],
+            ]),
+          ),
+          pageCount: 4,
+          textPages: 4,
+        });
+
+        const found = yield* pagesFor(search);
+        expect(
+          found.map(({ pageIndex, marked }) => [pageIndex, marked]),
+        ).toEqual(expected);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  const WITH_PHRASE =
+    "The survey results indicated by the open panel are stable.";
+  const withParts = (count: number) =>
+    Array.from(
+      { length: count },
+      (_, page) =>
+        `Site ${"a".repeat(page + 1)} is indicated by the open door and seen by the open panel.`,
+    );
+  it.effect.each<
+    readonly [
+      what: string,
+      pages: readonly string[],
+      expected: { readonly found: number; readonly cut: boolean },
+    ]
+  >([
+    [
+      "when the phrase is on the last page that it checks",
+      [...withParts(7), WITH_PHRASE],
+      { found: 1, cut: false },
+    ],
+    [
+      "when it checks each page and none has the phrase",
+      withParts(8),
+      { found: 0, cut: false },
+    ],
+    [
+      "when the phrase is on a page that it does not check",
+      [...withParts(8), WITH_PHRASE],
+      { found: 0, cut: true },
+    ],
+  ])(
+    "says cut only while a page that can have the quoted phrase is not checked: %s",
+    Effect.fnUntraced(
+      function* ([what, pages, { found, cut }]) {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", what), {
+          parts: encodeRecord(printedRecord(pages.map((text) => [text]))),
+          pageCount: pages.length,
+          textPages: pages.length,
+        });
+
+        const { hits, indexes } = yield* texts.find(
+          findRequest(DIVIDED, { kinds: ["page"] }),
+        );
+        expect(hits).toHaveLength(found);
+        expect(indexes).toMatchObject([{ index: "pages", cut }]);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
+    "says cut when the pages it read are all of papers that a condition leaves out",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const count = MOST_PAGES_WITH_PARTS;
+        yield* texts.keep(pdf(11, "PDF00001", "left-out"), {
+          parts: encodeRecord(
+            printedRecord(withParts(count).map((text) => [text])),
+          ),
+          pageCount: count,
+          textPages: count,
+        });
+        yield* texts.keep(pdf(12, "PDF00002", "phrase"), {
+          parts: encodeRecord(printedRecord([[WITH_PHRASE]])),
+          pageCount: 1,
+          textPages: 1,
+        });
+
+        const { hits, indexes } = yield* texts.find({
+          ...findRequest(DIVIDED, { kinds: ["page"] }),
+          hit: { colors: null, notColors: [], tags: [], notTags: ["read"] },
+        });
+        expect(hits).toEqual([]);
+        expect(indexes).toMatchObject([{ index: "pages", cut: true }]);
+      },
+      Effect.provide(
+        layerWindow(
+          `${SEED}
+          insert into tags (tagID, name) values (1, 'read');
+          insert into itemTags (itemID, tagID, type) values (1, 1, 0);`,
+        ),
+      ),
     ),
   );
 
@@ -321,10 +518,10 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           pageLabels: lines.map((_, at) => `${at + 101}`),
         });
         const range = { itemID: 11, first: 30, end: 35, maxCharacters: 1000 };
-        const read = yield* texts.pageTexts(range);
-        expect(read).toEqual(lines.slice(30, 35));
-        const cut = yield* texts.pageTexts({ ...range, maxCharacters: 5 });
-        expect(cut).toEqual(lines.slice(30, 32));
+        const read = yield* texts.pages(range);
+        expect(blockTexts(read)).toEqual(lines.slice(30, 35));
+        const cut = yield* texts.pages({ ...range, maxCharacters: 5 });
+        expect(blockTexts(cut)).toEqual(lines.slice(30, 32));
         for (const file of ["unread", "missing"] as const) {
           yield* texts.progress([{ itemID: 12, file }]);
           const other = yield* texts.facts(12);
@@ -339,7 +536,123 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
-    "gives the outline with the level and the page of each entry, and no blank page label",
+    "tells of each page whether its text can be trusted, and gives each paragraph an anchor at its start",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const { pages, ...facts } = printedRecord([
+          [
+            "Rivers carry sand from the hills to the",
+            "sea in each season.",
+            "Table 1",
+            "The delta grows.",
+            "-",
+          ],
+          [],
+          ["Glaciers melt."],
+          [],
+        ]);
+        const [printed, scanned, broken] = pages as ReadPage[];
+        yield* texts.keep(pdf(11, "PDF00001", "rivers"), {
+          parts: encodeRecord({
+            ...facts,
+            pages: [
+              {
+                ...printed!,
+                lines: printed!.lines.map((line, at) => ({
+                  ...line,
+                  endsParagraph: at > 0,
+                })),
+              },
+              scanned!,
+              {
+                ...broken!,
+                quality: { chars: 100, invisible: 0, noUnicode: 1 },
+              },
+              { status: "failed" },
+            ],
+          }),
+          pageCount: 4,
+          textPages: 2,
+        });
+
+        const read = yield* texts.pages({
+          itemID: 11,
+          first: 0,
+          end: 4,
+          maxCharacters: 1000,
+        });
+        expect(read.map(({ quality }) => quality)).toEqual([
+          "read",
+          "scanned-no-text",
+          "broken-cmap",
+          "failed",
+        ]);
+        expect(blockTexts(read)).toEqual([
+          "Rivers carry sand from the hills to the\nsea in each season.",
+          "Table 1",
+          "The delta grows.",
+          "-",
+          "Glaciers melt.",
+        ]);
+        const anchors = read[0]!.blocks.map(({ anchor }) => anchor);
+        expect(anchors).toMatchObject([
+          {
+            exact: "Rivers carry sand from the hills",
+            prefix: "",
+            suffix: "",
+            hint: { pageIndex: 0, at: 0, md5: "rivers" },
+          },
+          {
+            exact: "Table 1",
+            prefix: "rom the hills to the sea in each season. ",
+            suffix: " The delta grows.",
+          },
+          { exact: "The delta grows.", prefix: "", suffix: "" },
+          { exact: "" },
+        ]);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
+    "tells of a picture under a running head that the page has no text",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "tables"), {
+          parts: encodeRecord(
+            printedRecord([
+              ["73 RADIOISOTOPES Vol. 72, No. 1", "The dose is in Table 1."],
+              ["74 RADIOISOTOPES Vol. 72, No. 1"],
+              ["75 RADIOISOTOPES Vol. 72, No. 1"],
+            ]),
+          ),
+          pageCount: 3,
+          textPages: 3,
+        });
+
+        const read = yield* texts.pages({
+          itemID: 11,
+          first: 0,
+          end: 3,
+          maxCharacters: 1000,
+        });
+        expect(read).toMatchObject([
+          { quality: "read", blocks: [{ text: "The dose is in Table 1." }] },
+          { quality: "scanned-no-text", blocks: [] },
+          { quality: "scanned-no-text", blocks: [] },
+        ]);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
+    "gives the outline with the level, the page and the clean title of each entry, and no blank page label",
     Effect.fnUntraced(
       function* () {
         const texts = yield* PdfTexts;
@@ -356,8 +669,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
               detectedLabels: ["", "-", "iii"],
               outline: [
                 entry("Lakes\r", null, 0),
-                entry("Depth", 0, 1),
-                { ...entry("Web", 0, 0), target: null },
+                entry("Water\u0092depth", 0, 1),
+                { ...entry("Fo\u0007od-\u0084web", 0, 0), target: null },
                 entry("Rivers", null, 3),
               ],
             }),
@@ -367,8 +680,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         const outline = yield* texts.outline(12);
         expect(outline).toEqual([
           { title: "Lakes", level: 1, pageIndex: 0 },
-          { title: "Depth", level: 2, pageIndex: 1 },
-          { title: "Web", level: 2, pageIndex: null },
+          { title: "Water depth", level: 2, pageIndex: 1 },
+          { title: "Food-web", level: 2, pageIndex: null },
           { title: "Rivers", level: 1, pageIndex: null },
         ]);
         const facts = yield* texts.facts(12);
@@ -580,7 +893,10 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         yield* texts.keep(glaciers, NUMBERED);
         const coverage = Effect.map(
           texts.find(findRequest("glacier", { kinds: ["page"] })),
-          ({ indexes }) => indexes[0]!.state,
+          ({ indexes }) => {
+            expect(indexes[0]).not.toHaveProperty("pdfsReadBefore");
+            return indexes[0]!.state;
+          },
         );
         const files = (glaciersFile: PdfFileState["file"]) =>
           [
@@ -611,7 +927,13 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   it.each<
     [
       file: PdfFileState["file"],
-      text: "none" | "scan" | "unindexed" | "indexed" | "earlier version",
+      text:
+        | "none"
+        | "scan"
+        | "unindexed"
+        | "older tokenizer"
+        | "indexed"
+        | "earlier version",
       state: keyof PdfCounts,
     ]
   >([
@@ -620,6 +942,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     ["unread", "indexed", "unread"],
     ["read", "indexed", "searchable"],
     ["read", "unindexed", "unindexed"],
+    ["read", "older tokenizer", "unindexed"],
     ["read", "scan", "noText"],
     ["read", "none", "unread"],
     ["failed", "none", "noText"],
@@ -639,11 +962,15 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           pageCount: 3,
           textPages: text === "scan" ? 0 : 3,
         });
-      if (text !== "unindexed") for (const _ of settleTexts(db, asPlain));
+      if (text !== "unindexed")
+        for (const _ of settleTexts(db, {
+          ...TOKENIZER_1,
+          tokenizer: text === "older tokenizer" ? 0 : 1,
+        }));
       if (text === "earlier version")
         db.run("update pdfText set version = version - 1");
 
-      const counts = pdfCounter(db).listed(sourceID, [{ itemID: 11, file }]);
+      const counts = pdfCounter(db, 1).listed(sourceID, [{ itemID: 11, file }]);
       expect(counts).toEqual({ ...NO_PDFS, [state]: 1 });
     },
   );
@@ -654,7 +981,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     using other = openedStore(path);
     const { db } = own;
     const sourceID = "/zotero.sqlite";
-    const counter = pdfCounter(db);
+    const counter = pdfCounter(db, 1);
     const files = [{ itemID: 11, file: "read" }] as const;
     const counts = () => [
       counter.listed(sourceID, files),
@@ -665,9 +992,9 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
 
     for (const [write, state] of [
       [() => keepPdfText(db, rivers, record), "unindexed"],
-      [() => [...settleTexts(db, asPlain)], "searchable"],
+      [() => [...settleTexts(db, TOKENIZER_1)], "searchable"],
       [() => other.db.run("update pdfText set rules = 0"), "unindexed"],
-      [() => [...settleTexts(other.db, asPlain)], "searchable"],
+      [() => [...settleTexts(other.db, TOKENIZER_1)], "searchable"],
       [() => deletePdfTexts(other.db), "unread"],
     ] as const) {
       const before = counts();
@@ -734,6 +1061,87 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     ),
   );
 
+  it.effect.each([
+    {
+      what: "past a short form and a number, without the sentences beside it",
+      pages: [
+        [
+          "Lakes rest. Marsh et al. saw the",
+          "delta in Fig. 3 at 3.5 m. Ice melts.",
+        ],
+      ],
+      words: "delta",
+      anchor: {
+        exact: "Marsh et al. saw the delta in Fig. 3 at 3.5 m.",
+        terms: ["delta"],
+      },
+    },
+    {
+      what: "in Chinese, over a line end",
+      pages: [["湖泊很深。河流把泥沙", "带到三角洲。冰川融化。"]],
+      words: "三角洲",
+      anchor: { exact: "河流把泥沙带到三角洲。", terms: ["三角洲"] },
+    },
+    {
+      what: "over the page end, further than the search marks",
+      pages: [
+        ["Lakes rest. The delta grows"],
+        [
+          "where the river leaves its sand and then its mud on the way to a",
+          "very calm and shallow sea. Ice melts.",
+        ],
+      ],
+      words: "delta",
+      anchor: {
+        exact:
+          "The delta grows\nwhere the river leaves its sand and then its mud on the way to a very calm and shallow sea.",
+        hint: { pageIndex: 0, endPageIndex: 1 },
+      },
+    },
+    {
+      what: "with the running heads of the whole page around it",
+      pages: ["The delta grows.", "Lakes rest.", "Ice melts."].map(
+        (sentence, at) => ["River Studies", sentence, `${at + 1}`],
+      ),
+      words: "delta",
+      anchor: {
+        exact: "The delta grows.",
+        prefix: "River Studies ",
+        suffix: " 1",
+        hint: { pageIndex: 0, at: 12 / 27 },
+      },
+    },
+    {
+      what: "over the page end, with the running heads beside it",
+      pages: [
+        ["River Studies", "The delta grows where the", "1"],
+        ["River Studies", "river leaves its sand.", "2"],
+        ["River Studies", "Ice melts.", "3"],
+      ],
+      words: "delta",
+      anchor: {
+        exact: "The delta grows where the\nriver leaves its sand.",
+        prefix: "River Studies ",
+        suffix: " 2",
+        hint: { pageIndex: 0, endPageIndex: 1, at: 12 / 34 },
+      },
+    },
+  ])("links a hit to its sentence: $what", ({ pages, words, anchor }) =>
+    Effect.gen(function* () {
+      const texts = yield* PdfTexts;
+      yield* texts.library;
+      yield* texts.keep(pdf(11, "PDF00001", "sentences"), {
+        parts: encodeRecord(printedRecord(pages)),
+        pageCount: pages.length,
+        textPages: pages.length,
+      });
+      const request = findRequest(words, { kinds: ["page"] });
+      const { hits } = yield* texts.find(request);
+      const marks = yield* texts.marks({ terms: request.terms, units: hits });
+      expect(rowMatch(hits[0]!, marks[0]!).anchor).toMatchObject(anchor);
+    }).pipe(Effect.provide(layerWindow(SEED))),
+  );
+
   it("gives a page to the attachments of the library that is open, not to those of another with the same file", () => {
     using store = memoryStore();
     const { db } = store;
@@ -748,7 +1156,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       { ...pdf(12, "PDF00002", "rivers"), sourceID: "/other.sqlite" },
       record,
     );
-    for (const _ of settleTexts(db, asPlain));
+    for (const _ of settleTexts(db, TOKENIZER_1));
 
     const rows = matchingPages(db, "/other.sqlite", {
       match: "delta",
@@ -763,7 +1171,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       { ...pdf(11, "PDF00001", "rivers"), sourceID: "/zotero.sqlite" },
       { ...RIVERS, parts: plainParts(RIVERS.parts) },
     );
-    for (const _ of settleTexts(db, asPlain));
+    for (const _ of settleTexts(db, TOKENIZER_1));
   };
   const pagesWithDelta = (db: ZoteroWriteDatabase) =>
     matchingPages(db, "/zotero.sqlite", {
@@ -775,6 +1183,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     ends: endsRows((text) => db.all(text), "page"),
     unpaired: unpairedRows((text) => db.all(text), "page"),
   });
+  const writtenRows = (db: ZoteroWriteDatabase) =>
+    db.get<{ rows: number }>("select total_changes() as rows")!.rows;
   const pageIndexWith = (columns: string) =>
     `create virtual table pageIndex using fts5(
     ${columns}, tokenize = 'zotlit', content = '', contentless_delete = 1,
@@ -803,7 +1213,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       const { db } = store;
       const settle = () => {
         openPdfTextStore(db, 1);
-        for (const _ of settleTexts(db, asPlain));
+        for (const _ of settleTexts(db, TOKENIZER_1));
       };
       openPdfTextStore(db, tokenizer);
       keepRivers(db);
@@ -814,11 +1224,9 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       const { ends, unpaired } = pageRows(db);
       expect([ends.size, unpaired]).toEqual([3, []]);
 
-      const written = () =>
-        db.get<{ rows: number }>("select total_changes() as rows")!.rows;
-      const before = written();
+      const before = writtenRows(db);
       settle();
-      expect(written()).toBe(before);
+      expect(writtenRows(db)).toBe(before);
     },
   );
 
@@ -836,7 +1244,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     expect(pageRows(db).unpaired).toEqual([]);
 
     syncAttachments(db, { sourceID: "/zotero.sqlite", nowMs: 0 }, []);
-    for (const _ of settleTexts(db, asPlain));
+    for (const _ of settleTexts(db, TOKENIZER_1));
     expect([rows(), pageRows(db).unpaired]).toEqual([[], []]);
 
     keepRivers(db);
@@ -854,6 +1262,58 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
 
     expect(pagesWithDelta(db)).toEqual([[11, 2]]);
   });
+
+  it("indexes the pages again that a window with an older tokenizer wrote to the index of this one", () => {
+    using store = memoryStore();
+    const { db } = store;
+    openPdfTextStore(db, 2);
+    keepRivers(db);
+    db.run("delete from pageIndex");
+    db.run(
+      "insert into pageIndex (rowid, text) select pageID, 'other tokens' from pageUnit",
+    );
+    expect(pagesWithDelta(db)).toEqual([]);
+
+    for (const _ of settleTexts(db, { ...TOKENIZER_1, tokenizer: 2 }));
+    expect(pagesWithDelta(db)).toEqual([[11, 2]]);
+    expect(pageRows(db).unpaired).toEqual([]);
+
+    const before = writtenRows(db);
+    for (const _ of settleTexts(db, TOKENIZER_1));
+    expect(writtenRows(db)).toBe(before);
+  });
+
+  it.effect(
+    "says that the page index is building while a PDF has pages of an older tokenizer, and finds them at the end",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "rivers"), RIVERS);
+      }).pipe(Effect.provide(layerWindow(SEED, store)));
+      using otherWindow = openedStore(join(root, `${store}.sqlite`));
+      otherWindow.db.run("update pageUnit set tokenizer = 0");
+      for (const table of ["pageIndex", "pageEnds"])
+        otherWindow.db.run(`delete from ${table}`);
+
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        const search = Effect.map(
+          texts.find(findRequest("delta", { kinds: ["page"] })),
+          ({ hits, indexes }) => [hits.length, indexes[0]!.state],
+        );
+        const before = yield* search;
+        expect(before).toEqual([0, { _tag: "Building", done: 0, total: 1 }]);
+
+        yield* Effect.repeat(texts.stored, {
+          until: (stored) => stored?.unindexed === 0,
+        });
+        const after = yield* search;
+        expect(after).toEqual([1, { _tag: "Ready", updating: false }]);
+      }).pipe(Effect.provide(layerWindow(SEED, store)));
+    }),
+  );
 
   it.effect(
     "gives the best pages of each PDF, however many pages of a book are better, and counts its other pages",
@@ -1024,7 +1484,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         const { hits, indexes } = yield* texts.find(
           findRequest("delta", { kinds: ["page"] }),
         );
-        return { stored, hits: hits.length, state: indexes[0]!.state };
+        const { state, pdfsReadBefore } = indexes[0]!;
+        return { stored, hits: hits.length, state, pdfsReadBefore };
       });
       const before = yield* search.pipe(
         Effect.provide(layerWindow(SEED, store)),
@@ -1032,6 +1493,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       expect(before).toMatchObject({
         stored: { searchable: 0, unindexed: 0 },
         hits: 0,
+        pdfsReadBefore: 0,
       });
       expect(before.state._tag).toBe("Unavailable");
       expect(existsSync(join(root, `${store}.sqlite`))).toBe(false);
@@ -1048,8 +1510,36 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         stored: { searchable: 1, unindexed: 0 },
         hits: 1,
         state: { _tag: "Ready", updating: false },
+        pdfsReadBefore: 1,
       });
     }),
+  );
+
+  it.effect(
+    "says that the reading is off only after it stops, not after a look at the stored texts",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        const file = pdf(11, "PDF00001", "rivers");
+        yield* texts.library;
+        yield* texts.keep(file, RIVERS);
+        yield* texts.progress([{ itemID: file.itemID, file: "read" }]);
+        const pageIndex = Effect.map(
+          texts.find(findRequest("delta", { kinds: ["page"] })),
+          ({ indexes }) => indexes[0]!,
+        );
+
+        yield* texts.stored;
+        const on = yield* pageIndex;
+        expect(on.state).toEqual({ _tag: "Ready", updating: false });
+        expect(on.pdfsReadBefore).toBeUndefined();
+
+        yield* texts.stopReading;
+        const off = yield* pageIndex;
+        expect(off.pdfsReadBefore).toBe(1);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
   );
 
   it("forgets the files of a library that no vault used for 30 days, but not those of the one that a vault opens now, and only the texts that no other library has", () => {
@@ -1077,7 +1567,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     syncAttachments(db, { sourceID: "/own", nowMs: NOW }, [
       pdf(11, "PDF00001", "shared"),
     ]);
-    for (const _ of settleTexts(db, asPlain));
+    for (const _ of settleTexts(db, TOKENIZER_1));
 
     const column = (statement: string) =>
       db.all<{ value: string }>(statement).map(({ value }) => value);
@@ -1137,6 +1627,42 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     }),
   );
 
+  it.effect(
+    "replaces a damaged file, says so, and finds the text that is read again",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      const file = pdf(11, "PDF00001", "rivers");
+      const inWindow = <A, E>(use: Effect.Effect<A, E, PdfTexts>) =>
+        use.pipe(Effect.provide(layerWindow(SEED, store)));
+      const readAgain = Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(file, RIVERS);
+        return yield* pagesFor("delta");
+      });
+      const before = yield* inWindow(readAgain);
+      damageFile(join(root, `${store}.sqlite`));
+
+      const { replaced, after } = yield* inWindow(
+        Effect.gen(function* () {
+          const texts = yield* PdfTexts;
+          const event = yield* texts.changes!.pipe(
+            Stream.filter(({ _tag }) => _tag === "search-file-replaced"),
+            Stream.runHead,
+            Effect.forkChild({ startImmediately: true }),
+          );
+          const after = yield* readAgain;
+          return { replaced: yield* Fiber.join(event), after };
+        }),
+      );
+      expect(before).toHaveLength(1);
+      expect(after).toEqual(before);
+      expect(replaced).toEqual(
+        Option.some({ _tag: "search-file-replaced", file: "pdf-texts" }),
+      );
+    }),
+  );
+
   it("has each page in the index after two windows index the same text at one time", () => {
     using store = memoryStore();
     const { db } = store;
@@ -1155,7 +1681,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       },
     );
 
-    const windows = [0, 0].map(() => settleTexts(db, asPlain));
+    const windows = [0, 0].map(() => settleTexts(db, TOKENIZER_1));
     for (const _ of [1, 2, 3]) windows[0]!.next();
     while (windows.map((steps) => steps.next()).some(({ done }) => !done));
 

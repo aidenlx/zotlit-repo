@@ -2,7 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
-import { pageJson, putFiles, RESOURCE_PACK } from "./phone.mjs";
+import { pageJson, putFiles, PACKS } from "./phone.mjs";
 
 export const PLUGIN_FILES = ["main.js", "manifest.json", "styles.css"];
 export const RECORD = "install-backup.json";
@@ -19,7 +19,7 @@ export const SWAP_SECONDS = 120;
  * put; kept, when the owner asked to leave the build after its hold, says
  * who and why.
  */
-function pageBuilds(RECORD, BACKUP, RESOURCE_PACK) {
+function pageBuilds(RECORD, BACKUP, PACKS) {
   const a = app.vault.adapter;
   const plugins = app.vault.configDir + "/plugins";
   const folder = (id) => plugins + "/" + id;
@@ -55,7 +55,7 @@ function pageBuilds(RECORD, BACKUP, RESOURCE_PACK) {
     if (!record.dir && rest.files.length === 0 && rest.folders.length === 0) await a.rmdir(dir, false);
     await app.plugins.loadManifests();
     const version = app.plugins.manifests[id]?.version ?? null;
-    if (record.enabled && id !== RESOURCE_PACK) return { version, ...(await enable(id)) };
+    if (record.enabled && !PACKS.includes(id)) return { version, ...(await enable(id)) };
     if (app.plugins.enabledPlugins.has(id)) await app.plugins.disablePluginAndSave(id);
     return { version, enabled: false, errors: [] };
   };
@@ -71,8 +71,8 @@ function pageBuilds(RECORD, BACKUP, RESOURCE_PACK) {
   return { a, folder, recordOf, enable, restore, puts };
 }
 
-export function defineBuilds(RESOURCE_PACK) {
-  return `const builds = (${pageBuilds})(${JSON.stringify(RECORD)}, ${JSON.stringify(BACKUP)}, ${JSON.stringify(RESOURCE_PACK)});`;
+export function defineBuilds(PACKS) {
+  return `const builds = (${pageBuilds})(${JSON.stringify(RECORD)}, ${JSON.stringify(BACKUP)}, ${JSON.stringify(PACKS)});`;
 }
 
 export function holder(hold) {
@@ -83,7 +83,7 @@ export const keptText = (kept) => "kept by " + kept.by + " on " + kept.at + ": "
 
 /** Puts the build of a folder of the Mac in the open vault, for this hold, and enables it. */
 export async function putBuild(device, place, folder) {
-  const BUILDS = defineBuilds(RESOURCE_PACK);
+  const BUILDS = defineBuilds(PACKS);
   const manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
   const id = manifest.id;
   const names = [];
@@ -111,7 +111,7 @@ export async function putBuild(device, place, folder) {
       if (record.files[name]) await a.copy(dir + "/" + name, dir + "/" + name + "${BACKUP}");
     }
     await a.write(dir + "/${RECORD}", JSON.stringify(record));
-    if (app.plugins.enabledPlugins.has(id)) await (id === "${RESOURCE_PACK}" ? app.plugins.disablePluginAndSave(id) : app.plugins.disablePlugin(id));
+    if (app.plugins.enabledPlugins.has(id)) await (${PACKS.includes(id)} ? app.plugins.disablePluginAndSave(id) : app.plugins.disablePlugin(id));
     return JSON.stringify({ at: record.at, replaced }); })()`);
   if (before.pluginsOff) throw new Error("community plugins are off in " + place.vault + ": turn them on with eval.mjs and the expression app.plugins.setEnable(true), then run put again");
   if (before.simulated) throw new Error("REFUSED: " + folder + " is a release build, which ignores the simulated Zotero of " + place.vault + " (" + before.simulated + ") and connects to the real one. Put a development build: run pnpm exec turbo run build:dev --filter=@zotlit/obsidian, then put apps/obsidian/dist-dev");
@@ -122,9 +122,9 @@ export async function putBuild(device, place, folder) {
   const after = await pageJson(device, `(async () => { ${BUILDS} const id = ${JSON.stringify(id)};
     await app.plugins.loadManifests();
     const version = app.plugins.manifests[id]?.version ?? null;
-    if (id === "${RESOURCE_PACK}") return JSON.stringify({ version, enabled: false, errors: [] });
+    if (${PACKS.includes(id)}) return JSON.stringify({ version, enabled: false, errors: [] });
     return JSON.stringify({ version, ...(await builds.enable(id)) }); })()`, SWAP_SECONDS);
   if (after.version !== manifest.version) throw new Error("Obsidian reads version " + after.version + " for " + id + ", the build has " + manifest.version);
-  if (id !== RESOURCE_PACK && !after.enabled) throw new Error("Obsidian did not enable " + id + ": " + (after.errors.join("; ") || "it logged nothing to console.error"));
+  if (!PACKS.includes(id) && !after.enabled) throw new Error("Obsidian did not enable " + id + ": " + (after.errors.join("; ") || "it logged nothing to console.error"));
   return { id, version: after.version, enabled: after.enabled, sizes, at: before.at, replaced: before.replaced };
 }

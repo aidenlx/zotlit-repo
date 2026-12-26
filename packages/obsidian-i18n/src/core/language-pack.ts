@@ -1,5 +1,4 @@
 export type LanguagePack = {
-  schemaVersion: 1;
   locale: string;
   messages: Record<string, Message>;
 };
@@ -60,8 +59,4 @@ export function parseNumericLiteral(text: string): number | undefined {
   if (!Number.isFinite(value)) return undefined;
   if (Number.isInteger(value) && !Number.isSafeInteger(value)) return undefined;
   return value;
-}
-
-export function isLanguagePackFileName(name: string): boolean {
-  return /^[\w-]+\.json$/.test(name);
 }

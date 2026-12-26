@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { releaseArgs, RELEASE_EXAMPLES } from "./args.ts";
 import { resolveVersionSpec } from "./bump.ts";
 import type { Product } from "./lines.ts";
-import { PRODUCTS } from "./lines.ts";
+import { PACK_PAIRS, PRODUCTS } from "./lines.ts";
 
 const parse = (args: readonly string[]) =>
   releaseArgs(args).fail(false).parseSync();
@@ -29,8 +29,6 @@ describe("releaseArgs", () => {
         "2.3.0-beta.0",
         "--reader",
         "minor",
-        "--resources",
-        "prerelease",
         "--pandoc",
         "prepatch",
         "--base",
@@ -42,7 +40,6 @@ describe("releaseArgs", () => {
       obsidian: "prerelease",
       zotero: "2.3.0-beta.0",
       reader: "minor",
-      resources: "prerelease",
       pandoc: "prepatch",
       base: "stable",
       "dry-run": true,
@@ -72,6 +69,17 @@ describe("releaseArgs", () => {
       expect(await releaseArgs([]).getHelp()).toContain(
         `pnpm release ${example}`,
       );
+    },
+  );
+
+  it.each(PACK_PAIRS)(
+    "refuses a version of the $packName alone, and names the command that sets it",
+    ({ host, pack }) => {
+      for (const flags of [
+        [`--${pack}`, "prerelease"],
+        [`--${host}`, "prerelease", `--${pack}`, "prerelease"],
+      ])
+        expect(() => parse(flags)).toThrow(`pnpm release --${host} `);
     },
   );
 

@@ -189,6 +189,7 @@ const readingFixture = Effect.fnUntraced(function* ({
       return run();
     });
   const reads = stubService<ZoteroReadsApi>("reads", {
+    StopPdfReading: () => answer("StopPdfReading", () => {}),
     StoredPdfTexts: (() =>
       answer("StoredPdfTexts", () => {
         Queue.offerUnsafe(looks, undefined);
@@ -629,7 +630,10 @@ describe("the reading of the PDFs", () => {
         settings.update({ "search.read-pdfs": false });
         yield* connectReader;
         yield* waitFor((state) => state._tag === "Off");
-        expect([...library.calls]).toEqual(["StoredPdfTexts"]);
+        expect([...library.calls]).toEqual([
+          "StopPdfReading",
+          "StoredPdfTexts",
+        ]);
 
         settings.update({ "search.read-pdfs": true });
         yield* isRead("words");

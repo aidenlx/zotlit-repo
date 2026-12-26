@@ -5,10 +5,12 @@ import type {
   SettingTabContext,
 } from "#obsidian/setting-tab/context.ts";
 import type { SettingTabShape } from "#obsidian/setting-tab/effect-tab.ts";
-import { Effect } from "effect";
+import { Effect, Stream } from "effect";
 import type { ButtonComponent, Setting, SettingDefinition } from "obsidian";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import type { SearchFile } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { searchGuidance } from "#obsidian/item-lookup/guidance.ts";
 import { SEARCH_INDEX_ROW } from "#obsidian/item-lookup/search-component.ts";
@@ -42,6 +44,17 @@ export function searchIndexLine(state: SearchState): SearchIndexLine {
         ? null
         : action,
   };
+}
+
+function replacedText(file: SearchFile): string {
+  switch (file) {
+    case "index":
+      return m.settings_search_index_replaced();
+    case "pdf-texts":
+      return m.settings_search_pdf_texts_replaced({
+        setting: m.settings_search_read_pdfs_name(),
+      });
+  }
 }
 
 export function searchIndexDefinition(
@@ -79,10 +92,16 @@ function renderSearchIndex(setting: Setting, tab: SettingTabShape): () => void {
       open = (action) => {
         tab.sync(lookup.open(action.target));
       };
-      yield* paintEach(lookup.stateChanges, (state) => {
+      const { changes } = yield* ZoteroReads;
+      const states = Stream.zipLatest(lookup.stateChanges, changes);
+      yield* paintEach(states, ([state, { replacedFiles = [] }]) => {
         const line = searchIndexLine(state);
         shown = line.action;
-        statusEl.setText(line.text);
+        statusEl.setText(
+          [line.text, ...replacedFiles.map((file) => replacedText(file))].join(
+            " ",
+          ),
+        );
         if (button === null) return;
         button.buttonEl.hidden = line.action === null;
         if (line.action !== null) button.setButtonText(line.action.label);
@@ -94,5 +113,6 @@ function renderSearchIndex(setting: Setting, tab: SettingTabShape): () => void {
 declare module "#obsidian/setting-tab/effect-tab.ts" {
   interface SettingTabServiceRegistry {
     ItemLookup: ItemLookup;
+    ZoteroReads: ZoteroReads;
   }
 }

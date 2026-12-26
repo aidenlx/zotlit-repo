@@ -18,7 +18,7 @@ interface ToolAnswer {
 interface PdfReadAnswer {
   readonly pages?: readonly {
     readonly pageLabel: string | null;
-    readonly text: string;
+    readonly blocks: readonly { readonly text: string }[];
   }[];
   readonly diagnostic?: { readonly code: string };
 }
@@ -104,7 +104,8 @@ describe.skipIf(!reachable)("Local MCP server", () => {
       { what: "the text of the PDF", tries: 120 },
     );
     expect(read.pages?.map(({ pageLabel }) => pageLabel)).toEqual(["7"]);
-    expect(read.pages?.[0]?.text).toContain("networks");
+    const texts = read.pages?.[0]?.blocks.map(({ text }) => text);
+    expect(texts?.join("\n")).toContain("networks");
 
     await turnZotlitOff(vaultId);
     await expect(search()).rejects.toThrow("fetch failed");

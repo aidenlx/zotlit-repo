@@ -365,7 +365,6 @@ async function earlyRead(bytes: Uint8Array): Promise<EarlyRead> {
     return bytes.slice(offset, offset + length);
   });
   const shown: PdfEngine = {
-    watchData: (onChange) => engine.watchData(onChange),
     load: async (source, options) => {
       const document = await engine.load(source, options);
       failing = true;

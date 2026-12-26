@@ -10,14 +10,12 @@ import type {
   ViewServices,
 } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
+import type { RequiredPackName } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type {
   Settings,
   SettingsDefinition,
 } from "@zotlit/plugin-services/core/settings/schema.ts";
-import type {
-  LanguagePackIdentity,
-  LanguagePackStartup,
-} from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
+import type { LanguagePacks } from "@zotlit/plugin-services/obsidian/language-pack.ts";
 import type { SettingTabEnv } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
 import type { SettingTab } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
 import type { PluginSettingsOptions } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -32,6 +30,7 @@ import type {
   ServiceGroup,
 } from "./feature.ts";
 import { shellProvided } from "./feature.ts";
+import type { PackProblem } from "./pack-gate-state.ts";
 import { layerProtocolHandlers } from "./protocol.ts";
 import { layerSettingTab } from "./setting-tab/layer.ts";
 import type { SettingTabOrder } from "./setting-tab/tab.ts";
@@ -63,7 +62,8 @@ export type LinkActionsCheck<Registered, Given> = ([
 export interface HostDeclaration<F extends readonly Feature[]> {
   readonly features: F;
   readonly settings: PluginSettingsOptions;
-  readonly languagePack: LanguagePackIdentity;
+  readonly languagePacks: LanguagePacks;
+  readonly requiredPack: RequiredPackName;
   readonly settingTab: SettingTabOrder;
   readonly fileMenu: readonly string[];
   readonly folderMenu: readonly string[];
@@ -110,17 +110,22 @@ export function settingsDefinitionOf(
 export function pluginGraph<F extends readonly Feature[]>(
   plugin: Plugin & CliHost & RunningVersion,
   host: HostDeclaration<F>,
-  options: {
-    readonly languagePack: LanguagePackStartup;
+  {
+    built,
+    packProblem,
+  }: {
     readonly built: Layer.Layer<GraphBuilt>;
+    readonly packProblem: PackProblem | null;
   },
 ): Layer.Layer<ProvidesOf<F> | ShellBase | ShellProvides> {
   const services = featureServices(
     host.features,
     layerShellBase(plugin, {
       settings: host.settings,
-      languagePack: options.languagePack,
-      built: options.built,
+      languagePacks: host.languagePacks,
+      requiredPack: host.requiredPack,
+      built,
+      packProblem,
     }),
   );
   return shellProvided(

@@ -33,7 +33,6 @@ import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -68,6 +67,11 @@ import {
   markCitationClick,
 } from "#obsidian/citekey-navigation/index.ts";
 import "./style.css";
+
+import {
+  noteProfileFailureText,
+  profileSwitchPath,
+} from "#obsidian/pandoc/document-presentation.ts";
 
 interface PlacedCitation {
   element: HTMLElement;
@@ -236,17 +240,12 @@ export const layerCitekeyReading = Layer.effectDiscard(
       const resolutionPending = answer === null;
       if (text === null && !resolutionPending) return;
       const failure = text?.value.presentationFailure;
-      const diagnostic =
-        failure &&
-        m.notice_imported_note_profile_unknown({
-          stamp: failure.diagnostic.stamp,
-          target: failure.target,
-        });
+      const diagnostic = failure && noteProfileFailureText(failure);
       renderProfileRecovery(
         el,
         { workspace: hoverWorkspace },
         {
-          path: failure?.target,
+          path: failure && profileSwitchPath(failure),
         },
       );
       const snapshotState = (citekey: string) =>

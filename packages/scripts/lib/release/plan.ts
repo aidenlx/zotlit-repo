@@ -1,5 +1,5 @@
 import type { Product } from "./lines.ts";
-import { PRODUCTS, releaseTag } from "./lines.ts";
+import { PACK_PAIRS, PRODUCTS, releaseTag } from "./lines.ts";
 
 export interface ProductPlan {
   product: Product;
@@ -26,6 +26,20 @@ export function planProduct(options: {
   }
   if (tags.has(tag)) {
     return { ...plan, publish: false, reason: `${tag} is released.` };
+  }
+  for (const { host, hostName, pack, packName } of PACK_PAIRS) {
+    if (product === pack && tags.has(releaseTag(host, version)))
+      return {
+        ...plan,
+        publish: false,
+        reason: `${hostName} ${version} is released, and its pack goes out before it.`,
+      };
+    if (product === host && !PRODUCTS[pack].publish)
+      return {
+        ...plan,
+        publish: false,
+        reason: `The ${packName} has its publish switch off, and ${hostName} ${version} starts no feature without it.`,
+      };
   }
   return { ...plan, publish: true, reason: `${tag} is not released yet.` };
 }

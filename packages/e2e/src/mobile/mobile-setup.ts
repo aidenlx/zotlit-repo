@@ -32,10 +32,13 @@ const pluginDirs: Record<string, string> = {
   zotlit: join(root, "apps/obsidian/dist-dev"),
   "zotlit-reader": join(root, "apps/reader/dist-dev"),
 };
-const PACK_ID = "zotlit-resources";
+const packDirs: Record<string, string> = {
+  "zotlit-resources": join(root, "apps/resources/dist-dev"),
+  "zotlit-reader-pack": join(root, "apps/reader-pack/dist-dev"),
+};
 const servedDirs: Record<string, string> = {
   ...pluginDirs,
-  [PACK_ID]: join(root, "apps/resources/dist-dev"),
+  ...packDirs,
 };
 
 async function recordVersions(evidence: string) {
@@ -90,7 +93,7 @@ async function servePlugin() {
   return server;
 }
 
-async function installPack(origin: string) {
+async function installPack(origin: string, id: string) {
   await inObsidian(
     async ({ app }, { origin, dir }) => {
       await app.vault.adapter.mkdir(dir);
@@ -103,7 +106,7 @@ async function installPack(origin: string) {
         );
       }
     },
-    { origin: `${origin}/${PACK_ID}`, dir: `.obsidian/plugins/${PACK_ID}` },
+    { origin: `${origin}/${id}`, dir: `.obsidian/plugins/${id}` },
     300_000,
   );
 }
@@ -244,7 +247,8 @@ export default async function setup() {
     );
     const { port } = server.address() as AddressInfo;
     for (const reversed of [8898, 8897, port]) await reverse(reversed);
-    await installPack(`http://127.0.0.1:${port}`);
+    for (const id of Object.keys(packDirs))
+      await installPack(`http://127.0.0.1:${port}`, id);
     await inObsidian(
       async ({ app }, { origin, ids }) => {
         for (const id of ids) {

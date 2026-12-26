@@ -1,7 +1,8 @@
-import { Effect } from "effect";
+import { Array as Arr, Effect } from "effect";
 
 import {
   readCollectionPaths,
+  readCreators,
   readFieldVocabulary,
   readNamedCreators,
   readNamedPapers,
@@ -99,6 +100,37 @@ export const openQuerySources = Effect.sync(() => {
           ),
       );
   });
+  const isAuthorOf = Effect.fnUntraced(function* (
+    itemIDs: readonly number[],
+    value: string,
+  ) {
+    const { scanPageSize } = yield* ItemQueryTuning;
+    for (const chunk of Arr.chunksOf(itemIDs, scanPageSize)) {
+      const creators = yield* readCreators(chunk);
+      if (creators.some((creator) => isNamed(fullName(creator), value)))
+        return true;
+    }
+    return false;
+  });
+  const authorAnswersOfIndex = Effect.fnUntraced(function* (
+    libraries: readonly TargetLibrary[],
+    values: ReadonlySet<string>,
+  ) {
+    const answers = new Map<string, boolean>();
+    const port = yield* ItemQuerySearch;
+    if (!port) return answers;
+    for (const value of values) {
+      const papers = yield* Effect.forEach(
+        libraries,
+        ({ libraryID }) => port.namedPapers({ libraryID, names: [value] }),
+        { concurrency: 1 },
+      );
+      if (!papers.every((own) => own !== null)) continue;
+      const isAuthor = yield* isAuthorOf(papers.flat(), value);
+      answers.set(value, isAuthor);
+    }
+    return answers;
+  });
   const searchVocabulary = (
     libraries: readonly TargetLibrary[],
   ): SearchVocabulary => ({
@@ -122,16 +154,22 @@ export const openQuerySources = Effect.sync(() => {
     creators: (typed) =>
       Effect.gen(function* () {
         const { scanPageSize } = yield* ItemQueryTuning;
-        const values = [...typed];
+        const answered = yield* authorAnswersOfIndex(libraries, typed);
+        const known = [...typed].filter((value) => answered.get(value));
+        const unanswered = [...typed].filter((value) => !answered.has(value));
+        if (unanswered.length === 0) return new Set(known);
         const used = yield* readNamedCreators(
           libraries,
-          values.map((value) => ({
+          unanswered.map((value) => ({
             words: asciiNameWords(value),
             named: (creator) => isNamed(fullName(creator), value),
           })),
           scanPageSize,
         );
-        return new Set(values.filter((_, index) => used[index]));
+        return new Set([
+          ...known,
+          ...unanswered.filter((_, index) => used[index]),
+        ]);
       }),
     papers: (folded) =>
       Effect.gen(function* () {

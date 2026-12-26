@@ -311,7 +311,9 @@ describe("resolveCitationInsert", async () => {
     "refuses insertion when a fresh lookup fails despite a held answer",
     () =>
       Effect.promise(async () => {
-        const renderCitation = vi.fn().mockReturnValue("[@abc2024]");
+        const renderCitation = vi
+          .fn()
+          .mockReturnValue({ kind: "text", text: "[@abc2024]" });
 
         const outcome = await resolveCitationInsert(
           insertDeps(
@@ -328,11 +330,20 @@ describe("resolveCitationInsert", async () => {
       }),
   );
 
-  effectIt.effect(
-    "resolves to a not-ready notice when the template isn't loaded yet",
-    () =>
+  effectIt.effect.each([
+    {
+      answer: { kind: "loading" as const },
+      message: "Templates are still loading. Try again in a moment.",
+    },
+    {
+      answer: { kind: "failed" as const, reason: "Vault unavailable" },
+      message: "ZotLit could not load your templates: Vault unavailable",
+    },
+  ])(
+    "resolves $answer.kind templates to a notice of their own",
+    ({ answer, message }) =>
       Effect.promise(async () => {
-        const renderCitation = vi.fn().mockReturnValue(null);
+        const renderCitation = vi.fn(() => answer);
 
         const outcome = await resolveCitationInsert(
           insertDeps(renderCitation),
@@ -344,7 +355,7 @@ describe("resolveCitationInsert", async () => {
           [{ citationKey: "abc2024", item: FULL_ITEM }],
           "main",
         );
-        expect(outcome?.kind).toBe("notice");
+        expect(outcome).toEqual({ kind: "notice", message });
       }),
   );
 
@@ -353,7 +364,8 @@ describe("resolveCitationInsert", async () => {
     () =>
       Effect.promise(async () => {
         const renderCitation = vi.fn(() => ({
-          inert: "The citation text is inert",
+          kind: "inert" as const,
+          message: "The citation text is inert",
         }));
 
         const outcome = await resolveCitationInsert(
@@ -655,7 +667,7 @@ describe("Citation Suggester document citations", () => {
         await h.refreshed;
         await h.suggest.getSuggestions({ ...context, file: index.draft });
         expect(h.search).toHaveBeenLastCalledWith("", {
-          limit: 50,
+          limit: 100,
           cited: [KEY_A],
         });
       }),
@@ -686,7 +698,7 @@ describe("Citation Suggester document citations", () => {
           await h.suggest.getSuggestions({ ...open, query });
         expect(h.search).toHaveBeenCalledTimes(5);
         expect(h.search).toHaveBeenLastCalledWith("doe", {
-          limit: 50,
+          limit: 100,
           cited: [KEY_A, KEY_B],
         });
         expect(index.db.citedItemsRequests).toBe(1);
@@ -762,7 +774,7 @@ describe("Citation Suggester document citations", () => {
       const error = DbUnavailable.make({ message: "Index unavailable" });
       using h = setup(vi.fn(() => Effect.fail(error)));
       await h.suggest.getSuggestions(context);
-      expect(h.search).toHaveBeenCalledWith("", { limit: 50, cited: [] });
+      expect(h.search).toHaveBeenCalledWith("", { limit: 100, cited: [] });
     }),
   );
 
@@ -797,14 +809,14 @@ describe("Citation Suggester document citations", () => {
         );
         expect(rows).toEqual([alpha]);
         expect(h.search).toHaveBeenCalledExactlyOnceWith("", {
-          limit: 50,
+          limit: 100,
           cited: [],
         });
         yield* Deferred.succeed(answer, ["AAAA2222"]);
         yield* Effect.promise(() => h.refreshed);
         yield* Effect.promise(() => h.suggest.getSuggestions(context));
         expect(h.search).toHaveBeenLastCalledWith("", {
-          limit: 50,
+          limit: 100,
           cited: ["AAAA2222"],
         });
         expect(h.renderSuggestions).not.toHaveBeenCalled();
@@ -1008,9 +1020,10 @@ describe("Citation Suggester choices while the typed query's answer is pending",
     const targetOpened = Promise.withResolvers<void>();
     const suggest = new CitationEditorSuggest(
       stubService<CitationSuggestDeps>("CitationSuggestDeps", {
-        ...insertDeps((cites: { citationKey: string }[]) =>
-          cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
-        ),
+        ...insertDeps((cites) => ({
+          kind: "text",
+          text: cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
+        })),
         app: stubService<App>("App", {}),
         workspace: editorChanges().workspace,
         lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {

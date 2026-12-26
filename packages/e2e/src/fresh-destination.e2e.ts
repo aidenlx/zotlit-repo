@@ -2,8 +2,8 @@ import { cp, mkdir, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { ITEMS } from "@zotlit/scripts/fixture";
+import { installOption } from "@zotlit/scripts/vault-plugins";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { reachable, runVaultScript, workspaceRoot } from "./e2e-run-fixture.ts";
@@ -48,7 +48,11 @@ describe.skipIf(!reachable)("Fresh destination flow", () => {
       vaultPath,
       "--vault-case",
       "fresh",
-      await installWithoutEnabling(workspaceRoot, vaultPath, RESOURCE_PACK_ID),
+      await installWithoutEnabling(
+        workspaceRoot,
+        vaultPath,
+        installOption.default,
+      ),
     ]);
     vaultId = created.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(vaultId);

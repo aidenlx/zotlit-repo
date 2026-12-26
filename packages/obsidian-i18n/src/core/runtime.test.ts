@@ -500,7 +500,7 @@ describe("Target-Locale Messages", () => {
   });
 
   test("renders base-locale text until a target locale is set", () => {
-    expect(targeted.translateTarget("notice_install")).toBe(
+    expect(targeted.translate("notice_install")).toBe(
       "A language pack is available.",
     );
   });
@@ -508,36 +508,36 @@ describe("Target-Locale Messages", () => {
   test("renders the bundled subset once the target locale is set, with no pack installed", () => {
     targeted.setTargetLocale("zh-CN");
 
-    expect(targeted.translateTarget("notice_install")).toBe("语言包可用。");
+    expect(targeted.translate("notice_install")).toBe("语言包可用。");
     expect(
-      targeted.translateTarget("annot_view_filter_count", {
+      targeted.translate("annot_view_filter_count", {
         shown: 3,
         total: 8,
       }),
     ).toBe("3 / 8");
   });
 
-  test("ignores the active Language Pack, which still serves every other message", () => {
+  test("renders its own text, and the active Language Pack serves every other message", () => {
     targeted.setTargetLocale("zh-CN");
     targeted.install(
       fakePack("zh-CN", { notice_install: "来自语言包", hello: "世界" }),
     );
 
-    expect(targeted.translateTarget("notice_install")).toBe("语言包可用。");
+    expect(targeted.translate("notice_install")).toBe("语言包可用。");
     expect(targeted.translate("hello")).toBe("世界");
   });
 
   test("falls back per message to the base locale, then to the bundle ID", () => {
     targeted.setTargetLocale("zh-CN");
 
-    expect(targeted.translateTarget("hello")).toBe("world");
-    expect(targeted.translateTarget("missing_message")).toBe("missing_message");
+    expect(targeted.translate("hello")).toBe("world");
+    expect(targeted.translate("missing_message")).toBe("missing_message");
   });
 
   test("falls back to the base locale for a target locale with no bundled subset", () => {
     targeted.setTargetLocale("fr");
 
-    expect(targeted.translateTarget("notice_install")).toBe(
+    expect(targeted.translate("notice_install")).toBe(
       "A language pack is available.",
     );
   });
@@ -550,30 +550,16 @@ describe("Target-Locale Messages", () => {
     });
     unrenderable.setTargetLocale("zh-CN");
 
-    expect(unrenderable.translateTarget("notice_install")).toBe(
+    expect(unrenderable.translate("notice_install")).toBe(
       "A language pack is available.",
     );
-  });
-
-  test("reports each fallback once, naming the target-locale subset", () => {
-    const messages: string[] = [];
-    targeted.setLogger({
-      ...noopLogger,
-      debug: (message) => messages.push(message),
-    });
-    targeted.setTargetLocale("zh-CN");
-
-    targeted.translateTarget("hello");
-    targeted.translateTarget("hello");
-
-    expect(messages).toHaveLength(1);
   });
 
   test("renders base-locale text again after a reset drops the target locale", () => {
     targeted.setTargetLocale("zh-CN");
     targeted.reset();
 
-    expect(targeted.translateTarget("notice_install")).toBe(
+    expect(targeted.translate("notice_install")).toBe(
       "A language pack is available.",
     );
   });
@@ -583,5 +569,5 @@ function fakePack(
   locale: string,
   messages: LanguagePack["messages"],
 ): LanguagePack {
-  return { schemaVersion: 1, locale, messages };
+  return { locale, messages };
 }

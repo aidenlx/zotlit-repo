@@ -36,7 +36,7 @@ export const profileRuntimeOf = Effect.fnUntraced(function* (
   );
   yield* Effect.promise(() => runtime.context());
   yield* Effect.promise(() =>
-    runtime.runPromise(Profile.use((profile) => profile.profiles)),
+    runtime.runPromise(Profile.use((profile) => Effect.exit(profile.wait))),
   );
   return {
     runtime,

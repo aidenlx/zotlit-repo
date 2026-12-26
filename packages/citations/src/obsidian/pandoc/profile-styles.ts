@@ -1,4 +1,4 @@
-import type { Cause, Effect, Stream } from "effect";
+import type { Cause, Effect } from "effect";
 import { Context } from "effect";
 import type { TFile } from "obsidian";
 
@@ -6,6 +6,10 @@ import type {
   ProfileSelector,
   ProfileStamp,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import type {
+  DeferredLoad,
+  DeferredOutcome,
+} from "@zotlit/plugin-kernel/graph-built.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 
 export interface StyleProfile {
@@ -19,16 +23,13 @@ export type NoteStyleProfile =
   | { readonly ok: false; readonly stamped: ProfileStamp };
 
 export interface ProfileStyleReader {
-  readonly loaded: boolean;
+  readonly outcome: DeferredOutcome<unknown, unknown>;
   profileOf(file?: TFile): NoteStyleProfile;
 }
 
 export class ProfileStyles extends Context.Service<
   ProfileStyles,
-  {
-    readonly state: Effect.Effect<unknown>;
-    readonly changes: Stream.Stream<unknown>;
-    readonly loaded: Effect.Effect<boolean>;
+  DeferredLoad<unknown, unknown> & {
     profileOf(
       file?: TFile,
     ): Effect.Effect<NoteStyleProfile, Cause.YieldableError>;

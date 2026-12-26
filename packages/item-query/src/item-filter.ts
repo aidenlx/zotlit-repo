@@ -75,6 +75,7 @@ export function testItemSeed(
         needs.annotations !== undefined ||
         needs.notes !== undefined ||
         needs.nonEmpty !== undefined ||
+        needs.withColors !== undefined ||
         needs.activity !== undefined,
     )
   )

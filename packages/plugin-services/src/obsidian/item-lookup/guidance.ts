@@ -23,12 +23,9 @@ import {
   statusText,
   syncPhaseOf,
 } from "#obsidian/library-source/status.ts";
-import { openPackPage } from "#obsidian/managed-binary/pack-platform.ts";
-import { packStatusSentence } from "#obsidian/managed-binary/pack-row.ts";
 
 export type SearchTarget =
   | { readonly kind: "setting"; readonly row: string }
-  | { readonly kind: "pack-page" }
   | { readonly kind: "plugin-page" };
 
 export interface SearchAction {
@@ -45,11 +42,6 @@ export interface SearchGuidance {
 const openSettings = (row: string): SearchAction => ({
   label: m.item_search_component_open_settings(),
   target: { kind: "setting", row },
-});
-
-const openPage = (kind: "pack-page" | "plugin-page"): SearchAction => ({
-  label: m.settings_resource_pack_open(),
-  target: { kind },
 });
 
 export function awaitingCopyOf(
@@ -116,28 +108,15 @@ function componentGuidance(
   component: Extract<SearchState, { _tag: "ComponentMissing" }>["component"],
 ): Omit<SearchGuidance, "marker"> {
   switch (cause.kind) {
-    case "pack-absent":
-      return {
-        text: m.item_search_component_missing(),
-        action: openPage("pack-page"),
-      };
-    case "pack-outdated":
-    case "pack-damaged":
-      return {
-        text: packStatusSentence("core", cause),
-        action: openPage("pack-page"),
-      };
-    case "plugin-outdated":
-      return {
-        text: packStatusSentence("core", cause),
-        action: openPage("plugin-page"),
-      };
     case "unsupported-platform":
       return {
         text: m.settings_search_tokenizer_unsupported({
           platform: cause.platform,
         }),
-        action: openPage("plugin-page"),
+        action: {
+          label: m.settings_resource_pack_open(),
+          target: { kind: "plugin-page" },
+        },
       };
     case "failed":
       return component === "search-tokenizer"
@@ -159,9 +138,6 @@ export function openSearchTarget(
   switch (target.kind) {
     case "setting":
       revealSetting(host.app, host.manifest.id, target.row);
-      return;
-    case "pack-page":
-      openPackPage("core");
       return;
     case "plugin-page":
       window.open(showPluginPage(host.manifest.id));

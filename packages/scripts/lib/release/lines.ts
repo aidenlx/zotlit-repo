@@ -60,11 +60,17 @@ export const PRODUCTS = {
     plugin: "resources",
     publish: true,
   },
+  "reader-pack": {
+    app: "apps/reader-pack",
+    tagPrefix: "reader-pack-",
+    plugin: "reader-pack",
+    publish: false,
+  },
   pandoc: {
     app: "apps/pandoc-pack",
     tagPrefix: "pandoc-",
     plugin: "pandoc",
-    publish: false,
+    publish: true,
   },
 } as const satisfies Record<
   string,
@@ -78,12 +84,39 @@ export const PRODUCTS = {
 
 export type Product = keyof typeof PRODUCTS;
 
-export const PACKS = {
-  resources: "Resource Pack",
-  pandoc: "Pandoc Pack",
-} as const satisfies Partial<Record<Product, string>>;
+export interface PackPair {
+  readonly host: Product;
+  readonly hostName: string;
+  readonly pack: Product;
+  readonly packName: string;
+}
 
-export type PackProduct = keyof typeof PACKS;
+export const PACK_PAIRS = [
+  {
+    host: "obsidian",
+    hostName: "ZotLit",
+    pack: "resources",
+    packName: "Resource Pack",
+  },
+  {
+    host: "reader",
+    hostName: "ZotLit Reader",
+    pack: "reader-pack",
+    packName: "Reader Pack",
+  },
+] as const satisfies readonly PackPair[];
+
+export const packRule = ({ host, hostName, packName }: PackPair): string =>
+  `The ${packName} has the version of ${hostName} and releases with it: pnpm release --${host} <bump|version> sets both.`;
+
+export function packVersionProblem(
+  pair: PackPair,
+  versions: { readonly host: string; readonly pack: string },
+): string | null {
+  return versions.host === versions.pack
+    ? null
+    : `${PRODUCTS[pair.pack].app} has the version ${versions.pack}, and ${PRODUCTS[pair.host].app} has ${versions.host}. ${packRule(pair)}`;
+}
 
 export function releaseTag(product: Product, version: string): string {
   return `${PRODUCTS[product].tagPrefix}${version}`;

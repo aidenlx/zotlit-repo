@@ -12,28 +12,31 @@ import {
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
+import { PDF_READ_COMMAND } from "@zotlit/query-views/worker/pdf-read/contract.ts";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { MAX_OBJECTS_PER_REQUEST } from "@zotlit/web-library";
 import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import { WORKLOAD_CONTROL_PREFIX } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import { nodeReplicaDriver } from "@zotlit/zotero-reads/desktop/replica-driver-node.ts";
 import { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
+import { makeReadGate } from "@zotlit/zotero-reads/worker/read-gate.ts";
 import { layerWebApiSource } from "@zotlit/zotero-reads/worker/web-api-source.ts";
 
 import { answerCli } from "#answer.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import { BUDGET_BYTES } from "#limits.ts";
-import { objectQueryStop } from "#query-stop.ts";
+import { objectQueryStop, pause } from "#query-stop.ts";
 import { recordReadCost } from "#read-cost.ts";
 import { buildFacts } from "#scripts/bundle.ts";
 import type { ReplicaWorker } from "./miniflare.ts";
 import { searchStatement } from "./search.ts";
 
-export const guideMethods = new Map<string, "query" | "values" | "schema" | "guide">([
+export const guideMethods = new Map<string, "query" | "values" | "schema" | "guide" | "read">([
   [QUERY_COMMAND, "query"],
   [QUERY_VALUES_COMMAND, "values"],
   [QUERY_SCHEMA_COMMAND, "schema"],
   [QUERY_GUIDE_COMMAND, "guide"],
+  [PDF_READ_COMMAND, "read"],
 ]);
 
 export interface ServedCase extends SyncRequest {
@@ -171,6 +174,7 @@ export async function nodeCopy({ apiKey, userID, baseUrl }: ServedCase) {
   );
   const source = {
     connection,
+    pdfTexts: () => "none" as const,
     budgetBytes: BUDGET_BYTES,
     stop: () => objectQueryStop(() => false),
     pluginVersion: buildFacts().pluginVersion,
@@ -181,6 +185,27 @@ export async function nodeCopy({ apiKey, userID, baseUrl }: ServedCase) {
     sync: () => Effect.runPromise(connection.refresh),
     query: (args: CliArguments) =>
       Effect.runPromise(answerCli.query(args, source)),
+    searchWhileWriterWaits: (args: CliArguments) => {
+      const gate = Effect.runSync(makeReadGate);
+      const enter = gate.enter("worker-paced");
+      const earlierReader = Scope.makeUnsafe();
+      Effect.runSync(Scope.provide(enter, earlierReader));
+      const sync = Effect.runPromise(gate.exclusive(Effect.void));
+      const letWriterClose = Effect.andThen(
+        Scope.close(earlierReader, Exit.void),
+        pause,
+      );
+      const borrow = Effect.andThen(enter, connection.borrow).pipe(
+        Effect.tap(() => letWriterClose),
+      );
+      const search = Effect.runPromise(
+        answerCli.query(args, {
+          ...source,
+          connection: { ...connection, borrow },
+        }),
+      );
+      return { search, sync };
+    },
     values: (args: CliArguments) =>
       Effect.runPromise(answerCli.values(args, source)),
     schema: (args: CliArguments) =>

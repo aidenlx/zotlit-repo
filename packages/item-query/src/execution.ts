@@ -44,7 +44,11 @@ import { readRowSearches } from "./row-searches.ts";
 import type { RowSearch, SearchColumn } from "./search-matches.ts";
 import type { SearchSet } from "./search-set.ts";
 import { hitsByKind, readSearchBelow } from "./search-set.ts";
-import type { QuerySearch, SearchIndexState } from "./search.ts";
+import type {
+  NewestPapersRequest,
+  QuerySearch,
+  SearchIndexState,
+} from "./search.ts";
 import { ItemQuerySearch } from "./search.ts";
 import type { Tuning } from "./tuning.ts";
 import { ItemQueryTuning } from "./tuning.ts";
@@ -89,6 +93,7 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly paperOf: ReadonlyMap<string, string> | null;
   readonly searchColumns: readonly SearchColumn[];
   readonly otherMatchesShown: number;
+  readonly rowsWithPageText: number | undefined;
   readonly query: ItemQuery;
   readonly warnings: QuerySummary["warnings"];
   readonly formulaDiagnostics: QuerySummary["formulaDiagnostics"];
@@ -256,6 +261,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           return next < maxItemID ? next : null;
         });
 
+      let delivered = 0;
       const deliver = (
         consumer: QueryConsumer<A, E, R>,
         offered: readonly Match<I["scan"]>[],
@@ -280,11 +286,18 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
               ? yield* readRowSearches(
                   search,
                   chunk.map((row) => row.scan.itemID),
-                  run.searchColumns.includes("matches")
-                    ? run.otherMatchesShown
-                    : 0,
+                  {
+                    otherMatchesShown: run.searchColumns.includes("matches")
+                      ? run.otherMatchesShown
+                      : 0,
+                    rowsWithPageText:
+                      run.rowsWithPageText === undefined
+                        ? chunk.length
+                        : run.rowsWithPageText - delivered,
+                  },
                 )
               : null;
+          delivered += chunk.length;
           const rows: QueryRow[] = [];
           for (const [index, { library, scan }] of chunk.entries()) {
             const pause = run.betweenRows?.();
@@ -328,7 +341,10 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         tuning,
       });
 
-      const takeNewestPapers = Effect.fnUntraced(function* (needed: number) {
+      const takeNewestPapers = Effect.fnUntraced(function* (
+        field: NewestPapersRequest["field"],
+        needed: number,
+      ) {
         const port = yield* ItemQuerySearch;
         const plans = yield* Effect.forEach(
           libraries,
@@ -337,7 +353,8 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         );
         const hasCandidateSet = plans.some((plan) => plan !== null);
         const readLimit = newestPapersBound(needed, hasCandidateSet, tuning);
-        const papers = port && (yield* port.newestPapers(readLimit));
+        const papers =
+          port && (yield* port.newestPapers({ field, limit: readLimit }));
         if (papers === null) return "incomplete";
         const readsAllPapers = papers.length < readLimit;
         for (const chunk of Arr.chunksOf(papers, hydrateChunkSize)) {
@@ -404,8 +421,8 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       let taken: "complete" | "limit-reached" | "incomplete" = "incomplete";
       if (limit !== null) {
         const needed = limit + libraries.length;
-        if (takesNewestPapers(run, tuning))
-          taken = yield* takeNewestPapers(needed);
+        const walk = newestWalkOf(run, tuning);
+        if (walk) taken = yield* takeNewestPapers(walk, needed);
         if (taken === "incomplete") taken = yield* takeTopPapers(needed);
       }
 
@@ -642,14 +659,17 @@ function soleDescendingField<I extends { scan: ScanRow }>(
     : undefined;
 }
 
-const takesNewestPapers = <I extends { scan: ScanRow }>(
+function newestWalkOf<I extends { scan: ScanRow }>(
   run: QueryRun<I>,
   tuning: Tuning,
-): boolean =>
-  !run.needsExactCount &&
+): NewestPapersRequest["field"] | null {
   // The walk goes in another order than the scan, so it can keep another item of a paper.
-  run.paperOf === null &&
-  soleDescendingField(run, tuning) === "dateModified";
+  if (run.needsExactCount || run.paperOf !== null) return null;
+  const field = soleDescendingField(run, tuning);
+  if (field === "dateModified") return field;
+  const topPapersReadsThisOrder = run.filter === undefined;
+  return field === "dateAdded" && !topPapersReadsThisOrder ? field : null;
+}
 
 function topPapersReader<I extends { scan: ScanRow }>(
   run: QueryRun<I>,

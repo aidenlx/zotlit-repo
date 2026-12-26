@@ -49,6 +49,13 @@ const BARS: readonly Bar[] = [
     groups: ALL,
   },
   {
+    name: "Paragraph of a read answer",
+    rows: /^Paragraph of a read answer/u,
+    good: ["exact"],
+    atLeast: 0.99,
+    groups: ALL,
+  },
+  {
     name: "Over a page end",
     rows: /^Over a page end/u,
     good: ["exact"],

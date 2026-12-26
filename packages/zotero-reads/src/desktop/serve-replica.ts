@@ -13,7 +13,7 @@ import {
   layerAbsentItemSearch,
   layerFullTextItemSearch,
 } from "#worker/item-search.ts";
-import { SEARCH_BUDGET_MIB } from "#worker/replica-driver.ts";
+import { INDEX_BUDGET_MIB } from "#worker/replica-driver.ts";
 import { serveWebApiReads } from "#worker/serve-web-api.ts";
 
 export function serveZoteroReadsReplica(
@@ -34,7 +34,7 @@ export function serveZoteroReadsReplica(
         init.searchTokenizer === null
           ? layerAbsentItemSearch
           : layerFullTextItemSearch({
-              slipTerms: searchSizes(SEARCH_BUDGET_MIB).slipTerms,
+              slipTerms: searchSizes(INDEX_BUDGET_MIB).slipTerms,
             }),
     },
     {

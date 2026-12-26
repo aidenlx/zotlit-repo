@@ -86,6 +86,10 @@ export function wasmDriver(connection: SqliteWasmConnection): SqliteDriver {
     }
   };
 
+  /** `pragma incremental_vacuum` gives rows with no column, and `getColumnNames` throws for them. */
+  const columnNames = (statement: PreparedStatement) =>
+    statement.columnCount === 0 ? [] : statement.getColumnNames();
+
   const row = (statement: PreparedStatement, names: readonly string[]) => {
     const read: Record<string, unknown> = {};
     for (const [index, name] of names.entries())
@@ -99,16 +103,14 @@ export function wasmDriver(connection: SqliteWasmConnection): SqliteDriver {
         const rows: Record<string, unknown>[] = [];
         let names: string[] | undefined;
         while (statement.step()) {
-          names ??= statement.getColumnNames();
+          names ??= columnNames(statement);
           rows.push(row(statement, names));
         }
         return rows;
       }),
     get: (text, values) =>
       use(text, values, (statement) =>
-        statement.step()
-          ? row(statement, statement.getColumnNames())
-          : undefined,
+        statement.step() ? row(statement, columnNames(statement)) : undefined,
       ),
     run: (text, values) =>
       use(text, values, (statement) => {

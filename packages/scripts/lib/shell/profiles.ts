@@ -42,17 +42,20 @@ export interface PluginProfile {
 
 const source = `[${SOURCE_REPOSITORY}](https://github.com/${SOURCE_REPOSITORY})`;
 
-export function bundledPlugin(options: {
-  readonly resources: string;
-}): PluginProfile {
+/** `resources` names the files that go on a Resource Release beside each plugin release. */
+export function bundledPlugin({
+  resources,
+}: { readonly resources?: string } = {}): PluginProfile {
   return {
     builtFiles: ["main.js", "styles.css"],
     entryModule: true,
     templates: {
       buildScript: SHELL_BUILD_SCRIPT,
-      releaseWorkflow: SHELL_RELEASE_WORKFLOW,
+      releaseWorkflow: resources
+        ? ".github/workflows/plugin-release-resources.yml"
+        : SHELL_RELEASE_WORKFLOW,
     },
-    workflowValues: { RESOURCES: options.resources },
+    workflowValues: resources ? { RESOURCES: resources } : {},
     bundlePackage: {
       type: "module",
       exports: {
@@ -64,7 +67,7 @@ export function bundledPlugin(options: {
         "main.js",
         "main.d.ts",
         "styles.css",
-        "resources",
+        ...(resources ? ["resources"] : []),
         ...LEGAL_FILES,
       ],
       sideEffects: true,
@@ -75,9 +78,13 @@ export function bundledPlugin(options: {
       app,
     }) => `- \`main.js\`: the plugin as one ES module. It holds ${name}'s code and its
   third-party code. It imports only the modules Obsidian provides at runtime.
-- \`styles.css\`: the plugin's stylesheet.
-- \`resources/\`: the files the plugin downloads at runtime from the Resource
-  Release \`res-${version}\` of the publish repository.
+- \`styles.css\`: the plugin's stylesheet.${
+      resources
+        ? `
+- \`resources/\`: the ${resources}, which
+  the Resource Release \`res-${version}\` of the publish repository holds.`
+        : ""
+    }
 
 Obsidian does not load this package. The publish repository builds the
 plugin's \`main.js\` and \`styles.css\` from it with \`scripts/build.mjs\`. The
@@ -87,8 +94,12 @@ under \`${app}\`.
     aboutRepository: ({
       name,
       bundlePackage,
-    }) => `This repository publishes ${name}: its releases, and the Resource Releases
-(\`res-<version>\`) that the plugin downloads at runtime. Its tree builds the
+    }) => `This repository publishes ${name}: its releases${
+      resources
+        ? `, and the Resource Releases
+(\`res-<version>\`) with the ${resources}`
+        : ""
+    }. Its tree builds the
 plugin from the bundle package \`${bundlePackage}\`
 at the address that \`package.json\` names: \`pnpm install\`, then
 \`pnpm run build\` writes \`main.js\` and \`styles.css\`.`,
@@ -108,7 +119,7 @@ export function containerPlugin(
     entryModule: false,
     templates: {
       buildScript: "scripts/build-container.mjs",
-      releaseWorkflow: ".github/workflows/plugin-release-container.yml",
+      releaseWorkflow: SHELL_RELEASE_WORKFLOW,
     },
     workflowValues: {},
     bundlePackage: {

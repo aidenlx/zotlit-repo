@@ -8,6 +8,8 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
 import { citationTemplateOf } from "./citation-template.ts";
 
+import { templatesReady } from "#__fixtures__/compiled-templates.ts";
+import { profilesReady } from "#__fixtures__/profile/registry.ts";
 import {
   InertTemplateError,
   TemplateRenderError,
@@ -22,7 +24,7 @@ async function openTemplate(
   const runtime = buildRuntime(
     Layer.mergeAll(
       Layer.mock(Template, {
-        loaded: Effect.succeed(true),
+        ...templatesReady(),
         renderCitation: (refs, variant) =>
           Effect.try({
             try: () => render(refs, variant),
@@ -30,7 +32,7 @@ async function openTemplate(
               TemplateRenderError.make({ message: String(cause), cause }),
           }),
       }),
-      Layer.mock(Profile, { loaded: Effect.succeed(true) }),
+      Layer.mock(Profile, { ...profilesReady() }),
     ),
     stack,
   );
@@ -51,8 +53,14 @@ it.effect("renders the main and the alt Citation Variant", () =>
     );
     try {
       const refs = [{ citationKey: "smith2024" }];
-      expect(handle.template.renderCitation(refs, "main")).toBe("[@smith2024]");
-      expect(handle.template.renderCitation(refs, "alt")).toBe("@smith2024");
+      expect(handle.template.renderCitation(refs, "main")).toEqual({
+        kind: "text",
+        text: "[@smith2024]",
+      });
+      expect(handle.template.renderCitation(refs, "alt")).toEqual({
+        kind: "text",
+        text: "@smith2024",
+      });
     } finally {
       await handle.dispose();
     }
@@ -73,7 +81,8 @@ it.effect(
       try {
         const refs = [{ citationKey: "smith2024" }];
         expect(handle.template.renderCitation(refs, "main")).toEqual({
-          inert: "The Citation Template is inert",
+          kind: "inert",
+          message: "The Citation Template is inert",
         });
         fault = broken;
         expect(() => handle.template.renderCitation(refs, "main")).toThrow(

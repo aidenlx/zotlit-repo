@@ -14,7 +14,8 @@ import {
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import { titleOrKey } from "@zotlit/citations/core/item-title.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
-import type { CitationTemplate } from "@zotlit/citations/obsidian/citation-suggest/register.ts";
+import type { CitationTemplate } from "@zotlit/citations/obsidian/citation-suggest/template-answer.ts";
+import { citationRefusalText } from "@zotlit/citations/obsidian/citation-suggest/template-answer.ts";
 import type { Item } from "@zotlit/db";
 import { Notifier, reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
@@ -132,10 +133,9 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
           deps.citationTemplate.renderCitation([{ citationKey, item }], "main"),
         catch: (cause) => CitationRenderFailed.make({ cause }),
       });
-      if (rendered === null) return notice(m.notice_template_not_ready());
-      return typeof rendered === "string"
-        ? { kind: "insert" as const, text: rendered }
-        : notice(rendered.inert);
+      return rendered.kind === "text"
+        ? { kind: "insert" as const, text: rendered.text }
+        : notice(citationRefusalText(rendered));
     });
   return {
     openNote: (indexedKey, pane) =>

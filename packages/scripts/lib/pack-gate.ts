@@ -52,6 +52,20 @@ export async function checkPack(
   };
 }
 
+const SIZE_DRIFT = 0.05;
+
+export function checkStatedSize(
+  mainJs: string,
+  mainBytes: number,
+): readonly string[] {
+  const bytes = Buffer.byteLength(mainJs);
+  return Math.abs(bytes - mainBytes) <= mainBytes * SIZE_DRIFT
+    ? []
+    : [
+        `main.js has ${bytes} B, and package.json states ${mainBytes} B: set mainBytes to ${bytes}`,
+      ];
+}
+
 /** Reads each pinned entry from the installed pack, and reports each that does not read back as its pin. */
 export async function readsBack(
   installed: Uint8Array,

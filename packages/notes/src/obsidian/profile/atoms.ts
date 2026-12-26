@@ -8,27 +8,33 @@ import { viewRuntime, held } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import type { ProfileState, LiteratureNoteProfile } from "./service.ts";
+import type { LiteratureNoteProfile, ProfileRegistry } from "./service.ts";
 import { Profile } from "./service.ts";
 import { profileSettings } from "./settings.ts";
 
-export const profileStateAtom = held(
-  Stream.unwrap(Effect.map(Profile, (service) => service.changes)),
-  null as ProfileState | null,
+export const profileRegistryAtom = held(
+  Stream.unwrap(
+    Effect.map(Profile, (service) =>
+      Stream.map(service.changes, (outcome) =>
+        outcome.state === "ready" ? outcome.value : null,
+      ),
+    ),
+  ),
+  null as ProfileRegistry | null,
 );
 const NO_PROFILES: readonly LiteratureNoteProfile[] = [];
 export const profilesAtom = Atom.map(
-  profileStateAtom,
-  (state) => state?.profiles ?? NO_PROFILES,
+  profileRegistryAtom,
+  (registry) => registry?.profiles ?? NO_PROFILES,
 );
 export const defaultProfilePathAtom = Atom.map(
-  profileStateAtom,
-  (state) => state?.defaultDocumentPath ?? "",
+  profileRegistryAtom,
+  (registry) => registry?.defaultDocumentPath ?? "",
 );
 
 export const fileProfileAtom = Atom.family((path: string) =>
   viewRuntime.atom((get) => {
-    get(profileStateAtom);
+    get(profileRegistryAtom);
     return Stream.unwrap(
       Effect.gen(function* () {
         const profiles = yield* Profile;

@@ -2,7 +2,7 @@ import { Redacted, Schema } from "effect";
 import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 
-import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
+import { WEB_API_ORIGIN } from "@zotlit/zotero-api/origin";
 
 import { fileConfigOf, ReadsConfigSchema } from "./rpc.ts";
 

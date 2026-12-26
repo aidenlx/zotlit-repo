@@ -527,17 +527,6 @@ describe("PluginSettings hydrationOrigin", () => {
       expect(service.hydrationOrigin).toBe("malformed");
     }),
   );
-
-  it.effect("reports 'legacy' for versionless (v1 upgrade) data", () =>
-    Effect.gen(function* () {
-      const { service } = yield* makeService({
-        plugin: new PluginStub({ "note.literature-folder": "/legacy" }),
-        migrateLegacy: (raw) => raw,
-      });
-      yield* Effect.promise(() => service.loaded);
-      expect(service.hydrationOrigin).toBe("legacy");
-    }),
-  );
 });
 
 describe("PluginSettings legacy migration", () => {

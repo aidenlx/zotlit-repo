@@ -17,6 +17,7 @@ import { regex } from "@zotlit/config/regex";
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 import { floorApis } from "@zotlit/plugin-kernel/worker/fills.ts";
 
+import { checkStatedSize } from "#pack-gate";
 import {
   apiOf,
   isGlobalRequire,
@@ -858,7 +859,7 @@ export async function checkBundle(
     : "";
   const packageJson = JSON.parse(
     await readFile(join(appDir, "package.json"), "utf8"),
-  ) as { obsidian?: { mobileFloor?: unknown } };
+  ) as { obsidian?: { mobileFloor?: unknown }; mainBytes?: number };
   const pack = await profile.checkMain(mainJs, packageJson, appDir);
   const requires = checkRequires("main.js", mainJs, plugin.runtime);
   const builtins = await checkLoadedBuiltins("main.js", mainJs);
@@ -897,6 +898,9 @@ export async function checkBundle(
         plugin.developmentOnly ?? [],
       ),
       ...pack.failures,
+      ...(packageJson.mainBytes === undefined
+        ? []
+        : checkStatedSize(mainJs, packageJson.mainBytes)),
     ],
   };
 }

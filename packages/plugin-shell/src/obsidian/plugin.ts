@@ -8,12 +8,13 @@ import {
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { registerFileMenu } from "@zotlit/plugin-services/obsidian/file-menu.ts";
-import { startI18n } from "@zotlit/plugin-services/obsidian/language-pack/start.ts";
 
 import type { HostDeclaration, LinkActionsCheck } from "./compose.ts";
 import type { StartShell } from "./entry.ts";
 import type { Feature, LinkActionsOf } from "./feature.ts";
 import { logLateRelease } from "./late-release.ts";
+import { gatedHost } from "./pack-gate-host.ts";
+import { PackGate, requiredPackProblem } from "./pack-gate.ts";
 import { createShellRuntime, runFeatureHooks } from "./runtime.ts";
 import { reportStartupFailure } from "./startup-notice.ts";
 
@@ -22,7 +23,7 @@ export function shellStart<
   const L extends readonly string[] = never,
 >(
   host: HostDeclaration<F>,
-  _options?: {
+  options?: {
     readonly linkActions?: L;
   } & ([L] extends [never]
     ? unknown
@@ -31,24 +32,33 @@ export function shellStart<
   return async (plugin) => {
     if (__DEV__) enableStartupLogging();
 
-    const languagePack = startI18n(plugin, host.languagePack);
-
     await using stack = new AsyncDisposableStack();
 
     const lateRelease = await plugin.waitForPreviousAndHoldRelease(stack);
     if (plugin.unloaded) return undefined;
 
+    const packProblem = requiredPackProblem(plugin.app, host.requiredPack);
+    const composed: HostDeclaration<readonly Feature[]> = packProblem
+      ? gatedHost(host)
+      : host;
     const { services, context } = await createShellRuntime(plugin, stack, {
-      host,
-      languagePack,
+      host: composed,
+      packProblem,
     }).catch((error: unknown) => reportStartupFailure(error, plugin.manifest));
     // The production logger has its sinks only after the graph is built.
     if (lateRelease) logLateRelease(plugin.manifest.id);
 
     if (plugin.unloaded) return undefined;
 
-    const menus = runFeatureHooks(host, context);
+    const menus = runFeatureHooks(composed, context);
     registerFileMenu(plugin, menus.fileMenu, menus.folderMenu);
+    if (packProblem) {
+      const { showPrompt } = context.read(PackGate);
+      for (const action of options?.linkActions ?? [])
+        plugin.registerObsidianProtocolHandler(action, () =>
+          context.bridge.runSync(showPrompt),
+        );
+    }
 
     const owned = stack.move();
     return {

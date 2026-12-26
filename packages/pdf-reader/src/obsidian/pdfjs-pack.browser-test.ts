@@ -1,5 +1,5 @@
 import "@zotlit/pdfjs/worker";
-import type { PdfEngine, PdfjsData, PdfjsDataSource } from "#/core/index.ts";
+import type { PdfEngine, PdfjsDataSource } from "#/core/index.ts";
 import type { PDFPageProxy } from "#/pdfjs.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
 
@@ -7,14 +7,14 @@ import { getDocument } from "@zotlit/pdfjs/lib";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
 
-import { createPdfEngine, PdfjsDataError } from "#/core/index.ts";
+import { createPdfEngine } from "#/core/index.ts";
 import group from "#/generated/pack/pdfjs-data.bin?inline";
 import worker from "#/generated/pack/pdfjs-worker.js?raw";
 import { readPdfjsPack } from "#/obsidian/pdfjs-pack.ts";
 import { PDFJS_PACK_ENTRIES } from "#/pack-entries.ts";
 import { inlineBytes, TEST_PLATFORM } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
-import { fixtureSource, mountFixture, nextEvent } from "#test/reader.ts";
+import { fixtureSource, mountFixture } from "#test/reader.ts";
 
 const packageFiles = import.meta.glob<string>(
   "../../node_modules/@zotlit/pdfjs/dist/{cmaps/*.bcmap,standard_fonts/*.{pfb,ttf}}",
@@ -32,11 +32,7 @@ export interface PdfjsPackReport {
   readonly pixels: { readonly inked: number; readonly differing: number };
   readonly fetches: readonly string[];
   readonly outdated: string;
-  readonly prompt: {
-    readonly reason: string | undefined;
-    readonly page: string | undefined;
-    readonly reloaded: boolean;
-  };
+  readonly damaged: string | undefined;
 }
 
 class PackageFiles {
@@ -135,43 +131,17 @@ async function packOf(version: string): Promise<{
   };
 }
 
-async function noPackPrompt(
-  data: PdfjsData,
-): Promise<PdfjsPackReport["prompt"]> {
-  let installed = false;
-  let notify = () => {};
-  const source: PdfjsDataSource = {
-    read: async () => {
-      if (installed) return data;
-      throw PdfjsDataError.make({
-        refusal: "pack-absent",
-        page: "obsidian://show-plugin?id=zotlit-resources",
-      });
-    },
-    watch: (onChange) => {
-      notify = onChange;
-      return () => {};
-    },
-  };
+async function damagedPack(): Promise<string | undefined> {
   using engine = createPdfEngine({
     idPrefix: "p",
     platform: TEST_PLATFORM,
-    data: source,
+    data: { read: () => Promise.reject(new Error("The pack is damaged")) },
   });
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/mock-form.pdf"),
   });
   await mounted.reader.whenReady();
-  const { failure } = mounted.reader.state.get();
-  const ready = nextEvent(mounted.reader, "ready");
-  installed = true;
-  notify();
-  await ready;
-  return {
-    reason: failure?.reason,
-    page: failure?.page,
-    reloaded: mounted.reader.state.get().status === "ready",
-  };
+  return mounted.reader.state.get().failure?.reason;
 }
 
 export async function run(): Promise<PdfjsPackReport> {
@@ -221,7 +191,7 @@ export async function run(): Promise<PdfjsPackReport> {
       pixels: { inked, differing },
       fetches,
       outdated: outdated.ok ? "read" : outdated.failure.kind,
-      prompt: await noPackPrompt(await pack.read()),
+      damaged: await damagedPack(),
     };
   } finally {
     window.fetch = original;

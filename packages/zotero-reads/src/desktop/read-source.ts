@@ -765,7 +765,7 @@ const mainIdentity = Effect.fnUntraced(function* (path: string) {
   );
 });
 
-function mainIdentitiesEqual(a: MainIdentity, b: MainIdentity): boolean {
+export function mainIdentitiesEqual(a: MainIdentity, b: MainIdentity): boolean {
   return (
     mainStatesEqual(a, b) &&
     (!a.exists || !b.exists || a.header.equals(b.header))

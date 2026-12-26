@@ -32,16 +32,16 @@ describe("the key that decides when a search runs again", () => {
       { _tag: "Ready", updating: false },
     ],
     [
-      "a pack that is absent and one that is damaged",
+      "a component that failed and a platform with no component",
       {
         _tag: "ComponentMissing",
         component: "search-tokenizer",
-        cause: { kind: "pack-absent" },
+        cause: { kind: "failed", detail: "library load disallowed" },
       },
       {
         _tag: "ComponentMissing",
         component: "search-tokenizer",
-        cause: { kind: "pack-damaged" },
+        cause: { kind: "unsupported-platform", platform: "Linux ia32" },
       },
     ],
   ])("changes the key between %s", (_, before, after) => {
@@ -65,7 +65,10 @@ describe("the state of search that the lookup shows", () => {
   it("shows a missing search component before the online library", () => {
     expect(
       searchStateOf(
-        { component: "search-tokenizer", cause: { kind: "pack-absent" } },
+        {
+          component: "search-tokenizer",
+          cause: { kind: "failed", detail: "library load disallowed" },
+        },
         { _tag: "Ready", updating: false },
         waiting,
       )._tag,

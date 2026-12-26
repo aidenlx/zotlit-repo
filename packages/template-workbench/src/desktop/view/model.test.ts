@@ -207,7 +207,7 @@ it.effect("names no Shared Partial while the template folder is loading", () =>
     });
     const host = makeWorkbenchHost({
       templates: stubService<WorkbenchHostDeps["templates"]>("Template", {
-        loaded: false,
+        outcome: Effect.succeed({ state: "running" }),
         getPartialDocuments,
         "compile-status-changed": Stream.empty,
       }),
@@ -462,7 +462,6 @@ it.effect(
       const read = vi.fn(() => []);
       const host = makeWorkbenchHost({
         templates: stubService<WorkbenchHostDeps["templates"]>("Template", {
-          loaded: true,
           getPartialDocuments: read,
           "compile-status-changed": Stream.map(
             Stream.drop(SubscriptionRef.changes(revision), 1),

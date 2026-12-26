@@ -265,7 +265,7 @@ export function citationPopoverFixture(
         Layer.succeed(
           ProfileStyles,
           stubService<ProfileStyles["Service"]>("ProfileStyles", {
-            loaded: Effect.sync(() => deps.profile.loaded),
+            outcome: Effect.sync(() => deps.profile.outcome),
             profileOf: (file) =>
               Effect.sync(() => deps.profile.profileOf(file)),
           }),

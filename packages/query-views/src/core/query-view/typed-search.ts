@@ -134,21 +134,20 @@ export const savedSearch = (
   entered: false,
 });
 
-/** `answers` is false when no run will answer the text, because the view has a problem or its last run failed. */
+export const canEnter = (text: string, answers: boolean): boolean =>
+  answers || text.trim() === "";
+
+/** `answers` is false when no run will answer the text, because the view has a problem or its last run failed. The view then writes only an empty text. */
 export function enterSearch(
   file: QueryFile,
   place: number,
   { typed, answers }: { typed: TypedSearch; answers: boolean },
 ): { readonly typed: TypedSearch | null; readonly file: QueryFile | null } {
   const accepted = acceptSearch(file, place, typed);
-  switch (accepted._tag) {
-    case "Written":
-      return { typed: null, file: accepted.file };
-    case "Unanswered":
-      return { typed: { ...typed, entered: answers }, file: null };
-    case "Held":
-      return { typed: { ...typed, entered: false }, file: null };
-  }
+  if (accepted._tag === "Written" && canEnter(typed.text, answers))
+    return { typed: null, file: accepted.file };
+  const entered = accepted._tag === "Unanswered" && answers;
+  return { typed: { ...typed, entered }, file: null };
 }
 
 /** Ends the wait after Enter when no answer will come, so that the text counts as unsaved and Escape can drop it. */

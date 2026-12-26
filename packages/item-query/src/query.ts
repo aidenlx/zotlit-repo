@@ -385,6 +385,7 @@ function consumeDatasetQuery<A, E, R>(
           column.kind === "search" ? [column.field] : [],
         ),
         otherMatchesShown,
+        rowsWithPageText: request.rowsWithPageText,
         sources,
         filter: plan.filter?.root,
         query,

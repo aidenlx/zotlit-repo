@@ -56,6 +56,8 @@ export interface SearchInputProps {
   placeholder?: string;
   /** The first line under the field, so that the lines that come and go with the text do not move it. */
   note?: string | undefined;
+  /** The view shows a line under the field, which the popup leaves in sight while the field is empty. */
+  lineBelow?: boolean;
   trailing?: ReactNode;
   /** Completes the keys and the values of the search in a popup under the field. */
   completion?: SearchCompletion;
@@ -159,6 +161,7 @@ export function SearchInput({
   label,
   placeholder,
   note,
+  lineBelow = false,
   trailing,
   completion,
   onUnfinishedValue,
@@ -182,7 +185,7 @@ export function SearchInput({
   const { open, press, toggle, chooseYears, follow, openBelow } = useCompletion(
     completion,
     view,
-    focused,
+    { focused, lineBelow },
   );
   const completes = completion !== undefined;
   const unfinished = open !== null && hasUnfinishedValue(open.popup);

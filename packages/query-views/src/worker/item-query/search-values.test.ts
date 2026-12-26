@@ -266,3 +266,48 @@ describe.skipIf(FIXTURE_LIBRARY === null)("the values of a search key", () => {
     );
   });
 });
+
+describe.skipIf(FIXTURE_LIBRARY === null)(
+  "the authors of the whole library",
+  () => {
+    layer(
+      Layer.effect(Reads)(
+        Effect.gen(function* () {
+          const { db, sqlite } = yield* Effect.acquireDisposable(
+            Effect.sync(openSearchDatabase),
+          );
+          sqlite.exec(`
+            insert into items (itemID, itemTypeID, dateModified, libraryID, key)
+              select 9001, itemTypeID, dateModified, libraryID, 'NEW2LAST' from items where key = 'TIE2AAAA';
+            insert into creators (creatorID, firstName, lastName, fieldMode) values
+              (9001, 'Mina', 'Vell', 0), (9002, 'MINA', 'VELL', 0), (9003, 'mina', 'vell', 0),
+              (9004, '', 'Vell', 1), (9005, '小明', '王', 0), (9006, null, 'Vell Institute', 1), (9007, 'Only', 'Trashed', 0);
+            insert into itemCreators (itemID, creatorID, creatorTypeID, orderIndex)
+              select itemID, creator.value ->> 1, (select min(creatorTypeID) from creatorTypes), 50 + creator.key
+              from json_each('[["NEW2LAST", 9001], ["GRP2BK22", 9002], ["UNI2CDE2", 9003], ["TIE2BBBB", 9004], ["TIE2BBBB", 9005], ["BK2MNTH2", 9006], ["CHP2YEAR", 9002]]') as creator
+                join items as i on i.key = creator.value ->> 0;
+            insert into itemCreators (itemID, creatorID, creatorTypeID, orderIndex)
+              select i.itemID, 9007, (select min(creatorTypeID) from creatorTypes), 60
+              from items as i join deletedItems as d on d.itemID = i.itemID
+              where i.itemID not in (select itemID from itemAttachments union select itemID from itemNotes union select itemID from itemAnnotations);
+            update items set dateModified = '2030-01-01 00:00:00' where key in ('NEW2LAST', 'UNI2CDE2');`);
+          return yield* searchReads(db);
+        }),
+      ),
+      { timeout: 60_000 },
+    )((it) => {
+      it.effect(
+        "are those that a read of each paper gives, with the same names, notes and order",
+        () =>
+          Effect.gen(function* () {
+            const library = yield* valuesOf("author", null);
+            const eachPaper = yield* valuesOf("author", "-tag:nowhere");
+            expect(library).toEqual(eachPaper);
+            const names = entriesOf(library).map(([value]) => value);
+            expect(names.slice(0, 2)).toEqual(["Vell", "Mina Vell"]);
+            expect(names).not.toContain("Trashed");
+          }),
+      );
+    });
+  },
+);

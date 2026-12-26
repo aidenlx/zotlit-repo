@@ -8,7 +8,7 @@ import type { PdfjsPackReport } from "./pdfjs-pack.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "reads the PDF.js worker, a CJK cMap and the standard fonts from a Resource Pack once, and asks for the pack when it has none",
+  "reads the PDF.js worker, a CJK cMap and the standard fonts from a Resource Pack once, and tells when the pack is damaged",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "pdfjs-pack.browser-test.ts"),
@@ -31,11 +31,7 @@ it.skipIf(!testElectron)(
     expect(report.pixels.differing).toBe(0);
     expect(report.fetches).toEqual([]);
     expect(report.outdated).toBe("entry-older");
-    expect(report.prompt).toEqual({
-      reason: "pack-absent",
-      page: "obsidian://show-plugin?id=zotlit-resources",
-      reloaded: true,
-    });
+    expect(report.damaged).toBe("pdfjs-data");
   },
   90_000,
 );

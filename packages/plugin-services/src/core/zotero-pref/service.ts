@@ -1,4 +1,4 @@
-import type { Effect, PlatformError } from "effect";
+import type { Cause, Effect, PlatformError } from "effect";
 import { Context, Stream } from "effect";
 
 export type PrefValue = string | number | boolean;
@@ -9,8 +9,13 @@ export interface ZoteroProfileInfo {
   isDefault: boolean;
 }
 
-export interface ZoteroPrefSnapshot {
-  readonly state: "loading" | "ready" | "degraded";
+export type ZoteroPrefRead =
+  | { readonly state: "loading" }
+  | { readonly state: "loading-slow" }
+  | { readonly state: "ready" }
+  | { readonly state: "degraded"; readonly cause: Cause.Cause<unknown> };
+
+export interface ZoteroPrefValues {
   readonly prefs: ReadonlyMap<string, PrefValue>;
   readonly resolvedProfileDir: string | null;
   readonly profileDirOverride: string | null;
@@ -22,6 +27,8 @@ export interface ZoteroPrefSnapshot {
   readonly baseAttachmentPath: string | null;
   readonly httpPort: number | null;
 }
+
+export type ZoteroPrefSnapshot = ZoteroPrefRead & ZoteroPrefValues;
 
 export class ZoteroPref extends Context.Service<
   ZoteroPref,

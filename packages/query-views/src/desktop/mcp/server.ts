@@ -38,6 +38,7 @@ const { layer: mcpLayer, mcpStepOf } = mcpServer({
     "ZotLit searches the Zotero library on this computer with ZotLit Query.",
   wordSearch: "index",
   defaultLibrary: "library-scope",
+  searchesPdfPages: true,
   extraTools: ["zotlit_read"],
 });
 

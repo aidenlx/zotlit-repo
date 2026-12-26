@@ -1,4 +1,4 @@
-import type { WordSearch } from "#worker/item-query/search-help.ts";
+import type { HostName } from "#worker/item-query/advice.ts";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
@@ -343,7 +343,7 @@ function retry(args: Args, message: Advice, suggestion: string) {
 }
 
 export const verifyCorrections = Effect.fnUntraced(function* (
-  mode: WordSearch,
+  host: HostName,
   run: (args: Args) => Effect.Effect<string, Error>,
 ) {
   const instructions = new Set<string>();
@@ -377,13 +377,11 @@ export const verifyCorrections = Effect.fnUntraced(function* (
             .soft(message.hint, JSON.stringify(args))
             .toMatch(/^No correction/u);
         } else {
-          const prefix =
-            message.code === "search-incomplete" ? "Omit search. " : "";
           expect
             .soft(message.hint)
-            .toBe(`${prefix}Try: ${message.suggestions[0]}`);
+            .toBe(`Try: ${message.suggestions[0]}`);
         }
-        if (mode === "none")
+        if (host === "cloud")
           expect
             .soft(JSON.stringify(message))
             .not.toMatch(
@@ -423,7 +421,6 @@ export const verifyCorrections = Effect.fnUntraced(function* (
           const fault = checkQuery(
             CLI_DATASETS[from].dataset,
             decoded,
-            mode === "index",
           );
           const result = yield* query(corrected);
           if (
@@ -470,6 +467,6 @@ export const verifyCorrections = Effect.fnUntraced(function* (
 
 export function verifyCloudCorrections(run: (args: Args) => Promise<string>) {
   return Effect.runPromise(
-    verifyCorrections("none", (args) => Effect.promise(() => run(args))),
+    verifyCorrections("cloud", (args) => Effect.promise(() => run(args))),
   );
 }

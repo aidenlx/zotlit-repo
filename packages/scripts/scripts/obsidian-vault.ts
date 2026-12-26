@@ -54,6 +54,7 @@ import {
   openInstallOption,
   pluginsOption,
   resolveVaultPlugins,
+  startsZotLit,
 } from "#vault-plugins";
 import { purgeVault } from "#vault-purge";
 
@@ -264,7 +265,7 @@ async function create(
     fixture: holdsZotLit(plugins) ? fixtureLayout : undefined,
     retry: openCommand(),
   });
-  if (holdsZotLit(plugins)) await linkFixture(id);
+  if (startsZotLit(plugins, installed)) await linkFixture(id);
   if (localApi) {
     await setFixtureWriteAuthorization(id, grantLocalApiWrites ?? true);
   }
@@ -469,9 +470,7 @@ async function open(
     openCode: vaultOpenCode(abs),
     sync: () => sync(abs, seed),
   });
-  if (holdsZotLit(plugins)) {
-    await linkFixture(registered);
-  }
+  if (startsZotLit(plugins, installed)) await linkFixture(registered);
   if (localApi) {
     await setFixtureWriteAuthorization(registered, grantLocalApiWrites ?? true);
   }
@@ -760,8 +759,8 @@ const hostReadinessReference = `Host readiness:
 
 const reference = `The open, create, and sync commands rebuild the Fixture Vault first. Run the
 Obsidian dev build before them so its bundle is available to copy into the
-generated seed. Open also installs the Resource Pack and the Pandoc Pack
-without enabling them, and builds each first when its development build is
+generated seed. Open also installs the Resource Pack, the Reader Pack and the Pandoc
+Pack without enabling them, and builds each first when its development build is
 missing or older than its sources; with --bundles, open builds nothing and takes every plugin from that
 folder. Open and sync keep extra Development Vault files unless
 --purge is set. Remove keeps the folder unless --purge is set.

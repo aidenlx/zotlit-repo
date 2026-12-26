@@ -5,6 +5,7 @@ import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-work
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 
 import type { ParseRequest } from "#core/citation-parse/client.ts";
 import { CitationParse, layerCitationParse } from "#obsidian/citation-parse/service.ts";
@@ -13,8 +14,12 @@ function openParseHarness(ready: boolean, graph: Layer.Layer<GraphBuilt>) {
   const stack = new AsyncDisposableStack();
   const workspace = new MemoryWorkspace({ layoutReady: ready });
   const runtime = buildRuntime(
-    layerCitationParse(Effect.succeed("")).pipe(
-      Layer.provide([layerWorkspaceFrom(workspace), graph]),
+    layerCitationParse({ kind: "inline", text: "" }).pipe(
+      Layer.provide([
+        layerWorkspaceFrom(workspace),
+        layerPackDevice({}),
+        graph,
+      ]),
     ),
     stack,
   );

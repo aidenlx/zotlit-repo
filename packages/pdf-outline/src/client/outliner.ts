@@ -19,7 +19,7 @@ type OutlineWorker = Pick<Worker, "postMessage" | "onerror" | "terminate">;
 
 export interface OutlinerOptions<E> {
   /** The bundle of `worker/root.ts`. */
-  readonly workerSource: Effect.Effect<Blob, E>;
+  readonly workerSource: Effect.Effect<BlobPart, E>;
   readonly modelFiles: Effect.Effect<OutlineModelFiles, E>;
   readonly spawn?: (url: string) => OutlineWorker;
 }
@@ -65,7 +65,9 @@ const startWorker = Effect.fnUntraced(function* <E>({
   const files = yield* modelFiles;
   const source = yield* workerSource;
   const url = yield* Effect.acquireRelease(
-    Effect.sync(() => URL.createObjectURL(source)),
+    Effect.sync(() =>
+      URL.createObjectURL(new Blob([source], { type: "text/javascript" })),
+    ),
     (made) => Effect.sync(() => URL.revokeObjectURL(made)),
   );
   const worker = yield* Effect.acquireRelease(

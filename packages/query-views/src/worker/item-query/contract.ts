@@ -72,7 +72,7 @@ export const DIAGNOSTIC_HINTS = {
     "Exclude this record from the online library request.",
   "online-result-too-large":
     "Narrow the query with a filter or a limit, or request fewer fields.",
-  "result-too-large": HOST.index.largeResult,
+  "result-too-large": HOST.plugin.largeResult,
   "query-memory-limit": LIMIT_HINTS.memory,
   "query-time-limit": LIMIT_HINTS.time,
   "export-unavailable":

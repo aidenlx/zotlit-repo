@@ -1,17 +1,18 @@
 import preact from "@preact/preset-vite";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
 
 import { sqlPlugin } from "@zotlit/config/sql-module";
-import { buildConstants, testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, defineConfig } from "@zotlit/config/vitest";
 import {
   obsidianMock,
   obsidianSetupFile,
   reactDependents,
 } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
+import { MESSAGES_DIRECTORY } from "@zotlit/plugin-messages/language-pack-options";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
+import { languagePacks } from "@zotlit/scripts/shell/embedded-worker";
 
 import { acceptedBinaries } from "./scripts/accepted-binaries.ts";
 
@@ -68,6 +69,11 @@ export default defineConfig({
   },
   plugins: [
     sqlPlugin(),
+    languagePacks({
+      plugin: "zotlit",
+      dir: MESSAGES_DIRECTORY,
+      pack: undefined,
+    }),
     effectEntry("renderer", {
       vitest: true,
       scopes: [
@@ -81,7 +87,6 @@ export default defineConfig({
     preact(),
   ],
   test: {
-    ...testDefaults,
     environment: "node",
     clearMocks: true,
     server: {
@@ -91,7 +96,6 @@ export default defineConfig({
     },
     setupFiles: [obsidianSetupFile],
     globalSetup: [
-      ...testDefaults.globalSetup,
       fileURLToPath(
         import.meta.resolve("@zotlit/plugin-messages/vitest-setup"),
       ),
@@ -101,10 +105,7 @@ export default defineConfig({
         extends: true,
         test: {
           include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
-          exclude: [
-            ...testDefaults.exclude,
-            ...HAPPY_DOM_NATIVE_RESPONSE_FILES,
-          ],
+          exclude: HAPPY_DOM_NATIVE_RESPONSE_FILES,
         },
       },
       {

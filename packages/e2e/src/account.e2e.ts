@@ -886,9 +886,7 @@ describe.skipIf(!reachable)("Account", () => {
       await storageShots("read-failed");
       await reloadPlugin();
 
-      cloud.setPlan(researcher.id, {
-        planUntil: DateTime.subtract(DateTime.nowUnsafe(), { days: 1 }),
-      });
+      cloud.startExportMonth(researcher.id);
       await reopenSettings();
       await rowShows(
         storageRowName,

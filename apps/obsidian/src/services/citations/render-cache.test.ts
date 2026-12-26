@@ -47,6 +47,7 @@ import {
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+import { readyChanges } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
@@ -55,8 +56,8 @@ import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/ser
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
 import type { PackBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
-import { ManagedBinaryError } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
-import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
+import { PackEntryRefused } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
+import { packPrompt } from "@zotlit/plugin-services/obsidian/managed-binary/pack-prompt.ts";
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -167,13 +168,13 @@ it.effect.each(["share", "import"] as const)(
           Stream.drop(1),
           Stream.map(() => undefined),
         ),
-        () => changes.push(profile.bridge.runSync(profile.state)),
+        () => changes.push(profile.bridge.runSync(profile.outcome)),
       );
       const items = [item("alpha")];
       const before = yield* Effect.promise(() =>
         harness.cache.bridge.runPromise(harness.cache.readBibliography(items)),
       );
-      const published = profile.bridge.runSync(profile.state);
+      const published = profile.bridge.runSync(profile.outcome);
       if (operation === "share") yield* profileService.prepareShare("default");
       else
         yield* profileService.prepareImport(
@@ -182,7 +183,7 @@ it.effect.each(["share", "import"] as const)(
             "id: Bk3Qn7XvT2Lp",
           ),
         );
-      expect(profile.bridge.runSync(profile.state)).toBe(published);
+      expect(profile.bridge.runSync(profile.outcome)).toBe(published);
       expect(changes).toEqual([]);
       expect(harness.invalidations).toEqual([]);
       const bibliography = yield* Effect.promise(() =>
@@ -230,10 +231,9 @@ it.effect(
       );
 
       expect(h.cache.notices).toHaveLength(1);
-      expect([
-        h.cache.storage.loadLocalStorage(PACKS.pandoc.noticeKey),
-        h.cache.storage.loadLocalStorage(PACKS.core.noticeKey),
-      ]).toEqual([["pack-absent"], null]);
+      expect(h.cache.storage.loadLocalStorage(PACKS.pandoc.noticeKey)).toEqual([
+        "pack-absent",
+      ]);
     }),
 );
 
@@ -272,7 +272,7 @@ it.effect(
         h.cache.notices.map(
           ({ messages }) => noticeContentOf(messages[0]).lines,
         ),
-      ).toEqual([[packStatusSentence("pandoc", { kind: "pack-outdated" })]]);
+      ).toEqual([[packPrompt({ kind: "pack-outdated" }, "idle").text]]);
     }),
 );
 
@@ -508,8 +508,8 @@ class PandocEngineStub {
       if (!refusal) return Effect.promise(() => Promise.resolve(this.engine));
       this.setStatus(this.#afterRefusal ?? refusal);
       return Effect.fail(
-        ManagedBinaryError.make({
-          message: `No engine: ${refusal.kind}`,
+        PackEntryRefused.make({
+          label: "Pandoc engine",
           status: refusal,
         }),
       );
@@ -525,11 +525,11 @@ class PandocEngineStub {
   readonly runSync = Effect.runSync;
   readonly runPromise = Effect.runPromise;
 
-  #refusal: ManagedBinaryError["status"] | null = null;
+  #refusal: PackEntryRefused["status"] | null = null;
   #afterRefusal: PackBinaryStatus | null = null;
 
   refuseFirstRead(
-    refusal: ManagedBinaryError["status"],
+    refusal: PackEntryRefused["status"],
     after: PackBinaryStatus | null = null,
   ): void {
     this.#refusal = refusal;
@@ -611,20 +611,7 @@ async function openHarness(
       {
         profile: {
           vaultStyleId: defaultProfileStyle,
-          changes:
-            profile?.changes ??
-            profileChanged.stream.pipe(
-              Stream.map(() => ({
-                loaded: true,
-                profiles: [],
-                diagnostics: [],
-                defaultDocumentPath: "",
-                templateStatus: {
-                  state: "loaded" as const,
-                  compileErrors: new Map(),
-                },
-              })),
-            ),
+          changes: profile?.changes ?? readyChanges(profileChanged.stream),
         },
         db,
         pandocEngine,

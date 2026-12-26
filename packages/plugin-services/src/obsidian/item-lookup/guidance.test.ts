@@ -40,16 +40,6 @@ describe("the guidance for the state of search", () => {
       settings(ONLINE_STATUS_ROW),
     ],
     [
-      "an earlier pack",
-      tokenizer({ kind: "pack-outdated" }),
-      { kind: "pack-page" },
-    ],
-    [
-      "a pack newer than ZotLit reads",
-      tokenizer({ kind: "plugin-outdated" }),
-      { kind: "plugin-page" },
-    ],
-    [
       "a platform that this version of ZotLit does not support",
       tokenizer({ kind: "unsupported-platform", platform: "Linux riscv64" }),
       { kind: "plugin-page" },

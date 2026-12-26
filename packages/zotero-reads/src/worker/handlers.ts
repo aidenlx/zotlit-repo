@@ -85,6 +85,7 @@ import {
   rowsByIndexedKey,
 } from "./items-by-indexed-keys.ts";
 import { listCollectionChoices } from "./membership.ts";
+import { pdfTargetOf } from "./pdf-target.ts";
 import type { PdfTextsLayer } from "./pdf-texts.ts";
 import { layerNoPdfTexts, PdfTexts, searchWithPages } from "./pdf-texts.ts";
 import type { SnapshotRevision } from "./snapshot/export.ts";
@@ -108,6 +109,7 @@ interface QueryRead {
   readonly budgetBytes?: number;
   readonly client: ZoteroDatabase;
   readonly libraryRevision?: (libraryID: number) => object;
+  readonly state?: (readsSearchIndex: boolean) => string;
   readonly recentRows?: true;
   readonly identity: Effect.Effect<SourceIdentity, DbUnavailable>;
   readonly search?: SearchPort;
@@ -424,6 +426,7 @@ export function handlersLayer(options: HandlersOptions) {
       const queryRead = (client: ZoteroDatabase) =>
         Effect.gen(function* (): Effect.fn.Return<QueryRead> {
           const revision = connection.libraryRevision;
+          const { itemQueryState } = connection;
           const recentRows =
             connection.recentRows !== undefined &&
             (yield* connection.recentRows);
@@ -434,6 +437,10 @@ export function handlersLayer(options: HandlersOptions) {
             budgetBytes: options.budgetBytes,
             ...(revision && {
               libraryRevision: (id: number) => revision(client, id),
+            }),
+            ...(itemQueryState && {
+              state: (readsSearchIndex: boolean) =>
+                itemQueryState(client, readsSearchIndex),
             }),
             ...(recentRows && { recentRows }),
           };
@@ -686,18 +693,21 @@ export function handlersLayer(options: HandlersOptions) {
         SearchIndexStatus: () => itemSearch.status,
 
         LibraryPdfs: () => pdfTexts.library,
+        StopPdfReading: () => pdfTexts.stopReading,
         StoredPdfTexts: () => pdfTexts.stored,
         PdfTextBytes: () => pdfTexts.bytes,
         DeletePdfTexts: () => pdfTexts.deleteAll,
         KeepPdfText: ({ file, record }) => pdfTexts.keep(file, record),
         PdfTextProgress: ({ pdfs }) => pdfTexts.progress(pdfs),
+        PdfTarget: ({ indexedKey, snapshot }) =>
+          withClient(snapshot, (client) => pdfTargetOf(client, indexedKey)),
         PdfTextFacts: ({ itemID }) => pdfTexts.facts(itemID),
         PdfOutline: ({ itemID }) => pdfTexts.outline(itemID),
         UnoutlinedPdf: ({ attachmentKey }) =>
           pdfTexts.unoutlined(attachmentKey),
         StoredPdfMd5: pdfTexts.storedMd5,
         PdfRecordParts: ({ textID }) => pdfTexts.recordParts(textID),
-        PdfPageTexts: pdfTexts.pageTexts,
+        PdfPages: pdfTexts.pages,
         CitingPaperCounts: pdfTexts.citingPaperCounts,
         CitingPapers: pdfTexts.citingPapers,
         CitationPlaces: pdfTexts.citationPlaces,

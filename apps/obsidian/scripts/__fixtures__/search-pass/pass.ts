@@ -223,7 +223,7 @@ export async function runPass(
             const search = Context.get(built, ItemSearch);
             const progress = yield* Stream.runForEach(
               search.changes ?? Stream.empty,
-              ({ state }) => counted(state),
+              (event) => event._tag === "search-index" ? counted(event.state) : Effect.void,
             ).pipe(Effect.forkChild({ startImmediately: true }));
             yield* Effect.flatMap(search.status, (state) => counted(state));
             yield* searchIndexSettled(search);
@@ -259,7 +259,7 @@ export async function runPass(
                 const search = Context.get(built, ItemSearch);
                 const progress = yield* Stream.runForEach(
                   search.changes ?? Stream.empty,
-                  ({ state }) => counted(state),
+                  (event) => event._tag === "search-index" ? counted(event.state) : Effect.void,
                 ).pipe(Effect.forkChild({ startImmediately: true }));
                 yield* Effect.flatMap(search.status, (state) => counted(state));
                 yield* searchIndexSettled(search);
@@ -322,7 +322,7 @@ export async function runPass(
                 const search = Context.get(built, ItemSearch);
                 const progress = yield* Stream.runForEach(
                   search.changes ?? Stream.empty,
-                  ({ state }) => countedInSync(state),
+                  (event) => event._tag === "search-index" ? countedInSync(event.state) : Effect.void,
                 ).pipe(Effect.forkChild({ startImmediately: true }));
                 yield* Effect.flatMap(search.status, (state) =>
                   countedInSync(state),

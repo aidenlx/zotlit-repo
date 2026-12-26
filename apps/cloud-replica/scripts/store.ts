@@ -127,10 +127,8 @@ export async function lookUp(
   }
 }
 
-const WORD_SEARCH = ["index", "none"] as const;
-
 export interface Manifest {
-  readonly wordSearch: (typeof WORD_SEARCH)[number];
+  readonly wordSearch: "index";
   readonly mainModule: string;
   readonly modules: readonly {
     readonly name: string;
@@ -231,10 +229,10 @@ export function checkBuild(asset: Uint8Array, digest: string): CheckedBuild {
     throw new Error(
       `manifest.json names the main module ${JSON.stringify(manifest.mainModule)}, and this store.ts puts the placeholder commit back in ${MAIN_MODULE}. Take the store.ts of the commit in REVISION, and run it again.`,
     );
-  const wordSearch = WORD_SEARCH.find((mode) => mode === manifest.wordSearch);
-  if (wordSearch === undefined)
+  const { wordSearch } = manifest;
+  if (wordSearch !== "index")
     throw new Error(
-      "manifest.json has an unknown wordSearch value. Use a build with wordSearch set to none or index.",
+      'manifest.json does not have wordSearch "index". Use a build of a commit whose engine searches words.',
     );
   return { digest, revision, manifest: { ...manifest, wordSearch }, files };
 }

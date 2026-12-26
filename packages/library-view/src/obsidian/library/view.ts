@@ -61,7 +61,7 @@ import { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type { QueryViewDeps } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type { PaperMenuItem } from "@zotlit/query-views/obsidian/search-view/paper-menu.ts";
 import type { QueryViewValue } from "@zotlit/query-views/worker/item-query/query-view.ts";
-import { composing } from "@zotlit/ui";
+import { composing } from "@zotlit/ui/ime.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import { ACCOUNT_ICON, AccountRow } from "./account-row.tsx";

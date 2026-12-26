@@ -5,7 +5,7 @@ import type {
   CitationPopoverBlock,
   UnresolvedCitationBlock,
 } from "#obsidian/citation-popover/blocks.ts";
-import type { ProfilePresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
+import type { NoteProfileFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { IconName } from "obsidian";
 import type { MouseEvent, ReactNode } from "react";
 
@@ -19,12 +19,16 @@ import type { CitationPopoverActions } from "./actions.ts";
 import { PopoverStatus } from "./status.tsx";
 
 import { AmbiguousCandidates } from "#obsidian/citation-index/ambiguous-candidates.tsx";
+import {
+  noteProfileFailureText,
+  profileSwitchPath,
+} from "#obsidian/pandoc/document-presentation.ts";
 import { InlineContent } from "#obsidian/pandoc/inline-content.tsx";
 
 export interface CitationPopoverContentProps {
   blocks: readonly CitationPopoverBlock[];
   note?: Inlines;
-  profileFailure?: ProfilePresentationFailure;
+  profileFailure?: NoteProfileFailure;
   actions: CitationPopoverActions;
   pending?: boolean;
   unavailable?: "database" | "item";
@@ -70,27 +74,27 @@ function ProfileFailure({
   failure,
   actions,
 }: {
-  failure: ProfilePresentationFailure;
+  failure: NoteProfileFailure;
   actions: CitationPopoverActions;
 }) {
+  const note = profileSwitchPath(failure);
   return (
     <div
       className={cn(blockClass(), "zt:text-destructive")}
       data-citation-popover-profile-error
     >
-      {m.notice_imported_note_profile_unknown({
-        stamp: failure.diagnostic.stamp,
-        target: failure.target,
-      })}
-      <Button
-        data-profile-recovery
-        onClick={() => {
-          actions.onDone();
-          actions.onSwitchProfile(failure.target);
-        }}
-      >
-        {m.profile_switch_recovery()}
-      </Button>
+      {noteProfileFailureText(failure)}
+      {note !== undefined && (
+        <Button
+          data-profile-recovery
+          onClick={() => {
+            actions.onDone();
+            actions.onSwitchProfile(note);
+          }}
+        >
+          {m.profile_switch_recovery()}
+        </Button>
+      )}
     </div>
   );
 }

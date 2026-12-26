@@ -165,6 +165,26 @@ describe("documentPresentation", () => {
     });
   });
 
+  it("tells Profiles that are not read yet from an unknown Profile", () => {
+    const unread = {
+      outcome: { state: "waiting" },
+      profileOf: () => {
+        throw new Error("The Profiles are not read");
+      },
+    } as const;
+
+    expect(
+      readPresentation(
+        cacheOf({
+          "zotero-note-key": "1/NOTE1234",
+          "zotlit-profile": "Bk3Qn7XvT2Lp",
+        }),
+        FILE,
+        unread,
+      ),
+    ).toEqual({ kind: "profiles-loading" });
+  });
+
   it("resolves an Imported Note's Profile from a full-form stamp", () => {
     const settings = profileSettings("default-style", "research-style");
 

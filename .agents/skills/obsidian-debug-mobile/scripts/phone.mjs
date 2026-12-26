@@ -15,7 +15,8 @@ import { EXIT_NO_HOLD, EXIT_UNREACHABLE, heldDevice } from "./held-device.mjs";
 export { heldDevice, sleep };
 
 export const APP = "md.obsidian";
-export const RESOURCE_PACK = "zotlit-resources";
+/** The packs, which stay disabled: ZotLit and ZotLit Reader read their files. */
+export const PACKS = ["zotlit-resources", "zotlit-reader-pack"];
 const EXIT_FAILED = 1;
 export const EXIT_USAGE = 2;
 export const EXIT_RESTARTED = 3;

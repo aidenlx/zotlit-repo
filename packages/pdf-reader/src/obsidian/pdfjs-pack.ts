@@ -17,7 +17,7 @@ function accepted(pins: PackPins, name: string) {
   return { name, ...pin };
 }
 
-/** Reads the PDF.js worker and data entries of the Resource Pack at `url` in a Worker of its own, which stops after the read. */
+/** Reads the PDF.js worker and data entries of the Reader Pack at `url` in a Worker of its own, which stops after the read. */
 export async function readPdfjsPack(
   url: string,
   pins: PackPins,
@@ -38,7 +38,7 @@ export async function readPdfjsPack(
     );
     worker.addEventListener("error", (event) =>
       answered.reject(
-        new Error(event.message || "The Resource Pack worker failed"),
+        new Error(event.message || "The Reader Pack worker failed"),
       ),
     );
     worker.postMessage(request);

@@ -11,23 +11,29 @@ import {
   SchemaIssue,
   Scope,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
+import type { ZoteroDatabase } from "@zotlit/db";
+import { RECORD_VERSION } from "@zotlit/db/pdf-record";
 import {
   heldRowStore,
   openPageStore,
   stopOnFailedWrite,
 } from "@zotlit/page-store";
 import type { HeldRowStore, PageStore, RowStore } from "@zotlit/page-store";
-import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
+import {
+  durableObjectRowStore,
+  storageHasFile,
+} from "@zotlit/page-store/durable-object";
 import {
   QUERY_COMMAND,
   QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
-import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
+import { PDF_READ_COMMAND } from "@zotlit/query-views/worker/pdf-read/contract.ts";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
 import { failureFacts } from "@zotlit/shared/log-text";
 import { sqliteWasmTrampolines } from "@zotlit/sqlite/trampolines";
@@ -46,7 +52,7 @@ import {
   WebLibrarySync,
 } from "@zotlit/zotero-reads/worker/web-api-source.ts";
 
-import type { AnswerSource } from "./answer.ts";
+import type { AnswerSource, ReplicaCommand } from "./answer.ts";
 import { answerCli, noCopyAnswer, replicaFailure } from "./answer.ts";
 import { BUILD } from "./build.ts";
 import type {
@@ -56,6 +62,11 @@ import type {
   CostedAnswer,
   InvalidSyncRequest,
   NoCopyStatus,
+  PdfPageAnswer,
+  PdfTextCheckAnswer,
+  PdfTextKeepAnswer,
+  PdfTextRefusal,
+  PdfTextState,
   ReplicaMethods,
   ReplicaStatus,
   SourceOffer,
@@ -63,6 +74,9 @@ import type {
 } from "./interface.ts";
 import {
   CliArguments,
+  PdfPageSearch,
+  PdfTextCheck,
+  PdfTextUpload,
   QUERY_ID_RULE,
   QueryId,
   SyncRequest,
@@ -80,31 +94,44 @@ import {
   BUDGET_BYTES,
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
+  INDEX_SLICE_ROWS,
   ALARM_LOST_AFTER_MS,
   OUTPUT_GATE_TIMEOUT_MS,
   REQUEST_LIMIT_MS,
   SLICES,
   SPILL_BYTES,
   SYNC_CACHE_BYTES,
+  WIPE_STEP_BYTES,
 } from "./limits.ts";
-import { objectQueryStop } from "./query-stop.ts";
+import { searchPages } from "./page-search.ts";
+import type { PdfTextFile } from "./pdf-text-file.ts";
+import {
+  openPdfTextFile,
+  PDF_TEXT_FILE,
+  refusalOfParts,
+} from "./pdf-text-file.ts";
+import type { PdfTextsToRead } from "./pdf-text-reads.ts";
+import { objectQueryStop, pause } from "./query-stop.ts";
 import { librarySizeOf, recordReadCost } from "./read-cost.ts";
 import type { SliceClock, SlicedFetch, SlicePlan } from "./slices.ts";
 import { slicedFetch } from "./slices.ts";
 
 const decodeSyncRequest = Schema.decodeUnknownResult(SyncRequest);
-const syncRequestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
+const decodePdfTextUpload = Schema.decodeUnknownResult(PdfTextUpload);
+const decodePdfTextCheck = Schema.decodeUnknownResult(PdfTextCheck);
+const decodePdfPageSearch = Schema.decodeUnknownResult(PdfPageSearch);
+const requestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
-const invalidSyncRequest = (issue: SchemaIssue.Issue): InvalidSyncRequest => ({
+const invalidRequest = (issue: SchemaIssue.Issue): InvalidSyncRequest => ({
   state: "invalid-request",
-  reason: syncRequestIssues(issue).issues[0]!.message,
+  reason: requestIssues(issue).issues[0]!.message,
 });
 
 const decodeCliArguments = Schema.decodeUnknownResult(CliArguments);
 const decodeQueryId = Schema.decodeUnknownResult(QueryId);
 const decodeReadId = Schema.decodeUnknownResult(Schema.UndefinedOr(QueryId));
 
-const internalError = (command: QueryCliCommand, error: unknown) =>
+const internalError = (command: ReplicaCommand, error: unknown) =>
   Effect.logError("ZotLit Query failed with an internal error").pipe(
     Effect.annotateLogs({ command, failure: failureFacts(error) }),
     Effect.as(replicaFailure(command, "internal-error")),
@@ -137,8 +164,23 @@ interface Source {
   stoppedFor: string | undefined;
 }
 
+interface OpenPdfTexts {
+  readonly file: PdfTextFile;
+  matched: boolean;
+  readsEnded: Promise<unknown>;
+}
+
+const NO_PDF_TEXTS = { texts: 0, unindexed: 0, bytes: 0 };
+const NO_PDF_PAGES: PdfPageAnswer = {
+  state: "searched",
+  hits: [],
+  index: { state: { _tag: "Ready", updating: false }, cut: false },
+};
+
 const STATE_TABLE =
   "create table if not exists replica_state (id integer primary key check (id = 1), outcome text, started integer not null)";
+const PDF_TEXT_STATE_TABLE =
+  "create table if not exists pdf_text_state (id integer primary key check (id = 1), sync_id text not null)";
 
 function copyOf(status: WebSyncStatus, syncedAt: string, stamp: number): Copy {
   return {
@@ -222,12 +264,14 @@ export interface ReplicaHooks {
   readonly heldLimitBytes: () => number;
   readonly spillBytes: () => number;
   readonly slices: () => SlicePlan;
+  readonly indexSliceRows: () => number;
   readonly syncClock?: (
     scope: Scope.Scope,
   ) => (SliceClock & { clock: Clock.Clock }) | undefined;
   readonly stopSync: (stop: () => Promise<boolean>) => Promise<boolean>;
   readonly confirm: (confirm: () => Promise<void>) => Promise<void>;
   readonly confirmLimitMs: () => number;
+  readonly betweenPurgeSteps: () => Promise<void>;
   readonly clock: () => number;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
@@ -248,9 +292,11 @@ export const NO_HOOKS: ReplicaHooks = {
   heldLimitBytes: () => HELD_LIMIT_BYTES,
   spillBytes: () => SPILL_BYTES,
   slices: () => SLICES,
+  indexSliceRows: () => INDEX_SLICE_ROWS,
   stopSync: (stop) => stop(),
   confirm: (confirm) => confirm(),
   confirmLimitMs: () => OUTPUT_GATE_TIMEOUT_MS,
+  betweenPurgeSteps: () => Promise.resolve(),
   clock: () => Temporal.Now.instant().epochMilliseconds,
   perform: (_effect, perform) => perform(),
 };
@@ -268,6 +314,7 @@ export class Replica
   #effects: Promise<unknown> = Promise.resolve();
   #copier: Copier | undefined;
   #source: Source | undefined;
+  #pdfTexts: OpenPdfTexts | undefined;
   #unconfirmed = false;
   #confirming: Promise<void> = Promise.resolve();
   #alarmAt = 0;
@@ -285,11 +332,16 @@ export class Replica
     super(ctx, env);
     this.#hooks = hooks;
     this.#stamp = hooks.stamp;
-    this.#makeStateTable();
+    this.#makeStateTables();
     const { life, effects } = start<Waiter>(this.#saved(), this.#stamp);
     this.#life = life;
     this.#run(effects);
-    void this.ctx.blockConcurrencyWhile(() => this.#effects);
+    const started = this.#effects;
+    void this.ctx.blockConcurrencyWhile(() => started);
+    if (this.#pdfTextSync() === undefined)
+      this.#inOrder(() => this.#removePdfTexts()).catch((error: unknown) =>
+        this.#fail(error),
+      );
   }
 
   static sourceOpen(replica: Replica): boolean {
@@ -303,7 +355,9 @@ export class Replica
       );
     let rows: RowStore;
     try {
-      rows = durableObjectRowStore(this.ctx.storage);
+      rows = durableObjectRowStore(this.ctx.storage, {
+        wipedFile: PDF_TEXT_FILE,
+      });
     } catch {
       return stop();
     }
@@ -364,6 +418,10 @@ export class Replica
         return this.#dispatch({ type: "erased" });
       case "check-copy":
         return this.#checkCopy();
+      case "match-pdf-texts":
+        return this.#matchAfterSync();
+      case "index-pdf-texts":
+        return this.#openIndexSlice();
       case "answer":
         for (const waiter of effect.waiters) waiter();
     }
@@ -376,8 +434,7 @@ export class Replica
 
   async sync(input: unknown): Promise<ReplicaStatus | InvalidSyncRequest> {
     const request = decodeSyncRequest(input);
-    if (Result.isFailure(request))
-      return invalidSyncRequest(request.failure.issue);
+    if (Result.isFailure(request)) return invalidRequest(request.failure.issue);
     await this.#ask((waiter) => ({
       type: "sync",
       request: request.success,
@@ -395,7 +452,15 @@ export class Replica
   }
 
   query(input: unknown, id?: unknown): Promise<CostedAnswer> {
-    return this.#read({ command: QUERY_COMMAND, input, id }, answerCli.query);
+    return this.#read(
+      {
+        command: QUERY_COMMAND,
+        input,
+        id,
+        readsPdfTexts: (args) => args["search-in"] !== undefined,
+      },
+      answerCli.query,
+    );
   }
 
   values(input: unknown, id?: unknown): Promise<CostedAnswer> {
@@ -409,6 +474,14 @@ export class Replica
     const { answer } = await this.#read(
       { command: QUERY_SCHEMA_COMMAND, input, id },
       answerCli.schema,
+    );
+    return answer;
+  }
+
+  async read(input: unknown): Promise<CliAnswer> {
+    const { answer } = await this.#read(
+      { command: PDF_READ_COMMAND, input, readsPdfTexts: () => true },
+      answerCli.read,
     );
     return answer;
   }
@@ -431,6 +504,78 @@ export class Replica
 
   erase(): Promise<void> {
     return this.#ask((waiter) => ({ type: "erase", waiter }));
+  }
+
+  startPdfTexts(): Promise<string> {
+    return this.#inOrder(async () => {
+      const running = this.#pdfTextSync();
+      if (running !== undefined) return running;
+      const syncId = SecureRandom.uuidV4Unsafe();
+      this.ctx.storage.sql.exec(
+        "insert into pdf_text_state (id, sync_id) values (1, ?)",
+        syncId,
+      );
+      return syncId;
+    });
+  }
+
+  async pdfTexts(): Promise<PdfTextState> {
+    await this.#admit(() => Promise.resolve());
+    return this.#inOrder(async () => {
+      const syncId = this.#pdfTextSync();
+      if (syncId === undefined) return { state: "off" };
+      const counts = this.#hasPdfTextFile()
+        ? (await this.#openPdfTexts()).file.counts()
+        : NO_PDF_TEXTS;
+      return {
+        state: "on",
+        syncId,
+        recordVersion: RECORD_VERSION,
+        ...counts,
+      };
+    });
+  }
+
+  async missingPdfTexts(
+    syncId: unknown,
+    recordVersion: unknown,
+    holders: unknown,
+  ): Promise<PdfTextCheckAnswer> {
+    const check = decodePdfTextCheck({ syncId, recordVersion, holders });
+    if (Result.isFailure(check)) return invalidRequest(check.failure.issue);
+    return this.#onPdfTexts(check.success, async (file, library) =>
+      file.check(library, check.success.holders),
+    );
+  }
+
+  async keepPdfText(input: unknown): Promise<PdfTextKeepAnswer> {
+    const upload = decodePdfTextUpload(input);
+    if (Result.isFailure(upload)) return invalidRequest(upload.failure.issue);
+    return this.#onPdfTexts(upload.success, async (file, library) => {
+      const refusal = refusalOfParts(upload.success.parts);
+      if (refusal !== null) return refusal;
+      const answer = await this.#runSteps(file.keep(library, upload.success));
+      if (answer.state === "kept") this.#dispatch({ type: "index-due" });
+      return answer;
+    });
+  }
+
+  async searchPdfPages(input: unknown): Promise<PdfPageAnswer> {
+    const request = decodePdfPageSearch(input);
+    if (Result.isFailure(request)) return invalidRequest(request.failure.issue);
+    const search = await this.#admit((status) =>
+      this.#openSearch(status, request.success),
+    );
+    return "answer" in search ? search.answer : search;
+  }
+
+  endPdfTexts(): Promise<void> {
+    return this.#inOrder(async () => {
+      this.ctx.storage.sql.exec("delete from pdf_text_state");
+      await this.#hooks.betweenPurgeSteps();
+      await this.#removePdfTexts();
+      await this.#confirmed();
+    }).catch((error: unknown) => this.#fail(error));
   }
 
   async source(): Promise<SourceOffer> {
@@ -499,8 +644,206 @@ export class Replica
     return { ...status, progress };
   }
 
-  #makeStateTable(): void {
+  #makeStateTables(): void {
     this.ctx.storage.sql.exec(STATE_TABLE);
+    this.ctx.storage.sql.exec(PDF_TEXT_STATE_TABLE);
+  }
+
+  #pdfTextSync(): string | undefined {
+    const [row] = this.ctx.storage.sql
+      .exec("select sync_id from pdf_text_state")
+      .toArray();
+    return row && String(row.sync_id);
+  }
+
+  #hasPdfTextFile(): boolean {
+    return this.#copier === undefined
+      ? storageHasFile(this.ctx.storage, PDF_TEXT_FILE)
+      : this.#copier.held.readFile(PDF_TEXT_FILE) !== undefined;
+  }
+
+  async #openPdfTexts() {
+    this.#copier ??= await this.#openCopier();
+    if (this.#pdfTexts !== undefined) return this.#pdfTexts;
+    const { sharedDriver } = this.#copier;
+    let file = openPdfTextFile(sharedDriver);
+    if (file.hasOtherVersion()) {
+      file.close();
+      await this.#removePdfTexts();
+      file = openPdfTextFile(sharedDriver);
+    }
+    this.#pdfTexts = { file, matched: false, readsEnded: Promise.resolve() };
+    if (file.counts().unindexed > 0) this.#dispatch({ type: "index-due" });
+    return this.#pdfTexts;
+  }
+
+  async #openIndexSlice(): Promise<void> {
+    const texts = this.#hasPdfTextFile()
+      ? await this.#openPdfTexts()
+      : undefined;
+    this.#indexSlice(texts)
+      .then((isComplete) => this.#dispatch({ type: "indexed", isComplete }))
+      .catch((error: unknown) => this.#fail(error));
+  }
+
+  async #indexSlice(texts: OpenPdfTexts | undefined): Promise<boolean> {
+    if (texts === undefined) return true;
+    const { held } = this.#copier!;
+    const rowsDone = () => held.rows.read + held.rows.written;
+    let rowsLeft = this.#hooks.indexSliceRows();
+    const steps = texts.file.index();
+    while (this.#pdfTexts === texts && this.#life.phase === "indexing") {
+      const rowsBefore = rowsDone();
+      const isComplete = steps.next().done === true;
+      rowsLeft -= rowsDone() - rowsBefore;
+      if (isComplete || rowsLeft <= 0) {
+        held.flush();
+        await this.#confirmed();
+        return isComplete;
+      }
+      await this.#confirmed();
+      await Effect.runPromise(pause);
+    }
+    return true;
+  }
+
+  async #openSearch(
+    status: ReplicaStatus,
+    request: PdfPageSearch,
+  ): Promise<PdfPageAnswer | { readonly answer: Promise<PdfPageAnswer> }> {
+    const texts = await this.#openTextsToRead(status);
+    if (texts === "off") return { state: texts };
+    if (holdsNoCopy(status)) return { state: "not-in-copy" };
+    if (texts === "none") return NO_PDF_PAGES;
+    const source = await this.#borrowSource();
+    if ("state" in source) return { state: "not-in-copy" };
+    const answer = Effect.runPromise(
+      Effect.scoped(
+        Effect.flatMap(source.connection.borrow, (library) =>
+          Effect.promise(() => this.#searchPages({ library, texts }, request)),
+        ),
+      ),
+    ).finally(() => this.#returnSource(source));
+    return { answer };
+  }
+
+  async #searchPages(
+    { library, texts }: { library: ZoteroDatabase; texts: OpenPdfTexts },
+    request: PdfPageSearch,
+  ): Promise<PdfPageAnswer> {
+    const { promise: ended, resolve: end } = Promise.withResolvers<void>();
+    const held = this.#holdTexts(texts, library, ended);
+    if (typeof held === "string") return { state: held };
+    try {
+      await this.#hooks.beforeRead();
+      return await Effect.runPromise(
+        searchPages({ library, texts: held }, request),
+      );
+    } finally {
+      end();
+    }
+  }
+
+  async #openTextsToRead(
+    status: ReplicaStatus,
+  ): Promise<OpenPdfTexts | "off" | "none"> {
+    if (this.#pdfTextSync() === undefined) return "off";
+    if (holdsNoCopy(status) || !this.#hasPdfTextFile()) return "none";
+    if (status.state !== "syncing")
+      await this.#withPdfTexts(status, () => Promise.resolve());
+    return this.#openPdfTexts();
+  }
+
+  /** Call it with the library that the read borrowed: a purge waits for `ended`, so the read then waits for no slice of a sync. */
+  #holdTexts(
+    texts: OpenPdfTexts,
+    library: ZoteroDatabase,
+    ended: Promise<void>,
+  ) {
+    if (this.#pdfTexts !== texts) return "off";
+    if (!texts.file.isMatchedTo(library)) return "busy";
+    texts.readsEnded = Promise.allSettled([texts.readsEnded, ended]);
+    return texts.file.held;
+  }
+
+  async #removePdfTexts(): Promise<void> {
+    const texts = this.#pdfTexts;
+    this.#pdfTexts = undefined;
+    await texts?.readsEnded;
+    texts?.file.close();
+    if (!this.#hasPdfTextFile()) return;
+    this.#copier ??= await this.#openCopier();
+    const { held, sharedDriver } = this.#copier;
+    const { chunkSize } = held.readSettings()!;
+    const step = WIPE_STEP_BYTES / chunkSize;
+    const chunks = Math.ceil(held.readFile(PDF_TEXT_FILE)!.size / chunkSize);
+    const opensAfterStop = this.#pdfTextSync() !== undefined;
+    if (opensAfterStop) held.writeFile(PDF_TEXT_FILE, { size: 0 });
+    for (let from = chunks - step; from > 0; from -= step) {
+      held.deleteChunks(PDF_TEXT_FILE, from);
+      held.flush();
+      await this.#confirmed();
+    }
+    sharedDriver.remove(PDF_TEXT_FILE);
+    held.flush();
+  }
+
+  async #runSteps<A>(steps: Generator<void, A>): Promise<A> {
+    for (;;) {
+      const step = steps.next();
+      if (step.done) {
+        this.#copier?.held.flush();
+        await this.#confirmed();
+        return step.value;
+      }
+      await this.#confirmed();
+    }
+  }
+
+  #onPdfTexts<A>(
+    call: { readonly syncId: string; readonly recordVersion: number },
+    use: (file: PdfTextFile, library: ZoteroDatabase) => Promise<A>,
+  ): Promise<A | PdfTextRefusal> {
+    return this.#admit(async (status) => {
+      if (call.syncId !== this.#pdfTextSync()) return { state: "off" };
+      if (call.recordVersion !== RECORD_VERSION) return { state: "version" };
+      if (status.state === "syncing") return { state: "busy" };
+      return this.#withPdfTexts(status, use);
+    });
+  }
+
+  async #withPdfTexts<A>(
+    status: ReplicaStatus,
+    use: (file: PdfTextFile, library: ZoteroDatabase) => Promise<A>,
+  ): Promise<A | PdfTextRefusal> {
+    const source = holdsNoCopy(status) ? status : await this.#borrowSource();
+    if ("state" in source) return { state: "not-in-copy" };
+    try {
+      const texts = await this.#openPdfTexts();
+      return await Effect.runPromise(
+        Effect.scoped(
+          Effect.flatMap(source.connection.borrow, (library) =>
+            Effect.promise(async () => {
+              if (!texts.matched) {
+                await this.#runSteps(texts.file.match(library));
+                texts.matched = true;
+              }
+              return use(texts.file, library);
+            }),
+          ),
+        ),
+      );
+    } finally {
+      this.#returnSource(source);
+    }
+  }
+
+  async #matchAfterSync(): Promise<void> {
+    if (!this.#hasPdfTextFile()) return;
+    const texts = await this.#openPdfTexts();
+    texts.matched = false;
+    await this.#withPdfTexts(statusOf(this.#life), () => Promise.resolve());
+    this.#dispatch({ type: "index-due" });
   }
 
   #saved(): Saved {
@@ -528,8 +871,9 @@ export class Replica
   async #deleteAll(): Promise<void> {
     this.#copier?.close();
     this.#copier = undefined;
+    this.#pdfTexts = undefined;
     await this.ctx.storage.deleteAll();
-    this.#makeStateTable();
+    this.#makeStateTables();
   }
 
   async #openCopier(): Promise<Copier> {
@@ -551,7 +895,10 @@ export class Replica
       install: pages.install,
       trampolines: sqliteWasmTrampolines,
     });
-    const driver = wasmReplicaDriver(engine, FULL_TEXT);
+    const driver = wasmReplicaDriver(engine, {
+      ...FULL_TEXT,
+      pages,
+    });
     return {
       held,
       pages,
@@ -595,10 +942,13 @@ export class Replica
       budgetBytes: BUDGET_BYTES,
       syncOnOpen: false,
       slicing: { sliceMillis: 0 },
-      betweenSlices: Effect.promise(async () => {
-        await this.#confirmed();
-        await slices.pause();
-      }),
+      betweenSlices: Effect.andThen(
+        Effect.promise(async () => {
+          await this.#confirmed();
+          await slices.pause();
+        }),
+        pause,
+      ),
     }).pipe(
       Layer.provide(
         FetchHttpClient.layer.pipe(
@@ -669,8 +1019,13 @@ export class Replica
     return status;
   }
 
+  #returnSource(source: Source): void {
+    source.readers--;
+    if (source.readers === 0) source.idle?.resolve();
+  }
+
   async #answer(
-    command: QueryCliCommand,
+    command: ReplicaCommand,
     input: unknown,
     answer: (args: CliArguments) => Promise<CliAnswer>,
   ): Promise<CliAnswer> {
@@ -689,10 +1044,12 @@ export class Replica
       command,
       input,
       id: idInput,
+      readsPdfTexts = () => false,
     }: {
-      readonly command: QueryCliCommand;
+      readonly command: ReplicaCommand;
       readonly input: unknown;
-      readonly id: unknown;
+      readonly id?: unknown;
+      readonly readsPdfTexts?: (args: CliArguments) => boolean;
     },
     answer: (
       args: CliArguments,
@@ -715,11 +1072,15 @@ export class Replica
     const alone = this.#readsRunning++ === 0;
     const syncing = () => statusOf(this.#life).state === "syncing";
     const besideSync = syncing();
+    const { promise: ended, resolve: end } = Promise.withResolvers<void>();
     try {
       const answered = await this.#answer(command, input, async (args) => {
-        const source = await this.#admit(async (status) =>
-          holdsNoCopy(status) ? status : this.#borrowSource(),
-        );
+        let texts: OpenPdfTexts | Extract<PdfTextsToRead, string> = "none";
+        const source = await this.#admit(async (status) => {
+          if (holdsNoCopy(status)) return status;
+          if (readsPdfTexts(args)) texts = await this.#openTextsToRead(status);
+          return this.#borrowSource();
+        });
         if ("state" in source)
           return noCopyAnswer(command, await this.#withProgress(source));
         try {
@@ -734,6 +1095,10 @@ export class Replica
             this.#hooks.read(
               answer(args, {
                 connection: source.connection,
+                pdfTexts: (library) =>
+                  typeof texts === "string"
+                    ? texts
+                    : this.#holdTexts(texts, library, ended),
                 budgetBytes: BUDGET_BYTES,
                 stop,
                 pluginVersion: BUILD.pluginVersion,
@@ -742,8 +1107,7 @@ export class Replica
             ),
           );
         } finally {
-          source.readers--;
-          if (source.readers === 0) source.idle?.resolve();
+          this.#returnSource(source);
         }
       });
       if (besideSync || syncing()) cost.note({ beside: "sync" });
@@ -751,6 +1115,7 @@ export class Replica
         cost.note({ beside: "read" });
       return costed(answered);
     } finally {
+      end();
       this.#readsRunning--;
       if (id !== undefined) this.#reads.delete(id);
     }

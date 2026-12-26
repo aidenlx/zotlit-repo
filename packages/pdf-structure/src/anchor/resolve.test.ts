@@ -1,6 +1,8 @@
 import type { StructuredChar } from "#chars.ts";
 import { describe, expect, it } from "vitest";
 
+import { pageView } from "@zotlit/db/__fixtures__/page-text";
+import { printedPage } from "@zotlit/db/__fixtures__/pdf-page";
 import type { SearchHit } from "@zotlit/item-query";
 import { rowMatch } from "@zotlit/item-query/search-matches";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
@@ -195,7 +197,7 @@ describe("a link that quoteAt wrote", () => {
     const { resolver } = open([page]);
     const copies = Array.from(text.matchAll(/river/gu), ({ index }) => index);
     for (const [copy, start] of copies.entries()) {
-      const { quote, at } = quoteAt(text, start, start + "river".length);
+      const { quote, at } = quoteAt(text, [start, start + "river".length]);
       const found = await resolver.resolve(link(quote.exact, { ...quote, at }));
       const before = text.slice(0, start).replaceAll(/\s/gu, "").length;
       expect(found, `copy ${copy}`).toMatchObject({
@@ -203,6 +205,94 @@ describe("a link that quoteAt wrote", () => {
         place: [{ start: before }],
       });
     }
+  });
+});
+
+it("opens a passage of a page that the text leaves out two lines of", async () => {
+  const text = "Hills rest. The river carries sand to the sea. Ice melts.";
+  const start = text.indexOf("The river");
+  const { quote, at } = quoteAt(text, [start, text.indexOf(" Ice")], {
+    leftOut: ["carries", "to the"].map((word) => ({
+      insertAt: text.indexOf(word),
+      textWithSpace: "(a) ",
+    })),
+  });
+  const lines = ["Hills rest. The river", "(a)", "carries sand", "(a)"];
+  const { resolver } = open([
+    { chars: charsOf(...lines, "to the sea. Ice melts.") },
+    { chars: charsOf(text) },
+  ]);
+  expect(
+    await resolver.resolve({
+      ...quote,
+      hint: { kind: "pdf", pageIndex: 0, at },
+    }),
+  ).toMatchObject({ status: "exact", place: [{ pageIndex: 0 }] });
+});
+
+describe("paragraphs under a running head that the Reader does not know", () => {
+  const head =
+    "Proceedings of the Conference on River Sediments and Floods in a Warm Climate";
+  const row = "Adjusted odds ratio for the whole sample";
+
+  function linked(rows: readonly string[]) {
+    const lines = [head, ...rows];
+    const printed = printedPage(lines);
+    const { blocks } = pageView(
+      {
+        page: {
+          ...printed,
+          lines: printed.lines.map((line) => ({
+            ...line,
+            endsParagraph: true,
+          })),
+        },
+        lines: { furniture: [0], hyphens: [] },
+      },
+      { pageIndex: 0, md5: FILE },
+    );
+    const lengths = lines.map((line) => line.replaceAll(" ", "").length);
+    return {
+      resolver: open([{ chars: charsOf(...lines) }]).resolver,
+      anchors: blocks.map(({ anchor }) => anchor),
+      starts: rows.map((_, at) =>
+        lengths.slice(0, at + 1).reduce((sum, length) => sum + length, 0),
+      ),
+    };
+  }
+
+  it.for([
+    [
+      "with the same first words",
+      [2019, 2020, 2021].map((year) => `${row} in ${year}`),
+    ],
+    ["that are all the same", Array.from({ length: 12 }, () => row)],
+    [
+      "of which only the first is beside the running head",
+      ["Total", row, "Total", row, "Total", row],
+    ],
+  ] as const)("opens the paragraph of each link: rows %s", async ([, rows]) => {
+    const { resolver, anchors, starts } = linked(rows);
+    const found = [];
+    for (const anchor of anchors)
+      found.push(
+        await resolver.resolve(
+          parseAnchorSubpath(formatAnchorSubpath(anchor))!,
+        ),
+      );
+    expect(found).toMatchObject(
+      starts.map((start) => ({ status: "exact", place: [{ start }] })),
+    );
+  });
+
+  it("is ambiguous for a link with no text around it", async () => {
+    const { resolver, anchors } = linked(
+      [2019, 2020, 2021].map((year) => `${row} in ${year}`),
+    );
+    for (const anchor of anchors)
+      expect(
+        await resolver.resolve({ ...anchor, prefix: "", suffix: "" }),
+      ).toMatchObject({ status: "ambiguous", candidates: { length: 3 } });
   });
 });
 
@@ -411,7 +501,7 @@ it("opens the copy that a search found on a long page, with no read of the whole
   const { snippet, anchor } = rowMatch(hit, {
     pageLabel: null,
     fields: [{ field: "page", text, ranges: [[start, start + 10]] }],
-    page: { md5: FILE, end: text.length },
+    page: { md5: FILE, end: text.length, sentences: [], rest: "", leftOut: [] },
   });
   expect(snippet).not.toContain(text);
 

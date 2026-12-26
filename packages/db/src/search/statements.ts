@@ -7,6 +7,7 @@ import { hitHolds } from "./hit-condition.ts";
 import { insideRows } from "./inside-rows.ts";
 import { itemRanksBelow } from "./sql/itemRanksBelow.sql";
 import { itemRanksIn } from "./sql/itemRanksIn.sql";
+import { itemsByAdded } from "./sql/itemsByAdded.sql";
 import { itemsByModified } from "./sql/itemsByModified.sql";
 import { itemsByZoteroKey } from "./sql/itemsByZoteroKey.sql";
 import { itemsMatching } from "./sql/itemsMatching.sql";
@@ -202,8 +203,17 @@ export function papersWithCreators(
     : rows.flatMap((row) => (row.libraryID === libraryID ? [row.itemID] : []));
 }
 
-export const newestPapers = (db: ZoteroDatabase, limit: number) =>
-  db.all(itemsByModified({ limit }));
+export type NewestField = "dateAdded" | "dateModified";
+
+export const newestPapers = (
+  db: ZoteroDatabase,
+  { field, limit }: { readonly field: NewestField; readonly limit: number },
+) =>
+  db.all(
+    field === "dateAdded"
+      ? itemsByAdded({ limit })
+      : itemsByModified({ limit }),
+  );
 
 export function itemWindowRows(
   db: ZoteroDatabase,
@@ -252,6 +262,41 @@ export function insideItems(
         and ${hitHolds(hit, { unit: sql`d.itemID`, attachment: null, paper: sql`d.itemID`, color: null })}
       limit ${limit}`,
   );
+}
+
+export interface TitledRow extends SearchRow {
+  readonly title: string;
+  /** For each word, its places in the title. */
+  readonly found: readonly MatchRanges[];
+}
+
+/** The newest papers of the inside hits, with the places of the words in their titles. */
+export function insideTitles(
+  db: ZoteroDatabase,
+  match: InsideMatch,
+  {
+    libraryIDs,
+    limit,
+    words,
+    inside,
+  }: SearchScope & {
+    readonly words: readonly string[];
+    readonly inside: number;
+  },
+): TitledRow[] {
+  return db
+    .all<Omit<TitledRow, "found"> & { readonly found: string }>(
+      sql`select d.itemID, d.libraryID, d.key, s.title, (
+          select json_group_array(json(zot_highlight(s.title, w.value, ${inside})))
+          from json_each(${JSON.stringify(words)}) as w
+        ) as found
+        from ${insideRows(PAPER_TEXTS, match)} as e
+        cross join itemIndexItems as d on d.itemID = e.id
+        cross join itemIndex as s on s.rowid = d.itemID
+        where d.libraryID in (select value from json_each(${JSON.stringify(libraryIDs)}))
+        limit ${limit}`,
+    )
+    .map((row) => ({ ...row, found: JSON.parse(row.found) as MatchRanges[] }));
 }
 
 /** False for a replica until it replaces the Item Index of an earlier build: that index has no ends table, or the first step of the new one drops it. */

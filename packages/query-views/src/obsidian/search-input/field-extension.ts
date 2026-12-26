@@ -17,7 +17,7 @@ import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { Decoration, EditorView, keymap, ViewPlugin } from "@codemirror/view";
 
 import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
-import { composing } from "@zotlit/ui";
+import { composing } from "@zotlit/ui/ime.ts";
 
 import { textMarks } from "#core/search-input/field.ts";
 

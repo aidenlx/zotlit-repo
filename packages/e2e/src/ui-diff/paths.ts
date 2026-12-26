@@ -22,6 +22,7 @@ export const PLUGIN_IDS = [
   "zotlit-reader",
   "zotlit",
   "zotlit-resources",
+  "zotlit-reader-pack",
 ] as const;
 export const ENABLED_PLUGINS = ["zotlit-reader", "zotlit"] as const;
 export const PLUGIN_FILES = ["main.js", "manifest.json", "styles.css"] as const;

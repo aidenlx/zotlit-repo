@@ -1,6 +1,6 @@
 import { Context, Effect, Schema } from "effect";
 
-import { Md5 } from "@zotlit/zotero-api";
+import { Md5 } from "@zotlit/zotero-api/object";
 
 export { Md5 };
 

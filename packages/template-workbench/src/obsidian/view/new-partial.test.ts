@@ -54,7 +54,6 @@ function partialFlow(
       app,
       templates: stubService<WorkbenchHostDeps["templates"]>("Template", {
         ...template,
-        loaded: true,
         getPartialDocuments: () => [],
         "compile-status-changed": Stream.empty,
       }),

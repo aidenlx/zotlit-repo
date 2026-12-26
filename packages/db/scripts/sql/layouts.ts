@@ -3,7 +3,11 @@ import { DatabaseSync } from "node:sqlite";
 
 import { openLayoutDatabase } from "@zotlit/db-testing/scenario";
 
-import { PAGE_INDEX_DDL, PDF_TEXT_DDL } from "../../src/pdf-text/ddl.ts";
+import {
+  CLOUD_HOLDER_DDL,
+  PAGE_INDEX_DDL,
+  PDF_TEXT_DDL,
+} from "../../src/pdf-text/ddl.ts";
 import {
   REPLICA_INDEX_DDL,
   REPLICA_TABLE_DDL,
@@ -48,7 +52,9 @@ const LAYOUTS = {
   "zotero-10": () => ({ sqlite: openLayoutDatabase("highest"), ddl: SEARCH }),
   "pdf-text": () => ({
     sqlite: new DatabaseSync(":memory:"),
-    ddl: [...PDF_TEXT_DDL, ...PAGE_INDEX_DDL].map(withoutTokenizer),
+    ddl: [...PDF_TEXT_DDL, ...PAGE_INDEX_DDL, CLOUD_HOLDER_DDL].map(
+      withoutTokenizer,
+    ),
   }),
 };
 

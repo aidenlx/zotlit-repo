@@ -7,7 +7,7 @@ import type {
 } from "#core/search-view/model.ts";
 import { useAtomValue } from "@effect/atom-react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
@@ -23,6 +23,7 @@ import type { Extending, Reading } from "./runner.ts";
 import type { SearchSurface } from "./surface.ts";
 
 import { citedCount, listOf, settledIn } from "#core/citing-papers/citing.ts";
+import { lacksPageText } from "#core/search-view/answer.ts";
 import { lightThemeBar } from "#core/search-view/bar-color.ts";
 import { citationLines } from "#core/search-view/citation-lines.ts";
 import {
@@ -92,6 +93,10 @@ function HitText({ hit }: { hit: Hit }) {
       );
     }
     case "page":
+      if (hit.text === null)
+        return (
+          <span className="zt:block zt:h-[2lh]" data-search-page-reading="" />
+        );
       return (
         <span className={cn(USER_TEXT(), "zt:line-clamp-2")}>
           <MarkedText marked={hit.text} from={fromFirstMatch} />
@@ -509,6 +514,31 @@ export function Papers({
   const lowerBound = atLeast(shown);
   const list = useRef<HTMLDivElement>(null);
   const focusFrom = useRef<{ ask: Ask; from: number } | null>(null);
+  const { runner } = surface;
+  useEffect(() => {
+    const view = list.current?.ownerDocument.defaultView;
+    const unread = new Set(
+      shown.papers.filter(lacksPageText).map(({ key }) => key),
+    );
+    if (!list.current || !view || unread.size === 0) return;
+    const observer = new view.IntersectionObserver(
+      (rows) => {
+        const near = rows.flatMap(({ isIntersecting, target }) =>
+          isIntersecting ? [(target as HTMLElement).dataset.searchPaper!] : [],
+        );
+        if (near.length > 0) runner.readPageTexts(near);
+      },
+      {
+        root: list.current.closest("[data-search-scroll]"),
+        rootMargin: "50% 0px",
+      },
+    );
+    for (const row of list.current.querySelectorAll<HTMLElement>(
+      "[data-search-paper]",
+    ))
+      if (unread.has(row.dataset.searchPaper!)) observer.observe(row);
+    return () => observer.disconnect();
+  }, [shown, runner]);
   useLayoutEffect(() => {
     const pending = focusFrom.current;
     if (pending === null) return;

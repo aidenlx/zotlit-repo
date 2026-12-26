@@ -4,9 +4,11 @@ import {
   readActivitySignals,
   readHydrateChunk,
   readNonEmptyRelation,
+  readPapersWithColors,
 } from "@zotlit/db/item-query";
 import type {
   ActivitySignals,
+  AnnotationColors,
   ChildRelation,
   CollectionPaths,
   HydratedItem,
@@ -36,6 +38,7 @@ interface ItemOwn {
   readonly hydrated: HydratedItem;
   readonly activity?: ActivitySignals;
   readonly nonEmpty: ReadonlyMap<ChildRelation, ReadonlySet<number>>;
+  readonly withColors: ReadonlyMap<AnnotationColors, ReadonlySet<number>>;
   readonly customFieldNames: readonly string[];
 }
 interface ItemLinks {
@@ -86,6 +89,7 @@ export const ITEM_LOADING: LoadingDescriptor<
         .flatMap((need) => need.nonEmpty ?? [])
         .filter((relation) => !needs.some((need) => need[relation])),
     );
+    const colorTests = needs.flatMap((need) => need.withColors ?? []);
     let collectionPaths: CollectionPaths | undefined;
     if (relations.includes("collections")) {
       const paths = new Map<number, readonly string[]>();
@@ -110,13 +114,16 @@ export const ITEM_LOADING: LoadingDescriptor<
         const signals = activity
           ? yield* readActivitySignals(chunk.map((row) => row.itemID))
           : null;
+        const itemIDs = chunk.map((row) => row.itemID);
         const nonEmpty = new Map<ChildRelation, ReadonlySet<number>>();
         for (const relation of testedWithoutLoading) {
-          const papers = yield* readNonEmptyRelation(
-            relation,
-            chunk.map((row) => row.itemID),
-          );
+          const papers = yield* readNonEmptyRelation(relation, itemIDs);
           nonEmpty.set(relation, papers);
+        }
+        const withColors = new Map<AnnotationColors, ReadonlySet<number>>();
+        for (const colors of colorTests) {
+          const papers = yield* readPapersWithColors(colors, itemIDs);
+          withColors.set(colors, papers);
         }
         const keys = chunk.map((row, index) =>
           formatIndexedKey(row.key, libraryAt(index).groupID),
@@ -128,6 +135,7 @@ export const ITEM_LOADING: LoadingDescriptor<
           hydrated: loaded?.get(row.itemID) ?? NOTHING_HYDRATED,
           ...(signals && { activity: signals.get(row.itemID) }),
           nonEmpty,
+          withColors,
           customFieldNames: vocabulary?.customFieldNames ?? [],
         }));
       }),

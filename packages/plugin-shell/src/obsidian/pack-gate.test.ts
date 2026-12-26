@@ -1,0 +1,261 @@
+// @vitest-environment happy-dom
+import { Effect, Schema } from "effect";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  Notice,
+  setMockPlatform,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { settingsSlice } from "@zotlit/plugin-services/core/settings/slice.ts";
+import {
+  acceptedPins,
+  packFile,
+} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { requiredEntry } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
+
+import type { VaultPlugin } from "./__fixtures__/vault-window.ts";
+import { DIR, vaultWindow } from "./__fixtures__/vault-window.ts";
+import { defineHost, settingsDefinitionOf } from "./compose.ts";
+import { defineFeature } from "./feature.ts";
+import { shellStart } from "./plugin.ts";
+
+setMockPlatform({ isMacOS: true, isWin: false });
+
+const ENTRY = "pdf-engine";
+const contents = (text: string) => ({
+  [ENTRY]: new TextEncoder().encode(text),
+});
+const packs = {
+  "9.0.0": await packFile(contents("old")),
+  "9.1.0": await packFile(contents("current")),
+  "9.2.0": await packFile(contents("new")),
+};
+type Version = keyof typeof packs;
+const currentPins = await acceptedPins(contents("current"));
+
+const REQUIRED = {
+  zotlit: { name: "ZotLit", pack: "core", repo: "aidenlx/zotlit-resources" },
+  "zotlit-reader": {
+    name: "ZotLit Reader",
+    pack: "reader",
+    repo: "aidenlx/zotlit-reader-pack",
+  },
+} as const;
+
+const release = (repo: string, version: Version) => ({
+  repo,
+  version,
+  bytes: 6_400_000,
+});
+
+function plugin(id: keyof typeof REQUIRED, version: Version) {
+  const { name, pack: requiredPack, repo } = REQUIRED[id];
+  const runs: { readEntry: () => Promise<string> }[] = [];
+  const settings = [
+    settingsSlice({ "test.key": Schema.String }, { "test.key": "default" }),
+  ];
+  const probe = defineFeature({
+    name: "probe",
+    settings,
+    onload: ({ bridge, read }) => {
+      const entry = requiredEntry(read(ResourcePackPlatform).required, {
+        source: ENTRY,
+        label: "PDF engine",
+      });
+      runs.push({
+        readEntry: () =>
+          bridge.runPromise(
+            Effect.map(entry, ({ bytes }) => new TextDecoder().decode(bytes)),
+          ),
+      });
+    },
+  });
+  const host = defineHost<readonly [typeof probe], never>({
+    features: [probe],
+    settings: {
+      definition: settingsDefinitionOf([probe]),
+      migrateV10: () => ({ "test.key": "migrated" }),
+    },
+    languagePacks: {},
+    requiredPack,
+    settingTab: { top: [], pages: [] },
+    fileMenu: [],
+    folderMenu: [],
+  });
+  const vaultPlugin: VaultPlugin = {
+    id,
+    name,
+    version,
+    start: shellStart(host),
+    requiredPack,
+    pack: release(repo, version),
+    pins: currentPins,
+  };
+  return { ...vaultPlugin, runs };
+}
+
+const download = (version: string) =>
+  Promise.resolve(packs[version as Version] ?? null);
+
+function openVault(answer: Parameters<typeof vaultWindow>[0] = download) {
+  const window = vaultWindow(answer);
+  open.add(window);
+  return window;
+}
+const open = new Set<ReturnType<typeof vaultWindow>>();
+
+afterEach(() => {
+  for (const window of open) window.unloadAll();
+  open.clear();
+  Notice.instances.length = 0;
+  vi.unstubAllGlobals();
+});
+
+describe("ZotLit behind the gate", () => {
+  it.each<{ name: string; installed: Version | null }>([
+    { name: "no pack", installed: null },
+    { name: "a pack older than ZotLit", installed: "9.0.0" },
+    { name: "a pack newer than ZotLit", installed: "9.2.0" },
+  ])(
+    "starts no feature with $name, and starts once one select installed its pack",
+    async ({ installed }) => {
+      const window = openVault();
+      if (installed) window.putPack(installed, packs[installed]);
+      const zotlit = plugin("zotlit", "9.1.0");
+      await window.enable(zotlit);
+      await expect.poll(() => window.prompts()).toHaveLength(1);
+      expect(zotlit.runs).toHaveLength(0);
+
+      window.prompts()[0]!();
+      await expect.poll(() => zotlit.runs).toHaveLength(1);
+      await window.quiet();
+      expect(window.installs).toEqual([
+        { repo: "aidenlx/zotlit-resources", version: "9.1.0" },
+      ]);
+      expect(window.prompts()).toEqual([]);
+      expect(zotlit.runs).toHaveLength(1);
+      expect(await zotlit.runs[0]!.readEntry()).toBe("current");
+    },
+  );
+
+  it.each<[string, () => Promise<null>]>([
+    ["answers false", () => Promise.resolve(null)],
+    ["throws", () => Promise.reject(new Error("offline"))],
+  ])("asks to try again when Obsidian %s", async (_, fails) => {
+    let answer: Parameters<typeof vaultWindow>[0] = fails;
+    const window = openVault((version) => answer(version));
+    const zotlit = plugin("zotlit", "9.1.0");
+    await window.enable(zotlit);
+    await expect.poll(() => window.prompts()).toHaveLength(1);
+    window.prompts()[0]!();
+    await window.quiet();
+    await expect.poll(() => window.prompts()).toHaveLength(1);
+    expect(window.installs).toHaveLength(1);
+    expect(zotlit.runs).toHaveLength(0);
+
+    answer = download;
+    window.prompts()[0]!();
+    await expect.poll(() => zotlit.runs).toHaveLength(1);
+  });
+
+  it("opens its settings again when the user installed the pack from them", async () => {
+    const window = openVault();
+    const zotlit = plugin("zotlit", "9.1.0");
+    await window.enable(zotlit);
+    await expect.poll(() => window.prompts()).toHaveLength(1);
+    window.setting.isOpen = true;
+    window.setting.openTabById("zotlit");
+
+    window.prompts()[0]!();
+    await expect.poll(() => zotlit.runs).toHaveLength(1);
+    await expect.poll(() => window.setting.activeTab?.id).toBe("zotlit");
+  });
+
+  it("migrates its settings before the user installs the pack", async () => {
+    const window = openVault();
+    const data = `${DIR}/zotlit/data.json`;
+    window.files.set(data, JSON.stringify({ __VERSION__: 10 }));
+    await window.enable(plugin("zotlit", "9.1.0"));
+    await expect
+      .poll(() => JSON.parse(String(window.files.get(data))) as unknown)
+      .toMatchObject({ "test.key": "migrated" });
+  });
+});
+
+describe("ZotLit with its pack", () => {
+  it("starts again behind the gate when the pack is removed, and starts its features when it is back", async () => {
+    const window = openVault();
+    window.putPack("9.1.0", packs["9.1.0"]);
+    const zotlit = plugin("zotlit", "9.1.0");
+    await window.enable(zotlit);
+    expect(zotlit.runs).toHaveLength(1);
+    await window.quiet();
+    expect(window.prompts()).toEqual([]);
+
+    window.removePack();
+    await expect.poll(() => window.prompts()).toHaveLength(1);
+    expect(zotlit.runs).toHaveLength(1);
+
+    window.putPack("9.1.0", packs["9.1.0"]);
+    await expect.poll(() => zotlit.runs).toHaveLength(2);
+    expect(window.prompts()).toEqual([]);
+  });
+
+  it("goes on when Obsidian turns another plugin on or off", async () => {
+    const window = openVault();
+    window.putPack("9.1.0", packs["9.1.0"]);
+    const zotlit = plugin("zotlit", "9.1.0");
+    await window.enable(zotlit);
+    window.announce();
+    await window.quiet();
+    expect(zotlit.runs).toHaveLength(1);
+  });
+
+  it("asks to install a damaged pack again, and starts with the new copy", async () => {
+    const window = openVault();
+    window.putPack("9.1.0", packs["9.0.0"]);
+    const zotlit = plugin("zotlit", "9.1.0");
+    await window.enable(zotlit);
+    await expect(zotlit.runs[0]!.readEntry()).rejects.toThrow();
+    await expect.poll(() => window.prompts()).toHaveLength(1);
+
+    window.prompts()[0]!();
+    await expect.poll(() => zotlit.runs).toHaveLength(2);
+    expect(await zotlit.runs[1]!.readEntry()).toBe("current");
+    expect(window.prompts()).toEqual([]);
+  });
+});
+
+describe("ZotLit Reader beside ZotLit", () => {
+  it("asks for its own pack, and one select on it starts only the Reader", async () => {
+    const window = openVault();
+    const reader = plugin("zotlit-reader", "9.1.0");
+    const zotlit = plugin("zotlit", "9.2.0");
+    await window.enable(reader, zotlit);
+    await expect.poll(() => window.prompts()).toHaveLength(2);
+
+    window.prompts()[0]!();
+    await expect.poll(() => reader.runs).toHaveLength(1);
+    await window.quiet();
+    expect(await reader.runs[0]!.readEntry()).toBe("current");
+    expect(window.installs).toEqual([
+      { repo: "aidenlx/zotlit-reader-pack", version: "9.1.0" },
+    ]);
+    expect(zotlit.runs).toHaveLength(0);
+    expect(window.prompts()).toHaveLength(1);
+  });
+
+  it("goes on when the pack of ZotLit is updated or removed", async () => {
+    const window = openVault();
+    window.putPack("9.1.0", packs["9.1.0"], "reader");
+    window.putPack("9.0.0", packs["9.0.0"]);
+    const reader = plugin("zotlit-reader", "9.1.0");
+    await window.enable(reader);
+    window.putPack("9.2.0", packs["9.2.0"]);
+    window.removePack();
+    await window.quiet();
+    expect(reader.runs).toHaveLength(1);
+    expect(window.prompts()).toEqual([]);
+  });
+});

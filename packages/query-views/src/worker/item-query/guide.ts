@@ -18,7 +18,7 @@ import {
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
-import type { Host } from "./advice.ts";
+import type { Host, HostName } from "./advice.ts";
 import { HOST, supportsArgument } from "./advice.ts";
 import {
   annotationSections,
@@ -26,9 +26,8 @@ import {
 } from "./annotation-guide.ts";
 import { queryFlags } from "./flags.ts";
 import { ENGINE_CODES, WARNING_CODES, REPORT_ORDER } from "./render.ts";
-import { SEARCH_GUIDES } from "./search-guide.ts";
-import type { WordSearch } from "./search-help.ts";
-import { SEARCH_HELP } from "./search-help.ts";
+import { searchGuide } from "./search-guide.ts";
+import { SEARCH_WARNING_HINTS } from "./search-warnings.ts";
 
 import {
   DEFAULT_CLI_LIMIT,
@@ -83,7 +82,7 @@ const ITEM_DEFAULT_SORT_TEXT = listOf(
   ),
 );
 
-function querySynopsis(mode: WordSearch): string {
+function querySynopsis(mode: HostName): string {
   const lines = [`obsidian ${QUERY_COMMAND}`];
   for (const [name, flag] of Object.entries(queryFlags)) {
     if (!supportsArgument(mode, name)) continue;
@@ -119,8 +118,8 @@ const { "output-error": outputError, ...sharedHints } = DIAGNOSTIC_HINTS;
 
 const sharedCodes = { ...sharedHints, ...ENGINE_CODES, ...WARNING_CODES };
 const QUERY_CODES = {
-  index: { ...sharedCodes, "output-error": outputError },
-  none: {
+  plugin: { ...sharedCodes, "output-error": outputError },
+  cloud: {
     ...sharedCodes,
     "internal-error": "The replica could not complete the request.",
     "query-id-in-use": "Another read is using this id.",
@@ -128,11 +127,11 @@ const QUERY_CODES = {
     "no-library-available": "My Library is unavailable.",
     "database-error": "The library copy could not be read.",
     "source-unavailable": "The cloud copy is not ready.",
-    "result-too-large": HOST.none.largeResult,
+    "result-too-large": HOST.cloud.largeResult,
   },
 };
 
-function diagnosticCodes(mode: WordSearch): string {
+function diagnosticCodes(mode: HostName): string {
   return codeList([
     ...Object.entries(QUERY_CODES[mode]),
     ...Object.entries(RESULT_TOO_LARGE_HINTS).map(
@@ -584,7 +583,7 @@ const fileExports = (exportMatches: string) => `FILE EXPORTS
   Example: add format=csv output=/absolute/path/items.csv to a limit=all query.`;
 
 const resultsSection = (
-  mode: WordSearch,
+  mode: HostName,
   exportMatches: string,
 ) => `RESULTS AND DIAGNOSTICS
 
@@ -858,12 +857,12 @@ const valuesSection = (host: Host) => `COLLECTION AND TAG VALUES
   obsidian ${host.plugin ? "vault=<vault> " : ""}${QUERY_VALUES_COMMAND} kind=collections match=thesis
   obsidian ${host.plugin ? "vault=<vault> " : ""}${QUERY_VALUES_COMMAND} kind=tags library=all limit=all`;
 
-function guideTopics(mode: WordSearch) {
+function guideTopics(mode: HostName) {
   const host = HOST[mode];
   const print = host.plugin ? example : cloudExample;
   const annotation = annotationSections(host);
 
-  const help = SEARCH_GUIDES[mode];
+  const help = searchGuide(host);
   return {
     datasets: datasetsSection(host, print),
     filter: `${filterSection(host, print, host.plugin ? filter : (value) => `\`${value}\``)}\n\n${annotation.filter}`,
@@ -872,7 +871,7 @@ function guideTopics(mode: WordSearch) {
     sort: `${sortSection(host, print)}${help.limit}${sortExample(host, print)}\n\n${annotation.sort}`,
     group: `${groupSection(host)}${help.group}.
   ${HOST[mode].fileExport ? "The answer and output exports carry" : "The answer carries"} groups in place of rows.${groupExamples(host, print)}`,
-    results: `${resultsSection(mode, help.exportMatches)}\n  ${codeList(Object.entries(SEARCH_HELP[mode].hints))}`,
+    results: `${resultsSection(mode, help.exportMatches)}\n  ${codeList(Object.entries(SEARCH_WARNING_HINTS))}`,
     schema: HOST[mode].fileExport
       ? SCHEMA_SECTION
       : `SCHEMA AND SOURCE FIELDS
@@ -882,23 +881,21 @@ function guideTopics(mode: WordSearch) {
   fields and defaults for one dataset. schema.url links to the catalog.
   Read topic=search for the conditions available on this library.`,
     values: valuesSection(host),
-    read: host.plugin
-      ? pdfReadSection({
-          findPaper: print({
-            filter: 'title.contains("Exact")',
-            fields: "title,attachments[].indexedKey",
-          }),
-          codes: codeList(Object.entries(PDF_READ_HINTS)),
-        })
-      : "",
+    read: pdfReadSection(host, {
+      findPaper: print({
+        filter: 'title.contains("Exact")',
+        fields: "title,attachments[].indexedKey",
+      }),
+      codes: codeList(Object.entries(PDF_READ_HINTS[mode])),
+    }),
     cancel: HOST[mode].cancellation
       ? `${CANCEL_SECTION}\n\n${annotation.cancel}`
       : "",
   } as const satisfies Record<string, string>;
 }
 
-const GUIDE_TOPICS = guideTopics("index");
-const CLOUD_TOPICS = guideTopics("none");
+const GUIDE_TOPICS = guideTopics("plugin");
+const CLOUD_TOPICS = guideTopics("cloud");
 export type GuideTopic = keyof typeof GUIDE_TOPICS;
 export const GUIDE_TOPIC_NAMES = Object.keys(
   GUIDE_TOPICS,
@@ -919,18 +916,16 @@ EXAMPLES
   ${example({ filter: 'tags.contains("to-read")', fields: "title,date.year,creators[0].fullName", limit: "20" })}
   ${example({ filter: 'itemType == "journalArticle" && dateAdded >= today() - duration("30 days")', sort: "title" })}`;
 
-const LIBRARY_EXAMPLES = libraryExamples(HOST.index, example);
-const CLOUD_LIBRARIES = libraryExamples(HOST.none, cloudExample);
+const LIBRARY_EXAMPLES = libraryExamples(HOST.plugin, example);
+const CLOUD_LIBRARIES = libraryExamples(HOST.cloud, cloudExample);
 
-export function guideTopicNames(mode: WordSearch) {
+export function guideTopicNames(mode: HostName) {
   return GUIDE_TOPIC_NAMES.filter(
-    (topic) =>
-      (topic !== "cancel" || HOST[mode].cancellation) &&
-      (topic !== "read" || HOST[mode].plugin),
+    (topic) => topic !== "cancel" || HOST[mode].cancellation,
   );
 }
 
-function quickstart(mode: WordSearch) {
+function quickstart(mode: HostName) {
   const names = guideTopicNames(mode);
   return `ZotLit Query
 
@@ -947,18 +942,15 @@ WORKFLOW
       : `1. Read the dataset fields and defaults with ${QUERY_SCHEMA_COMMAND}.`
   }
   2. Run a query with filter, fields, sort, and limit.
-  3. On ok false, read diagnostic.report before you change the request.${
-    HOST[mode].plugin
-      ? `
+  3. On ok false, read diagnostic.report before you change the request.
   4. To answer from the text of a paper, read its pages with ${PDF_READ_COMMAND}.
-     Read topic=read first.`
-      : ""
-  }
+     Read topic=read first.
 
 SYNOPSIS
   obsidian ${QUERY_SCHEMA_COMMAND}
   obsidian ${QUERY_VALUES_COMMAND} kind=<collections|tags> [library=<selector|all>] [match=<text>] [limit=<n|all>]
-  ${querySynopsis(mode)}${HOST[mode].cancellation ? `\n  obsidian ${QUERY_CANCEL_COMMAND} id=<id>` : ""}${HOST[mode].plugin ? `\n  ${PDF_READ_SYNOPSIS}` : ""}
+  ${querySynopsis(mode)}${HOST[mode].cancellation ? `\n  obsidian ${QUERY_CANCEL_COMMAND} id=<id>` : ""}
+  ${PDF_READ_SYNOPSIS}
   obsidian ${QUERY_GUIDE_COMMAND} [topic=<${names.join("|")}>]
 
 DEFAULTS
@@ -991,8 +983,8 @@ SEE ALSO
   }`;
 }
 
-function renderer(mode: WordSearch) {
-  const topics = mode === "index" ? GUIDE_TOPICS : CLOUD_TOPICS;
+function renderer(mode: HostName) {
+  const topics = mode === "plugin" ? GUIDE_TOPICS : CLOUD_TOPICS;
   return (topic: GuideTopic | null): string =>
     topic === null
       ? [quickstart(mode), ...Object.values(topics).filter(Boolean)].join(
@@ -1001,11 +993,9 @@ function renderer(mode: WordSearch) {
       : topics[topic];
 }
 
-export const renderGuide = renderer("index");
+export const renderGuide = renderer("plugin");
 
-export function guideFor({ wordSearch }: { readonly wordSearch: WordSearch }) {
-  return renderer(wordSearch);
-}
+export const guideFor = renderer;
 
 examples.push(...ANNOTATION_GUIDE_EXAMPLES);
 
@@ -1018,7 +1008,7 @@ const guideParams = (names: readonly GuideTopic[]) =>
 
 export function decodeGuideArguments(
   params: CliInput,
-  mode: WordSearch = "index",
+  mode: HostName = "plugin",
 ): Effect.Effect<GuideTopic | null, CliRejection> {
   return decodeCliParams(params, guideParams(guideTopicNames(mode)), {
     command: QUERY_GUIDE_COMMAND,

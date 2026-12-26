@@ -11,7 +11,8 @@ import {
   QUERY_PAUSE_STATEMENTS,
 } from "./limits.ts";
 
-const pause = Effect.callback<void>((resume) => {
+/** A return to the event loop: on Cloudflare a microtask lets no call in. */
+export const pause = Effect.callback<void>((resume) => {
   const timer = setTimeout(() => resume(Effect.void), 0);
   return Effect.sync(() => clearTimeout(timer));
 });

@@ -1,37 +1,25 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer } from "effect";
 
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
-import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
+import type { RequiredPackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
+import { requiredEntry } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
-import { PackBinaryRefusalSchema } from "@zotlit/zotero-reads/contract/rpc.ts";
-
-/** The Resource Pack gave no `zotlit-cite.lua`. */
-export class PandocFilterUnavailable extends Schema.TaggedError<
-  PandocFilterUnavailable,
-  { readonly brand: unique symbol }
->()("PandocFilterUnavailable", { status: PackBinaryRefusalSchema }) {
-  override get message(): string {
-    return packStatusSentence("core", this.status);
-  }
-}
 
 /** The text of `zotlit-cite.lua`, the Lua filter of ZotLit. */
 export class PandocFilter extends Context.Service<
   PandocFilter,
-  { readonly source: Effect.Effect<string, PandocFilterUnavailable> }
+  { readonly source: Effect.Effect<string, RequiredPackDamaged> }
 >()("zotlit/pandoc/PandocFilter") {}
 
 export const layerPandocFilter = (script: PackScript) =>
   Layer.effect(
     PandocFilter,
     Effect.gen(function* () {
-      const pack = (yield* ResourcePackPlatform).core;
+      const { required } = yield* ResourcePackPlatform;
       return PandocFilter.of({
-        source: pack.readScript(script).pipe(
-          Effect.flatMap((blob) => Effect.promise(() => blob.text())),
-          Effect.mapError(({ status }) =>
-            PandocFilterUnavailable.make({ status }),
-          ),
+        source: Effect.map(
+          requiredEntry(required, { source: script, label: "Pandoc filter" }),
+          ({ bytes }) => new TextDecoder().decode(bytes),
         ),
       });
     }),

@@ -15,7 +15,7 @@ import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { makeSearchRunner } from "./runner.ts";
 
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
-import { askOf } from "#core/search-view/model.ts";
+import { askOf, shownOf } from "#core/search-view/model.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 
 interface Read {
@@ -399,5 +399,88 @@ describe("a signal that asks the same search again", () => {
     );
     const again = await h.queries.nth(5);
     expect(again.request).toMatchObject({ from: "items", search: "attention" });
+  });
+});
+
+describe("the page texts of the papers below the screen", () => {
+  const pages = (key: string, text: string | null): QueryViewRow => ({
+    indexedKey: key,
+    values: {
+      title: `Paper ${key}`,
+      matchCount: 1,
+      matches: [
+        {
+          kind: "page",
+          key: `PDF${key}`,
+          field: "page",
+          pageIndex: 6,
+          snippet: text ?? "",
+          ranges: [],
+          ...(text !== null && {
+            anchor: {
+              exact: "",
+              prefix: "",
+              suffix: "",
+              hint: { kind: "pdf", pageIndex: 6 },
+            },
+          }),
+        },
+      ],
+    },
+  });
+  const texts = (state: SearchViewState) =>
+    state._tag === "Empty"
+      ? []
+      : state.shown?.papers.map(({ hits: [hit] }) =>
+          hit?.kind === "page" ? (hit.text?.text ?? null) : undefined,
+        );
+  const answeredPages = async (h: Awaited<ReturnType<typeof setup>>) => {
+    h.runner.ask(ask("attention"));
+    (await h.queries.nth(0)).answer(
+      answered([pages("P1", "first"), pages("P2", null), pages("P3", null)]),
+    );
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+  };
+
+  it("reads them one time when the papers come near the screen, and keeps the other papers", async () => {
+    await using h = await setup();
+    await answeredPages(h);
+    expect(texts(h.state())).toEqual(["first", null, null]);
+    h.runner.readPageTexts(["P2"]);
+    h.runner.readPageTexts(["P2"]);
+    const read = await h.queries.nth(1);
+    expect(read.request).toMatchObject({
+      search: "attention",
+      searchKinds: ["page"],
+      filter: '["P2"].contains(indexedKey)',
+      fields: ["matches"],
+    });
+    read.answer(answered([pages("P2", "second")]));
+    await vi.waitFor(() =>
+      expect(texts(h.state())).toEqual(["first", "second", null]),
+    );
+    expect(h.queries.reads).toHaveLength(2);
+  });
+
+  it("keeps the rows as they are when the read finds no text, so that the view does not ask again", async () => {
+    await using h = await setup();
+    await answeredPages(h);
+    const before = h.state();
+    h.runner.readPageTexts(["P2"]);
+    (await h.queries.nth(1)).answer(answered([]));
+    await h.tasks.settled();
+    expect(shownOf(h.state())).toBe(shownOf(before));
+  });
+
+  it("goes on with a new read of the same search, and stops when the text changes", async () => {
+    await using h = await setup();
+    await answeredPages(h);
+    h.runner.again();
+    const again = await h.queries.nth(1);
+    h.runner.readPageTexts(["P2"]);
+    const read = await h.queries.nth(2);
+    expect(again.interrupted).toBe(false);
+    h.runner.ask(ask("attention bias"));
+    expect(read.interrupted).toBe(true);
   });
 });

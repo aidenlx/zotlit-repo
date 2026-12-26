@@ -10,7 +10,6 @@ import {
   ONLINE_LIBRARY_ROOT_KEY,
   WEB_API_URL_KEY,
 } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
-import { PACK_INDEX_BYTES } from "@zotlit/resource-pack/format.ts";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
 import type {
   FakeItemInput,
@@ -19,8 +18,6 @@ import type {
 import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
 
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
-import type { PackVariant } from "./pack-variant.ts";
-import { packVariantPatch } from "./pack-variant.ts";
 
 const POOL_DATA_OFFSET = 4096;
 
@@ -666,34 +663,6 @@ export async function shortenSyncInterval(
 
 export async function scheduleTicks(vaultId: string): Promise<number> {
   return obRun(vaultId, ({ page }) => page.scratch.onlineLibraryTicks ?? 0);
-}
-
-export async function installPackVariant(
-  vaultId: string,
-  variant: PackVariant,
-): Promise<void> {
-  const head = await obRun(
-    vaultId,
-    ({ page }, { bytes }) =>
-      new TextDecoder().decode(
-        new Uint8Array(page.scratch.zotlitE2EPackFile!, 0, bytes),
-      ),
-    { bytes: PACK_INDEX_BYTES },
-  );
-  await obRun(
-    vaultId,
-    async ({ app, page }, { head, flip }) => {
-      const dir = page.scratch.zotlitE2EPackManifest!.dir!;
-      const file = new Uint8Array(page.scratch.zotlitE2EPackFile!.slice(0));
-      file.set(new TextEncoder().encode(head), 0);
-      file[flip] = file[flip] === 0x41 ? 0x42 : 0x41;
-      await app.vault.adapter.writeBinary(`${dir}/main.js`, file.buffer);
-      await app.plugins.loadManifest(dir);
-      app.plugins.didChange();
-    },
-    packVariantPatch(head, variant),
-    { timeoutMs: 60_000 },
-  );
 }
 
 export async function replicaPoolHolds(

@@ -10,7 +10,7 @@ import { toDbUnavailable } from "./connection.ts";
 import type { FullTextOptions } from "./item-search.ts";
 import { layerFullTextItemSearch } from "./item-search.ts";
 import { wasmReplicaDriver } from "./replica-driver-wasm.ts";
-import { SEARCH_BUDGET_MIB } from "./replica-driver.ts";
+import { INDEX_BUDGET_MIB } from "./replica-driver.ts";
 import type { WebRootOptions } from "./serve-web-api.ts";
 import { serveWebApiReads } from "./serve-web-api.ts";
 import type { WorkerScope } from "./worker-launch.ts";
@@ -20,7 +20,7 @@ import { WebWorkerInitSchema } from "#contract/web-worker-rpc.ts";
 export const REPLICA_POOL_CAPACITY = 12;
 
 export const WEB_SEARCH: FullTextOptions = {
-  slipTerms: searchSizes(SEARCH_BUDGET_MIB).slipTerms,
+  slipTerms: searchSizes(INDEX_BUDGET_MIB).slipTerms,
   textStart: MOBILE_TEXT_START,
 };
 

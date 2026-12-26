@@ -24,7 +24,7 @@ import {
 
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { useUniqueId } from "@zotlit/ui";
-import { composing } from "@zotlit/ui";
+import { composing } from "@zotlit/ui/ime.ts";
 
 import type {
   ChooserActivation,

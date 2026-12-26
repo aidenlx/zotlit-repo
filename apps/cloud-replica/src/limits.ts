@@ -2,10 +2,15 @@ import { workLimitFor } from "@zotlit/item-query";
 
 export const BUDGET_BYTES = 64 * 1024 * 1024;
 export const HELD_LIMIT_BYTES = BUDGET_BYTES / 8;
+export const WIPE_STEP_BYTES = BUDGET_BYTES / 8;
 export const SPILL_BYTES = BUDGET_BYTES / 4;
 export const CACHE_BYTES = BUDGET_BYTES / 2;
 export const SYNC_CACHE_BYTES = BUDGET_BYTES / 16;
 export const REQUEST_LIMIT_MS = 30_000;
+/** The most bytes of one part of a PDF record after its inflate. A part has 32 pages: at most 196 KB in the 30 records of papers and books of December 2026. */
+export const PDF_PART_BYTES = BUDGET_BYTES / 16;
+/** The most bytes of all parts of one PDF record as it is stored: 289 KB for the longest of those 30, a book of 398 pages. */
+export const PDF_TEXT_BYTES = BUDGET_BYTES / 4;
 
 /** Durable Objects docs, Platform, Limits, "Wall time limits by invocation type": alarm handlers have 15 minutes of wall time. */
 export const ALARM_WALL_MS = 15 * 60_000;
@@ -54,3 +59,9 @@ export const SLICES = {
   wallMs: ALARM_WALL_MS * SLICE_SHARE_OF_WALL,
   slicesWithoutProgress: 3,
 } as const;
+
+/** The bound of one slice of the index of PDF pages, in rows of the storage. `SLICES.rows` would give the first slice about 260 s on Cloudflare, because the index is small then and more pages fit in its rows. In December 2026 a slice of 40,000 rows took at most 61.8 s there, with a page cache of 4 MiB. With `CACHE_BYTES` a page costs fewer rows: in local workerd the largest slice then took 1.49 times the CPU at 40,000 rows, and 1.13 times at this bound, which is about 70 s on Cloudflare. */
+export const INDEX_SLICE_ROWS = 30_000;
+
+/** The most pages of one PDF record. The index holds all pages of one PDF in memory. In local workerd in December 2026, beside 5,000 indexed PDFs, the object had at most 105.5 MiB live at this bound with page searches and library queries one after the other, and 119 MiB with both without a pause, which alone gave 103.5 MiB. Cloudflare resets an object near 128 MB: a run on staging there sets the final number. */
+export const MAX_INDEXED_PAGES = 1000;

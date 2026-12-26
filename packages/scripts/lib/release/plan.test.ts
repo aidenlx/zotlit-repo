@@ -15,24 +15,33 @@ describe("planProduct", () => {
     ).toMatchObject({ publish: true, tag: "zt-2.3.0" });
   });
 
-  it("tags a Resource Pack version with its own prefix, on its own version line", () => {
-    expect(
+  it("publishes the Resource Pack with the ZotLit release of its version, and not after it", () => {
+    const pack = (...released: string[]) =>
       planProduct({
         product: "resources",
-        version: "1.0.0-beta.0",
-        tags: new Set(["resources-1.0.0-beta.0"]),
-      }),
-    ).toMatchObject({ publish: false, tag: "resources-1.0.0-beta.0" });
+        version: "2.3.0-beta.1",
+        tags: new Set(released),
+      });
+    const tag = "resources-2.3.0-beta.1";
+    expect(pack("2.3.0-beta.0")).toMatchObject({ publish: true, tag });
+    expect(pack(tag)).toMatchObject({ publish: false, tag });
+    expect(pack("2.3.0-beta.1")).toMatchObject({ publish: false, tag });
   });
 
-  it("tags a Pandoc Pack version with its own prefix, and holds it while its publish switch is off", () => {
+  it("holds ZotLit Reader while the publish switch of its pack is off", () => {
     expect(
-      planProduct({ product: "pandoc", version: "1.0.0-beta.0", tags }),
+      planProduct({ product: "reader", version: "1.0.0-beta.1", tags }),
     ).toMatchObject({
       publish: false,
-      tag: "pandoc-1.0.0-beta.0",
-      reason: "pandoc has its publish switch off.",
+      reason:
+        "The Reader Pack has its publish switch off, and ZotLit Reader 1.0.0-beta.1 starts no feature without it.",
     });
+  });
+
+  it("publishes a Pandoc Pack version under its own prefix while its tag is missing", () => {
+    expect(
+      planProduct({ product: "pandoc", version: "1.0.0-beta.1", tags }),
+    ).toMatchObject({ publish: true, tag: "pandoc-1.0.0-beta.1" });
   });
 
   it("stops once the source repository has the release tag, the last step of a publish", () => {

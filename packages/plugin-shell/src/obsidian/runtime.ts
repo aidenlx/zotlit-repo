@@ -15,7 +15,6 @@ import type {
   FileMenuSegment,
   FolderMenuSegment,
 } from "@zotlit/plugin-services/obsidian/file-menu.ts";
-import type { LanguagePackStartup } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import type { HostDeclaration } from "./compose.ts";
@@ -28,6 +27,7 @@ import type {
   ShellPluginInstance,
 } from "./feature.ts";
 import { shellProvided } from "./feature.ts";
+import type { PackProblem } from "./pack-gate-state.ts";
 
 export interface ShellHandles {
   readonly runtime: ManagedRuntime.ManagedRuntime<never, never>;
@@ -53,15 +53,15 @@ export async function createShellRuntime<F extends readonly Feature[]>(
   stack: AsyncDisposableStack,
   {
     host,
-    languagePack,
+    packProblem,
   }: {
     readonly host: HostDeclaration<F>;
-    readonly languagePack: LanguagePackStartup;
+    readonly packProblem: PackProblem | null;
   },
 ): Promise<ShellRuntime<F>> {
   const built = makeGraphBuilt();
   const runtime = await startRuntime(
-    pluginGraph(plugin, host, { languagePack, built: built.layer }),
+    pluginGraph(plugin, host, { built: built.layer, packProblem }),
     stack,
   );
   built.settle();

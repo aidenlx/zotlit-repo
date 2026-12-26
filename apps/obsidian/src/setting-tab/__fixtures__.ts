@@ -11,11 +11,10 @@ import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { PandocFilter } from "@zotlit/citations/desktop/pandoc/filter-source.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
-import {
-  PANDOC_ENGINE,
-  PandocEngine,
-} from "@zotlit/citations/obsidian/pandoc/service.ts";
+import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { Release } from "@zotlit/library-view/obsidian/release/service.ts";
+import { templatesReady } from "@zotlit/notes/__fixtures__/compiled-templates.ts";
+import { profilesReady } from "@zotlit/notes/__fixtures__/profile/registry.ts";
 import { LinkNotes } from "@zotlit/notes/desktop/link-notes/service.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
@@ -36,7 +35,6 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
-import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import type { LibrarySourceView } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
@@ -44,10 +42,14 @@ import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/u
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { PackGate } from "@zotlit/plugin-shell/obsidian/pack-gate.ts";
 import { LocalMcp } from "@zotlit/query-views/desktop/mcp/service.ts";
 import { Customize } from "@zotlit/template-workbench/desktop/view/customize.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
+import type {
+  ZoteroReadsApi,
+  ZoteroReadsState,
+} from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 const FILE_SOURCE_VIEW: LibrarySourceView = {
@@ -62,6 +64,9 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(Template)({}),
   Layer.mock(ZoteroPref)({}),
   Layer.mock(ZoteroReads)({
+    current: Effect.succeed(
+      stubService<ZoteroReadsState>("ZoteroReadsState", { error: null }),
+    ),
     reads: stubService<ZoteroReadsApi>("ZoteroReads.reads", {}),
   }),
   Layer.mock(LibraryScope)({}),
@@ -107,16 +112,13 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(PdfTextReading)({}),
   Layer.succeed(ObsidianApp, stubService<ObsidianApp["Service"]>("App", {})),
   Layer.mock(CitationIndex)({}),
-  Layer.mock(PandocEngine)({ pack: PANDOC_ENGINE.pack }),
+  Layer.mock(PandocEngine)({}),
   Layer.mock(ItemLookup)({}),
-  Layer.mock(SearchTokenizer)({ pack: "core" }),
+  Layer.mock(PackGate)({}),
+  Layer.mock(SearchTokenizer)({}),
   Layer.mock(AttachmentImport)({}),
   Layer.mock(Customize)({}),
   Layer.mock(TemplateWorkbenchLauncher)({}),
-  Layer.succeed(
-    LanguagePack,
-    stubService<LanguagePack["Service"]>("LanguagePack", {}),
-  ),
   Layer.succeed(
     ExcerptImageService,
     stubService<ExcerptImageService["Service"]>("ExcerptImages", {}),
@@ -155,23 +157,14 @@ export function profileRowServices(
   return Context.make(
     Profile,
     stubService<Profile["Service"]>("Profile", {
-      loaded: Effect.succeed(true),
-      profiles: Effect.succeed([]),
-      diagnostics: Effect.succeed([]),
-      defaultDocumentPath: Effect.succeed(
-        "templates/zotlit-profile.default.md",
-      ),
+      ...profilesReady(),
       ...overrides.profile,
     }),
   ).pipe(
     Context.add(
       Template,
       stubService<Template["Service"]>("Template", {
-        loaded: Effect.succeed(true),
-        javascriptTemplatesEnabled: Effect.succeed(false),
-        getPartialDocuments: Effect.succeed([]),
-        getReservedPartialFiles: Effect.succeed([]),
-        getUnrecognizedFiles: Effect.succeed([]),
+        ...templatesReady(),
         ...overrides.template,
       }),
     ),

@@ -1,9 +1,8 @@
 import preact from "@preact/preset-vite";
 import tailwindcss from "@tailwindcss/vite";
-import { cp, mkdir, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Plugin } from "vite";
+import type { Plugin, UserConfig } from "vite";
 import { defineConfig } from "vite";
 
 import { obsidianI18n } from "@zotlit/obsidian-i18n/vite";
@@ -17,7 +16,10 @@ import {
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
 import { HOST_MODULES } from "@zotlit/scripts/shell/build";
-import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
+import {
+  embeddedWorker,
+  languagePacks,
+} from "@zotlit/scripts/shell/embedded-worker";
 import { classMerger, entryGraph } from "@zotlit/scripts/shell/entry-graph";
 import { floorApis } from "@zotlit/scripts/shell/floor-apis";
 import { floorSyntax } from "@zotlit/scripts/shell/floor-syntax";
@@ -26,8 +28,10 @@ import {
   BUNDLE_PACKAGE_DIR,
   PUBLISHED_PLUGINS,
 } from "@zotlit/scripts/shell/plugins";
+import { emptyScriptPack } from "@zotlit/scripts/shell/zotlit-pack-entries";
 
 import { buildDefines } from "./build-defines.ts";
+import packageJson from "./package.json" with { type: "json" };
 import {
   floorPieceRoot,
   MOBILE_FLOOR_TARGETS,
@@ -65,11 +69,15 @@ const messageSubset: Plugin = {
   },
 };
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(async ({ mode }): Promise<UserConfig> => {
   const isProd = mode === "production";
   const isDev = mode === "development";
   const outDir = isProd ? "dist" : "dist-dev";
   const bundleDir = isProd ? BUNDLE_PACKAGE_DIR : outDir;
+  const pack = await emptyScriptPack(packageRoot, {
+    mode,
+    version: packageJson.version,
+  });
 
   return {
     resolve: {
@@ -125,6 +133,11 @@ export default defineConfig(({ mode }) => {
         includeMessages: INCLUDE_MESSAGES,
         targetLocaleMessagePrefixes: TARGET_LOCALE_MESSAGE_PREFIXES,
       }),
+      languagePacks({
+        plugin: "reader",
+        dir: READER_MESSAGES_DIRECTORY,
+        pack,
+      }),
       effectEntry("renderer", { scopes: pluginCode }),
       effectEntryCheck("renderer"),
       preact(),
@@ -139,7 +152,6 @@ export default defineConfig(({ mode }) => {
         packageRoot,
         workspaceRoot,
         plugin: PUBLISHED_PLUGINS.reader,
-        stageResources,
         isDev,
         isProd,
         outDir: resolve(packageRoot, outDir),
@@ -148,15 +160,3 @@ export default defineConfig(({ mode }) => {
     ],
   };
 });
-
-async function stageResources(dir: string): Promise<void> {
-  await mkdir(dir, { recursive: true });
-  const packs = (await readdir(READER_MESSAGES_DIRECTORY)).filter(
-    (name) => name.endsWith(".json") && name !== "en.json",
-  );
-  await Promise.all(
-    packs.map((name) =>
-      cp(join(READER_MESSAGES_DIRECTORY, name), join(dir, name)),
-    ),
-  );
-}

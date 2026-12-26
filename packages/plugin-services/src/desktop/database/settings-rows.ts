@@ -468,7 +468,7 @@ function renderProfileDirRow(
 
     const state = snapshot.state;
     const text =
-      state === "loading"
+      state === "loading" || state === "loading-slow"
         ? m.settings_db_status_loading()
         : state === "degraded"
           ? m.settings_db_profile_status_degraded()

@@ -2,7 +2,11 @@ import { dirname, resolve } from "node:path";
 import { defineConfig } from "vite";
 
 import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
-import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
+import { MESSAGES_DIRECTORY } from "@zotlit/plugin-messages/language-pack-options";
+import {
+  embeddedWorker,
+  languagePacks,
+} from "@zotlit/scripts/shell/embedded-worker";
 import { floorApis } from "@zotlit/scripts/shell/floor-apis";
 import { floorSyntax } from "@zotlit/scripts/shell/floor-syntax";
 import { BUILT_ROOTS } from "@zotlit/scripts/shell/plugins";
@@ -66,6 +70,11 @@ export default defineConfig(({ mode }) => {
         ),
       ),
       embeddedWorker(attachmentStoreRoot(mode, undefined)),
+      languagePacks({
+        plugin: "zotlit",
+        dir: MESSAGES_DIRECTORY,
+        pack: undefined,
+      }),
     ],
   };
 });

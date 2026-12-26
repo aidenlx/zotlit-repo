@@ -38,10 +38,7 @@ export interface PdfjsData {
 }
 
 export interface PdfjsDataSource {
-  /** Rejects with `PdfjsDataError` when the host has no data for this reader. */
   read(): Promise<PdfjsData>;
-  /** Calls `onChange` when a new read can give another answer. */
-  watch?(onChange: () => void): () => void;
 }
 
 export interface PdfEngineOptions {
@@ -107,8 +104,6 @@ export type WatchedSource = DocumentSource & {
 };
 
 export interface PdfEngine extends Disposable {
-  /** Calls `onChange` when the PDF.js data of the host changes, so that a reader that had none can load again. */
-  watchData(onChange: () => void): () => void;
   load(
     source: DocumentSource,
     options?: {
@@ -344,12 +339,6 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
     Promise.race([task.destroy(), disposed]);
   const retirements = new Set<() => void>();
   let data: Promise<PdfjsData> | null = null;
-  const dataListeners = new Set<() => void>();
-  const stopDataWatch =
-    options.data.watch?.(() => {
-      data = null;
-      for (const listener of dataListeners) listener();
-    }) ?? (() => {});
   const readData = (): Promise<PdfjsData> => {
     if (data) return data;
     const read = options.data.read();
@@ -568,12 +557,6 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
   };
 
   return {
-    watchData(onChange) {
-      dataListeners.add(onChange);
-      return () => {
-        dataListeners.delete(onChange);
-      };
-    },
     async load(source, loadOptions = {}) {
       if (disposal.signal.aborted)
         throw PdfLoadError.make({ reason: "engine-disposed" });
@@ -602,8 +585,6 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
     [Symbol.dispose]() {
       if (disposal.signal.aborted) return;
       disposal.abort();
-      stopDataWatch();
-      dataListeners.clear();
       for (const retire of retirements) retire();
       retirements.clear();
       cancelIdle();

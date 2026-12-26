@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { defineBuilds, holder, SWAP_SECONDS } from "./builds.mjs";
 import { connect } from "./live.mjs";
-import { adb, cli, REMOVE_SECRET_GUARD, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, TEST_SECRET_PREFIX, waitForPage } from "./phone.mjs";
+import { adb, cli, REMOVE_SECRET_GUARD, heldDevice, pageJson, ping, PACKS, startObsidianAgain, TEST_SECRET_PREFIX, waitForPage } from "./phone.mjs";
 import { REMOVE_SECONDS, removeTestVault, TEST_VAULT } from "./test-vault.mjs";
 
 const WIFI_SECONDS = 20;
@@ -72,7 +72,7 @@ const device = await heldDevice();
 const record = join(device.dir, "handover.json");
 
 function settlePage(tabs, vault) {
-  return `(async () => { ${defineBuilds(RESOURCE_PACK)}
+  return `(async () => { ${defineBuilds(PACKS)}
     const restored = [];
     const stay = [];
     for (const { id, record } of await builds.puts()) {

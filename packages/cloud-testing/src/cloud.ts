@@ -1,3 +1,4 @@
+import { DateTime } from "effect";
 import { createHash } from "node:crypto";
 
 import type {
@@ -73,6 +74,7 @@ export interface Cloud extends AsyncDisposable {
   readonly filesOrigin: string;
   readonly createAccount: (account: NewAccount & PlanState) => Promise<Account>;
   readonly setPlan: (accountId: string, plan: PlanState) => void;
+  readonly startExportMonth: (accountId: string) => void;
   readonly setZotero: (
     accountId: string,
     zotero: FakeZoteroConnection | undefined,
@@ -209,6 +211,9 @@ export async function startCloud({
     },
     setPlan: (accountId, plan) => {
       entryOf(accountId).plan = plan;
+    },
+    startExportMonth: (accountId) => {
+      entryOf(accountId).plan = { planUntil: DateTime.nowUnsafe() };
     },
     setZotero: (accountId, zotero) => {
       entryOf(accountId).zotero = zotero;

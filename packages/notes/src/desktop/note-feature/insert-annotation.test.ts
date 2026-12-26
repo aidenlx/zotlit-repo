@@ -59,6 +59,7 @@ import type { AnnotationInsertOptions } from "./insert-annotation.ts";
 import { prepareAnnotationInsert } from "./insert-annotation.ts";
 import { layerAnnotationNoteActions } from "./view-actions.ts";
 
+import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { Profile, ProfileOperationError } from "#obsidian/profile/service.ts";
@@ -260,7 +261,7 @@ async function openFixture(mode: string, library: LibrarySourceKind = "file") {
     }),
     Layer.mock(NoteIndex, { getNotesByItemKey: () => Effect.succeed([]) }),
     Layer.mock(Template, {
-      compiled: Effect.void,
+      ...templatesReady(),
       renderProfileAnnotation: (data) =>
         Effect.try({ try: () => render(data), catch: templateFailure }),
       renderCitation: () => Effect.succeed(""),

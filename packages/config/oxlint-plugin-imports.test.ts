@@ -1,8 +1,10 @@
+import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noRestrictedModule } from "./oxlint-plugin-imports.ts";
+import { narrowestEntry, noRestrictedModule } from "./oxlint-plugin-imports.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -169,6 +171,84 @@ tester.run("no-restricted-module", noRestrictedModule, {
       filename: inWorkspace("apps/obsidian/scripts/probe.ts"),
       options: pluginSource,
       errors: [restricted("#zt-body.ts")],
+    },
+  ],
+});
+
+const probe = inWorkspace("packages/entry-probe/src/probe.ts");
+const installed = mkdtempSync(join(realpathSync(tmpdir()), "narrowest-entry-"));
+after(() => rmSync(installed, { recursive: true, force: true }));
+cpSync(
+  inWorkspace("packages/entry-probe"),
+  join(installed, "node_modules/@zotlit/entry-probe"),
+  { recursive: true },
+);
+const narrower = (names: string, subpaths: string) => ({
+  messageId: "narrower",
+  data: { source: "@zotlit/entry-probe", names, subpaths },
+});
+
+tester.run("narrowest-entry", narrowestEntry, {
+  valid: [
+    {
+      code: 'import { makeClient, Count } from "@zotlit/entry-probe";',
+      filename: probe,
+    },
+    {
+      code: 'import { Count, Md5 } from "@zotlit/entry-probe/object";',
+      filename: probe,
+    },
+    {
+      code: 'import type { Count } from "@zotlit/entry-probe";',
+      filename: probe,
+    },
+    {
+      code: 'import { type Count, type Shape } from "@zotlit/entry-probe";',
+      filename: probe,
+    },
+    {
+      code: 'import * as Api from "@zotlit/entry-probe";',
+      filename: probe,
+    },
+    {
+      code: 'import { Count } from "./index.ts";',
+      filename: probe,
+    },
+    {
+      code: 'import { Effect } from "effect";',
+      filename: probe,
+    },
+    {
+      code: 'import { Total } from "@zotlit/entry-probe";',
+      filename: probe,
+    },
+    {
+      code: 'import { Count } from "@zotlit/entry-probe/queries";',
+      filename: probe,
+    },
+    {
+      code: 'import { Count, Md5 } from "@zotlit/entry-probe";',
+      filename: join(
+        installed,
+        "node_modules/@zotlit/entry-probe/src/probe.ts",
+      ),
+    },
+  ],
+  invalid: [
+    {
+      code: 'import { Count, Md5 } from "@zotlit/entry-probe";',
+      filename: probe,
+      errors: [narrower("`Count`, `Md5`", "`@zotlit/entry-probe/object`")],
+    },
+    {
+      code: 'import { Count, type Shape, WEB_API_ORIGIN } from "@zotlit/entry-probe";',
+      filename: probe,
+      errors: [
+        narrower(
+          "`Count`, `WEB_API_ORIGIN`",
+          "`@zotlit/entry-probe/object` and `@zotlit/entry-probe/origin`",
+        ),
+      ],
     },
   ],
 });

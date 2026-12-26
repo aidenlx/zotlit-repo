@@ -1,9 +1,8 @@
 import preact from "@preact/preset-vite";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
 
-import { testDefaults } from "@zotlit/config/vitest";
+import { defineConfig } from "@zotlit/config/vitest";
 import {
   obsidianMock,
   obsidianSetupFile,
@@ -12,6 +11,7 @@ import {
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 import { READER_MESSAGES_DIRECTORY } from "@zotlit/reader-messages/language-pack-options";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
+import { languagePacks } from "@zotlit/scripts/shell/embedded-worker";
 
 import { buildDefines } from "./build-defines.ts";
 
@@ -27,6 +27,11 @@ export default defineConfig({
   },
   define: buildDefines(true),
   plugins: [
+    languagePacks({
+      plugin: "reader",
+      dir: READER_MESSAGES_DIRECTORY,
+      pack: undefined,
+    }),
     effectEntry("renderer", {
       vitest: true,
       scopes: [
@@ -39,7 +44,6 @@ export default defineConfig({
     preact(),
   ],
   test: {
-    ...testDefaults,
     include: ["src/**/*.test.ts"],
     environment: "node",
     clearMocks: true,
@@ -50,7 +54,6 @@ export default defineConfig({
     },
     setupFiles: [obsidianSetupFile],
     globalSetup: [
-      ...testDefaults.globalSetup,
       fileURLToPath(
         import.meta.resolve("@zotlit/reader-messages/vitest-setup"),
       ),

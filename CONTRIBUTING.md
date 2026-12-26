@@ -66,12 +66,23 @@ Reader's view. Before you start a ZotLit release, check these items:
 The release order is: a ZotLit Reader beta on BRAT, then the community
 directory listing of ZotLit Reader, then that ZotLit release.
 
-### ZotLit and the packs
+### The packs
 
-The ZotLit Resource Pack (`apps/resources`) and the ZotLit Pandoc Pack
-(`apps/pandoc-pack`) each have their own version line. A new pin in the
-`packEntries` of a pack changes the hash that ZotLit accepts, so one release
-carries ZotLit and that pack, for example
+ZotLit and ZotLit Reader each have a pack of the same version, and start no
+feature with another version of it. The pack releases with its plugin:
+
+| Plugin        | Pack                                    | Command                                     |
+| ------------- | --------------------------------------- | ------------------------------------------- |
+| ZotLit        | ZotLit Resource Pack (`apps/resources`) | `pnpm release --obsidian <bump or version>` |
+| ZotLit Reader | ZotLit Reader Pack (`apps/reader-pack`) | `pnpm release --reader <bump or version>`   |
+
+The command sets both versions, `pnpm lint` fails when they differ, and
+`release.yml` publishes the pack before its plugin. While the `publish` switch
+of a pack is off, its plugin does not publish either.
+
+The ZotLit Pandoc Pack (`apps/pandoc-pack`) has its own version line. A new pin
+in its `packEntries` changes the hash that ZotLit accepts, so one release
+carries ZotLit and that pack:
 `pnpm release --obsidian prerelease --pandoc prerelease`. `pnpm release` then
 holds the pack to ZotLit's line.
 

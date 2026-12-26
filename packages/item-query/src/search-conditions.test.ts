@@ -361,20 +361,25 @@ describe("an author that no Target Library has", () => {
     "max-creator-id",
     "creator-names",
     "creator-use",
+    "paper-creators",
   ]);
+  const withoutIndexedNames = (): SearchPort => ({
+    ...searchModel(database.sqlite),
+    namedPapers: () => Effect.succeed(null),
+  });
 
   async function answer(
     search: string,
     {
       libraries = LIBRARIES,
-      tuning,
-    }: { libraries?: typeof LIBRARIES; tuning?: Partial<Tuning> } = {},
+      ...run
+    }: {
+      libraries?: typeof LIBRARIES;
+      port?: SearchPort;
+      tuning?: Partial<Tuning>;
+    } = {},
   ) {
-    const { exit, events } = await outcome(
-      ITEMS,
-      { search, libraries },
-      { tuning },
-    );
+    const { exit, events } = await outcome(ITEMS, { search, libraries }, run);
     if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
     return {
       rows: exit.value.rows!.length,
@@ -443,14 +448,19 @@ describe("an author that no Target Library has", () => {
     ["三张", false],
     ["小明", true],
   ])(
-    "reads each creator that the author rule finds for %j, with accents, ß, ø, Chinese names and one-field names",
+    "marks %j by the author rule, with accents, ß, ø, Chinese names and one-field names, from the papers that the index names or from each creator",
     async (value, marked) => {
-      const read = await answer(`author:"${value}" nowhere`, {
+      const search = `author:"${value}" nowhere`;
+      const indexed = await answer(search);
+      const each = await answer(search, {
+        port: withoutIndexedNames(),
         tuning: { scanPageSize: 2 },
       });
 
-      expect(read.marks).toEqual([[value, marked]]);
-      expect(read.creatorStatements).toBeGreaterThan(2);
+      expect(indexed.marks).toEqual([[value, marked]]);
+      expect(indexed.creatorStatements).toBeLessThanOrEqual(LIBRARIES.length);
+      expect(each.marks).toEqual([[value, marked]]);
+      expect(each.creatorStatements).toBeGreaterThan(2);
     },
   );
 });

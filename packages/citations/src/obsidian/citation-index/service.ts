@@ -1886,7 +1886,7 @@ function makeCitationIndex() {
       yield* emit("cited-by-invalidated");
     }).pipe(recover, Effect.ensuring(Deferred.succeed(restored, undefined)));
     yield* forkEach(
-      parser.connections.pipe(Stream.filter((count) => count > 0)),
+      parser.states.pipe(Stream.filter(({ state }) => state === "live")),
       () => restore,
     ).pipe(Scope.provide(scope));
     yield* workspace.layoutReady.pipe(

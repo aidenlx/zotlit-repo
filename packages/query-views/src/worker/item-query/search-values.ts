@@ -1,6 +1,10 @@
 import { DateTime, Effect } from "effect";
 
-import { readCollectionPaths } from "@zotlit/db/item-query";
+import { creatorFieldModeToName } from "@zotlit/db/domain";
+import {
+  readCollectionPaths,
+  readLibraryCreators,
+} from "@zotlit/db/item-query";
 import type {
   CitationsRequest,
   ItemQueryRequest,
@@ -13,6 +17,7 @@ import {
   ANNOTATIONS,
   consumeQuery,
   creatorLineOf,
+  fullName,
   ItemQuerySearch,
   ITEMS,
   NO_PDF_TEXT,
@@ -22,6 +27,7 @@ import {
 } from "@zotlit/item-query";
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchKey } from "@zotlit/shared/search-string";
+import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { CreatorName } from "./author-values.ts";
 import { AuthorIndex } from "./author-values.ts";
@@ -269,14 +275,44 @@ const creatorNames = (value: ProjectionValue | undefined): CreatorName[] =>
       : [];
   });
 
-const authorValues = Effect.fnUntraced(function* ({ papers, typed }: Reads) {
-  const index = new AuthorIndex();
-  yield* eachRow(
-    ITEMS,
-    { ...papers, fields: ["creators"] },
-    ({ values }, { paper }) => index.add(paper, creatorNames(values.creators)),
+const libraryAuthors = (libraries: Libraries, index: AuthorIndex) =>
+  readLibraryCreators(
+    libraries.toSorted((a, b) =>
+      formatIndexedKey("", a.groupID) < formatIndexedKey("", b.groupID)
+        ? -1
+        : 1,
+    ),
+    (paper, creators) =>
+      index.add(
+        paper,
+        creators.map((creator) => {
+          const isOneName =
+            creatorFieldModeToName(creator.fieldMode) === "nameOnly";
+          return {
+            family: isOneName ? "" : creator.lastName,
+            literal: isOneName ? creator.lastName : null,
+            fullName: fullName(creator),
+          };
+        }),
+      ),
   );
-  const found = yield* Effect.sync(() => index.values(typed, VALUES_LIMIT));
+
+const authorValues = Effect.fnUntraced(function* ({
+  rest,
+  libraries,
+  papers,
+  typed,
+}: Reads) {
+  const index = new AuthorIndex();
+  yield* rest.text === null
+    ? libraryAuthors(libraries, index)
+    : eachRow(
+        ITEMS,
+        { ...papers, fields: ["creators"] },
+        ({ values }, { paper }) =>
+          index.add(paper, creatorNames(values.creators)),
+      );
+  const found = yield* index.values(typed, VALUES_LIMIT);
   return { key: "author", ...found } satisfies SearchValues;
 });
 

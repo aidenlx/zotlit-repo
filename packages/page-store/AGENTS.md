@@ -18,7 +18,7 @@ Before you change a commit, a journal or a spill, or how a host opens the store,
 - Each write runs in a transaction of the row store, and no read, decode or encode runs inside one. In a Durable Object, a write outside a transaction holds the output gate to the end of the turn, and the gate resets the object after 30 s.
 - A write or a commit that fails changes nothing that a later read gets.
 - A caller ends the engine or the process on a failed write or commit (the Replica calls `ctx.abort()`). Else SQLite keeps the changed pages, and the next write stores them.
-- Open one connection at a time to each database file. The VFS takes no file lock, so a second one can read a transaction before its commit, with no error.
+- Open one connection that writes at a time to each database file: the VFS takes no file lock. A connection with `readOnly` reads the last commit, also while the other one has an open transaction. Close it before the next commit, or it can mix the pages of two commits, with no error.
 - Give no database a name that ends in `-journal`, `-wal`, `-shm` or `-spill`: SQLite and the page store derive these names. With a stored file `<file>-wal`, each commit to `<file>` is lost with no error.
 - Do not use `attach` to write two files: a commit on both is two transactions, and SQLite can answer OK when the second one failed.
 - Give the tables of the Durable Object store no index beside the primary key: each index entry is one more billed row.

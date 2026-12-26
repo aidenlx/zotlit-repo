@@ -37,8 +37,8 @@ import type { LibraryLogRecord } from "@zotlit/shared/logging";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import { sql } from "@zotlit/sqlite";
 import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
-import { Md5 } from "@zotlit/zotero-api";
 import type { ItemData as WebApiItemData } from "@zotlit/zotero-api";
+import { Md5 } from "@zotlit/zotero-api/object";
 import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
 
 import type {

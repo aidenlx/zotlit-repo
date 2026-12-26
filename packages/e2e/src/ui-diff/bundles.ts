@@ -17,12 +17,14 @@ export const BUILD_STEPS = [
   "pnpm --filter @zotlit/obsidian build:dev",
   "pnpm exec turbo run build:dev --filter=@zotlit/reader",
   "pnpm --filter @zotlit/resources build:dev",
+  "pnpm exec turbo run build:dev --filter=@zotlit/reader-pack",
 ] as const;
 
 const APP_OF: Record<(typeof PLUGIN_IDS)[number], string> = {
   zotlit: "obsidian",
   "zotlit-reader": "reader",
   "zotlit-resources": "resources",
+  "zotlit-reader-pack": "reader-pack",
 };
 
 export class StepError extends Error {

@@ -91,11 +91,12 @@ const selectionRead = viewRuntime.atom((get) => {
     const context = yield* Effect.context<never>();
     const run = Effect.runSyncWith(context);
     const reader = profileReaderOf(profile, run);
+    const { outcome } = reader;
     const cache = markdown ? yield* metadata.fileCache(markdown) : null;
     return {
       file: markdown,
       path: markdown?.path ?? null,
-      ready: reader.loaded,
+      ready: outcome.state === "ready" || outcome.state === "failed",
       presentation: markdown
         ? documentPresentation({ getFileCache: () => cache }, markdown, reader)
         : NO_SELECTION.presentation,

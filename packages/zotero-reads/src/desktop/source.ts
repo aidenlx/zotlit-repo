@@ -9,6 +9,7 @@ import {
   Effect,
   Exit,
   Fiber,
+  FiberHandle,
   FileSystem,
   Layer,
   Queue,
@@ -44,6 +45,7 @@ import type {
 import {
   buildSqliteUri,
   checkClone,
+  mainIdentitiesEqual,
   prepareRead,
   snapshotSource,
   sourceFingerprintsEqual,
@@ -68,6 +70,7 @@ import { fileSourceIdentity } from "#worker/connection.ts";
 
 const WATCH_DEBOUNCE_MS = 300;
 const WATCH_MAX_WAIT_MS = 10_000;
+const REOPEN_CHECK = Duration.seconds(2);
 
 class WatchFailed extends Schema.TaggedError<
   WatchFailed,
@@ -205,6 +208,7 @@ export function layerSource(
       const loggedFallbacks = yield* Ref.make(new Set<ReadFallbackReason>());
       const mainWatcherScope = yield* Ref.make<Scope.Closeable | null>(null);
       const walWatcherScope = yield* Ref.make<Scope.Closeable | null>(null);
+      let watchedFile: string | null = null;
       const watchBinds = yield* Semaphore.make(1);
       const watchSignals = yield* Queue.unbounded<WatchSignal>();
       const watchTimer = yield* Ref.make<Fiber.Fiber<void> | null>(null);
@@ -229,6 +233,7 @@ export function layerSource(
           { concurrency: "unbounded" },
         );
       });
+      const reopening = yield* FiberHandle.make();
       const cancelWatchTimer = Effect.gen(function* () {
         const timer = yield* Ref.getAndSet(watchTimer, null);
         if (timer) yield* Fiber.interrupt(timer);
@@ -417,6 +422,22 @@ export function layerSource(
         yield* publish({ _tag: "db-file-missing" });
       });
 
+      // No watch can hold the folder of a drive that is not connected yet.
+      const reopenOnceMoved = (
+        path: string,
+        failed: SourceFingerprint | null,
+      ) =>
+        Effect.sleep(REOPEN_CHECK).pipe(
+          Effect.andThen(trySnapshotSource(path)),
+          Effect.repeat({
+            until: (now) =>
+              now !== null &&
+              now.main.exists &&
+              !(failed && mainIdentitiesEqual(failed.main, now.main)),
+          }),
+          Effect.andThen(enqueueRefresh()),
+        );
+
       const refreshOnce = Effect.fnUntraced(
         function* (
           skipUnchanged: boolean,
@@ -538,7 +559,13 @@ export function layerSource(
                 },
               ];
             });
-            if (!after.hasClient) yield* closeWatcherScopes;
+            if (!after.hasClient) {
+              yield* closeWatcherScopes;
+              yield* FiberHandle.run(
+                reopening,
+                reopenOnceMoved(databasePath, nextFingerprint),
+              );
+            }
             if (after.degraded)
               yield* publish({
                 _tag: "degraded",
@@ -547,6 +574,7 @@ export function layerSource(
               });
             return error;
           }
+          yield* FiberHandle.clear(reopening);
           yield* rebindWatchers();
           const currentState = yield* Ref.get(state);
           yield* publish({
@@ -843,17 +871,26 @@ export function layerSource(
         );
 
       const rebindWatchers = Effect.fnUntraced(function* () {
-        yield* closeWatcherScopes;
         const current = yield* Ref.get(state);
         if (!current.config?.autoRefresh) {
+          yield* closeWatcherScopes;
           yield* cancelWatchTimer;
           return;
         }
-        if (!current.sourcePath || !current.readMode) return;
-        yield* bindMainWatchers({
-          sourcePath: current.sourcePath,
-          readMode: current.readMode,
-        });
+        const { sourcePath, readMode, fingerprint } = current;
+        if (!sourcePath || !readMode) return yield* closeWatcherScopes;
+        const main = fingerprint?.main;
+        const file = main?.exists
+          ? `${main.dev} ${main.ino} ${sourcePath}`
+          : sourcePath;
+        // On macOS, the close of a folder watch can stop this thread for seconds.
+        if ((yield* Ref.get(mainWatcherScope)) && watchedFile === file)
+          yield* closeWalWatcher;
+        else {
+          yield* closeWatcherScopes;
+          yield* bindMainWatchers({ sourcePath, readMode });
+          watchedFile = file;
+        }
         yield* syncWalWatcherHeld();
       }, Semaphore.withPermit(watchBinds));
 

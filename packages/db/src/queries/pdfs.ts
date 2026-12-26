@@ -4,8 +4,10 @@ import type { HitCondition } from "#search/hit-condition.ts";
 import { sql } from "@zotlit/sqlite";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
+import { getAccountUserID } from "./account.ts";
 import { pagesOfPapers } from "./sql/pagesOfPapers.sql";
 import { pdfAttachments } from "./sql/pdfAttachments.sql";
+import { pdfsByKey } from "./sql/pdfsByKey.sql";
 import type { PdfsOfPapersRow } from "./sql/pdfsOfPapers.sql";
 import { pdfsOfPapers } from "./sql/pdfsOfPapers.sql";
 
@@ -24,6 +26,25 @@ export const getPdfAttachments = (db: ZoteroDatabase): PdfAttachmentRow[] =>
     ...row,
     indexedKey: formatIndexedKey(row.key, groupID),
   }));
+
+export interface PdfInZotero {
+  readonly library: { readonly type: "user" | "group"; readonly id: number };
+  readonly key: string;
+}
+
+export function findPdfAttachments(
+  db: ZoteroDatabase,
+  pdfs: readonly PdfInZotero[],
+): (Omit<PdfAttachmentRow, "indexedKey"> | null)[] {
+  const rows = new Map(
+    db
+      .all(
+        pdfsByKey({ pdfs: JSON.stringify(pdfs), userID: getAccountUserID(db) }),
+      )
+      .map(({ position, ...row }) => [position, row]),
+  );
+  return pdfs.map((_pdf, at) => rows.get(at) ?? null);
+}
 
 export const getPdfsOfPapers = (
   db: ZoteroDatabase,

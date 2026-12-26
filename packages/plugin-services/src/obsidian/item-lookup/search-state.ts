@@ -1,4 +1,3 @@
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import type {
   SearchComponentName,
   SearchIndexState,
@@ -6,7 +5,7 @@ import type {
 import { sameSearchIndexState } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 export type SearchComponentCause =
-  | PackBinaryRefusal
+  | { readonly kind: "failed"; readonly detail: string }
   | { readonly kind: "unsupported-platform"; readonly platform: string };
 
 export interface SearchComponentMissing {
@@ -58,15 +57,8 @@ export function sameSearchState(a: SearchState, b: SearchState): boolean {
 }
 
 function sameCause(a: SearchComponentCause, b: SearchComponentCause): boolean {
-  if (a.kind === "failed" || b.kind === "failed")
-    return a.kind === "failed" && b.kind === "failed" && a.detail === b.detail;
-  if (a.kind === "unsupported-platform" || b.kind === "unsupported-platform")
-    return (
-      a.kind === "unsupported-platform" &&
-      b.kind === "unsupported-platform" &&
-      a.platform === b.platform
-    );
-  return a.kind === b.kind;
+  if (a.kind === "failed") return b.kind === "failed" && a.detail === b.detail;
+  return b.kind === "unsupported-platform" && a.platform === b.platform;
 }
 
 export function searchRerunKey(state: SearchState): string {

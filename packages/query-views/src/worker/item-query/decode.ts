@@ -31,7 +31,10 @@ import type {
   LibraryScope,
   LibrarySelector,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
-import { QUERY_DATASETS } from "@zotlit/zotero-reads/contract/query-codec.ts";
+import {
+  QUERY_DATASETS,
+  SEARCH_IN,
+} from "@zotlit/zotero-reads/contract/query-codec.ts";
 import type {
   DecodedQuery,
   DecodedValues,
@@ -254,6 +257,13 @@ const queryOptions = (isExportPath: ExportPathCheck) => ({
   group: Schema.optionalKey(cliText("group is empty.")),
   filter: Schema.optionalKey(cliText("filter is empty.")),
   search: cliMaybeEmpty(),
+  "search-in": Schema.optionalKey(
+    listParameter(
+      "search-in",
+      "a JSON array of kinds of text",
+      Schema.Array(cliLiterals(SEARCH_IN)),
+    ),
+  ),
   fields: Schema.optionalKey(
     listParameter(
       "fields",
@@ -306,6 +316,7 @@ function decodedQuery(
     id,
     group,
   } = options;
+  const searchKinds = options["search-in"];
   const item = options["this-item"];
   const attachment = options["this-attachment"];
   return {
@@ -316,6 +327,7 @@ function decodedQuery(
     ...(group === undefined ? {} : { group }),
     ...(filter === undefined ? {} : { filter }),
     ...(search === undefined ? {} : { search }),
+    ...(searchKinds === undefined ? {} : { searchKinds }),
     ...(fields === undefined ? {} : { fields }),
     ...(formulas === undefined ? {} : { formulas }),
     ...(sort === undefined ? {} : { sort }),
@@ -399,7 +411,7 @@ function recovery(rejection: CliRejection, params: CliData): CliRejection {
     const input = params[parameter];
     const index = issue.keys?.[0];
     if (
-      ["fields", "sort", "library"].includes(parameter) &&
+      ["fields", "sort", "library", "search-in"].includes(parameter) &&
       input !== undefined &&
       !input.trimStart().startsWith("[") &&
       typeof index === "number"

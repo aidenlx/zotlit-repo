@@ -111,6 +111,100 @@ const fileBecomes = (path: string, expected: string | { end: string }) =>
     },
   );
 
+/** Types into the note that has the focus, and clicks a column head of the first shown `block`. Obsidian draws the block again after it saves the note. One callback sends both, so that the click comes before that. */
+const typeThenSort = (
+  block: string,
+  edit: { at: number; typed: string; edited: string },
+) =>
+  obRun(
+    run.vaultId,
+    async ({ app, page }, { block, at, typed, edited }) => {
+      const { editor } = app.workspace.getMostRecentLeaf()!
+        .view as import("obsidian").MarkdownView;
+      const shown = [
+        ...document.querySelectorAll<QueryViewElement>(block),
+      ].find((el) => el.isShown())!;
+      const title = shown.querySelector<HTMLElement>(
+        'th[data-query-column="title"]',
+      )!;
+      const input = page.trusted(title.win);
+      title.scrollIntoView({ block: "center" });
+      editor.focus();
+      editor.setCursor(editor.offsetToPos(at));
+      page.input.sendKey(typed, { char: true, win: title.win });
+      await page.until(
+        "the edit in the note",
+        () => editor.getValue() === edited,
+      );
+      await input.click(title);
+      await page.until(
+        "a sort in the note, or the view that tells that it saved nothing",
+        () =>
+          editor.getValue().includes("sort:") ||
+          shown.zotlitQueryView!.state.getState().saveFailed,
+      );
+    },
+    { block, ...edit },
+  );
+
+/** Types into the note that has the focus, and presses `header`. The press makes Obsidian save the note. The release comes before Obsidian draws the block again. */
+const typeThenPress = (header: string, edit: { at: number; typed: string }) =>
+  obRun(
+    run.vaultId,
+    async ({ app, page }, { header, at, typed }) => {
+      const { editor } = app.workspace.getMostRecentLeaf()!
+        .view as import("obsidian").MarkdownView;
+      const title = document.querySelector<HTMLElement>(header)!;
+      const before = editor.getValue();
+      editor.focus();
+      editor.setCursor(editor.offsetToPos(at));
+      page.input.sendKey(typed, { char: true, win: title.win });
+      await page.until(
+        "the edit in the note",
+        () => editor.getValue() !== before,
+      );
+      const indexed = new Promise<void>((resolve) => {
+        const event = app.metadataCache.on("changed", () => {
+          app.metadataCache.offref(event);
+          resolve();
+        });
+      });
+      await page.trusted(title.win).hold(title, () => indexed);
+    },
+    { header, ...edit },
+  );
+
+const showReadingView = () =>
+  obRun(run.vaultId, async ({ app }) => {
+    const leaf = app.workspace.getMostRecentLeaf()!;
+    await leaf.setViewState({
+      type: "markdown",
+      state: { ...leaf.view.getState(), mode: "preview" },
+    });
+  });
+
+const limitBecomes = (block: string, limit: number) =>
+  obRunUntil(
+    run.vaultId,
+    (_, { block }) =>
+      [...document.querySelectorAll<QueryViewElement>(block)]
+        .find((el) => el.isShown())
+        ?.zotlitQueryView?.state.getState().saved?.limit ?? null,
+    { block },
+    {
+      ready: (shown) => shown === limit,
+      what: `the block to show limit ${limit}`,
+    },
+  );
+
+const writeNote = (path: string, text: string) =>
+  obRun(
+    run.vaultId,
+    ({ app }, { path, text }) =>
+      app.vault.modify(app.vault.getFileByPath(path)!, text),
+    { path, text },
+  );
+
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
 
@@ -3132,6 +3226,31 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       expect(text).toContain("Later ");
     }
 
+    {
+      const path = "Query block that cannot run.md";
+      const text = queryBlock({
+        limit: 2,
+        more: '    filters:\n      and:\n        - nope("x")\n',
+      });
+      await using _ = await openScratchNote(path, `Above.\n\n${text}`);
+      await walk.click(run.vaultId, {
+        sel: `${block} [data-query-toolbar="search"]`,
+      });
+      await walk.sees(run.vaultId, { sel: `${searchField}:focus` });
+      await walk.type(run.vaultId, "data");
+      await walk.sees(run.vaultId, {
+        sel: block,
+        textIncludes: run.m.query_view_failed(),
+      });
+      await walk.press(run.vaultId, "Enter");
+      await walk.sees(run.vaultId, {
+        sel: `${block} [data-search-note]`,
+        textIncludes: run.m.query_view_search_unsaved_problem(),
+      });
+      await walk.press(run.vaultId, "Escape");
+      await fileBecomes(path, `Above.\n\n${text}`);
+    }
+
     const equal = queryBlock({ limit: 2 });
     const sorted = queryBlock({ limit: 2, more: sortedByTitle });
     const equalBlocks = `Above.\n\n${equal}\nBelow.\n\n${equal}`;
@@ -3302,47 +3421,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     await showTab(path, "second");
     const edited = note(queryBlock({ limit: 25 }));
-    // Obsidian draws the embed again after it saves the note. One callback sends the edit and the click, so that the click comes before that.
-    await obRun(
-      run.vaultId,
-      async ({ app, page }, { embed, at }) => {
-        const { editor } = app.workspace.getMostRecentLeaf()!
-          .view as import("obsidian").MarkdownView;
-        const block = [
-          ...document.querySelectorAll<QueryViewElement>(embed),
-        ].find((el) => el.isShown())!;
-        const title = block.querySelector<HTMLElement>(
-          'th[data-query-column="title"]',
-        )!;
-        const input = page.trusted(title.win);
-        title.scrollIntoView({ block: "center" });
-        editor.focus();
-        editor.setCursor(editor.offsetToPos(at));
-        page.input.sendKey("5", { char: true, win: title.win });
-        await page.until("the edit in the note", () =>
-          editor.getValue().includes("limit: 25"),
-        );
-        await input.click(title);
-        await page.until(
-          "a sort in the note, or the view that tells that it saved nothing",
-          () =>
-            editor.getValue().includes("sort:") ||
-            block.zotlitQueryView!.state.getState().saveFailed,
-        );
-      },
-      { embed, at: original.indexOf("limit: 2") + "limit: 2".length },
-    );
+    await typeThenSort(embed, {
+      at: original.indexOf("limit: 2") + "limit: 2".length,
+      typed: "5",
+      edited,
+    });
     await fileBecomes(path, edited);
 
-    await obRunUntil(
-      run.vaultId,
-      (_, { embed }) =>
-        [...document.querySelectorAll<QueryViewElement>(embed)]
-          .find((el) => el.isShown())
-          ?.zotlitQueryView?.state.getState().saved?.limit ?? null,
-      { embed },
-      { ready: (limit) => limit === 25, what: "the embed to show the edit" },
-    );
+    await limitBecomes(embed, 25);
     await walk.click(run.vaultId, {
       sel: `${embed} th[data-query-column="title"]`,
     });
@@ -3379,8 +3465,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await wideWindow(cleanup);
     const path = "Two headings with equal query blocks.md";
     const canvasPath = "Card of one heading.canvas";
-    const note = (upper: string, limit: number) =>
-      `# Head\n\n${upper}\n# Next\n\n${queryBlock({ limit })}\n`;
+    const note = (upper: string, limit: number, text = "Text.") =>
+      `# Head\n\n${text}\n\n${upper}\n# Next\n\nText.\n\n${queryBlock({ limit })}\n`;
     await using _ = await openScratchNote(
       path,
       note(queryBlock({ limit: 2 }), 2),
@@ -3422,19 +3508,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     const block = ".canvas-node .block-language-zotquery";
     const header = `${block} th[data-query-column="title"]`;
-    const cardShows = (limit: number) =>
-      obRunUntil(
-        run.vaultId,
-        (_, { block }) =>
-          document
-            .querySelector<QueryViewElement>(block)
-            ?.zotlitQueryView?.state.getState().saved?.limit ?? null,
-        { block },
-        {
-          ready: (shown) => shown === limit,
-          what: `the card to show limit ${limit}`,
-        },
-      );
     await walk.sees(
       run.vaultId,
       { sel: `${block} tr[data-query-table-row="item"]` },
@@ -3450,44 +3523,109 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
 
     const equal = note(queryBlock({ limit: 3 }), 3);
-    await obRun(
-      run.vaultId,
-      ({ app }, { path, equal }) =>
-        app.vault.modify(app.vault.getFileByPath(path)!, equal),
-      { path, equal },
-    );
-    await cardShows(3);
+    await writeNote(path, equal);
+    await limitBecomes(block, 3);
     await showTab(path, "first");
-    // The press makes Obsidian save the note. The release comes before Obsidian draws the card again.
-    await obRun(
-      run.vaultId,
-      async ({ app, page }, { header, at }) => {
-        const { editor } = app.workspace.getMostRecentLeaf()!
-          .view as import("obsidian").MarkdownView;
-        const title = document.querySelector<HTMLElement>(header)!;
-        editor.focus();
-        editor.setCursor(editor.offsetToPos(at));
-        page.input.sendKey("5", { char: true, win: title.win });
-        await page.until("the edit in the note", () =>
-          editor.getValue().includes("limit: 35"),
-        );
-        const indexed = new Promise<void>((resolve) => {
-          const event = app.metadataCache.on("changed", () => {
-            app.metadataCache.offref(event);
-            resolve();
-          });
-        });
-        await page.trusted(title.win).hold(title, () => indexed);
-      },
-      { header, at: equal.indexOf("limit: 3") + "limit: 3".length },
-    );
-    await cardShows(35);
+    await typeThenPress(header, {
+      at: equal.indexOf("limit: 3") + "limit: 3".length,
+      typed: "5",
+    });
+    await limitBecomes(block, 35);
     await fileBecomes(path, note(queryBlock({ limit: 35 }), 3));
 
     await walk.click(run.vaultId, { sel: header });
     await fileBecomes(
       path,
       note(queryBlock({ limit: 35, more: sortedByTitle }), 3),
+    );
+
+    await showTab(path, "first");
+    await typeThenPress(header, { at: "# Head\n\n".length, typed: "5" });
+    const descending = sortedByTitle.replace("ASC", "DESC");
+    await fileBecomes(
+      path,
+      note(queryBlock({ limit: 35, more: descending }), 3, "5Text."),
+    );
+
+    await writeNote(path, equal);
+    await limitBecomes(block, 3);
+    await walk.doubleClick(run.vaultId, { sel: ".canvas-node p" });
+    // The editor of a card is in a frame, where a walk finds nothing. The click outside of the card comes in the callback that types, so that it comes before the save delay.
+    await obRun(run.vaultId, async ({ page }) => {
+      const frame = await page.until("the editor of the card", () =>
+        document.querySelector<HTMLIFrameElement>(".canvas-node iframe"),
+      );
+      const button = await page.until("the Results button of the card", () =>
+        frame.contentDocument?.querySelector<HTMLElement>(
+          "[data-query-results]",
+        ),
+      );
+      const input = page.trusted(window);
+      const scale = frame.getBoundingClientRect().width / frame.offsetWidth;
+      const { left, top, width, height } = button.getBoundingClientRect();
+      await input.click(frame, {
+        x: (left + width / 2) * scale,
+        y: (top + height / 2) * scale,
+      });
+      const field = await page.until("the limit field", () =>
+        document.querySelector<HTMLInputElement>(
+          "[data-query-results-popup] [data-query-limit]",
+        ),
+      );
+      field.focus();
+      field.select();
+      page.input.sendKey("7", { char: true, win: window });
+      await page.until("the typed limit", () => field.value === "7");
+      const canvas = document.querySelector<HTMLElement>(".canvas-wrapper")!;
+      await input.click(canvas, { x: 20, y: canvas.clientHeight / 2 });
+    });
+    await fileBecomes(path, note(queryBlock({ limit: 7 }), 3));
+  }, 180000);
+
+  it("sorts the Query Block that a page preview of one heading shows, and no equal one, also after an edit in the note", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    await wideWindow(cleanup);
+    const path = "Equal query blocks for a page preview.md";
+    const note = (limit: number, lower = queryBlock({ limit })) =>
+      `# Head\n\n${queryBlock({ limit })}\n# Next\n\n${lower}\n`;
+    await using _ = await openScratchNote(path, note(2));
+    await using _host = await openScratchNote(
+      "Link to one heading.md",
+      `Host.\n\n[[${path}#Next|the lower block]]\n`,
+    );
+    await showReadingView();
+    await showTab(path, "second");
+    const preview = ".hover-popover .block-language-zotquery";
+    const header = { sel: `${preview} th[data-query-column="title"]` };
+    await walk.hover(run.vaultId, {
+      sel: ".markdown-reading-view a.internal-link",
+    });
+    await walk.sees(
+      run.vaultId,
+      { sel: `${preview} tr[data-query-table-row="item"]` },
+      30_000,
+    );
+    await walk.click(run.vaultId, header);
+    await fileBecomes(
+      path,
+      note(2, queryBlock({ limit: 2, more: sortedByTitle })),
+    );
+
+    const equal = note(3);
+    await writeNote(path, equal);
+    await limitBecomes(preview, 3);
+    const edited = note(3, queryBlock({ limit: 35 }));
+    await typeThenSort(preview, {
+      at: equal.lastIndexOf("limit: 3") + "limit: 3".length,
+      typed: "5",
+      edited,
+    });
+    await limitBecomes(preview, 35);
+    await fileBecomes(path, edited);
+    await walk.click(run.vaultId, header);
+    await fileBecomes(
+      path,
+      note(3, queryBlock({ limit: 35, more: sortedByTitle })),
     );
   }, 180000);
 
@@ -3507,13 +3645,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const path = "Query block in a callout.md";
     const text = `> [!note]\n${queryBlock({ limit: 2 }).replaceAll(/^(?=.)/gm, "> ")}\nBelow.\n`;
     await using _ = await openScratchNote(path, text);
-    await obRun(run.vaultId, async ({ app }) => {
-      const leaf = app.workspace.getMostRecentLeaf()!;
-      await leaf.setViewState({
-        type: "markdown",
-        state: { ...leaf.view.getState(), mode: "preview" },
-      });
-    });
+    await showReadingView();
     const sel = `${activeLeaf} .markdown-reading-view .block-language-zotquery`;
     await walk.sees(
       run.vaultId,

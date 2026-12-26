@@ -54,8 +54,11 @@
         "GITHUB_ACTIONS",
         "ZOTLIT_TEST_ELECTRON_PATH",
         "ZOTLIT_TEST_LARGE_LIBRARIES",
+        "ZOTLIT_TEST_LEAKS",
+        "ZOTLIT_TEST_TZ",
         "ZOTLIT_TEST_WEBKIT"
       ],
+      "passThroughEnv": ["GITHUB_STEP_SUMMARY", "ZOTLIT_TEST_DIAGNOSTICS_DIR"],
       "outputLogs": "errors-only"
     },
     "fixture": {
@@ -64,6 +67,7 @@
         "@zotlit/obsidian#build:dev",
         "@zotlit/reader#build:dev",
         "@zotlit/resources#build:dev",
+        "@zotlit/reader-pack#build:dev",
         "@zotlit/pandoc-pack#build:dev",
         "@zotlit/zotero#build:dev"
       ],
@@ -81,6 +85,7 @@
         "@zotlit/obsidian#build:dev",
         "@zotlit/reader#build:dev",
         "@zotlit/resources#build:dev",
+        "@zotlit/reader-pack#build:dev",
         "@zotlit/pandoc-pack#build:dev",
         "@zotlit/zotero#build:dev"
       ],
@@ -118,7 +123,7 @@
     },
     "//#lint:manifest": {
       "inputs": [
-        "apps/{obsidian,reader,resources,pandoc-pack}/package.json",
+        "apps/{obsidian,reader,resources,reader-pack,pandoc-pack}/package.json",
         "packages/config/src/worker/repositories.ts",
         "packages/scripts/lib/**",
         "packages/scripts/package.json",
