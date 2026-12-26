@@ -51,6 +51,14 @@ const needsReact = ({
       (name in peerDependencies && !peerDependenciesMeta[name]?.optional),
   );
 
+/** The installed packages that import React, among the dependencies of the package at `packageRoot`, of its workspace packages, and of those packages. A Vitest config with the Preact alias bundles them (`server.deps.inline`), so their `react` import lands on the alias and an external React copy cannot create a second component runtime. */
+function reactDependents(dependencies: readonly Dependency[]): string[] {
+  const names = dependencies.flatMap(({ name, workspace }) =>
+    workspace ? [] : [name],
+  );
+  return [...new Set(names)].toSorted();
+}
+
 interface Dependency {
   readonly name: string;
   readonly folder: string;
@@ -76,14 +84,6 @@ function testDependencies(packageRoot: string): Dependency[] {
   const { dependencies = {}, devDependencies = {} } = readManifest(packageRoot);
   visit(packageRoot, Object.keys({ ...dependencies, ...devDependencies }));
   return [...found.values()];
-}
-
-/** The installed packages that import React, among the dependencies of the package at `packageRoot`, of its workspace packages, and of those packages. A Vitest config with the Preact alias bundles them (`server.deps.inline`), so their `react` import lands on the alias and an external React copy cannot create a second component runtime. */
-function reactDependents(dependencies: readonly Dependency[]): string[] {
-  const names = dependencies.flatMap(({ name, workspace }) =>
-    workspace ? [] : [name],
-  );
-  return [...new Set(names)].toSorted();
 }
 
 function pluginSources(
