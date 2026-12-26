@@ -1,10 +1,11 @@
 import type { GitRepos } from "#git-repos";
 import { execFile } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { pushShell } from "./obsidian.ts";
 import type { PublishRepoOptions } from "./publish-repo.ts";
 import { prepareShellCommit, pushShellCommit } from "./publish-repo.ts";
 
@@ -46,7 +47,11 @@ async function shellTree(version: string): Promise<string> {
   return dir;
 }
 
-async function release(version: string, line: "beta" | "stable") {
+async function release(
+  version: string,
+  line: "beta" | "stable",
+  push = pushShellCommit,
+) {
   const shell = await prepareShellCommit({
     ...publish,
     shellDir: await shellTree(version),
@@ -54,8 +59,24 @@ async function release(version: string, line: "beta" | "stable") {
     line,
     message: `release: ${version}\n`,
   });
-  if (shell.state === "ready") await pushShellCommit(publish, shell);
+  await pushShell({
+    shell,
+    pushShell: (commit, refs) => push(publish, commit, refs),
+    waitForRelease: async () => {},
+    step: () => {},
+    say: () => {},
+  });
   return shell;
+}
+
+async function useEmptyPublishRepo() {
+  const empty = join(repos.root, "empty.git");
+  await run("git", ["init", "-q", "--bare", "-b", "main", empty]);
+  const owner = join(repos.root, "owner");
+  await run("git", ["clone", "-q", empty, owner]);
+  await git(owner, "commit", "-q", "--allow-empty", "-m", "Initial commit");
+  await git(owner, "push", "-q", "origin", "HEAD:refs/heads/main");
+  publish = { gitDir: join(repos.root, "empty-work.git"), remote: empty };
 }
 
 const remoteRev = (rev: string) => git(publish.remote, "rev-parse", rev);
@@ -89,13 +110,7 @@ describe("the shell commit", () => {
   it(
     "also moves the main of a new publish repository, which has no files, to the first beta, so the tag starts the shell workflow",
     async () => {
-      const empty = join(repos.root, "empty.git");
-      await run("git", ["init", "-q", "--bare", "-b", "main", empty]);
-      const owner = join(repos.root, "owner");
-      await run("git", ["clone", "-q", empty, owner]);
-      await git(owner, "commit", "-q", "--allow-empty", "-m", "Initial commit");
-      await git(owner, "push", "-q", "origin", "HEAD:refs/heads/main");
-      publish = { gitDir: join(repos.root, "empty-work.git"), remote: empty };
+      await useEmptyPublishRepo();
       const main = await remoteRev("main");
 
       const shell = await prepareShellCommit({
@@ -116,7 +131,7 @@ describe("the shell commit", () => {
 
       expect(await remoteRev("beta")).toBe(shell.commit);
       expect(await remoteRev("main")).toBe(shell.commit);
-      expect(await git(empty, "tag", "--list")).toBe("");
+      expect(await git(publish.remote, "tag", "--list")).toBe("");
       const next = await release("1.0.0-beta.1", "beta");
       expect(next.movesMain).toBe(false);
       expect(await remoteRev("main")).toBe(shell.commit);
@@ -267,6 +282,72 @@ describe("the shell commit", () => {
       await expect(pushShellCommit(publish, shell)).rejects.toThrow();
 
       expect(await git(publish.remote, "tag", "--list")).toBe("");
+    },
+    SLOW,
+  );
+});
+
+describe("the pushes that the publish repository receives", () => {
+  async function recordPushes() {
+    const log = join(repos.root, "pushes.log");
+    const hooks = join(repos.root, "record-hooks");
+    await mkdir(hooks);
+    await writeFile(
+      join(hooks, "post-receive"),
+      `#!/bin/sh\necho $(cut -d' ' -f3 | sort) >> '${log}'\n`,
+      { mode: 0o755 },
+    );
+    await git(publish.remote, "config", "core.hooksPath", hooks);
+    return async () => (await readFile(log, "utf8")).trim().split("\n");
+  }
+
+  const FIRST_RELEASES = [
+    {
+      line: "beta",
+      version: "1.0.0-beta.0",
+      branches: "refs/heads/beta refs/heads/main",
+    },
+    { line: "stable", version: "1.0.0", branches: "refs/heads/main" },
+  ] as const;
+
+  it.each(FIRST_RELEASES)(
+    "are the branches and then the tag for a first $line release into an empty main, and one push for the next beta",
+    async ({ line, version, branches }) => {
+      await useEmptyPublishRepo();
+      const pushes = await recordPushes();
+
+      await release(version, line);
+      await release("1.1.0-beta.0", "beta");
+
+      expect(await pushes()).toEqual([
+        branches,
+        `refs/tags/${version}`,
+        "refs/heads/beta refs/tags/1.1.0-beta.0",
+      ]);
+    },
+    SLOW,
+  );
+
+  it.each(FIRST_RELEASES)(
+    "end with the tag on the same commit when a first $line release stops before the tag and runs again",
+    async ({ line, version, branches }) => {
+      await useEmptyPublishRepo();
+      const pushes = await recordPushes();
+      await expect(
+        release(version, line, async (options, shell, refs) => {
+          if (refs !== "branch") throw new Error("The connection stopped.");
+          await pushShellCommit(options, shell, refs);
+        }),
+      ).rejects.toThrow("The connection stopped.");
+      const main = await remoteRev("main");
+
+      await release(version, line);
+
+      expect(await pushes()).toEqual([branches, `refs/tags/${version}`]);
+      expect(await remoteRev(version)).toBe(main);
+      expect(await release(version, line)).toMatchObject({
+        state: "released",
+      });
     },
     SLOW,
   );
