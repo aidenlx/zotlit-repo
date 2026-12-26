@@ -27,8 +27,21 @@ export const pdfsInZotero = (
           items.get(data.parentItem)?.data.deleted !== 1,
       )
       .slice(0, count)
-      .map(({ data: { key } }) => ({ library: ref, key, md5: md5Of(key) })),
+      .map(({ data: { key, md5 } }) => ({
+        library: ref,
+        key,
+        md5: typeof md5 === "string" ? md5 : md5Of(key),
+      })),
   );
+
+export function changeMd5InZotero(
+  { api: { user, groups } }: WorkloadServer,
+  { library: { type, id }, key }: PdfHolder,
+  md5: string | null,
+): void {
+  const library = type === "user" ? user : groups.get(id)!;
+  library.updateItem(key, { md5 });
+}
 
 export const base64 = (part: Uint8Array) => ({
   base64: Buffer.from(part).toString("base64"),

@@ -4,7 +4,7 @@ import type { PdfHolder } from "#interface.ts";
 import { deflateRawSync } from "node:zlib";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
-import { encodeRecord } from "@zotlit/db/pdf-record";
+import { encodeRecord, RECORD_VERSION } from "@zotlit/db/pdf-record";
 import type { ContractPdf } from "@zotlit/query-views/__fixtures__/pdf-read-contract.ts";
 import {
   CONTRACT_PDFS,
@@ -18,6 +18,8 @@ import { serveCase, syncToEnd } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 import {
   base64,
+  changeMd5InZotero,
+  md5Of,
   partsOf,
   pdfsInZotero,
   upload,
@@ -85,10 +87,12 @@ const searchPages = (
 
 /** Two PDFs of the library: the paper in My Library, and the scan in a group. */
 async function withContractPdfs(object: string, { on = true } = {}) {
-  await syncToEnd(worker, object, served);
-  if (on) await worker.call(object, "startPdfTexts");
   const [paper, scan] = pdfsInZotero(server, 2) as [PdfHolder, PdfHolder];
   const holders = { paper, scan };
+  for (const pdf of ["paper", "scan"] as const)
+    changeMd5InZotero(server, holders[pdf], CONTRACT_PDFS[pdf].md5);
+  await syncToEnd(worker, object, served);
+  if (on) await worker.call(object, "startPdfTexts");
   const keep = async (
     pdf: ContractPdf,
     outline = CONTRACT_PDFS[pdf].record.outline,
@@ -114,7 +118,7 @@ async function withContractPdfs(object: string, { on = true } = {}) {
       ),
     ).toEqual({ state: "kept" });
   };
-  return { keys: { paper: keyOf(paper), scan: keyOf(scan) }, keep };
+  return { holders, keys: { paper: keyOf(paper), scan: keyOf(scan) }, keep };
 }
 
 const indexed = (object: string) =>
@@ -176,6 +180,44 @@ test("zotlit:read tells why it has no text or no outline of a PDF, and a page se
     code: "no-outline",
     message: "This PDF has no bookmarks.",
   });
+});
+
+test("after a sync that brings a replaced PDF, no answer has the text of the earlier file, and the text of the new file takes its place", async () => {
+  const object = "replaced";
+  const { holders, keys, keep } = await withContractPdfs(object);
+  await keep("paper");
+  await indexed(object);
+  const { paper: key } = keys;
+  expect((await searchPages(object)).rows).toHaveLength(1);
+
+  const replaced = { ...holders.paper, md5: md5Of("the new version") };
+  changeMd5InZotero(server, replaced, replaced.md5);
+  await syncToEnd(worker, object, served);
+  expect.soft(await read(object, { key })).toMatchObject({
+    diagnostic: { code: "not-read" },
+  });
+  expect.soft((await searchPages(object)).rows).toEqual([]);
+  const { syncId } = await worker.call<{ syncId: string }>(object, "pdfTexts");
+  expect
+    .soft(
+      await worker.call(object, "missingPdfTexts", syncId, RECORD_VERSION, [
+        replaced,
+      ]),
+    )
+    .toMatchObject({ missing: [replaced] });
+
+  await worker.call(
+    object,
+    "keepPdfText",
+    upload(syncId, replaced, { parts: partsOf("clover").map(base64) }),
+  );
+  await indexed(object);
+  expect(await read(object, { key, "pdf-pages": "1" })).toMatchObject({
+    pages: [{ blocks: [{ text: "clover" }] }],
+  });
+  expect((await searchPages(object, { search: "clover" })).rows).toHaveLength(
+    1,
+  );
 });
 
 test("endPdfTexts() waits for a zotlit:query that searches the pages, which still gives each page", async () => {
