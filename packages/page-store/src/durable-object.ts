@@ -24,6 +24,16 @@ const TABLES = [
   "create table if not exists page_store_staged (file text not null, segment integer not null, data blob not null, primary key (file, segment)) without rowid",
 ];
 
+export const storageHasFile = (
+  { sql }: DurableObjectSqlStorage,
+  file: string,
+): boolean =>
+  sql
+    .exec("select 1 from sqlite_master where name = 'page_store_files'")
+    .toArray().length > 0 &&
+  sql.exec("select 1 from page_store_files where file = ?", file).toArray()
+    .length > 0;
+
 export function durableObjectRowStore(
   storage: DurableObjectSqlStorage,
 ): RowStore {

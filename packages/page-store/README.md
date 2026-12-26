@@ -30,6 +30,6 @@ The host sets `cacheBytes`, `spillBytes` and `commitBytes` as shares of its budg
 
 - **Temporary files:** a temporary table, a sort, and the copy that `VACUUM` makes. The Replica runs no `VACUUM`.
 - **Journals that SQLite keeps in its own memory**, with `temp_store = memory` or `journal_mode = memory`. In the second case the changes of a rolled-back transaction also stay until the next commit. The Replica sets `temp_store = file` and `journal_mode = truncate`.
-- **A statement journal while two stored files have an open write transaction:** the page store cannot tell which file it belongs to. The Replica opens one database file.
+- **A statement journal while two stored files have an open write transaction:** the page store cannot tell which file it belongs to. The Replica writes to its file of PDF texts only while no sync of the library runs.
 - **The map of staged chunks:** about 116 B of heap for each chunk of the file, 2.8 MiB for a copy of 100,000 items.
 - **The record index of the journals:** up to 39 B of heap for each page of the file, 3.6 MB for a copy of 100,000 items.
