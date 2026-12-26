@@ -67,7 +67,6 @@ export interface FullTextHit extends SearchRow {
 
 const RANK_WINDOW = 300;
 const NEWEST_PATHS: NewestPaths = { sparse: 2000, window: 50, budget: 40 };
-/** Of the newest papers with the letters inside a word, so many compare their titles. */
 const INSIDE_CANDIDATES = 1000;
 const TITLE_WORD = regex("[\\p{L}\\p{M}\\p{N}]+", "gu");
 const SLIP_MIN = 4;
@@ -106,9 +105,7 @@ function insideOf(words: readonly QueryWord[]): InsideMatch | null {
 }
 
 interface TitlePlace {
-  /** The typed words that the title does not hold. */
   readonly absent: number;
-  /** The length of the shortest title word that holds each other typed word, in sum. */
   readonly letters: number;
   readonly start: number;
 }
@@ -333,7 +330,6 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
     used: readonly string[],
     inside: InsideMatch | null = null,
   ) => {
-    // The papers with the letters inside a word only fill the room that the others leave, those with the letters in the title first, in the shortest word and then nearest to its start.
     const finish = (db: ZoteroDatabase, rows: SearchRow[]) => {
       const room = within.limit - rows.length;
       const more =
