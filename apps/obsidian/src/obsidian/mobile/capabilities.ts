@@ -72,7 +72,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       "ReplicaRoot",
       {
         provides: [ReplicaRoot],
-        requires: [ZoteroReadsWebWorker, ResourcePackPlatform],
+        requires: [ZoteroReadsWebWorker],
       },
       layerWebReplicaRoot,
     ),

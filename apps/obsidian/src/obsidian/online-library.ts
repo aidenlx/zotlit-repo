@@ -67,7 +67,7 @@ export const onlineLibraryCapabilities = defineFeature({
     ),
     serviceGroup(
       "ZoteroReadsWebWorker",
-      { provides: [ZoteroReadsWebWorker], requires: [] },
+      { provides: [ZoteroReadsWebWorker], requires: [ResourcePackPlatform] },
       layerZoteroReadsWebWorker,
     ),
   ],

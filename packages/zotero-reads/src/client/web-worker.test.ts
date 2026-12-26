@@ -12,23 +12,9 @@ import { TestClock } from "effect/testing";
 import { resolveObjectURL } from "node:buffer";
 
 import { regex } from "@zotlit/config/regex";
-import {
-  PACK_COMPAT,
-  PACK_INDEX_BYTES,
-  parseIndex,
-} from "@zotlit/resource-pack/format.ts";
-import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
-import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
-import { writePack } from "@zotlit/resource-pack/writer.ts";
-import type { PackSource } from "@zotlit/resource-pack/writer.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import type { StartWebWorkerOptions, WebWorkerPack } from "./web-worker.ts";
-import {
-  readWebWorkerWasm,
-  replicaDirectory,
-  startWebWorker,
-} from "./web-worker.ts";
+import type { StartWebWorkerOptions } from "./web-worker.ts";
+import { replicaDirectory, startWebWorker } from "./web-worker.ts";
 
 import { FLOOR_PIECE_URL_GLOBAL } from "#contract/web-worker.ts";
 import { WORKER_CLOSED } from "#contract/worker-signal.ts";
@@ -37,142 +23,6 @@ const WASM = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
 
 const noRequest: StartWebWorkerOptions["send"] = () =>
   Promise.reject(new Error("This test sends no Web API request"));
-
-async function entry(
-  name: string,
-  bytes: Uint8Array<ArrayBuffer>,
-  upstreamVersion?: string,
-): Promise<PackSource> {
-  return { name, bytes, sha256: await sha256Hex(bytes), upstreamVersion };
-}
-
-const OTHER_WASM = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 0]);
-
-const ACCEPTED = "1.0.0-beta.2";
-
-const engineEntry = () => entry("sqlite-engine", WASM, ACCEPTED);
-
-function packOver(pack: Uint8Array): WebWorkerPack {
-  return {
-    locate: Effect.succeed({ version: "1.0.0", url: "app://pack/main.js" }),
-    accepted: (name) =>
-      Effect.promise(async () => ({
-        name,
-        version: ACCEPTED,
-        sha256: await sha256Hex(WASM),
-        tokenizerVersion: 1,
-      })),
-    readEntry: (_location, name) =>
-      Effect.promise(async () =>
-        readPackEntry(bytesRange(pack), {
-          name,
-          version: ACCEPTED,
-          sha256: await sha256Hex(WASM),
-        }),
-      ),
-  };
-}
-
-async function packOf(
-  entries: readonly PackSource[],
-  compat?: number,
-): Promise<WebWorkerPack> {
-  return packOver(await writePack({ entries, compat }));
-}
-
-const readOf = (pack: () => Promise<WebWorkerPack>) =>
-  Effect.promise(() => pack()).pipe(
-    Effect.flatMap((pack) => readWebWorkerWasm(pack)),
-  );
-
-describe("readWebWorkerWasm", () => {
-  it.effect("gives the wasm of a pack with the SQLite engine", () =>
-    Effect.gen(function* () {
-      const read = yield* readOf(async () => packOf([await engineEntry()]));
-      expect(read.kind).toBe("ready");
-      if (read.kind !== "ready") return;
-      expect(Array.from(read.wasm)).toEqual(Array.from(WASM));
-      expect(read.tokenizerVersion).toBe(1);
-    }),
-  );
-
-  it.effect("states that the pack is absent when it is not installed", () =>
-    Effect.gen(function* () {
-      const read = yield* readWebWorkerWasm({
-        locate: Effect.succeed(null),
-        accepted: (entry) =>
-          cannotFail("An absent pack has no entry to accept", entry),
-        readEntry: (entry) =>
-          cannotFail("An absent pack has no entry to read", entry),
-      });
-      expect(read).toEqual({ kind: "pack-absent" });
-    }),
-  );
-
-  it.effect(
-    "states that the pack is outdated when it lacks the SQLite engine",
-    () =>
-      Effect.gen(function* () {
-        const read = yield* readOf(async () =>
-          packOf([await entry("pandoc-engine", WASM, "1.0.0")]),
-        );
-        expect(read).toEqual({ kind: "pack-outdated" });
-      }),
-  );
-
-  it.effect("gives the accepted engine whatever version its entry states", () =>
-    Effect.gen(function* () {
-      const read = yield* readOf(async () =>
-        packOf([await entry("sqlite-engine", WASM, "3.48.0-build4")]),
-      );
-      expect(read.kind).toBe("ready");
-    }),
-  );
-
-  it.effect.each([
-    ["pack-outdated", undefined],
-    ["pack-outdated", "1.0.0-beta.1"],
-    ["plugin-outdated", "1.0.0-beta.10"],
-    ["pack-damaged", ACCEPTED],
-  ] as const)(
-    `gives %s for another SQLite engine whose entry states version %s, with ${ACCEPTED} accepted`,
-    ([kind, version]) =>
-      Effect.gen(function* () {
-        const read = yield* readOf(async () =>
-          packOf([await entry("sqlite-engine", OTHER_WASM, version)]),
-        );
-        expect(read).toEqual({ kind });
-      }),
-  );
-
-  it.effect(
-    "states that the plugin is outdated for a pack of a newer format",
-    () =>
-      Effect.gen(function* () {
-        const read = yield* readOf(async () =>
-          packOf([await engineEntry()], PACK_COMPAT + 1),
-        );
-        expect(read).toEqual({ kind: "plugin-outdated" });
-      }),
-  );
-
-  it.effect(
-    "states that the pack is damaged when the SQLite engine fails its hash",
-    () =>
-      Effect.gen(function* () {
-        const read = yield* readOf(async () => {
-          const bytes = await writePack({ entries: [await engineEntry()] });
-          const [engine] = parseIndex(
-            bytes.subarray(0, PACK_INDEX_BYTES),
-          )!.entries;
-          const at = engine!.offset;
-          bytes[at] = bytes[at] === 0x41 ? 0x42 : 0x41;
-          return packOver(bytes);
-        });
-        expect(read).toEqual({ kind: "pack-damaged" });
-      }),
-  );
-});
 
 type HostWorker = ReturnType<NonNullable<StartWebWorkerOptions["spawn"]>>;
 
