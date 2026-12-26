@@ -216,6 +216,26 @@ describe("generateLanguagePacks", () => {
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  test("removes a stale Language Pack and keeps a JSON file of another tool", async () => {
+    const projectPath = await createFixtureProject({ greeting: "Hello" });
+    await addLocale(projectPath, "zh-CN", { greeting: "你好" });
+    const outputDirectory = await createTemporaryDirectory();
+    await generateLanguagePacks({ projectPath, outputDirectory });
+    const foreign = ["package.backup.json", "package.json"];
+    for (const name of foreign)
+      await writeFile(join(outputDirectory, name), '{"name":"other"}\n');
+
+    const settingsPath = join(projectPath, "settings.json");
+    const settings = parseJsonObject(await readFile(settingsPath, "utf8"));
+    settings["locales"] = ["en"];
+    await writeFile(settingsPath, JSON.stringify(settings));
+    await generateLanguagePacks({ projectPath, outputDirectory });
+
+    expect(
+      (await readdir(outputDirectory)).filter((name) => name.endsWith(".json")),
+    ).toEqual(["en.json", ...foreign]);
+  });
+
   test("emits typed wrappers and a normalized base pack", async () => {
     const projectPath = await createFixtureProject({
       hello: "world",
