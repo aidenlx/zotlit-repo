@@ -346,11 +346,19 @@ export const PDF_PAGES = section(
   annotation, note, abstract and page. With no search-in, a search reads all
   of these but page. To search everything:
     ${example({ search: "networks", "search-in": "item,annotation,note,abstract,page", fields: "title,matches,matchCount" })}
-  A phrase in double quotes also finds a page that divides or joins its words
-  in another way, such as "in-dicated by" for indicated by, but only when no
-  page has the phrase as you write it. The first or last word can then match a
-  part of a longer word: "effective in the treatment of" can find a page with
-  ineffective in the treatment of.
+  A phrase in double quotes also finds a page with a hyphen between two of its
+  words, or in its first or last word: "indicated by" finds in-dicated by.
+  When no page has the phrase in one of these forms, the search can also find:
+    - for a phrase of 4 words or more, a page with a space in a word or with no
+      space between two words, but only if 3 words or more in a row are as you
+      write them: "effective in the treatment of" finds
+      effec tive in the treatment of.
+    - for a phrase with a hyphen in a word, a page with no hyphen there:
+      "in-dicated by" finds indicated by.
+  The first or last word can then match a part of a longer word:
+  "effective in the treatment of" can find ineffective in the treatment of.
+  A phrase of 2 or 3 words with no hyphen finds no such page: "indicated by"
+  does not find in dicated by.
   The search checks only the best of the pages that can have such a phrase.
   search-incomplete tells that it left other pages unchecked: add a word.
   The matches in pages come after those in the other kinds. matches has the
