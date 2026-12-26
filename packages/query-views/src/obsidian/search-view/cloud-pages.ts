@@ -1,5 +1,12 @@
 import type { Stream as EffectStream } from "effect";
-import { Duration, Effect, Exit, Stream, SubscriptionRef } from "effect";
+import {
+  Duration,
+  Effect,
+  Exit,
+  Schedule,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 
 import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import type {
@@ -40,6 +47,8 @@ export interface CloudPageSearch {
 const TYPING_PAUSE = Duration.millis(300);
 const OFF_IS_KNOWN_FOR = Duration.minutes(1);
 const LONGEST_SEARCH = Duration.seconds(15);
+// Android gives the page no event for a new connection while a VPN stays up.
+const OFFLINE_RETRY = Duration.seconds(10);
 
 const READY: CloudPagesState = { _tag: "CloudReady" };
 
@@ -70,7 +79,6 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
     CloudPdfTextCalls,
     "signedIn" | "signedInChanges" | "runningSyncId" | "searchPages"
   >,
-  online: EffectStream.Stream<unknown>,
 ): Effect.fn.Return<CloudPageSearch> {
   const status = yield* SubscriptionRef.make<CloudPageStatus>({
     state: null,
@@ -106,27 +114,36 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
     yield* set({ _tag: "CloudOff" });
     return false;
   });
+  const askAgain = SubscriptionRef.update(status, ({ state, revision }) => ({
+    state,
+    revision: revision + 1,
+  }));
   const check = Effect.gen(function* () {
     if (yield* isOn) yield* set(READY);
   }).pipe(
     Effect.catch((error) => refused(error)),
-    Effect.andThen(
-      SubscriptionRef.update(status, ({ state, revision }) => ({
-        state,
-        revision: revision + 1,
-      })),
+    Effect.andThen(askAgain),
+  );
+  const retries = SubscriptionRef.changes(status).pipe(
+    Stream.map(({ state }) => state?._tag === "CloudOffline"),
+    Stream.changes,
+    Stream.switchMap((offline) =>
+      offline
+        ? Stream.fromSchedule(Schedule.spaced(OFFLINE_RETRY))
+        : Stream.empty,
     ),
+    Stream.mapEffect(() => askAgain),
   );
   return {
     changes: Stream.merge(
       SubscriptionRef.changes(status),
       Stream.merge(
-        calls.signedInChanges.pipe(Stream.tap(() => forgetSync)),
-        online,
-      ).pipe(
-        Stream.mapEffect(() => check),
-        Stream.drain,
-      ),
+        calls.signedInChanges.pipe(
+          Stream.tap(() => forgetSync),
+          Stream.mapEffect(() => check),
+        ),
+        retries,
+      ).pipe(Stream.drain),
     ),
     search: Effect.fn("CloudPageSearch.search")(
       function* (words) {

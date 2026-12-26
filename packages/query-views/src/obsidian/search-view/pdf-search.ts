@@ -1,4 +1,4 @@
-import { Effect, Option, Stream } from "effect";
+import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -33,10 +33,7 @@ export const pdfSearch = Effect.fnUntraced(function* (
   const cloud = Option.flatten(texts);
   if (Option.isSome(reading) || Option.isNone(cloud))
     return onDevicePages(pdfTexts);
-  const { changes, search } = yield* makeCloudPageSearch(
-    cloud.value,
-    Stream.fromEventListener(window, "online"),
-  );
+  const { changes, search } = yield* makeCloudPageSearch(cloud.value);
   const status = Atom.map(Atom.make(changes), (result) =>
     Option.getOrNull(AsyncResult.value(result)),
   );

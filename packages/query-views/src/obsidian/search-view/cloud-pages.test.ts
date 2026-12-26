@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { Effect, Fiber, Queue, Stream } from "effect";
+import type { Duration } from "effect";
+import { Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import type { CloudPages } from "@zotlit/item-query/cloud-pages";
@@ -23,26 +24,22 @@ const setup = Effect.fnUntraced(function* () {
     pages: READY,
     words: [] as string[],
   };
-  const online = yield* Queue.unbounded<void>();
   const answer = <A>(value: () => A) =>
     Effect.suspend(() =>
       cloud.problem === null
         ? Effect.succeed(value())
         : Effect.fail(CloudTextRefused.make({ problem: cloud.problem })),
     );
-  const { changes, search } = yield* makeCloudPageSearch(
-    {
-      signedIn: Effect.sync(() => cloud.signedIn),
-      signedInChanges: Stream.never,
-      runningSyncId: answer(() => cloud.syncId),
-      searchPages: (words) =>
-        Effect.andThen(
-          Effect.sync(() => cloud.words.push(words)),
-          answer(() => cloud.pages),
-        ),
-    },
-    Stream.fromQueue(online),
-  );
+  const { changes, search } = yield* makeCloudPageSearch({
+    signedIn: Effect.sync(() => cloud.signedIn),
+    signedInChanges: Stream.never,
+    runningSyncId: answer(() => cloud.syncId),
+    searchPages: (words) =>
+      Effect.andThen(
+        Effect.sync(() => cloud.words.push(words)),
+        answer(() => cloud.pages),
+      ),
+  });
   let now: CloudPageStatus = { state: null, revision: 0 };
   yield* Effect.forkScoped(
     Stream.runForEach(changes, (next) =>
@@ -52,11 +49,13 @@ const setup = Effect.fnUntraced(function* () {
     ),
   );
   const settle = TestClock.adjust("1 second");
+  const pass = (time: Duration.Input) =>
+    Effect.andThen(TestClock.adjust(time), settle);
   yield* settle;
   return {
     cloud,
     now: () => now,
-    goOnline: Effect.andThen(Queue.offer(online, undefined), settle),
+    pass,
     search: Effect.fnUntraced(function* (words: string) {
       const found = yield* Effect.forkChild(search(words));
       yield* settle;
@@ -88,18 +87,19 @@ it.effect(
 );
 
 it.effect(
-  "says that the pages need a connection, and that a search can find them once the phone is online",
+  "says that the pages need a connection, and asks for a new search every 10 seconds until one works",
   () =>
     Effect.gen(function* () {
-      const { cloud, now, search, goOnline } = yield* setup();
+      const { cloud, now, pass, search } = yield* setup();
+      const offline = { _tag: "CloudOffline" } as const;
       cloud.problem = "offline";
       yield* search("memory");
-      assert.deepStrictEqual(now(), {
-        state: { _tag: "CloudOffline" },
-        revision: 0,
-      });
+      assert.deepStrictEqual(now(), { state: offline, revision: 0 });
+      yield* pass("10 seconds");
+      assert.deepStrictEqual(now(), { state: offline, revision: 1 });
       cloud.problem = null;
-      yield* goOnline;
+      yield* search("memory");
+      yield* pass("1 minute");
       assert.deepStrictEqual(now(), {
         state: { _tag: "CloudReady" },
         revision: 1,
