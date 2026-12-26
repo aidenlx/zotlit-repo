@@ -173,14 +173,17 @@ test("zotlit:read tells why it has no text or no outline of a PDF, and a page se
     (await read(object, { key, ...args })).diagnostic;
   const warnings = async () => (await searchPages(object)).warnings;
   const turnOn = expect.stringContaining(
-    "turn on the sync of PDF text",
+    "in the ZotLit settings of Obsidian on the computer that has Zotero",
   ) as string;
 
   expect(await refusal()).toMatchObject({ code: "reading-off", hint: turnOn });
   expect(await warnings()).toMatchObject([{ hint: turnOn }]);
 
   await worker.call(object, "startPdfTexts");
-  expect(await refusal()).toMatchObject({ code: "not-read" });
+  expect(await refusal()).toMatchObject({
+    code: "not-read",
+    hint: expect.stringContaining('"Read PDFs for search" is on') as string,
+  });
   expect(await warnings()).toEqual([]);
 
   await worker.call(object, "holdAlarms");
