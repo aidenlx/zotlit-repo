@@ -76,7 +76,6 @@ export interface SearchRunner extends Disposable {
   again(): void;
   moreHits(paper: Paper): void;
   morePapers(): void;
-  /** Reads the page texts of these papers of the shown answer. */
   readPageTexts(papers: readonly string[]): void;
 }
 
@@ -227,7 +226,6 @@ export function makeSearchRunner(
       current.ask === ask ? change(current) : current,
     );
 
-  /** For a read that the person asked: it does not wait for a new read of the same Ask. */
   const extension = (
     ask: Ask,
     effect: Effect.Effect<void, never, ViewServices>,

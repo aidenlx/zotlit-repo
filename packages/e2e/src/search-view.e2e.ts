@@ -52,7 +52,6 @@ const INSIDE_TITLE = { text: "arginal", paper: "PUBJRNL3" };
 const INSIDE_ABSTRACT = "rgument";
 const INSIDE_PDF = "etworks";
 
-/** In the title of many papers, which come before the papers that have it in their PDF only. */
 const COMMON_WORD = "of";
 
 /** The Fixture has no file for this PDF. */

@@ -25,7 +25,7 @@ const shownHitsOf = Effect.fnUntraced(function* (
   return rows.map((hits) => shownHits(hits, copied, otherMatchesShown));
 });
 
-/** One marks() call reads the texts of the shown hits of the chunk, but not of the PDF pages after the first `rowsWithPageText` rows. */
+/** One marks() call reads the texts of the shown hits of the chunk. */
 export const readRowSearches = Effect.fnUntraced(function* (
   search: SearchSet,
   itemIDs: readonly number[],

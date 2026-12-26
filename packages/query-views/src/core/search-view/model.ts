@@ -60,7 +60,6 @@ export type Hit =
   | {
       readonly kind: "page";
       readonly key: string;
-      /** Null until the view reads it: a paper far below the screen has none. */
       readonly text: Marked | null;
       readonly pageLabel: string | null;
       readonly pageIndex: number;

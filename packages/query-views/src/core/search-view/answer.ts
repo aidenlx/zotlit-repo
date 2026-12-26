@@ -27,7 +27,6 @@ import { creatorsText } from "#core/creators-text.ts";
 export const PAPERS_PAGE = 30;
 export const MORE_HITS = 20;
 const FIRST_HITS = 3;
-/** The papers on a tall screen. The view reads the page texts of the others when they come near it. */
 const PAPERS_WITH_PAGE_TEXT = 8;
 
 const PAPER_FIELDS = [
@@ -148,7 +147,6 @@ const isUnreadPage = (hit: Hit) => hit.kind === "page" && hit.text === null;
 
 export const lacksPageText = ({ hits }: Paper) => hits.some(isUnreadPage);
 
-/** The page texts of the papers that the answer gave without them. */
 export const pageTextsRequest = (
   { search }: Ask,
   papers: readonly string[],
@@ -161,7 +159,6 @@ export const pageTextsRequest = (
   limit: null,
 });
 
-/** The same `shown` when the read has none of its missing texts. */
 export function withPageTexts(shown: Shown, result: QueryViewResult): Shown {
   const read = new Map(
     rowsOf(result).flatMap((row) =>
@@ -472,7 +469,6 @@ export function withMoreHits(
 
 export interface Opened {
   readonly paperPages: number;
-  /** The papers from the first one to the last one with a page text. */
   readonly withPageText: number;
   readonly listedHits: ReadonlyMap<string, number>;
 }
