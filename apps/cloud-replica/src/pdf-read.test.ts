@@ -9,6 +9,7 @@ import type { ContractPdf } from "@zotlit/query-views/__fixtures__/pdf-read-cont
 import {
   CONTRACT_PDFS,
   CONTRACT_READS,
+  POSITION_PAST_END,
   textPagesOf,
 } from "@zotlit/query-views/__fixtures__/pdf-read-contract.ts";
 import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
@@ -83,6 +84,16 @@ const searchPages = (
     fields: "title,matches",
   });
 
+function annotationOfThePaper(annotationPosition: string): string {
+  const { user } = server.api;
+  const [paper] = pdfsInZotero(server, 2);
+  const [key] = [...user.items].find(
+    ([, { data }]) => data.itemType === "annotation" && data.deleted !== 1,
+  )!;
+  user.updateItem(key, { parentItem: paper!.key, annotationPosition });
+  return key;
+}
+
 /** Two PDFs of the library: the paper in My Library, and the scan in a group. */
 async function withContractPdfs(object: string, { on = true } = {}) {
   await syncToEnd(worker, object, served);
@@ -129,14 +140,15 @@ const indexed = (object: string) =>
 
 test("zotlit:read gives the pages and the bookmarks of the contract from the texts of the cloud copy, and a page search leads to its page", async () => {
   const object = "contract";
+  const annotationPastEnd = annotationOfThePaper(POSITION_PAST_END);
   const { keys, keep } = await withContractPdfs(object);
   await keep("paper");
   await keep("scan");
   await indexed(object);
-  for (const { pdf, args, answer } of CONTRACT_READS)
-    expect(await read(object, { key: keys[pdf], ...args })).toMatchObject(
-      answer,
-    );
+  for (const { of, args, answer } of CONTRACT_READS)
+    expect(
+      await read(object, { key: { ...keys, annotationPastEnd }[of], ...args }),
+    ).toMatchObject(answer);
 
   const { warnings, rows } = await searchPages(object);
   expect(warnings).toEqual([]);

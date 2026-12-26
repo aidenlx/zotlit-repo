@@ -57,6 +57,9 @@ export const CONTRACT_PDFS = {
 
 export type ContractPdf = keyof typeof CONTRACT_PDFS;
 
+/** The first page after the last one of the paper. */
+export const POSITION_PAST_END = '{"pageIndex":4,"rects":[[1,2,3,4]]}';
+
 const passage = (
   page: number,
   text: string,
@@ -71,12 +74,12 @@ const passage = (
 });
 
 export const CONTRACT_READS: readonly {
-  readonly pdf: ContractPdf;
+  readonly of: ContractPdf | "annotationPastEnd";
   readonly args: Readonly<Record<string, string>>;
   readonly answer: object;
 }[] = [
   {
-    pdf: "paper",
+    of: "paper",
     args: {},
     answer: {
       ok: true,
@@ -96,7 +99,7 @@ export const CONTRACT_READS: readonly {
     },
   },
   {
-    pdf: "paper",
+    of: "paper",
     args: { outline: "all" },
     answer: {
       outlineSource: "native",
@@ -106,9 +109,19 @@ export const CONTRACT_READS: readonly {
       ],
     },
   },
-  { pdf: "scan", args: {}, answer: { diagnostic: { code: "no-text" } } },
   {
-    pdf: "scan",
+    of: "annotationPastEnd",
+    args: {},
+    answer: {
+      diagnostic: {
+        code: "page-not-found",
+        message: "The PDF has 4 pages and no page 5.",
+      },
+    },
+  },
+  { of: "scan", args: {}, answer: { diagnostic: { code: "no-text" } } },
+  {
+    of: "scan",
     args: { outline: "all" },
     answer: {
       outlineSource: "native",

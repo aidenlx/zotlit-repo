@@ -66,6 +66,8 @@ export interface PdfScenario {
   readonly outline?: PdfOutlineEntry[];
   readonly generated?: readonly OutlineNode[] | null;
   readonly pages?: readonly LogicalPage[];
+  /** The position of each annotation with one of these keys. */
+  readonly positions?: Readonly<Record<string, string>>;
   /** In place of `facts`, `outline` and `pages`. */
   readonly pdfTexts?: PdfTextsLayer;
 }
@@ -76,15 +78,21 @@ export const layerPdfScenario = ({
   outline = OUTLINE,
   generated = null,
   pages = PAGES,
+  positions = {},
   pdfTexts,
 }: PdfScenario = {}) =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const { db } = yield* Effect.acquireDisposable(
+      const { db, sqlite } = yield* Effect.acquireDisposable(
         Effect.sync(() =>
           openScenarioDatabase(connectClient, { annotations: true }),
         ),
       );
+      const move = sqlite.prepare(
+        "update itemAnnotations set position = ? where itemID in (select itemID from items where key = ?)",
+      );
+      for (const [key, position] of Object.entries(positions))
+        move.run(position, key);
       const client = inProcessClient(layerRcRef(sharedClientOpener(db)), {
         pdfTexts:
           pdfTexts ??
