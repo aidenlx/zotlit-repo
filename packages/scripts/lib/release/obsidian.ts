@@ -151,7 +151,7 @@ ${SOURCE_REPOSITORY}@${options.sourceCommit}.
       : `${shell.commit.slice(0, 12)} on ${shell.branch}, parents ${shell.parents.map((parent) => parent.slice(0, 12)).join(" ")}.`,
   );
 
-  await pushShell({ ...options, shell, step });
+  await pushShell({ ...options, repository: plugin.repository, shell, step });
 
   step(
     `source tag: ${options.sourceTag} on ${options.sourceCommit.slice(0, 12)}`,
@@ -166,12 +166,14 @@ ${SOURCE_REPOSITORY}@${options.sourceCommit}.
 }
 
 export async function pushShell({
+  repository,
   shell,
   pushShell: push,
   waitForRelease,
   step,
   say,
 }: Pick<ObsidianPublish, "pushShell" | "waitForRelease" | "say"> & {
+  repository: string;
   shell: ShellCommit;
   step: (name: string) => void;
 }): Promise<void> {
@@ -186,6 +188,7 @@ export async function pushShell({
       `push: ${shell.movesMain ? `${branch}, main` : branch} and the tag ${tag}`,
     );
     await push(shell, "all");
+    if (shell.firstRelease) say(firstReleaseWarning(repository, tag));
     return;
   }
   if (shell.state === "ready") {
@@ -196,6 +199,16 @@ export async function pushShell({
   await waitForRelease(tag);
   step(`push: ${branch}, so that Obsidian offers ${tag}`);
   await push(shell, "branch");
+}
+
+function firstReleaseWarning(repository: string, tag: string): string {
+  const pushTagAgain = [
+    'cd "$(mktemp -d)"',
+    `git clone --bare https://github.com/${repository}.git .`,
+    `git push origin :refs/tags/${tag}`,
+    `git push origin refs/tags/${tag}`,
+  ].join(" && ");
+  return `::warning title=First release into ${repository}::This is the first release into ${repository}, and GitHub may start no "Plugin release" run for its first push. If https://github.com/${repository}/actions shows no "Plugin release" run for ${tag} within a few minutes, push the tag again: ${pushTagAgain}`;
 }
 
 export async function pushSourceTag({

@@ -20,6 +20,7 @@ export interface ShellCommit {
   parents: string[];
   base: string;
   movesMain: boolean;
+  firstRelease: boolean;
   /** Obsidian offers the version that `main` names, so `main` moves once the release of the tag is public. */
   branchWaits: boolean;
 }
@@ -147,6 +148,7 @@ export async function prepareShellCommit(
       parents: [],
       base: tagged,
       movesMain: false,
+      firstRelease: false,
       branchWaits,
     };
   }
@@ -162,10 +164,10 @@ export async function prepareShellCommit(
       : [beta, main];
   }
   const base = parents[0]!;
-  const mainIsEmpty =
+  const firstRelease =
     (await git.local("ls-tree", "refs/remotes/publish/main")) === "";
-  const movesMain = line !== "stable" && mainIsEmpty;
-  const branchWaits = line === "stable" && !mainIsEmpty;
+  const movesMain = line !== "stable" && firstRelease;
+  const branchWaits = line === "stable" && !firstRelease;
   if (parents.length === 1 && (await treeOf(base)) === tree) {
     return {
       state: "ready",
@@ -175,6 +177,7 @@ export async function prepareShellCommit(
       parents,
       base,
       movesMain,
+      firstRelease,
       branchWaits,
     };
   }
@@ -199,6 +202,7 @@ export async function prepareShellCommit(
     parents,
     base,
     movesMain,
+    firstRelease,
     branchWaits,
   };
 }

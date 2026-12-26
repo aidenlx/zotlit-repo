@@ -114,6 +114,7 @@ describe("the push of a shell commit", () => {
   async function pushed(shell: Partial<ShellCommit>) {
     const did: string[] = [];
     await pushShell({
+      repository: "aidenlx/zotlit-pandoc",
       shell: {
         state: "ready",
         commit: "c",
@@ -122,13 +123,14 @@ describe("the push of a shell commit", () => {
         parents: [],
         base: "b",
         movesMain: false,
+        firstRelease: false,
         branchWaits: true,
         ...shell,
       },
       pushShell: async (_, refs) => void did.push(refs),
       waitForRelease: async (tag) => void did.push(`wait ${tag}`),
       step: () => {},
-      say: () => {},
+      say: (line) => void did.push(line),
     });
     return did;
   }
@@ -145,6 +147,29 @@ describe("the push of a shell commit", () => {
     expect(await pushed({ branch: "beta", branchWaits: false })).toEqual([
       "all",
     ]);
-    expect(await pushed({ state: "released", branchWaits: false })).toEqual([]);
+    expect(await pushed({ state: "released", branchWaits: false })).toEqual([
+      "Pushed by an earlier run; nothing to push.",
+    ]);
   });
+
+  it.each([
+    { line: "beta", branch: "beta", tag: "1.0.0-beta.1", movesMain: true },
+    { line: "stable", branch: "main", tag: "1.0.0", movesMain: false },
+  ])(
+    "warns after the first $line release how to push the tag again",
+    async ({ branch, tag, movesMain }) => {
+      const [push, warning, ...rest] = await pushed({
+        branch,
+        tag,
+        movesMain,
+        firstRelease: true,
+        branchWaits: false,
+      });
+      expect([push, ...rest]).toEqual(["all"]);
+      expect(warning).toMatch(/^::warning title=[^:]+::/);
+      expect(warning).toContain(
+        `git clone --bare https://github.com/aidenlx/zotlit-pandoc.git . && git push origin :refs/tags/${tag} && git push origin refs/tags/${tag}`,
+      );
+    },
+  );
 });
