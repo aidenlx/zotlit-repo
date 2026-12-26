@@ -490,6 +490,81 @@ describe("a transaction above the spill limit", () => {
     },
   );
 
+  it("gives a read-only connection the last commit while a spilled transaction is open, before and after the preparation of its commit, and a new one the next commit", async () => {
+    const rows = memoryRowStore();
+    const { engine, pages, database } = await setup(rows);
+    using _engine = engine;
+    const before = bodies(engine);
+    using reader = engine.open({ file: "library.sqlite", readOnly: true });
+    database.exec(`begin; ${CHANGE}`);
+    expect(stagedSegments(rows)).toBeGreaterThan(0);
+    expect(bodiesOf(reader)).toEqual(before);
+    while (pages.prepareCommit());
+    expect(bodiesOf(reader)).toEqual(before);
+    expect(bodies(engine)).toEqual(before);
+    reader.close();
+    const after = bodiesOf(database);
+    database.exec("commit");
+    expect(bodies(engine)).toEqual(after);
+    expect(bodies(await reopen(rows))).toEqual(after);
+    expect(stagedSegments(rows)).toBe(0);
+  });
+
+  it("keeps the last commit when the engine stops in the preparation of a commit, which adds one segment at each step", async () => {
+    const rows = memoryRowStore();
+    const { engine, pages, database } = await setup(rows);
+    using _engine = engine;
+    using _database = database;
+    const before = bodiesOf(database);
+    database.exec("begin; update notes set body = hex(randomblob(150)) || id");
+    let segments = rows.stagedRows();
+    let steps = 0;
+    while (pages.prepareCommit()) {
+      expect(rows.stagedRows()).toBe(++segments);
+      steps++;
+    }
+    expect(steps).toBeGreaterThan(1);
+
+    using second = await reopen(rows);
+    expect(bodies(second)).toEqual(before);
+    expect(noteCount(second, "library.sqlite")).toEqual({
+      notes: NOTES,
+      integrity: "ok",
+    });
+  });
+
+  it("encodes almost nothing in a commit that it prepared, and writes the changes that came after the preparation", async () => {
+    const rows = memoryRowStore();
+    const { engine, pages, database } = await setup(rows);
+    using _engine = engine;
+    const encodedInCommit = () => {
+      pages.takeCounters();
+      database.exec("commit");
+      return pages.takeCounters().rawBytesPut;
+    };
+    database.exec(`begin; ${CHANGE}`);
+    const unprepared = encodedInCommit();
+    database.exec(`begin; ${CHANGE} || 'again'`);
+    while (pages.prepareCommit());
+    expect(encodedInCommit()).toBeLessThan(unprepared / 2);
+    database.exec(`begin; ${CHANGE} || 'last'`);
+    while (pages.prepareCommit());
+    database.exec(
+      "update notes set body = 'after' where id % 50 = 0; delete from notes where id > 1500",
+    );
+    const expected = bodiesOf(database);
+    database.exec("commit");
+    expect(bodies(await reopen(rows))).toEqual(expected);
+  });
+
+  it("prepares nothing for a transaction that did not spill", async () => {
+    const { engine, pages, database } = await setup(memoryRowStore());
+    using _engine = engine;
+    database.exec("begin; update notes set body = 'one' where id = 1");
+    expect(pages.prepareCommit()).toBe(false);
+    database.exec("commit");
+  });
+
   it("writes a vacuum that shrinks the file above the spill limit", async () => {
     const rows = memoryRowStore();
     const { engine, database } = await setup(rows);
@@ -508,7 +583,7 @@ describe("a transaction above the spill limit", () => {
     expect(stagedSegments(rows)).toBe(0);
   });
 
-  it("keeps no staged row once no transaction is open, reads its last commit, and commits only its own changes, after any sequence of spilled commits, rollbacks, failed statements, failed staged writes and deletes", async () => {
+  it("keeps no staged row once no transaction is open, reads its last commit, and commits only its own changes, after any sequence of spilled commits, rollbacks, failed statements, failed staged writes, prepared commits and deletes", async () => {
     const memory = memoryRowStore();
     const failing = { stagedWritesLeft: Infinity };
     const rows: RowStore = {
@@ -571,6 +646,28 @@ describe("a transaction above the spill limit", () => {
         attempt(`begin; ${change(round)}; commit`);
         failing.stagedWritesLeft = Infinity;
       },
+      "prepared commit": (round: string, draw: number) => {
+        const prepare = (most: number) => {
+          for (let done = 0; done < most && pages.prepareCommit(); done++);
+          expect(bodies(engine)).toEqual(last);
+        };
+        database.exec(`begin; ${change(round)}`);
+        prepare(1 + draw);
+        database.exec(`savepoint a; ${change(`inner ${round}`)}`);
+        prepare(draw === 0 ? 0 : Infinity);
+        database.exec(
+          "rollback to a; release a; delete from notes where id = 9; insert into notes (id, body) values (9, 'nine')",
+        );
+        prepare(draw === 1 ? 0 : Infinity);
+        const changed = bodiesOf(database);
+        if (draw === 2) {
+          database.exec("rollback");
+          return;
+        }
+        database.exec("commit");
+        last = changed;
+        expect(last[0]?.body.startsWith(`${round} `)).toBe(true);
+      },
       "one-row commit": (round: string) => {
         pages.takeCounters();
         database.exec(`update notes set body = 'one ${round}' where id = 7`);
@@ -591,7 +688,7 @@ describe("a transaction above the spill limit", () => {
     const names = Object.keys(steps) as (keyof typeof steps)[];
     const next = random(1219);
     try {
-      for (let step = 0; step < 36; step++) {
+      for (let step = 0; step < 48; step++) {
         const name = names[next(names.length)]!;
         steps[name](`r${step}`, next(4));
         expect(bodiesOf(database)).toEqual(last);

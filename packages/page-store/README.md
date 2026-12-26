@@ -13,8 +13,9 @@ No database can go into WAL. `xWrite` refuses a write of 2 to byte 18 or 19 of p
 
 ## Spill and staged segments
 
-A transaction whose changed pages pass `spillBytes` writes its oldest ones as staged segments: rows of `page_store_staged`, each up to 256 KiB. A commit whose encoded chunks pass `commitBytes` stages them the same way first.
+A transaction whose changed pages pass `spillBytes` writes its oldest ones as staged segments: rows of `page_store_staged`, or of `page_store_wiped_staged` for [a wiped file](#a-wiped-file), each up to 256 KiB. A commit whose encoded chunks pass `commitBytes` stages them the same way first.
 
+- The commit is one block of the thread. `prepareCommit()` does its reads and its encoding ahead of it, one segment at each call, so a host can let calls in between them. The last chunk of such a segment can go over the 256 KiB. The commit then only moves the segments. A page that changes after that is encoded in the commit. The call goes over each stored file, and finds work only in one with a spilled transaction.
 - No read of a chunk sees a segment. The end of the transaction writes the changed chunks and deletes the segments of the file and its journals in one transaction, so a stop before it keeps the last commit.
 - `openPageStore` deletes the segments that a stopped transaction left.
 - Each segment gets a number that no other segment had, so a cached slot of a dropped segment is never read again.
@@ -38,7 +39,7 @@ A move copies a whole page, so it takes zeros along as it takes text. In both mo
 1. **An update to a value of the same length writes over the old one** (`btreeOverwriteCell` in `src/btree.c`). So each chunk has a slot of one fixed length, with the length of its data in the first 4 bytes. A slot that a smaller file no longer uses stays, with zeros.
 2. **A new row at the end of the table moves no other row to another page** (`balance_quick`). So the slots are made in the order of their index.
 3. **The first split of a table does move rows**, and leaves a copy in its first page. So four rows of zeros, with IDs below 0, make that split before a chunk comes.
-4. **SQLite does not write a changed page that the same transaction frees, unless a savepoint is open** (`sqlite3PagerDontWrite` in `src/pager.c`). `transactionSync` of workerd opens a savepoint, so each delete runs inside `transaction` of the row store.
+4. **SQLite does not write a changed page that the same transaction frees, unless a savepoint is open** (`sqlite3PagerDontWrite` in `src/pager.c`). `transactionSync` of workerd opens a savepoint, so each delete runs inside `transaction` of the row store. A step of `prepareCommit()` only adds a segment. The commit or the rollback deletes it, with zeros first, inside `transaction`.
 
 What the tests and the measurement prove:
 

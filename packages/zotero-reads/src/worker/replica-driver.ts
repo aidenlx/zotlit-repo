@@ -5,6 +5,18 @@ export interface ReplicaWrites {
   readonly changes: number;
 }
 
+export interface BesideReaders {
+  /** Opens a client that reads the last commit. It keeps the pages that it read, so close it before the next commit. */
+  readonly openLastCommit: () => LastCommit;
+  /** Does one step of the work of the commit ahead of it, and gives false when no step is left. */
+  readonly prepareCommit: () => boolean;
+}
+
+export interface LastCommit {
+  readonly db: ZoteroDatabase;
+  readonly close: () => void;
+}
+
 export interface ReplicaHandle {
   readonly db: ZoteroWriteDatabase;
   readonly statements: () => number;
@@ -15,6 +27,7 @@ export interface ReplicaHandle {
   readonly commitApply: () => void;
   readonly checkpoint: () => void;
   readonly renew: () => ZoteroDatabase;
+  readonly besideReaders?: BesideReaders;
   readonly releaseMemory: () => void;
   readonly close: () => void;
 }

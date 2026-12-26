@@ -18,12 +18,13 @@ import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 import { WORKLOAD_CONTROL_PREFIX } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import { nodeReplicaDriver } from "@zotlit/zotero-reads/desktop/replica-driver-node.ts";
 import { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
+import { makeReadGate } from "@zotlit/zotero-reads/worker/read-gate.ts";
 import { layerWebApiSource } from "@zotlit/zotero-reads/worker/web-api-source.ts";
 
 import { answerCli } from "#answer.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import { BUDGET_BYTES } from "#limits.ts";
-import { objectQueryStop } from "#query-stop.ts";
+import { objectQueryStop, pause } from "#query-stop.ts";
 import { recordReadCost } from "#read-cost.ts";
 import { buildFacts } from "#scripts/bundle.ts";
 import type { ReplicaWorker } from "./miniflare.ts";
@@ -181,6 +182,27 @@ export async function nodeCopy({ apiKey, userID, baseUrl }: ServedCase) {
     sync: () => Effect.runPromise(connection.refresh),
     query: (args: CliArguments) =>
       Effect.runPromise(answerCli.query(args, source)),
+    searchWhileWriterWaits: (args: CliArguments) => {
+      const gate = Effect.runSync(makeReadGate);
+      const enter = gate.enter("worker-paced");
+      const earlierReader = Scope.makeUnsafe();
+      Effect.runSync(Scope.provide(enter, earlierReader));
+      const sync = Effect.runPromise(gate.exclusive(Effect.void));
+      const letWriterClose = Effect.andThen(
+        Scope.close(earlierReader, Exit.void),
+        pause,
+      );
+      const borrow = Effect.andThen(enter, connection.borrow).pipe(
+        Effect.tap(() => letWriterClose),
+      );
+      const search = Effect.runPromise(
+        answerCli.query(args, {
+          ...source,
+          connection: { ...connection, borrow },
+        }),
+      );
+      return { search, sync };
+    },
     values: (args: CliArguments) =>
       Effect.runPromise(answerCli.values(args, source)),
     schema: (args: CliArguments) =>

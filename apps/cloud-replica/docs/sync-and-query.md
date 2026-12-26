@@ -32,6 +32,7 @@ A write holds the output gate until a return to the event loop waits for its con
 ## Reads
 
 - A read takes its reader in the order of the effects, so an erase waits for each read that started before it. To close a source, the object first stops the sync and then waits for the readers, so an erase never waits for a request to Zotero.
+- A read first takes a short borrow of the copy for the library size (`librarySizeOf`), and returns it. Then it borrows the copy one time for the answer, and keeps that borrow to the end of the answer. A commit waits for the readers and lets no new one in, so a second borrow inside that one would wait for the commit, and the commit for the read.
 - The store of `@zotlit/zotero-reads` makes a reader wait while it is `loading`, because the plugin opens it with a sync. The Replica opens it with no sync, so nothing would end that wait: a read asks the store first, and answers `source-unavailable` when it holds no committed copy.
 - No read rejects. A defect answers `internal-error` with no part of the query, and the detail goes to the log.
 
@@ -39,6 +40,7 @@ A write holds the output gate until a return to the event loop waits for its con
 
 The clock of the caller moves, so ZotLit Cloud stops a query with `cancel(id)` after `QUERY_TIME_LIMIT_MS`.
 
+- During the apply of a later sync, a read gets the last commit through a second, read-only client. The store makes readers wait only from the last step of the apply to the end of the commit. A first sync and a rebuild have no complete copy to read beside them.
 - A call gets in only at a pause, and a pause must be a timer of 0 ms: on Cloudflare a microtask lets no call in. A read pauses after `QUERY_PAUSE_STATEMENTS` statements or half of its work allowance. The statements of a word search have no pause between them: the longest search took 0.5 s in local workerd at 55,370 items.
 - The evaluator stops at `QUERY_WORK_LIMIT` between two pauses, and the whole read at `INVOCATION_WORK_LIMIT`. The count charges the evaluator and not the reads of SQLite, so a read of a large library can run past it. The last bound is then `INVOCATION_CPU_MS`, where Cloudflare resets the object and a running sync ends `failed`.
 

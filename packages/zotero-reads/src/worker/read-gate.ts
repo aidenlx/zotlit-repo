@@ -69,10 +69,18 @@ export interface ReadGate {
     onBlocked?: () => void,
   ) => Effect.Effect<A, E>;
   readonly exclusiveTimed: <A, E>(
-    run: (closedMillis: () => number) => Effect.Effect<A, E>,
+    run: (closed: ClosedGate) => Effect.Effect<A, E>,
     onBlocked?: () => void,
   ) => Effect.Effect<A, E>;
   readonly waiting: () => boolean;
+}
+
+export interface ClosedGate {
+  readonly millis: () => number;
+  /** Opens the gate for `during`. After it, also when it fails or stops, the gate is closed again and no reader is in. */
+  readonly letReadersIn: <A, E>(
+    during: Effect.Effect<A, E>,
+  ) => Effect.Effect<A, E>;
 }
 
 interface Ask {
@@ -145,45 +153,64 @@ export const makeReadGate = Effect.gen(function* () {
     );
 
   const exclusiveTimed = <A, E>(
-    run: (closedMillis: () => number) => Effect.Effect<A, E>,
+    run: (closed: ClosedGate) => Effect.Effect<A, E>,
     onBlocked?: () => void,
   ): Effect.Effect<A, E> =>
-    Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
+    Effect.suspend(() => {
+      let closedAt = 0;
+      let closedBefore = 0;
+      const close = Effect.gen(function* () {
         const verdict = () => nextTurn(present, new Set());
         waiting = true;
         for (;;) {
           yield* openToWindowPaced.open;
           if (verdict() === "hold-window-paced") onBlocked?.();
-          yield* restore(readersLeave);
+          yield* readersLeave;
           if (verdict() !== "hold-window-paced") break;
           yield* openToWindowPaced.close;
-          yield* restore(
-            Effect.timeoutOption(
+          yield* Effect.timeoutOption(
+            Effect.interruptible(
               askFor((presence) => presence === "window-paced"),
-              WINDOW_PACED_HOLD,
             ),
+            WINDOW_PACED_HOLD,
           );
           if (verdict() !== "hold-window-paced") break;
         }
         // No yield since the verdict, so that no window-paced reader enters before this.
         Latch.closeUnsafe(open);
-        const closedAt = elapsed();
+        closedAt = elapsed();
         for (const revoke of revokes.values())
           Deferred.doneUnsafe(revoke, Exit.void);
-        yield* restore(readersLeave);
+        yield* readersLeave;
         waiting = false;
-        return yield* run(() => elapsed() - closedAt);
-      }).pipe(
-        Effect.ensuring(
+      });
+      const closed: ClosedGate = {
+        millis: () => closedBefore + elapsed() - closedAt,
+        letReadersIn: (during) =>
           Effect.gen(function* () {
-            waiting = false;
+            closedBefore += elapsed() - closedAt;
             yield* openToWindowPaced.open;
             yield* open.open;
+            const exit = yield* Effect.exit(during);
+            yield* close;
+            return yield* exit;
           }),
+      };
+      return Effect.uninterruptibleMask((restore) =>
+        Effect.andThen(
+          restore(close),
+          Effect.suspend(() => run(closed)),
+        ).pipe(
+          Effect.ensuring(
+            Effect.gen(function* () {
+              waiting = false;
+              yield* openToWindowPaced.open;
+              yield* open.open;
+            }),
+          ),
         ),
-      ),
-    ).pipe(writers.withPermits(1));
+      );
+    }).pipe(writers.withPermits(1));
 
   const gate: ReadGate = {
     enter: admit,

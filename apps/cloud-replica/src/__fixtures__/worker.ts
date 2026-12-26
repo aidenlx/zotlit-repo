@@ -119,16 +119,19 @@ const asText = (value: unknown): string =>
     ? decoder.decode(value)
     : String(value);
 
-/** Whether the caller runs in `ChunkStore.commit`, which reads the chunks deeper than the default stack limit of 10 frames. */
-function inCommit(): boolean {
+function fullStack(): string {
   const limit = Error.stackTraceLimit;
   Error.stackTraceLimit = Infinity;
   try {
-    return /\bChunkStore\d*\.commit\b/u.test(new Error().stack ?? "");
+    return new Error().stack ?? "";
   } finally {
     Error.stackTraceLimit = limit;
   }
 }
+
+const inCommit = () => /\bChunkStore\d*\.commit\b/u.test(fullStack());
+const inPreparation = () =>
+  /\bChunkStore\d*\.stageNextSegment\b/u.test(fullStack());
 
 export class TestReplica extends Replica {
   readonly #stores: RowStore[] = [];
@@ -164,6 +167,7 @@ export class TestReplica extends Replica {
   readonly #stretches: number[] = [];
   #waitsWithNoWrite = 0;
   #stopInPurge = false;
+  #preparationSteps = 0;
   #simulateTime = false;
   #syncClock: TestClock.TestClock | undefined;
   #stoppedClock: number | undefined;
@@ -235,6 +239,7 @@ export class TestReplica extends Replica {
             if (this.#failStagedWrites)
               throw new Error("SQLITE_IOERR: the test refuses this staged write");
             if (inCommit()) work.stagedInCommit++;
+            if (inPreparation()) this.#preparationSteps++;
             if (work.depth === 0) work.writesOutside++;
             this.#stretchFrom ??= this.#rowsDone();
             store.writeStaged(file, staged);
@@ -396,6 +401,10 @@ export class TestReplica extends Replica {
     this.#storageWork.readsInside = 0;
     this.#storageWork.stagedInCommit = 0;
     return { writesOutside, readsInside, stagedInCommit };
+  }
+
+  preparationSteps(): number {
+    return this.#preparationSteps;
   }
 
   incarnation(): number {

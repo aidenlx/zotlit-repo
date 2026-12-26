@@ -1,5 +1,6 @@
-import { Effect, FileSystem, Layer, Stream } from "effect";
+import { Context, Effect, FileSystem, Layer, Stream } from "effect";
 
+import type { ZoteroDatabase } from "@zotlit/db";
 import { ItemQueryStatementMeter } from "@zotlit/db/item-query";
 import { searchSizes } from "@zotlit/db/search";
 import { ItemQueryFieldObserver } from "@zotlit/item-query";
@@ -81,6 +82,11 @@ const layerSearch = Layer.merge(
   layerNoPdfTexts,
 );
 
+const layerOneBorrow = (
+  connection: Connection["Service"],
+  held: ZoteroDatabase,
+) => Layer.succeed(Connection)({ ...connection, borrow: Effect.succeed(held) });
+
 function answerJob(
   command: QueryCommand,
   { connection, budgetBytes, stop, cost }: AnswerSource,
@@ -90,8 +96,11 @@ function answerJob(
   const answer = Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* connection.borrow;
-      const itemSearch = yield* ItemSearch;
-      const pdfTexts = yield* PdfTexts;
+      const services = yield* Layer.build(
+        Layer.provide(layerSearch, layerOneBorrow(connection, client)),
+      );
+      const itemSearch = Context.get(services, ItemSearch);
+      const pdfTexts = Context.get(services, PdfTexts);
       const revision = connection.libraryRevision;
       const recentRows =
         connection.recentRows !== undefined && (yield* connection.recentRows);
@@ -127,9 +136,6 @@ function answerJob(
       }),
     ),
     Stream.provide(noFileSystem),
-    Stream.provide(
-      Layer.provide(layerSearch, Layer.succeed(Connection)(connection)),
-    ),
   );
   return deliverAnswer({
     command: command.command,
