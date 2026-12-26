@@ -967,8 +967,10 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             held: texts[at]!,
           }));
         }).pipe(Effect.scoped, Effect.withSpan("PdfTexts.library")),
-        stored: Effect.gen(function* () {
+        stopReading: Effect.sync(() => {
           reading = "none";
+        }),
+        stored: Effect.gen(function* () {
           if (!storePath()) return null;
           const held = yield* madeStore;
           if (held === null) return { searchable: 0, unindexed: 0 };

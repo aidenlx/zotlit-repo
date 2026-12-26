@@ -1057,6 +1057,8 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.Array(Schema.NullOr(CitationPlaceSchema)),
     error: DbUnavailable,
   }),
+  /** This vault reads no PDFs until the next `LibraryPdfs`. A search then says that it has only the texts of an earlier reading. */
+  Rpc.make("StopPdfReading"),
   /** The PDFs of this source with a text to search. The call makes no store. Null: this source keeps no PDF text. */
   Rpc.make("StoredPdfTexts", {
     success: Schema.NullOr(StoredPdfsSchema),
