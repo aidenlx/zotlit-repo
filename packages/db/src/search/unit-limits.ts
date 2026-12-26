@@ -12,7 +12,7 @@ export const TEXT_INSIDE = 4;
 
 /** A word this short is often an acronym (CI, BEH), and many longer words start with its letters. So a hit of any kind with the whole word comes before a paper whose record has only a longer word, if the whole word is common (`COMMON_WORD_SHARE`). */
 export const SHORT_WORD = 3;
-/** The least share of the texts that a short word matches in which the whole word stands, for the word to be common. Below it, the letters are more often the start of a longer word that the person did not finish. */
+/** The least share of the texts that a short word matches in which the whole word stands, for the word to be common. */
 export const COMMON_WORD_SHARE = 0.1;
 
 /** The fewest letters of a typed word that also match the start of a longer word, and those that also match inside one. */

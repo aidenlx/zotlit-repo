@@ -161,7 +161,6 @@ interface Ranked {
 /** The first pass of an index: its hits by whole words and word starts. */
 interface Found {
   readonly ranked: readonly Ranked[];
-  /** The search is one short word that is common in the texts, so the hits with it come before the order of the kinds. */
   readonly wordFirst: boolean;
   readonly coverage: SearchIndexCoverage;
   readonly next: SearchCursor;
