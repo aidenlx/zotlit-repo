@@ -44,7 +44,6 @@ export function supportsArgument(mode: HostName, key: string) {
     case "id":
       return host.cancellation;
     case "vault":
-    case "search-in":
       return host.plugin;
     default:
       return true;
@@ -88,10 +87,13 @@ export function advice<D extends Reply>(
 export function noCorrection<Code extends string>(
   diagnostic: Omit<Reply<Code>, "hint" | "suggestions">,
 ): Reply<Code> {
+  const { code } = diagnostic.message;
   const hint =
-    diagnostic.message.code === "reading-off"
+    code === "reading-off"
       ? line("turn-on-reading")
-      : noCorrectionHint(diagnostic);
+      : code === "text-sync-off"
+        ? line("turn-on-text-sync")
+        : noCorrectionHint(diagnostic);
   return {
     ...diagnostic,
     hint,

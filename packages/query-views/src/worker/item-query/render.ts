@@ -230,6 +230,11 @@ function stateWords(name: string, state: SearchIndexCoverage["state"]): string {
 export const READING_SETTING =
   '"Read PDFs for search" in the ZotLit settings of this vault';
 
+export const TEXT_SYNC_OFF =
+  "The sync of PDF text to ZotLit Cloud is off, so ZotLit Cloud has no text of the PDFs.";
+export const TEXT_SYNC_SETTING =
+  "the sync of PDF text to ZotLit Cloud in the ZotLit settings in Obsidian";
+
 function readingOffWords(pdfsReadBefore: number): string {
   const covered =
     pdfsReadBefore === 0
@@ -242,7 +247,7 @@ function citationWords(state: SearchIndexCoverage["state"]): string {
   if (state._tag !== "Unavailable")
     return "ZotLit still reads the PDFs or the citations in them, so a later run of cites: or citedby: can find more.";
   return state.reason === "pdf-text"
-    ? "cites: and citedby: need the text of the PDFs, which ZotLit reads on a computer. The library that answered has none, so the search cannot tell which papers cite another."
+    ? "cites: and citedby: need the citations in the PDFs, which ZotLit finds on a computer. The library that answered has none, so the search cannot tell which papers cite another."
     : "ZotLit could not read the citations in the PDFs, so the search cannot tell which papers cite another.";
 }
 
@@ -250,7 +255,7 @@ function citingCountWords(state: SearchIndexCoverage["state"]): string {
   if (state._tag !== "Unavailable")
     return "ZotLit still reads the PDFs or the citations in them, so a later run can give a higher citingPaperCount.";
   return state.reason === "pdf-text"
-    ? "citingPaperCount needs the text of the PDFs, which ZotLit reads on a computer. The library that answered has none, so the field is null in each row."
+    ? "citingPaperCount needs the citations in the PDFs, which ZotLit finds on a computer. The library that answered has none, so the field is null in each row."
     : "ZotLit could not read the citations in the PDFs, so citingPaperCount is null in each row.";
 }
 
@@ -459,6 +464,7 @@ type BaseLine =
   | ["marker", number, number]
   | ["index-state", SearchIndexCoverage["index"], SearchIndexCoverage["state"]]
   | ["reading-off", number]
+  | ["text-sync-off"]
   | ["citing-count-state", SearchIndexCoverage["state"]]
   | ["index-cut", SearchIndexCoverage["index"], SearchCut]
   | ["unknown-search-value", keyof typeof UNKNOWN, Quoted, boolean]
@@ -467,6 +473,7 @@ type BaseLine =
   | ["no-correction", Parameters<typeof reason>[0]]
   | ["correction", Correction, string]
   | ["turn-on-reading"]
+  | ["turn-on-text-sync"]
   | ["reduce-memory"]
   | ["narrow-query"];
 
@@ -531,6 +538,8 @@ function render({ code, params }: Diagnostic): string {
         : stateWords(INDEX_NAMES[params[0]], params[1]);
     case "reading-off":
       return readingOffWords(params[0]);
+    case "text-sync-off":
+      return `${TEXT_SYNC_OFF} The search did not look in the pages of any PDF.`;
     case "citing-count-state":
       return citingCountWords(params[0]);
     case "index-cut":
@@ -545,6 +554,10 @@ function render({ code, params }: Diagnostic): string {
       return `No correction. ${reason(params[0])}`;
     case "turn-on-reading": {
       const hint = `Turn on ${READING_SETTING}, with the plugin ZotLit Reader installed and turned on. Search again after ZotLit has read the PDFs.`;
+      return hint;
+    }
+    case "turn-on-text-sync": {
+      const hint = `Ask the user to turn on ${TEXT_SYNC_SETTING}. Search again after ZotLit has uploaded the text of the PDFs.`;
       return hint;
     }
     case "reduce-memory":

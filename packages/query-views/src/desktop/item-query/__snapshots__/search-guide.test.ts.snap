@@ -44,6 +44,7 @@ exports[`runs every example outside the search topic on known records > cloud co
   "obsidian zotlit:query from=items group='attachments[].fileType' fields='[]' limit=1 => ART2FULLg4815 ART2FULL GRP2BK22g4815",
   "obsidian zotlit:query from=attachments group='tags[]' fields='[]' limit=1 => PDF2LINK PDF2GRUPg4815",
   "obsidian zotlit:query from=annotations group='tags[]' fields='[]' limit=1 => ANN2GRUPg4815 ANL2IMAG",
+  "obsidian zotlit:query from=items filter='title.contains("Exact")' fields='title,attachments[].indexedKey' => ART2FULLg4815 ART2FULL",
 ]
 `;
 

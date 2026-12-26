@@ -114,7 +114,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               {
                 code: "search-incomplete",
                 message:
-                  "cites: and citedby: need the text of the PDFs, which ZotLit reads on a computer. The library that answered has none, so the search cannot tell which papers cite another.",
+                  "cites: and citedby: need the citations in the PDFs, which ZotLit finds on a computer. The library that answered has none, so the search cannot tell which papers cite another.",
                 hint: "No correction. The results can be incomplete.",
               },
               {
@@ -136,7 +136,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               {
                 code: "search-incomplete",
                 message:
-                  "citingPaperCount needs the text of the PDFs, which ZotLit reads on a computer. The library that answered has none, so the field is null in each row.",
+                  "citingPaperCount needs the citations in the PDFs, which ZotLit finds on a computer. The library that answered has none, so the field is null in each row.",
                 hint: "No correction. The results can be incomplete.",
               },
             ]);

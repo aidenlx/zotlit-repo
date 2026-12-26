@@ -10,7 +10,8 @@ import {
   FIXTURE_LIBRARY,
   openSearchDatabase,
 } from "#__fixtures__/item-query/search-scenario.ts";
-import { PDF_PAGES } from "#worker/item-query/search-guide.ts";
+import { HOST } from "#worker/item-query/advice.ts";
+import { pdfPagesSection } from "#worker/item-query/search-guide.ts";
 
 const PAGES: readonly PageOfPdf[] = [
   {
@@ -191,7 +192,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)("search-in of zotlit:query", () => {
 
   it.effect("finds a page with each example of the guide", () =>
     Effect.gen(function* () {
-      const examples = [...guideCommands(PDF_PAGES.text)];
+      const examples = [...guideCommands(pdfPagesSection(HOST.plugin).text)];
       expect(examples).toHaveLength(2);
       for (const { line, args } of examples) {
         const { rows, warnings } = yield* ask(args);
