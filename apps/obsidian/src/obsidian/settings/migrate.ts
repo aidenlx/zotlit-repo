@@ -50,6 +50,8 @@ export interface ZotLitSettingsV0 {
   imgExcerptPath: string;
 }
 
+const V1_VERSION = "1.0.0";
+
 export function migrateLegacyV0(raw: unknown): Partial<Settings> {
   if (!isPlainObject(raw)) return {};
   const v0 = raw as Partial<Record<keyof ZotLitSettingsV0, unknown>>;
@@ -304,7 +306,10 @@ export function migrateV10ToV11(raw: unknown): Record<string, unknown> {
 }
 
 export const settingsMigrations = {
-  migrateLegacy: migrateLegacyV0,
+  migrateLegacy: (raw: unknown) => ({
+    ...migrateLegacyV0(raw),
+    "release.previous-version": V1_VERSION,
+  }),
   migrateV1: migrateV1ToV2,
   migrateV2: migrateV2ToV3,
   migrateV3: migrateV3ToV4,

@@ -1018,7 +1018,7 @@ The per-version changelog page on the docs site (`/changelog/<version>`) surface
 The prominent banner in the Welcome View's upgraded state pointing a user upgraded from plugin v1 at the migration guide on the docs site. The banner shows whenever the Library View is open until the prompt is acknowledged — by opening the guide or dismissing the banner. The fresh state carries only a quiet footer link to the same guide, for v1 veterans starting a new vault.
 
 **Legacy Data**:
-Plugin settings on disk written by ZotLit v1 — recognized by the absence of any settings version marker. Detected once during settings load, then silently migrated to the current shape; its one-launch presence is what distinguishes a v1 upgrader from a fresh install.
+Plugin settings on disk written by ZotLit v1 — recognized by the absence of any settings version marker. The settings load migrates it to the current shape and records v1 as the previous plugin version. The first release check reads that record, which can be some launches later when the Resource Pack is not installed yet, and so tells a v1 upgrader from a fresh install.
 
 ### Localization
 
