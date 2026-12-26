@@ -67,6 +67,11 @@ export class Connection extends Context.Service<
       libraryID: number,
     ) => object;
     readonly databaseGeneration: (client: ZoteroDatabase) => number;
+    /** The state of the rows that a read of the client sees, in place of the state that SQLite gives (`readDatabaseState` of `@zotlit/db`). */
+    readonly databaseState?: (
+      client: ZoteroDatabase,
+      searchIndex: boolean,
+    ) => string;
     readonly identity: (
       client: ZoteroDatabase,
     ) => Effect.Effect<SourceIdentity, DbUnavailable>;

@@ -815,6 +815,7 @@ export function layerWebApiSource(
           configure,
           libraryRevision: store.libraryRevision,
           databaseGeneration: store.databaseGeneration,
+          databaseState: store.databaseState,
           searchIndex: store.searchIndex,
           recentRows: Effect.map(
             store.searchIndex.state,

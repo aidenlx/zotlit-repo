@@ -187,6 +187,11 @@ export interface ReplicaStore {
     libraryID: number,
   ) => object;
   readonly databaseGeneration: (client: ZoteroDatabase) => number;
+  /** The same text means the same rows of the client. A write of the search index changes it only for a read with `searchIndex`. */
+  readonly databaseState: (
+    client: ZoteroDatabase,
+    searchIndex: boolean,
+  ) => string;
   readonly searchIndex: {
     readonly countRequest: Effect.Effect<void, never, Scope.Scope>;
     readonly state: Effect.Effect<SearchIndexState>;
@@ -448,6 +453,9 @@ function openBuild(
   return createIn(driver, file, { stamp, generation });
 }
 
+/** Of every store, so that no two clients with other rows share a number. */
+let commitsSeen = 0;
+
 export const makeReplicaStore = Effect.fnUntraced(function* (
   options: ReplicaStoreOptions,
 ): Effect.fn.Return<ReplicaStore, never, Scope.Scope> {
@@ -477,6 +485,17 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     }
     return revision;
   };
+  /** Each client that the store serves sees the rows of one commit: a sync commit serves a new client. The reader of the last commit beside an apply has the number of its writer. */
+  const commits = new WeakMap<ZoteroDatabase, number>();
+  const commitOf = (client: ZoteroDatabase) => {
+    let commit = commits.get(client);
+    if (commit === undefined) {
+      commit = ++commitsSeen;
+      commits.set(client, commit);
+    }
+    return commit;
+  };
+  let indexWrites = 0;
   let driver: ReplicaDriver | null = null;
   let stamp = 0;
   let servedFile: ReplicaFile = REPLICA_FILES[0];
@@ -831,6 +850,14 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     });
   };
 
+  const stageIndex: ReplicaStage = (write) => {
+    try {
+      return stage(write);
+    } finally {
+      indexWrites++;
+    }
+  };
+
   const dropBroken = (build: ReplicaHandle) => {
     try {
       if (build.inTransaction()) build.run("rollback");
@@ -860,7 +887,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const started = yield* storage(
         "The replica could not read its item index",
-        () => stage((db) => replicaItemIndexBuild(db, tokenizerVersion)),
+        () => stageIndex((db) => replicaItemIndexBuild(db, tokenizerVersion)),
       );
       if (started === null) return 0;
       yield* setSearch({ _tag: "Building", ...started });
@@ -869,7 +896,8 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         if (!serving(handle)) return null;
         const cleared = yield* storage(
           "The replica could not clear its item index",
-          () => stage((db) => startReplicaItemIndexStep(db, tokenizerVersion)),
+          () =>
+            stageIndex((db) => startReplicaItemIndexStep(db, tokenizerVersion)),
         );
         if (!cleared) break;
         steps++;
@@ -879,7 +907,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         if (!serving(handle)) return null;
         const queued = yield* storage(
           "The replica could not queue its item index",
-          () => stage(queueReplicaSearchRange),
+          () => stageIndex(queueReplicaSearchRange),
         );
         if (!queued) break;
         steps++;
@@ -897,7 +925,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         const written = yield* storage(
           "The replica could not write its item index",
           () =>
-            stage((db) =>
+            stageIndex((db) =>
               db.transaction((tx) =>
                 writePendingItemRecords(tx, ITEM_INDEX_ROWS),
               ),
@@ -912,7 +940,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         yield* nextBuildStep;
       }
       yield* storage("The replica could not finish its item index", () =>
-        stage(finishReplicaSearchIndex),
+        stageIndex(finishReplicaSearchIndex),
       );
       yield* setSearch(READY);
       return steps;
@@ -939,7 +967,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     yield* gate.buildTurn;
     if (!serving(handle)) return;
     yield* storage("The replica could not create its unit index", () =>
-      stage((db) => {
+      stageIndex((db) => {
         if (!isUnitIndexCurrent(db, tokenizerVersion))
           createUnitIndex(db, tokenizerVersion);
       }),
@@ -951,7 +979,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       if (!serving(handle)) return;
       const written = yield* storage(
         "The replica could not write its unit index",
-        () => stage(writeUnitStep),
+        () => stageIndex(writeUnitStep),
       );
       if (written === 0) break;
       if (ranges === 0) yield* unitsUpdating(true);
@@ -1106,6 +1134,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         ({ db }) =>
           Effect.suspend(() => {
             revisions.set(db, revisionsOf(writer.db));
+            commits.set(db, commitOf(writer.db));
             return serve(db).pipe(
               Effect.andThen(
                 letReadersIn(Effect.andThen(written, prepared(prepareCommit))),
@@ -1465,6 +1494,11 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           message: "The client was not opened by this connection",
         });
       return generation;
+    },
+    databaseState: (client, readsIndex) => {
+      const rows = `replica:${commitOf(client)}`;
+      if (!readsIndex) return rows;
+      return `${rows}:${indexWrites}:${SubscriptionRef.getUnsafe(searchIndex)._tag}`;
     },
     searchIndex: {
       countRequest: gate.countRequest,
