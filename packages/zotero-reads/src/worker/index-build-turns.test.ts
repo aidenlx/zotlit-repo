@@ -153,7 +153,10 @@ function searchWire(channel: WorkerChannel) {
   };
 }
 
-const startReads = Effect.fnUntraced(function* (seeded: SeededApi) {
+const startReads = Effect.fnUntraced(function* (
+  seeded: SeededApi,
+  jobs: QueryJobRunner = queryJobs,
+) {
   const channel = yield* workerChannel;
   const wire = searchWire(channel);
   serveWebApiReads(
@@ -171,7 +174,7 @@ const startReads = Effect.fnUntraced(function* (seeded: SeededApi) {
         ),
       itemSearch: () => layerFullTextItemSearch(WEB_SEARCH),
     },
-    { queryJobs },
+    { queryJobs: jobs },
   );
   const reads = yield* startWebWorker(
     {
@@ -283,16 +286,36 @@ describe("the index build of the online library behind its Worker", () => {
     () =>
       Effect.gen(function* () {
         const papers = syntheticLibrary(PAPERS);
-        const { reads } = yield* startReads(syntheticApi(papers, ACCOUNT));
+        const released = yield* Deferred.make<void>();
+        const { reads } = yield* startReads(syntheticApi(papers, ACCOUNT), {
+          ...queryJobs,
+          run: (job, read) =>
+            job.id === "held"
+              ? Effect.andThen(
+                  Deferred.await(released),
+                  queryJobs.run(job, read),
+                )
+              : queryJobs.run(job, read),
+        });
+        const held = yield* reads
+          .ItemQuery({
+            job: {
+              id: "held",
+              command: JSON.stringify(findRequest("", { kinds: ["item"] })),
+            },
+          })
+          .pipe(Effect.forkScoped({ startImmediately: true }));
         const synced = yield* reads
           .Refresh()
           .pipe(Effect.forkScoped({ startImmediately: true }));
-        yield* Effect.repeat(reads.SearchIndexStatus(), {
-          until: (state) => state._tag === "Ready" && state.updating,
+        yield* Effect.repeat(reads.SyncStatus(), {
+          until: (status) => status.lastApply !== undefined,
         });
         const pull = yield* Stream.toPull(reads.Snapshot());
         yield* pull;
         expect(synced.pollUnsafe()).toBeUndefined();
+        yield* Deferred.succeed(released, undefined);
+        yield* Fiber.join(held);
         yield* Fiber.join(synced);
         const status = yield* reads.SearchIndexStatus();
         expect(status).toEqual({
