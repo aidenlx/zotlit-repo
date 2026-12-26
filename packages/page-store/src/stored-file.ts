@@ -7,6 +7,8 @@ interface StagedPages extends StagedAt {
   readonly livePages: number;
 }
 
+const PAGES_OF_SHORT_COMMIT = 256;
+
 const bit = (page: number, perChunk: number) => 1 << (page % perChunk);
 
 export class StoredFile {
@@ -198,7 +200,8 @@ export class StoredFile {
   }
 
   prepareCommit(): boolean {
-    if (this.#segments === 0) return false;
+    if (this.#segments === 0 && this.#dirty.size <= PAGES_OF_SHORT_COMMIT)
+      return false;
     const left = new Set(this.#staged.keys());
     for (const page of this.#dirty.keys()) left.add(this.#chunkOf(page));
     for (const index of this.#prepared.keys()) left.delete(index);
@@ -207,6 +210,7 @@ export class StoredFile {
       this.name,
       left.values().map((index) => ({ index, bytes: this.#chunkBytes(index) })),
     );
+    this.#segments++;
     for (const { index, ...place } of places) this.#prepared.set(index, place);
     return true;
   }

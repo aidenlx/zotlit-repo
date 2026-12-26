@@ -1,4 +1,4 @@
-import type { RowStore, StoredChunk } from "./row-store.ts";
+import type { ChunkPlace, RowStore, StoredChunk } from "./row-store.ts";
 import { withWipedFile } from "./wiped-file.ts";
 
 interface SqlCursor {
@@ -23,7 +23,11 @@ const TABLES = [
   "create table if not exists page_store_files (file text primary key, size integer not null) without rowid",
   "create table if not exists page_store_chunks (file text not null, chunk integer not null, data blob not null, primary key (file, chunk)) without rowid",
   "create table if not exists page_store_staged (file text not null, segment integer not null, data blob not null, primary key (file, segment)) without rowid",
+  "create table if not exists page_store_moves (file text not null, segment integer not null, places text not null, primary key (file, segment)) without rowid",
 ];
+
+const WITH_NO_MOVE =
+  "not exists (select 1 from page_store_moves as m where m.file = page_store_staged.file and m.segment = page_store_staged.segment)";
 
 export const storageHasFile = (
   { sql }: DurableObjectSqlStorage,
@@ -143,9 +147,40 @@ export function durableObjectRowStore(
       );
     },
     deleteStaged(file) {
-      if (file === undefined) run("delete from page_store_staged");
-      else run("delete from page_store_staged where file = ?", file);
+      const deleted = `delete from page_store_staged where ${WITH_NO_MOVE}`;
+      if (file === undefined) run(deleted);
+      else run(`${deleted} and file = ?`, file);
     },
+    readMoves() {
+      return run(
+        "select file, segment, places from page_store_moves order by segment",
+      ).map((row) => ({
+        file: String(row.file),
+        segment: Number(row.segment),
+        places: JSON.parse(String(row.places)) as ChunkPlace[],
+      }));
+    },
+    writeMove(file, { segment, places }) {
+      run(
+        "insert into page_store_moves (file, segment, places) values (?, ?, ?)",
+        file,
+        segment,
+        JSON.stringify(places),
+      );
+    },
+    deleteSegment(file, segment) {
+      run(
+        "delete from page_store_staged where file = ? and segment = ?",
+        file,
+        segment,
+      );
+      run(
+        "delete from page_store_moves where file = ? and segment = ?",
+        file,
+        segment,
+      );
+    },
+    wipes: () => false,
     transaction: (body) => storage.transactionSync(body),
   };
   return wipedFile === undefined ? store : withWipedFile(store, run, wipedFile);

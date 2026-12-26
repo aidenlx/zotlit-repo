@@ -15,13 +15,29 @@ No database can go into WAL. `xWrite` refuses a write of 2 to byte 18 or 19 of p
 
 A transaction whose changed pages pass `spillBytes` writes its oldest ones as staged segments: rows of `page_store_staged`, or of `page_store_wiped_staged` for [a wiped file](#a-wiped-file), each up to 256 KiB. A commit whose encoded chunks pass `commitBytes` stages them the same way first.
 
-- The commit is one block of the thread. `prepareCommit()` does its reads and its encoding ahead of it, one segment at each call, so a host can let calls in between them. The last chunk of such a segment can go over the 256 KiB. The commit then only moves the segments. A page that changes after that is encoded in the commit. The call goes over each stored file, and finds work only in one with a spilled transaction.
-- No read of a chunk sees a segment. The end of the transaction writes the changed chunks and deletes the segments of the file and its journals in one transaction, so a stop before it keeps the last commit.
-- `openPageStore` deletes the segments that a stopped transaction left.
+- The commit is one block of the thread. [A prepared commit](#a-prepared-commit) keeps it short.
+- No read of a chunk sees a segment before the commit. The end of the transaction writes the changed chunks and deletes the segments of the file and its journals in one transaction, so a stop before it keeps the last commit.
+- `openPageStore` deletes the segments that a stopped transaction left, and keeps those that a move names.
 - Each segment gets a number that no other segment had, so a cached slot of a dropped segment is never read again.
 - A journal record whose page equals the last commit keeps only its page number and checksum. The other bytes of a journal go to the stored file `<journal>-spill`, which never commits, and count in the limit.
 
-**Cost in billed rows:** one for each changed chunk, and one when the file size changes. A spilled transaction adds one row to write and one to delete for each segment, and one read for each spilled page that SQLite reads again. `src/workerd.test.ts` counts the rows of a build with no spill in Miniflare, as Cloudflare bills them.
+**Cost in billed rows:** one for each changed chunk, and one when the file size changes. A spilled transaction adds one row to write and one to delete for each segment, and one read for each spilled page that SQLite reads again. A prepared commit adds the same two for each of its segments, and two for its move. `src/workerd.test.ts` counts the rows of a build with no spill in Miniflare, as Cloudflare bills them.
+
+## A prepared commit
+
+A host that answers readers beside a large transaction does the work of its commit in steps, and lets calls in between them:
+
+| Step                                      | What it writes                                                                                                     | What a read gets                                | After a stop                                |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------- |
+| `prepareCommit()`, until it gives `false` | One staged segment of encoded chunks                                                                               | The last commit, through a read-only connection | The last commit                             |
+| The commit of SQLite, one transaction     | One row of `page_store_moves` for each segment, the chunks that changed after their preparation, and the file size | The new commit                                  | The last commit, or the new one             |
+| `moveCommitted()`, until it gives `false` | The chunks of up to 4 segments to their rows, and the delete of these segments and their moves, in one transaction | The new commit                                  | The new commit, and the moves that are left |
+
+- A move names the places of the chunks in a segment. A read of a chunk with a move takes it from the segment, because it is newer than the chunk row. So the marks of the commit are its commit point.
+- The next commit of a file first does the moves that are left. A host calls `moveCommitted()` before its first write after a start, so that this is no long block.
+- The segments of the spill go in the same steps, not in the commit. Where the host has `auto_vacuum` `full`, the commit that deletes them also moves pages into their place.
+- A transaction with at most 256 changed pages and no spill is not prepared, and neither are the pages that SQLite keeps in its own cache to the commit.
+- [A wiped file](#a-wiped-file) gets no moves: its commit writes the chunks and deletes the segments.
 
 ## A wiped file
 
@@ -39,7 +55,7 @@ A move copies a whole page, so it takes zeros along as it takes text. In both mo
 1. **An update to a value of the same length writes over the old one** (`btreeOverwriteCell` in `src/btree.c`). So each chunk has a slot of one fixed length, with the length of its data in the first 4 bytes. A slot that a smaller file no longer uses stays, with zeros.
 2. **A new row at the end of the table moves no other row to another page** (`balance_quick`). So the slots are made in the order of their index.
 3. **The first split of a table does move rows**, and leaves a copy in its first page. So four rows of zeros, with IDs below 0, make that split before a chunk comes.
-4. **SQLite does not write a changed page that the same transaction frees, unless a savepoint is open** (`sqlite3PagerDontWrite` in `src/pager.c`). `transactionSync` of workerd opens a savepoint, so each delete runs inside `transaction` of the row store. A step of `prepareCommit()` only adds a segment. The commit or the rollback deletes it, with zeros first, inside `transaction`.
+4. **SQLite does not write a changed page that the same transaction frees, unless a savepoint is open** (`sqlite3PagerDontWrite` in `src/pager.c`). `transactionSync` of workerd opens a savepoint, so each delete runs inside `transaction` of the row store. A step of `prepareCommit()` only adds a segment. The commit or the rollback deletes all segments of the file together, with zeros first, inside `transaction`.
 
 What the tests and the measurement prove:
 
@@ -60,5 +76,5 @@ The host sets `cacheBytes`, `spillBytes` and `commitBytes` as shares of its budg
 - **Temporary files:** a temporary table, a sort, and the copy that `VACUUM` makes. The Replica runs no `VACUUM`.
 - **Journals that SQLite keeps in its own memory**, with `temp_store = memory` or `journal_mode = memory`. In the second case the changes of a rolled-back transaction also stay until the next commit. The Replica sets `temp_store = file` and `journal_mode = truncate`.
 - **A statement journal while two stored files have an open write transaction:** the page store cannot tell which file it belongs to. The Replica writes to its file of PDF texts only while no sync of the library runs.
-- **The map of staged chunks:** about 116 B of heap for each chunk of the file, 2.8 MiB for a copy of 100,000 items.
+- **The map of staged chunks, and after a prepared commit the map of the moves:** about 116 B of heap for each chunk of the file, 2.8 MiB for a copy of 100,000 items.
 - **The record index of the journals:** up to 39 B of heap for each page of the file, 3.6 MB for a copy of 100,000 items.
