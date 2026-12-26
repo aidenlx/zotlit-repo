@@ -80,7 +80,7 @@ export async function writePack(
       name,
       offset,
       length: text.length,
-      sha256: await sha256Hex(text),
+      sha256,
       ...(upstreamVersion === undefined ? {} : { upstreamVersion }),
     });
     lines.push(text, encoder.encode("\n"));

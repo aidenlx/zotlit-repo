@@ -267,11 +267,11 @@ describe("a Managed Binary of the Resource Pack", () => {
         expect(current).toEqual(failed);
 
         const samePack = yield* pack({ "test-binary": BINARY });
-        device.install(samePack, "1.3.0");
+        device.put(samePack, "1.3.0");
         const samePackCheck = yield* service.check;
         expect(samePackCheck).toEqual(failed);
         const otherPack = yield* pack({ "test-binary": OTHER });
-        device.install(otherPack, "1.3.0");
+        device.put(otherPack, "1.3.0");
         const otherPackCheck = yield* service.check;
         expect(otherPackCheck).toEqual({ kind: "pack-damaged" });
       }).pipe(Effect.scoped),
@@ -337,7 +337,7 @@ describe("a Managed Binary of the Resource Pack", () => {
           value: { kind: "pack-absent" },
         });
         const packResult = yield* pack({ "test-binary": BINARY });
-        device.install(packResult, "1.3.0");
+        device.put(packResult, "1.3.0");
         const beforeRead = yield* service.current;
         expect(beforeRead).toBeNull();
         expect(reads).toBe(0);
@@ -349,7 +349,7 @@ describe("a Managed Binary of the Resource Pack", () => {
           version: "1.3.0",
         });
         expect(reads).toBe(1);
-        device.install(null);
+        device.put(null);
         const afterUninstall = yield* service.current;
         expect(afterUninstall).toEqual({ kind: "pack-absent" });
       }).pipe(Effect.scoped),
@@ -370,7 +370,7 @@ describe("a Managed Binary of the Resource Pack", () => {
       const afterRefusal = yield* service.current;
       expect(afterRefusal).toEqual({ kind: "pack-outdated" });
       const acceptedPack = yield* pack({ "test-binary": BINARY });
-      device.install(acceptedPack);
+      device.put(acceptedPack);
       const afterInstall = yield* service.current;
       expect(afterInstall).toEqual({ kind: "pack-outdated" });
       yield* service.check;
@@ -390,7 +390,7 @@ describe("a Managed Binary of the Resource Pack", () => {
       expect(current).toEqual({ kind: "pack-absent" });
 
       const packResult = yield* pack({ "test-binary": BINARY });
-      device.install(packResult, "1.3.0");
+      device.put(packResult, "1.3.0");
       device.announce();
 
       const nextStatusResult = yield* nextStatus(service, "ready");
@@ -408,7 +408,7 @@ describe("a Managed Binary of the Resource Pack", () => {
       const service = yield* packBinary(TEST_BINARY, { core: device });
       yield* service.check;
 
-      device.install(null);
+      device.put(null);
       device.announce();
 
       const nextStatusResult = yield* nextStatus(service, "pack-absent");
@@ -430,7 +430,7 @@ describe("a Managed Binary of the Resource Pack", () => {
           { "test-binary": BINARY },
           PACK_COMPAT + 1,
         );
-        device.install(newerPack);
+        device.put(newerPack);
         device.announce();
 
         const nextStatusResult = yield* nextStatus(service, "plugin-outdated");
@@ -450,7 +450,7 @@ describe("a Managed Binary of the Resource Pack", () => {
         const first = yield* Effect.scoped(service.getEngine);
 
         const replacementPack = yield* pack({ "test-binary": BINARY });
-        device.install(replacementPack, "1.3.0");
+        device.put(replacementPack, "1.3.0");
         device.announce();
         yield* nextStatus(service, "ready", "1.3.0");
 
@@ -486,7 +486,7 @@ describe("a Managed Binary of the Resource Pack", () => {
         yield* Effect.scoped(service.getEngine);
 
         const replacementPack = yield* pack({ "test-binary": BINARY });
-        device.install(replacementPack, "1.3.0");
+        device.put(replacementPack, "1.3.0");
         device.announce();
         yield* nextStatus(service, "ready", "1.3.0");
 
@@ -524,7 +524,7 @@ describe("a Managed Binary of the Resource Pack", () => {
         );
         const first = yield* Effect.scoped(coreBinary.getEngine);
 
-        pandoc.install(installed, "1.3.0");
+        pandoc.put(installed, "1.3.0");
         pandoc.announce();
         yield* nextStatus(pandocBinary, "ready", "1.3.0");
 

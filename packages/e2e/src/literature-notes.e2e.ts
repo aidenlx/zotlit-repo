@@ -119,7 +119,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const cancelled = view.getViewData() === confirmed;
         modal = await open();
         setLanguage(modal, "fr-FR");
-        cleanup.defer(() => app.plugins.enablePlugin("zotlit"));
+        cleanup.defer(async () => {
+          await app.plugins.enablePlugin("zotlit");
+        });
         await app.plugins.disablePlugin("zotlit");
         await until("dialog closes after unload", () => !dialog(), 10000);
         const closed = !dialog();

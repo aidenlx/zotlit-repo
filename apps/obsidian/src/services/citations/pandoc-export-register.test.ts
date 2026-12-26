@@ -680,7 +680,7 @@ describe("the Export note with citations command", () => {
         ]);
 
         const installed = yield* Effect.promise(() => packFile(entries));
-        pandoc.install(installed);
+        pandoc.put(installed);
         pandoc.announce();
         const dialog = yield* Effect.promise(() => vault.openDialog());
         dialog.confirm();

@@ -41,7 +41,7 @@ describe("an entry of a pack", () => {
               const bytes = await device.open(url)(offset, length);
               if (!replaced) {
                 replaced = true;
-                device.install(GOOD, "1.1.0");
+                device.put(GOOD, "1.1.0");
                 device.announce();
               }
               return bytes;
@@ -78,7 +78,7 @@ describe("an entry of a pack", () => {
           Stream.runCollect(Stream.take(entry.states, 2)),
           { startImmediately: true },
         );
-        device.install(GOOD, "1.1.0");
+        device.put(GOOD, "1.1.0");
         device.announce();
 
         const states = yield* Fiber.join(known);
@@ -102,11 +102,11 @@ describe("an entry of a pack", () => {
 
         const first = yield* refusal;
         expect(first).toBe("pack-absent");
-        device.install(OUTDATED, "1.0.0");
+        device.put(OUTDATED, "1.0.0");
         device.announce();
         const second = yield* refusal;
         expect(second).toBe("pack-outdated");
-        device.install(GOOD, "1.1.0");
+        device.put(GOOD, "1.1.0");
         device.announce();
 
         const ready = yield* Fiber.join(waiting);
@@ -133,7 +133,7 @@ describe("an entry of a pack", () => {
         yield* Effect.flip(entry.read);
         expect(notices).toEqual(["pack-absent"]);
 
-        device.install(OUTDATED);
+        device.put(OUTDATED);
         device.announce();
         yield* Stream.runHead(
           Stream.filter(entry.changes, ({ kind }) => kind === "pack-outdated"),
@@ -155,7 +155,7 @@ describe("an entry of a pack", () => {
           { startImmediately: true },
         );
 
-        device.install(null);
+        device.put(null);
         device.announce();
         yield* Stream.runHead(
           Stream.filter(entry.changes, ({ kind }) => kind === "pack-absent"),

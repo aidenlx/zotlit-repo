@@ -70,7 +70,7 @@ it.effect(
                 open: (url) => async (offset, length) => {
                   const bytes = await device.open(url)(offset, length);
                   if (++reads === 1) {
-                    device.install(current, "1.1.0");
+                    device.put(current, "1.1.0");
                     device.announce();
                   }
                   return bytes;

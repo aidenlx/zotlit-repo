@@ -461,7 +461,7 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
         const packFileResult = yield* Effect.promise(() =>
           packFile({ [ENTRY]: BYTES }),
         );
-        ports.install(packFileResult);
+        ports.put(packFileResult);
         ports.announce();
         const ready = yield* Stream.runHead(
           Stream.filter(tokenizer.changes, ({ kind }) => kind === "ready"),

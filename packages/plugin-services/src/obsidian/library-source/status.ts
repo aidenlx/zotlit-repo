@@ -3,12 +3,13 @@ import { accountZoteroText } from "@zotlit/obsidian-kit/account-zotero.ts";
 import { dateTimeText } from "@zotlit/obsidian-kit/date-text.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
+import { dataSize } from "@zotlit/shared/storage-usage";
 import type {
   WebSyncProblem,
   WebSyncStatus,
 } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
-import { PACKS } from "#core/managed-binary/resource-pack.ts";
+import { packRelease, PACKS } from "#core/managed-binary/resource-pack.ts";
 
 export type SyncPhase =
   | { readonly kind: "starting" }
@@ -221,15 +222,16 @@ function syncPhaseLines(
 
 function packText(refusal: PackBinaryRefusal): string {
   const pack = PACKS.core.name;
+  const size = dataSize(packRelease("core").bytes);
   switch (refusal.kind) {
     case "pack-absent":
-      return m.settings_resource_pack_status_absent({ pack });
+      return m.settings_resource_pack_status_absent({ pack, size });
     case "pack-outdated":
-      return m.settings_resource_pack_status_pack_outdated({ pack });
+      return m.settings_resource_pack_status_pack_outdated({ pack, size });
     case "plugin-outdated":
       return m.settings_resource_pack_status_plugin_outdated({ pack });
     case "pack-damaged":
-      return m.settings_resource_pack_status_damaged({ pack });
+      return m.settings_resource_pack_status_damaged({ pack, size });
     case "failed":
       return m.settings_online_status_pack_failed();
   }

@@ -17,6 +17,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { layerResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { settingsDefinitionOf } from "@zotlit/plugin-shell/obsidian/compose.ts";
+import { PackGate } from "@zotlit/plugin-shell/obsidian/pack-gate.ts";
 import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 
 import type { mobileFeatures } from "#obsidian/mobile/features.ts";
@@ -79,6 +80,9 @@ export const mobileHostBase = (
           plugins: {},
           manifests: {},
           loadManifest: () => Promise.resolve(),
+          installPlugin: () => Promise.resolve(false),
+          disablePlugin: () => Promise.resolve(),
+          enablePlugin: () => Promise.resolve(true),
         }),
         secretStorage: stubService<SecretStorage>("SecretStorage", {
           getSecret: () => null,
@@ -91,5 +95,8 @@ export const mobileHostBase = (
       { definition: settingsDefinitionOf(features) },
     ),
   );
-  return layerResourcePackPlatform.pipe(Layer.provideMerge(base));
+  return Layer.mergeAll(
+    layerResourcePackPlatform,
+    Layer.mock(PackGate)({}),
+  ).pipe(Layer.provideMerge(base));
 };

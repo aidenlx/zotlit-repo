@@ -1,28 +1,34 @@
 import type { PackName } from "#core/managed-binary/resource-pack.ts";
-import { Context, Effect, Layer, PubSub, Stream } from "effect";
+import {
+  Context,
+  Effect,
+  Layer,
+  PubSub,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 
 import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
-import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { fetchRange } from "@zotlit/resource-pack/fetch-range.ts";
 import type { AcceptedEntry, PackPins } from "@zotlit/resource-pack/pins.ts";
 import type { ReadRange } from "@zotlit/resource-pack/reader.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 
+import type { PackInstall } from "./pack-install.ts";
+import { makePackInstall } from "./pack-install.ts";
+import type { PackLocation } from "./pack-location.ts";
+import { packLocation } from "./pack-location.ts";
 import { packNotice } from "./pack-notice.ts";
 
 import { PACKS } from "#core/managed-binary/resource-pack.ts";
 
-export interface PackLocation {
-  readonly version: string;
-  readonly url: string;
-}
-
 export interface ResourcePackHostPorts {
   readonly locate: Effect.Effect<PackLocation | null>;
+  readonly install: PackInstall;
   open(url: string): ReadRange;
   readonly changes: Stream.Stream<void>;
   notice(status: PackBinaryRefusal): Effect.Effect<void>;
@@ -32,7 +38,15 @@ export interface ResourcePackPorts extends ResourcePackHostPorts {
   pin(name: string): AcceptedEntry | null;
 }
 
-export type ResourcePacks = Readonly<Record<PackName, ResourcePackPorts>>;
+export interface CorePackPorts extends ResourcePackPorts {
+  /** True once an entry of the pack does not read as its pin. */
+  readonly damaged: SubscriptionRef.SubscriptionRef<boolean>;
+}
+
+export interface ResourcePacks {
+  readonly core: CorePackPorts;
+  readonly pandoc: ResourcePackPorts;
+}
 
 export class ResourcePackPlatform extends Context.Service<
   ResourcePackPlatform,
@@ -56,7 +70,6 @@ export const layerResourcePackPlatform = Layer.effect(
   ResourcePackPlatform,
   Effect.gen(function* () {
     const app = yield* ObsidianApp;
-    const vault = yield* Vault;
     const events = yield* obsidianEvents<{ changed: [] }>();
     const notices = yield* Effect.context<
       DeviceStorage | Notifier | PluginHost
@@ -71,16 +84,8 @@ export const layerResourcePackPlatform = Layer.effect(
       const ports = resourcePackPorts(
         {
           changes: Stream.fromPubSub(changed),
-          locate: Effect.gen(function* () {
-            const installed = manifest();
-            if (!installed?.dir) return null;
-            const url = yield* vault.resourcePath(`${installed.dir}/main.js`);
-            const query = url.lastIndexOf("?");
-            return {
-              version: installed.version,
-              url: query < 0 ? url : url.slice(0, query),
-            };
-          }),
+          locate: Effect.sync(() => packLocation(app, pack)),
+          install: yield* makePackInstall(pack, app.plugins),
           open: (url) => fetchRange(url),
           notice: (status) =>
             packNotice(pack, status).pipe(Effect.provide(notices)),
@@ -101,6 +106,10 @@ export const layerResourcePackPlatform = Layer.effect(
     yield* events
       .consume(() => Effect.andThen(core.compare, pandoc.compare))
       .pipe(Effect.forkScoped({ startImmediately: true }));
-    return { core: core.ports, pandoc: pandoc.ports } satisfies ResourcePacks;
+    const damaged = yield* SubscriptionRef.make(false);
+    return {
+      core: { ...core.ports, damaged },
+      pandoc: pandoc.ports,
+    } satisfies ResourcePacks;
   }),
 );

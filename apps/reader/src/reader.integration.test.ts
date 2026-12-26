@@ -99,6 +99,9 @@ async function startReader(options: {
         options.pack ? [[RESOURCE_PACK_ID, packManifest]] : [],
       ) as Record<string, PluginManifest>,
       loadManifest: () => Promise.resolve(),
+      installPlugin: () => Promise.resolve(false),
+      disablePlugin: () => Promise.resolve(),
+      enablePlugin: () => Promise.resolve(true),
     }),
     ...(options.pack
       ? {

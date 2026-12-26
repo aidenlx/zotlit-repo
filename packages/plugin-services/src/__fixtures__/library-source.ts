@@ -53,7 +53,10 @@ import {
 } from "#obsidian/library-source/consent.ts";
 import { layerLibrarySource, layerWebLibrarySource, LibrarySource, LibrarySourceActivity, ZoteroFileSource } from "#obsidian/library-source/service.ts";
 import { LIBRARY_SOURCE_KEY, WEB_API_KEY_SECRET_KEY, WEB_API_URL_KEY } from "#obsidian/library-source/storage-keys.ts";
-import type { ResourcePackPorts } from "#obsidian/managed-binary/pack-platform.ts";
+import type {
+  CorePackPorts,
+  ResourcePackPorts,
+} from "#obsidian/managed-binary/pack-platform.ts";
 import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
@@ -593,7 +596,7 @@ export const setup = Effect.fn("setup")(function* (
         }),
         Layer.succeed(ResourcePackPlatform, {
           pandoc: stubService<ResourcePackPorts>("ResourcePackPorts", {}),
-          core: stubService<ResourcePackPorts>("ResourcePackPorts", {
+          core: stubService<CorePackPorts>("CorePackPorts", {
             locate: Effect.succeed(null),
             changes: Stream.unwrap(
               Effect.map(PubSub.subscribe(packChanges), (subscription) => {

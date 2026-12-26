@@ -9,6 +9,7 @@ export const host = defineHost({
   features,
   settings: withHost({}),
   languagePacks,
+  corePack: "pinned-entries",
   settingTab: { top: [], pages: ["reader", "advanced"] },
   fileMenu: [],
   folderMenu: [],

@@ -29,6 +29,8 @@ import type {
   ServiceGroup,
 } from "./feature.ts";
 import { shellProvided } from "./feature.ts";
+import type { PackProblem } from "./pack-gate-state.ts";
+import type { CorePackCheck } from "./pack-gate.ts";
 import { layerProtocolHandlers } from "./protocol.ts";
 import { layerSettingTab } from "./setting-tab/layer.ts";
 import type { SettingTabOrder } from "./setting-tab/tab.ts";
@@ -61,6 +63,7 @@ export interface HostDeclaration<F extends readonly Feature[]> {
   readonly features: F;
   readonly settings: PluginSettingsOptions;
   readonly languagePacks: LanguagePacks;
+  readonly corePack: CorePackCheck;
   readonly settingTab: SettingTabOrder;
   readonly fileMenu: readonly string[];
   readonly folderMenu: readonly string[];
@@ -107,7 +110,13 @@ export function settingsDefinitionOf(
 export function pluginGraph<F extends readonly Feature[]>(
   plugin: Plugin & CliHost & RunningVersion,
   host: HostDeclaration<F>,
-  built: Layer.Layer<GraphBuilt>,
+  {
+    built,
+    packProblem,
+  }: {
+    readonly built: Layer.Layer<GraphBuilt>;
+    readonly packProblem: PackProblem | null;
+  },
 ): Layer.Layer<ProvidesOf<F> | ShellBase | ShellProvides> {
   const services = featureServices(
     host.features,
@@ -115,6 +124,7 @@ export function pluginGraph<F extends readonly Feature[]>(
       settings: host.settings,
       languagePacks: host.languagePacks,
       built,
+      packProblem,
     }),
   );
   return shellProvided(

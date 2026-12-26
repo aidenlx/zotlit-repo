@@ -51,6 +51,9 @@ import {
 } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { PluginSettingsOptions } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
+import type { PackProblem } from "./pack-gate-state.ts";
+import { layerPackGate, PackGate } from "./pack-gate.ts";
+
 import { startingAs } from "#core/startup-failure.ts";
 
 export type ShellBase =
@@ -65,6 +68,7 @@ export type ShellBase =
   | Vault
   | PluginHost
   | ResourcePackPlatform
+  | PackGate
   | GraphBuilt;
 
 export const shellBaseKeys: ReadonlySet<string> = new Set(
@@ -80,6 +84,7 @@ export const shellBaseKeys: ReadonlySet<string> = new Set(
     Vault,
     PluginHost,
     ResourcePackPlatform,
+    PackGate,
     GraphBuilt,
   ].map((tag) => tag.key),
 );
@@ -90,6 +95,7 @@ export function layerShellBase(
     readonly settings: PluginSettingsOptions;
     readonly languagePacks: LanguagePacks;
     readonly built: Layer.Layer<GraphBuilt>;
+    readonly packProblem: PackProblem | null;
   },
 ): Layer.Layer<ShellBase> {
   const fileManager = layerFileManager.pipe(Layer.provide(layerVault));
@@ -107,8 +113,12 @@ export function layerShellBase(
   // Logging acquires before the rest, so that each service start is recorded.
   // The Notifier acquires first, so that settings can tell of a failed save.
   // The language comes last, so that each feature, which stands on this base, renders in it.
-  return layerLanguagePack(options.languagePacks).pipe(
-    startingAs("LanguagePack"),
+  // The gate follows the language, because its prompt is the first text that a user reads.
+  return layerPackGate(plugin, options.packProblem).pipe(
+    startingAs("PackGate"),
+    Layer.provideMerge(
+      layerLanguagePack(options.languagePacks).pipe(startingAs("LanguagePack")),
+    ),
     Layer.provideMerge(
       layerResourcePackPlatform.pipe(startingAs("ResourcePackPlatform")),
     ),

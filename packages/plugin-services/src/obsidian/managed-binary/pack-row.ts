@@ -5,7 +5,7 @@ import type {
   SettingTabShape,
 } from "#obsidian/setting-tab/effect-tab.ts";
 import { Effect } from "effect";
-import type { Setting, SettingDefinition } from "obsidian";
+import type { ButtonComponent, Setting, SettingDefinition } from "obsidian";
 
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
@@ -14,10 +14,11 @@ import type {
   PackBinaryRefusal,
   PackBinaryStatus,
 } from "@zotlit/resource-pack/status.ts";
+import { dataSize } from "@zotlit/shared/storage-usage";
 
 import type { PackStatusApi } from "./pack-entry.ts";
 
-import { PACKS } from "#core/managed-binary/resource-pack.ts";
+import { packRelease, PACKS } from "#core/managed-binary/resource-pack.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
 
 export function openPackPage(pack: PackName): void {
@@ -58,15 +59,19 @@ export function packStatusSentence(
   status: PackBinaryStatus,
 ): string {
   const name = PACKS[pack].name;
+  const size = dataSize(packRelease(pack).bytes);
   switch (status.kind) {
     case "pack-absent":
-      return m.settings_resource_pack_status_absent({ pack: name });
+      return m.settings_resource_pack_status_absent({ pack: name, size });
     case "pack-outdated":
-      return m.settings_resource_pack_status_pack_outdated({ pack: name });
+      return m.settings_resource_pack_status_pack_outdated({
+        pack: name,
+        size,
+      });
     case "plugin-outdated":
       return m.settings_resource_pack_status_plugin_outdated({ pack: name });
     case "pack-damaged":
-      return m.settings_resource_pack_status_damaged({ pack: name });
+      return m.settings_resource_pack_status_damaged({ pack: name, size });
     case "ready":
       return m.settings_resource_pack_status_ready({
         pack: name,
@@ -122,6 +127,32 @@ export function packRowText(
   return copy.fallback === undefined
     ? sentence
     : `${sentence} ${copy.fallback}`;
+}
+
+export interface PackRowPrompt {
+  readonly text: string;
+  readonly button: { readonly label: string; readonly run: () => void } | null;
+}
+
+/** Adds the status line and the one button of a pack to `setting`, and returns the function that paints them. */
+export function packPromptRow(
+  setting: Setting,
+  desc: DocumentFragment,
+): (prompt: PackRowPrompt) => void {
+  const statusEl = desc.createDiv({ attr: { role: "status" } });
+  setting.setDesc(desc);
+  let run: (() => void) | undefined;
+  let button: ButtonComponent | undefined;
+  setting.addButton((component) => {
+    button = component.onClick(() => run?.());
+  });
+  return (prompt) => {
+    statusEl.setText(prompt.text);
+    run = prompt.button?.run;
+    // Obsidian's style of a button overrides the `hidden` attribute.
+    button?.buttonEl.toggle(prompt.button !== null);
+    if (prompt.button) button?.setButtonText(prompt.button.label);
+  };
 }
 
 function renderStatus(

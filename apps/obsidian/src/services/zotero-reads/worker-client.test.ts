@@ -525,7 +525,7 @@ it.effect(
       const installed = yield* Effect.promise(() =>
         packFile({ "zotero-reads-worker": text }),
       );
-      worker.device.install(installed);
+      worker.device.put(installed);
       worker.device.announce();
       (yield* Queue.take(worker.spawned)).launch();
       yield* Queue.take(worker.refreshed);
@@ -567,7 +567,7 @@ it.effect(
               Effect.sync(() => {
                 if (!arrives) return;
                 arrives = false;
-                device.install(installed);
+                device.put(installed);
                 device.announce();
               }),
             ),

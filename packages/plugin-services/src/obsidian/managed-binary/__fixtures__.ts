@@ -1,7 +1,8 @@
 import type { PackName } from "#core/managed-binary/resource-pack.ts";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, SubscriptionRef } from "effect";
 
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import type { PackEntryPin, PackPins } from "@zotlit/resource-pack/pins.ts";
 import { bytesRange } from "@zotlit/resource-pack/reader.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
@@ -10,6 +11,7 @@ import { writePack } from "@zotlit/resource-pack/writer.ts";
 import type { OldStoreDirectory } from "./old-store-cleanup.ts";
 import type { PackBinary, PackBinaryApi } from "./pack-binary.ts";
 import { layerPackBinary } from "./pack-binary.ts";
+import type { PackInstallState } from "./pack-install.ts";
 import type { ResourcePackHostPorts } from "./pack-platform.ts";
 import { ResourcePackPlatform, resourcePackPorts } from "./pack-platform.ts";
 
@@ -25,10 +27,13 @@ const devicePorts = (ports: PackDevicePorts = packDevice(null)) =>
 export const layerPackDevice = (
   devices: PackDevices,
 ): Layer.Layer<ResourcePackPlatform> =>
-  Layer.succeed(ResourcePackPlatform, {
-    core: devicePorts(devices.core),
-    pandoc: devicePorts(devices.pandoc),
-  });
+  Layer.effect(
+    ResourcePackPlatform,
+    Effect.map(SubscriptionRef.make(false), (damaged) => ({
+      core: { ...devicePorts(devices.core), damaged },
+      pandoc: devicePorts(devices.pandoc),
+    })),
+  );
 
 export function packBinary<Engine extends Disposable | AsyncDisposable>(
   binary: PackBinary<Engine>,
@@ -64,6 +69,15 @@ export async function packFile(
   });
 }
 
+/** The pack with the same index and a broken first entry. */
+export function damagedPack(
+  pack: Uint8Array<ArrayBuffer>,
+): Uint8Array<ArrayBuffer> {
+  const { offset } = parseIndex(pack.subarray(0, PACK_INDEX_BYTES))!
+    .entries[0]!;
+  return pack.slice().fill(0, offset, offset + 8);
+}
+
 export async function acceptedPins(
   entries: Readonly<Record<string, Uint8Array>>,
   version: string = PACK_ENTRY_VERSION,
@@ -85,7 +99,7 @@ export function packDevice(
   version = "1.0.0",
   pins: PackPins = {},
 ): PackDevicePorts & {
-  install(file: Uint8Array | null, version?: string): void;
+  put(file: Uint8Array | null, version?: string): void;
   announce(): void;
 } {
   let installed = file && { file, version };
@@ -108,7 +122,11 @@ export function packDevice(
       if (!installed) throw new Error("No pack file");
       return bytesRange(installed.file)(offset, length);
     },
-    install: (next, nextVersion = version) => {
+    install: {
+      state: Effect.runSync(SubscriptionRef.make<PackInstallState>("idle")),
+      run: () => Effect.succeed(false),
+    },
+    put: (next, nextVersion = version) => {
       installed = next && { file: next, version: nextVersion };
     },
   };

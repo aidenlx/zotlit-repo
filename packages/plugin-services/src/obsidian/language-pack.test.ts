@@ -70,7 +70,7 @@ it.effect.each([
 it.effect("keeps its language when the pack arrives after the start", () =>
   Effect.gen(function* () {
     const device = yield* startIn("zh", null);
-    device.install(currentPack);
+    device.put(currentPack);
     device.announce();
     yield* Effect.yieldNow;
     expect(runtime.getLocale()).toBe("en");
