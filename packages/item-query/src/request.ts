@@ -89,6 +89,8 @@ export interface ItemQueryRequest {
   readonly limit?: number | null | undefined;
   /** The most matches in the field matches of a row beside the one in the item record. The default is {@link OTHER_MATCHES_SHOWN}. A higher number also gives each annotation with the same type, text, comment and position as another one, after the other matches. */
   readonly otherMatchesShown?: number | undefined;
+  /** The PDF pages in matches have their text and marks only in this many first rows of the answer: each page costs the unpacking of its text. A page of a later row has an empty snippet and no anchor. With no number, each row has them. */
+  readonly rowsWithPageText?: number | undefined;
   /** With at-least, the engine can stop at the limit; the summary then sets matchedAtLeast. The default is exact. */
   readonly countMode?: "exact" | "at-least" | undefined;
   /** For a search with cites: or citedby: without -. On Items, one gives one row for a paper that the library has more than once: its first match in the scan, whatever the sort. each gives a row for each matching item. On each dataset, each also gives paperOf in the summary. The default is one. */

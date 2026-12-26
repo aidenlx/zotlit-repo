@@ -51,6 +51,9 @@ const INSIDE_TITLE = { text: "arginal", paper: "PUBJRNL3" };
 const INSIDE_ABSTRACT = "rgument";
 const INSIDE_PDF = "etworks";
 
+/** In the title of many papers, which come before the papers that have it in their PDF only. */
+const COMMON_WORD = "of";
+
 /** The Fixture has no file for this PDF. */
 const AWAY_PDF = ATTACHMENTS.find(({ key }) => key === "MISSLNK2")!;
 const AWAY_PAPER = ITEMS.find(
@@ -283,6 +286,33 @@ describe("Search View", () => {
       page: PDF_WORD.page,
       attachment: PDF.key,
     });
+  }, 180_000);
+
+  it("marks the word on the PDF pages at the end of a long list when the person scrolls to them", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(COMMON_WORD);
+    await walk.sees(run.vaultId, { sel: "[data-search-page-reading]" });
+    const lastPaper = `${VIEW} [data-search-paper]:last-of-type`;
+    await obRun(
+      run.vaultId,
+      (_context, sel) => activeDocument.querySelector(sel)?.scrollIntoView(),
+      lastPaper,
+    );
+    await obRunUntil(
+      run.vaultId,
+      (_context, sel) =>
+        Array.from(
+          activeDocument.querySelectorAll(`${sel} [data-search-hit="page"]`),
+          (page) => page.querySelector("mark")?.textContent?.toLowerCase(),
+        ),
+      lastPaper,
+      {
+        ready: (marked) =>
+          marked.length > 0 && marked.every((word) => word === COMMON_WORD),
+        what: "the marked word on each page of the last paper",
+      },
+    );
   }, 180_000);
 
   it("finds a paper by a word in italics of its title, and names the paper with no tags", async () => {

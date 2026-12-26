@@ -47,8 +47,9 @@ export function hitLabel(hit: Hit): string | null {
   switch (hit.kind) {
     case "annotation":
       return hit.pageLabel === null ? null : pageText(hit.pageLabel);
+    // The label that the page prints comes with its text.
     case "page":
-      return pageLabelText(hit);
+      return hit.text === null ? null : pageLabelText(hit);
     case "abstract":
       return m.search_view_hit_abstract();
     case "match":

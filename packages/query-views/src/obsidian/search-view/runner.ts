@@ -29,11 +29,13 @@ import {
   hitsToReopen,
   moreHitsRequest,
   openedOf,
+  pageTextsRequest,
   PAPERS_PAGE,
   papersRequest,
   readAnswer,
   withMoreHits,
   withMorePapers,
+  withPageTexts,
 } from "#core/search-view/answer.ts";
 import {
   askAgain,
@@ -74,6 +76,8 @@ export interface SearchRunner extends Disposable {
   again(): void;
   moreHits(paper: Paper): void;
   morePapers(): void;
+  /** Reads the page texts of these papers of the shown answer. */
+  readPageTexts(papers: readonly string[]): void;
 }
 
 type Read =
@@ -148,7 +152,13 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
     yield* Effect.sleep(Math.min(pageRead.lastMs, LONGEST_REST_MS));
   }
   const [took, read] = yield* Effect.timed(
-    answerOf(papersRequest(ask, { pages: opened?.paperPages ?? 1, readsPdfs })),
+    answerOf(
+      papersRequest(ask, {
+        pages: opened?.paperPages,
+        withPageText: opened?.withPageText,
+        readsPdfs,
+      }),
+    ),
   );
   pageRead.lastMs = Duration.toMillis(took);
   if (read.kind !== "read") return read;
@@ -194,6 +204,8 @@ export function makeSearchRunner(
   const polls = latestSlot(tasks.run);
   const extensions = new Set<Fiber.Fiber<unknown, unknown>>();
   const pageRead = { lastMs: 0 };
+  let readingTexts: { readonly ask: Ask; readonly papers: Set<string> } | null =
+    null;
   let asking: Ask | null = null;
   let stale = false;
 
@@ -215,6 +227,7 @@ export function makeSearchRunner(
       current.ask === ask ? change(current) : current,
     );
 
+  /** For a read that the person asked: it does not wait for a new read of the same Ask. */
   const extension = (
     ask: Ask,
     effect: Effect.Effect<void, never, ViewServices>,
@@ -224,6 +237,10 @@ export function makeSearchRunner(
       asking = null;
       stale = true;
     }
+    extendWith(effect);
+  };
+
+  const extendWith = (effect: Effect.Effect<void, never, ViewServices>) => {
     const fiber = tasks.run(effect.pipe(withLogCategory("search-view")));
     extensions.add(fiber);
     fiber.addObserver(() => {
@@ -361,6 +378,26 @@ export function makeSearchRunner(
                 papers: outcome.kind === "failed" ? "failed" : null,
               }));
             }),
+        ),
+      );
+    },
+    readPageTexts(papers) {
+      const now = registry.get(state);
+      const shown = shownOf(now);
+      if (now._tag === "Empty" || !shown || shown.ask !== now.ask) return;
+      const { ask } = shown;
+      if (readingTexts?.ask !== ask) readingTexts = { ask, papers: new Set() };
+      const reading = readingTexts.papers;
+      const asked = papers.filter((paper) => !reading.has(paper));
+      if (asked.length === 0) return;
+      for (const paper of asked) reading.add(paper);
+      extendWith(
+        Effect.flatMap(run(pageTextsRequest(ask, asked)), (outcome) =>
+          Effect.sync(() => {
+            for (const paper of asked) reading.delete(paper);
+            if (outcome.kind === "result")
+              extend(ask, (from) => withPageTexts(from, outcome.result));
+          }),
         ),
       );
     },

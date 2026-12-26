@@ -27,6 +27,8 @@ import { creatorsText } from "#core/creators-text.ts";
 export const PAPERS_PAGE = 30;
 export const MORE_HITS = 20;
 const FIRST_HITS = 3;
+/** The papers on a tall screen. The view reads the page texts of the others when they come near it. */
+const PAPERS_WITH_PAGE_TEXT = 8;
 
 const PAPER_FIELDS = [
   "title",
@@ -117,10 +119,12 @@ export function papersRequest(
     page = 0,
     pages = 1,
     readsPdfs = false,
+    withPageText = PAPERS_WITH_PAGE_TEXT,
   }: {
     readonly page?: number;
     readonly pages?: number;
     readonly readsPdfs?: boolean;
+    readonly withPageText?: number;
   } = {},
 ): QueryViewRequest {
   const { spec } = searchSort(ask.sort);
@@ -129,11 +133,56 @@ export function papersRequest(
     from: "items",
     search: ask.search,
     fields: words ? [...PAPER_FIELDS, ...MATCH_FIELDS] : PAPER_FIELDS,
-    ...(words && { searchKinds: readKinds(ask.kinds, readsPdfs) }),
+    ...(words && {
+      searchKinds: readKinds(ask.kinds, readsPdfs),
+      rowsWithPageText: withPageText,
+    }),
     ...(spec.length > 0 && { sort: spec }),
     limit: PAPERS_PAGE * (page + pages),
     countMode: "at-least",
     ...(page > 0 && { rowsFrom: PAPERS_PAGE * page }),
+  };
+}
+
+const isUnreadPage = (hit: Hit) => hit.kind === "page" && hit.text === null;
+
+export const lacksPageText = ({ hits }: Paper) => hits.some(isUnreadPage);
+
+/** The page texts of the papers that the answer gave without them. */
+export const pageTextsRequest = (
+  { search }: Ask,
+  papers: readonly string[],
+): QueryViewRequest => ({
+  from: "items",
+  search,
+  searchKinds: [PAGE_KIND],
+  filter: keyFilter("indexedKey", papers),
+  fields: ["matches"],
+  limit: null,
+});
+
+/** The same `shown` when the read has none of its missing texts. */
+export function withPageTexts(shown: Shown, result: QueryViewResult): Shown {
+  const read = new Map(
+    rowsOf(result).flatMap((row) =>
+      hitsOf(row, new Map()).hits.map((hit) => [hit.key, hit]),
+    ),
+  );
+  const gains = ({ hits }: Paper) =>
+    hits.some((hit) => isUnreadPage(hit) && read.has(hit.key));
+  if (!shown.papers.some(gains)) return shown;
+  return {
+    ...shown,
+    papers: shown.papers.map((paper) =>
+      gains(paper)
+        ? {
+            ...paper,
+            hits: paper.hits.map((hit) =>
+              isUnreadPage(hit) ? (read.get(hit.key) ?? hit) : hit,
+            ),
+          }
+        : paper,
+    ),
   };
 }
 
@@ -250,6 +299,13 @@ function titleOf(
   return marked?.marked ?? { text: title, ranges: [] };
 }
 
+const wholePage = (pageIndex: number): DurableAnchor<PdfLocator> => ({
+  exact: "",
+  prefix: "",
+  suffix: "",
+  hint: { kind: "pdf", pageIndex },
+});
+
 function hitsOf(
   row: QueryViewRow,
   annotations: ReadonlyMap<string, QueryViewRow>,
@@ -265,17 +321,17 @@ function hitsOf(
         return [{ kind: "abstract", key, text: match.marked }];
       case "page": {
         const { pageLabel, pageIndex, marked, anchor } = match;
-        return pageIndex === null || anchor === null
+        return pageIndex === null
           ? []
           : [
               {
                 kind: "page",
                 key: `${key}#${pageIndex}`,
-                text: marked,
+                text: anchor === null ? null : marked,
                 pageLabel,
                 pageIndex,
                 attachmentKey: key,
-                anchor,
+                anchor: anchor ?? wholePage(pageIndex),
               },
             ];
       }
@@ -416,11 +472,20 @@ export function withMoreHits(
 
 export interface Opened {
   readonly paperPages: number;
+  /** The papers from the first one to the last one with a page text. */
+  readonly withPageText: number;
   readonly listedHits: ReadonlyMap<string, number>;
 }
 
 export const openedOf = (shown: Shown): Opened => ({
   paperPages: Math.max(1, Math.ceil(shown.papers.length / PAPERS_PAGE)),
+  withPageText: Math.max(
+    PAPERS_WITH_PAGE_TEXT,
+    1 +
+      shown.papers.findLastIndex(({ hits }) =>
+        hits.some((hit) => hit.kind === "page" && hit.text !== null),
+      ),
+  ),
   listedHits: new Map(
     shown.papers.map((paper) => [paper.key, paper.hits.length]),
   ),

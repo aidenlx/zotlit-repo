@@ -38,7 +38,7 @@ type RowMatch = {
   readonly pageLabel?: string;
   /** For a page only. Counts from 0. */
   readonly pageIndex?: number;
-  /** For a page only: the sentences of the marked words of the snippet, or only the words when that is too long, as a place in the PDF, with their context on the whole page. Its `exact` is empty when nothing is marked. */
+  /** For a page only: the sentences of the marked words of the snippet, or only the words when that is too long, as a place in the PDF, with their context on the whole page. Its `exact` is empty when nothing is marked. Absent when the search did not read the page (`ItemQueryRequest.rowsWithPageText`). */
   readonly anchor?: DurableAnchor<PdfLocator>;
   /** The stored text of the field, cut around its first range when it is longer than {@link SNIPPET_LENGTH}, with "…" at each side that is cut and no part of another range. */
   readonly snippet: string;
@@ -245,11 +245,10 @@ function pageAnchor(
   };
 }
 
-export function rowMatch(
-  hit: SearchHit,
-  { pageLabel, fields, page }: UnitMarks,
-): RowMatch {
+/** `marks` is null for a hit whose text is not read. */
+export function rowMatch(hit: SearchHit, marks: UnitMarks | null): RowMatch {
   const { pageIndex } = hit;
+  const { pageLabel, fields, page } = marks ?? NO_MARKS;
   const order = FIELD_ORDER[hit.kind];
   const own = order.flatMap((field) =>
     fields.filter((marks) => marks.field === field),
@@ -262,7 +261,9 @@ export function rowMatch(
     ...(pageLabel !== null && pageLabel !== "" ? { pageLabel } : {}),
     ...(pageIndex !== undefined && {
       pageIndex,
-      anchor: pageAnchor(pageIndex, chosen ?? { text: "", ranges: [] }, page),
+      ...(marks !== null && {
+        anchor: pageAnchor(pageIndex, chosen ?? { text: "", ranges: [] }, page),
+      }),
     }),
     ...(chosen ? snippetOfField(chosen) : { snippet: "", ranges: [] }),
   };
