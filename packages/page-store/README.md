@@ -24,15 +24,29 @@ A transaction whose changed pages pass `spillBytes` writes its oldest ones as st
 
 ## A wiped file
 
-A delete of a row leaves its bytes in the free pages of the object, and a Durable Object refuses `pragma secure_delete`, `pragma auto_vacuum` and `vacuum`. So `durableObjectRowStore` takes a `wipedFile`. That file and its journals have two tables of their own, `page_store_wiped_chunks` and `page_store_wiped_staged`, and each delete there first writes zeros over the bytes. The free pages stay in the object, with zeros, and `databaseSize` does not count them.
+A delete of a row leaves its bytes in the pages of the object, and a Durable Object refuses `pragma secure_delete`, `pragma auto_vacuum` and `vacuum`. So `durableObjectRowStore` takes a `wipedFile`. That file and its journals have two tables of their own, `page_store_wiped_chunks` and `page_store_wiped_staged`, and each delete there first writes zeros over the bytes.
 
-The zeros reach every byte because SQLite writes these rows in place and never moves them:
+What SQLite does with a free page depends on `auto_vacuum`, which the host sets:
 
-- **An update to a value of the same length writes over the old one** (`btreeOverwriteCell` in `src/btree.c`). So each chunk has a slot of one fixed length, with the length of its data in the first 4 bytes. A slot that a smaller file no longer uses stays, with zeros.
-- **A new row at the end of the table moves no other row** (`balance_quick`). So the slots are made in the order of their index.
-- **The first split of a table does move rows**, and leaves a copy in its first page. So four rows of zeros, with IDs below 0, make that split before a chunk comes.
+| Host                                  | SQLite | `auto_vacuum` | A free page after the commit                                                    |
+| ------------------------------------- | ------ | ------------- | ------------------------------------------------------------------------------- |
+| Cloudflare, measured on 2026-12-26    | 3.56.0 | `full`        | SQLite moves the last pages of the file into the free ones and cuts the end off |
+| Local workerd, measured on 2026-12-26 | 3.54.1 | `none`        | It stays in the file with its last bytes, and `databaseSize` does not count it  |
 
-`apps/cloud-replica/src/pdf-texts.test.ts` looks for the bytes in the file of the object after a purge. It fails when the first or the third rule is broken. `src/wiped-file.test.ts` writes the last chunk first, and fails when the second is broken.
+A move copies a whole page, so it takes zeros along as it takes text. In both modes, a page that stays in use keeps the old bytes that no row covers. So the zeros must reach each byte before SQLite frees or reuses its place. Four rules make that true:
+
+1. **An update to a value of the same length writes over the old one** (`btreeOverwriteCell` in `src/btree.c`). So each chunk has a slot of one fixed length, with the length of its data in the first 4 bytes. A slot that a smaller file no longer uses stays, with zeros.
+2. **A new row at the end of the table moves no other row to another page** (`balance_quick`). So the slots are made in the order of their index.
+3. **The first split of a table does move rows**, and leaves a copy in its first page. So four rows of zeros, with IDs below 0, make that split before a chunk comes.
+4. **SQLite does not write a changed page that the same transaction frees, unless a savepoint is open** (`sqlite3PagerDontWrite` in `src/pager.c`). `transactionSync` of workerd opens a savepoint, so each delete runs inside `transaction` of the row store.
+
+What the tests and the measurement prove:
+
+- **`src/wiped-file.test.ts`** runs the row store over a SQLite file of Node with `auto_vacuum` `none`, `full` and `incremental`, and reads the raw file after a delete. In `none` and `incremental` it fails when rule 1, 2 or 3 is broken. In `full` it fails when rule 1 or 3 is broken: the pages that a break of rule 2 leaves behind are free, and `full` removes them. The storage of the test opens the savepoint of rule 4 itself. Without it, the test fails in `none` and `incremental`, but the test does not check that each caller uses `transaction`.
+- **`apps/cloud-replica/src/pdf-texts.test.ts`** reads the file of local workerd after a purge, so it covers the whole engine, with `none` only.
+- **On Cloudflare**, no test reads the file. On 2026-12-26, an export of the object with `cf durable-objects export` after a purge of 1,000 texts held 0 of 28,036 samples of 12 bytes.
+
+**Not covered:** `deleteStaged` writes zeros over the segments of one name, and its delete can move a segment of another name that still holds text. When the segments of the file and of its journal alternate, a copy can stay in a free page in `none` and `incremental`, and in `full` in a page that another row takes in the same transaction.
 
 **Cost:** each write of a chunk is one more billed row for a new slot, and a delete writes all bytes of the file. Delete the end of a large file in steps, with a wait for the confirm after each one.
 
