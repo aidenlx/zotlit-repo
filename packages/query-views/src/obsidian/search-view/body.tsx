@@ -400,7 +400,10 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
           <KindRow surface={surface} shown={countedShown(state)} />
         )}
       </div>
-      <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">
+      <div
+        data-search-scroll=""
+        className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)"
+      >
         <List surface={surface} state={state} unfinished={unfinished} />
       </div>
       <PdfFooter surface={surface} listsMatches={rowsCanComeFromPdfs(state)} />

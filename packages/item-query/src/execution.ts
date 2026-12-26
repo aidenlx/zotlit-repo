@@ -93,6 +93,7 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly paperOf: ReadonlyMap<string, string> | null;
   readonly searchColumns: readonly SearchColumn[];
   readonly otherMatchesShown: number;
+  readonly rowsWithPageText: number | undefined;
   readonly query: ItemQuery;
   readonly warnings: QuerySummary["warnings"];
   readonly formulaDiagnostics: QuerySummary["formulaDiagnostics"];
@@ -260,6 +261,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           return next < maxItemID ? next : null;
         });
 
+      let delivered = 0;
       const deliver = (
         consumer: QueryConsumer<A, E, R>,
         offered: readonly Match<I["scan"]>[],
@@ -284,11 +286,18 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
               ? yield* readRowSearches(
                   search,
                   chunk.map((row) => row.scan.itemID),
-                  run.searchColumns.includes("matches")
-                    ? run.otherMatchesShown
-                    : 0,
+                  {
+                    otherMatchesShown: run.searchColumns.includes("matches")
+                      ? run.otherMatchesShown
+                      : 0,
+                    rowsWithPageText:
+                      run.rowsWithPageText === undefined
+                        ? chunk.length
+                        : run.rowsWithPageText - delivered,
+                  },
                 )
               : null;
+          delivered += chunk.length;
           const rows: QueryRow[] = [];
           for (const [index, { library, scan }] of chunk.entries()) {
             const pause = run.betweenRows?.();
