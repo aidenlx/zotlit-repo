@@ -17,6 +17,7 @@ import {
 } from "./capability.ts";
 
 import { cooldownFailureOf } from "#__fixtures__/annotation-repository/capability.ts";
+import { libraryStateOf } from "#core/reader-state/state.ts";
 
 const NOW = DateTime.makeUnsafe("2026-09-16T15:52:21Z");
 
@@ -176,21 +177,9 @@ it.each<{
   },
   {
     access: ONLINE,
-    groupID: null,
-    expected: { kind: "writable" },
-    offered: true,
-  },
-  {
-    access: ONLINE,
     groupID: 8,
     expected: { kind: "read-only", reason: "group-read-only" },
     offered: false,
-  },
-  {
-    access: ONLINE,
-    groupID: 9,
-    expected: { kind: "writable" },
-    offered: true,
   },
   {
     access: { kind: "unknown" },
@@ -214,11 +203,57 @@ it.each<{
     expected: { kind: "read-only", reason: "group-read-only" },
     offered: false,
   },
+  {
+    access: {
+      kind: "blocked",
+      problem: "Connect Zotero again.",
+      last: ONLINE.access,
+    },
+    groupID: null,
+    expected: { kind: "writable" },
+    offered: true,
+  },
 ])(
   "reads the access $access to the library $groupID of the online library as $expected",
   ({ access, groupID, expected, offered }) => {
     const capability = onlineCapabilityOf(access, groupID);
     expect(capability).toEqual(expected);
     expect(editingOffered(capability)).toBe(offered);
+  },
+);
+
+it.each([
+  {
+    name: "Zotero gives no write access to My Library",
+    access: ONLINE.access,
+    groupID: null,
+    kind: "no-write-access",
+    remedy: "allow-editing",
+  },
+  {
+    name: "the key does not reach the group",
+    access: ONLINE.access,
+    groupID: 9,
+    kind: "group-lost",
+    remedy: "allow-editing",
+  },
+  {
+    name: "the key no longer reaches My Library",
+    access: { ...ONLINE.access, library: null },
+    groupID: null,
+    kind: "my-library-lost",
+    remedy: "reconnect",
+  },
+] as const)(
+  "lets the user mark and says before the first mark that $name",
+  ({ access, groupID, kind, remedy }) => {
+    const capability = onlineCapabilityOf({ kind: "known", access }, groupID);
+    expect(capability.kind).toBe("writable");
+    expect(libraryStateOf({ capability, send: { kind: "ready" } })).toEqual({
+      state: "needs-permission",
+      severity: "action",
+      reason: { where: "online", kind },
+      remedy,
+    });
   },
 );

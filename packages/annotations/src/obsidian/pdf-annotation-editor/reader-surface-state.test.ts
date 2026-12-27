@@ -118,6 +118,18 @@ it.each([{ kind: "writable" }] satisfies EditingCapability[])(
   },
 );
 
+it("tells the reader when the user gives the missing permission", () => {
+  const { surface } = observed({
+    kind: "writable",
+    missing: "no-write-access",
+  });
+  const { registry, model } = surface;
+
+  update(surface, ingestCapability({ kind: "writable" }, NOW));
+
+  expect(registry.get(model.capability)).toEqual({ kind: "writable" });
+});
+
 const PARAGRAPH = annotation("PARA7777", "highlight", {
   pageIndex: 0,
   rects: [[100, 600, 500, 640]],
