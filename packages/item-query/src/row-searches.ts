@@ -44,12 +44,13 @@ export const readRowSearches = Effect.fnUntraced(function* (
   const units = shown.flatMap((hits, row) =>
     hits.filter((hit) => isRead(hit, row)),
   );
+  const { terms } = search.request;
   const port = yield* ItemQuerySearch;
   const marks =
     port === null || units.length === 0
       ? []
       : yield* port.marks({
-          terms: search.request.terms,
+          terms,
           units: units.map(({ kind, itemID, key, libraryID, pageIndex }) => ({
             kind,
             itemID,
@@ -63,7 +64,11 @@ export const readRowSearches = Effect.fnUntraced(function* (
     return rows.map((hits, index): RowSearch => ({
       matchCount: hits.reduce((sum, hit) => sum + matchesOfHit(hit), 0),
       matches: shown[index]!.map((hit) =>
-        rowMatch(hit, isRead(hit, index) ? (marks[place++] ?? NO_MARKS) : null),
+        rowMatch(
+          hit,
+          isRead(hit, index) ? (marks[place++] ?? NO_MARKS) : null,
+          terms,
+        ),
       ),
     }));
   });

@@ -8,7 +8,6 @@ export interface PageInCloud extends PageExcerpt {
   readonly pageLabel: string | null;
 }
 
-/** ZotLit Cloud stops at this number of pages of one PDF and does not say when the PDF has more. */
 export const CLOUD_PAGES_OF_PDF = 3;
 
 /** The most pages that one search of ZotLit Cloud gives. */

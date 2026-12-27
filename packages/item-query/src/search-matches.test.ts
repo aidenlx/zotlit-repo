@@ -469,6 +469,70 @@ describe("the snippet of a match", () => {
     expect(shown.snippet.startsWith(`… ${word(36)}`)).toBe(true);
   });
 
+  it.each([
+    {
+      what: "all words, not many forms of one word",
+      words: "broken gauge",
+      near: "Gauges rust. A gauge and two gauges",
+      far: "Broken gauges",
+      marked: ["Gauges", "gauge", "gauges", "Broken", "gauges"],
+      shown: ["Broken", "gauges"],
+    },
+    {
+      what: "two Chinese words that are one mark, not one of them three times",
+      words: "研究 数据",
+      near: "数据，数据，数据",
+      far: "研究数据",
+      marked: ["数据", "数据", "数据", "研究数据"],
+      shown: ["研究数据"],
+    },
+  ])(
+    "cuts a page around $what",
+    async ({ words, near, far, marked, shown }) => {
+      const text = `${near} ${filler(300)}${far} ${filler(300)}`;
+      let at = 0;
+      const ranges = marked.map((mark): MatchRange => {
+        const start = text.indexOf(mark, at);
+        at = start + mark.length;
+        return [start, at];
+      });
+      const listed = listedPort([{ kind: "item", key: "ART2FULL" }]);
+      const port: SearchPort = {
+        ...listed,
+        find: (request) =>
+          Effect.map(listed.find(request), (found) => ({
+            ...found,
+            hits: found.hits.map((hit) => ({
+              ...hit,
+              kind: "page",
+              pageIndex: 6,
+            })),
+          })),
+        marks: () =>
+          Effect.succeed([
+            { pageLabel: null, fields: [{ field: "page", text, ranges }] },
+          ]),
+      };
+
+      const values = await valuesOf(
+        { search: words, fields: ["matches"] },
+        { port },
+      );
+
+      const [match] = values.ART2FULL!.matches as {
+        snippet: string;
+        ranges: MatchRange[];
+        anchor: { terms: string[] };
+      }[];
+      expect({
+        snippet: match!.ranges.map(([start, end]) =>
+          match!.snippet.slice(start, end),
+        ),
+        anchor: match!.anchor.terms,
+      }).toEqual({ snippet: shown, anchor: shown });
+    },
+  );
+
   it("starts the cut at the start of the text, with … only at its end", async () => {
     expect(await snippet("quokka", "ALS2CNFL")).toEqual({
       snippet: `${START.slice(0, 200)}…`,
