@@ -64,6 +64,7 @@ export interface CloudPdfTextCalls {
     call: PdfTextCall,
     text: PdfTextOfFile,
   ): Effect.Effect<void, CloudTextRefused>;
+  readonly zoteroConnected: Effect.Effect<boolean, CloudTextRefused>;
   searchPages(words: string): Effect.Effect<CloudPages, CloudTextRefused>;
   readonly copyLibrary: Effect.Effect<void, CloudTextRefused>;
 }

@@ -94,6 +94,7 @@ it("offers the PDF pages of ZotLit Cloud only while it can find them, and says o
   );
   for (const _tag of [
     "CloudOff",
+    "CloudNoZotero",
     "CloudNoPlan",
     "CloudOffline",
     "CloudFailed",

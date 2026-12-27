@@ -154,6 +154,7 @@ const makeCloud = Effect.gen(function* () {
           }),
         ),
       ),
+    zoteroConnected: Effect.never,
     searchPages: () => Effect.never,
     copyLibrary: Effect.asVoid(
       call("copyLibrary", () => {

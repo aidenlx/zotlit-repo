@@ -20,6 +20,8 @@ import {
 import { wholePage } from "@zotlit/shared/anchor";
 import { parseAnchorSubpath } from "@zotlit/shared/anchor-link";
 
+import { zoteroStateOf } from "./zotero-connection.ts";
+
 import { Account } from "#core/account.ts";
 import { failedRead } from "#core/read-failure.ts";
 
@@ -87,6 +89,11 @@ const refusing = <A>(
     Effect.mapError((error) => refusalOf(error)),
   );
 
+const isWithoutZotero = (error: AccountApiError) => {
+  const { kind } = zoteroStateOf(error);
+  return kind === "not-connected" || kind === "refused";
+};
+
 const isSignedIn = (state: AccountState) => state._tag === "SignedIn";
 
 const wireCall = ({ syncId, recordVersion }: PdfTextCall) => ({
@@ -141,7 +148,7 @@ function pagesOf({ status, progress, hits, cut }: PdfTextSearch): CloudPages {
 export const cloudPdfTextCalls = ({
   state,
   changes,
-  api: { me, pdfText, library },
+  api: { me, pdfText, library, zotero },
 }: Account["Service"]): CloudPdfTextCalls => ({
   signedIn: Effect.map(state, (now) => isSignedIn(now)),
   signedInChanges: Stream.unwrap(
@@ -206,6 +213,13 @@ export const cloudPdfTextCalls = ({
         }),
       ),
     ),
+  zoteroConnected: refusing(
+    "zotero-connection",
+    zotero.connection.pipe(
+      Effect.as(true),
+      Effect.catchIf(isWithoutZotero, () => Effect.succeed(false)),
+    ),
+  ),
   searchPages: (words) =>
     refusing(
       "search",

@@ -1,13 +1,16 @@
 import type { Account } from "#core/account.ts";
 import type { AccountPdfTexts } from "#core/pdf-text.ts";
 import { assert, it } from "@effect/vitest";
-import { Effect, Stream } from "effect";
+import { Effect, Redacted, Stream } from "effect";
 
+import type { ErrorCode } from "@zotlit/cloud-contract";
 import { AttachmentKey, MAX_PDF_TEXT_HOLDERS } from "@zotlit/cloud-contract";
 import { CLOUD_PAGES_OF_PDF } from "@zotlit/item-query/cloud-pages";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { cloudPdfTextCalls } from "./cloud-pdf-texts.ts";
+
+import { AccountApiFailed } from "#core/api.ts";
 
 /** A Zotero key has neither 0 nor 1. */
 const keyOf = (at: number) =>
@@ -15,11 +18,15 @@ const keyOf = (at: number) =>
     `PDF${(0o10000 + at).toString(8).replaceAll(/./g, (digit) => String(Number(digit) + 2))}`,
   );
 
-const callsWith = (pdfText: Partial<AccountPdfTexts>) =>
+const callsWith = (
+  pdfText: Partial<AccountPdfTexts>,
+  connection: Account["Service"]["api"]["zotero"]["connection"] = Effect.never,
+) =>
   cloudPdfTextCalls(
     stubService<Account["Service"]>("Account", {
       api: stubService<Account["Service"]["api"]>("api", {
         me: Effect.never,
+        zotero: { connection, checkKey: Effect.never },
         pdfText: stubService<AccountPdfTexts>("pdfText", {
           state: Effect.never,
           start: Effect.never,
@@ -129,5 +136,41 @@ it.effect(
         answer.notInCopy.map(({ md5 }) => md5),
         ["1", "1001"],
       );
+    }),
+);
+
+it.effect(
+  "says that Zotero is connected only while ZotLit Cloud has a key that Zotero accepts, and a failed read says nothing",
+  () =>
+    Effect.gen(function* () {
+      const failing = (code?: ErrorCode) =>
+        callsWith(
+          {},
+          Effect.fail(
+            AccountApiFailed.make({
+              category: "status",
+              status: 409,
+              ...(code !== undefined && { code }),
+            }),
+          ),
+        ).zoteroConnected;
+      const connected = yield* callsWith(
+        {},
+        Effect.succeed({
+          object: "zotero_connection" as const,
+          user_id: 7,
+          user_name: "ada",
+          key: Redacted.make("key"),
+          access: {},
+          status: "active" as const,
+        }),
+      ).zoteroConnected;
+      assert.isTrue(connected);
+      const missing = yield* failing("zotero_not_connected");
+      assert.isFalse(missing);
+      const refused = yield* failing("zotero_key_refused");
+      assert.isFalse(refused);
+      const { problem } = yield* Effect.flip(failing());
+      assert.strictEqual(problem, "failed");
     }),
 );

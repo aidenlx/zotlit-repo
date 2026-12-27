@@ -16,6 +16,7 @@ const NO_CLOUD_PAGES = {
     m.search_view_phone_pdfs_off({
       setting: m.settings_search_sync_pdf_text_name(),
     }),
+  CloudNoZotero: () => m.search_view_phone_pdfs_no_zotero(),
   CloudNoPlan: () => m.search_view_phone_pdfs_need_plan(),
   CloudOffline: () => m.search_view_phone_pdfs_offline(),
   CloudFailed: () => m.search_view_phone_pdfs_failed(),
