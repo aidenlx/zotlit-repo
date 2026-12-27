@@ -445,7 +445,60 @@ describe("the search of the PDF pages", () => {
       ],
       index: { state: READY, cut: false },
     });
-    expect(await search(object, "clover", 1)).toMatchObject({ hits: [{}] });
+    expect(await search(object, "clover", 1)).toMatchObject({
+      hits: [{}],
+      index: { cut: true },
+    });
+  });
+
+  test("answers cut for a PDF with 4 pages that match, and not for one with 3", async () => {
+    const object = "pages of a PDF";
+    await synced(object);
+    const syncId = await worker.call<string>(object, "startPdfTexts");
+    const [three, four] = pdfsInZotero() as [PdfHolder, PdfHolder];
+    const habits = ["nests by a river", "hunts at dawn", "dives", "calls"];
+    for (const [pdf, bird, pageCount] of [
+      [three, "heron", 3],
+      [four, "osprey", 4],
+    ] as const)
+      await keep(object, syncId, pdf, {
+        pageCount,
+        textPages: pageCount,
+        parts: partsOf(
+          ...habits.slice(0, pageCount).map((habit) => `The ${bird} ${habit}.`),
+        ).map(base64),
+      });
+    await indexed(object);
+    const cutOf = async (words: string) => {
+      const found = await search(object, words);
+      return found.state === "searched"
+        ? { pages: found.hits.length, cut: found.index.cut }
+        : found;
+    };
+    expect({
+      three: await cutOf("heron"),
+      four: await cutOf("osprey"),
+    }).toEqual({
+      three: { pages: 3, cut: false },
+      four: { pages: 3, cut: true },
+    });
+  });
+
+  test("shows the words of the search together, not one of them many times", async () => {
+    const object = "words together";
+    await synced(object);
+    const syncId = await worker.call<string>(object, "startPdfTexts");
+    const [pdf] = pdfsInZotero() as [PdfHolder];
+    await keep(object, syncId, pdf, {
+      parts: partsOf(
+        `Clover, clover and clover. ${"The meadow is quiet. ".repeat(20)}A hummingbird finds clover.`,
+        "Contents",
+      ).map(base64),
+    });
+    await indexed(object);
+    expect(await search(object, "hummingbird clover")).toMatchObject({
+      hits: [{ snippet: expect.stringContaining("hummingbird") as string }],
+    });
   });
 
   test("answers how many texts it can search while the index is not complete", async () => {

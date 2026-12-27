@@ -314,7 +314,7 @@ export type PdfPageAnswer =
       readonly state: "searched";
       /** Best first. One PDF gives at most 3 pages with the whole words and 3 with their letters inside longer words. */
       readonly hits: readonly PdfPageHit[];
-      /** `Building`: the search finds the pages of `done` of the `total` stored PDFs. */
+      /** `Building`: the search finds the pages of `done` of the `total` stored PDFs. `cut`: more pages can match than `hits` has, because of the index, the limit, or the 3 pages of a PDF. */
       readonly index: Omit<SearchIndexCoverage, "index">;
     }
   /**

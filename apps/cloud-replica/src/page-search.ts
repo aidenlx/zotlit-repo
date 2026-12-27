@@ -53,9 +53,15 @@ export const searchPages = Effect.fnUntraced(function* (
         kind: _kind,
         field: _field,
         ...place
-      } = withPagePlace(rowMatch(hit, marks[at]!));
+      } = withPagePlace(rowMatch(hit, marks[at]!, terms));
       return { library: refs.get(hit.libraryID)!, ...place };
     }),
-    index,
+    index: {
+      ...index,
+      cut:
+        index.cut ||
+        hits.length > units.length ||
+        hits.some(({ unlisted = 0 }) => unlisted > 0),
+    },
   };
 });

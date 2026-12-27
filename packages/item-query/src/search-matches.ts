@@ -1,5 +1,7 @@
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 import { leftOutIn, quoteAt } from "@zotlit/shared/anchor-quote";
+import { searchFold } from "@zotlit/shared/search-fold";
+import type { SearchGroup } from "@zotlit/shared/search-string";
 import { matchKey } from "@zotlit/shared/text-norm";
 
 import type {
@@ -120,20 +122,35 @@ function snippetOf(
 }
 
 /** The words of a search are often far apart on a page. */
-function densestStart(ranges: readonly MatchRange[]): number | undefined {
-  const marked = (from: number) =>
-    ranges.reduce(
-      (sum, [start, end]) =>
-        start >= from && end <= from + SNIPPET_LENGTH - SNIPPET_LEAD
-          ? sum + end - start
-          : sum,
-      0,
+function startWithMostWords(
+  { text, ranges }: MarkedText,
+  terms: readonly SearchGroup[],
+): number | undefined {
+  const words = terms.flat().map((term) => searchFold(term.text));
+  const marked = ranges.map(([start, end]) => {
+    const mark = searchFold(text.slice(start, end));
+    return { start, end, words: words.filter((word) => mark.includes(word)) };
+  });
+  let best:
+    | {
+        readonly start: number;
+        readonly words: number;
+        readonly letters: number;
+      }
+    | undefined;
+  for (const { start: from } of marked) {
+    const shown = marked.filter(
+      ({ start, end }) =>
+        start >= from && end <= from + SNIPPET_LENGTH - SNIPPET_LEAD,
     );
-  let best: { readonly start: number; readonly marked: number } | undefined;
-  for (const [start] of ranges) {
-    const found = marked(start);
-    if (best === undefined || found > best.marked)
-      best = { start, marked: found };
+    const words = new Set(shown.flatMap((mark) => mark.words)).size;
+    const letters = shown.reduce((sum, { start, end }) => sum + end - start, 0);
+    if (
+      best === undefined ||
+      words > best.words ||
+      (words === best.words && letters > best.letters)
+    )
+      best = { start: from, words, letters };
   }
   return best?.start;
 }
@@ -175,12 +192,12 @@ function collapseLineBreaks({ text, ranges }: MarkedText): MarkedText {
   };
 }
 
-function snippetOfField(marks: FieldMarks) {
+function snippetOfField(marks: FieldMarks, terms: readonly SearchGroup[]) {
   switch (marks.field) {
     case "note":
       return snippetOf(collapseLineBreaks(marks));
     case "page":
-      return snippetOf(marks, densestStart(marks.ranges));
+      return snippetOf(marks, startWithMostWords(marks, terms));
     default:
       return snippetOf(marks);
   }
@@ -192,7 +209,13 @@ const LONGEST_PASSAGE_UNITS = 600;
 function pageAnchor(
   pageIndex: number,
   marks: MarkedText,
-  page: PageOfText | undefined,
+  {
+    page,
+    terms,
+  }: {
+    readonly page: PageOfText | undefined;
+    readonly terms: readonly SearchGroup[];
+  },
 ): DurableAnchor<PdfLocator> {
   const { ranges } = marks;
   const {
@@ -203,7 +226,10 @@ function pageAnchor(
     leftOut = [],
   } = page ?? {};
   const text = marks.text + rest;
-  const [shownStart, shownEnd] = windowAt(marks, densestStart(ranges) ?? 0);
+  const [shownStart, shownEnd] = windowAt(
+    marks,
+    startWithMostWords(marks, terms) ?? 0,
+  );
   const shown = ranges.filter(
     ([start]) => start >= shownStart && start < shownEnd,
   );
@@ -248,7 +274,11 @@ function pageAnchor(
 }
 
 /** `marks` is null for a hit whose text is not read. */
-export function rowMatch(hit: SearchHit, marks: UnitMarks | null): RowMatch {
+export function rowMatch(
+  hit: SearchHit,
+  marks: UnitMarks | null,
+  terms: readonly SearchGroup[] = [],
+): RowMatch {
   const { pageIndex } = hit;
   const { pageLabel, fields, page, excerpt } = marks ?? NO_MARKS;
   const order = FIELD_ORDER[hit.kind];
@@ -264,10 +294,13 @@ export function rowMatch(hit: SearchHit, marks: UnitMarks | null): RowMatch {
     ...(pageIndex !== undefined && {
       pageIndex,
       ...(marks !== null && {
-        anchor: pageAnchor(pageIndex, chosen ?? { text: "", ranges: [] }, page),
+        anchor: pageAnchor(pageIndex, chosen ?? { text: "", ranges: [] }, {
+          page,
+          terms,
+        }),
       }),
     }),
-    ...(chosen ? snippetOfField(chosen) : { snippet: "", ranges: [] }),
+    ...(chosen ? snippetOfField(chosen, terms) : { snippet: "", ranges: [] }),
     ...excerpt,
   };
 }
