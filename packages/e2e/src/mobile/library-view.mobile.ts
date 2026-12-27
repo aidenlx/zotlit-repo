@@ -562,17 +562,6 @@ describe("The Library View and the quick switcher on Android", () => {
   });
 
   afterAll(async () => {
-    await inObsidian(
-      async ({ app }, { type, note, marker }) => {
-        app.workspace.detachLeavesOfType(type);
-        app.workspace.detachLeavesOfType("markdown");
-        const created = app.vault.getFileByPath(note);
-        if (created) await app.vault.delete(created);
-        if (await app.vault.adapter.exists(marker))
-          await app.vault.adapter.remove(marker);
-      },
-      { type: LIBRARY_VIEW, note: NOTE_PATH, marker: SETUP_MARKER },
-    );
     await zotero?.close();
   });
 
@@ -623,7 +612,7 @@ describe("The Library View and the quick switcher on Android", () => {
         }, undefined),
       {
         ready: (shown) => shown === 0,
-        what: "the notices of an earlier journey to close",
+        what: "the notices of the start to close",
       },
     );
     const closedTree = await waitForDevice(tagFacet, {

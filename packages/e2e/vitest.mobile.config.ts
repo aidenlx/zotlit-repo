@@ -9,6 +9,7 @@ export default defineConfig({
   test: {
     include: ["src/mobile/**/*.mobile.ts"],
     globalSetup: ["./src/mobile/mobile-setup.ts"],
+    setupFiles: ["./src/mobile/fresh-vault.ts"],
     reporters: ["./src/reporter.ts", "json"],
     outputFile: { json: join(e2eResultsDir(), "results.json") },
     environment: "node",

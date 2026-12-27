@@ -182,7 +182,6 @@ const looks = async (name: string) => {
 
 describe("A Query Block on Android", () => {
   let zotero: FakeZoteroServer;
-  let theme: "moonstone" | "obsidian" | "system";
   let density: number;
 
   beforeAll(async () => {
@@ -191,10 +190,6 @@ describe("A Query Block on Android", () => {
     seedLibrary(api.user, { items: PAPERS });
     zotero = await startFakeZoteroServer(api);
     await reverse(zotero.port);
-    theme = await inObsidian(
-      ({ app }) => app.vault.getConfig("theme"),
-      undefined,
-    );
     density =
       Math.max(
         ...(await adb(["shell", "wm", "density"]))
@@ -216,20 +211,6 @@ describe("A Query Block on Android", () => {
   });
 
   afterAll(async () => {
-    await adb(["shell", "wm", "size", "reset"]);
-    await inObsidian(
-      async ({ app }, { note, marker, theme, exported }) => {
-        app.changeTheme(theme);
-        app.workspace.detachLeavesOfType("markdown");
-        for (const path of [note, exported]) {
-          const created = app.vault.getFileByPath(path);
-          if (created) await app.vault.delete(created);
-        }
-        if (await app.vault.adapter.exists(marker))
-          await app.vault.adapter.remove(marker);
-      },
-      { note: NOTE, marker: SETUP_MARKER, theme, exported: EXPORT },
-    );
     await zotero?.close();
   });
 

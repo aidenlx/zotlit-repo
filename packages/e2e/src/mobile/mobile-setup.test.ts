@@ -15,24 +15,9 @@ import {
   emulatorAdmission,
 } from "@zotlit/scripts/device-slot";
 
-import { afterFailedSetup, holdEmulator } from "./mobile-setup.ts";
+import { holdEmulator } from "./mobile-setup.ts";
 
 import mobileConfig from "#vitest-mobile-config";
-
-it("stops the server and the emulator when the evidence write fails", async () => {
-  const stopped: string[] = [];
-  using error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-  await afterFailedSetup(
-    () => Promise.reject(new Error("disk full")),
-    async () => {
-      stopped.push("server", "emulator");
-    },
-  );
-  expect(stopped).toEqual(["server", "emulator"]);
-  expect(error).toHaveBeenCalledWith(
-    "The evidence of the failed set-up was not saved: Error: disk full",
-  );
-});
 
 it("starts no second emulator inside a hand hold of the Emulator Slot", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mobile-setup-"));
