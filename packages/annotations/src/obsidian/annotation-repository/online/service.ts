@@ -370,6 +370,9 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     ),
     discardTagDraft: editors.discardTags,
     saveTyped: unsent.storeTyped,
+    closeEditor: Effect.fn("AnnotationRepository.closeEditor")(
+      () => Effect.void,
+    ),
     createAnnotation: named(
       "createAnnotation",
       (attachmentKey, draft, create) =>

@@ -62,6 +62,7 @@ export function repository() {
   const hold = vi.fn((_keys: Iterable<string>) =>
     Effect.succeed<Disposable>({ [Symbol.dispose]: () => {} }),
   );
+  const closeEditor = vi.fn((_field: string, _key: string) => Effect.void);
   const api = stubService<
     AnnotationRepository["Service"] & { read: typeof read }
   >("AnnotationRepository", {
@@ -79,6 +80,7 @@ export function repository() {
       })),
     read,
     hold,
+    closeEditor,
     peek: vi.fn((key: string) => {
       const value = lists[key];
       return Effect.succeed(
@@ -100,6 +102,7 @@ export function repository() {
     capabilities,
     api,
     hold,
+    closeEditor,
     changeAnnotation(key: string, mutation: MutationState) {
       mutations.set(key, mutation);
       changed.emit(key);

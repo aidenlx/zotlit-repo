@@ -3,7 +3,7 @@ import type {
   AnnotationInsertRequest,
 } from "#obsidian/annot-view/note-actions.ts";
 import type { LoadTarget } from "#obsidian/annot-view/resolve-target.ts";
-import type { FollowMode } from "#obsidian/annot-view/state.ts";
+import type { EditingField, FollowMode } from "#obsidian/annot-view/state.ts";
 import type {
   AnnotationRecord,
   HistoryDirection,
@@ -130,6 +130,7 @@ type DraftRequest =
   | { kind: "edit-tags"; key: string; names?: readonly string[] }
   | { kind: "discard-field"; key: string; field: TextField }
   | { kind: "discard-tags"; key: string }
+  | { kind: "close-editor"; key: string; field: EditingField }
   | { kind: "discard-conflict"; key: string; asShown: AnnotationRecord };
 
 export const annotationDraftCommand = viewRuntime.fn((request: DraftRequest) =>
@@ -157,6 +158,9 @@ export const annotationDraftCommand = viewRuntime.fn((request: DraftRequest) =>
         return false;
       case "discard-tags":
         yield* repository.discardTagDraft(request.key);
+        return false;
+      case "close-editor":
+        yield* repository.closeEditor(request.field, request.key);
         return false;
       case "discard-conflict":
         yield* repository.discardConflict(request.key, request.asShown);

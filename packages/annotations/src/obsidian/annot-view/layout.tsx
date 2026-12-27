@@ -326,7 +326,7 @@ export class AnnotationsLayout extends Component {
   override onunload(): void {
     this.#closed = true;
     this.cancelReads();
-    this.#submitOpenEditor();
+    this.#closeEditors();
     this.#root?.unmount();
     this.#root = null;
     this.#subscriptions?.dispose();
@@ -377,14 +377,15 @@ export class AnnotationsLayout extends Component {
       (held) =>
         held?.list.annotations.filter(
           ({ parentKey, key }) =>
-            !known.has(recordId(parentKey, key)) || this.#hasDraft(key),
+            !known.has(recordId(parentKey, key)) || this.#isEdited(key),
         ) ?? [],
     );
   }
 
-  #hasDraft(annotationKey: string): boolean {
+  #isEdited(annotationKey: string): boolean {
     const state = this.store.getState();
     return (
+      state.editing?.annotationKey === annotationKey ||
       state.tagDrafts.has(annotationKey) ||
       TEXT_FIELDS.some((field) => fieldDraft(state, field, annotationKey))
     );
@@ -819,6 +820,21 @@ export class AnnotationsLayout extends Component {
               !before.has(key) && this.#boundReader?.selected.includes(key),
           );
           if (loaded) this.#takeReaderSelection();
+        },
+      ),
+    );
+    subscriptions.defer(
+      this.store.subscribe(
+        (s) => s.editing,
+        (now, before) => {
+          if (!before) return;
+          const { annotationKey: key, field } = before;
+          if (now?.annotationKey === key && now.field === field) return;
+          registry.set(annotationDraftCommand, {
+            kind: "close-editor",
+            key,
+            field,
+          });
         },
       ),
     );

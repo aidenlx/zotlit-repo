@@ -491,6 +491,19 @@ it.each(["comment", "tags"] as const)(
   },
 );
 
+it("keeps the card with an open editor and no unsaved words when the database loses the annotation before its list does", async () => {
+  const { view, choose, zoteroChanged, database, OLD, NEW } =
+    await openWithNewCard();
+  database.holds = [NEW, OLD];
+  await zoteroChanged();
+  choose({ editing: { annotationKey: NEW, field: "comment" } });
+
+  database.holds = [OLD];
+  await zoteroChanged();
+
+  expect(shownCards(view)).toEqual([NEW, OLD]);
+});
+
 it("takes out the card of an annotation with unsaved tags that the query leaves out while the database holds the annotation", async () => {
   const { view, zoteroChanged, database, OLD, NEW } =
     await openWithUnsaved("tags");

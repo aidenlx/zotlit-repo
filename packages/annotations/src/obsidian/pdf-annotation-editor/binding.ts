@@ -148,6 +148,7 @@ export type AnnotationReads = Pick<
   | "deleteAnnotations"
   | "discardConflict"
   | "discardTextDraft"
+  | "closeEditor"
   | "discardTagDraft"
   | "editTextField"
   | "editTags"
