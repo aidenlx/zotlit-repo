@@ -187,16 +187,19 @@ export class SearchView extends ItemView {
         citations.clear();
       },
     });
-    const values = makeValueReads(registry, tasks, (search) => {
-      const words = search === null ? null : searchWords(search);
-      const cloudPages = words === null ? null : pdfs.cloudPages(words);
-      return {
-        searchKinds: readKinds(
-          registry.get(this.#asked).kinds,
-          pageSource() === "on-device" || cloudPages !== null,
-        ),
-        ...(cloudPages !== null && { cloudPages }),
-      };
+    const values = makeValueReads(registry, tasks, {
+      asks: (search) => {
+        const words = search === null ? null : searchWords(search);
+        const cloudPages = words === null ? null : pdfs.cloudPages(words);
+        return {
+          searchKinds: readKinds(
+            registry.get(this.#asked).kinds,
+            pageSource() === "on-device" || cloudPages !== null,
+          ),
+          ...(cloudPages !== null && { cloudPages }),
+        };
+      },
+      pages: pdfs.state,
     });
     const session: Session = {
       tasks,

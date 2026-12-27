@@ -37,7 +37,7 @@ const setup = Effect.fnUntraced(function* () {
     runningSyncId: answer(() => {
       cloud.statusReads += 1;
       return cloud.syncId;
-    }),
+    }).pipe(Effect.delay("200 millis")),
     searchPages: (words) =>
       Effect.andThen(
         Effect.sync(() => cloud.words.push(words)),
@@ -125,6 +125,28 @@ it.effect(
         state: { _tag: "CloudReady" },
         revision: 1,
       });
+    }),
+);
+
+it.effect(
+  "sees within 90 seconds, with no words sent, that the sync is on again, and asks for a new search",
+  () =>
+    Effect.gen(function* () {
+      const { cloud, now, pass, search } = yield* setup();
+      const off = { _tag: "CloudOff" } as const;
+      cloud.syncId = null;
+      yield* search("memory");
+      yield* pass("1 minute");
+      assert.deepStrictEqual(now(), { state: off, revision: 0 });
+      cloud.syncId = "sync";
+      yield* pass("89 seconds");
+      assert.deepStrictEqual(now(), {
+        state: { _tag: "CloudReady" },
+        revision: 1,
+      });
+      assert.deepStrictEqual(cloud.words, []);
+      yield* pass("5 minutes");
+      assert.strictEqual(now().revision, 1);
     }),
 );
 

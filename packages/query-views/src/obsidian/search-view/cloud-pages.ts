@@ -1,13 +1,5 @@
 import type { Stream as EffectStream } from "effect";
-import {
-  Clock,
-  Duration,
-  Effect,
-  Exit,
-  Schedule,
-  Stream,
-  SubscriptionRef,
-} from "effect";
+import { Clock, Duration, Effect, Exit, Stream, SubscriptionRef } from "effect";
 
 import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import type {
@@ -52,6 +44,7 @@ const PAGES_ARE_FRESH_FOR = Duration.minutes(1);
 const LONGEST_SEARCH = Duration.seconds(15);
 // Android gives the page no event for a new connection while a VPN stays up.
 const OFFLINE_RETRY = Duration.seconds(10);
+const OFF_RETRY = Duration.minutes(1);
 
 const READY: CloudPagesState = { _tag: "CloudReady" };
 
@@ -74,6 +67,11 @@ const whileSearching = (
   state?._tag === "CloudOffline" || state?._tag === "CloudPreparing"
     ? state
     : { _tag: "CloudSearching" };
+
+const every = (time: Duration.Duration, retry: Effect.Effect<void>) =>
+  Stream.fromEffectDrain(
+    Effect.forever(Effect.andThen(Effect.sleep(time), retry)),
+  );
 
 export const makeCloudPageSearch = Effect.fnUntraced(function* (
   calls: Pick<
@@ -130,15 +128,27 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
     Effect.catch((error) => refused(error)),
     Effect.andThen(askAgain),
   );
+  const checkWhileOff = Effect.gen(function* () {
+    yield* forgetSync;
+    if (yield* isOn)
+      yield* SubscriptionRef.update(status, ({ revision }) => ({
+        state: READY,
+        revision: revision + 1,
+      }));
+  }).pipe(Effect.ignore);
   const retries = SubscriptionRef.changes(status).pipe(
-    Stream.map(({ state }) => state?._tag === "CloudOffline"),
+    Stream.map(({ state }) => state?._tag),
     Stream.changes,
-    Stream.switchMap((offline) =>
-      offline
-        ? Stream.fromSchedule(Schedule.spaced(OFFLINE_RETRY))
-        : Stream.empty,
-    ),
-    Stream.mapEffect(() => askAgain),
+    Stream.switchMap((tag) => {
+      switch (tag) {
+        case "CloudOffline":
+          return every(OFFLINE_RETRY, askAgain);
+        case "CloudOff":
+          return every(OFF_RETRY, checkWhileOff);
+        default:
+          return Stream.empty;
+      }
+    }),
   );
   return {
     changes: Stream.merge(

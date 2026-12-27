@@ -5,8 +5,10 @@ import type {
 } from "#worker/item-query/search-values.ts";
 import type { SearchValues } from "#worker/item-query/value-counts.ts";
 import { Effect, Layer } from "effect";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vitest";
 
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
@@ -35,14 +37,25 @@ async function setup() {
   );
   const registry = makeViewRegistry(context, { idleTTL: 0 });
   const tasks = makeViewRunner(registry);
-  const reads = makeValueReads(registry, tasks, () => ({
-    searchKinds: ["item"],
-  }));
+  const pages = Atom.make<CloudPages | null>(null);
+  const reads = makeValueReads(registry, tasks, {
+    asks: () => {
+      const cloudPages = registry.get(pages);
+      return { searchKinds: ["item"], ...(cloudPages && { cloudPages }) };
+    },
+    pages,
+  });
   return {
     asked: () => asked.map(({ key, typed }) => `${key}:${typed}`),
     ask: (text: string) =>
       reads.ask(caretPlace(text, text.length) as ValuePlace),
     again: () => reads.again(),
+    openPopup(text: string) {
+      const ask = () => reads.ask(caretPlace(text, text.length) as ValuePlace);
+      registry.subscribe(reads.read, ask);
+      ask();
+    },
+    findPages: (found: CloudPages) => registry.set(pages, found),
     answer: (at: number, values: SearchValues) =>
       vi.waitFor(() => {
         const answer = answers[at];
@@ -97,4 +110,24 @@ it("asks again while a person types only when the answer left values out, or the
   await vi.waitFor(() =>
     expect(reads.asked()).toEqual(["tag:", "tag:me", "tag:memo"]),
   );
+});
+
+it("reads the values again in an open popup when the PDF pages of its words arrive", async () => {
+  await using reads = await setup();
+  reads.openPopup("recall tag:m");
+  await reads.answer(0, tags(false));
+  await vi.waitFor(() => expect(reads.shown()?.reading).toBe(false));
+  reads.findPages({
+    pages: [],
+    state: { _tag: "Ready", updating: false },
+    cut: false,
+  });
+  await reads.answer(1, tags(false, "method"));
+  await vi.waitFor(() =>
+    expect(reads.shown()).toMatchObject({
+      values: tags(false, "method"),
+      reading: false,
+    }),
+  );
+  expect(reads.asked()).toEqual(["tag:m", "tag:m"]);
 });
