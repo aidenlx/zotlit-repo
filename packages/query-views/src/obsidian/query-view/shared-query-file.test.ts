@@ -15,6 +15,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { regex } from "@zotlit/config/regex";
 import { hostAppParts } from "@zotlit/notes/__fixtures__/host-app.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
+import { askToQuit } from "@zotlit/obsidian-kit/__fixtures__/quit.ts";
 import {
   resetMockPlatform,
   setMockPlatform,
@@ -30,7 +31,6 @@ import { QueryFiles } from "./query-files.ts";
 import { registerQueryFileView } from "./register.ts";
 import type { QueryView, QueryViewDeps } from "./view.tsx";
 
-import { askToQuit } from "#__fixtures__/query-view/quit.ts";
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 

@@ -548,6 +548,7 @@ export function annotationReads(
     retryTextDraft: vi.fn(() => Effect.succeed(IDLE)),
     retryWrite: vi.fn(() => Effect.succeed(IDLE)),
     keepBothComments: vi.fn(() => Effect.succeed(IDLE)),
+    saveTyped: Effect.void,
     discardConflict: vi.fn(() => Effect.void),
     patchColor: vi.fn(() => Effect.succeed(IDLE)),
     patchColors: vi.fn((keys: readonly string[]) =>
@@ -558,8 +559,11 @@ export function annotationReads(
     deleteAnnotations: vi.fn((keys: readonly string[]) =>
       Effect.succeed(keys.map(() => IDLE)),
     ),
-    createAnnotation: vi.fn((): Effect.Effect<CreateOutcome> =>
-      Effect.succeed({ kind: "created", annotationKey: "MADE2345" }),
+    createAnnotation: vi.fn(
+      (
+        ..._create: Parameters<AnnotationCreates["createAnnotation"]>
+      ): Effect.Effect<CreateOutcome> =>
+        Effect.succeed({ kind: "created", annotationKey: "MADE2345" }),
     ),
     capability: Effect.sync(() => current),
     probe: Effect.suspend(probeRuns),

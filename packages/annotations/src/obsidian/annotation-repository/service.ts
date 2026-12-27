@@ -57,6 +57,7 @@ import {
   holdUnsavableDrafts,
   keepBothComments,
   retryTextDraft,
+  saveDrafts,
   submitTags,
   submitTextField,
   tagDraftFor,
@@ -179,6 +180,7 @@ export type AnnotationRepositoryShape = {
     options?: { automatic?: boolean },
   ): Effect.Effect<MutationState, WriteRunFailed>;
   discardTagDraft(annotationKey: string): Effect.Effect<void>;
+  readonly saveTyped: Effect.Effect<void>;
   createAnnotation(
     attachmentKey: string,
     draft: Omit<AnnotationDraft, "parentKey">,
@@ -427,6 +429,11 @@ export function layerAnnotationRepository(
               inRepository,
               onLayerClock,
             ),
+        ),
+        saveTyped: saveDrafts(shared).pipe(
+          inRepository,
+          onLayerClock,
+          Effect.withSpan("AnnotationRepository.saveTyped"),
         ),
         createAnnotation: Effect.fn("AnnotationRepository.createAnnotation")(
           (attachmentKey, draft, createOptions) =>

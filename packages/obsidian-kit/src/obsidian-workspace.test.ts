@@ -1,14 +1,18 @@
 import { it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import type { WorkspaceContainer, WorkspaceLeaf } from "obsidian";
 import { MarkdownView, TextFileView, TFile } from "obsidian";
 import { expect } from "vitest";
 
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { MemoryWorkspace } from "./__fixtures__/obsidian-workspace.ts";
+import { askToQuit } from "./__fixtures__/quit.ts";
 
 import { Menu } from "#__mocks__/obsidian.ts";
 import {
@@ -258,4 +262,52 @@ it("keeps an insertion aimed at a pop-out note while the main window takes focus
     afterSwitch: null,
     reading: null,
   });
+});
+
+const quitDuring = Effect.fnUntraced(function* (save: Effect.Effect<void>) {
+  const source = new MemoryWorkspace();
+  const { workspace } = yield* open(layerWorkspaceFrom(source));
+  yield* workspace.onQuit(save);
+  return askToQuit((tasks) => source.trigger("quit", tasks));
+});
+
+it.effect("lets Obsidian quit after 3 seconds when a save does not end", () =>
+  Effect.gen(function* () {
+    const waits = yield* quitDuring(Effect.uninterruptible(Effect.never));
+    expect(waits).toHaveLength(1);
+
+    yield* TestClock.adjust("3 seconds");
+    yield* Effect.promise(() => waits[0]!);
+  }),
+);
+
+it.effect("asks Obsidian for no wait when nothing is left to save", () =>
+  Effect.gen(function* () {
+    const waits = yield* quitDuring(Effect.void);
+    expect(waits).toEqual([]);
+  }),
+);
+
+it("lets Obsidian quit in a later turn when a save fails", async () => {
+  await using stack = new AsyncDisposableStack();
+  const source = new MemoryWorkspace();
+  const fails = Effect.promise(async () => undefined).pipe(
+    Effect.andThen(Effect.fail("The disk is full")),
+    cannotFail("the test plants a defect"),
+  );
+  const runtime = buildRuntime(
+    Layer.effectDiscard(
+      Effect.flatMap(Workspace, (workspace) => workspace.onQuit(fails)),
+    ).pipe(Layer.provide(layerWorkspaceFrom(source))),
+    stack,
+  );
+  await runtime.context();
+
+  const nextTurn = yieldToMain().then(() => "next turn");
+  const waits = askToQuit((tasks) => source.trigger("quit", tasks));
+  const quit = Promise.all(waits).then(() => "quit");
+
+  expect(waits).toHaveLength(1);
+  expect(await Promise.race([quit, nextTurn])).toBe("next turn");
+  expect(await quit).toBe("quit");
 });

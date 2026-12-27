@@ -1038,7 +1038,7 @@ it.effect(
       reply.resolve(writeAccepted(20));
 
       yield* Deferred.await(warned);
-      expect(warnings).toEqual(["An automatic text save failed"]);
+      expect(warnings).toEqual(["An automatic save failed"]);
     }),
 );
 

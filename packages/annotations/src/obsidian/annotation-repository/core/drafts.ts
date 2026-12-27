@@ -26,11 +26,13 @@ import {
 import type {
   AnnotationMutation,
   AnnotationState,
+  DraftField,
   TagDraft,
   TextFieldDraft,
 } from "./model.ts";
 import {
   DELETED_IN_ZOTERO,
+  DRAFT_FIELDS,
   TEXT_FIELD_SPECS,
   indexedID,
   proposedTags,
@@ -619,20 +621,35 @@ const canAutosave = Effect.fnUntraced(function* (
   return !draft.manualSave && capability.kind === "writable";
 });
 
-function autosave(core: CoreState, field: TextField, annotationKey: string) {
-  return FiberSet.run(
-    core.fibers,
-    submitTextField(core, field, { annotationKey, automatic: true }).pipe(
-      recover(
-        (cause) =>
-          Effect.logWarning("An automatic text save failed", cause).pipe(
-            Effect.annotateLogs({ annotationKey, field }),
-          ),
-        Effect.void,
-      ),
+const saveDraft = (core: CoreState, field: DraftField, annotationKey: string) =>
+  (field === "tags"
+    ? submitTags(core, annotationKey, { automatic: true })
+    : submitTextField(core, field, { annotationKey, automatic: true })
+  ).pipe(
+    recover(
+      (cause) =>
+        Effect.logWarning("An automatic save failed", cause).pipe(
+          Effect.annotateLogs({ annotationKey, field }),
+        ),
+      Effect.void,
     ),
   );
+
+function autosave(core: CoreState, field: TextField, annotationKey: string) {
+  return FiberSet.run(core.fibers, saveDraft(core, field, annotationKey));
 }
+
+const saveDrafts = (core: CoreState) =>
+  Effect.suspend(() =>
+    Effect.all(
+      DRAFT_FIELDS.flatMap((field) =>
+        [...core.drafts[field].values()].map(({ annotationKey }) =>
+          saveDraft(core, field, annotationKey),
+        ),
+      ),
+      { concurrency: "unbounded", discard: true },
+    ),
+  );
 
 const scheduleTextSave = Effect.fnUntraced(function* (
   core: CoreState,
@@ -697,4 +714,5 @@ export {
   submitTags,
   discardTagDraft,
   holdUnsavableDrafts,
+  saveDrafts,
 };

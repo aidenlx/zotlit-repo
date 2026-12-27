@@ -24,12 +24,19 @@ beforeEach(() => setMockPlatform({ isMacOS: false }));
 afterEach(() => resetMockPlatform());
 
 import type { OpenReaderView } from "#__fixtures__/pdf-annotation-editor/editor.ts";
+import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
+import { askToQuit } from "@zotlit/obsidian-kit/__fixtures__/quit.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { PdfAnnotationEditor } from "./service.ts";
 
+import {
+  scopedStack,
+  writable,
+  zoteroLibrary,
+} from "#__fixtures__/annotation-repository.ts";
 import { onlineRepository } from "#__fixtures__/online-annotations.ts";
 import {
   annotationReads,
@@ -228,5 +235,81 @@ it.effect(
       expect(held!.value.annotations.map(({ key }) => key)).toContain(
         "PUPR5FG5",
       );
+    }),
+);
+
+const quitWith = Effect.fnUntraced(function* (
+  annotations: AnnotationRepository["Service"],
+) {
+  const h = host();
+  yield* Layer.build(
+    editorFixtureLayer({
+      app: h.app,
+      workspace: h.workspace,
+      attachments: attachmentReads(),
+      annotations,
+      capabilityGestures: capabilityGestures(),
+      markGestures: markGestures(),
+      noteIndex: { getNotesByItemKey: () => Effect.succeed([]) },
+      settings: readerSettings(),
+    }),
+  );
+  yield* Effect.forEach(
+    askToQuit((tasks) => h.workspace.trigger("quit", tasks)),
+    (wait) => Effect.promise(() => wait),
+    { concurrency: "unbounded" },
+  );
+});
+
+it.effect.each<
+  [
+    string,
+    (service: AnnotationRepository["Service"]) => Effect.Effect<unknown>,
+    object,
+  ]
+>([
+  [
+    "comment",
+    (service) => service.editTextField("comment", "PUPR5FG5", "Typed words"),
+    { comment: "Typed words" },
+  ],
+  [
+    "tag",
+    (service) => service.editTags("PUPR5FG5", ["figure"]),
+    { tags: ["figure"] },
+  ],
+])(
+  "gives Zotero the %s typed less than a second before Obsidian quits",
+  ([, type, stored]) =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroLibrary();
+      const { service } = yield* Effect.promise(() =>
+        writable(stack, zotero.answers),
+      );
+      yield* type(service);
+
+      yield* quitWith(service);
+
+      expect(zotero.at("PUPR5FG5")).toMatchObject(stored);
+    }),
+);
+
+it.effect(
+  "stores a comment on the online library typed less than half a second before Obsidian quits",
+  () =>
+    Effect.gen(function* () {
+      const { service, disk } = yield* onlineRepository();
+      yield* service.hold(["RGRPDF24"]);
+      yield* service.read("RGRPDF24");
+      yield* service.editTextField("comment", "PUPR5FG5", "Typed words");
+      const before = disk.records();
+
+      yield* quitWith(service);
+
+      expect(before).toEqual([]);
+      expect(disk.records()).toMatchObject([
+        { wish: { changes: { comment: { to: "Typed words" } } } },
+      ]);
     }),
 );
