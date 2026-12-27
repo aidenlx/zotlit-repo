@@ -241,6 +241,10 @@ export interface WorkspaceShape {
       info: MarkdownView | MarkdownFileInfo,
     ) => Effect.Effect<void, never, R>,
   ): Effect.Effect<void, never, R | Scope.Scope>;
+  /** Obsidian waits for `save` before it quits, for 3 seconds at most. */
+  onQuit<R = never>(
+    save: Effect.Effect<void, never, R>,
+  ): Effect.Effect<void, never, R | Scope.Scope>;
 }
 
 export class Workspace extends Context.Service<Workspace, WorkspaceShape>()(
@@ -469,6 +473,7 @@ export const makeWorkspace = Effect.fnUntraced(function* (
           handler(editor, info),
       ),
     ),
+    onQuit: Effect.fn("Workspace.onQuit")(() => Effect.void),
   });
 });
 

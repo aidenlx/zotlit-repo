@@ -12,6 +12,8 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
+import { askToQuit } from "@zotlit/obsidian-kit/__fixtures__/quit.ts";
 // @vitest-environment happy-dom
 import {
   resetMockPlatform,
@@ -430,8 +432,10 @@ const TYPING = {
 
 async function openPainted(annotations: ReturnType<typeof annotationReads>) {
   const { app } = workspace([]);
+  const obsidian = new MemoryWorkspace();
   const service = await PdfAnnotationEditor({
     app,
+    workspace: obsidian,
     attachments: attachmentReads(RESOLVED),
     annotations,
     capabilityGestures: capabilityGestures(),
@@ -448,6 +452,18 @@ async function openPainted(annotations: ReturnType<typeof annotationReads>) {
         close() {
           service.detach(painted.view);
           painted.cleanup();
+        },
+      };
+    },
+    quit() {
+      let ended = false;
+      const waits = askToQuit((tasks) => obsidian.trigger("quit", tasks));
+      return {
+        end: Promise.all(waits).then(() => {
+          ended = true;
+        }),
+        get ended() {
+          return ended;
         },
       };
     },
@@ -575,6 +591,53 @@ it("shows words that Zotero refuses after their view closed in a view of the PDF
   refuse();
 
   await vi.waitFor(() => expect(shown()).toBe("Typed words"));
+});
+
+const createdComments = (annotations: ReturnType<typeof annotationReads>) =>
+  annotations.createAnnotation.mock.calls.map(([, { comment }]) => comment);
+
+it.each<
+  [string, keyof typeof TYPING, (painted: { close: () => void }) => void]
+>([
+  ["comment in typing", "comment", () => undefined],
+  ["text annotation in typing", "text annotation", () => undefined],
+  ["comment of a PDF that just closed", "comment", ({ close }) => close()],
+])(
+  "saves the %s when Obsidian quits, and holds the quit until Zotero answers",
+  async (_, kind, beforeQuit) => {
+    const annotations = annotationReads();
+    const answer = Promise.withResolvers<CreateOutcome>();
+    annotations.createAnnotation.mockReturnValueOnce(
+      Effect.promise(() => answer.promise),
+    );
+    await using editor = await openPainted(annotations);
+    const painted = await editor.open();
+    await TYPING[kind].type(painted);
+    beforeQuit(painted);
+
+    const quit = editor.quit();
+    await new Promise((resolve) => setImmediate(resolve));
+    const endedBeforeAnswer = quit.ended;
+    answer.resolve({ kind: "created", annotationKey: "MADE2345" });
+    await quit.end;
+
+    expect(createdComments(annotations)).toEqual(["Typed words"]);
+    expect(endedBeforeAnswer).toBe(false);
+  },
+);
+
+it("tries a text annotation that Zotero refused one more time when Obsidian quits", async () => {
+  const annotations = annotationReads();
+  await using editor = await openPainted(annotations);
+  await TYPING["text annotation"].type(await editor.open());
+  annotations.setCapability(STOPPED);
+  textArea()!.blur();
+  await Promise.resolve();
+  annotations.setCapability({ kind: "writable" });
+
+  await editor.quit().end;
+
+  expect(createdComments(annotations)).toEqual(["Typed words"]);
 });
 
 it("reads the text structure of a document the reader opened after the binding attached", async () => {

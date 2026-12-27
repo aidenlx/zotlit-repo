@@ -558,8 +558,11 @@ export function annotationReads(
     deleteAnnotations: vi.fn((keys: readonly string[]) =>
       Effect.succeed(keys.map(() => IDLE)),
     ),
-    createAnnotation: vi.fn((): Effect.Effect<CreateOutcome> =>
-      Effect.succeed({ kind: "created", annotationKey: "MADE2345" }),
+    createAnnotation: vi.fn(
+      (
+        ..._create: Parameters<AnnotationCreates["createAnnotation"]>
+      ): Effect.Effect<CreateOutcome> =>
+        Effect.succeed({ kind: "created", annotationKey: "MADE2345" }),
     ),
     capability: Effect.sync(() => current),
     probe: Effect.suspend(probeRuns),
