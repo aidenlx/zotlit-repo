@@ -211,5 +211,10 @@ export function listenAnnotationEvents(
       ),
     ),
   );
+  listening.defer(
+    bridge.subscribe(annotations.sendCondition, (send) =>
+      update(surface, (state) => ({ ...state, send })),
+    ),
+  );
   return listening;
 }

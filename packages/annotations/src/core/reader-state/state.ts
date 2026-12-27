@@ -1,21 +1,323 @@
+import type { EditingCapability } from "#core/annotation-repository/capability.ts";
+import type {
+  TagDraft,
+  TextFieldDraft,
+  WriteConflict,
+  WriteFailure,
+} from "#core/annotation-repository/write-state.ts";
+import type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
+import type { QuestionField } from "#core/unsent-annotation/model.ts";
+
+import type { SendCondition } from "@zotlit/plugin-services/core/library-source/send-condition.ts";
+
 import type {
   LibraryFacts,
   LibraryState,
   MarkFacts,
   MarkState,
   PdfSummary,
+  ReaderState,
+  ReasonOf,
+  Remedy,
+  Severity,
+  StateName,
 } from "./model.ts";
 
-const notBuilt = (): never => {
-  throw new Error("Not built yet");
-};
+import { QUESTION_FIELDS } from "#core/unsent-annotation/question.ts";
 
-export const markStateOf = (_facts: MarkFacts): MarkState => notBuilt();
+const SEVERITY = {
+  saved: "silent",
+  locked: "silent",
+  waiting: "passive",
+  "read-only": "passive",
+  "zotero-unavailable": "passive",
+  decision: "action",
+  "needs-permission": "action",
+  "cannot-save": "action",
+  "not-kept": "action",
+} satisfies Record<StateName, Severity>;
 
-export const libraryStateOf = (_facts: LibraryFacts): LibraryState =>
-  notBuilt();
+/** A mark with several states shows the first one. */
+const ORDER = [
+  "not-kept",
+  "decision",
+  "needs-permission",
+  "cannot-save",
+  "zotero-unavailable",
+  "waiting",
+  "locked",
+] satisfies MarkState["state"][];
 
-export const summaryOf = (
-  _marks: readonly { readonly key: string; readonly state: MarkState }[],
-  _library: LibraryState,
-): PdfSummary => notBuilt();
+const stateOf = <S extends StateName>(
+  state: S,
+  reason: ReasonOf[S],
+  remedy: Remedy = "none",
+): ReaderState<S> => ({ state, severity: SEVERITY[state], reason, remedy });
+
+const SAVED = stateOf("saved", null);
+
+const decision = (reason: ReasonOf["decision"]) =>
+  stateOf("decision", reason, "decide");
+
+const WAITS_FOR = {
+  ready: "sending",
+  offline: "offline",
+  paused: "paused",
+} satisfies Record<SendCondition["kind"], ReasonOf["waiting"]["kind"]>;
+
+const SENDING = stateOf("waiting", { kind: "sending", since: null });
+
+export function markStateOf(facts: MarkFacts): MarkState {
+  const { unsent, send, hidden, lock } = facts;
+  const found: (MarkState | null)[] = [
+    unsent && unsentState(unsent, send),
+    mutationState(facts),
+    draftState(facts),
+    hidden ? stateOf("zotero-unavailable", { kind: "server-changed" }) : null,
+    lock && lockState(lock.reason),
+  ];
+  for (const name of ORDER) {
+    const first = found.find((state) => state?.state === name);
+    if (first) return first;
+  }
+  return SAVED;
+}
+
+export function libraryStateOf({
+  capability,
+  send,
+}: LibraryFacts): LibraryState {
+  const refused = capabilityState(capability);
+  if (refused) return refused;
+  if (!send || send.kind === "ready") return SAVED;
+  return stateOf("waiting", { kind: WAITS_FOR[send.kind], since: null });
+}
+
+const NEEDS_OWN_STEP: readonly StateName[] = [
+  "decision",
+  "cannot-save",
+  "not-kept",
+];
+
+export function summaryOf(
+  marks: readonly { readonly key: string; readonly state: MarkState }[],
+  library: LibraryState,
+): PdfSummary {
+  const all = [...marks.map(({ state }) => state), library];
+  const pendingKeys = marks.flatMap(({ key, state }) =>
+    NEEDS_OWN_STEP.includes(state.state) ? [key] : [],
+  );
+  const needsPermission = all.some(({ state }) => state === "needs-permission");
+  const waiting = marks.flatMap(({ state }) =>
+    state.state === "waiting" ? [state.reason] : [],
+  );
+  const times = waiting.flatMap(({ since }) => since ?? []);
+  return {
+    pending: pendingKeys.length + (needsPermission ? 1 : 0),
+    pendingKeys,
+    waiting: {
+      count: waiting.length,
+      since: times.length > 0 ? Math.min(...times) : null,
+      needsConnection: waiting.some(({ kind }) => kind === "connection"),
+    },
+    remedies: new Set(
+      all.flatMap(({ remedy }) => (remedy === "none" ? [] : [remedy])),
+    ),
+  };
+}
+
+function unsentState(
+  unsent: UnsentStatus,
+  send: SendCondition | null,
+): MarkState {
+  switch (unsent.kind) {
+    case "waiting": {
+      const { cause, since } = unsent;
+      return cause === "connection"
+        ? stateOf("waiting", { kind: cause, since }, "reconnect")
+        : stateOf("waiting", { kind: WAITS_FOR[send?.kind ?? "ready"], since });
+    }
+    case "question":
+      return decision(unsent.question);
+    case "deleted-in-zotero":
+      return decision({ kind: "change-vs-delete" });
+    case "refused":
+      return refusedState(unsent);
+  }
+}
+
+function refusedState({
+  refusal,
+  wish,
+}: Extract<UnsentStatus, { kind: "refused" }>): MarkState {
+  switch (refusal.kind) {
+    case "my-library-lost":
+      return stateOf(
+        "needs-permission",
+        { where: "online", kind: refusal.kind },
+        "reconnect",
+      );
+    case "no-write-access":
+    case "group-lost":
+      return stateOf(
+        "needs-permission",
+        { where: "online", kind: refusal.kind },
+        "allow-editing",
+      );
+    case "too-large":
+      return stateOf("cannot-save", { ...refusal, wish }, "edit");
+    case "library-read-only":
+      return stateOf(
+        "cannot-save",
+        { kind: refusal.kind, wish },
+        "check-again",
+      );
+    case "pdf-not-in-zotero":
+    case "invalid":
+      return stateOf("cannot-save", { ...refusal, wish }, "check-again");
+  }
+}
+
+function capabilityState(
+  capability: EditingCapability,
+): ReaderState<"read-only" | "zotero-unavailable" | "needs-permission"> | null {
+  switch (capability.kind) {
+    case "writable":
+      return null;
+    case "authorization-required":
+    case "authorizing":
+    case "cooldown":
+      return stateOf(
+        "needs-permission",
+        { where: "desktop", ...capability },
+        "allow-editing",
+      );
+    case "read-only": {
+      const { reason } = capability;
+      return reason === "library-read-only" || reason === "group-read-only"
+        ? stateOf("read-only", { kind: reason })
+        : stateOf("zotero-unavailable", { kind: reason });
+    }
+  }
+}
+
+function mutationState({
+  mutation,
+  textDrafts,
+  capability,
+}: MarkFacts): MarkState | null {
+  const asked = Object.entries(textDrafts).flatMap(([field, draft]) =>
+    draft?.state.kind === "conflict" ? [field] : [],
+  );
+  const conflict = mutation.kind === "conflict" ? mutation.conflict : null;
+  if (conflict?.write === "delete")
+    return decision({ kind: "delete-vs-change", fields: [] });
+  const differ: string[] = [...asked, ...(conflict ? fieldsOf(conflict) : [])];
+  if (differ.length > 0)
+    return decision({
+      kind: "change-vs-change",
+      fields: QUESTION_FIELDS.filter((field) => differ.includes(field)),
+    });
+  if (mutation.kind === "pending") return SENDING;
+  return mutation.kind === "failed"
+    ? failureState(mutation.failure, capability)
+    : null;
+}
+
+function fieldsOf(conflict: WriteConflict): QuestionField[] {
+  switch (conflict.write) {
+    case "delete":
+      return [];
+    case "geometry": {
+      const { attempted, fresh } = conflict;
+      return attempted.text === undefined || attempted.text === fresh.text
+        ? ["position"]
+        : ["position", "text"];
+    }
+    default:
+      return [conflict.write];
+  }
+}
+
+/** Nothing of a failed gesture is left, so the present state of the library tells. */
+function failureState(
+  failure: WriteFailure,
+  capability: EditingCapability,
+): MarkState | null {
+  switch (failure.kind) {
+    case "unknown-outcome":
+      return SENDING;
+    case "not-found":
+      return decision({ kind: "change-vs-delete" });
+    case "locked":
+    case "position-too-large":
+      return null;
+    default: {
+      const refused = capabilityState(capability);
+      return refused?.state === "read-only"
+        ? stateOf(
+            "cannot-save",
+            { kind: "library-read-only", wish: null },
+            "check-again",
+          )
+        : refused;
+    }
+  }
+}
+
+function draftState({
+  textDrafts: { comment, text },
+  tagDraft,
+  unsent,
+  send,
+  capability,
+  lock,
+}: MarkFacts): MarkState | null {
+  const isDesktop = send === null;
+  // The question about a mark that Zotero deleted holds the words.
+  const isStopped =
+    isDesktop &&
+    unsent === null &&
+    (capability.kind !== "writable" || lock !== null);
+  const typed = [
+    { field: "comment", draft: comment, isChanged: hasNewText(comment) },
+    { field: "text", draft: text, isChanged: hasNewText(text) },
+    { field: "tags", draft: tagDraft, isChanged: hasNewTags(tagDraft) },
+  ] as const;
+  const open = typed.flatMap(({ field, draft, isChanged }) =>
+    isChanged && draft && draft.state.kind !== "conflict"
+      ? [{ field, draft }]
+      : [],
+  );
+  const left = open.filter(
+    ({ draft }) =>
+      draft.state.kind !== "pending" && (isStopped || draft.manualSave),
+  );
+  if (left.length > 0) {
+    const causes = left.flatMap(({ draft: { state } }) =>
+      state.kind === "failed" ? [state.failure.kind] : [],
+    );
+    return stateOf(
+      "not-kept",
+      { fields: left.map(({ field }) => field), cause: causes[0] ?? null },
+      "save-again",
+    );
+  }
+  // An editor of the online library stays changed after Zotero has its words.
+  return isDesktop && open.length > 0 ? SENDING : null;
+}
+
+const hasNewText = (draft: TextFieldDraft | null): boolean =>
+  draft !== null && draft.text !== draft.baseline;
+
+const hasNewTags = (draft: TagDraft | null): boolean =>
+  draft !== null &&
+  new Set(draft.names).symmetricDifference(new Set(draft.baseline)).size > 0;
+
+function lockState(
+  reason: NonNullable<MarkFacts["lock"]>["reason"],
+): MarkState {
+  return reason === "delete-question"
+    ? decision({ kind: "delete-vs-change", fields: [] })
+    : stateOf("locked", { kind: reason });
+}
