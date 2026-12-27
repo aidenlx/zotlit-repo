@@ -1,4 +1,7 @@
-import type { EditingCapability } from "#core/annotation-repository/capability.ts";
+import type {
+  EditingCapability,
+  MissingPermission,
+} from "#core/annotation-repository/capability.ts";
 import type {
   TagDraft,
   TextFieldDraft,
@@ -174,24 +177,22 @@ function unsentState(
   }
 }
 
+const missingPermissionState = (kind: MissingPermission) =>
+  stateOf(
+    "needs-permission",
+    { where: "online", kind },
+    kind === "my-library-lost" ? "reconnect" : "allow-editing",
+  );
+
 function refusedState({
   refusal,
   wish,
 }: Extract<UnsentStatus, { kind: "refused" }>): MarkState {
   switch (refusal.kind) {
     case "my-library-lost":
-      return stateOf(
-        "needs-permission",
-        { where: "online", kind: refusal.kind },
-        "reconnect",
-      );
     case "no-write-access":
     case "group-lost":
-      return stateOf(
-        "needs-permission",
-        { where: "online", kind: refusal.kind },
-        "allow-editing",
-      );
+      return missingPermissionState(refusal.kind);
     case "too-large":
       return stateOf("cannot-save", { ...refusal, wish }, "edit");
     case "library-read-only":
@@ -211,7 +212,9 @@ function capabilityState(
 ): ReaderState<"read-only" | "zotero-unavailable" | "needs-permission"> | null {
   switch (capability.kind) {
     case "writable":
-      return null;
+      return capability.missing
+        ? missingPermissionState(capability.missing)
+        : null;
     case "authorization-required":
     case "authorizing":
     case "cooldown":

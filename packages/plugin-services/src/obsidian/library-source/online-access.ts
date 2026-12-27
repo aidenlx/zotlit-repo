@@ -181,12 +181,9 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
           next.access === "key-refused" ? (fact?.last ?? null) : next.access;
         return { ...next, last, serial: (fact?.serial ?? 0) + 1, era };
       }),
-      Effect.ignore(
-        storage.save(
-          ONLINE_ACCESS_KEY,
-          next.access === "key-refused" ? null : next.access,
-        ),
-      ),
+      next.access === "key-refused"
+        ? Effect.void
+        : Effect.ignore(storage.save(ONLINE_ACCESS_KEY, next.access)),
     );
   const markRefused = (key: OpenLibrary["key"]) =>
     Effect.flatMap(SubscriptionRef.get(held), (fact) =>

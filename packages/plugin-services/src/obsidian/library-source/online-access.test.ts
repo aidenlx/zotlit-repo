@@ -4,7 +4,7 @@ import type {
   OnlineAccess,
 } from "#core/library-source/access.ts";
 import { expect, it } from "@effect/vitest";
-import { Effect, Equal, Redacted, Stream } from "effect";
+import { Effect, Redacted, Stream } from "effect";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
@@ -281,9 +281,13 @@ it.effect.each<{
       expect(after).toEqual(expected);
       expect(heard).toEqual(told);
       const stored = built.device.loadLocalStorage(ONLINE_ACCESS_KEY);
-      expect(Equal.equals(stored, accessOf("edit"))).toBe(
-        Equal.equals(after, known("edit")),
-      );
+      const rights =
+        after.kind === "known"
+          ? after.access
+          : after.kind === "blocked"
+            ? after.last
+            : undefined;
+      expect(stored).toEqual(rights ?? accessOf("edit", 99));
     }).pipe(Effect.scoped),
 );
 
@@ -297,13 +301,12 @@ it.effect(
         key: KEY,
         onlineAccess: ports,
       });
-      const { behaviour, device } = built;
+      const { behaviour } = built;
       const source = yield* serviceOf(built);
       yield* source.checkAccess;
       yield* Effect.forkScoped(source.followAccess);
       behaviour.revoked.add(KEY);
       yield* Effect.andThen(Effect.exit(source.syncNow), settle);
-      expect(device.loadLocalStorage(ONLINE_ACCESS_KEY)).toBeNull();
       const refused = yield* source.access;
       expect(refused.kind).toBe("blocked");
 
@@ -539,5 +542,67 @@ it.effect(
 
       yield* source.removeData;
       expect(device.loadLocalStorage(ONLINE_ACCESS_KEY)).toBeNull();
+    }).pipe(Effect.scoped),
+);
+
+const READS_GROUP: OnlineAccess = {
+  ...accessOf("edit"),
+  groups: { 7: "group-read-only" },
+};
+
+it.effect.each<{
+  name: string;
+  firstKey: string;
+  atStart: EditAccess;
+  refused: EditAccess;
+}>([
+  {
+    name: "keeps the last rights of the researcher",
+    firstKey: KEY,
+    atStart: { kind: "known", access: READS_GROUP },
+    refused: blocked(m.settings_online_problem_key_invalid(), READS_GROUP),
+  },
+  {
+    name: "takes no rights of another Zotero user",
+    firstKey: OTHER_KEY,
+    atStart: { kind: "unknown" },
+    refused: blocked(m.settings_online_problem_key_invalid()),
+  },
+])(
+  "after a restart with a refused key, $name",
+  ({ firstKey, atStart, refused }) =>
+    Effect.gen(function* () {
+      const { answers, ports } = zoteroOf({
+        [KEY]: READS_GROUP,
+        [OTHER_KEY]: { ...READS_GROUP, userID: 99 },
+      });
+      const { device, replica } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const built = yield* setup({
+            source: "web-api",
+            key: firstKey,
+            onlineAccess: ports,
+          });
+          const source = yield* serviceOf(built);
+          yield* source.checkAccess;
+          delete answers[firstKey];
+          yield* source.checkAccess;
+          return built;
+        }),
+      );
+
+      delete answers[KEY];
+      const restarted = yield* setup({
+        device,
+        replica,
+        key: KEY,
+        onlineAccess: ports,
+      });
+      const source = yield* serviceOf(restarted);
+      const first = yield* source.access;
+      expect(first).toEqual(atStart);
+      yield* source.checkAccess;
+      const after = yield* source.access;
+      expect(after).toEqual(refused);
     }).pipe(Effect.scoped),
 );
