@@ -15,7 +15,6 @@ export interface BuildCommit {
   dirty: boolean;
 }
 
-/** A plugin build that install.mjs keep leaves in a vault of a phone after its hold. */
 export interface KeptBuild {
   vault: string;
   id: string;
@@ -25,8 +24,7 @@ export interface KeptBuild {
 export interface NextDistance {
   next: string;
   nextCommittedAt: number;
-  /** Undefined when the commit of the build is not on next. */
-  behind?: number;
+  behind: number | "not on next";
 }
 
 export type KeptBuildStatus = KeptBuild & { distance?: NextDistance };
@@ -48,7 +46,6 @@ export async function readBuildCommit(
 
 const recordFile = (slotDir: string) => join(slotDir, "kept-builds.json");
 
-/** The kept builds of each vault, as the last hold with that vault open found them; undefined when no hold recorded them. */
 export async function readKeptBuilds(
   slotDir: string,
 ): Promise<KeptBuild[] | undefined> {
@@ -74,7 +71,6 @@ export async function recordKeptBuilds(
   await rename(`${file}.new`, file);
 }
 
-/** Reads the local ref of next and fetches nothing. */
 export async function withDistance(
   build: KeptBuild,
   run: Run,
@@ -85,22 +81,19 @@ export async function withDistance(
   const [next = "", seconds] = (
     await git("log", "-1", "--format=%H %ct", NEXT)
   ).split(" ");
-  const [ahead, behind] = (
-    await git(
-      "rev-list",
-      "--left-right",
-      "--count",
-      `${commit.sha}...${next}`,
-    ).catch(() => "")
-  )
-    .split("\t")
-    .map(Number);
+  const counts = await git(
+    "rev-list",
+    "--left-right",
+    "--count",
+    `${commit.sha}...${next}`,
+  ).catch(() => undefined);
+  const [ahead, behind] = counts?.split("\t").map(Number) ?? [];
   return {
     ...build,
     distance: {
       next,
       nextCommittedAt: Number(seconds) * 1000,
-      ...(ahead === 0 ? { behind } : {}),
+      behind: ahead === 0 ? behind! : "not on next",
     },
   };
 }
@@ -114,8 +107,8 @@ export function describeBuildCommit(
   if (!commit || !distance) return "commit unknown";
   const { next, nextCommittedAt, behind } = distance;
   const place =
-    behind === undefined
-      ? "not on next"
+    behind === "not on next"
+      ? behind
       : behind === 0
         ? "at next"
         : `${behind} ${behind === 1 ? "commit" : "commits"} behind next`;

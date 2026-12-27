@@ -1563,7 +1563,7 @@ esac
     ) as SlotOwner;
     files.set(
       record,
-      JSON.stringify({ folder: build, files: {}, hold: { token } }),
+      JSON.stringify({ buildFolder: build, files: {}, hold: { token } }),
     );
     await writeFile(join(dir, "put"), "");
     expect(await held.code(), held.output()).toBe(0);

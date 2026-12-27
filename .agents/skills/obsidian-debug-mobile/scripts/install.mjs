@@ -89,8 +89,8 @@ if (command === "put") {
   console.log("Installed " + id + " " + version + " in " + values.vault + (enabled ? ", enabled." : ", not enabled.") + " The Device Slot puts the files of " + at + " back when this hold ends.");
 } else if (command === "keep") {
   const id = argument;
-  const { folder } = await pageJson(device, `(async () => { ${BUILDS} return JSON.stringify({ folder: (await builds.recordOf(${JSON.stringify(id)}))?.folder }); })()`);
-  const commit = folder && (await readBuildCommit(folder, DEVICE_HOST.run));
+  const { buildFolder } = await pageJson(device, `(async () => { ${BUILDS} return JSON.stringify({ buildFolder: (await builds.recordOf(${JSON.stringify(id)}))?.buildFolder }); })()`);
+  const commit = buildFolder && (await readBuildCommit(buildFolder, DEVICE_HOST.run));
   const result = await pageJson(device, `(async () => { ${BUILDS} const id = ${JSON.stringify(id)}; const hold = ${JSON.stringify(hold)};
     const record = await builds.recordOf(id);
     if (!record) return JSON.stringify({ missing: true });

@@ -694,7 +694,6 @@ export interface DeviceStatus {
   /** Set for the emulator of the Emulator Slot only. */
   emulator?: EmulatorState;
   notOffered?: string;
-  /** Set for a connected phone that its owner offers; "unknown" when no hold recorded its kept builds. */
   kept?: KeptBuildStatus[] | "unknown";
   slot: DesktopSlotStatus;
 }
