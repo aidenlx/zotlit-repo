@@ -881,7 +881,16 @@ export class MarkCreation implements CreationGestures, Disposable {
 
   /** The system can end a hidden app of a phone at any time, with no event. */
   #saveHidden(): void {
-    if (!this.#appHidden || !editingLive(this.#capability())) return;
+    if (this.#appHidden) this.#saveDrafts();
+  }
+
+  saveAtQuit(): void {
+    this.resumeDraft();
+    this.#saveDrafts();
+  }
+
+  #saveDrafts(): void {
+    if (!editingLive(this.#capability())) return;
     const floating = this.#floating();
     if (floating.kind === "create" && hasWords(floating)) this.#pressTool();
     if (floating.kind === "text-draft" && floating.text.trim() !== "")

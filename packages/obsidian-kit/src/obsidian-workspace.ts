@@ -1,7 +1,7 @@
 import type { ZotLitMenuEvent, ZotLitMenuEvents } from "#menu-events.ts";
 import type { ObsidianEventEmitter } from "#obsidian-event-source.ts";
 import type { Scope, Stream } from "effect";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Deferred, Effect, Layer, Schema } from "effect";
 import type {
   Editor,
   MarkdownFileInfo,
@@ -11,6 +11,7 @@ import type {
   SplitDirection,
   TAbstractFile,
   TextFileView,
+  Tasks,
   TFile,
   Workspace as ObsidianWorkspace,
   WorkspaceLeaf,
@@ -19,6 +20,7 @@ import type {
 import { MarkdownView, View } from "obsidian";
 
 import { logAndContinue } from "@zotlit/plugin-kernel/effect-log.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 
 import { loadedTextFileView } from "#live-text.ts";
 import { ObsidianApp } from "#obsidian-app.ts";
@@ -51,6 +53,8 @@ export class RevealLeafFailed extends Schema.TaggedError<
   message: Schema.String,
   cause: Schema.Defect(),
 }) {}
+
+const QUIT_LIMIT = "3 seconds";
 
 const causeMessage = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
@@ -473,7 +477,32 @@ export const makeWorkspace = Effect.fnUntraced(function* (
           handler(editor, info),
       ),
     ),
-    onQuit: Effect.fn("Workspace.onQuit")(() => Effect.void),
+    onQuit: Effect.fn("Workspace.onQuit")(function* <R>(
+      save: Effect.Effect<void, never, R>,
+    ) {
+      const context = yield* Effect.context<R>();
+      yield* obsidianListener(source, "quit", (tasks) => {
+        const saved = Deferred.makeUnsafe<void>();
+        Effect.runForkWith(context)(
+          save.pipe(
+            logAndContinue("Save at quit failed", "workspace", {
+              event: "quit",
+            }),
+            Effect.ensuring(Deferred.succeed(saved, undefined)),
+          ),
+        );
+        if (Deferred.isDoneUnsafe(saved)) return;
+        (tasks as Tasks).add(() =>
+          Effect.runPromiseWith(context)(
+            Deferred.await(saved).pipe(
+              Effect.timeoutOption(QUIT_LIMIT),
+              // In the turn of the quit event, Obsidian cannot close its window.
+              Effect.andThen(Effect.promise(() => yieldToMain())),
+            ),
+          ),
+        );
+      });
+    }),
   });
 });
 

@@ -164,6 +164,7 @@ export type AnnotationReads = Pick<
   | "refresh"
   | "retryTextDraft"
   | "retryWrite"
+  | "saveTyped"
   | "sendCondition"
   | "submitTextField"
   | "submitTags"
@@ -416,6 +417,10 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
 
   get settled(): Promise<void> {
     return this.#creation?.settled ?? Promise.resolve();
+  }
+
+  saveAtQuit(): void {
+    this.#creation?.saveAtQuit();
   }
 
   placePopup(): void {

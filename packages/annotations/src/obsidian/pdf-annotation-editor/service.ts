@@ -194,6 +194,7 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
           ),
         ),
       );
+      const running = yield* FiberSet.make();
       const bindingScopes = yield* Scope.fork(layerScope);
       const connectionScopes = yield* Scope.fork(layerScope);
       yield* Effect.addFinalizer(() =>
@@ -249,7 +250,11 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
           attachments,
           annotations,
           bridge,
-          writes,
+          writes: (effect) => {
+            const run = writes(effect);
+            FiberSet.addUnsafe(running, run);
+            return run;
+          },
           notifier,
           capabilityGestures: {
             reportBlockedGesture: (key) =>
@@ -434,6 +439,13 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
           if (event.leaf) bindings.get(event.leaf.view)?.activate();
         }
       });
+      yield* workspace.onQuit(annotations.saveTyped);
+      yield* workspace.onQuit(
+        Effect.suspend(() => {
+          for (const binding of bindings.values()) binding.saveAtQuit();
+          return FiberSet.awaitEmpty(running);
+        }),
+      );
       yield* workspace.layoutReady.pipe(
         Effect.andThen(
           Effect.sync(() => {
