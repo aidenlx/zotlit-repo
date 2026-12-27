@@ -16,7 +16,6 @@ import {
   serverChanged,
   staleVersion,
   staleVersionPatch,
-  writeTokenUsed,
 } from "#obsidian/zotero-local-api/__fixtures__.ts";
 
 const containing = (text: string): unknown => expect.stringContaining(text);
@@ -54,7 +53,7 @@ async function created(answer: Response) {
       Effect.flatMap((client) =>
         client.localWrite.createItems({
           params: { libraryType: "users", libraryID: 0 },
-          headers: { ...ASKING, "zotero-write-token": "0123456789abcdef" },
+          headers: ASKING,
           payload: [],
         }),
       ),
@@ -170,7 +169,12 @@ it("refuses an answer with an Annotation type this client does not know", async 
 });
 
 it("refuses an answer that named no object at all", async () => {
-  const empty = json({ successful: {}, success: {}, failed: {} });
+  const empty = json({
+    successful: {},
+    success: {},
+    unchanged: {},
+    failed: {},
+  });
 
   expect(await created(empty)).toEqual({
     failure: { kind: "invalid-response", issue: "create answered no object" },
@@ -211,11 +215,8 @@ async function classify(
   return failureOf(refused, "write");
 }
 
-it("classifies each 412 by its body: a server, a spent token, a moved object", async () => {
+it("classifies each 412 by its body: a server, a moved object", async () => {
   expect(await classify(serverChanged())).toEqual({ kind: "server-changed" });
-  expect(await classify(writeTokenUsed())).toEqual({
-    kind: "write-token-used",
-  });
   expect(await classify(staleVersion())).toEqual({ kind: "conflict" });
   expect(await classify(staleVersionPatch())).toEqual({ kind: "conflict" });
 });

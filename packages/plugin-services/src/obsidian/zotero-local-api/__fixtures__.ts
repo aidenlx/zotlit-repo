@@ -304,6 +304,25 @@ export function createAccepted(
   );
 }
 
+export function createUnchanged(key: string): Response {
+  return new Response(
+    JSON.stringify({
+      successful: {},
+      success: {},
+      unchanged: { 0: key },
+      failed: {},
+    }),
+    {
+      status: 200,
+      headers: {
+        ...API_HEADERS,
+        "Content-Type": "application/json",
+        "Last-Modified-Version": "4",
+      },
+    },
+  );
+}
+
 export function createRefused(
   code = 400,
   message = "Invalid annotationSortIndex",
@@ -420,13 +439,6 @@ export function staleVersion(): Response {
 
 export function staleVersionPatch(): Response {
   return new Response("item version mismatch: expected 0, found 2", {
-    status: 412,
-    headers: { ...API_HEADERS, "Content-Type": "text/plain" },
-  });
-}
-
-export function writeTokenUsed(): Response {
-  return new Response("Write token already used", {
     status: 412,
     headers: { ...API_HEADERS, "Content-Type": "text/plain" },
   });

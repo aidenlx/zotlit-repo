@@ -1,3 +1,4 @@
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { EditorSheetStatus } from "#obsidian/annot-view/editor-sheet.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type {
@@ -281,6 +282,7 @@ interface MarkDraft {
 interface CreateOptions extends Pick<SelectOptions, "commenting"> {
   structure?: PdfTextStructure | null;
   group?: string;
+  key?: NewAnnotationKey;
   background?: boolean;
   uninterruptible?: boolean;
   settle?: (annotationKey: string | null) => void;
@@ -336,6 +338,7 @@ export interface MarkCreationDeps {
   annotations: AnnotationCreates;
   bridge: Pick<EffectBridge, "runSync" | "runPromiseExit" | "runAndForget">;
   writes: BindingWrites;
+  newKey: () => NewAnnotationKey;
   now: () => Temporal.Instant;
 }
 
@@ -854,8 +857,13 @@ export class MarkCreation implements CreationGestures, Disposable {
     else if (hasWords(draft)) this.#deps.keepUnsaved([draft]);
   }
 
-  #saveHighlight(draft: HighlightDraft): void {
+  #withSentKey<Draft extends UnsavedDraft>(draft: Draft): Draft {
+    return { ...draft, sentKey: draft.sentKey ?? this.#deps.newKey() };
+  }
+
+  #saveHighlight(written: HighlightDraft): void {
     const { surface } = this.#deps;
+    const draft = this.#withSentKey(written);
     const run = this.#create(
       {
         type: draft.tool,
@@ -867,6 +875,7 @@ export class MarkCreation implements CreationGestures, Disposable {
         structure: hasWords(draft) ? this.#draftStructure : null,
         background: true,
         uninterruptible: true,
+        key: draft.sentKey,
         settle: (key) => {
           if (key === null) this.#refuse(draft);
           else if (modify(surface, draftSaved(draft))) {
@@ -990,8 +999,9 @@ export class MarkCreation implements CreationGestures, Disposable {
     if (draft) this.#saveText(draft);
   }
 
-  #saveText(draft: TextDraft, background = false): void {
+  #saveText(typed: TextDraft, background = false): void {
     const surface = this.#deps.surface;
+    const draft = this.#withSentKey(typed);
     if (!editingLive(this.#capability())) {
       this.#refuse(draft);
       this.#reportBlocked();
@@ -1009,6 +1019,7 @@ export class MarkCreation implements CreationGestures, Disposable {
         structure: this.#draftStructure,
         background,
         uninterruptible: true,
+        key: draft.sentKey,
         settle: (key) => {
           if (key === null) this.#refuse(draft);
           else update(surface, settleTextDraft(key));
@@ -1046,6 +1057,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     {
       structure: given,
       group,
+      key,
       background,
       uninterruptible,
       settle,
@@ -1077,6 +1089,7 @@ export class MarkCreation implements CreationGestures, Disposable {
         draft: { type, color, comment, text, position },
         previous: previousAnnotations(this.#deps.records()),
         group,
+        key,
         uninterruptible,
       },
       {

@@ -115,6 +115,7 @@ import { readerPageSource } from "./text-structure.ts";
 import type { MarkTool, ToolColorStore } from "./tools.ts";
 
 import { ReaderSessionHost } from "#core/reader-session/session.ts";
+import { randomAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import { editingLive } from "#obsidian/annot-view/card-controls.ts";
 import { createCommentRenderer } from "#obsidian/annot-view/comment-render.ts";
 import { createDragInsertHandler } from "#obsidian/annot-view/drag-insert.ts";
@@ -912,6 +913,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       colors: this.#toolColors,
       surface,
       readerSelection: this.#reader.textSelection,
+      newKey: () => randomAnnotationKey(attachmentKey),
       annotations: this.#annotations,
       bridge: this.#bridge,
       writes: this.#writes,

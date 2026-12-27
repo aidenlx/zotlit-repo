@@ -350,6 +350,7 @@ async function reader(
     pageEl,
     textLayer,
     zotero,
+    openZotero: () => reader.openZotero(),
     notices,
     get drafts() {
       return createsIn(reader.requests);
@@ -1338,6 +1339,31 @@ it.each<[string, (open: Reader) => void]>([
   },
 );
 
+it.each(["", ", twice"])(
+  "makes one highlight in Zotero when the answer to the first save is lost and the user saves again with '%s' added",
+  async (added) => {
+    await using open = await reader();
+    await open.selectText();
+    typeComment(open, "worth quoting");
+    open.zotero.closeAfterNextCreate();
+    open.pressEmpty();
+    await open.settled();
+    await open.openZotero();
+
+    const comment = commentView(open.popup()!)!;
+    comment.dispatch({
+      changes: { from: comment.state.doc.length, insert: added },
+    });
+    open.pressEmpty();
+    await open.settled();
+
+    expect(open.zotero.added()).toMatchObject([
+      { comment: `worth quoting${added}` },
+    ]);
+    expect(open.popup()).toBeNull();
+  },
+);
+
 it("keeps a typed comment that cannot be saved, and says why once its text leaves the view", async () => {
   await using open = await reader();
   await open.selectText();
@@ -1819,11 +1845,11 @@ it("creates an image while an ink stroke still saves", async () => {
   open.pointer("pointerdown", [300, 292]);
   open.pointer("pointermove", [100, 100]);
   open.pointer("pointerup", [100, 100]);
-  await vi.waitFor(() => expect(open.revealed).toEqual(["MADE2345"]));
+  await vi.waitFor(() => expect(open.revealed).toEqual(["MADE2346"]));
 
   expect(open.drafts.map(({ type }) => type)).toEqual(["ink", "image"]);
   inkAnswered.resolve();
-  await vi.waitFor(() => expect(open.zotero.at("MADE2346")?.type).toBe("ink"));
+  await vi.waitFor(() => expect(open.zotero.at("MADE2345")?.type).toBe("ink"));
 });
 
 it("draws while an earlier stroke saves, and creates in release order", async () => {
@@ -2667,8 +2693,8 @@ it("shows and saves the refused comment on its own text when it takes the place 
   await open.settled();
 
   expect(shown).toBe("first");
-  expect(open.zotero.at("MADE2345")).toMatchObject({ comment: "second" });
-  expect(open.zotero.at("MADE2346")).toMatchObject({ comment: "first!" });
+  expect(open.zotero.at("MADE2345")).toMatchObject({ comment: "first!" });
+  expect(open.zotero.at("MADE2346")).toMatchObject({ comment: "second" });
 });
 
 it("saves one comment for one tap, and shows the refused one that waited", async () => {

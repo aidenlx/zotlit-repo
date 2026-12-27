@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import {
   Clock,
   Context,
@@ -20,6 +22,7 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
@@ -36,6 +39,7 @@ import {
   annotationPage,
   createAccepted,
   createRefused,
+  createUnchanged,
   localApiClient,
   notFound,
   rootOk,
@@ -66,7 +70,9 @@ import type {
   ZoteroReadsEvent,
 } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { AvailableExcerpt } from "#obsidian/excerpt-image/service.ts";
 
@@ -144,11 +150,11 @@ export async function writable(
   answers: ZoteroAnswers = {},
   options: {
     key?: string;
-    writeToken?: () => string;
+    newKey?: (attachmentKey: string) => NewAnnotationKey;
     external?: readonly string[];
   } = {},
 ) {
-  const { writeToken, external } = options;
+  const { newKey, external } = options;
   const key = "key" in options ? options.key : REMEMBERED_KEY;
   const harness = await setup(
     stack,
@@ -157,7 +163,7 @@ export async function writable(
       item: () => annotationItem(afterWrite("PUPR5FG5", { color: "#ff6666" })),
       ...answers,
     },
-    { key, writeToken, external },
+    { key, newKey, external },
   );
   const held = stack.use(harness.repository.hold(["RGRPDF24"]));
   await switchToLocalApi(harness.repository);
@@ -186,7 +192,7 @@ export async function setup(
   stack: AsyncDisposableStack,
   answers: ZoteroAnswers = { root: unreachable },
   options: ClientOptions & {
-    writeToken?: () => string;
+    newKey?: (attachmentKey: string) => NewAnnotationKey;
     persistedExcerpt?: (
       annotation: AnnotationRecord,
       source: AnnotationSource,
@@ -196,7 +202,7 @@ export async function setup(
   } = {},
 ) {
   const {
-    writeToken,
+    newKey = madeKeys(),
     persistedExcerpt,
     external = [],
     group,
@@ -308,7 +314,7 @@ export async function setup(
   const handledWaiters = new Set<() => void>();
   const repositoryContext = await runtime.runPromise(
     Layer.buildWithScope(
-      layerAnnotationRepository({ writeToken }).pipe(
+      layerAnnotationRepository({ newKey }).pipe(
         Layer.provide(
           Layer.succeedContext(
             Context.add(dependencies, DatabaseChangeRounds, {
@@ -662,14 +668,21 @@ export const switchServiceToLocalApi = Effect.fnUntraced(function* (
   yield* announced;
 });
 
+export function madeKeys() {
+  let made = 2345;
+  return (attachmentKey: string): NewAnnotationKey => {
+    const group = parseIndexedKey(attachmentKey)?.groupID ?? null;
+    return formatIndexedKey(`MADE${made++}`, group) as NewAnnotationKey;
+  };
+}
+
 export function zoteroLibrary(
   seed: readonly WireAnnotation[] = ROUGIER_ANNOTATIONS,
 ) {
   const held = new Map<string, WireAnnotation>(
     seed.map((entry) => [entry.key, { ...entry }]),
   );
-  const generated = ["MADE2345", "MADE2346", "MADE2347", "MADE2348"];
-  let made = 0;
+  let created = 0;
   let next: ((request: ZoteroRequest) => Promise<Response> | Response) | null =
     null;
   let hold: Promise<void> | null = null;
@@ -680,6 +693,8 @@ export function zoteroLibrary(
     tags.map(({ tag, type }) => (type === 0 ? tag : { tag, type }));
   const create = (request: ZoteroRequest): Response => {
     const [body] = JSON.parse(request.body ?? "[]") as {
+      key: string;
+      version: number;
       annotationType: string;
       annotationText?: string;
       annotationComment: string;
@@ -689,22 +704,30 @@ export function zoteroLibrary(
       annotationPosition: string;
       tags?: Required<WireTag>[];
     }[];
-    const key = generated[made++];
-    if (!body || key === undefined) return createRefused();
+    if (!body) return createRefused();
+    const { key } = body;
+    const standing = held.get(key);
+    if (standing && standing.version !== body.version)
+      return createRefused(
+        412,
+        `item version mismatch: expected ${body.version}, found ${standing.version}`,
+      );
     const [, , library, groupID] = request.url.pathname.split("/");
     const record: WireAnnotation = {
       key,
       ...(library === "groups" && { groupID: Number(groupID) }),
-      version: 60 + made,
+      version: standing ? standing.version + 1 : 61 + created++,
       type: body.annotationType,
       ...(body.annotationText !== undefined && { text: body.annotationText }),
-      comment: body.annotationComment,
+      comment: normalizeText(body.annotationComment),
       color: body.annotationColor,
       pageLabel: body.annotationPageLabel,
       sortIndex: body.annotationSortIndex,
       position: JSON.parse(body.annotationPosition),
       ...(body.tags !== undefined && { tags: storedTags(body.tags) }),
     };
+    if (isDeepStrictEqual({ ...record, version: standing?.version }, standing))
+      return createUnchanged(key);
     held.set(key, record);
     return createAccepted(record);
   };
@@ -744,7 +767,8 @@ export function zoteroLibrary(
   return {
     answers: {
       root: () => (running ? rootOk() : unreachable()),
-      children: () => annotationPage([...held.values()]),
+      children: () =>
+        running ? annotationPage([...held.values()]) : unreachable(),
       item: (request) => {
         const entry = held.get(keyOf(request));
         return entry ? annotationItem(entry) : notFound();
@@ -775,12 +799,27 @@ export function zoteroLibrary(
     eraseInZotero(key: string): void {
       held.delete(key);
     },
+    added(): readonly WireAnnotation[] {
+      return [...held.values()].filter(
+        ({ key }) => !seed.some((entry) => entry.key === key),
+      );
+    },
     quit(): void {
       running = false;
     },
     restoreInZotero(key: string): void {
       const entry = seed.find((candidate) => candidate.key === key);
       if (entry) held.set(key, { ...entry, version: entry.version + 1 });
+    },
+    closeAfterNextCreate(): void {
+      next = (request) => {
+        create(request);
+        running = false;
+        return Promise.reject(new AbortError("Zotero closed"));
+      };
+    },
+    open(): void {
+      running = true;
     },
     answerNextWrite(
       answer: (request: ZoteroRequest) => Promise<Response> | Response,

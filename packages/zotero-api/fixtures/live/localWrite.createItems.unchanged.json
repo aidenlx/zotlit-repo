@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/users/0/items",
+    "headers": {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+      "Cache-Control": "no-cache",
+      "Zotero-Server-ID": "zotlitserver",
+      "Content-Type": "application/json"
+    },
+    "body": "[{\"annotationType\":\"highlight\",\"itemType\":\"annotation\",\"parentItem\":\"RGRPDF24\",\"annotationText\":\"contract probe\",\"annotationComment\":\"\",\"annotationColor\":\"#ffd400\",\"annotationPageLabel\":\"1\",\"annotationSortIndex\":\"00000|000000|00000\",\"annotationPosition\":\"{\\\"pageIndex\\\":0,\\\"rects\\\":[[100,700,200,712]]}\",\"key\":\"K8UU7HWY\",\"version\":4}]"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "last-modified-version": "4",
+    "zotero-api-version": "3",
+    "zotero-schema-version": "44",
+    "zotero-server-id": "zotlitserver"
+  },
+  "body": "{\n    \"successful\": {},\n    \"success\": {},\n    \"unchanged\": {\n        \"0\": \"K8UU7HWY\"\n    },\n    \"failed\": {}\n}"
+}

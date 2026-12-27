@@ -42,7 +42,7 @@ type LibraryReadOnly = "library-read-only" | "group-read-only";
 
 type DesktopRefusal = Extract<
   WriteFailure["kind"],
-  "conflict" | "write-token-used" | "invalid-response" | "unknown-annotation"
+  "conflict" | "invalid-response" | "unknown-annotation"
 >;
 
 export interface ReasonOf {

@@ -51,7 +51,6 @@ it.each<[LocalApiFailure, string]>([
   [{ kind: "library-read-only" }, "library-read-only"],
   [{ kind: "invalid-response", issue: "server id absent" }, "invalid-response"],
   [{ kind: "conflict" }, "invalid-response"],
-  [{ kind: "write-token-used" }, "invalid-response"],
 ])("reads %o as read-only with its own reason", (failure, reason) => {
   expect(capabilityOf({ kind: "unavailable", failure })).toEqual({
     kind: "read-only",

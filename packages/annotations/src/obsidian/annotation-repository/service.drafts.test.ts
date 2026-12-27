@@ -1612,7 +1612,7 @@ it.effect(
       );
 
       expect(writesSince(requests, sent)).toMatchObject([{ method: "POST" }]);
-      expect(zotero.at("MADE2345")).toMatchObject({
+      expect(zotero.at("MADE2346")).toMatchObject({
         type: "highlight",
         color: "#2ea8e5",
         comment: "Worth citing",
@@ -1630,7 +1630,7 @@ it.effect(
       });
 
       yield* service.undo("RGRPDF24");
-      expect(zotero.at("MADE2345")).toBeNull();
+      expect(zotero.at("MADE2346")).toBeNull();
     }),
 );
 

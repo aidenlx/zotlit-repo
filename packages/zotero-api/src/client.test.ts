@@ -394,7 +394,12 @@ describe("the client", () => {
       const server = serve(
         () =>
           new Response(
-            JSON.stringify({ successful: {}, success: {}, failed: {} }),
+            JSON.stringify({
+              successful: {},
+              success: {},
+              unchanged: {},
+              failed: {},
+            }),
             {
               status: 200,
               headers: {
@@ -412,12 +417,11 @@ describe("the client", () => {
             });
             return yield* client.localWrite.createItems({
               params: { libraryType: "users", libraryID: 0 },
-              headers: {
-                "zotero-server-id": "zotlitserver",
-                "zotero-write-token": "0123456789abcdef",
-              },
+              headers: { "zotero-server-id": "zotlitserver" },
               payload: [
                 {
+                  key: "K8UU7HWY",
+                  version: 0,
                   itemType: "annotation",
                   parentItem: "AAAAAAAA",
                   annotationText: "quoted",

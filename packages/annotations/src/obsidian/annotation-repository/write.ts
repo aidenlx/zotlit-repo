@@ -6,7 +6,6 @@ import type {
   WritablePosition,
   WriteFailure,
 } from "#core/annotation-repository/write-state.ts";
-import { SecureRandom } from "effect/crypto";
 
 import type {
   AnnotationPosition,
@@ -195,20 +194,14 @@ export interface AnnotationDraft {
   tags?: readonly AnnotationTag[];
 }
 
-export function newWriteToken(): string {
-  return SecureRandom.uuidV4Unsafe().replaceAll("-", "");
-}
-
 export function createRequest(
-  library: LibraryParams,
+  { library, key, version }: WriteTarget,
   draft: AnnotationDraft,
-  writeToken: string = newWriteToken(),
 ): LocalWrite & { endpoint: "createItems" } {
   const quotes = draft.type === "highlight" || draft.type === "underline";
   return {
     endpoint: "createItems",
     params: library,
-    idempotencyKey: writeToken,
     payload: [
       {
         annotationType: draft.type,
@@ -224,6 +217,8 @@ export function createRequest(
           draft.tags.length > 0 && {
             tags: draft.tags.map(({ name, type }) => ({ tag: name, type })),
           }),
+        key,
+        version,
       },
     ],
   };
@@ -342,7 +337,6 @@ export function writeFailureReason(
     case "not-found":
       return m.annot_view_write_reason_deleted();
     case "conflict":
-    case "write-token-used":
       return m.annot_view_write_reason_conflict();
     case "unknown-outcome":
       return m.annot_view_write_reason_unknown_outcome();

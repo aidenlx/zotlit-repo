@@ -1607,8 +1607,6 @@ it.effect(
 
 // #region the create path
 
-const TOKEN = "0123456789abcdef0123456789abcdef";
-
 it.effect(
   "retains an acknowledged create when a concurrent read loses API availability",
   () =>
@@ -1654,17 +1652,13 @@ it.effect.each([false, true])(
       const stack = yield* scopedStack;
       let apiLost = false;
       const { service, queryClient } = yield* Effect.promise(() =>
-        writable(
-          stack,
-          {
-            root: () => (apiLost ? unreachable() : rootOk()),
-            write: () => {
-              apiLost = true;
-              return createAccepted(MADE);
-            },
+        writable(stack, {
+          root: () => (apiLost ? unreachable() : rootOk()),
+          write: () => {
+            apiLost = true;
+            return createAccepted(MADE);
           },
-          { writeToken: () => TOKEN },
-        ),
+        }),
       );
 
       if (collected) queryClient.client.removeQueries();
@@ -1724,15 +1718,11 @@ it.effect("publishes the created record without rereading the collection", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
     const { service, requests } = yield* Effect.promise(() =>
-      writable(
-        stack,
-        {
-          write: () => createAccepted(MADE),
-          item: () => annotationItem(MADE),
-          children: () => annotationPage([...ROUGIER_ANNOTATIONS, MADE]),
-        },
-        { writeToken: () => TOKEN },
-      ),
+      writable(stack, {
+        write: () => createAccepted(MADE),
+        item: () => annotationItem(MADE),
+        children: () => annotationPage([...ROUGIER_ANNOTATIONS, MADE]),
+      }),
     );
     const sent = requests.length;
 
@@ -2067,17 +2057,13 @@ it.effect(
       const stack = yield* scopedStack;
       let reads = 0;
       const { service, requests } = yield* Effect.promise(() =>
-        writable(
-          stack,
-          {
-            write: () => Promise.reject(new AbortError("reader closed")),
-            children: () => {
-              reads += 1;
-              return annotationPage(ROUGIER_ANNOTATIONS);
-            },
+        writable(stack, {
+          write: () => Promise.reject(new AbortError("reader closed")),
+          children: () => {
+            reads += 1;
+            return annotationPage(ROUGIER_ANNOTATIONS);
           },
-          { writeToken: () => TOKEN },
-        ),
+        }),
       );
       const sent = requests.length;
       const readsBefore = reads;

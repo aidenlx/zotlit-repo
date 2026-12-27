@@ -1054,7 +1054,7 @@ function writeWith(
       return Effect.map(
         client.localWrite.createItems({
           params: request.params,
-          headers: { ...asking, "zotero-write-token": request.idempotencyKey },
+          headers: asking,
           payload: request.payload,
         }),
         ({ headers, body }) => ({ headers, created: body }),

@@ -117,7 +117,6 @@ export function capabilityOfFailure(
       };
     case "invalid-response":
     case "conflict":
-    case "write-token-used":
     case "not-found":
       return { kind: "read-only", reason: "invalid-response" };
     default:

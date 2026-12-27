@@ -164,7 +164,6 @@ describe("a write Zotero refused", () => {
       { kind: "denied" },
       { kind: "not-confirmed" },
       { kind: "conflict" },
-      { kind: "write-token-used" },
       { kind: "unreachable" },
       { kind: "local-api-disabled" },
       { kind: "unknown-outcome" },
