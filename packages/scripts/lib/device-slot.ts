@@ -39,7 +39,12 @@ import {
   SLOT_HOST,
 } from "#desktop-slot";
 import { isErrnoException } from "#errno";
-import { describeKeptBuild, readKeptBuilds, withDistance } from "#kept-builds";
+import {
+  describeHoldTime,
+  describeKeptBuild,
+  readKeptBuilds,
+  withDistance,
+} from "#kept-builds";
 import { killGroup } from "#process-group";
 
 export const DEVICE_SLOT_ENV = "ZOTLIT_DEVICE_SLOT";
@@ -694,7 +699,7 @@ export interface DeviceStatus {
   /** Set for the emulator of the Emulator Slot only. */
   emulator?: EmulatorState;
   notOffered?: string;
-  kept?: KeptBuildStatus[] | "unknown";
+  kept?: { builds: KeptBuildStatus[]; lastReadAt: string } | "unknown";
   slot: DesktopSlotStatus;
 }
 
@@ -792,22 +797,32 @@ async function keptStatus(
   slotDir: string,
   host: DeviceHost,
 ): Promise<DeviceStatus["kept"]> {
-  const builds = await readKeptBuilds(slotDir);
-  return builds
-    ? await Promise.all(builds.map((build) => withDistance(build, host.run)))
-    : "unknown";
+  const record = await readKeptBuilds(slotDir);
+  if (!record) return "unknown";
+  return {
+    ...record,
+    builds: await Promise.all(
+      record.builds.map((build) => withDistance(build, host.run)),
+    ),
+  };
 }
 
 async function androidScreen(
   serial: string,
   host: DeviceHost,
 ): Promise<string> {
-  const text = await host.run("adb", [
-    "-s",
-    serial,
-    "shell",
-    "dumpsys power | grep mWakefulness=; dumpsys activity activities | grep topResumedActivity; true",
-  ]);
+  let text: string;
+  try {
+    text = await host.run("adb", [
+      "-s",
+      serial,
+      "shell",
+      "dumpsys power | grep mWakefulness=; dumpsys activity activities | grep topResumedActivity; true",
+    ]);
+  } catch (error) {
+    const cause = (error as Error).message.trim().split("\n").at(-1);
+    return `adb could not read the screen: ${cause}`;
+  }
   if (!text.includes("mWakefulness=Awake")) return "the screen is off";
   return text.includes("md.obsidian/")
     ? "Obsidian is in front"
@@ -838,7 +853,12 @@ function describeLink({
 function describeKept(kept: DeviceStatus["kept"], now: number): string[] {
   if (kept === "unknown")
     return ["  Kept builds: unknown until the next hold of this phone."];
-  return (kept ?? []).map((build) => `  ${describeKeptBuild(build, now)}.`);
+  if (!kept) return [];
+  if (kept.builds.length === 0)
+    return [
+      `  No kept build in the vault that was open, as of ${describeHoldTime(kept.lastReadAt)}.`,
+    ];
+  return kept.builds.map((build) => `  ${describeKeptBuild(build, now)}.`);
 }
 
 export function describeDevices(

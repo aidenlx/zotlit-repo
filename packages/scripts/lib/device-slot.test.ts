@@ -67,6 +67,7 @@ const SLOW_NOTICE = join(import.meta.dirname, "__fixtures__/slow-notice.ts");
 const PIXEL = "PIXEL0SERIAL00";
 const IPHONE = "00001111-0000AAAABBBBCCCC";
 const EMULATOR = "emulator-5554";
+const SLOT_EMULATOR = "emulator-5570";
 const OWNERS_PHONE = "OWNERS0PHONE00";
 const OFFER: Offer = new Map([
   [PIXEL, "Pixel 7a"],
@@ -120,6 +121,7 @@ function fakeMac({
   afterReplug = mux,
   offer = OFFER,
   repo = ".",
+  closed,
 }: {
   adb?: Record<string, string>;
   mux?: string;
@@ -130,6 +132,7 @@ function fakeMac({
   afterReplug?: string;
   offer?: Offer;
   repo?: string;
+  closed?: string;
 } = {}): FakeMac {
   let listed = adb;
   let muxed = mux;
@@ -181,6 +184,11 @@ function fakeMac({
       if (args[0] === "-s" && args[2] === "forward")
         mac.forwards.push([args[1], ...args.slice(3)].join(" "));
       if (args[2] === "shell") {
+        if (args[1] === closed)
+          return DEVICE_HOST.run(process.execPath, [
+            "-e",
+            "console.error('error: closed'); process.exit(1)",
+          ]);
         if (!locked) {
           return Promise.resolve(
             "  mWakefulness=Awake\n    topResumedActivity=ActivityRecord{1 u0 md.obsidian/.MainActivity t1}\n",
@@ -389,6 +397,25 @@ describe("the status", () => {
     expect(emulatorUse).toBe("  Free.");
   });
 
+  it("shows each device when adb closes the shell of one", async () => {
+    const dir = await tempDir();
+    using _hold = await hold(dir, SLOT_EMULATOR, "Android emulator");
+    const status = await readDeviceStatus({
+      dir,
+      host: fakeMac({
+        adb: { [PIXEL]: "device", [SLOT_EMULATOR]: "device" },
+        closed: SLOT_EMULATOR,
+      }),
+    });
+    const shown = describeDevices(status, SLOT_HOST.now());
+    expect(shown).toContain(
+      `Pixel 7a (${PIXEL}): reachable; Obsidian is in front.`,
+    );
+    expect(shown).toContain(
+      `Android emulator (${SLOT_EMULATOR}): running for the holder of the Emulator Slot; adb could not read the screen: error: closed.\n  In use: pid ${process.pid} (the reader check)`,
+    );
+  });
+
   it("shows the iOS simulator only while a session holds or awaits it", async () => {
     const dir = await tempDir();
     const shown = async () =>
@@ -454,7 +481,7 @@ describe("the kept builds in the status", () => {
         now,
       )
         .split("\n")
-        .filter((line) => line.startsWith("  Kept"));
+        .filter((line) => /^ {2}(?:No kept|Kept) build/.test(line));
     const short = (sha: string) => sha.slice(0, 9);
     return {
       slotDir,
@@ -492,6 +519,18 @@ describe("the kept builds in the status", () => {
     expect(atNext).toContain("as of the hold of 2026-12-24 10:30 UTC");
   });
 
+  it("tell when a hold found none", async () => {
+    const { slotDir, shown } = await phoneWithBuilds();
+    await recordKeptBuilds(slotDir, {
+      vault: "ReaderFloor",
+      builds: [],
+      readAt: "2026-12-26T08:00:00.000Z",
+    });
+    expect(await shown()).toContain(
+      "  No kept build in the vault that was open, as of the hold of 2026-12-26 08:00 UTC.",
+    );
+  });
+
   it("tell when the local ref of next is older than a day", async () => {
     const { shown } = await phoneWithBuilds();
     const [atNext] = await shown(SLOT_HOST.now() + 25 * 3_600_000);
@@ -500,8 +539,6 @@ describe("the kept builds in the status", () => {
 });
 
 describe("the Emulator Slot", () => {
-  const SLOT_EMULATOR = "emulator-5570";
-
   it("is not a phone: a name that only the emulator has names no device", async () => {
     const mac = fakeMac({ adb: { [SLOT_EMULATOR]: "device" } });
     await expect(
