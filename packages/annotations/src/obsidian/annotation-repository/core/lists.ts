@@ -33,7 +33,12 @@ import type {
 
 import type { DatabaseRowsError } from "./bridge.ts";
 import { databaseRows } from "./bridge.ts";
-import { cancelTextSave, reconcilePublishedDrafts } from "./draft-store.ts";
+import {
+  cancelTextSave,
+  isDeleted,
+  reconcilePublishedDrafts,
+  withUnsavedWords,
+} from "./draft-store.ts";
 import type {
   AnnotationConfirmation,
   AnnotationList,
@@ -783,11 +788,40 @@ function drawn(
   attachmentKey: string,
   list: AnnotationList,
 ): AnnotationList {
-  return withProposals(
+  return withDeleted(
     core,
     attachmentKey,
-    withLocks(core, attachmentKey, list),
+    withProposals(core, attachmentKey, withLocks(core, attachmentKey, list)),
   );
+}
+
+function withDeleted(
+  core: CoreState,
+  attachmentKey: string,
+  list: AnnotationList,
+): AnnotationList {
+  const serverID = sourceServerID(list.source);
+  const annotations = [...list.annotations];
+  for (const [id, drafted] of core.drafted) {
+    const { lastKnown } = drafted;
+    if (
+      !isDeleted(core, id) ||
+      drafted.serverID !== serverID ||
+      lastKnown.parentKey !== attachmentKey
+    )
+      continue;
+    const next = annotations.findIndex(
+      ({ sortIndex }) => sortIndex > lastKnown.sortIndex,
+    );
+    annotations.splice(
+      next < 0 ? annotations.length : next,
+      0,
+      withUnsavedWords(core, drafted),
+    );
+  }
+  return annotations.length === list.annotations.length
+    ? list
+    : { ...list, annotations };
 }
 
 function withLocks(

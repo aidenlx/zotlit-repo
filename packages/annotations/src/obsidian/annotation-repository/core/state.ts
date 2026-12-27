@@ -12,6 +12,7 @@ import type {
   AnnotationMutation,
   AnnotationRepositoryCoreDeps,
   DatabaseAnnotationSource,
+  DraftedAnnotation,
   DraftField,
   DraftFields,
   OutcomeWrite,
@@ -42,6 +43,7 @@ class CoreState {
   readonly draftSources = fieldMaps<DraftField, Record<DraftField, string>>(
     DRAFT_FIELDS,
   );
+  readonly drafted = new Map<string, DraftedAnnotation>();
   readonly idleSaves;
   readonly burstSaves;
   readonly operations = new WeakMap<

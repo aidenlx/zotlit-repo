@@ -232,7 +232,10 @@ export function layerCapabilityNotices(
               return;
             }
           }
-          const notice = ledger.conflictOffScreen(annotationKey);
+          const notice = ledger.conflictOffScreen(
+            annotationKey,
+            conflict.unsent,
+          );
           if (!notice) return;
           yield* Effect.logDebug(
             "A write conflict stands on a card no view shows",

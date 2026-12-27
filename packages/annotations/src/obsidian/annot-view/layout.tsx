@@ -600,7 +600,7 @@ export class AnnotationsLayout extends Component {
           at = shown;
           continue;
         }
-        if (known.has(id)) continue;
+        if (record.version !== null && known.has(id)) continue;
         if (at === -1) {
           const first = annotations.findIndex(
             ({ parentKey }) => parentKey === record.parentKey,
