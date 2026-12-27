@@ -82,7 +82,9 @@ const makeCloud = Effect.gen(function* () {
     signInSeen,
     signInTo: (account: string) =>
       Effect.gen(function* () {
+        yield* Queue.clear(signInSeen);
         yield* SubscriptionRef.set(signedIn, false);
+        yield* Queue.take(signInSeen);
         const { sync, texts } = cloud;
         otherAccounts.set(cloud.account, { sync, texts });
         Object.assign(
@@ -91,6 +93,7 @@ const makeCloud = Effect.gen(function* () {
           otherAccounts.get(account),
         );
         yield* SubscriptionRef.set(signedIn, true);
+        yield* Queue.take(signInSeen);
       }),
   };
   const call = <A>(name: string, answer: () => A | CloudTextRefused) =>
@@ -105,7 +108,10 @@ const makeCloud = Effect.gen(function* () {
     signedInChanges: SubscriptionRef.changes(signedIn).pipe(
       Stream.tap(() => Queue.offer(signInSeen, undefined)),
     ),
-    accountId: Effect.sync(() => cloud.account),
+    accountId: Effect.suspend(() => {
+      const refused = cloud.nextRefusals["account"]?.shift();
+      return refused ? Effect.fail(refused) : Effect.succeed(cloud.account);
+    }),
     runningSyncId: call("running", () => cloud.sync),
     startOrJoin: call("start", () =>
       cloud.libraryCopy === null
@@ -451,6 +457,95 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
         yield* TestClock.adjust("1 minute");
         const back = yield* computer.state;
         assert.strictEqual(back._tag, "Ready");
+      }),
+  );
+
+  it.effect(
+    "sends nothing to another account that signs in while the sync still starts, and goes on when its account is back",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloud;
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        cloud.nextRefusals["start"] = [refusal("busy")];
+        yield* computer.turnOn;
+        yield* computer.until("Waiting", "library");
+
+        yield* cloud.signInTo("account B");
+        yield* TestClock.adjust("2 hours");
+        const other = yield* computer.state;
+        assert.deepStrictEqual(other, { _tag: "Off", because: null });
+        assert.deepStrictEqual(cloud.calls, ["start"]);
+
+        yield* cloud.signInTo("account A");
+        yield* computer.until("Ready");
+        assert.strictEqual(cloud.texts.size, 1);
+      }),
+  );
+
+  it.effect(
+    "leaves the texts of another account alone when the deletion was chosen before the sync started, and deletes its own when its account is back",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloud;
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        cloud.nextRefusals["start"] = [refusal("busy")];
+        cloud.nextRefusals["remove"] = [refusal("offline")];
+        yield* computer.turnOn;
+        yield* computer.until("Waiting", "library");
+        yield* computer.turnOff;
+        yield* computer.until("PurgeFailed");
+
+        yield* cloud.signInTo("account B");
+        cloud.sync = "sync of account B";
+        cloud.texts.set("user PDF1", "md5 of PDF1");
+        yield* TestClock.adjust("2 minutes");
+        const other = yield* computer.state;
+        assert.deepStrictEqual(other, {
+          _tag: "PurgeFailed",
+          problem: "signed-out",
+        });
+        assert.strictEqual(cloud.texts.size, 1);
+
+        yield* cloud.signInTo("account A");
+        const back = yield* computer.until("Off");
+        assert.deepStrictEqual(back, { _tag: "Off", because: "deleted" });
+      }),
+  );
+
+  it.effect(
+    "forgets a press at sign-out when ZotLit could not yet ask which account is signed in",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloud;
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        cloud.nextRefusals["account"] = [refusal("offline")];
+        yield* computer.turnOn;
+        yield* computer.until("Failed");
+
+        yield* cloud.signInTo("account B");
+        yield* TestClock.adjust("2 hours");
+
+        const state = yield* computer.state;
+        assert.deepStrictEqual(state, { _tag: "Off", because: null });
+        assert.deepStrictEqual(cloud.calls, []);
+      }),
+  );
+
+  it.effect(
+    "deletes the texts and starts nothing when a person turns it on and off before ZotLit could ask which account is signed in",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloud;
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        cloud.nextRefusals["account"] = [refusal("offline")];
+        yield* computer.turnOn;
+        yield* computer.until("Failed");
+
+        yield* computer.turnOff;
+        const off = yield* computer.until("Off");
+
+        assert.deepStrictEqual(off, { _tag: "Off", because: "deleted" });
+        assert.deepStrictEqual(cloud.calls, ["remove"]);
       }),
   );
 
