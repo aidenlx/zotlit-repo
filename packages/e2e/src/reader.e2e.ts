@@ -2139,7 +2139,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       const link = text.copied["Copy link to selection"] ?? "";
       const at = regex("#page=1&selection=(\\d+),4,\\1,15\\|").exec(link)?.[1];
       expect(at).toBeDefined();
-      const expected = `[[chrome.pdf#page=1&selection=${at},4,${at},15|chrome, page 1]]`;
+      const target = `chrome.pdf#page=1&selection=${at},4,${at},15`;
       expect(text).toEqual({
         titles: [
           ...(text.mac ? ["Look up “fox and the”"] : []),
@@ -2149,8 +2149,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         ],
         copied: {
           Copy: "fox and the",
-          "Copy as quote": `> fox and the\n\n${expected}`,
-          "Copy link to selection": expected,
+          "Copy as quote": `> fox and the\n\n[[${target}|chrome, page 1]]`,
+          "Copy link to selection": `[[${target}|p.\u00a0i · fox and the]]`,
         },
         mac: text.mac,
       });
@@ -2372,11 +2372,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         internalLink: 2,
         externalLink: "https://example.org/paper",
         popup: {
-          copied: `> The highlighted sentence on page two.\n\n[[chrome.pdf#page=2&annotation=9R]]\n\nCheck this sentence.`,
+          copied: `> The highlighted sentence on page two.\n\n${highlight}\n\nCheck this sentence.`,
         },
         menu: {
           "Copy annotation": `> The highlighted sentence on page two.\n\n${highlight}`,
-          "Copy link to annotation": highlight,
+          "Copy link to annotation":
+            "[[chrome.pdf#page=2&annotation=9R|p.\u00a01 · The highlighted sentence on page two.]]",
         },
         highlight: true,
         form: "Ada Lovelace",

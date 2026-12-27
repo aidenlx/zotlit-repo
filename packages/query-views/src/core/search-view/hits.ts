@@ -1,5 +1,7 @@
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { passageLabel } from "@zotlit/shared/passage-label";
 
 import type { Hit, Marked, Paper } from "./model.ts";
 import { pageText } from "./presentation.ts";
@@ -53,6 +55,25 @@ export function hitLabel(hit: Hit): string | null {
       return m.search_view_hit_abstract();
     case "match":
       return m.search_view_hit_match();
+  }
+}
+
+export function hitLinkLabel(paper: Pick<Paper, "title">, hit: Hit): string {
+  switch (hit.kind) {
+    case "annotation":
+      return (
+        passageLabel(
+          hit.pageLabel && pageText(hit.pageLabel),
+          markupToPlainText(hit.text.text || hit.comment.text),
+        ) || m.search_view_hit_annotation()
+      );
+    case "page": {
+      const { text = "", ranges = [] } = hit.text ?? {};
+      return passageLabel(pageLabelText(hit), text.slice(ranges[0]?.[0] ?? 0));
+    }
+    case "abstract":
+    case "match":
+      return passageLabel(null, markupToPlainText(paper.title.text));
   }
 }
 

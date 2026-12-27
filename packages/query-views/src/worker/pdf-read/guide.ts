@@ -104,8 +104,10 @@ CAN YOU TRUST A PAGE
 LINK A QUOTE TO ITS PASSAGE
   Give a link with each passage that you quote. Join attachment.url and the link
   of the block that has the passage, with nothing between them, and change no
-  character:
-    [p. 705](file:///Users/.../exact.pdf#page=4&exact=Visual+attention+...)
+  character. The researcher sees only the label: write the pageLabel and the
+  first words of your quote, about 40 characters or 20 Chinese characters, with
+  ( and ) for [ and ]:
+    [p. 705 · Visual attention is…](file:///Users/.../exact.pdf#page=4&exact=Visual+attention+...)
   In an Obsidian note, a click on it opens ZotLit Reader at the start of that
   block and highlights its first words. attachment.url is null when ZotLit does
   not know where the file is: give the page label without a link.`

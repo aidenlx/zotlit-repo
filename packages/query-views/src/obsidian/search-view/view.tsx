@@ -14,7 +14,10 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
 import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
-import { zoteroUri } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import {
+  passageUri,
+  zoteroUri,
+} from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import { searchWords } from "@zotlit/item-query";
@@ -28,6 +31,7 @@ import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { markdownLink } from "@zotlit/shared/passage-label";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { itemSelectUri } from "@zotlit/zotero-types/uri";
 
@@ -47,6 +51,7 @@ import "./style.css";
 import type { ValueReads } from "./value-reads.ts";
 import { makeValueReads } from "./value-reads.ts";
 
+import { hitLinkLabel } from "#core/search-view/hits.ts";
 import { askOf, sameAsk } from "#core/search-view/model.ts";
 import { readKinds } from "#core/search-view/tables.ts";
 import { pageTarget } from "#obsidian/citing-papers/page-target.ts";
@@ -89,6 +94,14 @@ const hitTarget = (hit: Hit): OpenTarget | null => {
 const hitHref = (paper: Paper, hit: Hit): string | null => {
   const target = hitTarget(hit);
   return target ? zoteroUri(target) : paperUri(paper.key);
+};
+
+const hitLink = (paper: Paper, hit: Hit): string | null => {
+  const uri =
+    hit.kind === "page"
+      ? passageUri(hit.attachmentKey, hit.anchor)
+      : hitHref(paper, hit);
+  return uri && markdownLink(hitLinkLabel(paper, hit), uri);
 };
 
 const paperUri = (indexedKey: string) => {
@@ -290,7 +303,7 @@ export class SearchView extends ItemView {
           pdf: paper.pdf,
           hit: {
             open: target && ((pane) => readers.open(target, pane)),
-            link: hitHref(paper, hit),
+            link: hitLink(paper, hit),
           },
         });
         showMenu(menu, row, { event, first: "[data-search-hit]" });

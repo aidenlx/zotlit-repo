@@ -340,7 +340,7 @@ async function writeDirection(
     const indexes: Range = [startItem, startOffset, endItem, endOffset];
     if (stripped(slice(legacy, indexes)) === stripped(selected)) sameText++;
     if (indexes.join(",") !== range.join(",")) differentIndexes++;
-    if (quote.endsWith(link)) quotesWithLink++;
+    if (quote.includes(link.replace(/\|.*/, ""))) quotesWithLink++;
     await land(reader, link.slice(link.indexOf("#"), link.indexOf("|")));
     if (stripped(marked(reader, pageIndex)) === stripped(selected)) relanded++;
     reader.command("escape");

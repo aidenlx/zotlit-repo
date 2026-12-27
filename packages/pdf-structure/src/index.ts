@@ -7,6 +7,7 @@ export type {
   UnresolvableReason,
 } from "@zotlit/shared/anchor";
 export { parseAnchorSubpath } from "@zotlit/shared/anchor-link";
+export { passageLabel } from "@zotlit/shared/passage-label";
 
 export type {
   AnchorChar,

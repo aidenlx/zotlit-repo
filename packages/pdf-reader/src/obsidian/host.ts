@@ -5,6 +5,7 @@ import type { App, TFile } from "obsidian";
 import { Menu, setIcon } from "obsidian";
 
 import type { WordCutter } from "@zotlit/pdf-structure";
+import { escapeLinkText, wikilinkAlias } from "@zotlit/shared/passage-label";
 
 const SECTIONS: Readonly<Record<NonNullable<MenuItem["section"]>, string>> = {
   copy: "clipboard",
@@ -72,15 +73,20 @@ export function obsidianHost(
     icon: (element, name) => setIcon(element, name),
     menu: showMenu,
     copy: (text) => target.element.win.navigator.clipboard.writeText(text),
-    link: (subpath, alias) =>
-      target.file
-        ? app.fileManager.generateMarkdownLink(
-            target.file,
-            target.sourcePath ?? "",
-            subpath,
-            alias,
-          )
-        : null,
+    link: (subpath, alias) => {
+      const { file } = target;
+      if (!file) return null;
+      const linkOf = (...link: readonly [subpath?: string, alias?: string]) =>
+        app.fileManager.generateMarkdownLink(
+          file,
+          target.sourcePath ?? "",
+          ...link,
+        );
+      const aliasOf = linkOf().startsWith("[[")
+        ? wikilinkAlias
+        : escapeLinkText;
+      return linkOf(subpath, alias && aliasOf(alias));
+    },
     openExternal: (url) => {
       target.element.win.open(url);
     },

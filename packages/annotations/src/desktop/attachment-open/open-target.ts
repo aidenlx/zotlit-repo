@@ -22,6 +22,7 @@ import { parseAnnotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { filename, obsidianOpenPath } from "#core/attachment-open/resolve.ts";
 import {
+  parsePassageUri,
   subpathOf,
   TargetOpener,
   zoteroUri,
@@ -233,7 +234,18 @@ export function layerTargetOpener<R, E, M = never>({
           );
       });
 
-      return TargetOpener.of({
+      const followPassage = Effect.fnUntraced(function* (
+        url: string,
+      ): Effect.fn.Return<Claim<never> | null> {
+        const target = parsePassageUri(url);
+        if (target === null) return null;
+        const attachment = yield* attachments.lookup(target.attachmentKey);
+        return attachment.kind === "resolved" && attachment.openable
+          ? (pane) => opener.open(target, pane)
+          : null;
+      });
+
+      const opener: TargetOpener["Service"] = TargetOpener.of({
         open: Effect.fn("TargetOpener.open")(function* (
           target: OpenTarget,
           pane: PaneType | boolean,
@@ -284,7 +296,8 @@ export function layerTargetOpener<R, E, M = never>({
             if (!URL.canParse(url)) return null;
             const parsed = new URL(url);
             if (parsed.protocol === "file:") return yield* followFile(parsed);
-            if (parsed.protocol === "zotero:") return yield* followDurable(url);
+            if (parsed.protocol === "zotero:")
+              return (yield* followDurable(url)) ?? (yield* followPassage(url));
             return null;
           },
           (claim, _url, pane) =>
@@ -299,6 +312,7 @@ export function layerTargetOpener<R, E, M = never>({
           withLogCategory("attachment-open"),
         ),
       });
+      return opener;
     }),
   );
 }

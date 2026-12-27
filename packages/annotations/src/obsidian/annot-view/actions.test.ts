@@ -311,6 +311,20 @@ describe("copying the text of cards", () => {
   });
 });
 
+it("copies the backlink of a card as a link with its words", () => {
+  using write = vi
+    .spyOn(navigator.clipboard, "writeText")
+    .mockResolvedValue(undefined);
+  const card = { ...COMMENTED, pageLabel: null };
+  const { actions } = setup([card]);
+
+  entry(openMenu(actions, card), "link").click();
+
+  expect(write).toHaveBeenCalledExactlyOnceWith(
+    `[Compare with Rougier](zotero://open/library/items/${card.parentKey}?annotation=${card.key})`,
+  );
+});
+
 describe("copying a card's citation", () => {
   function citing() {
     const answers = new Map<

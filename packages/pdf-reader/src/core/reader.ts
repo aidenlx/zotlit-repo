@@ -49,6 +49,7 @@ import {
   annotationSubpath,
   builtInItems,
   cleanText,
+  pageAlias,
   quoteText,
   selectionRange,
 } from "#/core/menus/menus.ts";
@@ -487,7 +488,10 @@ class Reader<H> {
         /\r\n?/g,
         "\n",
       );
-      const link = this.#host.link(annotationSubpath(pageIndex, annotation.id));
+      const link = this.#host.link(
+        annotationSubpath(pageIndex, annotation.id),
+        pageAlias(this.#menuSource(), pageIndex + 1),
+      );
       const copyText = quoteText(quote, link, contents);
       this.#closePopup();
       const popup = showPopup(page.layer("zpr-annotation-popup"), {
@@ -526,7 +530,11 @@ class Reader<H> {
   }
 
   #menuSource() {
-    return { host: this.#host, name: this.#options.source.name };
+    return {
+      host: this.#host,
+      name: this.#options.source.name,
+      pageLabels: this.#lifetime.current?.labels ?? null,
+    };
   }
 
   #contextMenu(event: MouseEvent): void {

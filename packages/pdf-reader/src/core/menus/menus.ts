@@ -2,7 +2,7 @@ import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { ContextTarget } from "#/core/types.ts";
 import type { PageView } from "#/core/viewer/viewer.ts";
 
-import { joinLines } from "@zotlit/pdf-structure";
+import { joinLines, passageLabel } from "@zotlit/pdf-structure";
 import { normalizeUnicode as untypedNormalizeUnicode } from "@zotlit/pdfjs/lib";
 
 const normalizeUnicode: (text: string) => string = untypedNormalizeUnicode;
@@ -13,6 +13,7 @@ const TITLE_LENGTH = 40;
 export interface MenuSource {
   readonly host: ReaderHost;
   readonly name: string;
+  readonly pageLabels: readonly string[] | null;
 }
 
 function truncate(text: string, length: number): string {
@@ -51,6 +52,15 @@ export function pageAlias(source: MenuSource, pageNumber: number): string {
     name: basename(source.name),
     page: pageNumber,
   });
+}
+
+function passageAlias(
+  { host, pageLabels }: MenuSource,
+  { pageIndex }: { readonly pageIndex: number },
+  quote: string,
+): string {
+  const page = pageLabels?.[pageIndex] || String(pageIndex + 1);
+  return passageLabel(host.t("pdf_reader_link_page", { page }), quote);
 }
 
 export function sectionAlias(source: MenuSource, title: string): string {
@@ -134,22 +144,27 @@ export function builtInItems(
         run: copy(quoteText(target.text, link)),
       });
       if (target.subpath.includes("&selection=")) {
+        const passageLink = host.link(
+          target.subpath,
+          passageAlias(source, target, target.text),
+        );
         items.push({
           id: "copy-selection-link",
           section: "link",
           icon: "lucide-link",
           title: host.t("pdf_reader_copy_selection_link"),
-          run: copy(link),
+          run: copy(passageLink ?? link),
         });
       }
       return items;
     }
     case "pdf-annotation": {
-      const link = host.link(
-        annotationSubpath(target.pageIndex, target.id),
-        pageAlias(source, target.pageIndex + 1),
-      );
+      const subpath = annotationSubpath(target.pageIndex, target.id);
+      const link = host.link(subpath, pageAlias(source, target.pageIndex + 1));
       if (link === null) return [];
+      const passageLink = annotatedText
+        ? host.link(subpath, passageAlias(source, target, annotatedText))
+        : link;
       const items: MenuItem[] = [];
       if (annotatedText) {
         items.push({
@@ -165,7 +180,7 @@ export function builtInItems(
         section: "link",
         icon: "lucide-link",
         title: host.t("pdf_reader_copy_annotation_link"),
-        run: copy(link),
+        run: copy(passageLink ?? link),
       });
       return items;
     }

@@ -6,11 +6,16 @@ import type { PaneType } from "obsidian";
 
 import { formatAnnotationSubpath } from "@zotlit/db/domain";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
-import { formatAnchorSubpath } from "@zotlit/shared/anchor-link";
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+import {
+  formatAnchorSubpath,
+  parseAnchorSubpath,
+} from "@zotlit/shared/anchor-link";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 import {
   annotationOpenUri,
   attachmentOpenUri,
+  parsePdfOpenUri,
+  pdfOpenUri,
   pdfPageOpenUri,
 } from "@zotlit/zotero-types/uri";
 
@@ -98,4 +103,34 @@ export function zoteroUri(target: OpenTarget): string | null {
     pageLabel: target.pageLabel,
     groupID: attachment.groupID,
   });
+}
+
+/** Zotero reads only `page` of it, and opens the page. */
+export function passageUri(
+  attachmentKey: string,
+  anchor: DurableAnchor<PdfLocator>,
+): string | null {
+  const attachment = parseIndexedKey(attachmentKey);
+  return (
+    attachment &&
+    pdfOpenUri(
+      attachment.key,
+      attachment.groupID,
+      formatAnchorSubpath(anchor).slice(1),
+    )
+  );
+}
+
+export function parsePassageUri(
+  url: string,
+): Extract<OpenTarget, { kind: "page" }> | null {
+  const link = parsePdfOpenUri(url);
+  const anchor = link && parseAnchorSubpath(link.params);
+  return (
+    anchor && {
+      kind: "page",
+      attachmentKey: formatIndexedKey(link.key, link.groupID),
+      anchor,
+    }
+  );
 }

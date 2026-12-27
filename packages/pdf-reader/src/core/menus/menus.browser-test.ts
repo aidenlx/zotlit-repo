@@ -425,7 +425,7 @@ async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
 
 function titled(): MenusReport["titled"] {
   const host = testHost("chrome.pdf");
-  const source = { host, name: "chrome.pdf" };
+  const source = { host, name: "chrome.pdf", pageLabels: null };
   return [
     "1 Introduction ",
     "Results and discussion of the experiment on the reading of PDFs",

@@ -772,7 +772,7 @@ describe("Search View", () => {
     expect(await landedAt(null)).toMatchObject({ attachment: PDF.key });
   }, 180_000);
 
-  it("inserts the citation of a paper into the open note and copies the link of an annotation, from the menu of the match", async () => {
+  it("inserts the citation of a paper into the open note, and copies the links of an annotation and of a passage, which a click in the note opens, from the menu of the match", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     const path = "search-hit-menu.md";
@@ -819,10 +819,56 @@ describe("Search View", () => {
       undefined,
       {
         ready: (text) =>
-          text.startsWith("zotero://") && text.includes(OPENED.key),
-        what: "the link of the annotation on the clipboard",
+          text.startsWith(`[${run.m.search_view_page({ page: "1" })} · `) &&
+          text.includes(`](zotero://open/library/items/${PDF.key}`) &&
+          text.includes(OPENED.key),
+        what: "the labelled link of the annotation on the clipboard",
       },
     );
+
+    await searchFor(PDF_WORD.text);
+    const page = { sel: '[data-search-hit="page"]', within: PAPER_ROW };
+    await walk.rightClick(run.vaultId, page);
+    await chooseInMenu(run.m.search_view_menu_copy_link());
+    // A link on two lines has no text at its middle, where the walk clicks.
+    cleanup.defer(() =>
+      obRun(run.vaultId, ({ app }) => app.workspace.leftSplit.expand()),
+    );
+    await obRun(run.vaultId, ({ app }) => app.workspace.leftSplit.collapse());
+    const label = await obRunUntil(
+      run.vaultId,
+      async ({ app }, path) => {
+        const link = window.__ztMemoryClipboard?.readText() ?? "";
+        if (!link.includes("zotero://open-pdf/")) return null;
+        await app.vault.modify(app.vault.getFileByPath(path)!, link);
+        const leaf = app.workspace.getMostRecentLeaf()!;
+        await leaf.setViewState({
+          type: "markdown",
+          state: { file: path, mode: "preview" },
+          active: true,
+        });
+        return link.slice(1, link.indexOf("]")).replaceAll("\u00a0", " ");
+      },
+      path,
+      {
+        ready: (label) => label !== null,
+        what: "the link of the passage in the note",
+      },
+    );
+    expect(label).toMatch(/ · networks and /);
+    await newReader(cleanup);
+    // Obsidian names an external link by its address, not by its text.
+    const passage = {
+      sel: ".markdown-preview-view a.external-link",
+      textIncludes: label!,
+    };
+    await walk.sees(run.vaultId, passage);
+    await walk.click(run.vaultId, passage);
+    expect(await landedAt(null, PDF_WORD.page)).toMatchObject({
+      page: PDF_WORD.page,
+      attachment: PDF.key,
+    });
+    expect(await untilOnlyMarked(PDF_WORD.sentence)).toEqual([PDF_WORD.page]);
   }, 180_000);
 
   it("finds a page of a PDF that comes back to the computer, when the person comes back to Obsidian and types nothing, and a query does not say that the reading is off once each PDF is there", async () => {
