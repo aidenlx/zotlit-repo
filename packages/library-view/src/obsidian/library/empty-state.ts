@@ -40,7 +40,7 @@ function onlineEmptyState(status: OnlineLibraryStatus): EmptyState {
   if (status.kind === "no-key")
     return {
       title: m.library_view_online_no_key(),
-      body: m.library_view_online_no_key_body(),
+      body: status.hidden ? body : m.library_view_online_no_key_body(),
       action: { kind: "open-key", label: m.library_view_sync_add_key() },
       more: [],
     };
