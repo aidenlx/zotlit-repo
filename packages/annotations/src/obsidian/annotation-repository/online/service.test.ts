@@ -232,6 +232,11 @@ describe("the same field changed on the computer", () => {
       yield* service.undo(PDF);
       (yield* expected(shown(NOTE))).toMatchObject({ comment: "computer" });
       expect(disk.records()).toEqual([]);
+
+      yield* service.redo(PDF);
+      yield* service.patchComment(NOTE, "mine and more");
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
     }),
   );
 
@@ -334,6 +339,32 @@ describe("the same field changed on the computer", () => {
       for (let step = 0; step < 3; step += 1) yield* service.redo(PDF);
       (yield* expected(parts)).toEqual(["computer", "#ff6666", "mine"]);
       expect(disk.records()).toEqual(answered);
+    }),
+  );
+
+  it.effect("gives back the page label of Zotero with its position", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown, disk } = online;
+      const { position, sortIndex } = DRAFT;
+      yield* service.patchGeometry(NOTE, { position, sortIndex }, "pointer");
+      yield* answerWith(online, NOTE, (record) => {
+        const fields = syncedFields(record);
+        const mark = { ...markOf(fields), pageLabel: "xii" };
+        return found(record, {
+          version: 6,
+          fields: { ...fields, mark: markUnit(mark) },
+          trashed: false,
+        });
+      });
+      yield* service.retryWrite(NOTE);
+      (yield* expected(shown(NOTE))).not.toMatchObject({ pageLabel: "xii" });
+
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({ pageLabel: "xii" });
+      expect(disk.records().map(({ wish }) => wish)).toEqual([
+        { kind: "save", changes: {} },
+      ]);
     }),
   );
 

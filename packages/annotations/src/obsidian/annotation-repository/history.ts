@@ -90,6 +90,7 @@ export interface FieldHistoryStep {
   changes: readonly HistoryChange[];
   join?: HistoryJoin;
   group?: string;
+  standsAlone?: true;
 }
 
 export interface TagHistoryStep {

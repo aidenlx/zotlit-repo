@@ -4,22 +4,21 @@ import type { Choice, UnitEdit } from "#core/unsent-annotation/gestures.ts";
 import type {
   AnnotationIdentity,
   Beside,
-  Unit,
   UnitFields,
   UnsentAnnotation,
 } from "#core/unsent-annotation/model.ts";
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
-import type { HistoryHost } from "#obsidian/annotation-repository/core/history-record.ts";
+import type {
+  AnswerStep,
+  HistoryHost,
+} from "#obsidian/annotation-repository/core/history-record.ts";
 import type {
   AnnotationRecord,
   GroupKind,
   GroupWrite,
 } from "#obsidian/annotation-repository/core/model.ts";
 import type { CreateOutcome } from "#obsidian/annotation-repository/core/writes.ts";
-import type {
-  HistoryChange,
-  HistoryContent,
-} from "#obsidian/annotation-repository/history.ts";
+import type { HistoryContent } from "#obsidian/annotation-repository/history.ts";
 import type {
   AnnotationDraft,
   GeometryEdit,
@@ -66,11 +65,15 @@ import {
 } from "#core/unsent-annotation/model.ts";
 import { newAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import {
+  recordAnswer,
   recordExistence,
   recordGroup,
   recordStep,
 } from "#obsidian/annotation-repository/core/history-record.ts";
-import { contentOf } from "#obsidian/annotation-repository/history.ts";
+import {
+  contentOf,
+  historyFieldsOf,
+} from "#obsidian/annotation-repository/history.ts";
 import {
   IDLE,
   MAX_POSITION_LENGTH,
@@ -165,7 +168,7 @@ const shownIn = (found: Found, record: UnsentAnnotation | null) => {
 
 const answersTo = (
   record: UnsentAnnotation,
-  asked: { readonly unit?: Unit | null; readonly turnedDown: boolean },
+  asked: { readonly unit: Question["unit"]; readonly turnedDown: boolean },
 ): Readonly<Record<Choice, UnsentAnnotation>> | null => {
   const { unit } = asked;
   if (unit)
@@ -183,26 +186,38 @@ const answersTo = (
     : null;
 };
 
+const HISTORY_KIND = {
+  mark: "geometry",
+  color: "color",
+  comment: "comment",
+} as const satisfies Record<NonNullable<Question["unit"]>, AnswerStep["kind"]>;
+
 const stepBetween = (
   found: Found,
   answers: {
+    readonly unit: Question["unit"];
     readonly other: UnsentAnnotation;
     readonly given: UnsentAnnotation;
   },
-): HistoryChange | null => {
-  const contentWith = (record: UnsentAnnotation) => {
+): AnswerStep | null => {
+  const { unit, given } = answers;
+  const shownWith = (record: UnsentAnnotation) => {
     const beside = { row: rowOf(found), turnedDown: false };
     const fields = shownFields(record, beside);
-    return fields && contentOf(drawnAs(found, record, fields));
+    return fields && drawnAs(found, record, fields);
   };
-  const before = contentWith(answers.other);
-  const after = contentWith(answers.given);
-  if (Equal.equals(before, after)) return null;
-  return {
-    annotationKey: answers.given.key,
-    before: { content: before },
-    after: { content: after },
-  };
+  const other = shownWith(answers.other);
+  const now = shownWith(given);
+  const samePageLabel = other?.pageLabel === now?.pageLabel;
+  const kind = unit && samePageLabel ? HISTORY_KIND[unit] : "existence";
+  const fieldsOf = (shown: AnnotationRecord | null) =>
+    kind === "existence"
+      ? { content: shown && contentOf(shown) }
+      : shown && historyFieldsOf(kind, shown);
+  const before = fieldsOf(other);
+  const after = fieldsOf(now);
+  if (!before || !after || Equal.equals(before, after)) return null;
+  return { kind, change: { annotationKey: given.key, before, after } };
 };
 
 export const makeGestures = (deps: {
@@ -568,7 +583,8 @@ export const makeGestures = (deps: {
     const asked = nextQuestionOf(at.record, at.found.rows.contentType);
     if (choice === "mine" && asked?.conflict.write === "delete")
       return yield* erase(annotationKey);
-    let step = null as HistoryChange | null;
+    const unit = asked?.unit ?? null;
+    let step = null as AnswerStep | null;
     const { outcome } = yield* apply(
       annotationKey,
       (record, found) => {
@@ -578,13 +594,14 @@ export const makeGestures = (deps: {
         if (asShown && shown && !Equal.equals(looksOf(shown), looksOf(asShown)))
           return record;
         const answers = answersTo(record, {
-          unit: asked?.unit,
+          unit,
           turnedDown: found.beside(record).turnedDown,
         });
         if (!answers) return record;
         const triesAgain = choice === "mine" && !hasQuestion(record);
         if (!triesAgain)
           step = stepBetween(found, {
+            unit,
             other: answers[choice === "mine" ? "zotero" : "mine"],
             given: answers[choice],
           });
@@ -593,7 +610,7 @@ export const makeGestures = (deps: {
       { endsRequest: choice === "zotero" },
     );
     if (outcome.kind !== "failed" && step)
-      yield* recordExistence(history, step, {
+      yield* recordAnswer(history, step, {
         attachmentKey: at.found.attachmentKey,
       });
     return outcome;

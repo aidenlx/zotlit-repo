@@ -8,7 +8,7 @@ import { writablePosition } from "#obsidian/annotation-repository/write.ts";
 
 export interface Question {
   /** `null`: the question is about the whole annotation. */
-  readonly unit: Unit | null;
+  readonly unit: Exclude<Unit, `tag:${string}`> | null;
   readonly conflict: WriteConflict;
 }
 
