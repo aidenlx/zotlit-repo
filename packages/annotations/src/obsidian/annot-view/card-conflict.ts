@@ -24,6 +24,7 @@ export interface ConflictValue {
 
 export type ConflictVerb =
   | "apply-again"
+  | "keep-both"
   | "delete-anyway"
   | "allow-editing"
   | "discard";
@@ -182,6 +183,10 @@ function verbPanel(conflict: WriteConflict): ConflictPanel {
     kind: "discard",
     label: verbs?.discard ?? m.annot_view_conflict_discard(),
   };
+  const keepBoth: ConflictAction = {
+    kind: "keep-both",
+    label: m.annot_view_conflict_keep_both(),
+  };
   if (conflict.write === "delete") {
     return {
       title: m.annot_view_conflict_title(),
@@ -241,6 +246,7 @@ function verbPanel(conflict: WriteConflict): ConflictPanel {
         kind: "apply-again",
         label: verbs?.applyAgain ?? m.annot_view_conflict_apply_again(),
       },
+      ...(conflict.write === "comment" ? [keepBoth] : []),
       discard,
     ],
   };

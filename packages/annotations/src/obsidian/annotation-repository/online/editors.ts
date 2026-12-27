@@ -1,4 +1,4 @@
-import type { Choice, UnitEdit } from "#core/unsent-annotation/gestures.ts";
+import type { UnitEdit } from "#core/unsent-annotation/gestures.ts";
 import type { UnitFields } from "#core/unsent-annotation/model.ts";
 import type {
   AnnotationRecord,
@@ -14,6 +14,7 @@ import type {
 } from "#obsidian/annotation-repository/write.ts";
 import { Effect, FiberSet } from "effect";
 
+import type { Answer } from "./gestures.ts";
 import type { Question } from "./questions.ts";
 import type { AcceptedText } from "./units.ts";
 import { markOf, markUnit, acceptedText, tagUnit } from "./units.ts";
@@ -60,7 +61,7 @@ export interface EditorHost {
   edit(annotationKey: string, edits: EditsOf): Effect.Effect<MutationState>;
   readonly store: Effect.Effect<void>;
   notStored(annotationKey: string): Effect.Effect<WriteFailure | null>;
-  answer(annotationKey: string, choice: Choice): Effect.Effect<MutationState>;
+  answer(annotationKey: string, choice: Answer): Effect.Effect<MutationState>;
   recordEdit(
     before: AnnotationRecord,
     after: AnnotationRecord,
@@ -317,9 +318,10 @@ export const makeEditors = Effect.fnUntraced(function* (
     return IDLE;
   });
 
-  const retryText = Effect.fnUntraced(function* (
+  const answerText = Effect.fnUntraced(function* (
     field: TextField,
     annotationKey: string,
+    choice: "mine" | "both",
   ): Effect.fn.Return<MutationState> {
     const session = texts[field].get(annotationKey);
     const failure =
@@ -328,7 +330,7 @@ export const makeEditors = Effect.fnUntraced(function* (
     const question = yield* host.question(annotationKey);
     if (!question || !textOf(question, field))
       return yield* submitText(field, annotationKey);
-    const outcome = yield* host.answer(annotationKey, "mine");
+    const outcome = yield* host.answer(annotationKey, choice);
     if (session && outcome.kind !== "failed") closeText(field, annotationKey);
     return outcome;
   });
@@ -453,7 +455,7 @@ export const makeEditors = Effect.fnUntraced(function* (
     textDraft,
     editText,
     submitText,
-    retryText,
+    answerText,
     discardText,
     tagDraft,
     editTags,

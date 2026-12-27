@@ -345,6 +345,8 @@ export function createAnnotActions(deps: AnnotActionDeps): AnnotActions {
   };
   const onApplyAgain = (annot: AnnotationRecord, field?: TextField): void =>
     sendWrite({ kind: "retry", key: annot.key, ...(field && { field }) });
+  const onKeepBoth = (annot: AnnotationRecord): void =>
+    sendWrite({ kind: "keep-both", key: annot.key });
   const onDiscardConflict = (
     annot: AnnotationRecord,
     field?: TextField,
@@ -564,7 +566,7 @@ export function createAnnotActions(deps: AnnotActionDeps): AnnotActions {
     onSaveField,
     onDiscardDraft,
     onApplyAgain,
-    onKeepBoth: () => {},
+    onKeepBoth,
     onDiscardConflict,
     onDeleteSelection() {
       const annots = deps.selectedCards();

@@ -131,6 +131,8 @@ type WriteTurn = (
   own: AnnotationMutation,
 ) => Effect.Effect<MutationState, WriteReadError>;
 
+type UndoTo = Partial<Pick<AnnotationRecord, TextField>>;
+
 type Command = WriteAttempt & {
   request: (target: WriteTarget, record: AnnotationRecord) => LocalWrite;
   settle?: "re-read" | "drop";
@@ -138,6 +140,7 @@ type Command = WriteAttempt & {
   propose?: (record: AnnotationRecord) => ProposedFields;
   run?: WriteTurn;
   gather?: GroupWrites;
+  undoTo?: UndoTo;
 };
 
 type QueuedCommand = WriteAttempt & {
@@ -147,6 +150,7 @@ type QueuedCommand = WriteAttempt & {
   settle?: "re-read" | "drop";
   join?: HistoryJoin;
   gather?: GroupWrites;
+  undoTo?: UndoTo;
   reapplied?: true;
   progress?: { answer: MutationState | null };
 };
@@ -327,7 +331,12 @@ const patchComment = Effect.fnUntraced(function* (
 const writeText = Effect.fnUntraced(function* (
   core: CoreState,
   annotationKey: string,
-  { field, value, run }: { field: TextField; value: string; run?: WriteTurn },
+  {
+    field,
+    value,
+    run,
+    undoTo,
+  }: { field: TextField; value: string; run?: WriteTurn; undoTo?: UndoTo },
 ) {
   const spec = TEXT_FIELD_SPECS[field];
   return yield* command(core, annotationKey, {
@@ -336,6 +345,7 @@ const writeText = Effect.fnUntraced(function* (
     request: (target) => spec.request(target, value),
     propose: () => spec.propose(value),
     run,
+    undoTo,
   });
 });
 
@@ -777,7 +787,8 @@ const runCommand: (
         applied: applied.value,
       });
     } else {
-      yield* recordStep(core, held.record, {
+      const before = { ...held.record, ...command.undoTo };
+      yield* recordStep(core, before, {
         attachmentKey: held.attachmentKey,
         applied: applied.value,
         join: command.join,

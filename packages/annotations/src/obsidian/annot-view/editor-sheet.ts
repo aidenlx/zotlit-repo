@@ -270,6 +270,7 @@ export interface HeldDraftActions {
 export interface ConflictActions {
   allowEditing: () => void;
   applyAgain: () => void;
+  keepBoth: () => void;
   discardConflict: () => void;
 }
 
@@ -335,6 +336,7 @@ const HELD_DRAFT_VERB: Record<HeldDraftAction["kind"], keyof HeldDraftActions> =
 
 const CONFLICT_VERB: Record<ConflictVerb, keyof ConflictActions> = {
   "apply-again": "applyAgain",
+  "keep-both": "keepBoth",
   "delete-anyway": "applyAgain",
   "allow-editing": "allowEditing",
   discard: "discardConflict",

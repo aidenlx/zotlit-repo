@@ -54,6 +54,7 @@ import {
   editTags,
   editTextField,
   holdUnsavableDrafts,
+  keepBothComments,
   retryTextDraft,
   submitTags,
   submitTextField,
@@ -385,15 +386,16 @@ export function layerAnnotationRepository(
         ),
         retryTextDraft: Effect.fn("AnnotationRepository.retryTextDraft")(
           (field, annotationKey) =>
-            retryTextDraft(shared, field, annotationKey).pipe(
+            retryTextDraft(shared, field, { annotationKey }).pipe(
               inRepository,
               onLayerClock,
             ),
         ),
         keepBothComments: Effect.fn("AnnotationRepository.keepBothComments")(
           (annotationKey) =>
-            Effect.sync(() => mutationFor(shared, annotationKey)).pipe(
+            keepBothComments(shared, annotationKey).pipe(
               inRepository,
+              onLayerClock,
             ),
         ),
         tagDraftFor: Effect.fnUntraced(function* (annotationKey) {

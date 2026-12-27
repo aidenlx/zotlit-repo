@@ -48,6 +48,7 @@ import { lockRefuses } from "#core/annotation-repository/lock.ts";
 import {
   answered,
   answeredForUnit,
+  answeredWithBoth,
   dropped,
   edited,
   erased,
@@ -166,22 +167,29 @@ const shownIn = (found: Found, record: UnsentAnnotation | null) => {
   return record && fields && drawnAs(found, record, fields);
 };
 
+export type Answer = Choice | "both";
+
+type Answers = Readonly<Record<Choice, UnsentAnnotation>> & {
+  readonly both?: UnsentAnnotation;
+};
+
 const answersTo = (
   record: UnsentAnnotation,
-  asked: { readonly unit: Question["unit"]; readonly turnedDown: boolean },
-): Readonly<Record<Choice, UnsentAnnotation>> | null => {
-  const { unit } = asked;
+  unit: Question["unit"],
+  beside: Beside,
+): Answers | null => {
   if (unit)
     return {
       mine: answeredForUnit(record, unit, "mine"),
       zotero: answeredForUnit(record, unit, "zotero"),
+      ...(unit === "comment" && { both: answeredWithBoth(record, beside) }),
     };
   if (hasQuestion(record))
     return {
       mine: answered(record, "mine"),
       zotero: answered(record, "zotero"),
     };
-  return asked.turnedDown
+  return beside.turnedDown
     ? { mine: retried(record), zotero: dropped(record) }
     : null;
 };
@@ -575,7 +583,7 @@ export const makeGestures = (deps: {
 
   const answer = Effect.fnUntraced(function* (
     annotationKey: string,
-    choice: Choice,
+    choice: Answer,
     asShown?: AnnotationRecord,
   ): Effect.fn.Return<MutationState> {
     const at = yield* recordAt(annotationKey);
@@ -593,19 +601,19 @@ export const makeGestures = (deps: {
         const shown = shownIn(found, record);
         if (asShown && shown && !Equal.equals(looksOf(shown), looksOf(asShown)))
           return record;
-        const answers = answersTo(record, {
-          unit,
-          turnedDown: found.beside(record).turnedDown,
-        });
-        if (!answers) return record;
+        const answers = answersTo(record, unit, found.beside(record));
+        const given = answers?.[choice];
+        if (!given) return record;
         const triesAgain = choice === "mine" && !hasQuestion(record);
         if (!triesAgain)
           step = stepBetween(found, {
             unit,
-            other: answers[choice === "mine" ? "zotero" : "mine"],
-            given: answers[choice],
+            other: Equal.equals(given, answers.mine)
+              ? answers.zotero
+              : answers.mine,
+            given,
           });
-        return answers[choice];
+        return given;
       },
       { endsRequest: choice === "zotero" },
     );

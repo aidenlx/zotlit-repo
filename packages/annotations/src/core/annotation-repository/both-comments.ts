@@ -1,6 +1,7 @@
 export function bothComments(
   mine: string | null,
-  _zotero: string | null,
+  zotero: string | null,
 ): string {
-  return mine ?? "";
+  const words = new Set([mine, zotero].filter((comment) => comment));
+  return [...words].join("\n\n");
 }

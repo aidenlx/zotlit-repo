@@ -175,6 +175,7 @@ export type AnnotationWriteRequest =
     }
   | { kind: "submit-tags"; key: string; automatic?: boolean }
   | { kind: "retry"; key: string; field?: TextField }
+  | { kind: "keep-both"; key: string }
   | { kind: "color"; keys: readonly string[]; color: string }
   | { kind: "delete"; keys: readonly string[] };
 
@@ -212,6 +213,8 @@ export const annotationWriteCommand = Atom.keepAlive(
                 ? repository.retryTextDraft(request.field, request.key)
                 : repository.retryWrite(request.key),
             ];
+          case "keep-both":
+            return [yield* repository.keepBothComments(request.key)];
           case "color": {
             const [key] = request.keys;
             if (!key) return [];

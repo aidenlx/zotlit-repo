@@ -43,6 +43,7 @@ import {
   pendingWrites,
   savingText,
   settle,
+  standingOutcome,
 } from "./outcomes.ts";
 import type { CoreState } from "./state.ts";
 import {
@@ -53,6 +54,7 @@ import {
   WriteRunFailed,
 } from "./writes.ts";
 
+import { bothComments } from "#core/annotation-repository/both-comments.ts";
 import {
   annotationTags,
   byTextField,
@@ -345,10 +347,35 @@ const discardTextDraft = Effect.fnUntraced(function* (
   }
 });
 
+const bothWrite = (mine: string | null, zotero: string | null) => {
+  const value = bothComments(mine, zotero);
+  const undoTo = { comment: sameText(value, mine) ? zotero : mine };
+  return { field: "comment", value, undoTo } as const;
+};
+
+const keepBothComments = Effect.fnUntraced(function* (
+  core: CoreState,
+  annotationKey: string,
+): Effect.fn.Return<MutationState, WriteRunFailed> {
+  if (yield* draftFor(core, "comment", annotationKey))
+    return yield* retryTextDraft(core, "comment", {
+      annotationKey,
+      keepBoth: true,
+    });
+  const standing = standingOutcome(core, annotationKey);
+  if (standing?.kind !== "conflict" || standing.conflict.write !== "comment")
+    return standing ?? IDLE;
+  const { attempted, fresh } = standing.conflict;
+  return yield* writeText(core, annotationKey, bothWrite(attempted, fresh));
+});
+
 const retryTextDraft = Effect.fnUntraced(function* (
   core: CoreState,
   field: TextField,
-  annotationKey: string,
+  {
+    annotationKey,
+    keepBoth = false,
+  }: { annotationKey: string; keepBoth?: boolean },
 ): Effect.fn.Return<MutationState, WriteRunFailed> {
   const draft = yield* reviewedTextDraft(core, field, annotationKey);
   if (!draft) return IDLE;
@@ -356,13 +383,13 @@ const retryTextDraft = Effect.fnUntraced(function* (
   if (saving) return yield* answerOf(core, saving);
   const locked = yield* lockRefusal(core, annotationKey, field);
   if (locked) return { kind: "failed", failure: locked };
-  return yield* resendText(core, field, draft);
+  return yield* resendText(core, field, { draft, keepBoth });
 });
 
 const resendText = Effect.fnUntraced(function* (
   core: CoreState,
   field: TextField,
-  draft: TextFieldDraft,
+  { draft, keepBoth }: { draft: TextFieldDraft; keepBoth: boolean },
 ) {
   const { annotationKey } = draft;
   const found = yield* writeHolding(core, annotationKey).pipe(
@@ -389,13 +416,17 @@ const resendText = Effect.fnUntraced(function* (
     }
     return outcome;
   }
-  const submittedText = draft.text;
+  const write = keepBoth
+    ? bothWrite(draft.text, fresh)
+    : { field, value: draft.text };
+  const submittedText = write.value;
   const id = indexedID(draft.serverID, annotationKey);
-  setDraft(core, field, { ...draft, state: { kind: "pending" } });
-  const resend = writeText(core, annotationKey, {
-    field,
-    value: submittedText,
+  setDraft(core, field, {
+    ...draft,
+    text: submittedText,
+    state: { kind: "pending" },
   });
+  const resend = writeText(core, annotationKey, write);
   let outcome = yield* resend;
   if (
     outcome.kind === "conflict" &&
@@ -660,6 +691,7 @@ export {
   submitTextField,
   discardTextDraft,
   retryTextDraft,
+  keepBothComments,
   tagDraftFor,
   editTags,
   submitTags,

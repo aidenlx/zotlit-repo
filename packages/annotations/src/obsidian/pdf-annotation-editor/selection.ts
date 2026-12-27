@@ -208,6 +208,7 @@ export type AnnotationEdits = Pick<
   | "editTextField"
   | "discardConflict"
   | "editTags"
+  | "keepBothComments"
   | "patchColor"
   | "patchColors"
   | "patchGeometry"
@@ -1156,6 +1157,7 @@ export class MarkSelection implements Disposable {
     return {
       allowEditing: () => gestures.allowEditing(),
       applyAgain: () => this.#write(annotations.retryWrite(annotation.key)),
+      keepBoth: () => this.#write(annotations.keepBothComments(annotation.key)),
       discardConflict: () =>
         giveUpUnsent(annotation, unsent, {
           app,
@@ -1180,6 +1182,7 @@ export class MarkSelection implements Disposable {
       discard,
       applyAgain: () =>
         this.#write(annotations.retryTextDraft("comment", annotation.key)),
+      keepBoth: () => this.#write(annotations.keepBothComments(annotation.key)),
       discardConflict: discard,
     };
   }
