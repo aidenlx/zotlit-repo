@@ -84,8 +84,11 @@ NextRequest(r) == IF r.w = "none" \/ Question(r) \/ Done(r) THEN No
 \* delivery.ts closedTo: only a write needs the right to edit
 Reads(i) == NextRequest(rec[i]) = "read" /\ ~Has("reads-need-edit")
 IsClosed(i) == bel = "unreachable" \/ (bel # "edit" /\ ~Reads(i))
-Refusal(given) == IF given = "no-permission" THEN "no-write-access" ELSE "library-read-only"
-Refusals == {"no-write-access", "library-read-only"}
+Refusal(given) == CASE given = "no-permission" -> "no-write-access"
+                    [] given = "unreachable" -> "group-lost"
+                    [] OTHER -> "library-read-only"
+Closed == {"group-lost", "library-read-only"}
+Refusals == {"no-write-access"} \cup Closed
 \* delivery.ts wordOf
 Word(i) == IF i \notin GroupAt THEN "open"
            ELSE IF Has("closes-each-group") THEN "library-read-only"
@@ -430,8 +433,8 @@ OneCheck == checks <= 1
 \* After an answer, "not allowed" is what my rights are.
 AnswerIsTrue ==
   fresh => /\ bel = truth
-           /\ \A i \in GroupAt : /\ Word(i) = "library-read-only" => Refusal(truth) = "library-read-only"
-                                 /\ truth = "edit" => Word(i) # "library-read-only"
+           /\ \A i \in GroupAt : /\ Word(i) \in Closed => Word(i) = Refusal(truth)
+                                 /\ truth = "edit" => Word(i) \notin Closed
 
 Asks(i) == Question(rec[i]) \/ TurnedDown(i)
 Settled(i) == rec[i] = NoRec
