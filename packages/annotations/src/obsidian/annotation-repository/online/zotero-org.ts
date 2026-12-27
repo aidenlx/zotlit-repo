@@ -4,7 +4,6 @@ import { HttpClient } from "effect/http";
 
 import type { OnlineLibrary } from "./edit-access.ts";
 import type { SendTarget } from "./send-target.ts";
-import { acceptedText } from "./units.ts";
 import { makeZoteroRequests } from "./zotero-requests.ts";
 
 export const zoteroOrg = (
@@ -25,7 +24,4 @@ export const zoteroOrg = (
   answers: accessAnswers,
   check: checkAccess,
   wakes,
-  acceptedText,
-  waitBeforeReadMs: 0,
-  restoreNeedsNewKey: false,
 });
