@@ -33,6 +33,7 @@ const shownFor = (
   terms: [],
   matched: keys.length,
   matchedAtLeast: false,
+  pdfPages: "none",
   more: false,
 });
 

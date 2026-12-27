@@ -81,6 +81,7 @@ const shown = (over: Partial<Shown> = {}): Shown => ({
   search: searchOf([items(), units()]),
   matched: 1,
   matchedAtLeast: false,
+  pdfPages: "none",
   more: false,
   ...over,
 });
