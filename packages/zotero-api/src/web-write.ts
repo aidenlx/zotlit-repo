@@ -15,7 +15,6 @@ export type AnnotationCreate = typeof AnnotationCreate.Type;
 export const AnnotationChange = Schema.Struct({
   ...Struct.omit(ItemPatch.fields, ["lastRead"]),
   key: Schema.NonEmptyString,
-  version: Schema.Int.check(Schema.isGreaterThan(0)),
   deleted: Schema.optionalKey(Schema.Literal(0)),
 });
 export type AnnotationChange = typeof AnnotationChange.Type;

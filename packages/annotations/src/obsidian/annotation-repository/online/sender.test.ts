@@ -140,6 +140,24 @@ describe("the unsent annotations go to Zotero", () => {
     }),
   );
 
+  it.effect("with only the changed field for a mark at version 0", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { zotero, service } = online;
+      zotero.library.items.get(HIGHLIGHT)!.version = 0;
+      yield* online.sync(6, "update items set version = 0 where itemID = 48;");
+
+      yield* service.patchColor(HIGHLIGHT, "#ff6666");
+      yield* allSent(online);
+
+      (yield* expected(unsentOf(online, HIGHLIGHT))).toBeNull();
+      expect(itemOf(online, HIGHLIGHT)).toMatchObject({
+        annotationColor: "#ff6666",
+        annotationText: "Identify Your Message",
+      });
+    }),
+  );
+
   it.effect("when ZotLit can read the key of the account again", () =>
     Effect.gen(function* () {
       const online = yield* open();

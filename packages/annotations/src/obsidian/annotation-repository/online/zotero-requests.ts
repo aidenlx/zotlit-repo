@@ -108,7 +108,7 @@ export const makeZoteroRequests = (
           webWrite.writeItems({
             params: libraryOf(record),
             payload: [
-              request.version === 0
+              request.kind === "create"
                 ? createPayload(record, request.fields)
                 : changePayload(record, request),
             ],
@@ -241,7 +241,7 @@ function createPayload(
 
 function changePayload(
   record: UnsentAnnotation,
-  { version, fromTrash, fields }: SaveRequest,
+  { version, fromTrash, fields }: Extract<SaveRequest, { kind: "change" }>,
 ): AnnotationChange {
   const { position, sortIndex, text } = markOf(fields);
   return {

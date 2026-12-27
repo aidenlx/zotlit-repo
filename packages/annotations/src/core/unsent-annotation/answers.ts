@@ -45,21 +45,23 @@ export type Exchange =
   | { readonly step: "read"; readonly answer: ReadAnswer }
   | { readonly step: "save" | "delete"; readonly answer: WriteAnswer };
 
-export interface SaveRequest {
-  /** 0: Zotero must not have the annotation. */
-  readonly version: number;
-  readonly fromTrash: boolean;
-  readonly fields: UnitFields;
-}
+export type SaveRequest =
+  | { readonly kind: "create"; readonly fields: UnitFields }
+  | {
+      readonly kind: "change";
+      readonly version: number;
+      readonly fromTrash: boolean;
+      readonly fields: UnitFields;
+    };
 
 export function saveRequest(
   record: UnsentAnnotation & { readonly wish: SaveWish },
 ): SaveRequest {
-  return {
-    version: copyOf(record)?.version ?? 0,
-    fromTrash: inTrash(record),
-    fields: wantedFields(record.wish.changes),
-  };
+  const fields = wantedFields(record.wish.changes);
+  const copy = copyOf(record);
+  if (!copy) return { kind: "create", fields };
+  const { version, trashed: fromTrash } = copy;
+  return { kind: "change", version, fromTrash, fields };
 }
 
 /** Store this before the request leaves. */
