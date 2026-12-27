@@ -830,6 +830,11 @@ describe("Search View", () => {
     const page = { sel: '[data-search-hit="page"]', within: PAPER_ROW };
     await walk.rightClick(run.vaultId, page);
     await chooseInMenu(run.m.search_view_menu_copy_link());
+    // A link on two lines has no text at its middle, where the walk clicks.
+    cleanup.defer(() =>
+      obRun(run.vaultId, ({ app }) => app.workspace.leftSplit.expand()),
+    );
+    await obRun(run.vaultId, ({ app }) => app.workspace.leftSplit.collapse());
     const label = await obRunUntil(
       run.vaultId,
       async ({ app }, path) => {
