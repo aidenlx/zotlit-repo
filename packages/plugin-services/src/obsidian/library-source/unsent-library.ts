@@ -1,10 +1,13 @@
-import type { Array as Arr, DateTime, Effect, Option, Stream } from "effect";
+import type { SendCondition } from "#core/library-source/send-condition.ts";
+import type { Array as Arr, Effect, Option, Stream } from "effect";
 import { Context } from "effect";
 
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { formatSyncTime } from "./status.ts";
+
+export type { SendCondition } from "#core/library-source/send-condition.ts";
 
 export interface UnsentSummary {
   readonly waiting: number;
@@ -13,11 +16,6 @@ export interface UnsentSummary {
   /** The annotations of other Zotero accounts. They wait until that account is back. */
   readonly otherAccounts: number;
 }
-
-export type SendCondition =
-  | { readonly kind: "ready" }
-  | { readonly kind: "offline" }
-  | { readonly kind: "paused"; readonly until: DateTime.Utc };
 
 export interface AnnotationToOpen {
   readonly attachmentKey: string;

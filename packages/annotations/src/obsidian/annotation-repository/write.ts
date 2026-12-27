@@ -1,4 +1,11 @@
-import type { LockReason } from "#core/annotation-repository/lock.ts";
+import type {
+  GeometryEdit,
+  MutationState,
+  TextField,
+  TextPosition,
+  WritablePosition,
+  WriteFailure,
+} from "#core/annotation-repository/write-state.ts";
 import { SecureRandom } from "effect/crypto";
 
 import type {
@@ -14,7 +21,6 @@ import type {
   LocalItemPatch,
   LocalWrite,
 } from "@zotlit/plugin-services/core/zotero-local-api/wire.ts";
-import type { LocalApiFailure } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
 import type { CopyInstant } from "./capability-copy.ts";
 import { editingCapabilityCopy } from "./capability-copy.ts";
@@ -22,18 +28,21 @@ import type { EditingCapability } from "./capability.ts";
 import { capabilityOfFailure } from "./capability.ts";
 
 import { lockReasonText } from "#core/annotation-repository/lock-copy.ts";
+import { TEXT_FIELDS } from "#core/annotation-repository/write-state.ts";
 
-export type WriteFailure =
-  | LocalApiFailure
-  | { kind: "db-source" }
-  | { kind: "unknown-annotation" }
-  | { kind: "position-too-large" }
-  | { kind: "not-stored" }
-  | { kind: "locked"; reason: LockReason };
-
-export const TEXT_FIELDS = ["comment", "text"] as const;
-
-export type TextField = (typeof TEXT_FIELDS)[number];
+export { TEXT_FIELDS } from "#core/annotation-repository/write-state.ts";
+export type {
+  WriteFailure,
+  InkPosition,
+  TextPosition,
+  WritablePosition,
+  GeometryInput,
+  GeometryEdit,
+  ConflictedWrite,
+  WriteConflict,
+  MutationState,
+  TextField,
+} from "#core/annotation-repository/write-state.ts";
 
 export function isTextField(write: string): write is TextField {
   return (TEXT_FIELDS as readonly string[]).includes(write);
@@ -46,29 +55,6 @@ export function byTextField<V>(
     TEXT_FIELDS.map((field) => [field, build(field)]),
   ) as Record<TextField, V>;
 }
-
-export type ConflictedWrite = "color" | "delete" | "geometry" | TextField;
-
-export type WriteConflict =
-  | {
-      write: Exclude<ConflictedWrite, "geometry">;
-      attempted: string | null;
-      fresh: string | null;
-    }
-  | {
-      write: "geometry";
-      attempted: GeometryEdit;
-      input: GeometryInput;
-      fresh: { position: AnnotationPosition; text: string | null };
-    };
-
-export type PendingWrite = ConflictedWrite | "create" | "tags";
-
-export type MutationState =
-  | { kind: "idle" }
-  | { kind: "pending"; write: PendingWrite; session?: true }
-  | { kind: "conflict"; conflict: WriteConflict }
-  | { kind: "failed"; failure: WriteFailure };
 
 export const IDLE: MutationState = { kind: "idle" };
 
@@ -184,27 +170,6 @@ export const MAX_POSITION_LENGTH = 65_000;
 
 const POSITION_DECIMALS = 1e3;
 
-export interface CreatePosition {
-  pageIndex: number;
-  rects: readonly (readonly number[])[];
-  nextPageRects?: readonly (readonly number[])[];
-}
-
-export interface InkPosition {
-  pageIndex: number;
-  width: number;
-  paths: readonly (readonly number[])[];
-}
-
-export interface TextPosition {
-  pageIndex: number;
-  fontSize: number;
-  rotation: number;
-  rects: readonly (readonly number[])[];
-}
-
-export type WritablePosition = CreatePosition | InkPosition | TextPosition;
-
 export function writablePosition(
   position: AnnotationPosition,
 ): WritablePosition | null {
@@ -216,14 +181,6 @@ export function writablePosition(
     default:
       return null;
   }
-}
-
-export type GeometryInput = "pointer" | "keyboard";
-
-export interface GeometryEdit {
-  position: WritablePosition;
-  sortIndex: string;
-  text?: string;
 }
 
 export interface AnnotationDraft {

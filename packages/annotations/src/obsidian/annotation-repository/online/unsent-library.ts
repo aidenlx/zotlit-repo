@@ -19,7 +19,6 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { UnsentSender } from "./sender.ts";
-import { markOf } from "./units.ts";
 import { givenUp, UnsentAnnotations } from "./unsent-annotations.ts";
 
 import {
@@ -27,6 +26,7 @@ import {
   statusOf,
   wordOf,
 } from "#core/unsent-annotation/delivery.ts";
+import { markOf } from "#core/unsent-annotation/mark.ts";
 import { shownFields } from "#core/unsent-annotation/model.ts";
 import {
   accessLabel,

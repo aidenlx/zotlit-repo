@@ -1,3 +1,4 @@
+import type { EditingCapability } from "#core/annotation-repository/capability.ts";
 import { DateTime } from "effect";
 
 import type { EditAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
@@ -9,23 +10,7 @@ import type {
 
 import { libraryWordOf } from "#core/unsent-annotation/delivery.ts";
 
-export type EditingCapability =
-  | { kind: "writable" }
-  | { kind: "authorization-required" }
-  | { kind: "authorizing"; awaiting: "zotero" | "obsidian" }
-  | { kind: "cooldown"; retryAfter: DateTime.Utc }
-  | {
-      kind: "read-only";
-      reason:
-        | "zotero-unavailable"
-        | "local-api-disabled"
-        | "incompatible-zotero"
-        | "invalid-response"
-        | "server-changed"
-        | "library-read-only"
-        | "group-read-only"
-        | "probing";
-    };
+export type { EditingCapability } from "#core/annotation-repository/capability.ts";
 
 export function onlineCapabilityOf(
   editing: EditAccess,
