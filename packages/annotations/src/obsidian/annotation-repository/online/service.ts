@@ -90,6 +90,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     unsent,
     sender,
     publish,
+    isEdited: sessions.isOpen,
     usedWithNoHold: (attachmentKey) =>
       history.histories.has(attachmentKey) ||
       working.has(attachmentKey) ||
@@ -153,9 +154,18 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
         attachmentKey: record.parentKey,
         applied: { kind: "record", record, write },
       }),
+    tagTyping: (annotationKey) =>
+      Effect.map(
+        gestures.recordAt(annotationKey),
+        (at) => at?.record?.tagTyping,
+      ),
+    typeTag: gestures.typeTag,
     changed: (annotationKey) =>
       publish({ _tag: "annotation-changed", annotationKey }),
-    tellShortened,
+    closed: (annotationKey) => {
+      publish({ _tag: "annotation-changed", annotationKey });
+      if (!sessions.isOpen(annotationKey)) lists.letRowGo(annotationKey);
+    },
     tellFailure,
   });
 
@@ -370,9 +380,8 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     ),
     discardTagDraft: editors.discardTags,
     saveTyped: unsent.storeTyped,
-    closeEditor: Effect.fn("AnnotationRepository.closeEditor")(
-      () => Effect.void,
-    ),
+    closeEditor: Effect.fn("AnnotationRepository.closeEditor")(editors.close),
+    typeTag: editors.typeTag,
     createAnnotation: named(
       "createAnnotation",
       (attachmentKey, draft, create) =>
@@ -431,7 +440,11 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
         Effect.flatMap(
           onAnnotation(
             annotationKey,
-            gestures.answer(annotationKey, "zotero", asShown),
+            Effect.tap(gestures.answer(annotationKey, "zotero", asShown), () =>
+              Effect.map(gestures.recordAt(annotationKey), (at) => {
+                if (!at?.record) lists.letRowGo(annotationKey);
+              }),
+            ),
           ),
           (outcome) => tellFailure(outcome),
         ),

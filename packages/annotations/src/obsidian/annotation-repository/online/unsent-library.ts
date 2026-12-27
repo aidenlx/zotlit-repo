@@ -19,6 +19,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { UnsentSender } from "./sender.ts";
+import { tagsOf } from "./units.ts";
 import { givenUp, UnsentAnnotations } from "./unsent-annotations.ts";
 
 import {
@@ -88,8 +89,9 @@ const nameOf = (record: UnsentAnnotation) => {
 const wordsOf = (record: UnsentAnnotation) => {
   const fields = fieldsOf(record) ?? {};
   return [
-    { text: markOf(fields).text || null, comment: null },
-    { text: null, comment: fields.comment ?? null },
+    { text: markOf(fields).text || null, comment: null, tags: [] },
+    { text: null, comment: fields.comment ?? null, tags: [] },
+    { text: null, comment: null, tags: tagsOf(fields).map(({ name }) => name) },
   ];
 };
 

@@ -8,7 +8,10 @@ import type {
   WriteConflict,
   WriteFailure,
 } from "#core/annotation-repository/write-state.ts";
-import type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
+import type {
+  TooLong,
+  UnsentStatus,
+} from "#core/unsent-annotation/delivery.ts";
 import type { QuestionField, Refusal } from "#core/unsent-annotation/model.ts";
 
 import type { SendCondition } from "@zotlit/plugin-services/core/library-source/send-condition.ts";
@@ -194,6 +197,7 @@ function refusedState({
     case "group-lost":
       return missingPermissionState(refusal.kind);
     case "too-large":
+    case "too-long":
       return stateOf("cannot-save", { ...refusal, wish }, "edit");
     case "library-read-only":
       return stateOf(
@@ -271,7 +275,7 @@ function fieldsOf(conflict: WriteConflict): QuestionField[] {
 }
 
 const failedWrite = (
-  kind: Exclude<ReasonOf["cannot-save"]["kind"], Refusal["kind"]>,
+  kind: Exclude<ReasonOf["cannot-save"]["kind"], (Refusal | TooLong)["kind"]>,
 ) => stateOf("cannot-save", { kind, wish: null }, "check-again");
 
 function failureState(

@@ -9,13 +9,18 @@ import type { AnnotationRecord } from "#obsidian/annotation-repository/core/mode
 import type { AnnotationTag } from "#obsidian/annotation-repository/write.ts";
 import { Option, Schema } from "effect";
 
-import { regex } from "@zotlit/config/regex";
 import type { Annotation, AnnotationPosition } from "@zotlit/db";
 import { parseAnnotationPosition } from "@zotlit/db";
 import type { ItemData } from "@zotlit/zotero-api";
 
 import { markOf, markUnit } from "#core/unsent-annotation/mark.ts";
-import { isTag, unitsOf, valueOf } from "#core/unsent-annotation/model.ts";
+import {
+  isTag,
+  tagNameOf,
+  unitsOf,
+  valueOf,
+} from "#core/unsent-annotation/model.ts";
+import { LONGEST, storedForm } from "#core/unsent-annotation/stored-form.ts";
 import { templateTags } from "#obsidian/annotation-repository/core/model.ts";
 import { storedPosition } from "#obsidian/annotation-repository/reconcile.ts";
 import {
@@ -35,13 +40,11 @@ export const positionOf = ({ position }: Mark, contentType: string) =>
 
 export const tagUnit = (name: string): Unit => `tag:${name}`;
 
-const TAG = "tag:";
-
 export const tagsOf = (fields: UnitFields): AnnotationTag[] =>
   unitsOf(fields).flatMap((unit) => {
     const type = valueOf(fields, unit);
     return isTag(unit) && type !== null
-      ? [{ name: unit.slice(TAG.length), type: Number(type) }]
+      ? [{ name: tagNameOf(unit), type: Number(type) }]
       : [];
   });
 
@@ -149,48 +152,20 @@ export function drawnRecord(
   };
 }
 
-// The Zotero server removes these characters from each text that it stores.
-const REMOVED_BY_ZOTERO = regex("[\\u0000-\\u0008\\u000b-\\u001f\\u007f]", "g");
-const QUOTE_CHARACTERS = 7500;
-const TAG_CHARACTERS = 255;
 const PAGE_LABEL_BYTES = 50;
 
-export type AcceptedText = "quote" | "comment" | "tag" | "pageLabel";
-
-export function acceptedText(
-  kind: AcceptedText,
+export function cutPdfText(
+  kind: "quote" | "pageLabel",
   text: string,
 ): { readonly text: string; readonly cut: boolean } {
-  const clean = text.replaceAll(REMOVED_BY_ZOTERO, "");
-  const whole = kind === "tag" ? clean.trim() : clean;
-  const stored = whole.slice(0, acceptedLength(kind, whole));
-  return { text: stored, cut: stored.length < whole.length };
-}
-
-function acceptedLength(kind: AcceptedText, text: string): number {
-  switch (kind) {
-    case "comment":
-      return text.length;
-    case "pageLabel":
-      return new TextEncoder().encodeInto(
-        text,
-        new Uint8Array(PAGE_LABEL_BYTES),
-      ).read;
-    case "quote":
-      return lengthOf(text, QUOTE_CHARACTERS);
-    case "tag":
-      return lengthOf(text, TAG_CHARACTERS);
-  }
-}
-
-/** Zotero counts a character outside the Basic Multilingual Plane as one. */
-function lengthOf(text: string, characters: number): number {
-  if (text.length <= characters) return text.length;
-  let length = 0;
-  let left = characters;
-  for (const character of text) {
-    if (left-- === 0) break;
-    length += character.length;
-  }
-  return length;
+  const whole = storedForm("text", text) ?? "";
+  const fitted =
+    kind === "quote"
+      ? Array.from(whole).slice(0, LONGEST.text).join("")
+      : whole.slice(
+          0,
+          new TextEncoder().encodeInto(whole, new Uint8Array(PAGE_LABEL_BYTES))
+            .read,
+        );
+  return { text: fitted, cut: fitted.length < whole.length };
 }

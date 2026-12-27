@@ -150,6 +150,7 @@ export type AnnotationReads = Pick<
   | "discardTagDraft"
   | "editTextField"
   | "editTags"
+  | "typeTag"
   | "hold"
   | "keepBothComments"
   | "openHistory"

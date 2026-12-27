@@ -27,7 +27,7 @@ export function deleteConfirmation(count: number): ConfirmOptions {
   };
 }
 
-type CopiedCard = Pick<AnnotationRecord, "text" | "comment">;
+type CopiedCard = Pick<AnnotationRecord, "text" | "comment" | "tags">;
 
 export function losesOnlyCopy(unsent: UnsentStatus | null): boolean {
   const keeps = unsent?.kind === "refused" && unsent.wish === "delete";
@@ -44,8 +44,9 @@ export function giveUpUnsent(
     return;
   }
   const everything = [
-    { text: card.text, comment: null },
-    { text: null, comment: card.comment },
+    { text: card.text, comment: null, tags: [] },
+    { text: null, comment: card.comment, tags: [] },
+    { text: null, comment: null, tags: card.tags },
   ];
   void confirm(
     {

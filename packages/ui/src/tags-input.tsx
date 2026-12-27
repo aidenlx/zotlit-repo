@@ -13,10 +13,11 @@ const DEFAULT_COMMIT_KEYS: readonly string[] = ["Enter"];
 
 export interface TagsInputApi {
   value: readonly string[];
+  text: string;
   add: (text: string) => void;
 }
 
-interface RootState extends TagsInputApi {
+interface RootState extends Omit<TagsInputApi, "text"> {
   inputValue: string;
   setInputValue: (text: string) => void;
   removeAt: (index: number) => void;
@@ -47,8 +48,8 @@ function useItem(): ItemState {
 }
 
 export function useTagsInput(): TagsInputApi {
-  const { value, add } = useRoot();
-  return { value, add };
+  const { value, inputValue: text, add } = useRoot();
+  return { value, text, add };
 }
 
 type RootProps = Omit<

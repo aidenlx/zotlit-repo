@@ -209,6 +209,7 @@ export type AnnotationEdits = Pick<
   | "editTextField"
   | "discardConflict"
   | "editTags"
+  | "typeTag"
   | "keepBothComments"
   | "patchColor"
   | "patchColors"
@@ -1051,6 +1052,8 @@ export class MarkSelection implements Disposable {
           return;
         this.#deps.bridge.runSync(annotations.editTags(annotation.key, names));
       },
+      onType: (text) =>
+        this.#deps.bridge.runSync(annotations.typeTag(annotation.key, text)),
       onClose: () => update(surface, setTagging(false)),
       within: content,
     };

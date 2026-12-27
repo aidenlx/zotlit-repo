@@ -1,3 +1,5 @@
+import { Struct } from "effect";
+
 import type {
   AnnotationIdentity,
   Beside,
@@ -191,6 +193,16 @@ export function answeredWithBoth(
   return edited(mine, typed, beside) ?? record;
 }
 
+export function withTagTyping(
+  record: UnsentAnnotation,
+  text: string,
+): UnsentAnnotation {
+  if (text === (record.tagTyping ?? "")) return record;
+  return text
+    ? { ...record, tagTyping: text }
+    : Struct.omit(record, ["tagTyping"]);
+}
+
 export const retried = (record: UnsentAnnotation): UnsentAnnotation =>
   record.delivery.kind === "refused" ? { ...record, delivery: READY } : record;
 
@@ -199,7 +211,7 @@ export function dropped(record: UnsentAnnotation): UnsentAnnotation {
   const { wish } = record;
   if (wish.kind === "delete") return kept(record, wish);
   return {
-    ...record,
+    ...withTagTyping(record, ""),
     wish:
       copyOf(record) && !inTrash(record)
         ? { kind: "save", changes: {} }
