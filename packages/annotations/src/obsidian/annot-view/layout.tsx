@@ -94,6 +94,7 @@ import {
   annotationInsertSnapshot,
   capabilityOf,
   editorOpen,
+  fieldDraft,
   noFieldDrafts,
   selectedAlone,
   toggledTags,
@@ -109,6 +110,7 @@ import {
 import {
   byTextField,
   IDLE,
+  TEXT_FIELDS,
   writeFailureMessage,
 } from "#obsidian/annotation-repository/write.ts";
 import { inTextEntry } from "#obsidian/pdf-annotation-editor/capability-affordance.ts";
@@ -374,8 +376,17 @@ export class AnnotationsLayout extends Component {
     return [...this.#landed.values()].flatMap(
       (held) =>
         held?.list.annotations.filter(
-          (record) => !known.has(recordId(record.parentKey, record.key)),
+          ({ parentKey, key }) =>
+            !known.has(recordId(parentKey, key)) || this.#hasDraft(key),
         ) ?? [],
+    );
+  }
+
+  #hasDraft(annotationKey: string): boolean {
+    const state = this.store.getState();
+    return (
+      state.tagDrafts.has(annotationKey) ||
+      TEXT_FIELDS.some((field) => fieldDraft(state, field, annotationKey))
     );
   }
 
