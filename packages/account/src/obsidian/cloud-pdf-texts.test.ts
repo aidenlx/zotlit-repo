@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 
 import { AttachmentKey, MAX_PDF_TEXT_HOLDERS } from "@zotlit/cloud-contract";
+import { CLOUD_PAGES_OF_PDF } from "@zotlit/item-query/cloud-pages";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { cloudPdfTextCalls } from "./cloud-pdf-texts.ts";
@@ -18,6 +19,7 @@ const callsWith = (pdfText: Partial<AccountPdfTexts>) =>
   cloudPdfTextCalls(
     stubService<Account["Service"]>("Account", {
       api: stubService<Account["Service"]["api"]>("api", {
+        me: Effect.never,
         pdfText: stubService<AccountPdfTexts>("pdfText", {
           state: Effect.never,
           start: Effect.never,
@@ -44,10 +46,10 @@ const pageHit = (at: number, pdf_page: number | null) => ({
 });
 
 it.effect(
-  "gives each page that ZotLit Cloud found with its place in the PDF, and says that a PDF with the most pages can have more",
+  "gives each page that ZotLit Cloud found with its place in the PDF, and says that there can be more only when ZotLit Cloud says so",
   () =>
     Effect.gen(function* () {
-      const answer = (pages: number, building = false) =>
+      const answer = (pages: number, { building = false, cut = false } = {}) =>
         callsWith({
           search: () =>
             Effect.succeed({
@@ -58,16 +60,15 @@ it.effect(
                 pageHit(9, null),
                 ...Array.from({ length: pages }, (_, at) => pageHit(0, at + 1)),
               ],
-              cut: false,
+              cut,
             }),
         }).searchPages("gate");
-      const two = yield* answer(2, true);
+      const two = yield* answer(2, { building: true });
       assert.deepStrictEqual(two.state, {
         _tag: "Building",
         done: 1,
         total: 9,
       });
-      assert.isFalse(two.cut);
       assert.deepStrictEqual(two.pages[1], {
         library: { type: "group", id: 7 },
         key: keyOf(0),
@@ -83,8 +84,10 @@ it.effect(
         },
       });
       assert.strictEqual(two.pages.length, 2);
-      const three = yield* answer(3);
-      assert.isTrue(three.cut);
+      const all = yield* answer(CLOUD_PAGES_OF_PDF);
+      assert.isFalse(all.cut);
+      const some = yield* answer(CLOUD_PAGES_OF_PDF, { cut: true });
+      assert.isTrue(some.cut);
     }),
 );
 

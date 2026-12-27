@@ -5,10 +5,7 @@ import { Array as Arr, Effect, Layer, Option, Stream } from "effect";
 
 import type { ErrorCode, PdfTextSearch } from "@zotlit/cloud-contract";
 import { AttachmentKey, MAX_PDF_TEXT_HOLDERS } from "@zotlit/cloud-contract";
-import {
-  CLOUD_PAGES_OF_PDF,
-  CLOUD_PAGES_OF_SEARCH,
-} from "@zotlit/item-query/cloud-pages";
+import { CLOUD_PAGES_OF_SEARCH } from "@zotlit/item-query/cloud-pages";
 import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import type {
   CloudPdfTextCalls,
@@ -131,24 +128,20 @@ function pagesOf({ status, progress, hits, cut }: PdfTextSearch): CloudPages {
       ];
     },
   );
-  const ofPdf = Map.groupBy(hits, nameOf).values();
   return {
     pages,
     state:
       status === "ready" || progress === null
         ? { _tag: "Ready", updating: false }
         : { _tag: "Building", ...progress },
-    cut:
-      cut ||
-      hits.length === CLOUD_PAGES_OF_SEARCH ||
-      ofPdf.some(({ length }) => length >= CLOUD_PAGES_OF_PDF),
+    cut,
   };
 }
 
 export const cloudPdfTextCalls = ({
   state,
   changes,
-  api: { pdfText, library },
+  api: { me, pdfText, library },
 }: Account["Service"]): CloudPdfTextCalls => ({
   signedIn: Effect.map(state, (now) => isSignedIn(now)),
   signedInChanges: Stream.unwrap(
@@ -156,6 +149,10 @@ export const cloudPdfTextCalls = ({
   ).pipe(
     Stream.map((now) => isSignedIn(now)),
     Stream.changes,
+  ),
+  accountId: refusing(
+    "account",
+    Effect.map(me, ({ id }) => id),
   ),
   runningSyncId: refusing(
     "state",
