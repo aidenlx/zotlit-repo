@@ -5,7 +5,7 @@ import { expect, vi } from "vitest";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 
-import { referencedExcerptPaths } from "./references.ts";
+import { referencedExcerpts } from "./references.ts";
 
 const PATH = "Notes/Paper.md";
 
@@ -22,7 +22,7 @@ function vaultWith(content: string) {
 }
 
 const referenced = (host: ReturnType<typeof vaultWith>["host"]) =>
-  referencedExcerptPaths(host.file(PATH)).pipe(
+  referencedExcerpts(host.file(PATH)).pipe(
     Effect.provide(
       layerHost({
         vault: host.vault,
@@ -35,7 +35,7 @@ const referenced = (host: ReturnType<typeof vaultWith>["host"]) =>
 const scan = (content: string) =>
   Effect.gen(function* () {
     const { host, resolve } = vaultWith(content);
-    return { paths: yield* referenced(host), resolve };
+    return { ...(yield* referenced(host)), resolve };
   });
 
 it.effect("reads the links of an open note's unsaved text", () =>
@@ -44,7 +44,7 @@ it.effect("reads the links of an open note's unsaved text", () =>
     host.openInEditor(host.file(PATH)).edit("![[Images/typed.png]]");
 
     const referencedResult = yield* referenced(host);
-    expect(referencedResult).toEqual(["Images/typed.png"]);
+    expect(referencedResult.paths).toEqual(["Images/typed.png"]);
   }),
 );
 
@@ -99,5 +99,37 @@ it.effect(
         "Images/wiki.png",
         "Images/hash#name.png",
       ]);
+    }),
+);
+
+const excerpt = (digit: string) =>
+  `zotlit-excerpt-${digit.repeat(64)}-${"0".repeat(64)}.png`;
+const link = (annotation: string) =>
+  `[1](zotero://open/library/items/RGRPDF24?annotation=${annotation}&page=1)`;
+
+it.effect("ties an excerpt image to the annotation that its block links", () =>
+  Effect.gen(function* () {
+    const { imagePathByAnnotationKey } = yield* scan(
+      [
+        `> [!note] Page ${link("FDRFQ7C2")}\n>\n> ![[${excerpt("a")}]]`,
+        `- ${link("TYY6Z6ZF")} ![[${excerpt("b")}]]\n- [1](zotero://open/groups/77/items/RGRPDF24?annotation=4PE492KU) ![](${excerpt("c")})`,
+      ].join("\n\n"),
+    );
+    expect([...imagePathByAnnotationKey]).toEqual([
+      ["FDRFQ7C2", excerpt("a")],
+      ["TYY6Z6ZF", excerpt("b")],
+      ["4PE492KUg77", excerpt("c")],
+    ]);
+  }),
+);
+
+it.effect(
+  "leaves an excerpt image without a link apart from the annotation of another block",
+  () =>
+    Effect.gen(function* () {
+      const { imagePathByAnnotationKey } = yield* scan(
+        `- Excerpt image unavailable. ${link("FDRFQ7C2")}\n- ![[${excerpt("b")}]]`,
+      );
+      expect([...imagePathByAnnotationKey]).toEqual([]);
     }),
 );

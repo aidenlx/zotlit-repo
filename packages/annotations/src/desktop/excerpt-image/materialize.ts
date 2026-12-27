@@ -1,4 +1,5 @@
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
+import type { ReferencedExcerpts } from "#obsidian/excerpt-image/references.ts";
 import type { ExcerptOutcome } from "#obsidian/excerpt-image/service.ts";
 import {
   Cause,
@@ -23,21 +24,22 @@ import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts"
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { excerptAssetKey } from "./key.ts";
+import { excerptAssetIdentity, excerptAssetKey } from "./key.ts";
 import { usableExcerptPng } from "./png.ts";
 
 import {
-  EXCERPT_IMAGE_EXTENSIONS,
   detectExcerptImageFormat,
   isExcerptImage,
   isExcerptPayload,
 } from "#core/excerpt-image/format.ts";
 import { usableExcerptWebpPixels } from "#core/excerpt-image/webp-pixels.ts";
-import { excerptSourceIdentities } from "#obsidian/excerpt-image/contract.ts";
+import {
+  excerptAssetIdentityOf,
+  excerptSourceIdentities,
+} from "#obsidian/excerpt-image/contract.ts";
 
 const logged = withLogCategory("excerpt-materialize");
 const MAX_PREVIOUS_BYTES = 32 * 1024 * 1024;
-const SHA256_HEX_LENGTH = 64;
 
 const usableExternalAsset = (bytes: Uint8Array) =>
   Effect.promise(async () => {
@@ -119,26 +121,29 @@ export type MaterializedExcerpt =
   | { kind: "unavailable"; reason: "disabled" | "source" | "write" };
 
 export const retainExcerpt = Effect.fnUntraced(function* (options: {
-  request: ExcerptRequest;
-  paths: readonly string[];
+  annotationKey: string;
+  identities: readonly string[];
+  zoteroPngPath: string | null;
+  previous: ReferencedExcerpts;
 }): Effect.fn.Return<
   Extract<MaterializedExcerpt, { kind: "retained" }> | undefined,
   never,
   FileSystem.FileSystem | VaultDisk
 > {
+  const { annotationKey, identities, zoteroPngPath, previous } = options;
   const disk = yield* VaultDisk;
   const fs = yield* FileSystem.FileSystem;
   const root = yield* disk.fullPath("");
-  const identities = excerptAssetIdentities(options.request);
-  for (const path of options.paths) {
+  for (const path of previous.paths) {
     const full = yield* disk.fullPath(path);
     const local = relative(root, full);
     if (isAbsolute(local) || local === ".." || local.startsWith(`..${sep}`))
       continue;
     const name = basename(path);
-    const owned = isOwnedExcerptAssetPath(path, identities);
-    const legacy =
-      name === `${parseIndexedKey(options.request.annotation.key)?.key}.png`;
+    const owned =
+      isOwnedExcerptAssetPath(path, identities) ||
+      previous.imagePathByAnnotationKey.get(annotationKey) === path;
+    const legacy = name === `${parseIndexedKey(annotationKey)?.key}.png`;
     if (!owned && !legacy) continue;
     const verified = yield* Effect.gen(function* () {
       const actualPath = yield* fs.realPath(full);
@@ -152,7 +157,6 @@ export const retainExcerpt = Effect.fnUntraced(function* (options: {
         return false;
       const bytes = yield* readPreviousImage(actualPath);
       if (!(yield* usableExternalAsset(bytes))) return false;
-      const { zoteroPngPath } = options.request;
       if (!owned) {
         if (!zoteroPngPath) return false;
         const zoteroPng = yield* readPreviousImage(zoteroPngPath);
@@ -179,36 +183,31 @@ export function excerptAssetIdentities(
     "sourceScope" | "source" | "libraryID" | "attachmentKey"
   > & { annotation: { key: string } },
 ): string[] {
-  return excerptSourceIdentities(request.source).map((sourceIdentity) =>
-    createHash("sha256")
-      .update(
-        JSON.stringify([
-          request.sourceScope,
-          sourceIdentity,
-          request.libraryID,
-          request.attachmentKey,
-          request.annotation.key,
-        ]),
-      )
-      .digest("hex"),
-  );
+  const { attachmentKey, annotation } = request;
+  return [
+    excerptAssetIdentity(attachmentKey, annotation.key),
+    ...excerptSourceIdentities(request.source).map((sourceIdentity) =>
+      createHash("sha256")
+        .update(
+          JSON.stringify([
+            request.sourceScope,
+            sourceIdentity,
+            request.libraryID,
+            attachmentKey,
+            annotation.key,
+          ]),
+        )
+        .digest("hex"),
+    ),
+  ];
 }
 
 export function isOwnedExcerptAssetPath(
   path: string,
   identities: readonly string[],
 ): boolean {
-  const name = basename(path);
-  return identities.some((identity) => {
-    const prefix = `zotlit-excerpt-${identity}-`;
-    if (!name.startsWith(prefix)) return false;
-    const digest = name.slice(prefix.length);
-    const dot = digest.indexOf(".");
-    return (
-      dot === SHA256_HEX_LENGTH &&
-      EXCERPT_IMAGE_EXTENSIONS.has(digest.slice(dot + 1))
-    );
-  });
+  const identity = excerptAssetIdentityOf(path);
+  return identity !== null && identities.includes(identity);
 }
 
 export const materializeExcerpt = Effect.fnUntraced(function* (options: {
@@ -278,7 +277,10 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
       .update(excerptAssetKey(request))
       .update(outcome.bytes)
       .digest("hex");
-    const [identity] = excerptAssetIdentities(request);
+    const identity = excerptAssetIdentity(
+      request.attachmentKey,
+      request.annotation.key,
+    );
     const path = joinFolderPath(
       folder,
       `zotlit-excerpt-${identity}-${digest}.${outcome.format.extension}`,

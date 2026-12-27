@@ -4,6 +4,7 @@ import type { ExcerptOutcomeScope } from "#obsidian/excerpt-image/outcome-scope.
 import type { ExcerptRequest } from "#obsidian/excerpt-image/service.ts";
 import type { FileSystem } from "effect";
 import { Context, Effect, Layer } from "effect";
+import { dirname } from "node:path";
 import type { TFile } from "obsidian";
 
 import type { Annotation, AnnotationResolvers, TemplateLink } from "@zotlit/db";
@@ -30,14 +31,22 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { createExcerptLink, summarizeExcerpts } from "./helper.ts";
+import { excerptAssetIdentity } from "./key.ts";
 import type { MaterializedExcerpt, PublicationGate } from "./materialize.ts";
 import {
+  excerptAssetIdentities,
+  isOwnedExcerptAssetPath,
   makePublicationGate,
   materializeExcerpt,
   retainExcerpt,
 } from "./materialize.ts";
+import { replaceExcerpts } from "./replace.ts";
 
-import { referencedExcerptPaths } from "#obsidian/excerpt-image/references.ts";
+import { excerptAssetIdentityOf } from "#obsidian/excerpt-image/contract.ts";
+import {
+  NO_REFERENCED_EXCERPTS,
+  referencedExcerpts,
+} from "#obsidian/excerpt-image/references.ts";
 import { annotationRecordOf } from "#obsidian/excerpt-image/request.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 export type { ExcerptSummary } from "#obsidian/excerpt-image/contract.ts";
@@ -214,21 +223,39 @@ function noteExcerpts(
     );
     const images = yield* ExcerptImageService;
     const operation = yield* images.operation({ outcomes });
-    const previousPaths = previousNote
-      ? yield* referencedExcerptPaths(previousNote)
-      : [];
+    const previous = previousNote
+      ? yield* referencedExcerpts(previousNote)
+      : NO_REFERENCED_EXCERPTS;
+    const newPathByOldPath = new Map<string, string>();
     const dataDir = deps.paths.dataDir;
-    if (dataDir === null) {
+    if (dataDir === null)
       yield* Effect.logDebug(
-        "No excerpt images: the online library has no files on this computer",
+        "No new excerpt images: the online library has no files on this computer",
       );
-      return;
-    }
     for (const candidate of candidates.values()) {
       const a = candidate.annotation;
       yield* Effect.gen(function* () {
         const attachment = attachments.get(a.parentItemID);
         if (!attachment) return;
+        const retain = Effect.fnUntraced(function* (
+          identities: readonly string[],
+          zoteroPngPath: string | null,
+        ) {
+          candidate.result =
+            (yield* retainExcerpt({
+              annotationKey: a.indexedKey,
+              identities,
+              zoteroPngPath,
+              previous,
+            })) ?? candidate.result;
+        });
+        if (dataDir === null) {
+          yield* retain(
+            [excerptAssetIdentity(attachment.indexedKey, a.indexedKey)],
+            null,
+          );
+          return;
+        }
         const position = parseAnnotationPosition(
           a.position,
           attachment.contentType ?? "application/pdf",
@@ -266,13 +293,32 @@ function noteExcerpts(
             outcome,
           });
         }).pipe(skipLogged("Excerpt resolution failed", a.indexedKey));
-        if (candidate.result.kind === "unavailable") {
-          candidate.result =
-            (yield* retainExcerpt({ request, paths: previousPaths })) ??
-            candidate.result;
-        }
+        const identities = excerptAssetIdentities(request);
+        if (candidate.result.kind === "unavailable")
+          yield* retain(identities, request.zoteroPngPath);
+        if (candidate.result.kind !== "saved") return;
+        const { path } = candidate.result;
+        for (const previousPath of previous.paths)
+          if (
+            isOwnedExcerptAssetPath(previousPath, identities) &&
+            excerptAssetIdentityOf(previousPath) !==
+              excerptAssetIdentityOf(path) &&
+            dirname(previousPath) === dirname(path)
+          )
+            newPathByOldPath.set(previousPath, path);
       }).pipe(skipLogged("Excerpt preparation failed", a.indexedKey));
     }
+    if (newPathByOldPath.size > 0)
+      yield* replaceExcerpts(newPathByOldPath).pipe(
+        recover(
+          (cause) =>
+            Effect.logWarning("Older excerpt images stay in the vault").pipe(
+              Effect.annotateLogs({ cause }),
+              logged,
+            ),
+          Effect.void,
+        ),
+      );
   }).pipe(Effect.scoped, provide);
   return {
     annotationImageLink(annotation) {

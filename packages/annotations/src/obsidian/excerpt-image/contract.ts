@@ -3,6 +3,11 @@ import type {
   AnnotationSource,
 } from "#obsidian/annotation-repository/service.ts";
 
+import { regex } from "@zotlit/config/regex";
+import { basename } from "@zotlit/plugin-kernel/vault-path.ts";
+
+import { EXCERPT_IMAGE_EXTENSIONS } from "#core/excerpt-image/format.ts";
+
 export interface ExcerptRequest {
   annotation: AnnotationRecord;
   source: AnnotationSource;
@@ -14,6 +19,17 @@ export interface ExcerptRequest {
 }
 
 export const EXCERPT_RENDERER_VERSION = 3;
+
+const EXCERPT_ASSET_NAME = regex(
+  "^zotlit-excerpt-(?<identity>[0-9a-f]{64})-[0-9a-f]{64}\\.(?<extension>[a-z]+)$",
+);
+
+export function excerptAssetIdentityOf(path: string): string | null {
+  const name = EXCERPT_ASSET_NAME.exec(basename(path))?.groups;
+  return name && EXCERPT_IMAGE_EXTENSIONS.has(name.extension)
+    ? name.identity
+    : null;
+}
 
 export function excerptFingerprint(annotation: AnnotationRecord): string {
   const p = annotation.position;
