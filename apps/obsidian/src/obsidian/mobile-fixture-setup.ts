@@ -32,6 +32,8 @@ export function withMobileFixtureSetup(start: StartShell): StartShell {
         await adapter.read(marker),
       );
       if (reset) {
+        await using stack = new AsyncDisposableStack();
+        await plugin.waitForPreviousAndHoldRelease(stack);
         await deleteVaultPool(openOrigin, replicaDirectory(app.appId));
         for (const key of [
           CONSENTED_ACCOUNT_KEY,

@@ -20,6 +20,7 @@ import {
   WEB_API_KEY_SECRET_KEY,
 } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import type { ShellEntryPlugin } from "@zotlit/plugin-shell/obsidian/entry.ts";
+import { UnloadAwarePlugin } from "@zotlit/plugin-shell/obsidian/lifecycle.ts";
 
 import { withMobileFixtureSetup } from "./mobile-fixture-setup.ts";
 
@@ -51,13 +52,14 @@ function fixture(withMarker: boolean, appId = "0123456789abcdef") {
       getSecret: (name) => secrets.get(name) ?? null,
     }),
   });
-  const plugin = stubService<ShellEntryPlugin>("Plugin", {
-    app,
-    manifest: stubService<PluginManifest>("PluginManifest", {
-      id: "zotlit",
-      dir: undefined,
-    }),
+  const manifest = stubService<PluginManifest>("PluginManifest", {
+    id: "zotlit",
+    dir: undefined,
   });
+  const plugin: ShellEntryPlugin = Object.assign(
+    new UnloadAwarePlugin(app, manifest),
+    { version: "0.0.0", registerCliCommand: () => {} },
+  );
   return { files, secrets, device, plugin };
 }
 
@@ -143,6 +145,36 @@ it("removes only this vault's online library data and consent before starting ag
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("removes the library data only after the instance before it has closed its copy", async () => {
+  const { files, plugin } = fixture(true);
+  files.set(marker, JSON.stringify({ address, key, reset: true }));
+  const vault = "0123456789abcdef";
+  const pool = { ".opaque": { a1: { size: 10, lastModified: 0 } } };
+  const store: OriginTree = { [vault]: structuredClone(pool) };
+  vi.stubGlobal("navigator", {
+    storage: { getDirectory: () => originPools({ zotlit: store })() },
+  });
+  const held = new AsyncDisposableStack();
+  const before = new UnloadAwarePlugin(plugin.app, plugin.manifest);
+  await before.waitForPreviousAndHoldRelease(held);
+  let copyAtClose: unknown;
+  held.defer(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    copyAtClose = structuredClone(store[vault]);
+  });
+  try {
+    before.unload();
+    await Promise.all([
+      held.disposeAsync(),
+      withMobileFixtureSetup(async () => undefined)(plugin),
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(copyAtClose).toEqual(pool);
+  expect(store).toEqual({});
 });
 
 it("applies a reset marker when the vault has no stored replica yet", async () => {
