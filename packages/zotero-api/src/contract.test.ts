@@ -458,20 +458,25 @@ describe("the answers of a Paired Zotero 10.0.8 with Better BibTeX 9.0.64", () =
     }),
   );
 
-  it.effect("reads the created item and the library version", () =>
-    Effect.gen(function* () {
-      const create = decoders["localWrite.createItems"];
-      const created = yield* create(response("localWrite.createItems"));
-      const reused = yield* Effect.flip(
-        create(response("localWrite.createItems.write-token-used")),
-      );
-      expect(created.body.successful["0"]?.key).toBe(created.body.success["0"]);
-      expect(created.headers["last-modified-version"]).toBe(2);
-      expect(reused).toEqual({
-        _tag: "PreconditionFailed",
-        text: "Write token already used",
-      });
-    }),
+  it.effect(
+    "reads the created item, and what a second create of it gives",
+    () =>
+      Effect.gen(function* () {
+        const create = decoders["localWrite.createItems"];
+        const created = yield* create(response("localWrite.createItems"));
+        const exists = yield* create(
+          response("localWrite.createItems.key-exists"),
+        );
+        const unchanged = yield* create(
+          response("localWrite.createItems.unchanged"),
+        );
+        expect(created.body.successful["0"]?.key).toBe(
+          created.body.success["0"],
+        );
+        expect(created.headers["last-modified-version"]).toBe(4);
+        expect(exists.body.failed["0"]).toMatchObject({ code: 412 });
+        expect(unchanged.body.unchanged["0"]).toBe(created.body.success["0"]);
+      }),
   );
 
   it.effect("reads the library version after an update and a delete", () =>

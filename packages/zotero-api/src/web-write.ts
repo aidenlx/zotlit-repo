@@ -8,7 +8,6 @@ import { common, library, refusals, versioned } from "./web-api.ts";
 
 export const AnnotationCreate = Schema.Struct({
   ...AnnotationDraft.fields,
-  key: Schema.NonEmptyString,
   version: Schema.Literal(0),
 });
 export type AnnotationCreate = typeof AnnotationCreate.Type;
@@ -21,14 +20,6 @@ export const AnnotationChange = Schema.Struct({
 });
 export type AnnotationChange = typeof AnnotationChange.Type;
 
-const WriteReport = Schema.StructWithRest(
-  Schema.Struct({
-    ...WriteResult.schema.fields,
-    unchanged: Schema.Record(Schema.String, Schema.String),
-  }),
-  WriteResult.records,
-);
-
 const access = [
   "zotero-dataserver@318c442:include/config/routes.inc.php:117",
   "zotero-dataserver@318c442:controllers/ApiController.php:332",
@@ -39,7 +30,7 @@ export const WebWrite = HttpApiGroup.make("webWrite").add(
   HttpApiEndpoint.post("writeItems", "/:libraryType/:libraryID/items", {
     params: library,
     payload: Schema.Array(Schema.Union([AnnotationCreate, AnnotationChange])),
-    success: HttpApiSchema.WithHeaders(WriteReport, versioned),
+    success: HttpApiSchema.WithHeaders(WriteResult, versioned),
     error: [
       ...refusals,
       refusal("BadRequest", 400),

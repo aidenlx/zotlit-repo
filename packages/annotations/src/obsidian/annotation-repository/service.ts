@@ -1,3 +1,4 @@
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { DatabaseRowsError } from "#obsidian/annotation-repository/core/bridge.ts";
 import type { AnnotationLibraryUnresolved } from "#obsidian/annotation-repository/core/lists.ts";
 import type {
@@ -186,10 +187,11 @@ export type AnnotationRepositoryShape = {
     field: TextField | "tags",
     annotationKey: string,
   ): Effect.Effect<void>;
+  /** Give a second try the `key` of the first, so that Zotero holds one annotation. The online library stores a new annotation before it sends it, so it takes no key. */
   createAnnotation(
     attachmentKey: string,
     draft: Omit<AnnotationDraft, "parentKey">,
-    options?: { group?: string },
+    options?: { group?: string; key?: NewAnnotationKey },
   ): Effect.Effect<CreateOutcome, WriteReadError>;
   patchColor(
     annotationKey: string,
@@ -260,7 +262,7 @@ export class AnnotationRepository extends Context.Service<
 >()("zotlit/annotation-repository/AnnotationRepository") {}
 
 export function layerAnnotationRepository(
-  options: { readonly writeToken?: () => string } = {},
+  options: Pick<AnnotationRepositoryCoreDeps, "newKey"> = {},
 ): Layer.Layer<
   AnnotationRepository,
   never,
@@ -308,7 +310,7 @@ export function layerAnnotationRepository(
           publish: (event) => {
             void PubSub.publishUnsafe(bus, event);
           },
-          writeToken: options.writeToken,
+          newKey: options.newKey,
           persistedExcerpt,
         },
         { fibers, refreshes, idleSaves, burstSaves },

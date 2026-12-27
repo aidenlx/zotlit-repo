@@ -293,7 +293,6 @@ function failureState(
         ? stateOf("zotero-unavailable", { kind: failure.kind })
         : failedWrite(failure.kind);
     case "conflict":
-    case "write-token-used":
     case "unknown-annotation":
       return failedWrite(failure.kind);
     case "unauthorized":

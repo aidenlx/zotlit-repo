@@ -70,7 +70,9 @@ import type {
   ZoteroReadsEvent,
 } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { AvailableExcerpt } from "#obsidian/excerpt-image/service.ts";
 
@@ -148,11 +150,11 @@ export async function writable(
   answers: ZoteroAnswers = {},
   options: {
     key?: string;
-    writeToken?: () => string;
+    newKey?: (attachmentKey: string) => NewAnnotationKey;
     external?: readonly string[];
   } = {},
 ) {
-  const { writeToken, external } = options;
+  const { newKey, external } = options;
   const key = "key" in options ? options.key : REMEMBERED_KEY;
   const harness = await setup(
     stack,
@@ -161,7 +163,7 @@ export async function writable(
       item: () => annotationItem(afterWrite("PUPR5FG5", { color: "#ff6666" })),
       ...answers,
     },
-    { key, writeToken, external },
+    { key, newKey, external },
   );
   const held = stack.use(harness.repository.hold(["RGRPDF24"]));
   await switchToLocalApi(harness.repository);
@@ -190,7 +192,7 @@ export async function setup(
   stack: AsyncDisposableStack,
   answers: ZoteroAnswers = { root: unreachable },
   options: ClientOptions & {
-    writeToken?: () => string;
+    newKey?: (attachmentKey: string) => NewAnnotationKey;
     persistedExcerpt?: (
       annotation: AnnotationRecord,
       source: AnnotationSource,
@@ -200,7 +202,7 @@ export async function setup(
   } = {},
 ) {
   const {
-    writeToken,
+    newKey = madeKeys(),
     persistedExcerpt,
     external = [],
     group,
@@ -312,7 +314,7 @@ export async function setup(
   const handledWaiters = new Set<() => void>();
   const repositoryContext = await runtime.runPromise(
     Layer.buildWithScope(
-      layerAnnotationRepository({ writeToken }).pipe(
+      layerAnnotationRepository({ newKey }).pipe(
         Layer.provide(
           Layer.succeedContext(
             Context.add(dependencies, DatabaseChangeRounds, {
@@ -666,14 +668,20 @@ export const switchServiceToLocalApi = Effect.fnUntraced(function* (
   yield* announced;
 });
 
+export function madeKeys() {
+  let made = 2345;
+  return (attachmentKey: string): NewAnnotationKey => {
+    const group = parseIndexedKey(attachmentKey)?.groupID ?? null;
+    return formatIndexedKey(`MADE${made++}`, group) as NewAnnotationKey;
+  };
+}
+
 export function zoteroLibrary(
   seed: readonly WireAnnotation[] = ROUGIER_ANNOTATIONS,
 ) {
   const held = new Map<string, WireAnnotation>(
     seed.map((entry) => [entry.key, { ...entry }]),
   );
-  const generated = ["MADE2345", "MADE2346", "MADE2347", "MADE2348"];
-  let made = 0;
   let created = 0;
   let next: ((request: ZoteroRequest) => Promise<Response> | Response) | null =
     null;
@@ -685,8 +693,8 @@ export function zoteroLibrary(
     tags.map(({ tag, type }) => (type === 0 ? tag : { tag, type }));
   const create = (request: ZoteroRequest): Response => {
     const [body] = JSON.parse(request.body ?? "[]") as {
-      key?: string;
-      version?: number;
+      key: string;
+      version: number;
       annotationType: string;
       annotationText?: string;
       annotationComment: string;
@@ -696,8 +704,8 @@ export function zoteroLibrary(
       annotationPosition: string;
       tags?: Required<WireTag>[];
     }[];
-    const key = body?.key ?? generated[made++];
-    if (!body || key === undefined) return createRefused();
+    if (!body) return createRefused();
+    const { key } = body;
     const standing = held.get(key);
     if (standing && standing.version !== body.version)
       return createRefused(
@@ -718,13 +726,7 @@ export function zoteroLibrary(
       position: JSON.parse(body.annotationPosition),
       ...(body.tags !== undefined && { tags: storedTags(body.tags) }),
     };
-    const unversioned = { version: 0 };
-    if (
-      isDeepStrictEqual(
-        { ...record, ...unversioned },
-        { ...standing, ...unversioned },
-      )
-    )
+    if (isDeepStrictEqual({ ...record, version: standing?.version }, standing))
       return createUnchanged(key);
     held.set(key, record);
     return createAccepted(record);

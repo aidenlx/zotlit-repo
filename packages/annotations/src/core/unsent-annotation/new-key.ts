@@ -1,6 +1,6 @@
 import type { Brand } from "effect";
 
-import { formatIndexedKey } from "@zotlit/zotero-types/keys";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 export type NewAnnotationKey = string & Brand.Brand<"NewAnnotationKey">;
 
@@ -15,4 +15,11 @@ export function newAnnotationKey(
     () => KEY_CHARACTERS[randomBelow(KEY_CHARACTERS.length)],
   ).join("");
   return formatIndexedKey(key, groupID) as NewAnnotationKey;
+}
+
+export function randomAnnotationKey(attachmentKey: string): NewAnnotationKey {
+  return newAnnotationKey(
+    (count) => Math.floor(Math.random() * count),
+    parseIndexedKey(attachmentKey)?.groupID ?? null,
+  );
 }

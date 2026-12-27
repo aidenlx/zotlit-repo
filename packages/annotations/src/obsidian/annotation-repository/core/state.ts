@@ -20,7 +20,7 @@ import type {
 import { DRAFT_FIELDS, fieldMaps } from "./model.ts";
 import type { WriteRunFailed } from "./writes.ts";
 
-import { newWriteToken } from "#obsidian/annotation-repository/write.ts";
+import { randomAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 
 interface CoreFibers {
   readonly fibers: FiberSet.FiberSet;
@@ -84,7 +84,7 @@ class CoreState {
   databaseGeneration = 0;
   readonly databaseRows;
   readonly fibers;
-  readonly writeToken;
+  readonly newKey;
   readonly persistedExcerpt;
 
   constructor(
@@ -93,7 +93,7 @@ class CoreState {
       db,
       queryClient,
       localApi,
-      writeToken = newWriteToken,
+      newKey = randomAnnotationKey,
       persistedExcerpt,
       publish,
     }: AnnotationRepositoryCoreDeps,
@@ -103,7 +103,7 @@ class CoreState {
     this.db = db;
     this.queries = queryClient;
     this.localApi = localApi;
-    this.writeToken = writeToken;
+    this.newKey = newKey;
     this.persistedExcerpt = persistedExcerpt;
     this.publish = publish;
     this.fibers = fibers;

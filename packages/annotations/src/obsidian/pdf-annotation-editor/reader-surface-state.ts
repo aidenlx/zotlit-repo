@@ -1,3 +1,4 @@
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { CapabilityAffordance } from "#obsidian/annotation-repository/capability-copy.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
@@ -97,6 +98,7 @@ export interface TextDraft {
   text: string;
   step: "typing" | "saving" | "refused";
   key?: string;
+  sentKey?: NewAnnotationKey;
 }
 
 export interface HighlightDraft {
@@ -110,6 +112,7 @@ export interface HighlightDraft {
   tool: SelectionTool;
   color: string;
   step: "writing" | "adjusting" | "saving" | "refused";
+  sentKey?: NewAnnotationKey;
 }
 
 export type UnsavedDraft = HighlightDraft | TextDraft;
@@ -499,7 +502,11 @@ export const draftRefused =
   (state) => {
     const { floating, unsaved } = state;
     if (isShown(floating, draft))
-      return withFloating(state, { ...floating, step: "refused" });
+      return withFloating(state, {
+        ...floating,
+        step: "refused",
+        sentKey: draft.sentKey,
+      });
     if (!hasWords(draft)) return state;
     return showRefused({ ...state, unsaved: [...unsaved, refusedOf(draft)] });
   };

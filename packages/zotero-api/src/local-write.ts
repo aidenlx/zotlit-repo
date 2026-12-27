@@ -77,6 +77,8 @@ export const AnnotationDraft = Schema.Struct({
   annotationSortIndex: Schema.String,
   annotationPosition: Schema.String,
   tags: optional(Schema.Array(Tag)),
+  key: Schema.NonEmptyString,
+  version: Schema.Int,
 });
 
 export const ItemPatch = Schema.Struct({
@@ -99,6 +101,7 @@ export const WriteResult = Schema.StructWithRest(
   Schema.Struct({
     successful: Schema.Record(Schema.String, Item),
     success: Schema.Record(Schema.String, Schema.String),
+    unchanged: Schema.Record(Schema.String, Schema.String),
     failed: Schema.Record(Schema.String, Refused),
   }),
   [Schema.Record(Schema.String, Schema.Unknown)],
@@ -163,7 +166,7 @@ export const LocalWrite = HttpApiGroup.make("localWrite").add(
   ]),
   HttpApiEndpoint.post("createItems", "/api/:libraryType/:libraryID/items", {
     params: localLibrary,
-    headers: { ...writing, "zotero-write-token": Schema.String },
+    headers: writing,
     payload: Schema.Array(AnnotationDraft),
     success: HttpApiSchema.WithHeaders(WriteResult, written),
     error: [...writeRefusals, refusal("BadRequest", 400)],
@@ -174,8 +177,9 @@ export const LocalWrite = HttpApiGroup.make("localWrite").add(
     "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:1058",
     "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:671",
     "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:317",
-    "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:702",
     "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:2023",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:2067",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:2096",
     "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:2118",
     "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:2711",
     "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:5679",
@@ -184,8 +188,9 @@ export const LocalWrite = HttpApiGroup.make("localWrite").add(
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1288",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:696",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:342",
-    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:727",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2450",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2494",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2522",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2544",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:3136",
     "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:5757",

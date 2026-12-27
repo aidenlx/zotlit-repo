@@ -2,6 +2,7 @@ import type {
   AnnotationLock,
   LockedVerb,
 } from "#core/annotation-repository/lock.ts";
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type {
   HistoryJoin,
@@ -38,6 +39,7 @@ import {
   readCreateResult,
 } from "@zotlit/plugin-services/core/zotero-local-api/wire.ts";
 import type {
+  LocalApiAnnotation,
   LocalApiFailure,
   LocalApiSource,
   LocalWrite,
@@ -160,10 +162,16 @@ export type CreateOutcome =
   | { kind: "created"; annotationKey: string }
   | { kind: "failed"; failure: WriteFailure };
 
+interface NewAnnotation {
+  draft: Omit<AnnotationDraft, "parentKey">;
+  group?: string;
+  key?: NewAnnotationKey;
+}
+
 const createAnnotation = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKey: string,
-  create: { draft: Omit<AnnotationDraft, "parentKey">; group?: string },
+  create: NewAnnotation,
 ): Effect.fn.Return<CreateOutcome, WriteReadError> {
   const progress: { answer: CreateOutcome | null } = { answer: null };
   const fiber = yield* FiberSet.run(
@@ -186,18 +194,49 @@ const createAnnotation = Effect.fnUntraced(function* (
   return yield* exit;
 });
 
+/** Zotero refuses version 0 for a key that it holds, as after a try whose answer was lost. */
+const sendDraft = Effect.fnUntraced(function* (
+  core: CoreState,
+  annotationKey: NewAnnotationKey,
+  { attachmentKey, draft }: { attachmentKey: string; draft: AnnotationDraft },
+) {
+  const { key, groupID } = parseIndexedKey(annotationKey)!;
+  const send = Effect.fnUntraced(function* (standing?: LocalApiAnnotation) {
+    const version = standing?.version ?? 0;
+    const reply = yield* core.localApi.authorizedSend(
+      createRequest(
+        { library: libraryParams({ groupID }), key, version },
+        draft,
+      ),
+    );
+    if ("failure" in reply) return reply;
+    const made = readCreateResult(reply.value, {
+      parentKey: attachmentKey,
+      type: draft.type,
+      standing,
+    });
+    return "failure" in made
+      ? made
+      : { value: { annotation: made.value, revision: reply.value.version } };
+  });
+  const sent = yield* send();
+  if (!("failure" in sent) || sent.failure.kind !== "conflict") return sent;
+  const standing = yield* core.localApi.readAnnotation(
+    annotationKey,
+    attachmentKey,
+  );
+  return "failure" in standing ? standing : yield* send(standing.value);
+});
+
 const sendCreate = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKey: string,
   {
     draft,
     group,
+    key = core.newKey(attachmentKey),
     progress,
-  }: {
-    draft: Omit<AnnotationDraft, "parentKey">;
-    group?: string;
-    progress: { answer: CreateOutcome | null };
-  },
+  }: NewAnnotation & { progress: { answer: CreateOutcome | null } },
 ): Effect.fn.Return<CreateOutcome, WriteReadError> {
   const parsed = parseIndexedKey(attachmentKey);
   if (!parsed) {
@@ -221,43 +260,27 @@ const sendCreate = Effect.fnUntraced(function* (
   const blocked = yield* writeBlocked(core, attachmentKey);
   if (blocked) return { kind: "failed", failure: blocked };
 
-  const request = createRequest(
-    libraryParams(parsed),
-    whole,
-    core.writeToken(),
-  );
   const source = yield* compatibleApiSource(core, attachmentKey);
-  const reply = yield* core.localApi.authorizedSend(request);
-  const created =
-    "failure" in reply
-      ? reply
-      : readCreateResult(reply.value, {
-          parentKey: attachmentKey,
-          type: whole.type,
-        });
+  const created = yield* sendDraft(core, key, { attachmentKey, draft: whole });
   progress.answer =
     "failure" in created
       ? { kind: "failed", failure: created.failure }
-      : { kind: "created", annotationKey: created.value.key };
+      : { kind: "created", annotationKey: created.value.annotation.key };
   if (!source || !(yield* sourceStillBound(core, attachmentKey, source))) {
     return { kind: "failed", failure: { kind: "server-changed" } };
   }
-  if ("failure" in reply) {
-    yield* Effect.logDebug("Zotero did not confirm an annotation create").pipe(
-      Effect.annotateLogs({ attachmentKey, failure: reply.failure }),
-    );
-    yield* refresh(core, attachmentKey);
-    return { kind: "failed", failure: reply.failure };
-  }
-
   if ("failure" in created) {
+    yield* Effect.logDebug("Zotero did not confirm an annotation create").pipe(
+      Effect.annotateLogs({ attachmentKey, failure: created.failure }),
+    );
     yield* refresh(core, attachmentKey);
     return { kind: "failed", failure: created.failure };
   }
 
-  const annotationKey = created.value.key;
-  rememberAcknowledgedRevision(core, attachmentKey, reply.value.version);
-  const record = fromLocalApi(created.value);
+  const { annotation, revision } = created.value;
+  const annotationKey = annotation.key;
+  rememberAcknowledgedRevision(core, attachmentKey, revision);
+  const record = fromLocalApi(annotation);
   if (
     !(yield* publishApiChange(
       core,

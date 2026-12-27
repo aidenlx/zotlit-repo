@@ -18,7 +18,7 @@ const TARGET = { library: PERSONAL, key: "FDRFQ7C2", version: 12 };
 
 const NOW = Temporal.Instant.from("2026-09-16T15:52:21Z");
 
-const TOKEN = "0123456789abcdef0123456789abcdef";
+const NEW = { library: PERSONAL, key: "MADE2345", version: 0 };
 
 const UNROUNDED = [
   [67.011_4, 612.638_4, 211.485_4, 620.770_4],
@@ -45,12 +45,6 @@ function created(request: LocalWrite): Record<string, unknown> {
   return object!;
 }
 
-it("reads a replayed write token as the same thing a stale version is", () => {
-  expect(writeFailureMessage({ kind: "write-token-used" }, NOW)).toBe(
-    writeFailureMessage({ kind: "conflict" }, NOW),
-  );
-});
-
 it("does not say that an edit was lost when no answer came from Zotero", () => {
   const failure = { kind: "unknown-outcome" } as const;
   expect(writeFailureMessage(failure, NOW)).toBe(
@@ -58,39 +52,30 @@ it("does not say that an edit was lost when no answer came from Zotero", () => {
   );
 });
 
-it("sends one object to the library's own items route, with a write token", () => {
-  const request = createRequest(PERSONAL, draft(), TOKEN);
+it("sends one object to the library's own items route", () => {
+  const request = createRequest(NEW, draft());
 
   expect(request.endpoint).toBe("createItems");
   expect(request.params).toEqual(PERSONAL);
-  expect(request.idempotencyKey).toBe(TOKEN);
   expect(request.payload).toHaveLength(1);
 });
 
 it("puts annotationType first, because Zotero's own mapper walks the body", () => {
-  expect(Object.keys(created(createRequest(PERSONAL, draft(), TOKEN)))[0]).toBe(
+  expect(Object.keys(created(createRequest(NEW, draft())))[0]).toBe(
     "annotationType",
   );
 });
 
-it("carries no client key and no version, because Zotero generates the key", () => {
-  const object = created(createRequest(PERSONAL, draft(), TOKEN));
-
-  expect(object).not.toHaveProperty("key");
-  expect(object).not.toHaveProperty("version");
-});
-
 it("sends the colour in lower case, which is the only form Zotero matches", () => {
   expect(
-    created(createRequest(PERSONAL, draft({ color: "#FF6666" }), TOKEN))
-      .annotationColor,
+    created(createRequest(NEW, draft({ color: "#FF6666" }))).annotationColor,
   ).toBe("#ff6666");
 });
 
 it("rounds the stored rects to three decimals, on both pages", () => {
   const object = created(
     createRequest(
-      PERSONAL,
+      NEW,
       draft({
         position: {
           pageIndex: 0,
@@ -98,7 +83,6 @@ it("rounds the stored rects to three decimals, on both pages", () => {
           nextPageRects: [[1.000_49, 2.000_51, 3.5, 4.000_04]],
         },
       }),
-      TOKEN,
     ),
   );
 
@@ -115,7 +99,7 @@ it("rounds the stored rects to three decimals, on both pages", () => {
 it("sends an ink draft's width and strokes rounded, and no quoted text", () => {
   const object = created(
     createRequest(
-      PERSONAL,
+      NEW,
       draft({
         type: "ink",
         text: "",
@@ -125,7 +109,6 @@ it("sends an ink draft's width and strokes rounded, and no quoted text", () => {
           paths: [[120.123_45, 610.987_65, 121.5, 612.000_49]],
         },
       }),
-      TOKEN,
     ),
   );
 
@@ -141,7 +124,7 @@ it("sends an ink draft's width and strokes rounded, and no quoted text", () => {
 it("sends a text draft's font size and rotation as given, rounding only its box", () => {
   const object = created(
     createRequest(
-      PERSONAL,
+      NEW,
       draft({
         type: "text",
         comment: "Two\nlines",
@@ -153,7 +136,6 @@ it("sends a text draft's font size and rotation as given, rounding only its box"
           rects: [[120.123_45, 610.987_65, 180.5, 640.000_49]],
         },
       }),
-      TOKEN,
     ),
   );
 
@@ -168,7 +150,7 @@ it("sends a text draft's font size and rotation as given, rounding only its box"
 });
 
 it("leaves nextPageRects out of a quote that stayed on one page", () => {
-  const object = created(createRequest(PERSONAL, draft(), TOKEN));
+  const object = created(createRequest(NEW, draft()));
 
   expect(JSON.parse(object.annotationPosition as string)).not.toHaveProperty(
     "nextPageRects",
@@ -178,9 +160,9 @@ it("leaves nextPageRects out of a quote that stayed on one page", () => {
 it.each(["highlight", "underline"] satisfies ResolvedAnnotationTypeName[])(
   "sends the quoted text for a %s",
   (type) => {
-    expect(
-      created(createRequest(PERSONAL, draft({ type }), TOKEN)).annotationText,
-    ).toBe("Scientific visualization");
+    expect(created(createRequest(NEW, draft({ type }))).annotationText).toBe(
+      "Scientific visualization",
+    );
   },
 );
 
@@ -192,16 +174,18 @@ it.each([
 ] satisfies ResolvedAnnotationTypeName[])(
   "sends no text for a %s, which Zotero refuses it on",
   (type) => {
-    expect(
-      created(createRequest(PERSONAL, draft({ type }), TOKEN)),
-    ).not.toHaveProperty("annotationText");
+    expect(created(createRequest(NEW, draft({ type })))).not.toHaveProperty(
+      "annotationText",
+    );
   },
 );
 
 it("names the group library in the route a group Attachment's create takes", () => {
   expect(
-    createRequest({ libraryType: "groups", libraryID: 12345 }, draft(), TOKEN)
-      .params,
+    createRequest(
+      { ...NEW, library: { libraryType: "groups", libraryID: 12345 } },
+      draft(),
+    ).params,
   ).toEqual({ libraryType: "groups", libraryID: 12345 });
 });
 

@@ -444,13 +444,6 @@ export function staleVersionPatch(): Response {
   });
 }
 
-export function writeTokenUsed(): Response {
-  return new Response("Write token already used", {
-    status: 412,
-    headers: { ...API_HEADERS, "Content-Type": "text/plain" },
-  });
-}
-
 type InMemoryRecord = { serverID: string; key?: string; unconfirmed?: true };
 
 export function inMemoryCredentials(initial: InMemoryRecord | null = null) {

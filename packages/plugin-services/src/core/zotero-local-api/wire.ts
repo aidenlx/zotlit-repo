@@ -39,7 +39,6 @@ export type LocalApiFailure =
   | { kind: "not-saved" }
   | { kind: "library-read-only" }
   | { kind: "conflict" }
-  | { kind: "write-token-used" }
   | { kind: "not-found" }
   | { kind: "server-changed" }
   | { kind: "cooldown"; retryAfter: Duration.Duration }
@@ -75,7 +74,6 @@ export type LocalWrite =
   | {
       readonly endpoint: "createItems";
       readonly params: LibraryParams;
-      readonly idempotencyKey: string;
       readonly payload: readonly (typeof AnnotationDraft.Type)[];
     }
   | {
@@ -192,9 +190,6 @@ export function failureOf(
     case "NotFound":
       return { kind: "not-found" };
     case "PreconditionFailed":
-      if (body.includes("Write token already used")) {
-        return { kind: "write-token-used" };
-      }
       return body.includes("Zotero-Server-ID does not match")
         ? { kind: "server-changed" }
         : { kind: "conflict" };
@@ -245,17 +240,26 @@ export function readAnnotationPage(
 
 export function readCreateResult(
   { created }: LocalWritten,
-  expected: { parentKey: string; type: ResolvedAnnotationTypeName },
+  expected: {
+    parentKey: string;
+    type: ResolvedAnnotationTypeName;
+    standing?: LocalApiAnnotation;
+  },
 ): LocalApiResult<LocalApiAnnotation> {
   if (created === null)
     return { failure: invalid("create answered no object") };
-  const { successful, success, failed } = created;
+  const { successful, success, unchanged, failed } = created;
   const [refused] = Object.values(failed);
   if (refused) {
     return {
-      failure: invalid(`create refused: ${refused.code} ${refused.message}`),
+      failure:
+        refused.code === 412
+          ? { kind: "conflict" }
+          : invalid(`create refused: ${refused.code} ${refused.message}`),
     };
   }
+  if (expected.standing && unchanged["0"] !== undefined)
+    return { value: expected.standing };
 
   const key = success["0"];
   const item = successful["0"];

@@ -4,6 +4,7 @@ import type {
   TextFieldDraft,
 } from "#core/annotation-repository/write-state.ts";
 import type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { FieldHistoryStep } from "#obsidian/annotation-repository/history.ts";
 import type {
   AnnotationTag,
@@ -179,7 +180,7 @@ export interface AnnotationRepositoryCoreDeps {
     | "state"
     | "writeStateFor"
   >;
-  writeToken?: () => string;
+  newKey?: (attachmentKey: string) => NewAnnotationKey;
   persistedExcerpt?: (
     annotation: AnnotationRecord,
     source: AnnotationSource,

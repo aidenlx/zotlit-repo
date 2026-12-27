@@ -46,6 +46,7 @@ import {
   markExternal,
   nextChange,
   writable,
+  madeKeys,
   zoteroLibrary,
 } from "./annotation-repository.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
@@ -754,6 +755,7 @@ export interface ReaderSurfacesOptions {
   pagesEl?: () => HTMLElement | null;
   readerSelection?: ReaderTextSelection | null;
   nextPage?: OverlayPageView;
+  newKey?: ReturnType<typeof madeKeys>;
 }
 
 export function readerSurfaces({
@@ -774,6 +776,7 @@ export function readerSurfaces({
   currentPage = () => 0,
   pagesEl = () => containerEl,
   readerSelection = null,
+  newKey = madeKeys(),
 }: ReaderSurfacesOptions) {
   const parent: HoverParent = { hoverPopover: null };
   const draggedOut = vi.fn<MarkSelectionDeps["dragOut"]>();
@@ -857,6 +860,7 @@ export function readerSurfaces({
     annotations,
     bridge,
     writes: trackedWrites,
+    newKey: () => newKey("RGRPDF24"),
     now: () => READER_NOW,
   });
   const selection = new MarkSelection({
@@ -1001,6 +1005,7 @@ export async function repositoryOver(
   { external }: { external?: readonly string[] } = {},
 ) {
   const zotero = zoteroLibrary(records.map(wireOf));
+  const newKey = madeKeys();
   const {
     repository,
     service,
@@ -1013,7 +1018,7 @@ export async function repositoryOver(
     runtime,
     adjustLayerClock,
     held,
-  } = await writable(stack, zotero.answers, { external });
+  } = await writable(stack, zotero.answers, { external, newKey });
   const list = await repository.read("RGRPDF24");
   return {
     held,
@@ -1021,6 +1026,7 @@ export async function repositoryOver(
     service,
     bridge,
     zotero,
+    newKey,
     requests,
     list,
     localApiService,
@@ -1063,12 +1069,13 @@ export async function readerOverZotero(
   const zoteroSide = await repositoryOver(stack, options.records, {
     external,
   });
-  const { repository, service, bridge, list, held } = zoteroSide;
+  const { repository, service, bridge, newKey, list, held } = zoteroSide;
   const reader = stack.use(
     readerSurfaces({
       ...options,
       records: list?.annotations ?? [],
       annotations: annotations ?? service,
+      newKey,
       bridge,
     }),
   );
