@@ -729,52 +729,96 @@ it.effect(
     }),
 );
 
+it.effect("saves a held comment by itself after authorization returns", () =>
+  Effect.gen(function* () {
+    const stack = yield* scopedStack;
+    const zotero = zoteroLibrary();
+    const { service, localApiService, adjustLayerClock } =
+      yield* Effect.promise(() => writable(stack, zotero.answers));
+    yield* service.editTextField("comment", "PUPR5FG5", "Keep these words");
+    yield* localApiService.forgetAuthorization;
+    yield* service.editTextField("comment", "PUPR5FG5", "Blocked typing");
+    expect((yield* service.textDraftFor("comment", "PUPR5FG5"))?.text).toBe(
+      "Keep these words",
+    );
+    yield* adjustLayerClock("30 seconds");
+    expect(zotero.at("PUPR5FG5")?.comment).toBeUndefined();
+
+    yield* localApiService.authorize;
+    yield* draftUntil(
+      service,
+      { field: "comment", annotationKey: "PUPR5FG5" },
+      (draft) => !draft?.manualSave,
+    );
+    yield* adjustLayerClock("1 second");
+    yield* settledDraft(service, "comment");
+
+    expect(zotero.at("PUPR5FG5")?.comment).toBe("Keep these words");
+  }),
+);
+
 it.effect(
-  "retains a paused draft until an explicit save after authorization returns",
+  "saves a comment that a stopped Zotero did not take once Zotero answers again",
   () =>
     Effect.gen(function* () {
       const stack = yield* scopedStack;
-      const { service, localApiService, requests, adjustLayerClock } =
-        yield* Effect.promise(() =>
-          writable(stack, {
-            authorize: () => authorized({ remember: true }),
-            item: () =>
-              annotationItem(
-                afterWrite("PUPR5FG5", {
-                  comment: "Keep these words",
-                  version: 20,
-                }),
-              ),
-          }),
-        );
+      const zotero = zoteroLibrary();
+      const { service, adjustLayerClock } = yield* Effect.promise(() =>
+        writable(stack, zotero.answers),
+      );
       yield* service.editTextField("comment", "PUPR5FG5", "Keep these words");
-      yield* localApiService.forgetAuthorization;
-      yield* service.editTextField("comment", "PUPR5FG5", "Blocked typing");
-      expect((yield* service.textDraftFor("comment", "PUPR5FG5"))?.text).toBe(
-        "Keep these words",
+      zotero.quit();
+      yield* adjustLayerClock("1 second");
+      yield* draftUntil(
+        service,
+        { field: "comment", annotationKey: "PUPR5FG5" },
+        (draft) => draft?.state.kind === "failed",
       );
-      yield* localApiService.authorize;
+
+      zotero.start();
+      yield* service.refresh("RGRPDF24");
+      yield* draftUntil(
+        service,
+        { field: "comment", annotationKey: "PUPR5FG5" },
+        (draft) => !draft?.manualSave,
+      );
+      yield* adjustLayerClock("1 second");
+      yield* settledDraft(service, "comment");
+
+      expect(zotero.at("PUPR5FG5")?.comment).toBe("Keep these words");
+    }),
+);
+
+it.effect(
+  "asks and sends nothing when the held comment changed in Zotero before it answers again",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroLibrary();
+      const { service, requests, adjustLayerClock } = yield* Effect.promise(
+        () => writable(stack, zotero.answers),
+      );
+      yield* service.editTextField("comment", "PUPR5FG5", "Keep these words");
+      zotero.quit();
+      yield* service.refresh("RGRPDF24");
+      zotero.changeInZotero("PUPR5FG5", { comment: "Changed in Zotero" });
       const sent = requests.length;
-      yield* adjustLayerClock("30000 millis");
-      yield* service.submitTextField("comment", "PUPR5FG5", {
-        automatic: true,
-      });
-      expect(requests.slice(sent)).toEqual([]);
-      const saving = yield* Effect.forkChild(
-        service.submitTextField("comment", "PUPR5FG5"),
-        { startImmediately: true },
+
+      zotero.start();
+      yield* service.refresh("RGRPDF24");
+      const asked = yield* draftUntil(
+        service,
+        { field: "comment", annotationKey: "PUPR5FG5" },
+        (draft) => draft?.state.kind === "conflict",
       );
-      const capability = yield* service.capabilityFor("RGRPDF24");
-      const capabilityBlockResult = capabilityBlock(capability, NOW);
-      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
-      expect(
-        fieldEditorControls(capabilityBlockResult, textDraft, NOW).saveDisabled,
-      ).toBe(true);
-      const savingResult = yield* Fiber.join(saving);
-      expect(savingResult).toEqual({ kind: "idle" });
-      expect(
-        requests.slice(sent).filter(({ method }) => method === "PATCH"),
-      ).toHaveLength(1);
+      yield* adjustLayerClock("30 seconds");
+
+      expect(asked).toMatchObject({
+        text: "Keep these words",
+        state: { fresh: "Changed in Zotero" },
+      });
+      expect(writesSince(requests, sent)).toEqual([]);
+      expect(zotero.at("PUPR5FG5")?.comment).toBe("Changed in Zotero");
     }),
 );
 
@@ -2808,7 +2852,7 @@ it.effect("hides an old database's tag draft when the database switches", () =>
 );
 
 it.effect(
-  "holds a tag draft when editing becomes unavailable, until Save tags after it returns",
+  "holds a tag draft when editing becomes unavailable, and saves it after it returns",
   () =>
     Effect.gen(function* () {
       const stack = yield* scopedStack;
@@ -2836,15 +2880,17 @@ it.effect(
       const editTagsResult = yield* service.editTags("FDRFQ7C2");
       expect(editTagsResult).toBeNull();
 
-      yield* localApiService.authorize;
-      yield* service.submitTags("PUPR5FG5", { automatic: true });
       expect(zotero.patches).toEqual([]);
 
-      const manualSubmit = yield* service.submitTags("PUPR5FG5");
-      expect(manualSubmit).toEqual({ kind: "idle" });
-      expect(zotero.patches).toHaveLength(1);
-      const savedTagDraft = yield* service.tagDraftFor("PUPR5FG5");
-      expect(savedTagDraft).toBeNull();
+      yield* localApiService.authorize;
+      yield* Effect.promise(() => zotero.patched(1));
+
+      expect(zotero.patches[0]?.tags.map(({ tag }) => tag)).toEqual([
+        "review",
+        "nlp",
+        "todo",
+        "figure",
+      ]);
     }),
 );
 
