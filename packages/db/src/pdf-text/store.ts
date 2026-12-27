@@ -6,7 +6,7 @@ import { sql } from "@zotlit/sqlite";
 import { PAGE_INDEX_DDL, PDF_TEXT_DDL } from "./ddl.ts";
 import { pageLabels, printedLabels } from "./page-label.ts";
 import type { PageSource } from "./page-source.ts";
-import { holdLast, STEP_PAGES } from "./page-source.ts";
+import { decodeShownPages, holdLast, STEP_PAGES } from "./page-source.ts";
 import {
   indexedPage,
   PAGE_RULES_VERSION,
@@ -48,7 +48,6 @@ import { writeText } from "./sql/writeText.sql";
 
 import { DATABASE_STATE } from "#client/database-state.ts";
 import {
-  decodePages,
   decodeRecord,
   DOCUMENT_PART,
   partOfPage,
@@ -390,7 +389,7 @@ const PARTS_AROUND_A_PAGE = 2;
 function storedPages(partAt: (part: number) => string | undefined): PageSource {
   const pagesOf = holdLast(PARTS_AROUND_A_PAGE, (part) => {
     const text = partAt(part);
-    return text === undefined ? NO_PAGES : decodePages(text);
+    return text === undefined ? NO_PAGES : decodeShownPages(text);
   });
   return {
     at: (page) => {

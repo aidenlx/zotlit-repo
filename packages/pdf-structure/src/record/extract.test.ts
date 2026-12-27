@@ -94,6 +94,26 @@ it("counts a letter with no Unicode value, and not the bullets of symbol fonts",
   expect(firstPage(record).quality).toMatchObject({ chars: 3, noUnicode: 1 });
 });
 
+it("marks a line that has all its characters outside the clip", async () => {
+  const record = await recordOf(
+    onePage(
+      [
+        text("Seen", 740),
+        `q 0 690 100 40 re W n ${text("Half shown", 700)} ${text("Clipped", 660)} Q`,
+      ].join("\n"),
+      {},
+    ),
+  );
+
+  expect(
+    firstPage(record).lines.map((line) => [line.text, line.clipped]),
+  ).toEqual([
+    ["Seen", false],
+    ["Half shown", false],
+    ["Clipped", true],
+  ]);
+});
+
 it("composes Hangul that the PDF library takes apart", async () => {
   const toUnicode =
     "/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 2 beginbfchar <41> <D55C> <42> <AE00> endbfchar endcmap end";

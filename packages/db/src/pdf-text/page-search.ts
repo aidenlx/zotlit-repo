@@ -10,6 +10,7 @@ import { sql } from "@zotlit/sqlite";
 import type { LoosePhrase, PhraseParts } from "./loose-phrase.ts";
 import { loosePhrases, placesOfPhrase } from "./loose-phrase.ts";
 import { qualityOfPage } from "./page-quality.ts";
+import { decodeShownPages } from "./page-source.ts";
 import type { PageLines } from "./page-text.ts";
 import { pageBody, withNextPage, withPageBreak } from "./page-text.ts";
 import type { PaperText } from "./paper-text.ts";
@@ -21,7 +22,7 @@ import { pagesWithParts } from "./sql/pagesWithParts.sql";
 import { partsAt } from "./sql/partsAt.sql";
 import type { PdfAttachment } from "./store.ts";
 
-import { decodePages, partOfPage, RECORD_VERSION } from "#pdf-record/index.ts";
+import { partOfPage, RECORD_VERSION } from "#pdf-record/index.ts";
 import { insideRows } from "#search/inside-rows.ts";
 import { PAGE_TEXTS } from "#search/text-index.ts";
 import { mergedRanges, textMarks } from "#search/unit-marks.ts";
@@ -221,7 +222,7 @@ function pageBodies(
       )
       .map(({ textID, part, data }): [string, PageFacts[]] => [
         `${textID} ${part}`,
-        decodePages(inflate(data)),
+        decodeShownPages(inflate(data)),
       ]),
   );
   const pageOf = (textID: number, pageIndex: number, lines: string) => ({

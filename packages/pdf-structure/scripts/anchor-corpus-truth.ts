@@ -7,6 +7,7 @@ import {
   bodyWithLines,
   linesOfPages,
   pageView,
+  withoutClipped,
 } from "@zotlit/db/__fixtures__/page-text";
 import type { PageStructureRecord, ReadPage } from "@zotlit/db/pdf-record";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
@@ -99,14 +100,15 @@ function lineSources(chars: LivePage): LineSource[] {
     }
     const line = normalizeRun(text, "NFC");
     const length = line.text.trimEnd().length;
-    if (length > 0)
+    const lineChars = chars.slice(start, at + 1);
+    if (length > 0 && !lineChars.every(({ clipped }) => clipped))
       lines.push({
         text: line.text.slice(0, length),
         offsets: Array.from(
           line.sourceStart.subarray(0, length),
           (source) => offsets[source]!,
         ),
-        chars: chars.slice(start, at + 1),
+        chars: lineChars,
       });
     start = at + 1;
     text = "";
@@ -146,7 +148,8 @@ export const md5Of = async (path: string): Promise<string> =>
     .digest("hex");
 
 export async function corpusPdf(pdf: PdfFile, md5: string): Promise<CorpusPdf> {
-  const record = await extractPageStructure(pdf, { contentHash: md5 });
+  const extracted = await extractPageStructure(pdf, { contentHash: md5 });
+  const record = { ...extracted, pages: extracted.pages.map(withoutClipped) };
   const live = await livePages(pdf);
   const linesOfEachPage = linesOfPages(record.pages);
   const checks: TruthChecks = { lines: 0, linesDiffer: 0 };

@@ -7,7 +7,13 @@ import { isWordBreakingHyphen } from "#text-selection.ts";
 
 export type AnchorChar = Pick<
   StructuredChar,
-  "c" | "rect" | "fontName" | "spaceAfter" | "lineBreakAfter" | "ignorable"
+  | "c"
+  | "rect"
+  | "fontName"
+  | "clipped"
+  | "spaceAfter"
+  | "lineBreakAfter"
+  | "ignorable"
 >;
 
 export interface AnchorPage {
@@ -95,7 +101,9 @@ export function pageText(
   let start = 0;
   let startsSegment = true;
   for (const end of lineEndsOf(chars)) {
-    const isLeftOut = isFurniture(chars.slice(start, end), furniture);
+    const line = chars.slice(start, end);
+    const isLeftOut =
+      line.every(({ clipped }) => clipped) || isFurniture(line, furniture);
     if (!isLeftOut) {
       if (startsSegment) segmentStarts.push(offsets.length);
       lineStarts.push(offsets.length);

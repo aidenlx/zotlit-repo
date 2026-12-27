@@ -27,7 +27,7 @@ import { afterAll, onTestFinished, vi } from "vitest";
 
 import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { getItemIDsByKey } from "@zotlit/db";
-import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
+import { printedPage, printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
 import { connectClient } from "@zotlit/db/client/node";
 import type { ReadPage } from "@zotlit/db/pdf-record";
 import { encodeRecord } from "@zotlit/db/pdf-record";
@@ -294,6 +294,48 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
             { ...page, pageIndex: 1, pageLabel: "41", marked },
           ]);
         }
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
+    "leaves out the lines that the page does not show",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const page = printedPage([
+          "The river",
+          "A draft of the methods",
+          "runs north.",
+        ]);
+        const lines = page.lines.map((line, at) => ({
+          ...line,
+          clipped: at === 1,
+        }));
+        yield* texts.keep(pdf(11, "PDF00001", "clipped"), {
+          parts: encodeRecord({
+            ...printedRecord([]),
+            pages: [{ ...page, lines }],
+          }),
+          pageCount: 1,
+          textPages: 1,
+        });
+
+        const hidden = yield* pagesFor("methods");
+        expect(hidden).toEqual([]);
+        const shown = yield* pagesFor('"river runs north"');
+        expect(shown).toMatchObject([
+          { pageIndex: 0, marked: ["river runs north"] },
+        ]);
+        const read = yield* texts.pages({
+          itemID: 11,
+          first: 0,
+          end: 1,
+          maxCharacters: 1000,
+        });
+        expect(blockTexts(read)).toEqual(["The river\nruns north."]);
       },
       Effect.provide(layerWindow(SEED)),
     ),

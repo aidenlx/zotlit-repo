@@ -79,6 +79,7 @@ const onePage = async () =>
               rotation: 0,
               baseline: 400,
               renderingMode: 0,
+              clipped: false,
               rise: 0,
             },
           ],

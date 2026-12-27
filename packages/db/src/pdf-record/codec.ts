@@ -27,9 +27,11 @@ function fromDeltas(deltas: readonly number[]): number[] {
   return deltas.map((delta) => (value += delta));
 }
 
+const LINE_FLAGS = { hyphenDropped: 1, endsParagraph: 2, clipped: 4 };
+
 interface StoredLines {
   readonly text: string;
-  readonly ends: string;
+  readonly flags: string;
   readonly baseline: readonly number[];
   readonly baselineAboveBottom: readonly number[];
   readonly left: readonly number[];
@@ -52,10 +54,12 @@ function toStoredLines(lines: readonly LineFacts[]): StoredLines {
   const left = tenths(({ box }) => box[0]);
   return {
     text: lines.map(({ text }) => `${text}\n`).join(""),
-    ends: lines
+    flags: lines
       .map(
-        ({ hyphenDropped, endsParagraph }) =>
-          Number(hyphenDropped) + 2 * Number(endsParagraph),
+        ({ hyphenDropped, endsParagraph, clipped }) =>
+          LINE_FLAGS.hyphenDropped * Number(hyphenDropped) +
+          LINE_FLAGS.endsParagraph * Number(endsParagraph) +
+          LINE_FLAGS.clipped * Number(clipped),
       )
       .join(""),
     baseline: toDeltas(baseline),
@@ -79,15 +83,16 @@ function fromStoredLines(stored: StoredLines): LineFacts[] {
     .split("\n")
     .slice(0, -1)
     .map((text, at) => {
-      const ends = Number(stored.ends[at]);
+      const flags = Number(stored.flags[at]);
       const baseline = baselines[at]!;
       const left = stored.left[at]!;
       const raised = raisedRuns.get(at);
       const bottom = baseline - stored.baselineAboveBottom[at]!;
       return {
         text,
-        hyphenDropped: ends % 2 === 1,
-        endsParagraph: ends >= 2,
+        hyphenDropped: (flags & LINE_FLAGS.hyphenDropped) !== 0,
+        endsParagraph: (flags & LINE_FLAGS.endsParagraph) !== 0,
+        clipped: (flags & LINE_FLAGS.clipped) !== 0,
         box: [
           left / 10,
           bottom / 10,

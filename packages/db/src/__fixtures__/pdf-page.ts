@@ -17,6 +17,7 @@ export const printedPage = (lines: readonly string[]): ReadPage => ({
       text: hyphenDropped ? line.slice(0, -1) : line,
       hyphenDropped,
       endsParagraph: false,
+      clipped: false,
       box: [72, top - 9.5, 540, top],
       font: 0,
       fontSize: 9.5,

@@ -3,7 +3,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 
-import type { LineFacts, PageStructureRecord } from "@zotlit/db/pdf-record";
+import type {
+  LineFacts,
+  PageFacts,
+  PageStructureRecord,
+} from "@zotlit/db/pdf-record";
 
 const LABELS_SHA256 =
   "49c147b78a7b13f644738d91ebd5b6251d233d074a8ce12fda04a8b02875fea5";
@@ -70,6 +74,14 @@ const REFERENCE_HEADING =
 const readJson = <Value>(path: string): Value =>
   JSON.parse(readFileSync(path, "utf8")) as Value;
 
+export const withEachLineShown = (page: PageFacts): PageFacts =>
+  page.status === "read"
+    ? {
+        ...page,
+        lines: page.lines.map((line) => ({ ...line, clipped: false })),
+      }
+    : page;
+
 export function readLabels(
   path: string,
   { excluded, records, hidden }: LabelSources,
@@ -95,11 +107,12 @@ export function readLabels(
       : readJson<Record<string, [page: number, line: number][]>>(hidden);
   const recordOf = (code: string): PageStructureRecord => {
     const other = records && join(records, `${code}.json`);
-    return other !== undefined && existsSync(other)
-      ? readJson(other)
-      : (JSON.parse(
-          unpacked(`records/${code}.json.gz`),
-        ) as PageStructureRecord);
+    if (other !== undefined && existsSync(other)) return readJson(other);
+    // The records of the archive are of version 3, which has no `clipped`.
+    const record = JSON.parse(
+      unpacked(`records/${code}.json.gz`),
+    ) as PageStructureRecord;
+    return { ...record, pages: record.pages.map(withEachLineShown) };
   };
   return unpacked("delivery/sources.jsonl.gz")
     .trimEnd()

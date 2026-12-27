@@ -302,23 +302,6 @@ describe("the furniture of a page", () => {
       ]),
       furniture: [[0], [0], [0]],
     },
-    {
-      what: "a head below the text that a figure hides",
-      pages: [
-        [[0.95, "Rivers 12"], ...bodyOf("a")],
-        [
-          [0.99, "Hidden one"],
-          [0.98, "Hidden two"],
-          [0.97, "Hidden three"],
-          [0.96, "Hidden four"],
-          [0.95, "Rivers 13"],
-          ...bodyOf("b"),
-        ],
-        [[0.95, "Rivers 14"], ...bodyOf("c")],
-        [[0.95, "Rivers 15"], ...bodyOf("d")],
-      ],
-      furniture: [[0], [4], [0], [0]],
-    },
   ])("is $what", ({ pages, furniture }) => {
     const lines = linesOfPages(pages.map(placedPage));
     expect(lines.map((page) => page.furniture)).toEqual(furniture);

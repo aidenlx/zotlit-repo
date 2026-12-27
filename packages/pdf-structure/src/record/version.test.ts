@@ -62,6 +62,7 @@ const FIRST_PAGE = [
   text("vides, and a dash -", [72, 428]),
   text("after a space.", [72, 416]),
   `3 Tr ${text("Hidden", [72, 390])} 7 Tr ${text("Clipped", [72, 370])}`,
+  `q 0 0 10 10 re W n 0 Tr ${text("Outside the clip", [72, 350])} Q`,
 ].join("\n");
 
 const annotation = (left: number, action: string): string =>
@@ -168,5 +169,5 @@ it("has another version when the stored record of a PDF changes", async () => {
   expect(
     { version: RECORD_VERSION, stored: hash.digest("hex").slice(0, 16) },
     "The stored record of a PDF changed. Raise RECORD_VERSION in packages/db/src/pdf-record/types.ts, so that the plugin reads each PDF again. Then write the new version and hash here.",
-  ).toEqual({ version: 4, stored: "a67588d65a4c0d59" });
+  ).toEqual({ version: 5, stored: "b1f235501e692be2" });
 });

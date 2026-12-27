@@ -20,6 +20,8 @@ import { parseSearch } from "@zotlit/shared/search-string";
 import { loadSearchTokenizer } from "@zotlit/zotero-reads/desktop/search-tokenizer.ts";
 import { makePdfTextsCore } from "@zotlit/zotero-reads/worker/pdf-texts-core.ts";
 
+import { withEachLineShown } from "#pdf-search-recall/labels";
+
 export interface FoundPage {
   readonly code: string;
   readonly page: number;
@@ -136,7 +138,11 @@ const spacedPages = (pages: readonly PageFacts[]) =>
 const spacedIndex = (page: number) => 2 * page;
 const unspacedIndex = (page: number) => page / 2;
 
-export function withoutStructure(pdfs: readonly SourcePdf[]): Side {
+export function withoutStructure(sources: readonly SourcePdf[]): Side {
+  const pdfs = sources.map(({ code, record }) => ({
+    code,
+    record: { ...record, pages: record.pages.map(withEachLineShown) },
+  }));
   const store = openDatabase();
   const db = connectClient(store);
   indexPdfs(

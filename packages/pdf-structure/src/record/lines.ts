@@ -76,6 +76,7 @@ export function pageLines(
         text: printed.text,
         hyphenDropped: printed.hyphenDropped,
         endsParagraph: printed.endsParagraph,
+        clipped: chars.every((char) => char.clipped),
         box: [
           tenth(Math.min(...chars.map(({ rect }) => rect[0]))),
           tenth(Math.min(...chars.map(({ rect }) => rect[1]))),

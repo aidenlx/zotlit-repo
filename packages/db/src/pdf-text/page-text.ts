@@ -11,7 +11,6 @@ import {
   edgeLines,
   endLines,
   isOnlyNumber,
-  linesWithNumber,
   marginLines,
 } from "./page-edges.ts";
 import type { PrintedLabel } from "./page-label.ts";
@@ -185,16 +184,9 @@ function furnitureFinder(
       const bandEnd = lines.findIndex((line) => !isOfBand(line));
       return bandEnd === -1 ? lines : lines.slice(0, bandEnd);
     });
-    // Text that a figure hides can be above the head, so endLines does not have the head.
-    const displacedHeads =
-      pageNumber === null
-        ? []
-        : linesWithNumber(seenPage, pageNumber).filter((line) =>
-            isRunning(line, { page, numbers, isCounting: true }, endsAt),
-          );
     return [
       ...new Set([
-        ...[...heads, ...bands, ...displacedHeads].map(({ place }) => place),
+        ...[...heads, ...bands].map(({ place }) => place),
         ...sideStamps(seenPage),
       ]),
     ].toSorted((a, b) => a - b);
