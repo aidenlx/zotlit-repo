@@ -40,11 +40,11 @@
   },
   "packEntries": {
     "pdfjs-worker": {
-      "version": "6.5.438-zotlit.12",
-      "sha256": "d1c7b40cfaf6bc9fb1929e0a828cae52389e9b458f736ec6823fe4088a86ec4c"
+      "version": "6.5.438-zotlit.14",
+      "sha256": "f27a42b65bbc66f01e684b7216c5b8e8b6e4b044d39c9dfaa460d78c0a6717c7"
     },
     "pdfjs-data": {
-      "version": "6.5.438-zotlit.12",
+      "version": "6.5.438-zotlit.14",
       "sha256": "f65f585aad9bc13fa841d330a4fcb3a17d29fedca1b8efa6cb364f6252e636f7"
     }
   }

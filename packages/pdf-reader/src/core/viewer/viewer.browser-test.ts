@@ -24,6 +24,8 @@ export interface ViewerReport {
     readonly textLayers: number;
     readonly text: string;
     readonly expected: string;
+    readonly language: string;
+    readonly expectedLanguage: string;
   };
   readonly layers: {
     readonly draws: number;
@@ -106,6 +108,12 @@ interface Change {
 async function textLayer(
   engine: PdfEngine,
 ): Promise<ViewerReport["textLayer"]> {
+  using language = new DisposableStack();
+  const { documentElement } = globalThis.document;
+  language.adopt(documentElement.lang, (before) => {
+    documentElement.lang = before;
+  });
+  documentElement.lang = "ja";
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/mock-form.pdf"),
   });
@@ -121,6 +129,10 @@ async function textLayer(
     pages: reader.container.querySelectorAll('.page[data-page-number="1"]')
       .length,
     textLayers: page!.div.querySelectorAll(".textLayer").length,
+    language:
+      page!.textLayer?.querySelector("span")?.closest<HTMLElement>("[lang]")
+        ?.lang ?? "",
+    expectedLanguage: content.lang ?? "",
     text: page!.textLayer?.textContent ?? "",
     expected: content.items
       .map((item) => ("str" in item ? item.str : ""))
