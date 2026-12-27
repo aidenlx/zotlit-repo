@@ -780,6 +780,7 @@
   "search_view_hit_abstract": "摘要",
   "search_view_hit_page": "PDF 正文",
   "search_view_hit_page_place": "PDF 第 {page} 页",
+  "search_view_hit_page_garbled": "此页部分文字在 PDF 内是乱码，搜索可能会漏掉。对文件做 OCR 会有帮助。",
   "search_view_hit_match": "匹配",
   "search_view_hit_name": "{kind}，{page}",
   "search_view_page": "第 {page} 页",

@@ -501,7 +501,14 @@ it("opens the copy that a search found on a long page, with no read of the whole
   const { snippet, anchor } = rowMatch(hit, {
     pageLabel: null,
     fields: [{ field: "page", text, ranges: [[start, start + 10]] }],
-    page: { md5: FILE, end: text.length, sentences: [], rest: "", leftOut: [] },
+    page: {
+      quality: "read",
+      md5: FILE,
+      end: text.length,
+      sentences: [],
+      rest: "",
+      leftOut: [],
+    },
   });
   expect(snippet).not.toContain(text);
 

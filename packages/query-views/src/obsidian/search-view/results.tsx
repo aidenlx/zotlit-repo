@@ -70,6 +70,12 @@ const COMMENT = lazyClasses(() =>
   ),
 );
 
+const NOTICE = lazyClasses(() =>
+  cn(
+    "zt:block zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
+  ),
+);
+
 function HitText({ hit }: { hit: Hit }) {
   switch (hit.kind) {
     case "annotation": {
@@ -100,9 +106,16 @@ function HitText({ hit }: { hit: Hit }) {
           <span className="zt:block zt:h-[2lh]" data-search-page-reading="" />
         );
       return (
-        <span className={cn(USER_TEXT(), "zt:line-clamp-2")}>
-          <MarkedText marked={hit.text} from={fromFirstMatch} />
-        </span>
+        <>
+          <span className={cn(USER_TEXT(), "zt:line-clamp-2")}>
+            <MarkedText marked={hit.text} from={fromFirstMatch} />
+          </span>
+          {hit.isGarbled && (
+            <span className={NOTICE()} data-search-garbled="">
+              {m.search_view_hit_page_garbled()}
+            </span>
+          )}
+        </>
       );
     case "abstract":
     case "match":

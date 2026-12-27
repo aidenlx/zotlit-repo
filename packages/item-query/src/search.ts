@@ -2,7 +2,11 @@ import type { Effect } from "effect";
 import { Context } from "effect";
 
 import type { HitCondition } from "@zotlit/db/search";
-import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+import type {
+  DurableAnchor,
+  PageQualityStatus,
+  PdfLocator,
+} from "@zotlit/shared/anchor";
 import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
 import type { SearchGroup, SearchKey } from "@zotlit/shared/search-string";
 
@@ -261,6 +265,7 @@ export interface PageExcerpt {
 }
 
 export interface PageOfText {
+  readonly quality: PageQualityStatus;
   /** Of the PDF that the text comes from. */
   readonly md5: string;
   /** Where the page ends in the text of its field. The next page starts one character after it. */

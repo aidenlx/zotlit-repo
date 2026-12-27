@@ -2,6 +2,7 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { PageFacts } from "#pdf-record/index.ts";
 import type { InsideMatch, UnitQuery, UnitRange } from "#search/unit-search.ts";
 
+import type { PageQualityStatus } from "@zotlit/shared/anchor";
 import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
 import { leftOutIn } from "@zotlit/shared/anchor-quote";
 import { sql } from "@zotlit/sqlite";
@@ -18,6 +19,7 @@ import { pagesAt } from "./sql/pagesAt.sql";
 import { pagesWithParts } from "./sql/pagesWithParts.sql";
 import { partsAt } from "./sql/partsAt.sql";
 import type { PdfAttachment } from "./store.ts";
+import { textQuality } from "./text-quality.ts";
 
 import { decodePages, partOfPage, RECORD_VERSION } from "#pdf-record/index.ts";
 import { insideRows } from "#search/inside-rows.ts";
@@ -150,6 +152,7 @@ export function pagesWithPhrase<Page extends PageAt>(
 }
 
 export interface PageMarks {
+  readonly quality: PageQualityStatus;
   readonly printed: string | null;
   readonly fallback: string | null;
   readonly pageCount: number;
@@ -324,7 +327,9 @@ export function pageMarks(
     { requestIndex, printed, fallback, pageCount, md5, printedPages },
   ] of rows.entries()) {
     const marked = withPageBreak(texts[at]!, ranges[at]!);
+    const { page, lines } = printedPages[0]!;
     marks[requestIndex] = {
+      quality: textQuality(page, lines),
       printed,
       fallback,
       pageCount,

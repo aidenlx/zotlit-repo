@@ -1,4 +1,8 @@
-import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+import type {
+  DurableAnchor,
+  PageQualityStatus,
+  PdfLocator,
+} from "@zotlit/shared/anchor";
 import { leftOutIn, quoteAt } from "@zotlit/shared/anchor-quote";
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchGroup } from "@zotlit/shared/search-string";
@@ -42,6 +46,8 @@ type RowMatch = {
   readonly pageIndex?: number;
   /** For a page only: the sentences of the marked words of the snippet, or only the words when that is too long, as a place in the PDF, with their context on the whole page. Its `exact` is empty when nothing is marked. Absent when the search did not read the page (`ItemQueryRequest.rowsWithPageText`). */
   readonly anchor?: DurableAnchor<PdfLocator>;
+  /** For a page only: why its text is not what the page prints. */
+  readonly quality?: Exclude<PageQualityStatus, "read">;
   /** The stored text of the field, cut around its first range when it is longer than {@link SNIPPET_LENGTH}, with "…" at each side that is cut and no part of another range. */
   readonly snippet: string;
   /** UTF-16 offsets in the snippet. */
@@ -299,6 +305,7 @@ export function rowMatch(
           page,
           terms,
         }),
+        ...(page && page.quality !== "read" && { quality: page.quality }),
       }),
     }),
     ...(chosen ? snippetOfField(chosen, terms) : { snippet: "", ranges: [] }),

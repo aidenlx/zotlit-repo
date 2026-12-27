@@ -90,8 +90,10 @@ CAN YOU TRUST A PAGE
                      running head or a page number: it is a scan, a picture or
                      an empty page. ZotLit does not read text in images.
     broken-cmap      A font of the PDF gives wrong characters, so words and
-                     numbers of the text can be wrong. Do not quote it before
-                     you or the researcher compare it with the page.
+                     numbers of the text can be wrong, and a search can miss
+                     them. Do not quote it before you or the researcher compare
+                     it with the page. OCR on the file can help: tell the
+                     researcher.
     failed           ZotLit could not read the page, and it has no blocks.
   Tell the researcher which pages you could not read or trust. Do not answer
   for them from other pages.${

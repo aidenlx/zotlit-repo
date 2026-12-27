@@ -372,6 +372,10 @@ export const pdfPagesSection = (host: Host) =>
                absent when ZotLit knows none.
     pdfPage    the place of the page in the file, where the first page is 1
     link       the passage in the PDF${host.plugin ? ". It goes after the URL of the file" : ""}.
+    quality    only on a page with wrong characters: broken-cmap. A font of
+               the PDF gives them, so the snippet can be wrong and a search
+               can miss words of the page. OCR on the file can help: tell the
+               researcher.
     snippet and ranges, as in each match
   To read the page around the match${host.plugin ? ", and to get the URL of the file" : ""}:
     obsidian zotlit:read key=<key> pdf-pages=<pdfPage>

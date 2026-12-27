@@ -3,11 +3,11 @@ import type { PageFacts } from "#pdf-record/index.ts";
 import type { PdfLocator } from "@zotlit/shared/anchor";
 import { quoteAt, withLeftOut } from "@zotlit/shared/anchor-quote";
 import type { LogicalBlock, LogicalPage } from "@zotlit/shared/document-view";
-import { pageQuality } from "@zotlit/shared/page-quality";
 import { foldVariants, matchKey } from "@zotlit/shared/text-norm";
 
 import type { PageLines, TextWithBreaks } from "./page-text.ts";
 import { textWithBreaks, WORD } from "./page-text.ts";
+import { textQuality } from "./text-quality.ts";
 
 const PARAGRAPH_END = "\n\n";
 
@@ -61,7 +61,7 @@ export const pageView = (
   { page, lines }: { readonly page: PageFacts; readonly lines: PageLines },
   filePage: FilePage,
 ): LogicalPage => {
-  const quality = pageQuality(page.status === "failed" ? null : page.quality);
+  const quality = textQuality(page, lines);
   const blocks = blocksOf(textWithBreaks(page, lines), filePage);
   return {
     quality:
