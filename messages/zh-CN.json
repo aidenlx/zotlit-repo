@@ -412,7 +412,7 @@
   "link_notes_reason_paper": "{source}：{title}",
   "link_notes_reason_papers": "{source}：{titles}",
   "link_notes_reason_taken": "{source}：{title}。已关联的笔记：{notes}",
-  "link_notes_reason_unreadable": "此笔记的属性有错误，或者 ZotLit 无法向这种写法中添加属性。请让每个属性独占一行，行首不留空格，并为含冒号的标题加上引号，然后再次运行此命令。",
+  "link_notes_reason_unreadable": "此笔记的属性有错误，或者 ZotLit 无法向这种写法中添加属性。请让每个属性独占一行，行首不留空格，并为含冒号的标题加上引号。如果属性外有花括号 \\{ \\}、属性后有逗号，或者有只含三个点（...）的行，请将其删除。然后再次运行此命令。",
   "link_notes_untitled": "无标题条目",
   "settings_link_notes_name": "关联已有笔记",
   "settings_link_notes_desc": "将其他插件（如 Zotero Integration 或 Citations）创建的文献笔记关联到对应的 Zotero 条目。之后 ZotLit 会打开这些笔记，而不是创建新笔记。",
