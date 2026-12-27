@@ -825,7 +825,7 @@
     }
   ],
   "search_view_index_updating": "Updating search. More matches can still come.",
-  "search_view_index_cut": "Not all matches are shown. Add a word to narrow the search.",
+  "search_view_index_cut": "There can be more matches. Add a word to narrow the search.",
   "search_view_index_cut_terms": "Only the first {limit} of {terms} words and phrases count. Use {limit} or fewer.",
   "search_view_index_cut_phrase": "A phrase is too long: only its first {limit} words count ({limit} characters in Chinese, Japanese or Korean). Use a shorter phrase.",
   "search_view_index_cut_run": "A text with no spaces is too long: only its first {limit} words count ({limit} characters in Chinese, Japanese or Korean). Put spaces between its words.",
