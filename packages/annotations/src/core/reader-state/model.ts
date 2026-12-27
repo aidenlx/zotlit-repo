@@ -24,11 +24,25 @@ export interface MarkFacts
   readonly lock: AnnotationLock | null;
 }
 
+/** A new mark that has no key yet. */
+export type NewMarkFacts =
+  | {
+      readonly kind: "highlight";
+      readonly step: "writing" | "adjusting" | "saving" | "refused";
+      readonly hasComment: boolean;
+    }
+  | { readonly kind: "text"; readonly step: "typing" | "saving" | "refused" };
+
 type ReadOnlyReason = Extract<
   EditingCapability,
   { kind: "read-only" }
 >["reason"];
 type LibraryReadOnly = "library-read-only" | "group-read-only";
+
+type DesktopRefusal = Extract<
+  WriteFailure["kind"],
+  "conflict" | "write-token-used" | "invalid-response" | "unknown-annotation"
+>;
 
 export interface ReasonOf {
   saved: null;
@@ -53,13 +67,16 @@ export interface ReasonOf {
         EditingCapability,
         { kind: "writable" | "read-only" }
       >);
-  "cannot-save": (Refusal | { readonly kind: "library-read-only" }) & {
+  "cannot-save": (
+    | Refusal
+    | { readonly kind: "library-read-only" | DesktopRefusal }
+  ) & {
     /** `null`: the desktop does not tell. */
     readonly wish: "save" | "delete" | null;
   };
   "not-kept": {
     readonly fields: readonly (TextField | "tags")[];
-    /** `null`: the save did not start. */
+    /** `null`: the save did not start, or the mark is new and does not tell. */
     readonly cause: WriteFailure["kind"] | null;
   };
 }

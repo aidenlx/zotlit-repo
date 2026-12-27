@@ -15,6 +15,7 @@ import type {
   LibraryState,
   MarkFacts,
   MarkState,
+  NewMarkFacts,
   PdfSummary,
   ReaderState,
   ReasonOf,
@@ -82,6 +83,13 @@ export function markStateOf(facts: MarkFacts): MarkState {
   return SAVED;
 }
 
+/** `null`: the user still works on it. */
+export function draftStateOf(
+  _draft: NewMarkFacts,
+): ReaderState<"not-kept" | "waiting"> | null {
+  return null;
+}
+
 export function libraryStateOf({
   capability,
   send,
@@ -99,9 +107,10 @@ const NEEDS_OWN_STEP: readonly StateName[] = [
 ];
 
 export function summaryOf(
-  marks: readonly { readonly key: string; readonly state: MarkState }[],
+  given: readonly { readonly key: string; readonly state: MarkState | null }[],
   library: LibraryState,
 ): PdfSummary {
+  const marks = given.map(({ key, state }) => ({ key, state: state! }));
   const all = [...marks.map(({ state }) => state), library];
   const pendingKeys = marks.flatMap(({ key, state }) =>
     NEEDS_OWN_STEP.includes(state.state) ? [key] : [],

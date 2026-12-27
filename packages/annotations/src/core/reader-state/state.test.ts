@@ -11,8 +11,14 @@ import type {
   LibraryState,
   MarkFacts,
   MarkState,
+  NewMarkFacts,
 } from "./model.ts";
-import { libraryStateOf, markStateOf, summaryOf } from "./state.ts";
+import {
+  draftStateOf,
+  libraryStateOf,
+  markStateOf,
+  summaryOf,
+} from "./state.ts";
 
 const LATER = DateTime.makeUnsafe(60_000);
 const MONDAY = 1000;
@@ -372,6 +378,32 @@ describe("a mark of the local Zotero", () => {
       SAVED,
     ],
     [
+      "Zotero has a newer version than a color, and ZotLit cannot read it",
+      failed({ kind: "conflict" }),
+      cannotSave({ kind: "conflict", wish: null }),
+    ],
+    [
+      "Zotero did not accept a color, and then closed",
+      {
+        ...failed({ kind: "invalid-response", issue: "400 Bad color" }),
+        ...readOnly("zotero-unavailable"),
+      },
+      cannotSave({ kind: "invalid-response", wish: null }),
+    ],
+    [
+      "ZotLit does not find the mark that changes",
+      failed({ kind: "unknown-annotation" }),
+      cannotSave({ kind: "unknown-annotation", wish: null }),
+    ],
+    [
+      "ZotLit cannot read what Zotero answers, so it did not send a color",
+      {
+        ...failed({ kind: "invalid-response", issue: "" }),
+        ...readOnly("invalid-response"),
+      },
+      unavailable("invalid-response"),
+    ],
+    [
       "a move was too large, so it did not happen",
       {
         ...failed({ kind: "position-too-large" }),
@@ -391,6 +423,44 @@ describe("a mark of the local Zotero", () => {
     ],
   ])("%s", (_name, facts, state) => {
     expect(markStateOf({ ...DESKTOP, ...facts })).toEqual(state);
+  });
+});
+
+describe("a new mark with no key", () => {
+  it.each<[string, NewMarkFacts, MarkState | null]>([
+    [
+      "Zotero refused a highlight with a comment",
+      { kind: "highlight", step: "refused", hasComment: true },
+      notKept(["comment"]),
+    ],
+    [
+      "Zotero refused a highlight with no comment",
+      { kind: "highlight", step: "refused", hasComment: false },
+      notKept([]),
+    ],
+    [
+      "Zotero refused a text annotation",
+      { kind: "text", step: "refused" },
+      notKept(["text"]),
+    ],
+    [
+      "it is being saved",
+      { kind: "highlight", step: "saving", hasComment: true },
+      waiting("sending", null),
+    ],
+    [
+      "the user writes its comment",
+      { kind: "highlight", step: "writing", hasComment: true },
+      null,
+    ],
+    [
+      "the user moves its ends",
+      { kind: "highlight", step: "adjusting", hasComment: true },
+      null,
+    ],
+    ["the user types its text", { kind: "text", step: "typing" }, null],
+  ])("%s", (_name, draft, state) => {
+    expect(draftStateOf(draft)).toEqual(state);
   });
 });
 
@@ -494,7 +564,7 @@ describe("a library", () => {
 });
 
 describe("the summary of a PDF", () => {
-  const marks = (of: Record<string, MarkState>) =>
+  const marks = (of: Record<string, MarkState | null>) =>
     Object.entries(of).map(([key, state]) => ({ key, state }));
   const noAccess = needsPermission({
     where: "online",
@@ -530,6 +600,21 @@ describe("the summary of a PDF", () => {
       pendingKeys: [],
       waiting: { count: 3, since: 2000, needsConnection: true },
       remedies: new Set(["reconnect"]),
+    });
+  });
+
+  it("counts the new marks among the others, but not the one in work", () => {
+    const states = marks({
+      B: question,
+      "draft:2": notKept(["text"]),
+      "draft:3": null,
+      "draft:4": waiting("sending", null),
+      A: question,
+    });
+    expect(summaryOf(states, SAVED)).toMatchObject({
+      pending: 3,
+      pendingKeys: ["B", "draft:2", "A"],
+      waiting: { count: 1 },
     });
   });
 
