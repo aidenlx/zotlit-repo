@@ -9,7 +9,12 @@ import { Effect } from "effect";
 import { Keymap } from "obsidian";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { pressTop } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import {
+  resetMockPlatform,
+  setMockPlatform,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import * as confirmation from "@zotlit/obsidian-kit/confirm.ts";
 import type { RangeAdjustment, SelectedText } from "@zotlit/pdf-structure";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
@@ -24,7 +29,11 @@ import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { current } from "./reader-surface-model.ts";
-import { selectAdjust, selectMarkHandles } from "./reader-surface-state.ts";
+import {
+  selectAdjust,
+  selectCanShowQuestion,
+  selectMarkHandles,
+} from "./reader-surface-state.ts";
 
 import { useFakeTimers } from "#__fixtures__/annotation-repository.ts";
 import {
@@ -203,6 +212,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  resetMockPlatform();
 });
 
 it("takes the smallest mark under a click, and announces the selection", async () => {
@@ -494,6 +504,26 @@ it("keeps the comment's Write Conflict through a later conflict on the Quoted Te
   });
 
   expect(conflict()).not.toBeNull();
+});
+
+it("asks the question again when the user saves from a comment field that Zotero's change waits behind", async () => {
+  setMockPlatform({ isMacOS: true });
+  await using h = await setup([PARAGRAPH, COMMENTED]);
+  h.repository.editTextField("comment", "WRDS2222", "mine");
+  h.zotero.changeInZotero("WRDS2222", { comment: "<p>theirs</p>" });
+  await h.repository.refresh("RGRPDF24");
+  h.selection.select("WRDS2222");
+  const popup = h.popup()!;
+  commentField(popup.hoverEl)!.click();
+  const editor = commentView(popup.hoverEl)!;
+
+  pressTop(h.app, { key: "Enter", metaKey: true }, editor.contentDOM);
+
+  expect(selectCanShowQuestion(current(h.surface), "WRDS2222")).toBe(true);
+  expect(h.repository.textDraftFor("comment", "WRDS2222")).toMatchObject({
+    text: "mine",
+    state: { kind: "conflict" },
+  });
 });
 
 function tagInput(root: HTMLElement): HTMLInputElement | null {
