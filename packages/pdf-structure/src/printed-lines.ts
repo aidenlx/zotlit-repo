@@ -1,6 +1,6 @@
 import type { StructuredChar } from "#chars.ts";
 
-import { readableChars, WORD_BREAKING_HYPHEN } from "#text-selection.ts";
+import { isWordBreakingHyphen, readableChars } from "#text-selection.ts";
 
 export interface PrintedLine {
   readonly text: string;
@@ -39,7 +39,7 @@ function printedLine(chars: readonly StructuredChar[]): PrintedLine {
   const last = chars.at(-1)!;
   const text = textFromStart(chars);
   const endsWithHyphen =
-    last.ignorable === true && last.c === WORD_BREAKING_HYPHEN;
+    last.ignorable === true && isWordBreakingHyphen(last.c);
   const hyphenDropped = endsWithHyphen && ENDS_IN_WORD.test(text);
   return {
     text: endsWithHyphen && !hyphenDropped ? text + last.c : text.trimEnd(),

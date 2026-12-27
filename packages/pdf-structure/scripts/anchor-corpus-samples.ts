@@ -93,7 +93,7 @@ export const lineEndHyphens = (pdf: CorpusPdf, { int }: Random): Sample[] =>
         const facts = page!.lines[place]!;
         const next = bodyLines[at + 1];
         return next !== undefined &&
-          (facts.hyphenDropped || /[\u{2010}\u{2011}]$/u.test(facts.text))
+          (facts.hyphenDropped || facts.text.endsWith("‑"))
           ? cut(pdf, pageIndex, [end - int(6, 60), next.start + int(6, 60)])
           : null;
       }),

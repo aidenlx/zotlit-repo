@@ -3,7 +3,7 @@ import type { Rect, StructuredChar } from "#chars.ts";
 import type { MatchKey } from "@zotlit/shared/text-norm";
 import { foldVariants, matchKey, unitFrom } from "@zotlit/shared/text-norm";
 
-import { WORD_BREAKING_HYPHEN } from "#text-selection.ts";
+import { isWordBreakingHyphen } from "#text-selection.ts";
 
 export type AnchorChar = Pick<
   StructuredChar,
@@ -102,7 +102,7 @@ export function pageText(
       for (let at = start; at < end; at++) {
         const { c, spaceAfter, ignorable } = chars[at]!;
         const isLineEnd = at === end - 1;
-        if (!ignorable || (c === WORD_BREAKING_HYPHEN && isLineEnd))
+        if (!ignorable || (isWordBreakingHyphen(c) && isLineEnd))
           put(c.replaceAll("\n", " "), at);
         if (isLineEnd) put("\n", at);
         else if (spaceAfter) put(" ", at);

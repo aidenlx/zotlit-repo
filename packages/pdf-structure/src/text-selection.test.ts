@@ -212,21 +212,31 @@ describe("a DOM text selection mapped onto the page's characters", () => {
     expect(selected?.rects).toHaveLength(2);
   });
 
-  it("drops a line-end hyphen the text layer keeps", () => {
-    const pages = pagesOf(
-      page(0, hyphenated("impor-", 700), line("tant role", { y: 690 })),
-    );
+  it.each(["-", "\u{2010}"])(
+    "drops a line-end hyphen %j the text layer keeps, as Zotero does",
+    (hyphen) => {
+      const pages = pagesOf(
+        page(
+          0,
+          hyphenated(`impor${hyphen}`, 700),
+          line("tant role", { y: 690 }),
+        ),
+      );
 
-    const selected = selectedText(
-      {
-        text: "impor-\ntant",
-        pages: [layer(0, "impor-tant role", "impor-tant")],
-      },
-      pages,
-    );
+      const placed = placeText(
+        {
+          text: `impor${hyphen}\ntant`,
+          pages: [layer(0, `impor${hyphen}tant role`, `impor${hyphen}tant`)],
+        },
+        pages,
+      );
 
-    expect(selected?.text).toBe("important");
-  });
+      expect(placed).toMatchObject({
+        via: "text",
+        selected: { text: "important" },
+      });
+    },
+  );
 
   it("spills onto the next page as nextPageRects, the text joined by one space", () => {
     const pages = pagesOf(
