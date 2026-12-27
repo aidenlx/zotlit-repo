@@ -493,6 +493,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         const kept = "End-to-end Run tag, kept whole";
         const removed = "End-to-end Run tag left typed";
         const added = "End-to-end Run tag from the popup";
+        const alsoAdded = "End-to-end Run tag also from the popup";
         await setAnnotationTags(rdp, createdKey, [
           { tag: removed },
           { tag: kept },
@@ -584,6 +585,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         expect(await editorReady()).toBe(true);
         await type(added, { enter: true });
         await expect.poll(editorChips, poll).toContain(added);
+        await type(alsoAdded, { enter: true });
+        await expect.poll(editorChips, poll).toContain(alsoAdded);
         expect(await remove(removed)).toBe("removed");
         await expect.poll(editorChips, poll).not.toContain(removed);
         expect(await storedTags()).toStrictEqual([`${removed}:0`, `${kept}:0`]);
@@ -591,8 +594,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
         await expect
           .poll(storedTags, poll)
-          .toEqual([`${added}:0`, `${kept}:0`]);
-        await expect.poll(popupTags, poll).toBe(2);
+          .toEqual([`${alsoAdded}:0`, `${added}:0`, `${kept}:0`]);
+        await expect.poll(popupTags, poll).toBe(3);
         expect(
           await obRun(
             vaultId!,
