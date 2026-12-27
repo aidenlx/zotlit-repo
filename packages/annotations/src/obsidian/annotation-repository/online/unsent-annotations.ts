@@ -167,10 +167,7 @@ export const layerUnsentAnnotations = (
         const store = yield* Effect.acquireDisposable(storing(openStore));
         yield* Effect.addFinalizer(() => storeTyped(store));
         for (const record of yield* storing(() => store.all()))
-          records.set(idOf(record.userID, record.key), {
-            ...record,
-            unsentSince: record.unsentSince ?? null,
-          });
+          records.set(idOf(record.userID, record.key), record);
         list = [...records.values()];
         return store;
       }).pipe(

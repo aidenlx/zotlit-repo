@@ -171,23 +171,6 @@ describe("a change waits on this device", () => {
     }),
   );
 
-  it.effect("from a time that an older record does not tell", () =>
-    Effect.gen(function* () {
-      const first = yield* open();
-      yield* first.service.patchComment(NOTE, "mine");
-      yield* first.close;
-      const older = first.disk.records().map((record) => {
-        const { unsentSince: _, ...rest } = record;
-        return rest as UnsentAnnotation;
-      });
-
-      const { service } = yield* open({ disk: deviceDisk(older) });
-
-      const { unsent } = yield* service.annotationState(NOTE);
-      expect(unsent).toHaveProperty("since", null);
-    }),
-  );
-
   it.effect("also when the user leaves an editor open", () =>
     Effect.gen(function* () {
       const disk = deviceDisk();
