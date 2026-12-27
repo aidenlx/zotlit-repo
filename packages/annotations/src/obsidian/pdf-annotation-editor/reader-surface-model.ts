@@ -33,6 +33,7 @@ import {
   selectSelectedKeys,
   selectSelectedRow,
   selectTextDraft,
+  selectToolsOffered,
 } from "./reader-surface-state.ts";
 import type { AnnotationTool, ToolColorStore } from "./tools.ts";
 
@@ -58,6 +59,7 @@ export interface PopupView {
 export interface ReaderSurfaceModel {
   readonly state: Atom.Writable<ReaderSurfaceState>;
   readonly armed: Atom.Atom<ReaderSurfaceState["armed"]>;
+  readonly toolsOffered: Atom.Atom<boolean>;
   readonly toolbar: Atom.Atom<ReturnType<typeof selectCreationToolbar>>;
   readonly capabilityAffordance: Atom.Atom<
     ReturnType<typeof selectCapabilityAffordance>
@@ -91,6 +93,7 @@ export function makeReaderSurfaceModel(
   return {
     state,
     armed: derive(({ armed }) => armed),
+    toolsOffered: derive(selectToolsOffered),
     toolbar: derive(selectCreationToolbar, sameFlatList),
     capabilityAffordance: derive(selectCapabilityAffordance, sameFlat),
     capability: derive(({ capability }) => capability, sameCapability),

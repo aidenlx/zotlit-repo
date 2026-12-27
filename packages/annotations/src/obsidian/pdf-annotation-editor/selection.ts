@@ -252,7 +252,7 @@ export interface MarkSelectionDeps {
   colors: ToolColorStore;
   surface: ReaderSurface;
   gestures: MarkGestures;
-  creation: CreationGestures | null;
+  creation: () => CreationGestures | null;
   readerSelection: ReaderTextSelection | null;
   sortIndex: (position: PdfPosition) => Promise<string | null>;
   adjustRange: (adjustment: RangeAdjustment) => Promise<SelectedText | null>;
@@ -312,7 +312,7 @@ export class MarkSelection implements Disposable {
         };
         this.#pressGrip(event);
         if (!this.#dragging)
-          this.#deps.creation?.grab(event, {
+          this.#deps.creation()?.grab(event, {
             onMark: () => this.#onMark(event),
           });
         this.#keepTouch(event.target);
@@ -346,7 +346,7 @@ export class MarkSelection implements Disposable {
     this.#surfaces.use(
       registerDomEvent(containerEl, "pointermove", (event) => {
         if (event.pointerId !== this.#dragging?.pointerId) {
-          this.#deps.creation?.move(event);
+          this.#deps.creation()?.move(event);
           return;
         }
         const client = { x: event.clientX, y: event.clientY };
@@ -359,26 +359,26 @@ export class MarkSelection implements Disposable {
     this.#surfaces.use(
       registerDomEvent(containerEl, "pointerup", (event) => {
         if (event.pointerId === this.#dragging?.pointerId) this.#release();
-        else this.#deps.creation?.release(event);
+        else this.#deps.creation()?.release(event);
         this.#tapScrollbar(event);
       }),
     );
     this.#surfaces.use(
       registerDomEvent(containerEl, "selectstart", (event) => {
-        if (this.#dragging || this.#deps.creation?.capturing)
+        if (this.#dragging || this.#deps.creation()?.capturing)
           event.preventDefault();
       }),
     );
     this.#surfaces.use(
       registerDomEvent(containerEl, "pointercancel", (event) => {
         if (event.pointerId === this.#dragging?.pointerId) this.#cancelDrag();
-        else this.#deps.creation?.cancel(event);
+        else this.#deps.creation()?.cancel(event);
       }),
     );
     this.#surfaces.use(
       registerDomEvent(containerEl, "lostpointercapture", (event) => {
         if (event.pointerId !== this.#dragging?.pointerId)
-          this.#deps.creation?.cancel(event);
+          this.#deps.creation()?.cancel(event);
       }),
     );
     this.#surfaces.use(
@@ -387,13 +387,13 @@ export class MarkSelection implements Disposable {
     this.#surfaces.use(
       registerDomEvent(containerEl.doc, "pointerup", (event) => {
         this.#disarmDragOut();
-        this.#deps.creation?.settle(event);
+        this.#deps.creation()?.settle(event);
       }),
     );
     this.#surfaces.use(
       registerDomEvent(containerEl, "keydown", (event) => {
         this.#key(event);
-        if (!event.defaultPrevented) this.#deps.creation?.key(event);
+        if (!event.defaultPrevented) this.#deps.creation()?.key(event);
       }),
     );
     this.#surfaces.use(
@@ -414,7 +414,7 @@ export class MarkSelection implements Disposable {
         (event) => {
           if (this.#dragging && event.pointerId !== this.#dragging.pointerId)
             this.#cancelDrag();
-          this.#deps.creation?.press(event);
+          this.#deps.creation()?.press(event);
           this.#outsidePress(event);
         },
         { capture: true },
@@ -424,7 +424,7 @@ export class MarkSelection implements Disposable {
       registerDomEvent(
         containerEl.doc,
         "mousedown",
-        (event) => this.#deps.creation?.clicked(event),
+        (event) => this.#deps.creation()?.clicked(event),
         { capture: true },
       ),
     );
@@ -435,7 +435,7 @@ export class MarkSelection implements Disposable {
           !selectionCollapsed(this.#deps.containerEl)
         )
           this.#apply(null);
-        this.#deps.creation?.changed();
+        this.#deps.creation()?.changed();
       }),
     );
     const { readerSelection } = this.#deps;
@@ -530,7 +530,7 @@ export class MarkSelection implements Disposable {
   }
 
   get #ownsPress(): boolean {
-    return this.#dragging !== null || this.#deps.creation?.drawing === true;
+    return this.#dragging !== null || this.#deps.creation()?.drawing === true;
   }
 
   /**
@@ -1447,7 +1447,7 @@ export class MarkSelection implements Disposable {
   #armDragOut(event: PointerEvent): void {
     this.#disarmDragOut();
     if (event.button !== 0 || this.#dragging || this.#pressedStroke) return;
-    if (this.#deps.creation?.capturing) return;
+    if (this.#deps.creation()?.capturing) return;
     if (!this.#nothingSelected()) return;
     const record = this.#record();
     if (!record) return;

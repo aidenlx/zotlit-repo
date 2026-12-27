@@ -883,7 +883,7 @@ export function readerSurfaces({
     colors,
     surface,
     gestures,
-    creation,
+    creation: () => creation,
     readerSelection,
     sortIndex,
     adjustRange,

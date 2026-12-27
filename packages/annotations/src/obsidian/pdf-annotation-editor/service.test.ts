@@ -1567,6 +1567,17 @@ it("takes the tools of an open PDF away once its group is read-only, and gives t
   expect(annotations.histories).toEqual(new Map([["RGRPDF24", 1]]));
 });
 
+it("leaves the text annotation in typing on the page when the group of its PDF becomes read-only", async () => {
+  const annotations = annotationReads();
+  await using editor = await openPainted(annotations);
+  const { type, shown } = TYPING["text annotation"];
+  await type(await editor.open());
+
+  annotations.setCapability(GROUP_READ_ONLY);
+
+  expect(shown()).toBe("Typed words");
+});
+
 it("stands the tools of an open PDF down while Zotero refuses its library, and up again after", async () => {
   const annotations = annotationReads();
   await using editor = await openPainted(annotations);

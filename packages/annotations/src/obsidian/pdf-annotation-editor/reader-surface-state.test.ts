@@ -20,6 +20,7 @@ import {
   modify,
   update,
 } from "./reader-surface-model.ts";
+import type { Transition } from "./reader-surface-state.ts";
 import {
   appendPendingStroke,
   arm,
@@ -54,6 +55,7 @@ import {
   selectSelectedRow,
   selectCanShowQuestion,
   selectTextDraft,
+  selectToolsOffered,
   setCommenting,
   setTagging,
   settlePendingStroke,
@@ -1155,3 +1157,50 @@ it("hands over a refused comment for one more save when the view closes while a 
     { comment: "worth quoting" },
   ]);
 });
+
+const SELECTED = captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT });
+const TYPING = openTextDraft({
+  pageIndex: 0,
+  at: [100, 700],
+  fontSize: 14,
+  color: "#ffd400",
+});
+
+it.each<{ open: string; steps: Transition[]; offered: boolean }>([
+  { open: "colors of a selected text", steps: [SELECTED], offered: false },
+  {
+    open: "comment field with no words yet",
+    steps: [SELECTED, setCommenting(true)],
+    offered: true,
+  },
+  {
+    open: "comment with its field closed",
+    steps: [SELECTED, typeComment("worth quoting")],
+    offered: true,
+  },
+  { open: "text annotation in typing", steps: [TYPING], offered: true },
+  {
+    open: "refused text annotation behind a selected mark",
+    steps: [
+      TYPING,
+      refitTextDraft("abcd", FIT),
+      (state) => draftRefused(selectTextDraft(state)!)(state),
+      ingestRecords([PARAGRAPH]),
+      selectMark(PARAGRAPH.key),
+    ],
+    offered: true,
+  },
+])(
+  "keeps the tools of a group that becomes read-only for a $open: $offered",
+  ({ steps, offered }) => {
+    const { surface } = observed();
+    for (const step of steps) update(surface, step);
+
+    update(
+      surface,
+      ingestCapability({ kind: "read-only", reason: "group-read-only" }, NOW),
+    );
+
+    expect(selectToolsOffered(current(surface))).toBe(offered);
+  },
+);
