@@ -538,6 +538,7 @@ type Database = Awaited<ReturnType<typeof openWithCards>>["database"];
 
 it.each<{
   what: string;
+  cards?: string[];
   query?: string;
   change: (database: Database) => void;
 }>([
@@ -554,6 +555,13 @@ it.each<{
     },
   },
   {
+    what: "moves it above another card",
+    cards: [OLD, NEW],
+    change: (database) => {
+      database.holds = [NEW, OLD];
+    },
+  },
+  {
     what: "gives it a second group",
     query: GROUPED_BY_TAG,
     change: (database) => {
@@ -562,9 +570,9 @@ it.each<{
   },
 ])(
   "keeps the card with an open editor in its place when the query $what, until the editor closes",
-  async ({ query, change }) => {
+  async ({ cards = [NEW, OLD], query, change }) => {
     const { view, choose, until, zoteroChanged, database } =
-      await openWithCards([NEW, OLD]);
+      await openWithCards(cards);
     database.tags = { [NEW]: ["figure"], [OLD]: ["figure"] };
     if (query)
       await view.setState({ ...view.getState(), query }, { history: false });
@@ -580,6 +588,19 @@ it.each<{
     await until(() => placesOf(view)?.join() !== before?.join());
   },
 );
+
+it("takes out the card that the query leaves out once its editor closes, also when the query leaves out a new annotation", async () => {
+  const { view, choose, until, zoteroChanged, database } =
+    await openWithNewCard();
+  choose({ editing: { annotationKey: OLD, field: "comment" } });
+  database.holds = [OLD, NEW];
+  database.leavesOut = [OLD, NEW];
+  await zoteroChanged();
+  expect(shownCards(view)).toEqual([NEW, OLD]);
+
+  choose({ editing: null });
+  await until((s) => s.annotations?.length === 0);
+});
 
 it("shows another card that the query adds above the card with an open editor", async () => {
   const { view, choose, zoteroChanged, database } = await openWithCards([
