@@ -21,7 +21,7 @@ import type { WorkLabelSource } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { firstMatch, noteClues, planLinks } from "#core/link-notes/plan.ts";
-import { hasNoteIdentity, hasReadableProperties } from "#core/note-identity.ts";
+import { canAddProperty, hasNoteIdentity } from "#core/note-identity.ts";
 
 export type LinkNotesServices =
   | CitationLookup
@@ -74,7 +74,7 @@ export const scanFolder = Effect.fn("LinkNotes.scanFolder")(function* (
         if (frontmatter && hasNoteIdentity(frontmatter))
           return { file, state: "linked" as const };
         const text = yield* vault.cachedRead(file);
-        if (!hasReadableProperties(text))
+        if (!canAddProperty(text))
           return { file, state: "unreadable" as const };
         return {
           file,
