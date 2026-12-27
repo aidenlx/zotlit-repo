@@ -3,7 +3,14 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Option, PubSub, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
-import { mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdtemp,
+  rename,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -510,6 +517,27 @@ describe("the reading of the PDFs", () => {
           (state) => state._tag === "On" && state.fileMissing === 1,
         );
         yield* Effect.promise(() => replaceFile(root, "words"));
+        yield* focusWindow;
+        yield* isRead("words");
+      }),
+  );
+
+  it.effect.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "says that a PDF that refuses to open failed, not that it is missing, and reads it at the focus of a window after it opens again",
+    () =>
+      Effect.gen(function* () {
+        const { root, waitFor, isRead, connectReader, focusWindow } =
+          yield* readingFixture({ words: "words", withReader: false });
+        const path = join(root, fileOf(PDF.key));
+        yield* Effect.promise(() => chmod(path, 0o000));
+        yield* connectReader;
+        const refused = yield* waitFor(isDone);
+        expect(Option.getOrThrow(refused)).toEqual({
+          _tag: "On",
+          ...NO_PDFS,
+          noText: 1,
+        });
+        yield* Effect.promise(() => chmod(path, 0o600));
         yield* focusWindow;
         yield* isRead("words");
       }),
