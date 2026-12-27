@@ -307,7 +307,7 @@ it("holds why the changes of the library wait", async () => {
   expect(current(surface).send).toEqual({ kind: "offline" });
 });
 
-it("drops the selected mark Zotero erased while its comment editor held no change", async () => {
+it("drops the selected mark Zotero erased while its comment draft held no change", async () => {
   await using stack = new AsyncDisposableStack();
   const surface = reader();
   update(surface, selectMark("WRDS2222"));
@@ -316,7 +316,7 @@ it("drops the selected mark Zotero erased while its comment editor held no chang
     WORD,
   ]);
   using _listening = listenAnnotationEvents(surface, service, bridge);
-  repository.editTextField("comment", "WRDS2222");
+  repository.editTextField("comment", "WRDS2222", "");
 
   zotero.eraseInZotero("WRDS2222");
   await repository.refresh("RGRPDF24");

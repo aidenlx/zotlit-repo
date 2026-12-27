@@ -295,6 +295,30 @@ it("keeps the card of an Annotation that Zotero deleted when its query lands fir
   expect(annotationKeys(layout)).toContain(ALPHA.key);
 });
 
+it.each([
+  {
+    how: "another editor opens",
+    end: (layout: AnnotationsLayout) =>
+      layout.store.setState({
+        editing: { annotationKey: ALPHA.key, field: "tags" },
+      }),
+  },
+  { how: "the view closes", end: (layout) => layout.unload() },
+])("tells the repository that an editor closed when $how", async ({ end }) => {
+  const { layout, repo } = await openLayout();
+  const comment = { annotationKey: ALPHA.key, field: "comment" } as const;
+  layout.store.setState({ editing: comment });
+  layout.store.setState({ editing: { ...comment } });
+  expect(repo.closeEditor).not.toHaveBeenCalled();
+
+  end(layout);
+
+  expect(repo.closeEditor).toHaveBeenCalledExactlyOnceWith(
+    "comment",
+    ALPHA.key,
+  );
+});
+
 it("keeps waiting for a new Annotation through a rerun of the same request that no list change asked for", async () => {
   const { layout, repo } = await openLayout({ showNewRecords: true });
   repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [ALPHA, DELTA] };

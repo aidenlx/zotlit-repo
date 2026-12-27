@@ -37,17 +37,26 @@ import {
   TEXT_FIELDS,
 } from "#obsidian/annotation-repository/write.ts";
 
+const idFor = Effect.fnUntraced(function* (
+  core: CoreState,
+  annotationKey: string,
+  fields: readonly DraftField[] = DRAFT_FIELDS,
+) {
+  const serverID =
+    (yield* core.localApi.demandSource)?.serverID ??
+    fields
+      .map((field) => core.draftSources[field].get(annotationKey))
+      .find((source) => source !== undefined);
+  return serverID ? indexedID(serverID, annotationKey) : null;
+});
+
 const draftFor = Effect.fnUntraced(function* <F extends DraftField>(
   core: CoreState,
   field: F,
   annotationKey: string,
 ): Effect.fn.Return<DraftFields[F] | null> {
-  const serverID =
-    (yield* core.localApi.demandSource)?.serverID ??
-    core.draftSources[field].get(annotationKey);
-  return serverID
-    ? (core.drafts[field].get(indexedID(serverID, annotationKey)) ?? null)
-    : null;
+  const id = yield* idFor(core, annotationKey, [field]);
+  return (id && core.drafts[field].get(id)) || null;
 });
 
 function draftsOn(
@@ -68,25 +77,29 @@ const deletedAnnotation = Effect.fnUntraced(function* (
   core: CoreState,
   annotationKey: string,
 ): Effect.fn.Return<DraftedAnnotation | null> {
-  for (const field of DRAFT_FIELDS) {
-    const draft = yield* draftFor(core, field, annotationKey);
-    if (!draft) continue;
-    const id = indexedID(draft.serverID, annotationKey);
-    return isDeleted(core, id) ? core.drafted.get(id)! : null;
-  }
-  return null;
+  const id = yield* idFor(core, annotationKey);
+  return id && isDeleted(core, id) ? core.drafted.get(id)! : null;
 });
 
-function hasUnsavedWords(core: CoreState, id: string): boolean {
-  const tags = core.drafts.tags.get(id);
-  return (
-    (!!tags && !noTagChange(tagChange(tags.baseline, tags.names))) ||
-    TEXT_FIELDS.some((field) => {
-      const draft = core.drafts[field].get(id);
-      return !!draft && !sameText(draft.text, draft.baseline);
-    })
-  );
+function isUnsaved(core: CoreState, field: DraftField, id: string): boolean {
+  if (field === "tags") {
+    const tags = core.drafts.tags.get(id);
+    return !!tags && !noTagChange(tagChange(tags.baseline, tags.names));
+  }
+  const draft = core.drafts[field].get(id);
+  return !!draft && !sameText(draft.text, draft.baseline);
 }
+
+const hasUnsavedWords = (core: CoreState, id: string): boolean =>
+  DRAFT_FIELDS.some((field) => isUnsaved(core, field, id));
+
+const deletedWithWords = Effect.fnUntraced(function* (
+  core: CoreState,
+  annotationKey: string,
+) {
+  const id = yield* idFor(core, annotationKey);
+  return !!id && isDeleted(core, id) && hasUnsavedWords(core, id);
+});
 
 function withUnsavedWords(
   core: CoreState,
@@ -113,11 +126,24 @@ function setDraft<F extends DraftField>(
   field: F,
   draft: DraftFields[F],
 ): void {
-  core.drafts[field].set(indexedID(draft.serverID, draft.annotationKey), draft);
-  core.draftSources[field].set(draft.annotationKey, draft.serverID);
+  const { annotationKey, attachmentKey } = draft;
+  const id = indexedID(draft.serverID, annotationKey);
+  const hadWords = hasUnsavedWords(core, id);
+  core.drafts[field].set(id, draft);
+  core.draftSources[field].set(annotationKey, draft.serverID);
+  core.publish({ _tag: "annotation-changed", annotationKey });
+  if (!hadWords && isDeleted(core, id) && hasUnsavedWords(core, id))
+    askAboutDeleted(core, { annotationKey, attachmentKey });
+}
+
+function askAboutDeleted(
+  core: CoreState,
+  annotation: { annotationKey: string; attachmentKey: string },
+): void {
   core.publish({
-    _tag: "annotation-changed",
-    annotationKey: draft.annotationKey,
+    _tag: "write-conflict",
+    ...annotation,
+    unsent: DELETED_IN_ZOTERO,
   });
 }
 
@@ -138,30 +164,75 @@ const dropDraft = Effect.fnUntraced(function* (
   field: DraftField,
   draft: TextFieldDraft | TagDraft,
 ) {
-  const { serverID, annotationKey } = draft;
-  if (!core.drafts[field].delete(indexedID(serverID, annotationKey))) return;
-  if (core.draftSources[field].get(annotationKey) === serverID) {
-    core.draftSources[field].delete(annotationKey);
-  }
+  const id = indexedID(draft.serverID, draft.annotationKey);
+  if (!core.drafts[field].delete(id)) return;
   if (isTextField(field)) yield* cancelTextSave(core, field, draft);
-  const id = indexedID(serverID, annotationKey);
-  if (isDeleted(core, id)) {
-    const { attachmentKey } = draft;
+  editEnded(core, field, id);
+});
+
+function editEnded(core: CoreState, field: DraftField, id: string): void {
+  const drafted = core.drafted.get(id);
+  if (!drafted) return;
+  const { serverID, lastKnown } = drafted;
+  const { key: annotationKey, parentKey: attachmentKey } = lastKnown;
+  const inUse = (of: DraftField) =>
+    core.drafts[of].has(id) || core.openEditors[of].has(id);
+  if (!inUse(field) && core.draftSources[field].get(annotationKey) === serverID)
+    core.draftSources[field].delete(annotationKey);
+  if (isDeleted(core, id))
     core.publish({ _tag: "annotations-changed", attachmentKey });
-  }
-  if (!DRAFT_FIELDS.some((other) => core.drafts[other].has(id)))
-    core.drafted.delete(id);
+  if (!DRAFT_FIELDS.some(inUse)) core.drafted.delete(id);
   core.publish({ _tag: "annotation-changed", annotationKey });
+}
+
+const dropEdits = Effect.fnUntraced(function* (core: CoreState, id: string) {
+  for (const field of DRAFT_FIELDS) {
+    const wasOpen = core.openEditors[field].delete(id);
+    const draft = core.drafts[field].get(id);
+    if (draft) yield* dropDraft(core, field, draft);
+    else if (wasOpen) editEnded(core, field, id);
+  }
 });
 
 const dropDrafts = Effect.fnUntraced(function* (
   core: CoreState,
   annotationKey: string,
 ) {
-  for (const field of DRAFT_FIELDS) {
-    const draft = yield* draftFor(core, field, annotationKey);
-    if (draft) yield* dropDraft(core, field, draft);
+  const id = yield* idFor(core, annotationKey);
+  if (id) yield* dropEdits(core, id);
+});
+
+function openEditor(
+  core: CoreState,
+  field: DraftField,
+  { serverID, annotationKey }: TextFieldDraft | TagDraft,
+): void {
+  core.openEditors[field].add(indexedID(serverID, annotationKey));
+}
+
+const closeEditor = Effect.fnUntraced(function* (
+  core: CoreState,
+  field: DraftField,
+  annotationKey: string,
+) {
+  for (const id of core.openEditors[field]) {
+    if (core.drafted.get(id)?.lastKnown.key !== annotationKey) continue;
+    core.openEditors[field].delete(id);
+    const draft = core.drafts[field].get(id);
+    if (draft?.state.kind === "editing" && !isUnsaved(core, field, id))
+      yield* dropDraft(core, field, draft);
+    else editEnded(core, field, id);
   }
+});
+
+const leaveDeleted = Effect.fnUntraced(function* (
+  core: CoreState,
+  field: DraftField,
+  annotationKey: string,
+) {
+  if (yield* deletedWithWords(core, annotationKey)) return;
+  if (yield* deletedAnnotation(core, annotationKey))
+    yield* closeEditor(core, field, annotationKey);
 });
 
 function saveKey(
@@ -254,11 +325,9 @@ const settleDeleted = Effect.fnUntraced(function* (
   const isOwnDelete = pendingWrites(core, annotationKey).some(
     ({ options }) => options.mutationKey?.[2] === "delete",
   );
-  if (isOwnDelete || !hasUnsavedWords(core, id)) {
-    for (const { field, draft } of text) yield* dropDraft(core, field, draft);
-    if (tags) yield* dropDraft(core, "tags", tags);
-    return;
-  }
+  const unsaved = hasUnsavedWords(core, id);
+  const open = DRAFT_FIELDS.some((field) => core.openEditors[field].has(id));
+  if (isOwnDelete || !(unsaved || open)) return yield* dropEdits(core, id);
   core.drafted.set(id, { ...drafted, state: "deleted" });
   const asked = { state: { kind: "editing" }, manualSave: false } as const;
   for (const { field, draft } of text) {
@@ -266,15 +335,10 @@ const settleDeleted = Effect.fnUntraced(function* (
     setDraft(core, field, { ...draft, ...asked });
   }
   if (tags) setDraft(core, "tags", { ...tags, ...asked, held: false });
-  yield* Effect.logDebug(
-    "Zotero deleted an annotation that has unsaved words",
-  ).pipe(Effect.annotateLogs({ annotationKey }));
-  core.publish({
-    _tag: "write-conflict",
-    annotationKey,
-    attachmentKey,
-    unsent: DELETED_IN_ZOTERO,
-  });
+  yield* Effect.logDebug("Zotero deleted an annotation that is edited").pipe(
+    Effect.annotateLogs({ annotationKey, unsaved }),
+  );
+  if (unsaved) askAboutDeleted(core, { annotationKey, attachmentKey });
 });
 
 function settleFound(
@@ -286,7 +350,7 @@ function settleFound(
   if (!drafted) return;
   const isRestored = isDeleted(core, id);
   core.drafted.set(id, { ...drafted, lastKnown, state: "in-zotero" });
-  if (!isRestored) return;
+  if (!isRestored || !hasUnsavedWords(core, id)) return;
   for (const field of TEXT_FIELDS) {
     const draft = core.drafts[field].get(id);
     if (draft) setDraft(core, field, { ...draft, manualSave: true });
@@ -388,6 +452,10 @@ const reconcilePublishedDrafts = Effect.fnUntraced(function* (
 export {
   isDeleted,
   deletedAnnotation,
+  deletedWithWords,
+  openEditor,
+  closeEditor,
+  leaveDeleted,
   openDraft,
   withUnsavedWords,
   draftFor,

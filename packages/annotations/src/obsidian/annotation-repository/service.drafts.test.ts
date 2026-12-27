@@ -1512,6 +1512,32 @@ it.effect.each(["comment", "text", "tags"] as const)(
     }),
 );
 
+it.effect.each([
+  { field: "comment", leave: "closes" },
+  { field: "comment", leave: "loses the focus" },
+  { field: "tags", leave: "loses the focus" },
+] as const)(
+  "lets an Annotation deleted in Zotero go with no question when its saved $field editor $leave",
+  ({ field, leave }) =>
+    Effect.gen(function* () {
+      const { service, told, type } = yield* openSavedEditor(field);
+
+      if (leave === "closes") yield* service.closeEditor(field, "PUPR5FG5");
+      else if (field === "tags")
+        yield* service.submitTags("PUPR5FG5", { automatic: true });
+      else {
+        yield* type("Saved");
+        yield* service.submitTextField(field, "PUPR5FG5", { automatic: true });
+      }
+
+      const state = yield* service.annotationState("PUPR5FG5");
+      expect(state).toMatchObject({ gone: true, unsent: null });
+      const shown = yield* shownRecord(service, "PUPR5FG5");
+      expect(shown).toBeUndefined();
+      expect(told).toEqual([]);
+    }),
+);
+
 it.effect(
   "keeps an unsaved comment when Zotero deletes its Annotation while another database is open",
   () =>

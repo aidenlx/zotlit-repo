@@ -9,7 +9,10 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import {
   cancelTextSave,
   deletedAnnotation,
+  deletedWithWords,
   isDeleted,
+  leaveDeleted,
+  openEditor,
   openDraft,
   draftFor,
   draftsOn,
@@ -132,7 +135,9 @@ const annotationState = Effect.fnUntraced(function* (
   const deleted = yield* deletedAnnotation(core, annotationKey);
   return {
     mutation: mutationFor(core, annotationKey),
-    unsent: deleted && DELETED_IN_ZOTERO,
+    unsent: (yield* deletedWithWords(core, annotationKey))
+      ? DELETED_IN_ZOTERO
+      : null,
     textDrafts,
     tagDraft,
     hidden: draftsOn(core, annotationKey).some((draft) => !shown.has(draft)),
@@ -174,6 +179,7 @@ const editTextField = Effect.fnUntraced(function* (
 ): Effect.fn.Return<TextFieldDraft | null> {
   const source = yield* core.localApi.demandSource;
   const standing = yield* draftFor(core, field, annotationKey);
+  if (standing && text === undefined) openEditor(core, field, standing);
   const held = standing ? null : yield* editHolding(core, annotationKey);
   if (!standing && (!source || !held)) return null;
   const capability = yield* capabilityFor(
@@ -204,6 +210,7 @@ const editTextField = Effect.fnUntraced(function* (
       };
   if (held) openDraft(core, field, { draft, record: held.record });
   else setDraft(core, field, draft);
+  if (text === undefined) openEditor(core, field, draft);
   if (text !== undefined && draft.state.kind !== "conflict") {
     yield* scheduleTextSave(core, field, draft);
   }
@@ -240,6 +247,7 @@ const submitTextField = Effect.fnUntraced(function* (
   const saving = savingText(core, field, annotationKey);
   if (!saving && sameText(draft.text, draft.baseline)) {
     yield* dropDraft(core, field, draft);
+    if (automatic) yield* leaveDeleted(core, field, annotationKey);
     return IDLE;
   }
   if (yield* leftForAnswer(core, draft)) return IDLE;
@@ -501,6 +509,7 @@ const editTags = Effect.fnUntraced(function* (
   names?: readonly string[],
 ): Effect.fn.Return<TagDraft | null> {
   const standing = yield* tagDraftFor(core, annotationKey);
+  if (standing && names === undefined) openEditor(core, "tags", standing);
   if (standing?.state.kind === "pending") return standing;
   const source = yield* core.localApi.demandSource;
   const held = standing ? null : yield* editHolding(core, annotationKey);
@@ -530,6 +539,7 @@ const editTags = Effect.fnUntraced(function* (
       };
   if (held) openDraft(core, "tags", { draft, record: held.record });
   else setDraft(core, "tags", draft);
+  if (names === undefined) openEditor(core, "tags", draft);
   return draft;
 });
 
@@ -539,11 +549,11 @@ const submitTags = Effect.fnUntraced(function* (
   { automatic = false }: { automatic?: boolean } = {},
 ): Effect.fn.Return<MutationState, WriteRunFailed> {
   const draft = yield* tagDraftFor(core, annotationKey);
-  if (!draft) return IDLE;
-  if (draft.state.kind === "pending") return mutationFor(core, annotationKey);
-  const change = tagChange(draft.baseline, draft.names);
-  if (noTagChange(change)) {
-    yield* dropDraft(core, "tags", draft);
+  if (draft?.state.kind === "pending") return mutationFor(core, annotationKey);
+  const change = draft && tagChange(draft.baseline, draft.names);
+  if (!change || noTagChange(change)) {
+    if (draft) yield* dropDraft(core, "tags", draft);
+    if (automatic) yield* leaveDeleted(core, "tags", annotationKey);
     return IDLE;
   }
   if (yield* leftForAnswer(core, draft)) return IDLE;

@@ -44,6 +44,11 @@ class CoreState {
     DRAFT_FIELDS,
   );
   readonly drafted = new Map<string, DraftedAnnotation>();
+  readonly openEditors: Readonly<Record<DraftField, Set<string>>> = {
+    comment: new Set(),
+    text: new Set(),
+    tags: new Set(),
+  };
   readonly idleSaves;
   readonly burstSaves;
   readonly operations = new WeakMap<

@@ -48,6 +48,7 @@ import type {
   TextField,
 } from "./write.ts";
 
+import { closeEditor } from "#obsidian/annotation-repository/core/draft-store.ts";
 import {
   annotationState,
   discardTagDraft,
@@ -181,6 +182,10 @@ export type AnnotationRepositoryShape = {
   ): Effect.Effect<MutationState, WriteRunFailed>;
   discardTagDraft(annotationKey: string): Effect.Effect<void>;
   readonly saveTyped: Effect.Effect<void>;
+  closeEditor(
+    field: TextField | "tags",
+    annotationKey: string,
+  ): Effect.Effect<void>;
   createAnnotation(
     attachmentKey: string,
     draft: Omit<AnnotationDraft, "parentKey">,
@@ -419,6 +424,13 @@ export function layerAnnotationRepository(
         submitTags: Effect.fn("AnnotationRepository.submitTags")(
           (annotationKey, writeOptions) =>
             submitTags(shared, annotationKey, writeOptions).pipe(
+              inRepository,
+              onLayerClock,
+            ),
+        ),
+        closeEditor: Effect.fn("AnnotationRepository.closeEditor")(
+          (field, annotationKey) =>
+            closeEditor(shared, field, annotationKey).pipe(
               inRepository,
               onLayerClock,
             ),

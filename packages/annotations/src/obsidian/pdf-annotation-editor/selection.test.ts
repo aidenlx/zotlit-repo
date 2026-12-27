@@ -566,6 +566,34 @@ it("saves a tag session once as it ends, from the tag verb or a new selection", 
   expect(h.writes()).toHaveLength(2);
 });
 
+it.each(["comment", "tags", "comment of a closed PDF"] as const)(
+  "lets an Annotation deleted in Zotero go after its editor closed: %s",
+  async (editor) => {
+    await using h = await setup();
+    using _view = h.repository.hold(["RGRPDF24"]);
+    click(h.page.div, ON_WORD);
+    const { hoverEl } = h.popup()!;
+    const tagsVerb = hoverEl.querySelector<HTMLElement>(
+      "[data-zt-verb='tags']",
+    )!;
+    if (editor === "tags") {
+      tagsVerb.click();
+      tagsVerb.click();
+    } else {
+      commentField(hoverEl)!.click();
+      if (editor === "comment")
+        key(h, "Escape", hoverEl.querySelector(".cm-content")!);
+      else h[Symbol.dispose]();
+    }
+
+    h.zotero.eraseInZotero("WRDS2222");
+    await h.repository.refresh("RGRPDF24");
+
+    const list = await h.repository.read("RGRPDF24");
+    expect(list?.annotations.map(({ key }) => key)).toEqual(["PARA7777"]);
+  },
+);
+
 it("takes no typed name into a tag draft a database switch hid", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);

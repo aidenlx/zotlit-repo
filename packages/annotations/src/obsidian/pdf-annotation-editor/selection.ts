@@ -204,6 +204,7 @@ export type AnnotationEdits = Pick<
   | "deleteAnnotation"
   | "deleteAnnotations"
   | "discardTextDraft"
+  | "closeEditor"
   | "discardTagDraft"
   | "editTextField"
   | "discardConflict"
@@ -457,10 +458,14 @@ export class MarkSelection implements Disposable {
       watch(registry, model.floatingHead, (head, previous) => {
         const { kind, commenting } = head;
         if (kind !== "selected" || !commenting) this.#closeCommentEditor();
-        if (!previous.tagging || previous.key === null) return;
-        if (head.tagging && head.key === previous.key) return;
+        if (previous.key === null) return;
+        const stays = head.key === previous.key;
+        if (previous.commenting && !(stays && commenting))
+          this.#editorClosed("comment", previous.key);
+        if (!previous.tagging || (stays && head.tagging)) return;
         this.#endTags();
         this.#submitTags(previous.key);
+        this.#editorClosed("tags", previous.key);
       }),
     );
   }
@@ -1281,8 +1286,14 @@ export class MarkSelection implements Disposable {
     const annotation = this.#record();
     if (annotation && this.#sheet.current) {
       this.#submitCommentEditor(annotation, true);
+      this.#editorClosed("comment", annotation.key);
     }
     this.#closeCommentEditor();
+  }
+
+  #editorClosed(field: "comment" | "tags", annotationKey: string): void {
+    const { annotations, bridge } = this.#deps;
+    bridge.runSync(annotations.closeEditor(field, annotationKey));
   }
 
   #closeCommentEditor(): void {
