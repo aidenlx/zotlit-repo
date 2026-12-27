@@ -70,6 +70,7 @@ import {
 } from "./atoms.ts";
 
 import {
+  cardPlace,
   NO_SELECTION,
   nextCardSelection,
   placedKey,
@@ -163,6 +164,7 @@ export interface AnnotationsLayoutHost {
   onEscape?: (event: KeyboardEvent) => false | undefined;
   showNewRecords?: boolean;
   onListChanged?: () => void;
+  rerun?: () => void;
   publishing?: (
     attachmentKeys: readonly string[],
   ) => Partial<AnnotState> | null;
@@ -182,6 +184,30 @@ export interface LayoutRow {
   group?: CardGroup;
 }
 
+const placesOf = (rows: readonly LayoutRow[]): CardPlace[] =>
+  rows.map((row) => cardPlace(row.annotationKey, row.group?.key ?? null));
+
+function movesCard(
+  annotationKey: string,
+  from: readonly LayoutRow[],
+  to: readonly LayoutRow[],
+): boolean {
+  const before = placesOf(from);
+  const after = placesOf(to);
+  const isOwn = (place: CardPlace) => placedKey(place) === annotationKey;
+  const own = before.filter(isOwn);
+  if (own.length === 0) return false;
+  if (!sameKeys(own, after.filter(isOwn))) return true;
+  const kept = new Set(before).intersection(new Set(after));
+  const keptAbove = (places: readonly CardPlace[], place: CardPlace) =>
+    new Set(places.slice(0, places.indexOf(place))).intersection(kept);
+  return own.some(
+    (place) =>
+      keptAbove(before, place).symmetricDifference(keptAbove(after, place))
+        .size > 0,
+  );
+}
+
 export class AnnotationsLayout extends Component {
   readonly store: AnnotStore;
   readonly #deps: AnnotationsLayoutDeps;
@@ -197,6 +223,7 @@ export class AnnotationsLayout extends Component {
   #hold: Disposable | null = null;
   readonly #listKeys = new Map<string, ReadonlySet<string>>();
   readonly #listAdded = new Map<string, string>();
+  #rerunAfterEditor = false;
   #known: ReadonlySet<string> | null = null;
   #awaitingQuery: ReadonlySet<string> = new Set();
   readonly #landed = new Map<string, Landed>();
@@ -385,7 +412,6 @@ export class AnnotationsLayout extends Component {
   #isEdited(annotationKey: string): boolean {
     const state = this.store.getState();
     return (
-      state.editing?.annotationKey === annotationKey ||
       state.tagDrafts.has(annotationKey) ||
       TEXT_FIELDS.some((field) => fieldDraft(state, field, annotationKey))
     );
@@ -459,8 +485,18 @@ export class AnnotationsLayout extends Component {
     return cause === "list-change" && this.#listAdded.size > 0;
   }
 
+  waitsForEditor(rows: readonly LayoutRow[], cause: RunCause): boolean {
+    const { editing } = this.store.getState();
+    this.#rerunAfterEditor =
+      cause !== "new-request" &&
+      editing !== null &&
+      movesCard(editing.annotationKey, this.#rows, rows);
+    return this.#rerunAfterEditor;
+  }
+
   clear(): void {
     this.cancelReads();
+    this.#rerunAfterEditor = false;
     this.#shown = [];
     this.#rows = [];
     this.#listKeys.clear();
@@ -835,6 +871,9 @@ export class AnnotationsLayout extends Component {
             key,
             field,
           });
+          if (!this.#rerunAfterEditor) return;
+          this.#rerunAfterEditor = false;
+          this.#host.rerun?.();
         },
       ),
     );

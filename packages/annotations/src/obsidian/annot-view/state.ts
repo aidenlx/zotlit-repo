@@ -197,7 +197,7 @@ export function isEditing(
 
 type FilterSlices = Pick<
   AnnotState,
-  "filterQuery" | "selectedColors" | "selectedTags"
+  "filterQuery" | "selectedColors" | "selectedTags" | "editing"
 >;
 
 export function filterOf(s: FilterSlices): AnnotFilter {
@@ -205,6 +205,7 @@ export function filterOf(s: FilterSlices): AnnotFilter {
     query: s.filterQuery,
     colors: s.selectedColors,
     tags: s.selectedTags,
+    editedKey: s.editing?.annotationKey,
   };
 }
 
@@ -245,12 +246,19 @@ export function visibleOrder(
     held?.slices.filterQuery === s.filterQuery &&
     held.slices.selectedColors === s.selectedColors &&
     held.slices.selectedTags === s.selectedTags &&
+    held.slices.editing === s.editing &&
     held.slices.groups === s.groups &&
     held.slices.collapsedGroups === s.collapsedGroups
   )
     return held.order;
-  const { filterQuery, selectedColors, selectedTags, groups, collapsedGroups } =
-    s;
+  const {
+    filterQuery,
+    selectedColors,
+    selectedTags,
+    editing,
+    groups,
+    collapsedGroups,
+  } = s;
   const shown = filterAnnotations(s.annotations, filterOf(s));
   const order =
     groups === null
@@ -265,6 +273,7 @@ export function visibleOrder(
       filterQuery,
       selectedColors,
       selectedTags,
+      editing,
       groups,
       collapsedGroups,
     },

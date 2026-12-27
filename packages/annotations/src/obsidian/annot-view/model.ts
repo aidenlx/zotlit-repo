@@ -275,9 +275,10 @@ export function useAnnotFilter(): AnnotFilter {
   const filterQuery = useAnnotStore((s) => s.filterQuery);
   const selectedColors = useAnnotStore((s) => s.selectedColors);
   const selectedTags = useAnnotStore((s) => s.selectedTags);
+  const editing = useAnnotStore((s) => s.editing);
   return useMemo(
-    () => filterOf({ filterQuery, selectedColors, selectedTags }),
-    [filterQuery, selectedColors, selectedTags],
+    () => filterOf({ filterQuery, selectedColors, selectedTags, editing }),
+    [filterQuery, selectedColors, selectedTags, editing],
   );
 }
 
