@@ -23,6 +23,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { openNoteVault } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import type { ReaderTextSelection } from "@zotlit/reader-api";
 
 import { forgetInterfaceFonts, interfaceFont } from "./render.ts";
 import type { AttachmentResolution } from "./service.ts";
@@ -312,7 +313,7 @@ it("rebuilds the marks from data after PDF.js recycles the page", async () => {
   expect(annotations.read).toHaveBeenCalledOnce();
 });
 
-function paintedPage() {
+function paintedPage(textSelection?: ReaderTextSelection) {
   const page = pageView();
   const box = {
     left: 0,
@@ -324,7 +325,7 @@ function paintedPage() {
   };
   page.div.getBoundingClientRect = () => box as never;
   const textLayer = page.div.createDiv({ cls: "textLayer", text: "E" });
-  const reader = pdfReader(page);
+  const reader = pdfReader(page, textSelection);
   reader.paintBeforeReady();
   const view = pdfView("attachments/rougier-2014.pdf", reader);
   view.containerEl.getBoundingClientRect = () => box as never;
@@ -442,8 +443,8 @@ async function openPainted(annotations: ReturnType<typeof annotationReads>) {
     ...(await standingDeps()),
   });
   return {
-    async open() {
-      const painted = paintedPage();
+    async open(textSelection?: ReaderTextSelection) {
+      const painted = paintedPage(textSelection);
       onTestFinished(painted.cleanup);
       service.attach(Object.assign(painted.view, { app: editorApp() }));
       await service.bindingFor(painted.view)!.refreshed;
@@ -1444,14 +1445,19 @@ it("records a read for a link turn away from a restored reader's reopen position
   expect(recordRead).toHaveBeenCalledExactlyOnceWith(RESOLVED.itemKey);
 });
 
-async function onlineReader(source: { key: string; owner: string | null }) {
+const GROUP_READ_ONLY = {
+  kind: "read-only",
+  reason: "group-read-only",
+} as const satisfies EditingCapability;
+
+async function onlineReader(
+  source: { key: string; owner: string | null },
+  capability: EditingCapability = GROUP_READ_ONLY,
+) {
   const reader = pdfReader();
   const view = pdfView(null, reader);
   const attachments = attachmentReads();
-  const annotations = annotationReads([HIGHLIGHT], {
-    kind: "read-only",
-    reason: "group-read-only",
-  });
+  const annotations = annotationReads([HIGHLIGHT], capability);
   const harness = workspace([]);
   const editor = await PdfAnnotationEditor({
     app: harness.app,
@@ -1506,6 +1512,75 @@ it("offers no edit on a PDF of the online library, and starts no sync on focus",
   expect(annotations.refresh).not.toHaveBeenCalled();
   expect(annotations.probeRuns).not.toHaveBeenCalled();
   expect(annotations.deleteAnnotation).not.toHaveBeenCalled();
+});
+
+const highlightTool = (reader: FakeReader) =>
+  reader.toolbarEl.querySelector<HTMLElement>("[data-zt-tool='highlight']");
+
+it("gives the tools and the undo of an open PDF once its group can be edited", async () => {
+  const { annotations, editor, reader, view } = await onlineReader({
+    key: "RGRPDF24",
+    owner: "zotlit-attachment",
+  });
+  await using _editor = editor;
+
+  annotations.setCapability({ kind: "writable" });
+  highlightTool(reader)?.click();
+
+  expect(view.containerEl.dataset.ztArmed).toBe("highlight");
+  expect(annotations.histories).toEqual(new Map([["RGRPDF24", 1]]));
+});
+
+it("offers a mark for the text that was selected when the group of its PDF can be edited", async () => {
+  const annotations = annotationReads([], GROUP_READ_ONLY);
+  await using editor = await openPainted(annotations);
+  const text = "Scientific visualization";
+  const rects = [[100, 600, 300, 620]] as const;
+  await editor.open(
+    stubService<ReaderTextSelection>("ReaderTextSelection", {
+      get: () => ({ text, pages: [{ pageIndex: 0, text, rects }] }),
+      subscribe: () => () => {},
+      hideBar: () => () => {},
+      clear: () => {},
+    }),
+  );
+
+  annotations.setCapability({ kind: "writable" });
+
+  await vi.waitFor(() => expect(createPopup()).not.toBeNull());
+});
+
+it("takes the tools of an open PDF away once its group is read-only, and gives them back with no tool on", async () => {
+  const { annotations, editor, reader, view } = await onlineReader(
+    { key: "RGRPDF24", owner: "zotlit-attachment" },
+    { kind: "writable" },
+  );
+  await using _editor = editor;
+  highlightTool(reader)!.click();
+
+  annotations.setCapability(GROUP_READ_ONLY);
+  expect(reader.toolbarEl.childElementCount).toBe(0);
+  expect(view.containerEl.dataset.ztArmed).toBeUndefined();
+
+  annotations.setCapability({ kind: "writable" });
+  expect(highlightTool(reader)!.getAttribute("aria-pressed")).toBe("false");
+  expect(annotations.histories).toEqual(new Map([["RGRPDF24", 1]]));
+});
+
+it("stands the tools of an open PDF down while Zotero refuses its library, and up again after", async () => {
+  const annotations = annotationReads();
+  await using editor = await openPainted(annotations);
+  const { reader, view } = await editor.open();
+
+  annotations.setCapability({
+    kind: "read-only",
+    reason: "library-read-only",
+  });
+  expect(highlightTool(reader)!.getAttribute("aria-disabled")).toBe("true");
+
+  annotations.setCapability({ kind: "writable" });
+  highlightTool(reader)!.click();
+  expect(view.containerEl.dataset.ztArmed).toBe("highlight");
 });
 
 it.each([null, "another-plugin"])(
