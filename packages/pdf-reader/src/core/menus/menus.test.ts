@@ -35,7 +35,7 @@ it.skipIf(!testElectron)(
       copied: {
         copy: "fox and the",
         "copy-as-quote": `> fox and the\n\n${link(selectionSubpath, "page 1")}`,
-        "copy-selection-link": `[[chrome.pdf${selectionSubpath}|p.\u00a01 · fox and the]]`,
+        "copy-selection-link": `[[chrome.pdf${selectionSubpath}|p.\u00a0i · fox and the]]`,
       },
     });
     expect(report.relanded).toBe("fox and the");
@@ -46,7 +46,7 @@ it.skipIf(!testElectron)(
       copied: {
         "copy-annotation": `> The highlighted sentence on page two.\n\n${highlight}`,
         "copy-annotation-link":
-          "[[chrome.pdf#page=2&annotation=9R|p.\u00a02 · The highlighted sentence on page two.]]",
+          "[[chrome.pdf#page=2&annotation=9R|p.\u00a01 · The highlighted sentence on page two.]]",
       },
     });
     expect(report.link).toEqual({

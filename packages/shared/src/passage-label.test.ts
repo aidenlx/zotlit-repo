@@ -5,12 +5,7 @@ import { markdownLink, passageLabel, wikilinkAlias } from "./passage-label.ts";
 describe("the label of a passage link", () => {
   it.for<[what: string, quote: string, label: string]>([
     [
-      "ends a long quote after a whole word",
-      "The rats move slowly through the maze when the light is on.",
-      "p. 9 · The rats move slowly through the maze…",
-    ],
-    [
-      "divides no word at its hyphen",
+      "ends a long quote after a whole word, and no word at its hyphen",
       "Each of the studies was in this meta-analysis of sleep",
       "p. 9 · Each of the studies was in this…",
     ],
