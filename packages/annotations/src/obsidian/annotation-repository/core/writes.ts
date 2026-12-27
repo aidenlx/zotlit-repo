@@ -1,7 +1,6 @@
 import type {
   AnnotationLock,
   LockedVerb,
-  LockReason,
 } from "#core/annotation-repository/lock.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type {
@@ -669,7 +668,6 @@ const runCommand: (
       });
     }
 
-    const lock = core.locks.get(held.attachmentKey)?.get(annotationKey)?.reason;
     const request = command.request(
       { library: libraryParams(parsed), key: parsed.key, version },
       held.record,
@@ -748,7 +746,6 @@ const runCommand: (
     const applied = yield* applyWrite(core, held, {
       write: command.write,
       settle: command.settle ?? "re-read",
-      lock,
     });
     if ("failure" in applied) {
       yield* refresh(core, held.attachmentKey);
@@ -996,19 +993,15 @@ const applyWrite = Effect.fnUntraced(function* (
   {
     write,
     settle,
-    lock,
   }: {
     write: ConflictedWrite | "tags";
     settle: "re-read" | "drop";
-    lock: LockReason | undefined;
   },
 ): Effect.fn.Return<{ value: ConfirmedWrite } | { failure: LocalApiFailure }> {
   const { queryKey, attachmentKey, record: sent } = held;
   const annotationKey = sent.key;
   if (settle === "drop") {
-    return {
-      value: { kind: "deleted", annotationKey, ...(lock && { lock }) },
-    };
+    return { value: { kind: "deleted", annotationKey } };
   }
   const fresh = yield* core.localApi.readAnnotation(
     annotationKey,

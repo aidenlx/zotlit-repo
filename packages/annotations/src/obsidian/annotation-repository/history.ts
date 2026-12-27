@@ -73,7 +73,6 @@ export interface HistoryChange {
   annotationKey: string;
   before: HistoryFields;
   after: HistoryFields;
-  lock?: LockReason;
 }
 
 export function isRestore(change: HistoryChange): boolean {
@@ -263,11 +262,7 @@ export function stillHeldAfterConflict(
 
 export type HistoryOutcome =
   | { kind: "idle" }
-  | {
-      kind: "stepped";
-      annotationKey: string;
-      restoredAsCreator?: { count: number };
-    }
+  | { kind: "stepped"; annotationKey: string }
   | { kind: "removed"; annotationKey: string; pageIndex: number }
   | { kind: "changed"; annotationKey: string }
   | {
