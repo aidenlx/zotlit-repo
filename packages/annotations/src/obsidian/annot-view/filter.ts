@@ -9,6 +9,7 @@ export interface AnnotFilter {
   query: string;
   colors: readonly string[];
   tags: readonly string[];
+  editedKey?: string;
 }
 
 const SWATCH_PALETTE_ORDER = ANNOTATION_COLORS.map((color) =>
@@ -55,9 +56,10 @@ export function filterAnnotations(
   const needle = searchFold(filter.query);
   return annots.filter(
     (annot) =>
-      (needle === "" || matchesQuery(annot, needle)) &&
-      matchesColors(annot, filter.colors) &&
-      (filter.tags.length === 0 || matchesTags(annot, filter.tags)),
+      annot.key === filter.editedKey ||
+      ((needle === "" || matchesQuery(annot, needle)) &&
+        matchesColors(annot, filter.colors) &&
+        (filter.tags.length === 0 || matchesTags(annot, filter.tags))),
   );
 }
 

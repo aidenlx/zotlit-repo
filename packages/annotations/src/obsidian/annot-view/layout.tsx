@@ -70,6 +70,7 @@ import {
 } from "./atoms.ts";
 
 import {
+  cardPlace,
   NO_SELECTION,
   nextCardSelection,
   placedKey,
@@ -182,6 +183,28 @@ export interface LayoutRow {
   group?: CardGroup;
 }
 
+const placesOf = (rows: readonly LayoutRow[]): CardPlace[] =>
+  rows.map((row) => cardPlace(row.annotationKey, row.group?.key ?? null));
+
+function movesCard(
+  annotationKey: string,
+  from: readonly LayoutRow[],
+  to: readonly LayoutRow[],
+): boolean {
+  const before = placesOf(from);
+  const after = placesOf(to);
+  const isOwn = (place: CardPlace) => placedKey(place) === annotationKey;
+  const own = before.filter(isOwn);
+  if (own.length === 0) return false;
+  if (!sameKeys(own, after.filter(isOwn))) return true;
+  return own.some((place) => {
+    const below = new Set(before.slice(before.indexOf(place) + 1));
+    return after
+      .slice(0, after.indexOf(place))
+      .some((above) => below.has(above));
+  });
+}
+
 export class AnnotationsLayout extends Component {
   readonly store: AnnotStore;
   readonly #deps: AnnotationsLayoutDeps;
@@ -197,6 +220,7 @@ export class AnnotationsLayout extends Component {
   #hold: Disposable | null = null;
   readonly #listKeys = new Map<string, ReadonlySet<string>>();
   readonly #listAdded = new Map<string, string>();
+  #rerunAfterEditor = false;
   #known: ReadonlySet<string> | null = null;
   #awaitingQuery: ReadonlySet<string> = new Set();
   readonly #landed = new Map<string, Landed>();
@@ -385,7 +409,6 @@ export class AnnotationsLayout extends Component {
   #isEdited(annotationKey: string): boolean {
     const state = this.store.getState();
     return (
-      state.editing?.annotationKey === annotationKey ||
       state.tagDrafts.has(annotationKey) ||
       TEXT_FIELDS.some((field) => fieldDraft(state, field, annotationKey))
     );
@@ -459,8 +482,18 @@ export class AnnotationsLayout extends Component {
     return cause === "list-change" && this.#listAdded.size > 0;
   }
 
+  waitsForEditor(rows: readonly LayoutRow[], cause: RunCause): boolean {
+    const { editing } = this.store.getState();
+    this.#rerunAfterEditor =
+      cause !== "new-request" &&
+      editing !== null &&
+      movesCard(editing.annotationKey, this.#rows, rows);
+    return this.#rerunAfterEditor;
+  }
+
   clear(): void {
     this.cancelReads();
+    this.#rerunAfterEditor = false;
     this.#shown = [];
     this.#rows = [];
     this.#listKeys.clear();
@@ -835,6 +868,9 @@ export class AnnotationsLayout extends Component {
             key,
             field,
           });
+          if (!this.#rerunAfterEditor) return;
+          this.#rerunAfterEditor = false;
+          this.#host.onListChanged?.();
         },
       ),
     );

@@ -1125,6 +1125,7 @@ export class QueryView extends Component implements HistorySurface {
         const layout = (rows: readonly QueryViewRow[]) =>
           rank === null ? plan.layout(rows) : rankedLayout(rows, view);
         const shown = layout(rows);
+        if (this.#layout.waitsForEditor(shown.rows, cause)) return;
         this.#everyRow = result.overflowed
           ? readEveryRow(plan.request, run.pass).pipe(
               Effect.map((every) =>
