@@ -31,7 +31,7 @@ Paths are under `packages/annotations/src/`. The replay compares the first five 
 | `core/unsent-annotation/gestures.ts` | each gesture |
 | `core/unsent-annotation/answers.ts` | `departed`, `answeredBy` |
 | `core/unsent-annotation/rebase.ts` | `rebasedChange` |
-| `core/unsent-annotation/delivery.ts` | `wordOf`, `nextTodo`, `touched`, `woken`, `told`, `checked`, `learned`, `isTurnedDown` |
+| `core/unsent-annotation/delivery.ts` | `wordOf`, `nextTodo`, `touched`, `woken`, `told`, `checked`, `learned`, `isTurnedDown`, `turnedDownBeside` |
 | `obsidian/annotation-repository/online/sender.ts` | the order of its steps: store the open request, send it, store the answer |
 
 `packages/plugin-services/src/obsidian/library-source/online-access.ts` starts a new read of the access when a sync lists another version of the group: the actions `GroupChanges` and `Learn`.

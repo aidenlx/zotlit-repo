@@ -37,6 +37,7 @@ import {
   senderStart,
   told,
   touched,
+  turnedDownBeside,
   woken,
   wordOf,
 } from "#core/unsent-annotation/delivery.ts";
@@ -251,8 +252,21 @@ function userSteps(world: World, i: number): Next[] {
       : null;
   const discard = (): Next =>
     turnedDown || isQuestion ? withUndo(gesture(world, i, null), null) : null;
-  const tryAgain = (): Next =>
-    turnedDown ? gesture(world, i, retried(record)) : null;
+  const tryAgain = (): Next => {
+    if (!turnedDown) return null;
+    const now = world.now + HOUR;
+    const all = rec.filter((of) => of !== null);
+    const refused = turnedDownBeside(record, all, world.sender);
+    return {
+      ...world,
+      now,
+      rec: rec.map((of) => (of && refused.includes(of) ? retried(of) : of)),
+      sender: refused.reduce(
+        (sender, of) => touched(sender, of, now),
+        world.sender,
+      ),
+    };
+  };
 
   return [
     ...[type(), create(), erase(), takeBack(), tryAgain()].map((next) =>

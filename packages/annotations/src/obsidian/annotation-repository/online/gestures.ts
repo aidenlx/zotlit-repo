@@ -39,6 +39,7 @@ import { annotationUnits, drawnRecord, acceptedText } from "./units.ts";
 import type { UnsentAnnotations } from "./unsent-annotations.ts";
 
 import { lockRefuses } from "#core/annotation-repository/lock.ts";
+import { turnedDownBeside } from "#core/unsent-annotation/delivery.ts";
 import {
   answered,
   answeredForUnit,
@@ -576,6 +577,34 @@ export const makeGestures = (deps: {
     return { found, record };
   });
 
+  const tryLibraryAgain = Effect.fnUntraced(function* (
+    found: Found,
+  ): Effect.fn.Return<MutationState> {
+    const { userID, libraryVersion } = found.rows;
+    const records = yield* unsent.records;
+    const own = records.filter((record) => record.userID === userID);
+    const state = yield* sender.state;
+    const refused = turnedDownBeside(found, own, state);
+    yield* sender.touched(...refused);
+    return yield* Effect.forEach(
+      refused,
+      ({ key }) =>
+        unsent.change(
+          { userID, key, replicaVersion: libraryVersion },
+          (held) => held && retried(held),
+        ),
+      { concurrency: 1, discard: true },
+    ).pipe(
+      Effect.as(IDLE),
+      Effect.catch((error) =>
+        Effect.as(
+          Effect.logError("A refused change was not stored", error),
+          failed({ kind: "not-stored" }),
+        ),
+      ),
+    );
+  });
+
   const answer = Effect.fnUntraced(function* (
     annotationKey: string,
     choice: Answer,
@@ -586,6 +615,8 @@ export const makeGestures = (deps: {
     const asked = nextQuestionOf(at.record, at.found.rows.contentType);
     if (choice === "mine" && asked?.conflict.write === "delete")
       return yield* erase(annotationKey);
+    if (choice === "mine" && at.found.beside(at.record).turnedDown)
+      return yield* tryLibraryAgain(at.found);
     const unit = asked?.unit ?? null;
     let step = null as AnswerStep | null;
     const { outcome } = yield* apply(
@@ -593,21 +624,20 @@ export const makeGestures = (deps: {
       (record, found) => {
         step = null;
         if (!record) return null;
+        if (choice === "mine" && !hasQuestion(record)) return record;
         const shown = shownIn(found, record);
         if (asShown && shown && !Equal.equals(looksOf(shown), looksOf(asShown)))
           return record;
         const answers = answersTo(record, unit, found.beside(record));
         const given = answers?.[choice];
         if (!given) return record;
-        const triesAgain = choice === "mine" && !hasQuestion(record);
-        if (!triesAgain)
-          step = stepBetween(found, {
-            unit,
-            other: Equal.equals(given, answers.mine)
-              ? answers.zotero
-              : answers.mine,
-            given,
-          });
+        step = stepBetween(found, {
+          unit,
+          other: Equal.equals(given, answers.mine)
+            ? answers.zotero
+            : answers.mine,
+          given,
+        });
         return given;
       },
       { endsRequest: choice === "zotero" },

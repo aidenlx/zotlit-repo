@@ -120,8 +120,12 @@ export function conflictPanel(
 ): ConflictPanel {
   const panel =
     "write" in decision ? verbPanel(decision) : unsentPanel(decision, block);
+  const isRefused = "kind" in decision && decision.kind === "refused";
   const lands = ({ kind }: ConflictAnswer) =>
-    block === null || kind === "discard" || kind === "allow-editing";
+    block === null ||
+    isRefused ||
+    kind === "discard" ||
+    kind === "allow-editing";
   return {
     ...panel,
     actions: panel.actions
