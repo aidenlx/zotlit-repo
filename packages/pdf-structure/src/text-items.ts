@@ -23,7 +23,12 @@ export interface PageOfItems {
   readonly rotate: number;
 }
 
-interface PlacedItem {
+interface ReadingPlace {
+  readonly alongLine: number;
+  readonly baseline: number;
+}
+
+interface PlacedItem extends ReadingPlace {
   readonly box: Rect;
   readonly fontSize: number;
   readonly rotation: number;
@@ -39,12 +44,17 @@ type Matrix = readonly [
   y: number,
 ];
 
-function placedItem({
-  dir,
-  transform,
-  width,
-  height,
-}: PdfJsTextItem): PlacedItem {
+function readingPlace({ dir, transform }: PdfJsTextItem): ReadingPlace {
+  const [a, b, , , x, y] = transform as Matrix;
+  const angle = Math.atan2(b, a) - (dir === "ttb" ? Math.PI / 2 : 0);
+  return {
+    alongLine: x * Math.cos(angle) + y * Math.sin(angle),
+    baseline: y * Math.cos(angle) - x * Math.sin(angle),
+  };
+}
+
+function placedItem(item: PdfJsTextItem): PlacedItem {
+  const { dir, transform, width, height } = item;
   const [a, b, , , x, y] = transform as Matrix;
   const isVertical = dir === "ttb";
   const [left, bottom, right, top] = isVertical
@@ -58,6 +68,7 @@ function placedItem({
   const [x1, y1] = corner(left, bottom);
   const [x2, y2] = corner(right, top);
   return {
+    ...readingPlace(item),
     box: [
       Math.min(x1, x2),
       Math.min(y1, y2),
@@ -70,8 +81,18 @@ function placedItem({
   };
 }
 
+const SAME_BASELINE = 0.01;
+
+const goesBackOnAnotherBaseline = (
+  item: PlacedItem,
+  next: PlacedItem,
+): boolean =>
+  next.alongLine < item.alongLine &&
+  Math.abs(next.baseline - item.baseline) > SAME_BASELINE;
+
 function isSameLine(item: PlacedItem, next: PlacedItem): boolean {
   if (item.rotation !== next.rotation) return false;
+  if (goesBackOnAnotherBaseline(item, next)) return false;
   const runsAcross = (item.rotation % 180 === 0) !== item.isVertical;
   const [low, high] = runsAcross ? ([1, 3] as const) : ([0, 2] as const);
   return (
@@ -109,6 +130,14 @@ function linesOfItems(items: readonly PdfJsTextItem[]): ItemLine[] {
   return lines;
 }
 
+/** A file can draw the digits of a page number from right to left, each as its own item. */
+const textInReadingOrder = (items: readonly PdfJsTextItem[]): string =>
+  items
+    .map((item) => ({ str: item.str, at: readingPlace(item).alongLine }))
+    .toSorted((a, b) => a.at - b.at)
+    .map(({ str }) => str)
+    .join("");
+
 const printedPage = (
   { items, view, rotate }: PageOfItems,
   lines: readonly ItemLine[],
@@ -117,10 +146,7 @@ const printedPage = (
   view: rectOf(view),
   rotate,
   lines: lines.map(({ start, end, placed }) => ({
-    text: items
-      .slice(start, end)
-      .map(({ str }) => str)
-      .join(""),
+    text: textInReadingOrder(items.slice(start, end)),
     box: [
       Math.min(...placed.map(({ box }) => box[0])),
       Math.min(...placed.map(({ box }) => box[1])),
