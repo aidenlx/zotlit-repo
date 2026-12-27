@@ -49,7 +49,11 @@ const libraryOf = ({ attachmentKey }: Where): LibraryID =>
   parseIndexedKey(attachmentKey)?.groupID ?? null;
 
 export interface AccessRefusal {
-  readonly kind: "no-write-access" | "my-library-lost" | "library-read-only";
+  readonly kind:
+    | "no-write-access"
+    | "my-library-lost"
+    | "group-lost"
+    | "library-read-only";
 }
 
 export type LibraryWord =
@@ -67,7 +71,8 @@ function closedTo(
   const given = library === null ? own?.access : groups[library];
   if (given === "edit" || (given && step === "read")) return null;
   if (given === "no-permission") return "no-write-access";
-  return library === null ? "my-library-lost" : "library-read-only";
+  if (library === null) return "my-library-lost";
+  return given ? "library-read-only" : "group-lost";
 }
 
 export function libraryWordOf(
@@ -320,6 +325,7 @@ export const isTurnedDown = (
 const ASKS_FOR_ACCESS: readonly string[] = [
   "no-write-access",
   "my-library-lost",
+  "group-lost",
 ] satisfies readonly AccessRefusal["kind"][];
 const ACCESS_REFUSALS: readonly string[] = [
   ...ASKS_FOR_ACCESS,

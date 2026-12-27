@@ -168,7 +168,7 @@ it("sends an annotation that is too large one time, until the user changes it", 
 
 describe("ten annotations of a group that Zotero closes to me", () => {
   it.each([
-    ["the access says so too", null, "library-read-only"],
+    ["the key does not reach the group", null, "group-lost"],
     ["the access allows it", "edit", "no-write-access"],
   ] as const)(
     "%s: one request, one check, and the others go",

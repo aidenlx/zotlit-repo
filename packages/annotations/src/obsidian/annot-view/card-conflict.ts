@@ -152,6 +152,8 @@ export function refusalText(refusal: Refusal | AccessRefusal): string {
       return m.annot_view_unsent_reason_no_access();
     case "my-library-lost":
       return m.annot_view_unsent_reason_library_lost();
+    case "group-lost":
+      return m.annot_view_unsent_reason_left_group();
     case "library-read-only":
       return m.capability_group_read_only_detail();
     case "pdf-not-in-zotero":

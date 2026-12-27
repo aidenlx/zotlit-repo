@@ -600,7 +600,7 @@ describe("when Zotero refuses", () => {
         const key = `${NOTE}g${GROUP_ID}`;
         const refused = {
           kind: "refused",
-          refusal: { kind: "library-read-only" },
+          refusal: { kind: "group-lost" },
         };
         zotero.network.connected = false;
         yield* service.patchComment(key, "mine");

@@ -189,8 +189,8 @@ it.each<{
   {
     access: ONLINE,
     groupID: 9,
-    expected: { kind: "read-only", reason: "group-read-only" },
-    offered: false,
+    expected: { kind: "writable" },
+    offered: true,
   },
   {
     access: { kind: "unknown" },

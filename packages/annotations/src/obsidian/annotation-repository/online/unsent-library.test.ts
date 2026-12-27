@@ -281,7 +281,7 @@ it.effect(
       const { changes, open } = yield* libraryOf(online, KNOWN);
       const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
       expect(state).toMatchObject({
-        summary: { waiting: 0, decisions: 3 },
+        summary: { waiting: 0, notAllowed: 3, decisions: 0 },
         toDecide: [
           { label: "First note", annotationKeys: [made[0]] },
           { label: "Second note", annotationKeys: [made[1]] },
