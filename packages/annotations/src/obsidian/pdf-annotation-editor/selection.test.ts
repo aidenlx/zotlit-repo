@@ -405,6 +405,54 @@ it("keeps a comment editor open when an ordinary draft settles", async () => {
   expect(commentView(popup.hoverEl)).toBe(editor);
 });
 
+async function typeSaved(h: Harness, words: string): Promise<EditorView> {
+  click(h.page.div, ON_WORD);
+  const popup = h.popup()!;
+  commentField(popup.hoverEl)!.click();
+  const editor = commentView(popup.hoverEl)!;
+  type(editor, words);
+  await h.adjustRepositoryClock("1 second");
+  await vi.waitFor(() =>
+    expect(current(h.surface).commentDrafts.has("WRDS2222")).toBe(false),
+  );
+  return editor;
+}
+
+function type(editor: EditorView, words: string): void {
+  editor.dispatch({
+    changes: { from: editor.state.doc.length, insert: words },
+    userEvent: "input.type",
+  });
+}
+
+it("shows Zotero's change in a comment field whose words are saved, and leaves it in Zotero", async () => {
+  await using h = await setup();
+  const editor = await typeSaved(h, "mine");
+
+  h.zotero.changeInZotero("WRDS2222", { comment: "mine, and theirs" });
+  await h.repository.refresh("RGRPDF24");
+
+  await vi.waitFor(() =>
+    expect(editor.state.doc.toString()).toBe("mine, and theirs"),
+  );
+  h.selection.select(null);
+  await settled(h, "WRDS2222");
+  expect(h.zotero.at("WRDS2222")?.comment).toBe("mine, and theirs");
+});
+
+it("keeps the space that the user typed last when Zotero saves the comment without it", async () => {
+  await using h = await setup();
+  const editor = await typeSaved(h, "worth ");
+  expect(h.zotero.at("WRDS2222")?.comment).toBe("worth");
+
+  type(editor, "quoting");
+  await h.adjustRepositoryClock("1 second");
+
+  await vi.waitFor(() =>
+    expect(h.zotero.at("WRDS2222")?.comment).toBe("worth quoting"),
+  );
+});
+
 it("says why an edit key cannot run, rather than writing under a block", async () => {
   await using h = await setup([PARAGRAPH, WORD], {
     kind: "read-only",
