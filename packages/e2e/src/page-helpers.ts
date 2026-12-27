@@ -324,6 +324,41 @@ export function createPageHelpers(
         contents.sendInputEvent({ type: "mouseUp", ...point(to), ...button });
         await up;
       },
+      dragText: async (
+        from: { x: number; y: number },
+        scrollToEnd: () => Promise<{ x: number; y: number }>,
+      ) => {
+        const send = (type: string, { x, y }: { x: number; y: number }) =>
+          contents.sendInputEvent({
+            type,
+            x: Math.round(x * zoom),
+            y: Math.round(y * zoom),
+            button: "left",
+            clickCount: 1,
+            modifiers: ["leftbuttondown"],
+          });
+        const selected = () => win.getSelection()!.toString();
+        const up = delivered("mouseup");
+        win.getSelection()!.removeAllRanges();
+        send("mouseDown", from);
+        // Chromium finds the start of the selection on the first move, so that move comes before the scroll.
+        const isVertical =
+          win.document.elementFromPoint(from.x, from.y)?.getAttribute("dir") ===
+          "ttb";
+        send("mouseMove", {
+          x: from.x + (isVertical ? 0 : 24),
+          y: from.y + (isVertical ? 24 : 0),
+        });
+        const started = await until("the selection to start", selected);
+        const end = await scrollToEnd();
+        send("mouseMove", end);
+        await until(
+          "the selection to reach the end of the passage",
+          () => selected() !== started,
+        );
+        send("mouseUp", end);
+        await up;
+      },
     };
   }
   async function openToolbarPopover(contentEl: HTMLElement, hook: string) {
