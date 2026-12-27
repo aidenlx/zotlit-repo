@@ -395,7 +395,7 @@ describe("the body of a page", () => {
     ["a broken word", ["inter\u{ad}", "action"], "interaction"],
     [
       "a broken word with a hyphen that the Reader keeps",
-      ["inter\u{2010}", "action"],
+      ["inter\u{2011}", "action"],
       "interaction",
     ],
     [
@@ -437,7 +437,7 @@ describe("the body of a page", () => {
     ["a hyphen after a number", ["a 12\u{ad}", "month"], "a 12-month"],
     [
       "a range of numbers with a hyphen that the Reader keeps",
-      ["from 1914\u{2010}", "1918 on"],
+      ["from 1914\u{2011}", "1918 on"],
       "from 1914-1918 on",
     ],
     ["Chinese text", ["河流", "水"], "河流水"],

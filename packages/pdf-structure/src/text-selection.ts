@@ -196,9 +196,10 @@ function normalizedPrefix(text: string): { units: string[]; prefix: number[] } {
   return { units, prefix };
 }
 
-// structure.js marks every line-final dash ignorable. Only a hyphen-minus
-// breaks a word across lines; an em dash or a CJK dash is text the reader sees.
-export const WORD_BREAKING_HYPHEN = "-";
+// structure.js marks every line-final dash ignorable. Only a hyphen breaks a
+// word across lines; an em dash or a CJK dash is text the reader sees.
+export const isWordBreakingHyphen = (c: string): boolean =>
+  c === "-" || c === "\u{2010}";
 
 /**
  * A fake bold draws a glyph again a fraction of a point away; a doubled
@@ -224,7 +225,7 @@ function overprints(kept: StructuredChar, char: StructuredChar): boolean {
 
 /**
  * The page's characters as the reader sees them: a line-final dash other
- * than a hyphen-minus stays in the text, and a glyph drawn again over itself
+ * than a hyphen stays in the text, and a glyph drawn again over itself
  * (an offset fake bold) is read once. Offsets and boxes stay as they are.
  */
 export function readableChars<Char extends StructuredChar>(
@@ -233,7 +234,7 @@ export function readableChars<Char extends StructuredChar>(
   let kept: StructuredChar | undefined;
   return chars.map((char) => {
     if (char.ignorable)
-      return char.c === WORD_BREAKING_HYPHEN
+      return isWordBreakingHyphen(char.c)
         ? char
         : { ...char, ignorable: false };
     if (kept && overprints(kept, char)) return { ...char, ignorable: true };
@@ -536,6 +537,9 @@ function sameGlyphs(selected: string, text: string): boolean {
   return glyphsOf(selected) === glyphsOf(text);
 }
 
+/** `selectionTextMatches` sets aside only a "-" at a line end. */
+const withOneHyphen = (text: string) => text.replaceAll("\u{2010}", "-");
+
 /**
  * Places a native text selection on the page's characters. The text layer's
  * text, aligned with the characters, places it first; when the two texts
@@ -564,7 +568,9 @@ export function placeText(
     const text = ranges
       .map((range) => textRange(range.chars, range.from, range.to).text)
       .join("\n");
-    return matches(selection.text, text) ? ranges : null;
+    return matches(withOneHyphen(selection.text), withOneHyphen(text))
+      ? ranges
+      : null;
   };
   const mapped = layers.map(({ layer, chars }) => mappedRange(layer, chars));
   const allMapped = mapped.every((range): range is PageRange => range !== null);
@@ -719,6 +725,26 @@ function steppedHead(
   return moved === null ? head : base + moved;
 }
 
+/** Zotero 11 leaves tables, notes, page heads and page feet out of a highlight that runs across them. */
+function linesWithoutRect(
+  chars: readonly StructuredChar[],
+  rects: readonly Rect[],
+): StructuredChar[] {
+  const without: StructuredChar[] = [];
+  let line: StructuredChar[] = [];
+  for (const [index, char] of chars.entries()) {
+    line.push(char);
+    if (!char.lineBreakAfter && index < chars.length - 1) continue;
+    const covered = line.some(({ rect }) => {
+      const centre = centreOf(rect);
+      return rects.some((one) => intersects(centre, one));
+    });
+    if (!covered) without.push(...line);
+    line = [];
+  }
+  return without;
+}
+
 export function adjustRange(
   adjustment: RangeAdjustment,
   pages: ReadonlyMap<number, StructuredPage>,
@@ -772,9 +798,20 @@ export function adjustRange(
     start === from && stop === to
       ? { rects: [...position.rects], nextPageRects: position.nextPageRects }
       : null;
-  const onPage = textRange(first, start, Math.min(stop, first.length));
+  const leftOut = new Set([
+    ...linesWithoutRect(first.slice(from, to), position.rects),
+    ...linesWithoutRect(
+      next.slice(0, onNext?.to ?? 0),
+      position.nextPageRects ?? [],
+    ),
+  ]);
+  const rangeOf = (chars: readonly StructuredChar[]) => {
+    const kept = chars.filter((char) => !leftOut.has(char));
+    return textRange(kept, 0, kept.length);
+  };
+  const onPage = rangeOf(first.slice(start, stop));
   const spill =
-    stop > first.length ? textRange(next, 0, stop - first.length) : null;
+    stop > first.length ? rangeOf(next.slice(0, stop - first.length)) : null;
   if (onPage.rects.length === 0) return null;
   return spill !== null && spill.rects.length > 0
     ? {

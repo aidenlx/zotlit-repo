@@ -1,3 +1,4 @@
+import { EXCHANGE_PDFS_ENV } from "./annotation-exchange.ts";
 import { HOLD_ENV } from "./hold-mode.ts";
 import { E2E_PERFORMANCE_ENV } from "./performance-mode.ts";
 import {
@@ -76,6 +77,8 @@ export function runContainerArgs(input: RunContainerInput): string[] {
     E2E_PERFORMANCE_ENV,
     "--env",
     HOLD_ENV,
+    "--env",
+    EXCHANGE_PDFS_ENV,
     "--env",
     WALK_ENV,
     "--env",

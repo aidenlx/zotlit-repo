@@ -201,12 +201,11 @@ function furnitureFinder(
   };
 }
 
-/** The Reader drops only "-" at a line end. */
-const KEPT_HYPHEN_AT_END = /[\u{2010}\u{2011}]$/u;
+const NON_BREAKING_HYPHEN_AT_END = /\u{2011}$/u;
 
 function beforeHyphen({ text, hyphenDropped }: Line): string | null {
   if (hyphenDropped) return text;
-  return KEPT_HYPHEN_AT_END.test(text) ? text.slice(0, -1) : null;
+  return NON_BREAKING_HYPHEN_AT_END.test(text) ? text.slice(0, -1) : null;
 }
 
 const bodyLines = (

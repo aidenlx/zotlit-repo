@@ -1481,7 +1481,7 @@ describe("the text of the PDFs of an account in ZotLit Cloud", () => {
   });
   const textOf = (sync_id: string, change: Partial<PdfTextUpload> = {}) => ({
     sync_id,
-    record_version: 3,
+    record_version: 4,
     md5: "0123456789abcdef0123456789abcdef",
     page_count: 2,
     text_pages: 2,
@@ -1572,7 +1572,7 @@ describe("the text of the PDFs of an account in ZotLit Cloud", () => {
         );
 
       const off = yield* reasonOf(textOf(ended));
-      const version = yield* reasonOf(textOf(sync_id, { record_version: 4 }));
+      const version = yield* reasonOf(textOf(sync_id, { record_version: 5 }));
       const tooLarge = yield* reasonOf(textOf(sync_id, { page_count: 1001 }));
       const elsewhere = yield* reasonOf(
         textOf(sync_id, {
@@ -1619,7 +1619,7 @@ describe("the text of the PDFs of an account in ZotLit Cloud", () => {
         const first = yield* Effect.flip(pdfText.upload(text));
         const again = yield* Effect.flip(pdfText.upload(text));
         const sent = uploads();
-        yield* Effect.flip(pdfText.upload({ ...text, record_version: 4 }));
+        yield* Effect.flip(pdfText.upload({ ...text, record_version: 5 }));
 
         assert.deepInclude(first, { code: "pdf_text_too_large" });
         assert.deepInclude(again, { code: "pdf_text_too_large" });
