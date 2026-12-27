@@ -645,7 +645,7 @@ const saveDraft = (core: CoreState, field: DraftField, annotationKey: string) =>
     ),
   );
 
-function autosave(core: CoreState, field: TextField, annotationKey: string) {
+function autosave(core: CoreState, field: DraftField, annotationKey: string) {
   return FiberSet.run(core.fibers, saveDraft(core, field, annotationKey));
 }
 
@@ -685,13 +685,20 @@ const scheduleTextSave = Effect.fnUntraced(function* (
   );
 });
 
-const holdUnsavableDrafts = Effect.fnUntraced(function* (core: CoreState) {
+const holdOrReleaseDrafts = Effect.fnUntraced(function* (core: CoreState) {
   for (const field of TEXT_FIELDS) {
     const drafts = core.drafts[field];
     for (const [id, draft] of drafts) {
       if (isDeleted(core, id)) continue;
-      if ((yield* capabilityFor(core, draft.attachmentKey)).kind === "writable")
+      if (
+        (yield* capabilityFor(core, draft.attachmentKey)).kind === "writable"
+      ) {
+        if (!draft.manualSave) continue;
+        const released = { ...draft, manualSave: false };
+        setDraft(core, field, released);
+        yield* scheduleTextSave(core, field, released);
         continue;
+      }
       yield* cancelTextSave(core, field, draft);
       drafts.set(id, { ...draft, manualSave: true });
       core.publish({
@@ -701,12 +708,12 @@ const holdUnsavableDrafts = Effect.fnUntraced(function* (core: CoreState) {
     }
   }
   for (const draft of core.drafts.tags.values()) {
-    if (
-      draft.manualSave ||
-      (yield* capabilityFor(core, draft.attachmentKey)).kind === "writable"
-    )
-      continue;
-    setDraft(core, "tags", { ...draft, manualSave: true });
+    const { kind } = yield* capabilityFor(core, draft.attachmentKey);
+    const manualSave = kind !== "writable";
+    if (!!draft.manualSave === manualSave) continue;
+    setDraft(core, "tags", { ...draft, manualSave });
+    if (!manualSave && draft.held)
+      yield* autosave(core, "tags", draft.annotationKey);
   }
   core.publish({ _tag: "capability-changed" });
 });
@@ -723,6 +730,6 @@ export {
   editTags,
   submitTags,
   discardTagDraft,
-  holdUnsavableDrafts,
+  holdOrReleaseDrafts,
   saveDrafts,
 };
