@@ -370,6 +370,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           first: 0,
           end: 1,
           maxCharacters: 1000,
+          withRunIn: true,
         });
         expect(blockTexts(read)).toEqual(["The river\nruns north."]);
       },
