@@ -19,7 +19,18 @@ import {
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 
-import { isCovered, READY, sinceKept } from "#core/unsent-annotation/model.ts";
+import { tagUnit } from "./units.ts";
+
+import { edited, withTagTyping } from "#core/unsent-annotation/gestures.ts";
+import {
+  isCovered,
+  READY,
+  shownFields,
+  sinceKept,
+  valueOf,
+} from "#core/unsent-annotation/model.ts";
+import { storedForm } from "#core/unsent-annotation/stored-form.ts";
+import { MANUAL_TAG_TYPE } from "#obsidian/annotation-repository/write.ts";
 
 export class UnsentStoreFailed extends Schema.TaggedError<
   UnsentStoreFailed,
@@ -95,6 +106,18 @@ export const givenUp = (record: UnsentAnnotation): UnsentAnnotation => ({
   delivery: READY,
 });
 
+function leftoverTypingAsTag(record: UnsentAnnotation): UnsentAnnotation {
+  const name = storedForm("tag", record.tagTyping ?? "");
+  const ended = withTagTyping(record, "");
+  const beside = { row: null, turnedDown: false };
+  const shown = shownFields(ended, beside);
+  if (!name || !shown) return ended;
+  const unit = tagUnit(name);
+  const from = valueOf(shown, unit);
+  const to = from ?? String(MANUAL_TAG_TYPE);
+  return edited(ended, { unit, from, to }, beside) ?? ended;
+}
+
 export const layerUnsentAnnotations = (
   openStore: () => Promise<UnsentStore>,
   options: {
@@ -169,8 +192,14 @@ export const layerUnsentAnnotations = (
       const opening = yield* Effect.gen(function* () {
         const store = yield* Effect.acquireDisposable(storing(openStore));
         yield* Effect.addFinalizer(() => storeTyped(store));
+        const now = yield* Clock.currentTimeMillis;
         for (const record of yield* storing(() => store.all()))
-          records.set(idOf(record.target, record.key), record);
+          records.set(
+            idOf(record.target, record.key),
+            record.tagTyping === undefined
+              ? record
+              : sinceKept(leftoverTypingAsTag(record), record, now),
+          );
         list = [...records.values()];
         return store;
       }).pipe(

@@ -1,5 +1,4 @@
-import type { AccessRefusal } from "#core/unsent-annotation/delivery.ts";
-import type { Refusal } from "#core/unsent-annotation/model.ts";
+import type { Obstacle } from "#core/unsent-annotation/delivery.ts";
 import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import type {
   MutationState,
@@ -15,6 +14,7 @@ import type { CardBlock, VerbBlocks } from "./card-controls.ts";
 import { conflictBlock, noRetryLands } from "./card-controls.ts";
 
 import { asksForAccess } from "#core/unsent-annotation/delivery.ts";
+import { LONGEST } from "#core/unsent-annotation/stored-form.ts";
 import { isTextField } from "#obsidian/annotation-repository/write.ts";
 
 export interface ConflictValue {
@@ -161,7 +161,9 @@ function unsentPanel(
     values: [],
     prompt: refusalText(refusal),
     actions: [
-      again(m.annot_view_unsent_try_again()),
+      ...(refusal.kind === "too-long"
+        ? []
+        : [again(m.annot_view_unsent_try_again())]),
       {
         kind: "discard",
         label: wish === "delete" ? m.annot_view_unsent_keep() : keepsZotero,
@@ -170,7 +172,7 @@ function unsentPanel(
   };
 }
 
-export function refusalText(refusal: Refusal | AccessRefusal): string {
+export function refusalText(refusal: Obstacle): string {
   switch (refusal.kind) {
     case "no-write-access":
       return m.annot_view_unsent_reason_no_access();
@@ -184,6 +186,12 @@ export function refusalText(refusal: Refusal | AccessRefusal): string {
       return m.annot_view_unsent_reason_no_pdf();
     case "too-large":
       return m.annot_view_unsent_reason_too_large();
+    case "too-long": {
+      const limit = LONGEST[refusal.field];
+      return refusal.field === "text"
+        ? m.annot_view_unsent_reason_text_too_long({ limit })
+        : m.annot_view_unsent_reason_tag_too_long({ limit });
+    }
     case "invalid":
       return m.annot_view_unsent_reason_invalid({ message: refusal.message });
   }

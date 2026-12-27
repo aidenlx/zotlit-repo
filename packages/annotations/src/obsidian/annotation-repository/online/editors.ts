@@ -16,11 +16,11 @@ import { Effect, FiberSet } from "effect";
 
 import type { Answer } from "./gestures.ts";
 import type { Question } from "./questions.ts";
-import type { AcceptedText } from "./units.ts";
-import { acceptedText, tagUnit } from "./units.ts";
+import { tagUnit } from "./units.ts";
 
 import { markOf, markUnit } from "#core/unsent-annotation/mark.ts";
 import { valueOf } from "#core/unsent-annotation/model.ts";
+import { storedForm } from "#core/unsent-annotation/stored-form.ts";
 import {
   annotationTags,
   IDLE,
@@ -68,18 +68,15 @@ export interface EditorHost {
     after: AnnotationRecord,
     write: TextField | "tags",
   ): Effect.Effect<void>;
+  tagTyping(annotationKey: string): Effect.Effect<string | undefined>;
+  typeTag(annotationKey: string, text: string): Effect.Effect<unknown>;
   changed(annotationKey: string): void;
-  readonly tellShortened: Effect.Effect<void>;
+  closed(annotationKey: string): void;
   tellFailure(outcome: MutationState): Effect.Effect<void>;
 }
 
 const textOf = ({ conflict }: Question, field: TextField) =>
   conflict.write !== "geometry" && conflict.write === field ? conflict : null;
-
-const STORED_AS = {
-  comment: "comment",
-  text: "quote",
-} satisfies Record<TextField, AcceptedText>;
 
 function textEdits(field: TextField, from: string, to: string): EditsOf {
   if (field === "comment")
@@ -182,7 +179,7 @@ export const makeEditors = Effect.fnUntraced(function* (
     field: TextField,
     session: TextSession,
   ) {
-    const { text, cut } = acceptedText(STORED_AS[field], session.value);
+    const text = storedForm("text", session.value) ?? "";
     session.failure = null;
     if (text === session.stored) return;
     const outcome = yield* host.edit(
@@ -192,23 +189,30 @@ export const makeEditors = Effect.fnUntraced(function* (
     session.failure = outcome.kind === "failed" ? outcome.failure : null;
     if (outcome.kind === "failed") return;
     session.stored = text;
-    if (cut) session.value = text;
-    if (cut) yield* host.tellShortened;
   });
 
   const enterTags = Effect.fnUntraced(function* (session: TagSession) {
-    const cleaned = session.value.map((name) => acceptedText("tag", name));
-    const wanted = cleaned.map(({ text }) => text).filter((name) => name);
-    const change = typedTagChange(session, session.stored, [
-      ...new Set(wanted),
-    ]);
+    const wanted = [
+      ...new Set(
+        session.value.flatMap((name) => storedForm("tag", name) ?? []),
+      ),
+    ];
+    const change = typedTagChange(session, session.stored, wanted);
     session.failure = null;
     if (noTagChange(change)) return;
     const outcome = yield* host.edit(session.annotationKey, tagEdits(change));
     session.failure = outcome.kind === "failed" ? outcome.failure : null;
     if (outcome.kind === "failed") return;
     session.stored = wanted;
-    if (cleaned.some(({ cut }) => cut)) yield* host.tellShortened;
+  });
+
+  const endTagTyping = Effect.fnUntraced(function* (session: TagSession) {
+    const { annotationKey } = session;
+    const name = yield* host.tagTyping(annotationKey);
+    if (name === undefined) return;
+    session.value = [...new Set([...session.value, name])];
+    yield* enterTags(session);
+    if (!session.failure) yield* host.typeTag(annotationKey, "");
   });
 
   const inBackground = (key: string, work: Effect.Effect<void>) =>
@@ -294,7 +298,7 @@ export const makeEditors = Effect.fnUntraced(function* (
 
   const closeText = (field: TextField, annotationKey: string) => {
     texts[field].delete(annotationKey);
-    host.changed(annotationKey);
+    host.closed(annotationKey);
   };
 
   const submitText = Effect.fnUntraced(function* (
@@ -418,9 +422,16 @@ export const makeEditors = Effect.fnUntraced(function* (
     return yield* tagDraft(annotationKey);
   });
 
+  const typeTag = Effect.fnUntraced(function* (
+    annotationKey: string,
+    text: string,
+  ) {
+    if (tags.has(annotationKey)) yield* host.typeTag(annotationKey, text);
+  });
+
   const closeTags = (annotationKey: string) => {
     tags.delete(annotationKey);
-    host.changed(annotationKey);
+    host.closed(annotationKey);
   };
 
   const submitTags = Effect.fnUntraced(function* (
@@ -428,6 +439,7 @@ export const makeEditors = Effect.fnUntraced(function* (
   ): Effect.fn.Return<MutationState> {
     const session = tags.get(annotationKey);
     if (!session) return IDLE;
+    yield* endTagTyping(session);
     const failure = yield* save(session, enterTags(session));
     if (failure) return { kind: "failed", failure };
     const after = yield* host.shown(annotationKey);
@@ -447,12 +459,31 @@ export const makeEditors = Effect.fnUntraced(function* (
   const discardTags = Effect.fnUntraced(function* (annotationKey: string) {
     const session = tags.get(annotationKey);
     if (!session) return;
+    yield* typeTag(annotationKey, "");
     closeTags(annotationKey);
     const change = typedTagChange(session, session.stored, session.baseline);
     if (!noTagChange(change)) yield* takeBack(annotationKey, tagEdits(change));
   });
 
+  const close = Effect.fnUntraced(function* (
+    field: TextField | "tags",
+    annotationKey: string,
+  ) {
+    if (field === "tags") {
+      const session = tags.get(annotationKey);
+      if (!session) return;
+      yield* endTagTyping(session);
+      if (session.stored === session.baseline) closeTags(annotationKey);
+      return;
+    }
+    const session = texts[field].get(annotationKey);
+    if (session && session.value === session.baseline)
+      closeText(field, annotationKey);
+  });
+
   return {
+    close,
+    typeTag,
     textDraft,
     editText,
     submitText,
@@ -463,12 +494,14 @@ export const makeEditors = Effect.fnUntraced(function* (
     submitTags,
     discardTags,
     storeAndClose: Effect.fnUntraced(function* (annotationKey: string) {
+      const typed = tags.get(annotationKey);
+      if (typed) yield* endTagTyping(typed);
       yield* host.store;
       if (yield* host.notStored(annotationKey)) return;
       for (const field of ["comment", "text"] as const)
         if (texts[field].get(annotationKey)?.failure === null)
           closeText(field, annotationKey);
-      if (!tags.get(annotationKey)?.failure) closeTags(annotationKey);
+      if (!typed?.failure) closeTags(annotationKey);
     }),
   };
 });

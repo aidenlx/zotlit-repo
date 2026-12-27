@@ -3534,6 +3534,8 @@
   "annot_view_unsent_reason_no_pdf": "此标注所属的 PDF 已不在此 Zotero 文库中。",
   "annot_view_unsent_reason_pdf_gone": "已同步的 Zotero 文库中没有此标注所属的 PDF。",
   "annot_view_unsent_reason_too_large": "此标注过大，Zotero 无法保存。请缩短评论或减少标签。",
+  "annot_view_unsent_reason_text_too_long": "原文超出 Zotero 的长度限制。请将其缩短到 {limit} 个字符以内。",
+  "annot_view_unsent_reason_tag_too_long": "有标签超出 Zotero 的长度限制。请将其换成不超过 {limit} 个字符的标签。",
   "annot_view_unsent_reason_invalid": "Zotero 未接受此标注：{message}",
   "annot_view_unsent_connect_again": "重新连接",
   "annot_view_unsent_try_again": "重试",

@@ -31,6 +31,7 @@ export interface TagSectionProps {
   heldActions: HeldDraftActions;
   libraryNames: () => Promise<readonly string[]>;
   onChange: (names: readonly string[]) => void;
+  onType: (text: string) => void;
   onClose: () => void;
   within: HTMLElement;
 }
@@ -84,6 +85,7 @@ function TagSection({
   heldActions,
   libraryNames,
   onChange,
+  onType,
   onClose,
   within,
   endSession,
@@ -98,6 +100,7 @@ function TagSection({
         hint={hint}
         libraryNames={libraryNames}
         onChange={onChange}
+        onType={onType}
         onClose={onClose}
         endSession={endSession}
         within={within}

@@ -128,6 +128,7 @@ export const makeTargetRead = (target: LoadTarget, mode: FollowMode) =>
 type DraftRequest =
   | { kind: "edit-field"; key: string; field: TextField; text?: string }
   | { kind: "edit-tags"; key: string; names?: readonly string[] }
+  | { kind: "type-tag"; key: string; text: string }
   | { kind: "discard-field"; key: string; field: TextField }
   | { kind: "discard-tags"; key: string }
   | { kind: "close-editor"; key: string; field: EditingField }
@@ -153,6 +154,9 @@ export const annotationDraftCommand = viewRuntime.fn((request: DraftRequest) =>
             ? repository.editTags(request.key)
             : repository.editTags(request.key, request.names)) !== null
         );
+      case "type-tag":
+        yield* repository.typeTag(request.key, request.text);
+        return false;
       case "discard-field":
         yield* repository.discardTextDraft(request.field, request.key);
         return false;

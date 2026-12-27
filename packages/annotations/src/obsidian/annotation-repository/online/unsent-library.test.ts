@@ -351,6 +351,41 @@ it.effect("asks again when the user typed on during the question", () =>
   }),
 );
 
+const removeGroup = `
+  delete from itemAnnotations; delete from itemAttachments;
+  delete from items where libraryID = 2;
+  delete from groups; delete from libraries where libraryID = 2;`;
+
+it.effect("names the tags of an annotation with no other words", () =>
+  Effect.gen(function* () {
+    const online = yield* editedGroup();
+    const { service, zotero, onlineLibrary } = online;
+    zotero.network.connected = false;
+    const made = yield* service.createAnnotation(GROUP_ATTACHMENT, {
+      ...DRAFT,
+      type: "note",
+      text: "",
+      comment: "",
+    });
+    const annotationKey = made.kind === "created" ? made.annotationKey : "";
+    yield* service.editTags(annotationKey, ["methods", "to read"]);
+    yield* service.submitTags(annotationKey);
+    zotero.api.leaveGroup(GROUP_ID);
+    yield* onlineLibrary.checkAccess;
+    yield* online.sync(6, removeGroup);
+    const { open } = yield* libraryOf(online, KNOWN);
+    using question = answerConfirmation(false);
+    let asked: string | null = null;
+    question.opened.mockImplementation(function (this: ConfirmationModal) {
+      asked = this.contentEl.textContent;
+      this.close();
+    });
+    yield* open({ attachmentKey: GROUP_ATTACHMENT, annotationKey });
+
+    expect(asked).toContain("methods, to read");
+  }),
+);
+
 const removePdf = "delete from itemAttachments where itemID = 47";
 
 const inMyLibrary = Effect.fnUntraced(function* () {

@@ -177,6 +177,7 @@ export type AnnotationRepositoryShape = {
     annotationKey: string,
     names?: readonly string[],
   ): Effect.Effect<TagDraft | null>;
+  typeTag(annotationKey: string, text: string): Effect.Effect<void>;
   submitTags(
     annotationKey: string,
     options?: { automatic?: boolean },
@@ -423,6 +424,7 @@ export function layerAnnotationRepository(
               onLayerClock,
             ),
         ),
+        typeTag: Effect.fn("AnnotationRepository.typeTag")(() => Effect.void),
         submitTags: Effect.fn("AnnotationRepository.submitTags")(
           (annotationKey, writeOptions) =>
             submitTags(shared, annotationKey, writeOptions).pipe(

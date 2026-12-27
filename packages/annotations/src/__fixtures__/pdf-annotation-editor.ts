@@ -546,6 +546,7 @@ export function annotationReads(
     editTextField: vi.fn(() => Effect.succeed(null)),
     submitTextField: vi.fn(() => Effect.succeed(IDLE)),
     editTags: vi.fn(() => Effect.succeed(null)),
+    typeTag: vi.fn(() => Effect.void),
     submitTags: vi.fn(() => Effect.succeed(IDLE)),
     discardTextDraft: vi.fn(() => Effect.void),
     discardTagDraft: vi.fn(() => Effect.void),

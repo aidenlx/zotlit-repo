@@ -66,6 +66,8 @@ it("offers the permission in place of a try that cannot succeed", () => {
   const deleted = { ...REFUSED, kind: "deleted-in-zotero" } as const;
   expect(kinds(deleted, block)).toEqual(["allow-editing", "discard"]);
   expect(kinds(REFUSED)).toEqual(["allow-editing", "discard"]);
+  const refusal = { kind: "too-long", field: "text" } as const;
+  expect(kinds({ ...REFUSED, refusal })).toEqual(["discard"]);
   const lost = { ...REFUSED, refusal: { kind: "my-library-lost" } } as const;
   expect(kinds(lost)).toEqual(["allow-editing", "discard"]);
 });

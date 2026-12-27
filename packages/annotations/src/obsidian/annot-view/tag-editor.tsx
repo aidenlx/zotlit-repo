@@ -35,6 +35,7 @@ export interface TagEditorProps {
   hint: string | null;
   libraryNames: () => Promise<readonly string[]>;
   onChange: (names: string[]) => void;
+  onType: (text: string) => void;
   onClose: () => void;
   onLeave?: () => void;
   saving?: boolean;
@@ -49,6 +50,7 @@ export function TagEditor({
   hint,
   libraryNames,
   onChange,
+  onType,
   onClose,
   onLeave,
   saving = false,
@@ -106,6 +108,7 @@ export function TagEditor({
         ))}
         <TagField
           libraryNames={libraryNames}
+          onType={onType}
           onClose={onClose}
           onLeave={onLeave}
           saving={saving}
@@ -128,6 +131,7 @@ export function TagEditor({
 
 function TagField({
   libraryNames,
+  onType,
   onClose,
   onLeave,
   saving,
@@ -137,6 +141,7 @@ function TagField({
 }: Pick<
   TagEditorProps,
   | "libraryNames"
+  | "onType"
   | "onClose"
   | "onLeave"
   | "saving"
@@ -145,7 +150,7 @@ function TagField({
   | "suggestRef"
 >) {
   const app = useObsidianApp();
-  const { value, add } = useTagsInput();
+  const { value, text, add } = useTagsInput();
   const inputRef = useRef<HTMLInputElement>(null);
   const labelId = useUniqueId();
   const suggest = useRef<TagSuggest | null>(null);
@@ -153,6 +158,7 @@ function TagField({
   const latest = useRef({
     value,
     add,
+    onType,
     onClose,
     onLeave,
     saving,
@@ -164,6 +170,7 @@ function TagField({
     latest.current = {
       value,
       add,
+      onType,
       onClose,
       onLeave,
       saving,
@@ -172,6 +179,8 @@ function TagField({
       suggestRef,
     };
   });
+
+  useLayoutEffect(() => latest.current.onType(text), [text]);
 
   useLayoutEffect(() => {
     const input = inputRef.current;
@@ -182,6 +191,7 @@ function TagField({
       if (close) ended.current = true;
       suggest.current?.close();
       if (withText) latest.current.add(input.value);
+      else latest.current.onType("");
       if (close) latest.current.onClose();
       else latest.current.onLeave?.();
     };

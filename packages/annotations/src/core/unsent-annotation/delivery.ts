@@ -14,8 +14,9 @@ import type {
   Refusal,
   UnsentAnnotation,
 } from "./model.ts";
-import { copyOf, nextStep } from "./model.ts";
+import { copyOf, nextStep, tooLongField } from "./model.ts";
 import { questionOf } from "./question.ts";
+import type { LimitedField } from "./stored-form.ts";
 
 /** A group ID, or `null` for My Library. */
 type LibraryID = number | null;
@@ -279,6 +280,13 @@ export function learned(
   }
 }
 
+export interface TooLong {
+  readonly kind: "too-long";
+  readonly field: LimitedField;
+}
+
+export type Obstacle = Refusal | AccessRefusal | TooLong;
+
 export type UnsentStatus = {
   readonly onlyCopy: boolean;
   /** No answer came, so no text can say that Zotero does not have it. */
@@ -293,7 +301,7 @@ export type UnsentStatus = {
   | { readonly kind: "deleted-in-zotero" }
   | {
       readonly kind: "refused";
-      readonly refusal: Refusal | AccessRefusal;
+      readonly refusal: Obstacle;
       readonly wish: "save" | "delete";
     }
 );
@@ -312,17 +320,19 @@ export function statusOf(
     return { ...about, kind: "deleted-in-zotero" };
   const question = questionOf(record);
   if (question) return { ...about, kind: "question", question };
-  const refused = (refusal: Refusal | AccessRefusal): UnsentStatus => ({
+  const refused = (refusal: Obstacle): UnsentStatus => ({
     ...about,
     kind: "refused",
     refusal,
     wish: wish.kind === "delete" ? "delete" : "save",
   });
   if (delivery.kind === "refused") return refused(delivery.refusal);
-  if (nextStep(record) === null) return null;
+  const field = tooLongField(record);
+  if (!field && nextStep(record) === null) return null;
   switch (word) {
     case "open":
     case "unknown":
+      if (field) return refused({ kind: "too-long", field });
       return { ...about, kind: "waiting", since };
     case "key-problem":
       return { ...about, kind: "waiting", cause: "connection", since };

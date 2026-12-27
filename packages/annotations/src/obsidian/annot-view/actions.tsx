@@ -135,6 +135,7 @@ export interface AnnotActions {
   onDiscardDraft(annot: AnnotationRecord, field: TextField): void;
   onOpenTags(annot: AnnotationRecord): boolean;
   onEditTags(annot: AnnotationRecord, names: readonly string[]): void;
+  onTypeTag(annot: AnnotationRecord, text: string): void;
   onSaveTags(annot: AnnotationRecord, options?: { automatic?: boolean }): void;
   onDiscardTags(annot: AnnotationRecord): void;
   libraryTagNames(annot: AnnotationRecord): Promise<readonly string[]>;
@@ -328,6 +329,12 @@ export function createAnnotActions(deps: AnnotActionDeps): AnnotActions {
       kind: "edit-tags",
       key: annot.key,
       names,
+    });
+  const onTypeTag = (annot: AnnotationRecord, text: string): void =>
+    deps.registry.set(annotationDraftCommand, {
+      kind: "type-tag",
+      key: annot.key,
+      text,
     });
   const onSaveTags: AnnotActions["onSaveTags"] = (
     annot,
@@ -563,6 +570,7 @@ export function createAnnotActions(deps: AnnotActionDeps): AnnotActions {
     excerptImageRequest: deps.excerptImageRequest,
     onOpenTags,
     onEditTags,
+    onTypeTag,
     onSaveTags,
     onDiscardTags,
     libraryTagNames: deps.libraryTagNames,
@@ -680,6 +688,7 @@ export const NOOP_ACTIONS: AnnotActions = {
   onSaveField: () => {},
   onOpenTags: () => false,
   onEditTags: () => {},
+  onTypeTag: () => {},
   onSaveTags: () => {},
   onDiscardTags: () => {},
   libraryTagNames: async () => [],

@@ -458,6 +458,7 @@ function TagSlot({
           hint={editor.hint}
           libraryNames={() => actions.libraryTagNames(annot)}
           onChange={(names) => actions.onEditTags(annot, names)}
+          onType={(text) => actions.onTypeTag(annot, text)}
           onClose={session.close}
           onLeave={session.leave}
           saving={draft?.state.kind === "pending"}

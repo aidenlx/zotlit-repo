@@ -11,6 +11,7 @@ import type {
   TextField,
   WriteFailure,
 } from "#core/annotation-repository/write-state.ts";
+import type { TooLong } from "#core/unsent-annotation/delivery.ts";
 import type { OpenQuestion, Refusal } from "#core/unsent-annotation/model.ts";
 
 import type { SendCondition } from "@zotlit/plugin-services/core/library-source/send-condition.ts";
@@ -67,6 +68,7 @@ export interface ReasonOf {
       >);
   "cannot-save": (
     | Refusal
+    | TooLong
     | { readonly kind: "library-read-only" | DesktopRefusal }
   ) & {
     /** `null`: the desktop does not tell. */

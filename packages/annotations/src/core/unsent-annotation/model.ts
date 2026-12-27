@@ -2,12 +2,18 @@ import type { Brand } from "effect";
 
 import type { ResolvedAnnotationTypeName } from "@zotlit/db";
 
+import { markOf } from "./mark.ts";
 import type { NewAnnotationKey } from "./new-key.ts";
+import type { LimitedField } from "./stored-form.ts";
+import { isTooLong } from "./stored-form.ts";
 
 export type Unit = "mark" | "color" | "comment" | `tag:${string}`;
 
 export const isTag = (unit: Unit): unit is `tag:${string}` =>
   unit.startsWith("tag:");
+
+export const tagNameOf = (unit: `tag:${string}`): string =>
+  unit.slice("tag:".length);
 
 export type UnitValue = string | null;
 
@@ -87,6 +93,7 @@ export interface UnsentAnnotation extends AnnotationIdentity {
   readonly server: ServerState;
   readonly wish: Wish;
   readonly delivery: Delivery;
+  readonly tagTyping?: string;
   readonly libraryVersion: number;
   /**
    * Epoch milliseconds of the first change since Zotero last had everything.
@@ -199,19 +206,38 @@ export const sinceKept = (
   unsentSince: isDone(record) ? null : (replaced?.unsentSince ?? now),
 });
 
+export function tooLongField({
+  wish,
+  delivery,
+}: UnsentAnnotation): LimitedField | null {
+  if (wish.kind !== "save" || delivery.kind !== "ready") return null;
+  const wanted = wantedFields(wish.changes);
+  if (isTooLong("text", markOf(wanted).text)) return "text";
+  const hasLongTag = unitsOf(wanted).some(
+    (unit) =>
+      isTag(unit) &&
+      valueOf(wanted, unit) !== null &&
+      isTooLong("tag", tagNameOf(unit)),
+  );
+  return hasLongTag ? "tag" : null;
+}
+
 export function nextStep(record: UnsentAnnotation): NextStep | null {
   const { wish, delivery } = record;
   if (hasQuestion(record) || isDone(record) || delivery.kind === "refused")
     return null;
   if (delivery.kind !== "ready") return "read";
-  if (wish.kind === "save") return "save";
+  if (wish.kind === "save") return tooLongField(record) ? null : "save";
   return copyOf(record) && !inTrash(record) ? "delete" : "read";
 }
 
 export const isCovered = (
   record: UnsentAnnotation,
   replicaVersion: number,
-): boolean => isDone(record) && replicaVersion >= record.libraryVersion;
+): boolean =>
+  isDone(record) &&
+  (record.tagTyping === undefined || record.wish.kind === "absent") &&
+  replicaVersion >= record.libraryVersion;
 
 export function newestCopy(
   record: UnsentAnnotation,

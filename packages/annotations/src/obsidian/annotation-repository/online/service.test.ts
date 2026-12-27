@@ -813,6 +813,184 @@ describe("a text that Zotero cannot store", () => {
   );
 });
 
+describe("a text that is longer than Zotero takes", () => {
+  const end = " the end";
+  const quote = `${"a".repeat(7500)}${end}`;
+  const tag = `${"b".repeat(255)}${end}`;
+  const typing = {
+    text: {
+      type: Effect.fnUntraced(function* ({ service }: Online, text: string) {
+        yield* service.editTextField("text", HIGHLIGHT, text);
+        yield* service.submitTextField("text", HIGHLIGHT);
+      }),
+      shown: ({ shown }: Online) =>
+        Effect.map(shown(HIGHLIGHT), (mark) => mark?.text),
+      long: quote,
+      short: "short",
+    },
+    tag: {
+      type: Effect.fnUntraced(function* ({ service }: Online, name: string) {
+        yield* service.editTags(HIGHLIGHT, [name]);
+        yield* service.submitTags(HIGHLIGHT);
+      }),
+      shown: ({ shown }: Online) =>
+        Effect.map(shown(HIGHLIGHT), (mark) => mark?.tags[0]),
+      long: tag,
+      short: "short",
+    },
+  } as const;
+  const refused = (field: "text" | "tag") => ({
+    unsent: { kind: "refused", refusal: { kind: "too-long", field } },
+  });
+
+  it.effect.each(["text", "tag"] as const)(
+    "stays whole and is not sent, until the user shortens it: %s",
+    (field) =>
+      Effect.gen(function* () {
+        const online = yield* open({ sends: true });
+        const { service, zotero } = online;
+        const { type, shown, long, short } = typing[field];
+        yield* type(online, long);
+        yield* service.patchComment(HIGHLIGHT, "another field");
+        yield* TestClock.adjust("10 seconds");
+
+        (yield* expected(shown(online))).toBe(long);
+        (yield* expected(service.annotationState(HIGHLIGHT))).toMatchObject(
+          refused(field),
+        );
+        expect(zotero.writes()).toEqual([]);
+
+        yield* type(online, short);
+        yield* TestClock.adjust("10 seconds");
+        (yield* expected(shown(online))).toBe(short);
+        expect(zotero.library.items.get(HIGHLIGHT)?.data).toMatchObject({
+          annotationComment: "another field",
+          ...(field === "text"
+            ? { annotationText: short }
+            : { tags: [{ tag: short }] }),
+        });
+      }),
+  );
+
+  it.effect.each(["text", "tag"] as const)(
+    "comes back whole when the user undoes a delete: %s",
+    (field) =>
+      Effect.gen(function* () {
+        const online = yield* open({ sends: true });
+        const { service, zotero } = online;
+        const { type, shown, long } = typing[field];
+        yield* type(online, long);
+        yield* service.deleteAnnotation(HIGHLIGHT);
+        yield* TestClock.adjust("10 seconds");
+        expect(zotero.library.items.has(HIGHLIGHT)).toBe(false);
+
+        yield* service.undo(PDF);
+        (yield* expected(shown(online))).toBe(long);
+      }),
+  );
+});
+
+describe("a tag name that is not a tag yet", () => {
+  const half = Effect.fnUntraced(function* (
+    options: Parameters<typeof onlineRepository>[0] = {},
+  ) {
+    const online = yield* open({ sends: true, ...options });
+    yield* online.service.editTags(NOTE);
+    yield* online.service.typeTag(NOTE, "method");
+    yield* TestClock.adjust("10 seconds");
+    return online;
+  });
+  const tagsIn = ({ zotero }: Online) =>
+    zotero.library.items.get(NOTE)?.data.tags;
+
+  it.effect("is a tag after the system ends the app, and not sooner", () =>
+    Effect.gen(function* () {
+      const first = yield* half();
+      const { zotero } = first;
+      (yield* expected(first.shown(NOTE))).toMatchObject({ tags: [] });
+      expect(zotero.writes()).toEqual([]);
+      const disk = deviceDisk(first.disk.records());
+
+      const second = yield* open({ sends: true, disk, zotero });
+      (yield* expected(second.shown(NOTE))).toMatchObject({ tags: ["method"] });
+      yield* TestClock.adjust("10 seconds");
+      expect(tagsIn(second)).toMatchObject([{ tag: "method" }]);
+    }),
+  );
+
+  it.effect("is a tag when its editor closes, and Undo takes it back", () =>
+    Effect.gen(function* () {
+      const { service, shown } = yield* half();
+      yield* service.closeEditor("tags", NOTE);
+      (yield* expected(shown(NOTE))).toMatchObject({ tags: ["method"] });
+      yield* service.submitTags(NOTE);
+
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({ tags: [] });
+    }),
+  );
+
+  it.effect("goes when the user empties the field or discards the tags", () =>
+    Effect.gen(function* () {
+      const { service, shown, disk } = yield* half();
+      yield* service.typeTag(NOTE, "");
+      yield* service.submitTags(NOTE);
+      (yield* expected(shown(NOTE))).toMatchObject({ tags: [] });
+
+      yield* service.editTags(NOTE);
+      yield* service.typeTag(NOTE, "again");
+      yield* service.discardTagDraft(NOTE);
+      yield* TestClock.adjust("1 second");
+      expect(disk.records()).toEqual([]);
+    }),
+  );
+});
+
+describe("an open editor whose annotation a sync removes", () => {
+  const removed = Effect.fnUntraced(function* (field: "comment" | "tags") {
+    const online = yield* open({ sends: true });
+    const { service, zotero } = online;
+    yield* field === "tags"
+      ? service.editTags(NOTE)
+      : service.editTextField(field, NOTE);
+    zotero.library.deleteItem(NOTE);
+    yield* online.sync(6, "delete from itemAnnotations where itemID = 52");
+    (yield* expected(service.annotationState(NOTE))).toMatchObject({
+      gone: false,
+    });
+    return online;
+  });
+
+  it.effect("keeps the words that the user types then, and asks", () =>
+    Effect.gen(function* () {
+      const { service, shown } = yield* removed("comment");
+      yield* service.editTextField("comment", NOTE, "typed");
+      yield* service.submitTextField("comment", NOTE);
+      const nextRequest = TestClock.adjust("5 seconds");
+      yield* nextRequest;
+      yield* nextRequest;
+
+      (yield* expected(service.annotationState(NOTE))).toMatchObject({
+        unsent: { kind: "deleted-in-zotero" },
+      });
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "typed" });
+    }),
+  );
+
+  it.effect.each(["comment", "tags"] as const)(
+    "goes with the annotation when the user types nothing: %s",
+    (field) =>
+      Effect.gen(function* () {
+        const { service, shown, disk } = yield* removed(field);
+        (yield* expected(shown(NOTE))).not.toBeNull();
+
+        yield* service.closeEditor(field, NOTE);
+        (yield* expected(shown(NOTE))).toBeNull();
+        expect(disk.records()).toEqual([]);
+      }),
+  );
+});
+
 describe("a delete that the user may not do", () => {
   it.effect("is refused for the annotation of another member", () =>
     Effect.gen(function* () {

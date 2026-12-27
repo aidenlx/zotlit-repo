@@ -614,6 +614,38 @@ it("saves a tag session once as it ends, from the tag verb or a new selection", 
   expect(h.writes()).toHaveLength(2);
 });
 
+it("gives the repository each text of the tag field, until it is a tag or the user gives it up", async () => {
+  await using h = await setup();
+  const typeTag = vi.spyOn(h.service, "typeTag");
+  click(h.page.div, ON_WORD);
+  const { hoverEl } = h.popup()!;
+  hoverEl.querySelector<HTMLElement>("[data-zt-verb='tags']")!.click();
+  const told = (text: string) =>
+    vi.waitFor(() =>
+      expect(typeTag).toHaveBeenLastCalledWith("WRDS2222", text),
+    );
+  const type = (text: string) => {
+    const input = tagInput(hoverEl)!;
+    // React reads the text only when the native setter wrote it.
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(input, text);
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    return input;
+  };
+
+  const input = type("meth");
+  await told("meth");
+  key(h, "Enter", input);
+  await told("");
+
+  type("figure");
+  await told("figure");
+  h.selection.escape();
+  await told("");
+});
+
 it.each(["comment", "tags", "comment of a closed PDF"] as const)(
   "lets an Annotation deleted in Zotero go after its editor closed: %s",
   async (editor) => {

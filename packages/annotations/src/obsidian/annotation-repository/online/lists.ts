@@ -44,6 +44,7 @@ export interface Rows {
   readonly userID: number | null;
   readonly libraryVersion: number;
   readonly byKey: ReadonlyMap<string, Row>;
+  readonly removedButEdited: readonly string[];
 }
 
 interface Drawn {
@@ -75,6 +76,7 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
   readonly unsent: UnsentAnnotations["Service"];
   readonly sender: UnsentSender["Service"];
   readonly publish: (event: AnnotationRepositoryEvent) => void;
+  readonly isEdited: (annotationKey: string) => boolean;
   readonly usedWithNoHold: (attachmentKey: string) => boolean;
 }) {
   const { reads, unsent, sender, publish } = deps;
@@ -108,6 +110,10 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
       libraries,
       database,
     );
+    const present = rowsOf(attachmentKey, found);
+    const removed = [...(loaded.get(attachmentKey)?.byKey ?? [])].filter(
+      ([key]) => !present.has(key) && deps.isEdited(key),
+    );
     const rows: Rows = {
       source,
       contentType: found.attachment?.contentType ?? "",
@@ -115,7 +121,8 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
       libraryVersion:
         libraries.find(({ libraryID }) => libraryID === source.libraryID)
           ?.version ?? 0,
-      byKey: rowsOf(attachmentKey, found),
+      byKey: new Map([...present, ...removed]),
+      removedButEdited: removed.map(([key]) => key),
     };
     account = rows.userID ?? account;
     if (kept(attachmentKey)) loaded.set(attachmentKey, rows);
@@ -210,9 +217,24 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
       if (!kept(attachmentKey)) drop(attachmentKey);
     });
 
+  const letRowGo = (annotationKey: string) => {
+    for (const [attachmentKey, rows] of loaded) {
+      if (!rows.removedButEdited.includes(annotationKey)) continue;
+      const byKey = new Map(rows.byKey);
+      byKey.delete(annotationKey);
+      const removedButEdited = rows.removedButEdited.filter(
+        (key) => key !== annotationKey,
+      );
+      loaded.set(attachmentKey, { ...rows, byKey, removedButEdited });
+      publish({ _tag: "annotations-changed", attachmentKey });
+      publish({ _tag: "annotation-changed", annotationKey });
+    }
+  };
+
   return {
     read,
     refresh,
+    letRowGo,
     peek,
     find,
     letGo,
@@ -344,7 +366,7 @@ function drawnOver(
     );
   }
   const annotations = [...byKey.values()];
-  if (over.length > 0)
+  if (over.length > 0 || rows.removedButEdited.length > 0)
     annotations.sort((a, b) =>
       a.sortIndex < b.sortIndex ? -1 : a.sortIndex > b.sortIndex ? 1 : 0,
     );
