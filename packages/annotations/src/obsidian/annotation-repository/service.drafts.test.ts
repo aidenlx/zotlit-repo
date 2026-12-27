@@ -20,6 +20,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import type { ZoteroRequest } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 
+import type { DraftField } from "./core/model.ts";
 import type { AnnotationList, AnnotationRepository } from "./service.ts";
 
 import {
@@ -183,7 +184,7 @@ it.effect(
 );
 
 it.effect(
-  "announces every Annotation a complete read finds gone, when no unsaved words are on it",
+  "announces every Annotation a complete read finds gone, when no editor is open and no unsaved words are on it",
   () =>
     Effect.gen(function* () {
       const stack = yield* scopedStack;
@@ -191,8 +192,9 @@ it.effect(
       const { service } = yield* Effect.promise(() =>
         writable(stack, zotero.answers),
       );
-      yield* service.editTextField("comment", "K3JRFLFQ");
-      yield* service.editTags("K3JRFLFQ");
+      const { comment = "", tags = [] } = zotero.at("K3JRFLFQ")!;
+      yield* service.editTextField("comment", "K3JRFLFQ", comment);
+      yield* service.editTags("K3JRFLFQ", tags.map(String));
       const announced: string[] = [];
       yield* collect(service.annotationChanged, (key) =>
         service
@@ -1447,6 +1449,66 @@ it.effect(
       });
       expect(writesSince(requests, sent)).toEqual([]);
       expect(told).toEqual(["deleted-in-zotero"]);
+    }),
+);
+
+const openSavedEditor = Effect.fnUntraced(function* (field: DraftField) {
+  const stack = yield* scopedStack;
+  const zotero = zoteroLibrary();
+  const { service, adjustLayerClock } = yield* Effect.promise(() =>
+    writable(stack, zotero.answers),
+  );
+  const told: (string | undefined)[] = [];
+  yield* collect(service.writeConflicts, ({ unsent }) =>
+    Effect.sync(() => told.push(unsent?.kind)),
+  );
+  const type = (words: string) =>
+    field === "tags"
+      ? service.editTags("PUPR5FG5", [words])
+      : service.editTextField(field, "PUPR5FG5", words);
+  const stored = (key: string) => {
+    const record = zotero.at(key);
+    return field === "tags" ? record?.tags?.[0] : record?.[field];
+  };
+  if (field === "tags") {
+    yield* service.editTags("PUPR5FG5");
+    yield* type("Saved");
+    yield* service.submitTags("PUPR5FG5", { automatic: true });
+  } else {
+    yield* service.editTextField(field, "PUPR5FG5");
+    yield* type("Saved");
+    yield* adjustLayerClock("1 second");
+    yield* settledDraft(service, field);
+  }
+  expect(stored("PUPR5FG5")).toBe("Saved");
+  zotero.eraseInZotero("PUPR5FG5");
+  yield* service.refresh("RGRPDF24");
+  return { service, told, type, stored };
+});
+
+it.effect.each(["comment", "text", "tags"] as const)(
+  "keeps the open %s editor of an Annotation deleted in Zotero, and asks about the words typed after the save",
+  (field) =>
+    Effect.gen(function* () {
+      const { service, told, type, stored } = yield* openSavedEditor(field);
+      const saved = yield* service.annotationState("PUPR5FG5");
+      expect(saved).toMatchObject({ gone: false, unsent: null });
+      const shown = yield* shownRecord(service, "PUPR5FG5");
+      expect(shown).toMatchObject({
+        [field]: field === "tags" ? ["Saved"] : "Saved",
+      });
+      expect(told).toEqual([]);
+
+      yield* type("Saved, and");
+      yield* type("Saved, and more");
+
+      const typed = yield* service.annotationState("PUPR5FG5");
+      expect(typed).toMatchObject(DELETED_IN_ZOTERO);
+      expect(told).toEqual(["deleted-in-zotero"]);
+      yield* service.retryWrite("PUPR5FG5");
+      expect(stored("MADE2345")).toBe("Saved, and more");
+      const kept = yield* shownRecord(service, "PUPR5FG5");
+      expect(kept).toBeUndefined();
     }),
 );
 
