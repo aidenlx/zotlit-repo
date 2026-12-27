@@ -31,7 +31,7 @@ const MOST_NOTES_PER_BODY = 4;
 const charactersOf = (lines: readonly SeamLine[]): number =>
   lines.reduce((sum, { text }) => sum + text.length, 0);
 
-const HYPHEN_AT_END = /[-\u{2010}\u{2011}]$/u;
+export const NON_BREAKING_HYPHEN_AT_END = /\u{2011}$/u;
 const SENTENCE_END = /[.!?。！？]["'”’」』)\]）]*[\d,\-– ]*$/u;
 const COLON_AT_END = /[:：]\s*$/u;
 const LOWER_CASE_START = /^\s*["(“‘]?[\p{Ll},;)]/u;
@@ -68,7 +68,7 @@ function goesOn(
   { page, nextPage }: Record<"page" | "nextPage", readonly SeamLine[]>,
 ): boolean {
   if (endsCaption(last, page)) return false;
-  if (last.hyphenDropped === true || HYPHEN_AT_END.test(last.text))
+  if (last.hyphenDropped === true || NON_BREAKING_HYPHEN_AT_END.test(last.text))
     return !CAPTION_START.test(next.text);
   if (SENTENCE_END.test(last.text)) return false;
   const skipsSmallLines = last !== page.at(-1) || next !== nextPage[0];

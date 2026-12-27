@@ -14,7 +14,7 @@ import {
   marginLines,
 } from "./page-edges.ts";
 import type { PrintedLabel } from "./page-label.ts";
-import { seamBetween } from "./page-seam.ts";
+import { NON_BREAKING_HYPHEN_AT_END, seamBetween } from "./page-seam.ts";
 import type { PageSource } from "./page-source.ts";
 import { holdLast, mapInSteps } from "./page-source.ts";
 
@@ -202,8 +202,6 @@ function furnitureFinder(
     ].toSorted((a, b) => a - b);
   };
 }
-
-const NON_BREAKING_HYPHEN_AT_END = /\u{2011}$/u;
 
 function beforeHyphen({ text, hyphenDropped }: Line): string | null {
   if (hyphenDropped) return text;
