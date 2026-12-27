@@ -54,6 +54,7 @@ import type {
   AnnotationRecord,
   AnnotationRepositoryEvent,
   AnnotationState,
+  CreateOutcome,
   HistoryOutcome,
 } from "#obsidian/annotation-repository/service.ts";
 import { IDLE } from "#obsidian/annotation-repository/write.ts";
@@ -556,8 +557,8 @@ export function annotationReads(
     deleteAnnotations: vi.fn((keys: readonly string[]) =>
       Effect.succeed(keys.map(() => IDLE)),
     ),
-    createAnnotation: vi.fn(() =>
-      Effect.succeed({ kind: "created" as const, annotationKey: "MADE2345" }),
+    createAnnotation: vi.fn((): Effect.Effect<CreateOutcome> =>
+      Effect.succeed({ kind: "created", annotationKey: "MADE2345" }),
     ),
     capability: Effect.sync(() => current),
     probe: Effect.suspend(probeRuns),
@@ -622,6 +623,15 @@ export function annotationReads(
     setCapability(next: EditingCapability): void {
       current = next;
       events.emit({ _tag: "capability-changed" });
+    },
+    readFrom(serverID: string | null): void {
+      list = {
+        ...list,
+        source: {
+          ...databaseSource,
+          database: { ...databaseSource.database, serverID },
+        },
+      };
     },
     replace(attachmentKey: string, next: readonly AnnotationRecord[]): void {
       list = { source: databaseSource, annotations: next };

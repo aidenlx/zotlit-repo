@@ -1,10 +1,16 @@
 import type { FakeReader } from "#__fixtures__/pdf-annotation-editor.ts";
-import type { HistoryOutcome } from "#obsidian/annotation-repository/service.ts";
+import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
+import type {
+  CreateOutcome,
+  HistoryOutcome,
+} from "#obsidian/annotation-repository/service.ts";
+import { EditorView } from "@codemirror/view";
 import { DateTime, Effect } from "effect";
 import type { App, EventRef, View, Workspace, WorkspaceLeaf } from "obsidian";
 import { Scope, TExternalFile } from "obsidian";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
+import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 // @vitest-environment happy-dom
 import {
@@ -368,6 +374,208 @@ function paintedPage() {
 function createPopup(): Element | null {
   return document.querySelector(".zt-pdf-mark-popup [data-zt-verb]");
 }
+
+type PaintedPage = ReturnType<typeof paintedPage>;
+
+const STOPPED = {
+  kind: "read-only",
+  reason: "zotero-unavailable",
+} as const satisfies EditingCapability;
+
+const textArea = () =>
+  document.querySelector<HTMLTextAreaElement>(`.${themeHook.pdfTextDraft}`);
+
+const commentView = () => {
+  const editor = document.querySelector<HTMLElement>(".cm-editor");
+  return editor && EditorView.findFromDOM(editor);
+};
+
+const TYPING = {
+  comment: {
+    type: async ({ dragAcrossGlyph }: PaintedPage) => {
+      await dragAcrossGlyph();
+      document.querySelector<HTMLElement>("[data-zt-verb='comment']")!.click();
+      commentView()!.dispatch({ changes: { from: 0, insert: "Typed words" } });
+    },
+    shown: () => commentView()?.state.doc.toString() ?? null,
+  },
+  "text annotation": {
+    type: async ({ reader, page }: PaintedPage) => {
+      reader.toolbarEl
+        .querySelector<HTMLElement>("[data-zt-tool='text']")!
+        .click();
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+        stubService<CanvasRenderingContext2D>("CanvasRenderingContext2D", {
+          font: "",
+          measureText: (text) =>
+            stubService<TextMetrics>("TextMetrics", { width: text.length * 7 }),
+        }),
+      );
+      for (const type of ["pointerdown", "pointerup"])
+        page.div.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            clientX: 300,
+            clientY: 300,
+          }),
+        );
+      textArea()!.value = "Typed words";
+      textArea()!.dispatchEvent(new Event("input"));
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+    shown: () => textArea()?.value ?? null,
+  },
+};
+
+async function openPainted(annotations: ReturnType<typeof annotationReads>) {
+  const { app } = workspace([]);
+  const service = await PdfAnnotationEditor({
+    app,
+    attachments: attachmentReads(RESOLVED),
+    annotations,
+    capabilityGestures: capabilityGestures(),
+    ...(await standingDeps()),
+  });
+  return {
+    async open() {
+      const painted = paintedPage();
+      onTestFinished(painted.cleanup);
+      service.attach(Object.assign(painted.view, { app: editorApp() }));
+      await service.bindingFor(painted.view)!.refreshed;
+      return {
+        ...painted,
+        close() {
+          service.detach(painted.view);
+          painted.cleanup();
+        },
+      };
+    },
+    [Symbol.asyncDispose]: () => service[Symbol.asyncDispose](),
+  };
+}
+
+function refusesLate(annotations: ReturnType<typeof annotationReads>) {
+  const answer = Promise.withResolvers<CreateOutcome>();
+  annotations.createAnnotation.mockReturnValueOnce(
+    Effect.promise(() => answer.promise),
+  );
+  return () =>
+    answer.resolve({ kind: "failed", failure: { kind: "not-stored" } });
+}
+
+it.each(["comment", "text annotation"] as const)(
+  "shows the %s that was in typing when the PDF closed with Zotero stopped, once the PDF opens again, and does not save it by itself",
+  async (kind) => {
+    const { type, shown } = TYPING[kind];
+    const annotations = annotationReads();
+    await using editor = await openPainted(annotations);
+    const first = await editor.open();
+    await type(first);
+    annotations.setCapability(STOPPED);
+    first.close();
+    expect(shown()).toBeNull();
+
+    annotations.setCapability({ kind: "writable" });
+    await editor.open();
+
+    expect(shown()).toBe("Typed words");
+    expect(annotations.createAnnotation).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps the words of a closed PDF for the database they were typed for, when another one holds the same attachment key", async () => {
+  const { type, shown } = TYPING["text annotation"];
+  const annotations = annotationReads();
+  annotations.readFrom("XmplSrv00Id1");
+  await using editor = await openPainted(annotations);
+  const first = await editor.open();
+  await type(first);
+  annotations.setCapability(STOPPED);
+  first.close();
+
+  annotations.readFrom("Zzzz11119999");
+  const other = await editor.open();
+  expect(shown()).toBeNull();
+  other.close();
+
+  annotations.readFrom("XmplSrv00Id1");
+  await editor.open();
+  expect(shown()).toBe("Typed words");
+});
+
+it("shows the words of a closed PDF again when Zotero gave its database an ID after they were typed", async () => {
+  const { type, shown } = TYPING["text annotation"];
+  const annotations = annotationReads();
+  annotations.readFrom(null);
+  await using editor = await openPainted(annotations);
+  const first = await editor.open();
+  await type(first);
+  annotations.setCapability(STOPPED);
+  first.close();
+
+  annotations.readFrom("XmplSrv00Id1");
+  await editor.open();
+  expect(shown()).toBe("Typed words");
+});
+
+it("shows a text annotation that was refused before the PDF closed, once the PDF opens again", async () => {
+  const { type, shown } = TYPING["text annotation"];
+  const annotations = annotationReads();
+  await using editor = await openPainted(annotations);
+  const first = await editor.open();
+  await type(first);
+  annotations.setCapability(STOPPED);
+  textArea()!.blur();
+  await Promise.resolve();
+  first.close();
+
+  await editor.open();
+
+  expect(shown()).toBe("Typed words");
+});
+
+it.each(["comment", "text annotation"] as const)(
+  "shows the %s that Zotero refused after the PDF closed, once the PDF opens again",
+  async (kind) => {
+    const { type, shown } = TYPING[kind];
+    const annotations = annotationReads();
+    const refuse = refusesLate(annotations);
+    await using editor = await openPainted(annotations);
+    const first = await editor.open();
+    await type(first);
+    first.close();
+    await vi.waitFor(() =>
+      expect(annotations.createAnnotation).toHaveBeenCalledOnce(),
+    );
+    refuse();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    await editor.open();
+
+    expect(shown()).toBe("Typed words");
+    expect(annotations.createAnnotation).toHaveBeenCalledOnce();
+  },
+);
+
+it("shows words that Zotero refuses after their view closed in a view of the PDF that is open already", async () => {
+  const { type, shown } = TYPING["text annotation"];
+  const annotations = annotationReads();
+  const refuse = refusesLate(annotations);
+  await using editor = await openPainted(annotations);
+  const first = await editor.open();
+  await type(first);
+  first.close();
+  await editor.open();
+  await vi.waitFor(() =>
+    expect(annotations.createAnnotation).toHaveBeenCalledOnce(),
+  );
+  expect(shown()).toBeNull();
+
+  refuse();
+
+  await vi.waitFor(() => expect(shown()).toBe("Typed words"));
+});
 
 it("reads the text structure of a document the reader opened after the binding attached", async () => {
   const painted = paintedPage();
