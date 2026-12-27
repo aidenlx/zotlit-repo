@@ -725,6 +725,26 @@ function steppedHead(
   return moved === null ? head : base + moved;
 }
 
+/** Zotero 11 leaves tables, notes, page heads and page feet out of a highlight that runs across them. */
+function linesWithoutRect(
+  chars: readonly StructuredChar[],
+  rects: readonly Rect[],
+): StructuredChar[] {
+  const without: StructuredChar[] = [];
+  let line: StructuredChar[] = [];
+  for (const [index, char] of chars.entries()) {
+    line.push(char);
+    if (!char.lineBreakAfter && index < chars.length - 1) continue;
+    const covered = line.some(({ rect }) => {
+      const centre = centreOf(rect);
+      return rects.some((one) => intersects(centre, one));
+    });
+    if (!covered) without.push(...line);
+    line = [];
+  }
+  return without;
+}
+
 export function adjustRange(
   adjustment: RangeAdjustment,
   pages: ReadonlyMap<number, StructuredPage>,
@@ -778,9 +798,20 @@ export function adjustRange(
     start === from && stop === to
       ? { rects: [...position.rects], nextPageRects: position.nextPageRects }
       : null;
-  const onPage = textRange(first, start, Math.min(stop, first.length));
+  const leftOut = new Set([
+    ...linesWithoutRect(first.slice(from, to), position.rects),
+    ...linesWithoutRect(
+      next.slice(0, onNext?.to ?? 0),
+      position.nextPageRects ?? [],
+    ),
+  ]);
+  const rangeOf = (chars: readonly StructuredChar[]) => {
+    const kept = chars.filter((char) => !leftOut.has(char));
+    return textRange(kept, 0, kept.length);
+  };
+  const onPage = rangeOf(first.slice(start, stop));
   const spill =
-    stop > first.length ? textRange(next, 0, stop - first.length) : null;
+    stop > first.length ? rangeOf(next.slice(0, stop - first.length)) : null;
   if (onPage.rects.length === 0) return null;
   return spill !== null && spill.rects.length > 0
     ? {

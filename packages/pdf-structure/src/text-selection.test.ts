@@ -1052,6 +1052,34 @@ describe("a highlight's range stepped by one end", () => {
         text: "of one",
       });
     });
+
+    it("keeps out the table, page foot and page head that Zotero 11 left out", () => {
+      const pages = pagesOf(
+        page(
+          0,
+          line("end of one"),
+          line("a table", { y: 690 }),
+          line("goes on", { y: 680 }),
+          line("12", { y: 50 }),
+        ),
+        page(1, line("Head", { y: 760 }), line("start of two")),
+      );
+      const position = {
+        pageIndex: 0,
+        rects: [
+          [120, 699, 150, 709],
+          [100, 679, 135, 689],
+        ],
+        nextPageRects: [[100, 699, 125, 709]],
+      } as const;
+      expect(
+        adjustRange({ position, end: "end", step: "right" }, pages),
+      ).toEqual({
+        ...position,
+        nextPageRects: [[100, 699, 135, 709]],
+        text: "of one goes on start o",
+      });
+    });
   });
 });
 
