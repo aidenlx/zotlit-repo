@@ -60,7 +60,7 @@ export class UnsentSender extends Context.Service<
     /** Gives the present state first. */
     readonly changes: Stream.Stream<SenderState>;
     /** Call this at a change by the user, also when the record stays as it is. */
-    touched(record: Where): Effect.Effect<void>;
+    touched(...records: Where[]): Effect.Effect<void>;
     readonly condition: Stream.Stream<SendCondition>;
   }
 >()("zotlit/annotation-repository/UnsentSender") {}
@@ -217,8 +217,10 @@ const makeSender = Effect.fnUntraced(function* ({
   return UnsentSender.of({
     state: SubscriptionRef.get(state),
     changes,
-    touched: Effect.fnUntraced(function* (record) {
-      yield* update((sender, now) => touched(sender, record, now));
+    touched: Effect.fnUntraced(function* (...records) {
+      yield* update((sender, now) =>
+        records.reduce((state, record) => touched(state, record, now), sender),
+      );
       yield* signal;
     }),
     condition: Stream.map(changes, (sender) => conditionOf(sender)).pipe(

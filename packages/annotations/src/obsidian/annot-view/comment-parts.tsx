@@ -326,15 +326,13 @@ export function ConflictPanelSlot({
     () => conflictPanel(conflict, block),
     [conflict, block],
   );
-  const live = block === null;
   useLayoutEffect(() => {
     if (!ref.current) return;
     renderConflictPanel(ref.current, panel, {
       surface,
-      live,
       actions: boundConflictActions(latest),
     });
-  }, [panel, live, surface]);
+  }, [panel, surface]);
   return <div ref={ref} />;
 }
 

@@ -191,7 +191,7 @@ export function answeredWithBoth(
 }
 
 export const retried = (record: UnsentAnnotation): UnsentAnnotation =>
-  withWish(record, record.wish);
+  record.delivery.kind === "refused" ? { ...record, delivery: READY } : record;
 
 /** The user gives up a change that Zotero does not take. */
 export function dropped(record: UnsentAnnotation): UnsentAnnotation {

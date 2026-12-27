@@ -248,7 +248,9 @@ Discard(i) ==
 \* gestures.ts retried
 TryAgain(i) ==
   /\ Spend /\ TurnedDown(i) /\ rec' = rec
-  /\ Touch(i) /\ UNCHANGED <<unseen, Wants, World_>>
+  /\ touched' = [j \in A |-> touched[j] \/ TurnedDown(j)]
+  /\ checks' = 0 /\ IF \A j \in A : TurnedDown(j) THEN late' = 2 ELSE Turn(i, TRUE)
+  /\ UNCHANGED <<doubt, unseen, Wants, World_>>
 
 -----------------------------------------------------------------------------
 OutMoves(i) == IF out.i = i THEN [out EXCEPT !.stale = TRUE] ELSE out

@@ -80,6 +80,13 @@ const READ_ONLY_KEY = {
     groups: {},
   },
 } as const;
+const noticesOf = Effect.fnUntraced(function* ({ service }: Online) {
+  const told: string[] = [];
+  yield* Stream.runForEach(service.writeConflicts, ({ annotationKey }) =>
+    Effect.sync(() => told.push(annotationKey)),
+  ).pipe(Effect.forkScoped({ startImmediately: true }));
+  return told;
+});
 const POST = { match: ({ method }: { method: string }) => method === "POST" };
 
 describe("the unsent annotations go to Zotero", () => {
@@ -668,6 +675,42 @@ describe("when Zotero refuses", () => {
   );
 
   it.effect(
+    "a role with no edit access, and Try again on one change asks one time for all of the group",
+    () =>
+      Effect.gen(function* () {
+        const online = yield* open(IN_GROUP);
+        const { service, zotero, access } = online;
+        const told = yield* noticesOf(online);
+        const keys = [`${NOTE}g${GROUP_ID}`, `${HIGHLIGHT}g${GROUP_ID}`];
+        for (const key of keys) yield* service.patchComment(key, "mine");
+        yield* allSent(online);
+        yield* until(() => told.length === 2);
+
+        yield* service.retryWrite(keys[0]!);
+        (yield* expected(online.waiting)).toHaveLength(2);
+        yield* allSent(online);
+        yield* TestClock.adjust("1 minute");
+        for (const key of keys)
+          (yield* expected(unsentOf(online, key))).toMatchObject({
+            kind: "refused",
+            refusal: { kind: "library-read-only" },
+          });
+        expect(access.asked).toBe(2);
+        expect(told).toHaveLength(2);
+        expect(zotero.writes()).toEqual(["POST"]);
+
+        letMembersEdit(zotero.library);
+        yield* service.retryWrite(keys[0]!);
+        yield* until(() =>
+          [NOTE, HIGHLIGHT].every(
+            (key) => itemOf(online, key)?.annotationComment === "mine",
+          ),
+        );
+        expect(access.asked).toBe(3);
+      }),
+  );
+
+  it.effect(
     "a group that the account left, the changes of the own library still go",
     () =>
       Effect.gen(function* () {
@@ -932,6 +975,27 @@ describe("when Zotero refuses", () => {
       yield* allSent(online);
       expect(itemOf(online, NOTE)).toMatchObject({ annotationComment: "mine" });
     }),
+  );
+
+  it.effect(
+    "a PDF that Zotero does not have, and Try again on one annotation sends all when the PDF is back",
+    () =>
+      Effect.gen(function* () {
+        const online = yield* open();
+        const { zotero, service } = online;
+        const pdf = zotero.library.items.get(PDF)!;
+        zotero.library.items.delete(PDF);
+        const keys = [yield* create(online), yield* create(online)];
+        yield* allSent(online);
+
+        zotero.library.items.set(PDF, pdf);
+        yield* service.retryWrite(keys[0]!);
+        yield* allSent(online);
+        expect(keys.map((key) => itemOf(online, key)?.parentItem)).toEqual([
+          PDF,
+          PDF,
+        ]);
+      }),
   );
 });
 

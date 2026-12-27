@@ -51,7 +51,9 @@ export const senderStart = (answer: AccessAnswer): SenderState => ({
 
 export type Where = Pick<UnsentAnnotation, "key" | "attachmentKey">;
 
-const libraryOf = ({ attachmentKey }: Where): LibraryID =>
+const libraryOf = ({
+  attachmentKey,
+}: Pick<Where, "attachmentKey">): LibraryID =>
   parseIndexedKey(attachmentKey)?.groupID ?? null;
 
 export interface AccessRefusal {
@@ -334,15 +336,26 @@ export const isTurnedDown = (
   word: LibraryWord,
 ): boolean => statusOf(record, word)?.kind === "refused";
 
+export const turnedDownBeside = (
+  pdf: Pick<Where, "attachmentKey">,
+  accountRecords: readonly UnsentAnnotation[],
+  sender: SenderState,
+): UnsentAnnotation[] =>
+  accountRecords.filter(
+    (record) =>
+      libraryOf(record) === libraryOf(pdf) &&
+      isTurnedDown(record, wordOf(sender, record)),
+  );
+
 const ASKS_FOR_ACCESS: readonly string[] = [
   "no-write-access",
   "my-library-lost",
   "group-lost",
 ] satisfies readonly AccessRefusal["kind"][];
-const ACCESS_REFUSALS: readonly string[] = [
-  ...ASKS_FOR_ACCESS,
-  "library-read-only",
-];
+const QUESTIONS: readonly string[] = [
+  "question",
+  "deleted-in-zotero",
+] satisfies readonly UnsentStatus["kind"][];
 
 export const asksForAccess = (status: UnsentStatus): boolean =>
   status.kind === "refused" && ASKS_FOR_ACCESS.includes(status.refusal.kind);
@@ -350,10 +363,6 @@ export const asksForAccess = (status: UnsentStatus): boolean =>
 /** By annotation key: the kind of the question or refusal that its last notice told. */
 export type Announced = ReadonlyMap<string, string>;
 
-/**
- * One prompt asks for the permission for all annotations, and an edit that
- * Zotero checks again gives no second notice.
- */
 export function newsOf(
   before: Announced,
   statuses: ReadonlyMap<string, UnsentStatus>,
@@ -366,7 +375,7 @@ export function newsOf(
   for (const [key, status] of statuses) {
     const last = before.get(key);
     if (status.kind === "waiting") {
-      if (last && ACCESS_REFUSALS.includes(last)) announced.set(key, last);
+      if (last && !QUESTIONS.includes(last)) announced.set(key, last);
       continue;
     }
     const kind = status.kind === "refused" ? status.refusal.kind : status.kind;
