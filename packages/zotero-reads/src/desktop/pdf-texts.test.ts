@@ -1670,6 +1670,9 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           ...nothing,
           state: { _tag: "Building", done: 0, total: 1 },
         });
+        yield* texts.progress([{ itemID: 11, file: "failed" }]);
+        const failed = yield* answers;
+        expect(failed).toMatchObject(nothing);
         yield* texts.stopReading;
         const off = yield* answers;
         expect(off).toMatchObject({ ...nothing, pdfsReadBefore: 0 });
