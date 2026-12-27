@@ -64,7 +64,12 @@ const isRefusal = Schema.is(CloudTextRefused);
 const makeCloud = Effect.gen(function* () {
   const signedIn = yield* SubscriptionRef.make(true);
   const signInSeen = yield* Queue.unbounded<void>();
+  const otherAccounts = new Map<
+    string,
+    { readonly sync: string | null; readonly texts: Map<string, string> }
+  >();
   const cloud = {
+    account: "account A",
     calls: [] as string[],
     sync: null as string | null,
     syncs: 0,
@@ -75,6 +80,18 @@ const makeCloud = Effect.gen(function* () {
     tooLong: new Set<string>(),
     uploads: yield* Latch.make(true),
     signInSeen,
+    signInTo: (account: string) =>
+      Effect.gen(function* () {
+        yield* SubscriptionRef.set(signedIn, false);
+        const { sync, texts } = cloud;
+        otherAccounts.set(cloud.account, { sync, texts });
+        Object.assign(
+          cloud,
+          { account, sync: null, texts: new Map() },
+          otherAccounts.get(account),
+        );
+        yield* SubscriptionRef.set(signedIn, true);
+      }),
   };
   const call = <A>(name: string, answer: () => A | CloudTextRefused) =>
     Effect.suspend(() => {
@@ -88,6 +105,7 @@ const makeCloud = Effect.gen(function* () {
     signedInChanges: SubscriptionRef.changes(signedIn).pipe(
       Stream.tap(() => Queue.offer(signInSeen, undefined)),
     ),
+    accountId: Effect.sync(() => cloud.account),
     runningSyncId: call("running", () => cloud.sync),
     startOrJoin: call("start", () =>
       cloud.libraryCopy === null
@@ -377,6 +395,62 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
         });
         assert.strictEqual(uploadsOf(cloud).length, 1);
         assert.strictEqual(cloud.sync, null);
+      }),
+  );
+
+  it.effect(
+    "keeps a failed deletion open while another account is signed in, leaves the texts of that account alone, and deletes its own when its account is back",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloud;
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        yield* computer.turnOn;
+        yield* computer.until("Ready");
+        cloud.nextRefusals["remove"] = [refusal("offline")];
+        yield* computer.turnOff;
+        yield* computer.until("PurgeFailed");
+
+        yield* cloud.signInTo("account B");
+        cloud.sync = "sync of account B";
+        yield* computer.until("Purging");
+        yield* TestClock.adjust("2 minutes");
+        const afterSignIn = yield* computer.state;
+        yield* computer.turnOff;
+        yield* TestClock.adjust("2 minutes");
+        const afterTurnOff = yield* computer.state;
+        const syncOfOther = cloud.sync;
+        yield* cloud.signInTo("account A");
+        const back = yield* computer.until("Off");
+
+        const failed = { _tag: "PurgeFailed", problem: "signed-out" };
+        assert.deepStrictEqual([afterSignIn, afterTurnOff], [failed, failed]);
+        assert.strictEqual(syncOfOther, "sync of account B");
+        assert.deepStrictEqual(back, { _tag: "Off", because: "deleted" });
+        assert.strictEqual(cloud.texts.size, 0);
+      }),
+  );
+
+  it.effect(
+    "is off and asks nothing while another account is signed in, and goes on when its account is back",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloud;
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        yield* computer.turnOn;
+        yield* computer.until("Ready");
+        const before = cloud.calls.length;
+
+        yield* cloud.signInTo("account B");
+        const other = yield* computer.until("Off");
+        yield* TestClock.adjust("2 hours");
+        assert.deepStrictEqual(other, { _tag: "Off", because: null });
+        assert.deepStrictEqual(cloud.calls.slice(before), []);
+
+        yield* cloud.signInTo("account A");
+        yield* computer.until("Waiting");
+        yield* TestClock.adjust("1 minute");
+        const back = yield* computer.state;
+        assert.strictEqual(back._tag, "Ready");
       }),
   );
 

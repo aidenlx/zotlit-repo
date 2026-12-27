@@ -39,8 +39,11 @@ export const SYNC_CHOICE_KEY = "zotlit-pdf-text-sync";
 
 const SyncChoice = Schema.TaggedUnion({
   Starting: {},
-  Sending: { syncId: Schema.String },
-  Removing: { syncId: Schema.NullOr(Schema.String) },
+  Sending: { syncId: Schema.String, account: Schema.String },
+  Removing: {
+    syncId: Schema.NullOr(Schema.String),
+    account: Schema.NullOr(Schema.String),
+  },
 });
 type SyncChoice = typeof SyncChoice.Type;
 const decodeChoice = Schema.decodeUnknownOption(SyncChoice);
@@ -157,13 +160,22 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
           );
       });
 
+      const refuseOtherAccount = Effect.gen(function* () {
+        const account =
+          choice === null || choice._tag === "Starting" ? null : choice.account;
+        if (account === null || account === (yield* cloud.accountId)) return;
+        return yield* CloudTextRefused.make({ problem: "signed-out" });
+      });
+
       const startSync = Effect.gen(function* () {
+        const account = yield* cloud.accountId;
         const syncId = yield* cloud.startOrJoin;
-        yield* keep({ _tag: "Sending", syncId });
+        yield* keep({ _tag: "Sending", syncId, account });
         return syncId;
       });
 
       const round = Effect.gen(function* () {
+        yield* refuseOtherAccount;
         const syncId =
           choice?._tag === "Sending" ? choice.syncId : yield* startSync;
         const texts = yield* reads.PdfsWithText();
@@ -272,6 +284,7 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
             (choice?._tag === "Starting" && isStartRefusal(problem))
           )
             return yield* end(problem);
+          if (problem === "signed-out") return yield* show(OFF);
           if (problem === "busy" || problem === "not-in-copy")
             yield* show({ _tag: "Waiting", for: "library" });
           else if (problem !== "too-many")
@@ -291,7 +304,8 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
         pressedOff = false;
         yield* show({ _tag: "Purging" });
         for (;;) {
-          const refused = yield* remove.pipe(
+          const refused = yield* refuseOtherAccount.pipe(
+            Effect.andThen(remove),
             Effect.as(null),
             Effect.catch((error) => Effect.succeed(error)),
           );
@@ -337,10 +351,9 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
         turnOffAndDeleteTexts: Effect.suspend(() =>
           keep({
             _tag: "Removing",
-            syncId:
-              choice === null || choice._tag === "Starting"
-                ? null
-                : choice.syncId,
+            ...(choice === null || choice._tag === "Starting"
+              ? { syncId: null, account: null }
+              : { syncId: choice.syncId, account: choice.account }),
           }),
         ).pipe(
           Effect.andThen(

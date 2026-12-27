@@ -49,6 +49,7 @@ export interface PdfTextOfFile {
 export interface CloudPdfTextCalls {
   readonly signedIn: Effect.Effect<boolean>;
   readonly signedInChanges: Stream.Stream<boolean>;
+  readonly accountId: Effect.Effect<string, CloudTextRefused>;
   readonly runningSyncId: Effect.Effect<string | null, CloudTextRefused>;
   readonly startOrJoin: Effect.Effect<string, CloudTextRefused>;
   readonly removeTexts: Effect.Effect<void, CloudTextRefused>;
