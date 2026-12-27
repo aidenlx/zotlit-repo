@@ -25,6 +25,7 @@ import {
   CloudPdfTexts,
   CloudTextRefused,
 } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
+import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
@@ -38,11 +39,12 @@ import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
 export const SYNC_CHOICE_KEY = "zotlit-pdf-text-sync";
 
 const SyncChoice = Schema.TaggedUnion({
-  Starting: {},
-  Sending: { syncId: Schema.String, account: Schema.String },
+  Pressed: { to: Schema.Literals(["on", "off"]) },
+  Starting: { account: Schema.String },
+  Sending: { account: Schema.String, syncId: Schema.String },
   Removing: {
+    account: Schema.String,
     syncId: Schema.NullOr(Schema.String),
-    account: Schema.NullOr(Schema.String),
   },
 });
 type SyncChoice = typeof SyncChoice.Type;
@@ -66,6 +68,10 @@ const RETRY_AFTER: Record<CloudTextProblem, Duration.Input> = {
   "signed-out": "1 minute",
   failed: "5 minutes",
 };
+
+const isRemoval = (choice: SyncChoice) =>
+  choice._tag === "Removing" ||
+  (choice._tag === "Pressed" && choice.to === "off");
 
 const isStartRefusal = (problem: CloudTextProblem): problem is StartRefusal =>
   problem === "no-plan" ||
@@ -125,7 +131,7 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
       const state = yield* SubscriptionRef.make<PdfTextSyncState>(
         choice === null
           ? OFF
-          : choice._tag === "Removing"
+          : isRemoval(choice)
             ? { _tag: "Purging" }
             : { _tag: "Waiting", for: "answer" },
       );
@@ -160,24 +166,31 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
           );
       });
 
-      const refuseOtherAccount = Effect.gen(function* () {
-        const account =
-          choice === null || choice._tag === "Starting" ? null : choice.account;
-        if (account === null || account === (yield* cloud.accountId)) return;
-        return yield* CloudTextRefused.make({ problem: "signed-out" });
+      const ownAccount = Effect.gen(function* () {
+        const account = yield* cloud.accountId;
+        if (choice?._tag === "Pressed")
+          yield* keep(
+            choice.to === "on"
+              ? { _tag: "Starting", account }
+              : { _tag: "Removing", account, syncId: null },
+          );
+        else if (choice?.account !== account)
+          return yield* CloudTextRefused.make({ problem: "signed-out" });
+        return account;
       });
 
-      const startSync = Effect.gen(function* () {
-        const account = yield* cloud.accountId;
+      const startSync = Effect.fnUntraced(function* (account: string) {
         const syncId = yield* cloud.startOrJoin;
-        yield* keep({ _tag: "Sending", syncId, account });
+        yield* keep({ _tag: "Sending", account, syncId });
         return syncId;
       });
 
       const round = Effect.gen(function* () {
-        yield* refuseOtherAccount;
+        const account = yield* ownAccount;
         const syncId =
-          choice?._tag === "Sending" ? choice.syncId : yield* startSync;
+          choice?._tag === "Sending"
+            ? choice.syncId
+            : yield* startSync(account);
         const texts = yield* reads.PdfsWithText();
         if (texts.length === 0)
           return yield* show({ _tag: "Waiting", for: "texts" });
@@ -304,10 +317,12 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
         pressedOff = false;
         yield* show({ _tag: "Purging" });
         for (;;) {
-          const refused = yield* refuseOtherAccount.pipe(
+          const refused = yield* ownAccount.pipe(
             Effect.andThen(remove),
             Effect.as(null),
-            Effect.catch((error) => Effect.succeed(error)),
+            Effect.catchTag("CloudTextRefused", (error) =>
+              Effect.succeed(error),
+            ),
           );
           if (refused === null) return yield* end("deleted");
           yield* show({ _tag: "PurgeFailed", problem: refused.problem });
@@ -316,16 +331,22 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
         }
       });
 
+      const logUnsaved = Effect.catch((error: DeviceStorageError) =>
+        Effect.logWarning(
+          "The choice to sync PDF text could not be saved",
+        ).pipe(Effect.annotateLogs({ error })),
+      );
+
       const followChoice = Effect.suspend(() => {
         if (choice === null) return Effect.void;
-        return choice._tag === "Removing" ? purge : send;
-      }).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning(
-            "The choice to sync PDF text could not be saved",
-          ).pipe(Effect.annotateLogs({ error })),
-        ),
-      );
+        return isRemoval(choice) ? purge : send;
+      }).pipe(logUnsaved);
+
+      const forgetPress = Effect.suspend(() =>
+        choice?._tag === "Pressed"
+          ? Effect.andThen(keep(null), show(OFF))
+          : Effect.void,
+      ).pipe(logUnsaved);
 
       yield* forkEach(reading.changes, () => Queue.offer(woken, undefined));
       yield* forkAfterGraph(
@@ -333,6 +354,7 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
           cloud.signedInChanges,
           SubscriptionRef.changes(turns),
         ).pipe(
+          Stream.tap(([signedIn]) => (signedIn ? Effect.void : forgetPress)),
           Stream.switchMap(([signedIn]) =>
             signedIn ? Stream.fromEffect(followChoice) : Stream.empty,
           ),
@@ -344,17 +366,20 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
         signedIn: cloud.signedIn,
         state: SubscriptionRef.get(state),
         changes: SubscriptionRef.changes(state),
-        turnOn: keep({ _tag: "Starting" }).pipe(
+        turnOn: keep({ _tag: "Pressed", to: "on" }).pipe(
           Effect.andThen(show({ _tag: "Waiting", for: "answer" })),
           Effect.andThen(follow),
         ),
         turnOffAndDeleteTexts: Effect.suspend(() =>
-          keep({
-            _tag: "Removing",
-            ...(choice === null || choice._tag === "Starting"
-              ? { syncId: null, account: null }
-              : { syncId: choice.syncId, account: choice.account }),
-          }),
+          keep(
+            choice === null || choice._tag === "Pressed"
+              ? { _tag: "Pressed", to: "off" }
+              : {
+                  _tag: "Removing",
+                  account: choice.account,
+                  syncId: choice._tag === "Starting" ? null : choice.syncId,
+                },
+          ),
         ).pipe(
           Effect.andThen(
             Effect.suspend(() => {
