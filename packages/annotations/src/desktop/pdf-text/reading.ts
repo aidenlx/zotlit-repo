@@ -67,6 +67,9 @@ const attempt = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
     catch: (cause) => PdfUnread.make({ reason: reasonOf(cause), cause }),
   });
 
+const statOrNull = (path: string) =>
+  attempt(() => stat(path)).pipe(Effect.orElseSucceed(() => null));
+
 /** The next try on the same bytes fails in the same way. */
 const LASTING_REASONS: ReadonlySet<string> = new Set([
   "invalid",
@@ -158,7 +161,7 @@ export const layerPdfTextReading = Layer.effect(
     const state = yield* SubscriptionRef.make<PdfTextState | null>(null);
     const relist = yield* Queue.sliding<void>(1);
     const restarts = yield* SubscriptionRef.make(0);
-    let openRefused = false;
+    let openFailed = false;
     const readsPdfs = Effect.map(
       settings.current,
       (current) => current["search.read-pdfs"],
@@ -172,9 +175,7 @@ export const layerPdfTextReading = Layer.effect(
       if (place.kind !== "resolved")
         return { file: "missing" as const, path: null };
       const path = place.absolutePath;
-      const found = yield* attempt(() => stat(path)).pipe(
-        Effect.orElseSucceed(() => null),
-      );
+      const found = yield* statOrNull(path);
       if (found === null) return { file: "missing" as const, path: null };
       const { size, modifiedMs } = stampOf(found);
       return held?.size === size && held.modifiedMs === modifiedMs
@@ -188,13 +189,15 @@ export const layerPdfTextReading = Layer.effect(
       path: string,
     ) {
       const file = yield* Effect.acquireRelease(
-        attempt(() => open(path)),
+        attempt(() => open(path)).pipe(
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              openFailed = true;
+            }),
+          ),
+        ),
         (opened) => Effect.promise(() => opened.close()),
-      ).pipe(Effect.orElseSucceed(() => null));
-      if (file === null) {
-        openRefused = true;
-        return "failed" as const;
-      }
+      );
       const found = yield* attempt(() => file.stat());
       const { size, modifiedMs } = stampOf(found);
       const md5 = yield* md5Of(file);
@@ -240,7 +243,7 @@ export const layerPdfTextReading = Layer.effect(
         yield* SubscriptionRef.set(state, null);
         return;
       }
-      openRefused = false;
+      openFailed = false;
       const fileStates = new Map<number, PdfFileState["file"]>();
       let published = yield* Clock.currentTimeMillis;
       const publish = Effect.gen(function* () {
@@ -262,15 +265,21 @@ export const layerPdfTextReading = Layer.effect(
       const listed = yield* publish;
       for (const { pdf, path } of changedPdfs) {
         const file = yield* keep(api, pdf, path).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("The text of a PDF could not be read").pipe(
-              Effect.annotateLogs({
-                attachmentKey: pdf.indexedKey,
-                problem: error.message,
-                error,
-              }),
-              Effect.as("failed" as const),
-            ),
+          Effect.catch(
+            Effect.fnUntraced(function* (error) {
+              // The error code does not tell: a detached disk gives ENOENT, ENXIO or EIO.
+              if ((yield* statOrNull(path)) === null) return "missing" as const;
+              yield* Effect.logWarning(
+                "The text of a PDF could not be read",
+              ).pipe(
+                Effect.annotateLogs({
+                  attachmentKey: pdf.indexedKey,
+                  problem: error.message,
+                  error,
+                }),
+              );
+              return "failed" as const;
+            }),
           ),
         );
         fileStates.set(pdf.itemID, file);
@@ -320,7 +329,7 @@ export const layerPdfTextReading = Layer.effect(
           const stored = yield* orNoTexts(reads.StoredPdfTexts());
           if (stored === null) return;
           // No signal tells that the disk of a missing file is there again, or that a refused file opens again.
-          const triesFilesAgain = now.fileMissing > 0 || openRefused;
+          const triesFilesAgain = now.fileMissing > 0 || openFailed;
           if (!triesFilesAgain && stored.searchable >= now.searchable) return;
         }
         yield* Queue.offer(relist, undefined);

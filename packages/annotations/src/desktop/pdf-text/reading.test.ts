@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Option, PubSub, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
+import { rmSync } from "node:fs";
 import {
   chmod,
   mkdtemp,
@@ -519,6 +520,26 @@ describe("the reading of the PDFs", () => {
         yield* Effect.promise(() => replaceFile(root, "words"));
         yield* focusWindow;
         yield* isRead("words");
+      }),
+  );
+
+  it.effect(
+    "says that a PDF is missing when its file goes away while an earlier PDF is read",
+    () =>
+      Effect.gen(function* () {
+        const [first, second] = [pdfOf(11), pdfOf(12)];
+        const { root, library, waitFor, connectReader } = yield* readingFixture(
+          { words: "words of ", withReader: false, pdfs: [first, second] },
+        );
+        library.whenOpened = () => rmSync(join(root, fileOf(second.key)));
+        yield* connectReader;
+        const done = yield* waitFor(isDone);
+        expect(Option.getOrThrow(done)).toEqual({
+          _tag: "On",
+          ...NO_PDFS,
+          searchable: 1,
+          fileMissing: 1,
+        });
       }),
   );
 
