@@ -1,6 +1,7 @@
+import { Equal } from "effect";
 import type { App } from "obsidian";
 import type { HTMLAttributes, RefObject } from "react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { claimClick, cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
@@ -322,17 +323,16 @@ export function ConflictPanelSlot({
   useLayoutEffect(() => {
     latest.current = actions;
   });
-  const panel = useMemo(
-    () => conflictPanel(conflict, block),
-    [conflict, block],
-  );
+  const panel = conflictPanel(conflict, block);
+  const [stable, setStable] = useState(panel);
+  if (!Equal.equals(stable, panel)) setStable(panel);
   useLayoutEffect(() => {
     if (!ref.current) return;
-    renderConflictPanel(ref.current, panel, {
+    renderConflictPanel(ref.current, stable, {
       surface,
       actions: boundConflictActions(latest),
     });
-  }, [panel, surface]);
+  }, [stable, surface]);
   return <div ref={ref} />;
 }
 
