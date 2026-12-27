@@ -276,7 +276,7 @@ export type UnsentStatus = {
   /** No answer came, so no text can say that Zotero does not have it. */
   readonly mayHaveArrived: boolean;
 } & (
-  | { readonly kind: "waiting" }
+  | { readonly kind: "waiting"; readonly cause?: "connection" }
   | { readonly kind: "question" }
   | { readonly kind: "deleted-in-zotero" }
   | {
@@ -310,8 +310,9 @@ export function statusOf(
   switch (word) {
     case "open":
     case "unknown":
-    case "key-problem":
       return { ...about, kind: "waiting" };
+    case "key-problem":
+      return { ...about, kind: "waiting", cause: "connection" };
     default:
       return refused({ kind: word });
   }

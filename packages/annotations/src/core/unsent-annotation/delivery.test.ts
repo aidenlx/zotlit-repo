@@ -325,10 +325,15 @@ it("tells a lost My Library from one that ZotLit may only read", () => {
   );
 });
 
-it("does not call an annotation refused while the key has a problem", () => {
+it("waits for the connection while the key has a problem, and does not call an annotation refused", () => {
   const access = { kind: "blocked", problem: "" } as const;
   const sender = senderStart({ ...says("edit"), access });
-  expect(statusOf(g, wordOf(sender, g))?.kind).toBe("waiting");
+  const waiting = { kind: "waiting", onlyCopy: false, mayHaveArrived: false };
+  expect(statusOf(g, wordOf(sender, g))).toEqual({
+    ...waiting,
+    cause: "connection",
+  });
+  expect(statusOf(g, wordOf(START, g))).toEqual(waiting);
   expect(nextTodo([g], sender, 0)).toEqual({ kind: "wait", until: null });
 });
 

@@ -150,6 +150,27 @@ describe("the unsent annotations go to Zotero", () => {
     }),
   );
 
+  it.effect(
+    "when the connection that the user marked without works again",
+    () =>
+      Effect.gen(function* () {
+        const online = yield* open();
+        const { zotero, disk } = online;
+        yield* online.loseConnection;
+        const key = yield* create(online);
+        yield* TestClock.adjust("5 seconds");
+        expect(disk.records()).toMatchObject([{ key }]);
+        expect(zotero.writes()).toEqual([]);
+
+        yield* online.onlineLibrary.checkAccess;
+        yield* allSent(online);
+
+        expect(itemOf(online, key)).toMatchObject({
+          annotationText: DRAFT.text,
+        });
+      }),
+  );
+
   it.effect("one second after the last change", () =>
     Effect.gen(function* () {
       const { service, zotero } = yield* open();

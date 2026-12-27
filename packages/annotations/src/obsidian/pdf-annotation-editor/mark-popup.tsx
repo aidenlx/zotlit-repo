@@ -1,4 +1,7 @@
-import type { Decision } from "#obsidian/annot-view/card-conflict.ts";
+import type {
+  Decision,
+  WaitingStatus,
+} from "#obsidian/annot-view/card-conflict.ts";
 import type {
   CardBlock,
   CardControl,
@@ -85,7 +88,7 @@ export interface MarkPopupRow {
   color: string | null;
   stepper: MarkPopupStepper | null;
   comment: CardControl | null;
-  waiting: UnsentStatus | null;
+  waiting: WaitingStatus | null;
 }
 
 export interface MarkPopupRowInput {

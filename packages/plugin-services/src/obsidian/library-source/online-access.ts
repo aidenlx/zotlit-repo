@@ -93,7 +93,10 @@ interface KeyFact {
   readonly key: Redacted.Redacted<string> | "stored-without-key";
   readonly access: OnlineAccess | "key-refused";
 }
-type HeldFact = KeyFact & Pick<AccessAnswer, "serial" | "era">;
+type HeldFact = KeyFact &
+  Pick<AccessAnswer, "serial" | "era"> & {
+    readonly last: OnlineAccess | null;
+  };
 
 const isAbout = (
   { key, consentedUserID }: OpenLibrary,
@@ -114,11 +117,16 @@ function keyProblemOf(
   return library || Object.keys(groups).length > 0 ? null : "no-access";
 }
 
-function editAccessOf(library: OpenLibrary, held: KeyFact | null): EditAccess {
+function editAccessOf(library: OpenLibrary, held: HeldFact | null): EditAccess {
   const fact = held && isAbout(library, held) ? held : null;
   const keyProblem = fact && keyProblemOf(fact, library);
   const problem = accessProblemText(library.status, keyProblem);
-  if (problem !== null) return { kind: "blocked", problem };
+  if (problem !== null) {
+    const last = held?.last;
+    return last && last.userID === library.consentedUserID
+      ? { kind: "blocked", problem, last }
+      : { kind: "blocked", problem };
+  }
   return fact && fact.access !== "key-refused" && !keyProblem
     ? { kind: "known", access: fact.access }
     : { kind: "unknown" };
@@ -157,6 +165,7 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
       Option.map(stored, (access) => ({
         key: "stored-without-key",
         access,
+        last: access,
         serial: 0,
         era: 0,
       })),
@@ -168,7 +177,9 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
     Effect.andThen(
       SubscriptionRef.update(held, (fact) => {
         if (!Equal.equals(fact?.key, next.key)) era += 1;
-        return { ...next, serial: (fact?.serial ?? 0) + 1, era };
+        const last =
+          next.access === "key-refused" ? (fact?.last ?? null) : next.access;
+        return { ...next, last, serial: (fact?.serial ?? 0) + 1, era };
       }),
       Effect.ignore(
         storage.save(

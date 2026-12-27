@@ -80,6 +80,15 @@ export const accessPrompt = (unsent: UnsentStatus): AccessPrompt | null =>
     ? { reason: refusalText(unsent.refusal), action: accessLabel(unsent) }
     : null;
 
+export type WaitingStatus = Extract<UnsentStatus, { kind: "waiting" }>;
+
+export function waitingText({ cause, mayHaveArrived }: WaitingStatus): string {
+  if (cause === "connection") return m.annot_view_unsent_reason_library_lost();
+  return mayHaveArrived
+    ? m.annot_view_unsent_unknown()
+    : m.annot_view_unsent_waiting();
+}
+
 export function unsentTitle(unsent: UnsentStatus): string {
   if (unsent.kind === "deleted-in-zotero")
     return m.annot_view_unsent_deleted_title();

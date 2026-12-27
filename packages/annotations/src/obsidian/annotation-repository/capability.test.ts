@@ -153,7 +153,7 @@ it("counts down Zotero's dialog cooldown only while it blocks the asking", () =>
   ).toEqual({ kind: "authorization-required" });
 });
 
-const ONLINE: EditAccess = {
+const ONLINE: Extract<EditAccess, { kind: "known" }> = {
   kind: "known",
   access: {
     userID: 42,
@@ -200,13 +200,19 @@ it.each<{
   },
   {
     access: { kind: "blocked", problem: "Connect Zotero again." },
-    groupID: 7,
-    expected: {
-      kind: "authorization-required",
-      online: true,
-      problem: "Connect Zotero again.",
-    },
+    groupID: 8,
+    expected: { kind: "writable" },
     offered: true,
+  },
+  {
+    access: {
+      kind: "blocked",
+      problem: "Connect Zotero again.",
+      last: ONLINE.access,
+    },
+    groupID: 8,
+    expected: { kind: "read-only", reason: "group-read-only" },
+    offered: false,
   },
 ])(
   "reads the access $access to the library $groupID of the online library as $expected",

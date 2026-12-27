@@ -42,7 +42,7 @@ it("asks for a decision only where the unsent change cannot go on alone", () => 
 
 it("offers the permission in place of a try that cannot succeed", () => {
   const block = {
-    reason: "Zotero did not accept this key",
+    reason: "Zotero does not allow edits",
     action: "allow-editing",
     source: "capability",
   } as const;
@@ -52,6 +52,8 @@ it("offers the permission in place of a try that cannot succeed", () => {
 
   expect(kinds(tooLarge)).toEqual(["apply-again", "discard"]);
   expect(kinds(tooLarge, block)).toEqual(["allow-editing", "discard"]);
+  const deleted = { ...REFUSED, kind: "deleted-in-zotero" } as const;
+  expect(kinds(deleted, block)).toEqual(["allow-editing", "discard"]);
   expect(kinds(REFUSED)).toEqual(["allow-editing", "discard"]);
   const lost = { ...REFUSED, refusal: { kind: "my-library-lost" } } as const;
   expect(kinds(lost)).toEqual(["allow-editing", "discard"]);

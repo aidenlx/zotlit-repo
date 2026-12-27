@@ -1,4 +1,3 @@
-import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import type { App } from "obsidian";
 import type { HTMLAttributes, RefObject } from "react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -9,8 +8,8 @@ import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
-import type { Decision } from "./card-conflict.ts";
-import { conflictPanel } from "./card-conflict.ts";
+import type { Decision, WaitingStatus } from "./card-conflict.ts";
+import { conflictPanel, waitingText } from "./card-conflict.ts";
 import type { CardBlock, CardControl, HeldDraft } from "./card-controls.ts";
 import { sameHeldDraft } from "./card-controls.ts";
 import type { CommentRenderer } from "./comment-render.ts";
@@ -290,7 +289,7 @@ export function UnsentMark({
   unsent,
   className,
 }: {
-  unsent: UnsentStatus;
+  unsent: WaitingStatus;
   className?: string;
 }) {
   return (
@@ -300,11 +299,7 @@ export function UnsentMark({
         "zt:flex zt:shrink-0 zt:items-center zt:text-muted-foreground",
         className,
       )}
-      {...tooltipAttrs(
-        unsent.mayHaveArrived
-          ? m.annot_view_unsent_unknown()
-          : m.annot_view_unsent_waiting(),
-      )}
+      {...tooltipAttrs(waitingText(unsent))}
     >
       <Icon name="cloud-upload" size="xs" />
     </span>

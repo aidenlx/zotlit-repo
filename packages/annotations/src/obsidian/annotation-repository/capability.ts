@@ -11,8 +11,7 @@ import { libraryWordOf } from "#core/unsent-annotation/delivery.ts";
 
 export type EditingCapability =
   | { kind: "writable" }
-  | { kind: "authorization-required"; online?: never; problem?: never }
-  | { kind: "authorization-required"; online: true; problem: string }
+  | { kind: "authorization-required" }
   | { kind: "authorizing"; awaiting: "zotero" | "obsidian" }
   | { kind: "cooldown"; retryAfter: DateTime.Utc }
   | {
@@ -32,21 +31,11 @@ export function onlineCapabilityOf(
   editing: EditAccess,
   groupID: number | null,
 ): EditingCapability {
-  if (editing.kind === "blocked")
-    return {
-      kind: "authorization-required",
-      online: true,
-      problem: editing.problem,
-    };
-  return libraryWordOf(editing, groupID) === "library-read-only"
+  const last = editing.kind === "blocked" ? editing.last : undefined;
+  const rights: EditAccess = last ? { kind: "known", access: last } : editing;
+  return libraryWordOf(rights, groupID) === "library-read-only"
     ? { kind: "read-only", reason: "group-read-only" }
     : { kind: "writable" };
-}
-
-export function asksOnline(capability: EditingCapability): boolean {
-  return (
-    capability.kind === "authorization-required" && capability.online === true
-  );
 }
 
 export function editingOffered(capability: EditingCapability): boolean {

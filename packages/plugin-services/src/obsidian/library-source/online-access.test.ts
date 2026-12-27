@@ -37,7 +37,12 @@ const known = (access: LibraryAccess): EditAccess => ({
   kind: "known",
   access: accessOf(access),
 });
-const blocked = (problem: string): EditAccess => ({ kind: "blocked", problem });
+const blocked = (problem: string, last?: OnlineAccess): EditAccess => ({
+  kind: "blocked",
+  problem,
+  ...(last && { last }),
+});
+const NO_LIBRARY: OnlineAccess = { userID: 42, library: null, groups: {} };
 
 const zoteroOf = (answers: Record<string, OnlineAccess | "offline">) => {
   const asked: string[] = [];
@@ -150,15 +155,18 @@ it.effect.each<{
       built.behaviour.revoked.add(KEY);
       delete answers[KEY];
     },
-    expected: blocked(m.settings_online_problem_key_invalid()),
-    told: [blocked(m.settings_online_problem_key_invalid())],
+    expected: blocked(
+      m.settings_online_problem_key_invalid(),
+      accessOf("edit"),
+    ),
+    told: [blocked(m.settings_online_problem_key_invalid(), accessOf("edit"))],
   },
   {
     name: "Zotero refuses the connection of the account",
     account: true,
     happens: connectionRefused,
-    expected: blocked(m.account_zotero_key_refused()),
-    told: [blocked(m.account_zotero_key_refused())],
+    expected: blocked(m.account_zotero_key_refused(), accessOf("edit")),
+    told: [blocked(m.account_zotero_key_refused(), accessOf("edit"))],
   },
   {
     name: "the researcher connects again after a sync met a refused connection",
@@ -183,17 +191,22 @@ it.effect.each<{
       account.held.refusals = [offlineAccount];
     },
     happens: () => {},
-    expected: blocked(m.settings_account_load_failed_connection()),
-    told: [blocked(m.settings_account_load_failed_connection())],
+    expected: blocked(
+      m.settings_account_load_failed_connection(),
+      accessOf("edit"),
+    ),
+    told: [
+      blocked(m.settings_account_load_failed_connection(), accessOf("edit")),
+    ],
   },
   {
     name: "the key of the researcher reads no library",
     account: false,
     happens: ({ answers }) => {
-      answers[KEY] = { userID: 42, library: null, groups: {} };
+      answers[KEY] = NO_LIBRARY;
     },
-    expected: blocked(m.settings_online_problem_no_access()),
-    told: [blocked(m.settings_online_problem_no_access())],
+    expected: blocked(m.settings_online_problem_no_access(), NO_LIBRARY),
+    told: [blocked(m.settings_online_problem_no_access(), NO_LIBRARY)],
   },
   {
     name: "the key of the researcher is one of another Zotero user",
