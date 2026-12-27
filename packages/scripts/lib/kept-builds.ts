@@ -21,13 +21,15 @@ export interface KeptBuild {
   kept: { by: string; reason: string; at: string; commit?: BuildCommit };
 }
 
+export type RecordedBuild = KeptBuild & { readAt?: string };
+
 export interface NextDistance {
   next: string;
   nextCommittedAt: number;
   behind: number | "not on next";
 }
 
-export type KeptBuildStatus = KeptBuild & { distance?: NextDistance };
+export type KeptBuildStatus = RecordedBuild & { distance?: NextDistance };
 
 export async function readBuildCommit(
   folder: string,
@@ -48,31 +50,35 @@ const recordFile = (slotDir: string) => join(slotDir, "kept-builds.json");
 
 export async function readKeptBuilds(
   slotDir: string,
-): Promise<KeptBuild[] | undefined> {
+): Promise<RecordedBuild[] | undefined> {
   const text = await readFile(recordFile(slotDir), "utf8").catch(
     (error: unknown) => {
       if (isErrnoException(error, "ENOENT")) return undefined;
       throw error;
     },
   );
-  return text === undefined ? undefined : (JSON.parse(text) as KeptBuild[]);
+  return text === undefined ? undefined : (JSON.parse(text) as RecordedBuild[]);
 }
 
 export async function recordKeptBuilds(
   slotDir: string,
-  vault: string,
-  builds: readonly KeptBuild[],
+  {
+    vault,
+    builds,
+    readAt,
+  }: { vault: string; builds: readonly KeptBuild[]; readAt: string },
 ): Promise<void> {
   const others = ((await readKeptBuilds(slotDir)) ?? []).filter(
     (build) => build.vault !== vault,
   );
   const file = recordFile(slotDir);
-  await writeFile(`${file}.new`, JSON.stringify([...others, ...builds]));
+  const read = builds.map((build) => ({ ...build, readAt }));
+  await writeFile(`${file}.new`, JSON.stringify([...others, ...read]));
   await rename(`${file}.new`, file);
 }
 
 export async function withDistance(
-  build: KeptBuild,
+  build: RecordedBuild,
   run: Run,
 ): Promise<KeptBuildStatus> {
   const { commit } = build.kept;
@@ -127,5 +133,8 @@ export function describeBuildCommit(
 }
 
 export function describeKeptBuild(build: KeptBuildStatus, now: number): string {
-  return `${build.id} in ${build.vault} since ${build.kept.at.slice(0, 10)}, ${describeBuildCommit(build, now)}`;
+  const read = build.readAt
+    ? `the hold of ${build.readAt.slice(0, 16).replace("T", " ")} UTC`
+    : "a hold of unknown time";
+  return `Kept build, as of ${read}: ${build.id} in ${build.vault} since ${build.kept.at.slice(0, 10)}, ${describeBuildCommit(build, now)}`;
 }
