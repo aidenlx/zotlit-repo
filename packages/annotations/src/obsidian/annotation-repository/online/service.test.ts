@@ -148,6 +148,30 @@ describe("a change waits on this device", () => {
     }),
   );
 
+  it.effect("and tells since when, until Zotero has it", () =>
+    Effect.gen(function* () {
+      const disk = deviceDisk();
+      const first = yield* open({ disk });
+      yield* TestClock.adjust("1 second");
+      yield* first.service.editTextField("comment", NOTE, "typed");
+      yield* TestClock.adjust("5 seconds");
+      yield* first.service.editTextField("comment", NOTE, "typed on");
+      yield* first.service.patchColor(NOTE, "#ff6666");
+      yield* first.close;
+
+      const second = yield* open({ disk });
+      const { service } = second;
+      (yield* expected(service.annotationState(NOTE))).toMatchObject({
+        unsent: { since: 1000 },
+      });
+      yield* answerWith(second, NOTE, savedAs(6));
+      yield* service.patchComment(NOTE, "later");
+      (yield* expected(service.annotationState(NOTE))).toMatchObject({
+        unsent: { since: 6000 },
+      });
+    }),
+  );
+
   it.effect("also when the user leaves an editor open", () =>
     Effect.gen(function* () {
       const disk = deviceDisk();

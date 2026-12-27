@@ -34,8 +34,19 @@ it("asks for a decision only where the unsent change cannot go on alone", () => 
   const about = { onlyCopy: false, mayHaveArrived: false };
   const deleted = { ...about, kind: "deleted-in-zotero" } as const;
 
-  expect(decisionOf({ ...about, kind: "waiting" }, idle)).toBeNull();
-  expect(decisionOf({ ...about, kind: "question" }, conflict)).toBe(CONFLICT);
+  expect(
+    decisionOf({ ...about, kind: "waiting", since: null }, idle),
+  ).toBeNull();
+  expect(
+    decisionOf(
+      {
+        ...about,
+        kind: "question",
+        question: { kind: "change-vs-change", fields: ["comment"] },
+      },
+      conflict,
+    ),
+  ).toBe(CONFLICT);
   expect(decisionOf(REFUSED, idle)).toBe(REFUSED);
   expect(decisionOf(deleted, idle)).toBe(deleted);
 });

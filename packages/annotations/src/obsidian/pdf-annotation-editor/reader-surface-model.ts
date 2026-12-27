@@ -168,7 +168,7 @@ export function recordColorUse(
 
 export type AnnotationFacts = Pick<
   AnnotationRepository["Service"],
-  "annotationState" | "annotationChanged"
+  "annotationState" | "annotationChanged" | "sendCondition"
 >;
 
 export function ingestAnnotations(

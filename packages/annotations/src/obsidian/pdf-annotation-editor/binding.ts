@@ -164,6 +164,7 @@ export type AnnotationReads = Pick<
   | "refresh"
   | "retryTextDraft"
   | "retryWrite"
+  | "sendCondition"
   | "submitTextField"
   | "submitTags"
   | "undo"

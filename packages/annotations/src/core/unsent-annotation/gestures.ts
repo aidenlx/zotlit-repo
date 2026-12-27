@@ -46,6 +46,7 @@ export const opened = (
   wish: { kind: "save", changes: {} },
   delivery: READY,
   libraryVersion: 0,
+  unsentSince: null,
 });
 
 export function edited(
@@ -129,7 +130,11 @@ export function undeleted(
 ): UnsentAnnotation {
   if (!record || record.wish.kind === "absent")
     return withUnknownCopy(
-      { ...identity, libraryVersion: record?.libraryVersion ?? 0 },
+      {
+        ...identity,
+        libraryVersion: record?.libraryVersion ?? 0,
+        unsentSince: null,
+      },
       fields,
     );
   return record.wish.kind === "delete" ? kept(record, record.wish) : record;

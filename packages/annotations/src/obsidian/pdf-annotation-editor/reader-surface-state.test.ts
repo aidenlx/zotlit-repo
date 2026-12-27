@@ -7,7 +7,9 @@ import { expect, it, vi } from "vitest";
 
 import { watch } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { SelectedText } from "@zotlit/pdf-structure";
+import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { passAborted } from "@zotlit/plugin-kernel/abort-error.ts";
+import type { SendCondition } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 
 import { freeTextLines } from "./free-text-layout.ts";
 import type { EditablePosition } from "./geometry-edit.ts";
@@ -277,6 +279,20 @@ it("takes a write's state and a comment draft as the repository announces them",
   release();
   await saving;
   expect(current(surface).mutations.has("PARA7777")).toBe(false);
+});
+
+it("holds why the changes of the library wait", async () => {
+  await using stack = new AsyncDisposableStack();
+  const surface = reader();
+  const { service, bridge } = await repositoryOver(stack, []);
+  const condition = testEvent<SendCondition>();
+  using _listening = listenAnnotationEvents(
+    surface,
+    { ...service, sendCondition: condition.stream },
+    bridge,
+  );
+  condition.emit({ kind: "offline" });
+  expect(current(surface).send).toEqual({ kind: "offline" });
 });
 
 it("drops the selected mark Zotero erased while its comment editor held no change", async () => {

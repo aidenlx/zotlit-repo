@@ -328,7 +328,12 @@ it("tells a lost My Library from one that ZotLit may only read", () => {
 it("waits for the connection while the key has a problem, and does not call an annotation refused", () => {
   const access = { kind: "blocked", problem: "" } as const;
   const sender = senderStart({ ...says("edit"), access });
-  const waiting = { kind: "waiting", onlyCopy: false, mayHaveArrived: false };
+  const waiting = {
+    kind: "waiting",
+    onlyCopy: false,
+    mayHaveArrived: false,
+    since: null,
+  };
   expect(statusOf(g, wordOf(sender, g))).toEqual({
     ...waiting,
     cause: "connection",
@@ -376,8 +381,12 @@ it("tells that Zotero can have a change when it refuses the read that the access
 
 describe("a notice", () => {
   const about = { onlyCopy: false, mayHaveArrived: false };
-  const waiting: UnsentStatus = { ...about, kind: "waiting" };
-  const asks: UnsentStatus = { ...about, kind: "question" };
+  const waiting: UnsentStatus = { ...about, kind: "waiting", since: null };
+  const asks: UnsentStatus = {
+    ...about,
+    kind: "question",
+    question: { kind: "change-vs-change", fields: ["comment"] },
+  };
   const refusedAs = (
     kind: AccessRefusal["kind"] | "too-large",
   ): UnsentStatus => ({

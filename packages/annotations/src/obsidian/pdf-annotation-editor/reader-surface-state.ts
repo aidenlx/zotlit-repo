@@ -17,6 +17,7 @@ import type {
 import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import type { SelectedText } from "@zotlit/pdf-structure";
 import { offeredSwatches } from "@zotlit/plugin-kernel/annotation-colors.ts";
+import type { SendCondition } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 
 import type {
   CreatePopupControl,
@@ -150,6 +151,7 @@ export interface ReaderSurfaceState {
   recentColors: readonly string[];
   capability: EditingCapability;
   capabilityAt: Temporal.Instant;
+  send: SendCondition | null;
   revealsInView: boolean;
   now: Temporal.Instant;
   floating: Floating;
@@ -186,6 +188,7 @@ export function initialReaderSurfaceState({
     recentColors,
     capability,
     capabilityAt: now,
+    send: null,
     revealsInView,
     now,
     floating: NONE,

@@ -621,6 +621,7 @@ export function annotationReads(
       ),
       Stream.as(undefined),
     ),
+    sendCondition: Stream.make(null),
     setCapability(next: EditingCapability): void {
       current = next;
       events.emit({ _tag: "capability-changed" });

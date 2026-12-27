@@ -37,6 +37,15 @@ export type Refusal =
   | { readonly kind: "too-large" }
   | { readonly kind: "invalid"; readonly message: string };
 
+export type QuestionField = "comment" | "color" | "position" | "text";
+
+export interface OpenQuestion {
+  /** The user first, then Zotero. */
+  readonly kind: "change-vs-change" | "delete-vs-change";
+  /** Those that differ. Empty: only tags or the page label, or not known. */
+  readonly fields: readonly QuestionField[];
+}
+
 export type Delivery =
   | { readonly kind: "ready" }
   /** Zotero can have it. Only a read tells. */
@@ -75,6 +84,11 @@ export interface UnsentAnnotation extends AnnotationIdentity {
   readonly wish: Wish;
   readonly delivery: Delivery;
   readonly libraryVersion: number;
+  /**
+   * Epoch milliseconds of the first change since Zotero last had everything.
+   * `null`: Zotero needs nothing more.
+   */
+  readonly unsentSince: number | null;
 }
 
 export type NextStep = "read" | "save" | "delete";
@@ -112,7 +126,11 @@ export function created(
   identity: AnnotationIdentity & { readonly key: NewAnnotationKey },
   fields: UnitFields,
 ): Unsaved {
-  return withNoCopy({ ...identity, libraryVersion: 0 }, "never-sent", fields);
+  return withNoCopy(
+    { ...identity, libraryVersion: 0, unsentSince: null },
+    "never-sent",
+    fields,
+  );
 }
 
 export const withUnknownCopy = (base: Base, fields: UnitFields): Unsaved =>
