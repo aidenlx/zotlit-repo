@@ -48,11 +48,7 @@ import {
   removeCapabilityAffordance,
   renderCapabilityAffordance,
 } from "./capability-affordance.ts";
-import type {
-  MarkCreationDeps,
-  ReaderPage,
-  UncreatedMark,
-} from "./creation.ts";
+import type { ReaderPage, UncreatedMark } from "./creation.ts";
 import { MarkCreation } from "./creation.ts";
 import type { TextRotation } from "./geometry-edit.ts";
 import { isRangeGrip, rangeHandles } from "./geometry-edit.ts";
@@ -87,6 +83,7 @@ import type {
   UnsavedDraft,
 } from "./reader-surface-state.ts";
 import {
+  arm,
   ingestCapability,
   initialReaderSurfaceState,
   restoreDrafts,
@@ -289,7 +286,9 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   #drawCapability: (affordance: CapabilityAffordance | null) => void = () =>
     undefined;
   #capabilitySlot: HTMLElement | null = null;
+  #tools: DisposableStack | null = null;
   #toolbarMounted = false;
+  #historyOpen = false;
   #gesturing: WriteRun | null = null;
   readonly #presses = oneAtATime();
   #stepping: WriteRun | null = null;
@@ -549,14 +548,11 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#surfaces.use(
       this.#bridge.runSync(this.#annotations.hold([attachmentKey])),
     );
-    if (this.#editable()) {
-      this.#bridge.runSync(this.#annotations.openHistory(attachmentKey));
-      this.#surfaces.defer(() =>
-        this.#bridge.runSync(this.#annotations.closeHistory(attachmentKey)),
-      );
-    }
+    this.#surfaces.defer(() => {
+      if (this.#historyOpen)
+        this.#bridge.runSync(this.#annotations.closeHistory(attachmentKey));
+    });
     this.#mountSelection(attachmentKey);
-    this.#mountToolbar();
     this.#surfaces.defer(
       this.#bridge.subscribe(
         this.#annotations.annotationsChanged,
@@ -628,10 +624,31 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.land();
   }
 
+  #mountTools(attachmentKey: string, surface: ReaderSurface): void {
+    if (!this.#historyOpen) {
+      this.#historyOpen = true;
+      this.#bridge.runSync(this.#annotations.openHistory(attachmentKey));
+    }
+    const tools = new DisposableStack();
+    this.#tools = tools;
+    this.#creation = tools.use(this.#newCreation(attachmentKey, surface));
+    this.#mountToolbar();
+    this.#creation.offerSelected();
+  }
+
+  #unmountTools(): void {
+    const tools = this.#tools;
+    this.#tools = null;
+    this.#creation = null;
+    this.#toolbarMounted = false;
+    tools?.dispose();
+  }
+
   #mountToolbar(): void {
+    const tools = this.#tools;
     const creation = this.#creation;
     const surface = this.#surface;
-    if (this.#toolbarMounted || !creation || !surface) return;
+    if (this.#toolbarMounted || !tools || !creation || !surface) return;
     const { registry, model } = surface;
     if (!this.#attached) return;
     const slot = this.#reader.slot("toolbar-end");
@@ -657,21 +674,21 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       } else stopTicking();
     };
 
-    this.#surfaces.defer(() => {
+    tools.defer(() => {
       stopTicking();
       this.#drawCapability = () => undefined;
       if (this.#capabilitySlot)
         removeCapabilityAffordance(this.#capabilitySlot);
       this.#capabilitySlot = null;
     });
-    this.#surfaces.defer(
+    tools.defer(
       watch(registry, model.capabilityAffordance, (affordance) =>
         this.#drawCapability(affordance),
       ),
     );
     runClock(registry.get(model.capability));
-    this.#surfaces.defer(watch(registry, model.capability, runClock));
-    this.#surfaces.use(
+    tools.defer(watch(registry, model.capability, runClock));
+    tools.use(
       registerDomEvent(this.#view.containerEl, "keydown", (event) => {
         if (isEditGesture(event)) this.#editGesture();
       }),
@@ -705,10 +722,6 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       contains: (node: Node | null) => host.contains(node),
       sync: () => host.sync(),
     };
-    const creation = this.#editable()
-      ? this.#newCreation(attachmentKey, { surface, popup })
-      : null;
-    this.#creation = creation;
     const selection = new MarkSelection({
       app: this.#view.app,
       renderComment: createCommentRenderer({
@@ -739,7 +752,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
         reportBlockedGesture: () => this.#editGesture(),
         allowEditing: () => this.#gestures.allowEditing(),
       },
-      creation,
+      creation: () => this.#creation,
       readerSelection: this.#reader.textSelection,
       sortIndex: (position) => this.sortIndex(position),
       adjustRange: (adjustment) => this.adjustRange(adjustment),
@@ -752,11 +765,12 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       mountReaderKeymap(
         this.#view,
         {
-          escape: () => selection.escape() || (creation?.escape() ?? false),
+          escape: () =>
+            selection.escape() || (this.#creation?.escape() ?? false),
           undo: () => this.stepHistory("undo"),
           redo: () => this.stepHistory("redo"),
           copy: () => selection.copy(),
-          selectAll: () => creation?.selectPage() ?? false,
+          selectAll: () => this.#creation?.selectPage() ?? false,
         },
         { isMacOS: Platform.isMacOS },
       ),
@@ -816,23 +830,32 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
           render: (content) => selection.popupView(content),
         },
         create: {
-          anchor: () => creation?.anchor() ?? null,
-          text: () => creation?.text() ?? null,
-          render: () => creation?.popupView(),
-          unanchored: (popup) => creation?.unanchored(popup),
+          anchor: () => this.#creation?.anchor() ?? null,
+          text: () => this.#creation?.text() ?? null,
+          render: () => this.#creation?.popupView(),
+          unanchored: (popup) => this.#creation?.unanchored(popup),
         },
       },
     });
     this.#popupHost = host;
     this.#surfaces.defer(() => {
       this.#selection = null;
-      this.#creation = null;
       this.#popupHost = null;
       this.#surface = null;
       selection[Symbol.dispose]();
-      creation?.[Symbol.dispose]();
+      this.#unmountTools();
       host[Symbol.dispose]();
     });
+    const followRights = (offered: boolean): void => {
+      if (offered) {
+        this.#mountTools(attachmentKey, surface);
+        return;
+      }
+      update(surface, arm(null));
+      this.#unmountTools();
+    };
+    if (registry.get(model.toolsOffered)) followRights(true);
+    this.#surfaces.defer(watch(registry, model.toolsOffered, followRights));
   }
 
   takeUnsaved(): void {
@@ -844,17 +867,13 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     if (drafts.length > 0) update(surface, restoreDrafts(drafts));
   }
 
-  #newCreation(
-    attachmentKey: string,
-    {
-      surface,
-      popup,
-    }: { surface: ReaderSurface; popup: MarkCreationDeps["popup"] },
-  ): MarkCreation {
+  #newCreation(attachmentKey: string, surface: ReaderSurface): MarkCreation {
     return new MarkCreation({
       app: this.#view.app,
       containerEl: this.#view.containerEl,
-      popup,
+      popup: {
+        contains: (node) => this.#popupHost?.contains(node) ?? false,
+      },
       attachmentKey,
       pages: () => this.#pages(),
       records: () => this.#records,

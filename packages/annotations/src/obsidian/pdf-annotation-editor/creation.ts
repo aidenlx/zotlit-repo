@@ -391,6 +391,11 @@ export class MarkCreation implements CreationGestures, Disposable {
     return settledOf(this.#deps.bridge, this.#settling);
   }
 
+  offerSelected(): void {
+    const { readerSelection } = this.#deps;
+    if (readerSelection) this.#readerSelected(readerSelection.get());
+  }
+
   mountToolbar(slot: HTMLElement): CreationToolbarNodes {
     this.#surfaces.defer(() => removeCreationToolbar(slot));
     const { registry, model } = this.#deps.surface;

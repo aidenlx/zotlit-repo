@@ -347,7 +347,10 @@ function subpathOf(raw: string): Subpath {
   };
 }
 
-export function pdfReader(page = pageView()) {
+export function pdfReader(
+  page = pageView(),
+  textSelection: ReaderTextSelection | null = null,
+) {
   const root = createDiv();
   const toolbarEl = root.createDiv();
   const container = root.createDiv();
@@ -393,7 +396,7 @@ export function pdfReader(page = pageView()) {
   const navigate = vi.fn<HostedReader["navigate"]>(async () => "shown");
   const focus = vi.fn();
   const reader: HostedReader = {
-    textSelection: null,
+    textSelection,
     root,
     container,
     state: stubService<HostedReader["state"]>("ReaderState", {}),
@@ -881,7 +884,7 @@ export function readerSurfaces({
     colors,
     surface,
     gestures,
-    creation,
+    creation: () => creation,
     readerSelection,
     sortIndex,
     adjustRange,

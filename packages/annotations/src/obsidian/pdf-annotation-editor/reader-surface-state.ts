@@ -973,6 +973,19 @@ function closedEditor(floating: Floating, key: string): Floating {
     : floating;
 }
 
+export function selectToolsOffered({
+  capability,
+  floating,
+  unsaved,
+}: ReaderSurfaceState): boolean {
+  return (
+    editingOffered(capability) ||
+    unsaved.length > 0 ||
+    floating.kind === "text-draft" ||
+    (floating.kind === "create" && (floating.commenting || hasWords(floating)))
+  );
+}
+
 export function selectCreationToolbar({
   armed,
   colors,
