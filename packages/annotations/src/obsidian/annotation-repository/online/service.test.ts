@@ -8,8 +8,6 @@ import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { markOf, markUnit } from "./units.ts";
-
 import {
   DRAFT,
   GROUP_ATTACHMENT,
@@ -27,6 +25,7 @@ import {
   departed,
   isSendable,
 } from "#core/unsent-annotation/answers.ts";
+import { markOf, markUnit } from "#core/unsent-annotation/mark.ts";
 import { shownFields } from "#core/unsent-annotation/model.ts";
 
 const PDF = "RGRPDF24";
@@ -382,7 +381,9 @@ describe("the same field changed on the computer", () => {
 
       for (let step = 0; step < 3; step += 1) yield* service.redo(PDF);
       (yield* expected(parts)).toEqual(["computer", "#ff6666", "mine"]);
-      expect(disk.records()).toEqual(answered);
+      expect(disk.records()).toEqual(
+        answered.map((record) => ({ ...record, unsentSince: 1000 })),
+      );
     }),
   );
 
