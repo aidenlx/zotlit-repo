@@ -824,7 +824,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
         { commenting }: Pick<SelectOptions, "commenting"> = {},
       ) => {
         void this.refreshed.then(() =>
-          this.#selection?.select(annotationKey, { commenting }),
+          this.#selection?.reveal(annotationKey, { commenting }),
         );
       },
       reportBlockedGesture: () => this.#editGesture(),

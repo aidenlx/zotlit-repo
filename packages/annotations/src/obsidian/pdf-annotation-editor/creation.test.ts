@@ -62,6 +62,7 @@ import {
   readerOverZotero,
   readerSurfaces,
   toolColors,
+  viewport,
 } from "#__fixtures__/pdf-annotation-editor.ts";
 import {
   blockedReason,
@@ -306,9 +307,7 @@ async function reader(
   const viewOf = (div: HTMLElement) =>
     stubService<OverlayPageView>("OverlayPageView", {
       div,
-      viewport: stubService<OverlayPageView["viewport"]>("PDFPageViewport", {
-        transform: [SCALE, 0, 0, -SCALE, 0, PAGE_HEIGHT * SCALE],
-      }),
+      viewport: viewport({ scale: SCALE }),
     });
   const nextPageEl = containerEl.createDiv();
   const { nextPageTop } = options;
@@ -1333,7 +1332,10 @@ it("commits a released selection at once while a tool is armed", async () => {
   await open.settled();
 
   expect(open.drafts.map(({ type }) => type)).toEqual(["underline"]);
-  expect(open.popup()).toBeNull();
+  expect(current(open.surface).floating).toMatchObject({
+    kind: "selected",
+    key: "MADE2345",
+  });
 });
 
 it("is inert inside a text field", async () => {
@@ -1932,7 +1934,10 @@ function halfEmContext() {
   };
 }
 
-function typeDraft(open: ImageReader, text: string) {
+function typeDraft(
+  open: Pick<ImageReader, "pointer" | "creation">,
+  text: string,
+) {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
     halfEmContext() as never,
   );
@@ -2019,6 +2024,89 @@ it.each([
     expect(selectTextDraft(current(open.surface)) !== null).toBe(stays);
   },
 );
+
+async function typeWhileZoteroRefusesAComment(open: Reader, text: string) {
+  await open.selectText();
+  typeComment(open, "worth quoting");
+  const answer = Promise.withResolvers<void>();
+  open.zotero.answerNextWrite(async () => {
+    await answer.promise;
+    return createRefused();
+  });
+  update(open.surface, arm("text"));
+  typeDraft(
+    {
+      creation: open.creation,
+      pointer: pointerOn(open.pageEl, open.containerEl),
+    },
+    text,
+  );
+  answer.resolve();
+  await vi.waitFor(() => expect(open.reportCreateFailure).toHaveBeenCalled());
+}
+
+const savedIn = (open: Reader) =>
+  open.drafts.map(({ type, comment }) => `${type}: ${comment}`);
+
+it("shows the refused comment, and saves it no second time, once the Text Draft typed over it is saved", async () => {
+  await using open = await reader();
+  await typeWhileZoteroRefusesAComment(open, "page text");
+
+  open.press("Escape");
+  await open.settled();
+
+  expect(typedIn(open)).toBe("worth quoting");
+  expect(savedIn(open)).toEqual([
+    "highlight: worth quoting",
+    "text: page text",
+  ]);
+});
+
+it.each([
+  { surface: "Obsidian's reader", readerSelection: undefined },
+  { surface: "ZotLit Reader", readerSelection: readerSelection() },
+])(
+  "shows the refused comment, and saves it no second time, when a tap in $surface closes an empty Text Draft",
+  async (options) => {
+    await using open = await reader(options);
+    await typeWhileZoteroRefusesAComment(open, "");
+
+    const at = { clientX: 400, clientY: 500 };
+    open.creation.press(new PointerEvent("pointerdown", at));
+    open.creation.settle(new PointerEvent("pointerup", at));
+    await open.settled();
+
+    expect(typedIn(open)).toBe("worth quoting");
+    expect(savedIn(open)).toEqual(["highlight: worth quoting"]);
+  },
+);
+
+it("saves the refused comment and the Text Draft typed over it when the view closes", async () => {
+  await using open = await reader();
+  await typeWhileZoteroRefusesAComment(open, "page text");
+
+  open.close();
+  await open.settled();
+
+  expect(savedIn(open).slice(1).toSorted()).toEqual([
+    "highlight: worth quoting",
+    "text: page text",
+  ]);
+});
+
+it("saves a refused comment that waits behind an empty Text Draft when a phone hides the app", async () => {
+  setMockPlatform({ isMobile: true });
+  await using open = await reader();
+  await typeWhileZoteroRefusesAComment(open, "");
+
+  showApp(true);
+  await open.settled();
+
+  expect(savedIn(open)).toEqual([
+    "highlight: worth quoting",
+    "highlight: worth quoting",
+  ]);
+});
 
 it("creates a Text Draft finished as the view closes, from the page it read at the click", async () => {
   const document_ = closingDocument();
@@ -2406,8 +2494,10 @@ it("keeps what is typed while the save of the comment is out as it was sent, and
   await open.settled();
 
   expect(saving).toBe(true);
-  expect(open.popup()).toBeNull();
-  expect(open.revealed).toEqual(["MADE2345"]);
+  expect(current(open.surface).floating).toMatchObject({
+    kind: "selected",
+    key: "MADE2345",
+  });
 });
 
 it("saves the comment when the view closes just after a tool is pressed", async () => {

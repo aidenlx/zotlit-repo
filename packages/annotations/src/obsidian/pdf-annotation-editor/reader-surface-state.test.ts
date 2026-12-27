@@ -26,6 +26,7 @@ import {
   cancelAdjust,
   captureSelection,
   hasWords,
+  draftRefused,
   dropPendingStroke,
   dropRecord,
   dropTextDraft,
@@ -37,6 +38,7 @@ import {
   ingestCommentDraft,
   ingestMutation,
   ingestRecords,
+  leaveAll,
   moveAdjust,
   moveCapture,
   openTextDraft,
@@ -55,6 +57,7 @@ import {
   setTagging,
   settlePendingStroke,
   settleTextDraft,
+  takeSaves,
   typeComment,
 } from "./reader-surface-state.ts";
 
@@ -1048,4 +1051,68 @@ it("swaps a settled Text Draft for the record of its key when the read lands", (
   );
 
   expect(current(surface).floating).toEqual({ kind: "none" });
+});
+
+function finishTypingAfterARefusedComment() {
+  const surface = reader();
+  update(
+    surface,
+    captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT }),
+  );
+  update(surface, typeComment("worth quoting"));
+  update(surface, pressTool());
+  const [comment] = modify(surface, takeSaves);
+  update(
+    surface,
+    openTextDraft({
+      pageIndex: 0,
+      at: [100, 500],
+      fontSize: 14,
+      color: "#ffd400",
+    }),
+  );
+  update(surface, refitTextDraft("ab", FIT));
+  update(surface, draftRefused(comment!));
+  update(surface, refitTextDraft("abcd", FIT));
+  return { surface, committed: modify(surface, finishTextDraft) };
+}
+
+it.each([
+  {
+    order: "its save ends before the read that holds it",
+    saved: [settleTextDraft("TEXT1111"), ingestRecords([typed("TEXT1111")])],
+  },
+  {
+    order: "the read that holds its key lands before its save ends",
+    saved: [
+      ingestRecords([typed("TEXT1111", { comment: "abcd " })]),
+      settleTextDraft("TEXT1111"),
+    ],
+  },
+])(
+  "keeps a Text Draft typed while Zotero refuses a comment, and shows the comment once $order",
+  ({ saved }) => {
+    const { surface, committed } = finishTypingAfterARefusedComment();
+    expect(committed?.text).toBe("abcd");
+    expect(selectTextDraft(current(surface))).toBe(committed);
+
+    for (const step of saved) update(surface, step);
+
+    expect(current(surface).floating).toMatchObject({
+      kind: "create",
+      comment: "worth quoting",
+      step: "refused",
+    });
+  },
+);
+
+it("hands over a refused comment for one more save when the view closes while a Text Draft is saving", () => {
+  const { surface, committed } = finishTypingAfterARefusedComment();
+  expect(committed?.text).toBe("abcd");
+
+  expect(modify(surface, leaveAll)).toEqual([]);
+
+  expect(modify(surface, takeSaves)).toMatchObject([
+    { comment: "worth quoting" },
+  ]);
 });

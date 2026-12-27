@@ -117,6 +117,7 @@ import {
   openTextDraft,
   pressTool,
   refitTextDraft,
+  saveWaiting,
   selectCapture,
   selectCreateRowInput,
   setCommenting,
@@ -186,6 +187,7 @@ interface Press {
   readonly mode: PointerMode;
   readonly extend: boolean;
   readonly onSelection: boolean;
+  readonly onDraft: boolean;
 }
 
 interface ReadSelection {
@@ -415,12 +417,13 @@ export class MarkCreation implements CreationGestures, Disposable {
       this.#pinching = event.pointerId;
       this.#dropClickPress();
     }
+    const inPopup = this.#deps.popup.contains(event.target as Node);
+    const onDraft = this.#floating().kind === "create";
+    if (!inPopup && !this.#deps.readerSelection) this.#leaveDraft();
     if (
       !(event.target as Element | null)?.closest?.(`.${themeHook.pdfTextDraft}`)
     )
       this.finishDraft();
-    const inPopup = this.#deps.popup.contains(event.target as Node);
-    if (!inPopup && !this.#deps.readerSelection) this.#leaveDraft();
     this.#stopResting();
     const client = { x: event.clientX, y: event.clientY };
     if (inPopup || !this.#inPages(event.target as Node | null, client)) {
@@ -435,6 +438,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       mode: "chars",
       extend: event.shiftKey,
       onSelection: (this.#deps.readerSelection?.get() ?? null) !== null,
+      onDraft,
     };
   }
 
@@ -455,6 +459,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     const release = event ? { x: event.clientX, y: event.clientY } : null;
     const isUnreportedTap =
       release &&
+      press.onDraft &&
       !press.onSelection &&
       this.#deps.readerSelection?.get() === null &&
       distance(press.client, release) < TOUCH_SLOP;
@@ -862,6 +867,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     if (floating.kind === "create" && hasWords(floating)) this.#pressTool();
     if (floating.kind === "text-draft" && floating.text.trim() !== "")
       this.finishDraft();
+    update(this.#deps.surface, saveWaiting);
   }
 
   #createNote(pageIndex: number, [x, y]: PdfPoint): void {
@@ -933,8 +939,6 @@ export class MarkCreation implements CreationGestures, Disposable {
 
   finishDraft(): void {
     if (selectTextDraft(this.#state())?.phase !== "typing") return;
-    const structure = this.#draftStructure;
-    this.#draftStructure = null;
     const draft = modify(this.#deps.surface, finishTextDraft);
     if (logLevelEnabled("debug"))
       this.#deps.bridge.runSync(
@@ -943,10 +947,10 @@ export class MarkCreation implements CreationGestures, Disposable {
           withLogCategory("pdf-annotation-editor"),
         ),
       );
-    if (draft) this.#createText(draft, structure);
+    if (draft) this.#createText(draft);
   }
 
-  #createText(draft: TextDraft, structure: PdfTextStructure | null): void {
+  #createText(draft: TextDraft): void {
     const surface = this.#deps.surface;
     const capability = this.#capability();
     if (!editingLive(capability)) {
@@ -966,7 +970,7 @@ export class MarkCreation implements CreationGestures, Disposable {
         text: "",
         position: textDraftPosition(draft),
       },
-      { structure, uninterruptible: true, settle },
+      { structure: this.#draftStructure, uninterruptible: true, settle },
     );
     if (run === null) settle(null);
   }
