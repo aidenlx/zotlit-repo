@@ -61,7 +61,7 @@ it.skipIf(!testElectron)(
         ...nothing,
         firstMarkInView: false,
         pageIndex: 1,
-        said: `The linked passage was not found. Look for it on this page, or search for a few of its words. ${replaced}`,
+        said: `The linked passage was not found. The page from the link is shown. Look for the passage on this page, or search for a few of its words. ${replaced}`,
       },
       pastEnd: {
         ...nothing,

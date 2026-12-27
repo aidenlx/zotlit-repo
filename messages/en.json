@@ -1599,7 +1599,7 @@
   "settings_search_sync_pdf_text_library_too_large": "Off. Your Zotero library has more items than ZotLit Cloud can keep. ZotLit sent no text.",
   "settings_search_sync_pdf_text_connecting": "Connecting to ZotLit Cloud…",
   "settings_search_sync_pdf_text_no_text": "No text to send yet. While “{setting}” above is on, ZotLit reads your PDFs and sends their text by itself.",
-  "settings_search_sync_pdf_text_copying": "Waiting for ZotLit Cloud to copy your Zotero library, without the PDF files. Then ZotLit sends the text of your PDFs.",
+  "settings_search_sync_pdf_text_copying": "Waiting for ZotLit Cloud to copy your Zotero library and your group libraries, without the PDF files. Then ZotLit sends the text of your PDFs.",
   "settings_search_sync_pdf_text_progress": [
     {
       "declarations": [
@@ -3781,11 +3781,11 @@
   "pdf_reader_passage_next": "Next match",
   "pdf_reader_passage_no_text": "This page is a scanned image without selectable text, so the linked passage cannot be highlighted. Look for it on this page.",
   "pdf_reader_passage_broken_text": "The text on this page cannot be read correctly in this PDF, so the linked passage cannot be highlighted. Look for it on this page.",
-  "pdf_reader_passage_not_found": "The linked passage was not found. Look for it on this page, or search for a few of its words. This PDF may have been updated or replaced.",
+  "pdf_reader_passage_not_found": "The linked passage was not found. The page from the link is shown. Look for the passage on this page, or search for a few of its words. This PDF may have been updated or replaced.",
   "pdf_reader_passage_page_failed": "The text on this page could not be loaded, so the linked passage cannot be highlighted. Close the PDF and open it again.",
   "pdf_reader_passage_past_end": "The link is to page {page}, but this PDF only has {count} pages, so the last page is shown. The linked passage was not found. This PDF may have been updated or replaced.",
   "pdf_reader_passage_cancelled": "Search cancelled. The page from the link is shown.",
-  "pdf_reader_passage_cancelled_past_end": "Search cancelled.",
+  "pdf_reader_passage_cancelled_past_end": "Search cancelled. The last page is shown.",
   "pdf_reader_passage_cancel": "Cancel search",
   "pdf_reader_passage_close": "Close message",
   "pdf_reader_copy": "Copy",

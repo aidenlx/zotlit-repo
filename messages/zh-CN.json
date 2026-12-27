@@ -2816,7 +2816,7 @@
   "settings_search_sync_pdf_text_library_too_large": "已关闭。您的 Zotero 文库的条目数超出了 ZotLit Cloud 可保存的上限。ZotLit 没有发送任何文字。",
   "settings_search_sync_pdf_text_connecting": "正在连接 ZotLit Cloud…",
   "settings_search_sync_pdf_text_no_text": "暂无可发送的文字。上方的“{setting}”打开时，ZotLit 会读取 PDF 并自动发送其文字。",
-  "settings_search_sync_pdf_text_copying": "正在等待 ZotLit Cloud 复制您的 Zotero 文库（不含 PDF 文件）。完成后，ZotLit 会发送 PDF 的文字。",
+  "settings_search_sync_pdf_text_copying": "正在等待 ZotLit Cloud 复制您的 Zotero 文库和群组文库（不含 PDF 文件）。完成后，ZotLit 会发送 PDF 的文字。",
   "settings_search_sync_pdf_text_progress": [
     {
       "declarations": [
@@ -3639,9 +3639,9 @@
   "pdf_reader_passage_broken_text": "此 PDF 中这一页的文字无法正常识别，因此无法高亮这段文字。请在此页中查找。",
   "pdf_reader_passage_not_found": "找不到这段文字，已显示链接中的页面。请在此页中查找，或搜索其中的几个字词。此 PDF 可能已更新或替换。",
   "pdf_reader_passage_page_failed": "无法读取此页的文字，因此无法高亮这段文字。请关闭 PDF 后重新打开。",
-  "pdf_reader_passage_past_end": "链接指向第 {page} 页，但此 PDF 只有 {count} 页，已显示最后一页。其中也找不到这段文字。此 PDF 可能已更新或替换。",
+  "pdf_reader_passage_past_end": "链接指向第 {page} 页，但此 PDF 只有 {count} 页，已显示最后一页。找不到这段文字。此 PDF 可能已更新或替换。",
   "pdf_reader_passage_cancelled": "已取消查找，显示的是链接中的页面。",
-  "pdf_reader_passage_cancelled_past_end": "已取消查找。",
+  "pdf_reader_passage_cancelled_past_end": "已取消查找，显示的是最后一页。",
   "pdf_reader_passage_cancel": "取消查找",
   "pdf_reader_passage_close": "关闭提示",
   "pdf_reader_copy": "复制",
