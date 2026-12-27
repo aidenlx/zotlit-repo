@@ -4,6 +4,7 @@ import type { ExcerptOutcomeScope } from "#obsidian/excerpt-image/outcome-scope.
 import type { ExcerptRequest } from "#obsidian/excerpt-image/service.ts";
 import type { FileSystem } from "effect";
 import { Context, Effect, Layer } from "effect";
+import { dirname } from "node:path";
 import type { TFile } from "obsidian";
 
 import type { Annotation, AnnotationResolvers, TemplateLink } from "@zotlit/db";
@@ -34,11 +35,14 @@ import { excerptAssetIdentity } from "./key.ts";
 import type { MaterializedExcerpt, PublicationGate } from "./materialize.ts";
 import {
   excerptAssetIdentities,
+  isOwnedExcerptAssetPath,
   makePublicationGate,
   materializeExcerpt,
   retainExcerpt,
 } from "./materialize.ts";
+import { replaceExcerpts } from "./replace.ts";
 
+import { excerptAssetIdentityOf } from "#obsidian/excerpt-image/contract.ts";
 import {
   NO_REFERENCED_EXCERPTS,
   referencedExcerpts,
@@ -222,6 +226,7 @@ function noteExcerpts(
     const previous = previousNote
       ? yield* referencedExcerpts(previousNote)
       : NO_REFERENCED_EXCERPTS;
+    const newPathByOldPath = new Map<string, string>();
     const dataDir = deps.paths.dataDir;
     if (dataDir === null)
       yield* Effect.logDebug(
@@ -288,10 +293,32 @@ function noteExcerpts(
             outcome,
           });
         }).pipe(skipLogged("Excerpt resolution failed", a.indexedKey));
+        const identities = excerptAssetIdentities(request);
         if (candidate.result.kind === "unavailable")
-          yield* retain(excerptAssetIdentities(request), request.zoteroPngPath);
+          yield* retain(identities, request.zoteroPngPath);
+        if (candidate.result.kind !== "saved") return;
+        const { path } = candidate.result;
+        for (const previousPath of previous.paths)
+          if (
+            isOwnedExcerptAssetPath(previousPath, identities) &&
+            excerptAssetIdentityOf(previousPath) !==
+              excerptAssetIdentityOf(path) &&
+            dirname(previousPath) === dirname(path)
+          )
+            newPathByOldPath.set(previousPath, path);
       }).pipe(skipLogged("Excerpt preparation failed", a.indexedKey));
     }
+    if (newPathByOldPath.size > 0)
+      yield* replaceExcerpts(newPathByOldPath).pipe(
+        recover(
+          (cause) =>
+            Effect.logWarning("Older excerpt images stay in the vault").pipe(
+              Effect.annotateLogs({ cause }),
+              logged,
+            ),
+          Effect.void,
+        ),
+      );
   }).pipe(Effect.scoped, provide);
   return {
     annotationImageLink(annotation) {
