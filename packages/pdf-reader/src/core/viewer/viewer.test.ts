@@ -26,6 +26,7 @@ it.skipIf(!testElectron)(
     expect(report.textLayer.textLayers).toBe(1);
     expect(report.textLayer.text.length).toBeGreaterThan(0);
     expect(report.textLayer.text).toBe(report.textLayer.expected);
+    expect(report.textLayer.language).toBe(report.textLayer.expectedLanguage);
 
     expect(report.rotated).toEqual({ settled: 1, zoomed: 1 });
     expect(report.layers.draws).toBeGreaterThanOrEqual(2);
