@@ -10,7 +10,7 @@ export interface LogicalBlock {
 
 export interface LogicalPage {
   readonly quality: PageQualityStatus;
-  /** The paragraphs, without running heads and page numbers. */
+  /** The paragraphs that start on the page, without running heads and page numbers. One that goes on at the next page is whole here, and is not a block of that page. The first page of an answer also has the rest of the paragraph that starts before it. */
   readonly blocks: readonly LogicalBlock[];
 }
 

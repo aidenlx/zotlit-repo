@@ -11,10 +11,20 @@ import type { LoosePhrase, PhraseParts } from "./loose-phrase.ts";
 import { loosePhrases, placesOfPhrase } from "./loose-phrase.ts";
 import { qualityOfPage } from "./page-quality.ts";
 import { decodeShownPages } from "./page-source.ts";
-import type { PageLines } from "./page-text.ts";
-import { pageBody, withNextPage, withPageBreak } from "./page-text.ts";
+import type {
+  BodyWithNext,
+  PageLines,
+  PageText,
+  PageWithLines,
+} from "./page-text.ts";
+import {
+  pageBody,
+  pagesOverPageEnd,
+  withNextPage,
+  withPageBreak,
+} from "./page-text.ts";
 import type { PaperText } from "./paper-text.ts";
-import { leftOutOfPageText, paperText } from "./paper-text.ts";
+import { leftOutOfPaper, paperText } from "./paper-text.ts";
 import { sentencesOf } from "./sentence.ts";
 import { bestPages } from "./sql/bestPages.sql";
 import { pagesAt } from "./sql/pagesAt.sql";
@@ -141,12 +151,14 @@ export function pagesWithPhrase<Page extends PageAt>(
 ): Page[] {
   const held = new Set(
     pageBodies(db, sourceID, { pages, inflate })
-      .filter(({ body, next }) => {
-        const { text, nextStart } = withNextPage(body, next);
-        return placesOfPhrase(text, phrase.text).some(
-          ([start]) => start < nextStart,
-        );
-      })
+      .filter(({ readings }) =>
+        readings.some(({ body, next }) => {
+          const { text, nextStart } = withNextPage(body, next);
+          return placesOfPhrase(text, phrase.text).some(
+            ([start]) => start < nextStart,
+          );
+        }),
+      )
       .map(({ requestIndex }) => requestIndex),
   );
   return pages.filter((_, at) => held.has(at));
@@ -181,10 +193,22 @@ interface PageBodies {
   readonly fallback: string | null;
   readonly pageCount: number;
   readonly md5: string;
-  readonly body: string;
-  readonly next: string;
-  readonly printedPages: Parameters<typeof paperText>[0];
+  /** The page as printed, then as the text over its end reads when that text goes past lines such as a footnote. */
+  readonly readings: readonly PageReading[];
 }
+
+interface PageReading extends BodyWithNext {
+  readonly pages: readonly PageWithLines[];
+}
+
+const readingOf = (
+  page: PageWithLines,
+  next: PageWithLines | null,
+): PageReading => ({
+  body: pageBody(page.page, page.lines),
+  next: next === null ? "" : pageBody(next.page, next.lines),
+  pages: next === null ? [page] : [page, next],
+});
 
 function pageBodies(
   db: ZoteroDatabase,
@@ -225,7 +249,11 @@ function pageBodies(
         decodeShownPages(inflate(data)),
       ]),
   );
-  const pageOf = (textID: number, pageIndex: number, lines: string) => ({
+  const pageOf = (
+    textID: number,
+    pageIndex: number,
+    lines: string,
+  ): PageWithLines => ({
     page: parts.get(placeOf(textID, pageIndex))![partOfPage(pageIndex).at]!,
     lines: JSON.parse(lines) as PageLines,
   });
@@ -244,15 +272,15 @@ function pageBodies(
       const page = pageOf(textID, pageIndex, lines);
       const next =
         nextLines === null ? null : pageOf(textID, pageIndex + 1, nextLines);
+      const over = next && pagesOverPageEnd(page, next);
+      const asPrinted = readingOf(page, next);
       return {
         requestIndex: place,
         printed,
         fallback,
         pageCount,
         md5,
-        body: pageBody(page.page, page.lines),
-        next: next === null ? "" : pageBody(next.page, next.lines),
-        printedPages: next === null ? [page] : [page, next],
+        readings: over === null ? [asPrinted] : [asPrinted, readingOf(...over)],
       };
     },
   );
@@ -271,16 +299,10 @@ function sentencesWith(
     .map(({ start, end }): UnitRange => [start, end]);
   const goesOn = (sentences.at(-1)?.[1] ?? 0) > text.length;
   const rest = goesOn ? paper.text.slice(text.length) : "";
-  const leftOut = paper.pageStarts.flatMap((pageStart, pageIndex) =>
-    leftOutOfPageText(paper, pageIndex).map((line) => ({
-      ...line,
-      insertAt: pageStart + line.insertAt,
-    })),
-  );
   return {
     sentences,
     rest,
-    leftOut: leftOutIn(leftOut, [0, text.length + rest.length]),
+    leftOut: leftOutIn(leftOutOfPaper(paper), [0, text.length + rest.length]),
   };
 }
 
@@ -301,6 +323,15 @@ function pageRanges(
   return ranges;
 }
 
+const hasRangeOverPageEnd = ({
+  text: { nextStart },
+  ranges,
+}: {
+  readonly text: PageText;
+  readonly ranges: readonly UnitRange[];
+}): boolean =>
+  ranges.some(([start, end]) => start < nextStart && end > nextStart);
+
 /** Null for a page that the store no longer has, or has in a record of another version. */
 export function pageMarks(
   db: ZoteroDatabase,
@@ -316,19 +347,31 @@ export function pageMarks(
   },
 ): (PageMarks | null)[] {
   const rows = pageBodies(db, sourceID, { pages, inflate });
-  const texts = rows.map(({ body, next }) => withNextPage(body, next));
+  const readings = rows.flatMap((row, at) =>
+    row.readings.map(({ body, next, pages }) => ({
+      at,
+      pages,
+      text: withNextPage(body, next),
+    })),
+  );
   const ranges = pageRanges(
     db,
-    texts.map(({ text }) => text),
+    readings.map(({ text }) => text.text),
     query,
+  );
+  const readingsOfRow = Map.groupBy(
+    readings.map((reading, at) => ({ ...reading, ranges: ranges[at]! })),
+    ({ at }) => at,
   );
   const marks = pages.map((): PageMarks | null => null);
   for (const [
     at,
-    { requestIndex, printed, fallback, pageCount, md5, printedPages },
+    { requestIndex, printed, fallback, pageCount, md5 },
   ] of rows.entries()) {
-    const marked = withPageBreak(texts[at]!, ranges[at]!);
-    const { page, lines } = printedPages[0]!;
+    const [asPrinted, over] = readingsOfRow.get(at)!;
+    const shown = over && hasRangeOverPageEnd(over) ? over : asPrinted!;
+    const marked = withPageBreak(shown.text, shown.ranges);
+    const { page, lines } = asPrinted!.pages[0]!;
     marks[requestIndex] = {
       quality: qualityOfPage(page, lines),
       printed,
@@ -336,7 +379,7 @@ export function pageMarks(
       pageCount,
       md5,
       ...marked,
-      ...sentencesWith(paperText(printedPages), marked),
+      ...sentencesWith(paperText(shown.pages), marked),
     };
   }
   return marks;

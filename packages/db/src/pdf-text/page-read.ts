@@ -1,12 +1,12 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { PageFacts } from "#pdf-record/index.ts";
 
 import type { LogicalPage } from "@zotlit/shared/document-view";
 
 import type { PageLabel } from "./page-label.ts";
-import { decodeShownPages } from "./page-source.ts";
-import type { PageLines } from "./page-text.ts";
+import { decodeShownPages, holdLast } from "./page-source.ts";
+import type { PageLines, PageWithLines } from "./page-text.ts";
 import { PAGE_RULES_VERSION } from "./page-text.ts";
+import type { PagesWithLines } from "./page-view.ts";
 import { pageView } from "./page-view.ts";
 import { labelsOf } from "./sql/labelsOf.sql";
 import { linesIn } from "./sql/linesIn.sql";
@@ -95,17 +95,12 @@ interface PageRange {
   readonly inflate: (data: Uint8Array) => string;
 }
 
-interface StoredPage {
-  readonly page: PageFacts;
-  readonly lines: PageLines;
-}
-
 /** Can give fewer pages than the range: it stops at the end of the part of the record that holds `first`. */
 function pagesOfPart(
   db: ZoteroDatabase,
   { textID }: Pick<StoredText, "textID">,
   { first, end, inflate }: PageRange,
-): StoredPage[] {
+): PageWithLines[] {
   const { part, at } = partOfPage(first);
   const [row] = db.all(partsAt({ parts: JSON.stringify([[textID, part]]) }));
   if (row === undefined) return [];
@@ -118,14 +113,34 @@ function pagesOfPart(
     }));
 }
 
-export const viewsOfPart = (
+/** `isStart`: the reader does not have the page before the range. */
+export function viewsOfPart(
   db: ZoteroDatabase,
   text: StoredText,
-  range: PageRange,
-): LogicalPage[] =>
-  pagesOfPart(db, text, range).map((page, at) =>
-    pageView(page, { pageIndex: range.first + at, md5: text.md5 }),
+  { isStart, ...range }: PageRange & { readonly isStart: boolean },
+): LogicalPage[] {
+  const { first, end, inflate } = range;
+  const held = pagesOfPart(db, text, { ...range, end: end + 1 });
+  const pages: PagesWithLines = {
+    at: holdLast(
+      2,
+      (pageIndex) =>
+        held[pageIndex - first] ??
+        pagesOfPart(db, text, {
+          first: pageIndex,
+          end: pageIndex + 1,
+          inflate,
+        })[0],
+    ),
+  };
+  return held.slice(0, end - first).map((_, at) =>
+    pageView(pages, {
+      pageIndex: first + at,
+      md5: text.md5,
+      isStart: isStart && at === 0,
+    }),
   );
+}
 
 /** Gives fewer than `pageCount` when another window deletes the text. */
 export function* mapPagesInSteps<Result>(
@@ -136,7 +151,7 @@ export function* mapPagesInSteps<Result>(
     use,
   }: {
     readonly inflate: PageRange["inflate"];
-    readonly use: (page: StoredPage) => Result;
+    readonly use: (page: PageWithLines) => Result;
   },
 ): Generator<void, Result[]> {
   const results: Result[] = [];

@@ -145,6 +145,30 @@ const NUMBERED = {
   ),
 };
 
+const NOTE = "1 Marsh drew the map.";
+
+/** A line that starts with "¶" starts a paragraph, and one that starts with a number is a note in small type. */
+function recordWithNotes(pages: readonly (readonly string[])[]) {
+  const { pages: printed, ...facts } = printedRecord(
+    pages.map((lines) => lines.map((line) => line.replace("¶", ""))),
+  );
+  return {
+    parts: encodeRecord({
+      ...facts,
+      pages: (printed as ReadPage[]).map((page, pageAt) => ({
+        ...page,
+        lines: page.lines.map((line, at) => ({
+          ...line,
+          fontSize: /^\d /u.test(line.text) ? 7 : line.fontSize,
+          endsParagraph: pages[pageAt]![at + 1]?.startsWith("¶") ?? false,
+        })),
+      })),
+    }),
+    pageCount: pages.length,
+    textPages: pages.length,
+  };
+}
+
 const blockTexts = (pages: readonly LogicalPage[]) =>
   pages.flatMap(({ blocks }) => blocks.map(({ text }) => text));
 
@@ -735,6 +759,82 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     ),
   );
 
+  const SEASONS = [
+    [
+      "River Studies",
+      "¶Lakes rest.",
+      "¶The delta grows in each wet season",
+      NOTE,
+    ],
+    ["River Studies", "and shrinks in each dry one.", "¶Ice melts."],
+    ["River Studies", "¶Hills erode."],
+  ];
+  const WHOLE =
+    "The delta grows in each wet season\nand shrinks in each dry one.";
+
+  it.effect.each([
+    {
+      what: "whole on the page where it starts, past a note and a running head",
+      pages: SEASONS,
+      range: { first: 0, end: 2 },
+      blocks: [["Lakes rest.", WHOLE, NOTE], ["Ice melts."]],
+      anchor: {
+        exact: "The delta grows in each wet season",
+        hint: { pageIndex: 0, endPageIndex: 1 },
+      },
+    },
+    {
+      what: "whole when the range ends inside it",
+      pages: SEASONS,
+      range: { first: 0, end: 1 },
+      blocks: [["Lakes rest.", WHOLE, NOTE]],
+      anchor: { hint: { pageIndex: 0, endPageIndex: 1 } },
+    },
+    {
+      what: "from the page start when the range starts inside it",
+      pages: SEASONS,
+      range: { first: 1, end: 3 },
+      blocks: [
+        ["and shrinks in each dry one.", "Ice melts."],
+        ["Hills erode."],
+      ],
+      anchor: { exact: "Ice melts.", hint: { pageIndex: 1 } },
+    },
+    {
+      what: "with a link of words from both pages when it starts at the page end",
+      pages: [
+        ["River Studies", "¶Lakes rest.", "¶The del\u{ad}", NOTE],
+        ["River Studies", "ta grows and shrinks in each season."],
+        ["River Studies", "¶Hills erode."],
+      ],
+      range: { first: 0, end: 2 },
+      blocks: [
+        ["Lakes rest.", "The delta grows and shrinks in each season.", NOTE],
+        [],
+      ],
+      anchor: {
+        exact: "The delta grows and shrinks in each",
+        prefix: "River Studies Lakes rest. ",
+        hint: { pageIndex: 0, endPageIndex: 1 },
+      },
+    },
+  ])(
+    "gives a paragraph over a page end $what",
+    ({ pages, range, blocks, anchor }) =>
+      Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "delta"), recordWithNotes(pages));
+        const read = yield* texts.pages({
+          itemID: 11,
+          ...range,
+          maxCharacters: 1000,
+        });
+        expect(read.map((page) => blockTexts([page]))).toEqual(blocks);
+        expect(read[0]!.blocks[1]!.anchor).toMatchObject(anchor);
+      }).pipe(Effect.provide(layerWindow(SEED))),
+  );
+
   it.effect(
     "tells of a picture under a running head that the page has no text",
     Effect.fnUntraced(
@@ -1215,6 +1315,39 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       },
       Effect.provide(layerWindow(SEED)),
     ),
+  );
+
+  it.effect.each([
+    {
+      what: "a phrase",
+      words: '"wet season and shrinks"',
+      marked: "wet season\nand shrinks",
+    },
+    {
+      what: "a divided word",
+      words: "demonstrated",
+      marked: "demon\u{ad}strated",
+    },
+    {
+      what: "the note itself",
+      words: '"drew the map"',
+      marked: "drew the map",
+    },
+  ])("finds $what at a page end with a note", ({ words, marked }) =>
+    Effect.gen(function* () {
+      const texts = yield* PdfTexts;
+      yield* texts.library;
+      yield* texts.keep(
+        pdf(11, "PDF00001", "delta"),
+        recordWithNotes([
+          ["Ice melts in each wet season", NOTE],
+          ["and shrinks. Marsh has demon\u{ad}", "2 See Lee."],
+          ["strated it, as Lee demonstrated."],
+        ]),
+      );
+      const found = yield* pagesFor(words);
+      expect(found.flatMap((page) => page.marked)).toContain(marked);
+    }).pipe(Effect.provide(layerWindow(SEED))),
   );
 
   it.effect.each([

@@ -258,8 +258,25 @@ export function textHits(quote: Quote, run: PageRun): Hit[] {
 
 const WORD_WITH_SPACES = /[\p{sc=Latin}\p{sc=Hangul}\p{N}]/u;
 
-/** The most lines between the end of a page and the body of the next one. */
+/** The most lines of furniture between two lines of one text. */
 const FURNITURE_LINES = 6;
+
+/** A page can end with a long footnote, and the next one can start with a table. */
+function laterLines({ key, lineStarts, segments }: PageRun, index: number) {
+  const next = segments.find(
+    ({ pageIndex }) => pageIndex > segments[0]!.pageIndex,
+  );
+  const near = index + 1 + FURNITURE_LINES;
+  const nextPage = next && unitFrom(key, next.sourceStart);
+  return lineStarts.filter(
+    (start, line) =>
+      line > index &&
+      (line < near ||
+        (nextPage !== undefined &&
+          start >= nextPage &&
+          lineStarts[index]! <= nextPage)),
+  );
+}
 
 /** For a page whose furniture is not known: `exact` stops at the end of one line and goes on at the start of a later one. */
 export function hitsOverLines(quote: Quote, run: PageRun): Hit[] {
@@ -292,7 +309,7 @@ export function hitsOverLines(quote: Quote, run: PageRun): Hit[] {
       )
         cuts.push(cut);
     if (cuts.length === 0) continue;
-    for (const next of lineStarts.slice(index + 1, index + 1 + FURNITURE_LINES))
+    for (const next of laterLines(run, index))
       for (const cut of cuts) {
         const parts = [
           [lineEnd - (cut - from), lineEnd],

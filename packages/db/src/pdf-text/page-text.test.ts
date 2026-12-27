@@ -456,6 +456,58 @@ describe("the text over a page end", () => {
   });
 });
 
+describe("the lines that meet at a page end", () => {
+  const small = (text: string) => ({ text, fontSize: 7 });
+  const large = (text: string) => ({ text, fontSize: 14 });
+  type Printed = string | ReturnType<typeof small>;
+  const pageOf = (lines: readonly Printed[]) => {
+    const texts = lines.map((line) =>
+      typeof line === "string" ? { text: line } : line,
+    );
+    const page = printedPage(texts.map(({ text }) => text));
+    return {
+      ...page,
+      lines: page.lines.map((line, at) => ({ ...line, ...texts[at] })),
+    };
+  };
+
+  it.for<[string, readonly Printed[], readonly Printed[], unknown]>([
+    [
+      "are those of the body, past a note and a caption",
+      ["Water runs to", small("1 A note.")],
+      [small("Fig. 1 A map."), "The Sea of Japan."],
+      [0, 1],
+    ],
+    [
+      "are none after the end of a sentence",
+      ["Water runs.", small("1 A note.")],
+      ["The Sea of Japan."],
+      [null, null],
+    ],
+    [
+      "are none before a heading of the size of the body",
+      ["Water runs"],
+      ["3. Results", "The Sea of Japan."],
+      [null, null],
+    ],
+    [
+      "are none before a larger title",
+      ["Water runs to"],
+      [large("The Sea"), "The Sea of Japan."],
+      [null, null],
+    ],
+    [
+      "are those of a note that goes on",
+      ["Water runs.", small("1 A note on")],
+      [small("the map."), "The Sea of Japan."],
+      [1, 0],
+    ],
+  ])("%s", ([, page, next, places]) => {
+    const [own, after] = linesOfPages([pageOf(page), pageOf(next)]);
+    expect([own!.runsOnAt, after!.runsInAt]).toEqual(places);
+  });
+});
+
 describe("the body of a page with its breaks", () => {
   it.for([
     [
@@ -517,6 +569,8 @@ it("gives each line its place in the body of the page", () => {
   const { body, lines } = bodyWithLines(page, {
     furniture: [0],
     hyphens: [2],
+    runsInAt: null,
+    runsOnAt: null,
   });
   expect(
     lines.map(({ facts: { text }, start }) => [

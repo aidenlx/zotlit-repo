@@ -12,6 +12,7 @@ import {
   PAGE_RULES_VERSION,
   pageBody,
   pageLines,
+  pagesOverPageEnd,
 } from "./page-text.ts";
 import { clearPages } from "./sql/clearPages.sql";
 import { clearParts } from "./sql/clearParts.sql";
@@ -446,6 +447,18 @@ export function* settleTexts(
       const page = pages.at(at);
       return page === undefined ? "" : pageBody(page, lines[at]!);
     });
+    const bodiesOverPageEnd = (at: number) => {
+      const page = pages.at(at);
+      const nextPage = pages.at(at + 1);
+      if (page === undefined || nextPage === undefined) return null;
+      const over = pagesOverPageEnd(
+        { page, lines: lines[at]! },
+        { page: nextPage, lines: lines[at + 1]! },
+      );
+      if (over === null) return null;
+      const [body, next] = over.map(({ page, lines }) => pageBody(page, lines));
+      return { body: body!, next: next! };
+    };
     let outcome: StepOutcome = "more";
     while (outcome === "more") {
       yield;
@@ -477,7 +490,10 @@ export function* settleTexts(
           if (unit === undefined) continue;
           const body = bodyAt(pageIndex);
           if (body === "") continue;
-          const { text, seam } = indexedPage(body, bodyAt(pageIndex + 1));
+          const { text, seam } = indexedPage(
+            { body, next: bodyAt(pageIndex + 1) },
+            bodiesOverPageEnd(pageIndex),
+          );
           rows.push([unit.pageID, text, seam]);
         }
         insertTexts(

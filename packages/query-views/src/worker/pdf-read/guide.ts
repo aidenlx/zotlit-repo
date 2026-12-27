@@ -128,8 +128,11 @@ WHAT THE TEXT IS
   comes after the abstract, or the right column before the left one. When a
   page starts in the middle of a sentence, look for the start of that sentence
   at the end of the same page too. Do not quote across two such parts.
-  Footnotes come after the body of their page. A sentence or a word that goes
-  on at the next page is thus divided by them, and is not joined.
+  A paragraph that goes on at the next page is one block, on the page where it
+  starts, and its link has end-page. The blocks of the next page start after
+  it. Footnotes and captions at the page end are blocks of their own after it.
+  When you read only the next page, its first block is the rest of that
+  paragraph. A few paragraphs stay divided at a page end.
   A table is only its lines, and an equation can lose its layout. Figures are
   not in the text.
   The text is the copy of the researcher, under the copyright of the paper.

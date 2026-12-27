@@ -476,6 +476,7 @@ export function makePdfTextsCore({
           first: first + pages.length,
           end,
           inflate,
+          isStart: pages.length === 0,
         }),
       );
       if (more.length === 0) break;

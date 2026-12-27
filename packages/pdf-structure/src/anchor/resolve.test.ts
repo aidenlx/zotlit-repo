@@ -169,6 +169,31 @@ describe("a link into the same file", () => {
     });
   });
 
+  it("finds the start of a paragraph that goes over the page end", async () => {
+    const { resolver } = open([RIVER, HILLS]);
+    const found = await resolver.resolve(
+      link("that we have measured since", { endPageIndex: 1, at: 0.6 }),
+    );
+    expect(found).toMatchObject({ status: "exact", place: [{ pageIndex: 0 }] });
+  });
+
+  it("finds a text over a page end with a long note and a table between its lines", async () => {
+    const note = Array.from({ length: 5 }, (_, at) => `Note line ${at}`);
+    const table = Array.from({ length: 5 }, (_, at) => `Table row ${at}`);
+    const pages = [
+      charsOf("Rivers carry sand in", ...note),
+      charsOf(...table, "each season to the sea"),
+    ];
+    const { resolver } = open(pages.map((chars) => ({ chars })));
+    const found = await resolver.resolve(
+      link("carry sand in each season", { endPageIndex: 1, at: 0.1 }),
+    );
+    expect(found).toMatchObject({
+      status: "exact",
+      place: [{ pageIndex: 0 }, { pageIndex: 1, start: 45 }],
+    });
+  });
+
   it.for([0.08, undefined])(
     "reads only the pages beside the hint, with the height %s",
     async (at) => {
@@ -259,17 +284,24 @@ describe("paragraphs under a running head that the Reader does not know", () => 
     const lines = [head, ...rows];
     const printed = printedPage(lines);
     const { blocks } = pageView(
-      {
-        page: {
-          ...printed,
-          lines: printed.lines.map((line) => ({
-            ...line,
-            endsParagraph: true,
-          })),
+      [
+        {
+          page: {
+            ...printed,
+            lines: printed.lines.map((line) => ({
+              ...line,
+              endsParagraph: true,
+            })),
+          },
+          lines: {
+            furniture: [0],
+            hyphens: [],
+            runsInAt: null,
+            runsOnAt: null,
+          },
         },
-        lines: { furniture: [0], hyphens: [] },
-      },
-      { pageIndex: 0, md5: FILE },
+      ],
+      { pageIndex: 0, md5: FILE, isStart: true },
     );
     const lengths = lines.map((line) => line.replaceAll(" ", "").length);
     return {

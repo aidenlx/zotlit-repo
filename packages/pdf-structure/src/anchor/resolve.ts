@@ -66,9 +66,13 @@ export class PdfAnchorResolver {
     if (quote === null) return this.#unresolvable(hinted);
 
     const isSameFile = hint.md5 === undefined || hint.md5 === md5;
-    const isOnHintedPages = (place: PdfSpan) =>
+    const isOverHintedPages = (place: PdfSpan) =>
       place[0].pageIndex === pageIndex &&
       place.at(-1)!.pageIndex === endPageIndex;
+    // The link of a paragraph over a page end quotes only its first words.
+    const isOnHintedPages = (place: PdfSpan) =>
+      place[0].pageIndex === pageIndex &&
+      place.at(-1)!.pageIndex <= endPageIndex;
     const found = (hit: Hit): PdfResolution => {
       const place = spanOfHit(hit, quote);
       return {
@@ -83,7 +87,7 @@ export class PdfAnchorResolver {
       (page) => this.#pages.get(page)?.isFurnitureKnown === true,
     );
     const isAsHinted = (hit: Hit) =>
-      isWhole(hit) && isOnHintedPages(spanOfHit(hit, quote));
+      isWhole(hit) && isOverHintedPages(spanOfHit(hit, quote));
     if (!isFurnitureKnown && !near.some(isAsHinted))
       near = best(quote, [
         ...near,
