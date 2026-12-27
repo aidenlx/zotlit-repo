@@ -1,4 +1,5 @@
-import type { ServerCopy, UnitFields } from "#core/unsent-annotation/model.ts";
+import type { SaveRequest } from "#core/unsent-annotation/answers.ts";
+import type { ServerCopy } from "#core/unsent-annotation/model.ts";
 
 export interface Zotero {
   readonly version: number;
@@ -24,17 +25,19 @@ export const liveItem = ({ item }: Zotero): ServerCopy | null =>
  */
 export function saveItem(
   zotero: Zotero,
-  request: { version: number; fromTrash: boolean; fields: UnitFields },
+  request: SaveRequest,
 ): readonly [Zotero, Answer] {
   const { item: before, writable } = zotero;
   if (!writable) return [zotero, { kind: "refused" }];
-  if (before ? before.version > request.version : request.version > 0)
+  const { version: expected, fromTrash } =
+    request.kind === "create" ? { version: 0, fromTrash: false } : request;
+  if (before ? before.version > expected : expected > 0)
     return [zotero, { kind: "stale" }];
   const version = zotero.version + 1;
   const item = {
     version,
     fields: { ...before?.fields, ...request.fields },
-    trashed: !request.fromTrash && before?.trashed === true,
+    trashed: !fromTrash && before?.trashed === true,
   };
   const removedBy = item.trashed ? zotero.removedBy : null;
   return [
