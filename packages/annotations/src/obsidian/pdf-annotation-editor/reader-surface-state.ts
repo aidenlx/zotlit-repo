@@ -913,16 +913,9 @@ const ingestUnsent =
 export const ingestCommentDraft =
   (key: string, draft: TextFieldDraft | null): Transition =>
   (state) => {
-    const { commentDrafts, floating } = state;
+    const { commentDrafts } = state;
     if (sameFlat(commentDrafts.get(key) ?? null, draft)) return state;
-    return {
-      ...state,
-      commentDrafts: withDraft(commentDrafts, key, draft),
-      floating:
-        draft?.state.kind === "conflict"
-          ? closedEditor(floating, key)
-          : floating,
-    };
+    return { ...state, commentDrafts: withDraft(commentDrafts, key, draft) };
   };
 
 const ingestTagDraft =

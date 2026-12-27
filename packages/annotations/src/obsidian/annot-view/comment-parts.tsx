@@ -221,7 +221,7 @@ export function EditorSheetSlot({
                 label: commitLabel,
                 run: () => latest.current.commit?.run(),
               },
-        onLeave: leaves ? () => latest.current.onLeave?.() : undefined,
+        onLeave: leaves ? (next) => latest.current.onLeave?.(next) : undefined,
         within,
         caretAt: at.caretAt,
       },
