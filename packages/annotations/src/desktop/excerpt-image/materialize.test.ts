@@ -58,6 +58,7 @@ import { defaults } from "#__fixtures__/settings.ts";
 import { PNG_FORMAT, WEBP_FORMAT } from "#core/excerpt-image/format.ts";
 import { usableExcerptWebp } from "#core/excerpt-image/webp.ts";
 import { layerExcerptImage } from "#desktop/excerpt-image/layer.ts";
+import { excerptAssetIdentityOf } from "#obsidian/excerpt-image/contract.ts";
 import { NO_REFERENCED_EXCERPTS } from "#obsidian/excerpt-image/references.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
@@ -347,7 +348,7 @@ it.effect(
 );
 
 it.effect(
-  "publishes complete immutable versions, one for each library and the same for each source",
+  "publishes complete immutable versions, the same for each source",
   () =>
     Effect.gen(function* () {
       const f = yield* fixture;
@@ -356,23 +357,47 @@ it.effect(
           f.save(),
           f.save(),
           f.save(request, otherImage),
-          f.save({ ...request, attachmentKey: "ATTACH01g77", libraryID: 2 }),
           f.save({ ...request, sourceScope: "/other-zotero" }),
         ],
         { concurrency: "unbounded" },
       );
       const paths = results.map(savedPath);
       expect(paths[0]).toBe(paths[1]);
-      expect(paths[4]).toBe(paths[0]);
-      expect(new Set(paths).size).toBe(3);
+      expect(paths[3]).toBe(paths[0]);
+      expect(new Set(paths).size).toBe(2);
       const readdirResult = yield* read(() => readdir(`${f.root}/Images`));
-      expect(readdirResult).toHaveLength(3);
+      expect(readdirResult).toHaveLength(2);
       const file = yield* read(() => readFile(`${f.root}/${paths[0]}`));
       expect(file).toEqual(png);
       const otherImageFile = yield* read(() =>
         readFile(`${f.root}/${paths[2]}`),
       );
       expect(otherImageFile).toEqual(bluePng);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "names the image by the library, the attachment and the annotation, and gives the same keys in a group another image",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const inLibrary = (group: string): ExcerptRequest => ({
+        ...request,
+        attachmentKey: `RGRPDF24${group}`,
+        annotation: { ...request.annotation, key: `FDRFQ7C2${group}` },
+      });
+      const identity = (named: string) =>
+        createHash("sha256").update(named).digest("hex");
+
+      const personal = yield* f.save(inLibrary(""));
+      const group = yield* f.save(inLibrary("g77"));
+
+      expect(excerptAssetIdentityOf(savedPath(personal))).toBe(
+        identity('["zotero","user","RGRPDF24","FDRFQ7C2"]'),
+      );
+      expect(excerptAssetIdentityOf(savedPath(group))).toBe(
+        identity('["zotero",77,"RGRPDF24g77","FDRFQ7C2g77"]'),
+      );
     }).pipe(Effect.scoped),
 );
 

@@ -6,12 +6,14 @@ import { Cause, Context, Effect, Exit, Fiber, Layer } from "effect";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { TAbstractFile } from "obsidian";
 import { FileSystemAdapter } from "obsidian";
 import { expect } from "vitest";
 
 import { getAnnotationsByKey } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
+import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
@@ -100,6 +102,18 @@ const seededFrom = Effect.fnUntraced(function* (
 const seeded = seededFrom(SEED, 1);
 const seededReplica = seededFrom(REPLICA_SEED, 3);
 
+const linksBetweenFiles = (vault: MemoryVault) =>
+  Object.fromEntries(
+    [...vault.contents].map(([source, text]) => [
+      source,
+      Object.fromEntries(
+        [...vault.files.keys()]
+          .filter((path) => text.includes(path))
+          .map((path) => [path, 1]),
+      ),
+    ]),
+  );
+
 const preparationOver = (
   vault: MemoryVault,
   images: Images,
@@ -113,8 +127,16 @@ const preparationOver = (
             layerHost({
               vault,
               metadataCache: Object.assign(new MemoryMetadataCache(), {
+                clean: true,
+                resolvedLinks: linksBetweenFiles(vault),
                 getFirstLinkpathDest: (path: string) =>
                   vault.getFileByPath(path),
+              }),
+              fileManager: Object.assign(new MemoryFileManager(), {
+                trashFile: async (file: TAbstractFile) => {
+                  vault.remove(file.path);
+                  return true;
+                },
               }),
             }),
             layerVaultDiskOver(vault),
@@ -411,6 +433,7 @@ const updateNote = Effect.fnUntraced(function* (options: {
   source: LibrarySourceKind;
 }) {
   const { vault, text, source } = options;
+  const previousNote = vault.add("Note.md", text);
   const { reads, annotation } = yield* source === "file"
     ? seeded
     : seededReplica;
@@ -434,7 +457,7 @@ const updateNote = Effect.fnUntraced(function* (options: {
     reads,
     notePath: "Note.md",
     settings,
-    previousNote: vault.add("Note.md", text),
+    previousNote,
   });
   const link = prepared.annotationImageLink(annotation)!;
   yield* prepared.prepare;
@@ -455,25 +478,75 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+const ZOTLIT_2_2_IDENTITY = createHash("sha256")
+  .update(
+    JSON.stringify([
+      "/zotero",
+      ["zotero", "SERVER000001"],
+      1,
+      "RGRPDF24",
+      "FDRFQ7C2",
+    ]),
+  )
+  .digest("hex");
+
+const pictureOfZotLit22 = Effect.fnUntraced(function* (
+  { root, vault }: { root: string; vault: MemoryVault },
+  folder: string,
+) {
+  const path = `${folder}zotlit-excerpt-${ZOTLIT_2_2_IDENTITY}-${"a".repeat(64)}.png`;
+  yield* Effect.promise(async () => {
+    await mkdir(join(root, folder), { recursive: true });
+    await writeFile(join(root, path), redPng);
+  });
+  vault.add(path);
+  return path;
+});
+
+const pictures = (vault: MemoryVault) =>
+  [...vault.files.keys()].filter((path) => path.includes("zotlit-excerpt-"));
+
+it.effect(
+  "puts the new picture in the place of the one that ZotLit 2.2 made, also in the other notes",
+  () =>
+    Effect.gen(function* () {
+      const disk = yield* vaultOnDisk;
+      const { vault } = disk;
+      const old = yield* pictureOfZotLit22(disk, "");
+      vault.add("Other.md", `![[${old}|300]]\n`);
+
+      yield* updateNote({ vault, text: `![[${old}]]`, source: "file" });
+
+      const [picture, ...copies] = pictures(vault);
+      expect(copies).toEqual([]);
+      expect(picture).not.toBe(old);
+      expect(vault.contents.get("Other.md")).toBe(`![[${picture}|300]]\n`);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "leaves a picture of ZotLit 2.2 that is in another folder than the new one",
+  () =>
+    Effect.gen(function* () {
+      const disk = yield* vaultOnDisk;
+      const { vault } = disk;
+      const old = yield* pictureOfZotLit22(disk, "Old/");
+      vault.add("Other.md", `![[${old}]]\n`);
+
+      yield* updateNote({ vault, text: `![[${old}]]`, source: "file" });
+
+      expect(pictures(vault)).toContain(old);
+      expect(vault.contents.get("Other.md")).toBe(`![[${old}]]\n`);
+    }).pipe(Effect.scoped),
+);
+
 it.effect(
   "keeps the picture that ZotLit 2.2 made beside the link to its annotation when the online library updates the note",
   () =>
     Effect.gen(function* () {
-      const { root, vault } = yield* vaultOnDisk;
-      const identity = createHash("sha256")
-        .update(
-          JSON.stringify([
-            "/zotero",
-            ["zotero", "SERVER000001"],
-            1,
-            "RGRPDF24",
-            "FDRFQ7C2",
-          ]),
-        )
-        .digest("hex");
-      const path = `zotlit-excerpt-${identity}-${"a".repeat(64)}.png`;
-      yield* Effect.promise(() => writeFile(`${root}/${path}`, redPng));
-      vault.add(path);
+      const disk = yield* vaultOnDisk;
+      const { vault } = disk;
+      const path = yield* pictureOfZotLit22(disk, "");
       const text = `> [!note] Page [1](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=1)\n>\n> ![[${path}]]\n`;
 
       const kept = yield* updateNote({ vault, text, source: "web-api" });
