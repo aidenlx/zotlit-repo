@@ -6,6 +6,7 @@ import type {
   DesktopSlotStatus,
   SlotOwner,
 } from "#desktop-slot";
+import type { KeptBuildStatus } from "#kept-builds";
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
@@ -38,6 +39,7 @@ import {
   SLOT_HOST,
 } from "#desktop-slot";
 import { isErrnoException } from "#errno";
+import { describeKeptBuild, readKeptBuilds, withDistance } from "#kept-builds";
 import { killGroup } from "#process-group";
 
 export const DEVICE_SLOT_ENV = "ZOTLIT_DEVICE_SLOT";
@@ -692,6 +694,7 @@ export interface DeviceStatus {
   /** Set for the emulator of the Emulator Slot only. */
   emulator?: EmulatorState;
   notOffered?: string;
+  kept?: KeptBuildStatus[] | "unknown";
   slot: DesktopSlotStatus;
 }
 
@@ -760,6 +763,7 @@ export async function readDeviceStatus({
         problem === undefined && device.platform === "android"
           ? await androidScreen(device.serial, host)
           : undefined,
+      kept: await keptStatus(join(dir, device.serial), host),
       slot: await readDesktopSlotStatus({
         admission: deviceAdmission(device, dir),
       }),
@@ -782,6 +786,16 @@ export async function readDeviceStatus({
       ({ slot }) => slot.holders.length > 0 || slot.waiters.length > 0,
     ),
   ];
+}
+
+async function keptStatus(
+  slotDir: string,
+  host: DeviceHost,
+): Promise<DeviceStatus["kept"]> {
+  const builds = await readKeptBuilds(slotDir);
+  return builds
+    ? await Promise.all(builds.map((build) => withDistance(build, host.run)))
+    : "unknown";
 }
 
 async function androidScreen(
@@ -821,6 +835,14 @@ function describeLink({
   return screen ? `reachable; ${screen}` : "reachable";
 }
 
+function describeKept(kept: DeviceStatus["kept"], now: number): string[] {
+  if (kept === "unknown")
+    return ["  Kept builds: unknown until the next hold of this phone."];
+  return (kept ?? []).map(
+    (build) => `  Kept build: ${describeKeptBuild(build, now)}.`,
+  );
+}
+
 export function describeDevices(
   statuses: readonly DeviceStatus[],
   now: number,
@@ -842,6 +864,7 @@ export function describeDevices(
         ...(waiters.length > 0
           ? [`  Device Queue:\n${describeWaiters(waiters)}`]
           : []),
+        ...describeKept(status.kept, now),
       ].join("\n");
     })
     .join("\n");

@@ -105,7 +105,7 @@ await yargs(hideBin(process.argv))
   .usage("pnpm device-slot <command>")
   .command(
     "status",
-    "show each phone and emulator: whether the Mac reaches it, whether Obsidian is in front (Android), who uses it, and who waits",
+    "show each phone and emulator: whether the Mac reaches it, whether Obsidian is in front (Android), who uses it, who waits, and each build that install.mjs keep left on a phone, with its distance from the local origin/next (it fetches nothing)",
     (y) =>
       y.option("json", {
         type: "boolean",

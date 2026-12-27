@@ -1,5 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { pageJson, putFiles, PACKS } from "./phone.mjs";
@@ -13,7 +13,7 @@ export const SWAP_SECONDS = 120;
 /**
  * Runs in the Obsidian page. Each put keeps the files that it replaced as
  * <file>.before-install and writes install-backup.json in the plugin folder:
- * { at, dir, enabled, files: { <name>: <it was there> }, hold, kept? }.
+ * { at, buildFolder, dir, enabled, files: { <name>: <it was there> }, hold, kept? }.
  * dir and enabled tell whether the plugin folder was there and the plugin
  * was enabled before the put. hold names the Device Slot hold that made the
  * put; kept, when the owner asked to leave the build after its hold, says
@@ -104,6 +104,7 @@ export async function putBuild(device, place, folder) {
       record = null;
     }
     record ??= { at: new Date().toISOString(), dir: await a.exists(dir), enabled: app.plugins.enabledPlugins.has(id), files: {}, hold };
+    record.buildFolder = ${JSON.stringify(resolve(folder))};
     if (!(await a.exists(dir))) await a.mkdir(dir);
     for (const name of ${JSON.stringify(names)}) {
       if (name in record.files) continue;

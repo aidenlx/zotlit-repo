@@ -26,6 +26,7 @@ import {
   recordEmulator,
 } from "@zotlit/config/memory-host";
 
+import { git, makeGitRepos } from "./__fixtures__/git-repos.ts";
 import { AVD } from "./android-emulator.ts";
 import type { SlotOwner } from "./desktop-slot.ts";
 import {
@@ -60,6 +61,7 @@ import {
   TEST_DEVICES_ENV,
   testDevicesFile,
 } from "./device-slot.ts";
+import { recordKeptBuilds } from "./kept-builds.ts";
 
 const SLOW_NOTICE = join(import.meta.dirname, "__fixtures__/slow-notice.ts");
 const PIXEL = "PIXEL0SERIAL00";
@@ -117,6 +119,7 @@ function fakeMac({
   locked = false,
   afterReplug = mux,
   offer = OFFER,
+  repo = ".",
 }: {
   adb?: Record<string, string>;
   mux?: string;
@@ -126,6 +129,7 @@ function fakeMac({
   locked?: boolean;
   afterReplug?: string;
   offer?: Offer;
+  repo?: string;
 } = {}): FakeMac {
   let listed = adb;
   let muxed = mux;
@@ -152,6 +156,8 @@ function fakeMac({
     },
     run: (command, args) => {
       if (command === "ioreg") return Promise.resolve(IOREG);
+      if (command === "git")
+        return DEVICE_HOST.run("git", ["-C", repo, ...args.slice(2)]);
       if (command === "/usr/bin/log") return Promise.resolve(USBMUXD_LOG);
       const call = args.join(" ");
       mac.calls.push(call);
@@ -371,7 +377,7 @@ describe("the status", () => {
       dir,
       host: fakeMac({ adb: { [PIXEL]: "device", [EMULATOR]: "device" } }),
     });
-    const [pixel, pixelUse, iphone, iphoneUse, emulator, emulatorUse] =
+    const [pixel, pixelUse, , iphone, iphoneUse, , emulator, emulatorUse] =
       describeDevices(status, SLOT_HOST.now()).split("\n");
     expect(pixel).toBe(`Pixel 7a (${PIXEL}): reachable; Obsidian is in front.`);
     expect(pixelUse).toContain(
@@ -405,6 +411,74 @@ describe("the status", () => {
     expect(describeDevices(status, SLOT_HOST.now())).toContain(
       `iPhone (${IPHONE}): NOT REACHABLE: its USB device is on the Mac, but usbmuxd dropped its link at 2026-12-12 01:11:57 (Mac time).`,
     );
+  });
+});
+
+describe("the kept builds in the status", () => {
+  async function phoneWithBuilds() {
+    const repos = await makeGitRepos();
+    onTestFinished(() => repos.dispose());
+    const repo = await repos.clone("zotlit-repo");
+    const seed = await git(repo, "rev-parse", "HEAD");
+    for (const text of ["1", "2", "3"])
+      await repos.commit(repo, "main.ts", { text });
+    const next = await git(repo, "rev-parse", "HEAD");
+    await git(repo, "push", "-q", "origin", "HEAD:next");
+    const other = await repos.commit(repo, "main.ts", { text: "a trial" });
+
+    const dir = await tempDir();
+    await mkdir(join(dir, PIXEL));
+    const kept = (sha?: string, dirty = false) => ({
+      by: "/reader",
+      reason: "the trial of the owner",
+      at: "2026-12-23T09:00:00.000Z",
+      ...(sha ? { commit: { sha, dirty } } : {}),
+    });
+    await recordKeptBuilds(join(dir, PIXEL), "ReaderFloor", [
+      { vault: "ReaderFloor", id: "at-next", kept: kept(next) },
+      { vault: "ReaderFloor", id: "behind", kept: kept(seed, true) },
+      { vault: "ReaderFloor", id: "elsewhere", kept: kept(other) },
+      { vault: "ReaderFloor", id: "no-commit", kept: kept() },
+    ]);
+    const shown = async (now = SLOT_HOST.now()) =>
+      describeDevices(
+        await readDeviceStatus({
+          dir,
+          host: fakeMac({ adb: { [PIXEL]: "device" }, repo }),
+        }),
+        now,
+      )
+        .split("\n")
+        .filter((line) => line.startsWith("  Kept"));
+    const short = (sha: string) => sha.slice(0, 9);
+    return {
+      shown,
+      seed: short(seed),
+      next: short(next),
+      other: short(other),
+    };
+  }
+
+  it("tell how far each build is behind next", async () => {
+    const { shown, seed, next, other } = await phoneWithBuilds();
+    const line = (id: string, rest: string) =>
+      `  Kept build: ${id} in ReaderFloor since 2026-12-23, ${rest}.`;
+    expect(await shown()).toEqual([
+      line("at-next", `commit ${next}, at next (next is ${next})`),
+      line(
+        "behind",
+        `commit ${seed} with uncommitted changes, 3 commits behind next (next is ${next})`,
+      ),
+      line("elsewhere", `commit ${other}, not on next (next is ${next})`),
+      line("no-commit", "commit unknown"),
+      "  Kept builds: unknown until the next hold of this phone.",
+    ]);
+  });
+
+  it("tell when the local ref of next is older than a day", async () => {
+    const { shown } = await phoneWithBuilds();
+    const [atNext] = await shown(SLOT_HOST.now() + 25 * 3_600_000);
+    expect(atNext).toContain("so the build can be further behind");
   });
 });
 
@@ -1148,7 +1222,10 @@ esac
     ]);
   });
 
-  function obsidianMobile(vaults: Record<string, Record<string, string>>) {
+  function obsidianMobile(
+    vaults: Record<string, Record<string, string>>,
+    adapter: Record<string, unknown> = {},
+  ) {
     const secrets = new Map(
       ["owner-key", "owner-session"].map((id) => [id, "invented"]),
     );
@@ -1204,6 +1281,7 @@ esac
           basePath: id,
           exists: () => false,
           mkdir: (path: string) => void changed.push(path),
+          ...adapter,
         },
       },
       loadLocalStorage: (key: string) => stored[`${id}-${key}`] ?? null,
@@ -1436,6 +1514,71 @@ esac
     delete page.stored["Home-zotlit-zotero-web-api-url"];
     await put(release);
     expect(page.changed).toEqual([".obsidian/plugins/zotlit"]);
+  });
+
+  it("records the commit of a kept build, and names it at the next hold and in the status", async () => {
+    const repos = await makeGitRepos();
+    onTestFinished(() => repos.dispose());
+    const build = await repos.clone("build");
+    const sha = await git(build, "rev-parse", "HEAD");
+    await writeFile(join(build, "new.ts"), "not committed");
+
+    const plugin = ".obsidian/plugins/zotlit";
+    const files = new Map<string, string>();
+    const page = obsidianMobile(
+      { Home: {} },
+      {
+        exists: (path: string) =>
+          path === ".obsidian/plugins" || files.has(path),
+        list: () => ({ folders: [plugin], files: [] }),
+        read: (path: string) => files.get(path),
+        write: (path: string, text: string) => void files.set(path, text),
+      },
+    );
+    const { dir, env } = await macWithEmulator({
+      pagePort: await answeringPage(page.answer),
+    });
+    const record = `${plugin}/install-backup.json`;
+    const owner = join(dir, "emulator-5999/slot-0/owner.json");
+    const putThenKeep = [
+      `cp ${owner} ${dir}/owner.json`,
+      `until [ -e ${dir}/put ]; do sleep 0.05; done`,
+      script(
+        "install.mjs",
+        "keep",
+        "--vault",
+        "Home",
+        "--reason",
+        "trial",
+        "zotlit",
+      ),
+    ].join("; ");
+    const held = await start(run("--", "sh", "-c", putThenKeep), env);
+    await vi.waitFor(
+      () => readFile(join(dir, "owner.json"), "utf8").then(JSON.parse),
+      20_000,
+    );
+    const { token } = JSON.parse(
+      await readFile(join(dir, "owner.json"), "utf8"),
+    ) as SlotOwner;
+    files.set(
+      record,
+      JSON.stringify({ buildFolder: build, files: {}, hold: { token } }),
+    );
+    await writeFile(join(dir, "put"), "");
+    expect(await held.code(), held.output()).toBe(0);
+
+    const commit = `commit ${sha.slice(0, 9)} with uncommitted changes, not on next`;
+    const status = await start([SCRIPT, "status"], env);
+    await status.code();
+    expect(status.output()).toContain(`Kept build: zotlit in Home since `);
+    expect(status.output()).toContain(commit);
+
+    const later = await start(run("--", "true"), env);
+    await later.code();
+    expect(later.output()).toContain(
+      `Home holds a build of zotlit that stays after its hold, ${commit}`,
+    );
   });
 
   it("makes a disposable vault, and removes only that vault and its data", async () => {
