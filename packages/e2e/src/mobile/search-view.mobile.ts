@@ -334,6 +334,7 @@ const PAGE_HIT = {
   }),
   snippet: "…this means that the random seed should be recorded",
   ranges: [[21, 32]],
+  unlisted: 0,
 } as const;
 
 const passageText = () =>

@@ -25,6 +25,7 @@ const shownFor = (
     meta: { creators: null, year: null },
     pdf: true,
     matchCount: 0,
+    matchCountAtLeast: false,
     hits,
     listed: 0,
     exhausted: true,

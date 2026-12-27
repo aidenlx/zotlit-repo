@@ -35,7 +35,7 @@ const callsWith = (pdfText: Partial<AccountPdfTexts>) =>
     }),
   );
 
-const pageHit = (at: number, pdf_page: number | null) => ({
+const pageHit = (at: number, pdf_page: number | null, unlisted = 0) => ({
   library: { type: "group" as const, id: 7 },
   key: keyOf(at),
   page_label: "iv",
@@ -43,6 +43,7 @@ const pageHit = (at: number, pdf_page: number | null) => ({
   link: pdf_page === null ? null : `#page=${pdf_page}&exact=the+gate`,
   snippet: "the gate",
   ranges: [[4, 8] as const],
+  unlisted,
 });
 
 it.effect(
@@ -58,7 +59,9 @@ it.effect(
               progress: building ? { done: 1, total: 9 } : null,
               hits: [
                 pageHit(9, null),
-                ...Array.from({ length: pages }, (_, at) => pageHit(0, at + 1)),
+                ...Array.from({ length: pages }, (_, at) =>
+                  pageHit(0, at + 1, at),
+                ),
               ],
               cut,
             }),
@@ -76,6 +79,7 @@ it.effect(
         pageLabel: "iv",
         snippet: "the gate",
         ranges: [[4, 8]],
+        unlisted: 1,
         anchor: {
           exact: "the gate",
           prefix: "",
