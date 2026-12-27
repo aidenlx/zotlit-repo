@@ -491,6 +491,12 @@ describe("the lines that meet at a page end", () => {
       [null, null],
     ],
     [
+      "are none after the authors of a title page with an abstract",
+      ["Ada Marsh and Bo Lee", small(`Abstract. ${"Rivers rest. ".repeat(8)}`)],
+      ["The Sea of Japan is deep. ".repeat(6)],
+      [null, null],
+    ],
+    [
       "are none before a larger title",
       ["Water runs to"],
       [large("The Sea"), "The Sea of Japan."],

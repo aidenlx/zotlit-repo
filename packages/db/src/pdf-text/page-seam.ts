@@ -26,6 +26,12 @@ function bodySize(lines: readonly SeamLine[]): number {
   return size;
 }
 
+/** The abstract of a title page is often smaller than the body too, and longer than the title and the authors above it. */
+const MOST_NOTES_PER_BODY = 4;
+
+const charactersOf = (lines: readonly SeamLine[]): number =>
+  lines.reduce((sum, { text }) => sum + text.length, 0);
+
 const HYPHEN_AT_END = /[-\u{2010}\u{2011}]$/u;
 const SENTENCE_END = /[.!?。！？]["'”’」』)\]）]*[\d,\-– ]*$/u;
 const LOWER_CASE_START = /^\s*["(“‘]?[\p{Ll},;)]/u;
@@ -55,9 +61,20 @@ export function seamBetween(
   const isSmall = ({ fontSize }: SeamLine) => fontSize < SMALLEST_BODY * size;
   const isBody = (line: SeamLine) =>
     !isSmall(line) && line.fontSize <= LARGEST_BODY * size;
-  const last = page.findLast((line) => !isSmall(line));
+  const lastAt = page.findLastIndex((line) => !isSmall(line));
+  const last = page[lastAt];
   const first = next.find((line) => !isSmall(line));
-  if (last && first && isBody(last) && isBody(first) && goesOn(last, first))
+  const isTitlePage =
+    charactersOf(page.slice(lastAt + 1)) >
+    MOST_NOTES_PER_BODY * charactersOf(page.filter(isBody));
+  if (
+    last &&
+    first &&
+    isBody(last) &&
+    isBody(first) &&
+    !isTitlePage &&
+    goesOn(last, first)
+  )
     return { last: last.place, first: first.place };
   const printedLast = page.at(-1);
   const printedFirst = next[0];
