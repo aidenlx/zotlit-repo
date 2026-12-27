@@ -231,8 +231,9 @@ const highlightInZotero = (
      send("mousemove", start, 0);
      send("mousedown", start, 1);
      const end = await scrolledTo(to);
-     send("mousemove", end, 1);
+     // Zotero ignores the pointer for a moment after a scroll.
      await until("a selection", () => {
+       send("mousemove", end, 1);
        const [range] = view._selectionRanges;
        return range && !range.collapsed;
      });
