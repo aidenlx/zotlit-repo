@@ -196,6 +196,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               pageIndex: 6,
               attachmentKey: "PDF2LIVE",
               anchor,
+              isGarbled: false,
             },
           ],
         },
