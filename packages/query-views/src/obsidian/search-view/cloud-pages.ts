@@ -42,6 +42,8 @@ export interface CloudPageStatus {
 export interface CloudPageSearch {
   readonly changes: EffectStream.Stream<CloudPageStatus>;
   readonly search: SearchCloudPages;
+  /** The pages of the last search, when it was for these words. */
+  readonly held: (words: string) => CloudPages | null;
 }
 
 const TYPING_PAUSE = Duration.millis(300);
@@ -84,6 +86,9 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
     state: null,
     revision: 0,
   });
+  let last: { readonly words: string; readonly pages: CloudPages } | null =
+    null;
+  const held = (words: string) => (last?.words === words ? last.pages : null);
   const [syncId, forgetSync] = yield* Effect.cachedInvalidateWithTTL(
     Effect.uninterruptible(calls.runningSyncId),
     (exit) => {
@@ -101,6 +106,7 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
   const set = (next: CloudPagesState | null) => update(() => next);
   const refused = ({ problem }: CloudTextRefused) =>
     Effect.gen(function* () {
+      last = null;
       if (problem === "sync-ended") yield* forgetSync;
       yield* set(stateOf(problem));
       return null;
@@ -139,7 +145,10 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
       SubscriptionRef.changes(status),
       Stream.merge(
         calls.signedInChanges.pipe(
-          Stream.tap(() => forgetSync),
+          Stream.tap(() => {
+            last = null;
+            return forgetSync;
+          }),
           Stream.mapEffect(() => check),
         ),
         retries,
@@ -148,6 +157,8 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
     search: Effect.fn("CloudPageSearch.search")(
       function* (words) {
         if (!(yield* isOn)) return null;
+        const known = held(words);
+        if (known !== null) return known;
         yield* Effect.sleep(TYPING_PAUSE);
         yield* update(whileSearching);
         const found = yield* calls.searchPages(words).pipe(
@@ -157,6 +168,7 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
               Effect.fail(CloudTextRefused.make({ problem: "offline" })),
           }),
         );
+        last = found.state._tag === "Building" ? null : { words, pages: found };
         yield* set(
           found.state._tag === "Building"
             ? {
@@ -173,5 +185,6 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
         update((now) => (now?._tag === "CloudSearching" ? READY : now)),
       ),
     ),
+    held,
   };
 });

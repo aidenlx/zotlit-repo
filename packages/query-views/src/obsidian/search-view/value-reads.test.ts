@@ -35,7 +35,9 @@ async function setup() {
   );
   const registry = makeViewRegistry(context, { idleTTL: 0 });
   const tasks = makeViewRunner(registry);
-  const reads = makeValueReads(registry, tasks, () => ["item"]);
+  const reads = makeValueReads(registry, tasks, () => ({
+    searchKinds: ["item"],
+  }));
   return {
     asked: () => asked.map(({ key, typed }) => `${key}:${typed}`),
     ask: (text: string) =>

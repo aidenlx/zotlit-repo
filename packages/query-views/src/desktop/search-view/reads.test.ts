@@ -1,6 +1,8 @@
 import type { Ask } from "#core/search-view/model.ts";
 import type { PdfPages } from "#core/search-view/tables.ts";
 import type { QueryViewRequest } from "#worker/item-query/query-view.ts";
+import type { SearchValuesRequest } from "#worker/item-query/search-values.ts";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -54,7 +56,7 @@ async function setup() {
       },
     }),
   );
-  const { handle } = await buildQueryService(
+  const { handle, service } = await buildQueryService(
     {
       reads: reads.reads,
       source: {
@@ -91,6 +93,8 @@ async function setup() {
     return { result: read, annotations: asked && (await run(asked)) };
   };
   return {
+    values: (request: SearchValuesRequest) =>
+      Effect.runPromise(service.searchValues(request)),
     run,
     answer,
     more,
@@ -190,6 +194,25 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       ]);
       expect(shown.search?.found).toMatchObject({
         page: { count: 1, atLeast: false },
+      });
+    });
+
+    it("offers the item type of a paper that matches only in the pages of ZotLit Cloud", async () => {
+      await using h = await setup();
+      const reply = await h.values({
+        key: "type",
+        search: "chromatic",
+        searchKinds: ["item", "page"],
+        cloudPages: {
+          pages: [cloudPage("PDF2LIVE", 6)],
+          state: { _tag: "Ready", updating: false },
+          cut: false,
+        },
+        typed: "",
+      });
+      expect(reply).toMatchObject({
+        kind: "result",
+        values: { values: [{ value: "journalArticle", papers: 1 }] },
       });
     });
 

@@ -1,6 +1,7 @@
 import type { SearchValues } from "#worker/item-query/value-counts.ts";
 
 import type { SearchKind } from "@zotlit/item-query";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import type { SearchKey } from "@zotlit/shared/search-string";
 
 import type { ValuePlace } from "./caret.ts";
@@ -9,6 +10,7 @@ export interface ValuesAsk {
   readonly key: SearchKey;
   readonly search: string | null;
   readonly searchKinds: readonly SearchKind[];
+  readonly cloudPages?: CloudPages;
   readonly typed: string;
 }
 
@@ -48,14 +50,15 @@ export const answersTyped = (
 export function nextRead(
   last: ValuesRead | null,
   place: Pick<ValuePlace, "key" | "rest" | "typed">,
-  searchKinds: readonly SearchKind[],
+  reads: Pick<ValuesAsk, "searchKinds" | "cloudPages">,
 ): ValuesAsk | null {
   const { key, rest: search, typed } = place;
-  const next = { key, search, searchKinds, typed };
+  const next = { key, search, ...reads, typed };
   if (
     last === null ||
     !readsPlace(last, place) ||
-    last.ask.searchKinds.join(" ") !== searchKinds.join(" ")
+    last.ask.searchKinds.join(" ") !== reads.searchKinds.join(" ") ||
+    last.ask.cloudPages !== reads.cloudPages
   )
     return next;
   const onItsWay = last.reading && typed.startsWith(last.ask.typed);

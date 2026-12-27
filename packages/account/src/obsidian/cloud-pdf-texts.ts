@@ -5,7 +5,10 @@ import { Array as Arr, Effect, Layer, Option, Stream } from "effect";
 
 import type { ErrorCode, PdfTextSearch } from "@zotlit/cloud-contract";
 import { AttachmentKey, MAX_PDF_TEXT_HOLDERS } from "@zotlit/cloud-contract";
-import { CLOUD_PAGES_OF_PDF } from "@zotlit/item-query/cloud-pages";
+import {
+  CLOUD_PAGES_OF_PDF,
+  CLOUD_PAGES_OF_SEARCH,
+} from "@zotlit/item-query/cloud-pages";
 import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import type {
   CloudPdfTextCalls,
@@ -107,8 +110,6 @@ const nameOf = ({
   readonly key: string;
 }) => `${type} ${id} ${key}`;
 
-const MOST_PAGES = 50;
-
 function pagesOf({ status, progress, hits, cut }: PdfTextSearch): CloudPages {
   const pages = hits.flatMap(
     ({ library, key, page_label, pdf_page, link, snippet, ranges }) => {
@@ -139,7 +140,7 @@ function pagesOf({ status, progress, hits, cut }: PdfTextSearch): CloudPages {
         : { _tag: "Building", ...progress },
     cut:
       cut ||
-      hits.length === MOST_PAGES ||
+      hits.length === CLOUD_PAGES_OF_SEARCH ||
       ofPdf.some(({ length }) => length >= CLOUD_PAGES_OF_PDF),
   };
 }
@@ -212,7 +213,7 @@ export const cloudPdfTextCalls = ({
     refusing(
       "search",
       Effect.map(
-        pdfText.search({ search: words, limit: MOST_PAGES }),
+        pdfText.search({ search: words, limit: CLOUD_PAGES_OF_SEARCH }),
         (answer) => pagesOf(answer),
       ),
     ),

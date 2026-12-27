@@ -1036,10 +1036,10 @@
     }
   ],
   "search_view_searching_pdfs": "Searching your PDFs…",
-  "search_view_phone_pdfs_off": "To find words in your PDFs on this device, turn on “{setting}” in ZotLit's settings on the computer that has your Zotero library.",
+  "search_view_phone_pdfs_off": "To find words in your PDFs on this device, open Obsidian on the computer that has your Zotero library, and turn on “{setting}” in ZotLit's settings.",
   "search_view_phone_pdfs_need_plan": "Finding words in your PDFs on this device needs a ZotLit Cloud Sync plan.",
   "search_view_phone_pdfs_offline": "Finding words in your PDFs on this device needs an internet connection.",
-  "search_view_phone_pdfs_failed": "ZotLit Cloud could not search your PDFs. Try again later.",
+  "search_view_phone_pdfs_failed": "ZotLit Cloud could not search your PDFs.",
   "search_view_pdfs_searchable": [
     {
       "declarations": [

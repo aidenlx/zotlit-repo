@@ -11,6 +11,9 @@ export interface PageInCloud extends PageExcerpt {
 /** ZotLit Cloud stops at this number of pages of one PDF and does not say when the PDF has more. */
 export const CLOUD_PAGES_OF_PDF = 3;
 
+/** The most pages that one search of ZotLit Cloud gives. */
+export const CLOUD_PAGES_OF_SEARCH = 50;
+
 export interface CloudPages {
   /** Best first. */
   readonly pages: readonly PageInCloud[];

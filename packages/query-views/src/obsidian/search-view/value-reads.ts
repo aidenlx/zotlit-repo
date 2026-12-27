@@ -1,10 +1,9 @@
 import type { ValuePlace } from "#core/search-input/caret.ts";
-import type { ValuesRead } from "#core/search-input/values-read.ts";
+import type { ValuesAsk, ValuesRead } from "#core/search-input/values-read.ts";
 import type { SearchCompletion } from "#obsidian/search-input/use-completion.ts";
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
-import type { SearchKind } from "@zotlit/item-query";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { latestSlot } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
@@ -22,7 +21,9 @@ export interface ValueReads extends Omit<SearchCompletion, "app">, Disposable {
 export function makeValueReads(
   registry: ViewRegistryHandle,
   tasks: ViewRunner,
-  searchKinds: () => readonly SearchKind[],
+  reads: (
+    search: string | null,
+  ) => Pick<ValuesAsk, "searchKinds" | "cloudPages">,
 ): ValueReads {
   const read = Atom.make<ValuesRead | null>(null);
   const release = registry.mount(read);
@@ -33,7 +34,11 @@ export function makeValueReads(
     read,
     ask(place: ValuePlace) {
       const now = registry.get(read);
-      const next = nextRead(libraryChanged ? null : now, place, searchKinds());
+      const next = nextRead(
+        libraryChanged ? null : now,
+        place,
+        reads(place.rest),
+      );
       if (next === null) return;
       libraryChanged = false;
       registry.set(read, {

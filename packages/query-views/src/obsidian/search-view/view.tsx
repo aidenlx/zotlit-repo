@@ -17,6 +17,7 @@ import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/op
 import { zoteroUri } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
+import { searchWords } from "@zotlit/item-query";
 import {
   focusBackOnHide,
   showMenuFromGesture,
@@ -186,9 +187,17 @@ export class SearchView extends ItemView {
         citations.clear();
       },
     });
-    const values = makeValueReads(registry, tasks, () =>
-      readKinds(registry.get(this.#asked).kinds, pageSource() === "on-device"),
-    );
+    const values = makeValueReads(registry, tasks, (search) => {
+      const words = search === null ? null : searchWords(search);
+      const cloudPages = words === null ? null : pdfs.cloudPages(words);
+      return {
+        searchKinds: readKinds(
+          registry.get(this.#asked).kinds,
+          pageSource() === "on-device" || cloudPages !== null,
+        ),
+        ...(cloudPages !== null && { cloudPages }),
+      };
+    });
     const session: Session = {
       tasks,
       runner,

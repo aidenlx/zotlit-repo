@@ -121,3 +121,20 @@ it.effect("gives the progress while ZotLit Cloud prepares the texts", () =>
     });
   }),
 );
+
+it.effect(
+  "keeps the pages of the last words for the next search, until ZotLit Cloud refuses one",
+  () =>
+    Effect.gen(function* () {
+      const { cloud, search } = yield* setup();
+      yield* search("memory");
+      const again = yield* search("memory");
+      assert.strictEqual(again, READY);
+      assert.deepStrictEqual(cloud.words, ["memory"]);
+      cloud.problem = "offline";
+      yield* search("recall");
+      cloud.problem = null;
+      yield* search("memory");
+      assert.deepStrictEqual(cloud.words, ["memory", "recall", "memory"]);
+    }),
+);

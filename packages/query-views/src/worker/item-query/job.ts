@@ -14,6 +14,7 @@ import type {
   ResolveAttachmentFile,
   SearchPort,
 } from "@zotlit/item-query";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { scheduleWorkerTask } from "@zotlit/plugin-kernel/worker/scheduling.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
@@ -94,7 +95,9 @@ function searchFor(
   job: QueryTypedJob,
   { client, search }: Pick<QueryJobEnv, "client" | "search">,
 ): SearchPort | undefined {
-  const pages = "view" in job ? job.view.cloudPages : undefined;
+  let pages: CloudPages | undefined;
+  if ("view" in job) pages = job.view.cloudPages;
+  else if ("searchValues" in job) pages = job.searchValues.cloudPages;
   return search === undefined || pages === undefined
     ? search
     : searchWithPages(search, {

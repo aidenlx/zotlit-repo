@@ -25,6 +25,9 @@ type NoCloudPages = { readonly _tag: keyof typeof NO_CLOUD_PAGES };
 const isNoCloudPages = (pdfs: SearchedPdfs): pdfs is NoCloudPages =>
   pdfs._tag in NO_CLOUD_PAGES;
 
+export const searchesCloud = (pdfs: SearchedPdfs | null) =>
+  pdfs?._tag.startsWith("Cloud") ?? false;
+
 const isNoReading = (pdfs: SearchedPdfs): pdfs is NoReading =>
   pdfs._tag === "NoReader" || pdfs._tag === "Off";
 
