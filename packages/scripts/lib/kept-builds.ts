@@ -1,5 +1,5 @@
 import type { DeviceHost } from "#device-slot";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { readFile, rename, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isErrnoException } from "#errno";
@@ -22,6 +22,11 @@ export interface KeptBuild {
 }
 
 export type RecordedBuild = KeptBuild & { readAt?: string };
+
+export interface KeptBuildRecord {
+  builds: RecordedBuild[];
+  lastReadAt: string;
+}
 
 export interface NextDistance {
   next: string;
@@ -50,14 +55,17 @@ const recordFile = (slotDir: string) => join(slotDir, "kept-builds.json");
 
 export async function readKeptBuilds(
   slotDir: string,
-): Promise<RecordedBuild[] | undefined> {
-  const text = await readFile(recordFile(slotDir), "utf8").catch(
-    (error: unknown) => {
-      if (isErrnoException(error, "ENOENT")) return undefined;
-      throw error;
-    },
-  );
-  return text === undefined ? undefined : (JSON.parse(text) as RecordedBuild[]);
+): Promise<KeptBuildRecord | undefined> {
+  const file = recordFile(slotDir);
+  try {
+    return {
+      builds: JSON.parse(await readFile(file, "utf8")) as RecordedBuild[],
+      lastReadAt: (await stat(file)).mtime.toISOString(),
+    };
+  } catch (error) {
+    if (isErrnoException(error, "ENOENT")) return undefined;
+    throw error;
+  }
 }
 
 export async function recordKeptBuilds(
@@ -68,12 +76,14 @@ export async function recordKeptBuilds(
     readAt,
   }: { vault: string; builds: readonly KeptBuild[]; readAt: string },
 ): Promise<void> {
-  const others = ((await readKeptBuilds(slotDir)) ?? []).filter(
+  const others = ((await readKeptBuilds(slotDir))?.builds ?? []).filter(
     (build) => build.vault !== vault,
   );
   const file = recordFile(slotDir);
   const read = builds.map((build) => ({ ...build, readAt }));
   await writeFile(`${file}.new`, JSON.stringify([...others, ...read]));
+  const time = Temporal.Instant.from(readAt).epochMilliseconds / 1000;
+  await utimes(`${file}.new`, time, time);
   await rename(`${file}.new`, file);
 }
 
@@ -132,9 +142,13 @@ export function describeBuildCommit(
   ].join(", ");
 }
 
+export function describeHoldTime(readAt: string): string {
+  return `the hold of ${readAt.slice(0, 16).replace("T", " ")} UTC`;
+}
+
 export function describeKeptBuild(build: KeptBuildStatus, now: number): string {
   const read = build.readAt
-    ? `the hold of ${build.readAt.slice(0, 16).replace("T", " ")} UTC`
+    ? describeHoldTime(build.readAt)
     : "a hold of unknown time";
   return `Kept build, as of ${read}: ${build.id} in ${build.vault} since ${build.kept.at.slice(0, 10)}, ${describeBuildCommit(build, now)}`;
 }
