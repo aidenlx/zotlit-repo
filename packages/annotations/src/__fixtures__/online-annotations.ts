@@ -36,9 +36,10 @@ import type { UnsentStore } from "#core/unsent-annotation/store.ts";
 import { statusOf, wordOf } from "#core/unsent-annotation/delivery.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { OnlineLibrary } from "#obsidian/annotation-repository/online/edit-access.ts";
-import { onlineEditAccess, zoteroAccount } from "#obsidian/annotation-repository/online/edit-access.ts";
+import { onlineEditAccess } from "#obsidian/annotation-repository/online/edit-access.ts";
 import { layerUnsentSender, UnsentSender } from "#obsidian/annotation-repository/online/sender.ts";
 import { layerOnlineAnnotationRepository } from "#obsidian/annotation-repository/online/service.ts";
+import { zoteroOrg } from "#obsidian/annotation-repository/online/zotero-org.ts";
 import {
   layerUnsentAnnotations,
   UnsentAnnotations,
@@ -313,13 +314,9 @@ export const onlineRepository = Effect.fnUntraced(function* (
       }).pipe(
       Layer.provideMerge(
         layerUnsentSender({
-          answers,
-          check: onlineLibrary.checkAccess,
-          account:
-            options.knownAccess || options.sends
-              ? zoteroAccount(onlineLibrary)
-              : Effect.succeed(null),
-          wakes: Stream.fromPubSub(wakes),
+          ...zoteroOrg(onlineLibrary, Stream.fromPubSub(wakes)),
+          ...(!options.knownAccess &&
+            !options.sends && { connection: Effect.succeed(null) }),
         }),
       ),
       Layer.provideMerge(layerUnsentAnnotations(disk.open)),

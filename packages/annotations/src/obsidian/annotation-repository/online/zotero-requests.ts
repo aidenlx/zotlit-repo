@@ -10,12 +10,12 @@ import type {
 import { Effect, Schema } from "effect";
 import { HttpClient } from "effect/http";
 
+import type { WebApiAccess } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import type { RetryResponse } from "@zotlit/shared/retry-delay";
 import { decodeRetryResponse } from "@zotlit/shared/retry-delay";
 import type { AnnotationChange, AnnotationCreate } from "@zotlit/zotero-api";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { ZoteroAccount } from "./sender.ts";
 import { itemCopy, tagsOf } from "./units.ts";
 import type { AnnotationClient } from "./web-api-client.ts";
 import { annotationClient } from "./web-api-client.ts";
@@ -24,6 +24,11 @@ import { markOf } from "#core/unsent-annotation/mark.ts";
 import { copyOf, isTag, unitsOf } from "#core/unsent-annotation/model.ts";
 
 const TIMEOUT = "60 seconds";
+
+interface ZoteroAccount {
+  readonly userID: number;
+  readonly webApi: WebApiAccess;
+}
 
 export interface ZoteroReply<Answer> {
   readonly answer: Answer;

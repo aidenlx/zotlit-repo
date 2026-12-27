@@ -5,6 +5,7 @@
 - Two annotations with one text each. Each is in My Library or in the one group.
 - `Budget` counts what the user, the computer, the network and the group do: 5 in the safety configs, 3 or 4 in the liveness configs and the replay. Answers to questions, "Keep Zotero's version" and "Discard" cost nothing.
 - The user types two texts for each annotation.
+- The local configs have one annotation, in a group of a local Zotero. The replay does not run them.
 
 ## What the model assumes
 
@@ -24,5 +25,7 @@
 
 ## Accepted gaps
 
+- A local Zotero gets a new annotation, its answer is lost, and the user deletes the annotation there. The sender finds nothing and saves it again under the same key, so the next sync with zotero.org deletes it. The model leaves this case out (`CanTell`).
+- A change in a local Zotero between the read and the write that follows it can keep the version. In the model, the two are one step.
 - A delete has no answer, the user takes the delete back, and the library then refuses. "Keep Zotero's version" does not tell that Zotero can have deleted the annotation. The model counts that choice as the user's (`Keep` clears `back`).
 - Zotero refuses a request that the access allows. A lost answer in that library is not read until the user returns or edits. LostIsRead leaves this case out (`doubt = "refusing"`).
