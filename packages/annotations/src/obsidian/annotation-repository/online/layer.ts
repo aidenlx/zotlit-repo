@@ -11,11 +11,12 @@ import type { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-sou
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { OnlineLibrary } from "./edit-access.ts";
-import { onlineEditAccess, zoteroAccount } from "./edit-access.ts";
+import { onlineEditAccess } from "./edit-access.ts";
 import { layerUnsentSender } from "./sender.ts";
 import { layerOnlineAnnotationRepository } from "./service.ts";
 import { layerUnsentAnnotations } from "./unsent-annotations.ts";
 import { layerUnsentLibrary } from "./unsent-library.ts";
+import { zoteroOrg } from "./zotero-org.ts";
 
 import { openUnsentStore } from "#core/unsent-annotation/store.ts";
 
@@ -28,20 +29,15 @@ export const layerOnlineAnnotations = (
   never,
   ZoteroReads | Notifier | TargetOpener | AnnotationViewReveal
 > => {
-  const sender = layerUnsentSender({
-    answers: source.accessAnswers,
-    check: source.checkAccess,
-    account: zoteroAccount(source),
-    wakes: Stream.merge(
-      source.userReturns,
-      Stream.fromEventListener(window, "online"),
-    ),
-  });
+  const wakes = Stream.merge(
+    source.userReturns,
+    Stream.fromEventListener(window, "online"),
+  );
   return Layer.merge(
     layerOnlineAnnotationRepository({ access: onlineEditAccess(source) }),
     layerUnsentLibrary(source, app),
   ).pipe(
-    Layer.provide(sender),
+    Layer.provide(layerUnsentSender(zoteroOrg(source, wakes))),
     Layer.provide(
       layerUnsentAnnotations(() => openUnsentStore(app.appId), {
         hides: Stream.fromEventListener(window, "visibilitychange"),

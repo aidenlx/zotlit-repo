@@ -16,17 +16,16 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { HttpClient } from "effect/http";
+import type { HttpClient } from "effect/http";
 
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
-import type { WebApiAccess } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
-import type { AccessAnswer } from "@zotlit/plugin-services/core/library-source/access.ts";
 import type { SendCondition } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 
+import type { SendTarget } from "./send-target.ts";
 import { UnsentAnnotations } from "./unsent-annotations.ts";
-import { makeZoteroRequests } from "./zotero-requests.ts";
+import type { ZoteroRequests } from "./zotero-requests.ts";
 
 import {
   answeredBy,
@@ -48,11 +47,6 @@ import { copyOf, nextStep } from "#core/unsent-annotation/model.ts";
 /** Nothing tells when ZotLit can read the key again, or store on the disk. */
 const LOOK_AGAIN_MS = 30_000;
 
-export interface ZoteroAccount {
-  readonly userID: number;
-  readonly webApi: WebApiAccess;
-}
-
 export class UnsentSender extends Context.Service<
   UnsentSender,
   {
@@ -65,15 +59,8 @@ export class UnsentSender extends Context.Service<
   }
 >()("zotlit/annotation-repository/UnsentSender") {}
 
-export interface UnsentSenderOptions {
-  readonly answers: Stream.Stream<AccessAnswer>;
-  readonly check: Effect.Effect<AccessAnswer | null>;
-  readonly account: Effect.Effect<ZoteroAccount | null>;
-  readonly wakes: Stream.Stream<unknown>;
-}
-
 export const layerUnsentSender = (
-  options: UnsentSenderOptions,
+  target: SendTarget,
 ): Layer.Layer<
   UnsentSender,
   never,
@@ -81,7 +68,7 @@ export const layerUnsentSender = (
 > =>
   Layer.effect(
     UnsentSender,
-    makeSender(options).pipe(withLogCategory("annotation-repository")),
+    makeSender(target).pipe(withLogCategory("annotation-repository")),
   );
 
 const conditionOf = ({ line }: SenderState): SendCondition => {
@@ -92,13 +79,12 @@ const conditionOf = ({ line }: SenderState): SendCondition => {
 };
 
 const makeSender = Effect.fnUntraced(function* ({
+  connection,
   answers,
   check,
-  account,
   wakes,
-}: UnsentSenderOptions) {
+}: SendTarget) {
   const unsent = yield* UnsentAnnotations;
-  const http = yield* HttpClient.HttpClient;
   const signals = yield* Queue.sliding<void>(1);
   const signal = Effect.sync(() => void Queue.offerUnsafe(signals, undefined));
   const state = yield* SubscriptionRef.make(
@@ -130,9 +116,8 @@ const makeSender = Effect.fnUntraced(function* ({
 
   const request = Effect.fnUntraced(function* (
     { step, record }: Extract<Todo, { kind: "request" }>,
-    account: ZoteroAccount,
+    zotero: ZoteroRequests,
   ) {
-    const zotero = makeZoteroRequests(account, http);
     const { answer: before } = yield* SubscriptionRef.get(state);
     let exchange: Exchange;
     let pauseMs: number | null;
@@ -165,13 +150,13 @@ const makeSender = Effect.fnUntraced(function* ({
 
   const workUntilWait = Effect.gen(function* () {
     const all = yield* unsent.records;
-    const current = yield* account;
+    const current = yield* connection;
     if (!current)
       return all.some((record) => nextStep(record) !== null)
         ? LOOK_AGAIN_MS
         : null;
     const now = yield* Clock.currentTimeMillis;
-    const records = all.filter(({ target }) => target === current.userID);
+    const records = all.filter(({ target }) => target === current.target);
     const present = yield* SubscriptionRef.get(state);
     const todo = nextTodo(records, present, now);
     if (todo.kind === "wait") {
@@ -179,7 +164,7 @@ const makeSender = Effect.fnUntraced(function* ({
         yield* update((sender) => ({ ...sender, line: null }));
       return todo.until === null ? null : todo.until - now;
     }
-    if (todo.kind === "request") yield* request(todo, current);
+    if (todo.kind === "request") yield* request(todo, current.requests);
     else {
       const answer = yield* check;
       yield* update((sender, at) =>

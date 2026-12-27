@@ -1,5 +1,5 @@
 ---------------------------- MODULE UnsentDelivery ----------------------------
-(* Annotations of the online library on their way to Zotero: two annotations,
+(* Annotations on their way to Zotero: two, or one with a local Zotero (IsLocal),
    each in My Library or in one group, one text each.
    Code: packages/annotations/src/core/unsent-annotation.
    One step of the code that nothing can divide is one action. A request arrives
@@ -28,11 +28,18 @@ AllFaults == {
   "drops-clean-delete",     \* a delete that waits for nothing else is dropped
   "reads-need-edit",        \* no read of a lost answer in a library that is read-only for me
   "closes-each-group",      \* each group counts as closed
-  "undo-answers-keep" }     \* Undo of a delete ends the question "Deleted in Zotero"
+  "undo-answers-keep",      \* Undo of a delete ends the question "Deleted in Zotero"
+  "restores-with-old-key",  \* a local Zotero gets a deleted annotation back under its old key
+  "writes-with-no-read" }   \* no read goes before a write to a local Zotero
 ASSUME Faults \subseteq AllFaults
 Has(f) == f \in Faults
 
 A == {1, 2}
+\* A local config puts One and Yes in place of these two.
+Annotations == A                           \* those that the user has or makes
+IsLocal == FALSE                           \* a local Zotero, not zotero.org
+One == {1}
+Yes == TRUE
 No == "-"                                  \* no value
 Mine == {"d1", "d2"}                       \* typed on the device
 Texts == {"base", "c"} \cup Mine           \* c: written on the computer
@@ -64,10 +71,11 @@ VARIABLES
   unseen,   \* the computer changed or deleted it, and the user did not see that
   unheard,  \* the last write has no known answer
   fresh,    \* the last answer about the access is newer than the last change of it
+  delog,    \* its key is in the delete log of the local Zotero
   over, twice, checks
 
 vars == <<z, rec, out, net, truth, news, bel, doubt, touched, late, undo, typed, left,
-          mine, mineOff, back, off, asked, unseen, unheard, fresh, over, twice, checks>>
+          mine, mineOff, back, off, asked, unseen, unheard, fresh, delog, over, twice, checks>>
 
 NoRec == [w |-> "none", copy |-> No, stale |-> FALSE, seen |-> No, to |-> No, th |-> No,
           before |-> No, saw |-> No, dth |-> No, dl |-> "ready", req |-> No]
@@ -169,7 +177,9 @@ Touch(i) == /\ touched' = [touched EXCEPT ![i] = i \in GroupAt /\ rec'[i] # NoRe
 Access == <<truth, news, bel, fresh>>
 Proof == <<over, twice, asked>>
 Wants == <<undo, typed, mine, mineOff, back, off>>
-World_ == <<z, out, net, Access, unheard, over, twice>>
+Zotero_ == <<z, out, net, Access, unheard, over, twice>>
+World_ == <<Zotero_, delog>>
+GetsNewKey(i) == delog' = [delog EXCEPT ![i] = @ /\ Has("restores-with-old-key")]
 
 Type(i) ==
   /\ Spend /\ typed[i] < 2 /\ Shown(i) # No
@@ -183,11 +193,13 @@ Type(i) ==
   /\ Touch(i) /\ UNCHANGED <<mineOff, back, asked, World_>>
 
 Create(i) ==
+  /\ i \in Annotations
   /\ Spend /\ typed[i] = 0 /\ rec[i] = NoRec /\ z[i] = Gone /\ undo[i] = No /\ out.i # i
   /\ Put(i, [Whole("d1") EXCEPT !.copy = "never"])
   /\ mine' = [mine EXCEPT ![i] = "d1"] /\ typed' = [typed EXCEPT ![i] = 1]
   /\ off' = [off EXCEPT ![i] = FALSE]
-  /\ Touch(i) /\ UNCHANGED <<undo, mineOff, back, asked, unseen, World_>>
+  /\ delog' = [delog EXCEPT ![i] = FALSE]
+  /\ Touch(i) /\ UNCHANGED <<undo, mineOff, back, asked, unseen, Zotero_>>
 
 \* The user deletes a mark with the text that Zotero has: that text is seen.
 Erase(i) ==
@@ -211,7 +223,8 @@ Undo(i) ==
   /\ undo' = [undo EXCEPT ![i] = No] /\ back' = [back EXCEPT ![i] = z[i] # Removed]
   /\ mine' = [mine EXCEPT ![i] = mineOff[i]] /\ mineOff' = [mineOff EXCEPT ![i] = No]
   /\ off' = [off EXCEPT ![i] = FALSE]
-  /\ Touch(i) /\ UNCHANGED <<typed, asked, World_>>
+  /\ IF rec[i].w = "none" THEN GetsNewKey(i) ELSE UNCHANGED delog
+  /\ Touch(i) /\ UNCHANGED <<typed, asked, Zotero_>>
 
 \* What the user gives up is no promise more.
 Forgets(i) ==
@@ -226,7 +239,8 @@ KeepMine(i) ==
                 [] OTHER -> [r EXCEPT !.w = "save"]
      IN Put(i, n) /\ Sees(i, n)
   /\ asked' = [asked EXCEPT ![i] = FALSE]
-  /\ Touch(i) /\ UNCHANGED <<left, Wants, World_>>
+  /\ IF rec[i].w = "gone" THEN GetsNewKey(i) ELSE UNCHANGED delog
+  /\ Touch(i) /\ UNCHANGED <<left, Wants, Zotero_>>
 KeepZotero(i) ==
   /\ Question(rec[i])
   /\ LET r == rec[i]
@@ -264,6 +278,7 @@ App == <<touched, doubt, late, undo, typed, off, Proof, checks>>
 
 \* By chance the computer can write what the user typed here too. If it writes the
 \* former text again, that looks like a save that did not arrive: left out.
+\* In a local Zotero, a change can keep the version.
 ComputerEdits(i) ==
   /\ Spend /\ z[i] \notin Absent
   /\ \E t \in {"c"} \cup ({rec[i].to, rec[i].req} \cap Mine) :
@@ -271,24 +286,36 @@ ComputerEdits(i) ==
        /\ z' = [z EXCEPT ![i] = t]
        /\ mine' = [mine EXCEPT ![i] = IF @ = t THEN No ELSE @]
        /\ mineOff' = [mineOff EXCEPT ![i] = IF @ = t THEN No ELSE @]
-  /\ rec' = Staled(i) /\ out' = OutMoves(i)
+  /\ \/ rec' = Staled(i) /\ out' = OutMoves(i)
+     \/ IsLocal /\ UNCHANGED <<rec, out>>
   /\ unseen' = [unseen EXCEPT ![i] = rec[i] # NoRec]
-  /\ UNCHANGED <<net, Access, unheard, back, App>>
+  /\ UNCHANGED <<net, Access, unheard, back, delog, App>>
+CanTell(i) == rec[i] = NoRec \/ HasCopy(rec[i])
 ComputerDeletes(i) ==
   /\ Spend /\ z[i] \notin Absent
   /\ z' = [z EXCEPT ![i] = Removed] /\ rec' = Staled(i) /\ out' = OutMoves(i)
   /\ back' = [back EXCEPT ![i] = FALSE] /\ unseen' = [unseen EXCEPT ![i] = rec[i] # NoRec]
+  /\ delog' = [delog EXCEPT ![i] = IsLocal /\ CanTell(i)]
   /\ UNCHANGED <<net, Access, unheard, mine, mineOff, App>>
+\* A local Zotero syncs with zotero.org. The keys of its delete log go last, so an
+\* annotation that came back under one of them is lost.
+Syncs ==
+  /\ \E i \in A : delog[i]
+  /\ delog' = [i \in A |-> FALSE]
+  /\ LET Lost(i) == delog[i] /\ z[i] \in Texts
+     IN /\ z' = [i \in A |-> IF Lost(i) THEN Gone ELSE z[i]]
+        /\ mine' = [i \in A |-> IF Lost(i) THEN z[i] ELSE mine[i]]
+  /\ UNCHANGED <<left, rec, out, net, Access, unheard, mineOff, back, unseen, App>>
 
 Unheard == IF out # NoOut /\ out.rq # "read" THEN [unheard EXCEPT ![out.i] = TRUE] ELSE unheard
 GoOffline == /\ Spend /\ net /\ net' = FALSE /\ out' = NoOut /\ unheard' = Unheard
              /\ rec' = rec /\ IF out = NoOut THEN late' = late ELSE Turn(out.i, TRUE)
-             /\ UNCHANGED <<z, Access, doubt, touched, Wants, unseen, Proof, checks>>
-GoOnline == ~net /\ net' = TRUE /\ UNCHANGED <<left, z, rec, out, Access, mine, mineOff, back, unseen, unheard, App>>
+             /\ UNCHANGED <<z, Access, doubt, touched, Wants, unseen, delog, Proof, checks>>
+GoOnline == ~net /\ net' = TRUE /\ UNCHANGED <<left, z, rec, out, Access, mine, mineOff, back, unseen, unheard, delog, App>>
 Restart == /\ Spend /\ out' = NoOut /\ unheard' = Unheard /\ doubt' = "no" /\ checks' = 0
            /\ news' = TRUE /\ late' = IF \E j \in A : rec[j] = NoRec THEN 0 ELSE 2
            /\ touched' = [i \in A |-> FALSE] /\ undo' = [i \in A |-> No]
-           /\ UNCHANGED <<z, rec, net, truth, bel, fresh, typed, mine, mineOff, back, off, unseen, Proof>>
+           /\ UNCHANGED <<z, rec, net, truth, bel, fresh, typed, mine, mineOff, back, off, unseen, delog, Proof>>
 
 \* online-access.ts. What starts a read of the access in this model:
 \* 1. A sync that lists another version of the group (follow). An administrator
@@ -302,18 +329,18 @@ GroupChanges ==
                     [] g = "unreachable" \/ {truth, g} = {"edit", "no-permission"} -> news
                     [] OTHER -> news \/ ~Has("role-not-learned")
   /\ fresh' = FALSE
-  /\ UNCHANGED <<z, rec, out, net, bel, doubt, touched, late, Wants, unseen, unheard, Proof, checks>>
+  /\ UNCHANGED <<z, rec, out, net, bel, doubt, touched, late, Wants, unseen, unheard, delog, Proof, checks>>
 Answered(g) == /\ bel' = g /\ fresh' = TRUE /\ touched' = [i \in A |-> FALSE]
                /\ out' = IF out = NoOut THEN NoOut ELSE [out EXCEPT !.old = TRUE]
 Learn == /\ net /\ news /\ truth # "unreachable" /\ Answered(truth)
          /\ news' = FALSE /\ doubt' = "no" /\ checks' = 0
-         /\ UNCHANGED <<z, rec, net, truth, late, left, Wants, unseen, unheard, Proof>>
+         /\ UNCHANGED <<z, rec, net, truth, late, left, Wants, unseen, unheard, delog, Proof>>
 AllowEditing == /\ Spend /\ net /\ \E i \in A : TurnedDown(i)
                 /\ truth' = IF truth = "no-permission" THEN "edit" ELSE truth
                 /\ Answered(truth') /\ doubt' = "no" /\ checks' = 0
-                /\ UNCHANGED <<z, rec, net, news, late, Wants, unseen, unheard, Proof>>
+                /\ UNCHANGED <<z, rec, net, news, late, Wants, unseen, unheard, delog, Proof>>
 UserReturns == /\ Spend /\ doubt # "no" /\ doubt' = "no" /\ checks' = 0
-               /\ UNCHANGED <<z, rec, out, net, Access, touched, late, Wants, unseen, unheard, Proof>>
+               /\ UNCHANGED <<z, rec, out, net, Access, touched, late, Wants, unseen, unheard, delog, Proof>>
 
 -----------------------------------------------------------------------------
 \* delivery.ts nextTodo: of those that are due, the one that did not move last
@@ -326,7 +353,8 @@ Picks(i) == /\ net /\ out = NoOut /\ Due(i)
 Answer(i, rq) ==
   LET r == rec[i]
       gives == IF i \in GroupAt THEN truth ELSE "edit"
-      fits == IF HasCopy(r) THEN z[i] \notin Absent /\ (~r.stale \/ Has("sends-no-version"))
+      textIsAsRead == ~IsLocal \/ Has("writes-with-no-read") \/ z[i] = r.copy
+      fits == IF HasCopy(r) THEN z[i] \notin Absent /\ (~r.stale \/ Has("sends-no-version")) /\ textIsAsRead
               ELSE z[i] \in Absent \/ Has("retries-with-new-key") \/ Has("sends-no-version")
   IN IF i \in Stuck /\ rq # "read" THEN "failed"
      ELSE IF gives = "unreachable" \/ (gives # "edit" /\ rq # "read") THEN "forbidden"
@@ -356,6 +384,7 @@ Send(i, fate) ==
   /\ twice' = (twice \/ (writes /\ ~HasCopy(rec[i]) /\ z[i] \notin Absent))
   /\ unseen' = [unseen EXCEPT ![i] = @ /\ ~writes]
   /\ unheard' = IF rq = "read" THEN unheard ELSE [unheard EXCEPT ![i] = fate # "ok"]
+  /\ delog' = [delog EXCEPT ![i] = @ \/ (IsLocal /\ writes /\ rq = "delete")]
   /\ UNCHANGED <<net, Access, doubt, touched, undo, typed, back, off, asked, checks>>
 
 Receive ==
@@ -385,6 +414,7 @@ Receive ==
                ELSE IF i \in GroupAt /\ out.ans \in {"item", "no-item"} THEN "no" ELSE doubt
   /\ checks' = IF out.ans = "forbidden" THEN 0 ELSE checks
   /\ touched' = [touched EXCEPT ![i] = @ /\ rec'[i] # NoRec]
+  /\ IF acts /\ out.ans = "no-item" /\ next.w = "save" /\ HasCopy(r) THEN GetsNewKey(i) ELSE UNCHANGED delog
   /\ Turn(i, out.ans \in {"other-version", "failed", "forbidden"})
   /\ UNCHANGED <<z, net, Access, left, Wants, over, twice>>
 
@@ -398,22 +428,23 @@ Check(fate) ==
                /\ doubt' = IF bel # truth \/ doubt = "no" THEN "no" ELSE "refusing"
                /\ checks' = IF checks < 2 THEN checks + 1 ELSE 2
           ELSE Spend /\ Turn(i, TRUE) /\ UNCHANGED <<touched, bel, fresh, doubt, checks>>
-  /\ UNCHANGED <<z, out, net, truth, news, Wants, unseen, unheard, Proof>>
+  /\ UNCHANGED <<z, out, net, truth, news, Wants, unseen, unheard, delog, Proof>>
 
 -----------------------------------------------------------------------------
 Init ==
-  /\ z \in [A -> {"base", Gone}] /\ rec = [i \in A |-> NoRec] /\ out = NoOut /\ net = TRUE
+  /\ z \in [A -> {"base", Gone}] /\ \A i \in A \ Annotations : z[i] = Gone
+  /\ rec = [i \in A |-> NoRec] /\ out = NoOut /\ net = TRUE
   /\ truth = "edit" /\ news = FALSE /\ bel = "edit" /\ fresh = TRUE
   /\ doubt = "no" /\ touched = [i \in A |-> FALSE] /\ late = 0
   /\ undo = [i \in A |-> No] /\ typed = [i \in A |-> 0] /\ left = Budget
   /\ mine = [i \in A |-> No] /\ mineOff = [i \in A |-> No] /\ back = [i \in A |-> FALSE]
   /\ off = [i \in A |-> FALSE] /\ asked = [i \in A |-> FALSE] /\ unseen = [i \in A |-> FALSE] /\ unheard = [i \in A |-> FALSE]
-  /\ over = FALSE /\ twice = FALSE /\ checks = 0
+  /\ delog = [i \in A |-> FALSE] /\ over = FALSE /\ twice = FALSE /\ checks = 0
 
 Gesture == \E i \in A : \/ Type(i) \/ Create(i) \/ Erase(i) \/ Undo(i) \/ KeepMine(i) \/ KeepZotero(i)
                         \/ Keep(i) \/ Discard(i) \/ TryAgain(i)
 World == \/ \E i \in A : ComputerEdits(i) \/ ComputerDeletes(i)
-         \/ GoOffline \/ Restart \/ GroupChanges \/ AllowEditing \/ UserReturns
+         \/ Syncs \/ GoOffline \/ Restart \/ GroupChanges \/ AllowEditing \/ UserReturns
 Sender == \/ \E fate \in {"ok", "lost"} : Check(fate)
           \/ \E i \in A, fate \in {"ok", "failed", "request lost", "answer lost"} : Send(i, fate)
 \* Nothing more happens. The liveness rules tell where that is allowed.
@@ -465,7 +496,7 @@ TypeOK ==
   /\ touched \in [A -> BOOLEAN] /\ undo \in [A -> Text] /\ typed \in [A -> 0 .. 2] /\ left \in 0 .. Budget
   /\ mine \in [A -> Text] /\ mineOff \in [A -> Text] /\ back \in [A -> BOOLEAN] /\ off \in [A -> BOOLEAN]
   /\ asked \in [A -> BOOLEAN] /\ unseen \in [A -> BOOLEAN] /\ unheard \in [A -> BOOLEAN] /\ fresh \in BOOLEAN
-  /\ over \in BOOLEAN /\ twice \in BOOLEAN /\ checks \in 0 .. 2
+  /\ delog \in [A -> BOOLEAN] /\ over \in BOOLEAN /\ twice \in BOOLEAN /\ checks \in 0 .. 2
   /\ \A i \in A :
        /\ rec[i].w \in {"none", "save", "delete", "gone"}
        /\ rec[i].before \in {No, "save", "gone"}
