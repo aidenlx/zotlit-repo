@@ -47,7 +47,7 @@ export interface CloudPageSearch {
 }
 
 const TYPING_PAUSE = Duration.millis(300);
-const OFF_IS_KNOWN_FOR = Duration.minutes(1);
+const SYNC_IS_KNOWN_FOR = Duration.minutes(1);
 const PAGES_ARE_FRESH_FOR = Duration.minutes(1);
 const LONGEST_SEARCH = Duration.seconds(15);
 // Android gives the page no event for a new connection while a VPN stays up.
@@ -94,10 +94,7 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
     last?.words === words ? last.pages : null;
   const [syncId, forgetSync] = yield* Effect.cachedInvalidateWithTTL(
     Effect.uninterruptible(calls.runningSyncId),
-    (exit) => {
-      if (Exit.isFailure(exit)) return Duration.zero;
-      return exit.value === null ? OFF_IS_KNOWN_FOR : Duration.infinity;
-    },
+    (exit) => (Exit.isFailure(exit) ? Duration.zero : SYNC_IS_KNOWN_FOR),
   );
   const update = (
     next: (now: CloudPagesState | null) => CloudPagesState | null,

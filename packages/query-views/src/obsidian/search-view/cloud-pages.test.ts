@@ -23,6 +23,7 @@ const setup = Effect.fnUntraced(function* () {
     problem: null as CloudTextProblem | null,
     pages: READY,
     words: [] as string[],
+    statusReads: 0,
   };
   const answer = <A>(value: () => A) =>
     Effect.suspend(() =>
@@ -33,7 +34,10 @@ const setup = Effect.fnUntraced(function* () {
   const { changes, search } = yield* makeCloudPageSearch({
     signedIn: Effect.sync(() => cloud.signedIn),
     signedInChanges: Stream.never,
-    runningSyncId: answer(() => cloud.syncId),
+    runningSyncId: answer(() => {
+      cloud.statusReads += 1;
+      return cloud.syncId;
+    }),
     searchPages: (words) =>
       Effect.andThen(
         Effect.sync(() => cloud.words.push(words)),
@@ -83,6 +87,23 @@ it.effect(
       const found = yield* search("memory");
       assert.strictEqual(found, READY);
       assert.deepStrictEqual(now().state, { _tag: "CloudReady" });
+    }),
+);
+
+it.effect(
+  "sends no more words one minute after the sync goes off on the computer",
+  () =>
+    Effect.gen(function* () {
+      const { cloud, now, pass, search } = yield* setup();
+      yield* search("memory");
+      assert.strictEqual(cloud.statusReads, 1);
+      cloud.syncId = null;
+      yield* pass("1 minute");
+      const found = yield* search("recall");
+      assert.deepStrictEqual(cloud.words, ["memory"]);
+      assert.strictEqual(cloud.statusReads, 2);
+      assert.isNull(found);
+      assert.deepStrictEqual(now().state, { _tag: "CloudOff" });
     }),
 );
 
