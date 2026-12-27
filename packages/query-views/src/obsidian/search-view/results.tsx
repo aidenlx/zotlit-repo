@@ -574,7 +574,7 @@ export function Papers({
           surface={surface}
           paper={paper}
           terms={shown.terms}
-          lowerBound={lowerBound}
+          lowerBound={lowerBound || paper.matchCountAtLeast}
           reading={reads?.hits.get(paper.key) ?? null}
         />
       ))}

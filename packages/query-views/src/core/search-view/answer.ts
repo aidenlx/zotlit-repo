@@ -305,7 +305,10 @@ function titleOf(
 function hitsOf(
   row: QueryViewRow,
   annotations: ReadonlyMap<string, QueryViewRow>,
-): Pick<Paper, "hits" | "listed" | "matchCount" | "exhausted"> {
+): Pick<
+  Paper,
+  "hits" | "listed" | "matchCount" | "matchCountAtLeast" | "exhausted"
+> {
   const matches = matchesOf(row);
   const group = groupOf(row.indexedKey);
   const hits = matches.flatMap((match): Hit[] => {
@@ -345,6 +348,7 @@ function hitsOf(
   const matchCount = numberOrNull(row.values.matchCount) ?? 0;
   return {
     matchCount,
+    matchCountAtLeast: row.matchCountAtLeast === true,
     hits,
     listed: matches.length,
     exhausted: matches.length >= matchCount,

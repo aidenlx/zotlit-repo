@@ -303,12 +303,16 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
             const pause = run.betweenRows?.();
             if (pause) yield* pause;
             const item = items[index]!;
+            const read = searches?.[index] ?? null;
+            const row = run.project(item, {
+              library: libraries[library]!,
+              scan,
+              search: read,
+            });
             rows.push(
-              run.project(item, {
-                library: libraries[library]!,
-                scan,
-                search: searches?.[index] ?? null,
-              }),
+              read?.matchCountAtLeast
+                ? { ...row, matchCountAtLeast: true }
+                : row,
             );
           }
           yield* consumer.write(rows, groupIndex);

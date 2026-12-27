@@ -84,15 +84,20 @@ export function hitsByKind(
       atLeastOf(kind) === null ? [] : [[kind, 0]],
     ),
   );
+  const cutInFile = new Set<SearchKind>();
   for (const itemID of itemIDs)
     for (const hit of set.rows.get(itemID)!.hits) {
       const count = counts.get(hit.kind);
       if (count !== undefined) counts.set(hit.kind, count + matchesOfHit(hit));
+      if (hit.cutInFile) cutInFile.add(hit.kind);
     }
   return Object.fromEntries(
     counts
       .entries()
-      .map(([kind, count]) => [kind, { count, atLeast: atLeastOf(kind)! }]),
+      .map(([kind, count]) => [
+        kind,
+        { count, atLeast: atLeastOf(kind)! || cutInFile.has(kind) },
+      ]),
   );
 }
 

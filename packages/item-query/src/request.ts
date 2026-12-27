@@ -140,6 +140,8 @@ export interface QueryRow {
   readonly indexedKey: string;
   readonly attachmentIndexedKey?: string;
   readonly itemIndexedKey?: string;
+  /** The row has more matches than its `matchCount` (`SearchHit.cutInFile`). Only for a request that reads the matches or their count. */
+  readonly matchCountAtLeast?: true;
   readonly values: Readonly<Record<string, ProjectionValue>>;
 }
 

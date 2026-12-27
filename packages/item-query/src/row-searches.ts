@@ -63,6 +63,7 @@ export const readRowSearches = Effect.fnUntraced(function* (
     let place = 0;
     return rows.map((hits, index): RowSearch => ({
       matchCount: hits.reduce((sum, hit) => sum + matchesOfHit(hit), 0),
+      matchCountAtLeast: hits.some((hit) => hit.cutInFile),
       matches: shown[index]!.map((hit) =>
         rowMatch(
           hit,

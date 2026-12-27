@@ -307,6 +307,8 @@ export interface PdfPageHit {
   readonly snippet: string;
   /** UTF-16 offsets of the found words in the snippet. */
   readonly ranges: readonly MatchRange[];
+  /** The number of matching pages of this PDF that `hits` leaves out because of its limit for each PDF. Each page counts on one hit only, so add the numbers of the hits of the PDF. Absent: 0. */
+  readonly unlisted?: number;
 }
 
 export type PdfPageAnswer =
@@ -314,7 +316,7 @@ export type PdfPageAnswer =
       readonly state: "searched";
       /** Best first. One PDF gives at most 3 pages with the whole words and 3 with their letters inside longer words. */
       readonly hits: readonly PdfPageHit[];
-      /** `Building`: the search finds the pages of `done` of the `total` stored PDFs. `cut`: more pages can match than `hits` has, because of the index, the limit, or the 3 pages of a PDF. */
+      /** `Building`: the search finds the pages of `done` of the `total` stored PDFs. `cut`: a match can be missing from `hits` and from `unlisted`, because of the index or the limit. */
       readonly index: Omit<SearchIndexCoverage, "index">;
     }
   /**

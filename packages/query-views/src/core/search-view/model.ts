@@ -80,6 +80,7 @@ export interface Paper {
   readonly meta: PaperMeta;
   readonly pdf: boolean;
   readonly matchCount: number;
+  readonly matchCountAtLeast: boolean;
   readonly hits: readonly Hit[];
   readonly listed: number;
   readonly exhausted: boolean;

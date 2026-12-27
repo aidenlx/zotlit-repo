@@ -49,6 +49,7 @@ export interface QueryViewRow {
   readonly indexedKey: string;
   readonly attachmentIndexedKey?: string;
   readonly itemIndexedKey?: string;
+  readonly matchCountAtLeast?: true;
   readonly values: Readonly<Record<string, QueryViewValue>>;
 }
 
