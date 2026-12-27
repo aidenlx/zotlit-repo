@@ -269,7 +269,9 @@ const isRefused = ({ step }: HighlightDraft): boolean => step === "refused";
 function showRefused(state: ReaderSurfaceState): ReaderSurfaceState {
   const { floating, unsaved } = state;
   const refused = unsaved.find(isRefused);
-  return !refused || (floating.kind === "create" && hasWords(floating))
+  return !refused ||
+    floating.kind === "text-draft" ||
+    (floating.kind === "create" && hasWords(floating))
     ? state
     : {
         ...state,
@@ -354,6 +356,7 @@ export const clearFloating: Transition = (state) => takePlace(state, NONE);
 
 export const leaveAll: Step<readonly HighlightDraft[]> = (state) => {
   const { floating, unsaved } = state;
+  if (floating.kind === "text-draft") return leaveAll(dropTextDraft(state));
   if (floating.kind !== "create") return [[], state];
   const next = clearFloating(state);
   return next === state
@@ -634,7 +637,12 @@ export const settleTextDraft =
   (key: string): Transition =>
   (state) =>
     state.floating.kind === "text-draft"
-      ? withFloating(state, heldBy({ ...state.floating, key }, state.records))
+      ? showRefused(
+          withFloating(
+            state,
+            heldBy({ ...state.floating, key }, state.records),
+          ),
+        )
       : state;
 
 export const dropTextDraft: Transition = (state) =>
@@ -679,12 +687,13 @@ export const setTagging =
 
 export const ingestRecords =
   (records: readonly AnnotationRecord[]): Transition =>
-  (state) => ({
-    ...state,
-    records,
-    floating: heldBy(state.floating, records),
-    pendingStrokes: unheldStrokes(state.pendingStrokes, records),
-  });
+  (state) =>
+    showRefused({
+      ...state,
+      records,
+      floating: heldBy(state.floating, records),
+      pendingStrokes: unheldStrokes(state.pendingStrokes, records),
+    });
 
 function unheldStrokes(
   pending: readonly PendingStroke[],
