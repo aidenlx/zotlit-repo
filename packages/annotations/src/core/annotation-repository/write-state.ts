@@ -48,11 +48,25 @@ export interface GeometryEdit {
 
 export type ConflictedWrite = "color" | "delete" | "geometry" | TextField;
 
+export interface AnnotationValue {
+  color: string | null;
+  comment: string | null;
+  text: string | null;
+  pageLabel: string | null;
+  position: AnnotationPosition;
+  tags: readonly string[];
+}
+
 export type WriteConflict =
   | {
-      write: Exclude<ConflictedWrite, "geometry">;
+      write: "color" | TextField;
       attempted: string | null;
       fresh: string | null;
+    }
+  | {
+      write: "delete";
+      attempted: null;
+      fresh: AnnotationValue | null;
     }
   | {
       write: "geometry";

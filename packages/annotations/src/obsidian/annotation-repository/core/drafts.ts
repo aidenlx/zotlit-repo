@@ -97,7 +97,7 @@ function textDraftAfterWrite(
           };
     case "conflict": {
       const { conflict } = outcome;
-      const fresh = conflict.write === "geometry" ? "" : (conflict.fresh ?? "");
+      const fresh = typeof conflict.fresh === "string" ? conflict.fresh : "";
       return {
         kind: "update",
         draft: { ...current, state: { kind: "conflict", fresh } },

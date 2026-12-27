@@ -1,14 +1,13 @@
 import type { AnnotationPosition } from "@zotlit/db";
 
-import type { ConflictedWrite, GeometryEdit } from "./write.ts";
+import type { GeometryEdit, TextField } from "./write.ts";
 import { wireColor, writablePosition, writePosition } from "./write.ts";
 
 export function resolvesSilently(
-  write: Exclude<ConflictedWrite, "geometry">,
+  write: "color" | TextField,
   attempted: string | null,
   fresh: string | null,
 ): boolean {
-  if (write === "delete") return false;
   if (write === "color") {
     return (
       attempted !== null &&

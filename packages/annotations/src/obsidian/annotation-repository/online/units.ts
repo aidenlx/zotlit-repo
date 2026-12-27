@@ -1,3 +1,4 @@
+import type { AnnotationValue } from "#core/annotation-repository/write-state.ts";
 import type { Mark } from "#core/unsent-annotation/mark.ts";
 import type {
   ServerCopy,
@@ -113,22 +114,31 @@ export const rowUnits = (
     tags: annotationTags(record),
   });
 
+export function annotationValue(
+  fields: UnitFields,
+  contentType: string,
+): AnnotationValue {
+  const mark = markOf(fields);
+  return {
+    color: valueOf(fields, "color"),
+    comment: valueOf(fields, "comment"),
+    text: mark.text || null,
+    pageLabel: mark.pageLabel || null,
+    position: positionOf(mark, contentType),
+    tags: tagsOf(fields).map(({ name }) => name),
+  };
+}
+
 export function drawnRecord(
   base: AnnotationRecord,
   fields: UnitFields,
   contentType: string,
 ): AnnotationRecord {
-  const mark = markOf(fields);
   const tagDetails = tagsOf(fields);
   return {
     ...base,
-    color: valueOf(fields, "color"),
-    comment: valueOf(fields, "comment"),
-    text: mark.text || null,
-    pageLabel: mark.pageLabel || null,
-    sortIndex: mark.sortIndex,
-    position: positionOf(mark, contentType),
-    tags: tagDetails.map(({ name }) => name),
+    ...annotationValue(fields, contentType),
+    sortIndex: markOf(fields).sortIndex,
     tagDetails,
     ...(base.templateMetadata && {
       templateMetadata: {
