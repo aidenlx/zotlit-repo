@@ -212,6 +212,25 @@ describe("scanFolder", () => {
       ),
   );
   it.effect(
+    "lists a note whose properties take no more lines as unreadable, not as ready",
+    () =>
+      Effect.gen(function* () {
+        const { plan } = yield* scanFolder("literatures/").pipe(
+          Effect.provide(
+            vaultWith([
+              {
+                path: "literatures/smith2020.md",
+                text: "---\ntitle: A study\n...\n---\n",
+                frontmatter: { title: "A study" },
+              },
+            ]),
+          ),
+        );
+        expect(plan.unreadable).toEqual(["literatures/smith2020.md"]);
+        expect(plan.ready).toEqual([]);
+      }),
+  );
+  it.effect(
     "writes no zotero-key to an Imported Note that the metadata cache has not read yet",
     () =>
       Effect.gen(function* () {

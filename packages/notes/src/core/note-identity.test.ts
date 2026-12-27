@@ -70,10 +70,33 @@ describe("withNoteIdentity", () => {
   });
 
   it.each([
+    ["JSON", '---\n{"title": "A study"}\n---\nBody'],
+    ["a flow map", "---\n{\n  title: A study\n}\n---\nBody"],
+    ["an empty flow map", "---\n{}\n---\nBody"],
+    ["null", "---\nnull\n---\nBody"],
+    ["each line indented", "---\n  title: A study\n  year: 2020\n---\nBody"],
+  ])("leaves a file whose properties are %s", (_, text) => {
+    expect(
+      withNoteIdentity(text, literature),
+      "one more line would make the properties unreadable",
+    ).toBe(text);
+  });
+
+  it.each([
     [
       "a nested key",
       "---\nmeta:\n  zotero-note-key: NOTE2345\n---\nBody",
       "---\nmeta:\n  zotero-note-key: NOTE2345\nzotero-key: ABCD2345\n---\nBody",
+    ],
+    [
+      "a space after the closing line",
+      "---\ntitle: A study\n--- \nBody\n---\n",
+      "---\ntitle: A study\nzotero-key: ABCD2345\n--- \nBody\n---\n",
+    ],
+    [
+      "a tab after the closing line",
+      "---\r\ntitle: A study\r\n---\t\r\nBody",
+      "---\r\ntitle: A study\r\nzotero-key: ABCD2345\r\n---\t\r\nBody",
     ],
     [
       "the key only in the body",
