@@ -466,6 +466,42 @@ describe("the same field changed on the computer", () => {
       }),
   );
 
+  it.effect("asks about a delete with what Zotero has now", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown } = online;
+      const { text, position } = (yield* shown(NOTE))!;
+      yield* service.patchComment(NOTE, "mine");
+      yield* service.deleteAnnotation(NOTE);
+      yield* answerWith(online, NOTE, (record) => {
+        const { mark, comment } = syncedFields(record);
+        const fields = {
+          comment: comment!,
+          mark: markUnit({ ...markOf({ mark }), pageLabel: "xii" }),
+          color: "#5fb236",
+          "tag:computer": "0",
+        };
+        return found(record, { version: 6, fields, trashed: false });
+      });
+
+      (yield* expected(service.mutationFor(NOTE))).toEqual({
+        kind: "conflict",
+        conflict: {
+          write: "delete",
+          attempted: null,
+          fresh: {
+            comment: "some text comment",
+            color: "#5fb236",
+            text,
+            position,
+            pageLabel: "xii",
+            tags: ["computer"],
+          },
+        },
+      });
+    }),
+  );
+
   it.effect("keeps the annotation when the user undoes its delete", () =>
     Effect.gen(function* () {
       const online = yield* open();

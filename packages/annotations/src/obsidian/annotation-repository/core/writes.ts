@@ -1097,6 +1097,8 @@ function conflictOf(
           fresh,
         };
   }
+  if (attempt.write === "delete")
+    return { write: "delete", attempted: null, fresh: null };
   const { write, attempted } = attempt;
   const fresh = freshValueOf(record, write);
   return resolvesSilently(write, attempted, fresh)

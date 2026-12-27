@@ -1,7 +1,7 @@
 import type { Unit, UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import type { WriteConflict } from "#obsidian/annotation-repository/write.ts";
 
-import { positionOf } from "./units.ts";
+import { positionOf, annotationValue } from "./units.ts";
 
 import { markOf } from "#core/unsent-annotation/mark.ts";
 import { unitsOf } from "#core/unsent-annotation/model.ts";
@@ -21,7 +21,11 @@ export function nextQuestionOf(
     return wish.theirs
       ? {
           unit: null,
-          conflict: { write: "delete", attempted: null, fresh: null },
+          conflict: {
+            write: "delete",
+            attempted: null,
+            fresh: annotationValue(wish.theirs, contentType),
+          },
         }
       : null;
   if (wish.kind !== "save") return null;
