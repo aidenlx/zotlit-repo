@@ -29,6 +29,7 @@ import {
   Stream,
 } from "effect";
 import { existsSync, statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
@@ -72,6 +73,7 @@ import {
   citingPdfsOf,
   copiesOf,
   deletePdfTexts,
+  filesOfTexts,
   heldUntilWrite,
   holdsTexts,
   markSourceUsed,
@@ -223,14 +225,15 @@ const storeBytes = (path: string): number =>
     0,
   );
 
-function hasNewStamp(path: string | null, read: FileStamp): boolean {
-  if (path === null) return false;
-  try {
-    const now = stampOf(statSync(path));
-    return now.size !== read.size || now.modifiedMs !== read.modifiedMs;
-  } catch {
-    return false;
-  }
+/** Obsidian shares the four file threads of Node.js: one check leaves one of them free. */
+const STATS_AT_ONCE = 3;
+
+async function hasNewStamp(path: string, read: FileStamp): Promise<boolean> {
+  const now = await stat(path).then(stampOf, () => null);
+  return (
+    now !== null &&
+    (now.size !== read.size || now.modifiedMs !== read.modifiedMs)
+  );
 }
 
 const placeKey = ({ textID, citedItemID }: CitingPdf): string =>
@@ -313,21 +316,21 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         const { databasePath, baseAttachmentPath = null } = config;
         const dirs = { dataDir: dirname(databasePath), baseAttachmentPath };
         const stored = new Map(files.map((file) => [file.itemID, file]));
-        const changed = yield* read(
-          client,
-          (c) =>
-            new Set(
-              getAttachmentsByIDs(c, [...stored.keys()])
-                .filter((attachment) => {
-                  const file = stored.get(attachment.itemID)!;
-                  return (
-                    file.key === attachment.key &&
-                    hasNewStamp(attachmentAbsPath(attachment, dirs), file)
-                  );
-                })
-                .map(({ itemID }) => itemID),
-            ),
+        const onDisk = yield* read(client, (c) =>
+          getAttachmentsByIDs(c, [...stored.keys()]).flatMap((attachment) => {
+            const file = stored.get(attachment.itemID)!;
+            const path = attachmentAbsPath(attachment, dirs);
+            return file.key === attachment.key && path !== null
+              ? [{ file, path }]
+              : [];
+          }),
         );
+        const found = yield* Effect.filter(
+          onDisk,
+          ({ file, path }) => Effect.promise(() => hasNewStamp(path, file)),
+          { concurrency: STATS_AT_ONCE },
+        );
+        const changed = new Set(found.map(({ file }) => file.itemID));
         const isNews = ({ itemID, file }: PdfFileState) =>
           changed.has(itemID) && (file === "read" || file === "missing");
         if (typeof reading === "object" && reading.some(isNews)) {
@@ -337,6 +340,27 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           yield* PubSub.publish(events, { _tag: "pdf-file-changed" });
         }
         return changed;
+      });
+
+      const changedItems = Effect.fnUntraced(function* (
+        held: Store,
+        client: ZoteroDatabase,
+        among?: ReadonlySet<number>,
+      ) {
+        const sourceID = yield* sourceIDOf(client);
+        const files = yield* onStore(held, (db) => filesOfTexts(db, sourceID));
+        return yield* itemsWithChangedFile(
+          client,
+          among ? files.filter(({ itemID }) => among.has(itemID)) : files,
+        );
+      });
+
+      const withoutChanged = Effect.fnUntraced(function* <
+        Row extends { readonly itemID: number },
+      >(held: Store, client: ZoteroDatabase, rows: readonly Row[]) {
+        const itemIDs = new Set(rows.map(({ itemID }) => itemID));
+        const changed = yield* changedItems(held, client, itemIDs);
+        return rows.filter(({ itemID }) => !changed.has(itemID));
       });
 
       const core = makePdfTextsCore({
@@ -510,9 +534,10 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         const withCopies = new Set(
           citedItemIDs.flatMap((itemID) => copiesOf(copies, itemID)),
         );
-        const pdfs = yield* onStore(held, (db) =>
+        const stored = yield* onStore(held, (db) =>
           citingPdfsOf(db, sourceID, [...withCopies]),
         );
+        const pdfs = yield* withoutChanged(held, client, stored);
         const uniquePdfs = [
           ...new Map(pdfs.map((pdf) => [pdf.itemID, pdf])).values(),
         ];
@@ -711,7 +736,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             pdfs.map(({ itemID }) => itemID),
           ),
         );
-        const texts = new Map(stored.map((text) => [text.itemID, text]));
+        const current = yield* withoutChanged(held, client, stored);
+        const texts = new Map(current.map((text) => [text.itemID, text]));
         return Map.groupBy(
           pdfs.map((pdf) => {
             const text = texts.get(pdf.itemID);
@@ -1061,10 +1087,11 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           const client = yield* connection.borrow;
           const sourceID = yield* sourceIDOf(client);
           const nowMs = yield* Clock.currentTimeMillis;
+          const changed = yield* changedItems(held, client);
           return yield* onStore(held, (db) => {
             // A vault that only searches also uses its texts.
             markSourceUsed(db, { sourceID, nowMs });
-            return held.counts.stored(sourceID);
+            return held.counts.stored(sourceID, changed);
           });
         }).pipe(Effect.scoped, Effect.withSpan("PdfTexts.stored")),
         bytes: Effect.gen(function* () {
