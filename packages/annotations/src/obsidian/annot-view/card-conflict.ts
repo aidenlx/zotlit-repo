@@ -110,7 +110,7 @@ export function conflictPanel(
   block: CardBlock | null = null,
 ): ConflictPanel {
   const panel =
-    "write" in decision ? verbPanel(decision) : unsentPanel(decision);
+    "write" in decision ? verbPanel(decision) : unsentPanel(decision, block);
   return noRetryLands(block)
     ? {
         ...panel,
@@ -119,9 +119,12 @@ export function conflictPanel(
     : panel;
 }
 
-function unsentPanel(decision: UnsentDecision): ConflictPanel {
+function unsentPanel(
+  decision: UnsentDecision,
+  block: CardBlock | null,
+): ConflictPanel {
   const again = (label: string): ConflictAction =>
-    asksForAccess(decision)
+    block?.action === "allow-editing" || asksForAccess(decision)
       ? { kind: "allow-editing", label: accessLabel(decision) }
       : { kind: "apply-again", label };
   if (decision.kind === "deleted-in-zotero")
