@@ -76,6 +76,24 @@ it("counts the text that the page does not show", async () => {
   });
 });
 
+it("counts a letter with no Unicode value, and not the bullets of symbol fonts", async () => {
+  const toUnicode =
+    "/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 3 beginbfchar <41> <F09F> <42> <F0B7> <43> <F062> endbfchar endcmap end";
+  const font = (name: string) =>
+    `<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+${name} /ToUnicode 5 0 R >>`;
+  const record = await recordOf(
+    onePage(
+      `${text("A", 700)} BT /F2 20 Tf 72 660 Td (B) Tj 0 -40 Td (C) Tj ET`,
+      {
+        font: `${font("Wingdings")} /F2 ${font("SymbolMT")}`,
+        objects: [contentStream(toUnicode)],
+      },
+    ),
+  );
+
+  expect(firstPage(record).quality).toMatchObject({ chars: 3, noUnicode: 1 });
+});
+
 it("composes Hangul that the PDF library takes apart", async () => {
   const toUnicode =
     "/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 2 beginbfchar <41> <D55C> <42> <AE00> endbfchar endcmap end";

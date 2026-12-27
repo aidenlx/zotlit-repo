@@ -7,7 +7,7 @@ import { raisedRuns } from "./raised.ts";
 import type { PdfChar, PdfTextItem } from "./source.ts";
 import { mcidOf, rectOf, tenth } from "./source.ts";
 
-import { NO_UNICODE } from "#chars.ts";
+import { isLostText } from "#chars.ts";
 import { linesOfChars, median } from "#printed-lines.ts";
 
 export interface TaggedChar extends ZoteroChar, Omit<PdfChar, "rect"> {
@@ -103,5 +103,5 @@ export const textQuality = (chars: readonly TaggedChar[]): TextQuality => ({
       ({ renderingMode }) => renderingMode === 3 || renderingMode === 7,
     ),
   ),
-  noUnicode: count(chars.map(({ c }) => NO_UNICODE.test(c))),
+  noUnicode: count(chars.map(isLostText)),
 });
