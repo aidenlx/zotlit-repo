@@ -29,7 +29,6 @@ import {
   draftRefused,
   dropPendingStroke,
   dropRecord,
-  dropTextDraft,
   endAdjust,
   endCapture,
   finishTextDraft,
@@ -186,6 +185,7 @@ it("lets a captured selection take the place of a selected mark", () => {
   expect(current(surface).floating).toEqual({
     kind: "create",
     id: 1,
+    serverID: null,
     captured: CAPTURED,
     anchorAt: ANCHOR_AT,
     commenting: false,
@@ -860,22 +860,12 @@ it.each(["", " \n\t "])(
 it("takes no more typing once a Text Draft is saving, and commits it once", () => {
   const surface = drafting();
   update(surface, refitTextDraft("abcd", FIT));
-  expect(modify(surface, finishTextDraft)?.phase).toBe("saving");
+  expect(modify(surface, finishTextDraft)?.step).toBe("saving");
 
   update(surface, refitTextDraft("abcde", FIT));
 
   expect(selectTextDraft(current(surface))?.text).toBe("abcd");
   expect(modify(surface, finishTextDraft)).toBeNull();
-});
-
-it("takes a failed create's Text Draft off the page", () => {
-  const surface = drafting();
-  update(surface, refitTextDraft("abcd", FIT));
-  modify(surface, finishTextDraft);
-
-  update(surface, dropTextDraft);
-
-  expect(current(surface).floating).toEqual({ kind: "none" });
 });
 
 it("keeps a saving Text Draft through a read that does not yet hold it", () => {
@@ -893,7 +883,7 @@ it("keeps a saving Text Draft through a read that does not yet hold it", () => {
     ]),
   );
 
-  expect(selectTextDraft(current(surface))?.phase).toBe("saving");
+  expect(selectTextDraft(current(surface))?.step).toBe("saving");
 });
 
 it("keeps a Text Draft still typing through a read of the very same text", () => {
@@ -902,7 +892,7 @@ it("keeps a Text Draft still typing through a read of the very same text", () =>
 
   update(surface, ingestRecords([PARAGRAPH, WORD, typed("TEXT1111")]));
 
-  expect(selectTextDraft(current(surface))?.phase).toBe("typing");
+  expect(selectTextDraft(current(surface))?.step).toBe("typing");
 });
 
 it("keeps a Text Draft when a tool is armed, which finishes it instead", () => {
@@ -941,13 +931,15 @@ it("opens a Text Draft on a font-size square round the press, and stands the too
   expect(frames).toEqual([{ armed: null, kind: "text-draft" }]);
   expect(selectTextDraft(current(surface))).toEqual({
     kind: "text-draft",
+    id: 1,
+    serverID: null,
     pageIndex: 0,
     fontSize: 14,
     color: "#ffd400",
     rotation: 0,
     box: [93, 493, 107, 507],
     text: "",
-    phase: "typing",
+    step: "typing",
   });
 });
 
@@ -989,7 +981,7 @@ it("holds a finished Text Draft as saving and hands it to the create", () => {
 
   const committed = modify(surface, finishTextDraft);
 
-  expect(committed).toMatchObject({ text: "abcd", phase: "saving" });
+  expect(committed).toMatchObject({ text: "abcd", step: "saving" });
   expect(selectTextDraft(current(surface))).toBe(committed);
 });
 
@@ -1052,6 +1044,24 @@ it("swaps a settled Text Draft for the record of its key when the read lands", (
 
   expect(current(surface).floating).toEqual({ kind: "none" });
 });
+
+it.each(["before", "after"] as const)(
+  "drops a Text Draft whose reply was lost when a read shows that Zotero saved it, %s its save ends",
+  (order) => {
+    const surface = drafting();
+    update(surface, refitTextDraft("abcd", FIT));
+    const refused = draftRefused(modify(surface, finishTextDraft)!);
+    const read = ingestRecords([typed("TEXT1111")]);
+
+    for (const step of order === "before" ? [read, refused] : [refused, read])
+      update(surface, step);
+
+    expect(current(surface)).toMatchObject({
+      floating: { kind: "none" },
+      unsaved: [],
+    });
+  },
+);
 
 function finishTypingAfterARefusedComment() {
   const surface = reader();

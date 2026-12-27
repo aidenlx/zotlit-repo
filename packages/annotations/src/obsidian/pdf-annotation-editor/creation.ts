@@ -95,6 +95,7 @@ import type {
   PendingStroke,
   ReaderSurfaceState,
   TextDraft,
+  UnsavedDraft,
 } from "./reader-surface-state.ts";
 import {
   adjustSelection,
@@ -108,7 +109,6 @@ import {
   draftRefused,
   draftSaved,
   dropPendingStroke,
-  dropTextDraft,
   endCapture,
   finishTextDraft,
   hasWords,
@@ -303,6 +303,10 @@ const isForeground = (
   { background = false }: Pick<CreateOptions, "background">,
 ): boolean => CREATE_EFFECTS[type].foreground && !background;
 
+export interface UncreatedMark extends CreateFailure {
+  readonly kept: boolean;
+}
+
 export interface MarkCreationDeps {
   app: App;
   containerEl: HTMLElement;
@@ -317,7 +321,8 @@ export interface MarkCreationDeps {
     options?: Pick<SelectOptions, "commenting">,
   ) => void;
   reportBlockedGesture: () => void;
-  reportCreateFailure: (failure: CreateFailure) => void;
+  reportCreateFailure: (failure: UncreatedMark) => void;
+  keepUnsaved: (drafts: readonly UnsavedDraft[]) => void;
   notifier: Pick<Notifier["Service"], "show">;
   /** The element that scrolls the pages: a press inside it may start a text selection. */
   pagesEl: () => HTMLElement | null;
@@ -351,6 +356,7 @@ export class MarkCreation implements CreationGestures, Disposable {
   readonly #inking = oneAtATime();
   #strokeSerial = 0;
   #inkGroup: string | null = null;
+  #closed = false;
 
   constructor(deps: MarkCreationDeps) {
     this.#deps = deps;
@@ -671,14 +677,16 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   [Symbol.dispose](): void {
+    this.#closed = true;
     this.#gesture++;
     this.#stopResting();
     this.finishDraft();
     this.#dropClickPress();
     this.#cancelCapture();
     this.#discardStroke();
-    const lost = modify(this.#deps.surface, leaveAll);
-    if (lost.length > 0) this.#reportBlocked();
+    const left = modify(this.#deps.surface, leaveAll);
+    if (left.some(({ kind }) => kind === "create")) this.#reportBlocked();
+    this.#deps.keepUnsaved(left);
     this.#surfaces.dispose();
   }
 
@@ -708,7 +716,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       return true;
     }
     const floating = this.#floating();
-    if (floating.kind === "text-draft" && floating.phase === "typing") {
+    if (floating.kind === "text-draft" && floating.step === "typing") {
       this.finishDraft();
       return true;
     }
@@ -830,7 +838,17 @@ export class MarkCreation implements CreationGestures, Disposable {
     update(this.#deps.surface, setCommenting(shown));
   }
 
-  #save(draft: HighlightDraft): void {
+  #save(draft: UnsavedDraft): void {
+    if (draft.kind === "text-draft") this.#saveText(draft, true);
+    else this.#saveHighlight(draft);
+  }
+
+  #refuse(draft: UnsavedDraft): void {
+    if (!this.#closed) update(this.#deps.surface, draftRefused(draft));
+    else if (hasWords(draft)) this.#deps.keepUnsaved([draft]);
+  }
+
+  #saveHighlight(draft: HighlightDraft): void {
     const { surface } = this.#deps;
     const run = this.#create(
       {
@@ -844,7 +862,7 @@ export class MarkCreation implements CreationGestures, Disposable {
         background: true,
         uninterruptible: true,
         settle: (key) => {
-          if (key === null) update(surface, draftRefused(draft));
+          if (key === null) this.#refuse(draft);
           else if (modify(surface, draftSaved(draft))) {
             const commenting = draft.commenting && this.#appHidden;
             this.#deps.reveal(key, { commenting });
@@ -853,7 +871,7 @@ export class MarkCreation implements CreationGestures, Disposable {
         },
       },
     );
-    if (!run) update(surface, draftRefused(draft));
+    if (!run) this.#refuse(draft);
   }
 
   get #appHidden(): boolean {
@@ -937,8 +955,15 @@ export class MarkCreation implements CreationGestures, Disposable {
     );
   }
 
+  resumeDraft(): void {
+    const draft = selectTextDraft(this.#state());
+    if (draft?.step !== "refused") return;
+    this.#preloadForSave(draft.pageIndex);
+    this.typeDraft(draft.text);
+  }
+
   finishDraft(): void {
-    if (selectTextDraft(this.#state())?.phase !== "typing") return;
+    if (selectTextDraft(this.#state())?.step !== "typing") return;
     const draft = modify(this.#deps.surface, finishTextDraft);
     if (logLevelEnabled("debug"))
       this.#deps.bridge.runSync(
@@ -947,21 +972,16 @@ export class MarkCreation implements CreationGestures, Disposable {
           withLogCategory("pdf-annotation-editor"),
         ),
       );
-    if (draft) this.#createText(draft);
+    if (draft) this.#saveText(draft);
   }
 
-  #createText(draft: TextDraft): void {
+  #saveText(draft: TextDraft, background = false): void {
     const surface = this.#deps.surface;
-    const capability = this.#capability();
-    if (!editingLive(capability)) {
-      update(surface, dropTextDraft);
-      this.#reportNotCreated(blockedReason(capability, this.#deps.now()));
+    if (!editingLive(this.#capability())) {
+      this.#refuse(draft);
+      this.#reportBlocked();
       return;
     }
-    const settle = (key: string | null) => {
-      if (key === null) update(surface, dropTextDraft);
-      else update(surface, settleTextDraft(key));
-    };
     const run = this.#create(
       {
         type: "text",
@@ -970,9 +990,17 @@ export class MarkCreation implements CreationGestures, Disposable {
         text: "",
         position: textDraftPosition(draft),
       },
-      { structure: this.#draftStructure, uninterruptible: true, settle },
+      {
+        structure: this.#draftStructure,
+        background,
+        uninterruptible: true,
+        settle: (key) => {
+          if (key === null) this.#refuse(draft);
+          else update(surface, settleTextDraft(key));
+        },
+      },
     );
-    if (run === null) settle(null);
+    if (!run) this.#refuse(draft);
   }
 
   #createImage(pageIndex: number, rect: PdfRect): void {
@@ -1010,6 +1038,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     }: CreateOptions = {},
   ): CreateWrite | null {
     const structure = given ?? this.#deps.structure();
+    const kept = comment.trim() !== "";
     if (!editingLive(this.#capability())) return null;
     if (!structure) {
       update(this.#deps.surface, cancelCapture);
@@ -1018,7 +1047,7 @@ export class MarkCreation implements CreationGestures, Disposable {
           "No text structure stands for this PDF; nothing was created",
         ).pipe(withLogCategory("pdf-annotation-editor")),
       );
-      this.#reportNotCreated(m.pdf_create_reason_no_document());
+      this.#reportNotCreated(m.pdf_create_reason_no_document(), kept);
       return null;
     }
     const { disarm } = CREATE_EFFECTS[type];
@@ -1042,7 +1071,8 @@ export class MarkCreation implements CreationGestures, Disposable {
             this.#deps.reveal(annotationKey, reveal);
           if (disarm) this.#arm(null);
         },
-        failed: (failure) => this.#deps.reportCreateFailure(failure),
+        failed: (failure) =>
+          this.#deps.reportCreateFailure({ ...failure, kept }),
         end: (annotationKey) => {
           if (foreground) {
             this.#foregroundCreate = null;
@@ -1221,11 +1251,14 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   #reportBlocked(): void {
-    this.#reportNotCreated(blockedReason(this.#capability(), this.#deps.now()));
+    this.#reportNotCreated(
+      blockedReason(this.#capability(), this.#deps.now()),
+      true,
+    );
   }
 
-  #reportNotCreated(reason: string): void {
-    this.#deps.reportCreateFailure({ reason, mayHaveArrived: false });
+  #reportNotCreated(reason: string, kept: boolean): void {
+    this.#deps.reportCreateFailure({ reason, mayHaveArrived: false, kept });
   }
 
   #collapse(): void {

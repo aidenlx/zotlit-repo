@@ -477,6 +477,7 @@ export class MarkSelection implements Disposable {
   ): void {
     const { floating } = this.#state();
     if (floating.kind === "create" && hasWords(floating)) return;
+    if (floating.kind === "text-draft" && floating.step === "typing") return;
     this.select(annotationKey, options);
   }
 

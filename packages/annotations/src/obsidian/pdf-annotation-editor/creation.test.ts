@@ -1316,7 +1316,7 @@ it("keeps a typed comment that cannot be saved, and says why once its text leave
   open.sync();
   expect(open.popup()).toBeNull();
   expect(open.reportCreateFailure.mock.calls).toEqual([
-    [{ reason: blockedReason(LAPSED, NOW), mayHaveArrived: false }],
+    [{ reason: blockedReason(LAPSED, NOW), mayHaveArrived: false, kept: true }],
   ]);
 
   scrollBack(open);
@@ -1970,41 +1970,121 @@ function closingDocument() {
   };
 }
 
-it("says why when a Text Draft's create reply is lost, and takes the draft off the page", async () => {
-  await using open = await toolReader("text");
+const STOPPED: EditingCapability = {
+  kind: "read-only",
+  reason: "zotero-unavailable",
+};
+
+const typedOnPage = (open: Pick<ImageReader, "surface">) =>
+  selectTextDraft(current(open.surface))?.text ?? null;
+
+async function lostReply() {
+  const open = await toolReader("text");
   open.zotero.answerNextWrite(() =>
     Promise.reject(new AbortError("The reply was lost")),
   );
-
   typeDraft(open, "Typed");
   open.key("Escape");
   await open.settled();
+  return open;
+}
+
+it("says why when a Text Draft's create reply is lost, and keeps the text on the page", async () => {
+  await using open = await lostReply();
 
   expect(open.drafts).toHaveLength(1);
   expect(open.reportCreateFailure.mock.calls).toMatchObject([
-    [{ mayHaveArrived: true }],
+    [{ mayHaveArrived: true, kept: true }],
   ]);
-  expect(selectTextDraft(current(open.surface))).toBeNull();
+  expect(typedOnPage(open)).toBe("Typed");
 });
 
-it("says why a Text Draft finished after editing lapsed was not created", async () => {
+it("saves a kept Text Draft again only once the user types in it, not for a press or a selection elsewhere", async () => {
+  await using open = await lostReply();
+
+  open.pointer("pointerdown", [400, 500]);
+  open.pointer("pointerup", [400, 500]);
+  open.selection.select("PUPR5FG5");
+  open.selection.select(null);
+  await open.settled();
+  expect(open.drafts).toHaveLength(1);
+  expect(typedOnPage(open)).toBe("Typed");
+
+  open.creation.typeDraft("Typed again");
+  open.key("Escape");
+  await open.settled();
+  expect(open.zotero.at("MADE2345")).toMatchObject({ comment: "Typed again" });
+  expect(open.drafts).toHaveLength(2);
+});
+
+it("says why a Text Draft finished after editing lapsed was not created, and keeps its text on the page", async () => {
   await using open = await toolReader("text");
-  const lapsed: EditingCapability = {
-    kind: "read-only",
-    reason: "zotero-unavailable",
-  };
 
   typeDraft(open, "Typed");
-  update(open.surface, ingestCapability(lapsed, NOW));
+  update(open.surface, ingestCapability(STOPPED, NOW));
   open.key("Escape");
   await open.settled();
 
   expect(open.drafts).toEqual([]);
-  expect(open.reportCreateFailure.mock.calls).toEqual([
-    [{ reason: blockedReason(lapsed, NOW), mayHaveArrived: false }],
+  expect(open.reportCreateFailure.mock.calls).toMatchObject([
+    [{ reason: blockedReason(STOPPED, NOW), mayHaveArrived: false }],
   ]);
   expect(open.gestures.reportBlockedGesture).not.toHaveBeenCalled();
-  expect(selectTextDraft(current(open.surface))).toBeNull();
+  expect(typedOnPage(open)).toBe("Typed");
+});
+
+it("keeps a Text Draft on the page when no document stands to save it to", async () => {
+  await using open = await toolReader("text", undefined, {
+    structure: () => null,
+  });
+
+  typeDraft(open, "Typed");
+  open.key("Escape");
+  await open.settled();
+
+  expect(open.drafts).toEqual([]);
+  expect(typedOnPage(open)).toBe("Typed");
+});
+
+it("shows a Text Draft again that Zotero refuses while another annotation is selected, once that one is left", async () => {
+  await using open = await toolReader("text");
+  const answer = Promise.withResolvers<void>();
+  open.zotero.answerNextWrite(async () => {
+    await answer.promise;
+    return createRefused();
+  });
+  typeDraft(open, "Typed");
+  open.key("Escape");
+  open.selection.select("PUPR5FG5");
+  answer.resolve();
+  await open.settled();
+  expect([...open.selection.selected]).toEqual(["PUPR5FG5"]);
+
+  open.selection.select(null);
+
+  expect(typedOnPage(open)).toBe("Typed");
+});
+
+it("saves the Text Draft in typing when the view selects another annotation, as an undo does", async () => {
+  await using open = await toolReader("text");
+  typeDraft(open, "Typed");
+
+  open.selection.select("PUPR5FG5", { popup: false });
+  await open.settled();
+
+  expect(open.zotero.at("MADE2345")).toMatchObject({ comment: "Typed" });
+  expect([...open.selection.selected]).toEqual(["PUPR5FG5"]);
+});
+
+it("leaves the Text Draft in typing open when an annotation made before it is revealed", async () => {
+  await using open = await toolReader("text");
+  typeDraft(open, "Typed");
+
+  open.selection.reveal("PUPR5FG5");
+  await open.settled();
+
+  expect(typedOnPage(open)).toBe("Typed");
+  expect(open.drafts).toEqual([]);
 });
 
 it.each([
@@ -2584,7 +2664,7 @@ it("says why at the close when a refused comment waits behind a save and editing
   await open.settled();
 
   expect(open.reportCreateFailure.mock.calls).toEqual([
-    [{ reason: blockedReason(LAPSED, NOW), mayHaveArrived: false }],
+    [{ reason: blockedReason(LAPSED, NOW), mayHaveArrived: false, kept: true }],
   ]);
 });
 
