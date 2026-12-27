@@ -1243,19 +1243,56 @@ it.each<[string, (open: Reader) => void]>([
   },
 );
 
+const escapeField = (open: Reader) =>
+  commentView(open.popup()!)!.contentDOM.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
+
 it.each<[string, (open: Reader) => void]>([
-  ["shown", () => undefined],
-  ["hidden", (open) => pressIcon(open, "comment")],
-])("drops the %s comment on Escape", async (_, setField) => {
+  ["in its field", escapeField],
+  [
+    "in the page while its field is hidden",
+    (open) => {
+      pressIcon(open, "comment");
+      open.press("Escape");
+    },
+  ],
+])(
+  "saves the typed comment on Escape %s, and ends its selection",
+  async (_, escape) => {
+    await using open = await reader();
+    await open.selectText();
+    typeComment(open, "worth quoting");
+
+    escape(open);
+    expect(open.popup()).toBeNull();
+    expect(window.getSelection()!.isCollapsed).toBe(true);
+    await open.settled();
+
+    expect(open.zotero.at("MADE2345")?.comment).toBe("worth quoting");
+    expect(open.drafts).toHaveLength(1);
+  },
+);
+
+it("keeps a typed comment that cannot be saved on Escape in its field and in the page, and says why", async () => {
   await using open = await reader();
   await open.selectText();
-  typeComment(open, "never mind");
-  setField(open);
+  typeComment(open, "worth quoting");
+  update(open.surface, ingestCapability(LAPSED, NOW));
+  const said = {
+    reason: blockedReason(LAPSED, NOW),
+    mayHaveArrived: false,
+    kept: true,
+  };
 
+  escapeField(open);
+  expect(open.focusReader).toHaveBeenCalledOnce();
+  expect(open.reportCreateFailure.mock.calls).toEqual([[said]]);
   open.press("Escape");
-  scrollAway(open);
   await open.settled();
 
+  expect(typedIn(open)).toBe("worth quoting");
+  expect(open.reportCreateFailure.mock.calls).toEqual([[said], [said]]);
   expect(open.drafts).toEqual([]);
 });
 
