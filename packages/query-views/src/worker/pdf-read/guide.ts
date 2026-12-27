@@ -74,11 +74,18 @@ THE ANSWER
     {"pdfPage","pageLabel","quality","blocks"}
   Each block is one paragraph, title, note or line of a table:
     {"text","link"}
+  A block has "continuesEarlierPage":true when it is the rest of a paragraph
+  that starts on an earlier page. A page has "continuesEarlierBlock":true when
+  the block of an earlier page, where the paragraph starts, has that rest
+  instead. When such a page has no blocks, that block has all its text.
   An answer to outline has outlineSource, outlineCount and outline in place of
   pages.
   continue has the arguments of the call that reads the next pages or entries,
   and is null after the last one. truncated is true when the range did not fit
   the inline limit of ${INLINE_MAX_BYTES} UTF-8 bytes; continue then reads the rest.
+  A range of pages in continue ends with ,unread: it leaves out the rest of a
+  paragraph that the answer before it gave, so that you get each text once.
+  Take ,unread out when you do not have the page before the range.
   A page has about 3,000 characters. With the links, an answer with 5 pages is
   about 35 KB, and can be 80 KB: a Chinese character takes 3 bytes. Ask for
   fewer pages when your own tools cut a long answer.
@@ -131,8 +138,13 @@ WHAT THE TEXT IS
   A paragraph that goes on at the next page is one block, on the page where it
   starts, and its link has end-page. The blocks of the next page start after
   it. Footnotes and captions at the page end are blocks of their own after it.
-  When you read only the next page, the rest of that paragraph is a block at
-  its start, after a caption if there is one. A few paragraphs stay divided at a page end.
+  When your range starts at the next page, the rest of that paragraph is a
+  block near its start, with continuesEarlierPage: read the page before too
+  when you need the whole paragraph.
+  A few paragraphs stay divided at a page end. A few blocks with end-page hold
+  two texts, such as a paragraph and then the title of the next page. ZotLit
+  does not mark them: quote words from both sides of the page end only when
+  the sentence goes on there.
   A table is only its lines, and an equation can lose its layout. Figures are
   not in the text.
   The text is the copy of the researcher, under the copyright of the paper.

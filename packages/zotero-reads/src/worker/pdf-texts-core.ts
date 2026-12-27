@@ -464,6 +464,7 @@ export function makePdfTextsCore({
     first,
     end,
     maxCharacters,
+    withRunIn,
   }: PdfPagesRequest) {
     const pages: LogicalPage[] = [];
     const found = yield* heldText(itemID);
@@ -476,7 +477,7 @@ export function makePdfTextsCore({
           first: first + pages.length,
           end,
           inflate,
-          withRunIn: pages.length === 0,
+          withRunIn: withRunIn && pages.length === 0,
         }),
       );
       if (more.length === 0) break;

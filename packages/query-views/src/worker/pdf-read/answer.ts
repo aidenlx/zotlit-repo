@@ -27,7 +27,7 @@ import {
   success,
 } from "./contract.ts";
 import type { PlaceRange, RangeFault } from "./page-range.ts";
-import { pageLabelRange, placeRange } from "./page-range.ts";
+import { pageLabelRange, placeRange, UNREAD } from "./page-range.ts";
 
 import { INLINE_MAX_BYTES } from "#worker/item-query/render.ts";
 
@@ -225,8 +225,12 @@ export function makePdfRead<E extends { readonly message: string }, R>(
   ) {
     const { pageCount, pageLabels, textPages } = text;
     if (textPages === 0) return yield* noText(text);
+    const { "pdf-pages": pdfPages } = request;
+    const isUnread = pdfPages?.endsWith(UNREAD) === true;
     const range = yield* rangeOf(
-      request,
+      isUnread
+        ? { ...request, "pdf-pages": pdfPages.slice(0, -UNREAD.length) }
+        : request,
       annotation?.pages ?? null,
       pageLabels,
     );
@@ -235,20 +239,25 @@ export function makePdfRead<E extends { readonly message: string }, R>(
       ...range,
       // A character has at least one byte, so this reads all that can fit.
       maxCharacters: INLINE_MAX_BYTES,
+      withRunIn: !isUnread,
     });
     if (pages.length === 0) return yield* stillReading();
     return {
       name: "pages",
       range,
       count: pageCount,
-      rows: pages.map(({ quality, blocks }, at) => ({
+      rows: pages.map(({ quality, continuesEarlierBlock, blocks }, at) => ({
         pdfPage: range.first + at + 1,
         pageLabel: pageLabels[range.first + at] ?? null,
         quality,
-        blocks: blocks.map(({ text: paragraph, anchor }) => ({
-          text: paragraph,
-          link: passageLink(anchor),
-        })),
+        ...(continuesEarlierBlock && { continuesEarlierBlock }),
+        blocks: blocks.map(
+          ({ continuesEarlierPage, text: paragraph, anchor }) => ({
+            ...(continuesEarlierPage && { continuesEarlierPage }),
+            text: paragraph,
+            link: passageLink(anchor),
+          }),
+        ),
       })),
     } satisfies AnswerRows;
   });

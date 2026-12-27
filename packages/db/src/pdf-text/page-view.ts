@@ -151,10 +151,15 @@ export function pageView(
     };
   };
   const quality = qualityOfPage(own.page, own.lines);
+  const paragraphs = paragraphsOf(withBreaks);
+  const starting = paragraphs.filter(({ runsIn }) => !runsIn);
   return {
     quality: quality === "read" && body === "" ? "scanned-no-text" : quality,
-    blocks: paragraphsOf(withBreaks)
-      .filter(({ runsIn }) => withRunIn || !runsIn)
-      .map(blockOf),
+    ...(!withRunIn &&
+      starting.length < paragraphs.length && { continuesEarlierBlock: true }),
+    blocks: (withRunIn ? paragraphs : starting).map((paragraph) => ({
+      ...blockOf(paragraph),
+      ...(paragraph.runsIn && { continuesEarlierPage: true }),
+    })),
   };
 }

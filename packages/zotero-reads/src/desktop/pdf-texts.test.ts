@@ -174,6 +174,13 @@ function recordWithNotes(pages: readonly (readonly string[])[]) {
   };
 }
 
+const withMarks = ({ blocks, continuesEarlierBlock }: LogicalPage) => [
+  ...(continuesEarlierBlock ? ["(in an earlier block)"] : []),
+  ...blocks.map(({ text, continuesEarlierPage }) =>
+    continuesEarlierPage ? `(rest) ${text}` : text,
+  ),
+];
+
 const blockTexts = (pages: readonly LogicalPage[]) =>
   pages.flatMap(({ blocks }) => blocks.map(({ text }) => text));
 
@@ -664,7 +671,13 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           textPages: 40,
           pageLabels: lines.map((_, at) => `${at + 101}`),
         });
-        const range = { itemID: 11, first: 30, end: 35, maxCharacters: 1000 };
+        const range = {
+          itemID: 11,
+          first: 30,
+          end: 35,
+          maxCharacters: 1000,
+          withRunIn: true,
+        };
         const read = yield* texts.pages(range);
         expect(blockTexts(read)).toEqual(lines.slice(30, 35));
         const cut = yield* texts.pages({ ...range, maxCharacters: 5 });
@@ -729,6 +742,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           first: 0,
           end: 4,
           maxCharacters: 1000,
+          withRunIn: true,
         });
         expect(read.map(({ quality }) => quality)).toEqual([
           "read",
@@ -782,7 +796,10 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       what: "whole on the page where it starts, past a note and a running head",
       pages: SEASONS,
       range: { first: 0, end: 2 },
-      blocks: [["Lakes rest.", WHOLE, NOTE], ["Ice melts."]],
+      blocks: [
+        ["Lakes rest.", WHOLE, NOTE],
+        ["(in an earlier block)", "Ice melts."],
+      ],
       anchor: {
         exact: "The delta grows in each wet season",
         hint: { pageIndex: 0, endPageIndex: 1 },
@@ -800,7 +817,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       pages: SEASONS,
       range: { first: 1, end: 3 },
       blocks: [
-        ["and shrinks in each dry one.", "Ice melts."],
+        ["(rest) and shrinks in each dry one.", "Ice melts."],
         ["Hills erode."],
       ],
       anchor: { exact: "Ice melts.", hint: { pageIndex: 1 } },
@@ -815,7 +832,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       range: { first: 0, end: 2 },
       blocks: [
         ["Lakes rest.", "The delta grows and shrinks in each season.", NOTE],
-        [],
+        ["(in an earlier block)"],
       ],
       anchor: {
         exact: "The delta grows and shrinks in each",
@@ -834,10 +851,30 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           itemID: 11,
           ...range,
           maxCharacters: 1000,
+          withRunIn: true,
         });
-        expect(read.map((page) => blockTexts([page]))).toEqual(blocks);
+        expect(read.map(withMarks)).toEqual(blocks);
         expect(read[0]!.blocks[1]!.anchor).toMatchObject(anchor);
       }).pipe(Effect.provide(layerWindow(SEED))),
+  );
+
+  it.effect("gives a reader who has the page before no text again", () =>
+    Effect.gen(function* () {
+      const texts = yield* PdfTexts;
+      yield* texts.library;
+      yield* texts.keep(pdf(11, "PDF00001", "delta"), recordWithNotes(SEASONS));
+      const read = yield* texts.pages({
+        itemID: 11,
+        first: 1,
+        end: 3,
+        maxCharacters: 1000,
+        withRunIn: false,
+      });
+      expect(read.map(withMarks)).toEqual([
+        ["(in an earlier block)", "Ice melts."],
+        ["Hills erode."],
+      ]);
+    }).pipe(Effect.provide(layerWindow(SEED))),
   );
 
   it.effect(
@@ -863,6 +900,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           first: 0,
           end: 3,
           maxCharacters: 1000,
+          withRunIn: true,
         });
         expect(read).toMatchObject([
           { quality: "read", blocks: [{ text: "The dose is in Table 1." }] },
@@ -1338,6 +1376,11 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       words: '"drew the map"',
       marked: "drew the map",
     },
+    {
+      what: "a note that goes on",
+      words: '"map of 2 rivers"',
+      marked: "map of\n2 rivers",
+    },
   ])("finds $what at a page end with a note", ({ words, marked }) =>
     Effect.gen(function* () {
       const texts = yield* PdfTexts;
@@ -1345,8 +1388,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       yield* texts.keep(
         pdf(11, "PDF00001", "delta"),
         recordWithNotes([
-          ["Ice melts in each wet season", NOTE],
-          ["and shrinks. Marsh has demon\u{ad}", "2 See Lee."],
+          ["Ice melts in each wet season", "1 Marsh drew the map of"],
+          ["2 rivers.", "and shrinks. Marsh has demon\u{ad}", "2 See Lee."],
           ["strated it, as Lee demonstrated."],
         ]),
       );
@@ -1461,6 +1504,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           first: 0,
           end: 3,
           maxCharacters: 1000,
+          withRunIn: true,
         });
         expect(read.map(({ quality }) => quality)).toEqual(expected);
 

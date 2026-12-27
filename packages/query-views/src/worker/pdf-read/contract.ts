@@ -25,6 +25,7 @@ import type { PdfTarget } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
 import type { PlaceRange } from "./page-range.ts";
+import { UNREAD } from "./page-range.ts";
 
 import {
   INLINE_MAX_BYTES,
@@ -175,7 +176,9 @@ export interface ReadPage {
   readonly pdfPage: number;
   readonly pageLabel: string | null;
   readonly quality: PageQualityStatus;
+  readonly continuesEarlierBlock?: true;
   readonly blocks: readonly {
+    readonly continuesEarlierPage?: true;
     readonly text: string;
     /** Goes after the URL of the file. */
     readonly link: string;
@@ -228,7 +231,10 @@ export interface AnswerRows {
   readonly rows: readonly (ReadPage | OutlineEntry)[];
 }
 
-const CONTINUE_PARAMETER = { pages: "pdf-pages", outline: "outline" } as const;
+const CONTINUE = {
+  pages: { parameter: "pdf-pages", ending: UNREAD },
+  outline: { parameter: "outline", ending: "" },
+} as const;
 
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
 
@@ -251,6 +257,7 @@ export function success(
   },
   maxBytes: number = INLINE_MAX_BYTES,
 ): string {
+  const { parameter, ending } = CONTINUE[name];
   const answer = (given: number) => {
     const next = range.first + given;
     const truncated = next < range.end;
@@ -263,7 +270,7 @@ export function success(
       truncated,
       continue:
         next < count
-          ? `key=${key} ${CONTINUE_PARAMETER[name]}=${next + 1}${last > next + 1 ? `-${last}` : ""}`
+          ? `key=${key} ${parameter}=${next + 1}${last > next + 1 ? `-${last}` : ""}${ending}`
           : null,
       [name]: rows.slice(0, given),
     });

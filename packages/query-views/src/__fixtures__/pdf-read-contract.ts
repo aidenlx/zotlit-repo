@@ -40,7 +40,7 @@ export const CONTRACT_PDFS = {
         ]),
         withHeadInside([
           "The delta grows with each flood, and the",
-          "marsh behind it keeps the finest mud.",
+          "marsh behind it keeps the finest mud:",
           "102",
         ]),
         printedPage([HEAD, "长江流域的泥沙", "观测数据。", "103"]),
@@ -72,6 +72,11 @@ const passage = (
   ],
 });
 
+const REST = passage(3, "长江流域的泥沙\n观测数据。", {
+  exact: "长江流域的泥沙+观测数据。",
+  at: 0.6053,
+});
+
 export const CONTRACT_READS: readonly {
   readonly of: ContractPdf | "annotationPastEnd";
   readonly args: Readonly<Record<string, string>>;
@@ -86,8 +91,17 @@ export const CONTRACT_READS: readonly {
       pageCount: 4,
       pages: [
         passage(1, "Rivers carry sediment from the hills to the sea.", { exact: "Rivers+carry+sediment+from+the+hills", at: 0.3485 }),
-        passage(2, "The delta grows with each flood, and the\nmarsh behind it keeps the finest mud.", { exact: "The+delta+grows+with+each+flood%2C", at: 0 }),
-        passage(3, "长江流域的泥沙\n观测数据。", { exact: "长江流域的泥沙+观测数据。", at: 0.6053 }),
+        {
+          pdfPage: 2,
+          quality: "read",
+          blocks: [
+            {
+              text: "The delta grows with each flood, and the\nmarsh behind it keeps the finest mud:\n长江流域的泥沙\n观测数据。",
+              link: `#page=2&exact=The+delta+grows+with+each+flood%2C&end-page=3&at=0&md5=${PAPER_MD5}`,
+            },
+          ],
+        },
+        { pdfPage: 3, quality: "read", continuesEarlierBlock: true, blocks: [] },
         {
           pdfPage: 4,
           pageLabel: "104",
@@ -95,6 +109,18 @@ export const CONTRACT_READS: readonly {
           blocks: [],
         },
       ],
+    },
+  },
+  {
+    of: "paper",
+    args: { "pdf-pages": "3" },
+    answer: { pages: [{ ...REST, blocks: [{ ...REST.blocks[0], continuesEarlierPage: true }] }] },
+  },
+  {
+    of: "paper",
+    args: { "pdf-pages": "3,unread" },
+    answer: {
+      pages: [{ pdfPage: 3, continuesEarlierBlock: true, blocks: [] }],
     },
   },
   {

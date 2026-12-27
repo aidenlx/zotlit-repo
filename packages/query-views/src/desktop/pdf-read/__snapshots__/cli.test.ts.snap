@@ -89,7 +89,7 @@ exports[`zotlit:read > answers the key of an annotation with its page > annotati
   },
   "pageCount": 12,
   "truncated": false,
-  "continue": "key=PDF2LIVE pdf-pages=2",
+  "continue": "key=PDF2LIVE pdf-pages=2,unread",
   "pages": [
     {
       "pdfPage": 1,

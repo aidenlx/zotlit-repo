@@ -459,7 +459,11 @@ describe("the text over a page end", () => {
 describe("the lines that meet at a page end", () => {
   const small = (text: string) => ({ text, fontSize: 7 });
   const large = (text: string) => ({ text, fontSize: 14 });
-  type Printed = string | ReturnType<typeof small>;
+  const wide = (width: number, text: string) => ({
+    text,
+    box: [72, 100, 72 + width, 110] as const,
+  });
+  type Printed = string | ReturnType<typeof small | typeof wide>;
   const pageOf = (lines: readonly Printed[]) => {
     const texts = lines.map((line) =>
       typeof line === "string" ? { text: line } : line,
@@ -500,6 +504,42 @@ describe("the lines that meet at a page end", () => {
       "are none before a larger title",
       ["Water runs to"],
       [large("The Sea"), "The Sea of Japan."],
+      [null, null],
+    ],
+    [
+      "are none after a line that is shorter than the lines above it",
+      ["Water runs to the sea.", "Ice melts.", wide(100, "rivers.html")],
+      ["are deep."],
+      [null, null],
+    ],
+    [
+      "are none before a title in a narrow column",
+      ["Water runs to"],
+      [wide(425, "The Sea"), "The Sea of Japan.", "Ice melts."],
+      [null, null],
+    ],
+    [
+      "are those of a paragraph that ends in a short line",
+      ["Water runs to"],
+      [wide(100, "Japan."), "The Sea of Japan.", "Ice melts."],
+      [0, 0],
+    ],
+    [
+      "are none after a caption",
+      ["Fig. 1 A map of", "the rivers"],
+      ["and seas are deep."],
+      [null, null],
+    ],
+    [
+      "are none before a caption after a divided word",
+      ["Water runs to Ja\u{ad}"],
+      ["Table 1 Depths."],
+      [null, null],
+    ],
+    [
+      "are none past a smaller list after a colon",
+      ["Water runs to:", small("the sea,")],
+      ["The Sea of Japan."],
       [null, null],
     ],
     [

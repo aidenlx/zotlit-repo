@@ -749,6 +749,8 @@ export const PdfPagesRequestSchema = Schema.Struct({
   end: Schema.Int,
   /** The read stops after the part of the record that reaches it, so the texts can be longer. */
   maxCharacters: Schema.Int,
+  /** Also gives the rest of a paragraph that starts before `first`. */
+  withRunIn: Schema.Boolean,
 });
 export type PdfPagesRequest = typeof PdfPagesRequestSchema.Type;
 
@@ -791,8 +793,13 @@ const LogicalPageSchema: Schema.Codec<LogicalPage> = Schema.Struct({
     "broken-cmap",
     "failed",
   ]),
+  continuesEarlierBlock: Schema.optionalKey(Schema.Literal(true)),
   blocks: Schema.Array(
-    Schema.Struct({ text: Schema.String, anchor: PdfAnchorSchema }),
+    Schema.Struct({
+      text: Schema.String,
+      anchor: PdfAnchorSchema,
+      continuesEarlierPage: Schema.optionalKey(Schema.Literal(true)),
+    }),
   ),
 });
 
