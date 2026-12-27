@@ -53,7 +53,6 @@ function historyChangeOf(
             annotationKey: applied.annotationKey,
             before: { content },
             after: { content: null },
-            ...(applied.lock && { lock: applied.lock }),
           },
         }
       : null;

@@ -1,7 +1,4 @@
-import type {
-  AnnotationLock,
-  LockReason,
-} from "#core/annotation-repository/lock.ts";
+import type { AnnotationLock } from "#core/annotation-repository/lock.ts";
 import type {
   TagDraft,
   TextFieldDraft,
@@ -222,11 +219,7 @@ type ConfirmedWrite =
       write: "color" | "geometry" | "tags" | TextField;
     }
   | { kind: "created"; record: AnnotationRecord }
-  | {
-      kind: "deleted";
-      annotationKey: string;
-      lock?: LockReason;
-    };
+  | { kind: "deleted"; annotationKey: string };
 
 type AnnotationConfirmation =
   | ConfirmedWrite

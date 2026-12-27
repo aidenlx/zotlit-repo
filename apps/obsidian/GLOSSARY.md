@@ -381,7 +381,7 @@ An Annotation that Zotero's own reader does not let the user edit, whatever the 
 _Avoid_: read-only annotation (read-only is an Editing Capability value), protected annotation
 
 **Lock Reason**:
-Why an Annotation is locked. `external` — imported from the PDF file, so every edit and delete is refused. `another-user` — created by another member of a group library, so every edit is refused but delete is allowed, as in Zotero.
+Why an Annotation is locked. `external` — imported from the PDF file, so every edit and delete is refused. `another-user` — created by another member of a group library, so every edit and delete is refused. Zotero itself accepts the delete.
 
 **External Annotation**:
 An Annotation that Zotero imported from the PDF file itself rather than one made in Zotero. It is not synced, and a re-import from the file rebuilds it.

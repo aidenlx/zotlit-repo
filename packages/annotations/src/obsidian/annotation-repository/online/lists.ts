@@ -268,14 +268,10 @@ function rowsOf(
         contentType,
         userID,
       });
-      const lock =
-        record.lock?.reason === "another-user"
-          ? ({ reason: "another-user-online" } as const)
-          : record.lock;
       return [
         record.key,
         {
-          record: { ...record, lock },
+          record,
           copy: {
             version: annotation.syncedVersion,
             fields: rowUnits(annotation, record),

@@ -46,11 +46,6 @@ export function historyOutcomeNotice(
     case "locked":
       return lockReasonText(outcome.reason);
     case "stepped":
-      return outcome.restoredAsCreator
-        ? m.annot_history_restored_new_creator({
-            count: outcome.restoredAsCreator.count,
-          })
-        : null;
     case "removed":
     case "blocked":
     case "idle":

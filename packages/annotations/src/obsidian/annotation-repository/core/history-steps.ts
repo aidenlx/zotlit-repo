@@ -481,22 +481,14 @@ const takeExistenceStep = Effect.fnUntraced(function* (
   }
   if (stopped) return stopped;
   if (removed) return { kind: "removed", ...removed };
-  const count = step.changes.filter(
-    (change) => isRestore(change) && change.lock === "another-user",
-  ).length;
   yield* Effect.logDebug("An existence step was taken").pipe(
     Effect.annotateLogs({
       attachmentKey,
       direction,
       restored: step.changes.filter(isRestore).length,
-      restoredAsCreator: count,
     }),
   );
-  return {
-    kind: "stepped",
-    annotationKey: left[0]!.annotationKey,
-    ...(count > 0 && { restoredAsCreator: { count } }),
-  };
+  return { kind: "stepped", annotationKey: left[0]!.annotationKey };
 });
 
 export { openHistory, closeHistory, canUndo, canRedo, undo, redo };
