@@ -16,8 +16,10 @@ it.skipIf(!testElectron)(
     });
 
     expect(report).toEqual([
-      "records survive a new start, for each user and vault",
+      "records survive a new start, for each target and vault",
       "a failed write rejects and keeps the record",
+      "a removal keeps the records of the other targets",
+      "the slot userID holds the target on the disk",
       "the store of a later version stays as it is",
     ]);
   },

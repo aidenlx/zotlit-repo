@@ -262,7 +262,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     const before = seen;
     seen = new Map(
       (yield* unsent.records)
-        .filter((record) => record.userID === userID)
+        .filter((record) => record.target === userID)
         .map((record) => {
           const status = statusOf(record, wordOf(state, record));
           return [record.key, { record, status }];

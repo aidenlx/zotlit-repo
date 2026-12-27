@@ -34,7 +34,7 @@ const ITEM: ServerCopy = {
 const PDF = "RGRPDF24";
 const GROUP_PDF = "RGRPDF24g7";
 const markOf = (key: string, attachmentKey: string) =>
-  opened({ key, userID: 1, attachmentKey, type: "note" }, ITEM);
+  opened({ key, target: 1, attachmentKey, type: "note" }, ITEM);
 const typed = (key: string, attachmentKey = PDF): UnsentAnnotation =>
   edited(
     markOf(key, attachmentKey),

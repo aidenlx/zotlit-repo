@@ -1,22 +1,37 @@
 import type { DBSchema } from "idb";
 import { openDB } from "idb";
 
-import type { UnsentAnnotation } from "./model.ts";
+import type { Target, UnsentAnnotation } from "./model.ts";
 
 const SCHEMA_VERSION = 1;
 
+/** On the disk, the slot `userID` holds the target of a record. */
+type StoredRecord = Omit<UnsentAnnotation, "target"> & {
+  readonly userID: Target;
+};
+
 interface UnsentSchema extends DBSchema {
   records: {
-    key: [userID: number, key: string];
-    value: UnsentAnnotation;
+    key: [userID: Target, key: string];
+    value: StoredRecord;
   };
 }
 
 export interface UnsentStore extends Disposable {
   all(): Promise<readonly UnsentAnnotation[]>;
   put(record: UnsentAnnotation): Promise<void>;
-  remove(userID: number, key: string): Promise<void>;
+  remove(target: Target, key: string): Promise<void>;
 }
+
+const toStored = ({ target, ...rest }: UnsentAnnotation): StoredRecord => ({
+  userID: target,
+  ...rest,
+});
+
+const fromStored = ({ userID, ...rest }: StoredRecord): UnsentAnnotation => ({
+  target: userID,
+  ...rest,
+});
 
 /**
  * The records are the only copy of the user's work. So a later schema version
@@ -38,14 +53,14 @@ export async function openUnsentStore(appId: string): Promise<UnsentStore> {
   const write = () =>
     db.transaction("records", "readwrite", { durability: "strict" });
   return {
-    all: () => db.getAll("records"),
+    all: async () => (await db.getAll("records")).map(fromStored),
     async put(record) {
       const tx = write();
-      await Promise.all([tx.store.put(record), tx.done]);
+      await Promise.all([tx.store.put(toStored(record)), tx.done]);
     },
-    async remove(userID, key) {
+    async remove(target, key) {
       const tx = write();
-      await Promise.all([tx.store.delete([userID, key]), tx.done]);
+      await Promise.all([tx.store.delete([target, key]), tx.done]);
     },
     [Symbol.dispose]() {
       db.close();

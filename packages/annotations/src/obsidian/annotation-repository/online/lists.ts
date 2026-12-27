@@ -325,7 +325,7 @@ function drawnOver(
   );
   const over = records.filter(
     (record) =>
-      record.attachmentKey === attachmentKey && record.userID === userID,
+      record.attachmentKey === attachmentKey && record.target === userID,
   );
   for (const record of over) {
     const row = rows.byKey.get(record.key) ?? null;

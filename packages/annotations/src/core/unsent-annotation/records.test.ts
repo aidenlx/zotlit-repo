@@ -15,7 +15,7 @@ import { newAnnotationKey } from "./new-key.ts";
 const FIELDS: UnitFields = { mark: "p1", color: "red", comment: "old" };
 const IDENTITY: AnnotationIdentity = {
   key: "AAAAAAAA",
-  userID: 1,
+  target: 1,
   attachmentKey: "ATTACHMT",
   type: "highlight",
 };

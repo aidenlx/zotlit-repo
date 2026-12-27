@@ -73,9 +73,12 @@ export type Wish =
   | { readonly kind: "deleted-there"; readonly changes: UnitChanges }
   | { readonly kind: "absent" };
 
+/** A user ID of zotero.org, or the server ID of a local database. */
+export type Target = number | string;
+
 export interface AnnotationIdentity {
   readonly key: string;
-  readonly userID: number;
+  readonly target: Target;
   readonly attachmentKey: string;
   readonly type: ResolvedAnnotationTypeName;
 }

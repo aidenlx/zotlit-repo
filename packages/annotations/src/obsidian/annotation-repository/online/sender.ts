@@ -121,18 +121,18 @@ const makeSender = Effect.fnUntraced(function* ({
   );
 
   const change = (
-    { userID, key }: UnsentAnnotation,
+    { target, key }: UnsentAnnotation,
     event: (record: UnsentAnnotation) => UnsentAnnotation | null,
   ) =>
-    unsent.change({ userID, key, replicaVersion: 0 }, (record) =>
+    unsent.change({ target, key, replicaVersion: 0 }, (record) =>
       record ? event(record) : null,
     );
 
   const request = Effect.fnUntraced(function* (
     { step, record }: Extract<Todo, { kind: "request" }>,
-    { webApi }: ZoteroAccount,
+    account: ZoteroAccount,
   ) {
-    const zotero = makeZoteroRequests(webApi, http);
+    const zotero = makeZoteroRequests(account, http);
     const { answer: before } = yield* SubscriptionRef.get(state);
     let exchange: Exchange;
     let pauseMs: number | null;
@@ -171,7 +171,7 @@ const makeSender = Effect.fnUntraced(function* ({
         ? LOOK_AGAIN_MS
         : null;
     const now = yield* Clock.currentTimeMillis;
-    const records = all.filter(({ userID }) => userID === current.userID);
+    const records = all.filter(({ target }) => target === current.userID);
     const present = yield* SubscriptionRef.get(state);
     const todo = nextTodo(records, present, now);
     if (todo.kind === "wait") {

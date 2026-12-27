@@ -51,7 +51,7 @@ const FIRST_FIELDS: UnitFields = {
 const FIRST_COMMENT = valueOf(FIRST_FIELDS, "comment");
 const IDENTITY = {
   key: newAnnotationKey(() => 0, null),
-  userID: 1,
+  target: 1,
   attachmentKey: "ATTACHMT",
   type: "highlight",
 } as const;

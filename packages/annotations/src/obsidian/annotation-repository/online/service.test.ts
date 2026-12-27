@@ -56,7 +56,7 @@ const answerWith = (
   key: string,
   answer: (record: UnsentAnnotation) => UnsentAnnotation,
 ) =>
-  unsent.change({ userID: USER_ID, key, replicaVersion: 0 }, (record) =>
+  unsent.change({ target: USER_ID, key, replicaVersion: 0 }, (record) =>
     record ? answer(record) : null,
   );
 const sent = (record: UnsentAnnotation, exchange: Exchange) => {
@@ -876,7 +876,7 @@ it.effect("does not show or remove the records of another account", () =>
     });
     yield* first.close;
     const [, record] = disk.records();
-    const other = { ...record!, userID: 7, key: "ABCDEFGH" };
+    const other = { ...record!, target: 7, key: "ABCDEFGH" };
     const online = yield* open({
       disk: deviceDisk([...disk.records(), other]),
     });

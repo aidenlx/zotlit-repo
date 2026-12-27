@@ -149,7 +149,7 @@ function identityOf({ setting }: World, i: number) {
     : "PDFPDFPD";
   return {
     key: key as NewAnnotationKey,
-    userID: 1,
+    target: 1,
     attachmentKey,
     type: "note",
   } satisfies AnnotationIdentity;

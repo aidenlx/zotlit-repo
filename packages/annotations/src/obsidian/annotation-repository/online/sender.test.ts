@@ -252,7 +252,7 @@ describe("the unsent annotations go to Zotero", () => {
         gate.resolve();
         yield* Fiber.join(due);
         yield* unsent.change(
-          { userID: USER_ID, key: NOTE, replicaVersion: 0 },
+          { target: USER_ID, key: NOTE, replicaVersion: 0 },
           () => null,
         );
         return online;
@@ -1052,7 +1052,7 @@ it.effect("does not send the records of another account", () =>
     yield* first.service.patchComment(NOTE, "mine");
     yield* first.close;
     const [record] = disk.records();
-    const other = { ...record!, userID: 7 };
+    const other = { ...record!, target: 7 };
     const online = yield* open({ disk: deviceDisk([other]) });
 
     yield* online.service.patchColor(HIGHLIGHT, "#ff6666");
