@@ -278,7 +278,7 @@ function laterLines({ key, lineStarts, segments }: PageRun, index: number) {
   );
 }
 
-/** For a page whose furniture is not known: `exact` stops at the end of one line and goes on at the start of a later one. */
+/** For a page whose furniture is not known, and for a text over a page end: `exact` stops at the end of one line and goes on at the start of a later one. */
 export function hitsOverLines(quote: Quote, run: PageRun): Hit[] {
   const [from, to] = quote.exact;
   const { key, folded, lineStarts } = run;
