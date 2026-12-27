@@ -440,7 +440,7 @@ _Avoid_: optimistic value, provisional value, Annotation Draft (not yet submitte
 
 **Write Conflict**:
 A conflict between the user's intended Annotation change and a different change in Zotero since the user started editing. It requires a choice between the competing values; a Zotero value already equal to the intended one is no conflict, and tags never conflict, since added and removed names merge into Zotero's current tags.
-_Avoid_: 412 (also a changed server or a reused write token), version mismatch, stale write, merge conflict
+_Avoid_: 412 (also a changed server or a create whose key Zotero already has), version mismatch, stale write, merge conflict
 
 **Annotation History**:
 The ephemeral, ordered record of ZotLit's own confirmed edits to one Attachment's Annotations that can be undone and redone. It lives while a ZotLit PDF Reader of that Attachment is open; Zotero keeps no such record.

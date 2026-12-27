@@ -774,6 +774,7 @@ export function zoteroLibrary(
         return entry ? annotationItem(entry) : notFound();
       },
       write: async (request) => {
+        if (!running) return unreachable();
         if (hold) await hold;
         const answer = next;
         next = null;
@@ -806,6 +807,9 @@ export function zoteroLibrary(
     },
     quit(): void {
       running = false;
+    },
+    start(): void {
+      running = true;
     },
     restoreInZotero(key: string): void {
       const entry = seed.find((candidate) => candidate.key === key);

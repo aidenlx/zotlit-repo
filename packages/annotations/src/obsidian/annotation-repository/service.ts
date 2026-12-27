@@ -56,7 +56,7 @@ import {
   discardTextDraft,
   editTags,
   editTextField,
-  holdUnsavableDrafts,
+  holdOrReleaseDrafts,
   keepBothComments,
   retryTextDraft,
   saveDrafts,
@@ -331,7 +331,7 @@ export function layerAnnotationRepository(
         ),
       );
       yield* forkEach(api.changes, () => sourceMoved(shared));
-      yield* forkEach(api.capabilityChanges, () => holdUnsavableDrafts(shared));
+      yield* forkEach(api.capabilityChanges, () => holdOrReleaseDrafts(shared));
       const steps = stepHostOf(shared);
       const onLayerClock = Effect.provideService(Clock.Clock, clock);
       const events = Stream.fromPubSub(bus);
