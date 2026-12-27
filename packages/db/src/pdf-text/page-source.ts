@@ -1,8 +1,22 @@
 import type { PageFacts } from "#pdf-record/index.ts";
 
+import { decodePages } from "#pdf-record/index.ts";
+
 export interface PageSource {
   readonly at: (page: number) => PageFacts | undefined;
 }
+
+export const withoutClipped = (page: PageFacts): PageFacts =>
+  page.status === "read" && page.lines.some(({ clipped }) => clipped)
+    ? {
+        ...page,
+        lines: page.lines.filter(({ clipped }) => !clipped),
+        tags: [],
+      }
+    : page;
+
+export const decodeShownPages = (part: string): PageFacts[] =>
+  decodePages(part).map(withoutClipped);
 
 /** So that a search does not wait for a whole book. */
 export const STEP_PAGES = 50;

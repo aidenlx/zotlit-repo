@@ -22,6 +22,7 @@ const line = (
   text,
   hyphenDropped: false,
   endsParagraph: font === BOLD.font,
+  clipped: false,
   box: [left, top - fontSize, left + text.length * fontSize * 0.5, top],
   font,
   fontSize,

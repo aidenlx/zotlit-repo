@@ -4,6 +4,7 @@ import type { PageFacts } from "#pdf-record/index.ts";
 import type { LogicalPage } from "@zotlit/shared/document-view";
 
 import type { PageLabel } from "./page-label.ts";
+import { decodeShownPages } from "./page-source.ts";
 import type { PageLines } from "./page-text.ts";
 import { PAGE_RULES_VERSION } from "./page-text.ts";
 import { pageView } from "./page-view.ts";
@@ -15,7 +16,6 @@ import type { TextOfRow } from "./sql/textOf.sql";
 import { textOf } from "./sql/textOf.sql";
 
 import {
-  decodePages,
   decodeRecord,
   DOCUMENT_PART,
   partOfPage,
@@ -109,7 +109,7 @@ function pagesOfPart(
   const { part, at } = partOfPage(first);
   const [row] = db.all(partsAt({ parts: JSON.stringify([[textID, part]]) }));
   if (row === undefined) return [];
-  const pages = decodePages(inflate(row.data)).slice(at);
+  const pages = decodeShownPages(inflate(row.data)).slice(at);
   return db
     .all(linesIn({ textID, first, end: Math.min(end, first + pages.length) }))
     .map(({ lines }, page) => ({

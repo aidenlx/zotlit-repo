@@ -156,10 +156,3 @@ export const marginLines = (edges: readonly EdgeLine[]): EdgeLine[][] => [
     )
     .toReversed(),
 ];
-
-export const linesWithNumber = (page: SeenPage, number: number): EdgeLine[] =>
-  page.lines
-    .flatMap(({ text, isUpright }, place) =>
-      isUpright && text.includes(`${number}`) ? [toEdgeLine(page, place)] : [],
-    )
-    .filter(({ numbers }) => numbers.includes(number));

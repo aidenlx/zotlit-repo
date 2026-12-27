@@ -238,6 +238,8 @@ export interface TextChar {
   readonly baseline: number;
   /** The text rendering mode of the PDF file, from 0 to 7. */
   readonly renderingMode: number;
+  /** The page does not show the character: it is outside the clipping path or outside the view. */
+  readonly clipped: boolean;
   /** The text rise in points of the page, which `rect` and `baseline` do not contain. */
   readonly rise: number;
 }

@@ -353,6 +353,7 @@ const printedLines = (...lines: string[]): ZoteroChar[] =>
         fontName: "Song",
         rotation: 0,
         baseline: y + 2,
+        clipped: false,
       };
     }),
   );

@@ -37,6 +37,7 @@ const glyphs = (pageIndex: number): ZoteroChar[] => [
     fontName: "ABCDEF+Times",
     rotation: 0,
     baseline: 700 - pageIndex * 10,
+    clipped: false,
   },
 ];
 

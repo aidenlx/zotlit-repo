@@ -825,7 +825,7 @@ describe("an upload of the text of a PDF", () => {
 
         const kept = yield* service.api.pdfText.upload({
           sync_id: "sync",
-          record_version: 4,
+          record_version: 5,
           md5,
           page_count: 1,
           text_pages: 1,

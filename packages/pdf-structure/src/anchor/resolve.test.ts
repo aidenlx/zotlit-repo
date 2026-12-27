@@ -38,6 +38,7 @@ const charsOf = (...lines: string[]): StructuredChar[] =>
         fontName: "Times",
         baseline: y,
         rotation: 0,
+        clipped: false,
         spaceAfter: line[column + 1] === " ",
         lineBreakAfter: isLast,
         ignorable: isLast && c === "-",
@@ -184,6 +185,25 @@ describe("a link into the same file", () => {
       expect(read.toSorted((a, b) => a - b)).toEqual([6, 7, 8, 9, 10, 11, 12]);
     },
   );
+});
+
+it("reads a sentence over a line that the page does not show, and has no place for a link to that line", async () => {
+  const start = charsOf("Rivers carry sand");
+  const draft = charsOf("A draft of the methods").map((char) => ({
+    ...char,
+    clipped: true,
+  }));
+  const { resolver } = open([
+    [...start, ...draft, ...charsOf("to the sea each year")],
+  ]);
+  expect(await resolver.resolve(link("carry sand to the sea"))).toMatchObject({
+    status: "exact",
+    place: [{ end: start.length }, { start: start.length + draft.length }],
+  });
+  expect(await resolver.resolve(link("draft of the methods"))).toMatchObject({
+    status: "unresolvable",
+    reason: "text-removed",
+  });
 });
 
 describe("a link that quoteAt wrote", () => {

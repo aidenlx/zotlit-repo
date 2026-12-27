@@ -6,7 +6,7 @@ export type Rect = readonly [number, number, number, number];
  * form in `codec.ts`, also between two releases. The plugin then reads each PDF
  * again.
  */
-export const RECORD_VERSION = 4;
+export const RECORD_VERSION = 5;
 
 /** A place in the document. `x` and `y` are null when the PDF names only the page. */
 export interface PageTarget {
@@ -45,6 +45,7 @@ export interface LineFacts {
   /** The line ends with a hyphen that is not in the text. */
   readonly hyphenDropped: boolean;
   readonly endsParagraph: boolean;
+  readonly clipped: boolean;
   readonly box: Rect;
   /** An index in the fonts of the document. */
   readonly font: number;
