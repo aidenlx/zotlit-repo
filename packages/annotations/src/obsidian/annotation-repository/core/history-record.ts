@@ -35,6 +35,11 @@ interface HistoryHost {
   readonly publish: (event: AnnotationRepositoryEvent) => void;
 }
 
+interface AnswerStep {
+  readonly kind: FieldHistoryStep["kind"];
+  readonly change: HistoryChange;
+}
+
 function historyChangeOf(
   before: AnnotationRecord,
   applied: ConfirmedWrite,
@@ -138,6 +143,7 @@ const recordTextStep = Effect.fnUntraced(function* (
   const top = history.peek("undo");
   const open =
     top?.kind === field &&
+    !top.standsAlone &&
     top.changes.length === 1 &&
     top.changes[0]!.annotationKey === record.key &&
     sameText(valueOf(before), top.changes[0]!.after[field] ?? null)
@@ -269,5 +275,25 @@ const recordExistence = Effect.fnUntraced(function* (
   host.publish({ _tag: "history-changed", attachmentKey });
 });
 
-export { recordStep, recordGroup, recordExistence };
-export type { HistoryHost };
+const recordAnswer = Effect.fnUntraced(function* (
+  host: HistoryHost,
+  { kind, change }: AnswerStep,
+  { attachmentKey }: { attachmentKey: string },
+) {
+  const history = host.histories.get(attachmentKey);
+  if (!history || host.steppingAttachments.has(attachmentKey)) return;
+  history.record({ kind, changes: [change], standsAlone: true });
+  yield* Effect.logDebug(
+    "The answer to a question was recorded in the annotation history",
+  ).pipe(
+    Effect.annotateLogs({
+      attachmentKey,
+      annotationKey: change.annotationKey,
+      kind,
+    }),
+  );
+  host.publish({ _tag: "history-changed", attachmentKey });
+});
+
+export { recordStep, recordGroup, recordExistence, recordAnswer };
+export type { AnswerStep, HistoryHost };

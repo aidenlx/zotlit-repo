@@ -272,7 +272,11 @@ const takeStep = Effect.fnUntraced(function* (
 
   history.drop(direction, step);
   if (!stopped || left.length > 0) {
-    history.push(opposite(direction), { kind: step.kind, changes: left });
+    history.push(opposite(direction), {
+      kind: step.kind,
+      changes: left,
+      ...(step.standsAlone && { standsAlone: true }),
+    });
   }
   if (stopped) return stopped;
   return { kind: "stepped", annotationKey: left[0]!.annotationKey };
@@ -467,7 +471,7 @@ const takeExistenceStep = Effect.fnUntraced(function* (
     const settled = (yield* host.settled(made.annotationKey)) ?? null;
     left.push({
       annotationKey: made.annotationKey,
-      before: { content: null },
+      before: { content: standing ?? null },
       after: { content: (settled && contentOf(settled)) ?? wanted },
     });
   }

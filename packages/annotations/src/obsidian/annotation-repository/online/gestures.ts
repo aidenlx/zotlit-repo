@@ -8,7 +8,10 @@ import type {
   UnsentAnnotation,
 } from "#core/unsent-annotation/model.ts";
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
-import type { HistoryHost } from "#obsidian/annotation-repository/core/history-record.ts";
+import type {
+  AnswerStep,
+  HistoryHost,
+} from "#obsidian/annotation-repository/core/history-record.ts";
 import type {
   AnnotationRecord,
   GroupKind,
@@ -56,15 +59,21 @@ import {
   created,
   hasQuestion,
   shownFields,
+  unitsOf,
+  valueOf,
   wantedFields,
 } from "#core/unsent-annotation/model.ts";
 import { newAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import {
+  recordAnswer,
   recordExistence,
   recordGroup,
   recordStep,
 } from "#obsidian/annotation-repository/core/history-record.ts";
-import { contentOf } from "#obsidian/annotation-repository/history.ts";
+import {
+  contentOf,
+  historyFieldsOf,
+} from "#obsidian/annotation-repository/history.ts";
 import {
   IDLE,
   MAX_POSITION_LENGTH,
@@ -155,6 +164,60 @@ const fieldsIn = (found: Found, record: UnsentAnnotation | null) =>
 const shownIn = (found: Found, record: UnsentAnnotation | null) => {
   const fields = fieldsIn(found, record);
   return record && fields && drawnAs(found, record, fields);
+};
+
+const answersTo = (
+  record: UnsentAnnotation,
+  asked: { readonly unit: Question["unit"]; readonly turnedDown: boolean },
+): Readonly<Record<Choice, UnsentAnnotation>> | null => {
+  const { unit } = asked;
+  if (unit)
+    return {
+      mine: answeredForUnit(record, unit, "mine"),
+      zotero: answeredForUnit(record, unit, "zotero"),
+    };
+  if (hasQuestion(record))
+    return {
+      mine: answered(record, "mine"),
+      zotero: answered(record, "zotero"),
+    };
+  return asked.turnedDown
+    ? { mine: retried(record), zotero: dropped(record) }
+    : null;
+};
+
+const HISTORY_KIND = {
+  mark: "geometry",
+  color: "color",
+  comment: "comment",
+} as const satisfies Record<NonNullable<Question["unit"]>, AnswerStep["kind"]>;
+
+const stepBetween = (
+  found: Found,
+  answers: {
+    readonly unit: Question["unit"];
+    readonly other: UnsentAnnotation;
+    readonly given: UnsentAnnotation;
+  },
+): AnswerStep | null => {
+  const { unit, given } = answers;
+  const shownWith = (record: UnsentAnnotation) => {
+    const beside = { row: rowOf(found), turnedDown: false };
+    const fields = shownFields(record, beside);
+    return fields && drawnAs(found, record, fields);
+  };
+  const other = shownWith(answers.other);
+  const now = shownWith(given);
+  const samePageLabel = other?.pageLabel === now?.pageLabel;
+  const kind = unit && samePageLabel ? HISTORY_KIND[unit] : "existence";
+  const fieldsOf = (shown: AnnotationRecord | null) =>
+    kind === "existence"
+      ? { content: shown && contentOf(shown) }
+      : shown && historyFieldsOf(kind, shown);
+  const before = fieldsOf(other);
+  const after = fieldsOf(now);
+  if (!before || !after || Equal.equals(before, after)) return null;
+  return { kind, change: { annotationKey: given.key, before, after } };
 };
 
 export const makeGestures = (deps: {
@@ -477,6 +540,27 @@ export const makeGestures = (deps: {
     return outcome;
   });
 
+  const restore = Effect.fnUntraced(function* (
+    attachmentKey: string,
+    annotationKey: string,
+    content: HistoryContent,
+  ) {
+    const at = yield* recordAt(annotationKey);
+    if (!at?.found.shown || at.record?.wish.kind === "delete")
+      return yield* place(attachmentKey, annotationKey, content);
+    const { fields } = unitsOfDraft(content, writePosition(content.position));
+    const { outcome } = yield* edit(annotationKey, (shown) =>
+      unitsOf({ ...shown, ...fields }).map((unit) => ({
+        unit,
+        from: valueOf(shown, unit),
+        to: valueOf(fields, unit),
+      })),
+    );
+    return outcome.kind === "failed"
+      ? outcome
+      : ({ kind: "created", annotationKey } as const);
+  });
+
   const question = (annotationKey: string) =>
     Effect.map(recordAt(annotationKey), (at) =>
       at?.record ? nextQuestionOf(at.record, at.found.rows.contentType) : null,
@@ -499,20 +583,36 @@ export const makeGestures = (deps: {
     const asked = nextQuestionOf(at.record, at.found.rows.contentType);
     if (choice === "mine" && asked?.conflict.write === "delete")
       return yield* erase(annotationKey);
+    const unit = asked?.unit ?? null;
+    let step = null as AnswerStep | null;
     const { outcome } = yield* apply(
       annotationKey,
       (record, found) => {
+        step = null;
         if (!record) return null;
         const shown = shownIn(found, record);
         if (asShown && shown && !Equal.equals(looksOf(shown), looksOf(asShown)))
           return record;
-        if (asked?.unit) return answeredForUnit(record, asked.unit, choice);
-        if (hasQuestion(record)) return answered(record, choice);
-        if (!found.beside(record).turnedDown) return record;
-        return choice === "mine" ? retried(record) : dropped(record);
+        const answers = answersTo(record, {
+          unit,
+          turnedDown: found.beside(record).turnedDown,
+        });
+        if (!answers) return record;
+        const triesAgain = choice === "mine" && !hasQuestion(record);
+        if (!triesAgain)
+          step = stepBetween(found, {
+            unit,
+            other: answers[choice === "mine" ? "zotero" : "mine"],
+            given: answers[choice],
+          });
+        return answers[choice];
       },
       { endsRequest: choice === "zotero" },
     );
+    if (outcome.kind !== "failed" && step)
+      yield* recordAnswer(history, step, {
+        attachmentKey: at.found.attachmentKey,
+      });
     return outcome;
   });
 
@@ -534,11 +634,7 @@ export const makeGestures = (deps: {
     eraseGroup: (annotationKeys: readonly string[]) =>
       groupWrite("existence", annotationKeys, erase),
     createAnnotation,
-    restore: (
-      attachmentKey: string,
-      annotationKey: string,
-      content: HistoryContent,
-    ) => place(attachmentKey, annotationKey, content),
+    restore,
   };
 };
 

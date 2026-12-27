@@ -821,6 +821,28 @@ describe("when Zotero refuses", () => {
       }),
   );
 
+  it.effect(
+    "a delete that the user gave up, and its undo deletes the mark when Zotero allows it",
+    () =>
+      Effect.gen(function* () {
+        const online = yield* open(READ_ONLY_KEY);
+        const { zotero, service, onlineLibrary } = online;
+        yield* service.deleteAnnotation(NOTE);
+        yield* allSent(online);
+        const held = yield* service.peek(PDF);
+        const mark = held!.value.annotations.find(({ key }) => key === NOTE)!;
+        yield* service.discardConflict(NOTE, mark);
+        yield* TestClock.adjust("1 second");
+        (yield* expected(unsentOf(online, NOTE))).toBeNull();
+
+        yield* service.undo(PDF);
+        zotero.give(WRITE_ALL);
+        yield* onlineLibrary.checkAccess;
+        yield* allSent(online);
+        expect(itemOf(online, NOTE)).toBeUndefined();
+      }),
+  );
+
   it.effect("a delete in a library that lost its edit access is not sent", () =>
     Effect.gen(function* () {
       const online = yield* open(IN_GROUP);

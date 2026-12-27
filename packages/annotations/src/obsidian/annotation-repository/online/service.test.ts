@@ -8,6 +8,8 @@ import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { markOf, markUnit } from "./units.ts";
+
 import {
   DRAFT,
   GROUP_ATTACHMENT,
@@ -82,14 +84,24 @@ const savedAs = (version: number) => (record: UnsentAnnotation) =>
     },
   });
 
-const changedOnComputer = (record: UnsentAnnotation) => {
-  if (typeof record.server === "string") throw new Error("Nothing is synced");
-  return found(record, {
+const syncedFields = ({ server }: UnsentAnnotation) => {
+  if (typeof server === "string") throw new Error("Nothing is synced");
+  return server.fields;
+};
+const changedOnComputer = (record: UnsentAnnotation) =>
+  found(record, {
     version: 6,
-    fields: { ...record.server.fields, color: "#5fb236" },
+    fields: { ...syncedFields(record), color: "#5fb236" },
     trashed: false,
   });
-};
+
+const discard = Effect.fnUntraced(function* (
+  { service, shown }: Online,
+  key: string,
+) {
+  yield* service.discardConflict(key, (yield* shown(key))!);
+  yield* TestClock.adjust("1 second");
+});
 
 const setComment = (text: string) =>
   `update itemAnnotations set comment = '${text}' where itemID = 52;
@@ -212,6 +224,22 @@ describe("the same field changed on the computer", () => {
     }),
   );
 
+  it.effect("takes the text of Zotero when the user undoes the answer", () =>
+    Effect.gen(function* () {
+      const { service, shown, disk } = yield* clash;
+      yield* service.retryTextDraft("comment", NOTE);
+
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "computer" });
+      expect(disk.records()).toEqual([]);
+
+      yield* service.redo(PDF);
+      yield* service.patchComment(NOTE, "mine and more");
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
+    }),
+  );
+
   it.effect("does not stop a change of another field", () =>
     Effect.gen(function* () {
       const { service } = yield* clash;
@@ -231,6 +259,112 @@ describe("the same field changed on the computer", () => {
 
       (yield* expected(shown(NOTE))).toMatchObject({ comment: "computer" });
       expect(disk.records()).toEqual([]);
+    }),
+  );
+
+  it.effect("sends the text of the user when the user undoes that", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown, disk } = online;
+      yield* service.patchComment(NOTE, "mine");
+      yield* online.sync(6, setComment("computer"));
+      yield* answerWith(online, NOTE, (record) =>
+        found(record, {
+          version: 6,
+          fields: { ...fieldsOf(record), comment: "computer" },
+          trashed: false,
+        }),
+      );
+      yield* discard(online, NOTE);
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "computer" });
+
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
+      expect(disk.records()).toMatchObject([
+        { wish: { changes: { comment: { seen: "computer", to: "mine" } } } },
+      ]);
+    }),
+  );
+
+  it.effect("undoes and redoes its answers one by one", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown, disk } = online;
+      const { position, sortIndex } = DRAFT;
+      yield* service.patchComment(HIGHLIGHT, "mine");
+      yield* service.patchGeometry(
+        HIGHLIGHT,
+        { position, sortIndex, text: "mine" },
+        "pointer",
+      );
+      yield* service.patchColor(HIGHLIGHT, "#ff6666");
+      yield* answerWith(online, HIGHLIGHT, (record) =>
+        found(record, {
+          version: 6,
+          fields: {
+            comment: "computer",
+            color: "#5fb236",
+            mark: markUnit({
+              ...markOf(syncedFields(record)),
+              text: "computer",
+            }),
+          },
+          trashed: false,
+        }),
+      );
+      const parts = Effect.map(shown(HIGHLIGHT), (mark) => [
+        mark?.comment,
+        mark?.color,
+        mark?.text,
+      ]);
+      yield* discard(online, HIGHLIGHT);
+      yield* service.retryWrite(HIGHLIGHT);
+      yield* service.retryWrite(HIGHLIGHT);
+      (yield* expected(parts)).toEqual(["computer", "#ff6666", "mine"]);
+      const answered = disk.records();
+
+      yield* service.undo(PDF);
+      (yield* expected(parts)).toEqual(["computer", "#5fb236", "mine"]);
+      yield* service.undo(PDF);
+      (yield* expected(parts)).toEqual(["computer", "#5fb236", "computer"]);
+      yield* service.undo(PDF);
+      (yield* expected(parts)).toEqual(["mine", "#5fb236", "computer"]);
+      expect(disk.records().map(({ wish }) => wish)).toEqual([
+        {
+          kind: "save",
+          changes: { comment: { seen: "computer", to: "mine" } },
+        },
+      ]);
+
+      for (let step = 0; step < 3; step += 1) yield* service.redo(PDF);
+      (yield* expected(parts)).toEqual(["computer", "#ff6666", "mine"]);
+      expect(disk.records()).toEqual(answered);
+    }),
+  );
+
+  it.effect("gives back the page label of Zotero with its position", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown, disk } = online;
+      const { position, sortIndex } = DRAFT;
+      yield* service.patchGeometry(NOTE, { position, sortIndex }, "pointer");
+      yield* answerWith(online, NOTE, (record) => {
+        const fields = syncedFields(record);
+        const mark = { ...markOf(fields), pageLabel: "xii" };
+        return found(record, {
+          version: 6,
+          fields: { ...fields, mark: markUnit(mark) },
+          trashed: false,
+        });
+      });
+      yield* service.retryWrite(NOTE);
+      (yield* expected(shown(NOTE))).not.toMatchObject({ pageLabel: "xii" });
+
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({ pageLabel: "xii" });
+      expect(disk.records().map(({ wish }) => wish)).toEqual([
+        { kind: "save", changes: {} },
+      ]);
     }),
   );
 
@@ -307,6 +441,23 @@ describe("the same field changed on the computer", () => {
         color: "#5fb236",
         lock: null,
       });
+    }),
+  );
+
+  it.effect("deletes again when the user undoes the answer to keep it", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown, disk } = online;
+      yield* service.deleteAnnotation(NOTE);
+      yield* answerWith(online, NOTE, changedOnComputer);
+      yield* discard(online, NOTE);
+      (yield* expected(shown(NOTE))).toMatchObject({ color: "#5fb236" });
+
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toBeNull();
+      expect(disk.records()).toMatchObject([
+        { wish: { kind: "delete", theirs: null } },
+      ]);
     }),
   );
 
@@ -405,17 +556,71 @@ describe("an annotation that was deleted on the computer", () => {
       (yield* expected(service.annotationState(NOTE))).toMatchObject({
         unsent: { kind: "waiting" },
       });
+
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toBeNull();
     }),
   );
 
   it.effect("goes when the user drops the change", () =>
     Effect.gen(function* () {
-      const { service, shown } = yield* trashed;
-      const changed = yield* nextChangeOf(service);
-      yield* service.discardConflict(NOTE, (yield* shown(NOTE))!);
-      yield* changed;
-
+      const online = yield* trashed;
+      const { service, shown } = online;
+      yield* discard(online, NOTE);
       (yield* expected(shown(NOTE))).toBeNull();
+
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
+    }),
+  );
+});
+
+describe("a change that Zotero refuses", () => {
+  it.effect("comes back when the user undoes that it was given up", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown, disk } = online;
+      const made = yield* service.createAnnotation(PDF, DRAFT);
+      const key = made.kind === "created" ? made.annotationKey : "";
+      yield* service.patchComment(NOTE, "mine");
+      yield* service.patchColor(NOTE, "#ff6666");
+      yield* answerWith(online, key, tooLarge);
+      yield* answerWith(online, NOTE, tooLarge);
+      yield* discard(online, key);
+      yield* discard(online, NOTE);
+      expect(disk.records()).toEqual([]);
+
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({
+        comment: "mine",
+        color: "#ff6666",
+      });
+      yield* service.undo(PDF);
+      (yield* expected(shown(key))).toMatchObject({ text: DRAFT.text });
+
+      yield* service.redo(PDF);
+      yield* service.redo(PDF);
+      (yield* expected(shown(key))).toBeNull();
+      (yield* expected(shown(NOTE))).toMatchObject({
+        comment: "some text comment",
+        color: "#ffd400",
+      });
+    }),
+  );
+
+  it.effect("adds no undo step when the user tries again", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown } = online;
+      yield* service.patchComment(NOTE, "mine");
+      yield* answerWith(online, NOTE, tooLarge);
+      yield* service.retryWrite(NOTE);
+
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({
+        comment: "some text comment",
+      });
+      (yield* expected(service.canUndo(PDF))).toBe(false);
     }),
   );
 });
