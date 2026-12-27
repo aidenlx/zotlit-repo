@@ -842,7 +842,7 @@ describe("Search View", () => {
           state: { file: path, mode: "preview" },
           active: true,
         });
-        return link.slice(1, link.indexOf("]"));
+        return link.slice(1, link.indexOf("]")).replaceAll("\u00a0", " ");
       },
       path,
       {
@@ -852,7 +852,13 @@ describe("Search View", () => {
     );
     expect(label).toMatch(/ · networks and /);
     await newReader(cleanup);
-    await walk.click(run.vaultId, { role: "link", name: label! });
+    // Obsidian names an external link by its address, not by its text.
+    const passage = {
+      sel: ".markdown-preview-view a.external-link",
+      textIncludes: label!,
+    };
+    await walk.sees(run.vaultId, passage);
+    await walk.click(run.vaultId, passage);
     expect(await landedAt(null, PDF_WORD.page)).toMatchObject({
       page: PDF_WORD.page,
       attachment: PDF.key,
