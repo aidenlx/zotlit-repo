@@ -53,3 +53,10 @@ export type AnchorResolution<Place> =
       readonly candidates: readonly [Place, Place, ...Place[]];
     }
   | { readonly status: "unresolvable"; readonly reason: UnresolvableReason };
+
+export const wholePage = (pageIndex: number): DurableAnchor<PdfLocator> => ({
+  exact: "",
+  prefix: "",
+  suffix: "",
+  hint: { kind: "pdf", pageIndex },
+});

@@ -14,6 +14,80 @@ const keyOf = (at: number) =>
     `PDF${(0o10000 + at).toString(8).replaceAll(/./g, (digit) => String(Number(digit) + 2))}`,
   );
 
+const callsWith = (pdfText: Partial<AccountPdfTexts>) =>
+  cloudPdfTextCalls(
+    stubService<Account["Service"]>("Account", {
+      api: stubService<Account["Service"]["api"]>("api", {
+        pdfText: stubService<AccountPdfTexts>("pdfText", {
+          state: Effect.never,
+          start: Effect.never,
+          remove: Effect.never,
+          ...pdfText,
+        }),
+        library: stubService<Account["Service"]["api"]["library"]>("library", {
+          sync: Effect.never,
+        }),
+      }),
+      state: Effect.never,
+      changes: Stream.never,
+    }),
+  );
+
+const pageHit = (at: number, pdf_page: number | null) => ({
+  library: { type: "group" as const, id: 7 },
+  key: keyOf(at),
+  page_label: "iv",
+  pdf_page,
+  link: pdf_page === null ? null : `#page=${pdf_page}&exact=the+gate`,
+  snippet: "the gate",
+  ranges: [[4, 8] as const],
+});
+
+it.effect(
+  "gives each page that ZotLit Cloud found with its place in the PDF, and says that a PDF with the most pages can have more",
+  () =>
+    Effect.gen(function* () {
+      const answer = (pages: number, building = false) =>
+        callsWith({
+          search: () =>
+            Effect.succeed({
+              object: "pdf_text_search" as const,
+              status: building ? ("building" as const) : ("ready" as const),
+              progress: building ? { done: 1, total: 9 } : null,
+              hits: [
+                pageHit(9, null),
+                ...Array.from({ length: pages }, (_, at) => pageHit(0, at + 1)),
+              ],
+              cut: false,
+            }),
+        }).searchPages("gate");
+      const two = yield* answer(2, true);
+      assert.deepStrictEqual(two.state, {
+        _tag: "Building",
+        done: 1,
+        total: 9,
+      });
+      assert.isFalse(two.cut);
+      assert.deepStrictEqual(two.pages[1], {
+        library: { type: "group", id: 7 },
+        key: keyOf(0),
+        pageIndex: 1,
+        pageLabel: "iv",
+        snippet: "the gate",
+        ranges: [[4, 8]],
+        anchor: {
+          exact: "the gate",
+          prefix: "",
+          suffix: "",
+          hint: { kind: "pdf", pageIndex: 1 },
+        },
+      });
+      assert.strictEqual(two.pages.length, 2);
+      const three = yield* answer(3);
+      assert.isTrue(three.cut);
+    }),
+);
+
 it.effect(
   "asks about a large library in parts that ZotLit Cloud takes, and names each PDF of the answers",
   () =>
@@ -28,24 +102,7 @@ it.effect(
             not_in_copy: holders.slice(1, 2),
           };
         });
-      const cloud = cloudPdfTextCalls(
-        stubService<Account["Service"]>("Account", {
-          api: stubService<Account["Service"]["api"]>("api", {
-            pdfText: stubService<AccountPdfTexts>("pdfText", {
-              check,
-              state: Effect.never,
-              start: Effect.never,
-              remove: Effect.never,
-            }),
-            library: stubService<Account["Service"]["api"]["library"]>(
-              "library",
-              { sync: Effect.never },
-            ),
-          }),
-          state: Effect.never,
-          changes: Stream.never,
-        }),
-      );
+      const cloud = callsWith({ check });
       const pdfs = Array.from(
         { length: MAX_PDF_TEXT_HOLDERS + 2 },
         (_, at) => ({

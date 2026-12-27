@@ -25,6 +25,7 @@ import {
   paperOfItems,
   readSearch,
 } from "@zotlit/item-query";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchKey } from "@zotlit/shared/search-string";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
@@ -48,6 +49,7 @@ export interface SearchValuesRequest {
   /** The rest of the search, or null for the whole library. */
   readonly search: string | null;
   readonly searchKinds?: readonly SearchKind[];
+  readonly cloudPages?: CloudPages;
   /** Narrows tags, authors and papers before the limit. */
   readonly typed: string;
 }

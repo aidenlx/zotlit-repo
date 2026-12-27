@@ -18,6 +18,7 @@ import { fromFirstMatch } from "@zotlit/plugin-kernel/match-snippet.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
+import type { SearchedPdfs } from "./pdf-note.ts";
 import { pdfNoteText, searchesPdfs } from "./pdf-note.ts";
 import type { Extending, Reading } from "./runner.ts";
 import type { SearchSurface } from "./surface.ts";
@@ -54,6 +55,7 @@ import {
   USER_TEXT,
 } from "#obsidian/citing-papers/row.tsx";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
+import { LineAction, SettingLink } from "#obsidian/setting-link.tsx";
 
 const BAR = lazyClasses(() =>
   cn(
@@ -620,8 +622,41 @@ const HELP = [
   ["color:red", () => m.search_view_help_color()],
 ] as const;
 
-function PdfNote({ surface }: { surface: SearchSurface }) {
-  const pdfs = useAtomValue(surface.pdfTexts);
+export function PdfAction({
+  surface,
+  pdfs,
+}: {
+  surface: SearchSurface;
+  pdfs: SearchedPdfs["_tag"] | undefined;
+}) {
+  switch (pdfs) {
+    case "CloudFailed":
+      return (
+        <LineAction data-search-retry="" onClick={() => surface.runner.again()}>
+          {m.search_view_try_again()}
+        </LineAction>
+      );
+    case "CloudNoPlan":
+      return (
+        <SettingLink
+          row={m.settings_account_name()}
+          openSetting={surface.openSetting}
+        />
+      );
+    default:
+      return null;
+  }
+}
+
+function PdfNote({
+  surface,
+  searched,
+}: {
+  surface: SearchSurface;
+  searched: boolean;
+}) {
+  const pdfs = useAtomValue(surface.pdfs);
+  if (!searched && pdfs?._tag === "CloudFailed") return null;
   const text = pdfNoteText(pdfs);
   return (
     text !== null && (
@@ -630,13 +665,14 @@ function PdfNote({ surface }: { surface: SearchSurface }) {
         data-search-pdfs={pdfs?._tag ?? ""}
       >
         {text}
+        <PdfAction surface={surface} pdfs={pdfs?._tag} />
       </p>
     )
   );
 }
 
 export function Help({ surface }: { surface: SearchSurface }) {
-  const readsPdfs = searchesPdfs(useAtomValue(surface.pdfTexts));
+  const readsPdfs = searchesPdfs(useAtomValue(surface.pdfs));
   return (
     <div className={MESSAGE()} data-search-help="">
       <p className="zt:m-0">
@@ -665,7 +701,7 @@ export function Help({ surface }: { surface: SearchSurface }) {
           </li>
         ))}
       </ul>
-      <PdfNote surface={surface} />
+      <PdfNote surface={surface} searched={false} />
     </div>
   );
 }
@@ -693,7 +729,7 @@ export function NothingFound({
         {text.title}
       </p>
       <p className="zt:m-0 zt:mt-(--size-4-1)">{text.hint}</p>
-      <PdfNote surface={surface} />
+      <PdfNote surface={surface} searched />
       {allKinds && (
         <Button
           className="zt:mt-(--size-4-2)"

@@ -6,6 +6,7 @@ import type {
   SearchViewState,
   Shown,
 } from "#core/search-view/model.ts";
+import type { PdfPages } from "#core/search-view/tables.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 import type {
   QueryViewOutcome,
@@ -16,6 +17,7 @@ import type { Fiber } from "effect";
 import { Duration, Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
+import { searchWords } from "@zotlit/item-query";
 import type {
   ViewRegistryHandle,
   ViewServices,
@@ -23,6 +25,8 @@ import type {
 import { latestSlot } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+
+import type { SearchCloudPages } from "./cloud-pages.ts";
 
 import {
   answerHitsRequest,
@@ -40,13 +44,16 @@ import {
 import {
   askAgain,
   EMPTY,
-  hasWords,
   isBlank,
   searchViewStep,
   shownOf,
 } from "#core/search-view/model.ts";
 import { asksAgain, shownIndexes } from "#core/search-view/presentation.ts";
-import { pagesJoinLater } from "#core/search-view/tables.ts";
+import {
+  asksOnlyPages,
+  asksPages,
+  pagesJoinLater,
+} from "#core/search-view/tables.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { diagnostic } from "#worker/item-query/contract.ts";
 
@@ -66,8 +73,11 @@ const NO_EXTENDING: Extending = {
 };
 
 const ANSWER_POLL = Duration.seconds(1);
+const CLOUD_POLL = Duration.seconds(10);
 
 const LONGEST_REST_MS = 150;
+
+export type PageSource = "none" | "on-device" | SearchCloudPages;
 
 export interface SearchRunner extends Disposable {
   readonly state: Atom.Atom<SearchViewState>;
@@ -133,36 +143,61 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
   ask: Ask,
   opened: Opened | null,
   {
-    readsPdfs,
+    pageSource,
     preview,
     pageRead,
   }: {
-    readonly readsPdfs: boolean;
+    readonly pageSource: PageSource;
     readonly preview: (shown: Shown) => void;
     readonly pageRead: { lastMs: number };
   },
 ) {
-  if (opened === null && readsPdfs && hasWords(ask) && pagesJoinLater(ask)) {
+  const words = asksPages(ask.kinds) ? searchWords(ask.search) : null;
+  const inCloud =
+    typeof pageSource === "function" && words !== null
+      ? { search: pageSource, words }
+      : null;
+  let library: Shown | null = null;
+  if (
+    opened === null &&
+    (inCloud
+      ? !asksOnlyPages(ask.kinds)
+      : pageSource === "on-device" && words !== null && pagesJoinLater(ask))
+  ) {
     const first = yield* answerOf(papersRequest(ask));
     if (first.kind !== "read") return first;
-    const shown = readAnswer(ask, first.papers, first.hits);
-    if (shown.papers.length > 0) preview(shown);
+    library = readAnswer(ask, first.papers, {
+      annotations: first.hits,
+      pdfPages: "none",
+    });
+    if (library.papers.length > 0) preview(library);
     // The one worker of the database cannot stop a read, so the next key would wait for it.
-    yield* Effect.sleep(Math.min(pageRead.lastMs, LONGEST_REST_MS));
+    if (!inCloud)
+      yield* Effect.sleep(Math.min(pageRead.lastMs, LONGEST_REST_MS));
+  }
+  let pdfPages: PdfPages = pageSource === "on-device" ? "on-device" : "none";
+  if (inCloud) {
+    const held = typeof opened?.pdfPages === "object" ? opened.pdfPages : null;
+    pdfPages = held ?? (yield* inCloud.search(inCloud.words)) ?? "none";
+    if (pdfPages === "none" && library !== null)
+      return { kind: "answer", shown: library } satisfies Answer;
   }
   const [took, read] = yield* Effect.timed(
     answerOf(
       papersRequest(ask, {
         pages: opened?.paperPages,
         withPageText: opened?.withPageText,
-        readsPdfs,
+        pdfPages,
       }),
     ),
   );
   pageRead.lastMs = Duration.toMillis(took);
   if (read.kind !== "read") return read;
-  let shown = readAnswer(ask, read.papers, read.hits);
-  for (const more of opened ? hitsToReopen(shown, opened, readsPdfs) : []) {
+  let shown = readAnswer(ask, read.papers, {
+    annotations: read.hits,
+    pdfPages,
+  });
+  for (const more of opened ? hitsToReopen(shown, opened) : []) {
     const outcome = yield* answerOf(more.asked);
     if (outcome.kind !== "read") return outcome;
     shown = withMoreHits(shown, {
@@ -173,6 +208,9 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
   }
   return { kind: "answer", shown } satisfies Answer;
 });
+
+const cloudPrepares = ({ pdfPages }: Shown) =>
+  typeof pdfPages === "object" && pdfPages.state._tag === "Building";
 
 const withReading = (
   readings: ReadonlyMap<string, Reading>,
@@ -194,7 +232,7 @@ const withReading = (
 export function makeSearchRunner(
   registry: ViewRegistryHandle,
   tasks: Pick<ViewRunner, "run">,
-  readsPdfs: () => boolean,
+  pageSource: () => PageSource,
 ): SearchRunner {
   const state = Atom.make<SearchViewState>(EMPTY);
   const extending = Atom.make<Extending>(NO_EXTENDING);
@@ -247,16 +285,19 @@ export function makeSearchRunner(
     });
   };
 
+  const askLater = (wait: Duration.Duration, then: () => void) =>
+    polls.run(Effect.sleep(wait).pipe(Effect.andThen(Effect.sync(then))));
+
   const land = (ask: Ask, outcome: Answer) => {
     asking = null;
     switch (outcome.kind) {
       case "answer": {
         const { shown } = outcome;
         step({ _tag: "Answered", shown });
-        if (!stale && asksAgain(shownIndexes(shown)))
-          polls.run(
-            Effect.sleep(ANSWER_POLL).pipe(Effect.andThen(Effect.sync(again))),
-          );
+        if (stale) break;
+        if (asksAgain(shownIndexes(shown))) askLater(ANSWER_POLL, again);
+        else if (cloudPrepares(shown))
+          askLater(CLOUD_POLL, () => again({ refreshesCloud: true }));
         break;
       }
       case "failed":
@@ -280,7 +321,7 @@ export function makeSearchRunner(
     asking = next;
     answers.run(
       answerFor(next, opened, {
-        readsPdfs: readsPdfs(),
+        pageSource: pageSource(),
         preview: (shown) => step({ _tag: "Previewed", shown }),
         pageRead,
       }).pipe(
@@ -297,7 +338,7 @@ export function makeSearchRunner(
     start(next, null);
   }
 
-  function again(): void {
+  function again({ refreshesCloud = false } = {}): void {
     if (asking !== null || extensions.size > 0) {
       stale = true;
       return;
@@ -305,7 +346,10 @@ export function makeSearchRunner(
     const now = registry.get(state);
     const shown = shownOf(now);
     if (now._tag !== "Empty" && shown?.ask === now.ask)
-      return start(now.ask, openedOf(shown));
+      return start(now.ask, {
+        ...openedOf(shown),
+        ...(refreshesCloud && { pdfPages: "none" }),
+      });
     const next = askAgain(now);
     if (next !== null) ask(next);
     else stale = false;
@@ -323,7 +367,7 @@ export function makeSearchRunner(
       const current = registry.get(extending);
       if (current.ask === ask && current.hits.get(paper.key) === "loading")
         return;
-      const asked = moreHitsRequest(shown, paper, { readsPdfs: readsPdfs() });
+      const asked = moreHitsRequest(shown, paper);
       read(ask, (now) => ({
         ...now,
         hits: withReading(now.hits, paper.key, "loading"),
@@ -356,7 +400,7 @@ export function makeSearchRunner(
     morePapers() {
       const shown = shownOf(registry.get(state));
       if (!shown?.more) return;
-      const { ask } = shown;
+      const { ask, pdfPages } = shown;
       const current = registry.get(extending);
       if (current.ask === ask && current.papers === "loading") return;
       read(ask, (now) => ({ ...now, papers: "loading" }));
@@ -364,7 +408,7 @@ export function makeSearchRunner(
       extension(
         ask,
         Effect.flatMap(
-          answerOf(papersRequest(ask, { page, readsPdfs: readsPdfs() })),
+          answerOf(papersRequest(ask, { page, pdfPages })),
           (outcome) =>
             Effect.sync(() => {
               if (outcome.kind === "read")

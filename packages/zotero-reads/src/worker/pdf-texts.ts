@@ -41,7 +41,6 @@ import {
 import type { LogicalPage } from "@zotlit/shared/document-view";
 
 import type { Connection } from "./connection.ts";
-import type { ItemSearch } from "./item-search.ts";
 
 export class PdfTexts extends Context.Service<
   PdfTexts,
@@ -163,8 +162,8 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
 );
 
 export function searchWithPages(
-  search: ItemSearch["Service"],
-  pages: Pick<PdfTexts["Service"], "find" | "marks" | "citations">,
+  search: Omit<SearchPort, "citations">,
+  pages: Pick<SearchPort, "find" | "marks" | "citations">,
 ): SearchPort {
   const withoutPages = (request: SearchRequest): SearchRequest => ({
     ...request,

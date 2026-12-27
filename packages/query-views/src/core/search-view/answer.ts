@@ -15,11 +15,13 @@ import {
   SEARCH_KINDS,
 } from "@zotlit/item-query";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+import { wholePage } from "@zotlit/shared/anchor";
 import { PdfAnchorSchema } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { Ask, Hit, Marked, Paper, PaperMeta, Shown } from "./model.ts";
 import { hasWords } from "./model.ts";
+import type { HitKind, PdfPages } from "./tables.ts";
 import { readKinds, searchSort } from "./tables.ts";
 
 import { creatorsText } from "#core/creators-text.ts";
@@ -111,18 +113,25 @@ const matchesOf = (row: QueryViewRow): readonly RowMatch[] => {
 const groupOf = (indexedKey: string) =>
   parseIndexedKey(indexedKey)?.groupID ?? null;
 
+const isFromCloud = (pdfPages: PdfPages) => typeof pdfPages === "object";
+
+const kindsRead = (kinds: readonly HitKind[], pdfPages: PdfPages) => ({
+  searchKinds: readKinds(kinds, pdfPages !== "none"),
+  ...(isFromCloud(pdfPages) && { cloudPages: pdfPages }),
+});
+
 /** The papers of the pages from `page` on, `pages` of them. */
 export function papersRequest(
   ask: Ask,
   {
     page = 0,
     pages = 1,
-    readsPdfs = false,
+    pdfPages = "none",
     withPageText = PAPERS_WITH_PAGE_TEXT,
   }: {
     readonly page?: number;
     readonly pages?: number;
-    readonly readsPdfs?: boolean;
+    readonly pdfPages?: PdfPages;
     readonly withPageText?: number;
   } = {},
 ): QueryViewRequest {
@@ -133,8 +142,8 @@ export function papersRequest(
     search: ask.search,
     fields: words ? [...PAPER_FIELDS, ...MATCH_FIELDS] : PAPER_FIELDS,
     ...(words && {
-      searchKinds: readKinds(ask.kinds, readsPdfs),
-      rowsWithPageText: withPageText,
+      ...kindsRead(ask.kinds, pdfPages),
+      ...(!isFromCloud(pdfPages) && { rowsWithPageText: withPageText }),
     }),
     ...(spec.length > 0 && { sort: spec }),
     limit: PAPERS_PAGE * (page + pages),
@@ -223,19 +232,16 @@ export function answerHitsRequest({
 }
 
 export function moreHitsRequest(
-  { ask, search }: Pick<Shown, "ask" | "search">,
+  { ask, search, pdfPages }: Pick<Shown, "ask" | "search" | "pdfPages">,
   paper: Paper,
-  {
-    count = paper.hits.length + MORE_HITS,
-    readsPdfs = false,
-  }: { readonly count?: number; readonly readsPdfs?: boolean } = {},
+  count = paper.hits.length + MORE_HITS,
 ): QueryViewRequest {
   const key = JSON.stringify(paper.key);
   return search?.annotations === undefined
     ? {
         from: "items",
         search: ask.search,
-        searchKinds: readKinds(ask.kinds, readsPdfs),
+        ...kindsRead(ask.kinds, pdfPages),
         filter: `indexedKey == ${key}`,
         fields: MATCH_FIELDS,
         otherMatchesShown: count,
@@ -295,13 +301,6 @@ function titleOf(
   );
   return marked?.marked ?? { text: title, ranges: [] };
 }
-
-const wholePage = (pageIndex: number): DurableAnchor<PdfLocator> => ({
-  exact: "",
-  prefix: "",
-  suffix: "",
-  hint: { kind: "pdf", pageIndex },
-});
 
 function hitsOf(
   row: QueryViewRow,
@@ -394,7 +393,13 @@ const byKeyOf = (annotations: QueryViewResult | null) =>
 export function readAnswer(
   ask: Ask,
   papers: QueryViewResult,
-  annotations: QueryViewResult | null,
+  {
+    annotations,
+    pdfPages,
+  }: {
+    readonly annotations: QueryViewResult | null;
+    readonly pdfPages: PdfPages;
+  },
 ): Shown {
   const byKey = byKeyOf(annotations);
   const groups = new Map(
@@ -405,6 +410,7 @@ export function readAnswer(
     papers: rowsOf(papers).map((row) =>
       withGroup(paperOf(row, byKey), groups.get(row.indexedKey)),
     ),
+    pdfPages,
     search: papers.search ?? null,
     terms: papers.citationTerms ?? [],
     matched: papers.matchedCount,
@@ -418,7 +424,8 @@ export function withMorePapers(
   page: QueryViewResult,
   annotations: QueryViewResult | null,
 ): Shown {
-  const next = readAnswer(shown.ask, page, annotations);
+  const { ask, pdfPages } = shown;
+  const next = readAnswer(ask, page, { annotations, pdfPages });
   const listed = new Set(shown.papers.map((paper) => paper.key));
   return {
     ...next,
@@ -471,6 +478,7 @@ export interface Opened {
   readonly paperPages: number;
   readonly withPageText: number;
   readonly listedHits: ReadonlyMap<string, number>;
+  readonly pdfPages: PdfPages;
 }
 
 export const openedOf = (shown: Shown): Opened => ({
@@ -485,13 +493,13 @@ export const openedOf = (shown: Shown): Opened => ({
   listedHits: new Map(
     shown.papers.map((paper) => [paper.key, paper.hits.length]),
   ),
+  pdfPages: shown.pdfPages,
 });
 
 /** The reads that list again, in a new answer of the same Ask, the hits that Show more listed. */
 export const hitsToReopen = (
   shown: Shown,
-  { listedHits }: Opened,
-  readsPdfs = false,
+  { listedHits }: Pick<Opened, "listedHits">,
 ): readonly Pick<MoreHitsRead, "paper" | "asked">[] =>
   shown.papers.flatMap((paper) => {
     const count = listedHits.get(paper.key) ?? 0;
@@ -499,7 +507,7 @@ export const hitsToReopen = (
       ? [
           {
             paper: paper.key,
-            asked: moreHitsRequest(shown, paper, { count, readsPdfs }),
+            asked: moreHitsRequest(shown, paper, count),
           },
         ]
       : [];

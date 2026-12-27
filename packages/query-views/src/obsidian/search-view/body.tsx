@@ -5,6 +5,7 @@ import { Menu } from "obsidian";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { PAGE_KIND } from "@zotlit/item-query";
+import { CLOUD_PAGES_OF_SEARCH } from "@zotlit/item-query/cloud-pages";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import {
@@ -20,8 +21,14 @@ import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
 import { failureLine } from "./failure-line.ts";
 import { indexLineRow } from "./index-settings.ts";
-import { pdfFooter, pdfFooterText, searchesPdfs } from "./pdf-note.ts";
-import { Help, NothingFound, Papers } from "./results.tsx";
+import type { SearchedPdfs } from "./pdf-note.ts";
+import {
+  pdfFooter,
+  pdfFooterText,
+  isCloudState,
+  searchesPdfs,
+} from "./pdf-note.ts";
+import { Help, NothingFound, Papers, PdfAction } from "./results.tsx";
 import type { SearchSurface } from "./surface.ts";
 
 import { shownOf } from "#core/search-view/model.ts";
@@ -173,7 +180,7 @@ const CHIP = lazyClasses(() =>
     FOCUS(),
     "zt:inline-flex zt:h-6 zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-full zt:border zt:border-(--background-modifier-border) zt:px-2 zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:hover:bg-(--background-modifier-hover)",
     "zt:aria-pressed:border-(--text-accent) zt:aria-pressed:bg-primary-soft zt:aria-pressed:ps-1.25",
-    "zt:relative zt:[.is-phone_&]:h-8 zt:[.is-phone_&]:px-3",
+    "zt:relative zt:[.is-phone_&]:h-8",
     PHONE_TAP(),
   ),
 );
@@ -185,8 +192,12 @@ const KINDS = lazyClasses(() =>
   ),
 );
 
-/** The engine counts each PDF page that matches: tens of thousands for a common word in a library of thousands of PDFs. */
-const WIDEST_COUNT = 88_888;
+const WIDEST_COUNT_ON_DEVICE = 88_888;
+
+const widestCount = (pdfs: SearchedPdfs | null) =>
+  isCloudState(pdfs)
+    ? countText(CLOUD_PAGES_OF_SEARCH, true)
+    : countText(WIDEST_COUNT_ON_DEVICE, false);
 
 function ChipContent({
   kind,
@@ -217,7 +228,8 @@ function KindRow({
 }) {
   const { kinds } = useAtomValue(surface.asked);
   const labelId = useUniqueId();
-  const readsPdfs = searchesPdfs(useAtomValue(surface.pdfTexts));
+  const pdfs = useAtomValue(surface.pdfs);
+  const readsPdfs = searchesPdfs(pdfs);
   const chips = kindCounts(shown, readsPdfs).map(
     ({ kind, count, atLeast }) => ({
       kind,
@@ -234,9 +246,7 @@ function KindRow({
             <ChipContent
               kind={kind}
               pressed={pressed}
-              count={
-                kind === PAGE_KIND ? countText(WIDEST_COUNT, false) : count
-              }
+              count={kind === PAGE_KIND ? widestCount(pdfs) : count}
             />
           </span>
         ))}
@@ -420,7 +430,8 @@ function PdfFooter({
   surface: SearchSurface;
   listsMatches: boolean;
 }) {
-  const footer = pdfFooter(useAtomValue(surface.pdfTexts), listsMatches);
+  const pdfs = useAtomValue(surface.pdfs);
+  const footer = pdfFooter(pdfs, listsMatches);
   return (
     footer && (
       <p
@@ -428,6 +439,7 @@ function PdfFooter({
         data-search-footer={footer._tag}
       >
         {pdfFooterText(footer)}
+        <PdfAction surface={surface} pdfs={pdfs?._tag} />
       </p>
     )
   );

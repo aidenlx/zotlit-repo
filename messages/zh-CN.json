@@ -852,7 +852,7 @@
     }
   ],
   "search_view_index_updating": "正在更新搜索，可能还会出现更多匹配。",
-  "search_view_index_cut": "没有显示全部匹配。添加一个词以缩小搜索范围。",
+  "search_view_index_cut": "可能还有更多匹配。添加一个词以缩小搜索范围。",
   "search_view_index_cut_terms": "{terms} 个词或短语中只有前 {limit} 个起作用。请减少到 {limit} 个以内。",
   "search_view_index_cut_phrase": "短语过长，只有前 {limit} 个词起作用（中文、日文或韩文为 {limit} 个字）。请缩短短语。",
   "search_view_index_cut_run": "没有空格的一段文字过长，只有前 {limit} 个词起作用（中文、日文或韩文为 {limit} 个字）。请用空格把词分开。",
@@ -1037,6 +1037,11 @@
       }
     }
   ],
+  "search_view_searching_pdfs": "正在搜索 PDF 正文…",
+  "search_view_phone_pdfs_off": "要在此设备上查找 PDF 正文中的词语，请在存有 Zotero 文库的电脑上打开 Obsidian，然后在 ZotLit 设置中开启“{setting}”。",
+  "search_view_phone_pdfs_need_plan": "在此设备上查找 PDF 正文中的词语需要 ZotLit Cloud Sync 方案。",
+  "search_view_phone_pdfs_offline": "在此设备上查找 PDF 正文中的词语需要联网。",
+  "search_view_phone_pdfs_failed": "ZotLit Cloud 未能搜索 PDF 正文。",
   "search_view_pdfs_searchable": [
     {
       "declarations": [

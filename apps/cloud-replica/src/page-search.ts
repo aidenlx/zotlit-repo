@@ -4,6 +4,7 @@ import type { ZoteroDatabase } from "@zotlit/db";
 import { getAccountUserID, getLibraries } from "@zotlit/db";
 import { PAGE_KIND, readSearch } from "@zotlit/item-query";
 import type { SearchHit } from "@zotlit/item-query";
+import { CLOUD_PAGES_OF_PDF } from "@zotlit/item-query/cloud-pages";
 import { rowMatch } from "@zotlit/item-query/search-matches";
 import { withPagePlace } from "@zotlit/query-views/worker/item-query/page-places.ts";
 import type { OpenPdfTexts } from "@zotlit/zotero-reads/worker/pdf-texts-core.ts";
@@ -12,7 +13,6 @@ import type { PdfPageAnswer, PdfPageHit, PdfPageSearch } from "./interface.ts";
 import { PDF_TEXT_RULES } from "./interface.ts";
 import { readPdfTexts } from "./pdf-text-reads.ts";
 
-const PAGES_OF_FILE = 3;
 const HITS = 20;
 
 function libraryRefs(library: ZoteroDatabase) {
@@ -40,7 +40,7 @@ export const searchPages = Effect.fnUntraced(function* (
     kinds: [PAGE_KIND],
     libraryIDs: [...refs.keys()],
     hit: null,
-    otherMatchesShown: PAGES_OF_FILE,
+    otherMatchesShown: CLOUD_PAGES_OF_PDF,
     most: limit,
   });
   const units = hits.slice(0, limit);

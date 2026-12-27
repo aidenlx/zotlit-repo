@@ -4,7 +4,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { Cloud } from "@zotlit/cloud-testing";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { OBSIDIAN_PACKAGE } from "@zotlit/scripts/android-emulator";
 import { READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api";
 
 import {
@@ -31,6 +30,7 @@ import {
   openPdfFromCard,
   prepareOnlineLibraryVault,
   prepareVaultWithNoKey,
+  restartObsidian,
   SECOND,
   showLibraryRow,
   signInAndConnectAfterEarlyReturns,
@@ -819,17 +819,6 @@ const closeSourceTabs = () =>
     },
     { type: SOURCE_VIEW },
   );
-
-const restartObsidian = async () => {
-  await adb(["shell", "am", "force-stop", OBSIDIAN_PACKAGE]);
-  await adb([
-    "shell",
-    "am",
-    "start",
-    "-n",
-    `${OBSIDIAN_PACKAGE}/.MainActivity`,
-  ]);
-};
 
 const listsRow = (item: string) =>
   inObsidian(

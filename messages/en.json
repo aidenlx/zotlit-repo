@@ -825,7 +825,7 @@
     }
   ],
   "search_view_index_updating": "Updating search. More matches can still come.",
-  "search_view_index_cut": "Not all matches are shown. Add a word to narrow the search.",
+  "search_view_index_cut": "There can be more matches. Add a word to narrow the search.",
   "search_view_index_cut_terms": "Only the first {limit} of {terms} words and phrases count. Use {limit} or fewer.",
   "search_view_index_cut_phrase": "A phrase is too long: only its first {limit} words count ({limit} characters in Chinese, Japanese or Korean). Use a shorter phrase.",
   "search_view_index_cut_run": "A text with no spaces is too long: only its first {limit} words count ({limit} characters in Chinese, Japanese or Korean). Put spaces between its words.",
@@ -1035,6 +1035,11 @@
       }
     }
   ],
+  "search_view_searching_pdfs": "Searching your PDFs…",
+  "search_view_phone_pdfs_off": "To find words in your PDFs on this device, open Obsidian on the computer that has your Zotero library, and turn on “{setting}” in ZotLit's settings.",
+  "search_view_phone_pdfs_need_plan": "Finding words in your PDFs on this device needs a ZotLit Cloud Sync plan.",
+  "search_view_phone_pdfs_offline": "Finding words in your PDFs on this device needs an internet connection.",
+  "search_view_phone_pdfs_failed": "ZotLit Cloud could not search your PDFs.",
   "search_view_pdfs_searchable": [
     {
       "declarations": [

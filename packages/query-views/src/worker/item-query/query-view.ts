@@ -10,6 +10,7 @@ import type {
   SearchKind,
   SortSpec,
 } from "@zotlit/item-query";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import type { Diagnostic, LibraryWire } from "./contract.ts";
@@ -29,6 +30,7 @@ export interface QueryViewRequest {
   readonly limit?: number | null;
   readonly otherMatchesShown?: number;
   readonly rowsWithPageText?: number;
+  readonly cloudPages?: CloudPages;
   readonly countMode?: "exact" | "at-least";
   readonly rowsFrom?: number;
   readonly libraries?: LibraryScope;

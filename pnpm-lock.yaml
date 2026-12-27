@@ -993,6 +993,9 @@ importers:
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
         version: https://packages.zotlit.com/cloud-contract/eca4c3d056900c243824165187ec2576f9988d4c.tgz(effect@4.2.0)
+      '@zotlit/item-query':
+        specifier: workspace:*
+        version: link:../item-query
       '@zotlit/obsidian-kit':
         specifier: workspace:*
         version: link:../obsidian-kit
@@ -1530,6 +1533,9 @@ importers:
       '@zotlit/citations':
         specifier: workspace:*
         version: link:../citations
+      '@zotlit/cloud-contract':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/cloud-contract/eca4c3d056900c243824165187ec2576f9988d4c.tgz(effect@4.2.0)
       '@zotlit/cloud-testing':
         specifier: workspace:*
         version: link:../cloud-testing

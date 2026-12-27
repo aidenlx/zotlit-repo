@@ -29,6 +29,7 @@
     "@zotlit/account": "workspace:*",
     "@zotlit/annotations": "workspace:*",
     "@zotlit/citations": "workspace:*",
+    "@zotlit/cloud-contract": "catalog:",
     "@zotlit/cloud-testing": "workspace:*",
     "@zotlit/config": "workspace:*",
     "@zotlit/db": "workspace:*",

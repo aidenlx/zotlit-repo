@@ -40,6 +40,7 @@ const shown = (
   terms: [[RIVERS]],
   matched: papers.length,
   matchedAtLeast: false,
+  pdfPages: "none",
   more: false,
 });
 

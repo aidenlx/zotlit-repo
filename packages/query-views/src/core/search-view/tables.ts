@@ -1,5 +1,6 @@
 import type { SearchKind, SortSpec } from "@zotlit/item-query";
 import { PAGE_KIND } from "@zotlit/item-query";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 export const HIT_KINDS = [
@@ -26,6 +27,8 @@ export const HIT_KINDS = [
 
 export type HitKind = (typeof HIT_KINDS)[number]["kind"];
 
+export type PdfPages = "none" | "on-device" | CloudPages;
+
 /** A note is not yet a hit of the view, so no search reads it. */
 export function readKinds(
   asked: readonly HitKind[],
@@ -37,6 +40,12 @@ export function readKinds(
     ? chosen
     : ["item", ...HIT_KINDS.map(({ kind }) => kind).filter(readable)];
 }
+
+export const asksPages = (kinds: readonly HitKind[]) =>
+  readKinds(kinds, true).includes(PAGE_KIND);
+
+export const asksOnlyPages = (kinds: readonly HitKind[]) =>
+  readKinds(kinds, true).every((kind) => kind === PAGE_KIND);
 
 export const hitKind = (kind: HitKind) =>
   HIT_KINDS.find((entry) => entry.kind === kind)!;

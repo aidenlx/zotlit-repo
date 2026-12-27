@@ -493,14 +493,21 @@ export function lowerSearch(
     filter: parts.length === 0 ? null : parts.join(" && "),
     annotations:
       words || place.annotationsAt === "row" ? null : annotationsFilter(groups),
-    rest: words ? terms.map(groupText).join(" ") : null,
+    rest: wordsText(terms),
   };
 }
 
-export function searchHasWords(text: string): boolean {
+const wordsText = (terms: readonly SearchGroup[]): string | null =>
+  terms.length === 0 ? null : terms.map(groupText).join(" ");
+
+/** The search without its conditions. Null when it has no word or cannot be read. */
+export function searchWords(text: string): string | null {
   const read = readSearch(text);
-  return !("problem" in read) && read.terms.length > 0;
+  return "problem" in read ? null : wordsText(read.terms);
 }
+
+export const searchHasWords = (text: string): boolean =>
+  searchWords(text) !== null;
 
 export interface SearchText {
   readonly text: string;

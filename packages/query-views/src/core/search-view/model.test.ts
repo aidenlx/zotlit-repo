@@ -14,6 +14,7 @@ const shownFor = (asked: Ask): Shown => ({
   terms: [],
   matched: 0,
   matchedAtLeast: false,
+  pdfPages: "none",
   more: false,
 });
 

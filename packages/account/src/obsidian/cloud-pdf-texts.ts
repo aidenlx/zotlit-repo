@@ -3,8 +3,13 @@ import type { PdfTextError } from "#core/pdf-text.ts";
 import type { AccountState } from "#core/state.ts";
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect";
 
-import type { ErrorCode } from "@zotlit/cloud-contract";
+import type { ErrorCode, PdfTextSearch } from "@zotlit/cloud-contract";
 import { AttachmentKey, MAX_PDF_TEXT_HOLDERS } from "@zotlit/cloud-contract";
+import {
+  CLOUD_PAGES_OF_PDF,
+  CLOUD_PAGES_OF_SEARCH,
+} from "@zotlit/item-query/cloud-pages";
+import type { CloudPages } from "@zotlit/item-query/cloud-pages";
 import type {
   CloudPdfTextCalls,
   CloudTextProblem,
@@ -15,6 +20,8 @@ import {
   CloudPdfTexts,
   CloudTextRefused,
 } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
+import { wholePage } from "@zotlit/shared/anchor";
+import { parseAnchorSubpath } from "@zotlit/shared/anchor-link";
 
 import { Account } from "#core/account.ts";
 import { failedRead } from "#core/read-failure.ts";
@@ -103,6 +110,41 @@ const nameOf = ({
   readonly key: string;
 }) => `${type} ${id} ${key}`;
 
+function pagesOf({ status, progress, hits, cut }: PdfTextSearch): CloudPages {
+  const pages = hits.flatMap(
+    ({ library, key, page_label, pdf_page, link, snippet, ranges }) => {
+      const { type, id } = library;
+      if (pdf_page === null || (type !== "user" && type !== "group")) return [];
+      const pageIndex = pdf_page - 1;
+      return [
+        {
+          library: { type, id },
+          key,
+          pageIndex,
+          pageLabel: page_label,
+          snippet,
+          ranges,
+          anchor:
+            (link === null ? null : parseAnchorSubpath(link)) ??
+            wholePage(pageIndex),
+        },
+      ];
+    },
+  );
+  const ofPdf = Map.groupBy(hits, nameOf).values();
+  return {
+    pages,
+    state:
+      status === "ready" || progress === null
+        ? { _tag: "Ready", updating: false }
+        : { _tag: "Building", ...progress },
+    cut:
+      cut ||
+      hits.length === CLOUD_PAGES_OF_SEARCH ||
+      ofPdf.some(({ length }) => length >= CLOUD_PAGES_OF_PDF),
+  };
+}
+
 export const cloudPdfTextCalls = ({
   state,
   changes,
@@ -165,6 +207,14 @@ export const cloudPdfTextCalls = ({
           attachments: Arr.map(pdfs, (pdf) => wirePdf(pdf)),
           parts,
         }),
+      ),
+    ),
+  searchPages: (words) =>
+    refusing(
+      "search",
+      Effect.map(
+        pdfText.search({ search: words, limit: CLOUD_PAGES_OF_SEARCH }),
+        (answer) => pagesOf(answer),
       ),
     ),
   copyLibrary: refusing("copy-library", Effect.asVoid(library.sync)),
