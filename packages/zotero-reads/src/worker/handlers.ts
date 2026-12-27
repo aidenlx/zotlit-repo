@@ -881,8 +881,10 @@ export function handlersLayer(options: HandlersOptions) {
             ).map(({ path }) => path),
           ),
 
-        // Not counted: its reader enters the gate in the task of its message.
-        SearchItems: (request) => itemSearch.search(request),
+        SearchItems: (request) =>
+          Effect.scoped(
+            Effect.andThen(itemSearch.countRequest, itemSearch.search(request)),
+          ),
       });
     }),
   );
