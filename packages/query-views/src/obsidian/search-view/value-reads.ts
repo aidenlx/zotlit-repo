@@ -21,12 +21,25 @@ export interface ValueReads extends Omit<SearchCompletion, "app">, Disposable {
 export function makeValueReads(
   registry: ViewRegistryHandle,
   tasks: ViewRunner,
-  reads: (
-    search: string | null,
-  ) => Pick<ValuesAsk, "searchKinds" | "cloudPages">,
+  {
+    asks,
+    pages,
+  }: {
+    readonly asks: (
+      search: string | null,
+    ) => Pick<ValuesAsk, "searchKinds" | "cloudPages">;
+    readonly pages: Atom.Atom<unknown>;
+  },
 ): ValueReads {
   const read = Atom.make<ValuesRead | null>(null);
-  const release = registry.mount(read);
+  const askAgainInOpenPopup = () => {
+    const now = registry.get(read);
+    if (now !== null) registry.set(read, { ...now });
+  };
+  const releases = [
+    registry.mount(read),
+    registry.subscribe(pages, askAgainInOpenPopup),
+  ];
   const slot = latestSlot(tasks.run);
   let libraryChanged = false;
 
@@ -37,7 +50,7 @@ export function makeValueReads(
       const next = nextRead(
         libraryChanged ? null : now,
         place,
-        reads(place.rest),
+        asks(place.rest),
       );
       if (next === null) return;
       libraryChanged = false;
@@ -72,7 +85,7 @@ export function makeValueReads(
     },
     [Symbol.dispose]() {
       slot.interrupt();
-      release();
+      for (const release of releases) release();
     },
   };
 }
