@@ -8,6 +8,7 @@ import { claimClick, cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
+import { normalizeText } from "@zotlit/zotero-compat";
 
 import type { Decision, WaitingStatus } from "./card-conflict.ts";
 import { conflictPanel, waitingText } from "./card-conflict.ts";
@@ -238,7 +239,9 @@ export function EditorSheetSlot({
   }, [app, surface, saves, leaves, commitLabel, within, sheetRef]);
 
   useLayoutEffect(() => {
-    if (text !== undefined) sheet.current?.editor.setText(text);
+    if (text === undefined || !sheet.current) return;
+    const isSavedTyping = normalizeText(sheet.current.text()) === text;
+    if (!isSavedTyping) sheet.current.editor.setText(text);
   }, [text]);
 
   const { readOnly, hint, manual, saveDisabled } = status;
