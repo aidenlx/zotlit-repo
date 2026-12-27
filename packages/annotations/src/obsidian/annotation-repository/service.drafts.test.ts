@@ -14,8 +14,11 @@ import {
   SERVER_ID,
   staleVersion,
   unreachable,
+  createRefused,
+  patchedItemGone,
   writeAccepted,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+import type { ZoteroRequest } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 
 import type { AnnotationList, AnnotationRepository } from "./service.ts";
 
@@ -47,7 +50,7 @@ import {
 
 const firstAnnotation = Effect.fnUntraced(function* (
   service: AnnotationRepository["Service"],
-  flag: "hidden" | "gone",
+  flag: "hidden" | "unsent",
 ) {
   const found = yield* Deferred.make<string>();
   yield* collect(service.annotationChanged, (key) =>
@@ -55,12 +58,28 @@ const firstAnnotation = Effect.fnUntraced(function* (
       .annotationState(key)
       .pipe(
         Effect.andThen((state) =>
-          state[flag] ? Deferred.succeed(found, key) : Effect.void,
+          (flag === "hidden" ? state.hidden : state.unsent !== null)
+            ? Deferred.succeed(found, key)
+            : Effect.void,
         ),
       ),
   );
   return found;
 });
+
+const DELETED_IN_ZOTERO = {
+  unsent: { kind: "deleted-in-zotero", onlyCopy: true, mayHaveArrived: false },
+  mutation: { kind: "idle" },
+  gone: false,
+};
+
+const shownRecord = (service: AnnotationRepository["Service"], key: string) =>
+  Effect.map(service.peek("RGRPDF24"), (held) =>
+    held?.value.annotations.find((record) => record.key === key),
+  );
+
+const writesSince = (requests: readonly ZoteroRequest[], sent: number) =>
+  requests.slice(sent).filter(({ method }) => method !== "GET");
 
 function sends() {
   const values: string[] = [];
@@ -164,7 +183,7 @@ it.effect(
 );
 
 it.effect(
-  "announces every Annotation a complete read finds gone, with a draft or without",
+  "announces every Annotation a complete read finds gone, when no unsaved words are on it",
   () =>
     Effect.gen(function* () {
       const stack = yield* scopedStack;
@@ -172,7 +191,8 @@ it.effect(
       const { service } = yield* Effect.promise(() =>
         writable(stack, zotero.answers),
       );
-      yield* service.editTextField("comment", "K3JRFLFQ", "Worth citing");
+      yield* service.editTextField("comment", "K3JRFLFQ");
+      yield* service.editTags("K3JRFLFQ");
       const announced: string[] = [];
       yield* collect(service.annotationChanged, (key) =>
         service
@@ -190,7 +210,10 @@ it.effect(
         gone: true,
         unsent: null,
         textDrafts: { comment: null, text: null },
+        tagDraft: null,
       });
+      const shown = yield* shownRecord(service, "K3JRFLFQ");
+      expect(shown).toBeUndefined();
       expect((yield* service.annotationState("FDRFQ7C2")).gone).toBe(false);
 
       zotero.restoreInZotero("PUPR5FG5");
@@ -1357,30 +1380,294 @@ it.effect("settles an equal remote comment without another write", () =>
   }),
 );
 
-it.effect("discards a draft only when its own source confirms deletion", () =>
-  Effect.gen(function* () {
-    const stack = yield* scopedStack;
-    let records = ROUGIER_ANNOTATIONS;
-    const { service } = yield* Effect.promise(() =>
-      writable(stack, {
-        children: () => annotationPage(records),
-      }),
-    );
-    yield* service.editTextField("comment", "PUPR5FG5", "Unsaved");
-    const deleted = yield* firstAnnotation(service, "gone");
-    records = records.filter(({ key }) => key !== "PUPR5FG5");
+it.effect(
+  "keeps an unsaved comment that the user can still edit when Zotero deletes its Annotation",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroLibrary();
+      const { service, requests, adjustLayerClock } = yield* Effect.promise(
+        () => writable(stack, zotero.answers),
+      );
+      const told: (string | undefined)[] = [];
+      yield* collect(service.writeConflicts, ({ unsent }) =>
+        Effect.sync(() => told.push(unsent?.kind)),
+      );
+      yield* service.editTextField("comment", "PUPR5FG5", "Unsaved");
+      const sent = requests.length;
+      zotero.eraseInZotero("PUPR5FG5");
 
-    yield* service.refresh("RGRPDF24");
+      yield* service.refresh("RGRPDF24");
 
-    const value = yield* Deferred.await(deleted);
-    expect(value).toBe("PUPR5FG5");
-    const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
-    expect(textDraft).toBeNull();
-  }),
+      const state = yield* service.annotationState("PUPR5FG5");
+      expect(state).toMatchObject({
+        ...DELETED_IN_ZOTERO,
+        textDrafts: {
+          comment: { text: "Unsaved", state: { kind: "editing" } },
+        },
+      });
+      const shown = yield* shownRecord(service, "PUPR5FG5");
+      expect(shown).toMatchObject({
+        comment: "Unsaved",
+        text: "Identify Your Message",
+        version: null,
+      });
+
+      yield* service.editTextField("comment", "PUPR5FG5", "Unsaved, and more");
+      yield* service.editTextField("text", "PUPR5FG5", "Message");
+      yield* adjustLayerClock("20 seconds");
+      const redrawn: string[] = [];
+      yield* collect(service.annotationsChanged, (key) =>
+        Effect.sync(() => redrawn.push(key)),
+      );
+      const autosaved = yield* service.submitTextField("comment", "PUPR5FG5", {
+        automatic: true,
+      });
+      const saved = yield* service.submitTextField("text", "PUPR5FG5");
+      expect([autosaved, saved]).toEqual([{ kind: "idle" }, { kind: "idle" }]);
+      expect(redrawn).toEqual(["RGRPDF24", "RGRPDF24"]);
+      const recolored = yield* service.patchColor("PUPR5FG5", "#ff6666");
+      expect(recolored).toEqual({
+        kind: "failed",
+        failure: { kind: "not-found" },
+      });
+      yield* service.refresh("RGRPDF24");
+
+      const stateAfter = yield* service.annotationState("PUPR5FG5");
+      expect(stateAfter).toMatchObject(DELETED_IN_ZOTERO);
+      const shownAfter = yield* shownRecord(service, "PUPR5FG5");
+      expect(shownAfter).toMatchObject({
+        comment: "Unsaved, and more",
+        text: "Message",
+      });
+      expect(writesSince(requests, sent)).toEqual([]);
+      expect(told).toEqual(["deleted-in-zotero"]);
+    }),
 );
 
 it.effect(
-  "discards a queued draft when the verified database confirms deletion after API loss",
+  "keeps an unsaved comment when Zotero deletes its Annotation while another database is open",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      let serverID = SERVER_ID;
+      let records = ROUGIER_ANNOTATIONS;
+      const { service, client, dbEvents, prefEvents } = yield* Effect.promise(
+        () =>
+          writable(stack, {
+            root: () => rootOk({ "Zotero-Server-ID": serverID }),
+            children: () => annotationPage(records, { serverID }),
+          }),
+      );
+      const openDatabase = Effect.fnUntraced(function* (id: string) {
+        serverID = id;
+        client.sqlite.exec(
+          `update settings set value = '${id}' where setting = 'localAPI' and key = 'serverID'`,
+        );
+        dbEvents.emit("changed");
+        prefEvents.emit("resolved-changed");
+        yield* service.probe;
+        yield* service.refresh("RGRPDF24");
+      });
+      yield* service.editTextField("comment", "PUPR5FG5", "Unsaved");
+      records = records.filter(({ key }) => key !== "PUPR5FG5");
+      client.sqlite.exec(`
+        delete from itemAnnotations where itemID = 48;
+        delete from items where itemID = 48;
+      `);
+
+      yield* openDatabase("Zzzz11119999");
+      yield* openDatabase(SERVER_ID);
+
+      const state = yield* service.annotationState("PUPR5FG5");
+      expect(state).toMatchObject({
+        ...DELETED_IN_ZOTERO,
+        textDrafts: { comment: { text: "Unsaved" } },
+      });
+    }),
+);
+
+it.effect(
+  "puts an Annotation deleted in Zotero back with every unsaved word when the user keeps it",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroLibrary();
+      const { service, requests } = yield* Effect.promise(() =>
+        writable(stack, zotero.answers),
+      );
+      yield* service.openHistory("RGRPDF24");
+      yield* service.editTextField("comment", "PUPR5FG5", "Worth citing");
+      yield* service.editTextField("text", "PUPR5FG5", "Your Message");
+      yield* service.editTags("PUPR5FG5", ["figure"]);
+      zotero.eraseInZotero("PUPR5FG5");
+      yield* service.refresh("RGRPDF24");
+
+      zotero.answerNextWrite(() => createRefused());
+      expect((yield* service.retryWrite("PUPR5FG5")).kind).toBe("failed");
+      const state = yield* service.annotationState("PUPR5FG5");
+      expect(state).toMatchObject({
+        ...DELETED_IN_ZOTERO,
+        textDrafts: { comment: { text: "Worth citing" } },
+        tagDraft: { names: ["figure"] },
+      });
+
+      const sent = requests.length;
+      yield* Effect.all(
+        [service.retryWrite("PUPR5FG5"), service.retryWrite("PUPR5FG5")],
+        { concurrency: "unbounded" },
+      );
+
+      expect(writesSince(requests, sent)).toMatchObject([{ method: "POST" }]);
+      expect(zotero.at("MADE2345")).toMatchObject({
+        type: "highlight",
+        color: "#2ea8e5",
+        comment: "Worth citing",
+        text: "Your Message",
+        tags: ["figure"],
+      });
+      const shown = yield* shownRecord(service, "PUPR5FG5");
+      expect(shown).toBeUndefined();
+      const stateAfter = yield* service.annotationState("PUPR5FG5");
+      expect(stateAfter).toMatchObject({
+        unsent: null,
+        gone: true,
+        textDrafts: { comment: null, text: null },
+        tagDraft: null,
+      });
+
+      yield* service.undo("RGRPDF24");
+      expect(zotero.at("MADE2345")).toBeNull();
+    }),
+);
+
+it.effect.each(["discardConflict", "deleteAnnotation"] as const)(
+  "lets an Annotation deleted in Zotero go with its words on %s",
+  (verb) =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroLibrary();
+      const { service, requests } = yield* Effect.promise(() =>
+        writable(stack, zotero.answers),
+      );
+      yield* service.editTextField("comment", "PUPR5FG5", "Unsaved");
+      yield* service.editTags("PUPR5FG5", ["figure"]);
+      zotero.eraseInZotero("PUPR5FG5");
+      yield* service.refresh("RGRPDF24");
+      const sent = requests.length;
+
+      const shown = (yield* shownRecord(service, "PUPR5FG5"))!;
+      yield* service[verb]("PUPR5FG5", shown);
+
+      const shownAfter = yield* shownRecord(service, "PUPR5FG5");
+      expect(shownAfter).toBeUndefined();
+      const state = yield* service.annotationState("PUPR5FG5");
+      expect(state).toMatchObject({
+        unsent: null,
+        gone: true,
+        textDrafts: { comment: null, text: null },
+        tagDraft: null,
+      });
+      expect(writesSince(requests, sent)).toEqual([]);
+    }),
+);
+
+it.effect.each(["comment", "tags"] as const)(
+  "keeps unsaved %s when their save finds the Annotation deleted in Zotero",
+  (field) =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroLibrary();
+      const { service } = yield* Effect.promise(() =>
+        writable(stack, zotero.answers),
+      );
+      zotero.answerNextWrite(() => {
+        zotero.eraseInZotero("PUPR5FG5");
+        return patchedItemGone();
+      });
+
+      const outcome = yield* field === "tags"
+        ? Effect.andThen(
+            service.editTags("PUPR5FG5", ["figure"]),
+            service.submitTags("PUPR5FG5"),
+          )
+        : Effect.andThen(
+            service.editTextField(field, "PUPR5FG5", "Unsaved"),
+            service.submitTextField(field, "PUPR5FG5"),
+          );
+
+      expect(outcome).toEqual({
+        kind: "failed",
+        failure: { kind: "not-found" },
+      });
+      const state = yield* service.annotationState("PUPR5FG5");
+      expect(state).toMatchObject(DELETED_IN_ZOTERO);
+      expect(state.tagDraft ?? state.textDrafts.comment).toMatchObject({
+        ...(field === "tags" ? { names: ["figure"] } : { text: "Unsaved" }),
+        state: { kind: "editing" },
+      });
+    }),
+);
+
+it.effect(
+  "holds the unsaved words for a save when Zotero restores the Annotation",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroLibrary();
+      const { service } = yield* Effect.promise(() =>
+        writable(stack, zotero.answers),
+      );
+      yield* service.editTextField("comment", "PUPR5FG5", "Unsaved");
+      yield* service.editTags("PUPR5FG5", ["figure"]);
+      zotero.eraseInZotero("PUPR5FG5");
+      yield* service.refresh("RGRPDF24");
+
+      zotero.restoreInZotero("PUPR5FG5");
+      yield* service.refresh("RGRPDF24");
+
+      const state = yield* service.annotationState("PUPR5FG5");
+      expect(state).toMatchObject({
+        unsent: null,
+        gone: false,
+        textDrafts: { comment: { text: "Unsaved", manualSave: true } },
+        tagDraft: { names: ["figure"], held: true },
+      });
+      yield* service.submitTextField("comment", "PUPR5FG5");
+      expect(zotero.at("PUPR5FG5")?.comment).toBe("Unsaved");
+    }),
+);
+
+it.effect(
+  "asks nothing when a read sees the user's own delete before its answer",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroLibrary();
+      const { service, repository } = yield* Effect.promise(() =>
+        writable(stack, zotero.answers),
+      );
+      const told: string[] = [];
+      yield* collect(service.writeConflicts, ({ annotationKey }) =>
+        Effect.sync(() => told.push(annotationKey)),
+      );
+      yield* service.editTextField("comment", "PUPR5FG5", "Unsaved");
+      zotero.answerNextWrite(async () => {
+        zotero.eraseInZotero("PUPR5FG5");
+        await repository.refresh("RGRPDF24");
+        return writeAccepted();
+      });
+
+      yield* service.deleteAnnotation("PUPR5FG5");
+
+      expect(told).toEqual([]);
+      const shown = yield* shownRecord(service, "PUPR5FG5");
+      expect(shown).toBeUndefined();
+    }),
+);
+
+it.effect(
+  "keeps an unsaved comment when the verified database confirms deletion after API loss",
   () =>
     Effect.gen(function* () {
       const stack = yield* scopedStack;
@@ -1398,12 +1685,8 @@ it.effect(
         }),
       );
       const sent = requests.length;
-      yield* service.editTextField(
-        "comment",
-        "PUPR5FG5",
-        "Never recreate this annotation",
-      );
-      const deleted = yield* firstAnnotation(service, "gone");
+      yield* service.editTextField("comment", "PUPR5FG5", "Unsaved");
+      const deleted = yield* firstAnnotation(service, "unsent");
 
       answering = false;
       const lost = yield* nextChangeOf(service);
@@ -1426,12 +1709,15 @@ it.effect(
         database: { serverID: SERVER_ID },
         libraryRevision: 38,
       });
-      expect(list?.annotations.map(({ key }) => key)).not.toContain("PUPR5FG5");
-      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
-      expect(textDraft).toBeNull();
       expect(
-        requests.slice(sent).filter(({ method }) => method === "PATCH"),
-      ).toEqual([]);
+        list?.annotations.find(({ key }) => key === "PUPR5FG5"),
+      ).toMatchObject({ comment: "Unsaved" });
+      const state = yield* service.annotationState("PUPR5FG5");
+      expect(state).toMatchObject({
+        ...DELETED_IN_ZOTERO,
+        textDrafts: { comment: { text: "Unsaved" } },
+      });
+      expect(writesSince(requests, sent)).toEqual([]);
     }),
 );
 
@@ -2556,35 +2842,32 @@ it.effect(
       expect(tagDraft).toBeNull();
     }),
 );
-it.effect("discards a tag draft when deletion is confirmed in Zotero", () =>
+it.effect("keeps a tag draft when Zotero deletes its Annotation", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
-    let records = ROUGIER_ANNOTATIONS;
-    const { service } = yield* Effect.promise(() =>
-      writable(stack, {
-        children: () => annotationPage(records),
-      }),
+    const zotero = zoteroLibrary();
+    const { service, requests } = yield* Effect.promise(() =>
+      writable(stack, zotero.answers),
     );
     yield* service.editTags("PUPR5FG5", ["figure"]);
-    const deleted: string[] = [];
-    yield* collect(service.annotationChanged, (key) =>
-      service
-        .annotationState(key)
-        .pipe(Effect.map(({ gone }) => gone && deleted.push(key))),
-    );
-    records = records.filter(({ key }) => key !== "PUPR5FG5");
+    const sent = requests.length;
+    zotero.eraseInZotero("PUPR5FG5");
 
     yield* service.refresh("RGRPDF24");
+    const saved = yield* service.submitTags("PUPR5FG5", { automatic: true });
 
-    expect(new Set(deleted)).toEqual(new Set(["PUPR5FG5"]));
-    const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
-    expect(tagDraft).toBeNull();
-    const submitTagsResult = yield* service.submitTags("PUPR5FG5", {
-      automatic: true,
+    expect(saved).toEqual({ kind: "idle" });
+    const state = yield* service.annotationState("PUPR5FG5");
+    expect(state).toMatchObject({
+      ...DELETED_IN_ZOTERO,
+      tagDraft: { names: ["figure"] },
     });
-    expect(submitTagsResult).toEqual({
-      kind: "idle",
+    expect(state.tagDraft?.held, "the panel asks, not Save tags").toBeFalsy();
+    const shown = yield* shownRecord(service, "PUPR5FG5");
+    expect(shown).toMatchObject({
+      tags: ["figure"],
     });
+    expect(writesSince(requests, sent)).toEqual([]);
   }),
 );
 
