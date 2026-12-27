@@ -310,6 +310,7 @@ function ConflictSlot({ annot }: { annot: AnnotationRecord }) {
       actions={{
         allowEditing: () => actions.onAllowEditing(),
         applyAgain: () => actions.onApplyAgain(annot),
+        keepBoth: () => actions.onKeepBoth(annot),
         discardConflict: () => actions.onDiscardConflict(annot),
       }}
     />
@@ -326,6 +327,7 @@ function fieldDraftActions(
     allowEditing: () => actions.onAllowEditing(),
     discard: () => actions.onDiscardDraft(annot, field),
     applyAgain: () => actions.onApplyAgain(annot, field),
+    keepBoth: () => actions.onKeepBoth(annot),
     discardConflict: () => actions.onDiscardConflict(annot, field),
   };
 }

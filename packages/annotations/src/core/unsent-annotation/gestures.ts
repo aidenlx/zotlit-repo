@@ -23,6 +23,8 @@ import {
 } from "./model.ts";
 import { rebasedChange } from "./rebase.ts";
 
+import { bothComments } from "#core/annotation-repository/both-comments.ts";
+
 export interface UnitEdit {
   readonly unit: Unit;
   readonly from: UnitValue;
@@ -168,6 +170,19 @@ export function answeredForUnit(
     kind: "save",
     changes: choice === "mine" ? { ...others, [unit]: mine } : others,
   });
+}
+
+export function answeredWithBoth(
+  record: UnsentAnnotation,
+  beside: Beside,
+): UnsentAnnotation {
+  if (record.wish.kind !== "save") return record;
+  const change = record.wish.changes.comment;
+  if (!change?.theirs) return record;
+  const mine = answeredForUnit(record, "comment", "mine");
+  const to = bothComments(change.to, change.theirs.value);
+  const typed: UnitEdit = { unit: "comment", from: change.to, to };
+  return edited(mine, typed, beside) ?? record;
 }
 
 export const retried = (record: UnsentAnnotation): UnsentAnnotation =>

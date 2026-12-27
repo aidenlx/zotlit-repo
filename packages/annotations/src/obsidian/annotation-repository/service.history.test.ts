@@ -1677,6 +1677,48 @@ it.effect(
     }),
 );
 
+it.effect.each([
+  {
+    name: "my comment",
+    inZotero: "Cited by Perez",
+    both: "Worth citing\n\nCited by Perez",
+    undone: "Worth citing",
+  },
+  {
+    name: "no comment when Zotero had none to keep",
+    inZotero: "",
+    both: "Worth citing",
+    undone: "",
+  },
+])(
+  "undoes the choice to keep both comments to $name",
+  ({ inZotero, both, undone }) =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroHolding("HRK7BG32");
+      const { service, adjustLayerClock } = yield* Effect.promise(() =>
+        writable(stack, zotero.answers),
+      );
+      yield* service.openHistory("RGRPDF24");
+      zotero.changeInZotero({ comment: inZotero });
+      zotero.refuseNextWrite();
+      yield* service.editTextField("comment", "HRK7BG32", "Worth citing");
+      yield* adjustLayerClock("1 second");
+      yield* draftUntil(
+        service,
+        { field: "comment", annotationKey: "HRK7BG32" },
+        (draft) => draft?.state.kind === "conflict",
+      );
+
+      yield* service.keepBothComments("HRK7BG32");
+      expect(zotero.held?.comment).toBe(both);
+      yield* service.undo("RGRPDF24");
+      expect(zotero.held?.comment).toBe(undone);
+      yield* service.redo("RGRPDF24");
+      expect(zotero.held?.comment).toBe(both);
+    }),
+);
+
 it.effect("records no step for a comment draft discarded before it saved", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;

@@ -352,7 +352,16 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     ),
     discardTextDraft: editors.discardText,
     retryTextDraft: named("retryTextDraft", (field, annotationKey) =>
-      onAnnotation(annotationKey, editors.retryText(field, annotationKey)),
+      onAnnotation(
+        annotationKey,
+        editors.answerText(field, annotationKey, "mine"),
+      ),
+    ),
+    keepBothComments: named("keepBothComments", (annotationKey) =>
+      onAnnotation(
+        annotationKey,
+        editors.answerText("comment", annotationKey, "both"),
+      ),
     ),
     tagDraftFor: named("tagDraftFor", editors.tagDraft),
     editTags: editors.editTags,

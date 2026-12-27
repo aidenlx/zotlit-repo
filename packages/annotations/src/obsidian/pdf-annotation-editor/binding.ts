@@ -152,6 +152,7 @@ export type AnnotationReads = Pick<
   | "editTextField"
   | "editTags"
   | "hold"
+  | "keepBothComments"
   | "openHistory"
   | "patchColor"
   | "patchColors"

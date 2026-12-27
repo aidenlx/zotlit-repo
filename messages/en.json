@@ -3670,6 +3670,7 @@
   "annot_view_conflict_geometry_prompt": "The annotation's position changed in Zotero. Apply your adjustment again, or discard it to keep the position in Zotero.",
   "annot_view_conflict_apply_again": "Apply again",
   "annot_view_conflict_use_comment": "Use my comment",
+  "annot_view_conflict_keep_both": "Keep both",
   "annot_view_conflict_keep_zotero_comment": "Keep Zotero's comment",
   "annot_view_conflict_use_text": "Use my text",
   "annot_view_conflict_keep_zotero_text": "Keep Zotero's text",

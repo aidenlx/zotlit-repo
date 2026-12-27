@@ -58,3 +58,14 @@ it("offers the permission in place of a try that cannot succeed", () => {
   const lost = { ...REFUSED, refusal: { kind: "my-library-lost" } } as const;
   expect(kinds(lost)).toEqual(["allow-editing", "discard"]);
 });
+
+it("offers to keep both only for a comment", () => {
+  const offers = (write: "comment" | "text" | "color") =>
+    conflictPanel({ write, attempted: "red", fresh: "blue" }).actions.map(
+      ({ kind }) => kind,
+    );
+
+  expect(offers("comment")).toEqual(["apply-again", "keep-both", "discard"]);
+  expect(offers("text")).toEqual(["apply-again", "discard"]);
+  expect(offers("color")).toEqual(["apply-again", "discard"]);
+});

@@ -1266,9 +1266,12 @@ it.effect("keeps newer typing when a reviewed comment retry succeeds", () =>
   }),
 );
 
-it.effect(
-  "requires another choice when the cached comment moved after review",
-  () =>
+it.effect.each([
+  { choice: "my comment", keepsBoth: false },
+  { choice: "both comments", keepsBoth: true },
+])(
+  "requires another choice than $choice when the cached comment moved after review",
+  ({ keepsBoth }) =>
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let records = ROUGIER_ANNOTATIONS;
@@ -1295,7 +1298,9 @@ it.effect(
       yield* service.patchColor("PUPR5FG5", "#ff6666");
       const sent = requests.length;
 
-      const outcome = yield* service.retryTextDraft("comment", "PUPR5FG5");
+      const outcome = yield* keepsBoth
+        ? service.keepBothComments("PUPR5FG5")
+        : service.retryTextDraft("comment", "PUPR5FG5");
 
       expect(outcome).toEqual({
         kind: "conflict",

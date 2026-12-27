@@ -414,6 +414,7 @@ type PromiseMember =
   | "createAnnotation"
   | "deleteAnnotation"
   | "deleteAnnotations"
+  | "keepBothComments"
   | "patchColor"
   | "patchColors"
   | "patchComment"
@@ -451,6 +452,7 @@ const PROMISE_MEMBERS = new Set<PropertyKey>([
   "createAnnotation",
   "deleteAnnotation",
   "deleteAnnotations",
+  "keepBothComments",
   "patchColor",
   "patchColors",
   "patchComment",

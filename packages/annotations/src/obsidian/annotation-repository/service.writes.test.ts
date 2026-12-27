@@ -32,6 +32,7 @@ import {
   scopedStack,
   setup,
   writable,
+  zoteroHolding,
   zoteroLibrary,
   DATABASE_SOURCE,
   DRAFT,
@@ -602,6 +603,23 @@ it.effect(
         erase?.headers.get("If-Unmodified-Since-Version"),
       ]).toEqual(["DELETE", "30"]);
     }),
+);
+
+it.effect("keeps both comments of a conflict with no draft", () =>
+  Effect.gen(function* () {
+    const stack = yield* scopedStack;
+    const zotero = zoteroHolding("PUPR5FG5");
+    const { service } = yield* Effect.promise(() =>
+      writable(stack, zotero.answers),
+    );
+    zotero.changeInZotero({ comment: "Zotero's" });
+    zotero.refuseNextWrite();
+    yield* service.patchComment("PUPR5FG5", "mine");
+
+    const outcome = yield* service.keepBothComments("PUPR5FG5");
+    expect(outcome).toEqual({ kind: "idle" });
+    expect(zotero.held?.comment).toBe("mine\n\nZotero's");
+  }),
 );
 
 it.effect("leaves Zotero's copy standing when the conflict is discarded", () =>

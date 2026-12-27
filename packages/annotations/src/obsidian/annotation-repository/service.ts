@@ -54,6 +54,7 @@ import {
   editTags,
   editTextField,
   holdUnsavableDrafts,
+  keepBothComments,
   retryTextDraft,
   submitTags,
   submitTextField,
@@ -162,6 +163,9 @@ export type AnnotationRepositoryShape = {
   ): Effect.Effect<void>;
   retryTextDraft(
     field: TextField,
+    annotationKey: string,
+  ): Effect.Effect<MutationState, WriteRunFailed>;
+  keepBothComments(
     annotationKey: string,
   ): Effect.Effect<MutationState, WriteRunFailed>;
   tagDraftFor(annotationKey: string): Effect.Effect<TagDraft | null>;
@@ -382,7 +386,14 @@ export function layerAnnotationRepository(
         ),
         retryTextDraft: Effect.fn("AnnotationRepository.retryTextDraft")(
           (field, annotationKey) =>
-            retryTextDraft(shared, field, annotationKey).pipe(
+            retryTextDraft(shared, field, { annotationKey }).pipe(
+              inRepository,
+              onLayerClock,
+            ),
+        ),
+        keepBothComments: Effect.fn("AnnotationRepository.keepBothComments")(
+          (annotationKey) =>
+            keepBothComments(shared, annotationKey).pipe(
               inRepository,
               onLayerClock,
             ),

@@ -354,6 +354,7 @@ function boundConflictActions(
   return {
     allowEditing: () => latest.current.allowEditing(),
     applyAgain: () => latest.current.applyAgain(),
+    keepBoth: () => latest.current.keepBoth(),
     discardConflict: () => latest.current.discardConflict(),
   };
 }
