@@ -1,15 +1,17 @@
-import type { PageFacts } from "#pdf-record/index.ts";
-
-import type { PdfLocator } from "@zotlit/shared/anchor";
+import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 import { quoteAt, withLeftOut } from "@zotlit/shared/anchor-quote";
 import type { LogicalBlock, LogicalPage } from "@zotlit/shared/document-view";
 import { foldVariants, matchKey } from "@zotlit/shared/text-norm";
 
 import { qualityOfPage } from "./page-quality.ts";
-import type { PageLines, TextWithBreaks } from "./page-text.ts";
-import { textWithBreaks, WORD } from "./page-text.ts";
-
-const PARAGRAPH_END = "\n\n";
+import type { PageWithLines, TextWithBreaks } from "./page-text.ts";
+import {
+  pagesOverPageEnd,
+  PARAGRAPH_BREAK,
+  textWithBreaks,
+  WORD,
+} from "./page-text.ts";
+import { leftOutOfPaper, paperText } from "./paper-text.ts";
 
 const SHORTEST_CLEAR_CHARACTERS = 8;
 const MIN_ANCHOR_LENGTH = 32;
@@ -27,45 +29,137 @@ const onOneLine = (text: string): string => text.replaceAll(/\s+/gu, " ");
 
 type FilePage = Required<Pick<PdfLocator, "pageIndex" | "md5">>;
 
-function blocksOf(
-  { body, leftOut }: TextWithBreaks,
-  filePage: FilePage,
-): LogicalBlock[] {
+export interface PagesWithLines {
+  readonly at: (pageIndex: number) => PageWithLines | undefined;
+}
+
+interface Paragraph {
+  readonly text: string;
+  readonly start: number;
+  readonly runsIn: boolean;
+  readonly joinToNextPage: "" | "\n" | null;
+}
+
+function paragraphsOf({
+  body,
+  runsInStart,
+  runsOnStart,
+  pageEndDividesWord,
+}: TextWithBreaks): Paragraph[] {
   if (body === "") return [];
-  const pageKey = keyOf(withLeftOut(body, leftOut));
   let next = 0;
-  return body.split(PARAGRAPH_END).map((paragraph) => {
+  return body.split(PARAGRAPH_BREAK).map((text) => {
     const start = next;
-    next += paragraph.length + PARAGRAPH_END.length;
-    const first = paragraph.slice(0, endOfStart(paragraph));
+    next += text.length + PARAGRAPH_BREAK.length;
+    const runsOn =
+      runsOnStart !== undefined && start <= runsOnStart && runsOnStart < next;
+    return {
+      text,
+      start,
+      runsIn: start === runsInStart,
+      joinToNextPage: runsOn ? (pageEndDividesWord ? "" : "\n") : null,
+    };
+  });
+}
+
+function runInText(pages: PagesWithLines, pageIndex: number): string | null {
+  const own = pages.at(pageIndex);
+  const runIn =
+    own &&
+    paragraphsOf(textWithBreaks(own.page, own.lines)).find(
+      ({ runsIn }) => runsIn,
+    );
+  return runIn ? withRest(pages, pageIndex, runIn) : null;
+}
+
+function withRest(
+  pages: PagesWithLines,
+  pageIndex: number,
+  { text, joinToNextPage }: Paragraph,
+): string {
+  const rest = joinToNextPage === null ? null : runInText(pages, pageIndex + 1);
+  return rest === null ? text : text + joinToNextPage + rest;
+}
+
+function anchorOverPageEnd(
+  pages: PagesWithLines,
+  { pageIndex, md5 }: FilePage,
+  { first, line }: { readonly first: string; readonly line: number },
+): DurableAnchor<PdfLocator> {
+  const page = pages.at(pageIndex)!;
+  const next = pages.at(pageIndex + 1)!;
+  const paper = paperText(pagesOverPageEnd(page, next) ?? [page, next]);
+  const { start } = paper.lines[line]!;
+  const units = matchKey(first).text.length;
+  const { sourceEnd } = matchKey(paper.text.slice(start));
+  const { quote, at } = quoteAt(
+    paper.text,
+    [start, start + sourceEnd[units - 1]!],
+    { leftOut: leftOutOfPaper(paper), pageEnd: paper.pageStarts[1]! - 1 },
+  );
+  return {
+    exact: onOneLine(first),
+    prefix: onOneLine(quote.prefix),
+    suffix: onOneLine(quote.suffix),
+    hint: { kind: "pdf", pageIndex, endPageIndex: pageIndex + 1, at, md5 },
+  };
+}
+
+export function pageView(
+  pages: PagesWithLines,
+  { pageIndex, md5, withRunIn }: FilePage & { readonly withRunIn: boolean },
+): LogicalPage {
+  const own = pages.at(pageIndex)!;
+  const withBreaks = textWithBreaks(own.page, own.lines);
+  const { body, leftOut, lineStarts } = withBreaks;
+  const pageKey = keyOf(withLeftOut(body, leftOut));
+  const blockOf = (paragraph: Paragraph): LogicalBlock => {
+    const { start } = paragraph;
+    const text = withRest(pages, pageIndex, paragraph);
+    const first = text.slice(0, endOfStart(text));
     const key = keyOf(first);
+    if (key !== "" && first.length > paragraph.text.length)
+      return {
+        text,
+        anchor: anchorOverPageEnd(
+          pages,
+          { pageIndex, md5 },
+          { first, line: lineStarts.indexOf(start) },
+        ),
+      };
     const { quote, at } = quoteAt(body, [start, start + first.length], {
       leftOut,
     });
     const isClear =
       first.replaceAll(/\s/gu, "").length >= SHORTEST_CLEAR_CHARACTERS &&
       pageKey.indexOf(key) === pageKey.lastIndexOf(key);
+    const goesOn = text.length > paragraph.text.length;
     return {
-      text: paragraph,
+      text,
       anchor: {
         exact: key === "" ? "" : onOneLine(first),
         prefix: isClear ? "" : onOneLine(quote.prefix),
         suffix: isClear ? "" : onOneLine(quote.suffix),
-        hint: { kind: "pdf", ...filePage, at },
+        hint: {
+          kind: "pdf",
+          pageIndex,
+          ...(goesOn && { endPageIndex: pageIndex + 1 }),
+          at,
+          md5,
+        },
       },
     };
-  });
-}
-
-export const pageView = (
-  { page, lines }: { readonly page: PageFacts; readonly lines: PageLines },
-  filePage: FilePage,
-): LogicalPage => {
-  const quality = qualityOfPage(page, lines);
-  const blocks = blocksOf(textWithBreaks(page, lines), filePage);
-  return {
-    quality:
-      quality === "read" && blocks.length === 0 ? "scanned-no-text" : quality,
-    blocks,
   };
-};
+  const quality = qualityOfPage(own.page, own.lines);
+  const paragraphs = paragraphsOf(withBreaks);
+  const starting = paragraphs.filter(({ runsIn }) => !runsIn);
+  return {
+    quality: quality === "read" && body === "" ? "scanned-no-text" : quality,
+    ...(!withRunIn &&
+      starting.length < paragraphs.length && { continuesEarlierBlock: true }),
+    blocks: (withRunIn ? paragraphs : starting).map((paragraph) => ({
+      ...blockOf(paragraph),
+      ...(paragraph.runsIn && { continuesEarlierPage: true }),
+    })),
+  };
+}

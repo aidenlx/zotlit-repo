@@ -27,7 +27,7 @@ import {
   success,
 } from "./contract.ts";
 import type { PlaceRange, RangeFault } from "./page-range.ts";
-import { pageLabelRange, placeRange } from "./page-range.ts";
+import { pageLabelRange, placeRange, WITHOUT_RUN_IN } from "./page-range.ts";
 
 import { INLINE_MAX_BYTES } from "#worker/item-query/render.ts";
 
@@ -152,7 +152,8 @@ function rangeOf(
 ): Effect.Effect<PlaceRange, PdfReadRefusal> {
   const pageCount = pageLabels.length;
   const places =
-    pdfPages ?? (annotated && `${annotated.first + 1}-${annotated.end}`);
+    pdfPages?.replace(WITHOUT_RUN_IN, "") ??
+    (annotated && `${annotated.first + 1}-${annotated.end}`);
   const range =
     pages !== undefined
       ? pageLabelRange(pages, pageLabels)
@@ -235,20 +236,25 @@ export function makePdfRead<E extends { readonly message: string }, R>(
       ...range,
       // A character has at least one byte, so this reads all that can fit.
       maxCharacters: INLINE_MAX_BYTES,
+      withRunIn: request["pdf-pages"]?.endsWith(WITHOUT_RUN_IN) !== true,
     });
     if (pages.length === 0) return yield* stillReading();
     return {
       name: "pages",
       range,
       count: pageCount,
-      rows: pages.map(({ quality, blocks }, at) => ({
+      rows: pages.map(({ quality, continuesEarlierBlock, blocks }, at) => ({
         pdfPage: range.first + at + 1,
         pageLabel: pageLabels[range.first + at] ?? null,
         quality,
-        blocks: blocks.map(({ text: paragraph, anchor }) => ({
-          text: paragraph,
-          link: passageLink(anchor),
-        })),
+        ...(continuesEarlierBlock && { continuesEarlierBlock }),
+        blocks: blocks.map(
+          ({ continuesEarlierPage, text: paragraph, anchor }) => ({
+            ...(continuesEarlierPage && { continuesEarlierPage }),
+            text: paragraph,
+            link: passageLink(anchor),
+          }),
+        ),
       })),
     } satisfies AnswerRows;
   });

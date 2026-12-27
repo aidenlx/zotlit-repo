@@ -159,7 +159,7 @@ export function withoutStructure(sources: readonly SourcePdf[]): Side {
   );
   const pages = pdfs.flatMap(({ code, record }) =>
     linesOfPages(record.pages).map(({ hyphens }, page) => {
-      const lines = { furniture: [], hyphens };
+      const lines = { furniture: [], hyphens, runsInAt: null, runsOnAt: null };
       return {
         code,
         pageIndex: spacedIndex(page),

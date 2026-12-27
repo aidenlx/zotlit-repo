@@ -56,7 +56,7 @@ function pagesPrinted(...pages: readonly (readonly string[])[]) {
           };
         }),
       },
-      lines: { furniture: [], hyphens: [] },
+      lines: { furniture: [], hyphens: [], runsInAt: null, runsOnAt: null },
     };
   });
 }

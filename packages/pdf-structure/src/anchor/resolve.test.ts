@@ -104,6 +104,17 @@ const HILLS = charsOf(
 );
 const COVER = charsOf("A cover page of the publisher");
 
+const rows = (words: string) =>
+  Array.from({ length: 5 }, (_, at) => `${words} ${at}`);
+const PAST_A_NOTE = [
+  charsOf("Rivers carry sand in", ...rows("Note line")),
+  charsOf(...rows("Table row"), "each season to the sea"),
+];
+const OVER_THE_NOTE = link("carry sand in each season", {
+  endPageIndex: 1,
+  at: 0.1,
+});
+
 describe("a link into the same file", () => {
   it("finds a sentence over a line end, with and without its hyphen", async () => {
     const pages = [COVER, RIVER];
@@ -166,6 +177,26 @@ describe("a link into the same file", () => {
     expect(found).toMatchObject({
       status: "exact",
       place: [{ pageIndex: 0 }, { pageIndex: 1, start: 17 }],
+    });
+  });
+
+  it("finds the start of a paragraph that goes over the page end, also when the next page repeats its last word", async () => {
+    const pages = [
+      charsOf("The delta grows and", "shrinks in each season"),
+      charsOf("until the river dries.", "shrinks and cracks"),
+    ];
+    const { resolver } = open(pages.map((chars) => ({ chars })));
+    const found = await resolver.resolve(
+      link("The delta grows and shrinks", { endPageIndex: 1, at: 0 }),
+    );
+    expect(found).toMatchObject({ status: "exact", place: [{ pageIndex: 0 }] });
+  });
+
+  it("finds a text over a page end past a long note and a table", async () => {
+    const { resolver } = open(PAST_A_NOTE.map((chars) => ({ chars })));
+    expect(await resolver.resolve(OVER_THE_NOTE)).toMatchObject({
+      status: "exact",
+      place: [{ pageIndex: 0 }, { pageIndex: 1, start: 45 }],
     });
   });
 
@@ -259,17 +290,24 @@ describe("paragraphs under a running head that the Reader does not know", () => 
     const lines = [head, ...rows];
     const printed = printedPage(lines);
     const { blocks } = pageView(
-      {
-        page: {
-          ...printed,
-          lines: printed.lines.map((line) => ({
-            ...line,
-            endsParagraph: true,
-          })),
+      [
+        {
+          page: {
+            ...printed,
+            lines: printed.lines.map((line) => ({
+              ...line,
+              endsParagraph: true,
+            })),
+          },
+          lines: {
+            furniture: [0],
+            hyphens: [],
+            runsInAt: null,
+            runsOnAt: null,
+          },
         },
-        lines: { furniture: [0], hyphens: [] },
-      },
-      { pageIndex: 0, md5: FILE },
+      ],
+      { pageIndex: 0, md5: FILE, withRunIn: true },
     );
     const lengths = lines.map((line) => line.replaceAll(" ", "").length);
     return {
@@ -360,6 +398,14 @@ describe("a file whose MD5 the reader does not know", () => {
 });
 
 describe("a link after a page was inserted", () => {
+  it("goes to a text over a page end past a long note and a table", async () => {
+    const { resolver } = open([COVER, ...PAST_A_NOTE], NEWER_FILE);
+    expect(await resolver.resolve(OVER_THE_NOTE)).toMatchObject({
+      status: "relocated",
+      place: [{ pageIndex: 1 }, { pageIndex: 2, start: 45 }],
+    });
+  });
+
   it("goes to the sentence on its new page", async () => {
     const pages = [COVER, HILLS, RIVER];
     const { resolver } = open(pages, NEWER_FILE);

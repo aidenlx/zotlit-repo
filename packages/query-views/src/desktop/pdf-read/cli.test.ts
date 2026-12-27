@@ -48,7 +48,7 @@ describe("zotlit:read", () => {
       const answer = yield* read({ key: "PDF2LIVE", pages: "705-706" });
       expect(JSON.parse(answer)).toMatchObject({
         truncated: false,
-        continue: "key=PDF2LIVE pdf-pages=6-7",
+        continue: "key=PDF2LIVE pdf-pages=6-7,unread",
         pages: [
           { pdfPage: 4, pageLabel: "705" },
           { pdfPage: 5, pageLabel: "706" },

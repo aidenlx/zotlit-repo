@@ -227,45 +227,76 @@ export const boxesOf = (
           : [],
       );
 
-export const paragraphStarts = ({
-  record,
-  bodies,
-  lines,
-  md5,
-}: CorpusPdf): Sample[] =>
-  bodies.flatMap((body, pageIndex) => {
-    const page = record.pages[pageIndex]!;
-    const places = [...body.text.matchAll(/\S/gu)].map(({ index }) => index);
-    const { blocks } = pageView(
-      { page, lines: lines[pageIndex]! },
-      { pageIndex, md5 },
-    );
+function pageEndOf({ bodies, lines }: CorpusPdf, pageIndex: number) {
+  const lineAt = (page: number, place: number | null | undefined) =>
+    bodies[page]?.bodyLines.find((line) => line.place === place);
+  const last = lineAt(pageIndex, lines[pageIndex]?.runsOnAt);
+  const first = lineAt(pageIndex + 1, lines[pageIndex + 1]?.runsInAt);
+  return last && first ? { stop: last.end, nextStart: first.start } : null;
+}
+
+const placesOf = (text: string, from = 0): number[] =>
+  [...text.matchAll(/\S/gu)]
+    .map(({ index }) => index)
+    .filter((index) => index >= from);
+
+const lengthOf = (text: string) =>
+  placesOf(text.replaceAll("\u{ad}", "")).length;
+
+export function paragraphStarts(pdf: CorpusPdf): Sample[] {
+  const { record, bodies, lines, md5 } = pdf;
+  const pages = {
+    at: (pageIndex: number) => {
+      const page = record.pages[pageIndex];
+      return page && { page, lines: lines[pageIndex]! };
+    },
+  };
+  return bodies.flatMap((body, pageIndex) => {
+    const places = placesOf(body.text);
+    const pageEnd = pageEndOf(pdf, pageIndex);
+    const { blocks } = pageView(pages, { pageIndex, md5, withRunIn: true });
     let next = 0;
     return blocks.flatMap(({ text, anchor }): Sample[] => {
       const start = next;
-      next += lengthOf(text);
+      next =
+        pageEnd && anchor.hint.endPageIndex !== undefined
+          ? places.filter((place) => place < pageEnd.stop).length
+          : start + lengthOf(text);
       if (anchor.exact === "") return [];
+      const end = start + lengthOf(anchor.exact);
       const first = places[start]!;
-      const last = places[start + lengthOf(anchor.exact) - 1]!;
+      const last = places[Math.min(end, next) - 1]!;
+      const head = {
+        pageIndex,
+        offset: body.offsets[last]!,
+        boxes: boxesOf(body, body.places[first]!, body.places[last]!),
+      };
+      const runs = [head];
+      if (end > next) {
+        const after = bodies[pageIndex + 1]!;
+        const from = placesOf(after.text, pageEnd!.nextStart);
+        const until = from[end - next - 1]!;
+        runs.push({
+          pageIndex: pageIndex + 1,
+          offset: after.offsets[until]!,
+          boxes: boxesOf(after, after.places[from[0]!]!, after.places[until]!),
+        });
+      }
       return [
         {
           anchor,
           truth: {
             first: { pageIndex, offset: body.offsets[first]! },
-            last: { pageIndex, offset: body.offsets[last]! },
-            boxes: new Map([
-              [
-                pageIndex,
-                boxesOf(body, body.places[first]!, body.places[last]!),
-              ],
-            ]),
+            last: runs.at(-1)!,
+            boxes: new Map(
+              runs.map((run) => [run.pageIndex, run.boxes] as const),
+            ),
           },
         },
       ];
     });
   });
-
-const lengthOf = (text: string) => text.match(/\S/gu)?.length ?? 0;
+}
 
 const LONGEST = 200;
 /** The second half of a character, a mark, or a part of a Korean syllable. */
@@ -318,14 +349,23 @@ export function acrossPageEnd(
   const page = pdf.bodies[pageIndex]!;
   const next = pdf.bodies[pageIndex + 1];
   if (next === undefined) return null;
-  const { length } = page.text;
-  const head = cut(pdf, pageIndex, [length - before, length, 1]);
-  const tail = cut(pdf, pageIndex + 1, [0, after, 1]);
+  const pageEnd = pageEndOf(pdf, pageIndex);
+  const { stop, nextStart } = pageEnd ?? {
+    stop: page.text.length,
+    nextStart: 0,
+  };
+  const head = cut(pdf, pageIndex, [stop - before, stop, 1]);
+  const tail = cut(pdf, pageIndex + 1, [nextStart, nextStart + after, 1]);
   if (head === null || tail === null) return null;
-  const start = page.text.lastIndexOf(head.anchor.exact + head.anchor.suffix);
+  const start = page.text.lastIndexOf(head.anchor.exact, stop);
+  const end =
+    next.text.indexOf(tail.anchor.exact, nextStart) + tail.anchor.exact.length;
+  const dividesWord =
+    page.page?.lines[pdf.lines[pageIndex]!.runsOnAt ?? -1]?.hyphenDropped;
+  const joint = pageEnd === null || dividesWord ? "" : " ";
   return {
     anchor: {
-      exact: `${page.text.slice(start)}${tail.anchor.prefix}${tail.anchor.exact}`,
+      exact: `${page.text.slice(start, stop)}${joint}${next.text.slice(nextStart, end)}`,
       prefix: head.anchor.prefix,
       suffix: tail.anchor.suffix,
       hint: { ...head.anchor.hint, endPageIndex: pageIndex + 1 },

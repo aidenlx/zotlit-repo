@@ -34,6 +34,9 @@ export function placeRange(
   return { first: from - 1, end: Math.min(to, count) };
 }
 
+/** Ends a range of pages that leaves out the rest of a paragraph from the page before it. */
+export const WITHOUT_RUN_IN = ",unread";
+
 const DASH = /[-–—]+/gu;
 const LABEL_NUMBER = regex("^(?<prefix>\\D*)(?<number>\\d+)$", "u");
 

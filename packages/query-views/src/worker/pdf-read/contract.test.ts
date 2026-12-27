@@ -6,7 +6,7 @@ import { parseAnchorSubpath } from "@zotlit/shared/anchor-link";
 
 import { passageLink, success } from "./contract.ts";
 
-const NEXT = regex(" [a-z-]+=(?<from>\\d+)(?:-(?<to>\\d+))?$", "u");
+const NEXT = regex(" [a-z-]+=(?<from>\\d+)(?:-(?<to>\\d+))?(?:,unread)?$", "u");
 
 const ROWS = {
   pages: (place: number) => ({
@@ -75,8 +75,8 @@ it.for(["pages", "outline"] as const)(
 
 it.for([
   [[35, 40], null],
-  [[30, 36], "key=PDF2LIVE pdf-pages=37-40"],
-  [[0, 5], "key=PDF2LIVE pdf-pages=6-10"],
+  [[30, 36], "key=PDF2LIVE pdf-pages=37-40,unread"],
+  [[0, 5], "key=PDF2LIVE pdf-pages=6-10,unread"],
 ] as const)("after the pages %j, goes on with %s", ([range, next]) => {
   expect(answer("pages", range, 50_000)).toMatchObject({
     truncated: false,

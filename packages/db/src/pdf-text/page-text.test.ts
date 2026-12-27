@@ -456,6 +456,104 @@ describe("the text over a page end", () => {
   });
 });
 
+describe("the lines that meet at a page end", () => {
+  const small = (text: string) => ({ text, fontSize: 7 });
+  const large = (text: string) => ({ text, fontSize: 14 });
+  const wide = (width: number, text: string) => ({
+    text,
+    box: [72, 100, 72 + width, 110] as const,
+  });
+  type Printed = string | ReturnType<typeof small | typeof wide>;
+  const pageOf = (lines: readonly Printed[]) => {
+    const texts = lines.map((line) =>
+      typeof line === "string" ? { text: line } : line,
+    );
+    const page = printedPage(texts.map(({ text }) => text));
+    return {
+      ...page,
+      lines: page.lines.map((line, at) => ({ ...line, ...texts[at] })),
+    };
+  };
+
+  it.for<[string, readonly Printed[], readonly Printed[], unknown]>([
+    [
+      "are those of the body, past a note and a caption",
+      ["Water runs to", small("1 A note.")],
+      [small("Fig. 1 A map."), "The Sea of Japan."],
+      [0, 1],
+    ],
+    [
+      "are none after the end of a sentence",
+      ["Water runs.", small("1 A note.")],
+      ["The Sea of Japan."],
+      [null, null],
+    ],
+    [
+      "are none before a heading of the size of the body",
+      ["Water runs"],
+      ["3. Results", "The Sea of Japan."],
+      [null, null],
+    ],
+    [
+      "are none after the authors of a title page with an abstract",
+      ["Ada Marsh and Bo Lee", small(`Abstract. ${"Rivers rest. ".repeat(8)}`)],
+      ["The Sea of Japan is deep. ".repeat(6)],
+      [null, null],
+    ],
+    [
+      "are none before a larger title",
+      ["Water runs to"],
+      [large("The Sea"), "The Sea of Japan."],
+      [null, null],
+    ],
+    [
+      "are none after a line that is shorter than the lines above it",
+      ["Water runs to the sea.", "Ice melts.", wide(100, "rivers.html")],
+      ["are deep."],
+      [null, null],
+    ],
+    [
+      "are none before a title in a narrow column",
+      ["Water runs to"],
+      [wide(425, "The Sea"), "The Sea of Japan.", "Ice melts."],
+      [null, null],
+    ],
+    [
+      "are those of a paragraph that ends in a short line",
+      ["Water runs to"],
+      [wide(100, "Japan."), "The Sea of Japan.", "Ice melts."],
+      [0, 0],
+    ],
+    [
+      "are none after a caption",
+      ["Fig. 1 A map of", "the rivers"],
+      ["and seas are deep."],
+      [null, null],
+    ],
+    [
+      "are none before a caption after a divided word",
+      ["Water runs to Ja\u{ad}"],
+      ["Table 1 Depths."],
+      [null, null],
+    ],
+    [
+      "are none past a smaller list after a colon",
+      ["Water runs to:", small("the sea,")],
+      ["The Sea of Japan."],
+      [null, null],
+    ],
+    [
+      "are those of a note that goes on",
+      ["Water runs.", small("1 A note on")],
+      [small("the map."), "The Sea of Japan."],
+      [1, 0],
+    ],
+  ])("%s", ([, page, next, places]) => {
+    const [own, after] = linesOfPages([pageOf(page), pageOf(next)]);
+    expect([own!.runsOnAt, after!.runsInAt]).toEqual(places);
+  });
+});
+
 describe("the body of a page with its breaks", () => {
   it.for([
     [
@@ -482,6 +580,14 @@ describe("the body of a page with its breaks", () => {
     const [lines] = linesOfPages([page, ...nextPages]);
     expect(textWithBreaks(page, lines!).body).toBe(text);
   });
+});
+
+it("keeps the hyphen of a word that the page end divides in a note under a text that goes on", () => {
+  const page = printedPage(["Water runs to", "1 Marsh has demon\u{ad}"]);
+  const lines = { furniture: [], hyphens: [], runsInAt: null, runsOnAt: 0 };
+  expect(textWithBreaks(page, lines).body).toBe(
+    "Water runs to\n\n1 Marsh has demon-",
+  );
 });
 
 describe("the start of the next page", () => {
@@ -517,6 +623,8 @@ it("gives each line its place in the body of the page", () => {
   const { body, lines } = bodyWithLines(page, {
     furniture: [0],
     hyphens: [2],
+    runsInAt: null,
+    runsOnAt: null,
   });
   expect(
     lines.map(({ facts: { text }, start }) => [

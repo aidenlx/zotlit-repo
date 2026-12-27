@@ -66,14 +66,18 @@ export class PdfAnchorResolver {
     if (quote === null) return this.#unresolvable(hinted);
 
     const isSameFile = hint.md5 === undefined || hint.md5 === md5;
-    const isOnHintedPages = (place: PdfSpan) =>
+    const coversHintedPages = (place: PdfSpan) =>
       place[0].pageIndex === pageIndex &&
       place.at(-1)!.pageIndex === endPageIndex;
+    // The link of a paragraph over a page end quotes only its first words.
+    const isWithinHintedPages = (place: PdfSpan) =>
+      place[0].pageIndex === pageIndex &&
+      place.at(-1)!.pageIndex <= endPageIndex;
     const found = (hit: Hit): PdfResolution => {
       const place = spanOfHit(hit, quote);
       return {
         status:
-          hit.isVerbatim && isOnHintedPages(place) ? "exact" : "relocated",
+          hit.isVerbatim && isWithinHintedPages(place) ? "exact" : "relocated",
         place,
       };
     };
@@ -83,12 +87,20 @@ export class PdfAnchorResolver {
       (page) => this.#pages.get(page)?.isFurnitureKnown === true,
     );
     const isAsHinted = (hit: Hit) =>
-      isWhole(hit) && isOnHintedPages(spanOfHit(hit, quote));
-    if (!isFurnitureKnown && !near.some(isAsHinted))
+      isWhole(hit) && coversHintedPages(spanOfHit(hit, quote));
+    if (!isFurnitureKnown && !near.some(isAsHinted)) {
+      const startOf = (hit: Hit) => {
+        const [{ pageIndex, start }] = spanOfHit(hit, quote);
+        return `${pageIndex} ${start}`;
+      };
+      const together = new Set(near.filter(isWhole).map(startOf));
       near = best(quote, [
         ...near,
-        ...hitsOverLines(quote, this.#run(hinted, true)),
+        ...hitsOverLines(quote, this.#run(hinted, true)).filter(
+          (hit) => !together.has(startOf(hit)),
+        ),
       ]);
+    }
     if (isSameFile && near.some(isWhole)) {
       near = best(quote, [
         ...near,
@@ -106,6 +118,7 @@ export class PdfAnchorResolver {
     if (!hits.some(({ agreement, context }) => agreement === context))
       hits = best(quote, [
         ...hits,
+        ...(endPageIndex > pageIndex ? this.#hitsOverPageEnds(quote) : []),
         ...fuzzyHits(quote, this.#run(this.#pageIndexes, false)),
       ]);
     const only = isSameFile && hits.length > 1 ? hitOfHint(hint, hits) : null;
@@ -152,6 +165,14 @@ export class PdfAnchorResolver {
   #textHits(quote: Quote, pageIndexes: readonly number[]): Hit[] {
     const runs = [this.#run(pageIndexes, true), this.#run(pageIndexes, false)];
     return [...new Set(runs)].flatMap((run) => textHits(quote, run));
+  }
+
+  #hitsOverPageEnds(quote: Quote): Hit[] {
+    return this.#pageIndexes
+      .slice(1)
+      .flatMap((next) =>
+        hitsOverLines(quote, this.#run([next - 1, next], false)),
+      );
   }
 
   async #hitsNearby(
