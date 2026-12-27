@@ -240,6 +240,26 @@ describe("the same field changed on the computer", () => {
     }),
   );
 
+  it.effect("undoes to no comment when Zotero had none to keep", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown } = online;
+      yield* service.patchComment(NOTE, "mine");
+      yield* answerWith(online, NOTE, (record) =>
+        found(record, {
+          version: 6,
+          fields: { ...syncedFields(record), comment: null },
+          trashed: false,
+        }),
+      );
+      yield* service.keepBothComments(NOTE);
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
+
+      yield* service.undo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: null });
+    }),
+  );
+
   it.effect("does not stop a change of another field", () =>
     Effect.gen(function* () {
       const { service } = yield* clash;

@@ -395,6 +395,29 @@ describe("a change on a computer", () => {
     }),
   );
 
+  it.effect("of the same text asks, and both texts go to Zotero", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { zotero, service } = online;
+      zotero.library.updateItem(NOTE, { annotationComment: "computer" });
+      yield* service.patchComment(NOTE, "mine");
+      yield* allSent(online);
+
+      const both = { annotationComment: "mine\n\ncomputer" };
+      yield* service.keepBothComments(NOTE);
+      yield* allSent(online);
+      expect(itemOf(online, NOTE)).toMatchObject(both);
+
+      yield* service.undo(PDF);
+      yield* allSent(online);
+      expect(itemOf(online, NOTE)).toMatchObject({ annotationComment: "mine" });
+
+      yield* service.redo(PDF);
+      yield* allSent(online);
+      expect(itemOf(online, NOTE)).toMatchObject(both);
+    }),
+  );
+
   it.effect("stays when the user undoes the editor that was open", () =>
     Effect.gen(function* () {
       const online = yield* open();

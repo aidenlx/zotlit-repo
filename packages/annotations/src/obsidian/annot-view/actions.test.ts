@@ -468,6 +468,7 @@ describe("the verbs that end a text field's draft", () => {
         {
           retryTextDraft: call("retry"),
           retryWrite: call("retry write"),
+          keepBothComments: call("keep both comments"),
           discardTextDraft: call("discard"),
           discardConflict: (key) => call("discard conflict")(key),
         },
@@ -499,5 +500,11 @@ describe("the verbs that end a text field's draft", () => {
     actions.onApplyAgain(FIRST);
     actions.onDiscardConflict(FIRST);
     expect(calls).toEqual(["retry write", "discard conflict"]);
+  });
+
+  it("keep both comments", () => {
+    const { actions, calls } = verbs();
+    actions.onKeepBoth(FIRST);
+    expect(calls).toEqual(["keep both comments"]);
   });
 });
