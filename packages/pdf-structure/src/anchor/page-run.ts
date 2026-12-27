@@ -7,7 +7,7 @@ import { WORD_BREAKING_HYPHEN } from "#text-selection.ts";
 
 export type AnchorChar = Pick<
   StructuredChar,
-  "c" | "rect" | "spaceAfter" | "lineBreakAfter" | "ignorable"
+  "c" | "rect" | "fontName" | "spaceAfter" | "lineBreakAfter" | "ignorable"
 >;
 
 export interface AnchorPage {

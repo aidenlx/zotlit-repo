@@ -65,6 +65,7 @@ export type Hit =
       readonly pageIndex: number;
       readonly attachmentKey: string;
       readonly anchor: DurableAnchor<PdfLocator>;
+      readonly isGarbled: boolean;
     }
   | { readonly kind: "abstract"; readonly key: string; readonly text: Marked }
   | { readonly kind: "match"; readonly key: string; readonly text: Marked };

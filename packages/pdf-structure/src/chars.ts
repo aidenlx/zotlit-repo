@@ -31,7 +31,17 @@ export interface StructuredPage<Char extends ZoteroChar = ZoteroChar> {
   readonly chars: readonly (StructuredChar & Char)[];
 }
 
-export const NO_UNICODE = /[\u{fffd}\p{Co}\p{Cc}]/u;
+const NO_UNICODE = /[\u{fffd}\p{Co}\p{Cc}]/u;
+
+const PICTURE_FONT = /wingdings|webdings/iu;
+/** The other glyphs of the font Symbol are mostly letters and signs of formulas. */
+const SYMBOL_BULLET = "\u{f0b7}";
+
+export const isLostText = ({
+  c,
+  fontName,
+}: Pick<ZoteroChar, "c" | "fontName">): boolean =>
+  NO_UNICODE.test(c) && c !== SYMBOL_BULLET && !PICTURE_FONT.test(fontName);
 
 export function structureChars<Char extends ZoteroChar>(
   pageIndex: number,

@@ -1256,6 +1256,48 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     }).pipe(Effect.provide(layerWindow(SEED))),
   );
 
+  it.effect(
+    "tells of garbled text in the body of a page, in the page and in a hit on it, but not of a garbled running head",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const garbled = "อᖃለ৩ᔭढੳ ᅓ";
+        yield* texts.keep(pdf(11, "PDF00001", "garbled"), {
+          parts: encodeRecord(
+            printedRecord([
+              [garbled, "The river carries sand.", "1"],
+              [garbled, "The river meets the sea.", garbled, "Ice melts.", "2"],
+              [garbled, "The river dries.", "3"],
+            ]),
+          ),
+          pageCount: 3,
+          textPages: 3,
+        });
+        const expected = ["read", "broken-cmap", "read"];
+
+        const read = yield* texts.pages({
+          itemID: 11,
+          first: 0,
+          end: 3,
+          maxCharacters: 1000,
+        });
+        expect(read.map(({ quality }) => quality)).toEqual(expected);
+
+        const request = findRequest("river", { kinds: ["page"] });
+        const { hits } = yield* texts.find(request);
+        const marks = yield* texts.marks({ terms: request.terms, units: hits });
+        const matches = hits
+          .map((hit, at) => rowMatch(hit, marks[at]!))
+          .toSorted((a, b) => a.pageIndex! - b.pageIndex!);
+        expect(matches.map(({ quality = "read" }) => quality)).toEqual(
+          expected,
+        );
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
   it("gives a page to the attachments of the library that is open, not to those of another with the same file", () => {
     using store = memoryStore();
     const { db } = store;

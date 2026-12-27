@@ -13,6 +13,7 @@ const charsOf = (...lines: string[]): AnchorChar[] =>
       return {
         c,
         rect: [0, 0, 0, 0],
+        fontName: "Times",
         spaceAfter: line[column] === " ",
         lineBreakAfter,
         ignorable: lineBreakAfter && c === "-",

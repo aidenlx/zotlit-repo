@@ -13,7 +13,7 @@ import { hitsOverLines, quoteOf, spanOfHit, textHits } from "./match.ts";
 import type { AnchorPage, PageRun, PageText, PdfSpan } from "./page-run.ts";
 import { pageRun, pageText, placeOf } from "./page-run.ts";
 
-import { NO_UNICODE } from "#chars.ts";
+import { isLostText } from "#chars.ts";
 
 /** The open file. */
 export interface AnchorDocument {
@@ -205,7 +205,7 @@ function readPage({ chars, furniture }: AnchorPage): ReadPage {
     isFurnitureKnown: furniture !== undefined,
     quality: pageQuality({
       chars: chars.length,
-      noUnicode: chars.filter(({ c }) => NO_UNICODE.test(c)).length,
+      noUnicode: chars.filter(isLostText).length,
     }),
   };
 }

@@ -44,6 +44,7 @@ const anchorOf = ({
     pageLabel: null,
     fields: [{ field: "page", text, ranges: placesInOrder(text, matches) }],
     page: {
+      quality: "read",
       md5: MD5,
       end,
       sentences: placesInOrder(text + rest, sentences),
@@ -182,6 +183,7 @@ describe("the anchor of a page hit", () => {
       pageLabel: null,
       fields: [{ field: "page", text: PAGE, ranges: [[linked, linked + 10]] }],
       page: {
+        quality: "read",
         md5: MD5,
         end: PAGE.length,
         sentences: [

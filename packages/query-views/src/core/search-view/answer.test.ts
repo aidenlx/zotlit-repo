@@ -148,7 +148,7 @@ describe("Show more", () => {
       pdfPages: "none",
     });
     const paper = shown.papers[0]!;
-    const after = (pages: readonly ReturnType<typeof page>[]) =>
+    const after = (pages: readonly QueryViewValue[]) =>
       withMoreHits(shown, {
         paper: paper.key,
         asked: moreHitsRequest(shown, paper),
@@ -180,7 +180,13 @@ describe("Show more", () => {
         },
       ],
     });
-    const whole = after([page(6, "31"), page(7, "32")]);
+    const whole = after([
+      page(6, "31"),
+      { ...page(7, "32"), quality: "broken-cmap" },
+    ]);
     expect(whole).toMatchObject({ listed: 5, exhausted: true });
+    expect(
+      whole.hits.map((hit) => hit.kind === "page" && hit.isGarbled),
+    ).toEqual([false, false, false, true]);
   });
 });

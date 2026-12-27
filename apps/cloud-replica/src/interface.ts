@@ -10,6 +10,7 @@ import {
   QUERY_ID_MAX_LENGTH,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
 import { CLI_ARGUMENTS_SHAPE } from "@zotlit/query-views/worker/item-query/render.ts";
+import type { PageQualityStatus } from "@zotlit/shared/anchor";
 export { CLI_ARGUMENTS_SHAPE } from "@zotlit/query-views/worker/item-query/render.ts";
 
 /**
@@ -304,6 +305,8 @@ export interface PdfPageHit {
   readonly pdfPage?: number;
   /** The place of the marked sentences in the PDF, as the subpath of a ZotLit link. */
   readonly link?: string;
+  /** Why the text of the page is not what the page prints. */
+  readonly quality?: Exclude<PageQualityStatus, "read">;
   readonly snippet: string;
   /** UTF-16 offsets of the found words in the snippet. */
   readonly ranges: readonly MatchRange[];

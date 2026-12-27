@@ -56,6 +56,7 @@ interface RowMatch {
   readonly pageLabel: string | null;
   readonly pageIndex: number | null;
   readonly anchor: DurableAnchor<PdfLocator> | null;
+  readonly isGarbled: boolean;
   readonly marked: Marked;
 }
 
@@ -80,8 +81,17 @@ const MATCH_KINDS: readonly SearchKind[] = [...SEARCH_KINDS, PAGE_KIND];
 function readMatch(value: QueryViewValue): RowMatch | null {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return null;
-  const { kind, key, field, pageLabel, pageIndex, anchor, snippet, ranges } =
-    value as Readonly<Record<string, QueryViewValue>>;
+  const {
+    kind,
+    key,
+    field,
+    pageLabel,
+    pageIndex,
+    anchor,
+    quality,
+    snippet,
+    ranges,
+  } = value as Readonly<Record<string, QueryViewValue>>;
   if (
     typeof kind !== "string" ||
     typeof key !== "string" ||
@@ -97,6 +107,7 @@ function readMatch(value: QueryViewValue): RowMatch | null {
     pageLabel: textOrNull(pageLabel),
     pageIndex: numberOrNull(pageIndex),
     anchor: isAnchor(anchor) ? anchor : null,
+    isGarbled: quality === "broken-cmap",
     marked: { text: snippet, ranges: ranges.filter(isRange) },
   };
 }
@@ -319,7 +330,7 @@ function hitsOf(
       case "abstract":
         return [{ kind: "abstract", key, text: match.marked }];
       case "page": {
-        const { pageLabel, pageIndex, marked, anchor } = match;
+        const { pageLabel, pageIndex, marked, anchor, isGarbled } = match;
         return pageIndex === null
           ? []
           : [
@@ -331,6 +342,7 @@ function hitsOf(
                 pageIndex,
                 attachmentKey: key,
                 anchor: anchor ?? wholePage(pageIndex),
+                isGarbled,
               },
             ];
       }

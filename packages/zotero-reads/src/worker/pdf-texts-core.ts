@@ -391,6 +391,7 @@ export function makePdfTextsCore({
         ? {
             pageLabel: labelOf({ ...page, pageIndex }, fields.get(itemID)),
             page: {
+              quality: page.quality,
               md5: page.md5,
               end: page.end,
               sentences: page.sentences,
