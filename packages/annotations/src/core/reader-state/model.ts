@@ -24,7 +24,6 @@ export interface MarkFacts
   readonly lock: AnnotationLock | null;
 }
 
-/** A new mark that has no key yet. */
 export type NewMarkFacts =
   | {
       readonly kind: "highlight";

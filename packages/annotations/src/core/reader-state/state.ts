@@ -6,7 +6,7 @@ import type {
   WriteFailure,
 } from "#core/annotation-repository/write-state.ts";
 import type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
-import type { QuestionField } from "#core/unsent-annotation/model.ts";
+import type { QuestionField, Refusal } from "#core/unsent-annotation/model.ts";
 
 import type { SendCondition } from "@zotlit/plugin-services/core/library-source/send-condition.ts";
 
@@ -83,11 +83,29 @@ export function markStateOf(facts: MarkFacts): MarkState {
   return SAVED;
 }
 
+function typedFieldsOf(draft: NewMarkFacts): ReasonOf["not-kept"]["fields"] {
+  if (draft.kind === "text") return ["text"];
+  return draft.hasComment ? ["comment"] : [];
+}
+
 /** `null`: the user still works on it. */
 export function draftStateOf(
-  _draft: NewMarkFacts,
+  draft: NewMarkFacts,
 ): ReaderState<"not-kept" | "waiting"> | null {
-  return null;
+  switch (draft.step) {
+    case "refused":
+      return stateOf(
+        "not-kept",
+        { fields: typedFieldsOf(draft), cause: null },
+        "save-again",
+      );
+    case "saving":
+      return SENDING;
+    case "typing":
+    case "writing":
+    case "adjusting":
+      return null;
+  }
 }
 
 export function libraryStateOf({
@@ -110,7 +128,9 @@ export function summaryOf(
   given: readonly { readonly key: string; readonly state: MarkState | null }[],
   library: LibraryState,
 ): PdfSummary {
-  const marks = given.map(({ key, state }) => ({ key, state: state! }));
+  const marks = given.flatMap(({ key, state }) =>
+    state ? [{ key, state }] : [],
+  );
   const all = [...marks.map(({ state }) => state), library];
   const pendingKeys = marks.flatMap(({ key, state }) =>
     NEEDS_OWN_STEP.includes(state.state) ? [key] : [],
@@ -247,6 +267,10 @@ function fieldsOf(conflict: WriteConflict): QuestionField[] {
   }
 }
 
+const failedWrite = (
+  kind: Exclude<ReasonOf["cannot-save"]["kind"], Refusal["kind"]>,
+) => stateOf("cannot-save", { kind, wish: null }, "check-again");
+
 function failureState(
   failure: WriteFailure,
   capability: EditingCapability,
@@ -258,15 +282,32 @@ function failureState(
       return decision({ kind: "change-vs-delete" });
     case "locked":
     case "position-too-large":
+    case "not-stored":
       return null;
-    default: {
+    case "invalid-response":
+      return capability.kind === "read-only" &&
+        capability.reason === "invalid-response"
+        ? stateOf("zotero-unavailable", { kind: failure.kind })
+        : failedWrite(failure.kind);
+    case "conflict":
+    case "write-token-used":
+    case "unknown-annotation":
+      return failedWrite(failure.kind);
+    case "unauthorized":
+    case "denied":
+    case "not-confirmed":
+    case "not-remembered":
+    case "not-saved":
+    case "cooldown":
+    case "library-read-only":
+    case "unreachable":
+    case "local-api-disabled":
+    case "incompatible-zotero":
+    case "server-changed":
+    case "db-source": {
       const refused = capabilityState(capability);
       return refused?.state === "read-only"
-        ? stateOf(
-            "cannot-save",
-            { kind: "library-read-only", wish: null },
-            "check-again",
-          )
+        ? failedWrite("library-read-only")
         : refused;
     }
   }
