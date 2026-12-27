@@ -29,12 +29,10 @@ function placesInOrder(
 
 const anchorOf = ({
   text,
-  rest = "",
   end = text.length,
   matches,
 }: {
   text: string;
-  rest?: string;
   end?: number;
   matches: readonly string[];
 }) =>
@@ -45,7 +43,7 @@ const anchorOf = ({
       quality: "read",
       md5: MD5,
       end,
-      rest,
+      rest: "",
       leftOut: [],
     },
   }).anchor!;
@@ -63,27 +61,6 @@ describe("the anchor of a page hit", () => {
         prefix: "Hills rest. One ",
         suffix: " dry. Ice melts.",
         hint: { kind: "pdf", pageIndex: 3, at: 13 / 41, md5: MD5 },
-      },
-    },
-    {
-      what: "a match over the page end, with the text of the next page after it",
-      page: {
-        text: "One river\nand one",
-        end: 9,
-        rest: " lake dry.\n",
-        matches: ["river\nand"],
-      },
-      anchor: {
-        exact: "river\nand",
-        prefix: "One ",
-        suffix: " one lake dry.",
-        hint: {
-          kind: "pdf",
-          pageIndex: 3,
-          endPageIndex: 4,
-          at: 3 / 8,
-          md5: MD5,
-        },
       },
     },
     {

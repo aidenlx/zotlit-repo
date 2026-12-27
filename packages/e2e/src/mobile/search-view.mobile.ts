@@ -335,9 +335,9 @@ const PAGE_HIT = {
   unlisted: 0,
 } as const;
 
-const passageText = () =>
+const lineOfFoundWords = () =>
   inObsidian(({ all }) => {
-    const [mark] = all('[data-zpr-highlight="passage"]').filter(
+    const [mark] = all('[data-zpr-highlight="term"]').filter(
       (candidate) => candidate.offsetParent !== null,
     );
     const page = mark?.closest(".page");
@@ -390,7 +390,7 @@ describe("The PDF pages of the Search View on Android", () => {
     await online?.close();
   });
 
-  it("finds words that only a PDF has, opens the PDF at the marked sentence from a tap, and with no network keeps the papers and says that the PDFs need a connection", async ({
+  it("finds words that only a PDF has, opens the PDF at the marked words from a tap, and with no network keeps the papers and says that the PDFs need a connection", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -419,13 +419,13 @@ describe("The PDF pages of the Search View on Android", () => {
     await tapOn(
       `[data-search-paper="${SECOND.item}"] [data-search-hit="page"]`,
     );
-    const passage = await waitForDevice(passageText, {
+    const line = await waitForDevice(lineOfFoundWords, {
       ready: (text) => text !== null,
-      what: "the ZotLit Reader to mark the sentence of the hit",
+      what: "the ZotLit Reader to mark the words of the hit",
       timeoutMs: 60_000,
     });
     await capture("pdf-passage");
-    expect(passage).toContain("random seed");
+    expect(line).toContain(PAGE_WORDS);
 
     await online.setNetwork(false);
     try {
