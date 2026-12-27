@@ -9,7 +9,7 @@ Each common job has one script in [`scripts/`](scripts/). Each script works on A
 
 ## Steps
 
-1. **See who uses the phones.** Run `pnpm device-slot status`. Done when the phone you need is reachable. When it is not, its line names the cause and the repair: run `pnpm device-slot repair` when it names that, else report the cause to the owner and wait.
+1. **See who uses the phones.** Run `pnpm device-slot status`. Done when the phone you need is reachable. When it is not, its line names the cause and the repair: run `pnpm device-slot repair` when it names that, else report the cause to the owner and wait. When a `Kept build` line shows a build that is behind next, tell the owner of the trial.
 2. **Hold the phone** for the whole job, from the first write to the last read. Put the job in one command, a shell script in `.scratch/` or `sh -c '…'`, and run it as `pnpm device-slot run --device pixel|iphone|ipad|emulator --wait 10m -- <command>`. The scripts find the phone only inside that command and the processes that it starts. A run without `--measure` has a cap that `pnpm device-slot --help` names; give a measurement `--measure`. An iPhone job starts on a fresh page ([ios.md](ios.md#start-each-job-on-a-fresh-page)).
 3. **Write a check of more than one step as one script** with `connect()` of `live.mjs`. It has a call for each repeated step: a test vault, a simulated online library, builds, files, waits, touches, the soft keyboard and its keys, Back, what a person sees above the keyboard, screenshots, the screen, a new start. Take the calls that you need, in any order ([the example](reference.md#one-script-for-many-steps)). The end of the hold cleans up. When a second check needs a step that has no call, add the call to `live.mjs`.
 
@@ -45,5 +45,5 @@ To set up a phone or an emulator, and for Workers, memory and start-up time, rea
 | Delete only a secret that your test made | `phone.mjs`: the page refuses `deleteSecret` of another id. `handover.mjs`: the end of a hold prints `NOT REPAIRED` with the name of each lost secret; `device-slot.test.ts`. Prose only: [the ways round both](reference.md#one-keychain-for-all-vaults) |
 | Put a plugin build only with `install.mjs` | `vault.mjs push` refuses a path in the plugins folder |
 | With a simulated Zotero, test a development build | `install.mjs put` refuses a release build; `device-slot.test.ts` |
-| Leave a build after its hold only for a trial that the owner asked for | `install.mjs keep` records the owner and the reason; a later put stops on it and names both; `restore` needs `--end-keep`. Prose only: whether the trial is over |
+| Leave a build after its hold only for a trial that the owner asked for | `install.mjs keep` records the owner, the reason and the commit; `pnpm device-slot status` and the start of each hold show how far the build is behind next; a later put stops on it and names the owner and the reason; `restore` needs `--end-keep`. Prose only: whether the trial is over |
 | Send a secret through a pipe, and keep it out of the output | `eval.mjs --secret`; it refuses code that holds the value |

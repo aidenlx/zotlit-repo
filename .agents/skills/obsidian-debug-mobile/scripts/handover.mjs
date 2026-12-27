@@ -3,7 +3,9 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { defineBuilds, holder, SWAP_SECONDS } from "./builds.mjs";
+import { DEVICE_HOST } from "@zotlit/scripts/device-slot";
+import { describeBuildCommit, recordKeptBuilds, withDistance } from "@zotlit/scripts/kept-builds";
+import { defineBuilds, holder, keptText, SWAP_SECONDS } from "./builds.mjs";
 import { connect } from "./live.mjs";
 import { adb, cli, REMOVE_SECRET_GUARD, heldDevice, pageJson, ping, PACKS, startObsidianAgain, TEST_SECRET_PREFIX, waitForPage } from "./phone.mjs";
 import { REMOVE_SECONDS, removeTestVault, TEST_VAULT } from "./test-vault.mjs";
@@ -25,10 +27,12 @@ Each line that it prints says what the hold found or left, and what it repaired.
          end first, but leaves the tabs as they are: the owner can have
          changed them after that hold. It puts back each build that a put left
          in the open vault, unless its owner keeps it (install.mjs keep), and
-         names each kept build. On Android it turns airplane mode off. Then it
-         records the tabs of the page, the names of the secrets and whether
-         the Wi-Fi is connected, in handover.json in the state folder of the
-         phone.
+         names each kept build with its commit and its distance from next.
+         begin and end record the kept builds in kept-builds.json in the state
+         folder of the phone, for pnpm device-slot status. On Android it turns
+         airplane mode off. Then it records the tabs of the page, the names of
+         the secrets and whether the Wi-Fi is connected, in handover.json in
+         the state folder of the phone.
   end    On Android it turns airplane mode off. When the Wi-Fi was connected
          at begin and is not now, it waits for the Wi-Fi: ${WIFI_SECONDS} s after it
          turned airplane mode off or for a network with a password, and
@@ -151,6 +155,8 @@ function report(answer) {
   if (answer.reopened) say(`opened the tabs of the start of the hold again${answer.opened.length > 0 ? `, and closed the tabs that it opened: ${answer.opened.join(", ")}` : ""}`);
 }
 
+const keptBuilds = ({ vault, stay }) => stay.filter(({ record }) => record.kept).map(({ id, record }) => ({ vault, id, kept: record.kept }));
+
 async function repairScreen() {
   try {
     const phone = await connect(device);
@@ -221,6 +227,7 @@ if (phase === "end") {
   const start = earlier?.token === device.hold.token ? earlier : undefined;
   if (!start) say("this hold has no record of its start, so the tabs stay as they are");
   const answer = await end(start);
+  if (!answer.error) await recordKeptBuilds(device.dir, answer.vault, keptBuilds(answer));
   if (answer.error && start?.tabs) writeFileSync(record, JSON.stringify({ ...start, unfinished: answer.error.message }));
   else if (start) rmSync(record, { force: true });
 } else {
@@ -236,8 +243,9 @@ if (phase === "end") {
     if (answer.error) say(`the page does not answer (${answer.error.message.split(". Unlock")[0]}): Obsidian is not running, the phone is locked, or the page hangs. relaunch.mjs starts Obsidian again`);
     else report(answer);
   }
+  if (!answer.error) await recordKeptBuilds(device.dir, answer.vault, keptBuilds(answer));
   for (const { id, record: put } of answer.stay ?? []) {
-    const why = put.kept ? `kept by ${put.kept.by} on ${put.kept.at}: ${put.kept.reason}` : `a put of ${put.at} from before puts named their hold. It can be a trial that the owner of the vault keeps: ask the owner of the vault before you change it`;
+    const why = put.kept ? `${describeBuildCommit(await withDistance({ vault: answer.vault, id, kept: put.kept }, DEVICE_HOST.run), Date.now())}, ${keptText(put.kept)}` : `a put of ${put.at} from before puts named their hold. It can be a trial that the owner of the vault keeps: ask the owner of the vault before you change it`;
     say(`${answer.vault} holds a build of ${id} that stays after its hold, ${why}`);
   }
   const { wifi, joined } = (await network()) ?? {};

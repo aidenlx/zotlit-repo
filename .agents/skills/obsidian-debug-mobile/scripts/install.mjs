@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
+import { DEVICE_HOST } from "@zotlit/scripts/device-slot";
+import { readBuildCommit } from "@zotlit/scripts/kept-builds";
 import { BACKUP, defineBuilds, holder, keptText, putBuild, RECORD, SWAP_SECONDS } from "./builds.mjs";
 import { cli, EXIT_USAGE, fail, folderOfOpenVault, heldDevice, pageJson, PACKS } from "./phone.mjs";
 
@@ -43,7 +45,10 @@ that the owner left, and you run no restore.
            pack, ZotLit or ZotLit Reader starts no feature.
   keep     leaves the build of a put of this hold in the vault after the hold,
            for a trial that the owner asked for. --reason <text> says whose
-           trial and why. A later put meets it and stops with that text.
+           trial and why. A later put meets it and stops with that text. It
+           records the commit of the worktree that holds the build folder, so
+           pnpm device-slot status shows how far the build is behind next.
+           Build and keep from the same commit.
   restore  puts back the files, and the enabled state, of before the put now,
            in the hold. It touches only the files of the put: the data and
            the log of the plugin stay. A kept build needs --end-keep: give it
@@ -84,11 +89,13 @@ if (command === "put") {
   console.log("Installed " + id + " " + version + " in " + values.vault + (enabled ? ", enabled." : ", not enabled.") + " The Device Slot puts the files of " + at + " back when this hold ends.");
 } else if (command === "keep") {
   const id = argument;
+  const { folder } = await pageJson(device, `(async () => { ${BUILDS} return JSON.stringify({ folder: (await builds.recordOf(${JSON.stringify(id)}))?.folder }); })()`);
+  const commit = folder && (await readBuildCommit(folder, DEVICE_HOST.run));
   const result = await pageJson(device, `(async () => { ${BUILDS} const id = ${JSON.stringify(id)}; const hold = ${JSON.stringify(hold)};
     const record = await builds.recordOf(id);
     if (!record) return JSON.stringify({ missing: true });
     if (record.hold?.token !== hold.token) return JSON.stringify({ other: record.hold ?? null });
-    record.kept ??= { by: hold.worktree, reason: ${JSON.stringify(values.reason)}, at: new Date().toISOString() };
+    record.kept ??= { by: hold.worktree, reason: ${JSON.stringify(values.reason)}, at: new Date().toISOString(), commit: ${JSON.stringify(commit)} };
     await builds.a.write(builds.folder(id) + "/${RECORD}", JSON.stringify(record));
     return JSON.stringify({ kept: record.kept }); })()`);
   if (result.missing) throw new Error("the plugin folder of " + id + " holds no " + RECORD + ": put the build in this hold first");
