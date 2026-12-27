@@ -158,6 +158,7 @@ export const layerPdfTextReading = Layer.effect(
     const state = yield* SubscriptionRef.make<PdfTextState | null>(null);
     const relist = yield* Queue.sliding<void>(1);
     const restarts = yield* SubscriptionRef.make(0);
+    let openRefused = false;
     const readsPdfs = Effect.map(
       settings.current,
       (current) => current["search.read-pdfs"],
@@ -190,7 +191,10 @@ export const layerPdfTextReading = Layer.effect(
         attempt(() => open(path)),
         (opened) => Effect.promise(() => opened.close()),
       ).pipe(Effect.orElseSucceed(() => null));
-      if (file === null) return "missing" as const;
+      if (file === null) {
+        openRefused = true;
+        return "failed" as const;
+      }
       const found = yield* attempt(() => file.stat());
       const { size, modifiedMs } = stampOf(found);
       const md5 = yield* md5Of(file);
@@ -236,6 +240,7 @@ export const layerPdfTextReading = Layer.effect(
         yield* SubscriptionRef.set(state, null);
         return;
       }
+      openRefused = false;
       const fileStates = new Map<number, PdfFileState["file"]>();
       let published = yield* Clock.currentTimeMillis;
       const publish = Effect.gen(function* () {
@@ -314,9 +319,9 @@ export const layerPdfTextReading = Layer.effect(
         if (now._tag === "On" && preparingProgress(now) === null) {
           const stored = yield* orNoTexts(reads.StoredPdfTexts());
           if (stored === null) return;
-          // No signal tells that the disk of a missing file is there again.
-          if (now.fileMissing === 0 && stored.searchable >= now.searchable)
-            return;
+          // No signal tells that the disk of a missing file is there again, or that a refused file opens again.
+          const triesFilesAgain = now.fileMissing > 0 || openRefused;
+          if (!triesFilesAgain && stored.searchable >= now.searchable) return;
         }
         yield* Queue.offer(relist, undefined);
       }),
