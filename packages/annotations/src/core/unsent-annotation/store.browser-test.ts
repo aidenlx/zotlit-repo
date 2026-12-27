@@ -1,3 +1,5 @@
+import { Equal } from "effect";
+
 import { opened } from "./gestures.ts";
 import type { UnsentAnnotation } from "./model.ts";
 import { openUnsentStore } from "./store.ts";
@@ -6,10 +8,14 @@ import { check } from "#__fixtures__/excerpt-image/check.ts";
 
 const recordOf = (
   key: string,
-  { userID = 1, comment = "first" } = {},
+  {
+    target = 1,
+    comment = "first",
+  }: { readonly target?: number | string; readonly comment?: string } = {},
 ): UnsentAnnotation =>
   opened(
-    { key, userID, attachmentKey: "ATTACHMT", type: "highlight" },
+    // @ts-expect-error A record does not name its target yet.
+    { key, target, attachmentKey: "ATTACHMT", type: "highlight" },
     { version: 1, fields: { comment }, trashed: false },
   );
 
@@ -34,18 +40,22 @@ async function raiseVersion(name: string): Promise<void> {
   await promise;
 }
 
-async function recordCount(name: string): Promise<number> {
+interface RawRecord {
+  readonly userID?: unknown;
+}
+
+async function onDisk(name: string): Promise<RawRecord[]> {
   const request = indexedDB.open(name);
-  const { promise, resolve, reject } = Promise.withResolvers<number>();
+  const { promise, resolve, reject } = Promise.withResolvers<RawRecord[]>();
   request.onsuccess = () => {
     const database = request.result;
-    const count = database
+    const records = database
       .transaction("records")
       .objectStore("records")
-      .count();
-    count.onsuccess = () => {
+      .getAll();
+    records.onsuccess = () => {
       database.close();
-      resolve(count.result);
+      resolve(records.result);
     };
   };
   request.onerror = () =>
@@ -56,12 +66,14 @@ async function recordCount(name: string): Promise<number> {
 export async function run(): Promise<string[]> {
   const passed: string[] = [];
   const mine = recordOf("AAAAAAAA", { comment: "second" });
-  const other = recordOf("AAAAAAAA", { userID: 2 });
+  const other = recordOf("AAAAAAAA", { target: 2 });
+  const local = recordOf("AAAAAAAA", { target: "XmplSrv00Id1" });
   {
     using store = await openUnsentStore("vault");
     await store.put(recordOf("AAAAAAAA"));
     await store.put(mine);
     await store.put(other);
+    await store.put(local);
     await store.put(recordOf("BBBBBBBB"));
     await store.remove(1, "BBBBBBBB");
   }
@@ -69,25 +81,42 @@ export async function run(): Promise<string[]> {
     using store = await openUnsentStore("vault");
     using otherVault = await openUnsentStore("other-vault");
     check(
-      JSON.stringify(await store.all()) === JSON.stringify([mine, other]) &&
+      Equal.equals(await store.all(), [mine, other, local]) &&
         (await otherVault.all()).length === 0,
       "The records of a vault did not survive a new start",
     );
-    passed.push("records survive a new start, for each user and vault");
+    passed.push("records survive a new start, for each target and vault");
 
     const broken = Object.assign(structuredClone(mine), { run: () => {} });
     check(
       (await rejects(() => store.put(broken))) &&
-        JSON.stringify(await store.all()) === JSON.stringify([mine, other]),
+        Equal.equals(await store.all(), [mine, other, local]),
       "A failed write was not reported, or it changed the record",
     );
     passed.push("a failed write rejects and keeps the record");
+
+    // @ts-expect-error The store does not take a local target yet.
+    await store.remove("XmplSrv00Id1", "AAAAAAAA");
+  }
+  {
+    using store = await openUnsentStore("vault");
+    check(
+      Equal.equals(await store.all(), [mine, other]),
+      "The removal of a record changed the records of another target",
+    );
+    passed.push("a removal keeps the records of the other targets");
   }
   const name = "vault-zotlit-unsent";
+  const [first] = await onDisk(name);
+  check(
+    first?.userID === 1 && !("target" in first),
+    "The target of a record is not in the slot userID on the disk",
+  );
+  passed.push("the slot userID holds the target on the disk");
   await raiseVersion(name);
   check(
     (await rejects(() => openUnsentStore("vault"))) &&
-      (await recordCount(name)) === 2,
+      (await onDisk(name)).length === 2,
     "The store of a later version did not stay as it is",
   );
   passed.push("the store of a later version stays as it is");
