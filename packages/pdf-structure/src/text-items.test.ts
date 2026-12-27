@@ -45,9 +45,28 @@ it.for([
     ],
     furniture: [1, 2],
   },
+  {
+    what: "a page number with its digits drawn from right to left",
+    itemsWith: (body: string, page: number) => [
+      item(body, [72, 700], { hasEOL: true }),
+      ...Array.from(`·${689 + page}·`, (mark, at) =>
+        item(mark, [72 + 5 * at, 30]),
+      ).toReversed(),
+    ],
+    furniture: [1, 2, 3, 4, 5],
+  },
+  {
+    what: "a page number drawn before the text at its left",
+    itemsWith: (body: string, page: number) => [
+      item(`${401 + page}`, [516, 28.7]),
+      item("doi.org/10.17843/rpmesp.424.14992", [348, 28.6]),
+      item(body, [72, 700]),
+    ],
+    furniture: [0, 1],
+  },
 ])("finds $what", ({ itemsWith, furniture }) => {
-  const pages = BODIES.map((body) => ({
-    items: itemsWith(body),
+  const pages = BODIES.map((body, page) => ({
+    items: itemsWith(body, page),
     view: [0, 0, 612, 792],
     rotate: 0,
   }));
