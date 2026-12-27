@@ -3,17 +3,25 @@ import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
 import { Cause, Context, Effect, Exit, Fiber, Layer } from "effect";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { FileSystemAdapter } from "obsidian";
 import { expect } from "vitest";
 
 import { getAnnotationsByKey } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
+import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+import type { LibrarySourceKind } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
+import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
   inProcessReadsService,
   sharedClientOpener,
@@ -22,8 +30,11 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
 import { ExcerptPreparation, layerExcerptPreparation } from "./prepare.ts";
 
+import { availableOutcome } from "#__fixtures__/excerpt-image/outcome.ts";
+import { redPng } from "#__fixtures__/excerpt-image/png.ts";
 import { effectImageResolver } from "#__fixtures__/excerpt-image/service.ts";
 import { defaults } from "#__fixtures__/settings.ts";
+import { PNG_FORMAT } from "#core/excerpt-image/format.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
 const SEED = `
@@ -43,6 +54,22 @@ const SEED = `
     values (3, 2, 3, '#ffd400', '1', '{"pageIndex":0,"rects":[[0,0,10,10]]}');
 `;
 
+const REPLICA_SEED = `
+  insert into version (schema, version) values ('userdata', 129);
+  insert into libraries (libraryID, type, version, clientVersion) values (3, 'user', 0, 90);
+  insert into settings (setting, key, value) values
+    ('account', 'userID', 42),
+    ('account', 'localUserKey', 'replica-1');
+  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+    (11, 1, '2025-01-01 00:00:00', '2025-01-01 00:00:00', 3, 'RUGIER24'),
+    (12, 2, '2025-01-01 00:00:00', '2025-01-01 00:00:00', 3, 'RGRPDF24'),
+    (13, 4, '2025-01-01 00:00:00', '2025-01-01 00:00:00', 3, 'FDRFQ7C2');
+  insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path)
+    values (12, 11, 0, 'application/pdf', 'storage:paper.pdf');
+  insert into itemAnnotations (itemID, parentItemID, type, color, pageLabel, position)
+    values (13, 12, 3, '#ffd400', '1', '{"pageIndex":0,"rects":[[0,0,10,10]]}');
+`;
+
 const READ_OPERATIONS = [
   "AttachmentsByKeys",
   "DatabaseIdentity",
@@ -53,30 +80,51 @@ const settings = { ...defaults, "attachment.import": true };
 
 type Images = Partial<Pick<ExcerptImageFixture, "operation" | "resolve">>;
 
-const seeded = Effect.gen(function* () {
+const seededFrom = Effect.fnUntraced(function* (
+  seed: string,
+  libraryID: number,
+) {
   const client = yield* Effect.acquireRelease(
     Effect.sync(() => createClient(":memory:")),
     (db) => Effect.sync(() => db.sqlite.close()),
   );
   createFixtureSchema(client.sqlite);
-  client.sqlite.exec(SEED);
+  client.sqlite.exec(seed);
   const service = yield* Effect.acquireDisposable(
     Effect.sync(() => inProcessReadsService(sharedClientOpener(client))),
   );
   const { reads } = yield* Effect.promise(() => service.ready);
-  const [annotation] = getAnnotationsByKey(client, ["FDRFQ7C2"], 1);
+  const [annotation] = getAnnotationsByKey(client, ["FDRFQ7C2"], libraryID);
   return { reads, annotation: annotation! };
 });
+const seeded = seededFrom(SEED, 1);
+const seededReplica = seededFrom(REPLICA_SEED, 3);
 
-const preparationOver = (vault: MemoryVault, images: Images) =>
+const preparationOver = (
+  vault: MemoryVault,
+  images: Images,
+  active: LibrarySourceKind = "file",
+) =>
   Effect.map(
     Layer.build(
       layerExcerptPreparation.pipe(
         Layer.provide(
           Layer.mergeAll(
-            layerHost({ vault }),
+            layerHost({
+              vault,
+              metadataCache: Object.assign(new MemoryMetadataCache(), {
+                getFirstLinkpathDest: (path: string) =>
+                  vault.getFileByPath(path),
+              }),
+            }),
             layerVaultDiskOver(vault),
             NodeFileSystem.layer,
+            Layer.succeed(
+              LibrarySource,
+              stubService<LibrarySource["Service"]>("LibrarySource", {
+                active,
+              }),
+            ),
             Layer.mock(ZoteroPref, {
               current: Effect.succeed(
                 stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
@@ -328,5 +376,108 @@ it.effect(
 
       expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
       expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(teardown);
+    }).pipe(Effect.scoped),
+);
+
+const vaultOnDisk = Effect.gen(function* () {
+  const root = yield* Effect.acquireRelease(
+    Effect.promise(async () => {
+      const parent = join(
+        await getWorkspaceRoot(import.meta.dirname),
+        ".scratch/excerpt-tests",
+      );
+      await mkdir(parent, { recursive: true });
+      return await mkdtemp(`${parent}/note-`);
+    }),
+    (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+  );
+  const vault = new MemoryVault();
+  Object.assign(vault, {
+    adapter: Object.assign(new FileSystemAdapter(), {
+      getBasePath: () => root,
+      getFullPath: (path: string) => `${root}/${path}`,
+      reconcileInternalFile: async (path: string) => {
+        await readFile(`${root}/${path}`);
+        vault.add(path);
+      },
+    }),
+  });
+  return { root, vault };
+});
+
+const updateNote = Effect.fnUntraced(function* (options: {
+  vault: MemoryVault;
+  text: string;
+  source: LibrarySourceKind;
+}) {
+  const { vault, text, source } = options;
+  const { reads, annotation } = yield* source === "file"
+    ? seeded
+    : seededReplica;
+  const preparation = yield* preparationOver(
+    vault,
+    {
+      operation: () => ({
+        resolve: async () =>
+          availableOutcome({
+            bytes: redPng,
+            format: PNG_FORMAT,
+            provenance: "rendered",
+            freshness: "checked",
+          }),
+        [Symbol.asyncDispose]: async () => {},
+      }),
+    },
+    source,
+  );
+  const prepared = yield* preparation.forNote({
+    reads,
+    notePath: "Note.md",
+    settings,
+    previousNote: vault.add("Note.md", text),
+  });
+  const link = prepared.annotationImageLink(annotation)!;
+  yield* prepared.prepare;
+  return `!${link()}`;
+});
+
+it.effect(
+  "keeps the picture that Zotero on this computer made when the online library updates the note",
+  () =>
+    Effect.gen(function* () {
+      const { vault } = yield* vaultOnDisk;
+      const made = yield* updateNote({ vault, text: "", source: "file" });
+      expect(made).toContain("zotlit-excerpt-");
+
+      const kept = yield* updateNote({ vault, text: made, source: "web-api" });
+
+      expect(kept).toBe(made);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "keeps the picture that ZotLit 2.2 made beside the link to its annotation when the online library updates the note",
+  () =>
+    Effect.gen(function* () {
+      const { root, vault } = yield* vaultOnDisk;
+      const identity = createHash("sha256")
+        .update(
+          JSON.stringify([
+            "/zotero",
+            ["zotero", "SERVER000001"],
+            1,
+            "RGRPDF24",
+            "FDRFQ7C2",
+          ]),
+        )
+        .digest("hex");
+      const path = `zotlit-excerpt-${identity}-${"a".repeat(64)}.png`;
+      yield* Effect.promise(() => writeFile(`${root}/${path}`, redPng));
+      vault.add(path);
+      const text = `> [!note] Page [1](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=1)\n>\n> ![[${path}]]\n`;
+
+      const kept = yield* updateNote({ vault, text, source: "web-api" });
+
+      expect(kept).toContain(path);
     }).pipe(Effect.scoped),
 );
