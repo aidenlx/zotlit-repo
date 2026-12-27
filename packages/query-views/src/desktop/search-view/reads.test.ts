@@ -25,15 +25,21 @@ import {
   withMoreHits,
 } from "#core/search-view/answer.ts";
 import { askOf } from "#core/search-view/model.ts";
+import {
+  fieldLine,
+  kindCounts,
+  liveStatus,
+} from "#core/search-view/presentation.ts";
 import { queryJobRunner } from "#desktop/item-query/job.ts";
 
-const cloudPage = (key: string, pageIndex: number) => ({
+const cloudPage = (key: string, pageIndex: number, unlisted = 0) => ({
   library: { type: "user" as const, id: 42 },
   key,
   pageIndex,
   pageLabel: `p${pageIndex}`,
   snippet: "…a chromatic scotoma of",
   ranges: [[3, 12]] as const,
+  unlisted,
   anchor: {
     exact: "a chromatic scotoma of",
     prefix: "",
@@ -42,6 +48,8 @@ const cloudPage = (key: string, pageIndex: number) => ({
     hint: { kind: "pdf" as const, pageIndex },
   },
 });
+
+const GROUP_LIBRARY = { type: "group", id: 4815 } as const;
 
 const KEYS = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ".repeat(2);
 
@@ -233,6 +241,62 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       expect(same.papers.map(({ key }) => key)).toEqual(["ART2FULL"]);
       expect(same.search?.found).toMatchObject({
         page: { count: 1, atLeast: true },
+      });
+    });
+
+    it("says that matches are missing only when it shows the paper of the PDF with more pages, and only for that paper", async () => {
+      await using h = await setup();
+      const pages = {
+        pages: [
+          cloudPage("PDF2LIVE", 6, 1),
+          { ...cloudPage("PDF2GRUP", 0), library: GROUP_LIBRARY },
+        ],
+        state: { _tag: "Ready", updating: false },
+        cut: false,
+      } as const;
+      const read = async (typed: string) => {
+        const shown = await h.answer(typed, ["page"], pages);
+        const state = { _tag: "Answered", ask: shown.ask, shown } as const;
+        return {
+          rows: shown.papers.map(({ key, matchCountAtLeast, exhausted }) => ({
+            key,
+            matchCountAtLeast,
+            exhausted,
+          })),
+          status: liveStatus(state),
+          line: fieldLine(state),
+          pages: kindCounts(shown, true).find(({ kind }) => kind === "page"),
+        };
+      };
+      const article = {
+        rows: [
+          { key: "ART2FULL", matchCountAtLeast: true, exhausted: true },
+          { key: "ART2FULLg4815", matchCountAtLeast: false, exhausted: true },
+        ],
+        status: {
+          _tag: "Found",
+          papers: { count: 2, atLeast: false },
+          matches: { count: 2, atLeast: true },
+        },
+        line: {
+          _tag: "Index",
+          line: { _tag: "Cut", cuts: [{ cause: "matches" }] },
+        },
+        pages: { kind: "page", count: 2, atLeast: true },
+      };
+      expect({
+        words: await read("chromatic"),
+        article: await read("type:journalArticle chromatic"),
+        book: await read("type:book chromatic"),
+      }).toEqual({
+        words: article,
+        article,
+        book: {
+          rows: [],
+          status: { _tag: "Nothing" },
+          line: null,
+          pages: { kind: "page", count: 0, atLeast: false },
+        },
       });
     });
 

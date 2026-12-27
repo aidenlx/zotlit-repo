@@ -83,8 +83,15 @@ export function indexLine(
 
 const termsOf = (shown: Shown) => shown.search?.terms.flat() ?? [];
 
-const lineOf = (shown: Shown | null) =>
-  shown && indexLine(shownIndexes(shown), termsOf(shown));
+const lineOf = (shown: Shown | null): IndexLine | null =>
+  shown &&
+  (indexLine(shownIndexes(shown), termsOf(shown)) ??
+    (hasMoreMatches(shown)
+      ? { _tag: "Cut", cuts: [{ cause: "matches" }] }
+      : null));
+
+const hasMoreMatches = (shown: Shown) =>
+  Object.values(shown.search?.found ?? {}).some(({ atLeast }) => atLeast);
 
 /** True while a later answer can have more. No signal tells when the units are complete or when the search for citations ends. */
 export const asksAgain = (indexes: readonly SearchIndexCoverage[]) =>
@@ -155,16 +162,10 @@ const nothingCutText = (cuts: readonly SearchCut[]) =>
 
 const ALL_KINDS: readonly SearchKind[] = [...SEARCH_KINDS, PAGE_KIND];
 
-/**
- * The mark of each count that the view shows of an answer: + (true) when the true number is the count or more. Each index that the count read takes the reading of countAtLeast, the rule of the counts of the engine: + only when each of them is Ready, does not update and is cut by its window alone, and one of them is cut. A count of any other answer has no +: it counts what the view shows, and the line of the index says what that is.
- */
-export function atLeast(
-  shown: Shown,
-  kinds: readonly SearchKind[] = ALL_KINDS,
-): boolean {
-  const read = searchIndexes(kinds);
+/** True when the indexes make each count of an answer a lower bound: no word index gives a null `countAtLeast`, and one of them gives true. A count can also be a lower bound for its own reason: `Shown.matchedAtLeast`, `Paper.matchCountAtLeast`, `FoundCount.atLeast`. */
+export function atLeast(shown: Shown): boolean {
   const readings = shownIndexes(shown)
-    .filter(({ index }) => index !== "citations" && read.includes(index))
+    .filter(({ index }) => index !== "citations")
     .map(countAtLeast);
   return readings.includes(true) && !readings.includes(null);
 }
@@ -193,7 +194,7 @@ export function kindCounts(
         found === undefined ||
         (found.atLeast && found.count === 0)
         ? { kind, count: null, atLeast: false }
-        : { kind, count: found.count, atLeast: atLeast(shown, [kind]) };
+        : { kind, ...found };
     },
   );
 }
@@ -341,7 +342,10 @@ export function liveStatus(
       return {
         _tag: "Found",
         papers,
-        matches: matches === null ? null : { count: matches, atLeast: mark },
+        matches:
+          matches === null
+            ? null
+            : { count: matches, atLeast: mark || hasMoreMatches(shown) },
       };
     }
   }

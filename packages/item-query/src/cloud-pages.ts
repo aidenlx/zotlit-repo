@@ -6,6 +6,8 @@ export interface PageInCloud extends PageExcerpt {
   readonly key: string;
   readonly pageIndex: number;
   readonly pageLabel: string | null;
+  /** The matching pages of this PDF that ZotLit Cloud leaves out. Each counts on one page only. */
+  readonly unlisted: number;
 }
 
 export const CLOUD_PAGES_OF_PDF = 3;
@@ -17,6 +19,6 @@ export interface CloudPages {
   /** Best first. */
   readonly pages: readonly PageInCloud[];
   readonly state: Exclude<SearchIndexState, { readonly _tag: "Unavailable" }>;
-  /** ZotLit Cloud can have more matches than these pages. */
+  /** ZotLit Cloud can have matches that are in neither `pages` nor their `unlisted`. */
   readonly cut: boolean;
 }

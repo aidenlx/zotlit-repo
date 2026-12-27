@@ -42,6 +42,8 @@ export interface SearchHit {
   readonly pageIndex?: number;
   /** On the best page hit of a file, and on its first inside page hit: the number of the other pages that match in the same way and are no hits, because the request shows fewer. */
   readonly unlisted?: number;
+  /** For a page hit only: the file has more matching pages that no read can give. `unlisted` does not count them. */
+  readonly cutInFile?: true;
   /** At least one word of the search matches this unit only by letters inside a longer word ("etwork" in "network"). These hits come after all others. */
   readonly inside?: true;
 }
@@ -92,7 +94,7 @@ const COUNTED_COVERAGE: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * How a count of the matches that a search read from an index with this coverage reads: exact (false), or the true number is the count or more (true), or neither (null). Only a Ready index that does not update gives a count, and a cut of its window alone makes it a lower bound. It is an allow-list: a coverage with a key that it does not name, such as longPhrase or droppedTerms, or with another state gives null. The counts of `found` and each count that a view shows of an answer take their reading from it.
+ * How a count of the matches that a search read from an index with this coverage reads: exact (false), or the true number is the count or more (true), or neither (null). Only a Ready index that does not update gives a count, and a cut of its window alone makes it a lower bound. It is an allow-list: a coverage with a key that it does not name, such as longPhrase or droppedTerms, or with another state gives null.
  */
 export function countAtLeast(coverage: SearchIndexCoverage): boolean | null {
   if (Object.keys(coverage).some((key) => !COUNTED_COVERAGE.has(key)))
@@ -161,7 +163,7 @@ export interface QuerySearch {
   /** The coverage of each index that a word of the search read, then that of the citations for a search with `cites` or `citedby`. */
   readonly indexes: readonly SearchIndexCoverage[];
   /**
-   * For each kind of unit that the search read, the count of its matches on the rows of the search for which the filter holds, as matchCount counts them, also on the rows past the limit, in the windows of the index that the search read. The kind has a count only when its index is Ready and not updating: exact (atLeast false) when the index is not cut, and a lower bound (atLeast true) when the index is cut, with no dropped term and no long phrase; in each other state, Building included, the kind has no count. None for a search with no word.
+   * For each kind of unit that the search read, the count of its matches on the rows of the search for which the filter holds, as matchCount counts them, also on the rows past the limit, in the windows of the index that the search read. The kind has a count only when its index is Ready and not updating, with no dropped term and no long phrase. The count is a lower bound (atLeast true) when the index is cut or a hit of these rows has `cutInFile`, and exact in each other case. None for a search with no word.
    */
   readonly found?: Partial<Record<SearchKind, FoundCount>>;
 }

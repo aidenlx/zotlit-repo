@@ -116,7 +116,16 @@ const nameOf = ({
 
 function pagesOf({ status, progress, hits, cut }: PdfTextSearch): CloudPages {
   const pages = hits.flatMap(
-    ({ library, key, page_label, pdf_page, link, snippet, ranges }) => {
+    ({
+      library,
+      key,
+      page_label,
+      pdf_page,
+      link,
+      snippet,
+      ranges,
+      unlisted,
+    }) => {
       const { type, id } = library;
       if (pdf_page === null || (type !== "user" && type !== "group")) return [];
       const pageIndex = pdf_page - 1;
@@ -128,6 +137,7 @@ function pagesOf({ status, progress, hits, cut }: PdfTextSearch): CloudPages {
           pageLabel: page_label,
           snippet,
           ranges,
+          unlisted,
           anchor:
             (link === null ? null : parseAnchorSubpath(link)) ??
             wholePage(pageIndex),

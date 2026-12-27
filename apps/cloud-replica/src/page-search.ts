@@ -54,14 +54,12 @@ export const searchPages = Effect.fnUntraced(function* (
         field: _field,
         ...place
       } = withPagePlace(rowMatch(hit, marks[at]!, terms));
-      return { library: refs.get(hit.libraryID)!, ...place };
+      return {
+        library: refs.get(hit.libraryID)!,
+        ...place,
+        ...(hit.unlisted !== undefined && { unlisted: hit.unlisted }),
+      };
     }),
-    index: {
-      ...index,
-      cut:
-        index.cut ||
-        hits.length > units.length ||
-        hits.some(({ unlisted = 0 }) => unlisted > 0),
-    },
+    index: { ...index, cut: index.cut || hits.length > units.length },
   };
 });

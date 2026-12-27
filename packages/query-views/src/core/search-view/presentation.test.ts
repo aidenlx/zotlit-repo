@@ -68,6 +68,7 @@ const paper = (over: Partial<Paper> = {}): Paper => ({
   meta: { creators: null, year: null },
   pdf: false,
   matchCount: 3,
+  matchCountAtLeast: false,
   hits: [],
   listed: 3,
   exhausted: false,

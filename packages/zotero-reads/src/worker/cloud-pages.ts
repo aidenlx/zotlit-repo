@@ -45,7 +45,7 @@ export function cloudPagePort(
       )
       .toArray();
     const papers = getPapersOfHits(db, { attachments, libraryIDs, hit });
-    return pages.flatMap(({ key, pageIndex }, at): SearchHit[] => {
+    return pages.flatMap(({ key, pageIndex, unlisted }, at): SearchHit[] => {
       const attachment = attachments.find(
         (held) => held.key === key && held.libraryID === places[at]?.libraryID,
       );
@@ -59,6 +59,7 @@ export function cloudPagePort(
               attachmentID: attachment.itemID,
               parentItemID,
               pageIndex,
+              ...(unlisted > 0 && { cutInFile: true }),
             },
           ];
     });

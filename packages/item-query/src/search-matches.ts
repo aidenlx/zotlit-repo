@@ -51,6 +51,7 @@ type RowMatch = {
 export interface RowSearch {
   readonly matches: readonly RowMatch[];
   readonly matchCount: number;
+  readonly matchCountAtLeast: boolean;
 }
 
 /** The fields of each kind, in the order that chooses the field of a match. */

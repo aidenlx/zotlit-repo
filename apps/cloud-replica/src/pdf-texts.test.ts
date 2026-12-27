@@ -451,7 +451,7 @@ describe("the search of the PDF pages", () => {
     });
   });
 
-  test("answers cut for a PDF with 4 pages that match, and not for one with 3", async () => {
+  test("counts the fourth page that matches in a PDF on its best hit, and answers no cut for it", async () => {
     const object = "pages of a PDF";
     await synced(object);
     const syncId = await worker.call<string>(object, "startPdfTexts");
@@ -469,18 +469,21 @@ describe("the search of the PDF pages", () => {
         ).map(base64),
       });
     await indexed(object);
-    const cutOf = async (words: string) => {
+    const pagesFor = async (words: string) => {
       const found = await search(object, words);
       return found.state === "searched"
-        ? { pages: found.hits.length, cut: found.index.cut }
+        ? {
+            unlisted: found.hits.map(({ unlisted }) => unlisted),
+            cut: found.index.cut,
+          }
         : found;
     };
     expect({
-      three: await cutOf("heron"),
-      four: await cutOf("osprey"),
+      three: await pagesFor("heron"),
+      four: await pagesFor("osprey"),
     }).toEqual({
-      three: { pages: 3, cut: false },
-      four: { pages: 3, cut: true },
+      three: { unlisted: [undefined, undefined, undefined], cut: false },
+      four: { unlisted: [1, undefined, undefined], cut: false },
     });
   });
 
