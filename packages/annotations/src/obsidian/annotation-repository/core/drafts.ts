@@ -8,6 +8,9 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 
 import {
   cancelTextSave,
+  deletedAnnotation,
+  isDeleted,
+  openDraft,
   draftFor,
   draftsOn,
   dropDraft,
@@ -27,6 +30,7 @@ import type {
   TextFieldDraft,
 } from "./model.ts";
 import {
+  DELETED_IN_ZOTERO,
   TEXT_FIELD_SPECS,
   indexedID,
   proposedTags,
@@ -121,14 +125,34 @@ const annotationState = Effect.fnUntraced(function* (
   const shown = new Set<TextFieldDraft | TagDraft>(
     [...Object.values(textDrafts), tagDraft].filter((draft) => draft !== null),
   );
+  const deleted = yield* deletedAnnotation(core, annotationKey);
   return {
     mutation: mutationFor(core, annotationKey),
-    unsent: null,
+    unsent: deleted && DELETED_IN_ZOTERO,
     textDrafts,
     tagDraft,
     hidden: draftsOn(core, annotationKey).some((draft) => !shown.has(draft)),
-    gone: core.gone.has(annotationKey),
+    gone: core.gone.has(annotationKey) && !deleted,
   };
+});
+
+const editHolding = Effect.fnUntraced(function* (
+  core: CoreState,
+  annotationKey: string,
+) {
+  const deleted = yield* deletedAnnotation(core, annotationKey);
+  return deleted
+    ? { attachmentKey: deleted.lastKnown.parentKey, record: deleted.lastKnown }
+    : yield* sessionHolding(core, annotationKey);
+});
+
+const leftForAnswer = Effect.fnUntraced(function* (
+  core: CoreState,
+  { annotationKey, attachmentKey }: TextFieldDraft | TagDraft,
+) {
+  if (!(yield* deletedAnnotation(core, annotationKey))) return false;
+  core.publish({ _tag: "annotations-changed", attachmentKey });
+  return true;
 });
 
 function textDraftFor(
@@ -146,7 +170,7 @@ const editTextField = Effect.fnUntraced(function* (
 ): Effect.fn.Return<TextFieldDraft | null> {
   const source = yield* core.localApi.demandSource;
   const standing = yield* draftFor(core, field, annotationKey);
-  const held = standing ? null : yield* sessionHolding(core, annotationKey);
+  const held = standing ? null : yield* editHolding(core, annotationKey);
   if (!standing && (!source || !held)) return null;
   const capability = yield* capabilityFor(
     core,
@@ -174,7 +198,8 @@ const editTextField = Effect.fnUntraced(function* (
         text: text ?? baseline,
         state: { kind: "editing" } as const,
       };
-  setDraft(core, field, draft);
+  if (held) openDraft(core, field, { draft, record: held.record });
+  else setDraft(core, field, draft);
   if (text !== undefined && draft.state.kind !== "conflict") {
     yield* scheduleTextSave(core, field, draft);
   }
@@ -213,6 +238,7 @@ const submitTextField = Effect.fnUntraced(function* (
     yield* dropDraft(core, field, draft);
     return IDLE;
   }
+  if (yield* leftForAnswer(core, draft)) return IDLE;
   if (saving && sameText(proposedText(field, saving), draft.text)) {
     return yield* answerOf(core, saving);
   }
@@ -343,6 +369,7 @@ const resendText = Effect.fnUntraced(function* (
     Effect.mapError((cause) => WriteRunFailed.make({ cause })),
   );
   const held = found === "server-changed" ? null : found;
+  if (!held && (yield* leftForAnswer(core, draft))) return IDLE;
   const reviewed =
     draft.state.kind === "conflict" ? draft.state.fresh : draft.baseline;
   const fresh = (held && TEXT_FIELD_SPECS[field].valueOf(held.record)) ?? "";
@@ -405,6 +432,8 @@ const applyTextWriteDecision = Effect.fnUntraced(function* (
     own?: AnnotationMutation;
   },
 ) {
+  const id = indexedID(current.serverID, annotationKey);
+  if (outcome.kind === "failed" && isDeleted(core, id)) return;
   const decision = textDraftAfterWrite(current, submittedText, outcome);
   const later = savingText(core, field, annotationKey);
   if (
@@ -418,10 +447,7 @@ const applyTextWriteDecision = Effect.fnUntraced(function* (
   if (decision.kind === "drop") {
     yield* dropDraft(core, field, current);
   } else if (decision.kind === "update") {
-    core.drafts[field].set(
-      indexedID(current.serverID, annotationKey),
-      decision.draft,
-    );
+    core.drafts[field].set(id, decision.draft);
     core.publish({ _tag: "annotation-changed", annotationKey });
     if (outcome.kind === "idle" && decision.draft.state.kind === "editing") {
       yield* autosave(core, field, annotationKey);
@@ -444,7 +470,7 @@ const editTags = Effect.fnUntraced(function* (
   const standing = yield* tagDraftFor(core, annotationKey);
   if (standing?.state.kind === "pending") return standing;
   const source = yield* core.localApi.demandSource;
-  const held = standing ? null : yield* sessionHolding(core, annotationKey);
+  const held = standing ? null : yield* editHolding(core, annotationKey);
   if (!standing && (!source || !held)) return null;
   const attachmentKey = standing?.attachmentKey ?? held!.attachmentKey;
   const capability = yield* capabilityFor(core, attachmentKey);
@@ -469,7 +495,8 @@ const editTags = Effect.fnUntraced(function* (
         names: names ?? held!.record.tags,
         state: { kind: "editing" },
       };
-  setDraft(core, "tags", draft);
+  if (held) openDraft(core, "tags", { draft, record: held.record });
+  else setDraft(core, "tags", draft);
   return draft;
 });
 
@@ -486,6 +513,7 @@ const submitTags = Effect.fnUntraced(function* (
     yield* dropDraft(core, "tags", draft);
     return IDLE;
   }
+  if (yield* leftForAnswer(core, draft)) return IDLE;
   if (automatic && !(yield* canAutosave(core, draft))) {
     const capability = yield* capabilityFor(core, draft.attachmentKey);
     yield* Effect.logDebug("A tag draft is held for Save tags").pipe(
@@ -526,10 +554,10 @@ const submitTags = Effect.fnUntraced(function* (
     propose: (record) =>
       proposedTags(mergeTags(annotationTags(record), change)),
   });
-  const current = core.drafts.tags.get(
-    indexedID(draft.serverID, annotationKey),
-  );
+  const id = indexedID(draft.serverID, annotationKey);
+  const current = core.drafts.tags.get(id);
   if (!current) return outcome;
+  if (outcome.kind === "failed" && isDeleted(core, id)) return outcome;
   if (outcome.kind === "failed") {
     setDraft(core, "tags", {
       ...current,
@@ -581,6 +609,7 @@ const scheduleTextSave = Effect.fnUntraced(function* (
   draft: TextFieldDraft,
 ) {
   if (savingText(core, field, draft.annotationKey)) return;
+  if (yield* deletedAnnotation(core, draft.annotationKey)) return;
   if (!(yield* canAutosave(core, draft))) return;
   if (sameText(draft.text, draft.baseline)) return;
   const key = saveKey(field, draft);
@@ -602,6 +631,7 @@ const holdUnsavableDrafts = Effect.fnUntraced(function* (core: CoreState) {
   for (const field of TEXT_FIELDS) {
     const drafts = core.drafts[field];
     for (const [id, draft] of drafts) {
+      if (isDeleted(core, id)) continue;
       if ((yield* capabilityFor(core, draft.attachmentKey)).kind === "writable")
         continue;
       yield* cancelTextSave(core, field, draft);

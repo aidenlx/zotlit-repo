@@ -276,7 +276,7 @@ it("takes a write's state and a comment draft as the repository announces them",
   expect(current(surface).mutations.has("PARA7777")).toBe(false);
 });
 
-it("drops the selected mark Zotero erased while it held a draft", async () => {
+it("drops the selected mark Zotero erased while its comment editor held no change", async () => {
   await using stack = new AsyncDisposableStack();
   const surface = reader();
   update(surface, selectMark("WRDS2222"));
@@ -285,7 +285,7 @@ it("drops the selected mark Zotero erased while it held a draft", async () => {
     WORD,
   ]);
   using _listening = listenAnnotationEvents(surface, service, bridge);
-  repository.editTextField("comment", "WRDS2222", "worth quoting");
+  repository.editTextField("comment", "WRDS2222");
 
   zotero.eraseInZotero("WRDS2222");
   await repository.refresh("RGRPDF24");

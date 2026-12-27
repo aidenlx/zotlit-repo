@@ -163,7 +163,10 @@ export type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
 
 export interface AnnotationState {
   mutation: MutationState;
-  /** `null`: nothing waits, or the source is not the online library. */
+  /**
+   * `null`: nothing waits. The local Zotero source gives only
+   * `deleted-in-zotero`.
+   */
   unsent: UnsentStatus | null;
   textDrafts: Readonly<Record<TextField, TextFieldDraft | null>>;
   tagDraft: TagDraft | null;
@@ -194,7 +197,6 @@ export type AnnotationRepositoryEvent =
       _tag: "write-conflict";
       annotationKey: string;
       attachmentKey: string;
-      /** Only of the online library. */
       unsent?: UnsentStatus;
     };
 
@@ -223,6 +225,18 @@ export interface AnnotationRepositoryCoreDeps {
   ) => Effect.Effect<string | null, LegacyPortError>;
   publish: (event: AnnotationRepositoryEvent) => void;
 }
+
+interface DraftedAnnotation {
+  serverID: string;
+  lastKnown: AnnotationRecord;
+  state: "in-zotero" | "deleted" | "keeping";
+}
+
+const DELETED_IN_ZOTERO: UnsentStatus = {
+  kind: "deleted-in-zotero",
+  onlyCopy: true,
+  mayHaveArrived: false,
+};
 
 interface HeldAnnotation {
   queryKey: QueryKey;
@@ -393,6 +407,7 @@ function fromLocalApi({
 
 export {
   ANNOTATIONS,
+  DELETED_IN_ZOTERO,
   TEXT_FIELD_SPECS,
   DRAFT_FIELDS,
   fieldMaps,
@@ -408,6 +423,7 @@ export {
 export type {
   DraftFields,
   DraftField,
+  DraftedAnnotation,
   HeldAnnotation,
   WriteAttempt,
   OutcomeWrite,

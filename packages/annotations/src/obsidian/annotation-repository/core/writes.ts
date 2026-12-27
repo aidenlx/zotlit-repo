@@ -49,9 +49,12 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import type { DatabaseRowsError } from "./bridge.ts";
 import {
   cancelTextSave,
+  deletedAnnotation,
+  isDeleted,
   draftFor,
   dropDrafts,
   reconcileDrafts,
+  withUnsavedWords,
 } from "./draft-store.ts";
 import { recordExistence, recordGroup, recordStep } from "./history-record.ts";
 import type { AnnotationLibraryUnresolved } from "./lists.ts";
@@ -75,6 +78,7 @@ import type {
   AnnotationMutation,
   AnnotationRecord,
   ConfirmedWrite,
+  DraftedAnnotation,
   GroupKind,
   GroupWrites,
   HeldAnnotation,
@@ -87,6 +91,7 @@ import {
   TEXT_FIELD_SPECS,
   freshValueOf,
   fromLocalApi,
+  indexedID,
 } from "./model.ts";
 import { leave, settle, standingOutcome, takeOver } from "./outcomes.ts";
 import type { CoreState } from "./state.ts";
@@ -378,6 +383,10 @@ const erase = Effect.fnUntraced(function* (
   annotationKey: string,
   gather?: GroupWrites,
 ) {
+  if (yield* deletedAnnotation(core, annotationKey)) {
+    yield* dropDrafts(core, annotationKey);
+    return IDLE;
+  }
   for (const field of TEXT_FIELDS) {
     const draft = yield* draftFor(core, field, annotationKey);
     if (draft) yield* cancelTextSave(core, field, draft);
@@ -444,10 +453,38 @@ const groupWrite = Effect.fnUntraced(function* <E>(
   return settled;
 });
 
+const putBack = Effect.fnUntraced(function* (
+  core: CoreState,
+  deleted: DraftedAnnotation,
+): Effect.fn.Return<MutationState, WriteRunFailed> {
+  if (deleted.state === "keeping") return IDLE;
+  const { serverID, lastKnown } = deleted;
+  const draft = contentOf(withUnsavedWords(core, deleted));
+  if (!draft)
+    return { kind: "failed", failure: { kind: "unknown-annotation" } };
+  const id = indexedID(serverID, lastKnown.key);
+  core.drafted.set(id, { ...deleted, state: "keeping" });
+  const made = yield* createAnnotation(core, lastKnown.parentKey, {
+    draft,
+  }).pipe(
+    Effect.mapError((cause) => WriteRunFailed.make({ cause })),
+    Effect.ensuring(
+      Effect.sync(() => {
+        if (isDeleted(core, id)) core.drafted.set(id, deleted);
+      }),
+    ),
+  );
+  if (made.kind === "failed") return made;
+  yield* dropDrafts(core, lastKnown.key);
+  return IDLE;
+});
+
 const retryWrite = Effect.fnUntraced(function* (
   core: CoreState,
   annotationKey: string,
 ) {
+  const deleted = yield* deletedAnnotation(core, annotationKey);
+  if (deleted) return yield* putBack(core, deleted);
   const standing = standingOutcome(core, annotationKey);
   if (standing?.kind !== "conflict") return standing ?? IDLE;
   const { conflict } = standing;
@@ -474,6 +511,10 @@ const discardConflict = Effect.fnUntraced(function* (
   core: CoreState,
   annotationKey: string,
 ) {
+  if (yield* deletedAnnotation(core, annotationKey)) {
+    yield* dropDrafts(core, annotationKey);
+    return;
+  }
   const standing = standingOutcome(core, annotationKey);
   if (standing?.kind !== "conflict") return;
   yield* Effect.logDebug("A write conflict was discarded").pipe(
@@ -572,6 +613,9 @@ const runCommand: (
       command.expectedServerID
     ) {
       return { kind: "failed", failure: { kind: "server-changed" } };
+    }
+    if (!held && (yield* deletedAnnotation(core, annotationKey))) {
+      return { kind: "failed", failure: { kind: "not-found" } };
     }
     const parsed = parseIndexedKey(annotationKey);
     if (!held || !parsed) {
@@ -672,7 +716,10 @@ const runCommand: (
         refused.kind === "re-apply"
           ? { kind: "failed", failure: reply.failure }
           : refused;
-      if (state.kind === "failed") yield* refresh(core, held.attachmentKey);
+      if (state.kind === "failed") {
+        yield* refresh(core, held.attachmentKey);
+        if (yield* deletedAnnotation(core, annotationKey)) return state;
+      }
       leave(core, annotationKey, { write: command.write, state });
       if (state.kind === "conflict") {
         core.publish({

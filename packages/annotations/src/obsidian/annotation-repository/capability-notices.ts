@@ -12,6 +12,7 @@ import type {
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { EditingCapability } from "./capability.ts";
 import { asksOnline, capabilityReason, editingOffered } from "./capability.ts";
+import type { UnsentStatus } from "./core/model.ts";
 import { librariesText, withoutPermission } from "./online-editing.ts";
 
 export interface CapabilityNotice {
@@ -145,12 +146,22 @@ export class CapabilityNoticeLedger {
     return this.#rolledBack("server-changed", false);
   }
 
-  conflictOffScreen(annotationKey: string): CapabilityNotice | null {
+  conflictOffScreen(
+    annotationKey: string,
+    unsent?: UnsentStatus,
+  ): CapabilityNotice | null {
     if (this.#conflictsSpoken.has(annotationKey)) return null;
     this.#conflictsSpoken.add(annotationKey);
+    const [title, line] =
+      unsent?.kind === "deleted-in-zotero"
+        ? [
+            m.annot_view_unsent_deleted_title(),
+            m.annot_view_unsent_deleted_prompt(),
+          ]
+        : [m.notice_write_conflict(), m.notice_write_conflict_detail()];
     return {
-      title: m.notice_write_conflict(),
-      lines: [m.notice_write_conflict_detail()],
+      title,
+      lines: [line],
       sticky: false,
       action: m.notice_write_conflict_show(),
     };

@@ -277,6 +277,24 @@ it("shows a card for an Annotation that Zotero does not have yet when the view o
   ).toEqual([ALPHA.key, BETA.key]);
 });
 
+it("keeps the card of an Annotation that Zotero deleted when its query lands first", async () => {
+  const { layout, repo } = await openLayout({ showNewRecords: true });
+  await layout.showRows(
+    [{ annotationKey: BETA.key, attachmentKey: BETA.parentKey }],
+    [ALPHA.parentKey],
+  );
+  expect(annotationKeys(layout)).toEqual([BETA.key]);
+
+  repo.lists.PDFAAAAA = {
+    ...LISTS.PDFAAAAA!,
+    annotations: [{ ...ALPHA, version: null }],
+  };
+  repo.emit("annotations-changed", "PDFAAAAA");
+  await layout.read;
+
+  expect(annotationKeys(layout)).toContain(ALPHA.key);
+});
+
 it("keeps waiting for a new Annotation through a rerun of the same request that no list change asked for", async () => {
   const { layout, repo } = await openLayout({ showNewRecords: true });
   repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [ALPHA, DELTA] };

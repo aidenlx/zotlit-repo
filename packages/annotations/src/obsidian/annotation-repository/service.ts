@@ -230,7 +230,6 @@ export type AnnotationRepositoryShape = {
   readonly writeConflicts: Stream.Stream<{
     annotationKey: string;
     attachmentKey: string;
-    /** Only of the online library. */
     unsent?: UnsentStatus;
   }>;
 };
@@ -511,9 +510,10 @@ export function layerAnnotationRepository(
           Stream.map(({ attachmentKey }) => attachmentKey),
         ),
         writeConflicts: byTag("write-conflict").pipe(
-          Stream.map(({ annotationKey, attachmentKey }) => ({
+          Stream.map(({ annotationKey, attachmentKey, unsent }) => ({
             annotationKey,
             attachmentKey,
+            unsent,
           })),
         ),
       });
