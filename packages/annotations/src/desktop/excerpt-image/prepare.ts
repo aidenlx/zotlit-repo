@@ -30,14 +30,19 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { createExcerptLink, summarizeExcerpts } from "./helper.ts";
+import { excerptAssetIdentity } from "./key.ts";
 import type { MaterializedExcerpt, PublicationGate } from "./materialize.ts";
 import {
+  excerptAssetIdentities,
   makePublicationGate,
   materializeExcerpt,
   retainExcerpt,
 } from "./materialize.ts";
 
-import { referencedExcerptPaths } from "#obsidian/excerpt-image/references.ts";
+import {
+  NO_REFERENCED_EXCERPTS,
+  referencedExcerpts,
+} from "#obsidian/excerpt-image/references.ts";
 import { annotationRecordOf } from "#obsidian/excerpt-image/request.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 export type { ExcerptSummary } from "#obsidian/excerpt-image/contract.ts";
@@ -214,21 +219,38 @@ function noteExcerpts(
     );
     const images = yield* ExcerptImageService;
     const operation = yield* images.operation({ outcomes });
-    const previousPaths = previousNote
-      ? yield* referencedExcerptPaths(previousNote)
-      : [];
+    const previous = previousNote
+      ? yield* referencedExcerpts(previousNote)
+      : NO_REFERENCED_EXCERPTS;
     const dataDir = deps.paths.dataDir;
-    if (dataDir === null) {
+    if (dataDir === null)
       yield* Effect.logDebug(
-        "No excerpt images: the online library has no files on this computer",
+        "No new excerpt images: the online library has no files on this computer",
       );
-      return;
-    }
     for (const candidate of candidates.values()) {
       const a = candidate.annotation;
       yield* Effect.gen(function* () {
         const attachment = attachments.get(a.parentItemID);
         if (!attachment) return;
+        const retain = Effect.fnUntraced(function* (
+          identities: readonly string[],
+          zoteroPngPath: string | null,
+        ) {
+          candidate.result =
+            (yield* retainExcerpt({
+              annotationKey: a.indexedKey,
+              identities,
+              zoteroPngPath,
+              previous,
+            })) ?? candidate.result;
+        });
+        if (dataDir === null) {
+          yield* retain(
+            [excerptAssetIdentity(attachment.indexedKey, a.indexedKey)],
+            null,
+          );
+          return;
+        }
         const position = parseAnnotationPosition(
           a.position,
           attachment.contentType ?? "application/pdf",
@@ -266,11 +288,8 @@ function noteExcerpts(
             outcome,
           });
         }).pipe(skipLogged("Excerpt resolution failed", a.indexedKey));
-        if (candidate.result.kind === "unavailable") {
-          candidate.result =
-            (yield* retainExcerpt({ request, paths: previousPaths })) ??
-            candidate.result;
-        }
+        if (candidate.result.kind === "unavailable")
+          yield* retain(excerptAssetIdentities(request), request.zoteroPngPath);
       }).pipe(skipLogged("Excerpt preparation failed", a.indexedKey));
     }
   }).pipe(Effect.scoped, provide);

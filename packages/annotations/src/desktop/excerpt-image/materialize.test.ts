@@ -58,6 +58,7 @@ import { defaults } from "#__fixtures__/settings.ts";
 import { PNG_FORMAT, WEBP_FORMAT } from "#core/excerpt-image/format.ts";
 import { usableExcerptWebp } from "#core/excerpt-image/webp.ts";
 import { layerExcerptImage } from "#desktop/excerpt-image/layer.ts";
+import { NO_REFERENCED_EXCERPTS } from "#obsidian/excerpt-image/references.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
 
@@ -201,7 +202,14 @@ const fixtureOver = (
           { input },
         ),
       retain: (input: ExcerptRequest, paths: readonly string[]) =>
-        provide(retainExcerpt({ request: input, paths })),
+        provide(
+          retainExcerpt({
+            annotationKey: input.annotation.key,
+            identities: excerptAssetIdentities(input),
+            zoteroPngPath: input.zoteroPngPath,
+            previous: { ...NO_REFERENCED_EXCERPTS, paths },
+          }),
+        ),
     };
   });
 
@@ -339,7 +347,7 @@ it.effect(
 );
 
 it.effect(
-  "publishes complete immutable versions and isolates source and library identity",
+  "publishes complete immutable versions, one for each library and the same for each source",
   () =>
     Effect.gen(function* () {
       const f = yield* fixture;
@@ -348,16 +356,17 @@ it.effect(
           f.save(),
           f.save(),
           f.save(request, otherImage),
-          f.save({ ...request, libraryID: 2 }),
+          f.save({ ...request, attachmentKey: "ATTACH01g77", libraryID: 2 }),
           f.save({ ...request, sourceScope: "/other-zotero" }),
         ],
         { concurrency: "unbounded" },
       );
       const paths = results.map(savedPath);
       expect(paths[0]).toBe(paths[1]);
-      expect(new Set(paths).size).toBe(4);
+      expect(paths[4]).toBe(paths[0]);
+      expect(new Set(paths).size).toBe(3);
       const readdirResult = yield* read(() => readdir(`${f.root}/Images`));
-      expect(readdirResult).toHaveLength(4);
+      expect(readdirResult).toHaveLength(3);
       const file = yield* read(() => readFile(`${f.root}/${paths[0]}`));
       expect(file).toEqual(png);
       const otherImageFile = yield* read(() =>
@@ -652,7 +661,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const f = yield* fixture;
-      const [current, previous] = excerptAssetIdentities(request);
+      const [current, , previous] = excerptAssetIdentities(request);
       const released = createHash("sha256")
         .update(
           JSON.stringify([
@@ -684,7 +693,7 @@ it.effect(
 );
 
 it.effect(
-  "retains only a referenced version owned by the same source, Library, Attachment and Annotation",
+  "retains only a referenced version owned by the same Attachment and Annotation",
   () =>
     Effect.gen(function* () {
       const f = yield* fixture;
@@ -700,8 +709,6 @@ it.effect(
         path,
       });
       for (const input of [
-        { ...request, sourceScope: "/another-zotero" },
-        { ...request, libraryID: 2 },
         { ...request, attachmentKey: "OTHERATT" },
         { ...request, annotation: { ...request.annotation, key: "OTHERANN" } },
       ]) {
