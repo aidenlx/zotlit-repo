@@ -1027,6 +1027,10 @@ export async function repositoryOver(
     adjustRepositoryClock(duration: Duration.Input): Promise<void> {
       return runtime.runPromise(adjustLayerClock(duration));
     },
+    openZotero(): Promise<void> {
+      zotero.open();
+      return runtime.runPromise(service.probe);
+    },
     importFromPdf(key: string): void {
       markExternal(client, key);
       dbEvents.emit("changed");

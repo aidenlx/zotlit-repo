@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import {
   Clock,
   Context,
@@ -20,6 +22,7 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
@@ -36,6 +39,7 @@ import {
   annotationPage,
   createAccepted,
   createRefused,
+  createUnchanged,
   localApiClient,
   notFound,
   rootOk,
@@ -670,6 +674,7 @@ export function zoteroLibrary(
   );
   const generated = ["MADE2345", "MADE2346", "MADE2347", "MADE2348"];
   let made = 0;
+  let created = 0;
   let next: ((request: ZoteroRequest) => Promise<Response> | Response) | null =
     null;
   let hold: Promise<void> | null = null;
@@ -680,6 +685,8 @@ export function zoteroLibrary(
     tags.map(({ tag, type }) => (type === 0 ? tag : { tag, type }));
   const create = (request: ZoteroRequest): Response => {
     const [body] = JSON.parse(request.body ?? "[]") as {
+      key?: string;
+      version?: number;
       annotationType: string;
       annotationText?: string;
       annotationComment: string;
@@ -689,22 +696,36 @@ export function zoteroLibrary(
       annotationPosition: string;
       tags?: Required<WireTag>[];
     }[];
-    const key = generated[made++];
+    const key = body?.key ?? generated[made++];
     if (!body || key === undefined) return createRefused();
+    const standing = held.get(key);
+    if (standing && standing.version !== body.version)
+      return createRefused(
+        412,
+        `item version mismatch: expected ${body.version}, found ${standing.version}`,
+      );
     const [, , library, groupID] = request.url.pathname.split("/");
     const record: WireAnnotation = {
       key,
       ...(library === "groups" && { groupID: Number(groupID) }),
-      version: 60 + made,
+      version: standing ? standing.version + 1 : 61 + created++,
       type: body.annotationType,
       ...(body.annotationText !== undefined && { text: body.annotationText }),
-      comment: body.annotationComment,
+      comment: normalizeText(body.annotationComment),
       color: body.annotationColor,
       pageLabel: body.annotationPageLabel,
       sortIndex: body.annotationSortIndex,
       position: JSON.parse(body.annotationPosition),
       ...(body.tags !== undefined && { tags: storedTags(body.tags) }),
     };
+    const unversioned = { version: 0 };
+    if (
+      isDeepStrictEqual(
+        { ...record, ...unversioned },
+        { ...standing, ...unversioned },
+      )
+    )
+      return createUnchanged(key);
     held.set(key, record);
     return createAccepted(record);
   };
@@ -744,7 +765,8 @@ export function zoteroLibrary(
   return {
     answers: {
       root: () => (running ? rootOk() : unreachable()),
-      children: () => annotationPage([...held.values()]),
+      children: () =>
+        running ? annotationPage([...held.values()]) : unreachable(),
       item: (request) => {
         const entry = held.get(keyOf(request));
         return entry ? annotationItem(entry) : notFound();
@@ -775,12 +797,27 @@ export function zoteroLibrary(
     eraseInZotero(key: string): void {
       held.delete(key);
     },
+    added(): readonly WireAnnotation[] {
+      return [...held.values()].filter(
+        ({ key }) => !seed.some((entry) => entry.key === key),
+      );
+    },
     quit(): void {
       running = false;
     },
     restoreInZotero(key: string): void {
       const entry = seed.find((candidate) => candidate.key === key);
       if (entry) held.set(key, { ...entry, version: entry.version + 1 });
+    },
+    closeAfterNextCreate(): void {
+      next = (request) => {
+        create(request);
+        running = false;
+        return Promise.reject(new AbortError("Zotero closed"));
+      };
+    },
+    open(): void {
+      running = true;
     },
     answerNextWrite(
       answer: (request: ZoteroRequest) => Promise<Response> | Response,

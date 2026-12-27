@@ -350,6 +350,7 @@ async function reader(
     pageEl,
     textLayer,
     zotero,
+    openZotero: () => reader.openZotero(),
     notices,
     get drafts() {
       return createsIn(reader.requests);
@@ -1335,6 +1336,31 @@ it.each<[string, (open: Reader) => void]>([
     open.pressEmpty();
     await open.settled();
     expect(open.zotero.at("MADE2345")?.comment).toBe("worth quoting");
+  },
+);
+
+it.each(["", ", twice"])(
+  "makes one highlight in Zotero when the answer to the first save is lost and the user saves again with '%s' added",
+  async (added) => {
+    await using open = await reader();
+    await open.selectText();
+    typeComment(open, "worth quoting");
+    open.zotero.closeAfterNextCreate();
+    open.pressEmpty();
+    await open.settled();
+    await open.openZotero();
+
+    const comment = commentView(open.popup()!)!;
+    comment.dispatch({
+      changes: { from: comment.state.doc.length, insert: added },
+    });
+    open.pressEmpty();
+    await open.settled();
+
+    expect(open.zotero.added()).toMatchObject([
+      { comment: `worth quoting${added}` },
+    ]);
+    expect(open.popup()).toBeNull();
   },
 );
 

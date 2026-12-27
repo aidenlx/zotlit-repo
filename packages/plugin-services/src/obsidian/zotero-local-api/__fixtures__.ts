@@ -304,6 +304,25 @@ export function createAccepted(
   );
 }
 
+export function createUnchanged(key: string): Response {
+  return new Response(
+    JSON.stringify({
+      successful: {},
+      success: {},
+      unchanged: { 0: key },
+      failed: {},
+    }),
+    {
+      status: 200,
+      headers: {
+        ...API_HEADERS,
+        "Content-Type": "application/json",
+        "Last-Modified-Version": "4",
+      },
+    },
+  );
+}
+
 export function createRefused(
   code = 400,
   message = "Invalid annotationSortIndex",
