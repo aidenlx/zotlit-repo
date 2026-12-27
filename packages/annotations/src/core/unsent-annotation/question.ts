@@ -22,7 +22,6 @@ const differing = (ours: UnitFields, theirs: UnitFields): QuestionField[] =>
     (field) => VALUE_OF[field](ours) !== VALUE_OF[field](theirs),
   );
 
-/** A mark that Zotero deleted has its own status, so it gives `null`. */
 export function questionOf({ wish }: UnsentAnnotation): OpenQuestion | null {
   if (wish.kind === "delete") {
     const { saw, theirs, changes } = wish;

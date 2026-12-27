@@ -37,8 +37,7 @@ const SEVERITY = {
   "not-kept": "action",
 } satisfies Record<StateName, Severity>;
 
-/** A mark with several states shows the first one. */
-const ORDER = [
+const PRECEDENCE = [
   "not-kept",
   "decision",
   "needs-permission",
@@ -76,7 +75,7 @@ export function markStateOf(facts: MarkFacts): MarkState {
     hidden ? stateOf("zotero-unavailable", { kind: "server-changed" }) : null,
     lock && lockState(lock.reason),
   ];
-  for (const name of ORDER) {
+  for (const name of PRECEDENCE) {
     const first = found.find((state) => state?.state === name);
     if (first) return first;
   }
@@ -239,7 +238,6 @@ function fieldsOf(conflict: WriteConflict): QuestionField[] {
   }
 }
 
-/** Nothing of a failed gesture is left, so the present state of the library tells. */
 function failureState(
   failure: WriteFailure,
   capability: EditingCapability,
@@ -274,7 +272,6 @@ function draftState({
   lock,
 }: MarkFacts): MarkState | null {
   const isDesktop = send === null;
-  // The question about a mark that Zotero deleted holds the words.
   const isStopped =
     isDesktop &&
     unsent === null &&
@@ -303,8 +300,8 @@ function draftState({
       "save-again",
     );
   }
-  // An editor of the online library stays changed after Zotero has its words.
-  return isDesktop && open.length > 0 ? SENDING : null;
+  const awaitsLocalSave = isDesktop && open.length > 0;
+  return awaitsLocalSave ? SENDING : null;
 }
 
 const hasNewText = (draft: TextFieldDraft | null): boolean =>

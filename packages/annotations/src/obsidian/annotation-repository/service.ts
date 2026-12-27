@@ -230,7 +230,7 @@ export type AnnotationRepositoryShape = {
     source: AnnotationSource;
   }>;
   readonly capabilityChanges: Stream.Stream<void>;
-  /** Gives the present one first. `null`: the local Zotero, which has no line. */
+  /** Emits the present condition first. `null`: the local Zotero. */
   readonly sendCondition: Stream.Stream<SendCondition | null>;
   readonly annotationChanged: Stream.Stream<string>;
   readonly historyChanged: Stream.Stream<string>;

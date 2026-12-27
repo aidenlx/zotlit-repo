@@ -86,7 +86,7 @@ export interface UnsentAnnotation extends AnnotationIdentity {
   readonly libraryVersion: number;
   /**
    * Epoch milliseconds of the first change since Zotero last had everything.
-   * `null`: Zotero needs nothing more. `sinceKept` sets it.
+   * `null`: Zotero needs nothing more.
    */
   readonly unsentSince: number | null;
 }
@@ -186,14 +186,13 @@ function isDone(record: UnsentAnnotation): boolean {
   return !hasChanges && delivery.kind !== "unanswered";
 }
 
-/** `before`: the record that `record` replaces. */
 export const sinceKept = (
   record: UnsentAnnotation,
-  before: UnsentAnnotation | null,
+  replaced: UnsentAnnotation | null,
   now: number,
 ): UnsentAnnotation => ({
   ...record,
-  unsentSince: isDone(record) ? null : (before?.unsentSince ?? now),
+  unsentSince: isDone(record) ? null : (replaced?.unsentSince ?? now),
 });
 
 export function nextStep(record: UnsentAnnotation): NextStep | null {

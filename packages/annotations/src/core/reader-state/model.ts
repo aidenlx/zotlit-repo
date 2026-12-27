@@ -15,7 +15,7 @@ import type { SendCondition } from "@zotlit/plugin-services/core/library-source/
 
 export interface LibraryFacts {
   readonly capability: EditingCapability;
-  /** `null`: the local Zotero, which takes each change with no store on this device. */
+  /** `null`: the local Zotero. */
   readonly send: SendCondition | null;
 }
 
@@ -36,7 +36,7 @@ export interface ReasonOf {
   waiting: {
     /** `paused`: Zotero is busy, and ZotLit tries again by itself. */
     readonly kind: "offline" | "paused" | "connection" | "sending";
-    /** Epoch milliseconds. `null`: not known. */
+    /** Epoch milliseconds of the oldest unsent change. `null`: not stored, as on the local Zotero and for the library. */
     readonly since: number | null;
   };
   "read-only": { readonly kind: LibraryReadOnly };
@@ -86,7 +86,6 @@ export type ReaderState<S extends StateName = StateName> = {
   };
 }[S];
 
-/** Read only is a fact of the library, so no mark repeats it. */
 export type MarkState = ReaderState<Exclude<StateName, "read-only">>;
 
 export type LibraryState = ReaderState<
@@ -94,7 +93,7 @@ export type LibraryState = ReaderState<
 >;
 
 export interface PdfSummary {
-  /** One permission counts once for all marks. */
+  /** The marks of `pendingKeys`, plus one for all missing permissions. */
   readonly pending: number;
   /** The marks that need a step of their own, in the order of the caller. */
   readonly pendingKeys: readonly string[];
