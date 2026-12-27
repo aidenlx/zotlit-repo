@@ -225,7 +225,7 @@ const storeBytes = (path: string): number =>
     0,
   );
 
-/** Node.js has four threads for file work, and Obsidian uses the same ones. */
+/** Obsidian shares the four file threads of Node.js: one check leaves one of them free. */
 const STATS_AT_ONCE = 3;
 
 async function hasNewStamp(path: string, read: FileStamp): Promise<boolean> {

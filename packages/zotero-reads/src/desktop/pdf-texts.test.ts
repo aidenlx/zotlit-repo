@@ -230,7 +230,6 @@ const layerWindow = (
     },
   }).pipe(Layer.provideMerge(layerRcRef(memoryOpener(() => seed).open)));
 
-/** One PDF that ZotLit read, with its file on the disk. */
 function libraryOnDisk() {
   const dataDir = join(root, `${++stores}-zotero`);
   const path = join(dataDir, "storage", "RVERSPDF", "a.pdf");
