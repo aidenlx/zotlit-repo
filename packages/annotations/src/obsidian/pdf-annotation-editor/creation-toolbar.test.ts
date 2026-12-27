@@ -80,22 +80,17 @@ it.each([
   },
 );
 
-it.each([
-  { kind: "writable" },
-  { kind: "authorization-required", online: true, problem: "No key" },
-] satisfies EditingCapability[])(
-  "enables editing tools with %o",
-  (capability) => {
-    const live = model({ armed: "highlight", capability }).filter(
-      ({ disabled }) => !disabled,
-    );
+it("enables editing tools where the user can edit", () => {
+  const live = model({
+    armed: "highlight",
+    capability: { kind: "writable" },
+  }).filter(({ disabled }) => !disabled);
 
-    expect(live.map(({ id }) => id)).toEqual([
-      ...MARK_TOOLS.flatMap(halves),
-      "visibility",
-    ]);
-  },
-);
+  expect(live.map(({ id }) => id)).toEqual([
+    ...MARK_TOOLS.flatMap(halves),
+    "visibility",
+  ]);
+});
 
 it("marks a blocked control disabled and gives it no listener", () => {
   const slot = toolbarSlot();

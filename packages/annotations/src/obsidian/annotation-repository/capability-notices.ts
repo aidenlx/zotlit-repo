@@ -11,7 +11,7 @@ import type {
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { EditingCapability } from "./capability.ts";
-import { asksOnline, capabilityReason, editingOffered } from "./capability.ts";
+import { capabilityReason, editingOffered } from "./capability.ts";
 import type { UnsentStatus } from "./core/model.ts";
 import { librariesText, withoutPermission } from "./online-editing.ts";
 
@@ -111,7 +111,6 @@ function plainNotice(title: string): CapabilityNotice {
 }
 
 function blockedGestureAction(capability: EditingCapability): string | null {
-  if (asksOnline(capability)) return m.capability_enable_editing();
   return editingOffered(capability)
     ? m.notice_capability_open_settings()
     : null;
@@ -189,7 +188,7 @@ export class CapabilityNoticeLedger {
       this.#episodes.set(attachmentKey, spoken);
     }
     const reason = capabilityReason(capability);
-    if (!asksOnline(capability) && spoken.has(reason)) return null;
+    if (spoken.has(reason)) return null;
     spoken.add(reason);
 
     const { label, detail } = editingCapabilityCopy(capability, this.#now());

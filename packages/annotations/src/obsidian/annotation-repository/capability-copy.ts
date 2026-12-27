@@ -30,14 +30,6 @@ export function editingCapabilityCopy(
         spinning: false,
       };
     case "authorization-required":
-      if (capability.problem !== undefined)
-        return {
-          icon: "alert-triangle",
-          tone: "warning",
-          label: capability.problem,
-          detail: null,
-          spinning: false,
-        };
       return {
         icon: "pencil",
         tone: "action",

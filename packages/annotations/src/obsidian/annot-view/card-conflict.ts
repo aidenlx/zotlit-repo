@@ -80,6 +80,15 @@ export const accessPrompt = (unsent: UnsentStatus): AccessPrompt | null =>
     ? { reason: refusalText(unsent.refusal), action: accessLabel(unsent) }
     : null;
 
+export type WaitingStatus = Extract<UnsentStatus, { kind: "waiting" }>;
+
+export function waitingText({ cause, mayHaveArrived }: WaitingStatus): string {
+  if (cause === "connection") return m.annot_view_unsent_reason_library_lost();
+  return mayHaveArrived
+    ? m.annot_view_unsent_unknown()
+    : m.annot_view_unsent_waiting();
+}
+
 export function unsentTitle(unsent: UnsentStatus): string {
   if (unsent.kind === "deleted-in-zotero")
     return m.annot_view_unsent_deleted_title();
@@ -101,7 +110,7 @@ export function conflictPanel(
   block: CardBlock | null = null,
 ): ConflictPanel {
   const panel =
-    "write" in decision ? verbPanel(decision) : unsentPanel(decision, block);
+    "write" in decision ? verbPanel(decision) : unsentPanel(decision);
   return noRetryLands(block)
     ? {
         ...panel,
@@ -110,12 +119,9 @@ export function conflictPanel(
     : panel;
 }
 
-function unsentPanel(
-  decision: UnsentDecision,
-  block: CardBlock | null,
-): ConflictPanel {
+function unsentPanel(decision: UnsentDecision): ConflictPanel {
   const again = (label: string): ConflictAction =>
-    block?.action === "allow-editing" || asksForAccess(decision)
+    asksForAccess(decision)
       ? { kind: "allow-editing", label: accessLabel(decision) }
       : { kind: "apply-again", label };
   if (decision.kind === "deleted-in-zotero")

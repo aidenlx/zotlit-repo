@@ -30,7 +30,6 @@ import {
   onlineAccessNotice,
 } from "./capability-notices.ts";
 import type { EditingCapability } from "./capability.ts";
-import { asksOnline } from "./capability.ts";
 import { AnnotationRepository } from "./service.ts";
 
 import { accessPrompt } from "#obsidian/annot-view/card-conflict.ts";
@@ -174,9 +173,7 @@ export function layerCapabilityNotices(
         yield* Effect.logDebug("An edit gesture met a block").pipe(
           Effect.annotateLogs({ attachmentKey, capability }),
         );
-        if (!asksOnline(capability))
-          return yield* Effect.asVoid(show(notice, openEditingSettings));
-        yield* askPermission(notice);
+        yield* show(notice, openEditingSettings);
       });
       const askPermission = Effect.fnUntraced(function* (
         notice: CapabilityNotice,

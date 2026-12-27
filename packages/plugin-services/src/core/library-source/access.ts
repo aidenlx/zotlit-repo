@@ -19,7 +19,12 @@ export type OnlineAccess = typeof OnlineAccess.Type;
 export type EditAccess =
   | { readonly kind: "unknown" }
   | { readonly kind: "known"; readonly access: OnlineAccess }
-  | { readonly kind: "blocked"; readonly problem: string };
+  | {
+      readonly kind: "blocked";
+      readonly problem: string;
+      /** The rights of this account by the last answer of Zotero. */
+      readonly last?: OnlineAccess;
+    };
 
 export interface AccessAnswer {
   readonly access: EditAccess;
