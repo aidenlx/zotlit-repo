@@ -196,7 +196,7 @@ export const layerPdfTextReading = Layer.effect(
             }),
           ),
         ),
-        (opened) => Effect.promise(() => opened.close()),
+        (opened) => Effect.ignore(attempt(() => opened.close())),
       );
       const found = yield* attempt(() => file.stat());
       const { size, modifiedMs } = stampOf(found);

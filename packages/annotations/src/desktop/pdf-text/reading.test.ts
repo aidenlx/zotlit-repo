@@ -1,5 +1,5 @@
 import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
-import { describe, expect, it, vi } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Option, PubSub, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
@@ -7,6 +7,7 @@ import { rmSync } from "node:fs";
 import {
   chmod,
   mkdtemp,
+  open,
   rename,
   rm,
   utimes,
@@ -14,6 +15,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { vi } from "vitest";
 
 import type { PdfCounts, PdfFileState } from "@zotlit/db/pdf-text";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -46,6 +48,8 @@ import { defaults } from "#__fixtures__/settings.ts";
 import { preparingProgress } from "#obsidian/pdf-text/counts.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
 import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
+
+vi.mock(import("node:fs/promises"), { spy: true });
 
 const pdfOf = (itemID: number) => {
   const key = `PDF000${itemID}`;
@@ -561,6 +565,39 @@ describe("the reading of the PDFs", () => {
         yield* Effect.promise(() => chmod(path, 0o600));
         yield* focusWindow;
         yield* isRead("words");
+      }),
+  );
+
+  it.effect(
+    "reads each PDF when the disk refuses to close the file of the first one",
+    () =>
+      Effect.gen(function* () {
+        const { waitFor, connectReader } = yield* readingFixture({
+          words: "words of ",
+          withReader: false,
+          pdfs: [pdfOf(11), pdfOf(12)],
+        });
+        const disk = yield* Effect.promise(() =>
+          vi.importActual<typeof import("node:fs/promises")>(
+            "node:fs/promises",
+          ),
+        );
+        vi.mocked(open).mockImplementationOnce(async (...file) => {
+          const opened = await disk.open(...file);
+          const close = opened.close.bind(opened);
+          opened.close = async () => {
+            await close();
+            throw new Error("ENXIO: no such device or address, close");
+          };
+          return opened;
+        });
+        yield* connectReader;
+        const done = yield* waitFor(isDone);
+        expect(Option.getOrThrow(done)).toEqual({
+          _tag: "On",
+          ...NO_PDFS,
+          searchable: 2,
+        });
       }),
   );
 
