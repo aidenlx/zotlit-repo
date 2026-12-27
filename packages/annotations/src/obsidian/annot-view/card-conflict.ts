@@ -29,9 +29,13 @@ export type ConflictVerb =
   | "allow-editing"
   | "discard";
 
-export interface ConflictAction {
+interface ConflictAnswer {
   kind: ConflictVerb;
   label: string;
+}
+
+export interface ConflictAction extends ConflictAnswer {
+  enabled: boolean;
 }
 
 export interface ConflictPanel {
@@ -40,6 +44,10 @@ export interface ConflictPanel {
   prompt: string | null;
   actions: readonly ConflictAction[];
 }
+
+type PanelContent = Omit<ConflictPanel, "actions"> & {
+  actions: readonly ConflictAnswer[];
+};
 
 const TEXT_FIELD_VERBS: Record<
   TextField,
@@ -112,19 +120,21 @@ export function conflictPanel(
 ): ConflictPanel {
   const panel =
     "write" in decision ? verbPanel(decision) : unsentPanel(decision, block);
-  return noRetryLands(block)
-    ? {
-        ...panel,
-        actions: panel.actions.filter(({ kind }) => kind === "discard"),
-      }
-    : panel;
+  const lands = ({ kind }: ConflictAnswer) =>
+    block === null || kind === "discard" || kind === "allow-editing";
+  return {
+    ...panel,
+    actions: panel.actions
+      .filter(({ kind }) => !noRetryLands(block) || kind === "discard")
+      .map((action) => ({ ...action, enabled: lands(action) })),
+  };
 }
 
 function unsentPanel(
   decision: UnsentDecision,
   block: CardBlock | null,
-): ConflictPanel {
-  const again = (label: string): ConflictAction =>
+): PanelContent {
+  const again = (label: string): ConflictAnswer =>
     block?.action === "allow-editing" || asksForAccess(decision)
       ? { kind: "allow-editing", label: accessLabel(decision) }
       : { kind: "apply-again", label };
@@ -175,15 +185,15 @@ export function refusalText(refusal: Refusal | AccessRefusal): string {
   }
 }
 
-function verbPanel(conflict: WriteConflict): ConflictPanel {
+function verbPanel(conflict: WriteConflict): PanelContent {
   const verbs = isTextField(conflict.write)
     ? TEXT_FIELD_VERBS[conflict.write]()
     : null;
-  const discard: ConflictAction = {
+  const discard: ConflictAnswer = {
     kind: "discard",
     label: verbs?.discard ?? m.annot_view_conflict_discard(),
   };
-  const keepBoth: ConflictAction = {
+  const keepBoth: ConflictAnswer = {
     kind: "keep-both",
     label: m.annot_view_conflict_keep_both(),
   };

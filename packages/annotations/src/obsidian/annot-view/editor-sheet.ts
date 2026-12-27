@@ -441,11 +441,9 @@ export function renderConflictPanel(
   conflict: ConflictPanel,
   {
     surface,
-    live,
     actions,
   }: {
     surface: EditorSurface;
-    live: boolean;
     actions: ConflictActions;
   },
 ): void {
@@ -476,10 +474,10 @@ export function renderConflictPanel(
       surface === "popup" &&
         "zt:bottom-0 zt:bg-popover zt:[@media(min-height:30rem)]:sticky",
     ),
-    conflict.actions.map(({ kind, label }) => ({
+    conflict.actions.map(({ kind, label, enabled }) => ({
       label,
       primary: false,
-      enabled: live || kind === "discard" || kind === "allow-editing",
+      enabled,
       run: () => actions[CONFLICT_VERB[kind]](),
     })),
   );
