@@ -134,7 +134,7 @@ export interface EditorSheetProps {
   onSave?: () => void;
   onCancel: () => void;
   commit?: SheetCommit;
-  onLeave?: () => void;
+  onLeave?: (next: Node | null) => void;
   within?: HTMLElement;
   caretAt?: CaretPoint;
 }
@@ -212,7 +212,7 @@ export function renderEditorSheet(
     onSubmit,
     onBlur: (next) => {
       if (disposed || within.contains(next)) return;
-      if (!current.manual && !current.readOnly) onLeave?.();
+      if (!current.manual && !current.readOnly) onLeave?.(next);
     },
   });
   const update = (next: EditorSheetStatus): void => {

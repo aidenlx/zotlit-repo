@@ -20,7 +20,14 @@ import type {
 import type { PaneType } from "obsidian";
 import { Keymap } from "obsidian";
 import type { DragEvent, KeyboardEvent, MouseEvent, RefObject } from "react";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import type { ResolvedAnnotationTypeName } from "@zotlit/db";
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
@@ -618,6 +625,7 @@ function useFieldEditing(annot: AnnotationRecord, field: TextField) {
   };
   return {
     text,
+    close: target.close,
     saveAndClose,
     press: (control: CardControl, caretAt?: CaretPoint): void =>
       pressControl(control, {
@@ -631,6 +639,13 @@ function useFieldEditing(annot: AnnotationRecord, field: TextField) {
 
 export const FIELD_SHEET_SELECTOR = "[data-zt-field-sheet]";
 
+function closesOnRelease(pressed: Node | null): boolean {
+  return (
+    pressed instanceof Element &&
+    pressed.closest(`${CARD_SELECTOR}:active`) !== null
+  );
+}
+
 function FieldEditor({
   annot,
   field,
@@ -639,7 +654,7 @@ function FieldEditor({
   field: TextField;
 }) {
   const actions = useContext(AnnotActionsContext);
-  const { text, saveAndClose } = useFieldEditing(annot, field);
+  const { text, close, saveAndClose } = useFieldEditing(annot, field);
   const block = useVerbBlocks(annot)[field];
   const draft = useAnnotStore((state) => fieldDraft(state, field, annot.key));
   const controls = fieldEditorControls(block, draft, Temporal.Now.instant());
@@ -651,14 +666,23 @@ function FieldEditor({
 
   const editorText = (): string => sheet.current?.text() ?? text;
   const closing = useRef(false);
-  const saveOnLeave = (): void => {
+  const hasQuestion = draft?.state.kind === "conflict";
+  const saveOnLeave = (next: Node | null): void => {
     if (closing.current) return;
     actions.onSaveField(annot, field, { text: editorText(), automatic: true });
+    if (hasQuestion && !closesOnRelease(next)) close();
   };
   const store = (): void => {
-    if (sheet.current)
-      actions.onSaveField(annot, field, { text: sheet.current.text() });
+    if (!sheet.current) return;
+    actions.onSaveField(annot, field, { text: sheet.current.text() });
+    if (hasQuestion) close();
   };
+  const askIfLeft = useEffectEvent(() => {
+    if (!sheet.current?.editor.view.hasFocus) close();
+  });
+  useEffect(() => {
+    if (hasQuestion) askIfLeft();
+  }, [hasQuestion]);
 
   return (
     <EditorSheetSlot

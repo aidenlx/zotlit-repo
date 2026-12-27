@@ -1218,6 +1218,10 @@ export class MarkSelection implements Disposable {
       this.#submitCommentEditor(annotation, true);
       update(this.#deps.surface, setCommenting(false));
     };
+    const save = (): void => {
+      if (draft?.state.kind === "conflict") close();
+      else this.#submitCommentEditor(annotation);
+    };
     const caretAt = this.#caretAt;
     this.#caretAt = undefined;
     return {
@@ -1236,8 +1240,8 @@ export class MarkSelection implements Disposable {
               text,
             ),
           ),
-        onSubmit: () => this.#submitCommentEditor(annotation),
-        onSave: () => this.#submitCommentEditor(annotation),
+        onSubmit: save,
+        onSave: save,
         onCancel: close,
         onLeave: close,
         within: content,

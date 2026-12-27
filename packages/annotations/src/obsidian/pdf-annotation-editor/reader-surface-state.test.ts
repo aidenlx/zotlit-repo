@@ -399,8 +399,9 @@ it("has room for the question of the selected mark, and not while its comment is
   expect(shows("WRDS2222")).toBe(false);
 });
 
-it("closes the editor when the selected draft turns into a Write Conflict", () => {
+it("keeps the editor open when Zotero changes the comment that the user types, and asks once it closes", () => {
   const surface = reader();
+  const shows = () => selectCanShowQuestion(current(surface), "WRDS2222");
   update(surface, selectMark("WRDS2222"));
   update(surface, setCommenting(true));
 
@@ -411,11 +412,11 @@ it("closes the editor when the selected draft turns into a Write Conflict", () =
       draft("WRDS2222", { kind: "conflict", fresh: "theirs" }),
     ),
   );
+  expect(current(surface).floating).toMatchObject({ commenting: true });
+  expect(shows()).toBe(false);
 
-  expect(current(surface).floating).toMatchObject({
-    key: "WRDS2222",
-    commenting: false,
-  });
+  update(surface, setCommenting(false));
+  expect(shows()).toBe(true);
 });
 
 it("closes the editor when a database switch hides the selected draft", () => {
