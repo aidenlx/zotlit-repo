@@ -1,4 +1,3 @@
-/** Half a line of a note at the default line width. A wide character, as of Chinese, takes two. */
 const QUOTE_COLUMNS = 40;
 
 const WIDE = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}\uff01-\uff60]/u;
@@ -23,19 +22,22 @@ function quoteStart(quote: string): string {
   return line;
 }
 
-/** `p. 9 · move slowly…`, as plain text. */
 export const passageLabel = (place: string | null, quote: string): string =>
   [place, quoteStart(quote)].filter(Boolean).join(" · ");
 
-/** What Obsidian reads as markup in the text of a link: a tag, a citation, math and a table cell too. */
-const MARKUP = /[\\`*_[\]<~=$%^|#@&]/g;
+/** Live Preview ends the text of a link at a `]`, also at an escaped one. */
+const withoutBrackets = (text: string): string =>
+  text.replaceAll("[", "(").replaceAll("]", ")");
+
+/** `@` starts a Pandoc citation. */
+const MARKUP = /[\\`*_<~=$%^|#@&]/g;
 
 export const escapeLinkText = (text: string): string =>
-  text.replaceAll(MARKUP, String.raw`\$&`);
+  withoutBrackets(text).replaceAll(MARKUP, String.raw`\$&`);
 
 export const markdownLink = (label: string, address: string): string =>
   `[${escapeLinkText(label)}](${address})`;
 
-/** A wikilink has no escape for the characters that end its alias. */
+/** A wikilink has no escape: Live Preview leaves a `|` out. */
 export const wikilinkAlias = (text: string): string =>
-  text.replaceAll("[", "(").replaceAll("]", ")").replaceAll("|", "/");
+  withoutBrackets(text).replaceAll("|", "/");

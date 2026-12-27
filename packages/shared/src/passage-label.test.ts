@@ -29,13 +29,13 @@ describe("the label of a passage link", () => {
     expect(passageLabel("p. 9", quote)).toBe(label);
   });
 
-  it("escapes what a note reads as markup", () => {
+  it("writes no bracket and no markup in the text of a link", () => {
     expect(markdownLink("p. 9 · see [1] | a*b* #x @smith", "zotero://x")).toBe(
-      String.raw`[p. 9 · see \[1\] \| a\*b\* \#x \@smith](zotero://x)`,
+      String.raw`[p. 9 · see (1) \| a\*b\* \#x \@smith](zotero://x)`,
     );
   });
 
-  it("puts nothing in a wikilink that ends it", () => {
+  it("writes no bracket and no bar in the alias of a wikilink", () => {
     expect(wikilinkAlias("p. 9 · see [1] | a*b*")).toBe(
       "p. 9 · see (1) / a*b*",
     );

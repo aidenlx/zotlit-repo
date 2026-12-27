@@ -105,7 +105,7 @@ export function zoteroUri(target: OpenTarget): string | null {
   });
 }
 
-/** Zotero reads only `page` of it, and opens the page. ZotLit opens the passage. */
+/** Zotero reads only `page` of it, and opens the page. */
 export function passageUri(
   attachmentKey: string,
   anchor: DurableAnchor<PdfLocator>,
@@ -121,7 +121,6 @@ export function passageUri(
   );
 }
 
-/** Null for a link that names only a page: Zotero opens it. */
 export function parsePassageUri(
   url: string,
 ): Extract<OpenTarget, { kind: "page" }> | null {

@@ -48,8 +48,8 @@ import { forkIn, joinIn, reportFailure } from "#/core/internal/scheduler.ts";
 import {
   annotationSubpath,
   builtInItems,
-  pageAlias,
   cleanText,
+  pageAlias,
   quoteText,
   selectionRange,
 } from "#/core/menus/menus.ts";
@@ -533,7 +533,7 @@ class Reader<H> {
     return {
       host: this.#host,
       name: this.#options.source.name,
-      labels: this.#lifetime.current?.labels ?? null,
+      pageLabels: this.#lifetime.current?.labels ?? null,
     };
   }
 

@@ -58,7 +58,6 @@ export function hitLabel(hit: Hit): string | null {
   }
 }
 
-/** The text of the link of a hit in a note. */
 export function hitLinkLabel(paper: Pick<Paper, "title">, hit: Hit): string {
   switch (hit.kind) {
     case "annotation":

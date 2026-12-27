@@ -13,8 +13,7 @@ const TITLE_LENGTH = 40;
 export interface MenuSource {
   readonly host: ReaderHost;
   readonly name: string;
-  /** The label of each page, when the file has labels. */
-  readonly labels: readonly string[] | null;
+  readonly pageLabels: readonly string[] | null;
 }
 
 function truncate(text: string, length: number): string {
@@ -56,11 +55,11 @@ export function pageAlias(source: MenuSource, pageNumber: number): string {
 }
 
 function passageAlias(
-  { host, labels }: MenuSource,
+  { host, pageLabels }: MenuSource,
   { pageIndex }: { readonly pageIndex: number },
   quote: string,
 ): string {
-  const page = labels?.[pageIndex] || String(pageIndex + 1);
+  const page = pageLabels?.[pageIndex] || String(pageIndex + 1);
   return passageLabel(host.t("pdf_reader_link_page", { page }), quote);
 }
 
