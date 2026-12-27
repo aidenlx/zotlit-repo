@@ -8,6 +8,8 @@ import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { markOf, markUnit } from "./units.ts";
+
 import {
   DRAFT,
   GROUP_ATTACHMENT,
@@ -82,14 +84,16 @@ const savedAs = (version: number) => (record: UnsentAnnotation) =>
     },
   });
 
-const changedOnComputer = (record: UnsentAnnotation) => {
-  if (typeof record.server === "string") throw new Error("Nothing is synced");
-  return found(record, {
+const syncedFields = ({ server }: UnsentAnnotation) => {
+  if (typeof server === "string") throw new Error("Nothing is synced");
+  return server.fields;
+};
+const changedOnComputer = (record: UnsentAnnotation) =>
+  found(record, {
     version: 6,
-    fields: { ...record.server.fields, color: "#5fb236" },
+    fields: { ...syncedFields(record), color: "#5fb236" },
     trashed: false,
   });
-};
 
 const discard = Effect.fnUntraced(function* (
   { service, shown }: Online,
@@ -274,6 +278,62 @@ describe("the same field changed on the computer", () => {
       expect(disk.records()).toMatchObject([
         { wish: { changes: { comment: { seen: "computer", to: "mine" } } } },
       ]);
+    }),
+  );
+
+  it.effect("undoes and redoes its answers one by one", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown, disk } = online;
+      const { position, sortIndex } = DRAFT;
+      yield* service.patchComment(HIGHLIGHT, "mine");
+      yield* service.patchGeometry(
+        HIGHLIGHT,
+        { position, sortIndex, text: "mine" },
+        "pointer",
+      );
+      yield* service.patchColor(HIGHLIGHT, "#ff6666");
+      yield* answerWith(online, HIGHLIGHT, (record) =>
+        found(record, {
+          version: 6,
+          fields: {
+            comment: "computer",
+            color: "#5fb236",
+            mark: markUnit({
+              ...markOf(syncedFields(record)),
+              text: "computer",
+            }),
+          },
+          trashed: false,
+        }),
+      );
+      const parts = Effect.map(shown(HIGHLIGHT), (mark) => [
+        mark?.comment,
+        mark?.color,
+        mark?.text,
+      ]);
+      yield* discard(online, HIGHLIGHT);
+      yield* service.retryWrite(HIGHLIGHT);
+      yield* service.retryWrite(HIGHLIGHT);
+      (yield* expected(parts)).toEqual(["computer", "#ff6666", "mine"]);
+      const answered = disk.records();
+
+      yield* service.undo(PDF);
+      (yield* expected(parts)).toEqual(["computer", "#5fb236", "mine"]);
+      yield* service.undo(PDF);
+      (yield* expected(parts)).toEqual(["computer", "#5fb236", "computer"]);
+      yield* service.undo(PDF);
+      (yield* expected(parts)).toEqual(["mine", "#5fb236", "computer"]);
+      expect(disk.records().map(({ wish }) => wish)).toEqual([
+        {
+          kind: "save",
+          changes: { comment: { seen: "computer", to: "mine" } },
+        },
+      ]);
+
+      for (let step = 0; step < 3; step += 1) yield* service.redo(PDF);
+      (yield* expected(parts)).toEqual(["computer", "#ff6666", "mine"]);
+      expect(disk.records()).toEqual(answered);
     }),
   );
 
