@@ -636,6 +636,7 @@ export function PdfAction({
           {m.search_view_try_again()}
         </LineAction>
       );
+    case "CloudNoZotero":
     case "CloudNoPlan":
       return (
         <SettingLink

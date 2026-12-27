@@ -18,6 +18,7 @@ export type CloudPagesState =
   | {
       readonly _tag:
         | "CloudOff"
+        | "CloudNoZotero"
         | "CloudNoPlan"
         | "CloudOffline"
         | "CloudFailed";
@@ -44,13 +45,13 @@ const PAGES_ARE_FRESH_FOR = Duration.minutes(1);
 const LONGEST_SEARCH = Duration.seconds(15);
 // Android gives the page no event for a new connection while a VPN stays up.
 const OFFLINE_RETRY = Duration.seconds(10);
-const OFF_RETRY = Duration.minutes(1);
+const SETUP_RETRY = Duration.minutes(1);
 
 const READY: CloudPagesState = { _tag: "CloudReady" };
 
 const STATES: Partial<Record<CloudTextProblem, CloudPagesState | null>> = {
   "sync-ended": { _tag: "CloudOff" },
-  "no-zotero": { _tag: "CloudOff" },
+  "no-zotero": { _tag: "CloudNoZotero" },
   "no-plan": { _tag: "CloudNoPlan" },
   offline: { _tag: "CloudOffline" },
   "signed-out": null,
@@ -76,7 +77,11 @@ const every = (time: Duration.Duration, retry: Effect.Effect<void>) =>
 export const makeCloudPageSearch = Effect.fnUntraced(function* (
   calls: Pick<
     CloudPdfTextCalls,
-    "signedIn" | "signedInChanges" | "runningSyncId" | "searchPages"
+    | "signedIn"
+    | "signedInChanges"
+    | "runningSyncId"
+    | "zoteroConnected"
+    | "searchPages"
   >,
 ): Effect.fn.Return<CloudPageSearch> {
   const status = yield* SubscriptionRef.make<CloudPageStatus>({
@@ -136,6 +141,9 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
         revision: revision + 1,
       }));
   }).pipe(Effect.ignore);
+  const checkWhileNoZotero = Effect.gen(function* () {
+    if (yield* calls.zoteroConnected) yield* checkWhileOff;
+  }).pipe(Effect.ignore);
   const retries = SubscriptionRef.changes(status).pipe(
     Stream.map(({ state }) => state?._tag),
     Stream.changes,
@@ -144,7 +152,9 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
         case "CloudOffline":
           return every(OFFLINE_RETRY, askAgain);
         case "CloudOff":
-          return every(OFF_RETRY, checkWhileOff);
+          return every(SETUP_RETRY, checkWhileOff);
+        case "CloudNoZotero":
+          return every(SETUP_RETRY, checkWhileNoZotero);
         default:
           return Stream.empty;
       }
@@ -166,6 +176,8 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
     ),
     search: Effect.fn("CloudPageSearch.search")(
       function* (words) {
+        const { state } = yield* SubscriptionRef.get(status);
+        if (state?._tag === "CloudNoZotero") return null;
         if (!(yield* isOn)) return null;
         const now = yield* Clock.currentTimeMillis;
         if (last !== null && last.words === words && now < last.freshUntil)

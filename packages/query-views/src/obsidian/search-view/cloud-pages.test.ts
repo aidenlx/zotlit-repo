@@ -20,17 +20,19 @@ const setup = Effect.fnUntraced(function* () {
   const cloud = {
     signedIn: true,
     syncId: "sync" as string | null,
+    zotero: true,
     problem: null as CloudTextProblem | null,
     pages: READY,
     words: [] as string[],
     statusReads: 0,
   };
-  const answer = <A>(value: () => A) =>
-    Effect.suspend(() =>
-      cloud.problem === null
+  const answer = <A>(value: () => A, problem = () => cloud.problem) =>
+    Effect.suspend(() => {
+      const refusal = problem();
+      return refusal === null
         ? Effect.succeed(value())
-        : Effect.fail(CloudTextRefused.make({ problem: cloud.problem })),
-    );
+        : Effect.fail(CloudTextRefused.make({ problem: refusal }));
+    });
   const { changes, search } = yield* makeCloudPageSearch({
     signedIn: Effect.sync(() => cloud.signedIn),
     signedInChanges: Stream.never,
@@ -38,10 +40,14 @@ const setup = Effect.fnUntraced(function* () {
       cloud.statusReads += 1;
       return cloud.syncId;
     }).pipe(Effect.delay("200 millis")),
+    zoteroConnected: answer(() => cloud.zotero),
     searchPages: (words) =>
       Effect.andThen(
         Effect.sync(() => cloud.words.push(words)),
-        answer(() => cloud.pages),
+        answer(
+          () => cloud.pages,
+          () => (cloud.zotero ? cloud.problem : "no-zotero"),
+        ),
       ),
   });
   let now: CloudPageStatus = { state: null, revision: 0 };
@@ -147,6 +153,49 @@ it.effect(
       assert.deepStrictEqual(cloud.words, []);
       yield* pass("5 minutes");
       assert.strictEqual(now().revision, 1);
+    }),
+);
+
+it.effect(
+  "says that the account needs Zotero, sends no more words, and asks for a new search within 90 seconds after Zotero is connected",
+  () =>
+    Effect.gen(function* () {
+      const { cloud, now, pass, search } = yield* setup();
+      const noZotero = { _tag: "CloudNoZotero" } as const;
+      cloud.zotero = false;
+      yield* search("memory");
+      yield* pass("5 minutes");
+      const found = yield* search("recall");
+      assert.isNull(found);
+      assert.deepStrictEqual(now(), { state: noZotero, revision: 0 });
+      assert.deepStrictEqual(cloud.words, ["memory"]);
+      cloud.zotero = true;
+      yield* pass("89 seconds");
+      assert.deepStrictEqual(now(), {
+        state: { _tag: "CloudReady" },
+        revision: 1,
+      });
+      yield* search("recall");
+      assert.deepStrictEqual(cloud.words, ["memory", "recall"]);
+    }),
+);
+
+it.effect(
+  "says that the sync is off after Zotero is connected again, when the sync ended with the earlier connection",
+  () =>
+    Effect.gen(function* () {
+      const { cloud, now, pass, search } = yield* setup();
+      cloud.zotero = false;
+      yield* search("memory");
+      cloud.syncId = null;
+      yield* pass("5 minutes");
+      assert.deepStrictEqual(now().state, { _tag: "CloudNoZotero" });
+      cloud.zotero = true;
+      yield* pass("89 seconds");
+      assert.deepStrictEqual(now(), {
+        state: { _tag: "CloudOff" },
+        revision: 0,
+      });
     }),
 );
 
