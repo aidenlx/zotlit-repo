@@ -1207,9 +1207,8 @@ export class MarkSelection implements Disposable {
     input: SelectedRowInput,
   ): SelectedPopupComment | null {
     const { annotation } = input;
-    const standing = selectSelectedDraft(this.#state());
     const draft =
-      standing ??
+      selectSelectedDraft(this.#state()) ??
       (this.#sheet.current
         ? null
         : this.#deps.bridge.runSync(
@@ -1227,6 +1226,7 @@ export class MarkSelection implements Disposable {
       if (draft?.state.kind === "conflict") close();
       else this.#submitCommentEditor(annotation);
     };
+    const shown = shownComment(annotation, draft);
     const caretAt = this.#caretAt;
     this.#caretAt = undefined;
     return {
@@ -1234,8 +1234,8 @@ export class MarkSelection implements Disposable {
       sheet: {
         sheetRef: this.#sheet,
         field: textFieldWording("comment"),
-        value: shownComment(annotation, draft),
-        text: standing?.text,
+        value: shown,
+        text: shown,
         status: this.#commentControls(input),
         onChange: (text) =>
           this.#deps.bridge.runSync(

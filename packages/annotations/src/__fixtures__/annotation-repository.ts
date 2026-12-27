@@ -54,6 +54,7 @@ import type {
   ZoteroRequest,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { normalizeText } from "@zotlit/zotero-compat";
 import {
   inProcessReadsService,
   sharedClientOpener,
@@ -725,7 +726,7 @@ export function zoteroLibrary(
           color: body.annotationColor,
         }),
         ...(body.annotationComment !== undefined && {
-          comment: body.annotationComment,
+          comment: normalizeText(body.annotationComment),
         }),
         ...(body.annotationPosition !== undefined && {
           position: JSON.parse(body.annotationPosition) as unknown,

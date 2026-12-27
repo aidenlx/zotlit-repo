@@ -41,6 +41,7 @@
     "@zotlit/shared": "workspace:*",
     "@zotlit/ui": "workspace:*",
     "@zotlit/zotero-api": "workspace:*",
+    "@zotlit/zotero-compat": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
     "class-variance-authority": "catalog:",

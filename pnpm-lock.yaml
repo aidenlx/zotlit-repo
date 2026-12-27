@@ -1117,6 +1117,9 @@ importers:
       '@zotlit/zotero-api':
         specifier: workspace:*
         version: link:../zotero-api
+      '@zotlit/zotero-compat':
+        specifier: workspace:*
+        version: link:../zotero-compat
       '@zotlit/zotero-reads':
         specifier: workspace:*
         version: link:../zotero-reads
