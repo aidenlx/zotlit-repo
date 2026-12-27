@@ -467,7 +467,7 @@ const takeExistenceStep = Effect.fnUntraced(function* (
     const settled = (yield* host.settled(made.annotationKey)) ?? null;
     left.push({
       annotationKey: made.annotationKey,
-      before: { content: null },
+      before: { content: standing ?? null },
       after: { content: (settled && contentOf(settled)) ?? wanted },
     });
   }
