@@ -27,7 +27,10 @@ import {
 } from "#__fixtures__/annot-view/layout.ts";
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 import { ReaderSessionHost } from "#core/reader-session/session.ts";
-import { annotationInsertSnapshot } from "#obsidian/annot-view/state.ts";
+import {
+  annotationInsertSnapshot,
+  visibleOrder,
+} from "#obsidian/annot-view/state.ts";
 
 async function openLayout(
   options: Pick<AnnotationsLayoutHost, "showNewRecords" | "onListChanged"> = {},
@@ -317,6 +320,27 @@ it.each([
     "comment",
     ALPHA.key,
   );
+});
+
+it("keeps a card in a searched list while its editor is open and its words no longer match", async () => {
+  const { layout, repo } = await openLayout();
+  const cards = () => visibleOrder(layout.store.getState());
+  layout.store.setState({ filterQuery: "alpha" });
+  expect(cards()).toEqual([ALPHA.key]);
+  layout.store.setState({
+    editing: { annotationKey: ALPHA.key, field: "text" },
+  });
+
+  repo.lists.PDFAAAAA = {
+    ...LISTS.PDFAAAAA!,
+    annotations: [{ ...ALPHA, text: "alph" }],
+  };
+  repo.emit("annotations-changed", "PDFAAAAA");
+  await layout.read;
+  expect(cards()).toEqual([ALPHA.key]);
+
+  layout.store.setState({ editing: null });
+  expect(cards()).toEqual([]);
 });
 
 it("keeps waiting for a new Annotation through a rerun of the same request that no list change asked for", async () => {

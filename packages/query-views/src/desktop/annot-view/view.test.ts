@@ -64,6 +64,7 @@ const ATTACHMENTS: Record<string, AnnotViewAttachment[]> = {
 function cardsOf(
   attachmentKey: string,
   keys: readonly string[],
+  tags: Readonly<Record<string, readonly string[]>> = {},
 ): QueryViewOutcome {
   return {
     kind: "result",
@@ -77,7 +78,7 @@ function cardsOf(
       rows: keys.map((indexedKey) => ({
         indexedKey,
         attachmentIndexedKey: attachmentKey,
-        values: {},
+        values: { tags: tags[indexedKey] ?? [] },
       })),
     },
   };
@@ -383,16 +384,18 @@ it("shows the PDF and the card of an annotation that a notice leads to", async (
   expect(shownCards(view)).toEqual([cardOf("PDFAAAA2")]);
 });
 
-async function openWithNewCard() {
-  const PDF = "PDFBBBB1";
-  const OLD = cardOf(PDF);
-  const NEW = "CARDNEW1";
+const PDF = "PDFBBBB1";
+const OLD = cardOf(PDF);
+const NEW = "CARDNEW1";
+
+async function openWithCards(keys: string[]) {
   const annotations = repository();
   annotations.capabilities[PDF] = { kind: "writable" };
-  annotations.lists[PDF] = listOf(PDF, [OLD]);
+  annotations.lists[PDF] = listOf(PDF, keys);
   const database = {
-    holds: [OLD],
+    holds: keys,
     leavesOut: [] as string[],
+    tags: {} as Record<string, string[]>,
     afterRun: () => {},
   };
   const opened = await openView({
@@ -406,6 +409,7 @@ async function openWithNewCard() {
               ? key === NEW
               : !database.leavesOut.includes(key),
           ),
+          database.tags,
         );
         database.afterRun();
         return outcome;
@@ -414,16 +418,22 @@ async function openWithNewCard() {
   });
   const { view, until } = opened;
   view.pinItem(ITEM_B);
-  await until((s) => s.annotations?.length === 1);
+  await until((s) => s.annotations?.length === keys.length);
   await view.read;
+  return { ...opened, annotations, database };
+}
+
+async function openWithNewCard() {
+  const opened = await openWithCards([OLD]);
+  const { until, annotations } = opened;
   annotations.lists[PDF] = listOf(PDF, [NEW, OLD]);
   annotations.emit("annotations-changed", PDF);
   await until((s) => s.annotations?.length === 2);
-  return { ...opened, annotations, database, PDF, OLD, NEW };
+  return opened;
 }
 
 it("keeps the card of a new annotation through a change of a database that does not hold the annotation yet", async () => {
-  const { view, zoteroChanged, database, OLD, NEW } = await openWithNewCard();
+  const { view, zoteroChanged, database } = await openWithNewCard();
 
   await zoteroChanged();
   expect(shownCards(view), "Zotero has not stored it").toEqual([NEW, OLD]);
@@ -434,7 +444,7 @@ it("keeps the card of a new annotation through a change of a database that does 
 });
 
 it("keeps the card of a new annotation that Zotero stores while the view reads its rows", async () => {
-  const { view, zoteroChanged, database, OLD, NEW } = await openWithNewCard();
+  const { view, zoteroChanged, database } = await openWithNewCard();
   database.afterRun = () => {
     database.holds = [OLD, NEW];
   };
@@ -444,7 +454,7 @@ it("keeps the card of a new annotation that Zotero stores while the view reads i
 });
 
 it("takes out the card of a new annotation that the query leaves out once the database holds the annotation", async () => {
-  const { view, zoteroChanged, database, OLD, NEW } = await openWithNewCard();
+  const { view, zoteroChanged, database } = await openWithNewCard();
   database.holds = [OLD, NEW];
   database.leavesOut = [NEW];
 
@@ -454,7 +464,7 @@ it("takes out the card of a new annotation that the query leaves out once the da
 
 async function openWithUnsaved(field: "comment" | "tags") {
   const opened = await openWithNewCard();
-  const { until, zoteroChanged, annotations, database, PDF, OLD, NEW } = opened;
+  const { until, zoteroChanged, annotations, database } = opened;
   database.holds = [NEW, OLD];
   await zoteroChanged();
   const draft = {
@@ -481,8 +491,7 @@ async function openWithUnsaved(field: "comment" | "tags") {
 it.each(["comment", "tags"] as const)(
   "keeps the card of an annotation with unsaved %s when the database loses the annotation before its list does",
   async (field) => {
-    const { view, zoteroChanged, database, OLD, NEW } =
-      await openWithUnsaved(field);
+    const { view, zoteroChanged, database } = await openWithUnsaved(field);
 
     database.holds = [OLD];
     await zoteroChanged();
@@ -492,8 +501,7 @@ it.each(["comment", "tags"] as const)(
 );
 
 it("keeps the card with an open editor and no unsaved words when the database loses the annotation before its list does", async () => {
-  const { view, choose, zoteroChanged, database, OLD, NEW } =
-    await openWithNewCard();
+  const { view, choose, zoteroChanged, database } = await openWithNewCard();
   database.holds = [NEW, OLD];
   await zoteroChanged();
   choose({ editing: { annotationKey: NEW, field: "comment" } });
@@ -505,11 +513,86 @@ it("keeps the card with an open editor and no unsaved words when the database lo
 });
 
 it("takes out the card of an annotation with unsaved tags that the query leaves out while the database holds the annotation", async () => {
-  const { view, zoteroChanged, database, OLD, NEW } =
-    await openWithUnsaved("tags");
+  const { view, zoteroChanged, database } = await openWithUnsaved("tags");
 
   database.leavesOut = [NEW];
   await zoteroChanged();
 
   expect(shownCards(view)).toEqual([OLD]);
+});
+
+const GROUPED_BY_TAG = `views:
+  - type: annotations
+    name: Annotations
+    from: annotations
+    groupBy:
+      property: tags[]
+`;
+
+const placesOf = ({ snapshot }: AnnotationView) =>
+  snapshot.groups?.map(
+    ({ group, annotationKey }) => `${group.key}/${annotationKey}`,
+  ) ?? snapshot.annotations?.map(({ key }) => key);
+
+type Database = Awaited<ReturnType<typeof openWithCards>>["database"];
+
+it.each<{
+  what: string;
+  query?: string;
+  change: (database: Database) => void;
+}>([
+  {
+    what: "leaves it out",
+    change: (database) => {
+      database.leavesOut = [NEW];
+    },
+  },
+  {
+    what: "moves it below another card",
+    change: (database) => {
+      database.holds = [OLD, NEW];
+    },
+  },
+  {
+    what: "gives it a second group",
+    query: GROUPED_BY_TAG,
+    change: (database) => {
+      database.tags[NEW] = ["exam", "figure"];
+    },
+  },
+])(
+  "keeps the card with an open editor in its place when the query $what, until the editor closes",
+  async ({ query, change }) => {
+    const { view, choose, until, zoteroChanged, database } =
+      await openWithCards([NEW, OLD]);
+    database.tags = { [NEW]: ["figure"], [OLD]: ["figure"] };
+    if (query)
+      await view.setState({ ...view.getState(), query }, { history: false });
+    await zoteroChanged();
+    const before = placesOf(view);
+    choose({ editing: { annotationKey: NEW, field: "comment" } });
+
+    change(database);
+    await zoteroChanged();
+    expect(placesOf(view)).toEqual(before);
+
+    choose({ editing: null });
+    await until(() => placesOf(view)?.join() !== before?.join());
+  },
+);
+
+it("shows another card that the query adds above the card with an open editor", async () => {
+  const { view, choose, zoteroChanged, database } = await openWithCards([
+    OLD,
+    NEW,
+  ]);
+  database.leavesOut = [OLD];
+  await zoteroChanged();
+  expect(shownCards(view)).toEqual([NEW]);
+  choose({ editing: { annotationKey: NEW, field: "comment" } });
+
+  database.leavesOut = [];
+  await zoteroChanged();
+
+  expect(shownCards(view)).toEqual([OLD, NEW]);
 });
