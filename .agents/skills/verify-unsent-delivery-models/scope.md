@@ -16,7 +16,7 @@
 
 | Left out | Checked by |
 | --- | --- |
-| More than one field, tags, the trash, a replica that is behind, a refusal of one annotation | `every-order.test.ts` |
+| More than one field, tags, the trash, a replica that is behind, a refusal of one annotation, a delete at a question other than "Deleted in Zotero" | `every-order.test.ts` |
 | The waits, the count of requests, the notices, a new key, a late 403 | `delivery.test.ts` |
 | The change of the account, and a store that fails | `online/sender.test.ts`, `online/service.test.ts` |
 | The write to the disk, and typing during it | `online/sender.test.ts`: "with the last words, when a write of … to the disk ends after them" and "not when the user … the words during the write" |

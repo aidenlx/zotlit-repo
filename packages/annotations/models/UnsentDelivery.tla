@@ -27,7 +27,8 @@ AllFaults == {
   "never-reads-after-412",  \* after 412 the sender sends again with no read
   "drops-clean-delete",     \* a delete that waits for nothing else is dropped
   "reads-need-edit",        \* no read of a lost answer in a library that is read-only for me
-  "closes-each-group" }     \* each group counts as closed
+  "closes-each-group",      \* each group counts as closed
+  "undo-answers-keep" }     \* Undo of a delete ends the question "Deleted in Zotero"
 ASSUME Faults \subseteq AllFaults
 Has(f) == f \in Faults
 
@@ -59,16 +60,17 @@ VARIABLES
   mineOff,  \* the same text of a mark that the user deleted, for its Undo
   back,     \* the user took a delete back
   off,      \* the user wants it deleted, until Zotero does not have it or the user takes it back
+  asked,    \* the user saw "Deleted in Zotero", and gave no answer
   unseen,   \* the computer changed or deleted it, and the user did not see that
   unheard,  \* the last write has no known answer
   fresh,    \* the last answer about the access is newer than the last change of it
   over, twice, checks
 
 vars == <<z, rec, out, net, truth, news, bel, doubt, touched, late, undo, typed, left,
-          mine, mineOff, back, off, unseen, unheard, fresh, over, twice, checks>>
+          mine, mineOff, back, off, asked, unseen, unheard, fresh, over, twice, checks>>
 
 NoRec == [w |-> "none", copy |-> No, stale |-> FALSE, seen |-> No, to |-> No, th |-> No,
-          saw |-> No, dth |-> No, dl |-> "ready", req |-> No]
+          before |-> No, saw |-> No, dth |-> No, dl |-> "ready", req |-> No]
 NoOut == [i |-> 0, rq |-> No, ans |-> No, item |-> No, stale |-> FALSE, old |-> FALSE]
 
 HasCopy(r) == r.copy \in Texts
@@ -111,7 +113,8 @@ Rebased(r, seen, to, now) ==
   ELSE [r EXCEPT !.seen = seen, !.to = to, !.th = now]
 
 Opened(i) == [NoRec EXCEPT !.w = "save", !.copy = z[i]]
-Kept(r) == [r EXCEPT !.w = "save", !.saw = No, !.dth = No]
+Kept(r) == [r EXCEPT !.w = IF Has("undo-answers-keep") THEN "save" ELSE r.before,
+                     !.before = No, !.saw = No, !.dth = No]
 Edited(r, from, to) ==
   LET s == IF r.w = "delete" THEN Kept(r) ELSE r
       seen == IF s.to # No THEN s.seen ELSE from
@@ -122,7 +125,7 @@ Erased(r) ==
   CASE Has("drops-clean-delete") /\ r.w = "save" /\ r.to = No /\ r.dl = "ready" -> [r EXCEPT !.w = "absent"]
     [] r.w = "delete" -> [r EXCEPT !.saw = IF r.dth # No THEN r.dth ELSE r.saw, !.dth = No]
     [] r.w = "save" /\ r.copy = "never" /\ r.dl = "ready" -> [r EXCEPT !.w = "absent"]
-    [] OTHER -> [r EXCEPT !.w = "delete", !.saw = ShownIn(r),
+    [] OTHER -> [r EXCEPT !.w = "delete", !.before = r.w, !.saw = ShownIn(r),
                           !.dth = IF r.w = "save" /\ r.th # No THEN r.copy ELSE No]
 Whole(t) == [NoRec EXCEPT !.w = "save", !.copy = "unknown", !.to = t]
 \* gestures.ts dropped, for an annotation that Zotero has
@@ -139,7 +142,7 @@ Found(r, item, stale) ==
       b == [r EXCEPT !.copy = item, !.stale = stale, !.dl = "ready", !.req = No]
       c == IF r.to = No THEN b ELSE Rebased(b, IF ours THEN item ELSE r.seen, r.to, item)
       same == item = r.saw \/ (r.to # No /\ item = r.seen) \/ ours
-  IN IF r.w = "delete" THEN [c EXCEPT !.dth = IF same THEN No ELSE item] ELSE c
+  IN IF r.w = "delete" THEN [c EXCEPT !.before = "save", !.dth = IF same THEN No ELSE item] ELSE c
 Missing(r) ==
   LET b == [r EXCEPT !.dl = "ready", !.req = No]
       whole == Whole(ShownIn(r))
@@ -164,9 +167,9 @@ Spend == left > 0 /\ left' = left - 1
 Touch(i) == /\ touched' = [touched EXCEPT ![i] = i \in GroupAt /\ rec'[i] # NoRec]
             /\ checks' = 0 /\ Turn(i, TRUE) /\ UNCHANGED doubt
 Access == <<truth, news, bel, fresh>>
-Proof == <<over, twice>>
+Proof == <<over, twice, asked>>
 Wants == <<undo, typed, mine, mineOff, back, off>>
-World_ == <<z, out, net, Access, unheard, Proof>>
+World_ == <<z, out, net, Access, unheard, over, twice>>
 
 Type(i) ==
   /\ Spend /\ typed[i] < 2 /\ Shown(i) # No
@@ -177,18 +180,18 @@ Type(i) ==
         /\ mine' = [mine EXCEPT ![i] = t]
   /\ typed' = [typed EXCEPT ![i] = @ + 1] /\ undo' = [undo EXCEPT ![i] = No]
   /\ off' = [off EXCEPT ![i] = FALSE]
-  /\ Touch(i) /\ UNCHANGED <<mineOff, back, World_>>
+  /\ Touch(i) /\ UNCHANGED <<mineOff, back, asked, World_>>
 
 Create(i) ==
   /\ Spend /\ typed[i] = 0 /\ rec[i] = NoRec /\ z[i] = Gone /\ undo[i] = No /\ out.i # i
   /\ Put(i, [Whole("d1") EXCEPT !.copy = "never"])
   /\ mine' = [mine EXCEPT ![i] = "d1"] /\ typed' = [typed EXCEPT ![i] = 1]
   /\ off' = [off EXCEPT ![i] = FALSE]
-  /\ Touch(i) /\ UNCHANGED <<undo, mineOff, back, unseen, World_>>
+  /\ Touch(i) /\ UNCHANGED <<undo, mineOff, back, asked, unseen, World_>>
 
 \* The user deletes a mark with the text that Zotero has: that text is seen.
 Erase(i) ==
-  /\ Spend /\ Shown(i) # No /\ ~Question(rec[i])
+  /\ Spend /\ Shown(i) # No /\ (Question(rec[i]) => rec[i].w = "gone")
   /\ LET held == IF rec[i].w = "none" THEN Opened(i) ELSE rec[i]
          r == Erased(held)
      IN /\ Put(i, r)
@@ -196,7 +199,7 @@ Erase(i) ==
         /\ undo' = [undo EXCEPT ![i] = ShownIn(held)]
   /\ mine' = [mine EXCEPT ![i] = No] /\ back' = [back EXCEPT ![i] = FALSE]
   /\ mineOff' = [mineOff EXCEPT ![i] = mine[i]] /\ off' = [off EXCEPT ![i] = TRUE]
-  /\ Touch(i) /\ UNCHANGED <<typed, World_>>
+  /\ Touch(i) /\ UNCHANGED <<typed, asked, World_>>
 
 \* gestures.ts undeleted
 Undo(i) ==
@@ -208,7 +211,7 @@ Undo(i) ==
   /\ undo' = [undo EXCEPT ![i] = No] /\ back' = [back EXCEPT ![i] = z[i] # Removed]
   /\ mine' = [mine EXCEPT ![i] = mineOff[i]] /\ mineOff' = [mineOff EXCEPT ![i] = No]
   /\ off' = [off EXCEPT ![i] = FALSE]
-  /\ Touch(i) /\ UNCHANGED <<typed, World_>>
+  /\ Touch(i) /\ UNCHANGED <<typed, asked, World_>>
 
 \* What the user gives up is no promise more.
 Forgets(i) ==
@@ -222,6 +225,7 @@ KeepMine(i) ==
                 [] r.w = "delete" -> Erased(r)
                 [] OTHER -> [r EXCEPT !.w = "save"]
      IN Put(i, n) /\ Sees(i, n)
+  /\ asked' = [asked EXCEPT ![i] = FALSE]
   /\ Touch(i) /\ UNCHANGED <<left, Wants, World_>>
 KeepZotero(i) ==
   /\ Question(rec[i])
@@ -230,27 +234,28 @@ KeepZotero(i) ==
                 [] r.w = "delete" -> Kept(r)
                 [] OTHER -> [r EXCEPT !.w = "absent"]
      IN Put(i, n) /\ Sees(i, n)
+  /\ asked' = [asked EXCEPT ![i] = FALSE]
   /\ mine' = [mine EXCEPT ![i] = IF rec[i].w = "delete" THEN mineOff[i] ELSE No]
   /\ Forgets(i) /\ Touch(i) /\ UNCHANGED <<left, typed, World_>>
 
 \* "Keep Zotero's version"
 Keep(i) ==
   /\ TurnedDown(i) /\ HasCopy(rec[i])
-  /\ Put(i, Dropped(rec[i])) /\ Sees(i, Dropped(rec[i]))
+  /\ Put(i, Dropped(rec[i])) /\ Sees(i, Dropped(rec[i])) /\ asked' = asked
   /\ mine' = [mine EXCEPT ![i] = IF rec[i].w = "delete" THEN mineOff[i] ELSE No]
   /\ Forgets(i) /\ Touch(i) /\ UNCHANGED <<left, typed, World_>>
 \* The question "Discard?" comes when the PDF is gone too, so for each decision.
 Discard(i) ==
   /\ TurnedDown(i) \/ Question(rec[i])
   /\ rec' = [rec EXCEPT ![i] = NoRec] /\ unseen' = [unseen EXCEPT ![i] = FALSE]
-  /\ mine' = [mine EXCEPT ![i] = No]
+  /\ mine' = [mine EXCEPT ![i] = No] /\ asked' = [asked EXCEPT ![i] = FALSE]
   /\ Forgets(i) /\ Touch(i) /\ UNCHANGED <<left, typed, World_>>
 \* gestures.ts retried
 TryAgain(i) ==
   /\ Spend /\ TurnedDown(i) /\ rec' = rec
   /\ touched' = [j \in A |-> touched[j] \/ TurnedDown(j)]
   /\ checks' = 0 /\ IF \A j \in A : TurnedDown(j) THEN late' = 2 ELSE Turn(i, TRUE)
-  /\ UNCHANGED <<doubt, unseen, Wants, World_>>
+  /\ UNCHANGED <<doubt, asked, unseen, Wants, World_>>
 
 -----------------------------------------------------------------------------
 OutMoves(i) == IF out.i = i THEN [out EXCEPT !.stale = TRUE] ELSE out
@@ -351,7 +356,7 @@ Send(i, fate) ==
   /\ twice' = (twice \/ (writes /\ ~HasCopy(rec[i]) /\ z[i] \notin Absent))
   /\ unseen' = [unseen EXCEPT ![i] = @ /\ ~writes]
   /\ unheard' = IF rq = "read" THEN unheard ELSE [unheard EXCEPT ![i] = fate # "ok"]
-  /\ UNCHANGED <<net, Access, doubt, touched, undo, typed, back, off, checks>>
+  /\ UNCHANGED <<net, Access, doubt, touched, undo, typed, back, off, asked, checks>>
 
 Receive ==
   LET i == out.i
@@ -372,6 +377,7 @@ Receive ==
   IN
   /\ out # NoOut /\ out' = NoOut
   /\ IF acts THEN Put(i, next) ELSE rec' = rec
+  /\ asked' = [asked EXCEPT ![i] = rec'[i].w = "gone" \/ (@ /\ rec'[i] # NoRec)]
   /\ unseen' = [unseen EXCEPT ![i] = @ /\ ~(acts /\ (Shows(i, next) \/ own))]
   /\ unheard' = [unheard EXCEPT ![i] = @ \/ (out.rq # "read" /\ out.ans = "failed")]
   /\ doubt' = IF out.ans = "forbidden" /\ ~out.old /\ ~Has("reads-closed-group")
@@ -380,7 +386,7 @@ Receive ==
   /\ checks' = IF out.ans = "forbidden" THEN 0 ELSE checks
   /\ touched' = [touched EXCEPT ![i] = @ /\ rec'[i] # NoRec]
   /\ Turn(i, out.ans \in {"other-version", "failed", "forbidden"})
-  /\ UNCHANGED <<z, net, Access, left, Wants, Proof>>
+  /\ UNCHANGED <<z, net, Access, left, Wants, over, twice>>
 
 Check(fate) ==
   /\ \E i \in A : /\ Picks(i) /\ ~IsOpen(i) /\ rec' = rec
@@ -401,7 +407,7 @@ Init ==
   /\ doubt = "no" /\ touched = [i \in A |-> FALSE] /\ late = 0
   /\ undo = [i \in A |-> No] /\ typed = [i \in A |-> 0] /\ left = Budget
   /\ mine = [i \in A |-> No] /\ mineOff = [i \in A |-> No] /\ back = [i \in A |-> FALSE]
-  /\ off = [i \in A |-> FALSE] /\ unseen = [i \in A |-> FALSE] /\ unheard = [i \in A |-> FALSE]
+  /\ off = [i \in A |-> FALSE] /\ asked = [i \in A |-> FALSE] /\ unseen = [i \in A |-> FALSE] /\ unheard = [i \in A |-> FALSE]
   /\ over = FALSE /\ twice = FALSE /\ checks = 0
 
 Gesture == \E i \in A : \/ Type(i) \/ Create(i) \/ Erase(i) \/ Undo(i) \/ KeepMine(i) \/ KeepZotero(i)
@@ -426,6 +432,8 @@ NothingGoesSilently ==
                /\ (back[i] /\ z[i] = Gone) => rec[i].w \in {"save", "gone"}
 \* What I deleted goes from Zotero, or waits for it, or I took it back.
 DeleteIsKept == \A i \in A : (off[i] /\ z[i] \notin Absent) => rec[i].w = "delete"
+\* The question "Deleted in Zotero" stays until I answer it.
+QuestionStays == \A i \in A : asked[i] => rec[i].w \in {"gone", "delete"}
 \* Zotero gets each annotation one time.
 NoSecondAnnotation == ~twice
 \* Nobody's newer text or delete goes before I saw it.
@@ -456,10 +464,11 @@ TypeOK ==
   /\ news \in BOOLEAN /\ doubt \in {"no", "ask", "refusing"} /\ late \in {0} \cup A
   /\ touched \in [A -> BOOLEAN] /\ undo \in [A -> Text] /\ typed \in [A -> 0 .. 2] /\ left \in 0 .. Budget
   /\ mine \in [A -> Text] /\ mineOff \in [A -> Text] /\ back \in [A -> BOOLEAN] /\ off \in [A -> BOOLEAN]
-  /\ unseen \in [A -> BOOLEAN] /\ unheard \in [A -> BOOLEAN] /\ fresh \in BOOLEAN
+  /\ asked \in [A -> BOOLEAN] /\ unseen \in [A -> BOOLEAN] /\ unheard \in [A -> BOOLEAN] /\ fresh \in BOOLEAN
   /\ over \in BOOLEAN /\ twice \in BOOLEAN /\ checks \in 0 .. 2
   /\ \A i \in A :
        /\ rec[i].w \in {"none", "save", "delete", "gone"}
+       /\ rec[i].before \in {No, "save", "gone"}
        /\ rec[i].copy \in Text \cup {"never", "unknown"}
        /\ {rec[i].seen, rec[i].to, rec[i].th, rec[i].saw, rec[i].dth} \subseteq Text
        /\ rec[i].dl \in {"ready", "open", "rejected"} /\ rec[i].req \in Text \cup {"delete"}

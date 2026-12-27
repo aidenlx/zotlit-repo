@@ -112,6 +112,7 @@ export function erased(
         return withWish(record, { kind: "absent" });
       return withWish(record, {
         kind: "delete",
+        before: wish.kind,
         saw: shownFields(record, { row, turnedDown: false }) ?? {},
         changes: wish.changes,
         theirs:
@@ -140,8 +141,8 @@ export function undeleted(
   return record.wish.kind === "delete" ? kept(record, record.wish) : record;
 }
 
-const kept = (record: UnsentAnnotation, { changes }: DeleteWish) =>
-  withWish(record, { kind: "save", changes });
+const kept = (record: UnsentAnnotation, { before, changes }: DeleteWish) =>
+  withWish(record, { kind: before, changes });
 
 export type Choice = "mine" | "zotero";
 

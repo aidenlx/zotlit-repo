@@ -165,7 +165,12 @@ function found(record: SendableAnnotation, item: ServerCopy): UnsentAnnotation {
     });
     return {
       ...base,
-      wish: { ...wish, changes, theirs: unchanged ? null : item.fields },
+      wish: {
+        ...wish,
+        before: "save",
+        changes,
+        theirs: unchanged ? null : item.fields,
+      },
     };
   }
   const newlyTrashed = item.trashed && !inTrash(record);

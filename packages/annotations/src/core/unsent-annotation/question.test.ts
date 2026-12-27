@@ -37,6 +37,7 @@ it("names each field that changed on both sides, and no field that only the user
 it("names what Zotero changed under a delete, and not the unsent change before it", () => {
   const record = asking({
     kind: "delete",
+    before: "save",
     saw: { mark: mark("p1"), color: "red", comment: "mine" },
     changes: { comment: { seen: "old", to: "mine" } },
     theirs: { mark: mark("p1", "other"), color: "red", comment: "old" },

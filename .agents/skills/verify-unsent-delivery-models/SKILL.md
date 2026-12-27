@@ -13,6 +13,7 @@ Each annotation that a researcher makes in the online library goes to Zotero one
 | --- | --- |
 | NothingGoesSilently | Words that I typed are in Zotero, or here, or I gave them up. A mark that I took back too. |
 | DeleteIsKept | What I deleted goes from Zotero, or waits for it, or I took it back. |
+| QuestionStays | The question "Deleted in Zotero" stays until I answer it. |
 | NoSecondAnnotation | Zotero gets each annotation one time. |
 | NobodyIsOverwritten | Nobody's newer text or delete goes before I saw it. |
 | OneCheck | One reason asks Zotero about my rights one time, not one time for each annotation. |

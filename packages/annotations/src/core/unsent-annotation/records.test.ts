@@ -115,6 +115,20 @@ it.each([
   expect(nextStep(read)).toBe(step);
 });
 
+it("saves after the undo of a delete when a read found the annotation in Zotero again", () => {
+  const read = (record: UnsentAnnotation, item: ServerCopy) =>
+    answeredBy(record, { step: "read", answer: { kind: "item", item } });
+  const mine = comment(mark, "old", "mine");
+  const asked = read(mine, { ...copy(6), trashed: true });
+  expect(hasQuestion(asked)).toBe(true);
+  const undone = undeleted(
+    IDENTITY,
+    read(erased(asked, null), copy(7)),
+    FIELDS,
+  );
+  expect(nextStep(undone)).toBe("save");
+});
+
 it.each(["failed", "forbidden"] as const)(
   "still asks about a lost answer after a read that ends with %s",
   (kind) => {
