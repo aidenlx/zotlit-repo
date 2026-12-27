@@ -36,6 +36,7 @@ import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import { observeExit } from "@zotlit/plugin-kernel/fiber-exit.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { addCopyIndexedKeyMenuItem } from "@zotlit/plugin-services/obsidian/indexed-key/menu.ts";
+import { markdownLink, passageLabel } from "@zotlit/shared/passage-label";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
@@ -404,7 +405,12 @@ export function createAnnotActions(deps: AnnotActionDeps): AnnotActions {
           .setTitle(m.annot_view_menu_copy_backlink())
           .setIcon("link")
           .onClick(() => {
-            void toast.promise(navigator.clipboard.writeText(backlink), {
+            const label = passageLabel(
+              annot.pageLabel && m.annot_view_page({ page: annot.pageLabel }),
+              copiedText([annot]),
+            );
+            const link = markdownLink(label, backlink);
+            void toast.promise(navigator.clipboard.writeText(link), {
               success: m.annot_view_copied_backlink(),
               error: m.annot_view_copy_failed(),
             });

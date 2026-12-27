@@ -384,6 +384,7 @@ export const pdfPagesSection = (host: Host) =>
     host.plugin
       ? ` attachment.url of that answer and the link of the match, with
   nothing between them, are a link that opens ZotLit Reader at the passage.
+  Give it a label, as LINK A QUOTE TO ITS PASSAGE in the topic read tells.
   Before you report that no PDF says a thing: ZotLit finds only the pages of
   PDFs that it read. search-incomplete tells that it still reads, or that the
   reading of PDFs is off in this vault. No warning tells that a PDF is a scan

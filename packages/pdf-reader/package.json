@@ -32,6 +32,7 @@
     "@zotlit/pdf-structure": "workspace:*",
     "@zotlit/reader-api": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
+    "@zotlit/shared": "workspace:*",
     "@zotlit/ui": "workspace:*",
     "effect": "catalog:",
     "preact": "catalog:"

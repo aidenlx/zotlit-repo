@@ -2256,6 +2256,9 @@ importers:
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../resource-pack
+      '@zotlit/shared':
+        specifier: workspace:*
+        version: link:../shared
       '@zotlit/ui':
         specifier: workspace:*
         version: link:../ui

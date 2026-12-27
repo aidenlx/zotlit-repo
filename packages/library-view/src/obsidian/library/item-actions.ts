@@ -88,7 +88,7 @@ export interface ItemActions {
   stopPdf(indexedKey: string): void;
   insertCitation(indexedKey: string, target?: CitationTarget): void;
   copyCitationKey(indexedKey: string): void;
-  copyLink(uri: string): void;
+  copyLink(link: string): void;
   showInZotero(indexedKey: string): void;
 }
 
@@ -214,9 +214,9 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
             yield* (yield* UseLedger).record(indexedKey, "cited");
         }),
       ),
-    copyLink: (uri) =>
+    copyLink: (link) =>
       run(
-        Effect.exit(copyText(uri)).pipe(
+        Effect.exit(copyText(link)).pipe(
           Effect.flatMap((copied) =>
             reportOutcome(copied, {
               success: () => m.search_view_link_copied(),

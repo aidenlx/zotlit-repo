@@ -19,12 +19,17 @@ export function attachmentOpenUri(key: string, groupID: number | null): string {
   return `zotero://open/${libraryPath(groupID)}/items/${key}`;
 }
 
+export const pdfOpenUri = (
+  key: string,
+  groupID: number | null,
+  params: string,
+): string => `zotero://open-pdf/${libraryPath(groupID)}/items/${key}?${params}`;
+
 export const pdfPageOpenUri = (
   key: string,
   groupID: number | null,
   pageNumber: number,
-): string =>
-  `zotero://open-pdf/${libraryPath(groupID)}/items/${key}?page=${pageNumber}`;
+): string => pdfOpenUri(key, groupID, `page=${pageNumber}`);
 
 export function annotationOpenUri({
   attachmentKey,
@@ -42,7 +47,7 @@ const GROUP_ID_RE = /^[1-9]\d*$/;
 
 function parseLibraryItemUri(
   url: string,
-  host: "select" | "open",
+  host: "select" | "open" | "open-pdf",
 ): { parsed: URL; key: string; groupID: number | null } | null {
   let parsed: URL;
   try {
@@ -97,5 +102,17 @@ export function parseAnnotationOpenUri(
     annotationKey,
     pageLabel: parsed.searchParams.get("page") || null,
     groupID,
+  };
+}
+
+export function parsePdfOpenUri(
+  url: string,
+): { key: string; groupID: number | null; params: string } | null {
+  const uri = parseLibraryItemUri(url, "open-pdf");
+  if (!uri || !isItemKey(uri.key)) return null;
+  return {
+    key: uri.key,
+    groupID: uri.groupID,
+    params: uri.parsed.search.slice(1),
   };
 }

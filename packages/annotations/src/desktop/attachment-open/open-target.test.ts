@@ -12,6 +12,7 @@ import {
   VAULT,
 } from "#__fixtures__/attachment-open.ts";
 import { defaults } from "#__fixtures__/settings.ts";
+import { passageUri } from "#obsidian/attachment-open/open-target.ts";
 
 const ANNOTATION: OpenTarget = {
   kind: "annotation",
@@ -405,6 +406,10 @@ describe("follow", () => {
         .href,
     ],
     ["a link that names no Annotation", "zotero://open/library/items/RGRPDF24"],
+    [
+      "a link that names only a page",
+      "zotero://open-pdf/library/items/RGRPDF24?page=2",
+    ],
   ])("leaves %s to the caller", ([, url]) =>
     Effect.gen(function* () {
       const { opener, opened, handed } = yield* openerFixture();
@@ -437,6 +442,23 @@ describe("follow", () => {
       expect(open).not.toBeNull();
       expect(opened).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "opens the link of a passage as a click on its search hit does",
+    () =>
+      Effect.gen(function* () {
+        const { opener, opened } = yield* openerFixture();
+        const anchor = { ...PAGE.anchor, exact: "(simple) 规则 & rules" };
+
+        yield* opener.open({ ...PAGE, anchor }, "tab");
+        const url = passageUri(PAGE.attachmentKey, anchor)!;
+        const outcome = yield* followed(opener, url, "tab");
+
+        expect(outcome).toEqual({ kind: "reader" });
+        expect(url).toContain("/RGRPDF24?page=2&");
+        expect(opened[1]).toEqual(opened[0]);
+      }),
   );
 
   it.effect(

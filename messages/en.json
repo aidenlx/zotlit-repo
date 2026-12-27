@@ -3748,6 +3748,7 @@
   "pdf_reader_page_count": "of {total}",
   "pdf_reader_page_label_count": "({current} of {total})",
   "pdf_reader_page": "Page {page}",
+  "pdf_reader_link_page": "p. {page}",
   "pdf_reader_link_alias": "{name}, page {page}",
   "pdf_reader_section_alias": "{name}, {title}",
   "pdf_reader_copy_page_link": "Copy link to page {page}",
