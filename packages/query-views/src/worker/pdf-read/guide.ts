@@ -131,8 +131,8 @@ WHAT THE TEXT IS
   A paragraph that goes on at the next page is one block, on the page where it
   starts, and its link has end-page. The blocks of the next page start after
   it. Footnotes and captions at the page end are blocks of their own after it.
-  When you read only the next page, its first block is the rest of that
-  paragraph. A few paragraphs stay divided at a page end.
+  When you read only the next page, the rest of that paragraph is a block at
+  its start, after a caption if there is one. A few paragraphs stay divided at a page end.
   A table is only its lines, and an equation can lose its layout. Figures are
   not in the text.
   The text is the copy of the researcher, under the copyright of the paper.

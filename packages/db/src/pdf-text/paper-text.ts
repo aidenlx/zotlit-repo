@@ -72,7 +72,6 @@ export function leftOutOfPageText(
   });
 }
 
-/** At offsets in the text of the paper. */
 export const leftOutOfPaper = (paper: PaperText): LeftOutLine[] =>
   paper.pageStarts.flatMap((pageStart, pageIndex) =>
     leftOutOfPageText(paper, pageIndex).map((line) => ({

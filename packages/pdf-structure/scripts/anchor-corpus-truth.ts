@@ -227,13 +227,12 @@ export const boxesOf = (
           : [],
       );
 
-/** Where the text that goes over the end of a page stops on that page and starts on the next one, in units of the two bodies. */
 function pageEndOf({ bodies, lines }: CorpusPdf, pageIndex: number) {
   const lineAt = (page: number, place: number | null | undefined) =>
     bodies[page]?.bodyLines.find((line) => line.place === place);
   const last = lineAt(pageIndex, lines[pageIndex]?.runsOnAt);
   const first = lineAt(pageIndex + 1, lines[pageIndex + 1]?.runsInAt);
-  return last && first ? { stop: last.end, start: first.start } : null;
+  return last && first ? { stop: last.end, nextStart: first.start } : null;
 }
 
 const placesOf = (text: string, from = 0): number[] =>
@@ -255,7 +254,7 @@ export function paragraphStarts(pdf: CorpusPdf): Sample[] {
   return bodies.flatMap((body, pageIndex) => {
     const places = placesOf(body.text);
     const pageEnd = pageEndOf(pdf, pageIndex);
-    const { blocks } = pageView(pages, { pageIndex, md5, isStart: true });
+    const { blocks } = pageView(pages, { pageIndex, md5, withRunIn: true });
     let next = 0;
     return blocks.flatMap(({ text, anchor }): Sample[] => {
       const start = next;
@@ -275,7 +274,7 @@ export function paragraphStarts(pdf: CorpusPdf): Sample[] {
       const runs = [head];
       if (end > next) {
         const after = bodies[pageIndex + 1]!;
-        const from = placesOf(after.text, pageEnd!.start);
+        const from = placesOf(after.text, pageEnd!.nextStart);
         const until = from[end - next - 1]!;
         runs.push({
           pageIndex: pageIndex + 1,
@@ -351,9 +350,9 @@ export function acrossPageEnd(
   const next = pdf.bodies[pageIndex + 1];
   if (next === undefined) return null;
   const pageEnd = pageEndOf(pdf, pageIndex);
-  const { stop, start: nextStart } = pageEnd ?? {
+  const { stop, nextStart } = pageEnd ?? {
     stop: page.text.length,
-    start: 0,
+    nextStart: 0,
   };
   const head = cut(pdf, pageIndex, [stop - before, stop, 1]);
   const tail = cut(pdf, pageIndex + 1, [nextStart, nextStart + after, 1]);

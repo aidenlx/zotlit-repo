@@ -542,6 +542,14 @@ describe("the body of a page with its breaks", () => {
   });
 });
 
+it("keeps the hyphen of a word that the page end divides in a note under a text that goes on", () => {
+  const page = printedPage(["Water runs to", "1 Marsh has demon\u{ad}"]);
+  const lines = { furniture: [], hyphens: [], runsInAt: null, runsOnAt: 0 };
+  expect(textWithBreaks(page, lines).body).toBe(
+    "Water runs to\n\n1 Marsh has demon-",
+  );
+});
+
 describe("the start of the next page", () => {
   it.for([
     ["is whole when it is short", "End of", "the page.", "End of\nthe page."],

@@ -37,9 +37,9 @@ export interface PageLines {
   readonly furniture: readonly number[];
   /** The lines whose last hyphen stays, such as "self-" before "report". */
   readonly hyphens: readonly number[];
-  /** The first line of the text that comes from the page before. The lines above it, such as a caption, are no part of that text. Null when no text comes from there. */
+  /** The first line of the text that comes from the page before. A caption can stand above it. */
   readonly runsInAt: number | null;
-  /** The last line of the text that goes on at the next page. The lines below it, such as a footnote, are no part of that text. Null when no text goes on there. */
+  /** The last line of the text that goes on at the next page. A footnote can stand below it. */
   readonly runsOnAt: number | null;
 }
 
@@ -342,8 +342,8 @@ export function* pageLines(
         .map((line, at) =>
           dividedWord(
             line,
-            line.place === seam?.last
-              ? next.find(({ place }) => place === seam.first)
+            line.place === seam?.runsOnAt
+              ? next.find(({ place }) => place === seam.runsInAt)
               : (lines[at + 1] ?? next[0]),
           ),
         )
@@ -352,8 +352,8 @@ export function* pageLines(
   });
   return found.map(({ furniture, divided, seam }, page) => ({
     furniture,
-    runsInAt: found[page - 1]?.seam?.first ?? null,
-    runsOnAt: seam?.last ?? null,
+    runsInAt: found[page - 1]?.seam?.runsInAt ?? null,
+    runsOnAt: seam?.runsOnAt ?? null,
     hyphens: divided
       .filter((word) => isCompound(spelling, word))
       .map(({ place }) => place),
@@ -417,7 +417,7 @@ export function bodyWithLines(
 export const pageBody = (page: PageFacts, lines: PageLines): string =>
   bodyWithLines(page, lines).body;
 
-/** A page and the next one as the text over their page end reads: the lines that it goes past, such as a footnote, count as furniture. Null when it goes past no line. */
+/** The two pages, where each line that the text over their page end goes past, such as a footnote, counts as furniture. Null when there is no such line. */
 export function pagesOverPageEnd(
   { page, lines }: PageWithLines,
   next: PageWithLines,
@@ -467,29 +467,28 @@ export function leftOutLines(
 export interface TextWithBreaks {
   readonly body: string;
   readonly leftOut: readonly LeftOutLine[];
-  /** The start of each line in `body`. */
   readonly lineStarts: readonly number[];
-  /** The start of the line `runsInAt` in `body`. */
-  readonly runsInFrom: number | undefined;
-  /** The start of the line `runsOnAt` in `body`. */
-  readonly runsOnFrom: number | undefined;
-  /** The page end divides the last word of the text that goes on. */
-  readonly dividesWord: boolean;
+  readonly runsInStart: number | undefined;
+  readonly runsOnStart: number | undefined;
+  readonly pageEndDividesWord: boolean;
 }
 
 const LINE_BREAK = "\n";
 export const PARAGRAPH_BREAK = "\n\n";
 
-/** The text over a page end is a paragraph of its own on each page. A word that the page end divides keeps its hyphen, unless `runsOnAt` tells that its rest follows. */
+/** A word that the page end divides keeps its hyphen when its rest is not joined. */
 export function textWithBreaks(
   page: PageFacts,
   { furniture, hyphens, runsInAt, runsOnAt }: PageLines,
 ): TextWithBreaks {
   const lines = bodyLines(linesOf(page), furniture);
-  const kept =
-    runsOnAt === null
-      ? [...hyphens, ...lines.slice(-1).map(({ place }) => place)]
-      : hyphens;
+  const kept = [
+    ...hyphens,
+    ...lines
+      .slice(-1)
+      .map(({ place }) => place)
+      .filter((place) => place !== runsOnAt),
+  ];
   let text = "";
   const lineStarts = lines.map((line, at) => {
     const start = text.length;
@@ -513,9 +512,10 @@ export function textWithBreaks(
     body,
     leftOut: leftOutLines(page, { furniture }, { body, lineStarts }),
     lineStarts,
-    runsInFrom: lineStarts[lineAt(runsInAt)],
-    runsOnFrom: lineStarts[lastLine],
-    dividesWord: lastLine !== -1 && beforeHyphen(lines[lastLine]!) !== null,
+    runsInStart: lineStarts[lineAt(runsInAt)],
+    runsOnStart: lineStarts[lastLine],
+    pageEndDividesWord:
+      lastLine !== -1 && beforeHyphen(lines[lastLine]!) !== null,
   };
 }
 
@@ -549,7 +549,6 @@ export const withNextPage = (body: string, next: string): PageText => ({
 
 export interface BodyWithNext {
   readonly body: string;
-  /** The body of the next page. */
   readonly next: string;
 }
 
@@ -562,13 +561,11 @@ export interface IndexedPage {
 const seamOf = ({ body, next }: BodyWithNext): string =>
   next === "" ? "" : endOf(body) + startOf(next);
 
-/** The rest of the word that the page end divides. */
 const wordRest = ({ body, next }: BodyWithNext): string =>
   body.endsWith(PAGE_BREAK) ? "" : WORD_REST.exec(next)![0];
 
 const LAST_WORD = /\S*$/u;
 
-/** `overPageEnd` is the page as `pagesOverPageEnd` gives it. */
 export function indexedPage(
   printed: BodyWithNext,
   overPageEnd: BodyWithNext | null,

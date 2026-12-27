@@ -66,18 +66,18 @@ export class PdfAnchorResolver {
     if (quote === null) return this.#unresolvable(hinted);
 
     const isSameFile = hint.md5 === undefined || hint.md5 === md5;
-    const isOverHintedPages = (place: PdfSpan) =>
+    const coversHintedPages = (place: PdfSpan) =>
       place[0].pageIndex === pageIndex &&
       place.at(-1)!.pageIndex === endPageIndex;
     // The link of a paragraph over a page end quotes only its first words.
-    const isOnHintedPages = (place: PdfSpan) =>
+    const isWithinHintedPages = (place: PdfSpan) =>
       place[0].pageIndex === pageIndex &&
       place.at(-1)!.pageIndex <= endPageIndex;
     const found = (hit: Hit): PdfResolution => {
       const place = spanOfHit(hit, quote);
       return {
         status:
-          hit.isVerbatim && isOnHintedPages(place) ? "exact" : "relocated",
+          hit.isVerbatim && isWithinHintedPages(place) ? "exact" : "relocated",
         place,
       };
     };
@@ -87,7 +87,7 @@ export class PdfAnchorResolver {
       (page) => this.#pages.get(page)?.isFurnitureKnown === true,
     );
     const isAsHinted = (hit: Hit) =>
-      isWhole(hit) && isOverHintedPages(spanOfHit(hit, quote));
+      isWhole(hit) && coversHintedPages(spanOfHit(hit, quote));
     if (!isFurnitureKnown && !near.some(isAsHinted)) {
       const startOf = (hit: Hit) => {
         const [{ pageIndex, start }] = spanOfHit(hit, quote);
@@ -167,7 +167,6 @@ export class PdfAnchorResolver {
     return [...new Set(runs)].flatMap((run) => textHits(quote, run));
   }
 
-  /** A text over a page end can go past a note or a table there. */
   #hitsOverPageEnds(quote: Quote): Hit[] {
     return this.#pageIndexes
       .slice(1)

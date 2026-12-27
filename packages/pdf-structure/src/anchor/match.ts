@@ -258,27 +258,26 @@ export function textHits(quote: Quote, run: PageRun): Hit[] {
 
 const WORD_WITH_SPACES = /[\p{sc=Latin}\p{sc=Hangul}\p{N}]/u;
 
-/** The most lines of furniture between two lines of one text. */
-const FURNITURE_LINES = 6;
+const MOST_FURNITURE_LINES = 6;
 
-/** A page can end with a long footnote, and the next one can start with a table. */
+/** On the next page each line counts, because a long footnote and a table can stand between the two parts. */
 function laterLines({ key, lineStarts, segments }: PageRun, index: number) {
   const next = segments.find(
     ({ pageIndex }) => pageIndex > segments[0]!.pageIndex,
   );
-  const near = index + 1 + FURNITURE_LINES;
-  const nextPage = next && unitFrom(key, next.sourceStart);
+  const near = index + 1 + MOST_FURNITURE_LINES;
+  const nextPageStart = next && unitFrom(key, next.sourceStart);
   return lineStarts.filter(
     (start, line) =>
       line > index &&
       (line < near ||
-        (nextPage !== undefined &&
-          start >= nextPage &&
-          lineStarts[index]! <= nextPage)),
+        (nextPageStart !== undefined &&
+          start >= nextPageStart &&
+          lineStarts[index]! <= nextPageStart)),
   );
 }
 
-/** For a page whose furniture is not known, and for a text over a page end: `exact` stops at the end of one line and goes on at the start of a later one. */
+/** `exact` stops at the end of one line and goes on at the start of a later one. */
 export function hitsOverLines(quote: Quote, run: PageRun): Hit[] {
   const [from, to] = quote.exact;
   const { key, folded, lineStarts } = run;

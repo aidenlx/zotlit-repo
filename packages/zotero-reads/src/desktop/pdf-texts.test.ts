@@ -147,10 +147,14 @@ const NUMBERED = {
 
 const NOTE = "1 Marsh drew the map.";
 
-/** A line that starts with "¶" starts a paragraph, and one that starts with a number is a note in small type. */
+const PARAGRAPH_START = "¶";
+const isNote = (text: string) => /^\d /u.test(text);
+
 function recordWithNotes(pages: readonly (readonly string[])[]) {
   const { pages: printed, ...facts } = printedRecord(
-    pages.map((lines) => lines.map((line) => line.replace("¶", ""))),
+    pages.map((lines) =>
+      lines.map((line) => line.replace(PARAGRAPH_START, "")),
+    ),
   );
   return {
     parts: encodeRecord({
@@ -159,8 +163,9 @@ function recordWithNotes(pages: readonly (readonly string[])[]) {
         ...page,
         lines: page.lines.map((line, at) => ({
           ...line,
-          fontSize: /^\d /u.test(line.text) ? 7 : line.fontSize,
-          endsParagraph: pages[pageAt]![at + 1]?.startsWith("¶") ?? false,
+          fontSize: isNote(line.text) ? 7 : line.fontSize,
+          endsParagraph:
+            pages[pageAt]![at + 1]?.startsWith(PARAGRAPH_START) ?? false,
         })),
       })),
     }),

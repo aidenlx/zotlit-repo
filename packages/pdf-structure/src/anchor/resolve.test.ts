@@ -307,7 +307,7 @@ describe("paragraphs under a running head that the Reader does not know", () => 
           },
         },
       ],
-      { pageIndex: 0, md5: FILE, isStart: true },
+      { pageIndex: 0, md5: FILE, withRunIn: true },
     );
     const lengths = lines.map((line) => line.replaceAll(" ", "").length);
     return {

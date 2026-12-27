@@ -193,8 +193,9 @@ interface PageBodies {
   readonly fallback: string | null;
   readonly pageCount: number;
   readonly md5: string;
-  /** The page as printed, then as the text over its end reads when that text goes past lines such as a footnote. */
-  readonly readings: readonly PageReading[];
+  readonly readings:
+    | readonly [asPrinted: PageReading]
+    | readonly [asPrinted: PageReading, overPageEnd: PageReading];
 }
 
 interface PageReading extends BodyWithNext {

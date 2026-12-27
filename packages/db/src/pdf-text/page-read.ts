@@ -113,11 +113,10 @@ function pagesOfPart(
     }));
 }
 
-/** `isStart`: the reader does not have the page before the range. */
 export function viewsOfPart(
   db: ZoteroDatabase,
   text: StoredText,
-  { isStart, ...range }: PageRange & { readonly isStart: boolean },
+  { withRunIn, ...range }: PageRange & { readonly withRunIn: boolean },
 ): LogicalPage[] {
   const { first, end, inflate } = range;
   const held = pagesOfPart(db, text, { ...range, end: end + 1 });
@@ -137,7 +136,7 @@ export function viewsOfPart(
     pageView(pages, {
       pageIndex: first + at,
       md5: text.md5,
-      isStart: isStart && at === 0,
+      withRunIn: withRunIn && at === 0,
     }),
   );
 }

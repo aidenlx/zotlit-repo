@@ -35,18 +35,16 @@ export interface PagesWithLines {
 
 interface Paragraph {
   readonly text: string;
-  /** In the body of the page. */
   readonly start: number;
   readonly runsIn: boolean;
-  /** What stands between the text and its rest on the next page. Null when it does not go on there. */
-  readonly joint: "" | "\n" | null;
+  readonly joinToNextPage: "" | "\n" | null;
 }
 
 function paragraphsOf({
   body,
-  runsInFrom,
-  runsOnFrom,
-  dividesWord,
+  runsInStart,
+  runsOnStart,
+  pageEndDividesWord,
 }: TextWithBreaks): Paragraph[] {
   if (body === "") return [];
   let next = 0;
@@ -54,17 +52,16 @@ function paragraphsOf({
     const start = next;
     next += text.length + PARAGRAPH_BREAK.length;
     const runsOn =
-      runsOnFrom !== undefined && start <= runsOnFrom && runsOnFrom < next;
+      runsOnStart !== undefined && start <= runsOnStart && runsOnStart < next;
     return {
       text,
       start,
-      runsIn: start === runsInFrom,
-      joint: runsOn ? (dividesWord ? "" : "\n") : null,
+      runsIn: start === runsInStart,
+      joinToNextPage: runsOn ? (pageEndDividesWord ? "" : "\n") : null,
     };
   });
 }
 
-/** The text at the start of a page that comes from the page before, with all that follows it on later pages. */
 function runInText(pages: PagesWithLines, pageIndex: number): string | null {
   const own = pages.at(pageIndex);
   const runIn =
@@ -78,13 +75,12 @@ function runInText(pages: PagesWithLines, pageIndex: number): string | null {
 function withRest(
   pages: PagesWithLines,
   pageIndex: number,
-  { text, joint }: Paragraph,
+  { text, joinToNextPage }: Paragraph,
 ): string {
-  const rest = joint === null ? null : runInText(pages, pageIndex + 1);
-  return rest === null ? text : text + joint + rest;
+  const rest = joinToNextPage === null ? null : runInText(pages, pageIndex + 1);
+  return rest === null ? text : text + joinToNextPage + rest;
 }
 
-/** For a paragraph that has only a few words before the page end. */
 function anchorOverPageEnd(
   pages: PagesWithLines,
   { pageIndex, md5 }: FilePage,
@@ -109,10 +105,9 @@ function anchorOverPageEnd(
   };
 }
 
-/** `isStart`: the reader does not have the page before, so the view also gives the rest of its last paragraph. */
 export function pageView(
   pages: PagesWithLines,
-  { pageIndex, md5, isStart }: FilePage & { readonly isStart: boolean },
+  { pageIndex, md5, withRunIn }: FilePage & { readonly withRunIn: boolean },
 ): LogicalPage {
   const own = pages.at(pageIndex)!;
   const withBreaks = textWithBreaks(own.page, own.lines);
@@ -159,7 +154,7 @@ export function pageView(
   return {
     quality: quality === "read" && body === "" ? "scanned-no-text" : quality,
     blocks: paragraphsOf(withBreaks)
-      .filter(({ runsIn }) => isStart || !runsIn)
+      .filter(({ runsIn }) => withRunIn || !runsIn)
       .map(blockOf),
   };
 }

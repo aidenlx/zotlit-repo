@@ -3,12 +3,9 @@ import type { LineFacts } from "#pdf-record/index.ts";
 type SeamLine = Pick<LineFacts, "text" | "box" | "fontSize"> &
   Partial<Pick<LineFacts, "hyphenDropped">> & { readonly place: number };
 
-/** The two lines that meet when a text goes over a page end. */
 export interface PageSeam {
-  /** The place of the last line of the text on the page. */
-  readonly last: number;
-  /** The place of its next line, on the next page. */
-  readonly first: number;
+  readonly runsOnAt: number;
+  readonly runsInAt: number;
 }
 
 /** A share of the size of the body. On 247 labelled PDFs, 0.95 joins 22 fewer sentences over a page end: some notes are only 0.4 points smaller than the body. */
@@ -52,7 +49,7 @@ function goesOn(last: SeamLine, next: SeamLine): boolean {
   );
 }
 
-/** Notes, captions and tables are often smaller than the body and stand between the two parts of a paragraph. Both pages come without their furniture. Null when no text goes over the page end. */
+/** Notes, captions and tables are often smaller than the body and stand between the two parts of a paragraph. Both pages come without their furniture. */
 export function seamBetween(
   page: readonly SeamLine[],
   next: readonly SeamLine[],
@@ -75,13 +72,13 @@ export function seamBetween(
     !isTitlePage &&
     goesOn(last, first)
   )
-    return { last: last.place, first: first.place };
+    return { runsOnAt: last.place, runsInAt: first.place };
   const printedLast = page.at(-1);
   const printedFirst = next[0];
   return printedLast &&
     printedFirst &&
     printedLast.fontSize === printedFirst.fontSize &&
     goesOn(printedLast, printedFirst)
-    ? { last: printedLast.place, first: printedFirst.place }
+    ? { runsOnAt: printedLast.place, runsInAt: printedFirst.place }
     : null;
 }
