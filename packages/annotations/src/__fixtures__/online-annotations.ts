@@ -360,6 +360,11 @@ export const onlineRepository = Effect.fnUntraced(function* (
     zotero,
     onlineLibrary,
     wake: PubSub.publish(wakes, undefined),
+    /** Until the next `checkAccess`. */
+    loseConnection: SubscriptionRef.update(told, (answer) => ({
+      ...answer,
+      access: { kind: "blocked" as const, problem: "Connect Zotero again." },
+    })),
     close: Scope.close(scope, Exit.void),
   };
 });
