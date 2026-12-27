@@ -25,7 +25,7 @@ import type { SearchedPdfs } from "./pdf-note.ts";
 import {
   pdfFooter,
   pdfFooterText,
-  searchesCloud,
+  isCloudState,
   searchesPdfs,
 } from "./pdf-note.ts";
 import { Help, NothingFound, Papers, PdfAction } from "./results.tsx";
@@ -192,11 +192,12 @@ const KINDS = lazyClasses(() =>
   ),
 );
 
-/** On this device the engine counts each PDF page that matches: tens of thousands for a common word in a library of thousands of PDFs. */
+const WIDEST_COUNT_ON_DEVICE = 88_888;
+
 const widestCount = (pdfs: SearchedPdfs | null) =>
-  searchesCloud(pdfs)
+  isCloudState(pdfs)
     ? countText(CLOUD_PAGES_OF_SEARCH, true)
-    : countText(88_888, false);
+    : countText(WIDEST_COUNT_ON_DEVICE, false);
 
 function ChipContent({
   kind,

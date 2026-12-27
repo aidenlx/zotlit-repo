@@ -15,7 +15,7 @@ import type { PageSource } from "./runner.ts";
 export interface PdfSearch {
   readonly state: Atom.Atom<SearchedPdfs | null>;
   readonly revision: Atom.Atom<unknown>;
-  readonly cloudPages: CloudPageSearch["held"];
+  readonly cloudPages: CloudPageSearch["lastPagesFor"];
   source(state: SearchedPdfs | null): PageSource;
 }
 
@@ -36,14 +36,16 @@ export const pdfSearch = Effect.fnUntraced(function* (
   const cloud = Option.flatten(texts);
   if (Option.isSome(reading) || Option.isNone(cloud))
     return onDevicePages(pdfTexts);
-  const { changes, search, held } = yield* makeCloudPageSearch(cloud.value);
+  const { changes, search, lastPagesFor } = yield* makeCloudPageSearch(
+    cloud.value,
+  );
   const status = Atom.map(Atom.make(changes), (result) =>
     Option.getOrNull(AsyncResult.value(result)),
   );
   return {
     state: Atom.map(status, (now) => now?.state ?? null),
     revision: Atom.map(status, (now) => now?.revision ?? 0),
-    cloudPages: held,
+    cloudPages: lastPagesFor,
     source: (state) => (state === null ? "none" : search),
   } satisfies PdfSearch;
 });

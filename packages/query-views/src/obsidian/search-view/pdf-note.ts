@@ -25,7 +25,7 @@ type NoCloudPages = { readonly _tag: keyof typeof NO_CLOUD_PAGES };
 const isNoCloudPages = (pdfs: SearchedPdfs): pdfs is NoCloudPages =>
   pdfs._tag in NO_CLOUD_PAGES;
 
-export const searchesCloud = (pdfs: SearchedPdfs | null) =>
+export const isCloudState = (pdfs: SearchedPdfs | null) =>
   pdfs?._tag.startsWith("Cloud") ?? false;
 
 const isNoReading = (pdfs: SearchedPdfs): pdfs is NoReading =>
@@ -67,7 +67,6 @@ function pdfProgress(
   }
 }
 
-/** With no matches, the help or the empty answer already says which PDFs a search leaves out. */
 export function pdfFooter(
   pdfs: SearchedPdfs | null,
   listsMatches: boolean,

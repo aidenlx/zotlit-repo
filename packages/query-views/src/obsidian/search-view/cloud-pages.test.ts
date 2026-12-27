@@ -123,7 +123,7 @@ it.effect("gives the progress while ZotLit Cloud prepares the texts", () =>
 );
 
 it.effect(
-  "keeps the pages of the last words for one minute, or until ZotLit Cloud refuses a search",
+  "answers the last words again from their pages for one minute, or until ZotLit Cloud refuses a search",
   () =>
     Effect.gen(function* () {
       const { cloud, pass, search } = yield* setup();

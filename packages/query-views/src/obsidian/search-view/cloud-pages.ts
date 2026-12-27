@@ -43,13 +43,12 @@ export interface CloudPageStatus {
 export interface CloudPageSearch {
   readonly changes: EffectStream.Stream<CloudPageStatus>;
   readonly search: SearchCloudPages;
-  /** The pages of the last search, when it was for these words. */
-  readonly held: (words: string) => CloudPages | null;
+  readonly lastPagesFor: (words: string) => CloudPages | null;
 }
 
 const TYPING_PAUSE = Duration.millis(300);
 const OFF_IS_KNOWN_FOR = Duration.minutes(1);
-const PAGES_ARE_HELD_FOR = Duration.minutes(1);
+const PAGES_ARE_FRESH_FOR = Duration.minutes(1);
 const LONGEST_SEARCH = Duration.seconds(15);
 // Android gives the page no event for a new connection while a VPN stays up.
 const OFFLINE_RETRY = Duration.seconds(10);
@@ -89,9 +88,10 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
   let last: {
     readonly words: string;
     readonly pages: CloudPages;
-    readonly until: number;
+    readonly freshUntil: number;
   } | null = null;
-  const held = (words: string) => (last?.words === words ? last.pages : null);
+  const lastPagesFor = (words: string) =>
+    last?.words === words ? last.pages : null;
   const [syncId, forgetSync] = yield* Effect.cachedInvalidateWithTTL(
     Effect.uninterruptible(calls.runningSyncId),
     (exit) => {
@@ -161,7 +161,7 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
       function* (words) {
         if (!(yield* isOn)) return null;
         const now = yield* Clock.currentTimeMillis;
-        if (last !== null && last.words === words && now < last.until)
+        if (last !== null && last.words === words && now < last.freshUntil)
           return last.pages;
         yield* Effect.sleep(TYPING_PAUSE);
         yield* update(whileSearching);
@@ -178,9 +178,9 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
             : {
                 words,
                 pages: found,
-                until:
+                freshUntil:
                   (yield* Clock.currentTimeMillis) +
-                  Duration.toMillis(PAGES_ARE_HELD_FOR),
+                  Duration.toMillis(PAGES_ARE_FRESH_FOR),
               };
         yield* set(
           found.state._tag === "Building"
@@ -198,6 +198,6 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
         update((now) => (now?._tag === "CloudSearching" ? READY : now)),
       ),
     ),
-    held,
+    lastPagesFor,
   };
 });

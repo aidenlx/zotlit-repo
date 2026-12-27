@@ -622,7 +622,6 @@ const HELP = [
   ["color:red", () => m.search_view_help_color()],
 ] as const;
 
-/** What the person can do here about PDF pages that a search could not read. */
 export function PdfAction({
   surface,
   pdfs,
