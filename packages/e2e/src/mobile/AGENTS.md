@@ -10,6 +10,8 @@
 4. The cloud limits code sign-ins. Give the servers a local Redis of their own, and empty your local Redis between repeated runs.
 5. Only the Account journey needs a server. Run another journey alone with `pnpm --filter @zotlit/e2e mobile src/mobile/<journey>.mobile.ts`. Like `pnpm e2e:mobile`, it builds the plugins with Turbo before Vitest starts.
 
+Each journey file starts in a new vault: `fresh-vault.ts` clears the data of Obsidian, makes the vault and installs the plugins. So a file needs no clean-up for the next one, and its result is the same in each order. To run the files in another order, add `--sequence.shuffle.files --sequence.seed=<number>`.
+
 A run takes the Emulator Slot of `pnpm device-slot` before it boots the emulator, so it waits in one queue with the hand holds of `pnpm device-slot run --device emulator`. A walk session holds the same slot. A run inside a hand hold fails, because the emulator is that holder's. A run boots the emulator from the Ready Snapshot, which holds Obsidian, the Chrome set-up and a network block on the Google apps that update themselves (`OFFLINE_PACKAGES`). The first run after a new APK, emulator, system image or `READY_RECIPE` (in `packages/scripts/lib/android-emulator.ts`) makes the snapshot in an AVD of its own, so the snapshot of another worktree stays. With the `android-36` image, this took 45 to 166 s on this Mac (more under a high load), and each other run booted from it in about 3 s.
 
 ## Walk on Android

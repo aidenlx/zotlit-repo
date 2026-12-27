@@ -134,7 +134,7 @@ export async function adb(
   const { stdout } = await execFileAsync(
     `${androidHome}/platform-tools/adb`,
     ["-s", SERIAL, ...args],
-    { timeout: timeoutMs, env: androidEnv, maxBuffer: 1 << 24 },
+    { timeout: timeoutMs, env: androidEnv, maxBuffer: 1 << 26 },
   );
   return stdout;
 }

@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { AttachmentKey } from "@zotlit/cloud-contract";
@@ -176,20 +177,18 @@ const pointOn = (selector: string, edge: number | null) =>
         (candidate) => candidate.offsetParent !== null,
       );
       if (!target) throw new Error(`No ${selector} shows`);
-      target.scrollIntoView({ block: "center" });
       const box = target.getBoundingClientRect();
       const x =
         box.left +
         (edge === null ? box.width / 2 : Math.min(box.width / 2, edge));
       const y = box.top + box.height / 2;
       const hit = target.ownerDocument.elementFromPoint(x, y);
+      const shows = hit !== null && target.contains(hit);
+      if (!shows) target.scrollIntoView({ block: "center" });
       return {
         x: Math.round(x * devicePixelRatio),
         y: Math.round(y * devicePixelRatio),
-        cover:
-          hit !== null && target.contains(hit)
-            ? null
-            : (hit?.outerHTML.slice(0, 120) ?? "no element"),
+        cover: shows ? null : (hit?.outerHTML.slice(0, 120) ?? "no element"),
       };
     },
     { selector, edge },
@@ -411,13 +410,13 @@ describe("The PDF pages of the Search View on Android", () => {
 
     await openSearchView();
     await typeInField(PAGE_WORDS);
-    const found = await waitForDevice(searchPapers, {
-      ready: (papers) => papers.length > 0,
-      what: "the Search View to show the paper whose PDF has the words",
+    await waitForDevice(searchPapers, {
+      ready: (papers) =>
+        isDeepStrictEqual(papers, [{ key: SECOND.item, hits: ["page"] }]),
+      what: "the Search View to show only the paper whose PDF has the words",
       timeoutMs: 60_000,
     });
     await capture("pdf-pages");
-    expect(found).toEqual([{ key: SECOND.item, hits: ["page"] }]);
     await tapOn(
       `[data-search-paper="${SECOND.item}"] [data-search-hit="page"]`,
     );
@@ -460,22 +459,6 @@ describe("The Search View on Android", () => {
   });
 
   afterAll(async () => {
-    await adb(["shell", "wm", "size", "reset"]);
-    await inObsidian(
-      async ({ app }, { types, note, marker }) => {
-        for (const type of types) app.workspace.detachLeavesOfType(type);
-        app.workspace.detachLeavesOfType("markdown");
-        const created = app.vault.getFileByPath(note);
-        if (created) await app.vault.delete(created);
-        if (await app.vault.adapter.exists(marker))
-          await app.vault.adapter.remove(marker);
-      },
-      {
-        types: [SEARCH_VIEW, LIBRARY_VIEW],
-        note: NOTE_PATH,
-        marker: SETUP_MARKER,
-      },
-    );
     await zotero?.close();
   });
 
@@ -544,7 +527,6 @@ describe("The Search View on Android", () => {
       },
     );
     await capture("first-download");
-    release();
     await adb([
       "shell",
       "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input text co",
@@ -559,6 +541,7 @@ describe("The Search View on Android", () => {
       ready: (text) => text === "color:",
       what: "a tap on the second key of the popup, above the keyboard of a turned phone, to put it in the field",
     });
+    release();
     await adb(["shell", "wm", "size", "reset"]);
 
     await openSearchView();
