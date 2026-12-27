@@ -82,7 +82,7 @@ it.skipIf(!testElectron)(
       afterSelecting: 0,
       copied: "resume",
       more: ["copy", "copy-as-quote", "copy-selection-link"],
-      link: "[[pdf-reader/chrome.pdf#page=1&selection=3,5,3,11|chrome, page 1]]",
+      link: "[[pdf-reader/chrome.pdf#page=1&selection=3,5,3,11|p.\u00a0i · resume]]",
       onAnnotation: ["copy-annotation-link"],
       selectedOnAnnotation: null,
       barWithOtherControls: false,
