@@ -325,10 +325,9 @@ const PAGE_HIT = {
   page_label: "3",
   pdf_page: PAGE_INDEX + 1,
   link: formatAnchorSubpath({
-    exact: "this means that the random seed should be recorded",
-    prefix: "that involve random numbers, ",
-    suffix: ". This allows results",
-    terms: ["random", "seed"],
+    exact: "random seed",
+    prefix: "numbers, this means that the ",
+    suffix: " should be recorded. This allows",
     hint: { kind: "pdf", pageIndex: PAGE_INDEX },
   }),
   snippet: "…this means that the random seed should be recorded",

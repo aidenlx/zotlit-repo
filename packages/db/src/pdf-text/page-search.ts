@@ -5,7 +5,6 @@ import type { InsideMatch, UnitQuery, UnitRange } from "#search/unit-search.ts";
 import type { PageQualityStatus } from "@zotlit/shared/anchor";
 import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
 import { leftOutIn } from "@zotlit/shared/anchor-quote";
-import { sentencesOf } from "@zotlit/shared/sentence";
 import { sql } from "@zotlit/sqlite";
 
 import type { LoosePhrase, PhraseParts } from "./loose-phrase.ts";
@@ -175,9 +174,7 @@ export interface PageMarks {
   /** The place of that break in `text`. */
   readonly end: number;
   readonly ranges: readonly UnitRange[];
-  /** The sentences with a part of `ranges`, in order, as offsets in `text` and then `rest`. */
-  readonly sentences: readonly UnitRange[];
-  /** What follows `text` on the next page. Empty when no sentence of `sentences` goes on there. */
+  /** What follows `text` on the next page. Empty when no range goes on there. */
   readonly rest: string;
   readonly leftOut: readonly LeftOutLine[];
 }
@@ -287,21 +284,13 @@ function pageBodies(
   );
 }
 
-function sentencesWith(
+function besideRanges(
   paper: PaperText,
-  { text, ranges }: Pick<PageMarks, "text" | "ranges">,
-): Pick<PageMarks, "sentences" | "rest" | "leftOut"> {
-  const sentences = sentencesOf(paper)
-    .filter((sentence) =>
-      ranges.some(
-        ([start, end]) => start < sentence.end && end > sentence.start,
-      ),
-    )
-    .map(({ start, end }): UnitRange => [start, end]);
-  const goesOn = (sentences.at(-1)?.[1] ?? 0) > text.length;
+  { text, end, ranges }: Pick<PageMarks, "text" | "end" | "ranges">,
+): Pick<PageMarks, "rest" | "leftOut"> {
+  const goesOn = (ranges.at(-1)?.[1] ?? 0) > end;
   const rest = goesOn ? paper.text.slice(text.length) : "";
   return {
-    sentences,
     rest,
     leftOut: leftOutIn(leftOutOfPaper(paper), [0, text.length + rest.length]),
   };
@@ -380,7 +369,7 @@ export function pageMarks(
       pageCount,
       md5,
       ...marked,
-      ...sentencesWith(paperText(shown.pages), marked),
+      ...besideRanges(paperText(shown.pages), marked),
     };
   }
   return marks;

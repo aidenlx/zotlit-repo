@@ -8,6 +8,10 @@ import type {
   DurableAnchor,
   PdfLocator,
 } from "@zotlit/shared/anchor";
+import {
+  formatAnchorSubpath,
+  parseAnchorSubpath,
+} from "@zotlit/shared/anchor-link";
 
 import {
   besideFurniture,
@@ -226,6 +230,9 @@ interface Row {
   readonly judge?: typeof outcomeOf;
 }
 
+const throughLink = (anchor: DurableAnchor<PdfLocator>) =>
+  parseAnchorSubpath(formatAnchorSubpath(anchor))!;
+
 function open(
   pages: readonly LivePage[],
   file: {
@@ -243,7 +250,8 @@ function open(
   return {
     pages,
     resolver: {
-      resolve: (anchor) => resolver.resolve(anchor, { md5: file.md5 }),
+      resolve: (anchor) =>
+        resolver.resolve(throughLink(anchor), { md5: file.md5 }),
     },
   };
 }

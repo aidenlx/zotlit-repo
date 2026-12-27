@@ -303,7 +303,7 @@ export interface PdfPageHit {
   readonly pageLabel?: string;
   /** From 1. */
   readonly pdfPage?: number;
-  /** The place of the marked sentences in the PDF, as the subpath of a ZotLit link. */
+  /** The place of the found words in the PDF, as the subpath of a ZotLit link. */
   readonly link?: string;
   /** Why the text of the page is not what the page prints. */
   readonly quality?: Exclude<PageQualityStatus, "read">;

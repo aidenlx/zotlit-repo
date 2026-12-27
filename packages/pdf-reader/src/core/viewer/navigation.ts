@@ -709,7 +709,7 @@ export class Navigation {
   }
 
   #showPassage(
-    { anchor, held, found }: Landing,
+    { held, found }: Landing,
     cause: PageChangeCause,
   ): Effect.Effect<void> {
     const { atoms, pages, viewer } = this.#options;
@@ -731,11 +731,7 @@ export class Navigation {
       const view = pages.view(pageIndex);
       if (!view || !isPainted(view))
         this.#motion.run(cause, () => viewer.scrollTo(pageIndex, PAGE_TOP));
-      const marks = passageMarks(
-        place,
-        anchor.terms ?? [],
-        (page) => held.chars.get(page) ?? [],
-      );
+      const marks = passageMarks(place, (page) => held.chars.get(page) ?? []);
       this.#setHighlight(held, { kind: "passage", pageIndex, marks }, cause);
     });
   }

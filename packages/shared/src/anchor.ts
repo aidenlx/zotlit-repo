@@ -7,7 +7,7 @@ export type PdfLocator = {
   readonly top?: number;
   /** The share of the page text before this text, from 0 to 1, in units of `matchKey`: no white space or hyphens. */
   readonly at?: number;
-  /** The MD5 of the file that the text comes from. */
+  /** The MD5 of the file that the text comes from. A link has only its first characters. */
   readonly md5?: string;
 };
 
@@ -25,11 +25,7 @@ export type TextQuote = {
 };
 
 export type DurableAnchor<Hint extends LocatorHint = LocatorHint> =
-  TextQuote & {
-    readonly hint: Hint;
-    /** The words of `exact` that a search found. */
-    readonly terms?: readonly string[];
-  };
+  TextQuote & { readonly hint: Hint };
 
 export type PageQualityStatus =
   | "read"

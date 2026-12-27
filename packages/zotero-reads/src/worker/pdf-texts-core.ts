@@ -394,7 +394,6 @@ export function makePdfTextsCore({
               quality: page.quality,
               md5: page.md5,
               end: page.end,
-              sentences: page.sentences,
               rest: page.rest,
               leftOut: page.leftOut,
             },

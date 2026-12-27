@@ -68,13 +68,13 @@ const passage = (
   pageLabel: `${100 + page}`,
   quality: "read",
   blocks: [
-    { text, link: `#page=${page}&exact=${exact}&at=${at}&md5=${PAPER_MD5}` },
+    { text, link: `#page=${page}&exact=${exact}&at=${at}&md5=${PAPER_MD5.slice(0, 8)}` },
   ],
 });
 
 const REST = passage(3, "长江流域的泥沙\n观测数据。", {
   exact: "长江流域的泥沙+观测数据。",
-  at: 0.6053,
+  at: 0.61,
 });
 
 export const CONTRACT_READS: readonly {
@@ -90,14 +90,14 @@ export const CONTRACT_READS: readonly {
       pageLabels: { first: "101", last: "104" },
       pageCount: 4,
       pages: [
-        passage(1, "Rivers carry sediment from the hills to the sea.", { exact: "Rivers+carry+sediment+from+the+hills", at: 0.3485 }),
+        passage(1, "Rivers carry sediment from the hills to the sea.", { exact: "Rivers+carry+sediment+from+the+hills", at: 0.35 }),
         {
           pdfPage: 2,
           quality: "read",
           blocks: [
             {
               text: "The delta grows with each flood, and the\nmarsh behind it keeps the finest mud:\n长江流域的泥沙\n观测数据。",
-              link: `#page=2&exact=The+delta+grows+with+each+flood%2C&end-page=3&at=0&md5=${PAPER_MD5}`,
+              link: `#page=2&exact=The+delta+grows+with+each+flood%2C&end-page=3&at=0&md5=${PAPER_MD5.slice(0, 8)}`,
             },
           ],
         },

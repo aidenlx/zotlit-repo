@@ -8,7 +8,7 @@ import type {
   StructuredChar,
   UnresolvableReason,
 } from "@zotlit/pdf-structure";
-import { termRuns, textRange } from "@zotlit/pdf-structure";
+import { sentencesAround, textRange } from "@zotlit/pdf-structure";
 
 export type PassageNotice =
   | { readonly kind: "searching" }
@@ -112,7 +112,6 @@ export interface PassageMark {
 
 export function passageMarks(
   place: PdfSpan,
-  terms: readonly string[],
   charsOf: (pageIndex: number) => readonly StructuredChar[],
 ): ReadonlyMap<number, readonly PassageMark[]> {
   const marksOf = (kind: PassageMark["kind"], runs: readonly PdfSpan[0][]) =>
@@ -122,9 +121,12 @@ export function passageMarks(
         mark: { kind, rect },
       })),
     );
+  const passage = sentencesAround(place, charsOf);
+  const lengthOf = (span: PdfSpan) =>
+    span.reduce((sum, { start, end }) => sum + end - start, 0);
   const marks = [
-    ...marksOf("passage", place),
-    ...marksOf("term", termRuns(place, terms, charsOf)),
+    ...marksOf("passage", passage),
+    ...(lengthOf(passage) > lengthOf(place) ? marksOf("term", place) : []),
   ];
   return new Map(
     Array.from(

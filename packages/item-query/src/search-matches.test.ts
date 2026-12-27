@@ -477,6 +477,7 @@ describe("the snippet of a match", () => {
       far: "Broken gauges",
       marked: ["Gauges", "gauge", "gauges", "Broken", "gauges"],
       shown: ["Broken", "gauges"],
+      linked: "Broken gauges",
     },
     {
       what: "two Chinese words that are one mark, not one of them three times",
@@ -485,10 +486,11 @@ describe("the snippet of a match", () => {
       far: "研究数据",
       marked: ["数据", "数据", "数据", "研究数据"],
       shown: ["研究数据"],
+      linked: "研究数据",
     },
   ])(
     "cuts a page around $what",
-    async ({ words, near, far, marked, shown }) => {
+    async ({ words, near, far, marked, shown, linked }) => {
       const text = `${near} ${filler(300)}${far} ${filler(300)}`;
       let at = 0;
       const ranges = marked.map((mark): MatchRange => {
@@ -522,14 +524,14 @@ describe("the snippet of a match", () => {
       const [match] = values.ART2FULL!.matches as {
         snippet: string;
         ranges: MatchRange[];
-        anchor: { terms: string[] };
+        anchor: { exact: string };
       }[];
       expect({
         snippet: match!.ranges.map(([start, end]) =>
           match!.snippet.slice(start, end),
         ),
-        anchor: match!.anchor.terms,
-      }).toEqual({ snippet: shown, anchor: shown });
+        anchor: match!.anchor.exact,
+      }).toEqual({ snippet: shown, anchor: linked });
     },
   );
 

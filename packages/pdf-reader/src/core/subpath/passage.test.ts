@@ -24,16 +24,15 @@ it.skipIf(!testElectron)(
     });
     const replaced = "This PDF may have been updated or replaced.";
     const nothing = { passage: [], term: [], said: "" };
-    const onFirstPage = { pageIndex: 0, firstMarkInView: true, term: [] };
-    const exact = {
-      ...onFirstPage,
-      passage: ["1: carry sand to the sea"],
-      term: ["1: sand", "1: sea"],
-      said: "",
+    const onFirstPage = {
+      pageIndex: 0,
+      firstMarkInView: true,
+      passage: ["1: Rivers carry sand to the sea in each environment."],
+      term: ["1: carry sand to the sea"],
     };
+    const exact = { ...onFirstPage, said: "" };
     const moved = {
       ...onFirstPage,
-      passage: ["1: carry sand to the sea"],
       said: `Found on page 1 instead of page 4. ${replaced}`,
     };
     expect(report.states).toMatchObject({
@@ -41,14 +40,15 @@ it.skipIf(!testElectron)(
       exact,
       overPageEnd: {
         ...onFirstPage,
-        passage: ["1: hills lose", "2: their soil"],
+        passage: ["1: The hills lose", "2: their soil to the wind."],
+        term: ["1: hills lose", "2: their soil"],
         said: "",
       },
       moved,
       pageTooHigh: { ...moved, said: moved.said.replace("page 4", "page 40") },
       changed: {
         ...onFirstPage,
-        passage: ["1: Rivers carry sand to the sea"],
+        term: ["1: Rivers carry sand to the sea"],
         said: `The wording here differs slightly from the link. Check that this is the passage you need. ${replaced}`,
       },
       noText: {
@@ -75,12 +75,14 @@ it.skipIf(!testElectron)(
     const same = (current: number) =>
       `This PDF has the same text in 2 places. Use the arrows to find the one you need.${current} of 2`;
     const onPage2 = {
-      passage: ["2: samples were kept"],
+      passage: ["2: All samples were kept cold."],
+      term: ["2: samples were kept"],
       firstMarkInView: true,
       said: same(1),
     };
     const onPage4 = {
-      passage: ["4: samples were kept"],
+      passage: ["4: All samples were kept cold."],
+      term: ["4: samples were kept"],
       firstMarkInView: true,
       said: same(2),
     };
@@ -93,12 +95,13 @@ it.skipIf(!testElectron)(
       said: "Search cancelled. The page from the link is shown.",
     });
     expect(report.lowOnPage).toMatchObject({
-      passage: ["5: move slowly"],
+      passage: ["5: Glaciers move slowly down the valley."],
+      term: ["5: move slowly"],
       pageIndex: 4,
       firstMarkInView: true,
     });
     expect(report.lowOnPage.height).toBeGreaterThan(0.3);
-    const onPage9 = { passage: ["9: move slowly"], pageIndex: 8, said: "" };
+    const onPage9 = { term: ["9: move slowly"], pageIndex: 8, said: "" };
     expect(report.linkWithMd5).toMatchObject({
       unknown: onPage9,
       same: onPage9,

@@ -98,7 +98,7 @@ exports[`zotlit:read > answers the key of an annotation with its page > annotati
       "blocks": [
         {
           "text": "The rats of page 1 (n = 4) slept.",
-          "link": "#page=1&exact=The+rats+of+page+1+%28n+%3D+4%29+slept.&at=0&md5=0123456789abcdef0123456789abcdef"
+          "link": "#page=1&exact=The+rats+of+page+1+%28n+%3D+4%29+slept.&at=0&md5=01234567"
         }
       ]
     }

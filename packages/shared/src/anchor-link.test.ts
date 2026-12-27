@@ -14,20 +14,25 @@ describe("a link to a passage", () => {
   it.for<[string, DurableAnchor<PdfLocator>]>([
     ["with only the text", ANCHOR],
     [
-      "with each hint and with a term that has a comma",
+      "with each hint",
       {
         ...ANCHOR,
-        terms: ["sites", "1,000", "地下水"],
-        hint: {
-          ...ANCHOR.hint,
-          endPageIndex: 2,
-          at: 0.4321,
-          md5: "0123456789abcdef0123456789abcdef",
-        },
+        hint: { ...ANCHOR.hint, endPageIndex: 2, at: 0.43, md5: "0123abcd" },
       },
     ],
   ])("comes back %s", ([, anchor]) => {
     expect(parseAnchorSubpath(formatAnchorSubpath(anchor))).toEqual(anchor);
+  });
+
+  it("has a short height and only the start of the MD5", () => {
+    const hint = {
+      ...ANCHOR.hint,
+      at: 0.4321,
+      md5: "0123456789abcdef0123456789abcdef",
+    };
+    expect(formatAnchorSubpath({ ...ANCHOR, hint })).toMatch(
+      /&at=0\.43&md5=01234567$/,
+    );
   });
 
   it("is a link to the page when it has no text", () => {

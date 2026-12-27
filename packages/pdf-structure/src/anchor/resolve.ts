@@ -5,6 +5,7 @@ import type {
   PdfLocator,
   UnresolvableReason,
 } from "@zotlit/shared/anchor";
+import { AT_DECIMALS } from "@zotlit/shared/anchor-link";
 import { pageQuality } from "@zotlit/shared/page-quality";
 
 import { CONTEXT_GATE, CONTEXT_PER_EDIT, fuzzyHits } from "./fuzzy.ts";
@@ -65,7 +66,8 @@ export class PdfAnchorResolver {
     const quote = quoteOf(anchor);
     if (quote === null) return this.#unresolvable(hinted);
 
-    const isSameFile = hint.md5 === undefined || hint.md5 === md5;
+    const isSameFile =
+      hint.md5 === undefined || md5?.startsWith(hint.md5) === true;
     const coversHintedPages = (place: PdfSpan) =>
       place[0].pageIndex === pageIndex &&
       place.at(-1)!.pageIndex === endPageIndex;
@@ -258,8 +260,7 @@ function best(quote: Quote, hits: readonly Hit[]): Hit[] {
 const HEIGHT_TOLERANCE = 0.1;
 /** The page of a hint can be wrong by this many pages. */
 const HINT_REACH = 3;
-/** On 30 PDFs, 0 opens a wrong page for 2 or 3 of 22,000 hints with a wrong page, and 0.005 for none. */
-const HEIGHT_MARGIN = 0.01;
+const HEIGHT_MARGIN = 0.5 * 10 ** -AT_DECIMALS;
 
 /** The hit that a hint into the same file means. Null when another hit is as near, also one on a page beside the hinted one, because the page of the hint is then the only evidence. */
 function hitOfHint(
@@ -284,9 +285,7 @@ function hitOfHint(
   if (nearest === undefined) return null;
   const hasRival = near.some(
     (other) =>
-      other !== nearest &&
-      other.distance <=
-        nearest.distance + (other.pagesAway > 0 ? HEIGHT_MARGIN : 0),
+      other !== nearest && other.distance <= nearest.distance + HEIGHT_MARGIN,
   );
   const isChosenByHeightAlone =
     nearest.hit.context < CONTEXT_GATE &&
