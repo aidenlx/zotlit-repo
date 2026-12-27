@@ -123,18 +123,26 @@ it.effect("gives the progress while ZotLit Cloud prepares the texts", () =>
 );
 
 it.effect(
-  "keeps the pages of the last words for the next search, until ZotLit Cloud refuses one",
+  "keeps the pages of the last words for one minute, or until ZotLit Cloud refuses a search",
   () =>
     Effect.gen(function* () {
-      const { cloud, search } = yield* setup();
+      const { cloud, pass, search } = yield* setup();
       yield* search("memory");
       const again = yield* search("memory");
       assert.strictEqual(again, READY);
       assert.deepStrictEqual(cloud.words, ["memory"]);
+      yield* pass("1 minute");
+      yield* search("memory");
+      assert.deepStrictEqual(cloud.words, ["memory", "memory"]);
       cloud.problem = "offline";
       yield* search("recall");
       cloud.problem = null;
       yield* search("memory");
-      assert.deepStrictEqual(cloud.words, ["memory", "recall", "memory"]);
+      assert.deepStrictEqual(cloud.words, [
+        "memory",
+        "memory",
+        "recall",
+        "memory",
+      ]);
     }),
 );

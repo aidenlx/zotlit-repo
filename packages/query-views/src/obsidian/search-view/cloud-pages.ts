@@ -1,5 +1,6 @@
 import type { Stream as EffectStream } from "effect";
 import {
+  Clock,
   Duration,
   Effect,
   Exit,
@@ -48,6 +49,7 @@ export interface CloudPageSearch {
 
 const TYPING_PAUSE = Duration.millis(300);
 const OFF_IS_KNOWN_FOR = Duration.minutes(1);
+const PAGES_ARE_HELD_FOR = Duration.minutes(1);
 const LONGEST_SEARCH = Duration.seconds(15);
 // Android gives the page no event for a new connection while a VPN stays up.
 const OFFLINE_RETRY = Duration.seconds(10);
@@ -70,9 +72,7 @@ const stateOf = (problem: CloudTextProblem): CloudPagesState | null => {
 const whileSearching = (
   state: CloudPagesState | null,
 ): CloudPagesState | null =>
-  state?._tag === "CloudOffline" ||
-  state?._tag === "CloudFailed" ||
-  state?._tag === "CloudPreparing"
+  state?._tag === "CloudOffline" || state?._tag === "CloudPreparing"
     ? state
     : { _tag: "CloudSearching" };
 
@@ -86,8 +86,11 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
     state: null,
     revision: 0,
   });
-  let last: { readonly words: string; readonly pages: CloudPages } | null =
-    null;
+  let last: {
+    readonly words: string;
+    readonly pages: CloudPages;
+    readonly until: number;
+  } | null = null;
   const held = (words: string) => (last?.words === words ? last.pages : null);
   const [syncId, forgetSync] = yield* Effect.cachedInvalidateWithTTL(
     Effect.uninterruptible(calls.runningSyncId),
@@ -157,8 +160,9 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
     search: Effect.fn("CloudPageSearch.search")(
       function* (words) {
         if (!(yield* isOn)) return null;
-        const known = held(words);
-        if (known !== null) return known;
+        const now = yield* Clock.currentTimeMillis;
+        if (last !== null && last.words === words && now < last.until)
+          return last.pages;
         yield* Effect.sleep(TYPING_PAUSE);
         yield* update(whileSearching);
         const found = yield* calls.searchPages(words).pipe(
@@ -168,7 +172,16 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
               Effect.fail(CloudTextRefused.make({ problem: "offline" })),
           }),
         );
-        last = found.state._tag === "Building" ? null : { words, pages: found };
+        last =
+          found.state._tag === "Building"
+            ? null
+            : {
+                words,
+                pages: found,
+                until:
+                  (yield* Clock.currentTimeMillis) +
+                  Duration.toMillis(PAGES_ARE_HELD_FOR),
+              };
         yield* set(
           found.state._tag === "Building"
             ? {
