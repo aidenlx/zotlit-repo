@@ -838,9 +838,7 @@ function describeLink({
 function describeKept(kept: DeviceStatus["kept"], now: number): string[] {
   if (kept === "unknown")
     return ["  Kept builds: unknown until the next hold of this phone."];
-  return (kept ?? []).map(
-    (build) => `  Kept build: ${describeKeptBuild(build, now)}.`,
-  );
+  return (kept ?? []).map((build) => `  ${describeKeptBuild(build, now)}.`);
 }
 
 export function describeDevices(

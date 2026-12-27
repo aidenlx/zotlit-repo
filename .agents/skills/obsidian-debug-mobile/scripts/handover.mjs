@@ -28,11 +28,11 @@ Each line that it prints says what the hold found or left, and what it repaired.
          changed them after that hold. It puts back each build that a put left
          in the open vault, unless its owner keeps it (install.mjs keep), and
          names each kept build with its commit and its distance from next.
-         begin and end record the kept builds in kept-builds.json in the state
-         folder of the phone, for pnpm device-slot status. On Android it turns
-         airplane mode off. Then it records the tabs of the page, the names of
-         the secrets and whether the Wi-Fi is connected, in handover.json in
-         the state folder of the phone.
+         begin and end record the kept builds and the time of the read in
+         kept-builds.json in the state folder of the phone, for pnpm
+         device-slot status. On Android it turns airplane mode off. Then it
+         records the tabs of the page, the names of the secrets and whether the
+         Wi-Fi is connected, in handover.json in the state folder of the phone.
   end    On Android it turns airplane mode off. When the Wi-Fi was connected
          at begin and is not now, it waits for the Wi-Fi: ${WIFI_SECONDS} s after it
          turned airplane mode off or for a network with a password, and
@@ -227,7 +227,7 @@ if (phase === "end") {
   const start = earlier?.token === device.hold.token ? earlier : undefined;
   if (!start) say("this hold has no record of its start, so the tabs stay as they are");
   const answer = await end(start);
-  if (!answer.error) await recordKeptBuilds(device.dir, answer.vault, keptBuilds(answer));
+  if (!answer.error) await recordKeptBuilds(device.dir, { vault: answer.vault, builds: keptBuilds(answer), readAt: new Date().toISOString() });
   if (answer.error && start?.tabs) writeFileSync(record, JSON.stringify({ ...start, unfinished: answer.error.message }));
   else if (start) rmSync(record, { force: true });
 } else {
@@ -243,7 +243,7 @@ if (phase === "end") {
     if (answer.error) say(`the page does not answer (${answer.error.message.split(". Unlock")[0]}): Obsidian is not running, the phone is locked, or the page hangs. relaunch.mjs starts Obsidian again`);
     else report(answer);
   }
-  if (!answer.error) await recordKeptBuilds(device.dir, answer.vault, keptBuilds(answer));
+  if (!answer.error) await recordKeptBuilds(device.dir, { vault: answer.vault, builds: keptBuilds(answer), readAt: new Date().toISOString() });
   for (const { id, record: put } of answer.stay ?? []) {
     const why = put.kept ? `${describeBuildCommit(await withDistance({ vault: answer.vault, id, kept: put.kept }, DEVICE_HOST.run), Date.now())}, ${keptText(put.kept)}` : `a put of ${put.at} from before puts named their hold. It can be a trial that the owner of the vault keeps: ask the owner of the vault before you change it`;
     say(`${answer.vault} holds a build of ${id} that stays after its hold, ${why}`);

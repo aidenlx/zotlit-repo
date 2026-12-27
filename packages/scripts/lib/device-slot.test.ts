@@ -434,12 +434,17 @@ describe("the kept builds in the status", () => {
       at: "2026-12-23T09:00:00.000Z",
       ...(sha ? { commit: { sha, dirty } } : {}),
     });
-    await recordKeptBuilds(join(dir, PIXEL), "ReaderFloor", [
-      { vault: "ReaderFloor", id: "at-next", kept: kept(next) },
-      { vault: "ReaderFloor", id: "behind", kept: kept(seed, true) },
-      { vault: "ReaderFloor", id: "elsewhere", kept: kept(other) },
-      { vault: "ReaderFloor", id: "no-commit", kept: kept() },
-    ]);
+    const slotDir = join(dir, PIXEL);
+    await recordKeptBuilds(slotDir, {
+      vault: "ReaderFloor",
+      builds: [
+        { vault: "ReaderFloor", id: "at-next", kept: kept(next) },
+        { vault: "ReaderFloor", id: "behind", kept: kept(seed, true) },
+        { vault: "ReaderFloor", id: "elsewhere", kept: kept(other) },
+        { vault: "ReaderFloor", id: "no-commit", kept: kept() },
+      ],
+      readAt: "2026-12-24T10:30:15.000Z",
+    });
     const shown = async (now = SLOT_HOST.now()) =>
       describeDevices(
         await readDeviceStatus({
@@ -452,6 +457,7 @@ describe("the kept builds in the status", () => {
         .filter((line) => line.startsWith("  Kept"));
     const short = (sha: string) => sha.slice(0, 9);
     return {
+      slotDir,
       shown,
       seed: short(seed),
       next: short(next),
@@ -462,7 +468,7 @@ describe("the kept builds in the status", () => {
   it("tell how far each build is behind next", async () => {
     const { shown, seed, next, other } = await phoneWithBuilds();
     const line = (id: string, rest: string) =>
-      `  Kept build: ${id} in ReaderFloor since 2026-12-23, ${rest}.`;
+      `  Kept build, as of the hold of 2026-12-24 10:30 UTC: ${id} in ReaderFloor since 2026-12-23, ${rest}.`;
     expect(await shown()).toEqual([
       line("at-next", `commit ${next}, at next (next is ${next})`),
       line(
@@ -473,6 +479,17 @@ describe("the kept builds in the status", () => {
       line("no-commit", "commit unknown"),
       "  Kept builds: unknown until the next hold of this phone.",
     ]);
+  });
+
+  it("keep the time of their own read when a later hold reads another vault", async () => {
+    const { slotDir, shown } = await phoneWithBuilds();
+    await recordKeptBuilds(slotDir, {
+      vault: "Other",
+      builds: [],
+      readAt: "2026-12-26T08:00:00.000Z",
+    });
+    const [atNext] = await shown();
+    expect(atNext).toContain("as of the hold of 2026-12-24 10:30 UTC");
   });
 
   it("tell when the local ref of next is older than a day", async () => {
@@ -1521,7 +1538,8 @@ esac
     onTestFinished(() => repos.dispose());
     const build = await repos.clone("build");
     const sha = await git(build, "rev-parse", "HEAD");
-    await writeFile(join(build, "new.ts"), "not committed");
+    await writeFile(join(build, "manifest.json"), '{"id":"zotlit"}');
+    await writeFile(join(build, "main.js"), "not committed");
 
     const plugin = ".obsidian/plugins/zotlit";
     const files = new Map<string, string>();
@@ -1535,14 +1553,11 @@ esac
         write: (path: string, text: string) => void files.set(path, text),
       },
     );
-    const { dir, env } = await macWithEmulator({
+    const { env } = await macWithEmulator({
       pagePort: await answeringPage(page.answer),
     });
-    const record = `${plugin}/install-backup.json`;
-    const owner = join(dir, "emulator-5999/slot-0/owner.json");
     const putThenKeep = [
-      `cp ${owner} ${dir}/owner.json`,
-      `until [ -e ${dir}/put ]; do sleep 0.05; done`,
+      script("install.mjs", "put", "--vault", "Home", build),
       script(
         "install.mjs",
         "keep",
@@ -1554,24 +1569,14 @@ esac
       ),
     ].join("; ");
     const held = await start(run("--", "sh", "-c", putThenKeep), env);
-    await vi.waitFor(
-      () => readFile(join(dir, "owner.json"), "utf8").then(JSON.parse),
-      20_000,
-    );
-    const { token } = JSON.parse(
-      await readFile(join(dir, "owner.json"), "utf8"),
-    ) as SlotOwner;
-    files.set(
-      record,
-      JSON.stringify({ buildFolder: build, files: {}, hold: { token } }),
-    );
-    await writeFile(join(dir, "put"), "");
     expect(await held.code(), held.output()).toBe(0);
 
     const commit = `commit ${sha.slice(0, 9)} with uncommitted changes, not on next`;
     const status = await start([SCRIPT, "status"], env);
     await status.code();
-    expect(status.output()).toContain(`Kept build: zotlit in Home since `);
+    expect(status.output()).toMatch(
+      /Kept build, as of the hold of \d{4}-\d\d-\d\d \d\d:\d\d UTC: zotlit in Home since /,
+    );
     expect(status.output()).toContain(commit);
 
     const later = await start(run("--", "true"), env);
