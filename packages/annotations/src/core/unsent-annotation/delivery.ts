@@ -49,7 +49,11 @@ const libraryOf = ({ attachmentKey }: Where): LibraryID =>
   parseIndexedKey(attachmentKey)?.groupID ?? null;
 
 export interface AccessRefusal {
-  readonly kind: "no-write-access" | "my-library-lost" | "library-read-only";
+  readonly kind:
+    | "no-write-access"
+    | "my-library-lost"
+    | "group-lost"
+    | "library-read-only";
 }
 
 export type LibraryWord =
