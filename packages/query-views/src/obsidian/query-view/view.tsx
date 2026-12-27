@@ -474,6 +474,7 @@ export class QueryView extends Component implements HistorySurface {
       scope: host.scope,
       sourcePath: host.sourcePath,
       onListChanged: () => this.#listChanged(),
+      rerun: () => this.refresh(),
     });
     this.#planner = new ViewPlanner({
       context: () => host.context(),

@@ -164,6 +164,7 @@ export interface AnnotationsLayoutHost {
   onEscape?: (event: KeyboardEvent) => false | undefined;
   showNewRecords?: boolean;
   onListChanged?: () => void;
+  rerun?: () => void;
   publishing?: (
     attachmentKeys: readonly string[],
   ) => Partial<AnnotState> | null;
@@ -197,12 +198,14 @@ function movesCard(
   const own = before.filter(isOwn);
   if (own.length === 0) return false;
   if (!sameKeys(own, after.filter(isOwn))) return true;
-  return own.some((place) => {
-    const below = new Set(before.slice(before.indexOf(place) + 1));
-    return after
-      .slice(0, after.indexOf(place))
-      .some((above) => below.has(above));
-  });
+  const kept = new Set(before).intersection(new Set(after));
+  const keptAbove = (places: readonly CardPlace[], place: CardPlace) =>
+    new Set(places.slice(0, places.indexOf(place))).intersection(kept);
+  return own.some(
+    (place) =>
+      keptAbove(before, place).symmetricDifference(keptAbove(after, place))
+        .size > 0,
+  );
 }
 
 export class AnnotationsLayout extends Component {
@@ -870,7 +873,7 @@ export class AnnotationsLayout extends Component {
           });
           if (!this.#rerunAfterEditor) return;
           this.#rerunAfterEditor = false;
-          this.#host.onListChanged?.();
+          this.#host.rerun?.();
         },
       ),
     );
