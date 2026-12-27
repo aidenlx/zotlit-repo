@@ -70,6 +70,24 @@ it("offers the permission in place of a try that cannot succeed", () => {
   expect(kinds(lost)).toEqual(["allow-editing", "discard"]);
 });
 
+it("lets the user try a refused change again where the group is read-only", () => {
+  const block = {
+    reason: "The group is read-only",
+    action: null,
+    source: "capability",
+  } as const;
+  const refusal = { kind: "library-read-only" } as const;
+
+  expect(conflictPanel({ ...REFUSED, refusal }, block).actions).toMatchObject([
+    { kind: "apply-again", enabled: true },
+    { kind: "discard", enabled: true },
+  ]);
+  expect(conflictPanel(CONFLICT, block).actions).toMatchObject([
+    { kind: "apply-again", enabled: false },
+    { kind: "discard", enabled: true },
+  ]);
+});
+
 it("offers to keep both only for a comment", () => {
   const offers = (write: "comment" | "text" | "color") =>
     conflictPanel({ write, attempted: "red", fresh: "blue" }).actions.map(

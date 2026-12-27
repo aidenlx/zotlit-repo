@@ -311,6 +311,13 @@ it("calls an edit in a read-only group refused after Zotero confirmed it", () =>
   expect(kindOf(touched(sender, g, 0))).toBe("waiting");
 });
 
+it("waits for the network when the user tries again in a read-only group", () => {
+  const tried = touched(senderStart(says("group-read-only")), g, 0);
+  const offline = checked(tried, { record: g, answer: null }, at(SECOND));
+  expect(statusOf(g, wordOf(offline, g))?.kind).toBe("waiting");
+  expect(todoAt([g], woken(offline), SECOND)).toEqual(["check-access", "g"]);
+});
+
 it("tells a lost My Library from one that ZotLit may only read", () => {
   const { access } = says("edit");
   if (access.kind !== "known") throw new Error("The access is known");
@@ -397,6 +404,7 @@ describe("a notice", () => {
   });
   const noRight = refusedAs("no-write-access");
   const readOnly = refusedAs("library-read-only");
+  const tooLarge = refusedAs("too-large");
 
   it.each<[string, Record<string, UnsentStatus>[], string[][]]>([
     ["the group closes", [{ a: waiting }, { a: readOnly }], [[], ["a"]]],
@@ -410,6 +418,11 @@ describe("a notice", () => {
     [
       "no second prompt for an edit that Zotero checks again",
       [{ a: noRight }, { a: waiting }, { a: noRight }],
+      [["a"], [], []],
+    ],
+    [
+      "no second notice for a refusal that Zotero gives again",
+      [{ a: tooLarge }, { a: waiting }, { a: tooLarge }],
       [["a"], [], []],
     ],
     [
@@ -429,7 +442,7 @@ describe("a notice", () => {
     ],
     [
       "another refusal of the same annotation",
-      [{ a: readOnly }, { a: refusedAs("too-large") }],
+      [{ a: readOnly }, { a: tooLarge }],
       [["a"], ["a"]],
     ],
   ])("%s", (_name, states, tells) => {
