@@ -25,7 +25,7 @@ import type { PdfTarget } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
 import type { PlaceRange } from "./page-range.ts";
-import { UNREAD } from "./page-range.ts";
+import { WITHOUT_RUN_IN } from "./page-range.ts";
 
 import {
   INLINE_MAX_BYTES,
@@ -232,7 +232,7 @@ export interface AnswerRows {
 }
 
 const CONTINUE = {
-  pages: { parameter: "pdf-pages", ending: UNREAD },
+  pages: { parameter: "pdf-pages", ending: WITHOUT_RUN_IN },
   outline: { parameter: "outline", ending: "" },
 } as const;
 

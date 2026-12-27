@@ -14,7 +14,7 @@ export interface LogicalPage {
   readonly quality: PageQualityStatus;
   /** The page has the rest of a paragraph that a block of an earlier page gives whole, so `blocks` can be empty. */
   readonly continuesEarlierBlock?: true;
-  /** The paragraphs that start on the page, each one whole, without running heads and page numbers. */
+  /** The paragraphs that start on the page, each one whole, and maybe the rest of one that starts on an earlier page. Without running heads and page numbers. */
   readonly blocks: readonly LogicalBlock[];
 }
 

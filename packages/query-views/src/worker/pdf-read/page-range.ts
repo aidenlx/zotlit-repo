@@ -34,12 +34,8 @@ export function placeRange(
   return { first: from - 1, end: Math.min(to, count) };
 }
 
-/**
- * Ends the range of pages in `continue`. The reader has the page before the
- * range, and with it the rest of a paragraph that goes on there. A part of the
- * range and not an argument: each MCP server lists the arguments of its tools.
- */
-export const UNREAD = ",unread";
+/** Ends a range of pages that leaves out the rest of a paragraph from the page before it. */
+export const WITHOUT_RUN_IN = ",unread";
 
 const DASH = /[-–—]+/gu;
 const LABEL_NUMBER = regex("^(?<prefix>\\D*)(?<number>\\d+)$", "u");

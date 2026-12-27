@@ -27,7 +27,7 @@ import {
   success,
 } from "./contract.ts";
 import type { PlaceRange, RangeFault } from "./page-range.ts";
-import { pageLabelRange, placeRange, UNREAD } from "./page-range.ts";
+import { pageLabelRange, placeRange, WITHOUT_RUN_IN } from "./page-range.ts";
 
 import { INLINE_MAX_BYTES } from "#worker/item-query/render.ts";
 
@@ -152,7 +152,8 @@ function rangeOf(
 ): Effect.Effect<PlaceRange, PdfReadRefusal> {
   const pageCount = pageLabels.length;
   const places =
-    pdfPages ?? (annotated && `${annotated.first + 1}-${annotated.end}`);
+    pdfPages?.replace(WITHOUT_RUN_IN, "") ??
+    (annotated && `${annotated.first + 1}-${annotated.end}`);
   const range =
     pages !== undefined
       ? pageLabelRange(pages, pageLabels)
@@ -225,12 +226,8 @@ export function makePdfRead<E extends { readonly message: string }, R>(
   ) {
     const { pageCount, pageLabels, textPages } = text;
     if (textPages === 0) return yield* noText(text);
-    const { "pdf-pages": pdfPages } = request;
-    const isUnread = pdfPages?.endsWith(UNREAD) === true;
     const range = yield* rangeOf(
-      isUnread
-        ? { ...request, "pdf-pages": pdfPages.slice(0, -UNREAD.length) }
-        : request,
+      request,
       annotation?.pages ?? null,
       pageLabels,
     );
@@ -239,7 +236,7 @@ export function makePdfRead<E extends { readonly message: string }, R>(
       ...range,
       // A character has at least one byte, so this reads all that can fit.
       maxCharacters: INLINE_MAX_BYTES,
-      withRunIn: !isUnread,
+      withRunIn: request["pdf-pages"]?.endsWith(WITHOUT_RUN_IN) !== true,
     });
     if (pages.length === 0) return yield* stillReading();
     return {

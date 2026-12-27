@@ -39,9 +39,9 @@ const CAPTION_START =
   /^\s*(?:fig(?:ure)?|table|표|그림|图|圖|表|図)[\s.．]*\d/iu;
 const HEADING_START =
   /^\s*(?:\d+(?:[.．]\d+)*[.．]?\s+\S|第[一二三四五六七八九十\d]+[章節节部编編]|[一二三四五六七八九十]+[、．.]|[(（][一二三四五六七八九十\d]+[)）])/iu;
-/** Shares of the usual width of a line. A title, an address or a line of a table is often shorter. */
+/** A share of a full line. A title, an address or a line of a table is often shorter. */
 const SHORTEST_LAST_LINE = 0.8;
-/** On 247 labelled PDFs, the titles of narrow columns are up to 0.91. */
+/** A share of the median line of the page. On 247 labelled PDFs, the titles of narrow columns are up to 0.91 of it. */
 const SHORTEST_FIRST_LINE = 0.92;
 
 const widthOf = ({ box }: SeamLine) => box[2] - box[0];
@@ -71,9 +71,8 @@ function goesOn(
   if (last.hyphenDropped === true || HYPHEN_AT_END.test(last.text))
     return !CAPTION_START.test(next.text);
   if (SENTENCE_END.test(last.text)) return false;
-  // The quote or the list after a colon can be the smaller lines.
-  const goesPastLines = last !== page.at(-1) || next !== nextPage[0];
-  if (goesPastLines && COLON_AT_END.test(last.text)) return false;
+  const skipsSmallLines = last !== page.at(-1) || next !== nextPage[0];
+  if (skipsSmallLines && COLON_AT_END.test(last.text)) return false;
   if (widthOnPage(last, page) < SHORTEST_LAST_LINE) return false;
   if (LOWER_CASE_START.test(next.text)) return true;
   if (CAPTION_START.test(next.text) || HEADING_START.test(next.text))
