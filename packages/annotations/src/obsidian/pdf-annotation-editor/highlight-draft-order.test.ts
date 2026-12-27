@@ -10,12 +10,12 @@ import type {
 import {
   adjustSelection,
   arm,
-  cancelDraft,
   captureSelection,
   clearFloating,
   colorTool,
   draftRefused,
   draftSaved,
+  escapeDraft,
   ingestCapability,
   initialReaderSurfaceState,
   leaveAll,
@@ -238,8 +238,7 @@ const EVENTS = {
       colorTool("highlight", next),
     );
   },
-  cancel: (world) =>
-    shownIn(world) && on(wishing(world, { words: "" }), cancelDraft),
+  pressEscape: (world) => shownIn(world) && on(world, escapeDraft),
   tapElsewhere: (world) => shownIn(world) && on(world, clearFloating),
   selectMark: (world) => on(world, selectMark("MARK2222")),
   save: answer(true, 0),

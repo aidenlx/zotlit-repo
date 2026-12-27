@@ -501,9 +501,10 @@ export const draftRefused =
     return showRefused({ ...state, unsaved: [...unsaved, refusedOf(draft)] });
   };
 
-export const cancelDraft: Transition = (state) => {
+export const escapeDraft: Transition = (state) => {
   const { floating } = state;
   if (floating.kind !== "create") return state;
+  if (hasWords(floating)) return clearFloating(state);
   const cancelled = editDraft({ comment: "" })(state);
   return floating.commenting
     ? showRefused(setCommenting(false)(cancelled))

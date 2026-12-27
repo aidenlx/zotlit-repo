@@ -103,13 +103,13 @@ import {
   arm,
   beginCapture,
   cancelCapture,
-  cancelDraft,
   captureSelection,
   clearFloating,
   draftRefused,
   draftSaved,
   dropPendingStroke,
   endCapture,
+  escapeDraft,
   finishTextDraft,
   hasWords,
   leaveAll,
@@ -555,8 +555,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
     if (!wasOpen) return;
     this.#leaveDraft();
-    if (this.#floating() === floating) this.#reportBlocked();
-    if (this.#floating().kind === "none") this.#collapse();
+    this.#wordsLeft(floating);
   }
 
   grab(event: PointerEvent, { onMark }: { onMark: () => boolean }): void {
@@ -725,8 +724,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       return true;
     }
     if (floating.kind === "create") {
-      update(this.#deps.surface, cancelDraft);
-      if (!floating.commenting) this.#deps.readerSelection?.clear();
+      this.#escapeDraft();
       return true;
     }
     if (this.#state().armed === null) return false;
@@ -795,7 +793,10 @@ export class MarkCreation implements CreationGestures, Disposable {
                   : m.pdf_toolbar_highlight(),
               run: commit,
             },
-            onCancel: () => update(this.#deps.surface, cancelDraft),
+            onCancel: () => {
+              this.#escapeDraft();
+              this.#deps.focusReader();
+            },
           }
         : null,
     });
@@ -1248,6 +1249,19 @@ export class MarkCreation implements CreationGestures, Disposable {
   #leaveDraft(): void {
     if (this.#floating().kind === "create")
       update(this.#deps.surface, clearFloating);
+  }
+
+  #escapeDraft(): void {
+    const floating = this.#floating();
+    if (floating.kind !== "create") return;
+    update(this.#deps.surface, escapeDraft);
+    if (hasWords(floating)) this.#wordsLeft(floating);
+    else if (!floating.commenting) this.#deps.readerSelection?.clear();
+  }
+
+  #wordsLeft(draft: HighlightDraft): void {
+    if (this.#floating() === draft) this.#reportBlocked();
+    if (this.#floating().kind === "none") this.#collapse();
   }
 
   #reportBlocked(): void {
