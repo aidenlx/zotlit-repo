@@ -497,6 +497,29 @@ describe("a change on a computer", () => {
       }),
   );
 
+  it.effect("asks again when the user undoes a Delete at the question", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { zotero, service } = online;
+      zotero.library.deleteItem(NOTE);
+      yield* service.patchComment(NOTE, "mine");
+      yield* allSent(online);
+      const asked = yield* unsentOf(online, NOTE);
+      expect(asked).toMatchObject({ kind: "deleted-in-zotero" });
+
+      zotero.network.connected = false;
+      yield* service.deleteAnnotation(NOTE);
+      yield* TestClock.adjust("5 seconds");
+      yield* service.undo(PDF);
+      (yield* expected(unsentOf(online, NOTE))).toEqual(asked);
+
+      zotero.network.connected = true;
+      yield* TestClock.adjust("5 minutes");
+      expect(itemOf(online, NOTE)).toBeUndefined();
+      (yield* expected(unsentOf(online, NOTE))).toEqual(asked);
+    }),
+  );
+
   it.effect("that put it in the trash asks, and the user can keep it", () =>
     Effect.gen(function* () {
       const online = yield* open();

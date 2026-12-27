@@ -61,6 +61,7 @@ export type SaveWish = {
 
 export type DeleteWish = {
   readonly kind: "delete";
+  readonly before: "save" | "deleted-there";
   readonly saw: UnitFields;
   readonly changes: UnitChanges;
   readonly theirs: UnitFields | null;

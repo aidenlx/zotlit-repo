@@ -223,7 +223,8 @@ function userSteps(world: World, i: number): Next[] {
     return { ...next, typed: setAt(typed, i, 1) };
   };
   const erase = (): Next => {
-    if (shown === null || isQuestion) return null;
+    const isDeletedThere = record?.wish.kind === "deleted-there";
+    if (shown === null || (isQuestion && !isDeletedThere)) return null;
     const held = hold();
     const whole = shownFields(held, { row: null, turnedDown: true });
     return withUndo(
@@ -496,7 +497,7 @@ function recordInModel(world: World, i: number) {
   const change = changeOf(record);
   const request = requestOf(record);
   const copy: ServerCopy | null = record && copyOf(record);
-  const saw = record?.wish.kind === "delete" ? record.wish : null;
+  const deletion = record?.wish.kind === "delete" ? record.wish : null;
   const noCopy = record?.server === "never-sent" ? "never" : "unknown";
   const kinds = {
     "deleted-there": "gone",
@@ -517,8 +518,9 @@ function recordInModel(world: World, i: number) {
     seen: textOf(change?.seen),
     to: textOf(change?.to),
     th: textOf(change?.theirs?.value),
-    saw: textOf(saw?.saw.comment),
-    dth: textOf(saw?.theirs?.comment),
+    before: deletion ? kinds[deletion.before] : "-",
+    saw: textOf(deletion?.saw.comment),
+    dth: textOf(deletion?.theirs?.comment),
     dl: record ? deliveries[record.delivery.kind] : "ready",
     req: request === "delete" ? "delete" : textOf(request?.comment),
   };
