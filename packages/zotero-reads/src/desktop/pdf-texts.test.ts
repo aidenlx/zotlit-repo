@@ -1,6 +1,14 @@
 import type { PdfTextFile } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Context, Effect, Fiber, Layer, Option, Stream } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Stream,
+} from "effect";
 import {
   existsSync,
   mkdirSync,
@@ -15,9 +23,10 @@ import { DatabaseSync } from "node:sqlite";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { inflateRawSync } from "node:zlib";
-import { afterAll } from "vitest";
+import { afterAll, onTestFinished, vi } from "vitest";
 
 import type { ZoteroWriteDatabase } from "@zotlit/db";
+import { getItemIDsByKey } from "@zotlit/db";
 import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
 import { connectClient } from "@zotlit/db/client/node";
 import type { ReadPage } from "@zotlit/db/pdf-record";
@@ -50,8 +59,22 @@ import {
   memoryOpener,
   seedWorksSql,
 } from "#__fixtures__/in-process.ts";
-import { layerRcRef } from "#worker/connection.ts";
+import { Connection, layerRcRef, read } from "#worker/connection.ts";
 import { PdfTexts } from "#worker/pdf-texts.ts";
+
+const statHold = vi.hoisted(() => ({
+  until: null as ((path: string) => Promise<void>) | null,
+}));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    async stat(...args: Parameters<typeof actual.stat>) {
+      await statHold.until?.(String(args[0]));
+      return actual.stat(...args);
+    },
+  };
+});
 
 const LIBRARY = hostLibrary();
 setFlagsFromString("--expose-gc");
@@ -205,7 +228,45 @@ const layerWindow = (
       path: join(root, `${store}-items.sqlite`),
       pdfTextPath: join(root, `${store}.sqlite`),
     },
-  }).pipe(Layer.provide(layerRcRef(memoryOpener(() => seed).open)));
+  }).pipe(Layer.provideMerge(layerRcRef(memoryOpener(() => seed).open)));
+
+/** One PDF that ZotLit read, with its file on the disk. */
+function libraryOnDisk() {
+  const dataDir = join(root, `${++stores}-zotero`);
+  const path = join(dataDir, "storage", "RVERSPDF", "a.pdf");
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, "rivers");
+  const readPdf = Effect.gen(function* () {
+    const texts = yield* PdfTexts;
+    yield* texts.library;
+    yield* texts.keep(
+      { ...pdf(11, "RVERSPDF", "rivers"), ...stampOf(statSync(path)) },
+      {
+        ...RIVERS,
+        parts: encodeRecord({
+          ...printedRecord([["The delta is flat."]]),
+          outline: [{ title: "Delta", parent: null, target: null }],
+        }),
+      },
+    );
+    yield* texts.progress([{ itemID: 11, file: "read" }]);
+  });
+  return {
+    path,
+    readPdf,
+    layer: layerWindow(KEYED, undefined, join(dataDir, "zotero.sqlite")),
+  };
+}
+
+const followEvents = Effect.gen(function* () {
+  const texts = yield* PdfTexts;
+  const events: string[] = [];
+  yield* texts.changes!.pipe(
+    Stream.runForEach(({ _tag }) => Effect.sync(() => events.push(_tag))),
+    Effect.forkScoped({ startImmediately: true }),
+  );
+  return events;
+});
 
 describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   it.effect(
@@ -1612,50 +1673,34 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   it.effect(
     "gives no text of an earlier file after the file of a PDF changed, and asks for a new reading one time",
     Effect.fnUntraced(function* () {
-      const dataDir = join(root, `${++stores}-zotero`);
-      const path = join(dataDir, "storage", "RVERSPDF", "a.pdf");
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, "rivers");
+      const { path, readPdf, layer } = libraryOnDisk();
       yield* Effect.gen(function* () {
         const texts = yield* PdfTexts;
-        const events: string[] = [];
-        yield* texts.changes!.pipe(
-          Stream.runForEach(({ _tag }) => Effect.sync(() => events.push(_tag))),
-          Effect.forkScoped({ startImmediately: true }),
-        );
+        const events = yield* followEvents;
         const answers = Effect.gen(function* () {
           const { hits, indexes } = yield* texts.find(
             findRequest("delta", { kinds: ["page"] }),
           );
           const facts = yield* texts.facts(11);
           const outline = yield* texts.outline(11);
+          const stored = yield* texts.stored;
           const { state, pdfsReadBefore } = indexes[0]!;
           return {
             pages: hits.length,
             outline: outline.length,
             facts,
+            stored,
             state,
             pdfsReadBefore,
           };
         });
-        yield* texts.library;
-        const stamp = stampOf(statSync(path));
-        yield* texts.keep(
-          { ...pdf(11, "RVERSPDF", "rivers"), ...stamp },
-          {
-            ...RIVERS,
-            parts: encodeRecord({
-              ...printedRecord([["The delta is flat."]]),
-              outline: [{ title: "Delta", parent: null, target: null }],
-            }),
-          },
-        );
-        yield* texts.progress([{ itemID: 11, file: "read" }]);
+        yield* readPdf;
         const before = yield* answers;
         expect(before).toMatchObject({
           pages: 1,
           outline: 1,
           facts: { _tag: "Read" },
+          stored: { searchable: 1 },
           state: { _tag: "Ready" },
         });
 
@@ -1664,6 +1709,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           pages: 0,
           outline: 0,
           facts: { _tag: "Unread", file: "changed" },
+          stored: { searchable: 0, unindexed: 0 },
         };
         const on = yield* answers;
         expect(on).toEqual({
@@ -1679,11 +1725,60 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         expect(events.filter((tag) => tag === "pdf-file-changed")).toHaveLength(
           1,
         );
-      }).pipe(
-        Effect.provide(
-          layerWindow(KEYED, undefined, join(dataDir, "zotero.sqlite")),
-        ),
-      );
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect(
+    "asks for a new reading of a changed PDF when only the stored texts are counted",
+    Effect.fnUntraced(function* () {
+      const { path, readPdf, layer } = libraryOnDisk();
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        const events = yield* followEvents;
+        yield* readPdf;
+        writeFileSync(path, "lakes and rivers");
+        yield* texts.stored;
+        yield* texts.stored;
+        expect(events.filter((tag) => tag === "pdf-file-changed")).toHaveLength(
+          1,
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect(
+    "lets the library answer while a page search waits for a slow disk",
+    Effect.fnUntraced(function* () {
+      const { path, readPdf, layer } = libraryOnDisk();
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* readPdf;
+        const disk = Promise.withResolvers<void>();
+        const asked = yield* Deferred.make<void>();
+        statHold.until = (statPath) => {
+          if (statPath !== path) return Promise.resolve();
+          Deferred.doneUnsafe(asked, Effect.void);
+          return disk.promise;
+        };
+        onTestFinished(() => {
+          statHold.until = null;
+        });
+        const search = yield* texts
+          .find(findRequest("delta", { kinds: ["page"] }))
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Effect.race(Deferred.await(asked), Fiber.await(search));
+        const { borrow } = yield* Connection;
+        const rivers = yield* Effect.flatMap(borrow, (client) =>
+          read(client, (c) => getItemIDsByKey(c, 1, ["PAPER001"])),
+        );
+        expect(rivers).toHaveLength(1);
+        expect(search.pollUnsafe()).toBeUndefined();
+
+        disk.resolve();
+        const { hits } = yield* Fiber.join(search);
+        expect(hits).toHaveLength(1);
+      }).pipe(Effect.provide(layer));
     }),
   );
 

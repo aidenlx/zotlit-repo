@@ -3,17 +3,25 @@ import type { LibraryScope } from "#contract/library-scope.ts";
 import type { CitationPair } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Stream } from "effect";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll } from "vitest";
 
 import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
 import { encodeRecord } from "@zotlit/db/pdf-record";
+import type { FileStamp } from "@zotlit/db/pdf-text";
 import { NO_PDF_TEXT } from "@zotlit/item-query";
 import type { CitationsRequest } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
+import { stampOf } from "./file-stamp.ts";
 import { layerPdfTexts } from "./pdf-texts.ts";
 
 import {
@@ -114,10 +122,11 @@ type PageLines = string | readonly string[];
 const keepPdf = Effect.fnUntraced(function* (
   { itemID, key, md5 }: Pdf,
   pages: readonly PageLines[] = ["A page of words.", REFERENCE],
+  stamp: FileStamp = { size: 1, modifiedMs: 1 },
 ) {
   const texts = yield* PdfTexts;
   yield* texts.keep(
-    { itemID, key, libraryID: 1, size: 1, modifiedMs: 1, md5 },
+    { itemID, key, libraryID: 1, ...stamp, md5 },
     {
       parts: encodeRecord(printedRecord(pages.map((lines) => [lines].flat()))),
       pageCount: pages.length,
@@ -735,6 +744,64 @@ describe.skipIf(TOKENIZER === null)("the citations that a search reads", () => {
         expect(deleted.state).toEqual(NO_PDF_TEXT);
       }).pipe(Effect.provide(layerLibrary([CITES_ALL]))),
   );
+});
+
+describe.skipIf(TOKENIZER === null)("a citing PDF whose file changed", () => {
+  const papers = [paper(2, "2020", ["a"]), paper(3, "2019", ["b"])];
+  const [replaced] = papers.flatMap(({ pdfs }) => pdfs);
+  const readThenReplace = Effect.fnUntraced(function* (path: string) {
+    const texts = yield* PdfTexts;
+    yield* readAll(papers);
+    yield* keepPdf(replaced!, undefined, stampOf(statSync(path)));
+    const before = yield* settledCount(ALL);
+    expect(before).toBe(2);
+    writeFileSync(path, "another paper");
+    return texts;
+  });
+  const onDisk = () => {
+    const dataDir = mkdtempSync(join(root, "zotero-"));
+    const path = join(dataDir, "storage", replaced!.key, "a.pdf");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "a");
+    return { path, layer: layerLibrary(papers, "", dataDir) };
+  };
+  const answers = Effect.gen(function* () {
+    const { count } = yield* countIn(ALL);
+    const list = yield* listIn(ALL);
+    return { count, list: list.map(({ indexedKey }) => indexedKey) };
+  });
+
+  it.effect(
+    "is in no count and no list of citing papers, with the reading on or off",
+    () => {
+      const { path, layer } = onDisk();
+      return Effect.gen(function* () {
+        const { stopReading } = yield* readThenReplace(path);
+        const on = yield* answers;
+        expect(on).toEqual({ count: 1, list: [keyOf(3)] });
+        yield* stopReading;
+        const off = yield* answers;
+        expect(off).toEqual({ count: 1, list: [keyOf(3)] });
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("gives no paper that the earlier file cites", () => {
+    const { path, layer } = onDisk();
+    return Effect.gen(function* () {
+      const texts = yield* readThenReplace(path);
+      const { papers: cited, unread } = yield* texts.citations({
+        direction: "cited",
+        papers: papers.map(({ key }) => key),
+        libraryIDs: [1],
+      });
+      expect([...cited]).toEqual([
+        [keyOf(2), []],
+        [keyOf(3), [[CITED]]],
+      ]);
+      expect([...unread]).toEqual([[keyOf(2), "no-text"]]);
+    }).pipe(Effect.provide(layer));
+  });
 });
 
 describe.skipIf(TOKENIZER === null)("the PDFs that ZotLit did not read", () => {
