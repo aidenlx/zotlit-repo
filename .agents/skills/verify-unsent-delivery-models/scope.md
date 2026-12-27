@@ -6,6 +6,7 @@
 - `Budget` counts what the user, the computer, the network and the group do: 5 in the safety configs, 3 or 4 in the liveness configs and the replay. Answers to questions, "Keep Zotero's version" and "Discard" cost nothing.
 - The user types two texts for each annotation.
 - The local configs have one annotation, in a group of a local Zotero. The replay does not run them.
+- The configs with `EditorStays` have one annotation too, and the replay does not run them. `online/service.test.ts` checks the open editor in the code.
 
 ## What the model assumes
 
@@ -18,6 +19,7 @@
 | Left out | Checked by |
 | --- | --- |
 | More than one field, tags, the trash, a replica that is behind, a refusal of one annotation, a delete at a question other than "Deleted in Zotero" | `every-order.test.ts` |
+| A tag half typed when the app ends, a text that is too long for Zotero | `online/service.test.ts` |
 | The waits, the count of requests, the notices, a new key, a late 403 | `delivery.test.ts` |
 | The change of the account, and a store that fails | `online/sender.test.ts`, `online/service.test.ts` |
 | The write to the disk, and typing during it | `online/sender.test.ts`: "with the last words, when a write of … to the disk ends after them" and "not when the user … the words during the write" |

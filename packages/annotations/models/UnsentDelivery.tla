@@ -1,6 +1,7 @@
 ---------------------------- MODULE UnsentDelivery ----------------------------
 (* Annotations on their way to Zotero: two, or one with a local Zotero (IsLocal),
-   each in My Library or in one group, one text each.
+   each in My Library or in one group, one text each. Or one with an editor that
+   stays open when its mark goes (EditorStays).
    Code: packages/annotations/src/core/unsent-annotation.
    One step of the code that nothing can divide is one action. A request arrives
    when it leaves, or never; its answer comes later, or never.
@@ -30,14 +31,16 @@ AllFaults == {
   "closes-each-group",      \* each group counts as closed
   "undo-answers-keep",      \* Undo of a delete ends the question "Deleted in Zotero"
   "restores-with-old-key",  \* a local Zotero gets a deleted annotation back under its old key
-  "writes-with-no-read" }   \* no read goes before a write to a local Zotero
+  "writes-with-no-read",    \* no read goes before a write to a local Zotero
+  "refuses-late-keys" }     \* the editor of a mark that a sync removed takes no word
 ASSUME Faults \subseteq AllFaults
 Has(f) == f \in Faults
 
 A == {1, 2}
-\* A local config puts One and Yes in place of these two.
+\* A config of one annotation puts One and Yes in place of these.
 Annotations == A                           \* those that the user has or makes
 IsLocal == FALSE                           \* a local Zotero, not zotero.org
+EditorStays == FALSE                       \* the user can type after a sync removed the mark
 One == {1}
 Yes == TRUE
 No == "-"                                  \* no value
@@ -60,6 +63,7 @@ VARIABLES
   touched,  \* the user changed it after that answer (in the group)
   late,     \* which one has the later turn (dueAt), 0: there are not two
   undo,     \* the text that Undo of a delete brings back
+  open,     \* the text of a mark that a sync removed under its open editor
   typed,    \* how many texts the user typed
   left,     \* what is left of Budget
   \* ghosts
@@ -74,7 +78,7 @@ VARIABLES
   delog,    \* its key is in the delete log of the local Zotero
   over, twice, checks
 
-vars == <<z, rec, out, net, truth, news, bel, doubt, touched, late, undo, typed, left,
+vars == <<z, rec, out, net, truth, news, bel, doubt, touched, late, undo, open, typed, left,
           mine, mineOff, back, off, asked, unseen, unheard, fresh, delog, over, twice, checks>>
 
 NoRec == [w |-> "none", copy |-> No, stale |-> FALSE, seen |-> No, to |-> No, th |-> No,
@@ -176,20 +180,32 @@ Touch(i) == /\ touched' = [touched EXCEPT ![i] = i \in GroupAt /\ rec'[i] # NoRe
             /\ checks' = 0 /\ Turn(i, TRUE) /\ UNCHANGED doubt
 Access == <<truth, news, bel, fresh>>
 Proof == <<over, twice, asked>>
-Wants == <<undo, typed, mine, mineOff, back, off>>
+Wants == <<undo, open, typed, mine, mineOff, back, off>>
 Zotero_ == <<z, out, net, Access, unheard, over, twice>>
 World_ == <<Zotero_, delog>>
 GetsNewKey(i) == delog' = [delog EXCEPT ![i] = @ /\ Has("restores-with-old-key")]
 
+NextText(i) == IF typed[i] = 0 THEN "d1" ELSE "d2"
 Type(i) ==
   /\ Spend /\ typed[i] < 2 /\ Shown(i) # No
   /\ ~(rec[i].w = "delete" /\ ~TurnedDown(i))
-  /\ LET t == IF typed[i] = 0 THEN "d1" ELSE "d2"
+  /\ LET t == NextText(i)
          r == Edited(IF rec[i].w = "none" THEN Opened(i) ELSE rec[i], Shown(i), t)
      IN /\ Put(i, r) /\ Sees(i, r)
         /\ mine' = [mine EXCEPT ![i] = t]
   /\ typed' = [typed EXCEPT ![i] = @ + 1] /\ undo' = [undo EXCEPT ![i] = No]
   /\ off' = [off EXCEPT ![i] = FALSE]
+  /\ Touch(i) /\ UNCHANGED <<open, mineOff, back, asked, World_>>
+\* lists.ts removedButEdited: the row stays, so the first word starts a record from it.
+TypeLate(i) ==
+  /\ Spend /\ typed[i] < 2 /\ open[i] # No /\ rec[i] = NoRec
+  /\ LET t == NextText(i)
+         r == Edited([NoRec EXCEPT !.w = "save", !.copy = open[i], !.stale = TRUE], open[i], t)
+     IN /\ Put(i, IF Has("refuses-late-keys") THEN NoRec ELSE r)
+        /\ mine' = [mine EXCEPT ![i] = t]
+  /\ unseen' = [unseen EXCEPT ![i] = TRUE]
+  /\ typed' = [typed EXCEPT ![i] = @ + 1] /\ undo' = [undo EXCEPT ![i] = No]
+  /\ open' = [open EXCEPT ![i] = No] /\ off' = [off EXCEPT ![i] = FALSE]
   /\ Touch(i) /\ UNCHANGED <<mineOff, back, asked, World_>>
 
 Create(i) ==
@@ -199,7 +215,7 @@ Create(i) ==
   /\ mine' = [mine EXCEPT ![i] = "d1"] /\ typed' = [typed EXCEPT ![i] = 1]
   /\ off' = [off EXCEPT ![i] = FALSE]
   /\ delog' = [delog EXCEPT ![i] = FALSE]
-  /\ Touch(i) /\ UNCHANGED <<undo, mineOff, back, asked, unseen, Zotero_>>
+  /\ Touch(i) /\ UNCHANGED <<undo, open, mineOff, back, asked, unseen, Zotero_>>
 
 \* The user deletes a mark with the text that Zotero has: that text is seen.
 Erase(i) ==
@@ -211,7 +227,7 @@ Erase(i) ==
         /\ undo' = [undo EXCEPT ![i] = ShownIn(held)]
   /\ mine' = [mine EXCEPT ![i] = No] /\ back' = [back EXCEPT ![i] = FALSE]
   /\ mineOff' = [mineOff EXCEPT ![i] = mine[i]] /\ off' = [off EXCEPT ![i] = TRUE]
-  /\ Touch(i) /\ UNCHANGED <<typed, asked, World_>>
+  /\ Touch(i) /\ UNCHANGED <<open, typed, asked, World_>>
 
 \* gestures.ts undeleted
 Undo(i) ==
@@ -224,7 +240,7 @@ Undo(i) ==
   /\ mine' = [mine EXCEPT ![i] = mineOff[i]] /\ mineOff' = [mineOff EXCEPT ![i] = No]
   /\ off' = [off EXCEPT ![i] = FALSE]
   /\ IF rec[i].w = "none" THEN GetsNewKey(i) ELSE UNCHANGED delog
-  /\ Touch(i) /\ UNCHANGED <<typed, asked, Zotero_>>
+  /\ Touch(i) /\ UNCHANGED <<open, typed, asked, Zotero_>>
 
 \* What the user gives up is no promise more.
 Forgets(i) ==
@@ -250,20 +266,20 @@ KeepZotero(i) ==
      IN Put(i, n) /\ Sees(i, n)
   /\ asked' = [asked EXCEPT ![i] = FALSE]
   /\ mine' = [mine EXCEPT ![i] = IF rec[i].w = "delete" THEN mineOff[i] ELSE No]
-  /\ Forgets(i) /\ Touch(i) /\ UNCHANGED <<left, typed, World_>>
+  /\ Forgets(i) /\ Touch(i) /\ UNCHANGED <<left, open, typed, World_>>
 
 \* "Keep Zotero's version"
 Keep(i) ==
   /\ TurnedDown(i) /\ HasCopy(rec[i])
   /\ Put(i, Dropped(rec[i])) /\ Sees(i, Dropped(rec[i])) /\ asked' = asked
   /\ mine' = [mine EXCEPT ![i] = IF rec[i].w = "delete" THEN mineOff[i] ELSE No]
-  /\ Forgets(i) /\ Touch(i) /\ UNCHANGED <<left, typed, World_>>
+  /\ Forgets(i) /\ Touch(i) /\ UNCHANGED <<left, open, typed, World_>>
 \* The question "Discard?" comes when the PDF is gone too, so for each decision.
 Discard(i) ==
   /\ TurnedDown(i) \/ Question(rec[i])
   /\ rec' = [rec EXCEPT ![i] = NoRec] /\ unseen' = [unseen EXCEPT ![i] = FALSE]
   /\ mine' = [mine EXCEPT ![i] = No] /\ asked' = [asked EXCEPT ![i] = FALSE]
-  /\ Forgets(i) /\ Touch(i) /\ UNCHANGED <<left, typed, World_>>
+  /\ Forgets(i) /\ Touch(i) /\ UNCHANGED <<left, open, typed, World_>>
 \* gestures.ts retried
 TryAgain(i) ==
   /\ Spend /\ TurnedDown(i) /\ rec' = rec
@@ -275,6 +291,7 @@ TryAgain(i) ==
 OutMoves(i) == IF out.i = i THEN [out EXCEPT !.stale = TRUE] ELSE out
 Staled(i) == [rec EXCEPT ![i].stale = HasCopy(rec[i])]
 App == <<touched, doubt, late, undo, typed, off, Proof, checks>>
+Editors == <<open, App>>
 
 \* By chance the computer can write what the user typed here too. If it writes the
 \* former text again, that looks like a save that did not arrive: left out.
@@ -289,13 +306,15 @@ ComputerEdits(i) ==
   /\ \/ rec' = Staled(i) /\ out' = OutMoves(i)
      \/ IsLocal /\ UNCHANGED <<rec, out>>
   /\ unseen' = [unseen EXCEPT ![i] = rec[i] # NoRec]
-  /\ UNCHANGED <<net, Access, unheard, back, delog, App>>
+  /\ UNCHANGED <<net, Access, unheard, back, delog, Editors>>
 CanTell(i) == rec[i] = NoRec \/ HasCopy(rec[i])
 ComputerDeletes(i) ==
   /\ Spend /\ z[i] \notin Absent
   /\ z' = [z EXCEPT ![i] = Removed] /\ rec' = Staled(i) /\ out' = OutMoves(i)
   /\ back' = [back EXCEPT ![i] = FALSE] /\ unseen' = [unseen EXCEPT ![i] = rec[i] # NoRec]
   /\ delog' = [delog EXCEPT ![i] = IsLocal /\ CanTell(i)]
+  /\ \/ UNCHANGED open
+     \/ EditorStays /\ rec[i] = NoRec /\ open' = [open EXCEPT ![i] = z[i]]
   /\ UNCHANGED <<net, Access, unheard, mine, mineOff, App>>
 \* A local Zotero syncs with zotero.org. The keys of its delete log go last, so an
 \* annotation that came back under one of them is lost.
@@ -305,16 +324,17 @@ Syncs ==
   /\ LET Lost(i) == delog[i] /\ z[i] \in Texts
      IN /\ z' = [i \in A |-> IF Lost(i) THEN Gone ELSE z[i]]
         /\ mine' = [i \in A |-> IF Lost(i) THEN z[i] ELSE mine[i]]
-  /\ UNCHANGED <<left, rec, out, net, Access, unheard, mineOff, back, unseen, App>>
+  /\ UNCHANGED <<left, rec, out, net, Access, unheard, mineOff, back, unseen, Editors>>
 
 Unheard == IF out # NoOut /\ out.rq # "read" THEN [unheard EXCEPT ![out.i] = TRUE] ELSE unheard
 GoOffline == /\ Spend /\ net /\ net' = FALSE /\ out' = NoOut /\ unheard' = Unheard
              /\ rec' = rec /\ IF out = NoOut THEN late' = late ELSE Turn(out.i, TRUE)
              /\ UNCHANGED <<z, Access, doubt, touched, Wants, unseen, delog, Proof, checks>>
-GoOnline == ~net /\ net' = TRUE /\ UNCHANGED <<left, z, rec, out, Access, mine, mineOff, back, unseen, unheard, delog, App>>
+GoOnline == ~net /\ net' = TRUE /\ UNCHANGED <<left, z, rec, out, Access, mine, mineOff, back, unseen, unheard, delog, Editors>>
 Restart == /\ Spend /\ out' = NoOut /\ unheard' = Unheard /\ doubt' = "no" /\ checks' = 0
            /\ news' = TRUE /\ late' = IF \E j \in A : rec[j] = NoRec THEN 0 ELSE 2
            /\ touched' = [i \in A |-> FALSE] /\ undo' = [i \in A |-> No]
+           /\ open' = [i \in A |-> No]
            /\ UNCHANGED <<z, rec, net, truth, bel, fresh, typed, mine, mineOff, back, off, unseen, delog, Proof>>
 
 \* online-access.ts. What starts a read of the access in this model:
@@ -385,7 +405,7 @@ Send(i, fate) ==
   /\ unseen' = [unseen EXCEPT ![i] = @ /\ ~writes]
   /\ unheard' = IF rq = "read" THEN unheard ELSE [unheard EXCEPT ![i] = fate # "ok"]
   /\ delog' = [delog EXCEPT ![i] = @ \/ (IsLocal /\ writes /\ rq = "delete")]
-  /\ UNCHANGED <<net, Access, doubt, touched, undo, typed, back, off, asked, checks>>
+  /\ UNCHANGED <<net, Access, doubt, touched, undo, open, typed, back, off, asked, checks>>
 
 Receive ==
   LET i == out.i
@@ -436,12 +456,12 @@ Init ==
   /\ rec = [i \in A |-> NoRec] /\ out = NoOut /\ net = TRUE
   /\ truth = "edit" /\ news = FALSE /\ bel = "edit" /\ fresh = TRUE
   /\ doubt = "no" /\ touched = [i \in A |-> FALSE] /\ late = 0
-  /\ undo = [i \in A |-> No] /\ typed = [i \in A |-> 0] /\ left = Budget
+  /\ undo = [i \in A |-> No] /\ open = [i \in A |-> No] /\ typed = [i \in A |-> 0] /\ left = Budget
   /\ mine = [i \in A |-> No] /\ mineOff = [i \in A |-> No] /\ back = [i \in A |-> FALSE]
   /\ off = [i \in A |-> FALSE] /\ asked = [i \in A |-> FALSE] /\ unseen = [i \in A |-> FALSE] /\ unheard = [i \in A |-> FALSE]
   /\ delog = [i \in A |-> FALSE] /\ over = FALSE /\ twice = FALSE /\ checks = 0
 
-Gesture == \E i \in A : \/ Type(i) \/ Create(i) \/ Erase(i) \/ Undo(i) \/ KeepMine(i) \/ KeepZotero(i)
+Gesture == \E i \in A : \/ Type(i) \/ TypeLate(i) \/ Create(i) \/ Erase(i) \/ Undo(i) \/ KeepMine(i) \/ KeepZotero(i)
                         \/ Keep(i) \/ Discard(i) \/ TryAgain(i)
 World == \/ \E i \in A : ComputerEdits(i) \/ ComputerDeletes(i)
          \/ Syncs \/ GoOffline \/ Restart \/ GroupChanges \/ AllowEditing \/ UserReturns
@@ -493,7 +513,7 @@ Text == Texts \cup {No}
 TypeOK ==
   /\ z \in [A -> Texts \cup Absent] /\ net \in BOOLEAN /\ truth \in Truths /\ bel \in Truths
   /\ news \in BOOLEAN /\ doubt \in {"no", "ask", "refusing"} /\ late \in {0} \cup A
-  /\ touched \in [A -> BOOLEAN] /\ undo \in [A -> Text] /\ typed \in [A -> 0 .. 2] /\ left \in 0 .. Budget
+  /\ touched \in [A -> BOOLEAN] /\ undo \in [A -> Text] /\ open \in [A -> Text] /\ typed \in [A -> 0 .. 2] /\ left \in 0 .. Budget
   /\ mine \in [A -> Text] /\ mineOff \in [A -> Text] /\ back \in [A -> BOOLEAN] /\ off \in [A -> BOOLEAN]
   /\ asked \in [A -> BOOLEAN] /\ unseen \in [A -> BOOLEAN] /\ unheard \in [A -> BOOLEAN] /\ fresh \in BOOLEAN
   /\ delog \in [A -> BOOLEAN] /\ over \in BOOLEAN /\ twice \in BOOLEAN /\ checks \in 0 .. 2
