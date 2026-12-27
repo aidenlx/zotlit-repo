@@ -1,4 +1,6 @@
-import type { LineFacts, PageFacts } from "#pdf-record/index.ts";
+import type { LineFacts } from "#pdf-record/index.ts";
+
+import type { PrintedPage } from "./page-source.ts";
 
 type Box = LineFacts["box"];
 
@@ -61,7 +63,7 @@ const quarterTurn = ([left, bottom, right, top]: Box): Box => [
 ];
 
 /** `rotate` turns the page clockwise. */
-export function asSeen(page: PageFacts | undefined): SeenPage {
+export function asSeen(page: PrintedPage | undefined): SeenPage {
   if (page?.status !== "read") return { view: [0, 0, 0, 0], lines: [] };
   const { rotate } = page;
   const turned = (box: Box) => {

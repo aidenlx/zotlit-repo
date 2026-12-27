@@ -15,7 +15,7 @@ import {
 } from "./page-edges.ts";
 import type { PrintedLabel } from "./page-label.ts";
 import { NON_BREAKING_HYPHEN_AT_END, seamBetween } from "./page-seam.ts";
-import type { PageSource } from "./page-source.ts";
+import type { PageSource, PrintedPage } from "./page-source.ts";
 import { holdLast, mapInSteps } from "./page-source.ts";
 
 import { UNIT_PHRASE_TOKENS } from "#search/unit-limits.ts";
@@ -90,7 +90,7 @@ const isPageNumber = (line: EdgeLine, pageNumber: number | null) =>
   isOnlyNumber(line) && !line.hasRomanNumber && line.numbers[0] === pageNumber;
 
 /** Each chapter can have its own running head. On the labelled pages, 4 and 5 give the same result as 6, and 12 takes out 5 more lines of content. */
-const NEAR_PAGES = 6;
+export const NEAR_PAGES = 6;
 
 const NEAR_DISTANCES = Array.from(
   { length: 2 * NEAR_PAGES + 1 },
@@ -162,10 +162,11 @@ function sideStamps({ view: [left, , right], lines }: SeenPage): number[] {
 
 const NO_EDGES = { edges: [], ends: [] };
 
-function furnitureFinder(
-  pages: PageSource,
-  numbers: readonly (number | null)[],
+export function furnitureFinder(
+  pages: PageSource<PrintedPage>,
+  labelOfEachPage: readonly (PrintedLabel | null)[],
 ): (page: number) => number[] {
+  const numbers = labelOfEachPage.map((label) => label?.number ?? null);
   const readPage = holdLast(NEAR_DISTANCES.length + 1, (page) => {
     const seenPage = asSeen(pages.at(page));
     const edges = edgeLines(seenPage);
@@ -315,13 +316,7 @@ export function* pageLines(
   labelOfEachPage: readonly (PrintedLabel | null)[],
 ): Generator<void, PageLines[]> {
   const { length: pageCount } = labelOfEachPage;
-  const furnitureOn = holdLast(
-    2,
-    furnitureFinder(
-      pages,
-      labelOfEachPage.map((label) => label?.number ?? null),
-    ),
-  );
+  const furnitureOn = holdLast(2, furnitureFinder(pages, labelOfEachPage));
   const bodyAt = holdLast(2, (page) =>
     page < pageCount
       ? bodyLines(linesOf(pages.at(page)), furnitureOn(page))

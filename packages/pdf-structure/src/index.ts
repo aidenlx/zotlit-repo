@@ -8,6 +8,7 @@ export type {
 } from "@zotlit/shared/anchor";
 export { parseAnchorSubpath } from "@zotlit/shared/anchor-link";
 export { passageLabel } from "@zotlit/shared/passage-label";
+export { foldChinese } from "@zotlit/shared/text-norm";
 
 export type {
   AnchorChar,
@@ -40,6 +41,7 @@ export type {
   PdfRectsPosition,
 } from "#sort-index.ts";
 export { computeSortIndex } from "#sort-index.ts";
+export { furnitureItemsInBlocks } from "#text-items.ts";
 export type {
   LayerPoint,
   PagePoint,

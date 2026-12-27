@@ -51,6 +51,11 @@ export interface FindReport {
     readonly result: FindState["result"];
     readonly highlights: number;
   };
+  readonly otherScript: FindState["result"];
+  readonly overPageEnd: {
+    readonly result: FindState["result"];
+    readonly selected: Readonly<Record<string, string>>;
+  };
 }
 
 function settledFind(reader: PdfReader): Promise<FindState> {
@@ -96,7 +101,12 @@ function highlights(reader: PdfReader): number {
 
 async function chromeFind(
   engine: PdfEngine,
-): Promise<Omit<FindReport, "capped" | "hash" | "reloaded">> {
+): Promise<
+  Omit<
+    FindReport,
+    "capped" | "hash" | "reloaded" | "otherScript" | "overPageEnd"
+  >
+> {
   const host = testHost("chrome.pdf");
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/chrome.pdf"),
@@ -288,6 +298,53 @@ async function reloadedFind(
   return { phases, result, highlights: highlights(reader) };
 }
 
+async function otherScriptFind(
+  engine: PdfEngine,
+): Promise<FindReport["otherScript"]> {
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/mock-direct.pdf"),
+  });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  reader.set({ find: { open: true } });
+  return (await search(reader, "用於復現表單對象")).result;
+}
+
+const selectedTextByPage = (reader: PdfReader): Record<string, string> =>
+  Object.fromEntries(
+    Array.from(
+      reader.container.querySelectorAll<HTMLElement>(".page"),
+      (page): [string, string] => [
+        page.dataset.pageNumber ?? "",
+        Array.from(
+          page.querySelectorAll(".textLayer .highlight.selected"),
+          ({ textContent }) => textContent,
+        ).join(""),
+      ],
+    ).filter(([, text]) => text !== ""),
+  );
+
+async function findOverPageEnd(
+  engine: PdfEngine,
+): Promise<FindReport["overPageEnd"]> {
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("sandve-2013/sandve-2013.pdf"),
+  });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  reader.set({ find: { open: true } });
+  const { result } = await search(
+    reader,
+    "There is a large difference between observing",
+  );
+  if (result !== null)
+    await until(
+      "the match on both pages",
+      () => Object.keys(selectedTextByPage(reader)).length === 2,
+    );
+  return { result, selected: selectedTextByPage(reader) };
+}
+
 export async function run(): Promise<FindReport> {
   installStyles();
   using engine = testEngine();
@@ -296,5 +353,7 @@ export async function run(): Promise<FindReport> {
     ...(await cappedFind(engine)),
     hash: await hashFind(engine),
     reloaded: await reloadedFind(engine),
+    otherScript: await otherScriptFind(engine),
+    overPageEnd: await findOverPageEnd(engine),
   };
 }

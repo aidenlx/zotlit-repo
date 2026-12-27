@@ -1,9 +1,18 @@
-import type { PageFacts } from "#pdf-record/index.ts";
+import type { LineFacts, PageFacts, ReadPage } from "#pdf-record/index.ts";
 
 import { decodePages } from "#pdf-record/index.ts";
 
-export interface PageSource {
-  readonly at: (page: number) => PageFacts | undefined;
+export type PrintedPage =
+  | (Pick<ReadPage, "status" | "view" | "rotate"> & {
+      readonly lines: readonly Pick<
+        LineFacts,
+        "text" | "box" | "fontSize" | "rotation"
+      >[];
+    })
+  | { readonly status: "failed" };
+
+export interface PageSource<Page extends PrintedPage = PageFacts> {
+  readonly at: (page: number) => Page | undefined;
 }
 
 export const withoutClipped = (page: PageFacts): PageFacts =>
@@ -31,6 +40,12 @@ export function* mapInSteps<Result>(
     results.push(use(page));
   }
   return results;
+}
+
+export function resultOf<Result>(steps: Generator<void, Result>): Result {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
 }
 
 export function holdLast<Value>(

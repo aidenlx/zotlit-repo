@@ -61,6 +61,8 @@ Open [[chrome.pdf]] and select the reader.
 | Search for `cafe`, then turn on **Match diacritics**. | `1 of 2 matches`, then `1 of 1 match`. |
 | Press Escape. | The find bar closes and the highlights go. |
 | Open [[navigation.pdf]] and search for `e`. | The find bar shows `1 of more than 1000 matches`, and **Match diacritics** is still on. |
+| Open [[attachments/selection-links/mock-form.pdf\|mock-form.pdf]], which writes 表单, and search for `表單`. | The find bar shows `1 of 29 matches`. |
+| Open [[attachments/selection-links/sakimas-song.pdf\|sakimas-song.pdf]] and search for `a row of trees. When Sakima was three`. | The find bar shows `1 of 1 match`. The end of page 2 and the start of page 3 are highlighted. |
 
 ## Context menus and PDF annotations
 
