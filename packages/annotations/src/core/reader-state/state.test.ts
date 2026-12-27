@@ -110,7 +110,7 @@ const notKept = (
     reason: { fields, cause },
     remedy: "save-again",
   }) as const;
-const locked = (kind: "external" | "another-user" | "another-user-online") =>
+const locked = (kind: "external" | "another-user") =>
   ({
     state: "locked",
     severity: "silent",
@@ -230,8 +230,8 @@ describe("a mark of the online library", () => {
     ],
     [
       "another member made it",
-      { lock: { reason: "another-user-online" } },
-      locked("another-user-online"),
+      { lock: { reason: "another-user" } },
+      locked("another-user"),
     ],
   ])("%s", (_name, facts, state) => {
     expect(markStateOf({ ...ONLINE, ...facts })).toEqual(state);

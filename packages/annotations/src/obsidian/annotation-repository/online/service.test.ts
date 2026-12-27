@@ -825,7 +825,7 @@ describe("a delete that the user may not do", () => {
 
       expect(refused).toEqual({
         kind: "failed",
-        failure: { kind: "locked", reason: "another-user-online" },
+        failure: { kind: "locked", reason: "another-user" },
       });
       expect(disk.records()).toEqual([]);
     }),

@@ -23,6 +23,7 @@ import type {
 
 import {
   collect,
+  DRAFT,
   afterWrite,
   GROUP_ATTACHMENT,
   GROUP_ID,
@@ -733,7 +734,7 @@ it.effect(
 );
 
 it.effect(
-  "refuses every edit of another user's Annotation before any request, and sends its delete",
+  "refuses every edit and the delete of another user's Annotation before any request",
   () =>
     Effect.gen(function* () {
       const stack = yield* scopedStack;
@@ -745,9 +746,11 @@ it.effect(
         yield* service.patchColor(key, "#ff6666"),
         yield* service.patchComment(key, "Worth citing"),
         yield* service.patchGeometry(key, moved("PUPR5FG5"), "pointer"),
+        yield* service.deleteAnnotation(key),
       ];
 
       expect(outcomes).toEqual([
+        ANOTHER_USER_LOCKED,
         ANOTHER_USER_LOCKED,
         ANOTHER_USER_LOCKED,
         ANOTHER_USER_LOCKED,
@@ -763,14 +766,6 @@ it.effect(
       const editTagsResult = yield* service.editTags(key, ["review"]);
       expect(editTagsResult).toBeNull();
       expect(requests.slice(sent)).toEqual([]);
-
-      const deleteAnnotationResult = yield* service.deleteAnnotation(key);
-      expect(deleteAnnotationResult).toEqual({ kind: "idle" });
-      const [erase] = requests.slice(sent);
-      expect([erase?.method, erase?.url.pathname]).toEqual([
-        "DELETE",
-        `/api/groups/${GROUP_ID}/items/PUPR5FG5`,
-      ]);
     }),
 );
 
@@ -821,7 +816,7 @@ it.effect(
 );
 
 it.effect(
-  "sends a group delete over another user's Annotations, and one undo puts them back unlocked",
+  "refuses an undo that deletes an Annotation, and keeps its step, once Zotero names another creator",
   () =>
     Effect.gen(function* () {
       const stack = yield* scopedStack;
@@ -831,134 +826,37 @@ it.effect(
           groupID: GROUP_ID,
         })),
       );
-      const { service, requests, client, dbEvents } = yield* Effect.promise(
-        () =>
-          setup(stack, zotero.answers, {
-            key: REMEMBERED_KEY,
-            group: SYNCED,
-          }),
+      const { service, client, dbEvents } = yield* Effect.promise(() =>
+        setup(stack, zotero.answers, { key: REMEMBERED_KEY, group: SYNCED }),
       );
       const holdResult = yield* service.hold([GROUP_ATTACHMENT]);
       stack.use(holdResult);
       yield* switchServiceToLocalApi(service, GROUP_ATTACHMENT);
-      expect((yield* service.read(GROUP_ATTACHMENT))?.source.kind).toBe(
-        "zotero-local-api",
-      );
+      yield* service.read(GROUP_ATTACHMENT);
       yield* service.openHistory(GROUP_ATTACHMENT);
-      const sent = requests.length;
+      const made = yield* service.createAnnotation(GROUP_ATTACHMENT, DRAFT);
+      expect(made.kind).toBe("created");
 
-      const deleteAnnotationsResult = yield* service.deleteAnnotations([
-        inGroup("PUPR5FG5"),
-        inGroup("C94NJNYG"),
-      ]);
-      expect(deleteAnnotationsResult).toEqual([
-        { kind: "idle" },
-        { kind: "idle" },
-      ]);
-      expect(
-        requests
-          .slice(sent)
-          .filter(({ method }) => method === "DELETE")
-          .map(({ url }) => url.pathname),
-      ).toEqual([
-        `/api/groups/${GROUP_ID}/items/PUPR5FG5`,
-        `/api/groups/${GROUP_ID}/items/C94NJNYG`,
-      ]);
-
-      const undoResult = yield* service.undo(GROUP_ATTACHMENT);
-      expect(undoResult).toMatchObject({
-        kind: "stepped",
-        restoredAsCreator: { count: 2 },
-      });
       client.sqlite.exec(
         `insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
-       values (80, 4, '2026-09-26 12:00:00', '2026-09-26 12:00:00', 2, 'MADE2345'),
-              (81, 4, '2026-09-26 12:00:00', '2026-09-26 12:00:00', 2, 'MADE2346');
+       values (80, 4, '2026-09-26 12:00:00', '2026-09-26 12:00:00', 2, 'MADE2345');
      insert into itemAnnotations
        (itemID, parentItemID, type, text, comment, color, pageLabel, sortIndex, position, isExternal)
        select 80, parentItemID, type, text, comment, color, pageLabel, sortIndex, position, 0
          from itemAnnotations where itemID = 48;
-     insert into itemAnnotations
-       (itemID, parentItemID, type, text, comment, color, pageLabel, sortIndex, position, isExternal)
-       select 81, parentItemID, type, text, comment, color, pageLabel, sortIndex, position, 0
-         from itemAnnotations where itemID = 52;
-     insert into groupItems (itemID, createdByUserID) values (80, ${ME}), (81, ${ME});`,
+     insert into groupItems (itemID, createdByUserID) values (80, ${COLLEAGUE});`,
       );
       dbEvents.emit("changed");
-      const refreshResult = yield* service.refresh(GROUP_ATTACHMENT);
-      const restored = groupLocks(refreshResult);
-      expect([restored.MADE2345, restored.MADE2346]).toEqual([null, null]);
-    }),
-);
-
-const groupHistory = Effect.fnUntraced(function* (stack: AsyncDisposableStack) {
-  const zotero = zoteroLibrary(
-    ROUGIER_ANNOTATIONS.map((annotation) => ({
-      ...annotation,
-      groupID: GROUP_ID,
-    })),
-  );
-  const { service } = yield* Effect.promise(() =>
-    setup(stack, zotero.answers, {
-      key: REMEMBERED_KEY,
-      group: SYNCED,
-    }),
-  );
-  const holdResult = yield* service.hold([GROUP_ATTACHMENT]);
-  stack.use(holdResult);
-  yield* switchServiceToLocalApi(service, GROUP_ATTACHMENT);
-  expect((yield* service.read(GROUP_ATTACHMENT))?.source.kind).toBe(
-    "zotero-local-api",
-  );
-  yield* service.openHistory(GROUP_ATTACHMENT);
-  return service;
-});
-
-it.effect(
-  "counts only another user's Annotations as restored with the user as creator",
-  () =>
-    Effect.gen(function* () {
-      const stack = yield* scopedStack;
-      const service = yield* groupHistory(stack);
-
-      const deleteAnnotationsResult = yield* service.deleteAnnotations([
-        inGroup("PUPR5FG5"),
-        inGroup("K3JRFLFQ"),
-        inGroup("FDRFQ7C2"),
-      ]);
-      expect(deleteAnnotationsResult).toEqual([
-        { kind: "idle" },
-        { kind: "idle" },
-        { kind: "idle" },
-      ]);
-
-      const undoResult = yield* service.undo(GROUP_ATTACHMENT);
-      expect(undoResult).toMatchObject({
-        kind: "stepped",
-        restoredAsCreator: { count: 1 },
-      });
-    }),
-);
-
-it.effect(
-  "says nothing of the creator on the undo of a delete of the user's own group Annotation",
-  () =>
-    Effect.gen(function* () {
-      const stack = yield* scopedStack;
-      const service = yield* groupHistory(stack);
-
-      const deleteAnnotationResult = yield* service.deleteAnnotation(
-        inGroup("K3JRFLFQ"),
-      );
-      expect(deleteAnnotationResult).toEqual({
-        kind: "idle",
+      const refreshed = yield* service.refresh(GROUP_ATTACHMENT);
+      expect(groupLocks(refreshed).MADE2345).toEqual({
+        reason: "another-user",
       });
 
       const undoResult = yield* service.undo(GROUP_ATTACHMENT);
-      expect(undoResult).toEqual({
-        kind: "stepped",
-        annotationKey: inGroup("MADE2345"),
-      });
+      expect(undoResult).toEqual({ kind: "locked", reason: "another-user" });
+      const canUndo = yield* service.canUndo(GROUP_ATTACHMENT);
+      expect(canUndo).toBe(true);
+      expect(zotero.at("MADE2345")).toBeDefined();
     }),
 );
 

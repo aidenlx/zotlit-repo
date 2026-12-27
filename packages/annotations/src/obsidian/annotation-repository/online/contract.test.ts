@@ -331,7 +331,6 @@ describe.each([
       yield* service.read(GROUP_ATTACHMENT);
       return service;
     }),
-    "another-user",
   ],
   [
     "online library",
@@ -341,14 +340,16 @@ describe.each([
       yield* service.read(GROUP_ATTACHMENT);
       return service;
     }),
-    "another-user-online",
   ],
-] as const)("a group library of the %s", (_name, open, reason) => {
+] as const)("a group library of the %s", (_name, open) => {
   it.effect("refuses a change of the annotation of another member", () =>
     Effect.gen(function* () {
       const service = yield* open;
       const key = inGroup(HIGHLIGHT);
-      const locked = { kind: "failed", failure: { kind: "locked", reason } };
+      const locked = {
+        kind: "failed",
+        failure: { kind: "locked", reason: "another-user" },
+      };
 
       (yield* expected(service.patchColor(key, "#ff6666"))).toEqual(locked);
       (yield* expected(service.patchComment(key, "mine"))).toEqual(locked);
@@ -358,5 +359,27 @@ describe.each([
       (yield* expected(service.editTextField("comment", key))).toBeNull();
       (yield* expected(service.editTags(key))).toBeNull();
     }),
+  );
+
+  it.effect(
+    "deletes no annotation of a selection with one of another member",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* open;
+        const theirs = inGroup(HIGHLIGHT);
+        const mine = inGroup(TEXT);
+
+        (yield* expected(service.deleteAnnotations([mine, theirs]))).toEqual([
+          { kind: "idle" },
+          {
+            kind: "failed",
+            failure: { kind: "locked", reason: "another-user" },
+          },
+        ]);
+
+        const list = yield* service.read(GROUP_ATTACHMENT);
+        const keys = list?.annotations.map(({ key }) => key);
+        expect(keys).toEqual(expect.arrayContaining([mine, theirs]));
+      }),
   );
 });

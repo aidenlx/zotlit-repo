@@ -460,6 +460,7 @@ describe("a verb over a group of cards", () => {
       });
     const cards = [
       card(null),
+      card({ reason: "delete-question" }),
       card({ reason: "another-user" }),
       card({ reason: "external" }),
     ];
