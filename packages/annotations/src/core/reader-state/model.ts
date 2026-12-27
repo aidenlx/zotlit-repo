@@ -1,4 +1,7 @@
-import type { EditingCapability } from "#core/annotation-repository/capability.ts";
+import type {
+  EditingCapability,
+  MissingPermission,
+} from "#core/annotation-repository/capability.ts";
 import type {
   AnnotationLock,
   LockReason,
@@ -8,7 +11,6 @@ import type {
   TextField,
   WriteFailure,
 } from "#core/annotation-repository/write-state.ts";
-import type { AccessRefusal } from "#core/unsent-annotation/delivery.ts";
 import type { OpenQuestion, Refusal } from "#core/unsent-annotation/model.ts";
 
 import type { SendCondition } from "@zotlit/plugin-services/core/library-source/send-condition.ts";
@@ -58,10 +60,7 @@ export interface ReasonOf {
   };
   decision: OpenQuestion | { readonly kind: "change-vs-delete" };
   "needs-permission":
-    | {
-        readonly where: "online";
-        readonly kind: Exclude<AccessRefusal["kind"], "library-read-only">;
-      }
+    | { readonly where: "online"; readonly kind: MissingPermission }
     | ({ readonly where: "desktop" } & Exclude<
         EditingCapability,
         { kind: "writable" | "read-only" }

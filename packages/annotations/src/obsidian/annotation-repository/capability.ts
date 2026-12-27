@@ -18,9 +18,21 @@ export function onlineCapabilityOf(
 ): EditingCapability {
   const last = editing.kind === "blocked" ? editing.last : undefined;
   const rights: EditAccess = last ? { kind: "known", access: last } : editing;
-  return libraryWordOf(rights, groupID) === "library-read-only"
-    ? { kind: "read-only", reason: "group-read-only" }
-    : { kind: "writable" };
+  const word = libraryWordOf(rights, groupID);
+  switch (word) {
+    case "library-read-only":
+      return { kind: "read-only", reason: "group-read-only" };
+    case "no-write-access":
+    case "group-lost":
+    case "my-library-lost":
+      return editing.kind === "known"
+        ? { kind: "writable", missing: word }
+        : { kind: "writable" };
+    case "open":
+    case "unknown":
+    case "key-problem":
+      return { kind: "writable" };
+  }
 }
 
 export function editingOffered(capability: EditingCapability): boolean {
@@ -35,6 +47,8 @@ export function capabilityReason(capability: EditingCapability): string {
       return `read-only:${capability.reason}`;
     case "authorizing":
       return `authorizing:${capability.awaiting}`;
+    case "writable":
+      return capability.missing ? `writable:${capability.missing}` : "writable";
     default:
       return capability.kind;
   }
