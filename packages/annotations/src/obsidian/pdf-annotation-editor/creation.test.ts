@@ -1316,7 +1316,7 @@ it("keeps a typed comment that cannot be saved, and says why once its text leave
   open.sync();
   expect(open.popup()).toBeNull();
   expect(open.reportCreateFailure.mock.calls).toEqual([
-    [{ reason: blockedReason(LAPSED, NOW), mayHaveArrived: false }],
+    [{ reason: blockedReason(LAPSED, NOW), mayHaveArrived: false, kept: true }],
   ]);
 
   scrollBack(open);
@@ -1994,7 +1994,7 @@ it("says why when a Text Draft's create reply is lost, and keeps the text on the
 
   expect(open.drafts).toHaveLength(1);
   expect(open.reportCreateFailure.mock.calls).toMatchObject([
-    [{ mayHaveArrived: true }],
+    [{ mayHaveArrived: true, kept: true }],
   ]);
   expect(typedOnPage(open)).toBe("Typed");
 });
@@ -2664,7 +2664,7 @@ it("says why at the close when a refused comment waits behind a save and editing
   await open.settled();
 
   expect(open.reportCreateFailure.mock.calls).toEqual([
-    [{ reason: blockedReason(LAPSED, NOW), mayHaveArrived: false }],
+    [{ reason: blockedReason(LAPSED, NOW), mayHaveArrived: false, kept: true }],
   ]);
 });
 

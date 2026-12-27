@@ -39,13 +39,15 @@ function placedDraft(box: PdfRect, view = viewport()) {
       font: MONO,
       draft: {
         kind: "text-draft",
+        id: 1,
+        serverID: null,
         pageIndex: 0,
         fontSize: 10,
         color: "#ffd400",
         rotation: 0,
         box,
         text: "aa b",
-        phase: "typing",
+        step: "typing",
       },
     },
   );
@@ -82,7 +84,11 @@ it("finishes on Escape through a Scope of its own while it holds focus, and give
   const app = editorApp();
   const finish = vi.fn();
   const area = document.body.appendChild(
-    createTextDraftArea(document, { input: vi.fn(), finish }, app),
+    createTextDraftArea(
+      document,
+      { input: vi.fn(), finish, resume: vi.fn() },
+      app,
+    ),
   );
   expect(app.scopes).toEqual([]);
 
@@ -103,7 +109,11 @@ it("gives the Scope back when the draft goes while it holds focus", () => {
   const app = editorApp();
   const page = document.body.createDiv({ cls: "page" });
   const area = page.appendChild(
-    createTextDraftArea(document, { input: vi.fn(), finish: vi.fn() }, app),
+    createTextDraftArea(
+      document,
+      { input: vi.fn(), finish: vi.fn(), resume: vi.fn() },
+      app,
+    ),
   );
   area.focus();
   expect(app.scopes).toHaveLength(1);

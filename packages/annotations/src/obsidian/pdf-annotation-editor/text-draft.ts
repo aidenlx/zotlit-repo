@@ -19,13 +19,14 @@ import {
 export interface TextDraftEvents {
   input: (text: string) => void;
   finish: () => void;
+  resume: () => void;
 }
 
 const holds = new WeakMap<HTMLTextAreaElement, FocusScope>();
 
 export function createTextDraftArea(
   document_: Document,
-  { input, finish }: TextDraftEvents,
+  { input, finish, resume }: TextDraftEvents,
   keys: Pick<App, "scope" | "keymap">,
 ): HTMLTextAreaElement {
   const area = document_.win.createEl("textarea");
@@ -33,6 +34,7 @@ export function createTextDraftArea(
   area.dir = "auto";
   area.spellcheck = false;
   area.addEventListener("input", () => input(area.value));
+  area.addEventListener("focus", resume);
   const scope = new Scope(keys.scope);
   scope.register([], "Escape", (event) => {
     if (composing(event)) return;
@@ -79,7 +81,8 @@ export function placeTextDraft(
     "--zt-text-draft-color": darken(draft.color),
   });
   if (area.value !== draft.text) area.value = draft.text;
-  area.readOnly = draft.phase === "saving";
+  area.readOnly = draft.step === "saving";
+  if (draft.step === "refused") area.blur();
 }
 
 export function removeTextDraftArea(area: HTMLTextAreaElement): void {

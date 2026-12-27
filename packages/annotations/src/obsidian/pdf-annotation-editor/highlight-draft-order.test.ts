@@ -5,6 +5,7 @@ import type { SelectedText } from "@zotlit/pdf-structure";
 import type {
   HighlightDraft,
   ReaderSurfaceState,
+  UnsavedDraft,
 } from "./reader-surface-state.ts";
 import {
   adjustSelection,
@@ -85,6 +86,9 @@ function changeable(world: World): HighlightDraft | null {
   const shown = shownIn(world);
   return shown && shown.step !== "saving" ? shown : null;
 }
+
+const highlightsOf = (drafts: readonly UnsavedDraft[]) =>
+  drafts.filter((draft) => draft.kind === "create");
 
 const isLive = ({ state }: World) => state.capability.kind === "writable";
 
@@ -254,7 +258,7 @@ const EVENTS = {
     ),
   closeTab: (world) => {
     const [lost, state] = leaveAll(world.state);
-    return tellOfLoss({ ...world, state, closed: true }, lost);
+    return tellOfLoss({ ...world, state, closed: true }, highlightsOf(lost));
   },
 } satisfies Record<string, WorldEvent>;
 
@@ -272,7 +276,7 @@ const makesWhatTheUserSaw = (draft: HighlightDraft, wish: LastWish) =>
 function check(world: World): void {
   const { state, wishes, out, highlights, closed } = world;
   const shown = shownIn(world);
-  const waiting = state.unsaved;
+  const waiting = highlightsOf(state.unsaved);
   for (const [id, wish] of Object.entries(wishes)) {
     const mine = (draft: HighlightDraft) => draft.id === Number(id);
     const made = [...highlights, ...out].filter(mine);
@@ -306,7 +310,11 @@ function after(world: World, event: WorldEvent): World | null {
   const [saves, state] = takeSaves(next.state);
   if (saves.length > 0 && !isLive(next))
     throw new Error("a save starts while editing is off");
-  const reached = { ...next, state, out: [...next.out, ...saves] };
+  const reached = {
+    ...next,
+    state,
+    out: [...next.out, ...highlightsOf(saves)],
+  };
   check(reached);
   return reached;
 }
