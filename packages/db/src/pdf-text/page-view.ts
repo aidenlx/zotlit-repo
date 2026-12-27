@@ -5,9 +5,9 @@ import { quoteAt, withLeftOut } from "@zotlit/shared/anchor-quote";
 import type { LogicalBlock, LogicalPage } from "@zotlit/shared/document-view";
 import { foldVariants, matchKey } from "@zotlit/shared/text-norm";
 
+import { qualityOfPage } from "./page-quality.ts";
 import type { PageLines, TextWithBreaks } from "./page-text.ts";
 import { textWithBreaks, WORD } from "./page-text.ts";
-import { textQuality } from "./text-quality.ts";
 
 const PARAGRAPH_END = "\n\n";
 
@@ -61,7 +61,7 @@ export const pageView = (
   { page, lines }: { readonly page: PageFacts; readonly lines: PageLines },
   filePage: FilePage,
 ): LogicalPage => {
-  const quality = textQuality(page, lines);
+  const quality = qualityOfPage(page, lines);
   const blocks = blocksOf(textWithBreaks(page, lines), filePage);
   return {
     quality:

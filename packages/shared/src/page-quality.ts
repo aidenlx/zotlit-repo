@@ -71,13 +71,12 @@ const EACH_SCRIPT = SCRIPTS.map((script) => ofScripts(script, "u"));
 
 const LETTERS = /[\p{L}\p{M}]+/gu;
 
-/** A real word of another language is longer, also in a Chinese or Japanese sentence with no spaces. */
-const LONGEST_STRAY = 2;
+/** A longer run can be a foreign word in a sentence with no spaces. On the pages of ENOUGH_GARBLED_LETTERS, 1 finds 24, and 2 finds the same 26 as no limit. */
+const LONGEST_STRAY_RUN = 2;
 
-/** The letters of a word that changes from script to script, such as "อᖃለ". */
-function garbledLetters(word: string): number {
+function strayLetterCount(word: string): number {
   const strays = (word.match(RUN_OF_ONE_SCRIPT) ?? []).filter(
-    ({ length }) => length <= LONGEST_STRAY,
+    ({ length }) => length <= LONGEST_STRAY_RUN,
   );
   const scripts = new Set(
     strays.map((run) => EACH_SCRIPT.findIndex((script) => script.test(run))),
@@ -85,13 +84,13 @@ function garbledLetters(word: string): number {
   return scripts.size < 2 ? 0 : strays.join("").length;
 }
 
-/** Of 3,053 pages of 361 PDFs, 39 have garbled text: 5 finds 26 of them and no other page, 8 finds 19, and 1 finds 28. Below 5, a sentence that compares letters of two scripts counts too. */
+/** Of 3,053 pages of 361 PDFs, 39 have garbled text: 5 finds 26 of them and no other page, 8 finds 19, and 1 finds 28. */
 const ENOUGH_GARBLED_LETTERS = 5;
 
 export function isGarbled(lines: readonly string[]): boolean {
   const count = lines
     .filter((line) => GLYPH_NUMBER.test(line))
     .flatMap((line) => line.match(LETTERS) ?? [])
-    .reduce((sum, word) => sum + garbledLetters(word), 0);
+    .reduce((sum, word) => sum + strayLetterCount(word), 0);
   return count >= ENOUGH_GARBLED_LETTERS;
 }

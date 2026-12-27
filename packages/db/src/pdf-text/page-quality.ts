@@ -5,8 +5,7 @@ import { isGarbled, pageQuality } from "@zotlit/shared/page-quality";
 
 import type { PageLines } from "./page-text.ts";
 
-/** A garbled running head does not count: neither a reader nor the search gets its text. */
-export function textQuality(
+export function qualityOfPage(
   page: PageFacts,
   { furniture }: Pick<PageLines, "furniture">,
 ): PageQualityStatus {

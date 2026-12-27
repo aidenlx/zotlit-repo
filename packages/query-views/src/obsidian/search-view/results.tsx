@@ -111,9 +111,7 @@ function HitText({ hit }: { hit: Hit }) {
             <MarkedText marked={hit.text} from={fromFirstMatch} />
           </span>
           {hit.isGarbled && (
-            <span className={NOTICE()} data-search-garbled="">
-              {m.search_view_hit_page_garbled()}
-            </span>
+            <span className={NOTICE()}>{m.search_view_hit_page_garbled()}</span>
           )}
         </>
       );
