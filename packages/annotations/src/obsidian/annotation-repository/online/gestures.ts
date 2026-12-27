@@ -147,7 +147,7 @@ const recordIn = (
     ? opened(
         {
           key: row.record.key,
-          userID: rows.userID,
+          target: rows.userID,
           attachmentKey,
           type: row.record.type,
         },
@@ -279,7 +279,7 @@ export const makeGestures = (deps: {
       { key: annotationKey, attachmentKey },
       unsent[write](
         {
-          userID: rows.userID,
+          target: rows.userID,
           key: annotationKey,
           replicaVersion: rows.libraryVersion,
         },
@@ -498,7 +498,7 @@ export const makeGestures = (deps: {
     const blocked = yield* deps.blocked(attachmentKey);
     if (blocked) return { kind: "failed", failure: blocked };
     const { fields, cut } = unitsOfDraft(draft, position);
-    const identity = { userID, attachmentKey, type: draft.type };
+    const identity = { target: userID, attachmentKey, type: draft.type };
     const draws = yield* Effect.replicateEffect(Random.next, 8);
     const key =
       annotationKey ??
@@ -509,7 +509,7 @@ export const makeGestures = (deps: {
     const stored = yield* store(
       { key, attachmentKey },
       unsent.change(
-        { userID, key, replicaVersion: rows.libraryVersion },
+        { target: userID, key, replicaVersion: rows.libraryVersion },
         (record) =>
           annotationKey === null
             ? created({ ...identity, key: key as NewAnnotationKey }, fields)
@@ -582,7 +582,7 @@ export const makeGestures = (deps: {
   ): Effect.fn.Return<MutationState> {
     const { userID, libraryVersion } = found.rows;
     const records = yield* unsent.records;
-    const own = records.filter((record) => record.userID === userID);
+    const own = records.filter((record) => record.target === userID);
     const state = yield* sender.state;
     const refused = turnedDownBeside(found, own, state);
     yield* sender.touched(...refused);
@@ -590,7 +590,7 @@ export const makeGestures = (deps: {
       refused,
       ({ key }) =>
         unsent.change(
-          { userID, key, replicaVersion: libraryVersion },
+          { target: userID, key, replicaVersion: libraryVersion },
           (held) => held && retried(held),
         ),
       { concurrency: 1, discard: true },

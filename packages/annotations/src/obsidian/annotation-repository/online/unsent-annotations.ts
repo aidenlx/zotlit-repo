@@ -1,4 +1,7 @@
-import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
+import type {
+  Target,
+  UnsentAnnotation,
+} from "#core/unsent-annotation/model.ts";
 import type { UnsentStore } from "#core/unsent-annotation/store.ts";
 import {
   Clock,
@@ -32,8 +35,8 @@ export interface UnsentChange {
 
 type UnsentEvent = (record: UnsentAnnotation | null) => UnsentAnnotation | null;
 
-export interface UnsentTarget {
-  readonly userID: number;
+export interface UnsentPlace {
+  readonly target: Target;
   readonly key: string;
   /** The version of the library that the replica shows. */
   readonly replicaVersion: number;
@@ -52,28 +55,28 @@ export class UnsentAnnotations extends Context.Service<
     readonly loaded: Effect.Effect<void, UnsentStoreFailed>;
     /** Empty until `loaded`, and the same array until a record changes. */
     readonly records: Effect.Effect<readonly UnsentAnnotation[]>;
-    find(userID: number, key: string): Effect.Effect<UnsentAnnotation | null>;
+    find(target: Target, key: string): Effect.Effect<UnsentAnnotation | null>;
     /**
      * Gives the change of the last run of `event`, or `null` when that run gave
      * `null`. `event` runs again when typed words came in during the write.
      */
     change(
-      target: UnsentTarget,
+      place: UnsentPlace,
       event: UnsentEvent,
     ): Effect.Effect<UnsentChange | null, UnsentStoreFailed>;
     changeTyped(
-      target: UnsentTarget,
+      place: UnsentPlace,
       event: UnsentEvent,
     ): Effect.Effect<UnsentChange | null, UnsentStoreFailed>;
     readonly storeTyped: Effect.Effect<void>;
-    notStored(userID: number | null, key: string): Effect.Effect<boolean>;
+    notStored(target: Target | null, key: string): Effect.Effect<boolean>;
     /** Removes the records that the replica shows at `replicaVersion`. */
     retire(
-      userID: number,
+      target: Target,
       attachmentKey: string,
       replicaVersion: number,
     ): Effect.Effect<void>;
-    removeAll(userID: number): Effect.Effect<void, UnsentStoreFailed>;
+    removeAll(target: Target): Effect.Effect<void, UnsentStoreFailed>;
     readonly changes: Stream.Stream<UnsentChange>;
   }
 >()("zotlit/annotation-repository/UnsentAnnotations") {}
@@ -84,7 +87,7 @@ const storing = <A>(run: () => Promise<A>) =>
     catch: (cause) => UnsentStoreFailed.make({ cause }),
   });
 
-const idOf = (userID: number | null, key: string) => `${userID}/${key}`;
+const idOf = (target: Target | null, key: string) => `${target}/${key}`;
 
 export const givenUp = (record: UnsentAnnotation): UnsentAnnotation => ({
   ...record,
@@ -109,18 +112,18 @@ export const layerUnsentAnnotations = (
       const oneAtATime = yield* Semaphore.make(1);
       const typed = new Map<
         string,
-        Pick<UnsentTarget, "userID" | "key"> &
+        Pick<UnsentPlace, "target" | "key"> &
           Pick<UnsentChange, "before"> & { failed: boolean }
       >();
       const timer = yield* FiberHandle.make();
 
       const recordAt = (id: string) => records.get(id) ?? null;
       const changeOf = (
-        { userID, key, replicaVersion }: UnsentTarget,
+        { target, key, replicaVersion }: UnsentPlace,
         event: UnsentEvent,
         now: number,
       ): UnsentChange | null => {
-        const before = recordAt(idOf(userID, key));
+        const before = recordAt(idOf(target, key));
         const next = event(before);
         if (next === null) return null;
         if (next === before) return { before, after: before };
@@ -131,10 +134,10 @@ export const layerUnsentAnnotations = (
       };
       const write = (
         store: UnsentStore,
-        { userID, key }: Pick<UnsentTarget, "userID" | "key">,
+        { target, key }: Pick<UnsentPlace, "target" | "key">,
         record: UnsentAnnotation | null,
       ) =>
-        storing(() => (record ? store.put(record) : store.remove(userID, key)));
+        storing(() => (record ? store.put(record) : store.remove(target, key)));
       const show = (id: string, after: UnsentAnnotation | null) => {
         if (after) records.set(id, after);
         else records.delete(id);
@@ -167,7 +170,7 @@ export const layerUnsentAnnotations = (
         const store = yield* Effect.acquireDisposable(storing(openStore));
         yield* Effect.addFinalizer(() => storeTyped(store));
         for (const record of yield* storing(() => store.all()))
-          records.set(idOf(record.userID, record.key), record);
+          records.set(idOf(record.target, record.key), record);
         list = [...records.values()];
         return store;
       }).pipe(
@@ -183,18 +186,18 @@ export const layerUnsentAnnotations = (
 
       const change: UnsentAnnotations["Service"]["change"] = Effect.fn(
         "UnsentAnnotations.change",
-      )(function* (target, event) {
+      )(function* (place, event) {
         const store = yield* opened;
-        const id = idOf(target.userID, target.key);
+        const id = idOf(place.target, place.key);
         return yield* Effect.gen(function* () {
           for (let written = false; ; written = true) {
             const now = yield* Clock.currentTimeMillis;
-            const made = changeOf(target, event, now);
+            const made = changeOf(place, event, now);
             if (!made || made.after === made.before) {
               if (written) yield* writeTyped(store);
               return made;
             }
-            yield* write(store, target, made.after);
+            yield* write(store, place, made.after);
             if (recordAt(id) !== made.before) continue;
             const { before } = typed.get(id) ?? made;
             typed.delete(id);
@@ -206,15 +209,15 @@ export const layerUnsentAnnotations = (
       });
 
       const changeTyped: UnsentAnnotations["Service"]["changeTyped"] =
-        Effect.fnUntraced(function* (target, event) {
+        Effect.fnUntraced(function* (place, event) {
           const store = yield* opened;
-          const { userID, key } = target;
-          const id = idOf(userID, key);
+          const { target, key } = place;
+          const id = idOf(target, key);
           const now = yield* Clock.currentTimeMillis;
-          const made = changeOf(target, event, now);
+          const made = changeOf(place, event, now);
           if (!made || made.after === made.before) return made;
           const { before } = typed.get(id) ?? made;
-          typed.set(id, { userID, key, before, failed: false });
+          typed.set(id, { target, key, before, failed: false });
           show(id, made.after);
           yield* announce({ ...made, typing: true });
           yield* FiberHandle.run(
@@ -238,30 +241,30 @@ export const layerUnsentAnnotations = (
           held && ends(held) ? givenUp(held) : null,
         );
 
-      const ownedBy = (userID: number | null) =>
-        list.filter((record) => record.userID === userID);
+      const ownedBy = (target: Target) =>
+        list.filter((record) => record.target === target);
 
       return UnsentAnnotations.of({
         loaded: Effect.asVoid(opened),
         records: Effect.sync(() => list),
-        find: Effect.fnUntraced(function* (userID, key) {
-          return yield* Effect.sync(() => recordAt(idOf(userID, key)));
+        find: Effect.fnUntraced(function* (target, key) {
+          return yield* Effect.sync(() => recordAt(idOf(target, key)));
         }),
         change,
         changeTyped,
         storeTyped: Effect.ignore(
           Effect.flatMap(opened, (store) => storeTyped(store)),
         ),
-        notStored: Effect.fnUntraced(function* (userID, key) {
+        notStored: Effect.fnUntraced(function* (target, key) {
           return yield* Effect.sync(
-            () => typed.get(idOf(userID, key))?.failed ?? false,
+            () => typed.get(idOf(target, key))?.failed ?? false,
           );
         }),
         retire: Effect.fn("UnsentAnnotations.retire")(
-          function* (userID, attachmentKey, replicaVersion) {
+          function* (target, attachmentKey, replicaVersion) {
             const covered = (record: UnsentAnnotation) =>
               isCovered(record, replicaVersion);
-            for (const record of ownedBy(userID))
+            for (const record of ownedBy(target))
               if (record.attachmentKey === attachmentKey && covered(record))
                 yield* remove(record, covered);
           },
@@ -269,9 +272,9 @@ export const layerUnsentAnnotations = (
             Effect.logWarning("A sent annotation stays in the store", cause),
           ),
         ),
-        removeAll: Effect.fn("UnsentAnnotations.removeAll")(function* (userID) {
+        removeAll: Effect.fn("UnsentAnnotations.removeAll")(function* (target) {
           yield* opened;
-          for (const record of ownedBy(userID)) yield* remove(record);
+          for (const record of ownedBy(target)) yield* remove(record);
         }),
         changes: Stream.fromPubSub(changes),
       });

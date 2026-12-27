@@ -14,7 +14,6 @@ const recordOf = (
   }: { readonly target?: number | string; readonly comment?: string } = {},
 ): UnsentAnnotation =>
   opened(
-    // @ts-expect-error A record does not name its target yet.
     { key, target, attachmentKey: "ATTACHMT", type: "highlight" },
     { version: 1, fields: { comment }, trashed: false },
   );
@@ -95,7 +94,6 @@ export async function run(): Promise<string[]> {
     );
     passed.push("a failed write rejects and keeps the record");
 
-    // @ts-expect-error The store does not take a local target yet.
     await store.remove("XmplSrv00Id1", "AAAAAAAA");
   }
   {

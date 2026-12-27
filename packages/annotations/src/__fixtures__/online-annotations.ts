@@ -31,7 +31,7 @@ import {
 } from "./annotation-repository.ts";
 import type { GroupLibrary } from "./annotation-repository.ts";
 
-import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
+import type { Target, UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import type { UnsentStore } from "#core/unsent-annotation/store.ts";
 import { statusOf, wordOf } from "#core/unsent-annotation/delivery.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
@@ -50,8 +50,8 @@ const REPLICA_VERSION = 5;
 
 export function deviceDisk(seed: readonly UnsentAnnotation[] = []) {
   const records = new Map<string, UnsentAnnotation>();
-  const idOf = (userID: number, key: string) => `${userID}/${key}`;
-  for (const record of seed) records.set(idOf(record.userID, record.key), record);
+  const idOf = (target: Target, key: string) => `${target}/${key}`;
+  for (const record of seed) records.set(idOf(record.target, record.key), record);
   const disk = {
     full: false,
     writing: async () => {},
@@ -67,12 +67,12 @@ export function deviceDisk(seed: readonly UnsentAnnotation[] = []) {
         put: (record) =>
           write(() =>
             records.set(
-              idOf(record.userID, record.key),
+              idOf(record.target, record.key),
               structuredClone(record),
             ),
           ),
-        remove: (userID, key) =>
-          write(() => records.delete(idOf(userID, key))),
+        remove: (target, key) =>
+          write(() => records.delete(idOf(target, key))),
         [Symbol.dispose]() {},
       };
     },

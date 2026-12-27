@@ -457,7 +457,7 @@ it.effect(
       (yield* expected(leftOf(online, { kind: "unknown" }))).toBeNull();
       const [record] = online.disk.records();
       const beside = yield* onlineRepository({
-        disk: deviceDisk([record!, { ...record!, userID: 7 }]),
+        disk: deviceDisk([record!, { ...record!, target: 7 }]),
       });
       const { changes } = yield* libraryOf(beside, KNOWN);
       const [state] = yield* Stream.runCollect(Stream.take(changes, 1));

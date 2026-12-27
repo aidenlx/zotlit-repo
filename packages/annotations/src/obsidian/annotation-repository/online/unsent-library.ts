@@ -209,7 +209,7 @@ export const layerUnsentLibrary = (
                 ? givenUp(held)
                 : null,
           );
-          return (yield* unsent.find(record.userID, record.key)) !== null;
+          return (yield* unsent.find(record.target, record.key)) !== null;
         },
         Effect.catchCause((cause) =>
           Effect.as(
@@ -262,7 +262,7 @@ export const layerUnsentLibrary = (
         const userID = now.kind === "known" ? now.access.userID : null;
         yield* unsent.loaded;
         const records = yield* unsent.records;
-        const own = records.filter((record) => record.userID === userID);
+        const own = records.filter((record) => record.target === userID);
         const otherAccounts = records.length - own.length;
         const ownerUnknown = userID === null && otherAccounts > 0;
         if (ownerUnknown) return null;

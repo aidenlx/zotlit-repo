@@ -9,7 +9,7 @@ const mark = (position: string, text = "quote") =>
   markUnit({ position, text, sortIndex: "", pageLabel: "" });
 const asking = (wish: Wish): UnsentAnnotation => ({
   key: "AAAAAAAA",
-  userID: 1,
+  target: 1,
   attachmentKey: "ATTACHMT",
   type: "highlight",
   server: { version: 6, fields: {}, trashed: false },
