@@ -17,8 +17,9 @@ import { Effect, FiberSet } from "effect";
 import type { Answer } from "./gestures.ts";
 import type { Question } from "./questions.ts";
 import type { AcceptedText } from "./units.ts";
-import { markOf, markUnit, acceptedText, tagUnit } from "./units.ts";
+import { acceptedText, tagUnit } from "./units.ts";
 
+import { markOf, markUnit } from "#core/unsent-annotation/mark.ts";
 import { valueOf } from "#core/unsent-annotation/model.ts";
 import {
   annotationTags,

@@ -1,8 +1,9 @@
 import type { Unit, UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import type { WriteConflict } from "#obsidian/annotation-repository/write.ts";
 
-import { markOf, positionOf } from "./units.ts";
+import { positionOf } from "./units.ts";
 
+import { markOf } from "#core/unsent-annotation/mark.ts";
 import { unitsOf } from "#core/unsent-annotation/model.ts";
 import { writablePosition } from "#obsidian/annotation-repository/write.ts";
 

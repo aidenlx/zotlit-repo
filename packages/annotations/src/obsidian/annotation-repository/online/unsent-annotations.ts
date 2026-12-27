@@ -1,6 +1,7 @@
 import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import type { UnsentStore } from "#core/unsent-annotation/store.ts";
 import {
+  Clock,
   Context,
   Effect,
   Fiber,
@@ -15,7 +16,7 @@ import {
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 
-import { isCovered, READY } from "#core/unsent-annotation/model.ts";
+import { isCovered, READY, sinceKept } from "#core/unsent-annotation/model.ts";
 
 export class UnsentStoreFailed extends Schema.TaggedError<
   UnsentStoreFailed,
@@ -117,12 +118,16 @@ export const layerUnsentAnnotations = (
       const changeOf = (
         { userID, key, replicaVersion }: UnsentTarget,
         event: UnsentEvent,
+        now: number,
       ): UnsentChange | null => {
         const before = recordAt(idOf(userID, key));
         const next = event(before);
         if (next === null) return null;
         if (next === before) return { before, after: before };
-        return { before, after: isCovered(next, replicaVersion) ? null : next };
+        const after = isCovered(next, replicaVersion)
+          ? null
+          : sinceKept(next, before, now);
+        return { before, after };
       };
       const write = (
         store: UnsentStore,
@@ -183,7 +188,8 @@ export const layerUnsentAnnotations = (
         const id = idOf(target.userID, target.key);
         return yield* Effect.gen(function* () {
           for (let written = false; ; written = true) {
-            const made = changeOf(target, event);
+            const now = yield* Clock.currentTimeMillis;
+            const made = changeOf(target, event, now);
             if (!made || made.after === made.before) {
               if (written) yield* writeTyped(store);
               return made;
@@ -204,7 +210,8 @@ export const layerUnsentAnnotations = (
           const store = yield* opened;
           const { userID, key } = target;
           const id = idOf(userID, key);
-          const made = changeOf(target, event);
+          const now = yield* Clock.currentTimeMillis;
+          const made = changeOf(target, event, now);
           if (!made || made.after === made.before) return made;
           const { before } = typed.get(id) ?? made;
           typed.set(id, { userID, key, before, failed: false });

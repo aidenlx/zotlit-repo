@@ -8,8 +8,14 @@ import type {
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { Exchange } from "./answers.ts";
-import type { NextStep, Refusal, UnsentAnnotation } from "./model.ts";
-import { copyOf, hasQuestion, nextStep } from "./model.ts";
+import type {
+  NextStep,
+  OpenQuestion,
+  Refusal,
+  UnsentAnnotation,
+} from "./model.ts";
+import { copyOf, nextStep } from "./model.ts";
+import { questionOf } from "./question.ts";
 
 /** A group ID, or `null` for My Library. */
 type LibraryID = number | null;
@@ -276,8 +282,12 @@ export type UnsentStatus = {
   /** No answer came, so no text can say that Zotero does not have it. */
   readonly mayHaveArrived: boolean;
 } & (
-  | { readonly kind: "waiting"; readonly cause?: "connection" }
-  | { readonly kind: "question" }
+  | {
+      readonly kind: "waiting";
+      readonly cause?: "connection";
+      readonly since: number | null;
+    }
+  | { readonly kind: "question"; readonly question: OpenQuestion }
   | { readonly kind: "deleted-in-zotero" }
   | {
       readonly kind: "refused";
@@ -291,14 +301,15 @@ export function statusOf(
   record: UnsentAnnotation,
   word: LibraryWord,
 ): UnsentStatus | null {
-  const { wish, delivery } = record;
+  const { wish, delivery, unsentSince: since } = record;
   const about = {
     onlyCopy: copyOf(record) === null,
     mayHaveArrived: delivery.kind === "unanswered",
   };
   if (wish.kind === "deleted-there")
     return { ...about, kind: "deleted-in-zotero" };
-  if (hasQuestion(record)) return { ...about, kind: "question" };
+  const question = questionOf(record);
+  if (question) return { ...about, kind: "question", question };
   const refused = (refusal: Refusal | AccessRefusal): UnsentStatus => ({
     ...about,
     kind: "refused",
@@ -310,9 +321,9 @@ export function statusOf(
   switch (word) {
     case "open":
     case "unknown":
-      return { ...about, kind: "waiting" };
+      return { ...about, kind: "waiting", since };
     case "key-problem":
-      return { ...about, kind: "waiting", cause: "connection" };
+      return { ...about, kind: "waiting", cause: "connection", since };
     default:
       return refused({ kind: word });
   }

@@ -8,8 +8,6 @@ import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { markOf, markUnit } from "./units.ts";
-
 import {
   DRAFT,
   GROUP_ATTACHMENT,
@@ -27,6 +25,7 @@ import {
   departed,
   isSendable,
 } from "#core/unsent-annotation/answers.ts";
+import { markOf, markUnit } from "#core/unsent-annotation/mark.ts";
 import { shownFields } from "#core/unsent-annotation/model.ts";
 
 const PDF = "RGRPDF24";
@@ -145,6 +144,30 @@ describe("a change waits on this device", () => {
       (yield* expected(shown(HIGHLIGHT))).toBeNull();
       const key = made.kind === "created" ? made.annotationKey : "";
       (yield* expected(shown(key))).toMatchObject({ text: DRAFT.text });
+    }),
+  );
+
+  it.effect("and tells since when, until Zotero has it", () =>
+    Effect.gen(function* () {
+      const disk = deviceDisk();
+      const first = yield* open({ disk });
+      yield* TestClock.adjust("1 second");
+      yield* first.service.editTextField("comment", NOTE, "typed");
+      yield* TestClock.adjust("5 seconds");
+      yield* first.service.editTextField("comment", NOTE, "typed on");
+      yield* first.service.patchColor(NOTE, "#ff6666");
+      yield* first.close;
+
+      const second = yield* open({ disk });
+      const { service } = second;
+      (yield* expected(service.annotationState(NOTE))).toMatchObject({
+        unsent: { since: 1000 },
+      });
+      yield* answerWith(second, NOTE, savedAs(6));
+      yield* service.patchComment(NOTE, "later");
+      (yield* expected(service.annotationState(NOTE))).toMatchObject({
+        unsent: { since: 6000 },
+      });
     }),
   );
 
@@ -358,7 +381,9 @@ describe("the same field changed on the computer", () => {
 
       for (let step = 0; step < 3; step += 1) yield* service.redo(PDF);
       (yield* expected(parts)).toEqual(["computer", "#ff6666", "mine"]);
-      expect(disk.records()).toEqual(answered);
+      expect(disk.records()).toEqual(
+        answered.map((record) => ({ ...record, unsentSince: 1000 })),
+      );
     }),
   );
 

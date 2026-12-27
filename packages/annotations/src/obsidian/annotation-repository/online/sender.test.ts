@@ -938,15 +938,15 @@ describe("when Zotero refuses", () => {
 it.effect("waits as long as Zotero asks", () =>
   Effect.gen(function* () {
     const online = yield* open();
-    const { zotero, service, sender } = online;
+    const { zotero, service } = online;
     zotero.api.inject({
       ...POST,
       answer: { status: 429, headers: { "Retry-After": "120" } },
     });
     yield* service.patchComment(NOTE, "mine");
     yield* until(() => zotero.writes().length === 1);
-    yield* sender.condition.pipe(
-      Stream.filter(({ kind }) => kind === "paused"),
+    yield* service.sendCondition.pipe(
+      Stream.filter((condition) => condition?.kind === "paused"),
       Stream.runHead,
     );
     yield* online.wake;

@@ -33,6 +33,7 @@ import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { SendCondition } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -229,6 +230,8 @@ export type AnnotationRepositoryShape = {
     source: AnnotationSource;
   }>;
   readonly capabilityChanges: Stream.Stream<void>;
+  /** Emits the present condition first. `null`: the local Zotero. */
+  readonly sendCondition: Stream.Stream<SendCondition | null>;
   readonly annotationChanged: Stream.Stream<string>;
   readonly historyChanged: Stream.Stream<string>;
   readonly writeConflicts: Stream.Stream<{
@@ -514,6 +517,7 @@ export function layerAnnotationRepository(
         capabilityChanges: byTag("capability-changed").pipe(
           Stream.as(undefined),
         ),
+        sendCondition: Stream.make(null),
         annotationChanged: byTag("annotation-changed").pipe(
           Stream.map(({ annotationKey }) => annotationKey),
         ),

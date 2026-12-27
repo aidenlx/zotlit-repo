@@ -173,7 +173,12 @@ it("keeps the comment editor while the keyboard of a phone covers its mark, also
     h.surface,
     ingestAnnotationState("WORD2222", {
       mutation: IDLE,
-      unsent: { kind: "waiting", onlyCopy: false, mayHaveArrived: false },
+      unsent: {
+        kind: "waiting",
+        since: null,
+        onlyCopy: false,
+        mayHaveArrived: false,
+      },
       textDrafts: { comment: null, text: null },
       tagDraft: null,
       hidden: false,

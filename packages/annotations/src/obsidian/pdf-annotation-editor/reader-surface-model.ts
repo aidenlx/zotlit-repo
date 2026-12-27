@@ -168,7 +168,7 @@ export function recordColorUse(
 
 export type AnnotationFacts = Pick<
   AnnotationRepository["Service"],
-  "annotationState" | "annotationChanged"
+  "annotationState" | "annotationChanged" | "sendCondition"
 >;
 
 export function ingestAnnotations(
@@ -209,6 +209,11 @@ export function listenAnnotationEvents(
           bridge.runSync(annotations.annotationState(key)),
         ),
       ),
+    ),
+  );
+  listening.defer(
+    bridge.subscribe(annotations.sendCondition, (send) =>
+      update(surface, (state) => ({ ...state, send })),
     ),
   );
   return listening;

@@ -451,6 +451,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     ),
     excerptPixelsChanged: Stream.never,
     capabilityChanges: byTag("capability-changed").pipe(Stream.as(undefined)),
+    sendCondition: sender.condition,
     annotationChanged: byTag("annotation-changed").pipe(
       Stream.map(({ annotationKey }) => annotationKey),
     ),

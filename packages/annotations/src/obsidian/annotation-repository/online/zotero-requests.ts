@@ -16,10 +16,11 @@ import { decodeRetryResponse } from "@zotlit/shared/retry-delay";
 import type { AnnotationChange, AnnotationCreate } from "@zotlit/zotero-api";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { itemCopy, markOf, tagsOf } from "./units.ts";
+import { itemCopy, tagsOf } from "./units.ts";
 import type { AnnotationClient } from "./web-api-client.ts";
 import { annotationClient } from "./web-api-client.ts";
 
+import { markOf } from "#core/unsent-annotation/mark.ts";
 import { copyOf, isTag, unitsOf } from "#core/unsent-annotation/model.ts";
 
 const TIMEOUT = "60 seconds";

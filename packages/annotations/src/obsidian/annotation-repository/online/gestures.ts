@@ -35,13 +35,7 @@ import { ownRecord } from "./lists.ts";
 import type { Question } from "./questions.ts";
 import { nextQuestionOf } from "./questions.ts";
 import type { UnsentSender } from "./sender.ts";
-import {
-  annotationUnits,
-  drawnRecord,
-  markOf,
-  markUnit,
-  acceptedText,
-} from "./units.ts";
+import { annotationUnits, drawnRecord, acceptedText } from "./units.ts";
 import type { UnsentAnnotations } from "./unsent-annotations.ts";
 
 import { lockRefuses } from "#core/annotation-repository/lock.ts";
@@ -56,6 +50,7 @@ import {
   retried,
   undeleted,
 } from "#core/unsent-annotation/gestures.ts";
+import { markOf, markUnit } from "#core/unsent-annotation/mark.ts";
 import {
   created,
   hasQuestion,

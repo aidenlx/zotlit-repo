@@ -2,6 +2,10 @@ import type {
   AnnotationLock,
   LockReason,
 } from "#core/annotation-repository/lock.ts";
+import type {
+  TagDraft,
+  TextFieldDraft,
+} from "#core/annotation-repository/write-state.ts";
 import type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
 import type { FieldHistoryStep } from "#obsidian/annotation-repository/history.ts";
 import type {
@@ -11,7 +15,6 @@ import type {
   GeometryInput,
   MutationState,
   TextField,
-  WriteFailure,
   WriteTarget,
 } from "#obsidian/annotation-repository/write.ts";
 import type { Mutation, QueryKey } from "@tanstack/query-core";
@@ -90,37 +93,11 @@ export interface AnnotationList {
   annotations: readonly AnnotationRecord[];
 }
 
-export type TextFieldDraftState =
-  | { kind: "editing" }
-  | { kind: "pending" }
-  | { kind: "conflict"; fresh: string }
-  | { kind: "failed"; failure: WriteFailure };
-
-export interface TextFieldDraft {
-  annotationKey: string;
-  attachmentKey: string;
-  serverID: string;
-  baseline: string;
-  text: string;
-  state: TextFieldDraftState;
-  manualSave?: boolean;
-}
-
-export type TagDraftState =
-  | { kind: "editing" }
-  | { kind: "pending" }
-  | { kind: "failed"; failure: WriteFailure };
-
-export interface TagDraft {
-  annotationKey: string;
-  attachmentKey: string;
-  serverID: string;
-  baseline: readonly string[];
-  names: readonly string[];
-  state: TagDraftState;
-  manualSave?: boolean;
-  held?: boolean;
-}
+export type {
+  TextFieldDraft,
+  TagDraft,
+  AnnotationState,
+} from "#core/annotation-repository/write-state.ts";
 
 interface TextFieldSpec {
   valueOf: (record: AnnotationRecord) => string | null;
@@ -160,19 +137,6 @@ function fieldMaps<F extends string, V extends Record<F, unknown>>(
 }
 
 export type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
-
-export interface AnnotationState {
-  mutation: MutationState;
-  /**
-   * `null`: nothing waits. The local Zotero source gives only
-   * `deleted-in-zotero`.
-   */
-  unsent: UnsentStatus | null;
-  textDrafts: Readonly<Record<TextField, TextFieldDraft | null>>;
-  tagDraft: TagDraft | null;
-  hidden: boolean;
-  gone: boolean;
-}
 
 export type AnnotationRepositoryEvent =
   | {
