@@ -432,6 +432,11 @@ export const takeSaves: Step<readonly HighlightDraft[]> = (state) => {
   return [saves, saves.length > 0 ? { ...state, unsaved: waiting } : state];
 };
 
+export const saveWaiting: Transition = (state) => ({
+  ...state,
+  unsaved: state.unsaved.map((draft) => ({ ...draft, step: "saving" })),
+});
+
 const isShown = (
   floating: Floating,
   { id }: HighlightDraft,

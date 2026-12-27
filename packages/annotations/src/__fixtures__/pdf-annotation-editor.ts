@@ -821,6 +821,7 @@ export function readerSurfaces({
     reveal: (annotationKey, options = {}) => {
       revealed.push(annotationKey);
       revealedWith.push(options);
+      selection.reveal(annotationKey, options);
     },
     reportBlockedGesture: gestures.reportBlockedGesture,
     reportCreateFailure,

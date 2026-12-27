@@ -130,6 +130,7 @@ import {
   beginAdjust,
   cancelAdjust,
   endAdjust,
+  hasWords,
   moveAdjust,
   selectAdjust,
   selectCanShowQuestion,
@@ -468,6 +469,15 @@ export class MarkSelection implements Disposable {
     { popup = true, commenting = false }: SelectOptions = {},
   ): void {
     this.#apply(annotationKey, null, { popup, commenting });
+  }
+
+  reveal(
+    annotationKey: string,
+    options: Pick<SelectOptions, "commenting"> = {},
+  ): void {
+    const { floating } = this.#state();
+    if (floating.kind === "create" && hasWords(floating)) return;
+    this.select(annotationKey, options);
   }
 
   selectMarks(annotationKeys: readonly string[]): void {
