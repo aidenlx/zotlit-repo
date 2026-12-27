@@ -419,7 +419,7 @@ async function openWithNewCard() {
   annotations.lists[PDF] = listOf(PDF, [NEW, OLD]);
   annotations.emit("annotations-changed", PDF);
   await until((s) => s.annotations?.length === 2);
-  return { ...opened, database, OLD, NEW };
+  return { ...opened, annotations, database, PDF, OLD, NEW };
 }
 
 it("keeps the card of a new annotation through a change of a database that does not hold the annotation yet", async () => {
@@ -449,5 +449,54 @@ it("takes out the card of a new annotation that the query leaves out once the da
   database.leavesOut = [NEW];
 
   await zoteroChanged();
+  expect(shownCards(view)).toEqual([OLD]);
+});
+
+async function openWithUnsaved(field: "comment" | "tags") {
+  const opened = await openWithNewCard();
+  const { until, zoteroChanged, annotations, database, PDF, OLD, NEW } = opened;
+  database.holds = [NEW, OLD];
+  await zoteroChanged();
+  const draft = {
+    annotationKey: NEW,
+    attachmentKey: PDF,
+    serverID: "SERVER00000A",
+    state: { kind: "editing" as const },
+  };
+  annotations.changeState(
+    NEW,
+    field === "tags"
+      ? { tagDraft: { ...draft, baseline: [], names: ["exam question"] } }
+      : {
+          textDrafts: {
+            comment: { ...draft, baseline: "", text: "Ask Marie" },
+            text: null,
+          },
+        },
+  );
+  await until((s) => s.tagDrafts.has(NEW) || s.fieldDrafts.comment.has(NEW));
+  return opened;
+}
+
+it.each(["comment", "tags"] as const)(
+  "keeps the card of an annotation with unsaved %s when the database loses the annotation before its list does",
+  async (field) => {
+    const { view, zoteroChanged, database, OLD, NEW } =
+      await openWithUnsaved(field);
+
+    database.holds = [OLD];
+    await zoteroChanged();
+
+    expect(shownCards(view)).toEqual([NEW, OLD]);
+  },
+);
+
+it("takes out the card of an annotation with unsaved tags that the query leaves out while the database holds the annotation", async () => {
+  const { view, zoteroChanged, database, OLD, NEW } =
+    await openWithUnsaved("tags");
+
+  database.leavesOut = [NEW];
+  await zoteroChanged();
+
   expect(shownCards(view)).toEqual([OLD]);
 });

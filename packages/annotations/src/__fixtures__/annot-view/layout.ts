@@ -1,5 +1,5 @@
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
-import type { AnnotationRepository, AnnotationList, AnnotationRecord, MutationState } from "#obsidian/annotation-repository/service.ts";
+import type { AnnotationRepository, AnnotationList, AnnotationRecord, AnnotationState, MutationState } from "#obsidian/annotation-repository/service.ts";
 import { Effect } from "effect";
 import { vi } from "vitest";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
@@ -57,6 +57,7 @@ export function repository() {
   const base = annotationReads();
   const changed = testEvent<string>();
   const mutations = new Map<string, MutationState>();
+  const states = new Map<string, Partial<AnnotationState>>();
   const read = vi.fn((key: string) => Effect.succeed(lists[key] ?? null));
   const hold = vi.fn((_keys: Iterable<string>) =>
     Effect.succeed<Disposable>({ [Symbol.dispose]: () => {} }),
@@ -74,6 +75,7 @@ export function repository() {
         tagDraft: null,
         hidden: false,
         gone: false,
+        ...states.get(key),
       })),
     read,
     hold,
@@ -100,6 +102,10 @@ export function repository() {
     hold,
     changeAnnotation(key: string, mutation: MutationState) {
       mutations.set(key, mutation);
+      changed.emit(key);
+    },
+    changeState(key: string, state: Partial<AnnotationState>) {
+      states.set(key, state);
       changed.emit(key);
     },
     emit(
