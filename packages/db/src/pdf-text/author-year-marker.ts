@@ -1,10 +1,10 @@
 import type { CitableItem } from "#queries/citable-items.ts";
 
 import { dynamicRegExp } from "@zotlit/config/regex";
+import { lineIndexAt } from "@zotlit/shared/sentence";
 
 import { CJK, lettersOf, yearOf } from "./cited-work.ts";
 import type { PaperText } from "./paper-text.ts";
-import { lineIndexAt } from "./paper-text.ts";
 import type { Range } from "./reference-number.ts";
 
 const ACCENT = /[\u{300}-\u{36f}\u{a8}\u{b4}\u{b8}\u{2c6}\u{2dc}\u{ad}]/u;

@@ -43,6 +43,7 @@
     "./search-string": "./src/search-string.ts",
     "./text-norm": "./src/text-norm.ts",
     "./worker-memory": "./src/worker-memory.ts",
+    "./sentence": "./src/sentence.ts",
     "./sorted-runs": "./src/sorted-runs.ts",
     "./storage-usage": "./src/storage-usage.ts",
     "./package.json": "./package.json",

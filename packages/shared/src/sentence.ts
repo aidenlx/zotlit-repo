@@ -1,8 +1,39 @@
 import { regex } from "@zotlit/config/regex";
 
-import type { PaperLine, PaperText } from "./paper-text.ts";
-import { lineIndexAt } from "./paper-text.ts";
-import type { Range } from "./reference-number.ts";
+export interface TextRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+export interface PlacedLine extends TextRange {
+  readonly pageIndex: number;
+  readonly facts: {
+    readonly text: string;
+    readonly hyphenDropped: boolean;
+    readonly endsParagraph: boolean;
+    readonly box: readonly [number, number, number, number];
+    readonly fontSize: number;
+  };
+}
+
+export interface TextInLines {
+  readonly text: string;
+  readonly lines: readonly PlacedLine[];
+}
+
+export function lineIndexAt(
+  { lines }: Pick<TextInLines, "lines">,
+  offset: number,
+): number {
+  let first = 0;
+  let last = lines.length - 1;
+  while (first < last) {
+    const middle = (first + last + 1) >> 1;
+    if (lines[middle]!.start <= offset) first = middle;
+    else last = middle - 1;
+  }
+  return first;
+}
 
 const NUMBERS = "\\d{1,3}(?:[,;\\s\\u2010-\\u2015\\u2212-]+\\d{1,3})*";
 /** The marker after the full stop belongs to the sentence before it: "of rivers.12 The" and "of rivers. [12] The" */
@@ -30,19 +61,19 @@ const CAPITAL_START = /^\s*["“‘(]?\p{Lu}/u;
 const LOWER_CASE_START = /^\s*[("“‘]?[\p{Ll},;)]/u;
 const SHORT_LINE = 0.8;
 
-const widthOf = ({ facts: { box } }: PaperLine) => box[2] - box[0];
-const isShort = (line: PaperLine, next: PaperLine) =>
+const widthOf = ({ facts: { box } }: PlacedLine) => box[2] - box[0];
+const isShort = (line: PlacedLine, next: PlacedLine) =>
   widthOf(line) < SHORT_LINE * widthOf(next);
 
 const OTHER_SIZE_POINTS = 1;
-const isAllInOtherSize = (sentence: readonly PaperLine[], next: PaperLine) =>
+const isAllInOtherSize = (sentence: readonly PlacedLine[], next: PlacedLine) =>
   sentence.every(
     ({ facts }) =>
       Math.abs(facts.fontSize - next.facts.fontSize) >= OTHER_SIZE_POINTS,
   );
 
 /** A heading and the lines of an address have no full stop. */
-const isBlockEnd = (line: PaperLine, next: PaperLine): boolean =>
+const isBlockEnd = (line: PlacedLine, next: PlacedLine): boolean =>
   !line.facts.hyphenDropped &&
   !LOWER_CASE_START.test(next.facts.text) &&
   (line.pageIndex === next.pageIndex
@@ -57,8 +88,8 @@ interface Break {
   readonly nextStart: number;
 }
 
-function breaksIn(paper: PaperText, { start, end }: Range): Break[] {
-  const { text, lines } = paper;
+function breaksIn(inLines: TextInLines, { start, end }: TextRange): Break[] {
+  const { text, lines } = inLines;
   const breaks: Break[] = [];
   const near = text.slice(start, end);
   for (
@@ -85,10 +116,10 @@ function breaksIn(paper: PaperText, { start, end }: Range): Break[] {
     const from = breaks
       .map(({ nextStart }) => nextStart)
       .filter((nextStart) => nextStart < lines[at]!.end);
-    return lines.slice(lineIndexAt(paper, Math.max(start, ...from)), at + 1);
+    return lines.slice(lineIndexAt(inLines, Math.max(start, ...from)), at + 1);
   };
   for (
-    let at = lineIndexAt(paper, start);
+    let at = lineIndexAt(inLines, start);
     at + 1 < lines.length && lines[at]!.start < end;
     at++
   ) {
@@ -104,12 +135,12 @@ function breaksIn(paper: PaperText, { start, end }: Range): Break[] {
   return breaks.sort((a, b) => a.end - b.end);
 }
 
-export function sentencesOf(paper: PaperText): Range[] {
-  const length = paper.lines.at(-1)?.end ?? 0;
-  const sentences: Range[] = [];
+export function sentencesOf(inLines: TextInLines): TextRange[] {
+  const length = inLines.lines.at(-1)?.end ?? 0;
+  const sentences: TextRange[] = [];
   let start = 0;
   for (const { end, nextStart } of [
-    ...breaksIn(paper, { start, end: length }),
+    ...breaksIn(inLines, { start, end: length }),
     { end: length, nextStart: length },
   ]) {
     if (end > start) sentences.push({ start, end });
@@ -118,11 +149,14 @@ export function sentencesOf(paper: PaperText): Range[] {
   return sentences;
 }
 
-export function sentenceAround(paper: PaperText, marker: Range): Range {
-  const { text } = paper;
+export function sentenceAround(
+  inLines: TextInLines,
+  marker: TextRange,
+): TextRange {
+  const { text } = inLines;
   const first = Math.max(0, marker.start - LONGEST_SENTENCE);
   const last = Math.min(text.length, marker.end + LONGEST_SENTENCE);
-  const breaks = breaksIn(paper, { start: first, end: last });
+  const breaks = breaksIn(inLines, { start: first, end: last });
   const starts = [
     first,
     ...breaks

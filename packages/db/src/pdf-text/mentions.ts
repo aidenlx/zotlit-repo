@@ -2,6 +2,7 @@ import type { CitableItem } from "#queries/citable-items.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
 import { regex } from "@zotlit/config/regex";
+import { sentenceAround } from "@zotlit/shared/sentence";
 import { UNSPACED } from "@zotlit/shared/text-norm";
 
 import { authorYearMarkers } from "./author-year-marker.ts";
@@ -12,7 +13,6 @@ import type { PaperText } from "./paper-text.ts";
 import { pageTextOf } from "./paper-text.ts";
 import type { Range } from "./reference-number.ts";
 import { referenceNumber } from "./reference-number.ts";
-import { sentenceAround } from "./sentence.ts";
 
 export interface Mention {
   readonly pageIndex: number;

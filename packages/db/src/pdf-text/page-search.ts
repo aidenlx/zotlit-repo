@@ -5,6 +5,7 @@ import type { InsideMatch, UnitQuery, UnitRange } from "#search/unit-search.ts";
 import type { PageQualityStatus } from "@zotlit/shared/anchor";
 import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
 import { leftOutIn } from "@zotlit/shared/anchor-quote";
+import { sentencesOf } from "@zotlit/shared/sentence";
 import { sql } from "@zotlit/sqlite";
 
 import type { LoosePhrase, PhraseParts } from "./loose-phrase.ts";
@@ -25,7 +26,6 @@ import {
 } from "./page-text.ts";
 import type { PaperText } from "./paper-text.ts";
 import { leftOutOfPaper, paperText } from "./paper-text.ts";
-import { sentencesOf } from "./sentence.ts";
 import { bestPages } from "./sql/bestPages.sql";
 import { pagesAt } from "./sql/pagesAt.sql";
 import { pagesWithParts } from "./sql/pagesWithParts.sql";

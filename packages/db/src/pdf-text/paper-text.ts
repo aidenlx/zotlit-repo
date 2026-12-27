@@ -79,14 +79,3 @@ export const leftOutOfPaper = (paper: PaperText): LeftOutLine[] =>
       insertAt: pageStart + line.insertAt,
     })),
   );
-
-export function lineIndexAt({ lines }: PaperText, offset: number): number {
-  let first = 0;
-  let last = lines.length - 1;
-  while (first < last) {
-    const middle = (first + last + 1) >> 1;
-    if (lines[middle]!.start <= offset) first = middle;
-    else last = middle - 1;
-  }
-  return first;
-}

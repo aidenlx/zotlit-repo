@@ -1,8 +1,9 @@
 import type { CitableItem } from "#queries/citable-items.ts";
 
+import { lineIndexAt } from "@zotlit/shared/sentence";
+
 import { plain } from "./cited-work.ts";
 import type { PaperText } from "./paper-text.ts";
-import { lineIndexAt } from "./paper-text.ts";
 
 type LabelForm = "brackets" | "parentheses" | "plain";
 
