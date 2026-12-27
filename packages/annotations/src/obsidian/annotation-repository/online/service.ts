@@ -354,6 +354,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     retryTextDraft: named("retryTextDraft", (field, annotationKey) =>
       onAnnotation(annotationKey, editors.retryText(field, annotationKey)),
     ),
+    keepBothComments: named("keepBothComments", mutationFor),
     tagDraftFor: named("tagDraftFor", editors.tagDraft),
     editTags: editors.editTags,
     submitTags: named("submitTags", (annotationKey) =>

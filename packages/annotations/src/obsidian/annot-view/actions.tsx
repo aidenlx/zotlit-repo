@@ -141,6 +141,7 @@ export interface AnnotActions {
   onRecolorSelection(color: string): CardBlock | null;
   onCopySelection(): boolean;
   onApplyAgain(annot: AnnotationRecord, field?: TextField): void;
+  onKeepBoth(annot: AnnotationRecord): void;
   onDiscardConflict(annot: AnnotationRecord, field?: TextField): void;
   openExcerptImage(): ExcerptDisplayDemand;
   excerptImageRequest(
@@ -563,6 +564,7 @@ export function createAnnotActions(deps: AnnotActionDeps): AnnotActions {
     onSaveField,
     onDiscardDraft,
     onApplyAgain,
+    onKeepBoth: () => {},
     onDiscardConflict,
     onDeleteSelection() {
       const annots = deps.selectedCards();
@@ -677,6 +679,7 @@ export const NOOP_ACTIONS: AnnotActions = {
   onRecolorSelection: () => null,
   onCopySelection: () => false,
   onApplyAgain: () => {},
+  onKeepBoth: () => {},
   onDiscardConflict: () => {},
   onRefresh: () => {},
   openExcerptImage: () => NOOP_DEMAND,

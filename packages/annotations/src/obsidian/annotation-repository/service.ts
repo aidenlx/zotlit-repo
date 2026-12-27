@@ -164,6 +164,9 @@ export type AnnotationRepositoryShape = {
     field: TextField,
     annotationKey: string,
   ): Effect.Effect<MutationState, WriteRunFailed>;
+  keepBothComments(
+    annotationKey: string,
+  ): Effect.Effect<MutationState, WriteRunFailed>;
   tagDraftFor(annotationKey: string): Effect.Effect<TagDraft | null>;
   editTags(
     annotationKey: string,
@@ -385,6 +388,12 @@ export function layerAnnotationRepository(
             retryTextDraft(shared, field, annotationKey).pipe(
               inRepository,
               onLayerClock,
+            ),
+        ),
+        keepBothComments: Effect.fn("AnnotationRepository.keepBothComments")(
+          (annotationKey) =>
+            Effect.sync(() => mutationFor(shared, annotationKey)).pipe(
+              inRepository,
             ),
         ),
         tagDraftFor: Effect.fnUntraced(function* (annotationKey) {
