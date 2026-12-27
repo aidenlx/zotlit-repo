@@ -103,6 +103,11 @@ describe("withNoteIdentity", () => {
       "zotero-note-key: NOTE2345\n",
       "---\nzotero-key: ABCD2345\n---\nzotero-note-key: NOTE2345\n",
     ],
+    [
+      "a byte order mark, which it removes",
+      "\uFEFF---\ntitle: A study\n---\nBody",
+      "---\ntitle: A study\nzotero-key: ABCD2345\n---\nBody",
+    ],
   ])("adds zotero-key to a file with %s", (_, before, after) => {
     expect(withNoteIdentity(before, literature)).toBe(after);
   });

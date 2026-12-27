@@ -96,14 +96,20 @@ export function canAddProperty(text: string): boolean {
 /**
  * Adds the key of the identity to the frontmatter of a note's text. Returns
  * the text unchanged when its frontmatter holds either key already, or when
- * Obsidian could not read the frontmatter with the key.
+ * Obsidian could not read the frontmatter with the key. The new text has no
+ * byte order mark, because `processFrontMatter` of Obsidian writes a second
+ * block above one.
  */
-export function withNoteIdentity(text: string, identity: NoteIdentity): string {
+export function withNoteIdentity(
+  fileText: string,
+  identity: NoteIdentity,
+): string {
+  const text = fileText.replace(/^\uFEFF/, "");
   const property = `${FIELD[identity.kind]}: ${stringify(identity.key).trimEnd()}`;
   const block = propertyBlock(text);
   if (block) {
     const properties = extendedProperties(block.source);
-    if (properties === null || hasNoteIdentity(properties)) return text;
+    if (properties === null || hasNoteIdentity(properties)) return fileText;
     return (
       text.slice(0, block.closingLineStart) +
       property +

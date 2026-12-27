@@ -275,7 +275,7 @@
   "link_notes_reason_paper": "{source}: {title}",
   "link_notes_reason_papers": "{source}: {titles}",
   "link_notes_reason_taken": "{source}: {title}. Linked note: {notes}",
-  "link_notes_reason_unreadable": "The properties of this note have an error or a layout that ZotLit can't add to. Start each property on its own line with no space before it, and put a title that has a colon in quotes. Then run this command again.",
+  "link_notes_reason_unreadable": "The properties of this note have an error or a layout that ZotLit can't add to. Start each property on its own line with no space before it, and put a title that has a colon in quotes. Remove any braces \\{ \\} around the properties, the comma after each property, and any line with only three dots (...). Then run this command again.",
   "link_notes_untitled": "Untitled item",
   "settings_link_notes_name": "Link existing notes",
   "settings_link_notes_desc": "Connect literature notes from another plugin, such as Zotero Integration or Citations, to their Zotero items. ZotLit then opens these notes instead of creating new ones.",
