@@ -1,6 +1,5 @@
 import { regex } from "./src/worker/regex.ts";
 
-/** A value of the lower edge of a phone that only covered-bottom.css and keyboard-height.ts read. */
 export const rawInset = regex(
   "env\\(\\s*safe-area-inset-[a-z]+|(?<![\\w-])--(?:safe-area-inset-bottom|keyboard-height)(?![\\w-])",
   "g",

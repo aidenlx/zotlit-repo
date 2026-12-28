@@ -6,7 +6,6 @@ body {
     0px,
     var(--zotlit-navbar-clearance) - var(--keyboard-height, 0px)
   );
-  /* The keyboard covers the bar. */
   --zotlit-window-covered-bottom: max(
     var(--zotlit-navbar-clearance),
     var(--keyboard-height, 0px)

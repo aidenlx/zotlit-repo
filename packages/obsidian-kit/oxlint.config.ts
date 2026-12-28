@@ -111,7 +111,6 @@ export default defineConfig({
       },
     },
     {
-      // The one module that reads the height of the keyboard.
       files: ["src/keyboard-height.ts"],
       rules: { "zotlit-css/no-raw-inset": "off" },
     },
