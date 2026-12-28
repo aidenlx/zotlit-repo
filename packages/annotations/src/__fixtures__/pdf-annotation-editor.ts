@@ -1003,7 +1003,10 @@ export function wireOf(record: AnnotationRecord): WireAnnotation {
 export async function repositoryOver(
   stack: AsyncDisposableStack,
   records: readonly AnnotationRecord[],
-  { external }: { external?: readonly string[] } = {},
+  {
+    external,
+    shared,
+  }: { external?: readonly string[]; shared?: boolean } = {},
 ) {
   const zotero = zoteroLibrary(records.map(wireOf));
   const newKey = madeKeys();
@@ -1019,7 +1022,7 @@ export async function repositoryOver(
     runtime,
     adjustLayerClock,
     held,
-  } = await writable(stack, zotero.answers, { external, newKey });
+  } = await writable(stack, zotero.answers, { external, newKey, shared });
   const list = await repository.read("RGRPDF24");
   return {
     held,
@@ -1060,15 +1063,18 @@ export async function readerOverZotero(
   stack: AsyncDisposableStack,
   {
     external,
+    shared,
     annotations,
     ...options
   }: Omit<ReaderSurfacesOptions, "annotations" | "bridge"> & {
     external?: readonly string[];
+    shared?: boolean;
     annotations?: ReaderSurfacesOptions["annotations"];
   },
 ) {
   const zoteroSide = await repositoryOver(stack, options.records, {
     external,
+    shared,
   });
   const { repository, service, bridge, newKey, list, held } = zoteroSide;
   const reader = stack.use(

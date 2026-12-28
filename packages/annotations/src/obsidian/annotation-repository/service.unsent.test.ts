@@ -1,9 +1,9 @@
 import { it } from "@effect/vitest";
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Queue } from "effect";
 import { describe, expect } from "vitest";
 
-import type { WireAnnotation } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import {
+  libraryReadOnly,
   ROUGIER_ANNOTATIONS,
   rootOk,
   SERVER_ID,
@@ -13,6 +13,7 @@ import type { AnnotationRepository } from "./service.ts";
 
 import {
   collect,
+  DRAFT,
   listUntil,
   NEW_DESKTOP,
   scopedStack,
@@ -41,16 +42,17 @@ const holdNextWrite = (zotero: ZoteroLibrary) => {
   };
 };
 
-const openDesktop = Effect.fnUntraced(function* (
-  seed: readonly WireAnnotation[] = ROUGIER_ANNOTATIONS,
-  options: Parameters<typeof NEW_DESKTOP.writable>[2] = {},
-) {
+const openDesktop = Effect.fnUntraced(function* ({
+  zotero = zoteroLibrary(),
+  ...options
+}: Parameters<typeof NEW_DESKTOP.writable>[2] & {
+  zotero?: ZoteroLibrary;
+} = {}) {
   const stack = yield* scopedStack;
-  const zotero = zoteroLibrary(seed);
   const desktop = yield* Effect.promise(() =>
     NEW_DESKTOP.writable(stack, zotero.answers, options),
   );
-  const { service, client, dbEvents } = desktop;
+  const { service, client, dbEvents, arrived } = desktop;
   const shown = (key = MARK) =>
     Effect.map(service.peek(PDF), (held) =>
       held?.value.annotations.find((record) => record.key === key),
@@ -59,6 +61,10 @@ const openDesktop = Effect.fnUntraced(function* (
     ...desktop,
     zotero,
     shown,
+    asks: Effect.gen(function* () {
+      yield* arrived;
+      return (yield* service.annotationState(MARK)).unsent?.kind;
+    }),
     closeZotero: Effect.fnUntraced(function* (sql: string = "") {
       zotero.quit();
       client.sqlite.exec(sql);
@@ -181,15 +187,40 @@ describe("the local rows", () => {
       }),
   );
 
+  it.effect("keep what Zotero saved last when Zotero closes", () =>
+    Effect.gen(function* () {
+      const { service, arrived, zotero, client, db } = yield* openDesktop();
+      db.refresh.mockImplementation(async () => {
+        client.sqlite.exec(
+          "update itemAnnotations set color = '#ff6666' where itemID = 48",
+        );
+      });
+      yield* service.patchColor(MARK, "#ff6666");
+      yield* arrived;
+      yield* service.refresh(PDF);
+      zotero.quit();
+      yield* service.probe;
+      const { annotations } = yield* listUntil(
+        service,
+        PDF,
+        ({ source }) => source.kind === "zotero-db",
+      );
+      const mark = annotations.find(({ key }) => key === MARK);
+      expect(mark?.color).toBe("#ff6666");
+    }),
+  );
+
   it.effect("of the database have the version that Zotero has", () =>
     Effect.gen(function* () {
       const IN_DATABASE = 29;
       const { service, closeZotero, arrived, zotero, requests } =
-        yield* openDesktop(
-          ROUGIER_ANNOTATIONS.map((mark) =>
-            mark.key === MARK ? { ...mark, version: IN_DATABASE } : mark,
+        yield* openDesktop({
+          zotero: zoteroLibrary(
+            ROUGIER_ANNOTATIONS.map((mark) =>
+              mark.key === MARK ? { ...mark, version: IN_DATABASE } : mark,
+            ),
           ),
-        );
+        });
       yield* closeZotero();
       yield* service.patchColor(MARK, "#ff6666");
       zotero.start();
@@ -235,7 +266,7 @@ it.effect(
   "shows a mark that the user keeps once, under its new key, while its editor is open",
   () =>
     Effect.gen(function* () {
-      const { service, arrived, zotero } = yield* openDesktop();
+      const { service, arrived, zotero, shown } = yield* openDesktop();
       const listed = Effect.map(service.refresh(PDF), (list) =>
         list!.annotations.map(({ key, comment }) => ({ key, comment })),
       );
@@ -252,7 +283,221 @@ it.effect(
           mark.key === MARK ? { key, comment: "My words" } : mark,
         ),
       );
+      (yield* expected(shown(key))).toMatchObject({ formerKeys: [MARK] });
       const { textDrafts } = yield* service.annotationState(key);
       expect(textDrafts.comment).toMatchObject({ text: "My words" });
+    }),
+);
+
+it.effect(
+  "asks about words on a deleted mark after a restart, and Undo brings back what the user discarded",
+  () =>
+    Effect.gen(function* () {
+      const before = yield* openDesktop();
+      yield* before.service.patchComment(MARK, "My words");
+      before.zotero.eraseInZotero(MARK);
+      (yield* expected(before.asks)).toBe("deleted-in-zotero");
+
+      const { service, arrived, shown, asks } = yield* openDesktop(before);
+      (yield* expected(asks)).toBe("deleted-in-zotero");
+      const asked = yield* shown();
+      expect(asked).toMatchObject({ comment: "My words" });
+
+      yield* service.openHistory(PDF);
+      yield* service.discardConflict(MARK, asked!);
+      yield* arrived;
+      (yield* expected(shown())).toBeUndefined();
+      yield* service.undo(PDF);
+      yield* arrived;
+      expect(before.zotero.added()).toMatchObject([{ comment: "My words" }]);
+    }),
+);
+
+it.effect("saves a tag added while the save before it is on its way", () =>
+  Effect.gen(function* () {
+    const { service, arrived, zotero, adjustLayerClock } = yield* openDesktop();
+    const { reached, release } = holdNextWrite(zotero);
+    yield* service.editTags(MARK, ["first"]);
+    yield* adjustLayerClock("1 second");
+    yield* reached;
+    yield* service.editTags(MARK, ["first", "second"]);
+    release();
+    yield* arrived;
+    expect(zotero.at(MARK)?.tags).toEqual(["first", "second"]);
+  }),
+);
+
+describe("the same comment changed in Zotero", () => {
+  const asked = Effect.gen(function* () {
+    const desktop = yield* openDesktop();
+    const { service, arrived, zotero } = desktop;
+    yield* service.openHistory(PDF);
+    yield* service.patchComment(MARK, "mine");
+    zotero.changeInZotero(MARK, { comment: "theirs" });
+    yield* arrived;
+    const inZotero = Effect.map(arrived, () => zotero.at(MARK)?.comment);
+    return { ...desktop, inZotero };
+  });
+
+  it.effect.each([
+    {
+      answer: "Use my comment",
+      give: (service: Service) => service.retryTextDraft("comment", MARK),
+      given: "mine",
+      other: "theirs",
+    },
+    {
+      answer: "Keep Zotero's comment",
+      give: (service: Service) => service.discardTextDraft("comment", MARK),
+      given: "theirs",
+      other: "mine",
+    },
+    {
+      answer: "Keep both",
+      give: (service: Service) => service.keepBothComments(MARK),
+      given: "mine\n\ntheirs",
+      other: "mine",
+    },
+  ])(
+    "has the other result in Zotero after an undo of “$answer”, and the answer after a redo",
+    ({ give, given, other }) =>
+      Effect.gen(function* () {
+        const { service, inZotero } = yield* asked;
+        yield* give(service);
+        (yield* expected(inZotero)).toBe(given);
+        yield* service.undo(PDF);
+        (yield* expected(inZotero)).toBe(other);
+        yield* service.redo(PDF);
+        (yield* expected(inZotero)).toBe(given);
+      }),
+  );
+});
+
+it.effect("asks about a delete with what the local Zotero has now", () =>
+  Effect.gen(function* () {
+    const { service, arrived, zotero, shown } = yield* openDesktop();
+    const { text, position, pageLabel } = (yield* shown())!;
+    yield* service.deleteAnnotation(MARK);
+    zotero.changeInZotero(MARK, {
+      comment: "theirs",
+      color: "#5fb236",
+      tags: ["theirs"],
+    });
+    yield* arrived;
+    (yield* expected(service.mutationFor(MARK))).toEqual({
+      kind: "conflict",
+      conflict: {
+        write: "delete",
+        attempted: null,
+        fresh: {
+          comment: "theirs",
+          color: "#5fb236",
+          text,
+          position,
+          pageLabel,
+          tags: ["theirs"],
+        },
+      },
+    });
+  }),
+);
+
+it.effect(
+  "tells that a picture changed after the user recolors a drawing and moves an area",
+  () =>
+    Effect.gen(function* () {
+      const [DRAWING, AREA] = ["TYY6Z6ZF", "FDRFQ7C2"];
+      const { service, arrived, dbEvents } = yield* openDesktop();
+      const told = yield* Queue.unbounded<string>();
+      yield* collect(service.excerptPixelsChanged, ({ record }) =>
+        Queue.offer(told, record.key),
+      );
+
+      yield* service.patchColor(DRAWING, "#ff6666");
+      yield* arrived;
+      dbEvents.emit("changed");
+      (yield* expected(Queue.take(told))).toBe(DRAWING);
+
+      const moved = { pageIndex: 1, rects: [[48, 395, 610, 743]] };
+      yield* service.patchGeometry(
+        AREA,
+        { position: moved, sortIndex: "00001|001860|00048" },
+        "pointer",
+      );
+      yield* arrived;
+      dbEvents.emit("changed");
+      (yield* expected(Queue.take(told))).toBe(AREA);
+    }),
+);
+
+it.effect(
+  "asks one time for the permission of three marks, and one approval sends them all",
+  () =>
+    Effect.gen(function* () {
+      const { service, arrived, adjustLayerClock, ...desktop } =
+        yield* openDesktop({ key: undefined });
+      const { localApiService, requests, zotero } = desktop;
+      const asked: string[] = [];
+      yield* collect(service.writeConflicts, ({ annotationKey, unsent }) =>
+        Effect.sync(() => {
+          if (unsent?.kind === "refused") asked.push(annotationKey);
+        }),
+      );
+      const windows = () =>
+        requests.filter(({ url }) => url.pathname.endsWith("/authorize"));
+
+      for (const comment of ["one", "two", "three"])
+        yield* service.createAnnotation(PDF, { ...DRAFT, comment });
+      for (let second = 0; second < 5; second++)
+        yield* adjustLayerClock("1 second");
+      expect(asked).toHaveLength(1);
+      expect(windows()).toHaveLength(0);
+      expect(zotero.added()).toHaveLength(0);
+
+      yield* localApiService.authorize;
+      yield* arrived;
+      expect(windows()).toHaveLength(1);
+      expect(zotero.added().map(({ comment }) => comment)).toEqual([
+        "one",
+        "two",
+        "three",
+      ]);
+    }),
+);
+
+it.effect(
+  "keeps each letter typed after the library became read-only, and sends them when it is editable again",
+  () =>
+    Effect.gen(function* () {
+      const { service, arrived, zotero, requests, shown, adjustLayerClock } =
+        yield* openDesktop();
+      const capabilities = yield* Queue.unbounded<string>();
+      yield* collect(service.capabilityChanges, () =>
+        Effect.flatMap(service.capabilityFor(PDF), ({ kind }) =>
+          Queue.offer(capabilities, kind),
+        ),
+      );
+      const announced = (awaited: string) =>
+        Queue.take(capabilities).pipe(
+          Effect.repeat({ until: (kind) => kind === awaited }),
+        );
+      zotero.answerNextWrite(() => libraryReadOnly());
+      yield* service.editTextField("comment", MARK, "Words");
+      yield* adjustLayerClock("1 second");
+      yield* announced("read-only");
+
+      const sent = requests.length;
+      yield* service.editTextField("comment", MARK, "Words and more");
+      yield* service.submitTextField("comment", MARK);
+      yield* adjustLayerClock("10 seconds");
+      (yield* expected(shown())).toMatchObject({ comment: "Words and more" });
+      const { unsent } = yield* service.annotationState(MARK);
+      expect(unsent).toMatchObject({ kind: "refused" });
+      expect(requests.slice(sent)).toEqual([]);
+
+      yield* service.probe;
+      yield* announced("writable");
+      yield* arrived;
+      expect(zotero.at(MARK)?.comment).toBe("Words and more");
     }),
 );

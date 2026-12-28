@@ -174,8 +174,8 @@ it("stands every verb down while a tag undo or redo is in flight", () => {
 });
 
 function flags(...args: Parameters<typeof fieldEditorControls>) {
-  const { readOnly, saveDisabled, manual } = fieldEditorControls(...args);
-  return { readOnly, saveDisabled, manual };
+  const { saveDisabled, manual } = fieldEditorControls(...args);
+  return { saveDisabled, manual };
 }
 
 it("shows the current save outcome and preserves a manual recovery action", () => {
@@ -194,7 +194,6 @@ it("shows the current save outcome and preserves a manual recovery action", () =
       NOW,
     ),
   ).toEqual({
-    readOnly: true,
     saveDisabled: true,
     manual: true,
   });
@@ -209,7 +208,6 @@ it("shows the current save outcome and preserves a manual recovery action", () =
       NOW,
     ),
   ).toEqual({
-    readOnly: false,
     saveDisabled: false,
     manual: true,
   });
@@ -220,7 +218,6 @@ it("shows the current save outcome and preserves a manual recovery action", () =
       NOW,
     ),
   ).toEqual({
-    readOnly: true,
     saveDisabled: true,
     manual: true,
   });
@@ -231,7 +228,6 @@ it("shows the current save outcome and preserves a manual recovery action", () =
       NOW,
     ),
   ).toEqual({
-    readOnly: false,
     saveDisabled: false,
     manual: true,
   });

@@ -1170,7 +1170,7 @@ describe.each(DESKTOPS)("on the %s", (_name, { shared, setup, writable }) => {
         yield* localApiService.probe;
 
         const probedCapability = yield* service.capability;
-        expect(probedCapability).toEqual(NO_PERMISSION);
+        expect(probedCapability).toEqual({ kind: "authorization-required" });
         yield* Fiber.join(announced);
       }),
   );

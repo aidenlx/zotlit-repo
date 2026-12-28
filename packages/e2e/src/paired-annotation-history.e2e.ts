@@ -44,7 +44,11 @@ import {
   freshAnnotationKey,
   storedAnnotation,
 } from "./paired-zotero.ts";
-import { armToolOnFirstPage, reopenPdfView } from "./reader-gestures.ts";
+import {
+  armToolOnFirstPage,
+  reopenPdfView,
+  savedInZotero,
+} from "./reader-gestures.ts";
 
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
@@ -616,6 +620,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           expect(shown.popup).toEqual(["editor", "view:after"]);
           expect(shown.card.at(-1)).toBe("view:after");
           expect(shown.card.length).toBeLessThanOrEqual(2);
+          await savedInZotero(vaultId!, historyKey);
           expect(await storedComment()).toBe(after);
 
           expect(
@@ -1301,6 +1306,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             const created = await createDraft();
             expect(created.kind, `failure: ${created.failure}`).toBe("created");
             const madeKey = created.annotationKey!;
+            await savedInZotero(vaultId!, madeKey);
             const before = await storedAnnotation(api, serverID, madeKey);
 
             expect(await eraseThrough(madeKey)).toEqual({ kind: "idle" });

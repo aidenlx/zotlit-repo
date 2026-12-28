@@ -223,6 +223,27 @@ export async function recomputedSortIndex(
   );
 }
 
+export async function savedInZotero(
+  vaultId: string,
+  ...annotationKeys: string[]
+): Promise<void> {
+  await obRunUntil(
+    vaultId,
+    ({ zotlit }, { annotationKeys }) => {
+      const { annotationRepository, bridge } = zotlit.services;
+      return annotationKeys.map(
+        (key) =>
+          bridge.runSync(annotationRepository.annotationState(key)).unsent,
+      );
+    },
+    { annotationKeys },
+    {
+      ready: (unsent) => unsent.every((status) => status === null),
+      what: `Zotero to have the changes of ${annotationKeys.join(", ")}`,
+    },
+  );
+}
+
 export async function watchExcerptPixels(
   vaultId: string,
 ): Promise<AsyncDisposable & { keys(): Promise<string[]> }> {

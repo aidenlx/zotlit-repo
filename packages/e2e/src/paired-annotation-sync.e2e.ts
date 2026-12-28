@@ -1,19 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 
 import { verifySavedEditDisplay } from "./excerpt-acceptance.ts";
 import { verifyExcerptRefresh } from "./excerpt-refresh.ts";
-import {
-  clearNotices,
-  cli,
-  obRun,
-  obRunUntil,
-  waitFor,
-} from "./obsidian-cli.ts";
+import { clearNotices, obRun, obRunUntil, waitFor } from "./obsidian-cli.ts";
 import type { LibraryWorkerMessage } from "./page-library-types.ts";
 import type { PairedWriteProbe } from "./page-paired-types.ts";
 import {
@@ -58,6 +51,7 @@ import {
   waitForAuthorizationDialog,
   zoteroFetch,
 } from "./paired-zotero.ts";
+import { savedInZotero } from "./reader-gestures.ts";
 import { reloadWindow } from "./window-reload.ts";
 
 describe.skipIf(!baseUrl)("Paired Run", () => {
@@ -206,6 +200,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           })()`);
         });
 
+        await savedInZotero(vaultId!, createdKey);
         const stored = await zoteroFetch(api, `users/0/items/${createdKey}`, {
           headers: { "Zotero-Server-ID": serverID },
         });
@@ -445,6 +440,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           { key: createdKey, toggle },
         );
         expect(shown).toEqual(["editor", "chips:1"]);
+        await savedInZotero(vaultId!, createdKey);
         expect(await annotationTags(api, serverID, createdKey)).toEqual([
           `${added}:0`,
         ]);
@@ -1046,339 +1042,90 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         await cardHas(manual);
       }, 120000);
 
-      it("keeps confirmed surfaces after a committed write loses its response and reread", async () => {
+      it("shows a color that Zotero saved without an answer, and sends it one time", async () => {
         const before = await annotationState(api, serverID, createdKey);
         const committed = "#e56b6f";
         await installLostWriteProbe(vaultId!);
 
         const state = await obRun(
           vaultId!,
-          async (
-            { zotlit },
-            {
-              createdKey,
-              committed,
-            }: { createdKey: string; committed: "#e56b6f" },
-          ) => {
-            const state = await zotlit.services.bridge.runPromise(
-              zotlit.services.annotationRepository.patchColor(
-                createdKey,
-                committed,
-              ),
+          async ({ zotlit }, { createdKey, committed }) => {
+            const { annotationRepository, bridge } = zotlit.services;
+            const { kind } = await bridge.runPromise(
+              annotationRepository.patchColor(createdKey, committed),
             );
-            return state.kind === "failed"
-              ? { kind: state.kind, failure: { kind: state.failure.kind } }
-              : { kind: state.kind };
+            return kind;
           },
           { createdKey, committed },
         );
-        expect(state).toEqual({
-          kind: "failed",
-          failure: { kind: "unknown-outcome" },
-        });
+        expect(state).toBe("idle");
+        await expect
+          .poll(() => annotationColor(api, serverID, createdKey), {
+            timeout: 10_000,
+          })
+          .toBe(committed);
+        await obRun(
+          vaultId!,
+          () => {
+            window.dispatchEvent(new FocusEvent("focus"));
+          },
+          undefined,
+        );
+        await savedInZotero(vaultId!, createdKey);
         const stored = await annotationState(api, serverID, createdKey);
-        expect(stored).toMatchObject({ color: committed });
         expect(stored.version).toBeGreaterThan(before.version);
         expect(await writeOutcomeCalls(vaultId!)).toBe(1);
-
         expect(await visibleAnnotationColors(vaultId!, createdKey)).toEqual({
-          card: before.color,
-          mark: before.color,
+          card: committed,
+          mark: committed,
         });
-
-        await restoreWriteOutcomeProbe(vaultId!);
-        await cli([`vault=${vaultId!}`, "plugin:reload", "id=zotlit"]);
-        await obRunUntil(
-          vaultId!,
-          async (
-            { app, zotlit },
-            {
-              attachmentKey,
-              createdKey,
-            }: { attachmentKey: string; createdKey: string },
-          ) => {
-            const services = app.plugins.plugins.zotlit
-              ? zotlit.services
-              : undefined;
-            if (!services) return "loading";
-            await services.bridge.runPromise(
-              services.annotationRepository.probe,
-            );
-            const list = await services.bridge.runPromise(
-              services.annotationRepository.read(attachmentKey),
-            );
-            return list?.annotations.find(
-              (annotation) => annotation.key === createdKey,
-            )?.color;
-          },
-          { attachmentKey: attachment.key, createdKey },
-          {
-            ready: (value) => value === committed,
-            what: "the created annotation's stored color to read back as committed",
-          },
-        );
-        await obRunUntil(
-          vaultId!,
-          async ({ app, page }, { createdKey }: { createdKey: string }) => {
-            return (() => {
-              const card = app.workspace
-                .getLeavesOfType("zotero-annotation-view")
-                .map((leaf) =>
-                  leaf.view.containerEl.querySelector<HTMLElement>(
-                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                  ),
-                )
-                .find(Boolean);
-              const mark = app.workspace
-                .getLeavesOfType(page.reader.viewType)
-                .map((leaf) =>
-                  leaf.view.containerEl.querySelector<SVGGraphicsElement>(
-                    `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                  ),
-                )
-                .find(Boolean);
-              return {
-                card: card?.getAttribute("data-annot-color") ?? null,
-                mark: mark?.getAttribute("fill") ?? null,
-              };
-            })();
-          },
-          { createdKey },
-          {
-            ready: (value) =>
-              isDeepStrictEqual(value, { card: committed, mark: committed }),
-            what: "the card and PDF mark colors to match the committed color",
-          },
-        );
-        expect(await annotationState(api, serverID, createdKey)).toEqual(
-          stored,
-        );
       }, 120000);
 
-      for (const pending of ["unsent draft", "in-flight write"] as const) {
-        it(`reloads with an ${pending} and reads Zotero without replay`, async () => {
-          const baseline = await readAnnotationState(api, serverID, createdKey);
-          const before = await annotationState(api, serverID, createdKey);
-          const color = "#a28ae5";
-          if (pending === "in-flight write") {
-            await installClosingPaneProbe(vaultId!, createdKey, color);
-          }
-          await expect
-            .poll(
-              () =>
-                obRun(
-                  vaultId!,
-                  async ({ page: pageHelpers }) => {
-                    return {
-                      reached:
-                        pageHelpers.scratch.__zotlitWriteOutcomeProbe?.reached,
-                      outcome:
-                        pageHelpers.scratch.__zotlitWriteOutcomeProbe?.outcome,
-                    };
-                  },
-                  undefined,
-                ),
-              { timeout: 10_000 },
-            )
-            .toEqual(
-              pending === "in-flight write"
-                ? { reached: true, outcome: null }
-                : {},
+      it("sends a comment that waits at a reload of the plugin, and sends no write two times", async () => {
+        const color = "#a28ae5";
+        const typed = "Typed just before the reload";
+        const before = await readAnnotationState(api, serverID, createdKey);
+        await holdWrite(vaultId!, {
+          annotationKey: createdKey,
+          color,
+          at: "answer",
+        });
+        await writeReached(vaultId!);
+        const saved = await annotationState(api, serverID, createdKey);
+        expect(saved.color).toBe(color);
+
+        await obRun(
+          vaultId!,
+          ({ app, zotlit }, { createdKey, typed }) => {
+            const { annotationRepository, bridge } = zotlit.services;
+            bridge.runSync(
+              annotationRepository.editTextField("comment", createdKey, typed),
             );
-          const stored = await annotationState(api, serverID, createdKey);
-          expect(stored.color).toBe(
-            pending === "in-flight write" ? color : before.color,
-          );
+            void app.plugins
+              .disablePlugin("zotlit")
+              .then(() => app.plugins.enablePlugin("zotlit"));
+          },
+          { createdKey, typed },
+        );
+        await expect
+          .poll(() => readAnnotationState(api, serverID, createdKey), {
+            timeout: 20_000,
+          })
+          .toMatchObject({ comment: typed });
+        const after = await readAnnotationState(api, serverID, createdKey);
+        expect(after).toEqual({
+          ...before,
+          comment: typed,
+          version: saved.version + 1,
+        });
+        await expect
+          .poll(() => visibleAnnotationColors(vaultId!, createdKey), {
+            timeout: 20_000,
+          })
+          .toEqual({ card: color, mark: color });
+      }, 120000);
 
-          const unloading = await obRun(
-            vaultId!,
-            (
-              { app, zotlit, page: pageHelpers },
-              { pending, createdKey }: { pending: string; createdKey: string },
-            ) => {
-              const { annotationRepository: repository, bridge } =
-                zotlit.services;
-              let draft: string | null = null;
-              let timers = 0;
-              if (pending === "unsent draft") {
-                const pageWindow = window as Window;
-                const schedule = pageWindow.setTimeout.bind(pageWindow);
-                pageWindow.setTimeout = (
-                  ...args: Parameters<Window["setTimeout"]>
-                ) => {
-                  timers++;
-                  return schedule.apply(pageWindow, args);
-                };
-                try {
-                  draft =
-                    bridge.runSync(
-                      repository.editTextField(
-                        "comment",
-                        createdKey,
-                        "Unsent comment discarded on reload",
-                      ),
-                    )?.text ?? null;
-                } finally {
-                  pageWindow.setTimeout = schedule;
-                }
-              }
-              const probe = pageHelpers.scratch.__zotlitWriteOutcomeProbe;
-              const calls = probe?.calls ?? 0;
-              const outcome = probe?.outcome ?? null;
-              const lifecycle: {
-                disabled: boolean;
-                enabled: boolean;
-                error: string | null;
-              } = { disabled: false, enabled: false, error: null };
-              pageHelpers.scratch.__zotlitReloadProbe = lifecycle;
-              void (async () => {
-                try {
-                  await app.plugins.disablePlugin("zotlit");
-                  lifecycle.disabled = !app.plugins.plugins.zotlit;
-                  await app.plugins.enablePlugin("zotlit");
-                  lifecycle.enabled = !!app.plugins.plugins.zotlit;
-                } catch (error) {
-                  lifecycle.error = String(error);
-                }
-              })();
-              return { draft, timers, calls, outcome };
-            },
-            { pending, createdKey },
-          );
-          expect(unloading).toEqual(
-            pending === "unsent draft"
-              ? {
-                  draft: "Unsent comment discarded on reload",
-                  timers: 2,
-                  calls: 0,
-                  outcome: null,
-                }
-              : { draft: null, timers: 0, calls: 1, outcome: null },
-          );
-          await obRunUntil(
-            vaultId!,
-            async ({ page: pageHelpers }) => {
-              return pageHelpers.scratch.__zotlitReloadProbe;
-            },
-            undefined,
-            {
-              ready: (value) =>
-                isDeepStrictEqual(value, {
-                  disabled: true,
-                  enabled: true,
-                  error: null,
-                }),
-              what: "the reload probe to record a clean disable and re-enable",
-            },
-          );
-
-          await obRunUntil(
-            vaultId!,
-            async (
-              { zotlit },
-              {
-                attachmentKey,
-                createdKey,
-              }: { attachmentKey: string; createdKey: string },
-            ) => {
-              const { annotationRepository: repository, bridge } =
-                zotlit.services;
-              await bridge.runPromise(repository.probe);
-              const list = await bridge.runPromise(
-                repository.read(attachmentKey),
-              );
-              const record = list?.annotations.find(
-                (annotation) => annotation.key === createdKey,
-              );
-              return JSON.stringify({
-                color: record?.color,
-                comment: record?.comment,
-                draft: bridge.runSync(
-                  repository.textDraftFor("comment", createdKey),
-                ),
-                mutation: bridge.runSync(repository.mutationFor(createdKey)),
-              });
-            },
-            { attachmentKey: attachment.key, createdKey },
-            {
-              ready: (value) =>
-                value ===
-                JSON.stringify({
-                  color: stored.color,
-                  comment: baseline.comment,
-                  draft: null,
-                  mutation: { kind: "idle" },
-                }),
-              what: "the stored annotation to match its baseline with no draft or write",
-            },
-          );
-          await obRun(
-            vaultId!,
-            async ({ page: pageHelpers }) => {
-              const probe = pageHelpers.scratch.__zotlitWriteOutcomeProbe;
-              if (!probe?.pending) return;
-              probe.pending = probe.pending.then(
-                () => {
-                  throw new Error("The old plugin's write outlived its unload");
-                },
-                (error: unknown) => {
-                  if (
-                    (error as { name?: unknown } | null)?.name !== "AbortError"
-                  )
-                    throw error;
-                },
-              );
-            },
-            undefined,
-          );
-          await restoreWriteOutcomeProbe(vaultId!);
-          await obRun(
-            vaultId!,
-            async ({ page: pageHelpers }) => {
-              delete pageHelpers.scratch.__zotlitReloadProbe;
-            },
-            undefined,
-          );
-          expect(
-            await obRun(
-              vaultId!,
-              async ({ zotlit }, { createdKey }: { createdKey: string }) => {
-                return (() => {
-                  const { annotationRepository: repository, bridge } =
-                    zotlit.services;
-                  const draft = bridge.runSync(
-                    repository.textDraftFor("comment", createdKey),
-                  );
-                  return {
-                    draft: draft
-                      ? { text: draft.text, state: { kind: draft.state.kind } }
-                      : null,
-                    mutation: {
-                      kind: bridge.runSync(repository.mutationFor(createdKey))
-                        .kind,
-                    },
-                  };
-                })();
-              },
-              { createdKey },
-            ),
-          ).toEqual({ draft: null, mutation: { kind: "idle" } });
-          expect(await annotationState(api, serverID, createdKey)).toEqual(
-            stored,
-          );
-          expect(await readAnnotationState(api, serverID, createdKey)).toEqual({
-            ...baseline,
-            version: stored.version,
-          });
-          console.info("Pending-work reload evidence", {
-            pending,
-            unloading,
-            stored,
-          });
-        }, 120000);
-      }
-
-      it("finishes a repository write after both panes close", async () => {
+      it("sends an edit after both panes close", async () => {
         const committed = "#2ea8e5";
         const savedLayout = await obRun(
           vaultId!,
@@ -1388,24 +1135,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           undefined,
         );
         try {
-          await installClosingPaneProbe(vaultId!, createdKey, committed);
-          const state = () =>
-            obRun(
-              vaultId!,
-              async ({ page: pageHelpers }) => {
-                return {
-                  reached:
-                    pageHelpers.scratch.__zotlitWriteOutcomeProbe?.reached,
-                  outcome:
-                    pageHelpers.scratch.__zotlitWriteOutcomeProbe?.outcome,
-                };
-              },
-              undefined,
-            );
-          await expect
-            .poll(state, { timeout: 10_000 })
-            .toEqual({ reached: true, outcome: null });
-
+          await holdWrite(vaultId!, {
+            annotationKey: createdKey,
+            color: committed,
+            at: "request",
+          });
+          await writeReached(vaultId!);
           await obRun(
             vaultId!,
             async ({ app, page: pageHelpers }) => {
@@ -1418,12 +1153,11 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             undefined,
           );
           await expect
-            .poll(state, { timeout: 10_000 })
-            .toMatchObject({ outcome: { kind: "idle" } });
+            .poll(() => annotationColor(api, serverID, createdKey), {
+              timeout: 10_000,
+            })
+            .toBe(committed);
           expect(await writeOutcomeCalls(vaultId!)).toBe(1);
-          expect(await annotationColor(api, serverID, createdKey)).toBe(
-            committed,
-          );
         } finally {
           await restoreWriteOutcomeProbe(vaultId!);
           await obRun(
@@ -1910,7 +1644,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         );
       };
 
-      it("Allow leaves ZotLit read-only, and says so", async () => {
+      it("Allow gives no permission to edit, and says so", async () => {
         const notAllowed =
           "To edit annotations, choose Always Allow in Zotero.";
 
@@ -1950,13 +1684,13 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         await stubPrompt(rdp, { allow: true, remember: false });
         await obRunUntil(
           vaultId!,
-          async ({ zotlit }, { attachmentKey }: { attachmentKey: string }) => {
+          async ({ zotlit }) => {
             const { annotationRepository: repository, bridge } =
               zotlit.services;
             await bridge.runPromise(repository.probe);
-            return bridge.runSync(repository.capabilityFor(attachmentKey)).kind;
+            return bridge.runSync(repository.capability).kind;
           },
-          { attachmentKey: attachment.key },
+          undefined,
           {
             ready: (value) => value === "authorization-required",
             what: "the annotation capability to require authorization",
@@ -2004,17 +1738,13 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         expect(
           await obRun(
             vaultId!,
-            async (
-              { zotlit },
-              { attachmentKey }: { attachmentKey: string },
-            ) => {
+            async ({ zotlit }) => {
               const { annotationRepository: repository, bridge } =
                 zotlit.services;
               await bridge.runPromise(repository.probe);
-              return bridge.runSync(repository.capabilityFor(attachmentKey))
-                .kind;
+              return bridge.runSync(repository.capability).kind;
             },
-            { attachmentKey: attachment.key },
+            undefined,
           ),
         ).toBe("authorization-required");
         expect(
@@ -2105,13 +1835,13 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         ).toBe("dismissed");
         await obRunUntil(
           vaultId!,
-          async ({ zotlit }, { attachmentKey }: { attachmentKey: string }) => {
+          async ({ zotlit }) => {
             const { annotationRepository: repository, bridge } =
               zotlit.services;
             await bridge.runPromise(repository.probe);
-            return bridge.runSync(repository.capabilityFor(attachmentKey)).kind;
+            return bridge.runSync(repository.capability).kind;
           },
-          { attachmentKey: attachment.key },
+          undefined,
           {
             ready: (value) => value === "writable",
             what: "the annotation capability to be writable after allowing editing",
@@ -2132,7 +1862,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         ).toBe(true);
       }, 120000);
 
-      it("a dismissed Zotero dialog leaves ZotLit read-only until the researcher confirms in ZotLit", async () => {
+      it("a dismissed Zotero dialog gives no permission to edit until the researcher confirms in ZotLit", async () => {
         const title = m.modal_zotero_editing_confirm_title();
         await using restore = new AsyncDisposableStack();
         restore.defer(async () => {
@@ -2177,13 +1907,11 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         ) => {
           const state = await obRunUntil(
             vaultId!,
-            async ({ app, zotlit, page }, { attachmentKey }) => {
+            async ({ app, zotlit, page }) => {
               const { annotationRepository: repository, bridge } =
                 zotlit.services;
               await bridge.runPromise(repository.probe);
-              const capability = bridge.runSync(
-                repository.capabilityFor(attachmentKey),
-              );
+              const capability = bridge.runSync(repository.capability);
               const record = page.json<{ key?: string }>(
                 app.secretStorage.getSecret(
                   "zotlit-zotero-write-authorization",
@@ -2198,7 +1926,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 confirmationOpen,
               };
             },
-            { attachmentKey: attachment.key },
+            undefined,
             {
               ready: (state) => state.kind === kind,
               what: `the annotation capability to be ${kind}`,
@@ -2232,26 +1960,21 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           { serverID, key: earlierKey },
         );
         const earlierGrant = () =>
-          obRun(
-            vaultId!,
-            async ({ app, zotlit, page }, { attachmentKey }) => {
-              const { annotationRepository: repository, bridge } =
-                zotlit.services;
-              await bridge.runPromise(repository.probe);
-              const record = page.json<{ key?: string; confirmed?: true }>(
-                app.secretStorage.getSecret(
-                  "zotlit-zotero-write-authorization",
-                ) ?? "{}",
-              );
-              return {
-                kind: bridge.runSync(repository.capabilityFor(attachmentKey))
-                  .kind,
-                hasKey: Object.hasOwn(record, "key"),
-                confirmed: record.confirmed === true,
-              };
-            },
-            { attachmentKey: attachment.key },
-          );
+          obRun(vaultId!, async ({ app, zotlit, page }) => {
+            const { annotationRepository: repository, bridge } =
+              zotlit.services;
+            await bridge.runPromise(repository.probe);
+            const record = page.json<{ key?: string; confirmed?: true }>(
+              app.secretStorage.getSecret(
+                "zotlit-zotero-write-authorization",
+              ) ?? "{}",
+            );
+            return {
+              kind: bridge.runSync(repository.capability).kind,
+              hasKey: Object.hasOwn(record, "key"),
+              confirmed: record.confirmed === true,
+            };
+          });
         expect(await earlierGrant()).toEqual({
           kind: "authorization-required",
           hasKey: true,
@@ -2383,20 +2106,19 @@ async function installLostWriteProbe(vaultId: string): Promise<void> {
   );
 }
 
-async function installClosingPaneProbe(
+async function holdWrite(
   vaultId: string,
-  annotationKey: string,
-  color: string,
+  edit: {
+    annotationKey: string;
+    color: string;
+    at: "request" | "answer";
+  },
 ): Promise<void> {
-  await obRun(
+  const outcome = await obRun(
     vaultId,
     async (
       { zotlit, page: pageHelpers },
-      {
-        effectPath,
-        annotationKey,
-        color,
-      }: { effectPath: string; annotationKey: string; color: string },
+      { effectPath, annotationKey, color, at },
     ) => {
       const { Effect } = require(effectPath) as Pick<
         typeof import("@zotlit/plugin-kernel/effect.ts"),
@@ -2412,38 +2134,39 @@ async function installClosingPaneProbe(
         calls: 0,
         reached: false,
         release: gate.resolve,
-        outcome: null,
       };
       pageHelpers.scratch.__zotlitWriteOutcomeProbe = probe;
+      const hold = async () => {
+        probe.reached = true;
+        await gate.promise;
+      };
       api.authorizedSend = (...args) =>
         Effect.promise(async () => {
-          const [request] = args;
-          if (
-            request.endpoint === "createItems" ||
-            request.params.itemKey !== annotationKey
-          )
-            return await services.bridge.runPromise(
-              probe.authorizedSend(...args),
-            );
           probe.calls += 1;
+          if (at === "request") await hold();
           const reply = await services.bridge.runPromise(
             probe.authorizedSend(...args),
           );
-          probe.reached = true;
-          await gate.promise;
+          if (at === "answer") await hold();
           return reply;
         });
-      probe.pending = services.bridge
-        .runPromise(
-          services.annotationRepository.patchColor(annotationKey, color),
-        )
-        .then((outcome) => {
-          probe.outcome = { kind: outcome.kind };
-        });
+      const { kind } = await services.bridge.runPromise(
+        services.annotationRepository.patchColor(annotationKey, color),
+      );
+      return kind;
     },
-    { effectPath, annotationKey, color },
+    { effectPath, ...edit },
   );
+  expect(outcome).toBe("idle");
 }
+
+const writeReached = (vaultId: string) =>
+  obRunUntil(
+    vaultId,
+    ({ page }) => page.scratch.__zotlitWriteOutcomeProbe!.reached,
+    undefined,
+    { what: "the write to reach the gate" },
+  );
 
 async function writeOutcomeCalls(vaultId: string): Promise<number> {
   return await obRun(

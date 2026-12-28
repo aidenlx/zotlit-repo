@@ -197,14 +197,10 @@ export async function restoreWriteOutcomeProbe(vaultId: string): Promise<void> {
     async ({ page: pageHelpers }) => {
       const probe = pageHelpers.scratch.__zotlitWriteOutcomeProbe;
       if (!probe) return "clean";
-      try {
-        probe.release?.();
-        await probe.pending;
-      } finally {
-        probe.api.authorizedSend = probe.authorizedSend;
-        probe.api.listAnnotations = probe.listAnnotations;
-        delete pageHelpers.scratch.__zotlitWriteOutcomeProbe;
-      }
+      probe.release?.();
+      probe.api.authorizedSend = probe.authorizedSend;
+      probe.api.listAnnotations = probe.listAnnotations;
+      delete pageHelpers.scratch.__zotlitWriteOutcomeProbe;
       return "restored";
     },
     undefined,

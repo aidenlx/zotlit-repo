@@ -17,8 +17,8 @@ import {
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { RecordedNotice } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { NoticeAction } from "@zotlit/obsidian-kit/notice.ts";
-// @vitest-environment happy-dom
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+// @vitest-environment happy-dom
 import type {
   AccessPrompt,
   PaperToDecide,
@@ -39,6 +39,7 @@ import { AnnotationRepository } from "./service.ts";
 import type { MutationState, WriteConflict } from "./write.ts";
 import { IDLE } from "./write.ts";
 
+import { cooldownFailureOf } from "#__fixtures__/annotation-repository/capability.ts";
 import { conflictPanel } from "#obsidian/annot-view/card-conflict.ts";
 
 const ATTACHMENT = "ABCD2345";
@@ -227,6 +228,28 @@ it.effect(
       expect(notifier.notices).toHaveLength(2);
       expect(notifier.notices[0]!.hidden).toBe(true);
       expect(asked.count).toBe(2);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "asks Zotero on this computer from the notice of a mark that waits, and answers when Zotero lets no one ask yet",
+  () =>
+    Effect.gen(function* () {
+      const { events, notifier, shown, asked } = yield* answering({
+        failure: cooldownFailureOf(60),
+      });
+      events.writeConflicts.emit({
+        annotationKey: ANNOTATION,
+        attachmentKey: ATTACHMENT,
+        unsent: REFUSED,
+      });
+      const { actions } = conflictPanel(REFUSED, null);
+      expect(shown()).toMatchObject([{ action: actions[0]!.label }]);
+      expect(asked.count).toBe(0);
+
+      press(notifier.notices[0]!);
+      expect(asked.count).toBe(1);
+      expect(shown()).toHaveLength(2);
     }).pipe(Effect.scoped),
 );
 

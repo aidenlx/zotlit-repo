@@ -28,11 +28,13 @@ import {
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import { current } from "./reader-surface-model.ts";
+import { current, update } from "./reader-surface-model.ts";
 import {
+  ingestCapability,
   selectAdjust,
   selectCanShowQuestion,
   selectMarkHandles,
+  setCommenting,
 } from "./reader-surface-state.ts";
 
 import { useFakeTimers } from "#__fixtures__/annotation-repository.ts";
@@ -81,10 +83,12 @@ async function setup(
   capability: EditingCapability = { kind: "writable" },
   {
     external,
+    shared,
     notifier,
     pagesEl,
   }: {
     external?: readonly string[];
+    shared?: boolean;
     notifier?: ReturnType<typeof testNotifier>;
     pagesEl?: () => HTMLElement | null;
   } = {},
@@ -120,6 +124,7 @@ async function setup(
     sortIndex,
     adjustRange,
     external,
+    shared,
     notifier,
     ...(pagesEl && { pagesEl }),
   });
@@ -488,6 +493,56 @@ it("keeps the open comment editor of an Annotation deleted in Zotero, and asks a
     unsent: new Map([["WRDS2222", { kind: "deleted-in-zotero" }]]),
     commentDrafts: new Map([["WRDS2222", { text: "worth quoting" }]]),
   });
+});
+
+it("keeps the open comment editor while a mark that the user keeps gets its new key", async () => {
+  await using h = await setup([PARAGRAPH, WORD], undefined, { shared: true });
+  click(h.page.div, ON_WORD);
+  const popup = h.popup()!;
+  commentField(popup.hoverEl)!.click();
+  const editor = commentView(popup.hoverEl)!;
+  h.zotero.eraseInZotero("WRDS2222");
+  await h.repository.refresh("RGRPDF24");
+  type(editor, "worth");
+  await h.adjustRepositoryClock("1 second");
+  await vi.waitFor(() =>
+    expect(current(h.surface).unsent.get("WRDS2222")).toMatchObject({
+      kind: "deleted-in-zotero",
+    }),
+  );
+  await h.repository.retryWrite("WRDS2222");
+
+  await h.adjustRepositoryClock("1 second");
+  await vi.waitFor(() => expect(h.zotero.added()).toHaveLength(1));
+  const { key: kept } = h.zotero.added()[0]!;
+  await vi.waitFor(() =>
+    expect(current(h.surface).floating).toMatchObject({ key: kept }),
+  );
+  expect(commentView(popup.hoverEl)).toBe(editor);
+
+  type(editor, " quoting");
+  await h.adjustRepositoryClock("1 second");
+  await vi.waitFor(() =>
+    expect(h.zotero.at(kept)?.comment).toBe("worth quoting"),
+  );
+});
+
+it("keeps the open comment field when the library becomes read-only, until the user closes it", async () => {
+  await using h = await setup();
+  click(h.page.div, ON_WORD);
+  const popup = h.popup()!;
+  commentField(popup.hoverEl)!.click();
+  const editor = commentView(popup.hoverEl)!;
+  type(editor, "worth");
+
+  const { now } = current(h.surface);
+  const capability = { kind: "read-only", reason: "group-read-only" } as const;
+  update(h.surface, ingestCapability(capability, now));
+
+  expect(commentView(popup.hoverEl)).toBe(editor);
+  expect(editor.state.readOnly).toBe(false);
+  update(h.surface, setCommenting(false));
+  expect(commentView(popup.hoverEl)).toBeNull();
 });
 
 it("takes a draft typed in the Annotation View into the open editor, keeping the caret", async () => {

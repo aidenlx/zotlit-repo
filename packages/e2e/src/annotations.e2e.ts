@@ -693,14 +693,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           },
           { annotationAttachmentKey: annotationAttachment.key },
         ),
-      ).toBe(
-        JSON.stringify({
-          capability: {
-            kind: "read-only",
-            reason: "zotero-unavailable",
-          },
-        }),
-      );
+      ).toBe(JSON.stringify({ capability: { kind: "writable" } }));
     } finally {
       await obRun(
         run.vaultId,

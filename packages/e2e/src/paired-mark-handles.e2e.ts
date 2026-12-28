@@ -37,6 +37,7 @@ import {
   raiseWindow,
   recomputedSortIndex,
   reopenPdfView,
+  savedInZotero,
   watchExcerptPixels,
 } from "./reader-gestures.ts";
 import { READER_VIEW_TYPE } from "./reader-handle.ts";
@@ -119,6 +120,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           pageIndex: 1,
           rects: [[48.75, 395.509, 610, 703.723] as const],
         };
+        await using pixels = await watchExcerptPixels(vaultId!);
         const outcome = await obRun(
           vaultId!,
           async (
@@ -142,29 +144,23 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             const binding = s.bridge
               .runSync(s.pdfAnnotationEditor.bindings)
               .find((b) => b.filePath === attachmentPath);
-            const announced: string[] = [];
-            const off = s.bridge.subscribe(
-              s.annotationRepository.excerptPixelsChanged,
-              ({ record }) => announced.push(record.key),
+            const sortIndex = await binding!.sortIndex(position);
+            const state = await s.bridge.runPromise(
+              s.annotationRepository.patchGeometry(
+                imageKey,
+                { position, sortIndex: sortIndex! },
+                "pointer",
+              ),
             );
-            try {
-              const sortIndex = await binding!.sortIndex(position);
-              const state = await s.bridge.runPromise(
-                s.annotationRepository.patchGeometry(
-                  imageKey,
-                  { position, sortIndex: sortIndex! },
-                  "pointer",
-                ),
-              );
-              return { sortIndex, state: { kind: state.kind }, announced };
-            } finally {
-              off();
-            }
+            return { sortIndex, state: { kind: state.kind } };
           },
           { attachmentPath, position: edited, imageKey },
         );
         expect(outcome.state.kind).toBe("idle");
-        expect(outcome.announced).toEqual([imageKey]);
+        await savedInZotero(vaultId!, imageKey);
+        await expect
+          .poll(() => pixels.keys(), { timeout: 10_000 })
+          .toEqual([imageKey]);
 
         const stored = await image.stored();
         expect(JSON.parse(stored.data.annotationPosition)).toEqual(edited);

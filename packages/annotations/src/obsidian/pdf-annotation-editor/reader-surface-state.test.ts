@@ -295,6 +295,30 @@ it("takes a write's state and a comment draft as the repository announces them",
   expect(current(surface).mutations.has("PARA7777")).toBe(false);
 });
 
+it("shows the saved comment from the moment its draft goes", async () => {
+  await using stack = new AsyncDisposableStack();
+  const surface = reader();
+  const { repository, service, bridge } = await repositoryOver(
+    stack,
+    [PARAGRAPH, WORD],
+    { shared: true },
+  );
+  using _listening = listenAnnotationEvents(surface, service, bridge);
+  repository.editTextField("comment", "WRDS2222", "worth quoting");
+  const shown = new Set<string | null>();
+  stack.defer(
+    watch(surface.registry, surface.model.state, ({ records, commentDrafts }) =>
+      shown.add(
+        commentDrafts.get("WRDS2222")?.text ??
+          records.find(({ key }) => key === "WRDS2222")!.comment,
+      ),
+    ),
+  );
+
+  await repository.submitTextField("comment", "WRDS2222");
+  expect([...shown]).toEqual(["worth quoting"]);
+});
+
 it("holds why the changes of the library wait", async () => {
   await using stack = new AsyncDisposableStack();
   const surface = reader();

@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { expect } from "vitest";
 
 import { openRdpSession } from "@zotlit/scripts/zotero-rdp";
@@ -123,6 +125,43 @@ export async function openZoteroRdp(port: number): Promise<ZoteroRdp> {
     [Symbol.dispose]() {
       session[Symbol.dispose]();
     },
+  };
+}
+
+export async function quitZotero(
+  rdp: ZoteroRdp,
+  baseUrl: string,
+): Promise<() => Promise<void>> {
+  const pid = await rdp.json<number>("Services.appinfo.processID");
+  const read = async (file: "cmdline" | "environ") =>
+    (await readFile(`/proc/${pid}/${file}`, "utf8")).split("\0").slice(0, -1);
+  const [command, ...args] = await read("cmdline");
+  const env: NodeJS.ProcessEnv = {};
+  for (const entry of await read("environ")) {
+    const at = entry.indexOf("=");
+    env[entry.slice(0, at)] = entry.slice(at + 1);
+  }
+  const answers = () =>
+    zoteroFetch(baseUrl, "").then(
+      ({ ok }) => ok,
+      () => false,
+    );
+  // Zotero gives no answer while it quits.
+  await rdp.json(`(() => {
+    setTimeout(() => Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit), 1000);
+    return true;
+  })()`);
+  rdp[Symbol.dispose]();
+  const isGone = () =>
+    readFile(`/proc/${pid}/stat`, "utf8").then(
+      (stat) => stat.includes(") Z "),
+      () => true,
+    );
+  expect(await waitFor(isGone, 80), "Zotero to quit").toBe(true);
+  return async () => {
+    spawn(command!, args, { env, detached: true, stdio: "ignore" }).unref();
+    expect(await waitFor(answers, 240), "Zotero to start").toBe(true);
+    await waitForBetterBibtex(baseUrl);
   };
 }
 
