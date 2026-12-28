@@ -22,7 +22,7 @@ export default defineConfig({
               {
                 name: "fetch",
                 message:
-                  "The sync engine sends each request with the fetch that its caller passes. Use the `fetch` of WebApiClientOptions (src/api-client.ts).",
+                  "The sync engine sends each request through the HttpClient that its caller provides. Use `HttpClient` from `effect/http`, as src/api-client.ts does.",
               },
             ],
             checkGlobalObject: true,
