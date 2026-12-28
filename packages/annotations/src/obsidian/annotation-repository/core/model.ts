@@ -5,6 +5,7 @@ import type {
 } from "#core/annotation-repository/write-state.ts";
 import type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
+import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { FieldHistoryStep } from "#obsidian/annotation-repository/history.ts";
 import type {
   AnnotationTag,
@@ -13,11 +14,17 @@ import type {
   GeometryInput,
   MutationState,
   TextField,
+  WriteFailure,
   WriteTarget,
 } from "#obsidian/annotation-repository/write.ts";
 import type { Mutation, QueryKey } from "@tanstack/query-core";
-import type { Effect } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 
+import {
+  annotationTypeToName,
+  parseAnnotationPosition,
+  resolveIndexedKeyLibraryIn,
+} from "@zotlit/db";
 import type {
   Annotation,
   AnnotationPosition,
@@ -39,6 +46,9 @@ import type {
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import type { DatabaseRowsError } from "./bridge.ts";
+
+import { lockOf } from "#core/annotation-repository/lock.ts";
 import { storedPosition } from "#obsidian/annotation-repository/reconcile.ts";
 import {
   annotationTags,
@@ -135,6 +145,31 @@ function fieldMaps<F extends string, V extends Record<F, unknown>>(
 }
 
 export type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
+
+export class WriteRunFailed extends Schema.TaggedError<
+  WriteRunFailed,
+  { readonly brand: unique symbol }
+>()("WriteRunFailed", { cause: Schema.Defect() }) {}
+
+export class AnnotationLibraryUnresolved extends Schema.TaggedError<
+  AnnotationLibraryUnresolved,
+  { readonly brand: unique symbol }
+>()("AnnotationLibraryUnresolved", { attachmentKey: Schema.String }) {
+  override get message(): string {
+    return `Cannot resolve the Annotation Library for ${this.attachmentKey}`;
+  }
+}
+
+export type WriteReadError = DatabaseRowsError | AnnotationLibraryUnresolved;
+
+export type CreateOutcome =
+  | { kind: "created"; annotationKey: string }
+  | { kind: "failed"; failure: WriteFailure };
+
+const UNKNOWN_OUTCOME: MutationState = {
+  kind: "failed",
+  failure: { kind: "unknown-outcome" },
+};
 
 export type AnnotationRepositoryEvent =
   | {
@@ -363,9 +398,93 @@ function fromLocalApi({
   };
 }
 
+function databaseAnnotationSource(
+  attachmentKey: string,
+  libraries: readonly Library[],
+  database: ZoteroDatabaseIdentity,
+): Effect.Effect<DatabaseAnnotationSource, AnnotationLibraryUnresolved> {
+  const target = resolveIndexedKeyLibraryIn(libraries, attachmentKey);
+  if (!target) return AnnotationLibraryUnresolved.make({ attachmentKey });
+  const library = libraries.find(
+    ({ libraryID }) => libraryID === target.libraryID,
+  );
+  return Effect.succeed({
+    kind: "zotero-db",
+    database,
+    libraryID: target.libraryID,
+    libraryRevision: library?.clientVersion ?? null,
+  });
+}
+
+function toRecord(
+  annotation: Annotation,
+  {
+    attachmentKey,
+    contentType,
+    userID,
+  }: { attachmentKey: string; contentType: string; userID: number | null },
+): AnnotationRecord {
+  return {
+    key: annotation.indexedKey,
+    type: annotationTypeToName(annotation.type),
+    color: annotation.color,
+    comment: annotation.comment,
+    text: annotation.text,
+    parentKey: attachmentKey,
+    pageLabel: annotation.pageLabel,
+    sortIndex: annotation.sortIndex,
+    tags: annotation.tags,
+    tagDetails: annotation.tagDetails,
+    position: parseAnnotationPosition(annotation.position, contentType),
+    version: annotation.version,
+    lock: lockOf(annotation, userID),
+    templateMetadata: {
+      dateAdded: annotation.dateAdded.toString(),
+      dateModified: annotation.dateModified.toString(),
+      authorName: annotation.authorName,
+      isExternal: annotation.isExternal,
+      tags: templateTags(annotation.tagDetails),
+    },
+  };
+}
+
+const blockedFailure = Effect.fnUntraced(function* (
+  capability: EditingCapability,
+): Effect.fn.Return<WriteFailure | null> {
+  switch (capability.kind) {
+    case "writable":
+      return null;
+    case "authorization-required":
+    case "authorizing":
+      return { kind: "unauthorized" };
+    case "cooldown": {
+      const now = yield* DateTime.now;
+      return {
+        kind: "cooldown",
+        retryAfter: DateTime.distance(now, capability.retryAfter),
+      };
+    }
+    case "read-only":
+      if (
+        capability.reason === "probing" ||
+        capability.reason === "zotero-unavailable"
+      )
+        return { kind: "unreachable" };
+      if (capability.reason === "invalid-response")
+        return {
+          kind: "invalid-response",
+          issue: "Zotero response unavailable",
+        };
+      if (capability.reason === "group-read-only")
+        return { kind: "library-read-only" };
+      return { kind: capability.reason };
+  }
+});
+
 export {
   ANNOTATIONS,
   DELETED_IN_ZOTERO,
+  UNKNOWN_OUTCOME,
   TEXT_FIELD_SPECS,
   DRAFT_FIELDS,
   fieldMaps,
@@ -377,6 +496,9 @@ export {
   proposedTags,
   templateTags,
   fromLocalApi,
+  databaseAnnotationSource,
+  toRecord,
+  blockedFailure,
 };
 export type {
   DraftFields,

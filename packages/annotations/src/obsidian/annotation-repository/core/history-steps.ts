@@ -21,12 +21,12 @@ import type {
 import { Effect } from "effect";
 
 import type { HistoryHost } from "./history-record.ts";
-import type { AnnotationRecord } from "./model.ts";
 import type {
+  AnnotationRecord,
   CreateOutcome,
   WriteReadError,
   WriteRunFailed,
-} from "./writes.ts";
+} from "./model.ts";
 
 import {
   AnnotationHistory,

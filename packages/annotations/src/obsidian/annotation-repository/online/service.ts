@@ -36,7 +36,7 @@ import {
   redo,
   undo,
 } from "#obsidian/annotation-repository/core/history-steps.ts";
-import { blockedFailure } from "#obsidian/annotation-repository/core/writes.ts";
+import { blockedFailure } from "#obsidian/annotation-repository/core/model.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import {
   IDLE,
