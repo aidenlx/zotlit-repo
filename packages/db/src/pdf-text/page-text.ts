@@ -17,6 +17,7 @@ import type { PrintedLabel } from "./page-label.ts";
 import { NON_BREAKING_HYPHEN_AT_END, seamBetween } from "./page-seam.ts";
 import type { PageSource, PrintedPage } from "./page-source.ts";
 import { holdLast, mapInSteps } from "./page-source.ts";
+import { withWholeRows } from "./printed-rows.ts";
 
 import { UNIT_PHRASE_TOKENS } from "#search/unit-limits.ts";
 
@@ -210,9 +211,12 @@ function beforeHyphen({ text, hyphenDropped }: Line): string | null {
 }
 
 const bodyLines = (
-  lines: readonly Line[],
+  page: PageFacts | undefined,
   furniture: readonly number[],
-): Line[] => lines.filter(({ place }) => !furniture.includes(place));
+): Line[] =>
+  withWholeRows(
+    linesOf(page).filter(({ place }) => !furniture.includes(place)),
+  );
 
 const LAST_LETTERS = /[\p{L}\p{M}]+$/u;
 const FIRST_LETTERS = /^[\p{L}\p{M}]+/u;
@@ -318,9 +322,7 @@ export function* pageLines(
   const { length: pageCount } = labelOfEachPage;
   const furnitureOn = holdLast(2, furnitureFinder(pages, labelOfEachPage));
   const bodyAt = holdLast(2, (page) =>
-    page < pageCount
-      ? bodyLines(linesOf(pages.at(page)), furnitureOn(page))
-      : [],
+    page < pageCount ? bodyLines(pages.at(page), furnitureOn(page)) : [],
   );
   const { spelling, countNextPage } = wordCounter();
   const found = yield* mapInSteps(pageCount, (page) => {
@@ -394,7 +396,7 @@ export function bodyWithLines(
   { furniture, hyphens, runsOnAt }: PageLines,
 ): BodyWithLines {
   let body = "";
-  const lines = bodyLines(linesOf(page), furniture).map((line, at, all) => {
+  const lines = bodyLines(page, furniture).map((line, at, all) => {
     const start = body.length;
     const next = all[at + 1];
     const wordStart = beforeHyphen(line);
@@ -474,7 +476,7 @@ export function textWithBreaks(
   page: PageFacts,
   { furniture, hyphens, runsInAt, runsOnAt }: PageLines,
 ): TextWithBreaks {
-  const lines = bodyLines(linesOf(page), furniture);
+  const lines = bodyLines(page, furniture);
   const kept = [
     ...hyphens,
     ...lines
