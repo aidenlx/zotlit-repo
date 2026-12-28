@@ -1,23 +1,21 @@
 import type { LineFacts } from "#pdf-record/index.ts";
 
-/** What the page shows as one row. A formula divides it into two lines or more. */
 interface PrintedRow<Line> {
   readonly lines: readonly Line[];
   readonly box: LineFacts["box"];
   readonly fontSize: number;
-  /** The lowest one of its lines. */
-  readonly baseline: number;
+  readonly lowestBaseline: number;
 }
 
-/** In font sizes, as are the next two: from the right end of a line to the next line of its row. On 247 labelled PDFs, 1 to 1.5 join the same lines, 0.5 leaves rows of text divided, and 1.6 joins cells of a table. */
+/** In font sizes. On 247 labelled PDFs, 1 to 1.5 join the same lines, 0.5 leaves rows of text divided, and 1.6 joins cells of a table. */
 const LARGEST_SPACE = 1.25;
-/** A subscript starts below the superscript before it. On the same PDFs, 1.25 joins the same text, 1 leaves rows of text divided, and 1.75 joins cells of a table. */
-const LARGEST_STEP_BACK = 1.5;
-/** A line that is lower is on the next row. On the same PDFs, 0.8 to 0.99 join the same lines, 0.6 leaves rows of text divided, and 1 joins two rows of a table cell. */
+/** In font sizes. On the same PDFs, 1.25 joins the same text, 1 leaves rows of text divided, and 1.75 joins cells of a table. */
+const LARGEST_OVERLAP = 1.5;
+/** In font sizes. On the same PDFs, 0.8 to 0.99 join the same lines, 0.6 leaves rows of text divided, and 1 joins two rows of a table cell. */
 const LARGEST_DROP = 0.9;
 
 function isOnRow<Line extends LineFacts>(
-  { lines, box, fontSize, baseline }: PrintedRow<Line>,
+  { lines, box, fontSize, lowestBaseline }: PrintedRow<Line>,
   next: Line,
 ): boolean {
   const last = lines.at(-1)!;
@@ -28,9 +26,9 @@ function isOnRow<Line extends LineFacts>(
   return (
     bottom < box[3] &&
     top > box[1] &&
-    space >= -LARGEST_STEP_BACK * size &&
+    space >= -LARGEST_OVERLAP * size &&
     space <= LARGEST_SPACE * size &&
-    baseline - next.baseline <= LARGEST_DROP * size
+    lowestBaseline - next.baseline <= LARGEST_DROP * size
   );
 }
 
@@ -42,7 +40,7 @@ function rowsOf<Line extends LineFacts>(
     const row = rows.at(-1);
     if (row === undefined || !isOnRow(row, line)) {
       const { box, fontSize, baseline } = line;
-      rows.push({ lines: [line], box, fontSize, baseline });
+      rows.push({ lines: [line], box, fontSize, lowestBaseline: baseline });
       continue;
     }
     rows[rows.length - 1] = {
@@ -54,7 +52,7 @@ function rowsOf<Line extends LineFacts>(
         Math.max(row.box[3], line.box[3]),
       ],
       fontSize: Math.max(row.fontSize, line.fontSize),
-      baseline: Math.min(row.baseline, line.baseline),
+      lowestBaseline: Math.min(row.lowestBaseline, line.baseline),
     };
   }
   return rows;
@@ -68,7 +66,6 @@ const LARGEST_ROW_GAP = 0.6;
 const FEWEST_ROWS_OF_COLUMN = 3;
 const EQUATION_NUMBER_AT_END = /[(（]\d+(?:\.\d+)*[a-z]?[)）]$/u;
 
-/** More rows of a column end at its right edge than at any other place. */
 function reachesColumnEdge<Line>(
   { box }: PrintedRow<Line>,
   rows: readonly PrintedRow<Line>[],

@@ -589,8 +589,7 @@ describe("a paragraph with a formula", () => {
     more?: { readonly fontSize?: number; readonly rotation?: number },
   ];
 
-  /** Three rows from the left edge of a column to its right edge. */
-  const TEXT: readonly Placed[] = [
+  const FULL_ROWS: readonly Placed[] = [
     ["Heatmaps are the", [309, 730, 545, 740]],
     ["targets of a network", [309, 718, 545, 728]],
     ["that finds points.", [309, 706, 545, 716]],
@@ -725,7 +724,9 @@ describe("a paragraph with a formula", () => {
       ["Table 2.", "Water runs."],
     ],
   ])("%s", ([, lines, blocks]) => {
-    expect(bodyOf([...TEXT, ...lines]).slice(TEXT.length)).toEqual(blocks);
+    expect(bodyOf([...FULL_ROWS, ...lines]).slice(FULL_ROWS.length)).toEqual(
+      blocks,
+    );
   });
 });
 
