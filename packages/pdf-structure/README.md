@@ -95,7 +95,8 @@ pnpm --filter @zotlit/pdf-structure extract-record --list pdfs.txt --out records
 ```
 
 The command writes one JSON file for each PDF, in UTF-8. The same PDF gives the
-same bytes on Node.js. A program that reads the files checks `version` first:
+same bytes on Node.js. Each file holds the record and `contentHash`, the MD5 of
+the PDF file in lower-case hex, which the record itself does not keep. A program that reads the files checks `version` first:
 it changes with each change of the fields or of their values.
 
 The rules for all fields:
