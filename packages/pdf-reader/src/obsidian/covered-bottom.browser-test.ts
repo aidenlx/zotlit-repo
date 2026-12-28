@@ -2,24 +2,19 @@ import coveredBottomCss from "@zotlit/obsidian-kit/covered-bottom.css?inline";
 
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
-  addStyle,
   installStyles,
   mountFixture,
   part,
   testEngine,
+  until,
   within,
 } from "#test/reader.ts";
 
-/** In px, from the passage bar to the lower and the right edge of its pane. */
-export interface Space {
-  readonly under: number;
-  readonly right: number;
-}
-
-export interface SpaceAroundBar {
-  readonly desktop: Space;
-  readonly iphoneKeyboard: Space;
-  readonly androidKeyboard: Space;
+/** In px, from the passage bar to the end of its pane. */
+export interface SpaceUnderBar {
+  readonly desktop: number;
+  readonly iphoneKeyboard: number;
+  readonly androidKeyboard: number;
 }
 
 /** What Obsidian 1.16.2 sets while the keyboard is open, read on an iPhone SE and a Pixel 7a. */
@@ -42,7 +37,7 @@ const PHONES = {
   },
 };
 
-export async function run(): Promise<SpaceAroundBar> {
+export async function run(): Promise<SpaceUnderBar> {
   installStyles();
   const style = document.createElement("style");
   style.textContent = coveredBottomCss;
@@ -53,14 +48,16 @@ export async function run(): Promise<SpaceAroundBar> {
     subpath: "#page=1&exact=Words+that+the+page+does+not+have",
   });
   const { reader } = mounted;
-  addStyle(mounted.element, "width: 340px;");
+  window.resizeTo(400, 800);
+  await until(
+    "portrait",
+    () => window.matchMedia("(orientation: portrait)").matches,
+  );
   await within("ready", reader.whenReady());
   await within("settled", reader.settled());
-  const space = () => {
-    const pane = part(reader, "viewport").getBoundingClientRect();
-    const bar = part(reader, "passage-bar").getBoundingClientRect();
-    return { under: pane.bottom - bar.bottom, right: pane.right - bar.right };
-  };
+  const space = () =>
+    part(reader, "viewport").getBoundingClientRect().bottom -
+    part(reader, "passage-bar").getBoundingClientRect().bottom;
   const spaceOn = ({
     platform,
     variables,

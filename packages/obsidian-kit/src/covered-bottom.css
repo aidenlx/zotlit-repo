@@ -35,10 +35,10 @@ body.is-android.is-phone.has-native-chrome:not(.is-sidebar-web-view) {
 }
 
 /* While the keyboard is open, the app on an iPhone draws a round button that
-   closes it: 44 px wide, 8 px from the right edge. No variable of Obsidian
-   gives its place. */
+   closes it: 44 px wide and high, 8 px from the right edge and the keyboard. No
+   variable of Obsidian gives its place. */
 body.is-ios.is-phone.has-native-chrome {
-  --zotlit-window-covered-right: min(
+  --zotlit-keyboard-button-width: min(
     var(--keyboard-height, 0px),
     var(--safe-area-inset-right, 0px) + 52px
   );
@@ -46,5 +46,5 @@ body.is-ios.is-phone.has-native-chrome {
 
 /* A view of the sidebar ends above the button. */
 body.is-ios.is-phone.has-native-chrome:not(.is-sidebar-web-view) {
-  --zotlit-covered-right: var(--zotlit-window-covered-right);
+  --zotlit-keyboard-button-height: min(var(--keyboard-height, 0px), 52px);
 }
