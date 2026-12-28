@@ -1321,6 +1321,38 @@ describe.each(DESKTOPS)("on the %s", (_name, { shared, setup, writable }) => {
   );
 
   it.effect(
+    "announces a moved picture once when two first reads of one PDF overlap",
+    () =>
+      Effect.gen(function* () {
+        const stack = yield* scopedStack;
+        const { service, client } = yield* Effect.promise(() =>
+          setup(stack, undefined, {
+            persistedExcerpt: async (annotation) =>
+              annotation.key === "TYY6Z6ZF"
+                ? excerptFingerprint({ ...annotation, color: "#5fb236" })
+                : null,
+          }),
+        );
+        const announced: string[] = [];
+        yield* collect(service.excerptPixelsChanged, ({ record }) =>
+          Effect.sync(() => announced.push(record.key)),
+        );
+        client.sqlite.exec(
+          "update itemAnnotations set color = '#2ea8e5' where itemID = 55",
+        );
+
+        const holdResult = yield* service.hold(["RGRPDF24"]);
+        stack.use(holdResult);
+        yield* Effect.all(
+          [service.read("RGRPDF24"), service.read("RGRPDF24")],
+          { concurrency: "unbounded" },
+        );
+
+        expect(announced).toEqual(["TYY6Z6ZF"]);
+      }),
+  );
+
+  it.effect(
     "reads a persisted image this device cannot open as no baseline",
     () =>
       Effect.gen(function* () {
