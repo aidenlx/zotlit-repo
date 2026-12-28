@@ -2,6 +2,7 @@ import type { Zotero } from "#__fixtures__/unsent-annotation/zotero.ts";
 import type { Exchange, WriteAnswer } from "#core/unsent-annotation/answers.ts";
 import type {
   LibraryWord,
+  SenderAnswer,
   SenderState,
 } from "#core/unsent-annotation/delivery.ts";
 import type {
@@ -13,14 +14,13 @@ import type {
   UnsentAnnotation,
 } from "#core/unsent-annotation/model.ts";
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
+import { Equal } from "effect";
 
-import type {
-  AccessAnswer,
-  OnlineAccess,
-} from "@zotlit/plugin-services/core/library-source/access.ts";
+import type { OnlineAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 
 import {
   deleteItem,
+  liveItem,
   saveItem,
 } from "#__fixtures__/unsent-annotation/zotero.ts";
 import {
@@ -33,6 +33,7 @@ import {
   checked,
   isTurnedDown,
   learned,
+  LOCAL_WRITE_ARRIVES_WITHIN_MS,
   nextTodo,
   senderStart,
   told,
@@ -52,11 +53,14 @@ import {
   undeleted,
 } from "#core/unsent-annotation/gestures.ts";
 import {
+  comesBack,
   copyOf,
   created,
   hasQuestion,
+  inTrash,
   isCovered,
   shownFields,
+  underNewKey,
 } from "#core/unsent-annotation/model.ts";
 
 const GROUP = 7;
@@ -73,6 +77,8 @@ export interface Setting {
   readonly groupAt: readonly number[];
   readonly budget: number;
   readonly stuck: readonly number[];
+  readonly hasOne: boolean;
+  readonly isLocal: boolean;
 }
 
 interface Out {
@@ -95,9 +101,26 @@ export interface World {
   readonly typed: readonly number[];
   readonly left: number;
   readonly now: number;
+  readonly keys: readonly NewAnnotationKey[];
+  readonly transit: { readonly i: number; readonly next: Zotero } | null;
+  readonly delog: readonly boolean[];
 }
 
-const answerOf = (truth: Truth, serial: number, era: number): AccessAnswer => {
+const answerOf = (
+  { isLocal }: Setting,
+  truth: Truth,
+  { serial, era }: Pick<SenderAnswer, "serial" | "era">,
+): SenderAnswer => {
+  if (isLocal) {
+    const authorized = truth !== "no-permission";
+    const readOnlyLibraries =
+      truth === "group-read-only" ? [`groups/${GROUP}`] : [];
+    return {
+      access: { kind: "local", authorized, readOnlyLibraries },
+      serial,
+      era,
+    };
+  }
   const access: OnlineAccess = {
     userID: 1,
     library: { access: "edit", notes: true },
@@ -106,12 +129,15 @@ const answerOf = (truth: Truth, serial: number, era: number): AccessAnswer => {
   return { access: { kind: "known", access }, serial, era };
 };
 
-const beliefOf = ({ sender: { answer } }: World): Truth =>
-  (answer.access.kind === "known" && answer.access.access.groups[GROUP]) ||
-  "unreachable";
+const beliefOf = ({ setting, sender: { answer } }: World): Truth =>
+  TRUTHS.find((truth) =>
+    Equal.equals(answerOf(setting, truth, answer).access, answer.access),
+  )!;
 
 /** Longer than each wait, so each wait is over at the next step. */
 const HOUR = 3_600_000;
+
+const ARRIVED_MS = 400;
 
 export function starts(setting: Setting): World[] {
   const at = (text: string | null): Zotero => ({
@@ -123,7 +149,7 @@ export function starts(setting: Setting): World[] {
     removedBy: null,
   });
   return ["base", null].flatMap((first) =>
-    ["base", null].map((second) => ({
+    (setting.hasOne ? [null] : ["base", null]).map((second) => ({
       setting,
       z: [at(first), at(second)],
       rec: [null, null],
@@ -131,25 +157,27 @@ export function starts(setting: Setting): World[] {
       net: true,
       truth: "edit",
       news: false,
-      sender: senderStart(answerOf("edit", 0, 0)),
+      sender: senderStart(answerOf(setting, "edit", { serial: 0, era: 0 })),
       undo: [null, null],
       typed: [0, 0],
       left: setting.budget,
       now: 0,
+      keys: ["AAAAAAAA", "BBBBBBBB"] as NewAnnotationKey[],
+      transit: null,
+      delog: [false, false],
     })),
   );
 }
 
 const isIn = (of: readonly number[], i: number) => of.includes(i + 1);
 
-function identityOf({ setting }: World, i: number) {
-  const key = i === 0 ? "AAAAAAAA" : "BBBBBBBB";
+function identityOf({ setting, keys }: World, i: number) {
   const attachmentKey = isIn(setting.groupAt, i)
     ? `PDFPDFPDg${GROUP}`
     : "PDFPDFPD";
   return {
-    key: key as NewAnnotationKey,
-    target: 1,
+    key: keys[i]!,
+    target: setting.isLocal ? "server" : 1,
     attachmentKey,
     type: "note",
   } satisfies AnnotationIdentity;
@@ -178,7 +206,7 @@ function gesture(
   i: number,
   next: UnsentAnnotation | null,
 ): World {
-  const now = world.now + HOUR;
+  const now = world.transit ? world.now : world.now + HOUR;
   const sender = touched(world.sender, identityOf(world, i), now);
   return { ...put(world, i, next), now, sender };
 }
@@ -192,7 +220,7 @@ const spent = (world: World, next: Next): Next =>
 function userSteps(world: World, i: number): Next[] {
   const { z, rec, undo, typed, out } = world;
   const record = rec[i] ?? null;
-  const item = z[i]!.item;
+  const item = liveItem(z[i]!);
   const identity = identityOf(world, i);
   const turnedDown =
     record !== null && isTurnedDown(record, wordAt(world, record));
@@ -216,11 +244,12 @@ function userSteps(world: World, i: number): Next[] {
     return { ...after, typed: setAt(typed, i, typed[i]! + 1) };
   };
   const create = (): Next => {
-    const isFree = !record && !item && undo[i] === null && out?.i !== i;
+    const isFree = !record && !z[i]!.item && undo[i] === null && out?.i !== i;
     if (typed[i] !== 0 || !isFree || z[i]!.removedBy === "computer")
       return null;
     const next = gesture(world, i, created(identity, comment("d1")));
-    return { ...next, typed: setAt(typed, i, 1) };
+    const delog = setAt(world.delog, i, false);
+    return { ...next, typed: setAt(typed, i, 1), delog };
   };
   const erase = (): Next => {
     const isDeletedThere = record?.wish.kind === "deleted-there";
@@ -290,7 +319,14 @@ function computerSteps(world: World, i: number): Next[] {
   const { out, undo } = world;
   const before = world.z[i]!;
   const record = world.rec[i] ?? null;
-  if (!before.item) return [];
+  if (!before.item || world.transit) return [];
+  const { isLocal } = world.setting;
+  const isInTrash = before.item.trashed;
+  const isJustBack =
+    record !== null &&
+    inTrash(record) &&
+    record.delivery.kind === "unanswered" &&
+    !isInTrash;
   const version = before.version + 1;
   const at = (zotero: Zotero) =>
     spent(world, { ...world, z: setAt(world.z, i, zotero) });
@@ -311,12 +347,29 @@ function computerSteps(world: World, i: number): Next[] {
   const texts = ["c", "d1", "d2"].filter(
     (text) => ["c", change?.to, sent].includes(text) && !former.includes(text),
   );
+  const versions = isLocal ? [before.version, version] : [version];
+  const withItem = (part: Partial<ServerCopy>) =>
+    versions.map((next) => {
+      const item = { ...before.item!, ...part, version: next };
+      return at({ ...before, version: next, item });
+    });
+  const removed = at({
+    ...before,
+    version,
+    item: null,
+    removedBy: "computer",
+  });
+  const isKnown = isLocal && (record === null || copyOf(record) !== null);
   return [
-    ...texts.map((text) => {
-      const item = { version, fields: comment(text), trashed: false };
-      return at({ ...before, version, item });
-    }),
-    at({ ...before, version, item: null, removedBy: "computer" }),
+    ...(isInTrash
+      ? []
+      : texts.flatMap((text) => withItem({ fields: comment(text) }))),
+    ...(isLocal && !isInTrash && !isJustBack
+      ? withItem({ trashed: true })
+      : []),
+    removed && !isJustBack
+      ? { ...removed, delog: setAt(world.delog, i, isKnown) }
+      : null,
   ];
 }
 
@@ -325,7 +378,14 @@ const timing = (now: number) => ({ now, pauseMs: null });
 const learnedFrom = (world: World, out: Out, now: number): SenderState =>
   learned(
     world.sender,
-    { ...out.exchange, record: identityOf(world, out.i), under: out.under },
+    {
+      ...out.exchange,
+      record: identityOf(world, out.i),
+      under: out.under,
+      arrivesWithinMs: world.setting.isLocal
+        ? LOCAL_WRITE_ARRIVES_WITHIN_MS
+        : 0,
+    },
     timing(now),
   );
 
@@ -338,21 +398,27 @@ function unheard(world: World, out: Out): World {
 
 function accessSteps(world: World): Next[] {
   const { rec, net, out, sender, truth, news, setting } = world;
+  const { isLocal } = setting;
+  if (world.transit) return [];
   const known = (given: Truth): World => {
     const { serial, era } = sender.answer;
-    const answer = answerOf(given, serial + 1, era + 1);
+    const next = { serial: serial + 1, era: era + 1 };
+    const answer = answerOf(setting, given, next);
     return { ...world, truth: given, sender: told(sender, answer) };
   };
   const isByKey = (of: Truth) => of === "edit" || of === "no-permission";
   const changes = TRUTHS.filter(
-    (next) => next !== truth && setting.groupAt.length > 0,
+    (next) =>
+      next !== truth &&
+      setting.groupAt.length > 0 &&
+      !(isLocal && next === "unreachable"),
   ).map((next) => {
     const isListed =
       next !== "unreachable" && !(isByKey(next) && isByKey(truth));
     return {
       ...world,
       truth: next,
-      news: truth === "unreachable" || news || isListed,
+      news: !isLocal && (truth === "unreachable" || news || isListed),
     };
   });
   const isBlocked = rec.some((of) => of && isTurnedDown(of, wordAt(world, of)));
@@ -362,7 +428,7 @@ function accessSteps(world: World): Next[] {
     out: null,
     undo: [null, null],
     sender: senderStart(sender.answer),
-    news: true,
+    news: !isLocal,
   };
   return [
     ...changes.map((next) => spent(world, next)),
@@ -377,12 +443,27 @@ function accessSteps(world: World): Next[] {
       ? { ...known(truth), news: false }
       : null,
     net && isBlocked ? spent(world, known(given)) : null,
+    world.delog.includes(true)
+      ? {
+          ...world,
+          delog: [false, false],
+          z: world.z.map((zotero, i) =>
+            world.delog[i] ? { ...zotero, item: null } : zotero,
+          ),
+        }
+      : null,
   ];
 }
 
 function senderSteps(before: World): Next[] {
   if (!before.net || before.out) return [];
-  const world = { ...before, now: before.now + HOUR };
+  const world = before.transit
+    ? {
+        ...before,
+        now: before.now + ARRIVED_MS,
+        sender: woken(before.sender),
+      }
+    : { ...before, now: before.now + HOUR };
   const { rec, sender, truth, now, setting } = world;
   const records = rec.filter((of) => of !== null);
   const todo = nextTodo(records, sender, now);
@@ -391,7 +472,8 @@ function senderSteps(before: World): Next[] {
   const i = rec.indexOf(record);
   if (todo.kind === "check-access") {
     const { serial, era } = sender.answer;
-    const answers = [answerOf(truth, serial + 1, era), null];
+    const next = { serial: serial + 1, era };
+    const answers = [answerOf(setting, truth, next), null];
     const [answer, lost] = answers.map((answer) => ({
       ...world,
       sender: checked(sender, { record, answer }, timing(now)),
@@ -399,17 +481,45 @@ function senderSteps(before: World): Next[] {
     return [answer!, spent(world, lost!)];
   }
   const { step } = todo;
+  if (setting.isLocal && comesBack(record)) {
+    const key = `Z${record.key.slice(0, -1)}` as NewAnnotationKey;
+    const zotero = { ...world.z[i]!, item: null, removedBy: null };
+    return [
+      {
+        ...world,
+        keys: setAt(world.keys, i, key),
+        rec: setAt(rec, i, underNewKey(record, key)),
+        z: setAt(world.z, i, zotero),
+        delog: setAt(world.delog, i, false),
+      },
+    ];
+  }
   const arrived = requested(world, i, step);
+  const lost = unheard({ ...world, rec: arrived.rec }, arrived.out!);
+  const isWritten = arrived.z[i]!.item !== world.z[i]!.item;
   const isStuckRead = isIn(setting.stuck, i) && step === "read";
   const failed = { step, answer: { kind: "failed" } } as const;
   return [
     arrived,
-    spent(world, unheard({ ...world, rec: arrived.rec }, arrived.out!)),
+    spent(world, lost),
     spent(world, unheard(arrived, arrived.out!)),
+    setting.isLocal && isWritten
+      ? spent(world, { ...lost, transit: { i, next: arrived.z[i]! } })
+      : null,
     isStuckRead
       ? { ...arrived, out: { ...arrived.out!, exchange: failed } }
       : null,
   ];
+}
+
+function withZotero(world: World, i: number, next: Zotero): World {
+  const { setting, z, delog } = world;
+  const isDeleted = setting.isLocal && z[i]!.item !== null && !next.item;
+  return {
+    ...world,
+    z: setAt(z, i, next),
+    delog: isDeleted ? setAt(delog, i, true) : delog,
+  };
 }
 
 function requested(world: World, i: number, step: NextStep): World {
@@ -418,8 +528,7 @@ function requested(world: World, i: number, step: NextStep): World {
   const zotero = z[i]!;
   const gives = isIn(setting.groupAt, i) ? truth : "edit";
   const sent = (next: Zotero, exchange: Exchange): World => ({
-    ...world,
-    z: setAt(z, i, next),
+    ...withZotero(world, i, next),
     rec:
       step === "read" || !isSendable(record)
         ? rec
@@ -445,6 +554,9 @@ function requested(world: World, i: number, step: NextStep): World {
   if (isIn(setting.stuck, i))
     return sent(zotero, { step, answer: { kind: "failed" } });
   const { wish } = record;
+  const copy = copyOf(record);
+  if (setting.isLocal && copy && !Equal.equals(zotero.item, copy))
+    return sent(zotero, { step, answer: { kind: "other-version" } });
   const there = { ...zotero, writable: gives === "edit" };
   const [next, reply] =
     wish.kind === "save"
@@ -457,6 +569,13 @@ function requested(world: World, i: number, step: NextStep): World {
     refused: () => ({ kind: "forbidden" }),
   };
   return sent(next, { step, answer: answers[reply.kind]() });
+}
+
+function arrives(world: World): Next {
+  const { transit } = world;
+  return (
+    transit && { ...withZotero(world, transit.i, transit.next), transit: null }
+  );
 }
 
 function received(world: World): Next {
@@ -475,13 +594,14 @@ function received(world: World): Next {
 
 export const nexts = (world: World): World[] =>
   [
-    ...[0, 1].flatMap((i) => [
+    ...(world.setting.hasOne ? [0] : [0, 1]).flatMap((i) => [
       ...userSteps(world, i),
       ...computerSteps(world, i),
     ]),
     ...accessSteps(world),
     ...senderSteps(world),
     received(world),
+    arrives(world),
   ].filter((next) => next !== null);
 
 function lateOf({ rec: [first, second], sender: { pace } }: World) {
@@ -523,20 +643,28 @@ function recordInModel(world: World, i: number) {
     dth: textOf(deletion?.theirs?.comment),
     dl: record ? deliveries[record.delivery.kind] : "ready",
     req: request === "delete" ? "delete" : textOf(request?.comment),
+    bin: copy?.trashed ?? false,
   };
 }
 
-/** The variables of the model that are not ghosts. */
+const textIn = ({ item, removedBy }: Zotero) =>
+  item?.fields.comment ?? (removedBy === "computer" ? "removed" : "none");
+
+/** The variables of the model that are not ghosts, and `delog`. */
 export function inModel(world: World): Record<string, unknown> {
-  const { z, rec, out, sender, setting } = world;
+  const { z, rec, out, sender, setting, transit } = world;
   const { serial } = sender.answer;
   const doubt = sender.doubts.get(GROUP);
   const answer = out?.exchange.answer;
   return {
-    z: z.map(
-      ({ item, removedBy }) =>
-        item?.fields.comment ?? (removedBy === "computer" ? "removed" : "none"),
-    ),
+    z: z.map(textIn),
+    bin: z.map(({ item }) => item?.trashed ?? false),
+    transit: {
+      i: transit ? transit.i + 1 : 0,
+      item: transit ? textIn(transit.next) : "-",
+      over: transit ? textIn(z[transit.i]!) : "-",
+    },
+    delog: world.delog,
     rec: rec.map((_record, i) => recordInModel(world, i)),
     out: {
       i: out ? out.i + 1 : 0,
@@ -545,6 +673,7 @@ export function inModel(world: World): Record<string, unknown> {
       item: answer?.kind === "item" ? textOf(answer.item.fields.comment) : "-",
       stale: out !== null && z[out.i]!.version !== out.version,
       old: out !== null && out.under !== serial,
+      bin: answer?.kind === "item" && answer.item.trashed,
     },
     net: world.net,
     truth: world.truth,
