@@ -10,6 +10,7 @@ A researcher who types `cafe`, `muller`, `lodz` or `strasse` finds café, Mülle
 | A Filter Expression that ZotLit writes                        | `icontains`, which folds both sides: `title.icontains("Müller")`; `fold()` on both sides for another comparison: `citationKey.fold() == "Müller2020".fold()`           |
 | SQL: the text of a note                                       | `zot_note_text(note)`, the text of the note's HTML, which the index and the marks of the note read, so a range is an offset in that text                               |
 | The text of a link into a PDF, with the text of its page      | `matchKey` and `foldVariants` of `@zotlit/shared/text-norm`. They keep each mark, sign and voicing, because `ガラス` is not `カラス` and `−10` is not `10`             |
+| The find bar of the PDF reader                                | `foldChinese` of `@zotlit/shared/text-norm`, as `foldText` of `PDFFindController`. The options of the find bar are for the marks and the letter case                   |
 
 ## Typographic marks
 

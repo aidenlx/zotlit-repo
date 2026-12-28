@@ -80,6 +80,14 @@ it.skipIf(!testElectron)(
       capped: false,
     });
     expect(report.reloaded.highlights).toBeGreaterThanOrEqual(4);
+    expect(report.otherScript?.total).toBe(24);
+    expect(report.overPageEnd).toEqual({
+      result: { current: 1, total: 1, capped: false },
+      selected: {
+        2: "There",
+        3: "is a large difference between observing",
+      },
+    });
   },
   150_000,
 );

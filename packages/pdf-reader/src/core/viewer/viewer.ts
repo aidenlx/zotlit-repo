@@ -2,6 +2,7 @@ import type { ReaderHost } from "#/core/host.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type { PageViewport, PDFDocumentProxy, PDFPageProxy } from "#/pdfjs.ts";
 
+import { foldChinese, furnitureItemsInBlocks } from "@zotlit/pdf-structure";
 import { AnnotationEditorType } from "@zotlit/pdfjs/lib";
 import {
   EventBus,
@@ -137,7 +138,12 @@ export function createViewer(options: {
     externalLinkTarget: LinkTarget.BLANK,
     externalLinkRel: EXTERNAL_LINK_REL,
   });
-  const findController = new PDFFindController({ linkService, eventBus });
+  const findController = new PDFFindController({
+    linkService,
+    eventBus,
+    foldText: foldChinese,
+    getFurniture: furnitureItemsInBlocks,
+  });
   const viewerOptions: ConstructorParameters<typeof PDFViewer>[0] & {
     readonly abortSignal: AbortSignal;
   } = {

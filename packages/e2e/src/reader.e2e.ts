@@ -1588,10 +1588,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
-    it("finds text from Mod+F with its options, keys and the 1000 cap, and keeps the options (E-6)", async () => {
+    it("finds text from Mod+F with its options, keys and the 1000 cap, in the other Chinese script and over a page end, and keeps the options (E-6)", async () => {
       const found = await obRun(
         vaultId,
-        async ({ app, page }, { chrome, navigation }) => {
+        async ({ app, page }, { chrome, navigation, mockForm, sakima }) => {
           await using cleanup = new AsyncDisposableStack();
           const stored = ["positions", "sidebar", "find-options", "themed"].map(
             (key) =>
@@ -1787,6 +1787,36 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             ...second.reader.state.get().find.result!,
             matchDiacritics: second.reader.state.get().find.matchDiacritics,
           };
+
+          const third = await open(mockForm);
+          third.reader.set({ find: { open: true, query: "表單" } });
+          const otherScript = await page.until(
+            "the matches in the other script",
+            () => third.reader.state.get().find.result?.total,
+          );
+
+          const fourth = await open(sakima);
+          fourth.reader.set({
+            find: {
+              open: true,
+              query: "a row of trees. When Sakima was three",
+            },
+          });
+          const selectedOn = (pageNumber: number) =>
+            Array.from(
+              fourth.view.containerEl.querySelectorAll(
+                `.page[data-page-number="${pageNumber}"] .highlight.selected`,
+              ),
+              ({ textContent }) => textContent,
+            ).join("");
+          await page.until(
+            "the match on both sides of the page end",
+            () => selectedOn(2) !== "" && selectedOn(3) !== "",
+          );
+          const overPageEnd = {
+            total: fourth.reader.state.get().find.result?.total,
+            selected: [selectedOn(2), selectedOn(3)],
+          };
           return {
             opened,
             fox,
@@ -1802,11 +1832,15 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             closed,
             pending: phases.has("pending"),
             capped,
+            otherScript,
+            overPageEnd,
           };
         },
         {
           chrome: "attachments/pdf-reader/chrome.pdf",
           navigation: "attachments/pdf-reader/navigation.pdf",
+          mockForm: MOCK_FORM_PATH,
+          sakima: SAKIMA_PATH,
         },
         { timeoutMs: 60_000 },
       );
@@ -1838,6 +1872,11 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           total: 1000,
           capped: true,
           matchDiacritics: true,
+        },
+        otherScript: 29,
+        overPageEnd: {
+          total: 1,
+          selected: ["a row of trees.", "When Sakima was three"],
         },
       });
     });
