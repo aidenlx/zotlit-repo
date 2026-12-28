@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { isVertical, textColumns } from "#columns.ts";
 import * as pointing from "#pointing.ts";
-import { offsetBeside, wordAt } from "#pointing.ts";
+import { endWithBrackets, offsetBeside, wordAt } from "#pointing.ts";
 
 type Ending = "line" | "paragraph" | "hyphen";
 
@@ -351,5 +351,39 @@ describe("the word under a finger", () => {
   it("goes over a line end after the long vowel mark of a Japanese word", () => {
     const text = [...line("コンピュー", { y: 12 }), ...line("ター")];
     expect(word(text, 0)).toBe("コンピューター");
+  });
+});
+
+describe("the end of a range of words", () => {
+  const range = (text: string, first: string, last: string) => {
+    const chars = line(text);
+    const plain = chars.map(({ c }) => c).join("");
+    const from = plain.indexOf(first);
+    const to = plain.indexOf(last, from) + last.length;
+    return plain.slice(from, endWithBrackets(chars, { from, to }));
+  };
+
+  it.each([
+    { text: "the body {p, q} is", last: "q", wanted: "body{p,q}" },
+    { text: "body：文献（图2）。", last: "2", wanted: "body：文献（图2）" },
+    { text: "body：文献【16】。", last: "16", wanted: "body：文献【16】" },
+    { text: "body：文献（图2)。", last: "2", wanted: "body：文献（图2)" },
+  ])("takes the bracket that closes $wanted", ({ text, last, wanted }) => {
+    expect(range(text, "body", last)).toBe(wanted);
+  });
+
+  it("goes over the marks between the last word and its closing bracket", () => {
+    expect(range("the [Ca2+] rise", "[", "Ca2")).toBe("[Ca2+]");
+  });
+
+  it("takes each closing bracket of the range, and no other", () => {
+    const text = "see (Smith [16]) there";
+    expect(range(text, "see", "16")).toBe("see(Smith[16])");
+    expect(range(text, "Smith", "16")).toBe("Smith[16]");
+    expect(range(text, "16", "16")).toBe("16");
+  });
+
+  it("leaves a bracket out when the range closes its own", () => {
+    expect(range("a (CP) or b) none", "a", "b")).toBe("a(CP)orb");
   });
 });
