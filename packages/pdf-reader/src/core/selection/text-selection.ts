@@ -14,6 +14,7 @@ import type { PageView, ReaderViewer } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
 
 import {
+  endWithBrackets,
   isVertical,
   joinLines,
   layerRange,
@@ -485,7 +486,9 @@ export class ReaderSelection implements Disposable {
     if (!touched) return;
     this.#state = { ...state, touched };
     if (state.by === "word") {
-      this.#moveTo(acrossWords(state.origin, this.#wordOf(touched)));
+      this.#moveTo(
+        this.#withBrackets(acrossWords(state.origin, this.#wordOf(touched))),
+      );
       return;
     }
     const head = this.#endBeside(view, touched, point);
@@ -608,6 +611,17 @@ export class ReaderSelection implements Disposable {
       anchor: { pageIndex, offset: from },
       head: { pageIndex, offset: to },
     };
+  }
+
+  #withBrackets(span: TextSpan): TextSpan {
+    const [, last] = orderedEnds(span);
+    const { pageIndex } = last;
+    const chars = this.#text!.get(pageIndex)!;
+    const range = rangeOnPage(span, pageIndex, chars.length);
+    const end = { pageIndex, offset: endWithBrackets(chars, range) };
+    return last === span.head
+      ? { ...span, head: end }
+      : { ...span, anchor: end };
   }
 
   #pageUnder({ x, y }: Point): PageView | null {

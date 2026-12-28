@@ -73,6 +73,10 @@ export interface TextSelectionReport {
     readonly pressedByStamp: string | null;
     readonly cutAtEmptyPage: string | null;
   };
+  readonly bracket: {
+    readonly forward: string | null;
+    readonly backward: string | null;
+  };
   readonly menus: {
     readonly afterSelecting: number;
     readonly copied: string | undefined;
@@ -508,6 +512,7 @@ function stampedPaper(): Uint8Array {
     [text(72, 580, "Some words before a page with no text")],
     [],
     [text(72, 720, "The text after a page that has none")],
+    [text(72, 720, "A claim with its source [16]. And the next")],
   ];
   return buildPdf([
     "<< /Type /Catalog /Pages 2 0 R >>",
@@ -607,6 +612,27 @@ async function besideLineEnd(): Promise<TextSelectionReport["besideLineEnd"]> {
     onTurnedPage,
     pressedByStamp,
     cutAtEmptyPage,
+  };
+}
+
+async function bracket(): Promise<TextSelectionReport["bracket"]> {
+  const { fixture, reader, hand } = await mounted(
+    bytesSource("stamped.pdf", stampedPaper()),
+  );
+  using _ = fixture;
+  const pageIndex = 6;
+  await reader.navigate({ pageIndex });
+  await within("page 7", reader.whenRendered(pageIndex));
+  await within("settled", reader.settled());
+  const across = async (first: string, last: string) => {
+    reader.textSelection?.clear();
+    const drag = await hand.press(middle(boxOf(reader, pageIndex, first)));
+    await drag.move(middle(boxOf(reader, pageIndex, last)));
+    return drag.lift();
+  };
+  return {
+    forward: await across("claim", "16"),
+    backward: await across("16", "claim"),
   };
 }
 
@@ -751,6 +777,7 @@ export async function run(): Promise<TextSelectionReport> {
       turned: await turned(),
       columns: await columns(),
       besideLineEnd: await besideLineEnd(),
+      bracket: await bracket(),
       fromEdge: await fromEdge(),
       menus: await menus(),
     };

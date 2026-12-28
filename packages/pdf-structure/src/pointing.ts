@@ -260,3 +260,36 @@ export function wordAt(
     to: from + run.findLastIndex(inWord) + 1,
   };
 }
+
+const CLOSING_OF: ReadonlyMap<string, string> = new Map([
+  ["(", ")）"],
+  ["（", ")）"],
+  ["[", "]］"],
+  ["［", "]］"],
+  ["{", "}｝"],
+  ["｛", "}｝"],
+  ["【", "】"],
+  ["〔", "〕"],
+  ["《", "》"],
+  ["「", "」"],
+]);
+
+export function endWithBrackets(
+  chars: readonly StructuredChar[],
+  { from, to }: { readonly from: number; readonly to: number },
+): number {
+  const open: string[] = [];
+  const closes = (c: string) => open.at(-1)?.includes(c) ?? false;
+  for (const { c } of chars.slice(from, to)) {
+    const closing = CLOSING_OF.get(c);
+    if (closing) open.push(closing);
+    else if (closes(c)) open.pop();
+  }
+  let end = to;
+  for (let at = to; at < chars.length && !inWord(chars[at]!); at++) {
+    if (!closes(chars[at]!.c)) continue;
+    open.pop();
+    end = at + 1;
+  }
+  return end;
+}

@@ -21,8 +21,15 @@ it.skipIf(!testElectron)(
     onTestFailed(() => {
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     });
-    const { turned, columns, besideLineEnd, fromEdge, menus, ...gestures } =
-      report;
+    const {
+      turned,
+      columns,
+      besideLineEnd,
+      bracket,
+      fromEdge,
+      menus,
+      ...gestures
+    } = report;
     expect(gestures).toEqual({
       word: "resume",
       wordAgain: "naive",
@@ -66,6 +73,10 @@ it.skipIf(!testElectron)(
         "more. Running header of a page with a wide table  Table of the numbers that need a wide page First ro",
       pressedByStamp: "short",
       cutAtEmptyPage: "words before a page with no text",
+    });
+    expect(bracket).toEqual({
+      forward: "claim with its source [16]",
+      backward: "claim with its source [16]",
     });
     const wholeLine = {
       text: "that is as wide as the whole column",

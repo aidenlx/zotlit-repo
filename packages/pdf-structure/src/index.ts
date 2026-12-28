@@ -32,7 +32,12 @@ export { isVertical, textColumns } from "#columns.ts";
 export type { PageLabelSource, PreviousAnnotation } from "#page-label.ts";
 export { alignPageLabel, extractPageLabels } from "#page-label.ts";
 export type { MovingEnd, NearestChar, WordCutter } from "#pointing.ts";
-export { nearestChar, offsetBeside, wordAt } from "#pointing.ts";
+export {
+  endWithBrackets,
+  nearestChar,
+  offsetBeside,
+  wordAt,
+} from "#pointing.ts";
 export type { PdfPageSource } from "#session.ts";
 export { PdfTextStructure } from "#session.ts";
 export type {
