@@ -14,7 +14,7 @@ import type {
 } from "#obsidian/annotation-repository/core/model.ts";
 import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import type { Stream } from "effect";
-import { Effect, FiberSet } from "effect";
+import { Effect, Fiber, FiberMap, FiberSet, Option } from "effect";
 
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
@@ -41,6 +41,7 @@ export interface SourceRows {
 
 export interface RowSource {
   rowsOf(attachmentKey: string): Effect.Effect<SourceRows, WriteReadError>;
+  readonly beforeRefresh: Effect.Effect<void>;
   readonly changes: Stream.Stream<void>;
   readonly excerptPixelsChanged: AnnotationRepository["Service"]["excerptPixelsChanged"];
 }
@@ -79,10 +80,16 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
   readonly sender: UnsentSender["Service"];
   readonly publish: (event: AnnotationRepositoryEvent) => void;
   readonly isEdited: (annotationKey: string) => boolean;
+  readonly targetChanged: () => void;
   readonly usedWithNoHold: (attachmentKey: string) => boolean;
 }) {
   const { source, unsent, sender, publish } = deps;
   const fibers = yield* FiberSet.make();
+  const refreshes = yield* FiberMap.make<
+    string,
+    AnnotationList | null,
+    never
+  >();
   const loaded = new Map<string, Rows>();
   const drawn = new Map<string, Drawn>();
   const holds = new Map<string, number>();
@@ -105,8 +112,11 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
       byKey: new Map([...present.byKey, ...removed]),
       removedButEdited: removed.map(([key]) => key),
     };
-    lastTarget = rows.target ?? lastTarget;
     if (kept(attachmentKey)) loaded.set(attachmentKey, rows);
+    if (rows.target !== null && rows.target !== lastTarget) {
+      lastTarget = rows.target;
+      deps.targetChanged();
+    }
     if (rows.target !== null)
       yield* unsent.retire(rows.target, attachmentKey, rows.libraryVersion);
     return rows;
@@ -152,7 +162,7 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
     return { value: list, status: "fresh", settled: Promise.resolve(list) };
   });
 
-  const refresh = (attachmentKey: string) =>
+  const readAgain = (attachmentKey: string) =>
     load(attachmentKey).pipe(
       Effect.flatMap((rows) => draw(attachmentKey, rows)),
       Effect.map(({ list }): AnnotationList | null => list),
@@ -169,6 +179,18 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
         ),
       ),
     );
+
+  const refresh = Effect.fnUntraced(function* (attachmentKey: string) {
+    const running = FiberMap.getUnsafe(refreshes, attachmentKey);
+    const refreshing = Option.isSome(running)
+      ? running.value
+      : yield* FiberMap.run(
+          refreshes,
+          attachmentKey,
+          Effect.andThen(source.beforeRefresh, readAgain(attachmentKey)),
+        );
+    return yield* Fiber.join(refreshing);
+  });
 
   const find = Effect.fnUntraced(function* (
     annotationKey: string,
@@ -235,7 +257,9 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
             const left = (holds.get(key) ?? 1) - 1;
             if (left > 0) holds.set(key, left);
             else holds.delete(key);
-            if (!kept(key)) drop(key);
+            if (kept(key)) continue;
+            drop(key);
+            publish({ _tag: "annotations-changed", attachmentKey: key });
           }
         });
         return releases;
@@ -243,7 +267,7 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
     sourceChanged: Effect.gen(function* () {
       for (const attachmentKey of loaded.keys()) {
         if (kept(attachmentKey))
-          yield* FiberSet.run(fibers, refresh(attachmentKey));
+          yield* FiberSet.run(fibers, readAgain(attachmentKey));
         else drop(attachmentKey);
       }
     }),

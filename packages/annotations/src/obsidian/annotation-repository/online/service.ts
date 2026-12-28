@@ -6,6 +6,7 @@ import type {
   AnnotationRepositoryEvent,
   UnsentStatus,
 } from "#obsidian/annotation-repository/core/model.ts";
+import type { AnnotationHistory } from "#obsidian/annotation-repository/history.ts";
 import type {
   MutationState,
   WriteFailure,
@@ -78,12 +79,12 @@ const makeRepository = Effect.fnUntraced(function* ({
   };
   const fibers = yield* FiberSet.make();
   const history = {
-    histories: new Map(),
+    histories: new Map<string, AnnotationHistory>(),
     steppingAttachments: new Set(),
     steppingWrites: new Set(),
     publish,
   } satisfies Partial<StepHost>;
-  const sessions = makeSessions();
+  const sessions = makeSessions(() => lists.target());
   const working = new Map<string, number>();
 
   const lists = yield* makeLists({
@@ -92,6 +93,10 @@ const makeRepository = Effect.fnUntraced(function* ({
     sender,
     publish,
     isEdited: sessions.isOpen,
+    targetChanged: () => {
+      for (const annotationKey of sessions.keys())
+        publish({ _tag: "annotation-changed", annotationKey });
+    },
     usedWithNoHold: (attachmentKey) =>
       history.histories.has(attachmentKey) ||
       working.has(attachmentKey) ||
@@ -253,6 +258,10 @@ const makeRepository = Effect.fnUntraced(function* ({
     Effect.sync(() => {
       if (typing) return;
       const { key: annotationKey, attachmentKey } = (after ?? before)!;
+      if (before && after && before.key !== after.key) {
+        history.histories.get(attachmentKey)?.rename(before.key, after.key);
+        sessions.alsoUnder(after.key, before);
+      }
       publish({ _tag: "annotations-changed", attachmentKey });
       publish({ _tag: "annotation-changed", annotationKey });
     }),
@@ -351,7 +360,7 @@ const makeRepository = Effect.fnUntraced(function* ({
           text: yield* editors.textDraft("text", annotationKey),
         },
         tagDraft: yield* editors.tagDraft(annotationKey),
-        hidden: false,
+        hidden: sessions.isOnlyOnOtherTarget(annotationKey),
         gone: sessions.isOpen(annotationKey) && !at?.found.shown,
       };
     }),

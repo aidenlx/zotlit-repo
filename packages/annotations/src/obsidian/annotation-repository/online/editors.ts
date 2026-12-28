@@ -1,5 +1,9 @@
 import type { UnitEdit } from "#core/unsent-annotation/gestures.ts";
-import type { Target, UnitFields } from "#core/unsent-annotation/model.ts";
+import type {
+  Target,
+  UnitFields,
+  UnsentAnnotation,
+} from "#core/unsent-annotation/model.ts";
 import type {
   AnnotationRecord,
   TagDraft,
@@ -36,7 +40,7 @@ type EditsOf = (shown: UnitFields) => readonly UnitEdit[];
 
 interface Session<V> {
   readonly target: Target;
-  readonly annotationKey: string;
+  annotationKey: string;
   readonly attachmentKey: string;
   readonly baseline: V;
   value: V;
@@ -150,23 +154,71 @@ export const textSessionEdit = <R extends Pick<AnnotationRecord, TextField>>(
 
 export type Sessions = ReturnType<typeof makeSessions>;
 
-export function makeSessions() {
+class SessionsOf<S extends Session<unknown>> {
+  readonly #target: () => Target | null;
+  readonly #open = new Map<string, S>();
+  constructor(target: () => Target | null) {
+    this.#target = target;
+  }
+  get(annotationKey: string): S | undefined {
+    return this.#open.get(sessionID(this.#target(), annotationKey));
+  }
+  set(annotationKey: string, session: S): void {
+    this.#open.set(sessionID(session.target, annotationKey), session);
+  }
+  values(): S[] {
+    return [...this.#open.values()];
+  }
+  alsoUnder(newKey: string, { target, key }: UnsentAnnotation): void {
+    const session = this.#open.get(sessionID(target, key));
+    if (!session) return;
+    session.annotationKey = newKey;
+    this.set(newKey, session);
+  }
+  close(annotationKey: string): void {
+    const session = this.get(annotationKey);
+    for (const [id, open] of this.#open)
+      if (open === session) this.#open.delete(id);
+  }
+}
+
+const sessionID = (target: Target | null, annotationKey: string) =>
+  `${target}/${annotationKey}`;
+
+export function makeSessions(target: () => Target | null) {
   const texts = {
-    comment: new Map<string, TextSession>(),
-    text: new Map<string, TextSession>(),
+    comment: new SessionsOf<TextSession>(target),
+    text: new SessionsOf<TextSession>(target),
   };
-  const tags = new Map<string, TagSession>();
+  const tags = new SessionsOf<TagSession>(target);
   const all = () => [texts.comment, texts.text, tags];
   return {
     texts,
     tags,
     isOpen: (annotationKey: string) =>
-      all().some((sessions) => sessions.has(annotationKey)),
+      all().some((sessions) => sessions.get(annotationKey)),
+    isOnlyOnOtherTarget: (annotationKey: string) =>
+      all().some(
+        (sessions) =>
+          !sessions.get(annotationKey) &&
+          sessions
+            .values()
+            .some((session) => session.annotationKey === annotationKey),
+      ),
+    alsoUnder: (newKey: string, before: UnsentAnnotation) => {
+      for (const sessions of all()) sessions.alsoUnder(newKey, before);
+    },
+    keys: () =>
+      new Set(
+        all().flatMap((sessions) =>
+          sessions.values().map(({ annotationKey }) => annotationKey),
+        ),
+      ),
     isOpenOn: (attachmentKey: string) =>
       all().some((sessions) =>
-        [...sessions.values()].some(
-          (session) => session.attachmentKey === attachmentKey,
-        ),
+        sessions
+          .values()
+          .some((session) => session.attachmentKey === attachmentKey),
       ),
   };
 }
@@ -302,7 +354,7 @@ export const makeEditors = Effect.fnUntraced(function* (
   });
 
   const closeText = (field: TextField, annotationKey: string) => {
-    texts[field].delete(annotationKey);
+    texts[field].close(annotationKey);
     host.closed(annotationKey);
   };
 
@@ -314,12 +366,12 @@ export const makeEditors = Effect.fnUntraced(function* (
     if (!session) return IDLE;
     const failure = yield* save(session, enterText(field, session));
     if (failure) return { kind: "failed", failure };
-    const question = yield* host.question(annotationKey);
+    const question = yield* host.question(session.annotationKey);
     if (question && textOf(question, field)) {
       closeText(field, annotationKey);
       return { kind: "conflict", conflict: question.conflict };
     }
-    const shown = yield* host.shown(annotationKey);
+    const shown = yield* host.shown(session.annotationKey);
     if (shown && session.stored !== session.baseline) {
       const { before, after } = textSessionEdit(field, session, shown);
       yield* host.recordEdit(before, after, field);
@@ -432,11 +484,11 @@ export const makeEditors = Effect.fnUntraced(function* (
     annotationKey: string,
     text: string,
   ) {
-    if (tags.has(annotationKey)) yield* host.typeTag(annotationKey, text);
+    if (tags.get(annotationKey)) yield* host.typeTag(annotationKey, text);
   });
 
   const closeTags = (annotationKey: string) => {
-    tags.delete(annotationKey);
+    tags.close(annotationKey);
     host.closed(annotationKey);
   };
 
@@ -448,7 +500,7 @@ export const makeEditors = Effect.fnUntraced(function* (
     yield* endTagTyping(session);
     const failure = yield* save(session, enterTags(session));
     if (failure) return { kind: "failed", failure };
-    const after = yield* host.shown(annotationKey);
+    const after = yield* host.shown(session.annotationKey);
     const undone = typedTagChange(session, session.stored, session.baseline);
     if (after && !noTagChange(undone)) {
       const tagDetails = mergeTags(after.tagDetails ?? [], undone);

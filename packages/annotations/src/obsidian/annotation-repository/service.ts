@@ -1,7 +1,5 @@
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
-import type { DatabaseRowsError } from "#obsidian/annotation-repository/core/bridge.ts";
 import type {
-  AnnotationLibraryUnresolved,
   AnnotationList,
   AnnotationRecord,
   AnnotationRepositoryCoreDeps,
@@ -100,10 +98,7 @@ import {
 import { savedExcerptRequestFor } from "#obsidian/excerpt-image/request.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
-export {
-  AnnotationLibraryUnresolved,
-  WriteRunFailed,
-} from "#obsidian/annotation-repository/core/model.ts";
+export { WriteRunFailed } from "#obsidian/annotation-repository/core/model.ts";
 export type {
   DatabaseAnnotationSource,
   AnnotationSource,
@@ -128,15 +123,11 @@ export type {
   TextField,
   WriteConflict,
 } from "./write.ts";
-export type { DatabaseRowsError } from "#obsidian/annotation-repository/core/bridge.ts";
 
 export type AnnotationRepositoryShape = {
   read(
     attachmentKey: string,
-  ): Effect.Effect<
-    AnnotationList | null,
-    DatabaseRowsError | AnnotationLibraryUnresolved
-  >;
+  ): Effect.Effect<AnnotationList | null, WriteReadError>;
   hold(attachmentKeys: Iterable<string>): Effect.Effect<Disposable>;
   refresh(attachmentKey: string): Effect.Effect<AnnotationList | null>;
   peek(attachmentKey: string): Effect.Effect<Held<AnnotationList> | null>;

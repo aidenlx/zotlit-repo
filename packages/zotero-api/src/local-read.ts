@@ -131,6 +131,7 @@ export const LocalRead = HttpApiGroup.make("localRead").add(
       headers: asking,
       success: HttpApiSchema.WithHeaders(Schema.Array(Item), {
         ...server,
+        "last-modified-version": Schema.Int,
         "total-results": Schema.Int,
       }),
       error: itemRefusals,
@@ -143,11 +144,13 @@ export const LocalRead = HttpApiGroup.make("localRead").add(
     "zotero@9.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:163",
     "zotero@9.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:214",
     "zotero@9.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:225",
+    "zotero@9.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:232",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1443",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1371",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:370",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:421",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:432",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:455",
   ]),
   HttpApiEndpoint.get("items", "/api/:libraryType/:libraryID/items", {
     params: localLibrary,

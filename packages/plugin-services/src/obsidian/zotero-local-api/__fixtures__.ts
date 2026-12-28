@@ -255,9 +255,10 @@ export function annotationPage(
     start?: number;
     parentItem?: string;
     serverID?: string;
+    libraryVersion?: number;
   } = {},
 ): Response {
-  const { total = annotations.length, start = 0 } = options;
+  const { total = annotations.length, start = 0, libraryVersion = 4 } = options;
   const parentItem = options.parentItem ?? ATTACHMENT_KEY;
   const next = start + annotations.length;
   const base = "http://127.0.0.1:61319/api/users/0/items/RGRPDF24/children";
@@ -271,7 +272,7 @@ export function annotationPage(
           "Zotero-Server-ID": options.serverID,
         }),
         "Content-Type": "application/json",
-        "Last-Modified-Version": "4",
+        "Last-Modified-Version": String(libraryVersion),
         "Total-Results": String(total),
         Link: `<${base}?start=${next}>; rel="next"`,
       },

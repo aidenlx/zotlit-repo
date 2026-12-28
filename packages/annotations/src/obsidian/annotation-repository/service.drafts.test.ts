@@ -977,7 +977,7 @@ it.effect.each(["tags", "comment"] as const)(
       const stack = yield* scopedStack;
       const zotero = zoteroTagging("PUPR5FG5", [...TAGGED]);
       const readBack = Promise.withResolvers<Response>();
-      const reading = Promise.withResolvers<void>();
+      const reading = Promise.withResolvers<Response>();
       let accepted = false;
       const { repository, service } = yield* Effect.promise(() =>
         writable(stack, {
@@ -987,9 +987,10 @@ it.effect.each(["tags", "comment"] as const)(
             accepted = true;
             return answer;
           },
-          item: () => {
-            if (!accepted) return zotero.answers.item();
-            reading.resolve();
+          item: (request) => {
+            const answer = zotero.answers.item(request);
+            if (!accepted) return answer;
+            reading.resolve(answer);
             return readBack.promise;
           },
         }),
@@ -1009,9 +1010,9 @@ it.effect.each(["tags", "comment"] as const)(
               );
 
       const saving = yield* Effect.forkChild(save, { startImmediately: true });
-      yield* Effect.promise(() => reading.promise);
+      const answer = yield* Effect.promise(() => reading.promise);
       yield* Effect.promise(() => repository[Symbol.asyncDispose]());
-      readBack.resolve(zotero.answers.item());
+      readBack.resolve(answer);
 
       const savingResult = yield* Fiber.join(saving);
       expect(savingResult).toEqual({ kind: "idle" });
@@ -2514,7 +2515,7 @@ it.effect(
       const submitTagsResult = yield* service.submitTags("PUPR5FG5");
       expect(submitTagsResult).toEqual({ kind: "idle" });
 
-      expect(zotero.patches.map(({ version }) => version)).toEqual([11, 12]);
+      expect(zotero.patches.map(({ version }) => version)).toEqual([11, 38]);
       expect(zotero.tags).toEqual([
         "review",
         { tag: "nlp", type: 1 },
@@ -2652,7 +2653,7 @@ it.effect(
 
       yield* service.retryTextDraft("text", "PUPR5FG5");
       expect(patches(sent).map(({ body }) => sentBody(body ?? ""))).toEqual([
-        { version: 12, annotationText: "My correction" },
+        { version: 38, annotationText: "My correction" },
       ]);
       expect(zotero.text).toBe("My correction");
       const textDraft = yield* service.textDraftFor("text", "PUPR5FG5");

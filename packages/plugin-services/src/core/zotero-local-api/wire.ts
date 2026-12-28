@@ -147,6 +147,12 @@ export interface LocalApiAnnotation {
   tagDetails?: { name: string; type: number }[];
 }
 
+export interface LocalAnnotations {
+  readonly libraryVersion: number;
+  readonly annotations: readonly LocalApiAnnotation[];
+  readonly items: ReadonlyMap<string, LocalItem>;
+}
+
 export interface WireTag {
   tag: string;
   type?: number;

@@ -1,4 +1,5 @@
 import type {
+  LocalAnnotations,
   LocalApiAnnotation,
   LocalApiFailure,
   LocalApiResult,
@@ -27,6 +28,7 @@ import type { WriteAuthorizationStore } from "./write-authorization.ts";
 import { resolvedChanged, ZoteroPref } from "#core/zotero-pref/service.ts";
 
 export type {
+  LocalAnnotations,
   LocalApiAnnotation,
   LocalApiFailure,
   LocalApiResult,
@@ -85,6 +87,9 @@ export class ZoteroLocalApi extends Context.Service<
     listAnnotations(
       attachmentKey: string,
     ): Effect.Effect<LocalApiResult<readonly LocalApiAnnotation[]>>;
+    readAnnotations(
+      attachmentKey: string,
+    ): Effect.Effect<LocalApiResult<LocalAnnotations>>;
     readonly changes: Stream.Stream<void>;
     readonly capabilityChanges: Stream.Stream<void>;
     readonly writeRefusals: Stream.Stream<{
@@ -121,6 +126,12 @@ export function layerZoteroLocalApi(options: {
         filterTag(events, tag);
       return ZoteroLocalApi.of({
         ...api,
+        listAnnotations: Effect.fn("ZoteroLocalApi.listAnnotations")(
+          function* (attachmentKey) {
+            const read = yield* api.readAnnotations(attachmentKey);
+            return "failure" in read ? read : { value: read.value.annotations };
+          },
+        ),
         changes: byTag("changed").pipe(Stream.as(undefined)),
         capabilityChanges: byTag("capability-changed").pipe(
           Stream.as(undefined),

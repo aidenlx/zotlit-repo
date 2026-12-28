@@ -1,8 +1,7 @@
 import type {
-  AnnotationLibraryUnresolved,
   AnnotationRecord,
   AnnotationSource,
-  DatabaseRowsError,
+  WriteReadError,
 } from "#obsidian/annotation-repository/service.ts";
 import type { ExcerptSummary } from "#obsidian/excerpt-image/contract.ts";
 import type { Effect } from "effect";
@@ -52,10 +51,7 @@ export type AnnotationInsertOutcome =
   | { kind: "failed" }
   | { kind: "cancelled" };
 
-export type AnnotationInsertFailure =
-  | AnnotationLibraryUnresolved
-  | DeviceStorageError
-  | DatabaseRowsError;
+export type AnnotationInsertFailure = DeviceStorageError | WriteReadError;
 
 export type AnnotationCitation =
   | { kind: "citation"; text: string }
