@@ -17,7 +17,7 @@ const SAMPLES = "All samples were kept cold.";
 const GLACIERS = "Glaciers move slowly down the valley.";
 
 const PAGES = [
-  ["Methods", RIVER, "The hills lose"],
+  ["We kept notes.", RIVER, "The hills lose"],
   ["their soil to the wind.", SAMPLES],
   [],
   [SAMPLES, "The end."],
@@ -131,15 +131,14 @@ async function landed(
 }
 
 const LINKS = {
-  exact:
-    "#page=1&exact=carry+sand+to+the+sea&prefix=Rivers+&suffix=+in+each&terms=sand&terms=sea",
+  exact: "#page=1&exact=carry+sand+to+the+sea&prefix=Rivers+&suffix=+in+each",
   overPageEnd:
     "#page=1&end-page=2&exact=hills+lose+their+soil&prefix=The+&suffix=+to+the+wind",
   moved: "#page=4&exact=carry+sand+to+the+sea&prefix=Rivers+&suffix=+in+each",
   pageTooHigh:
     "#page=40&exact=carry+sand+to+the+sea&prefix=Rivers+&suffix=+in+each",
   changed:
-    "#page=1&exact=Rivers+carry+land+to+the+sea&prefix=Methods+&suffix=+in+each+environment.",
+    "#page=1&exact=Rivers+carry+land+to+the+sea&prefix=kept+notes.+&suffix=+in+each+environment.",
   noText: "#page=3&exact=Rivers+dig+valleys&prefix=&suffix=",
   notFound: "#page=2&exact=Rivers+dig+valleys&prefix=&suffix=",
   pastEnd: "#page=40&exact=Rivers+dig+valleys&prefix=&suffix=",
@@ -180,7 +179,7 @@ export async function run(): Promise<PassageReport> {
   const inGlaciers = "&exact=move+slowly&prefix=Glaciers+&suffix=+down";
   const lowOnPage = await landed(reader, `#page=5${inGlaciers}`);
   const MD5 = "a".repeat(32);
-  const withMd5 = `#page=9${inGlaciers}&md5=${MD5}`;
+  const withMd5 = `#page=9${inGlaciers}&md5=${MD5.slice(0, 8)}`;
   const linkWithMd5 = {
     unknown: await landed(reader, withMd5),
     same: await landed(reader, withMd5, MD5),

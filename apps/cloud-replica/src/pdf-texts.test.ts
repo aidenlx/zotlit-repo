@@ -435,7 +435,9 @@ describe("the search of the PDF pages", () => {
           library: wanted.library,
           key: wanted.key,
           pdfPage: 2,
-          link: expect.stringContaining(wanted.md5) as string,
+          link: expect.stringContaining(
+            `&md5=${wanted.md5.slice(0, 8)}`,
+          ) as string,
           snippet: pages[1],
           ranges: [
             [4, 15],

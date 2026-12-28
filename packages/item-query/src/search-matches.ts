@@ -6,8 +6,8 @@ import type {
 import { leftOutIn, quoteAt } from "@zotlit/shared/anchor-quote";
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchGroup } from "@zotlit/shared/search-string";
-import { matchKey } from "@zotlit/shared/text-norm";
 
+import { widenOverPageEnd, widenWithin } from "./link-quote.ts";
 import type {
   FieldMarks,
   MatchRange,
@@ -44,7 +44,7 @@ type RowMatch = {
   readonly pageLabel?: string;
   /** For a page only. Counts from 0. */
   readonly pageIndex?: number;
-  /** For a page only: the sentences of the marked words of the snippet, or only the words when that is too long, as a place in the PDF, with their context on the whole page. Its `exact` is empty when nothing is marked. Absent when the search did not read the page (`ItemQueryRequest.rowsWithPageText`). */
+  /** For a page only: the found words of the snippet, with the words around them when they are short, as a place in the PDF. Its `exact` is empty when nothing is marked. Absent when the search did not read the page (`ItemQueryRequest.rowsWithPageText`). */
   readonly anchor?: DurableAnchor<PdfLocator>;
   /** For a page only: why its text is not what the page prints. */
   readonly quality?: Exclude<PageQualityStatus, "read">;
@@ -210,9 +210,6 @@ function snippetOfField(marks: FieldMarks, terms: readonly SearchGroup[]) {
   }
 }
 
-/** In 30 papers and books, prose has no longer sentence. Tables, indexes and lists of authors do. */
-const LONGEST_PASSAGE_UNITS = 600;
-
 function pageAnchor(
   pageIndex: number,
   marks: MarkedText,
@@ -231,6 +228,7 @@ function pageAnchor(
     sentences = [],
     rest = "",
     leftOut = [],
+    nearbyKey = "",
   } = page ?? {};
   const text = marks.text + rest;
   const [shownStart, shownEnd] = windowAt(
@@ -245,30 +243,30 @@ function pageAnchor(
   const matches = shown.filter(([start]) => start < pageEnd);
   const first = matches[0]?.[0] ?? pageStart;
   const last = matches.at(-1)?.[1] ?? first;
-  const sentence: MatchRange = [
-    Math.max(
-      sentences.find(([, stop]) => stop > first)?.[0] ?? first,
-      pageStart,
-    ),
-    sentences.findLast(([start]) => start < last)?.[1] ?? last,
-  ];
-  const isTooLong =
-    matchKey(text.slice(...sentence)).text.length > LONGEST_PASSAGE_UNITS;
-  const [start, stop] = isTooLong ? [first, Math.min(last, pageEnd)] : sentence;
-  const goesOn = stop > pageEnd;
+  const goesOn = last > pageEnd;
   const quoted: MatchRange = [pageStart, goesOn ? text.length : pageEnd];
+  const own = sentences.filter(([start, end]) => start < last && end > first);
+  const [start, stop] = goesOn
+    ? widenOverPageEnd(text, [first, last], pageEnd)
+    : widenWithin(
+        text,
+        [first, last],
+        [
+          Math.max(own[0]?.[0] ?? first, pageStart),
+          Math.min(own.at(-1)?.[1] ?? last, pageEnd),
+        ],
+      );
   const { quote, at } = quoteAt(
     text.slice(...quoted),
     [start - pageStart, stop - pageStart],
-    { leftOut: leftOutIn(leftOut, quoted), pageEnd: pageEnd - pageStart },
+    {
+      leftOut: leftOutIn(leftOut, quoted),
+      pageEnd: pageEnd - pageStart,
+      nearbyKey,
+    },
   );
   return {
     ...quote,
-    terms: [
-      ...new Set(
-        rangesIn(ranges, [start, stop]).map((match) => text.slice(...match)),
-      ),
-    ],
     hint: {
       kind: "pdf",
       pageIndex: pageIndex + Number(isOnNextPage),

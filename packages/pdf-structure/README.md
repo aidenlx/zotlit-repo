@@ -22,7 +22,7 @@ upstream modules rather than an equivalent of its own.
 | `src/page-label.ts`     | The printed-page heuristic, plus the reader's alignment to the previous Annotation.                                                                                                                                                                                         |
 | `src/session.ts`        | `PdfTextStructure` — one per Reader Session, memoizing Structured Characters per page.                                                                                                                                                                                      |
 | `src/record/`           | The page-structure record: its extractor over a pdf.js document, exported as `@zotlit/pdf-structure/record`. The record type and the codec of its stored form are in `@zotlit/db/pdf-record`.                                                                               |
-| `src/anchor/`           | The PDF Anchor Resolver: the text of a link, with the text around it, to its place in the open file.                                                                                                                                                                        |
+| `src/anchor/`           | The PDF Anchor Resolver: the text of a link, with the text around it, to its place in the open file, and the sentence of that place.                                                                                                                                        |
 | `scripts/`              | `extract-record`, which writes the records of PDF files from Node.js, and `anchor-corpus`, which checks the resolver on real PDFs.                                                                                                                                          |
 | `oracle/`               | The golden oracle: Zotero's own modules, run from a local checkout in Node.                                                                                                                                                                                                 |
 
@@ -71,6 +71,10 @@ into the same file, or into a file whose MD5 is not known, opens its page and th
 three on each side of it, and each page when the text is not there. A hint into
 another file opens each page. The resolver keeps the text of the pages that it
 read and drops their characters.
+
+`sentencesAround` widens a place to its sentences on the open page, with the
+sentence rule of `@zotlit/shared/sentence`, which the citing sentences have too. So a
+link can quote a part of a sentence, and the Reader marks the whole sentence.
 
 `anchor-corpus` resolves anchors into a folder of real PDFs, which are not in
 this repository, and compares each answer with the lines and boxes of the page

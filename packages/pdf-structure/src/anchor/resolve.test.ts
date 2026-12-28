@@ -574,6 +574,7 @@ it("opens the copy that a search found on a long page, with no read of the whole
       sentences: [],
       rest: "",
       leftOut: [],
+      nearbyKey: "",
     },
   });
   expect(snippet).not.toContain(text);
@@ -590,6 +591,22 @@ it("opens the copy that a search found on a long page, with no read of the whole
     place: [{ pageIndex: 9, start: at, end: at + 9 }],
   });
   expect(read.length).toBeLessThan(10);
+});
+
+it("never opens another copy in a row of the same words", async () => {
+  const row = Array.from({ length: 300 }, () => "none").join(" ");
+  const text = `Hills lose their soil.\n${row}`;
+  const { resolver } = open([charsOf(...text.split("\n"))]);
+  for (const word of [100, 101, 102, 103]) {
+    const start = text.length - row.length + word * 5;
+    const { quote, at } = quoteAt(text, [start, start + 4]);
+    const { exact, ...around } = quote;
+    const found = await resolver.resolve(
+      parseAnchorSubpath(formatAnchorSubpath(link(exact, { ...around, at })))!,
+    );
+    const right = text.slice(0, start).replaceAll(/\s/gu, "").length;
+    expect(found.status === "exact" ? found.place[0].start : right).toBe(right);
+  }
 });
 
 describe("a page number that is wrong", () => {

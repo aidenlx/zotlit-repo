@@ -1,15 +1,15 @@
 import type { DurableAnchor, PdfLocator } from "./anchor.ts";
 
-const AT_DECIMALS = 4;
+export const AT_DECIMALS = 2;
 const PAGE_NUMBER = /^[1-9]\d*$/;
-const MD5 = /^[\da-f]{32}$/;
+const MD5_CHARACTERS = 8;
+const HEXADECIMAL = /^[\da-f]+$/;
 
 /** `#page=2&exact=…&prefix=…&suffix=…`, or only the page when `exact` is empty. */
 export function formatAnchorSubpath({
   exact,
   prefix,
   suffix,
-  terms = [],
   hint: { pageIndex, endPageIndex, at, md5 },
 }: DurableAnchor<PdfLocator>): string {
   const params = new URLSearchParams({ page: String(pageIndex + 1) });
@@ -20,8 +20,7 @@ export function formatAnchorSubpath({
   if (endPageIndex !== undefined)
     params.set("end-page", String(endPageIndex + 1));
   if (at !== undefined) params.set("at", String(+at.toFixed(AT_DECIMALS)));
-  for (const term of terms) params.append("terms", term);
-  if (md5 !== undefined) params.set("md5", md5);
+  if (md5 !== undefined) params.set("md5", md5.slice(0, MD5_CHARACTERS));
   return `#${params.toString()}`;
 }
 
@@ -36,12 +35,10 @@ export function parseAnchorSubpath(
   const pageIndex = Number(page) - 1;
   const at = Number(params.get("at") ?? Number.NaN);
   const md5 = params.get("md5") ?? "";
-  const terms = params.getAll("terms").filter((term) => term !== "");
   return {
     exact,
     prefix: params.get("prefix") ?? "",
     suffix: params.get("suffix") ?? "",
-    ...(terms.length > 0 && { terms }),
     hint: {
       kind: "pdf",
       pageIndex,
@@ -49,7 +46,7 @@ export function parseAnchorSubpath(
         endPageIndex: pageIndex + 1,
       }),
       ...(at >= 0 && at <= 1 && { at }),
-      ...(MD5.test(md5) && { md5 }),
+      ...(md5.length === MD5_CHARACTERS && HEXADECIMAL.test(md5) && { md5 }),
     },
   };
 }

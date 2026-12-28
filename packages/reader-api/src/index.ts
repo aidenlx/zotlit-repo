@@ -48,10 +48,11 @@ export interface ConnectRequest {
 export interface OpenOptions {
   /**
    * The place that the document opens at, such as `#page=3`. With
-   * `#page=3&exact=…&prefix=…&suffix=…`, the reader finds and highlights
-   * that text, with each `terms=…` in it stronger. `end-page`, `at` (the
-   * share of the page text before that text, from 0 to 1) and `md5` (of the
-   * PDF that the text was read from) tell which copy of the text to open.
+   * `#page=3&exact=…&prefix=…&suffix=…`, the reader finds that text and
+   * highlights its sentence, with that text stronger. `end-page`, `at` (the
+   * share of the page text before that text, from 0 to 1) and `md5` (the
+   * first 8 characters of the MD5 of the PDF that the text was read from)
+   * tell which copy of the text to open.
    */
   readonly subpath?: string;
   readonly pane?: PaneType | boolean;

@@ -1401,42 +1401,6 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
 
   it.effect.each([
     {
-      what: "past a short form and a number, without the sentences beside it",
-      pages: [
-        [
-          "Lakes rest. Marsh et al. saw the",
-          "delta in Fig. 3 at 3.5 m. Ice melts.",
-        ],
-      ],
-      words: "delta",
-      anchor: {
-        exact: "Marsh et al. saw the delta in Fig. 3 at 3.5 m.",
-        terms: ["delta"],
-      },
-    },
-    {
-      what: "in Chinese, over a line end",
-      pages: [["湖泊很深。河流把泥沙", "带到三角洲。冰川融化。"]],
-      words: "三角洲",
-      anchor: { exact: "河流把泥沙带到三角洲。", terms: ["三角洲"] },
-    },
-    {
-      what: "over the page end, further than the search marks",
-      pages: [
-        ["Lakes rest. The delta grows"],
-        [
-          "where the river leaves its sand and then its mud on the way to a",
-          "very calm and shallow sea. Ice melts.",
-        ],
-      ],
-      words: "delta",
-      anchor: {
-        exact:
-          "The delta grows\nwhere the river leaves its sand and then its mud on the way to a very calm and shallow sea.",
-        hint: { pageIndex: 0, endPageIndex: 1 },
-      },
-    },
-    {
       what: "with the running heads of the whole page around it",
       pages: ["The delta grows.", "Lakes rest.", "Ice melts."].map(
         (sentence, at) => ["River Studies", sentence, `${at + 1}`],
@@ -1450,25 +1414,40 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       },
     },
     {
-      what: "over the page end, with the running heads beside it",
+      what: "over the page end, with the running heads beside it and more text than the search marks",
       pages: [
-        ["River Studies", "The delta grows where the", "1"],
-        ["River Studies", "river leaves its sand.", "2"],
-        ["River Studies", "Ice melts.", "3"],
+        ["河流研究", "三角洲在河流入", "1"],
+        ["河流研究", "海口增长。水把泥沙带到这里，然后留在海边。", "2"],
+        ["河流研究", "冰川融化。", "3"],
       ],
-      words: "delta",
+      words: '"河流入海口"',
       anchor: {
-        exact: "The delta grows where the\nriver leaves its sand.",
-        prefix: "River Studies ",
-        suffix: " 2",
-        hint: { pageIndex: 0, endPageIndex: 1, at: 12 / 34 },
+        exact: "三角洲在河流入\n海口增长。水把泥沙带到这里，然后留",
+        prefix: "河流研究 ",
+        suffix: "在海边。 2",
+        hint: { pageIndex: 0, endPageIndex: 1, at: 4 / 12 },
       },
     },
-  ])("links a hit to its sentence: $what", ({ pages, words, anchor }) =>
+    {
+      what: "with more context when the text is on another page too",
+      pages: ["2024", "2025"].map((year) => [
+        `Licence of ${year}. Rivers carry sand to the`,
+        "well-known sea in each wide environment,",
+        "and hills lose their soil to the cold wind.",
+      ]),
+      words: "hills",
+      anchor: {
+        exact: "environment, and hills lose their",
+        prefix: "f 2025. Rivers carry sand to the well-known sea in each wide ",
+        suffix: " soil to the cold wind.",
+        hint: { pageIndex: 1 },
+      },
+    },
+  ])("links a hit to its text: $what", ({ pages, words, anchor }) =>
     Effect.gen(function* () {
       const texts = yield* PdfTexts;
       yield* texts.library;
-      yield* texts.keep(pdf(11, "PDF00001", "sentences"), {
+      yield* texts.keep(pdf(11, "PDF00001", "deltas"), {
         parts: encodeRecord(printedRecord(pages)),
         pageCount: pages.length,
         textPages: pages.length,

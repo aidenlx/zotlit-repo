@@ -25,11 +25,7 @@ export type TextQuote = {
 };
 
 export type DurableAnchor<Hint extends LocatorHint = LocatorHint> =
-  TextQuote & {
-    readonly hint: Hint;
-    /** The words of `exact` that a search found. */
-    readonly terms?: readonly string[];
-  };
+  TextQuote & { readonly hint: Hint };
 
 export type PageQualityStatus =
   | "read"

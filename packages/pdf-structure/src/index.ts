@@ -18,7 +18,7 @@ export type {
 } from "#anchor/page-run.ts";
 export type { AnchorDocument } from "#anchor/resolve.ts";
 export { PdfAnchorResolver } from "#anchor/resolve.ts";
-export { termRuns } from "#anchor/terms.ts";
+export { sentencesAround } from "#anchor/sentence.ts";
 export { positionOfSpan } from "#anchor/zotero-interop.ts";
 export type {
   Rect,

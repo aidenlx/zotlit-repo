@@ -272,9 +272,10 @@ export interface PageOfText {
   readonly end: number;
   /** The sentences with a match, in order, as offsets in the text of the field and then `rest`. */
   readonly sentences: readonly MatchRange[];
-  /** What follows the text of the field on the next page. Empty when no sentence with a match goes on there. */
+  /** What follows the text of the field on the next page. Empty when no match goes on there. */
   readonly rest: string;
   readonly leftOut: readonly LeftOutLine[];
+  readonly nearbyKey: string;
 }
 
 export interface MarksRequest {

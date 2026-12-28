@@ -1,8 +1,10 @@
 import type { PdfLocator, TextQuote } from "./anchor.ts";
-import { matchKey, unitFrom } from "./text-norm.ts";
+import { foldVariants, matchKey, unitFrom } from "./text-norm.ts";
 
 /** On each side of the text, in units of `matchKey`. */
 const CONTEXT_UNITS = 32;
+const MOST_CONTEXT_UNITS = 384;
+const CONTEXT_STEP = 16;
 
 const MOST_GAPS_READER_CROSSES = 1;
 
@@ -31,6 +33,25 @@ export const withLeftOut = (
     )
     .join("") + text.slice(leftOut.at(-1)?.insertAt ?? 0);
 
+function contextUnits(
+  folded: string,
+  [first, last]: readonly [first: number, last: number],
+  nearbyKey: string,
+): number {
+  const isRepeated = (units: number) => {
+    const text = folded.slice(Math.max(0, first - units), last + units);
+    const at = nearbyKey.indexOf(text);
+    return at !== -1 && nearbyKey.includes(text, at + 1);
+  };
+  for (
+    let units = CONTEXT_UNITS;
+    units <= MOST_CONTEXT_UNITS;
+    units += CONTEXT_STEP
+  )
+    if (!isRepeated(units)) return units;
+  return CONTEXT_UNITS;
+}
+
 /** `text` is the text of the page, or as much of it as the writer has. It can go on with the next page after `pageEnd`. */
 export function quoteAt(
   text: string,
@@ -38,9 +59,11 @@ export function quoteAt(
   {
     leftOut = [],
     pageEnd = text.length,
+    nearbyKey = "",
   }: {
     readonly leftOut?: readonly LeftOutLine[];
     readonly pageEnd?: number;
+    readonly nearbyKey?: string;
   } = {},
 ): { readonly quote: TextQuote } & Required<Pick<PdfLocator, "at">> {
   const page = withLeftOut(text, leftOut);
@@ -63,6 +86,11 @@ export function quoteAt(
   const pageUnits = unitFrom(key, placeOnPage(pageEnd));
   const first = unitFrom(key, from);
   const last = unitFrom(key, to);
+  const context = contextUnits(
+    foldVariants(key.text),
+    [first, last],
+    nearbyKey,
+  );
   return {
     quote: {
       exact:
@@ -70,12 +98,12 @@ export function quoteAt(
           ? page.slice(from, to)
           : text.slice(start, end),
       prefix: page.slice(
-        key.sourceStart[Math.max(0, first - CONTEXT_UNITS)] ?? from,
+        key.sourceStart[Math.max(0, first - context)] ?? from,
         from,
       ),
       suffix: page.slice(
         to,
-        key.sourceEnd[Math.min(units, last + CONTEXT_UNITS) - 1] ?? to,
+        key.sourceEnd[Math.min(units, last + context) - 1] ?? to,
       ),
     },
     at: pageUnits === 0 ? 0 : first / pageUnits,

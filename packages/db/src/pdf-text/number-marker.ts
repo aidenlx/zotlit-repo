@@ -1,8 +1,8 @@
 import { regex } from "@zotlit/config/regex";
+import { lineIndexAt } from "@zotlit/shared/sentence";
 import { UNSPACED } from "@zotlit/shared/text-norm";
 
 import type { PaperLine, PaperText } from "./paper-text.ts";
-import { lineIndexAt } from "./paper-text.ts";
 import type { NumberedList } from "./reference-number.ts";
 
 /** "[3, 7–9]": the place where a paper cites references by their numbers. */
