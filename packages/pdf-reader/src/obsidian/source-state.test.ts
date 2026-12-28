@@ -559,12 +559,13 @@ describe("parseSource", () => {
     ).toEqual(Array(9).fill(null));
   });
 
-  it("gives the resolver's owner to its answer, cuts a long name, and reads through the answer", async () => {
+  it("gives the resolver's owner to its answer, keeps its MD5, cuts a long name, and reads through the answer", async () => {
     const answer = {
       kind: "whole",
       key: "K1",
       name: "x".repeat(10_000),
       ownerName: "Cloud",
+      md5: "a".repeat(32),
       bytes: new Uint8Array([1, 2]),
       read(this: { readonly bytes: Uint8Array }) {
         return Promise.resolve(this.bytes);
@@ -576,6 +577,7 @@ describe("parseSource", () => {
       key: "K1",
       owner: "cloud",
       ownerName: "Cloud",
+      md5: "a".repeat(32),
     });
     expect(Array.from(source?.name ?? "")).toHaveLength(NAME_LIMIT);
     expect(
