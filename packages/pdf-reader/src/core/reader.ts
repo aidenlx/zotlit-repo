@@ -4,6 +4,7 @@ import type { Held } from "#/core/document/lifetime.ts";
 import type { AttachContext } from "#/core/extensions/host.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
+import type { PlaceLink } from "#/core/subpath/quoted.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type {
   ContextTarget,
@@ -69,11 +70,7 @@ import { intended, opened, scaled } from "#/core/state/transitions.ts";
 import { clampZoom, stepped, zoomOf } from "#/core/state/zoom.ts";
 import { scrollNearest } from "#/core/subpath/apply.ts";
 import { parseSubpath } from "#/core/subpath/parse.ts";
-import {
-  quotedLayers,
-  quotedRects,
-  withPosition,
-} from "#/core/subpath/quoted.ts";
+import { placeLink, quotedLayers, quotedRects } from "#/core/subpath/quoted.ts";
 import { readPageTheme, samePageTheme } from "#/core/theme/theme.ts";
 import { Navigation } from "#/core/viewer/navigation.ts";
 import { PageRegistry } from "#/core/viewer/pages.ts";
@@ -500,14 +497,12 @@ class Reader<H> {
         /\r\n?/g,
         "\n",
       );
-      const subpath = yield* Effect.promise(() =>
-        this.#annotationSubpath(held, pageIndex, annotation),
+      const { final } = yield* Effect.promise(() =>
+        this.#annotationLink(held, pageIndex, annotation),
       );
-      const link = this.#host.link(
-        subpath,
-        pageAlias(this.#menuSource(), pageIndex + 1),
-      );
-      const copyText = quoteText(quote, link, contents);
+      const alias = pageAlias(this.#menuSource(), pageIndex + 1);
+      const copyText = async () =>
+        quoteText(quote, this.#host.link(await final(), alias), contents);
       this.#closePopup();
       const popup = showPopup(page.layer("zpr-annotation-popup"), {
         host: this.#host,
@@ -579,14 +574,14 @@ class Reader<H> {
       if (text) targets.push(text);
       let quote: string | null = null;
       if (annotation && annotation.subtype !== "Widget") {
-        const [subpath, annotated] = yield* Effect.promise(() =>
+        const [link, annotated] = yield* Effect.promise(() =>
           Promise.all([
-            this.#annotationSubpath(held, pageIndex, annotation),
+            this.#annotationLink(held, pageIndex, annotation),
             annotatedText(held.lease.document, pageIndex, annotation),
           ]),
         );
         const { id } = annotation;
-        targets.push({ kind: "pdf-annotation", pageIndex, id, subpath });
+        targets.push({ kind: "pdf-annotation", pageIndex, id, link });
         quote = annotated;
       }
       if (targets.length === 0) {
@@ -618,9 +613,7 @@ class Reader<H> {
       kind: "text",
       text: selected.text,
       pageIndex,
-      subpath: quoted
-        ? withPosition(quoted, position)
-        : `#page=${pageIndex + 1}`,
+      link: placeLink(pageIndex, quoted, position),
     };
   }
 
@@ -634,17 +627,16 @@ class Reader<H> {
     return mapped && `selection=${mapped.join(",")}`;
   }
 
-  async #annotationSubpath(
+  async #annotationLink(
     held: Held,
     pageIndex: number,
     { id, quadPoints }: PdfAnnotation,
-  ): Promise<string> {
-    const quoted =
-      quadPoints && (await quotedRects(held, pageIndex, quadBoxes(quadPoints)));
-    return withPosition(
-      quoted ?? `#page=${pageIndex + 1}`,
-      this.#host.linksPosition ? `annotation=${id}` : null,
-    );
+  ): Promise<PlaceLink> {
+    const quoted = quadPoints
+      ? await quotedRects(held, pageIndex, quadBoxes(quadPoints))
+      : null;
+    const position = this.#host.linksPosition ? `annotation=${id}` : null;
+    return placeLink(pageIndex, quoted, position);
   }
 
   #showMenu(

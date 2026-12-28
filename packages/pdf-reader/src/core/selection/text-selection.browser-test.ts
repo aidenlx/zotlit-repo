@@ -808,8 +808,13 @@ async function menus(): Promise<TextSelectionReport["menus"]> {
     ?.click();
   await until("the menu", () => host.menus.length > 0);
   const more = host.menus.at(-1)!.map(({ id }) => id);
-  host.choose("copy-selection-link");
-  const link = host.copied.at(-1);
+  const chooseLink = async () => {
+    const { length } = host.copied;
+    host.choose("copy-selection-link");
+    await until("the link", () => host.copied.length > length);
+    return host.copied.at(-1);
+  };
+  const link = await chooseLink();
   Object.assign(host, { linksPosition: false });
   const before = host.menus.length;
   own.reader.root
@@ -819,8 +824,7 @@ async function menus(): Promise<TextSelectionReport["menus"]> {
     "the menu with a link to the text",
     () => host.menus.length > before,
   );
-  host.choose("copy-selection-link");
-  const quoted = host.copied.at(-1);
+  const quoted = await chooseLink();
 
   const release = reader!.textSelection!.hideBar();
   const barWithOtherControls = bar() !== null;

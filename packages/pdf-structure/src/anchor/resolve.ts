@@ -24,11 +24,16 @@ export interface AnchorDocument {
   readonly pageCount: number;
   /** Null for a page that cannot be read. */
   readonly page: (pageIndex: number) => Promise<AnchorPage | null>;
-  /** The MD5 of the file, or null when it cannot be known. The resolver calls it only to write a link and for a link that has an MD5, and no more once it has the value. */
+  /** The MD5 of the file, or null when it cannot be known. The resolver calls it for `readMd5`, to write a link and for a link that has an MD5, and no more once it has the value. */
   readonly md5: () => Promise<string | null>;
 }
 
 type PdfResolution = AnchorResolution<PdfSpan>;
+
+export interface WrittenAnchor {
+  readonly draft: DurableAnchor<PdfLocator>;
+  readonly final: () => Promise<DurableAnchor<PdfLocator>>;
+}
 
 interface ReadPage {
   readonly text: PageText;
@@ -61,10 +66,15 @@ export class PdfAnchorResolver {
     );
   }
 
-  async anchorOf(
-    ranges: readonly PageRange[],
-  ): Promise<DurableAnchor<PdfLocator> | null> {
-    return anchorOfRanges(ranges, await this.#fileMd5());
+  /** Null when the ranges have no text to find. */
+  anchorOf(ranges: readonly PageRange[]): WrittenAnchor | null {
+    const draft = anchorOfRanges(ranges, null);
+    return (
+      draft && {
+        draft,
+        final: async () => anchorOfRanges(ranges, await this.readMd5())!,
+      }
+    );
   }
 
   async resolve(
@@ -151,10 +161,10 @@ export class PdfAnchorResolver {
 
   async #isIntoThisFile({ md5 }: PdfLocator): Promise<boolean> {
     if (md5 === undefined) return true;
-    return (await this.#fileMd5())?.startsWith(md5) === true;
+    return (await this.readMd5())?.startsWith(md5) === true;
   }
 
-  #fileMd5(): Promise<string | null> {
+  readMd5(): Promise<string | null> {
     return (this.#md5 ??= this.#document.md5().then((md5) => {
       if (md5 === null) this.#md5 = null;
       return md5;

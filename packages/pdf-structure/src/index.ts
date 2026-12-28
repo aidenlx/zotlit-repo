@@ -19,7 +19,7 @@ export type {
   PdfRun,
   PdfSpan,
 } from "#anchor/page-run.ts";
-export type { AnchorDocument } from "#anchor/resolve.ts";
+export type { AnchorDocument, WrittenAnchor } from "#anchor/resolve.ts";
 export { PdfAnchorResolver } from "#anchor/resolve.ts";
 export { sentencesAround } from "#anchor/sentence.ts";
 export { positionOfSpan } from "#anchor/zotero-interop.ts";

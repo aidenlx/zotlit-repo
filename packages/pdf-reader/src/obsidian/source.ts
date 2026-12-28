@@ -100,6 +100,7 @@ async function md5Of(
   } else {
     const bytes = await source.read(signal);
     for (let at = 0; at < bytes.length; at += HASH_BYTES) {
+      signal.throwIfAborted();
       hash.update(bytes.subarray(at, at + HASH_BYTES));
       await yieldToMain();
     }
@@ -111,7 +112,8 @@ type Watcher = (reason?: "changed") => void;
 
 type VaultSource = DocumentSource &
   DocumentBytes & {
-    readMd5(): Promise<string>;
+    readMd5(signal: AbortSignal): Promise<string>;
+    readonly readsMd5Ahead: boolean;
     watch(onChange: Watcher): () => void;
     pick(
       signal: AbortSignal,
@@ -383,8 +385,7 @@ export function vaultSource(
     const handle = vaultHandle(reads, disk, large ? warned : undefined);
     return ranged ? handle.ranged() : handle.whole();
   };
-  const readMd5 = async () => {
-    const { signal } = new AbortController();
+  const readMd5 = async (signal: AbortSignal) => {
     const { disk, ranged } = await choose(signal);
     const unlimited = ranged ? disk : undefined;
     const handle = vaultHandle(reads, disk, unlimited);
@@ -407,6 +408,7 @@ export function vaultSource(
   if (hasNode(adapter))
     return {
       ...source,
+      readsMd5Ahead: true,
       kind: "ranged",
       get key() {
         return file.path;
@@ -428,6 +430,10 @@ export function vaultSource(
     };
   return {
     ...source,
+    // A second whole read beside a large open file can end the page on iOS.
+    get readsMd5Ahead() {
+      return file.stat.size < RANGE_READ_FROM;
+    },
     get key() {
       return file.path;
     },

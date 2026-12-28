@@ -12,7 +12,7 @@ export interface PopupContent {
   readonly contents: string;
   readonly title: string;
   readonly date: string | null;
-  readonly copyText: string;
+  readonly copyText: () => Promise<string>;
 }
 
 function Popup(props: {
@@ -51,7 +51,10 @@ function Popup(props: {
           aria-label={host.t("pdf_reader_copy_annotation")}
           className="zpr:inline-flex zpr:rounded-icon zpr:p-1 zpr:text-icon zpr:cursor-(--cursor,default) zpr:hover:bg-hover zpr:hover:text-icon-hover"
           onClick={() => {
-            void host.copy(content.copyText).then(() => setCopied(true));
+            void content
+              .copyText()
+              .then((text) => host.copy(text))
+              .then(() => setCopied(true));
           }}
         >
           <HostIcon

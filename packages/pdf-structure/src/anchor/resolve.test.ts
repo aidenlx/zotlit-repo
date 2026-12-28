@@ -390,11 +390,12 @@ it("writes an anchor with no MD5 while the MD5 of the file is not known, and has
   const sand = [{ pageIndex: 0, chars: RIVER, from: 6, to: 25 }];
   let md5: string | null = null;
   const { resolver } = open([RIVER], () => md5);
-  const before = await resolver.anchorOf(sand);
-  expect(before!.hint).not.toHaveProperty("md5");
+  const { final } = resolver.anchorOf(sand)!;
+  const before = await final();
+  expect(before.hint).not.toHaveProperty("md5");
   md5 = FILE;
-  const after = await resolver.anchorOf(sand);
-  expect(after!.hint.md5).toBe(FILE);
+  const after = await final();
+  expect(after.hint.md5).toBe(FILE);
 });
 
 it("reads no further after an abort, and again after it", async () => {

@@ -37,7 +37,9 @@ const fonts = import.meta.glob<string>(
 );
 
 const SPACES = regex("\\s", "g");
-const SELECTION = regex("#page=\\d+&exact=.+&selection=(?<range>[\\d,]+)\\|");
+const SELECTION = regex(
+  "#page=\\d+(?:&exact=.+)?&selection=(?<range>[\\d,]+)\\|",
+);
 const LARGE = 400 * 1024 * 1024;
 
 function fileOf(files: Readonly<Record<string, string>>, name: string) {
@@ -556,8 +558,8 @@ export async function run(): Promise<LegacySelectionReport> {
       }),
     },
     write: await writeDirection(engine, {
-      name: "sakimas-song/sakimas-song.pdf",
-      pageIndex: 4,
+      name: "pdf-reader/mock-form.pdf",
+      pageIndex: 0,
       count: 5,
     }),
     fallbacks: await fallbacks(engine),

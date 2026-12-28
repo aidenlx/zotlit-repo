@@ -104,7 +104,9 @@ export type WatchedSource = DocumentSource & {
     options: { readonly large: boolean },
   ): Promise<DocumentSource>;
   /** For a source with no `md5`. Null when it cannot be known. */
-  readMd5?(): Promise<string | null>;
+  readMd5?(signal: AbortSignal): Promise<string | null>;
+  /** The reader calls `readMd5` as soon as it shows the PDF, so that a copied link does not wait for it. */
+  readonly readsMd5Ahead?: boolean;
 };
 
 export interface PdfEngine extends Disposable {

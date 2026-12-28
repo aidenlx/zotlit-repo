@@ -120,6 +120,7 @@ it.skipIf(!testElectron)(
         },
       },
       relanded: "the chosen words",
+      copiedBeforeMd5: ["copy"],
       twoPages: expect.stringMatching(
         /\[\[chrome\.pdf#page=1&exact=fox\+and\+the\+Fox\.[^&]*The\+highlighted&.*&end-page=2&md5=01234567\|chrome, page 1\]\]$/u,
       ) as unknown,

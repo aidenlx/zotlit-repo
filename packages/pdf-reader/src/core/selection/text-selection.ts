@@ -41,7 +41,7 @@ import {
   orderedEnds,
   rangeOnPage,
 } from "#/core/selection/span.ts";
-import { quotedSubpath, withPosition } from "#/core/subpath/quoted.ts";
+import { placeLink } from "#/core/subpath/quoted.ts";
 
 const LONG_PRESS_MS = 500;
 const TOUCH_SLOP = 10;
@@ -234,7 +234,7 @@ export class ReaderSelection implements Disposable {
     if (!span || !held) return null;
     const selected = this.#selectedText(span);
     const [{ pageIndex }] = orderedEnds(span);
-    const quoted = await quotedSubpath(held, this.#selectedRanges(span));
+    const quoted = held.passages.anchorOf(this.#selectedRanges(span));
     const position = this.#deps.host.linksPosition
       ? await this.#indexedSelection(held, span)
       : null;
@@ -242,9 +242,7 @@ export class ReaderSelection implements Disposable {
       kind: "text",
       text: selected.text,
       pageIndex,
-      subpath: quoted
-        ? withPosition(quoted, position)
-        : `#page=${pageIndex + 1}`,
+      link: placeLink(pageIndex, quoted, position),
     };
   }
 

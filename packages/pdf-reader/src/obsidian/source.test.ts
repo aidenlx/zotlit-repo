@@ -103,9 +103,9 @@ describe("vaultSource on desktop", () => {
       stat: async () => ({ ...(await vaultFile()).stat, type: "file" }),
     });
     const source = vaultSource(app, file, noRanges);
-    expect(await source.readMd5()).toBe(md5(BYTES));
+    expect(await source.readMd5(signal)).toBe(md5(BYTES));
     await writeFile(join(folder, "book.pdf"), LONG);
-    expect(await source.readMd5()).toBe(md5(LONG));
+    expect(await source.readMd5(signal)).toBe(md5(LONG));
   });
 
   it("gives the MD5 of a file above the limit of a whole read", async () => {
@@ -115,7 +115,7 @@ describe("vaultSource on desktop", () => {
       ...desktop([]),
       stat: async () => ({ ...known.stat, type: "file" }),
     });
-    const found = await vaultSource(app, file, noRanges).readMd5();
+    const found = await vaultSource(app, file, noRanges).readMd5(signal);
     expect(found).toMatch(/^[0-9a-f]{32}$/);
   });
 
@@ -579,7 +579,13 @@ describe("vaultSource on Obsidian Mobile", () => {
     const { app, file, readBinary } = await mobileVault(LONG.length);
     readBinary.mockImplementationOnce(async () => LONG.slice().buffer);
     const source = vaultSource(app, file, noRanges);
-    expect(await source.readMd5()).toBe(md5(LONG));
+    expect(await source.readMd5(signal)).toBe(md5(LONG));
+    expect(source.readsMd5Ahead).toBe(true);
+    const large = await mobileVault(RANGE_READ_FROM);
+    expect(vaultSource(large.app, large.file, noRanges)).toHaveProperty(
+      "readsMd5Ahead",
+      false,
+    );
   });
 
   it("reads a PDF below 200 MiB whole through the vault, with no check of ranges, and still reports a modify", async () => {

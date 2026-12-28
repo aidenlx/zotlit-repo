@@ -2,6 +2,7 @@ import type { ReaderDocument } from "#/core/document/document.ts";
 import type { PdfEngine, WatchedSource } from "#/core/engine/engine.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
+import type { PlaceLink } from "#/core/subpath/quoted.ts";
 import type { PageViewport } from "#/pdfjs.ts";
 
 export interface Observable<T> {
@@ -228,7 +229,7 @@ export type ContextTarget =
       readonly kind: "text";
       readonly text: string;
       readonly pageIndex: number;
-      readonly subpath: string;
+      readonly link: PlaceLink;
     }
   | {
       readonly kind: "page";
@@ -239,7 +240,7 @@ export type ContextTarget =
       readonly kind: "pdf-annotation";
       readonly pageIndex: number;
       readonly id: string;
-      readonly subpath: string;
+      readonly link: PlaceLink;
     }
   | { readonly kind: "thumbnail"; readonly pageIndex: number }
   | {
