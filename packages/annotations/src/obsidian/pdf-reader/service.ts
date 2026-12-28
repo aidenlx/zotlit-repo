@@ -10,7 +10,9 @@ import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type { AttachmentResolution } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
+import type { ShownPdf } from "@zotlit/reader-api";
 
+import { ATTACHMENT_SOURCE_OWNER } from "./attachment-source.ts";
 import {
   embedsInReader,
   OBSIDIAN_PDF_VIEW_TYPE,
@@ -18,6 +20,10 @@ import {
   viewerOf,
 } from "./viewer.ts";
 
+import {
+  passageUriOf,
+  passageOrPageUri,
+} from "#obsidian/attachment-open/open-target.ts";
 import { fallbackNotice } from "#obsidian/reader-connection/notice.ts";
 import {
   ReaderConnection,
@@ -88,6 +94,18 @@ export const layerZotlitPdfReader: Layer.Layer<
           )
         : now;
     };
+    const addressOf = (pdf: ShownPdf, subpath: string): string | null => {
+      if ("source" in pdf) {
+        const { key, owner } = pdf.source;
+        return owner === ATTACHMENT_SOURCE_OWNER
+          ? passageUriOf(key, subpath)
+          : null;
+      }
+      const attachment = bridge.runSync(attachments.resolveFile(pdf.file));
+      return attachment.kind === "resolved"
+        ? passageOrPageUri(attachment.attachmentKey, subpath)
+        : null;
+    };
     yield* whileConnected(connection, connectionScopes, (api) =>
       Effect.andThen(
         attachments.warm,
@@ -110,6 +128,10 @@ export const layerZotlitPdfReader: Layer.Layer<
                   ),
                 ),
               ),
+              (stop) => Effect.sync(stop),
+            ),
+            Effect.acquireRelease(
+              Effect.sync(() => api.addressLinks(addressOf)),
               (stop) => Effect.sync(stop),
             ),
           ],

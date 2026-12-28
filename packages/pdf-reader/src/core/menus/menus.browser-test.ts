@@ -59,6 +59,13 @@ export interface MenusReport {
     readonly caret: CopyEvent;
     readonly findInput: CopyEvent;
   };
+  readonly quoted: {
+    readonly text: Chosen;
+    readonly relanded: string;
+    readonly twoPages: string | undefined;
+    readonly annotation: Chosen;
+    readonly popup: string;
+  };
   readonly offered: {
     readonly before: boolean;
     readonly pages: readonly string[];
@@ -139,7 +146,9 @@ async function showPage(reader: PdfReader, pageIndex: number) {
 
 async function chromeMenus(
   engine: PdfEngine,
-): Promise<Omit<MenusReport, "titled" | "highlights" | "copyKey" | "offered">> {
+): Promise<
+  Omit<MenusReport, "titled" | "highlights" | "copyKey" | "quoted" | "offered">
+> {
   const targets: ContextTarget[] = [];
   const extension: ReaderExtension<null> = {
     id: "probe",
@@ -359,6 +368,72 @@ async function copyKey(engine: PdfEngine): Promise<MenusReport["copyKey"]> {
   return { page, caret, findInput };
 }
 
+async function quoted(engine: PdfEngine): Promise<MenusReport["quoted"]> {
+  const host = Object.assign(testHost("chrome.pdf"), { linksQuoteText: true });
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/chrome.pdf"),
+    host,
+  });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  await showPage(reader, 1);
+  await within("page 1", reader.whenRendered(0));
+  const selection = document.getSelection()!;
+  const first = textSpan(reader, 0, "The fox and the Fox.");
+  const second = textSpan(reader, 1, "The highlighted sentence on page two.");
+  selection.setBaseAndExtent(first.firstChild!, 4, second.firstChild!, 15);
+  await openMenu(host, second, center(second));
+  const twoPages = (await chooseAll(host)).copied["copy-as-quote"];
+  selection.removeAllRanges();
+
+  const annotationPoint = pdfPoint(reader, 1, [150, 604]);
+  const target = document.elementFromPoint(...annotationPoint)!;
+  await openMenu(host, target, annotationPoint);
+  const annotation = await chooseAll(host);
+  const pointer = {
+    bubbles: true,
+    clientX: annotationPoint[0],
+    clientY: annotationPoint[1],
+    button: 0,
+  };
+  target.dispatchEvent(new PointerEvent("pointerdown", pointer));
+  target.dispatchEvent(new PointerEvent("pointerup", pointer));
+  const popupCopy = () =>
+    reader.root.querySelector<HTMLButtonElement>(
+      "[data-zpr-part='annotation-copy']",
+    );
+  await until("the annotation popup", () => popupCopy() !== null);
+  const before = host.copied.length;
+  popupCopy()!.click();
+  await until("the popup copy", () => host.copied.length > before);
+  const popup = host.copied.at(-1)!;
+
+  await showPage(reader, 0);
+  const span = textSpan(reader, 0, "The fox and the Fox.");
+  selection.setBaseAndExtent(span.firstChild!, 4, span.firstChild!, 15);
+  await openMenu(host, span, center(span));
+  const text = await chooseAll(host);
+  const link = text.copied["copy-as-quote"] ?? "";
+  await reader.navigate(link.slice(link.indexOf("#"), link.indexOf("|")));
+  await within("settled", reader.settled());
+  await until("the passage", () => marks().length > 0);
+  const [mark] = marks();
+  const box = mark!.getBoundingClientRect();
+  selection.setBaseAndExtent(span.firstChild!, 4, span.firstChild!, 15);
+  const chosen = selection.getRangeAt(0).getBoundingClientRect();
+  selection.removeAllRanges();
+  const relanded =
+    Math.abs(box.left - chosen.left) < 3 &&
+    Math.abs(box.right - chosen.right) < 3
+      ? "the chosen words"
+      : JSON.stringify([box, chosen]);
+  return { text, relanded, twoPages, annotation, popup };
+
+  function marks() {
+    return [...reader.root.querySelectorAll("[data-zpr-highlight='passage']")];
+  }
+}
+
 async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
   const host = testHost("navigation.pdf");
   const source = fixtureSource("pdf-reader/navigation.pdf");
@@ -486,6 +561,7 @@ export async function run(): Promise<MenusReport> {
       highlightOf(["강과", "물이"]),
     ]),
     copyKey: await copyKey(engine),
+    quoted: await quoted(engine),
     offered: await offered(engine),
   };
 }

@@ -13,6 +13,7 @@ import type { PageRegistry } from "#/core/viewer/pages.ts";
 import type { PageView, ReaderViewer } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
 
+import type { PageRange } from "@zotlit/pdf-structure";
 import {
   endWithBrackets,
   isVertical,
@@ -40,6 +41,7 @@ import {
   orderedEnds,
   rangeOnPage,
 } from "#/core/selection/span.ts";
+import { quotedSubpath } from "#/core/subpath/quoted.ts";
 
 const LONG_PRESS_MS = 500;
 const TOUCH_SLOP = 10;
@@ -222,6 +224,19 @@ export class ReaderSelection implements Disposable {
     const held = this.#deps.held();
     if (!span || !held) return null;
     const selected = this.#selectedText(span);
+    const [{ pageIndex }] = orderedEnds(span);
+    const subpath = this.#deps.host.linksQuoteText
+      ? quotedSubpath(this.#selectedRanges(span))
+      : await this.#indexedSubpath(held, span);
+    return {
+      kind: "text",
+      text: selected.text,
+      pageIndex,
+      subpath: subpath ?? `#page=${pageIndex + 1}`,
+    };
+  }
+
+  async #indexedSubpath(held: Held, span: TextSpan): Promise<string | null> {
     const [first, last] = orderedEnds(span);
     const { pageIndex } = first;
     const view = this.#deps.viewer.pageView(pageIndex);
@@ -235,13 +250,7 @@ export class ReaderSelection implements Disposable {
             }),
           )
         : null;
-    const page = `#page=${pageIndex + 1}`;
-    return {
-      kind: "text",
-      text: selected.text,
-      pageIndex,
-      subpath: mapped ? `${page}&selection=${mapped.join(",")}` : page,
-    };
+    return mapped && `#page=${pageIndex + 1}&selection=${mapped.join(",")}`;
   }
 
   draw(): void {
@@ -640,16 +649,32 @@ export class ReaderSelection implements Disposable {
     return nearest;
   }
 
-  #selectedText(span: TextSpan): SelectedText {
+  #selectedRanges(span: TextSpan): PageRange[] {
     const [first, last] = orderedEnds(span);
-    const pages: SelectedText["pages"][number][] = [];
-    for (let index = first.pageIndex; index <= last.pageIndex; index++) {
-      const chars = this.#text?.get(index);
-      if (!chars) continue;
-      const { from, to } = rangeOnPage(span, index, chars.length);
-      const part = textRange(chars, from, to);
-      if (part.rects.length > 0) pages.push({ pageIndex: index, ...part });
+    const ranges: PageRange[] = [];
+    for (
+      let pageIndex = first.pageIndex;
+      pageIndex <= last.pageIndex;
+      pageIndex++
+    ) {
+      const chars = this.#text?.get(pageIndex);
+      if (chars)
+        ranges.push({
+          pageIndex,
+          chars,
+          ...rangeOnPage(span, pageIndex, chars.length),
+        });
     }
+    return ranges;
+  }
+
+  #selectedText(span: TextSpan): SelectedText {
+    const pages = this.#selectedRanges(span)
+      .map(({ pageIndex, chars, from, to }) => ({
+        pageIndex,
+        ...textRange(chars, from, to),
+      }))
+      .filter(({ rects }) => rects.length > 0);
     return { text: joinLines(pages.map(({ text }) => text)), pages };
   }
 

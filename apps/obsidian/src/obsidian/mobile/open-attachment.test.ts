@@ -1168,6 +1168,25 @@ it.effect("opens a search hit in the ZotLit Reader at its passage", () =>
   }),
 );
 
+it.effect("opens the link to a passage in the ZotLit Reader", () => {
+  const { layer, opened, asks } = standOf({ readerResolvesPendingTabs: true });
+  return Effect.gen(function* () {
+    const opener = yield* TargetOpener;
+    const page = "zotero://open-pdf/library/items/ABCD2345?page=2";
+    const elsewhere = yield* opener.follow(page, false);
+    expect(elsewhere).toBeNull();
+    const open = yield* opener.follow(`${page}&exact=analytical+engine`, false);
+    yield* open!;
+    yield* Effect.forEach(asks, (ask) => Effect.promise(() => ask), {
+      concurrency: 1,
+      discard: true,
+    });
+    expect(opened).toMatchObject([
+      { options: { subpath: "#page=2&exact=analytical+engine" } },
+    ]);
+  }).pipe(Effect.provide(layer));
+});
+
 const storageChosen = () =>
   deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]);
 

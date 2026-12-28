@@ -30,7 +30,19 @@ export interface ReaderApi {
   onClose(listener: () => void): () => void;
   routeEmbeds(route: (file: TFile, subpath: string) => boolean): () => void;
   addSourceResolver(resolver: SourceResolver): () => void;
+  /**
+   * Gives the address that a copied link to a PDF outside the vault opens.
+   * `subpath` names the place as `OpenOptions.subpath` does. For null, the
+   * reader offers no link to that place.
+   */
+  addressLinks(
+    address: (pdf: ShownPdf, subpath: string) => string | null,
+  ): () => void;
 }
+
+export type ShownPdf =
+  | { readonly file: TFile }
+  | { readonly source: ReaderSourceContext["source"] };
 
 /** `outdated` names the plugin that the user updates. */
 export interface RefuseReason {

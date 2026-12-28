@@ -11,12 +11,18 @@ import {
 } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import * as suite from "./e2e-run-suite-helpers.ts";
-import { obRun } from "./obsidian-cli.ts";
+import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { raiseWindow } from "./reader-gestures.ts";
 import { READER_VIEW_TYPE } from "./reader-handle.ts";
+import { landedAt, newReader, untilOnlyMarked } from "./reader-landing.ts";
+import * as walk from "./walk/walk.ts";
 
 const EXCERPT_PDF = "attachments/excerpt-acceptance/excerpt-rendering.pdf";
 const READER_ONLY_PDF = "attachments/pdf-reader/chrome.pdf";
+const STORED = {
+  key: "IANPDF25",
+  words: "concern that in modern research, false",
+};
 
 interface Registries {
   readonly viewRegistry: { typeByExtension: Record<string, string> };
@@ -64,6 +70,73 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         displayed: "excerpt-rendering",
       });
     });
+
+    it("copies words of a PDF in Zotero storage as a quote whose link, clicked in a note, opens the PDF at the words", async () => {
+      await using cleanup = new AsyncDisposableStack();
+      const note = "quote-of-a-zotero-pdf.md";
+      const span = {
+        sel: `[data-type="${READER_VIEW_TYPE}"] .textLayer span`,
+        textIncludes: STORED.words,
+      };
+      await obRun(
+        run.vaultId,
+        ({ zotlit }, attachmentKey) => {
+          const { bridge, targetOpener } = zotlit.services;
+          return bridge.runPromise(
+            targetOpener.open({ kind: "attachment", attachmentKey }, "tab"),
+          );
+        },
+        STORED.key,
+      );
+      await walk.sees(run.vaultId, span);
+      await obRun(
+        run.vaultId,
+        (_context, { sel, textIncludes }) => {
+          const words = [...document.querySelectorAll(sel)].find(
+            ({ textContent }) => textContent === textIncludes,
+          );
+          getSelection()!.selectAllChildren(words!);
+        },
+        span,
+      );
+      await walk.rightClick(run.vaultId, span);
+      await obRun(run.vaultId, async ({ page }) => {
+        (await page.menu("the menu of the words")).press("Copy as quote");
+      });
+      cleanup.defer(() =>
+        obRun(
+          run.vaultId,
+          async ({ app }, note) => {
+            await app.vault.delete(app.vault.getFileByPath(note)!);
+          },
+          note,
+        ),
+      );
+      const quote = await obRunUntil(
+        run.vaultId,
+        () => navigator.clipboard.readText(),
+        undefined,
+        { ready: (text) => text.startsWith("> "), what: "the copied quote" },
+      );
+      await obRun(
+        run.vaultId,
+        async ({ app, page }, { note, quote }) => {
+          const file = await app.vault.create(note, quote);
+          const leaf = app.workspace.getLeaf("tab");
+          await leaf.openFile(file, { state: { mode: "preview" } });
+          app.workspace.detachLeavesOfType(page.reader.viewType);
+        },
+        { note, quote },
+      );
+      expect(quote).toContain(`> ${STORED.words}\n\n[ioannidis-2005, page 1](`);
+      await newReader(cleanup);
+      await walk.click(run.vaultId, {
+        sel: ".markdown-preview-view a",
+        textIncludes: "ioannidis-2005, page 1",
+      });
+      expect(await landedAt(null)).toMatchObject({ attachment: STORED.key });
+      expect(await untilOnlyMarked(STORED.words)).toEqual([1]);
+    }, 120_000);
 
     it("goes to a section of a paper that has no bookmarks from the table of contents that ZotLit makes", async () => {
       await using cleanup = new AsyncDisposableStack();

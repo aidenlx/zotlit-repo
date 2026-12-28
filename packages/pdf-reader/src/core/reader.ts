@@ -3,7 +3,6 @@ import type { ChromeModel, OutlineNode } from "#/core/chrome/model.ts";
 import type { Held } from "#/core/document/lifetime.ts";
 import type { AttachContext } from "#/core/extensions/host.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
-import type { TextRange } from "#/core/subpath/legacy-selection.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type {
@@ -35,6 +34,7 @@ import {
   annotationDate,
   PageAnnotations,
   pagePoint,
+  quadBoxes,
   showIcons,
 } from "#/core/annotations/annotations.ts";
 import { DocumentLifetime } from "#/core/document/lifetime.ts";
@@ -51,6 +51,7 @@ import {
   cleanText,
   pageAlias,
   quoteText,
+  selectedLayers,
   selectionRange,
 } from "#/core/menus/menus.ts";
 import { writePosition } from "#/core/persist/position.ts";
@@ -69,12 +70,20 @@ import { intended, opened, scaled } from "#/core/state/transitions.ts";
 import { clampZoom, stepped, zoomOf } from "#/core/state/zoom.ts";
 import { scrollNearest } from "#/core/subpath/apply.ts";
 import { parseSubpath } from "#/core/subpath/parse.ts";
+import { quotedLayers, quotedRects } from "#/core/subpath/quoted.ts";
 import { readPageTheme, samePageTheme } from "#/core/theme/theme.ts";
 import { Navigation } from "#/core/viewer/navigation.ts";
 import { PageRegistry } from "#/core/viewer/pages.ts";
 import { createViewer, hasStarted } from "#/core/viewer/viewer.ts";
 
 const CLICK_SLOP = 5;
+
+interface NativeSelection {
+  readonly text: string;
+  readonly rawText: string;
+  readonly range: Range;
+}
+
 interface RawOutline {
   readonly title: string;
   readonly bold?: boolean;
@@ -381,15 +390,16 @@ class Reader<H> {
     );
   }
 
-  #nativeSelection(): { readonly text: string; readonly range: Range } | null {
+  #nativeSelection(): NativeSelection | null {
     const selection = this.#root.ownerDocument.getSelection();
     if (!selection || selection.rangeCount === 0 || selection.isCollapsed)
       return null;
     const range = selection.getRangeAt(0);
     if (!this.#chrome.scroller.contains(range.commonAncestorContainer))
       return null;
-    const text = cleanText(selection.toString());
-    return text ? { text, range } : null;
+    const rawText = selection.toString();
+    const text = cleanText(rawText);
+    return text ? { text, rawText, range } : null;
   }
 
   #replaceTextLayerCopy(event: ClipboardEvent): void {
@@ -488,8 +498,11 @@ class Reader<H> {
         /\r\n?/g,
         "\n",
       );
+      const subpath = yield* Effect.promise(() =>
+        this.#annotationSubpath(held, pageIndex, annotation),
+      );
       const link = this.#host.link(
-        annotationSubpath(pageIndex, annotation.id),
+        subpath,
         pageAlias(this.#menuSource(), pageIndex + 1),
       );
       const copyText = quoteText(quote, link, contents);
@@ -553,10 +566,7 @@ class Reader<H> {
     const targets: ContextTarget[] = [];
     const selected = this.#nativeSelection();
     const textTarget: Promise<ContextTarget | null> = selected
-      ? this.#textTarget(held, view, {
-          text: selected.text,
-          indexes: selectionRange(view, selected.range),
-        })
+      ? this.#textTarget(held, view, selected)
       : (this.#selection?.menuTarget() ?? Promise.resolve(null));
     const { clientX, clientY } = event;
     const point = pagePoint(view, clientX, clientY);
@@ -567,10 +577,15 @@ class Reader<H> {
       if (text) targets.push(text);
       let quote: string | null = null;
       if (annotation && annotation.subtype !== "Widget") {
-        targets.push({ kind: "pdf-annotation", pageIndex, id: annotation.id });
-        quote = yield* Effect.promise(() =>
-          annotatedText(held.lease.document, pageIndex, annotation),
+        const [subpath, annotated] = yield* Effect.promise(() =>
+          Promise.all([
+            this.#annotationSubpath(held, pageIndex, annotation),
+            annotatedText(held.lease.document, pageIndex, annotation),
+          ]),
         );
+        const { id } = annotation;
+        targets.push({ kind: "pdf-annotation", pageIndex, id, subpath });
+        quote = annotated;
       }
       if (targets.length === 0) {
         targets.push({ kind: "page", pageIndex, point });
@@ -588,21 +603,44 @@ class Reader<H> {
   async #textTarget(
     held: Held,
     view: PageView,
-    {
-      text,
-      indexes,
-    }: { readonly text: string; readonly indexes: TextRange | null },
+    selected: NativeSelection,
   ): Promise<ContextTarget> {
-    const pageIndex = view.id - 1;
-    const mapped = indexes && (await held.links.linkRange(view, indexes));
+    const { rawText, range } = selected;
+    const layers = this.#host.linksQuoteText
+      ? selectedLayers(this.#pages.rendered(), range)
+      : null;
+    const pageIndex = layers?.[0]?.pageIndex ?? view.id - 1;
+    const subpath = layers
+      ? await quotedLayers(held.chars, rawText, layers)
+      : await this.#indexedSelection(held, view, range);
     return {
       kind: "text",
-      text,
+      text: selected.text,
       pageIndex,
-      subpath: mapped
-        ? `#page=${pageIndex + 1}&selection=${mapped.join(",")}`
-        : `#page=${pageIndex + 1}`,
+      subpath: subpath ?? `#page=${pageIndex + 1}`,
     };
+  }
+
+  async #indexedSelection(
+    held: Held,
+    view: PageView,
+    range: Range,
+  ): Promise<string | null> {
+    const indexes = selectionRange(view, range);
+    const mapped = indexes && (await held.links.linkRange(view, indexes));
+    return mapped && `#page=${view.id}&selection=${mapped.join(",")}`;
+  }
+
+  async #annotationSubpath(
+    held: Held,
+    pageIndex: number,
+    { id, quadPoints }: PdfAnnotation,
+  ): Promise<string> {
+    if (!this.#host.linksQuoteText) return annotationSubpath(pageIndex, id);
+    const quoted =
+      quadPoints &&
+      (await quotedRects(held.chars, pageIndex, quadBoxes(quadPoints)));
+    return quoted ?? `#page=${pageIndex + 1}`;
   }
 
   #showMenu(

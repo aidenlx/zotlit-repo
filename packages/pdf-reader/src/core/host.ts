@@ -28,7 +28,8 @@ export interface ReaderHost {
   icon(element: HTMLElement, name: string): void;
   menu(at: MouseEvent | HTMLElement, items: readonly MenuItem[]): void;
   copy(text: string): Promise<void>;
-  link(subpath: string, alias?: string): string | null;
+  link(subpath: string, alias: string): string | null;
+  readonly linksQuoteText?: boolean;
   openExternal(url: string): void;
   readonly storage: {
     get(key: string): unknown;

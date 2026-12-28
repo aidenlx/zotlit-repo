@@ -6,7 +6,11 @@ import type {
   PdfReader,
   ReaderHost,
 } from "#/core/index.ts";
-import type { ObsidianExtension, ReaderPlatform } from "#/obsidian/layer.ts";
+import type {
+  LinkAddress,
+  ObsidianExtension,
+  ReaderPlatform,
+} from "#/obsidian/layer.ts";
 import type { EmbedRoute, TakeoverState } from "#/obsidian/takeover.ts";
 import type {
   PaneType,
@@ -82,6 +86,7 @@ export interface PdfReaderRegistration {
   onClose(listener: () => void): () => void;
   routeEmbeds(route: EmbedRoute): () => void;
   addSourceResolver(resolver: SourceResolver): () => void;
+  addressLinks(address: LinkAddress): () => void;
   readonly api: ReaderApi;
 }
 
@@ -222,6 +227,7 @@ export function registerPdfReader(
     onClose: (listener) => layer.onClose(listener),
     routeEmbeds: (route) => takeover.routeEmbeds(route),
     addSourceResolver: (resolver) => layer.addSourceResolver(resolver),
+    addressLinks: (address) => layer.addressLinks(address),
   };
   return {
     ...registration,

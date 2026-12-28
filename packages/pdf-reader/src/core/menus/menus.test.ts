@@ -98,6 +98,41 @@ it.skipIf(!testElectron)(
       caret: { text: "", handled: false },
       findInput: { text: "", handled: false },
     });
+    const passage = link(
+      "#page=1&exact=fox+and+the&prefix=af%C3%A9+r%C3%A9sum%C3%A9+na%C3%AFve+Cafe+resume+naive+The+&suffix=+Fox.+foxes+are+not+a+fox+Visit+the+proje",
+      "page 1",
+    );
+    const marked =
+      "#page=2&exact=The+highlighted+sentence+on+page+two.&prefix=hods+Sampling+starts+on+the+next+page.+";
+    const markedQuote = `> The highlighted sentence on page two.\n\n${link(marked, "page 2")}`;
+    const quoted: unknown = JSON.parse(
+      JSON.stringify(report.quoted).replaceAll(/&at=0\.\d+/gu, ""),
+    );
+    expect(quoted).toEqual({
+      text: {
+        ids: ["copy", "copy-as-quote", "copy-selection-link"],
+        copied: {
+          copy: "fox and the",
+          "copy-as-quote": `> fox and the\n\n${passage}`,
+          "copy-selection-link": passage.replace(
+            "chrome, page 1",
+            "p.\u00a0i · fox and the",
+          ),
+        },
+      },
+      relanded: "the chosen words",
+      twoPages: expect.stringMatching(
+        /\[\[chrome\.pdf#page=1&exact=fox\+and\+the\+Fox\.[^&]*The\+highlighted&.*&end-page=2\|chrome, page 1\]\]$/u,
+      ) as unknown,
+      annotation: {
+        ids: ["copy-annotation", "copy-annotation-link"],
+        copied: {
+          "copy-annotation": markedQuote,
+          "copy-annotation-link": `[[chrome.pdf${marked}|p.\u00a01 · The highlighted sentence on page two.]]`,
+        },
+      },
+      popup: `${markedQuote}\n\nCheck this sentence.`,
+    });
     const atTheLine: unknown = expect.closeTo(0, 0);
     expect(report.offered).toEqual({
       before: true,

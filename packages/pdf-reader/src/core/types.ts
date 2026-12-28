@@ -246,6 +246,7 @@ export type ContextTarget =
       readonly kind: "pdf-annotation";
       readonly pageIndex: number;
       readonly id: string;
+      readonly subpath: string;
     }
   | { readonly kind: "thumbnail"; readonly pageIndex: number }
   | {

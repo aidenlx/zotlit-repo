@@ -19,6 +19,7 @@ function readerApi(): ReaderApi {
     onClose: () => () => {},
     routeEmbeds: () => () => {},
     addSourceResolver: () => () => {},
+    addressLinks: () => () => {},
   });
 }
 

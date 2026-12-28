@@ -82,6 +82,7 @@ export interface TextSelectionReport {
     readonly copied: string | undefined;
     readonly more: readonly string[];
     readonly link: string | undefined;
+    readonly quoted: string | undefined;
     readonly onAnnotation: readonly string[];
     readonly selectedOnAnnotation: string | null;
     readonly barWithOtherControls: boolean;
@@ -739,6 +740,17 @@ async function menus(): Promise<TextSelectionReport["menus"]> {
   const more = host.menus.at(-1)!.map(({ id }) => id);
   host.choose("copy-selection-link");
   const link = host.copied.at(-1);
+  Object.assign(host, { linksQuoteText: true });
+  const before = host.menus.length;
+  own.reader.root
+    .querySelector<HTMLButtonElement>("[data-zpr-part='selection-more']")
+    ?.click();
+  await until(
+    "the menu with a link to the text",
+    () => host.menus.length > before,
+  );
+  host.choose("copy-selection-link");
+  const quoted = host.copied.at(-1);
 
   const release = reader!.textSelection!.hideBar();
   const barWithOtherControls = bar() !== null;
@@ -759,6 +771,7 @@ async function menus(): Promise<TextSelectionReport["menus"]> {
     copied,
     more,
     link,
+    quoted,
     onAnnotation: host.menus.at(-1)!.map((item) => item.id),
     selectedOnAnnotation: hand.text,
     barWithOtherControls,

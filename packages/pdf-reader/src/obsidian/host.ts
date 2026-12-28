@@ -1,11 +1,16 @@
 import type { MenuItem, ReaderHost } from "#/core/index.ts";
 import type { ReaderLayer } from "#/obsidian/layer.ts";
 import type { ElectronWindow, PluginApp } from "#/obsidian/private.ts";
-import type { App, TFile } from "obsidian";
-import { Menu, setIcon } from "obsidian";
+import type { App } from "obsidian";
+import { Menu, setIcon, TExternalFile } from "obsidian";
 
 import type { WordCutter } from "@zotlit/pdf-structure";
-import { escapeLinkText, wikilinkAlias } from "@zotlit/shared/passage-label";
+import type { ShownPdf } from "@zotlit/reader-api";
+import {
+  escapeLinkText,
+  markdownLink,
+  wikilinkAlias,
+} from "@zotlit/shared/passage-label";
 
 const SECTIONS: Readonly<Record<NonNullable<MenuItem["section"]>, string>> = {
   copy: "clipboard",
@@ -60,12 +65,15 @@ function hanCutter(app: App): WordCutter | undefined {
 export function obsidianHost(
   layer: ReaderLayer,
   target: {
-    readonly file: TFile | null;
+    readonly pdf: ShownPdf;
     readonly sourcePath: string | null;
     readonly element: HTMLElement;
   },
 ): ReaderHost {
   const { app, platform } = layer;
+  const { pdf } = target;
+  const vaultFile =
+    "file" in pdf && !(pdf.file instanceof TExternalFile) ? pdf.file : null;
   const prefix = `${layer.viewType}:`;
   const host: ReaderHost = {
     t: layer.t,
@@ -74,19 +82,22 @@ export function obsidianHost(
     menu: showMenu,
     copy: (text) => target.element.win.navigator.clipboard.writeText(text),
     link: (subpath, alias) => {
-      const { file } = target;
-      if (!file) return null;
+      if (!vaultFile) {
+        const address = layer.addressOf(pdf, subpath);
+        return address === null ? null : markdownLink(alias, address);
+      }
       const linkOf = (...link: readonly [subpath?: string, alias?: string]) =>
         app.fileManager.generateMarkdownLink(
-          file,
+          vaultFile,
           target.sourcePath ?? "",
           ...link,
         );
       const aliasOf = linkOf().startsWith("[[")
         ? wikilinkAlias
         : escapeLinkText;
-      return linkOf(subpath, alias && aliasOf(alias));
+      return linkOf(subpath, aliasOf(alias));
     },
+    linksQuoteText: vaultFile === null,
     openExternal: (url) => {
       target.element.win.open(url);
     },
