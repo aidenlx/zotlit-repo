@@ -51,7 +51,6 @@ const page = (
 
 const record = (pages: readonly ReadPage[]): PageStructureRecord => ({
   version: RECORD_VERSION,
-  contentHash: "0".repeat(32),
   tagged: false,
   pageLabels: null,
   detectedLabels: null,

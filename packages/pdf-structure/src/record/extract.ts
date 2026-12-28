@@ -29,8 +29,6 @@ interface LabelPage {
 const FAILED_PAGE: LabelPage = { view: [0, 0, 0, 0], chars: [] };
 
 export interface RecordOptions {
-  /** The MD5 of the file, in hex. */
-  readonly contentHash: string;
   /** Runs after each page, also in the label detection, so that the caller can free the thread, or stop the read with an error. */
   readonly pause?: () => Promise<void>;
 }
@@ -45,7 +43,7 @@ const logFailure = (message: string, pageIndex: number, error: unknown): void =>
 
 export async function extractPageStructure(
   document: PdfDocument,
-  { contentHash, pause = async () => {} }: RecordOptions,
+  { pause = async () => {} }: RecordOptions = {},
 ): Promise<PageStructureRecord> {
   const fonts = new FontList();
   const labelPages: LabelPage[] = [];
@@ -122,7 +120,6 @@ export async function extractPageStructure(
   const markInfo = await document.getMarkInfo();
   return {
     version: RECORD_VERSION,
-    contentHash,
     tagged: markInfo instanceof Map && markInfo.get("Marked") === true,
     pageLabels,
     detectedLabels: labels.every((label, page) => label === givenLabels[page])

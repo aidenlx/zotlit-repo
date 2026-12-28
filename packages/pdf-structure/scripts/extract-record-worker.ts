@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { parentPort } from "node:worker_threads";
 import { gzipSync } from "node:zlib";
@@ -24,12 +23,9 @@ export type JobResult =
 
 async function run({ pdf, out, gzip }: Job): Promise<JobResult> {
   const data = await readFile(pdf);
-  const contentHash = createHash("md5").update(data).digest("hex");
   const task = readPdf(data);
   try {
-    const record = await extractPageStructure(await task.promise, {
-      contentHash,
-    });
+    const record = await extractPageStructure(await task.promise);
     const json = `${JSON.stringify(record)}\n`;
     await writeFile(out, gzip ? gzipSync(json) : json);
     const numbersWhere = (accepts: (page: PageFacts) => boolean): number[] =>

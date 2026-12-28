@@ -35,7 +35,6 @@ export const printedRecord = (
   facts: Partial<DocumentFacts> = {},
 ): PageStructureRecord => ({
   version: 1,
-  contentHash: "hash",
   tagged: false,
   pageLabels: null,
   detectedLabels: null,

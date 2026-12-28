@@ -6,7 +6,7 @@ export type Rect = readonly [number, number, number, number];
  * form in `codec.ts`, also between two releases. The plugin then reads each PDF
  * again.
  */
-export const RECORD_VERSION = 5;
+export const RECORD_VERSION = 6;
 
 /** A place in the document. `x` and `y` are null when the PDF names only the page. */
 export interface PageTarget {
@@ -128,8 +128,6 @@ export type PageFacts = ReadPage | { readonly status: "failed" };
 
 export interface DocumentFacts {
   readonly version: number;
-  /** The MD5 of the file, in hex. */
-  readonly contentHash: string;
   readonly tagged: boolean;
   /** The labels that the PDF file gives, one for each page. */
   readonly pageLabels: readonly string[] | null;

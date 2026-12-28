@@ -52,7 +52,6 @@ const page = (pageIndex: number): PageFacts => ({
 
 const record: PageStructureRecord = {
   version: 1,
-  contentHash: "hash",
   tagged: true,
   pageLabels: null,
   detectedLabels: ["i"],

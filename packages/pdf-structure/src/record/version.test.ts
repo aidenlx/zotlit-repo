@@ -149,9 +149,7 @@ const MADE_PDF = buildPdf(withReferenceNumbers(OBJECTS));
 async function storedFormOf(pdf: Uint8Array): Promise<string> {
   const task = getDocument({ data: new Uint8Array(pdf), verbosity: 0 });
   try {
-    const record = await extractPageStructure(await task.promise, {
-      contentHash: "",
-    });
+    const record = await extractPageStructure(await task.promise);
     return encodeRecord({ ...record, version: 0 }).join("\n");
   } finally {
     await task.destroy();
@@ -169,5 +167,5 @@ it("has another version when the stored record of a PDF changes", async () => {
   expect(
     { version: RECORD_VERSION, stored: hash.digest("hex").slice(0, 16) },
     "The stored record of a PDF changed. Raise RECORD_VERSION in packages/db/src/pdf-record/types.ts, so that the plugin reads each PDF again. Then write the new version and hash here.",
-  ).toEqual({ version: 5, stored: "b1f235501e692be2" });
+  ).toEqual({ version: 6, stored: "41a69253d3fd9e15" });
 });

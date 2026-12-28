@@ -98,11 +98,7 @@ const md5Of = Effect.fnUntraced(function* (file: FileHandle) {
 const extract = Effect.fnUntraced(function* (
   api: ReaderApi,
   file: FileHandle,
-  {
-    key,
-    size,
-    md5,
-  }: { readonly key: string; readonly size: number; readonly md5: string },
+  { key, size }: { readonly key: string; readonly size: number },
 ): Effect.fn.Return<PdfTextRecord, PdfUnread, Scope.Scope> {
   let fileFailed = false;
   const source: DocumentSource = {
@@ -126,7 +122,6 @@ const extract = Effect.fnUntraced(function* (
   );
   const record = yield* attempt((signal) =>
     extractPageStructure(document_.proxy, {
-      contentHash: md5,
       pause: async () => {
         signal.throwIfAborted();
         if (fileFailed || !document_.current())
@@ -207,7 +202,6 @@ export const layerPdfTextReading = Layer.effect(
       const record = yield* extract(api, file, {
         key: indexedKey,
         size,
-        md5,
       }).pipe(
         Effect.catchIf(
           ({ reason }) => LASTING_REASONS.has(reason),

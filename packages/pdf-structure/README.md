@@ -113,7 +113,6 @@ The rules for all fields:
 | Field            | Value                                                                                                                                                                         |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `version`        | `RECORD_VERSION` of the code that made the record.                                                                                                                            |
-| `contentHash`    | The MD5 of the PDF file, in lower-case hex.                                                                                                                                   |
 | `tagged`         | `true` when the file says that it is a tagged PDF. A file can have tags and not say so.                                                                                       |
 | `pageLabels`     | The page labels that the file gives, one text for each page. `null` when it gives none.                                                                                       |
 | `detectedLabels` | One label for each page, which Zotero's reader makes from the page numbers that it finds on the pages. `"-"` before page 1. `null` when it finds none, or takes `pageLabels`. |

@@ -45,9 +45,7 @@ const onePage = (
 async function recordOf(pdf: Buffer): Promise<PageStructureRecord> {
   const task = getDocument({ data: new Uint8Array(pdf), verbosity: 0 });
   try {
-    return await extractPageStructure(await task.promise, {
-      contentHash: "hash",
-    });
+    return await extractPageStructure(await task.promise);
   } finally {
     await task.destroy();
   }
@@ -351,7 +349,7 @@ it("keeps the text of a page whose links cannot be read", async () => {
   const page = await document.getPage(1);
   page.getAnnotations = () => Promise.reject(new Error("broken"));
 
-  const record = await extractPageStructure(document, { contentHash: "hash" });
+  const record = await extractPageStructure(document);
 
   expect(firstPage(record)).toMatchObject({
     lines: [{ text: "Text" }],
@@ -508,7 +506,7 @@ it("gives the links into the file with their targets, and leaves out a link that
     return getDestination(id);
   };
 
-  const record = await extractPageStructure(document, { contentHash: "hash" });
+  const record = await extractPageStructure(document);
 
   const ref = { page: 0, x: 72, y: 650.3 };
   expect(firstPage(record).links).toEqual([
