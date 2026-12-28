@@ -17,6 +17,7 @@ import {
   testEngine,
   until,
   within,
+  scrollHandled,
 } from "#test/reader.ts";
 
 type Point = readonly [x: number, y: number];
@@ -76,6 +77,13 @@ export interface TextSelectionReport {
   readonly bracket: {
     readonly forward: string | null;
     readonly backward: string | null;
+  };
+  readonly systemEdge: {
+    readonly startClear: boolean;
+    readonly startMovedIn: string | null;
+    readonly endClear: boolean;
+    readonly endMovedIn: string | null;
+    readonly leavesWithText: boolean;
   };
   readonly menus: {
     readonly afterSelecting: number;
@@ -251,12 +259,13 @@ const middle = (box: DOMRect): Point => [
 async function mounted(
   name: FixturePdf | WholeDocumentSource,
   extension?: ReaderExtension<null>,
+  systemEdge?: number,
 ) {
   const source = typeof name === "string" ? fixtureSource(name) : name;
   const host: TestHost = testHost(source.name);
   const fixture = mountFixture(engine, {
     source,
-    host: Object.assign(host, { ownTextSelection: true }),
+    host: Object.assign(host, { ownTextSelection: true, systemEdge }),
     ...(extension && { extensions: [extension] }),
   });
   const { reader } = fixture;
@@ -699,6 +708,66 @@ async function fromEdge(): Promise<TextSelectionReport["fromEdge"]> {
   };
 }
 
+async function besideSystemEdge(): Promise<TextSelectionReport["systemEdge"]> {
+  const systemEdge = 32;
+  const { fixture, reader, hand } = await mounted(
+    bytesSource("stamped.pdf", stampedPaper()),
+    undefined,
+    systemEdge,
+  );
+  using _ = fixture;
+  reader.set({ zoom: 2 });
+  await within("settled", reader.settled());
+  const { container } = reader;
+  const view = container.getBoundingClientRect();
+  const fromEdge = 10;
+  const line = () => boxOf(reader, 0, "and it goes on with another wide line");
+  const scrollAcross = async (by: number) => {
+    const handled = scrollHandled(container);
+    container.scrollLeft += by;
+    await within("the sideways scroll", handled);
+  };
+  const sides = (end: "start" | "end") =>
+    hand.handle(end).getBoundingClientRect();
+  const center = (end: "start" | "end", part: "dot" | "stem") =>
+    middle(
+      hand
+        .handle(end)
+        .querySelector(`[data-zpr-part='selection-${part}']`)!
+        .getBoundingClientRect(),
+    )[0];
+
+  container.scrollTop += line().top - view.top - view.height / 2;
+  await scrollAcross(line().left - view.left - 100);
+  await (await hand.press(middle(boxOf(reader, 0, "goes")))).lift();
+  await hand.moveEnd("start", [[line().left + 1, middle(line())[1]]]);
+  await scrollAcross(line().left - view.left - fromEdge);
+  const startClear = sides("start").left >= systemEdge;
+  const goes = boxOf(reader, 0, "goes");
+  const startMovedIn = await hand.moveEnd("start", [
+    [goes.left + 1, middle(goes)[1]],
+  ]);
+
+  await scrollAcross(line().right - view.right + 100);
+  reader.textSelection?.clear();
+  await (await hand.press(middle(boxOf(reader, 0, "another")))).lift();
+  await hand.moveEnd("end", [[line().right - 1, middle(line())[1]]]);
+  await scrollAcross(line().right - view.right + fromEdge);
+  const endClear = sides("end").right <= window.innerWidth - systemEdge;
+  const another = boxOf(reader, 0, "another");
+  const endMovedIn = await hand.moveEnd("end", [
+    [another.right - 1, middle(another)[1]],
+  ]);
+  await scrollAcross(boxOf(reader, 0, "another").right - view.right - fromEdge);
+  return {
+    startClear,
+    startMovedIn,
+    endClear,
+    endMovedIn,
+    leavesWithText: Math.abs(center("end", "dot") - center("end", "stem")) < 1,
+  };
+}
+
 async function menus(): Promise<TextSelectionReport["menus"]> {
   let reader: PdfReader | null = null;
   const extension: ReaderExtension<null> = {
@@ -792,6 +861,7 @@ export async function run(): Promise<TextSelectionReport> {
       besideLineEnd: await besideLineEnd(),
       bracket: await bracket(),
       fromEdge: await fromEdge(),
+      systemEdge: await besideSystemEdge(),
       menus: await menus(),
     };
   } finally {
