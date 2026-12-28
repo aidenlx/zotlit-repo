@@ -19,6 +19,7 @@ import type {
 import {
   colorTool,
   ingestAnnotationState,
+  ingestRecord,
   ingestRecords,
   sameCapability,
   sameFlat,
@@ -171,7 +172,7 @@ export function recordColorUse(
 
 export type AnnotationFacts = Pick<
   AnnotationRepository["Service"],
-  "annotationState" | "annotationChanged" | "sendCondition"
+  "annotationState" | "annotationChanged" | "peek" | "sendCondition"
 >;
 
 export function ingestAnnotations(
@@ -199,20 +200,28 @@ export function ingestAnnotations(
 
 export function listenAnnotationEvents(
   surface: ReaderSurface,
-  annotations: AnnotationFacts,
-  bridge: Pick<EffectBridge, "runSync" | "subscribe">,
+  attachmentKey: string,
+  {
+    annotations,
+    bridge,
+  }: {
+    annotations: AnnotationFacts;
+    bridge: Pick<EffectBridge, "runSync" | "subscribe">;
+  },
 ): DisposableStack {
   const listening = new DisposableStack();
   listening.defer(
-    bridge.subscribe(annotations.annotationChanged, (key) =>
-      update(
-        surface,
+    bridge.subscribe(annotations.annotationChanged, (key) => {
+      const annotation = bridge.runSync(annotations.annotationState(key));
+      const list = bridge.runSync(annotations.peek(attachmentKey))?.value;
+      const record = list?.annotations.find((held) => held.key === key);
+      update(surface, (state) =>
         ingestAnnotationState(
           key,
-          bridge.runSync(annotations.annotationState(key)),
-        ),
-      ),
-    ),
+          annotation,
+        )(record ? ingestRecord(record)(state) : state),
+      );
+    }),
   );
   listening.defer(
     bridge.subscribe(annotations.sendCondition, (send) =>

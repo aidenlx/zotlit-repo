@@ -28,7 +28,7 @@ Preconditions:
 
 ## Gotchas
 
-- The card shows a new tag before Zotero has it. When the save fails, the card keeps the tag under "Unsaved tags", with "Save tags" and "Discard". Only the read in Zotero proves the save.
+- The card shows a new tag before Zotero has it. While Zotero is closed or refuses the edit, the card keeps the tag, and ZotLit sends it later, also after a restart. Only the read in Zotero proves the save.
 - This recipe edits a tag in Obsidian and a comment in Zotero. It does not prove a color or a comment that the user edits in Obsidian.
 - Text of a card is not a control, so `sees` needs `"any": true` to find it.
 - The walk starts with the permission to edit, so this recipe does not show Zotero's permission window. [Zotero's permission window](zotero-permission.md) walks it.

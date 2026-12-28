@@ -24,6 +24,7 @@ const LATER = DateTime.makeUnsafe(60_000);
 const MONDAY = 1000;
 
 const DESKTOP: MarkFacts = {
+  where: "desktop",
   mutation: { kind: "idle" },
   unsent: null,
   textDrafts: { comment: null, text: null },
@@ -33,7 +34,11 @@ const DESKTOP: MarkFacts = {
   capability: { kind: "writable" },
   send: null,
 };
-const ONLINE: MarkFacts = { ...DESKTOP, send: { kind: "ready" } };
+const ONLINE: MarkFacts = {
+  ...DESKTOP,
+  where: "online",
+  send: { kind: "ready" },
+};
 
 const about = { onlyCopy: false, mayHaveArrived: false };
 const waits = { ...about, kind: "waiting", since: MONDAY } as const;
@@ -426,6 +431,23 @@ describe("a mark of the local Zotero", () => {
   });
 });
 
+it("needs the permission of the local Zotero, before and after a change", () => {
+  const local = { ...DESKTOP, send: { kind: "ready" } } as const;
+  const missing = needsPermission({
+    where: "desktop",
+    kind: "no-write-access",
+  });
+  expect(
+    libraryStateOf({
+      ...local,
+      capability: { kind: "writable", missing: "no-write-access" },
+    }),
+  ).toEqual(missing);
+  expect(
+    markStateOf({ ...local, unsent: refused({ kind: "no-write-access" }) }),
+  ).toEqual(missing);
+});
+
 describe("a new mark with no key", () => {
   it.each<[string, NewMarkFacts, MarkState | null]>([
     [
@@ -620,6 +642,7 @@ describe("the summary of a PDF", () => {
 
   it("has the permission of a library with no marks", () => {
     const library = libraryStateOf({
+      where: "desktop",
       capability: { kind: "authorization-required" },
       send: null,
     });

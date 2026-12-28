@@ -45,6 +45,7 @@ import { markPopupRow } from "./mark-popup.tsx";
 import type { AnnotationTool, MarkTool, SelectionTool } from "./tools.ts";
 import { gestureOf, isSelectionTool, selectionToolOf } from "./tools.ts";
 
+import { sameKeys } from "#core/annot-view/card-selection.ts";
 import { lockBlock } from "#core/annotation-repository/lock.ts";
 import {
   annotationBlocks,
@@ -56,6 +57,10 @@ import {
   editingOffered,
   sameDeadline,
 } from "#obsidian/annotation-repository/capability.ts";
+import {
+  markIdOf,
+  presentKey,
+} from "#obsidian/annotation-repository/core/model.ts";
 import {
   IDLE,
   textIdentity,
@@ -754,6 +759,15 @@ export const ingestRecords =
       pendingStrokes: unheldStrokes(state.pendingStrokes, records),
     });
 
+export const ingestRecord =
+  (record: AnnotationRecord): Transition =>
+  (state) => ({
+    ...state,
+    records: state.records.map((held) =>
+      held.key === record.key ? record : held,
+    ),
+  });
+
 function unheldStrokes(
   pending: readonly PendingStroke[],
   records: readonly AnnotationRecord[],
@@ -813,13 +827,19 @@ function heldBy(
   floating: Floating,
   records: readonly AnnotationRecord[],
 ): Floating {
-  if (floating.kind === "selected")
-    return records.some(({ key }) => key === floating.key) ? floating : NONE;
+  const nowOf = (key: string) => presentKey(records, key);
+  if (floating.kind === "selected") {
+    const now = nowOf(floating.key);
+    if (!records.some(({ key }) => key === now)) return NONE;
+    return now === floating.key
+      ? floating
+      : { ...floating, key: now, stack: floating.stack.map(nowOf) };
+  }
   if (floating.kind === "group") {
-    const keys = floating.keys.filter((key) =>
-      records.some((record) => record.key === key),
-    );
-    if (keys.length === floating.keys.length) return floating;
+    const keys = floating.keys
+      .map(nowOf)
+      .filter((key) => records.some((record) => record.key === key));
+    if (sameKeys(keys, floating.keys)) return floating;
     if (keys.length > 1) return { kind: "group", keys };
     const [key] = keys;
     return key === undefined
@@ -1021,16 +1041,21 @@ export function selectCapabilityAffordance({
 export interface FloatingHead {
   kind: Floating["kind"];
   key: string | null;
+  markId: string | null;
   commenting: boolean;
   tagging: boolean;
 }
 
 export function selectFloatingHead({
   floating,
+  records,
 }: ReaderSurfaceState): FloatingHead {
+  const key = floating.kind === "selected" ? floating.key : null;
+  const record = records.find((annotation) => annotation.key === key);
   return {
     kind: floating.kind,
-    key: floating.kind === "selected" ? floating.key : null,
+    key,
+    markId: record ? markIdOf(record) : key,
     commenting: "commenting" in floating && floating.commenting,
     tagging: floating.kind === "selected" && floating.tagging,
   };

@@ -204,7 +204,6 @@ export function fieldEditorControls(
   draft: TextFieldDraft | null,
   now: Temporal.Instant,
 ) {
-  const available = block === null;
   const manual = !!draft?.manualSave;
   const pending = manual && draft?.state.kind === "pending";
   let hint: string | null = null;
@@ -213,8 +212,7 @@ export function fieldEditorControls(
     hint = failedSaveReason(block, draft.state.failure, now);
   else if (block) hint = block.reason;
   return {
-    readOnly: !available,
-    saveDisabled: !available || pending,
+    saveDisabled: block !== null || pending,
     manual,
     hint,
   };
@@ -232,16 +230,14 @@ function failedSaveReason(
   return writeFailureMessage(failure, now);
 }
 
-export function tagEditorControls(
+export function tagEditorHint(
   block: CardBlock | null,
   draft: TagDraft | null,
   now: Temporal.Instant,
-): { readOnly: boolean; hint: string | null } {
-  let hint: string | null = null;
-  if (draft?.state.kind === "failed")
-    hint = failedSaveReason(block, draft.state.failure, now);
-  else if (block) hint = block.reason;
-  return { readOnly: block !== null, hint };
+): string | null {
+  return draft?.state.kind === "failed"
+    ? failedSaveReason(block, draft.state.failure, now)
+    : (block?.reason ?? null);
 }
 
 export function shownTagNames(

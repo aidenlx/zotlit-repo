@@ -806,7 +806,10 @@ export function readerSurfaces({
   const viewHold = bridge.runSync(annotations.hold(["RGRPDF24"]));
   let held = records;
   ingestAnnotations(surface, held, { annotations, bridge });
-  const listening = listenAnnotationEvents(surface, annotations, bridge);
+  const listening = listenAnnotationEvents(surface, "RGRPDF24", {
+    annotations,
+    bridge,
+  });
   const gestures = {
     revealAnnotation: vi.fn(),
     blockedPress: vi.fn(),

@@ -4,7 +4,7 @@ import type {
   OpenTarget,
 } from "#obsidian/attachment-open/open-target.ts";
 import { it } from "@effect/vitest";
-import { Effect, Layer, Option, Queue, Stream } from "effect";
+import { Effect, Layer, Option, Queue, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import type { App, ConfirmationModal } from "obsidian";
 import { expect, vi } from "vitest";
@@ -16,8 +16,11 @@ import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/u
 import type { UnsentLibraryState } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import { presentOnlineZotero } from "./edit-access.ts";
+import { presentLocalZotero } from "./local-access.ts";
 import { UnsentSender } from "./sender.ts";
 import { UnsentAnnotations } from "./unsent-annotations.ts";
+import type { PresentZotero } from "./unsent-library.ts";
 import { layerUnsentLibrary } from "./unsent-library.ts";
 
 import {
@@ -53,7 +56,12 @@ const libraryOf = (
     opened = [],
     asked = [],
     revealAnnotation = null,
+    present = presentOnlineZotero({
+      access: Effect.succeed(access),
+      askAccess: () => Effect.sync(() => void asked.push("askAccess")),
+    }),
   }: {
+    readonly present?: PresentZotero;
     readonly asked?: string[];
     readonly opened?: OpenTarget[];
     readonly revealAnnotation?: AnnotationViewReveal["Service"]["revealAnnotation"];
@@ -62,13 +70,7 @@ const libraryOf = (
   UnsentLibrary.pipe(
     Effect.map((library) => Option.getOrThrow(library)),
     Effect.provide(
-      layerUnsentLibrary(
-        {
-          access: Effect.succeed(access),
-          askAccess: () => Effect.sync(() => void asked.push("askAccess")),
-        },
-        stubService<App>("App", {}),
-      ).pipe(
+      layerUnsentLibrary(present, stubService<App>("App", {})).pipe(
         Layer.provide([
           Layer.succeed(UnsentAnnotations, online.unsent),
           Layer.succeed(UnsentSender, online.sender),
@@ -511,5 +513,46 @@ it.effect(
       };
       const closed = yield* onlineRepository({ disk });
       (yield* expected(leftOf(closed, KNOWN))).toBeNull();
+    }),
+);
+
+it.effect(
+  "counts the changes for the database of this computer before a PDF opens, and gives none of them to the end of an online library",
+  () =>
+    Effect.gen(function* () {
+      const online = yield* onlineRepository();
+      yield* online.service.hold(["RGRPDF24"]);
+      yield* online.service.read("RGRPDF24");
+      yield* online.service.patchComment("C94NJNYG", "mine");
+      const [record] = online.disk.records();
+      const { unsent, sender, reads } = yield* onlineRepository({
+        disk: deviceDisk([{ ...record!, target: "ThisComputer" }]),
+      });
+      const present = presentLocalZotero(
+        { authorize: Effect.never },
+        { databaseServerID: yield* SubscriptionRef.make<string | null>(null) },
+        {
+          reads: stubService<ZoteroReads["Service"]["reads"]>(
+            "ZoteroReadsApi",
+            {
+              DatabaseIdentity: (() =>
+                Effect.succeed({
+                  userID: null,
+                  localUserKey: null,
+                  serverID: "ThisComputer",
+                })) as ZoteroReads["Service"]["reads"]["DatabaseIdentity"],
+            },
+          ),
+        },
+      );
+      const { changes, left } = yield* libraryOf(
+        { ...online, unsent, sender, reads },
+        KNOWN,
+        { present },
+      );
+
+      const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
+      expect(state?.summary).toMatchObject({ waiting: 1, otherAccounts: 0 });
+      (yield* expected(left)).toMatchObject({ count: 0 });
     }),
 );

@@ -25,7 +25,6 @@ export interface TagSectionProps {
   annotation: AnnotationRecord;
   draft: TagDraft | null;
   tagging: boolean;
-  readOnly: boolean;
   hint: string | null;
   held: HeldTags | null;
   heldActions: HeldDraftActions;
@@ -60,7 +59,7 @@ export function MarkPopupTagSection({
   sectionRef,
   ...props
 }: MarkPopupTagSectionProps) {
-  const panel = props.held !== null && !(props.tagging && !props.readOnly);
+  const panel = props.held !== null && !props.tagging;
   return (
     <div
       ref={sectionRef}
@@ -79,7 +78,6 @@ function TagSection({
   annotation,
   draft,
   tagging,
-  readOnly,
   hint,
   held,
   heldActions,
@@ -92,7 +90,7 @@ function TagSection({
   suggestRef,
 }: TagSectionProps & Pick<TagEditorProps, "endSession" | "suggestRef">) {
   const auto = useMemo(() => autoTags(annotation), [annotation]);
-  if (tagging && !readOnly) {
+  if (tagging) {
     return (
       <TagEditor
         names={shownTagNames(annotation, draft)}

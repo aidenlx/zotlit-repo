@@ -1,5 +1,8 @@
 import type { SenderState } from "#core/unsent-annotation/delivery.ts";
-import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
+import type {
+  Target,
+  UnsentAnnotation,
+} from "#core/unsent-annotation/model.ts";
 import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import { Array as Arr, Effect, Equal, Layer, Option, Stream } from "effect";
 import type { App } from "obsidian";
@@ -8,8 +11,6 @@ import { itemToTemplateBaseData } from "@zotlit/db/domain";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { EditAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
-import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
   AnnotationToOpen,
   PaperToDecide,
@@ -40,6 +41,13 @@ import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 
+export interface PresentZotero {
+  readonly target: Effect.Effect<Target | null>;
+  readonly targetChanges: Stream.Stream<unknown>;
+  readonly hasLeftGroup: (groupID: number) => Effect.Effect<boolean>;
+  readonly allowEditing: Effect.Effect<void>;
+}
+
 interface Unsent {
   readonly record: UnsentAnnotation;
   readonly status: UnsentStatus;
@@ -56,17 +64,12 @@ const unsentOf = (
 
 const needsUser = ({ status }: Unsent) => status.kind !== "waiting";
 
-function reasonToDiscard(
-  { record, status }: Unsent,
-  now: EditAccess,
-): string | null {
-  const groupID = parseIndexedKey(record.attachmentKey)?.groupID ?? null;
-  if (groupID !== null && now.kind === "known" && !now.access.groups[groupID])
-    return m.annot_view_unsent_reason_left_group();
+function reasonToDiscard({ record, status }: Unsent): string | null {
   if (status.kind === "waiting") return null;
-  return status.kind === "refused"
-    ? refusalText(status.refusal)
-    : m.annot_view_unsent_reason_pdf_gone();
+  if (status.kind === "refused") return refusalText(status.refusal);
+  return typeof record.target === "number"
+    ? m.annot_view_unsent_reason_pdf_gone()
+    : m.annot_view_unsent_reason_no_pdf();
 }
 
 const LABEL_LENGTH = 80;
@@ -96,7 +99,7 @@ const wordsOf = (record: UnsentAnnotation) => {
 };
 
 export const layerUnsentLibrary = (
-  { access, askAccess }: Pick<LibrarySource["Service"], "access" | "askAccess">,
+  zotero: PresentZotero,
   app: App,
 ): Layer.Layer<
   UnsentLibrary,
@@ -115,11 +118,6 @@ export const layerUnsentLibrary = (
       const { reads } = yield* ZoteroReads;
       const opener = yield* TargetOpener;
       const { revealAnnotation } = yield* AnnotationViewReveal;
-      const connectAgain = askAccess(() => Effect.void).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("The account page did not open", error),
-        ),
-      );
 
       const papersOn = (attachmentKeys: readonly string[]) =>
         reads.AttachmentSources({ attachmentKeys, username: null }).pipe(
@@ -201,7 +199,7 @@ export const layerUnsentLibrary = (
             },
             app,
           );
-          if (connects) yield* connectAgain;
+          if (connects) yield* zotero.allowEditing;
           if (!discards) return false;
           const shown = fieldsOf(record);
           yield* unsent.change(
@@ -227,14 +225,21 @@ export const layerUnsentLibrary = (
       }: AnnotationToOpen): Effect.fn.Return<void> {
         const paperOf = yield* papersOn([attachmentKey]);
         const { gone, item } = paperOf(attachmentKey);
-        const now = yield* access;
+        const target = yield* zotero.target;
         const record =
-          gone && now.kind === "known"
-            ? yield* unsent.find(now.access.userID, annotationKey)
+          gone && target !== null
+            ? yield* unsent.find(target, annotationKey)
             : null;
         const state = yield* sender.state;
         const [of] = unsentOf(record ? [record] : [], state);
-        const reason = of && reasonToDiscard(of, now);
+        const groupID = parseIndexedKey(attachmentKey)?.groupID ?? null;
+        const hasLeft =
+          groupID !== null && (yield* zotero.hasLeftGroup(groupID));
+        const reason =
+          of &&
+          (hasLeft
+            ? m.annot_view_unsent_reason_left_group()
+            : reasonToDiscard(of));
         if (reason) {
           const changed = yield* offerToDiscard(of, reason);
           if (changed) yield* open({ attachmentKey, annotationKey });
@@ -260,8 +265,7 @@ export const layerUnsentLibrary = (
       });
 
       const present = Effect.gen(function* () {
-        const now = yield* access;
-        const target = now.kind === "known" ? now.access.userID : null;
+        const target = yield* zotero.target;
         yield* unsent.loaded;
         const records = yield* unsent.records;
         const own = records.filter((record) => record.target === target);
@@ -293,6 +297,7 @@ export const layerUnsentLibrary = (
             Stream.map(() => undefined),
           ),
           Stream.map(sender.changes, () => undefined),
+          Stream.map(zotero.targetChanges, () => undefined),
         ],
         { concurrency: "unbounded" },
       ).pipe(
@@ -325,9 +330,11 @@ export const layerUnsentLibrary = (
           left: Effect.map(present, (now) => {
             if (!now) return null;
             const { target, summary } = now;
+            if (typeof target !== "number")
+              return { count: 0, remove: Effect.void };
             return {
               count: summary.waiting + summary.notAllowed + summary.decisions,
-              remove: target === null ? Effect.void : unsent.removeAll(target),
+              remove: unsent.removeAll(target),
             };
           }),
         }),

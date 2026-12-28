@@ -17,8 +17,9 @@ import type { OpenQuestion, Refusal } from "#core/unsent-annotation/model.ts";
 import type { SendCondition } from "@zotlit/plugin-services/core/library-source/send-condition.ts";
 
 export interface LibraryFacts {
+  readonly where: "online" | "desktop";
   readonly capability: EditingCapability;
-  /** `null`: the local Zotero. */
+  /** `null`: the old writer of the desktop, which stores no change. */
   readonly send: SendCondition | null;
 }
 
@@ -61,7 +62,10 @@ export interface ReasonOf {
   };
   decision: OpenQuestion | { readonly kind: "change-vs-delete" };
   "needs-permission":
-    | { readonly where: "online"; readonly kind: MissingPermission }
+    | {
+        readonly where: LibraryFacts["where"];
+        readonly kind: MissingPermission;
+      }
     | ({ readonly where: "desktop" } & Exclude<
         EditingCapability,
         { kind: "writable" | "read-only" }

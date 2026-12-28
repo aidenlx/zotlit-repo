@@ -11,7 +11,11 @@ import type {
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { EditingCapability } from "./capability.ts";
-import { capabilityReason, editingOffered } from "./capability.ts";
+import {
+  capabilityOfFailure,
+  capabilityReason,
+  editingOffered,
+} from "./capability.ts";
 import type { UnsentStatus } from "./core/model.ts";
 import { librariesText, withoutPermission } from "./online-editing.ts";
 
@@ -25,6 +29,7 @@ export interface CapabilityNotice {
 
 export function allowEditingNotice(
   result: LocalApiResult<void>,
+  now: DateTime.Utc,
 ): CapabilityNotice | null {
   if (!("failure" in result)) return enabledNotice();
   switch (result.failure.kind) {
@@ -35,8 +40,12 @@ export function allowEditingNotice(
       };
     case "not-saved":
       return plainNotice(m.notice_zotero_editing_not_saved());
-    default:
-      return null;
+    default: {
+      const capability = capabilityOfFailure(result.failure, now);
+      return capability.kind === "authorization-required"
+        ? null
+        : capabilityNotice(capability, now);
+    }
   }
 }
 
@@ -108,6 +117,14 @@ export function decisionNotice({
 
 function plainNotice(title: string): CapabilityNotice {
   return { title, lines: [], sticky: false, action: null };
+}
+
+function capabilityNotice(
+  capability: EditingCapability,
+  now: DateTime.Utc,
+): CapabilityNotice {
+  const { label, detail } = editingCapabilityCopy(capability, now);
+  return { ...plainNotice(label), lines: detail === null ? [] : [detail] };
 }
 
 function blockedGestureAction(capability: EditingCapability): string | null {
@@ -191,10 +208,8 @@ export class CapabilityNoticeLedger {
     if (spoken.has(reason)) return null;
     spoken.add(reason);
 
-    const { label, detail } = editingCapabilityCopy(capability, this.#now());
     return {
-      ...plainNotice(label),
-      lines: detail === null ? [] : [detail],
+      ...capabilityNotice(capability, this.#now()),
       action: blockedGestureAction(capability),
     };
   }

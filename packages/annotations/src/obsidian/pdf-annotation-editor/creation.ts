@@ -1766,7 +1766,7 @@ function sheetStatus(
   );
   return {
     ...controls,
-    readOnly: controls.readOnly || saving,
+    readOnly: saving,
     hint: saving
       ? m.annot_view_card_saving()
       : (controls.hint ?? saveShortcutHint(Platform)),

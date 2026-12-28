@@ -109,6 +109,22 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
     return rows;
   });
 
+  const refreshDatabase = Effect.gen(function* () {
+    const running = yield* api.demandSource;
+    if (
+      running &&
+      running.serverID === (yield* SubscriptionRef.get(databaseServerID))
+    )
+      return;
+    yield* reads.refresh.pipe(
+      Effect.catch((error) =>
+        Effect.logDebug("The Zotero database refresh failed").pipe(
+          Effect.annotateLogs({ error }),
+        ),
+      ),
+    );
+  });
+
   return {
     rowsOf,
     databaseServerID,
@@ -124,29 +140,20 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
         moved.map((record) => ({ record, source })),
       );
     }),
-    beforeRefresh: Effect.gen(function* () {
-      yield* api.probe;
-      const running = yield* api.demandSource;
-      if (
-        running &&
-        running.serverID === (yield* SubscriptionRef.get(databaseServerID))
-      )
-        return;
-      yield* reads.refresh.pipe(
-        Effect.catch((error) =>
-          Effect.logDebug("The Zotero database refresh failed").pipe(
-            Effect.annotateLogs({ error }),
-          ),
-        ),
-      );
-    }),
+    beforeRefresh: Effect.andThen(api.probe, refreshDatabase),
     changes: Stream.merge(
       Stream.tap(changed(reads), () =>
         Effect.sync(() => {
           partition.databaseGeneration += 1;
         }),
       ),
-      api.changes,
+      Stream.tap(
+        api.changes,
+        Effect.fnUntraced(function* () {
+          // The database can be behind the last save of Zotero.
+          if (!(yield* api.demandSource)) yield* refreshDatabase;
+        }),
+      ),
     ),
     excerptPixelsChanged: Stream.fromPubSub(pictures),
   };

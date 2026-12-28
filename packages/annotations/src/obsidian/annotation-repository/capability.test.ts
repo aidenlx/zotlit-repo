@@ -248,7 +248,13 @@ it.each([
   ({ access, groupID, kind, remedy }) => {
     const capability = onlineCapabilityOf({ kind: "known", access }, groupID);
     expect(capability.kind).toBe("writable");
-    expect(libraryStateOf({ capability, send: { kind: "ready" } })).toEqual({
+    expect(
+      libraryStateOf({
+        where: "online",
+        capability,
+        send: { kind: "ready" },
+      }),
+    ).toEqual({
       state: "needs-permission",
       severity: "action",
       reason: { where: "online", kind },

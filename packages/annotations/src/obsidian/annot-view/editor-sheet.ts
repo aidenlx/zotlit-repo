@@ -121,10 +121,9 @@ export interface EditorField extends FieldEditorWording {
   save: string;
 }
 
-export type EditorSheetStatus = Pick<
-  ReturnType<typeof fieldEditorControls>,
-  "hint" | "manual" | "readOnly" | "saveDisabled"
->;
+export type EditorSheetStatus = ReturnType<typeof fieldEditorControls> & {
+  readOnly?: boolean;
+};
 
 export interface EditorSheetProps {
   app: App;
@@ -208,7 +207,7 @@ export function renderEditorSheet(
     parent: frame,
     wording: field,
     text: value,
-    readOnly: status.readOnly,
+    readOnly: status.readOnly ?? false,
     onChange: (text) => onChange?.(text),
     onEscape: onCancel,
     onSubmit,
@@ -219,7 +218,7 @@ export function renderEditorSheet(
   });
   const update = (next: EditorSheetStatus): void => {
     current = next;
-    editor.setReadOnly(next.readOnly);
+    editor.setReadOnly(next.readOnly ?? false);
     hint.textContent = next.hint ?? "";
     const saves = next.manual && onSave !== undefined;
     save.toggle(saves);

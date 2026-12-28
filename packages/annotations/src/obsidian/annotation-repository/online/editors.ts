@@ -77,7 +77,10 @@ export interface EditorHost {
   tagTyping(annotationKey: string): Effect.Effect<string | undefined>;
   typeTag(annotationKey: string, text: string): Effect.Effect<unknown>;
   changed(annotationKey: string): void;
-  closed(annotationKey: string): void;
+  closed(
+    session: Pick<Session<unknown>, "attachmentKey">,
+    annotationKey: string,
+  ): void;
   tellFailure(outcome: MutationState): Effect.Effect<void>;
 }
 
@@ -175,10 +178,11 @@ class SessionsOf<S extends Session<unknown>> {
     session.annotationKey = newKey;
     this.set(newKey, session);
   }
-  close(annotationKey: string): void {
+  close(annotationKey: string): S | undefined {
     const session = this.get(annotationKey);
     for (const [id, open] of this.#open)
       if (open === session) this.#open.delete(id);
+    return session;
   }
 }
 
@@ -359,8 +363,8 @@ export const makeEditors = Effect.fnUntraced(function* (
   });
 
   const closeText = (field: TextField, annotationKey: string) => {
-    texts[field].close(annotationKey);
-    host.closed(annotationKey);
+    const session = texts[field].close(annotationKey);
+    if (session) host.closed(session, annotationKey);
   };
 
   const submitText = Effect.fnUntraced(function* (
@@ -493,8 +497,8 @@ export const makeEditors = Effect.fnUntraced(function* (
   });
 
   const closeTags = (annotationKey: string) => {
-    tags.close(annotationKey);
-    host.closed(annotationKey);
+    const session = tags.close(annotationKey);
+    if (session) host.closed(session, annotationKey);
   };
 
   const submitTags = Effect.fnUntraced(function* (

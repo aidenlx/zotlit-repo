@@ -8,14 +8,20 @@ import { layerRequestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
-import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { OnlineLibrary } from "./edit-access.ts";
-import { onlineEditAccess } from "./edit-access.ts";
+import { onlineEditAccess, presentOnlineZotero } from "./edit-access.ts";
+import { localEditAccess, presentLocalZotero } from "./local-access.ts";
+import { localRows } from "./local-rows.ts";
+import { localZotero } from "./local-zotero.ts";
 import { replicaRows } from "./replica-rows.ts";
+import type { SendTarget } from "./send-target.ts";
 import { layerUnsentSender } from "./sender.ts";
 import { layerOnlineAnnotationRepository } from "./service.ts";
 import { layerUnsentAnnotations } from "./unsent-annotations.ts";
+import type { PresentZotero } from "./unsent-library.ts";
 import { layerUnsentLibrary } from "./unsent-library.ts";
 import { zoteroOrg } from "./zotero-org.ts";
 
@@ -25,27 +31,65 @@ export const layerOnlineAnnotations = (
   source: OnlineLibrary &
     Pick<LibrarySource["Service"], "askAccess" | "userReturns">,
   app: App,
+) =>
+  Layer.unwrap(
+    Effect.map(replicaRows, (rows) =>
+      layerAnnotationsOf(
+        {
+          access: onlineEditAccess(source),
+          rows,
+          sendTarget: zoteroOrg(
+            source,
+            Stream.merge(
+              source.userReturns,
+              Stream.fromEventListener(window, "online"),
+            ),
+          ),
+          present: presentOnlineZotero(source),
+        },
+        app,
+      ),
+    ),
+  );
+
+export const layerLocalAnnotations = (app: App) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const api = yield* ZoteroLocalApi;
+      const reads = yield* ZoteroReads;
+      const rows = yield* localRows;
+      const sendTarget = yield* localZotero(
+        api,
+        Stream.fromEventListener(window, "focus"),
+      );
+      return layerAnnotationsOf(
+        {
+          access: localEditAccess(api, rows),
+          rows,
+          sendTarget,
+          present: presentLocalZotero(api, rows, reads),
+        },
+        app,
+      );
+    }),
+  );
+
+const layerAnnotationsOf = (
+  zotero: Parameters<typeof layerOnlineAnnotationRepository>[0] & {
+    readonly sendTarget: SendTarget;
+    readonly present: PresentZotero;
+  },
+  app: App,
 ): Layer.Layer<
   AnnotationRepository | UnsentLibrary,
   never,
   ZoteroReads | Notifier | TargetOpener | AnnotationViewReveal
-> => {
-  const wakes = Stream.merge(
-    source.userReturns,
-    Stream.fromEventListener(window, "online"),
-  );
-  return Layer.merge(
-    Layer.unwrap(
-      Effect.map(replicaRows, (rows) =>
-        layerOnlineAnnotationRepository({
-          access: onlineEditAccess(source),
-          rows,
-        }),
-      ),
-    ),
-    layerUnsentLibrary(source, app),
+> =>
+  Layer.merge(
+    layerOnlineAnnotationRepository(zotero),
+    layerUnsentLibrary(zotero.present, app),
   ).pipe(
-    Layer.provide(layerUnsentSender(zoteroOrg(source, wakes))),
+    Layer.provide(layerUnsentSender(zotero.sendTarget)),
     Layer.provide(
       layerUnsentAnnotations(() => openUnsentStore(app.appId), {
         hides: Stream.fromEventListener(window, "visibilitychange"),
@@ -53,4 +97,3 @@ export const layerOnlineAnnotations = (
     ),
     Layer.provide(layerRequestUrlHttpClient),
   );
-};

@@ -147,7 +147,8 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
       cached.turnedDownDeletes === turnedDownDeletes
     )
       return cached;
-    const over = drawnOver(attachmentKey, { rows, records, state });
+    const { formerKeys } = unsent;
+    const over = drawnOver(attachmentKey, { rows, records, state, formerKeys });
     const next: Drawn = { rows, records, turnedDownDeletes, ...over };
     if (loaded.get(attachmentKey) === rows) drawn.set(attachmentKey, next);
     return next;
@@ -314,7 +315,11 @@ function drawnOver(
     rows,
     records,
     state,
-  }: Pick<Drawn, "rows" | "records"> & { readonly state: SenderState },
+    formerKeys,
+  }: Pick<Drawn, "rows" | "records"> &
+    Pick<UnsentAnnotations["Service"], "formerKeys"> & {
+      readonly state: SenderState;
+    },
 ): Pick<Drawn, "list" | "byKey"> {
   const { source, contentType, target } = rows;
   const byKey = new Map(
@@ -339,6 +344,10 @@ function drawnOver(
         ? { ...drawn, lock: { reason: "delete-question" } }
         : drawn,
     );
+  }
+  for (const [key, former] of formerKeys) {
+    const record = byKey.get(key);
+    if (record) byKey.set(key, { ...record, formerKeys: former });
   }
   const annotations = [...byKey.values()];
   if (over.length > 0 || rows.removedButEdited.length > 0)

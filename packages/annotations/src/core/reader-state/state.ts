@@ -1,7 +1,4 @@
-import type {
-  EditingCapability,
-  MissingPermission,
-} from "#core/annotation-repository/capability.ts";
+import type { MissingPermission } from "#core/annotation-repository/capability.ts";
 import type {
   TagDraft,
   TextFieldDraft,
@@ -74,9 +71,9 @@ const WAITS_FOR = {
 const SENDING = stateOf("waiting", { kind: "sending", since: null });
 
 export function markStateOf(facts: MarkFacts): MarkState {
-  const { unsent, send, hidden, lock } = facts;
+  const { unsent, hidden, lock } = facts;
   const found: (MarkState | null)[] = [
-    unsent && unsentState(unsent, send),
+    unsent && unsentState(unsent, facts),
     mutationState(facts),
     draftState(facts),
     hidden ? stateOf("zotero-unavailable", { kind: "server-changed" }) : null,
@@ -114,12 +111,10 @@ export function draftStateOf(
   }
 }
 
-export function libraryStateOf({
-  capability,
-  send,
-}: LibraryFacts): LibraryState {
-  const refused = capabilityState(capability);
+export function libraryStateOf(facts: LibraryFacts): LibraryState {
+  const refused = capabilityState(facts);
   if (refused) return refused;
+  const { send } = facts;
   if (!send || send.kind === "ready") return SAVED;
   return stateOf("waiting", { kind: WAITS_FOR[send.kind], since: null });
 }
@@ -162,7 +157,7 @@ export function summaryOf(
 
 function unsentState(
   unsent: UnsentStatus,
-  send: SendCondition | null,
+  { where, send }: LibraryFacts,
 ): MarkState {
   switch (unsent.kind) {
     case "waiting": {
@@ -176,26 +171,29 @@ function unsentState(
     case "deleted-in-zotero":
       return decision({ kind: "change-vs-delete" });
     case "refused":
-      return refusedState(unsent);
+      return refusedState(unsent, where);
   }
 }
 
-const missingPermissionState = (kind: MissingPermission) =>
+const missingPermissionState = (
+  kind: MissingPermission,
+  where: LibraryFacts["where"],
+) =>
   stateOf(
     "needs-permission",
-    { where: "online", kind },
+    { where, kind },
     kind === "my-library-lost" ? "reconnect" : "allow-editing",
   );
 
-function refusedState({
-  refusal,
-  wish,
-}: Extract<UnsentStatus, { kind: "refused" }>): MarkState {
+function refusedState(
+  { refusal, wish }: Extract<UnsentStatus, { kind: "refused" }>,
+  where: LibraryFacts["where"],
+): MarkState {
   switch (refusal.kind) {
     case "my-library-lost":
     case "no-write-access":
     case "group-lost":
-      return missingPermissionState(refusal.kind);
+      return missingPermissionState(refusal.kind, where);
     case "too-large":
     case "too-long":
       return stateOf("cannot-save", { ...refusal, wish }, "edit");
@@ -211,13 +209,16 @@ function refusedState({
   }
 }
 
-function capabilityState(
-  capability: EditingCapability,
-): ReaderState<"read-only" | "zotero-unavailable" | "needs-permission"> | null {
+function capabilityState({
+  where,
+  capability,
+}: LibraryFacts): ReaderState<
+  "read-only" | "zotero-unavailable" | "needs-permission"
+> | null {
   switch (capability.kind) {
     case "writable":
       return capability.missing
-        ? missingPermissionState(capability.missing)
+        ? missingPermissionState(capability.missing, where)
         : null;
     case "authorization-required":
     case "authorizing":
@@ -236,11 +237,8 @@ function capabilityState(
   }
 }
 
-function mutationState({
-  mutation,
-  textDrafts,
-  capability,
-}: MarkFacts): MarkState | null {
+function mutationState(facts: MarkFacts): MarkState | null {
+  const { mutation, textDrafts } = facts;
   const asked = Object.entries(textDrafts).flatMap(([field, draft]) =>
     draft?.state.kind === "conflict" ? [field] : [],
   );
@@ -255,7 +253,7 @@ function mutationState({
     });
   if (mutation.kind === "pending") return SENDING;
   return mutation.kind === "failed"
-    ? failureState(mutation.failure, capability)
+    ? failureState(mutation.failure, facts)
     : null;
 }
 
@@ -280,8 +278,9 @@ const failedWrite = (
 
 function failureState(
   failure: WriteFailure,
-  capability: EditingCapability,
+  facts: LibraryFacts,
 ): MarkState | null {
+  const { capability } = facts;
   switch (failure.kind) {
     case "unknown-outcome":
       return SENDING;
@@ -311,7 +310,7 @@ function failureState(
     case "incompatible-zotero":
     case "server-changed":
     case "db-source": {
-      const refused = capabilityState(capability);
+      const refused = capabilityState(facts);
       return refused?.state === "read-only"
         ? failedWrite("library-read-only")
         : refused;

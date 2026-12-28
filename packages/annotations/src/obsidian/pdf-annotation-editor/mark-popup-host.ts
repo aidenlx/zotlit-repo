@@ -235,8 +235,8 @@ export class MarkPopupHost implements Disposable {
     if (drawsNoPopup(floating)) return undefined;
     const view = this.#deps.variants[floating.kind].render(content);
     if (view === undefined) return undefined;
-    const { kind, key } = selectFloatingHead(state);
-    const shown = floating.kind === "create" ? floating.id : key;
+    const { kind, markId } = selectFloatingHead(state);
+    const shown = floating.kind === "create" ? floating.id : markId;
     return createElement(Fragment, { key: `${kind}:${shown}` }, view);
   }
 
@@ -248,9 +248,9 @@ export class MarkPopupHost implements Disposable {
 }
 
 function openField(state: ReaderSurfaceState): string | null {
-  const { kind, key, commenting, tagging } = selectFloatingHead(state);
+  const { kind, markId, commenting, tagging } = selectFloatingHead(state);
   if (!commenting && !tagging) return null;
-  return `${tagging ? "tags" : "comment"} of ${kind} ${key}`;
+  return `${tagging ? "tags" : "comment"} of ${kind} ${markId}`;
 }
 
 function holdsField(state: ReaderSurfaceState): boolean {

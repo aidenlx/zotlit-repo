@@ -52,6 +52,7 @@ import {
 } from "#obsidian/annot-view/presentation.ts";
 import { groupedCards, visibleOrder } from "#obsidian/annot-view/state.ts";
 import { confineTabOrder } from "#obsidian/annot-view/tab-order.ts";
+import { markIdOf } from "#obsidian/annotation-repository/core/model.ts";
 
 function inFieldSheet(target: EventTarget | null): boolean {
   return (
@@ -457,7 +458,7 @@ export function AnnotList({
         {groups === null
           ? filtered.map((annot) => (
               <Annotation
-                key={annot.key}
+                key={markIdOf(annot)}
                 annot={annot}
                 place={cardPlace(annot.key, null)}
                 collapsed={collapsed}
@@ -468,7 +469,7 @@ export function AnnotList({
               const folded = collapsedGroups.has(group.key);
               const place = cardPlace(annot.key, group.key);
               return (
-                <Fragment key={place}>
+                <Fragment key={cardPlace(markIdOf(annot), group.key)}>
                   {opens && (
                     <GroupHeading
                       key="group-heading"
@@ -480,7 +481,7 @@ export function AnnotList({
                   )}
                   {!folded && (
                     <Annotation
-                      key={annot.key}
+                      key="card"
                       annot={annot}
                       place={place}
                       collapsed={collapsed}

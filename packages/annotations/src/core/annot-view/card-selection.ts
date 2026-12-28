@@ -35,6 +35,7 @@ export type SelectionChange =
   | { kind: "clear" }
   | { kind: "prune" }
   | { kind: "replace"; keys: readonly string[] }
+  | { kind: "rename"; presentKey: (key: string) => string }
   | { kind: "move"; step: 1 | -1 }
   | { kind: "extend"; step: 1 | -1 };
 
@@ -175,6 +176,18 @@ function transition(
       );
       const first = places[0] ?? null;
       return { selected: cardsAt(places), anchor: first, focus: first };
+    }
+    case "rename": {
+      const present = (place: CardPlace) => {
+        const key = placedKey(place);
+        const group = place.slice(0, place.length - key.length);
+        return `${group}${change.presentKey(key)}` as CardPlace;
+      };
+      return {
+        selected: current.selected.map(change.presentKey),
+        anchor: current.anchor && present(current.anchor),
+        focus: current.focus && present(current.focus),
+      };
     }
     case "move": {
       const key = stepFromOrigin(current, visible, change.step);

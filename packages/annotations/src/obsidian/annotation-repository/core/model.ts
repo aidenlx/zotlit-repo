@@ -76,6 +76,7 @@ export type AnnotationSource = DatabaseAnnotationSource | LocalApiSource;
 
 export interface AnnotationRecord {
   key: string;
+  formerKeys?: readonly string[];
   type: ResolvedAnnotationTypeName;
   color: string | null;
   comment: string | null;
@@ -96,6 +97,23 @@ export interface AnnotationRecord {
     tags?: readonly Pick<TemplateTag, "name" | "type">[];
   };
 }
+
+export const markIdOf = ({
+  key,
+  formerKeys,
+}: Pick<AnnotationRecord, "key" | "formerKeys">): string =>
+  formerKeys?.[0] ?? key;
+
+export const keysOf = ({ key, formerKeys = [] }: AnnotationRecord) => [
+  key,
+  ...formerKeys,
+];
+
+export const presentKey = (
+  records: readonly AnnotationRecord[],
+  key: string,
+): string =>
+  records.find(({ formerKeys }) => formerKeys?.includes(key))?.key ?? key;
 
 export interface AnnotationList {
   source: AnnotationSource;

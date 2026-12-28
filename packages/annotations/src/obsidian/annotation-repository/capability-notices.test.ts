@@ -9,6 +9,7 @@ import {
   CapabilityNoticeLedger,
 } from "./capability-notices.ts";
 import type { EditingCapability } from "./capability.ts";
+import { capabilityOfFailure } from "./capability.ts";
 
 import { cooldownFailureOf } from "#__fixtures__/annotation-repository/capability.ts";
 
@@ -56,10 +57,23 @@ function everyAttachmentIs(
 }
 
 it("gives a remembered grant a brief success notice", () => {
-  const notice = allowEditingNotice({ value: undefined });
+  const notice = allowEditingNotice({ value: undefined }, clock().instant);
 
   expect(notice).toMatchObject({ sticky: false, action: null });
   expect(notice?.durationMs).toBe(3000);
+});
+
+it("tells how long Zotero lets no one ask for permission", () => {
+  const { instant } = clock();
+  const failure = cooldownFailureOf(60);
+  const { label, detail } = copyOf(
+    capabilityOfFailure(failure, instant),
+    instant,
+  );
+  expect(allowEditingNotice({ failure }, instant)).toMatchObject({
+    title: label,
+    lines: [detail],
+  });
 });
 
 describe("a blocked keyboard gesture", () => {
