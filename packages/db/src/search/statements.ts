@@ -18,7 +18,6 @@ import type { RankedItemWindowRow } from "./sql/rankedItemWindow.sql";
 import { rankedItemWindow } from "./sql/rankedItemWindow.sql";
 import { recentItems } from "./sql/recentItems.sql";
 import { recentItemsByKey } from "./sql/recentItemsByKey.sql";
-import { tablePresent } from "./sql/tablePresent.sql";
 import { termWithPrefix } from "./sql/termWithPrefix.sql";
 import { PAPER_TEXTS } from "./text-index.ts";
 import type { InsideMatch } from "./unit-search.ts";
@@ -298,10 +297,6 @@ export function insideTitles(
     )
     .map((row) => ({ ...row, found: JSON.parse(row.found) as MatchRanges[] }));
 }
-
-/** False for a replica until it replaces the Item Index of an earlier build: that index has no ends table, or the first step of the new one drops it. */
-export const hasInsideItems = (db: ZoteroDatabase): boolean =>
-  db.get(tablePresent({ name: PAPER_TEXTS.ends })) !== undefined;
 
 export function searchNewest(
   db: ZoteroDatabase,

@@ -6,7 +6,7 @@ import { sql } from "@zotlit/sqlite";
 /** A word index and its ends table, which has the same row IDs. The ends table holds each word and each end of it from a least length, so that letters inside a word are the start of an entry: "dres" in "address" is the start of its end "dress". */
 export interface TextIndex {
   readonly words: string;
-  readonly ends: string | null;
+  readonly ends: string;
   readonly columns: readonly string[];
   readonly endsColumns: readonly string[];
 }
@@ -20,9 +20,6 @@ export const PAPER_TEXTS = {
   columns: PAPER_COLUMNS,
   endsColumns: PAPER_COLUMNS,
 } satisfies TextIndex;
-
-/** For a replica that writes before its index is made again: a file of an earlier build has no ends table, and the first step of a new index drops it. That build writes each row again. */
-export const PAPER_WORDS: TextIndex = { ...PAPER_TEXTS, ends: null };
 
 export const UNIT_TEXTS = {
   words: "unitIndex",
@@ -48,10 +45,9 @@ export function insertTexts(
   const { words, ends, columns, endsColumns } = index;
   const names = sql.raw(columns.join(", "));
   db.run(sql`insert into ${sql.identifier(words)} (rowid, ${names}) ${rows}`);
-  if (ends !== null)
-    db.run(sql`insert into ${sql.identifier(ends)} (rowid, text)
-      with texts (id, ${names}) as (${rows})
-      select id, concat_ws(char(10), ${sql.raw(endsColumns.join(", "))}) from texts`);
+  db.run(sql`insert into ${sql.identifier(ends)} (rowid, text)
+    with texts (id, ${names}) as (${rows})
+    select id, concat_ws(char(10), ${sql.raw(endsColumns.join(", "))}) from texts`);
 }
 
 /** `rowIDs` is a query in parentheses. */
@@ -61,8 +57,5 @@ export function deleteTexts(
   rowIDs: Sql,
 ): void {
   for (const table of [index.words, index.ends])
-    if (table !== null)
-      db.run(
-        sql`delete from ${sql.identifier(table)} where rowid in ${rowIDs}`,
-      );
+    db.run(sql`delete from ${sql.identifier(table)} where rowid in ${rowIDs}`);
 }

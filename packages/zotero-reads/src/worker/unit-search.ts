@@ -11,7 +11,6 @@ import type {
   UnitQuery,
 } from "@zotlit/db/search";
 import {
-  hasInsideItems,
   insideItems,
   insideMatch,
   insideUnits,
@@ -412,7 +411,7 @@ export const findUnits = <E>(
         },
         next: found.more ? { items: found.ranks.at(-1)!.itemID } : {},
         inside:
-          match !== null && (yield* turn(hasInsideItems))
+          match !== null
             ? insideHits(within, found.ranks.length, (limit) =>
                 turn((db) =>
                   insideItems(db, match, {

@@ -127,7 +127,7 @@ export function dropReplicaItemKeyIndex(db: ZoteroDatabase): boolean {
   return true;
 }
 
-/** The first step of a new Item Index: without this table, a sync writes only the word index until the build makes both again. */
+/** The first step of a new Item Index: without this table, a sync writes no row of the index, because the build makes each row again. */
 export function dropReplicaItemEnds(db: ZoteroDatabase): boolean {
   if (!hasTable(db, PAPER_TEXTS.ends)) return false;
   db.run(sql`drop table ${sql.identifier(PAPER_TEXTS.ends)}`);

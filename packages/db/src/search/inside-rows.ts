@@ -13,7 +13,7 @@ const matching = (table: string, match: string): Sql =>
  * FTS5 gives each list in the order of the row IDs, so SQLite compares the lists while it reads them: it sorts only the list of an `either` group, and a `limit` of the caller stops the read of the others. This needs the order in this query, and the `limit -1` keeps SQLite from dropping it. An `order by` of the caller reads all rows first.
  */
 export function insideRows(
-  index: TextIndex & { readonly ends: string },
+  index: TextIndex,
   { ends, words, either, excluded, strict }: InsideMatch,
 ): Sql {
   const lists = [

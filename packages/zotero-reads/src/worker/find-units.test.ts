@@ -1527,20 +1527,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "are none in the papers of an index with no table of the word ends, and the answer is whole",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(INSIDE_SEED);
-          index.sqlite.exec("drop table itemEnds");
-          const found = yield* answerOf(index.db, "figu");
-          expect(found).toEqual({
-            hits: ["annotation FIGDRAW2", "annotation FIGMARG2"],
-            cut: [false, false],
-          });
-        }),
-    );
-
-    it.effect(
       "are found when each OR group also has a term that matches whole words only",
       () =>
         Effect.gen(function* () {
