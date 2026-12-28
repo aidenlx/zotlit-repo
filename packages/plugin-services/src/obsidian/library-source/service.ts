@@ -134,6 +134,7 @@ export interface LibrarySourcePorts {
   readonly systemLanguage: Effect.Effect<string | null>;
   readonly focused: Stream.Stream<boolean>;
   readonly input: Stream.Stream<void>;
+  readonly networkReturns: Stream.Stream<unknown>;
   readonly webSocket?: Socket.WebSocketConstructor["Service"];
   readonly secrets: Pick<SecretStorage, "getSecret">;
   readonly webApiUrlOverride?: Effect.Effect<unknown>;
@@ -1206,6 +1207,7 @@ const makeLibrarySource = (
             key: SubscriptionRef.changes(streamKey),
             active: SubscriptionRef.changes(userActive),
             synced: SubscriptionRef.changes(goodSyncs),
+            networkReturns: ports.networkReturns,
             committed: Effect.suspend(() =>
               running
                 ? Effect.map(
@@ -1223,6 +1225,7 @@ const makeLibrarySource = (
           active: SubscriptionRef.changes(userActive),
           stream: changes,
           synced: SubscriptionRef.changes(goodSyncs),
+          networkReturns: ports.networkReturns,
         }),
         { startImmediately: true },
       );

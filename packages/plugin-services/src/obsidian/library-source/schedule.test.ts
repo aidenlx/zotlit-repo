@@ -1,5 +1,12 @@
 import { expect, it } from "@effect/vitest";
-import { Deferred, Effect, Queue, Stream, SubscriptionRef } from "effect";
+import {
+  Deferred,
+  Effect,
+  PubSub,
+  Queue,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { sleepArmed } from "./__fixtures__.ts";
@@ -14,6 +21,7 @@ const setup = Effect.fn("setup")(function* (options: {
   const active = yield* SubscriptionRef.make(options.active);
   const signals = yield* Queue.unbounded<StreamSignal>();
   const synced = yield* SubscriptionRef.make(0);
+  const online = yield* PubSub.unbounded<void>();
   const started = yield* Queue.unbounded<void>();
   let gate = options.held ? Deferred.makeUnsafe<void>() : null;
   let fails = options.fails ?? false;
@@ -26,6 +34,7 @@ const setup = Effect.fn("setup")(function* (options: {
     active: SubscriptionRef.changes(active),
     stream: Stream.fromQueue(signals),
     synced: SubscriptionRef.changes(synced),
+    networkReturns: Stream.fromPubSub(online),
   }).pipe(Effect.forkScoped({ startImmediately: true }));
   const settled = Effect.gen(function* () {
     while ((yield* Queue.size(signals)) > 0) yield* Effect.yieldNow;
@@ -33,6 +42,7 @@ const setup = Effect.fn("setup")(function* (options: {
   });
   return {
     active,
+    networkReturns: PubSub.publish(online, undefined),
     syncedElsewhere: SubscriptionRef.update(synced, (count) => count + 1),
     signal: (signal: StreamSignal) =>
       Effect.andThen(Queue.offer(signals, signal), settled),
@@ -288,4 +298,22 @@ it.effect("waits 5 minutes again for the recovery after a good sync", () =>
     yield* TestClock.adjust("5 minutes");
     yield* schedule.started;
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "starts the recovery sync when the network returns, and at most one in 10 seconds while it comes and goes",
+  () =>
+    Effect.gen(function* () {
+      const schedule = yield* setup({ active: true, fails: true });
+      yield* schedule.started;
+      yield* sleepArmed("5 minutes");
+      yield* TestClock.adjust("3 seconds");
+      const starts: number[] = [];
+      for (let second = 0; second <= 20; second++) {
+        yield* schedule.networkReturns;
+        if ((yield* schedule.startsNow) > 0) starts.push(second);
+        yield* TestClock.adjust("1 second");
+      }
+      expect(starts).toEqual([0, 10, 20]);
+    }).pipe(Effect.scoped),
 );

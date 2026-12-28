@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import { requestUrl } from "obsidian";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
@@ -85,6 +85,7 @@ export const sharedPorts = Effect.fn("LibrarySource.sharedPorts")(function* (
     onReadRefused: readRefusalNotice(),
     focused: windowFocus(workspace.changes, workspace.windows),
     input: windowInput(workspace.changes, workspace.windows),
+    networkReturns: Stream.fromEventListener(window, "online"),
     webSocket: (url) => new WebSocket(url),
     secrets: app.secretStorage,
     ...(__WEB_API_URL_OVERRIDE__ && {

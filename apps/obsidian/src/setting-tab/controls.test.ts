@@ -110,6 +110,7 @@ it.effect(
           systemLanguage: Effect.succeed("en-US"),
           focused: Stream.make(true),
           input: Stream.never,
+          networkReturns: Stream.never,
           secrets: {
             getSecret: (id) => (id === "zotero-reading-key" ? key : null),
           },

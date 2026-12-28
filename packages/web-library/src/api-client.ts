@@ -89,6 +89,7 @@ export interface WebApiClientOptions {
   readonly baseUrl?: string;
   readonly onWait?: (untilMillis: number) => void;
   readonly pauses?: RequestPauses;
+  readonly networkReturns?: Stream.Stream<unknown>;
 }
 
 const answerOf = <const Endpoint extends WebApiEndpointName>(

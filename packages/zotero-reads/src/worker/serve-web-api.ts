@@ -1,6 +1,6 @@
 import type { DbUnavailable, WebApiReadsConfig } from "#contract/rpc.ts";
 import type { Schema } from "effect";
-import { Effect, FileSystem, Layer, Logger, Ref } from "effect";
+import { Effect, FileSystem, Layer, Logger, PubSub, Ref, Stream } from "effect";
 import { RpcServer, RpcWorker } from "effect/rpc";
 
 import {
@@ -27,17 +27,20 @@ import { ReplicaRequests, ZoteroReadsWeb } from "#contract/web-worker-rpc.ts";
 export const layerAbsentFileSystem: Layer.Layer<FileSystem.FileSystem> =
   FileSystem.layerNoop({});
 
-export const layerReplicaRequests = ReplicaRequests.toLayer(
-  Effect.gen(function* () {
-    const sync = yield* WebLibrarySync;
-    return ReplicaRequests.of({
-      SyncStatus: () => sync.status,
-      RemoveReplica: () => sync.removeReplica,
-      SyncProgress: () => sync.progress,
-      StopSync: ({ syncId }) => sync.stopSync(syncId),
-    });
-  }),
-);
+const layerReplicaRequests = (networkReturns: PubSub.PubSub<void>) =>
+  ReplicaRequests.toLayer(
+    Effect.gen(function* () {
+      const sync = yield* WebLibrarySync;
+      return ReplicaRequests.of({
+        NetworkReturned: () =>
+          Effect.asVoid(PubSub.publish(networkReturns, undefined)),
+        SyncStatus: () => sync.status,
+        RemoveReplica: () => sync.removeReplica,
+        SyncProgress: () => sync.progress,
+        StopSync: ({ syncId }) => sync.stopSync(syncId),
+      });
+    }),
+  );
 
 export interface WebRootOptions {
   readonly budgetBytes?: number;
@@ -76,7 +79,8 @@ export function serveWebApiReads<S extends WebApiInit>(
       cannotFail(
         "The host sends the initial message that this Worker's schema decodes, in the same build",
       ),
-      Effect.map((init) => {
+      Effect.zip(PubSub.unbounded<void>()),
+      Effect.map(([init, networkReturns]) => {
         const budgetBytes = init.budgetBytes ?? fallbackBudget;
         const level = Ref.makeUnsafe(init.config.logLevel);
         const source = layerWebApiSource({
@@ -84,6 +88,7 @@ export function serveWebApiReads<S extends WebApiInit>(
           budgetBytes,
           objectsPerRequest: init.objectsPerRequest,
           initial: init.config,
+          networkReturns: Stream.fromPubSub(networkReturns),
         }).pipe(
           Layer.provide(
             layerPortHttpClient(init.requests, {
@@ -99,7 +104,7 @@ export function serveWebApiReads<S extends WebApiInit>(
             queryJobs,
             itemSearch: root.itemSearch(init),
           }),
-          layerReplicaRequests,
+          layerReplicaRequests(networkReturns),
         ).pipe(
           Layer.provide(source),
           Layer.provide(Logger.layer([makePortLogger(init.logs, level)])),

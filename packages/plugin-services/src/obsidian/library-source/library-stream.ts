@@ -33,6 +33,7 @@ export interface LibraryStreamPorts {
   readonly key: Stream.Stream<Redacted.Redacted<string> | null>;
   readonly active: Stream.Stream<boolean>;
   readonly synced: Stream.Stream<number>;
+  readonly networkReturns: Stream.Stream<unknown>;
   readonly committed: Effect.Effect<readonly LibraryVersion[]>;
 }
 

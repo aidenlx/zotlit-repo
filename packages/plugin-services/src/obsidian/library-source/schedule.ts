@@ -10,6 +10,7 @@ export interface ScheduleInputs<RS> {
   readonly active: Stream.Stream<boolean>;
   readonly stream: Stream.Stream<StreamSignal, never, RS>;
   readonly synced: Stream.Stream<number>;
+  readonly networkReturns: Stream.Stream<unknown>;
 }
 
 interface Plan {

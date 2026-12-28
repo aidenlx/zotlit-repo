@@ -124,6 +124,7 @@ describe("the Zotero language through the online library", () => {
               systemLanguage: Effect.succeed("en-US"),
               focused: Stream.make(true),
               input: Stream.never,
+              networkReturns: Stream.never,
               webApiUrlOverride: Effect.succeed(API_URL),
               secrets: { getSecret: (id) => secrets.get(id) ?? null },
               removeStoredReplica: () => Effect.void,
