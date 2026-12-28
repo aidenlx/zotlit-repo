@@ -62,8 +62,7 @@ export interface OpenOptions {
 }
 
 export interface FileOpenOptions extends OpenOptions {
-  /** Of the file as it is now. */
-  readonly md5?: string;
+  readonly md5?: () => Promise<string | null>;
 }
 
 export interface PdfReaderRegistration {
@@ -162,12 +161,11 @@ export function registerPdfReader(
     {
       active = isActive(leaf),
       subpath,
-      md5,
-    }: Pick<FileOpenOptions, "active" | "subpath" | "md5">,
+    }: Pick<OpenOptions, "active" | "subpath">,
   ) => {
     await leaf.setViewState(
       { ...state, active },
-      subpath ? { subpath, md5 } : undefined,
+      subpath ? { subpath } : undefined,
     );
     // Obsidian activates a leaf that is active already without selecting its tab, so the tab that revealLeaf showed last stays in front.
     if (active) await app.workspace.revealLeaf(leaf);
@@ -182,7 +180,8 @@ export function registerPdfReader(
     engine,
     takeover: takeover.state,
     setTakeover: (on) => takeover.set(on),
-    open: async (file, open = {}) => {
+    open: async (file, { md5, ...open } = {}) => {
+      if (md5) layer.setMd5Of(file, md5);
       const leaf = app.workspace.getLeaf(open.pane ?? false);
       await openIn(leaf, { type: viewType, state: { file: file.path } }, open);
       return ours(leaf.view) ? leaf.view : null;

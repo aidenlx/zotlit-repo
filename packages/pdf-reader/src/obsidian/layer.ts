@@ -58,7 +58,6 @@ export interface MountRequest {
   readonly restored: boolean;
   readonly kept: KeptValues;
   readonly subpath: string | null;
-  readonly md5?: string | undefined;
   readonly place?: ReaderPlace | null;
 }
 
@@ -146,9 +145,13 @@ export interface OwnedLayer extends ReaderLayer, Disposable {
   addExtension(extension: ObsidianExtension): () => void;
   onClose(listener: () => void): () => void;
   offerSource(leaf: WorkspaceLeaf, offer: SourceOffer): () => void;
+  /** For each reader of the file, open now or later. */
+  setMd5Of(file: TFile, md5: ReadMd5): void;
   addSourceResolver(resolver: SourceResolver): () => void;
   addressLinks(address: LinkAddress): () => void;
 }
+
+type ReadMd5 = NonNullable<WatchedSource["readMd5"]>;
 
 interface LiveReader<H> {
   readonly extensions: LiveExtensions<H>;
@@ -223,8 +226,12 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
     );
     return ranges;
   };
+  const md5s = new WeakMap<TFile, ReadMd5>();
   const sourceOf = (file: TFile): WatchedSource =>
-    vaultSource(options.app, file, () => rangesOf(file));
+    Object.assign(
+      vaultSource(options.app, file, () => rangesOf(file)),
+      { readMd5: async () => (await md5s.get(file)?.()) ?? null },
+    );
   const layer: OwnedLayer = {
     app: options.app,
     viewType: options.viewType,
@@ -282,7 +289,6 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         hostContext,
         kind: request.kind,
         subpath: request.subpath,
-        md5: request.md5,
         place: request.place,
         extensions: [...extensions],
         deferUntilVisible: request.kind !== "view",
@@ -345,6 +351,9 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       return () => {
         if (offers.get(leaf) === offer) offers.delete(leaf);
       };
+    },
+    setMd5Of: (file, md5) => {
+      md5s.set(file, md5);
     },
     addSourceResolver: (resolver) => {
       const stack = resolvers.get(resolver.owner) ?? [];

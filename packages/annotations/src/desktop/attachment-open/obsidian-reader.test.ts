@@ -1,5 +1,6 @@
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
 import type { ReaderOutcome } from "#obsidian/attachment-open/open-target.ts";
+import type { ReaderOpenOptions } from "#obsidian/pdf-reader/service.ts";
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { TFile } from "obsidian";
@@ -25,7 +26,7 @@ function vaultWith(file: TFile | null) {
 
 function reader(onOpened = vi.fn<() => void>()) {
   const open = vi.fn(
-    (_file: TFile, _options: unknown): Effect.Effect<ReaderOutcome> =>
+    (_file: TFile, _options: ReaderOpenOptions): Effect.Effect<ReaderOutcome> =>
       Effect.succeed("opened"),
   );
   return {
@@ -33,6 +34,8 @@ function reader(onOpened = vi.fn<() => void>()) {
     onOpened,
     made: obsidianAttachmentReader({
       open,
+      md5Of: ({ attachmentKey, absolutePath }) =>
+        Effect.succeed(`${attachmentKey} ${absolutePath}`),
       onOpened: Effect.sync(() => onOpened()),
     }),
   };
@@ -45,29 +48,25 @@ it.effect("opens the resolved vault file, naming the Attachment it opens", () =>
     const target = yield* made.pipe(Effect.provide(vaultWith(file)));
     const openResult = yield* target.open(ATTACHMENT, false);
     expect(openResult).toBe("opened");
-    expect(open).toHaveBeenCalledWith(file, {
-      subpath: "#zt-attachment=ATCH2345",
-      pane: false,
-    });
+    expect(open.mock.lastCall).toMatchObject([
+      file,
+      { subpath: "#zt-attachment=ATCH2345", pane: false },
+    ]);
   }),
 );
 
 it.effect(
-  "lands on the page a subpath names, naming the Attachment beside it, and tells the MD5 of the file",
+  "lands on the page a subpath names, naming the Attachment beside it, and gives the reader the MD5 of its file",
   () =>
     Effect.gen(function* () {
       const file = new TFile();
       const { open, made } = reader();
       const target = yield* made.pipe(Effect.provide(vaultWith(file)));
-      yield* target.open(
-        { ...ATTACHMENT, subpath: "#page=7", md5: "abc" },
-        false,
-      );
-      expect(open).toHaveBeenCalledWith(file, {
-        subpath: "#page=7&zt-attachment=ATCH2345",
-        pane: false,
-        md5: "abc",
-      });
+      yield* target.open({ ...ATTACHMENT, subpath: "#page=7" }, false);
+      const [, options] = open.mock.lastCall!;
+      expect(options.subpath).toBe("#page=7&zt-attachment=ATCH2345");
+      const md5 = yield* Effect.promise(options.md5!);
+      expect(md5).toBe(`ATCH2345 ${ATTACHMENT.absolutePath}`);
     }),
 );
 

@@ -59,18 +59,19 @@ writes through the characters. `structureChars` is the same step for one page.
 `PdfAnchorResolver` finds the text of a `DurableAnchor` of `@zotlit/shared/anchor`
 in the open file, and answers one of four things:
 
-| Answer         | When                                                                                                                         |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `exact`        | The text as it was, on the page of the hint                                                                                  |
-| `relocated`    | The text on another page, in the other Chinese script, or with a small change that the text around it confirms               |
-| `ambiguous`    | Two or more places that the text around them does not tell apart                                                             |
-| `unresolvable` | No place, with the reason: the page has no text, its characters have no Unicode, it cannot be read, or the text is not there |
+| Answer         | When                                                                                                                                                                          |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `exact`        | The text as it was, on the page of the hint                                                                                                                                   |
+| `relocated`    | The text on another page, in the other Chinese script, or with a small change that the text around it confirms. In another file, also the same text with other text around it |
+| `ambiguous`    | Two or more places that the text around them does not tell apart                                                                                                              |
+| `unresolvable` | No place, with the reason: the page has no text, its characters have no Unicode, it cannot be read, or the text is not there                                                  |
 
 It never takes another number, sign or voicing of a kana for the text. A hint
-into the same file, or into a file whose MD5 is not known, opens its page and the
-three on each side of it, and each page when the text is not there. A hint into
-another file opens each page. The resolver keeps the text of the pages that it
-read and drops their characters.
+with the MD5 of the open file, or with none, opens its page and the three on each
+side of it, and each page when the text is not there. A hint with another MD5
+opens each page, and so does a hint with an MD5 when that of the open file is not
+known. The resolver keeps the text of the pages that it read and drops their
+characters.
 
 `sentencesAround` widens a place to its sentences on the open page, with the
 sentence rule of `@zotlit/shared/sentence`, which the citing sentences have too. So a

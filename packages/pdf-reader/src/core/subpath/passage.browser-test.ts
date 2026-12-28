@@ -1,4 +1,4 @@
-import type { PdfReader } from "#/core/index.ts";
+import type { PdfReader, WatchedSource } from "#/core/index.ts";
 
 import { buildPdf, bytesSource } from "#test/pdf.ts";
 import {
@@ -60,8 +60,8 @@ export interface PassageReport {
   readonly closed: Seen;
   readonly cancelled: Seen;
   readonly lowOnPage: Seen;
-  /** By the MD5 that the host gives for the open file. */
-  readonly linkWithMd5: Readonly<Record<"unknown" | "same" | "other", Seen>>;
+  /** By what the source tells of its MD5. */
+  readonly linkWithMd5: Readonly<Record<"nothing" | "value" | "read", Seen>>;
   readonly escaped: Seen;
   readonly left: Seen;
   readonly errors: readonly string[];
@@ -117,12 +117,8 @@ function seen(reader: PdfReader): Seen {
   };
 }
 
-async function landed(
-  reader: PdfReader,
-  link: string,
-  md5?: string,
-): Promise<Seen> {
-  await within(link, reader.navigate({ subpath: link, md5 }));
+async function landed(reader: PdfReader, link: string): Promise<Seen> {
+  await within(link, reader.navigate(link));
   await within(`settled after ${link}`, reader.settled());
   // pdf.js reads the page number in the frame after a scroll.
   await frame();
@@ -147,8 +143,9 @@ const LINKS = {
 export async function run(): Promise<PassageReport> {
   installStyles();
   using engine = testEngine();
+  const source = bytesSource("passage.pdf", pdf(PAGES));
   using mounted = mountFixture(engine, {
-    source: bytesSource("passage.pdf", pdf(PAGES)),
+    source,
     subpath: LINKS.exact,
   });
   const { reader, host } = mounted;
@@ -180,10 +177,19 @@ export async function run(): Promise<PassageReport> {
   const lowOnPage = await landed(reader, `#page=5${inGlaciers}`);
   const MD5 = "a".repeat(32);
   const withMd5 = `#page=9${inGlaciers}&md5=${MD5.slice(0, 8)}`;
+  const landedIn = async (knows: Pick<WatchedSource, "md5" | "readMd5">) => {
+    using opened = mountFixture(engine, {
+      source: { ...source, ...knows },
+      subpath: withMd5,
+    });
+    await within("ready", opened.reader.whenReady());
+    await within("settled", opened.reader.settled());
+    return seen(opened.reader);
+  };
   const linkWithMd5 = {
-    unknown: await landed(reader, withMd5),
-    same: await landed(reader, withMd5, MD5),
-    other: await landed(reader, withMd5, "b".repeat(32)),
+    nothing: await landedIn({}),
+    value: await landedIn({ md5: MD5 }),
+    read: await landedIn({ readMd5: async () => MD5 }),
   };
 
   await landed(reader, LINKS.moved);

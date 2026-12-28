@@ -60,6 +60,7 @@ export interface WholeDocumentSource {
   readonly kind?: "whole";
   readonly key: string;
   readonly name: string;
+  readonly md5?: string;
   readonly owner?: string;
   readonly ownerName?: string;
   read(signal: AbortSignal): Promise<Uint8Array>;
@@ -76,6 +77,7 @@ export interface RangedDocumentSource {
   readonly kind: "ranged";
   readonly key: string;
   readonly name: string;
+  readonly md5?: string;
   readonly owner?: string;
   readonly ownerName?: string;
   readonly size: number;
@@ -101,6 +103,8 @@ export type WatchedSource = DocumentSource & {
     signal: AbortSignal,
     options: { readonly large: boolean },
   ): Promise<DocumentSource>;
+  /** For a source with no `md5`. Null when it cannot be known. */
+  readMd5?(): Promise<string | null>;
 };
 
 export interface PdfEngine extends Disposable {

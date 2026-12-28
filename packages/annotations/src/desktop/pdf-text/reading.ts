@@ -10,7 +10,6 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { createHash } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import { open, stat } from "node:fs/promises";
 
@@ -34,11 +33,11 @@ import type {
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { stampOf } from "@zotlit/zotero-reads/desktop/file-stamp.ts";
 
+import { md5Of } from "./file-md5.ts";
+
 import { preparingProgress } from "#obsidian/pdf-text/counts.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
 import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
-
-const HASH_BYTES = 2 ** 20;
 
 /** A search that is open answers again at each publication. */
 const PUBLISH_EVERY_MS = 3_000;
@@ -82,18 +81,6 @@ const NO_TEXT: PdfTextRecord = { parts: [], pageCount: 0, textPages: 0 };
 
 const hasUnindexed = (pdfs: StoredPdfs | null): boolean =>
   pdfs !== null && pdfs.unindexed > 0;
-
-const md5Of = Effect.fnUntraced(function* (file: FileHandle) {
-  const hash = createHash("md5");
-  const buffer = new Uint8Array(HASH_BYTES);
-  for (;;) {
-    const { bytesRead } = yield* attempt(() =>
-      file.read(buffer, 0, HASH_BYTES),
-    );
-    if (bytesRead === 0) return hash.digest("hex");
-    hash.update(buffer.subarray(0, bytesRead));
-  }
-});
 
 const extract = Effect.fnUntraced(function* (
   api: ReaderApi,
@@ -195,7 +182,7 @@ export const layerPdfTextReading = Layer.effect(
       );
       const found = yield* attempt(() => file.stat());
       const { size, modifiedMs } = stampOf(found);
-      const md5 = yield* md5Of(file);
+      const md5 = yield* attempt((signal) => md5Of(file, signal));
       const known = { itemID, libraryID, key, size, modifiedMs, md5 };
       const sameBytes = yield* reads.KeepPdfText({ file: known });
       if (sameBytes !== null) return "read" as const;

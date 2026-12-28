@@ -17,6 +17,8 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { pdfReader } from "./pdf-reader.ts";
 import { ANNOT_VIEW_TYPE } from "./view.tsx";
@@ -93,11 +95,15 @@ describe("pdfReader", () => {
             open: () => Effect.succeed("opened"),
           }),
         ),
-        Effect.provide(
+        Effect.provide([
           Layer.mock(Vault, {
             getFileByPath: () => Effect.succeed(new TFile()),
           }),
-        ),
+          Layer.mock(ZoteroReads, {
+            reads: stubService<ZoteroReadsApi>("ZoteroReadsApi", {}),
+          }),
+        ]),
+        Effect.scoped,
       ),
     );
     expect(outcome).toBe("opened");

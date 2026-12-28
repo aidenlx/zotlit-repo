@@ -62,6 +62,7 @@ it.skipIf(!testElectron)(
       returned: true,
     });
     expect(report.openedSource.reads).toBeGreaterThan(0);
+    expect(report.md5Reads).toEqual({ noMd5InLink: 0, md5InLink: 1 });
     expect(report.pending).toEqual({
       opened: true,
       waiting: {
