@@ -3,9 +3,8 @@ import { Effect, Layer } from "effect";
 import { createCommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type {
-  AnnotationLibraryUnresolved,
   AnnotationList,
-  DatabaseRowsError,
+  WriteReadError,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { savedExcerptRequestOver } from "@zotlit/annotations/obsidian/excerpt-image/request.ts";
@@ -49,10 +48,10 @@ export const layerAnnotationPopover: Layer.Layer<
               bridge
                 .runPromiseExit(repository.read(attachmentKey))
                 .then((exit) =>
-                  valueOr<
-                    AnnotationList | null | undefined,
-                    AnnotationLibraryUnresolved | DatabaseRowsError
-                  >(exit, undefined),
+                  valueOr<AnnotationList | null | undefined, WriteReadError>(
+                    exit,
+                    undefined,
+                  ),
                 ),
             bridge,
             excerptDisplay,

@@ -2,6 +2,7 @@ import type { DatabaseAnswer } from "#obsidian/annotation-repository/core/model.
 import type { Scope } from "effect";
 import { Effect, FiberSet, Stream } from "effect";
 
+import type { Annotation } from "@zotlit/db";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -50,7 +51,11 @@ export const replicaRows = Effect.gen(function* (): Effect.fn.Return<
         libraryVersion:
           libraries.find(({ libraryID }) => libraryID === source.libraryID)
             ?.version ?? 0,
-        byKey: rowsIn(attachmentKey, found),
+        byKey: rowsIn(
+          attachmentKey,
+          found,
+          ({ syncedVersion }) => syncedVersion,
+        ),
       };
     }),
     beforeRefresh: Effect.void,
@@ -63,9 +68,10 @@ export const replicaRows = Effect.gen(function* (): Effect.fn.Return<
   };
 });
 
-function rowsIn(
+export function rowsIn(
   attachmentKey: string,
   { attachment, annotations, accountUserID: userID }: DatabaseAnswer["found"],
+  versionOf: (annotation: Annotation) => number,
 ): ReadonlyMap<string, Row> {
   const contentType = attachment?.contentType ?? "";
   return new Map(
@@ -80,7 +86,7 @@ function rowsIn(
         {
           record,
           copy: {
-            version: annotation.syncedVersion,
+            version: versionOf(annotation),
             fields: rowUnits(annotation, record),
             trashed: false,
           },

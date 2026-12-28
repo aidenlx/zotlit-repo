@@ -40,6 +40,7 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type {
   LocalApiAnnotation,
+  LocalApiFailure,
   LocalApiSource,
   LocalWrite,
   ZoteroLocalApi,
@@ -160,7 +161,24 @@ export class AnnotationLibraryUnresolved extends Schema.TaggedError<
   }
 }
 
-export type WriteReadError = DatabaseRowsError | AnnotationLibraryUnresolved;
+export class LocalApiReadFailed extends Schema.TaggedError<
+  LocalApiReadFailed,
+  { readonly brand: unique symbol }
+>()("LocalApiReadFailed", {
+  failure: Schema.declare(
+    (input: unknown): input is LocalApiFailure =>
+      typeof input === "object" && input !== null && "kind" in input,
+  ),
+}) {
+  override get message(): string {
+    return `The Zotero Local API answered ${this.failure.kind}`;
+  }
+}
+
+export type WriteReadError =
+  | DatabaseRowsError
+  | AnnotationLibraryUnresolved
+  | LocalApiReadFailed;
 
 export type CreateOutcome =
   | { kind: "created"; annotationKey: string }

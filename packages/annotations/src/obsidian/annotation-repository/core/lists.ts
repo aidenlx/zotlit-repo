@@ -1,25 +1,14 @@
 import type { AnnotationLock } from "#core/annotation-repository/lock.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { QueryFunction, QueryKey } from "@tanstack/query-core";
-import {
-  DateTime,
-  Effect,
-  Fiber,
-  FiberMap,
-  FiberSet,
-  Option,
-  Schema,
-} from "effect";
+import { DateTime, Effect, Fiber, FiberMap, FiberSet, Option } from "effect";
 
 import type { Annotation, Attachment } from "@zotlit/db";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { settleAtEdge } from "@zotlit/plugin-kernel/signal-edge.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
-import type {
-  LocalApiFailure,
-  LocalApiSource,
-} from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import type { LocalApiSource } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
 import type { DatabaseRowsError } from "./bridge.ts";
 import { databaseRows } from "./bridge.ts";
@@ -46,6 +35,7 @@ import {
   freshValueOf,
   fromLocalApi,
   indexedID,
+  LocalApiReadFailed,
   sourceServerID,
   toRecord,
 } from "./model.ts";
@@ -69,20 +59,6 @@ const inRepository = withLogCategory("annotation-repository");
 interface AnnotationPartition {
   queryKey: QueryKey;
   read: QueryFunction<AnnotationList>;
-}
-
-export class LocalApiReadFailed extends Schema.TaggedError<
-  LocalApiReadFailed,
-  { readonly brand: unique symbol }
->()("LocalApiReadFailed", {
-  failure: Schema.declare(
-    (input: unknown): input is LocalApiFailure =>
-      typeof input === "object" && input !== null && "kind" in input,
-  ),
-}) {
-  override get message(): string {
-    return `The Zotero Local API answered ${this.failure.kind}`;
-  }
 }
 
 const read = (core: CoreState, attachmentKey: string) =>

@@ -1,5 +1,6 @@
 import type {
   AuthorizationGrant,
+  LocalAnnotations,
   LocalApiAnnotation,
   LocalApiError,
   LocalApiFailure,
@@ -949,9 +950,9 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       return readAnnotationItem(reply.value, attachmentKey);
     }, withLogCategory(LOG_CATEGORY)),
 
-    listAnnotations: Effect.fn("ZoteroLocalApi.listAnnotations")(function* (
+    readAnnotations: Effect.fn("ZoteroLocalApi.readAnnotations")(function* (
       attachmentKey: string,
-    ): Effect.fn.Return<LocalApiResult<readonly LocalApiAnnotation[]>> {
+    ): Effect.fn.Return<LocalApiResult<LocalAnnotations>> {
       const current = yield* Ref.get(state);
       if (current.kind !== "available") {
         return { failure: noSessionFailure(current) };
@@ -963,7 +964,8 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       const params = { ...libraryParams(parsed), itemKey: parsed.key };
 
       const annotations: LocalApiAnnotation[] = [];
-      const keys = new Set<string>();
+      const items = new Map<string, LocalItem>();
+      let libraryVersion: number | undefined;
       let expectedTotal: number | null | undefined;
       for (;;) {
         const reply = yield* send(
@@ -985,6 +987,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
 
         const page = readAnnotationPage(reply.value.body, attachmentKey);
         if ("failure" in page) return yield* report(page);
+        libraryVersion ??= reply.value.headers["last-modified-version"];
         const total = reply.value.headers["total-results"];
         if (expectedTotal === undefined) expectedTotal = total;
         if (expectedTotal !== total) {
@@ -992,13 +995,13 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
             failure: invalid("annotation total changed during pagination"),
           });
         }
-        for (const { key } of page.value) {
-          if (keys.has(key)) {
+        for (const [index, { key }] of page.value.entries()) {
+          if (items.has(key)) {
             return yield* report({
               failure: invalid("annotation page repeated an annotation"),
             });
           }
-          keys.add(key);
+          items.set(key, reply.value.body[index]!);
         }
         annotations.push(...page.value);
 
@@ -1020,7 +1023,13 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
               serverID: current.source.serverID,
             }),
           );
-          return { value: annotations.toSorted(byReadingOrder) };
+          return {
+            value: {
+              libraryVersion,
+              annotations: annotations.toSorted(byReadingOrder),
+              items,
+            },
+          };
         }
       }
     }, withLogCategory(LOG_CATEGORY)),

@@ -393,7 +393,7 @@ export class AnnotationHistory {
     if (!step) throw new Error("This existence step was not peeked here");
     this.#pending.delete(pending);
     this.#drop(direction, step);
-    return { step, rename: (from, to) => this.#rename(from, to) };
+    return { step, rename: (from, to) => this.rename(from, to) };
   }
 
   reshape(step: EditHistoryStep, next: HistoryStep | null): void {
@@ -420,7 +420,7 @@ export class AnnotationHistory {
     if (at >= 0) stack.splice(at, 1);
   }
 
-  #rename(from: string, to: string): void {
+  rename(from: string, to: string): void {
     for (const stack of [this.#stacks.undo, this.#stacks.redo]) {
       for (const [index, step] of stack.entries()) {
         if (!step.changes.some(({ annotationKey }) => annotationKey === from))
