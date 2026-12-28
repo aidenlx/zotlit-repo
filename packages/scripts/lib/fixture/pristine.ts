@@ -13,7 +13,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 import {
-  PINNED_ZOTERO_VERSION,
+  DEFAULT_ZOTERO_VERSION,
   QUIET_FIRST_RUN_PREFS,
   resolveZoteroApp,
   spawnZotero,
@@ -22,7 +22,7 @@ import {
 import { isErrnoException } from "#errno";
 
 export const PRISTINE_SCHEMA_VERSIONS = {
-  userdata: 131,
+  userdata: 133,
   compatibility: 9,
 } as const;
 
@@ -103,7 +103,7 @@ export function assertSchemaVersions(db: DatabaseSync): SchemaVersions {
   throw new Error(
     `the pristine template declares userdata ${found.userdata} / compatibility ${found.compatibility},` +
       ` and the Fixture targets userdata ${expected.userdata} / compatibility ${expected.compatibility}.` +
-      ` Harvest a template from Zotero ${PINNED_ZOTERO_VERSION}, or move the target to the new schema era.`,
+      ` Harvest a template from Zotero ${DEFAULT_ZOTERO_VERSION}, or move the target to the new schema era.`,
   );
 }
 

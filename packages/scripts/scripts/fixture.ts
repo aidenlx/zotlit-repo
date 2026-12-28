@@ -56,10 +56,10 @@ import {
 } from "#fixture/pristine";
 import { getWorkspaceRoot } from "#package-roots";
 import {
+  DEFAULT_ZOTERO_VERSION,
   installBetterBibtex,
   launchPairedZotero,
   PAIRED_ZOTERO_ENV,
-  PINNED_ZOTERO_VERSION,
   ZOTERO_APP_ENV,
 } from "#paired-zotero";
 import { pluginsOption, resolveVaultPlugins } from "#vault-plugins";
@@ -417,7 +417,7 @@ const cli = withMobileFixtureCommands(
   )
   .command(
     "zotero",
-    `launch the Paired Zotero on the Fixture (${PINNED_ZOTERO_VERSION}, or Zotero 11 with ${PAIRED_ZOTERO_ENV}=11; set ${ZOTERO_APP_ENV} to run an application folder)`,
+    `launch the Paired Zotero on the Fixture (${DEFAULT_ZOTERO_VERSION}, or Zotero 10 with ${PAIRED_ZOTERO_ENV}=10; set ${ZOTERO_APP_ENV} to run an application folder)`,
     () => {},
     async () => {
       const { applicationDir, pid } = await launchPairedZotero(
@@ -433,7 +433,7 @@ const cli = withMobileFixtureCommands(
   )
   .command(
     "harvest",
-    `re-capture the pristine Zotero database template and CSL styles from a Zotero ${PINNED_ZOTERO_VERSION} first run`,
+    `re-capture the pristine Zotero database template and CSL styles from a Zotero ${DEFAULT_ZOTERO_VERSION} first run`,
     () => {},
     async () => {
       const report = await harvestPristineTemplate(

@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   BETTER_BIBTEX_XPI_ENV,
+  DEFAULT_ZOTERO_VERSION,
   getManagedZoteroLayout,
   getZoteroBinary,
   installBetterBibtex,
-  PINNED_ZOTERO_VERSION,
   resolveZoteroApp,
   ZOTERO_APP_ENV,
 } from "./paired-zotero.ts";
@@ -99,7 +99,7 @@ describe.skipIf(process.platform !== "win32")(
           localAppData,
           "zotlit",
           "zotero",
-          PINNED_ZOTERO_VERSION,
+          DEFAULT_ZOTERO_VERSION,
           target,
         );
 
@@ -112,9 +112,9 @@ describe.skipIf(process.platform !== "win32")(
           }),
         ).toEqual({
           applicationDir: join(cacheDir, `Zotero_${target}`),
-          archiveName: `Zotero-${PINNED_ZOTERO_VERSION}_${target}.zip`,
+          archiveName: `Zotero-${DEFAULT_ZOTERO_VERSION}_${target}.zip`,
           cacheDir,
-          downloadUrl: `https://download.zotero.org/client/release/${PINNED_ZOTERO_VERSION}/Zotero-${PINNED_ZOTERO_VERSION}_${target}.zip`,
+          downloadUrl: `https://download.zotero.org/client/release/${DEFAULT_ZOTERO_VERSION}/Zotero-${DEFAULT_ZOTERO_VERSION}_${target}.zip`,
         });
       },
     );
@@ -144,11 +144,11 @@ describe("Paired Zotero on Linux", () => {
         "/fixture/cache",
         "zotlit",
         "zotero",
-        PINNED_ZOTERO_VERSION,
+        DEFAULT_ZOTERO_VERSION,
         target,
       );
       const applicationDir = join(cacheDir, `Zotero_${target}`);
-      const archiveName = `Zotero-${PINNED_ZOTERO_VERSION}_${target}.tar.xz`;
+      const archiveName = `Zotero-${DEFAULT_ZOTERO_VERSION}_${target}.tar.xz`;
       expect(
         getManagedZoteroLayout({
           arch,
@@ -160,7 +160,7 @@ describe("Paired Zotero on Linux", () => {
         applicationDir,
         archiveName,
         cacheDir,
-        downloadUrl: `https://download.zotero.org/client/release/${PINNED_ZOTERO_VERSION}/${archiveName}`,
+        downloadUrl: `https://download.zotero.org/client/release/${DEFAULT_ZOTERO_VERSION}/${archiveName}`,
       });
       expect(getZoteroBinary(applicationDir, "linux")).toBe(
         join(applicationDir, "zotero"),

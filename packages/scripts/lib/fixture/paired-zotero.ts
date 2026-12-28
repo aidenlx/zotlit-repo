@@ -24,10 +24,10 @@ import { $ } from "zx";
 
 const execFileAsync = promisify(execFile);
 
-export const PINNED_ZOTERO_VERSION = "10.0.8";
+export const DEFAULT_ZOTERO_VERSION = "11.0";
 export const PAIRED_ZOTERO_RELEASES: Readonly<Record<string, string>> = {
-  "10": PINNED_ZOTERO_VERSION,
-  "11": "11.0",
+  "10": "10.0.8",
+  "11": DEFAULT_ZOTERO_VERSION,
 };
 export const PINNED_BETTER_BIBTEX_VERSION = "9.0.81";
 
@@ -53,7 +53,7 @@ export function pairedZoteroVersion(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   const major = env[PAIRED_ZOTERO_ENV];
-  if (!major) return PINNED_ZOTERO_VERSION;
+  if (!major) return DEFAULT_ZOTERO_VERSION;
   const version = PAIRED_ZOTERO_RELEASES[major];
   if (version) return version;
   throw new Error(

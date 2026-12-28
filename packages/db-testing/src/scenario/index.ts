@@ -50,6 +50,8 @@ const COLUMNS_AFTER_USERDATA_125 = [
   ["collections", "clientVersion"],
   ["savedSearches", "clientVersion"],
   ["libraries", "clientVersion"],
+  ["syncedSettings", "clientVersion"],
+  ["groups", "owner"],
 ] as const;
 
 const LOWEST_VERSIONS = { userdata: 125, compatibility: 7 } as const;

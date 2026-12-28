@@ -417,7 +417,7 @@ Each Vault Case other than the default opens its own Development Vault, `tests/f
 
 ## Run the Paired Zotero
 
-Paired Zotero is a real Zotero instance that opens the Fixture profile and data directory: Zotero 10, or Zotero 11 with `ZOTLIT_PAIRED_ZOTERO=11` before the command. The Fixture data comes from Zotero 10, and Zotero 11 upgrades it at its start. Build the Fixture first, then launch it:
+Paired Zotero is a real Zotero instance that opens the Fixture profile and data directory: Zotero 11, or Zotero 10 with `ZOTLIT_PAIRED_ZOTERO=10` before the command. The Fixture data comes from Zotero 11, and Zotero 10 opens it as it is. Build the Fixture first, then launch it:
 
 ```sh
 pnpm fixture
@@ -432,7 +432,7 @@ Before regeneration, align these version declarations with the target Zotero rel
 
 | Declaration                 | File                                            |
 | --------------------------- | ----------------------------------------------- |
-| `PINNED_ZOTERO_VERSION`     | `packages/scripts/lib/fixture/paired-zotero.ts` |
+| `DEFAULT_ZOTERO_VERSION`    | `packages/scripts/lib/fixture/paired-zotero.ts` |
 | `PRISTINE_SCHEMA_VERSIONS`  | `packages/scripts/lib/fixture/pristine.ts`      |
 | `SUPPORTED_SCHEMA_VERSIONS` | `packages/db/src/queries/schema-version.ts`     |
 
