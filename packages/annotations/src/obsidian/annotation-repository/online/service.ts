@@ -92,7 +92,7 @@ const makeRepository = Effect.fnUntraced(function* ({
     unsent,
     sender,
     publish,
-    isEdited: sessions.isOpen,
+    isEdited: sessions.isOpenAsCurrentKey,
     targetChanged: () => {
       for (const annotationKey of sessions.keys())
         publish({ _tag: "annotation-changed", annotationKey });
