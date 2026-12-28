@@ -238,7 +238,14 @@ export const cloudPdfTextCalls = ({
         (answer) => pagesOf(answer),
       ),
     ),
-  copyLibrary: refusing("copy-library", Effect.asVoid(library.sync)),
+  libraryCopy: refusing(
+    "library-copy",
+    Effect.map(library.state, ({ status }) => status),
+  ),
+  copyLibrary: refusing(
+    "copy-library",
+    Effect.map(library.sync, ({ status }) => status),
+  ),
 });
 
 export const layerCloudPdfTexts: Layer.Layer<CloudPdfTexts, never, Account> =

@@ -78,6 +78,7 @@ const makeCloud = Effect.gen(function* () {
     libraryCopy: new Set<string>() as Set<string> | null,
     nextLibraryCopy: new Set<string>(),
     copyTakes: "0 seconds" as Duration.Input,
+    copyFails: false,
     copyRun: null as { readonly endsAt: number } | null,
     nextRefusals: {} as Partial<Record<string, CloudTextRefused[]>>,
     tooLong: new Set<string>(),
@@ -102,6 +103,7 @@ const makeCloud = Effect.gen(function* () {
   const statusAt = (now: number) => {
     if (cloud.copyRun !== null) {
       if (now < cloud.copyRun.endsAt) return "syncing";
+      if (cloud.copyFails) return "failed";
       cloud.libraryCopy = new Set(cloud.nextLibraryCopy);
       cloud.copyRun = null;
     }
@@ -147,6 +149,7 @@ const makeCloud = Effect.gen(function* () {
       call(`check ${pdfs.map(({ key }) => key).join(" ")}`, (status) => {
         if (syncId !== cloud.sync) return refusal("sync-ended");
         if (status === "syncing") return refusal("busy");
+        if (status === "failed") return refusal("not-in-copy");
         const unheld = pdfs.filter(
           ({ library, key, md5 }) =>
             cloud.texts.get(`${library.type} ${key}`) !== md5,
@@ -175,14 +178,13 @@ const makeCloud = Effect.gen(function* () {
       ),
     zoteroConnected: Effect.never,
     searchPages: () => Effect.never,
-    copyLibrary: Effect.asVoid(
-      call("copyLibrary", (_status, now) => {
-        cloud.copyRun = {
-          endsAt: now + Duration.toMillis(cloud.copyTakes),
-        };
-        return true;
-      }),
-    ),
+    libraryCopy: call("libraryCopy", (status) => status),
+    copyLibrary: call("copyLibrary", (_status, now) => {
+      cloud.copyRun = {
+        endsAt: now + Duration.toMillis(cloud.copyTakes),
+      };
+      return statusAt(now);
+    }),
   };
   return Object.assign(cloud, { service: calls });
 });
@@ -262,6 +264,16 @@ const makeComputer = Effect.fnUntraced(function* (
 
 const uploadsOf = ({ calls }: Cloud) =>
   calls.filter((call) => call.startsWith("upload"));
+
+const countOf = ({ calls }: Cloud, name: string) =>
+  calls.filter((call) => call === name).length;
+
+const makeCloudWithNoCopy = Effect.fnUntraced(function* (
+  copyTakes: Duration.Input,
+) {
+  const cloud = yield* makeCloud;
+  return Object.assign(cloud, { libraryCopy: null, copyTakes });
+});
 
 describe("the sync of PDF text to ZotLit Cloud", () => {
   it.effect("makes no request before a person turns it on", () =>
@@ -368,10 +380,7 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
         }
 
         assert.include(uploadsOf(cloud), "upload REPLACED");
-        assert.strictEqual(
-          cloud.calls.filter((call) => call === "copyLibrary").length,
-          1,
-        );
+        assert.strictEqual(countOf(cloud, "copyLibrary"), 1);
       }),
   );
 
@@ -688,23 +697,117 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
     "asks for the copy of the Zotero library when ZotLit Cloud has none, then sends the texts soon after the copy is ready",
     () =>
       Effect.gen(function* () {
-        const cloud = yield* makeCloud;
-        cloud.libraryCopy = null;
-        cloud.copyTakes = "4 seconds";
+        const cloud = yield* makeCloudWithNoCopy("4 seconds");
         const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
         yield* computer.turnOn;
 
         yield* computer.until("Waiting", "library");
         yield* TestClock.adjust("6 seconds");
 
-        assert.deepStrictEqual(cloud.calls, [
-          "start",
-          "copyLibrary",
-          "start",
-          "check PDF1",
-          "upload PDF1",
-        ]);
+        assert.deepStrictEqual(
+          cloud.calls.filter((call) => call !== "libraryCopy"),
+          ["start", "copyLibrary", "start", "check PDF1", "upload PDF1"],
+        );
       }),
+  );
+
+  it.effect(
+    "asks about a long copy at most 12 times a minute, starts it one time, and sends the texts within 6 seconds of its end",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloudWithNoCopy("10 minutes");
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        yield* computer.turnOn;
+        yield* computer.until("Waiting", "library");
+
+        yield* TestClock.adjust("1 minute");
+        const before = cloud.calls.length;
+        yield* TestClock.adjust("8 minutes");
+        assert.isAtMost(cloud.calls.length - before, 8 * 12);
+
+        yield* TestClock.adjust("66 seconds");
+        assert.strictEqual(countOf(cloud, "copyLibrary"), 1);
+        assert.deepStrictEqual(uploadsOf(cloud), ["upload PDF1"]);
+      }),
+  );
+
+  it.effect(
+    "waits longer each time before it asks for a copy that keeps failing, and sends the texts after a copy works",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloudWithNoCopy("1 second");
+        cloud.copyFails = true;
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        yield* computer.turnOn;
+        yield* computer.until("Waiting", "library");
+
+        yield* TestClock.adjust("10 minutes");
+        assert.isAtMost(countOf(cloud, "copyLibrary"), 6);
+
+        cloud.copyFails = false;
+        yield* TestClock.adjust("6 minutes");
+        assert.deepStrictEqual(uploadsOf(cloud), ["upload PDF1"]);
+      }),
+  );
+
+  it.effect(
+    "waits 15 seconds after it could not read the state of the copy, then goes on",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloudWithNoCopy("4 seconds");
+        cloud.nextRefusals["libraryCopy"] = [refusal("offline")];
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        yield* computer.turnOn;
+        yield* computer.until("Waiting", "library");
+
+        yield* TestClock.adjust("16 seconds");
+        const waiting = yield* computer.state;
+        const sentEarly = uploadsOf(cloud);
+        yield* TestClock.adjust("2 seconds");
+
+        assert.deepStrictEqual(waiting, { _tag: "Waiting", for: "library" });
+        assert.deepStrictEqual(sentEarly, []);
+        assert.deepStrictEqual(uploadsOf(cloud), ["upload PDF1"]);
+      }),
+  );
+
+  it.effect(
+    "asks nothing about the copy before the time that ZotLit Cloud gives",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloudWithNoCopy("4 seconds");
+        const now = yield* Clock.currentTimeMillis;
+        cloud.nextRefusals["libraryCopy"] = [
+          refusal("unavailable", now + 60_000),
+        ];
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        yield* computer.turnOn;
+        yield* computer.until("Waiting", "library");
+
+        yield* TestClock.adjust("59 seconds");
+        const early = [...cloud.calls];
+        yield* TestClock.adjust("2 seconds");
+
+        assert.deepStrictEqual(early, ["start", "copyLibrary", "libraryCopy"]);
+        assert.deepStrictEqual(uploadsOf(cloud), ["upload PDF1"]);
+      }),
+  );
+
+  it.effect("stops asking about the copy when a person turns it off", () =>
+    Effect.gen(function* () {
+      const cloud = yield* makeCloudWithNoCopy("1 day");
+      const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+      yield* computer.turnOn;
+      yield* computer.until("Waiting", "library");
+      yield* TestClock.adjust("1 minute");
+      const before = cloud.calls.length;
+
+      yield* computer.turnOff;
+      yield* computer.until("Off");
+      yield* TestClock.adjust("1 hour");
+
+      assert.deepStrictEqual(cloud.calls.slice(before), ["remove"]);
+    }),
   );
 
   it.effect(

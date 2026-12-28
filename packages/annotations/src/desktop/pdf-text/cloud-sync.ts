@@ -19,6 +19,7 @@ import { RECORD_VERSION } from "@zotlit/db/pdf-record";
 import type {
   CloudPdfTextCalls,
   CloudTextProblem,
+  LibraryCopyStatus,
   PdfInCloud,
 } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
 import {
@@ -30,6 +31,7 @@ import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
+import { makeNextGap, pollUntil, sleepUntil, waits } from "@zotlit/shared/wait";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { PdfWithText } from "@zotlit/zotero-reads/contract/rpc.ts";
 
@@ -81,9 +83,7 @@ const isStartRefusal = (problem: CloudTextProblem): problem is StartRefusal =>
 const waitAfter = ({ problem, retryAt }: CloudTextRefused) =>
   retryAt === undefined
     ? Effect.sleep(RETRY_AFTER[problem])
-    : Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        Effect.sleep(Duration.millis(Math.max(0, retryAt - now))),
-      );
+    : sleepUntil(retryAt);
 
 type SentPdf = PdfWithText & PdfInCloud;
 const isSent = (pdf: PdfWithText): pdf is SentPdf => pdf.library !== null;
@@ -236,7 +236,7 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
         });
       });
 
-      const refusalOfRound = round.pipe(
+      const outcomeOfRound = round.pipe(
         Effect.as(null),
         Effect.catch((error) =>
           error._tag === "CloudTextRefused"
@@ -246,14 +246,37 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
                 Effect.as(CloudTextRefused.make({ problem: "failed" })),
               ),
         ),
-        Effect.filterOrElse(
-          (refused) => refused?.problem !== "not-in-copy",
-          (refused) =>
-            cloud.copyLibrary.pipe(
-              Effect.as(refused),
-              Effect.catch((error) => Effect.succeed(error)),
-            ),
+        Effect.flatMap(
+          (
+            refused,
+          ): Effect.Effect<CloudTextRefused | LibraryCopyStatus | null> => {
+            if (refused?.problem === "busy") return Effect.succeed("syncing");
+            if (refused?.problem === "not-in-copy")
+              return cloud.copyLibrary.pipe(
+                Effect.catch((error) => Effect.succeed(error)),
+              );
+            return Effect.succeed(refused);
+          },
         ),
+      );
+
+      const waitForCopy = Effect.fnUntraced(
+        function* (status: LibraryCopyStatus, backOff: Effect.Effect<void>) {
+          const ended =
+            status === "syncing"
+              ? yield* pollUntil(cloud.libraryCopy, {
+                  until: (now) => now !== "syncing",
+                  wait: waits.remoteJob,
+                })
+              : status;
+          if (ended !== "ready") yield* backOff;
+        },
+        (waiting, _status, backOff) =>
+          waiting.pipe(
+            Effect.catch(({ retryAt }) =>
+              retryAt === undefined ? backOff : sleepUntil(retryAt),
+            ),
+          ),
       );
 
       let recheckAt = 0;
@@ -285,24 +308,28 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
         inCloud.clear();
         yield* scheduleRecheck;
         yield* show({ _tag: "Waiting", for: "answer" });
+        let backOff = yield* makeNextGap(waits.remoteRetry);
         for (;;) {
-          const refused = yield* refusalOfRound;
-          if (refused === null) {
+          const outcome = yield* outcomeOfRound;
+          if (outcome === null) {
+            backOff = yield* makeNextGap(waits.remoteRetry);
             yield* nextRound;
             continue;
           }
-          const { problem } = refused;
+          if (typeof outcome === "string") {
+            yield* show({ _tag: "Waiting", for: "library" });
+            yield* waitForCopy(outcome, backOff);
+            continue;
+          }
+          const { problem } = outcome;
           if (
             problem === "sync-ended" ||
             (choice?._tag === "Starting" && isStartRefusal(problem))
           )
             return yield* end(problem);
           if (problem === "signed-out") return yield* show(OFF);
-          if (problem === "busy" || problem === "not-in-copy")
-            yield* show({ _tag: "Waiting", for: "library" });
-          else if (problem !== "too-many")
-            yield* show({ _tag: "Failed", problem });
-          yield* waitAfter(refused);
+          if (problem !== "too-many") yield* show({ _tag: "Failed", problem });
+          yield* waitAfter(outcome);
         }
       });
 

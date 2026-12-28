@@ -58,6 +58,7 @@ export interface AccountApi {
     readonly checkKey: Effect.Effect<ZoteroKeyCheck, AccountApiError>;
   };
   readonly library: {
+    readonly state: Effect.Effect<CloudLibrary, AccountApiError>;
     readonly sync: Effect.Effect<CloudLibrary, AccountApiError>;
   };
   readonly pdfText: AccountPdfTexts;
@@ -204,10 +205,16 @@ const decodeZoteroKeyCheck = HttpApiClient.decodeResponse(ZotlitApi, {
   group: "zoteroConnection",
   endpoint: "check",
 });
-const decodeLibrary = HttpApiClient.decodeResponse(ZotlitApi, {
-  group: "library",
-  endpoint: "sync",
-});
+const decodeLibrary = {
+  state: HttpApiClient.decodeResponse(ZotlitApi, {
+    group: "library",
+    endpoint: "retrieve",
+  }),
+  sync: HttpApiClient.decodeResponse(ZotlitApi, {
+    group: "library",
+    endpoint: "sync",
+  }),
+};
 const decodePdfText = {
   state: HttpApiClient.decodeResponse(ZotlitApi, {
     group: "pdfText",
@@ -304,10 +311,16 @@ export const makeAccountApi = Effect.fnUntraced(function* <R>({
       client.zoteroConnection.check({ responseMode }),
       decodeZoteroKeyCheck,
     ),
-    librarySync: read(
-      client.library.sync({ payload: {}, responseMode }),
-      decodeLibrary,
-    ),
+    library: {
+      state: read(
+        client.library.retrieve({ responseMode }),
+        decodeLibrary.state,
+      ),
+      sync: read(
+        client.library.sync({ payload: {}, responseMode }),
+        decodeLibrary.sync,
+      ),
+    },
     pdfText: {
       state: read(pdfText.retrieve({ responseMode }), decodePdfText.state),
       start: read(
