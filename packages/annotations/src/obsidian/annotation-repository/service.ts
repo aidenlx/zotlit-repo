@@ -13,6 +13,7 @@ import type {
   WriteReadError,
   WriteRunFailed,
 } from "#obsidian/annotation-repository/core/model.ts";
+import type { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import {
   Clock,
   Context,
@@ -29,7 +30,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { SendCondition } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
@@ -95,8 +96,7 @@ import {
   patchGeometry,
   retryWrite,
 } from "#obsidian/annotation-repository/core/writes.ts";
-import { savedExcerptRequestFor } from "#obsidian/excerpt-image/request.ts";
-import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
+import { savedFingerprints } from "#obsidian/excerpt-image/saved-fingerprint.ts";
 
 export { WriteRunFailed } from "#obsidian/annotation-repository/core/model.ts";
 export type {
@@ -261,28 +261,14 @@ export function layerAnnotationRepository(
   return Layer.effect(
     AnnotationRepository,
     Effect.gen(function* () {
-      const images = yield* ExcerptImageService;
       const reads = yield* ZoteroReads;
       const queries = yield* QueryClients;
       const api = yield* ZoteroLocalApi;
-      const pref = yield* ZoteroPref;
       const clock = yield* Clock.Clock;
       const bridge = yield* scopedBridge;
       const bus = yield* PubSub.unbounded<AnnotationRepositoryEvent>();
       yield* Effect.addFinalizer(() => PubSub.shutdown(bus));
-      const persistedExcerpt: AnnotationRepositoryCoreDeps["persistedExcerpt"] =
-        Effect.fnUntraced(function* (annotation, source) {
-          const request = yield* savedExcerptRequestFor({
-            annotation,
-            source,
-          }).pipe(
-            Effect.provideService(ZoteroReads, reads),
-            Effect.provideService(ZoteroPref, pref),
-          );
-          if (!request) return null;
-          const stored = yield* images.stored(request);
-          return stored?.identity.fingerprint ?? null;
-        });
+      const persistedExcerpt = yield* savedFingerprints;
       const fibers = yield* FiberSet.make();
       const refreshes = yield* FiberMap.make<
         string,

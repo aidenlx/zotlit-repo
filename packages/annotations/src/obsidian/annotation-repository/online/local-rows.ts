@@ -1,8 +1,13 @@
 import type { AnnotationLock } from "#core/annotation-repository/lock.ts";
-import type { WriteReadError } from "#obsidian/annotation-repository/core/model.ts";
+import type {
+  AnnotationList,
+  WriteReadError,
+} from "#obsidian/annotation-repository/core/model.ts";
+import type { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { Scope } from "effect";
-import { Effect, FiberSet, Stream, SubscriptionRef } from "effect";
+import { Effect, FiberSet, PubSub, Stream, SubscriptionRef } from "effect";
 
+import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type {
   LocalAnnotations,
   LocalApiSource,
@@ -19,11 +24,13 @@ import {
   databaseRows,
   databaseRowsResolver,
 } from "#obsidian/annotation-repository/core/bridge.ts";
+import { movedPixels } from "#obsidian/annotation-repository/core/lists.ts";
 import {
   databaseAnnotationSource,
   fromLocalApi,
   LocalApiReadFailed,
 } from "#obsidian/annotation-repository/core/model.ts";
+import { savedFingerprints } from "#obsidian/excerpt-image/saved-fingerprint.ts";
 
 export interface LocalRows extends RowSource {
   readonly databaseServerID: SubscriptionRef.SubscriptionRef<string | null>;
@@ -36,12 +43,17 @@ interface LocalSourceRows extends SourceRows {
 export const localRows = Effect.gen(function* (): Effect.fn.Return<
   LocalRows,
   never,
-  ZoteroReads | ZoteroLocalApi | Scope.Scope
+  ZoteroReads | ZoteroLocalApi | ExcerptImageService | ZoteroPref | Scope.Scope
 > {
   const reads = yield* ZoteroReads;
   const api = yield* ZoteroLocalApi;
   const fibers = yield* FiberSet.make();
   const databaseServerID = yield* SubscriptionRef.make<string | null>(null);
+  const persistedExcerpt = yield* savedFingerprints;
+  const pictures =
+    yield* PubSub.unbounded<
+      Stream.Success<RowSource["excerptPixelsChanged"]>
+    >();
   const partition = {
     databaseGeneration: 0,
     databaseRows: databaseRowsResolver(reads, fibers),
@@ -100,6 +112,18 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
   return {
     rowsOf,
     databaseServerID,
+    tellPictures: Effect.fnUntraced(function* (last, present) {
+      const moved = yield* movedPixels(
+        { persistedExcerpt },
+        last && listOf(last),
+        listOf(present),
+      );
+      const { source } = present;
+      yield* PubSub.publishAll(
+        pictures,
+        moved.map((record) => ({ record, source })),
+      );
+    }),
     beforeRefresh: Effect.gen(function* () {
       yield* api.probe;
       const running = yield* api.demandSource;
@@ -124,8 +148,13 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
       ),
       api.changes,
     ),
-    excerptPixelsChanged: Stream.never,
+    excerptPixelsChanged: Stream.fromPubSub(pictures),
   };
+});
+
+const listOf = ({ source, byKey }: SourceRows): AnnotationList => ({
+  source,
+  annotations: [...byKey.values()].map(({ record }) => record),
 });
 
 const rowsOfApi = (

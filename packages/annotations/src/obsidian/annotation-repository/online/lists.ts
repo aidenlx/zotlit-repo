@@ -41,6 +41,10 @@ export interface SourceRows {
 
 export interface RowSource {
   rowsOf(attachmentKey: string): Effect.Effect<SourceRows, WriteReadError>;
+  tellPictures(
+    last: SourceRows | undefined,
+    present: SourceRows,
+  ): Effect.Effect<void>;
   readonly beforeRefresh: Effect.Effect<void>;
   readonly changes: Stream.Stream<void>;
   readonly excerptPixelsChanged: AnnotationRepository["Service"]["excerptPixelsChanged"];
@@ -104,7 +108,8 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
 
   const load = Effect.fnUntraced(function* (attachmentKey: string) {
     const present = yield* source.rowsOf(attachmentKey);
-    const removed = [...(loaded.get(attachmentKey)?.byKey ?? [])].filter(
+    const last = loaded.get(attachmentKey);
+    const removed = [...(last?.byKey ?? [])].filter(
       ([key]) => !present.byKey.has(key) && deps.isEdited(key),
     );
     const rows: Rows = {
@@ -113,6 +118,7 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
       removedButEdited: removed.map(([key]) => key),
     };
     if (kept(attachmentKey)) loaded.set(attachmentKey, rows);
+    yield* source.tellPictures(last, present);
     if (rows.target !== null && rows.target !== lastTarget) {
       lastTarget = rows.target;
       deps.targetChanged();

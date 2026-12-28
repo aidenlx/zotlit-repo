@@ -3,6 +3,9 @@ import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { Effect, Layer, Stream } from "effect";
 
 import { layerFakeFetch } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -20,6 +23,7 @@ import { layerUnsentSender } from "#obsidian/annotation-repository/online/sender
 import { layerOnlineAnnotationRepository } from "#obsidian/annotation-repository/online/service.ts";
 import { layerUnsentAnnotations } from "#obsidian/annotation-repository/online/unsent-annotations.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
+import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
 const NO_HTTP = layerFakeFetch(() => {
   throw new Error("The local Zotero has a service of its own");
@@ -69,6 +73,21 @@ export const sharedRepositoryOver = Effect.fnUntraced(function* (options: {
       Layer.provide([
         reads,
         Layer.succeed(ZoteroLocalApi, options.api),
+        Layer.succeed(
+          ExcerptImageService,
+          stubService<ExcerptImageService["Service"]>("ExcerptImageService", {
+            stored: () => Effect.succeed(null),
+          }),
+        ),
+        Layer.succeed(
+          ZoteroPref,
+          stubService<ZoteroPref["Service"]>("ZoteroPref", {
+            current: Effect.succeed({
+              dataDir: "/Zotero",
+              baseAttachmentPath: null,
+            } as ZoteroPrefSnapshot),
+          }),
+        ),
       ]),
     ),
   );
