@@ -42,6 +42,7 @@
     "./search-fold": "./src/search-fold.ts",
     "./search-string": "./src/search-string.ts",
     "./text-norm": "./src/text-norm.ts",
+    "./wait": "./src/wait.ts",
     "./worker-memory": "./src/worker-memory.ts",
     "./sentence": "./src/sentence.ts",
     "./sorted-runs": "./src/sorted-runs.ts",

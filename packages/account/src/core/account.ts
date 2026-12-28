@@ -159,8 +159,11 @@ export const layerAccount = (options: AccountOptions) =>
             .pipe(Effect.withSpan("Account.api.zotero.checkKey")),
         },
         library: {
+          state: session
+            .readMe(requests.library.state)
+            .pipe(Effect.withSpan("Account.api.library.state")),
           sync: session
-            .readMe(requests.librarySync)
+            .readMe(requests.library.sync)
             .pipe(Effect.withSpan("Account.api.library.sync")),
         },
       };
@@ -315,7 +318,10 @@ export const layerAccount = (options: AccountOptions) =>
             connection: outsideTokenLock(api.zotero.connection),
             checkKey: outsideTokenLock(api.zotero.checkKey),
           },
-          library: { sync: outsideTokenLock(api.library.sync) },
+          library: {
+            state: outsideTokenLock(api.library.state),
+            sync: outsideTokenLock(api.library.sync),
+          },
           pdfText: makePdfTexts(requests.pdfText, (request) =>
             outsideTokenLock(session.readMe(request)),
           ),

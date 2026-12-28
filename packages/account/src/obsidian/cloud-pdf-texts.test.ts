@@ -34,6 +34,7 @@ const callsWith = (
           ...pdfText,
         }),
         library: stubService<Account["Service"]["api"]["library"]>("library", {
+          state: Effect.never,
           sync: Effect.never,
         }),
       }),

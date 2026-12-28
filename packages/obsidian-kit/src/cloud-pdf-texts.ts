@@ -46,6 +46,16 @@ export interface PdfTextOfFile {
   readonly parts: readonly Uint8Array<ArrayBuffer>[];
 }
 
+export type LibraryCopyStatus =
+  | "not_connected"
+  | "refused"
+  | "none"
+  | "reset"
+  | "syncing"
+  | "ready"
+  | "failed"
+  | "unknown";
+
 export interface CloudPdfTextCalls {
   readonly signedIn: Effect.Effect<boolean>;
   readonly signedInChanges: Stream.Stream<boolean>;
@@ -66,7 +76,8 @@ export interface CloudPdfTextCalls {
   ): Effect.Effect<void, CloudTextRefused>;
   readonly zoteroConnected: Effect.Effect<boolean, CloudTextRefused>;
   searchPages(words: string): Effect.Effect<CloudPages, CloudTextRefused>;
-  readonly copyLibrary: Effect.Effect<void, CloudTextRefused>;
+  readonly libraryCopy: Effect.Effect<LibraryCopyStatus, CloudTextRefused>;
+  readonly copyLibrary: Effect.Effect<LibraryCopyStatus, CloudTextRefused>;
 }
 
 export class CloudPdfTexts extends Context.Service<
