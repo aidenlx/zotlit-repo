@@ -7,6 +7,7 @@ import {
   widgetPrefixes,
   wordClasses,
 } from "./oxlint-host-classes.ts";
+import { RAW_INSET_MESSAGE, rawInset } from "./raw-inset.ts";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
@@ -585,6 +586,32 @@ export const noHiddenAttribute: Rule = {
   },
 };
 
+export const noRawInset: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects env(safe-area-inset-*), --safe-area-inset-bottom and --keyboard-height in a string.",
+    },
+    messages: { rawInset: RAW_INSET_MESSAGE },
+    schema: [],
+  },
+  create(context) {
+    const check = (node: Node, text: string) => {
+      for (const [name] of text.matchAll(rawInset))
+        context.report({ node, messageId: "rawInset", data: { name } });
+    };
+    return {
+      Literal(node) {
+        if (typeof node.value === "string") check(node, node.value);
+      },
+      TemplateElement(node) {
+        check(node, node.value.cooked ?? "");
+      },
+    };
+  },
+};
+
 const UI_ROOTS = new Set([
   "ItemView",
   "FileView",
@@ -680,6 +707,7 @@ export default {
     "no-hidden-attribute": noHiddenAttribute,
     "no-obsidian-class": noObsidianClass,
     "no-open-has-argument": noOpenHasArgument,
+    "no-raw-inset": noRawInset,
     "no-setting-in-react": noSettingInReact,
     "style-property": styleProperty,
     "ui-root": uiRoot,

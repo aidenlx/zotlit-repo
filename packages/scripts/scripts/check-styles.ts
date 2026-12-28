@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { RAW_INSET_MESSAGE, rawInset } from "@zotlit/config/raw-inset";
 import { regex } from "@zotlit/config/regex";
 
 import { listsComponent } from "#component-registry";
@@ -33,6 +34,7 @@ for (const file of await unimportedStylesheets(
 
 // A cursor that must hold over every element while a drag runs is the one use of !important.
 const blankComment = (comment: string) => comment.replaceAll(/[^\n]/g, " ");
+const coveredBottom = "packages/obsidian-kit/src/covered-bottom.css";
 const applied = regex("@apply\\s+([^;{}]+)", "g");
 for (const file of tracked.filter((name) => stylesheet.test(name))) {
   const css = read(file).replaceAll(/\/\*[\s\S]*?\*\//g, blankComment);
@@ -49,6 +51,11 @@ for (const file of tracked.filter((name) => stylesheet.test(name))) {
       `${file}:${css.slice(0, index).split("\n").length} declares "${declaration}" with !important, which a user snippet cannot override: outrank the other rule with a zt- class on ZotLit's own element`,
     );
   }
+  if (file !== coveredBottom)
+    for (const { index, 0: name } of css.matchAll(rawInset))
+      errors.push(
+        `${file}:${css.slice(0, index).split("\n").length} ${RAW_INSET_MESSAGE.replace("{{name}}", name)}`,
+      );
   for (const { index, 1: list = "" } of css.matchAll(applied))
     for (const utility of list.trim().split(/\s+/))
       if (utility.endsWith("!") || /(?:^|:)!/.test(utility))

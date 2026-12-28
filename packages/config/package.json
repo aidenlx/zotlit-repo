@@ -46,6 +46,7 @@
     "./memory-guard": "./memory-guard.ts",
     "./memory-host": "./memory-host.ts",
     "./env-schema": "./env-schema.ts",
+    "./raw-inset": "./raw-inset.ts",
     "./regex": "./src/worker/regex.ts",
     "./repositories": "./src/worker/repositories.ts",
     "./sql-module": "./sql-module.ts",

@@ -6,6 +6,11 @@ body {
     0px,
     var(--zotlit-navbar-clearance) - var(--keyboard-height, 0px)
   );
+  /* The keyboard covers the bar. */
+  --zotlit-window-covered-bottom: max(
+    var(--zotlit-navbar-clearance),
+    var(--keyboard-height, 0px)
+  );
   /* With the keyboard open, --safe-area-inset-bottom is as high as the keyboard,
      and Obsidian has already made the app shorter by --keyboard-height. */
   --zotlit-view-padding-bottom: calc(
@@ -27,4 +32,14 @@ body.is-ios.is-phone.has-native-chrome:not(.is-sidebar-web-view) {
    --navbar-bottom-offset says. */
 body.is-android.is-phone.has-native-chrome:not(.is-sidebar-web-view) {
   --zotlit-navbar-clearance: calc(var(--view-bottom-spacing) + var(--size-4-4));
+}
+
+/* While the keyboard is open, the app on an iPhone draws a round button that
+   closes it: 44 px wide, 8 px from the right edge. No variable of Obsidian
+   gives its place. */
+body.is-ios.is-phone.has-native-chrome {
+  --zotlit-keyboard-button-inset: min(
+    var(--keyboard-height, 0px),
+    var(--safe-area-inset-right, 0px) + 52px
+  );
 }

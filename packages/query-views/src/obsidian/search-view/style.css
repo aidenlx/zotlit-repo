@@ -1,12 +1,6 @@
-/* Outranks Obsidian's unlayered .view-content padding. On a phone, the floating
-   navigation bar covers the last --view-bottom-spacing of a view. The open
-   keyboard covers the bar, and the view ends above the keyboard. */
+/* Outranks Obsidian's unlayered .view-content padding. */
 .view-content.zt-search-view {
-  padding: 0 0
-    max(
-      0px,
-      calc(var(--view-bottom-spacing, 0px) - var(--keyboard-height, 0px))
-    );
+  padding: 0 0 var(--zotlit-covered-bottom, 0);
   overflow: hidden;
 }
 

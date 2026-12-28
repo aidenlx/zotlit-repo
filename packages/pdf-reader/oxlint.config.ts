@@ -123,6 +123,11 @@ export default defineConfig({
       },
     },
     {
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: ["src/**/*.test.{ts,tsx}", "src/**/*.browser-test.ts"],
+      rules: { "zotlit-css/no-raw-inset": "error" },
+    },
+    {
       // The reader shows Obsidian's tooltips and menus.
       files: ["src/**/*.{ts,tsx}"],
       excludeFiles: ["src/**/*.test.{ts,tsx}"],

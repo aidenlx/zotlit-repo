@@ -8,6 +8,7 @@ import {
   noHiddenAttribute,
   noObsidianClass,
   noOpenHasArgument,
+  noRawInset,
   noSettingInReact,
   styleProperty,
   uiRoot,
@@ -409,6 +410,18 @@ tester.run("no-hidden-attribute", noHiddenAttribute, {
       errors: [{ messageId: "hidden" }],
     },
   ],
+});
+
+tester.run("no-raw-inset", noRawInset, {
+  valid: [
+    'cn("zt:mb-(--zotlit-covered-bottom) zt:pt-(--safe-area-inset-top)")',
+    'el.setCssProps({ "--zt-keyboard-height": "0px" })',
+  ],
+  invalid: [
+    'cn("zt:mb-[calc(var(--native-toolbar-clearance)-var(--keyboard-height))]")',
+    "cn(`zt:pb-(--safe-area-inset-bottom) ${extra}`)",
+    'style.paddingTop = "env( safe-area-inset-top)"',
+  ].map((code) => ({ code, errors: [{ messageId: "rawInset" }] })),
 });
 
 tester.run("ui-root", uiRoot, {
