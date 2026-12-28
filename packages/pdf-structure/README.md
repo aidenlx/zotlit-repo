@@ -74,7 +74,8 @@ known. The resolver keeps the text of the pages that it read and drops their
 characters.
 
 `sentencesAround` widens a place to its sentences on the open page, with the
-sentence rule of `@zotlit/shared/sentence`, which the citing sentences have too. So a
+sentence rule of `@zotlit/shared/sentence`, which the citing sentences have too, and
+the row rule of `@zotlit/db/pdf-text/printed-rows`, which the stored text has too. So a
 link can quote a part of a sentence, and the Reader marks the whole sentence.
 
 `anchor-corpus` resolves anchors into a folder of real PDFs, which are not in

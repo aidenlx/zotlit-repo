@@ -1,5 +1,10 @@
 import type { LineFacts } from "#pdf-record/index.ts";
 
+type RowLine = Pick<
+  LineFacts,
+  "text" | "endsParagraph" | "box" | "fontSize" | "rotation" | "baseline"
+>;
+
 interface PrintedRow<Line> {
   readonly lines: readonly Line[];
   readonly box: LineFacts["box"];
@@ -14,7 +19,7 @@ const LARGEST_OVERLAP = 1.5;
 /** In font sizes. On the same PDFs, 0.8 to 0.99 join the same lines, 0.6 leaves rows of text divided, and 1 joins two rows of a table cell. */
 const LARGEST_DROP = 0.9;
 
-function isOnRow<Line extends LineFacts>(
+function isOnRow<Line extends RowLine>(
   { lines, box, fontSize, lowestBaseline }: PrintedRow<Line>,
   next: Line,
 ): boolean {
@@ -32,7 +37,7 @@ function isOnRow<Line extends LineFacts>(
   );
 }
 
-function rowsOf<Line extends LineFacts>(
+function rowsOf<Line extends RowLine>(
   lines: readonly Line[],
 ): PrintedRow<Line>[] {
   const rows: PrintedRow<Line>[] = [];
@@ -81,7 +86,7 @@ function reachesColumnEdge<Line>(
   );
 }
 
-function goesOnInNextRow<Line extends LineFacts>(
+function goesOnInNextRow<Line extends RowLine>(
   row: PrintedRow<Line>,
   next: PrintedRow<Line>,
   rows: readonly PrintedRow<Line>[],
@@ -98,7 +103,7 @@ function goesOnInNextRow<Line extends LineFacts>(
 }
 
 /** `endsParagraph` comes from Zotero's line rule, which starts a line and often a paragraph at a raised or lowered character of a formula. */
-export function withWholeRows<Line extends LineFacts>(
+export function withWholeRows<Line extends RowLine>(
   lines: readonly Line[],
 ): Line[] {
   const rows = rowsOf(lines);

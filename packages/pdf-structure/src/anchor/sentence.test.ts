@@ -4,15 +4,30 @@ import { expect, it } from "vitest";
 import type { PdfSpan } from "./page-run.ts";
 import { sentencesAround } from "./sentence.ts";
 
-const charsOf = (...lines: string[]): StructuredChar[] =>
-  lines.flatMap((line, row) => {
-    const printed = Array.from(line.replace("¶", ""));
-    const y = 700 - row * 10;
+/** A line that Zotero's line rule starts in the middle of a printed row. */
+interface RestOfRow {
+  readonly text: string;
+  readonly column: number;
+  readonly rise: number;
+}
+
+function charsOf(...lines: (string | RestOfRow)[]): StructuredChar[] {
+  let row = -1;
+  return lines.flatMap((line) => {
+    if (typeof line === "string") row++;
+    const {
+      text,
+      column: firstColumn,
+      rise,
+    } = typeof line === "string" ? { text: line, column: 0, rise: 0 } : line;
+    const printed = Array.from(text.replace("¶", ""));
+    const y = 700 - row * 10 + rise;
     const columns = printed.flatMap((c, column) => (c === " " ? [] : [column]));
     return columns.map((column, at): StructuredChar => {
       const isLast = at === columns.length - 1;
       const c = printed[column]!;
-      const rect = [column * 5, y, column * 5 + 5, y + 8] as const;
+      const x = (firstColumn + column) * 5;
+      const rect = [x, y, x + 5, y + 8] as const;
       return {
         c,
         u: c,
@@ -26,11 +41,12 @@ const charsOf = (...lines: string[]): StructuredChar[] =>
         clipped: false,
         spaceAfter: printed[column + 1] === " ",
         lineBreakAfter: isLast,
-        paragraphBreakAfter: isLast && line.endsWith("¶"),
+        paragraphBreakAfter: isLast && text.endsWith("¶"),
         ignorable: isLast && c === "-",
       };
     });
   });
+}
 
 const lettersOf = (chars: readonly StructuredChar[]) =>
   chars.map(({ c }) => c).join("");
@@ -81,6 +97,18 @@ it.for([
     ],
     words: ["sand"],
     marked: ["leaves its sand where it meets"],
+  },
+  {
+    what: "over the raised and lowered characters of a formula",
+    pages: [
+      charsOf(
+        "Ice melts. The rate k¶",
+        { text: "B¶", column: 21, rise: -3 },
+        { text: "T of a lake grows. Hills rest.", column: 22, rise: 0 },
+      ),
+    ],
+    words: ["rate"],
+    marked: ["The rate kBT of a lake grows."],
   },
   {
     what: "not at all when the text around it is very long",

@@ -1,5 +1,6 @@
 import type { StructuredChar } from "#chars.ts";
 
+import { withWholeRows } from "@zotlit/db/pdf-text/printed-rows";
 import type { PlacedLine, TextRange } from "@zotlit/shared/sentence";
 import { sentencesOf } from "@zotlit/shared/sentence";
 
@@ -23,16 +24,15 @@ const cutsBesideHeadAndFoot = (lines: readonly PlacedLine[]): number[] =>
 
 function sentencesOn(readable: readonly StructuredChar[]): TextRange[] {
   const { source, offsets, lineStarts } = pageText(readable, []);
-  const lines = lineStarts.map((start, at) => {
-    const lineEnd = (lineStarts[at + 1] ?? source.length) - 1;
-    const own = readable.slice(offsets[start], offsets[lineEnd]! + 1);
-    const last = own.at(-1)!;
-    return {
-      pageIndex: 0,
-      start,
-      end: lineEnd,
-      facts: {
-        text: source.slice(start, lineEnd),
+  const lines = withWholeRows(
+    lineStarts.map((start, at) => {
+      const end = (lineStarts[at + 1] ?? source.length) - 1;
+      const own = readable.slice(offsets[start], offsets[end]! + 1);
+      const last = own.at(-1)!;
+      return {
+        start,
+        end,
+        text: source.slice(start, end),
         hyphenDropped: last.ignorable === true && isWordBreakingHyphen(last.c),
         endsParagraph: last.paragraphBreakAfter === true,
         box: [
@@ -42,9 +42,11 @@ function sentencesOn(readable: readonly StructuredChar[]): TextRange[] {
           Math.max(...own.map(({ rect }) => rect[3])),
         ] as const,
         fontSize: median(own.map(({ fontSize }) => fontSize)),
-      },
-    };
-  });
+        rotation: last.rotation,
+        baseline: median(own.map(({ baseline }) => baseline)),
+      };
+    }),
+  ).map(({ start, end, ...facts }) => ({ pageIndex: 0, start, end, facts }));
   const cuts = cutsBesideHeadAndFoot(lines);
   return sentencesOf({ text: source, lines }).flatMap(({ start, end }) => {
     const inside = cuts.filter((cut) => cut > start && cut < end);
