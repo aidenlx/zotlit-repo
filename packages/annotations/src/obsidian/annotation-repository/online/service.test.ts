@@ -1045,16 +1045,19 @@ describe("the edit access", () => {
     }),
   );
 
-  it.effect("ends while the user types, and the text is stored", () =>
+  it.effect("ends while the user types, and all of the text is stored", () =>
     Effect.gen(function* () {
       const { service, access, disk } = yield* open();
       yield* service.editTextField("comment", NOTE, "typed");
-      access.capability = { kind: "authorization-required" };
+      access.capability = { kind: "read-only", reason: "group-read-only" };
+      yield* service.editTextField("comment", NOTE, "typed after");
 
       (yield* expected(service.submitTextField("comment", NOTE))).toEqual({
         kind: "idle",
       });
-      expect(disk.records()).toMatchObject([{ key: NOTE }]);
+      expect(disk.records()).toMatchObject([
+        { wish: { changes: { comment: { to: "typed after" } } } },
+      ]);
       (yield* expected(service.patchColor(NOTE, "#ff6666"))).toMatchObject({
         kind: "failed",
       });

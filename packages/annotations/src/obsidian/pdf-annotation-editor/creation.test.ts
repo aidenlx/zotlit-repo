@@ -1458,7 +1458,7 @@ it("keeps the comment sheet and its text through capability announcements", asyn
   );
   expect(commentView(open.popup()!)).toBe(editor);
   expect(editor.state.doc.toString()).toBe("worth quoting");
-  expect(editor.state.readOnly).toBe(true);
+  expect(editor.state.readOnly).toBe(false);
 });
 
 it("creates a drag released while an armed create is still in flight, once that create ends", async () => {

@@ -67,6 +67,7 @@ export class UnsentAnnotations extends Context.Service<
     /** Empty until `loaded`, and the same array until a record changes. */
     readonly records: Effect.Effect<readonly UnsentAnnotation[]>;
     find(target: Target, key: string): Effect.Effect<UnsentAnnotation | null>;
+    readonly formerKeys: ReadonlyMap<string, readonly string[]>;
     /**
      * Gives the change of the last run of `event`, or `null` when that run gave
      * `null`. `event` runs again when typed words came in during the write. A
@@ -132,6 +133,7 @@ export const layerUnsentAnnotations = (
     Effect.gen(function* () {
       const records = new Map<string, UnsentAnnotation>();
       let list: readonly UnsentAnnotation[] = [];
+      const formerKeys = new Map<string, readonly string[]>();
       const changes = yield* PubSub.unbounded<UnsentChange>();
       yield* Effect.addFinalizer(() => PubSub.shutdown(changes));
       const oneAtATime = yield* Semaphore.make(1);
@@ -239,7 +241,11 @@ export const layerUnsentAnnotations = (
             if (recordAt(id) !== made.before) continue;
             const { before } = typed.get(id) ?? made;
             typed.delete(id);
-            if (left && after) show(idOf(place.target, after.key), after);
+            if (left && after) {
+              const former = formerKeys.get(place.key) ?? [];
+              formerKeys.set(after.key, [...former, place.key]);
+              show(idOf(place.target, after.key), after);
+            }
             show(id, left ?? after);
             yield* announce({ before, after: made.after });
             return made;
@@ -289,6 +295,7 @@ export const layerUnsentAnnotations = (
         find: Effect.fnUntraced(function* (target, key) {
           return yield* Effect.sync(() => recordAt(idOf(target, key)));
         }),
+        formerKeys,
         change,
         changeTyped,
         storeTyped: Effect.ignore(

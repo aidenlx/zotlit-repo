@@ -718,7 +718,10 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       ),
     );
     this.#surfaces.use(
-      listenAnnotationEvents(surface, this.#annotations, this.#bridge),
+      listenAnnotationEvents(surface, attachmentKey, {
+        annotations: this.#annotations,
+        bridge: this.#bridge,
+      }),
     );
     const popup = {
       contains: (node: Node | null) => host.contains(node),

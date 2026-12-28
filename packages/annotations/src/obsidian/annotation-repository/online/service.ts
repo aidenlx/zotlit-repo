@@ -167,7 +167,8 @@ const makeRepository = Effect.fnUntraced(function* ({
     typeTag: gestures.typeTag,
     changed: (annotationKey) =>
       publish({ _tag: "annotation-changed", annotationKey }),
-    closed: (annotationKey) => {
+    closed: ({ attachmentKey }, annotationKey) => {
+      publish({ _tag: "annotations-changed", attachmentKey });
       publish({ _tag: "annotation-changed", annotationKey });
       if (!sessions.isOpen(annotationKey)) lists.letRowGo(annotationKey);
     },
@@ -361,7 +362,7 @@ const makeRepository = Effect.fnUntraced(function* ({
         },
         tagDraft: yield* editors.tagDraft(annotationKey),
         hidden: sessions.isOnlyOnOtherTarget(annotationKey),
-        gone: sessions.isOpen(annotationKey) && !at?.found.shown,
+        gone: sessions.isOpenAsCurrentKey(annotationKey) && !at?.found.shown,
       };
     }),
     textDraftFor: editors.textDraft,

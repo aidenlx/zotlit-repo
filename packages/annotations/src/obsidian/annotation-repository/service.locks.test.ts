@@ -45,7 +45,6 @@ import {
   annotationBlocks,
   capabilityBlock,
   conflictBlock,
-  fieldEditorControls,
   heldTagDraft,
   heldTextDraft,
 } from "#obsidian/annot-view/card-controls.ts";
@@ -288,9 +287,6 @@ describe.each(DESKTOPS)("on the %s", (_name, { shared, setup, writable }) => {
         });
         const comment = yield* service.textDraftFor("comment", "PUPR5FG5");
         expect(comment?.text).toBe("typed before the import");
-        expect(fieldEditorControls(blocks.comment, comment, NOW).readOnly).toBe(
-          true,
-        );
         const textDraft = yield* service.textDraftFor("text", "PUPR5FG5");
         const held = heldTextDraft("text", textDraft, {
           block: blocks.text,

@@ -109,6 +109,10 @@ import {
   attachmentCapabilityAtom,
 } from "#obsidian/annotation-repository/atoms.ts";
 import {
+  keysOf,
+  presentKey,
+} from "#obsidian/annotation-repository/core/model.ts";
+import {
   byTextField,
   IDLE,
   TEXT_FIELDS,
@@ -593,7 +597,7 @@ export class AnnotationsLayout extends Component {
 
   #composed(): Pick<
     AnnotState,
-    "annotations" | "sources" | "unresolved"
+    "annotations" | "sources" | "unresolved" | "editing" | "cardSelection"
   > | null {
     const landed = this.#shown.map((key) => this.#landed.get(key));
     if (landed.includes(undefined)) return null;
@@ -606,9 +610,10 @@ export class AnnotationsLayout extends Component {
     const records = new Map(
       landed.flatMap(
         (held) =>
-          held?.list.annotations.map(
-            (record) =>
-              [recordId(record.parentKey, record.key), record] as const,
+          held?.list.annotations.flatMap((record) =>
+            keysOf(record).map(
+              (key) => [recordId(record.parentKey, key), record] as const,
+            ),
           ) ?? [],
       ),
     );
@@ -630,7 +635,30 @@ export class AnnotationsLayout extends Component {
     ).difference(this.#awaitingQuery);
     if (this.#host.showNewRecords && this.store.getState().groups === null)
       this.#placeNewRecords(annotations, landed, this.#known);
-    return { annotations, sources, unresolved };
+    return {
+      annotations,
+      sources,
+      unresolved,
+      ...this.#underPresentKeys(annotations),
+    };
+  }
+
+  #underPresentKeys(
+    annotations: readonly AnnotationRecord[],
+  ): Pick<AnnotState, "editing" | "cardSelection"> {
+    const { editing, cardSelection } = this.store.getState();
+    const nowOf = (key: string) => presentKey(annotations, key);
+    const annotationKey = editing && nowOf(editing.annotationKey);
+    return {
+      editing:
+        annotationKey && annotationKey !== editing.annotationKey
+          ? { ...editing, annotationKey }
+          : editing,
+      cardSelection: nextCardSelection(cardSelection, [], {
+        kind: "rename",
+        presentKey: nowOf,
+      }),
+    };
   }
 
   #placeNewRecords(
@@ -865,7 +893,9 @@ export class AnnotationsLayout extends Component {
         (now, before) => {
           if (!before) return;
           const { annotationKey: key, field } = before;
-          if (now?.annotationKey === key && now.field === field) return;
+          const { annotations } = this.store.getState();
+          const present = presentKey(annotations ?? [], key);
+          if (now?.annotationKey === present && now.field === field) return;
           registry.set(annotationDraftCommand, {
             kind: "close-editor",
             key,

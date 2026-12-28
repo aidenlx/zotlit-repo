@@ -187,7 +187,7 @@ import {
   heldTextDraft,
   pressControl,
   shownComment,
-  tagEditorControls,
+  tagEditorHint,
   textFieldWording,
 } from "#obsidian/annot-view/card-controls.ts";
 import {
@@ -460,7 +460,7 @@ export class MarkSelection implements Disposable {
         const { kind, commenting } = head;
         if (kind !== "selected" || !commenting) this.#closeCommentEditor();
         if (previous.key === null) return;
-        const stays = head.key === previous.key;
+        const stays = head.markId === previous.markId;
         if (previous.commenting && !(stays && commenting))
           this.#editorClosed("comment", previous.key);
         if (!previous.tagging || (stays && head.tagging)) return;
@@ -1027,7 +1027,6 @@ export class MarkSelection implements Disposable {
     const { annotation, tagging } = input;
     const draft = selectSelectedTagDraft(this.#state());
     const block = input.blocks.tags;
-    const { readOnly, hint } = tagEditorControls(block, draft, input.now);
     const held = heldTagDraft(block, draft, input.now);
     if (!tagSectionShows({ annotation, draft, tagging, held })) return null;
     const { annotations, surface } = this.#deps;
@@ -1038,8 +1037,7 @@ export class MarkSelection implements Disposable {
       annotation,
       draft,
       tagging,
-      readOnly,
-      hint,
+      hint: tagEditorHint(block, draft, input.now),
       held,
       heldActions: this.#heldTagsActions(annotation),
       libraryNames: () => this.#deps.libraryTagNames(annotation.key),
@@ -1084,6 +1082,10 @@ export class MarkSelection implements Disposable {
     control: CardControl | null,
   ): SelectedPopupComment | null {
     const { annotation } = input;
+    const sheet = input.commenting
+      ? this.#commentEditorSlot(content, input)
+      : null;
+    if (sheet) return sheet;
     if (control === null)
       return annotation.comment
         ? {
@@ -1092,10 +1094,6 @@ export class MarkSelection implements Disposable {
             render: this.#deps.renderComment,
           }
         : null;
-    const sheet = input.commenting
-      ? this.#commentEditorSlot(content, input)
-      : null;
-    if (sheet) return sheet;
     const entry = controlEntry(control, (at) =>
       this.#pressComment(annotation, control, at),
     );

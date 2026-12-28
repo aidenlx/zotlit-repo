@@ -310,8 +310,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ),
       ),
     ).toEqual({
-      capability: { kind: "read-only", reason: "zotero-unavailable" },
-      blocked: true,
+      capability: { kind: "writable" },
+      blocked: false,
     });
 
     const active = () => activeTab(run.vaultId);

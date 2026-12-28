@@ -277,7 +277,10 @@ it("takes a write's state and a comment draft as the repository announces them",
     PARAGRAPH,
     WORD,
   ]);
-  using _listening = listenAnnotationEvents(surface, service, bridge);
+  using _listening = listenAnnotationEvents(surface, "RGRPDF24", {
+    annotations: service,
+    bridge,
+  });
   const release = zotero.holdWrites();
 
   const saving = repository.patchColor("PARA7777", "#ff6666");
@@ -295,16 +298,42 @@ it("takes a write's state and a comment draft as the repository announces them",
   expect(current(surface).mutations.has("PARA7777")).toBe(false);
 });
 
+it("shows the saved comment from the moment its draft goes", async () => {
+  await using stack = new AsyncDisposableStack();
+  const surface = reader();
+  const { repository, service, bridge } = await repositoryOver(
+    stack,
+    [PARAGRAPH, WORD],
+    { shared: true },
+  );
+  using _listening = listenAnnotationEvents(surface, "RGRPDF24", {
+    annotations: service,
+    bridge,
+  });
+  repository.editTextField("comment", "WRDS2222", "worth quoting");
+  const shown = new Set<string | null>();
+  stack.defer(
+    watch(surface.registry, surface.model.state, ({ records, commentDrafts }) =>
+      shown.add(
+        commentDrafts.get("WRDS2222")?.text ??
+          records.find(({ key }) => key === "WRDS2222")!.comment,
+      ),
+    ),
+  );
+
+  await repository.submitTextField("comment", "WRDS2222");
+  expect([...shown]).toEqual(["worth quoting"]);
+});
+
 it("holds why the changes of the library wait", async () => {
   await using stack = new AsyncDisposableStack();
   const surface = reader();
   const { service, bridge } = await repositoryOver(stack, []);
   const condition = testEvent<SendCondition>();
-  using _listening = listenAnnotationEvents(
-    surface,
-    { ...service, sendCondition: condition.stream },
+  using _listening = listenAnnotationEvents(surface, "RGRPDF24", {
+    annotations: { ...service, sendCondition: condition.stream },
     bridge,
-  );
+  });
   condition.emit({ kind: "offline" });
   expect(current(surface).send).toEqual({ kind: "offline" });
 });
@@ -317,7 +346,10 @@ it("drops the selected mark Zotero erased while its comment draft held no change
     PARAGRAPH,
     WORD,
   ]);
-  using _listening = listenAnnotationEvents(surface, service, bridge);
+  using _listening = listenAnnotationEvents(surface, "RGRPDF24", {
+    annotations: service,
+    bridge,
+  });
   repository.editTextField("comment", "WRDS2222", "");
 
   zotero.eraseInZotero("WRDS2222");
@@ -439,7 +471,10 @@ it("closes the editors when a database switch hides their drafts", async () => {
   update(surface, selectMark("WRDS2222"));
   const zotero = await repositoryOver(stack, [PARAGRAPH, WORD]);
   const { repository, service, bridge } = zotero;
-  using _listening = listenAnnotationEvents(surface, service, bridge);
+  using _listening = listenAnnotationEvents(surface, "RGRPDF24", {
+    annotations: service,
+    bridge,
+  });
   repository.editTextField("comment", "WRDS2222", "worth quoting");
   update(surface, setCommenting(true));
   repository.editTags("WRDS2222", ["to read"]);

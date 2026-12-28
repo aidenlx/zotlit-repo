@@ -2137,6 +2137,23 @@ async function verifySavedEditDisplayInVault(
       cardSelector: `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(target.key)}]`,
     },
   );
+  await obRunUntil(
+    vaultId,
+    async ({ zotlit, page: helpers }, { attachmentKey, targetKey }) => {
+      const { annotationRepository, bridge } = zotlit.services;
+      const list = await bridge.runPromise(
+        annotationRepository.read(attachmentKey),
+      );
+      const { version } = list!.annotations.find(
+        ({ key }) => key === targetKey,
+      )!;
+      return (
+        version! > helpers.scratch.__zotlitExcerptStale!.annotation.version!
+      );
+    },
+    { attachmentKey: attachment.key, targetKey: target.key },
+    { what: "the list to have the version of the saved edit" },
+  );
   const resolved = await obRun(
     vaultId,
     async (

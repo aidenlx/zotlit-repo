@@ -20,6 +20,7 @@ import type { AnnotFilter } from "./filter.ts";
 import { filterAnnotations } from "./filter.ts";
 
 import { cardPlace, NO_SELECTION } from "#core/annot-view/card-selection.ts";
+import { keysOf } from "#obsidian/annotation-repository/core/model.ts";
 import { byTextField } from "#obsidian/annotation-repository/write.ts";
 
 export type FollowMode = "active-tab" | "zotero-reader" | "pinned";
@@ -219,7 +220,9 @@ export function groupedCards(
   groups: readonly CardPlacement[],
   shown: readonly AnnotationRecord[],
 ): GroupedCard[] {
-  const byKey = new Map(shown.map((annot) => [annot.key, annot]));
+  const byKey = new Map(
+    shown.flatMap((annot) => keysOf(annot).map((key) => [key, annot] as const)),
+  );
   const cards: GroupedCard[] = [];
   for (const { annotationKey, group } of groups) {
     const annot = byKey.get(annotationKey);

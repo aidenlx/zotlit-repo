@@ -8,9 +8,10 @@ import { historyVerbOf } from "#obsidian/pdf-annotation-editor/reader-keymap.ts"
 
 export const CARD_SELECTOR = ".zt-annot-card";
 
-export function onAnnotationCard(target: EventTarget | null): boolean {
+/** An answer on a card removes the button with the focus. The body has it then. */
+function isOnCards(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  return target.closest(CARD_SELECTOR) !== null;
+  return target.matches("body") || target.closest(CARD_SELECTOR) !== null;
 }
 
 export function mountCardHistoryKeys(
@@ -20,7 +21,7 @@ export function mountCardHistoryKeys(
 ): Disposable {
   return registerKeymap(scope, null, null, (event) => {
     if (inTextEntry(event.target)) return;
-    if (!onAnnotationCard(event.target)) return;
+    if (!isOnCards(event.target)) return;
     const verb = historyVerbOf(event, platform.isMacOS);
     if (!verb) return;
     if (!event.repeat) step(verb);

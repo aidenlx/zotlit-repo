@@ -1,6 +1,5 @@
 import type { Scope, MarkdownView } from "obsidian";
 
-import type { MutationState } from "@zotlit/annotations/obsidian/annotation-repository/write.ts";
 import type { E2eServices } from "@zotlit/obsidian/e2e";
 
 export interface PairedWriteProbe {
@@ -12,8 +11,6 @@ export interface PairedWriteProbe {
   reached?: boolean;
   heldKey?: string;
   release?: () => void;
-  outcome?: { kind: MutationState["kind"] } | null;
-  pending?: Promise<void>;
 }
 
 export type PairedScope = Scope & {
@@ -35,11 +32,6 @@ declare module "./page-helpers.ts" {
     __ztInkNode?: Element;
     __ztTo?: [number, number];
     __zotlitWriteOutcomeProbe?: PairedWriteProbe;
-    __zotlitReloadProbe?: {
-      disabled: boolean;
-      enabled: boolean;
-      error: string | null;
-    };
   }
 }
 

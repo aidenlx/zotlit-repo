@@ -1,4 +1,4 @@
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
@@ -32,11 +32,11 @@ import {
   layerCapabilityNotices,
 } from "./annotation-repository/notices.ts";
 import { onlineEditingRow } from "./annotation-repository/online-editing-row.ts";
-import { layerOnlineAnnotations } from "./annotation-repository/online/layer.ts";
 import {
-  AnnotationRepository,
-  layerAnnotationRepository,
-} from "./annotation-repository/service.ts";
+  layerLocalAnnotations,
+  layerOnlineAnnotations,
+} from "./annotation-repository/online/layer.ts";
+import { AnnotationRepository } from "./annotation-repository/service.ts";
 import { registerFileLinkCapture } from "./attachment-open/capture.ts";
 import { TargetOpener } from "./attachment-open/open-target.ts";
 import {
@@ -64,11 +64,6 @@ import {
 
 const editsOnline = ({ active }: Pick<LibrarySource["Service"], "active">) =>
   active === "web-api";
-
-const layerLocalAnnotations = Layer.merge(
-  layerAnnotationRepository(),
-  Layer.succeed(UnsentLibrary, UnsentLibrary.of(Option.none())),
-);
 
 export const annotations = defineFeature({
   name: "annotations",
@@ -117,7 +112,6 @@ export const annotations = defineFeature({
           ZoteroReads,
           TargetOpener,
           AnnotationViewReveal,
-          QueryClients,
           ZoteroLocalApi,
           ZoteroPref,
         ],
@@ -126,15 +120,9 @@ export const annotations = defineFeature({
         Effect.gen(function* () {
           const host = yield* PluginHost;
           const source = yield* LibrarySource;
-          const layer: Layer.Layer<
-            AnnotationRepository | UnsentLibrary,
-            never,
-            | Layer.Services<typeof layerLocalAnnotations>
-            | Layer.Services<ReturnType<typeof layerOnlineAnnotations>>
-          > = editsOnline(source)
+          return editsOnline(source)
             ? layerOnlineAnnotations(source, host.app)
-            : layerLocalAnnotations;
-          return layer;
+            : layerLocalAnnotations(host.app);
         }),
       ),
     ),

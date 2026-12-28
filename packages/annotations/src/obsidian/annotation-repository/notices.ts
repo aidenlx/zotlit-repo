@@ -122,7 +122,7 @@ export function layerCapabilityNotices(
 
       const authorizeLocally: Effect.Effect<void> = Effect.gen(function* () {
         const authorizeResult = yield* api.authorize;
-        const notice = allowEditingNotice(authorizeResult);
+        const notice = allowEditingNotice(authorizeResult, now());
         if (notice) yield* show(notice, allowEditing);
       });
       const askOnlineAccess = Effect.suspend(
@@ -220,14 +220,12 @@ export function layerCapabilityNotices(
         Effect.gen(function* () {
           const { annotationKey } = conflict;
           if (ports.cardShown(annotationKey)) return;
-          if (ports.online) {
-            const inPopup = questionInPopup(annotationKey);
-            if (inPopup === "shown") return;
-            const prompt = conflict.unsent && accessPrompt(conflict.unsent);
-            if (prompt) {
-              if (inPopup === null) yield* askPermission(accessNotice(prompt));
-              return;
-            }
+          const inPopup = questionInPopup(annotationKey);
+          if (inPopup === "shown") return;
+          const prompt = conflict.unsent && accessPrompt(conflict.unsent);
+          if (prompt) {
+            if (inPopup === null) yield* askPermission(accessNotice(prompt));
+            return;
           }
           const notice = ledger.conflictOffScreen(
             annotationKey,

@@ -48,7 +48,11 @@ import {
   storedAnnotation,
   zoteroFetch,
 } from "./paired-zotero.ts";
-import { raiseWindow, reopenPdfView } from "./reader-gestures.ts";
+import {
+  raiseWindow,
+  reopenPdfView,
+  savedInZotero,
+} from "./reader-gestures.ts";
 
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
@@ -3301,6 +3305,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           try {
             expect(made).toHaveLength(2);
             const [first, second] = made as [string, string];
+            await savedInZotero(vaultId!, ...made);
             await clickCard(first);
             await obRunUntil(
               vaultId!,
@@ -3403,21 +3408,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               ),
             ).toBe(true);
             await expect.poll(shown, poll).toMatchObject({ cards: [] });
-            await obRunUntil(
-              vaultId!,
-              async ({ zotlit }, { made }: { made: string[] }) => {
-                const { annotationRepository: repository, bridge } =
-                  zotlit.services;
-                return made.every(
-                  (key) =>
-                    bridge.runSync(repository.mutationFor(key)).kind === "idle",
-                );
-              },
-              { made },
-              {
-                what: "the two deleted annotations to have no write in flight",
-              },
-            );
+            await savedInZotero(vaultId!, ...made);
 
             expect(await undoKey()).toEqual({ handled: true });
             await stepSettled();
@@ -3532,6 +3523,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             ]);
             const made = outcomes.map(({ annotationKey }) => annotationKey!);
             const [first, second] = made as [string, string];
+            await savedInZotero(vaultId!, ...made);
             await clickCard(first);
             await obRunUntil(
               vaultId!,
@@ -3585,21 +3577,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             ),
             "Zotero holds green on both Annotations",
           ).toBe(true);
-          await obRunUntil(
-            vaultId!,
-            async ({ zotlit }, { made }: { made: readonly string[] }) => {
-              const { annotationRepository: repository, bridge } =
-                zotlit.services;
-              return made.every(
-                (key) =>
-                  bridge.runSync(repository.mutationFor(key)).kind === "idle",
-              );
-            },
-            { made },
-            {
-              what: "the grouped annotations to have no write in flight before undo",
-            },
-          );
+          await savedInZotero(vaultId!, ...made);
         }
 
         async function expectOneUndoReturnsBoth(
@@ -3731,7 +3709,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           });
         }, 120000);
 
-        it("undoes the part of a group recolour Zotero still holds when Zotero deletes the other, and counts it in the notice", async () => {
+        it("undoes the part of a group recolour Zotero still holds when Zotero deletes the other, and asks about that one", async () => {
           await withGroupOfTwo(async (made) => {
             expect(await pressKey("3", {})).toEqual({ prevented: true });
             await bothGreenAndSettled(made);
@@ -3739,7 +3717,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             await using cleanup = new AsyncDisposableStack();
             cleanup.defer(() => restoreWriteOutcomeProbe(vaultId!));
             await installSecondPatchGate(vaultId!);
-            await clearNotices(vaultId!);
 
             expect(await undoKey()).toEqual({ handled: true });
             const heldKey = await obRunUntil(
@@ -3768,24 +3745,18 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             );
             await stepSettled();
 
-            const notice = m.annot_history_partial_undo({
-              done: 1,
-              total: 2,
-              failure: m.annot_view_write_failed({
-                reason: m.annot_view_write_reason_deleted(),
-              }),
-            });
             await obRunUntil(
               vaultId!,
-              async (_context) => {
-                return [
-                  ...document.querySelectorAll<HTMLElement>(".notice"),
-                ].map((node) => node.textContent);
+              ({ zotlit }, { deleted }) => {
+                const { annotationRepository, bridge } = zotlit.services;
+                return bridge.runSync(
+                  annotationRepository.annotationState(deleted),
+                ).unsent?.kind;
               },
-              undefined,
+              { deleted },
               {
-                ready: (shown) => shown.some((text) => text.includes(notice)),
-                what: "the notice that counts the one undone Annotation of two",
+                ready: (kind) => kind === "deleted-in-zotero",
+                what: "the question about the mark that Zotero deleted",
               },
             );
             const firstColor = made[0] === kept ? "#a28ae5" : "#ff6666";
@@ -3796,6 +3767,20 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               ),
               "the Annotation Zotero still holds returned to its first colour",
             ).toBe(true);
+            await obRun(
+              vaultId!,
+              ({ zotlit }, { deleted, attachmentKey }) => {
+                const { annotationRepository, bridge } = zotlit.services;
+                const asShown = bridge
+                  .runSync(annotationRepository.peek(attachmentKey))!
+                  .value.annotations.find(({ key }) => key === deleted)!;
+                return bridge.runPromise(
+                  annotationRepository.discardConflict(deleted, asShown),
+                );
+              },
+              { deleted, attachmentKey: attachment.key },
+            );
+            await savedInZotero(vaultId!, deleted);
           });
         }, 120000);
 
@@ -4006,13 +3991,10 @@ async function installSecondPatchGate(vaultId: string): Promise<void> {
       api.authorizedSend = (...args) =>
         Effect.promise(async () => {
           const [request] = args;
-          if (request.endpoint === "updateItem") probe.calls += 1;
-          if (
-            probe.calls === 2 &&
-            probe.heldKey === undefined &&
-            request.endpoint === "updateItem"
-          ) {
-            probe.heldKey = request.params.itemKey;
+          probe.calls += 1;
+          if (probe.calls === 2 && request.endpoint === "createItems") {
+            const [change] = request.payload;
+            if (change && "key" in change) probe.heldKey = change.key;
             await gate.promise;
           }
           return await services.bridge.runPromise(

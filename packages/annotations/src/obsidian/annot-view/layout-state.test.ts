@@ -26,6 +26,7 @@ import {
   repository,
 } from "#__fixtures__/annot-view/layout.ts";
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
+import { cardPlace } from "#core/annot-view/card-selection.ts";
 import { ReaderSessionHost } from "#core/reader-session/session.ts";
 import {
   annotationInsertSnapshot,
@@ -320,6 +321,35 @@ it.each([
     "comment",
     ALPHA.key,
   );
+});
+
+it("keeps the open editor, the selection and the place of a card whose mark gets a new key", async () => {
+  const { layout, repo } = await openLayout();
+  const group = { key: "ITEMA", label: "Item A" };
+  await layout.showRows([
+    { annotationKey: BETA.key, attachmentKey: "PDFBBBBB", group },
+    { annotationKey: ALPHA.key, attachmentKey: "PDFAAAAA", group },
+  ]);
+  const place = cardPlace(ALPHA.key, group.key);
+  layout.store.setState({
+    editing: { annotationKey: ALPHA.key, field: "comment" },
+    cardSelection: { selected: [ALPHA.key], anchor: place, focus: place },
+  });
+  const cards = () => visibleOrder(layout.store.getState());
+  const [first] = cards();
+
+  const kept = { ...ALPHA, key: "KEPT5555", formerKeys: [ALPHA.key] };
+  repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [kept] };
+  repo.emit("annotations-changed", "PDFAAAAA");
+  await layout.read;
+
+  const now = cardPlace(kept.key, group.key);
+  expect(cards()).toEqual([first, now]);
+  expect(layout.store.getState()).toMatchObject({
+    editing: { annotationKey: kept.key, field: "comment" },
+    cardSelection: { selected: [kept.key], anchor: now, focus: now },
+  });
+  expect(repo.closeEditor).not.toHaveBeenCalled();
 });
 
 it("keeps a card in a searched list while its editor is open and its words no longer match", async () => {

@@ -58,6 +58,15 @@ describe("the Annotation History keys on a card", () => {
     expect(h.stepped).toEqual(["undo"]);
   });
 
+  it("steps after a press that removed the control with the focus", () => {
+    using h = setup();
+
+    h.key({ key: "z", ctrlKey: true }, document.body);
+    h.key({ key: "z", ctrlKey: true }, h.header);
+
+    expect(h.stepped).toEqual(["undo"]);
+  });
+
   it("leaves the key to a card's comment editor", () => {
     using h = setup();
 
