@@ -23,7 +23,7 @@ const root = join(import.meta.dirname, "../../..");
 const tsFile = regex("\\.[cm]?tsx?$");
 
 function numericVersions(): string[] {
-  const versionName = regex("(?:^|_)(?:VERSION|REVISION)$");
+  const versionName = regex("(?:^|_)(?:VERSION|REVISION|COMPAT)$");
   const support = regex(
     "(?:^|/)(?:__fixtures__|__mocks__)(?:/|\\.[cm]?tsx?$)|\\.(?:test|bench|browser-test)\\.[cm]?tsx?$|\\.d\\.[cm]?ts$",
   );
@@ -41,7 +41,7 @@ function numericVersions(): string[] {
         .flatMap((file) => {
           const path = `${group}/${name}/src/${file}`;
           const source = readFileSync(join(root, path), "utf8");
-          if (!regex("VERSION|REVISION").test(source)) return [];
+          if (!regex("VERSION|REVISION|COMPAT").test(source)) return [];
           const bindings = moduleBindings(source, path);
           return bindings
             .filter(
