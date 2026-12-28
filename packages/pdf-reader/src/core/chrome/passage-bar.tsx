@@ -104,7 +104,7 @@ export function PassageBar(): JSX.Element {
   return (
     <div
       role="status"
-      className="zpr:pointer-events-none zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-10 zpr:mb-(--zotlit-covered-bottom,0px) zpr:flex zpr:justify-center zpr:p-3"
+      className="zpr:pointer-events-none zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-10 zpr:mr-(--zotlit-covered-right,0px) zpr:mb-(--zotlit-covered-bottom,0px) zpr:flex zpr:justify-center zpr:p-3"
     >
       {notice && (
         <div

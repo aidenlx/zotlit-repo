@@ -152,7 +152,7 @@
   width: max-content;
   --zt-mark-popup-inset-top: var(--safe-area-inset-top, 0px);
   --zt-mark-popup-inset-bottom: var(--zotlit-covered-bottom, 0px);
-  --zt-mark-popup-inset-right: var(--zotlit-keyboard-button-inset, 0px);
+  --zt-mark-popup-inset-right: var(--zotlit-window-covered-right, 0px);
 }
 
 /* The native header of an iPhone also takes touches just under its buttons. */

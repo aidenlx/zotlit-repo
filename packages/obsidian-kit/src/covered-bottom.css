@@ -38,8 +38,13 @@ body.is-android.is-phone.has-native-chrome:not(.is-sidebar-web-view) {
    closes it: 44 px wide, 8 px from the right edge. No variable of Obsidian
    gives its place. */
 body.is-ios.is-phone.has-native-chrome {
-  --zotlit-keyboard-button-inset: min(
+  --zotlit-window-covered-right: min(
     var(--keyboard-height, 0px),
     var(--safe-area-inset-right, 0px) + 52px
   );
+}
+
+/* A view of the sidebar ends above the button. */
+body.is-ios.is-phone.has-native-chrome:not(.is-sidebar-web-view) {
+  --zotlit-covered-right: var(--zotlit-window-covered-right);
 }
