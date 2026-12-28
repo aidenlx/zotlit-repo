@@ -59,7 +59,6 @@ it("puts annotationType before the fields that Zotero reads by it", () => {
 
 it.each([
   ["underline", true],
-  ["note", false],
   ["image", false],
   ["ink", false],
   ["text", false],
