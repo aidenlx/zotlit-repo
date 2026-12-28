@@ -627,6 +627,15 @@ describe("a paragraph with a formula", () => {
       ["Suppose C p\nk = {x p\nk} is a point."],
     ],
     [
+      "is one block when a lowered character follows a raised one",
+      [
+        ["Suppose C", [321, 670, 366, 680]],
+        ["(t)", [366, 676, 376, 683]],
+        ["p is a point.", [366, 666, 430, 680]],
+      ],
+      ["Suppose C\n(t)\np is a point."],
+    ],
+    [
       "goes on below a row that ends at the edge of the column",
       [
         ["Suppose C p", [309, 670, 373, 683]],
@@ -634,6 +643,23 @@ describe("a paragraph with a formula", () => {
         ["of a person.", [309, 658, 350, 668]],
       ],
       ["Suppose C p\nk is the point in Eq. (3)\nof a person."],
+    ],
+    [
+      "goes on in a column beside one with more full rows",
+      [
+        ["in each image.", [309, 694, 545, 704]],
+        ["We find the points", [50, 730, 286, 740]],
+        ["of each person.", [50, 718, 286, 728]],
+        ["Suppose C p", [50, 670, 114, 683]],
+        ["k is the point", [109, 669, 286, 680]],
+        ["of a person.", [50, 658, 91, 668]],
+      ],
+      [
+        "in each image.",
+        "We find the points",
+        "of each person.",
+        "Suppose C p\nk is the point\nof a person.",
+      ],
     ],
     [
       "ends at a row that is shorter than the column",
