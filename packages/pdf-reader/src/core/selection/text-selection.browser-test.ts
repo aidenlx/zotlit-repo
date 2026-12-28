@@ -17,6 +17,7 @@ import {
   testEngine,
   until,
   within,
+  scrollHandled,
 } from "#test/reader.ts";
 
 type Point = readonly [x: number, y: number];
@@ -722,9 +723,9 @@ async function besideSystemEdge(): Promise<TextSelectionReport["systemEdge"]> {
   const fromEdge = 10;
   const line = () => boxOf(reader, 0, "and it goes on with another wide line");
   const scrollAcross = async (by: number) => {
+    const handled = scrollHandled(container);
     container.scrollLeft += by;
-    await frame();
-    await frame();
+    await within("the sideways scroll", handled);
   };
   const sides = (end: "start" | "end") =>
     hand.handle(end).getBoundingClientRect();

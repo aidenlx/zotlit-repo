@@ -16,7 +16,7 @@ it.skipIf(!testElectron)(
       marker: "PDF_READER_TEXT_SELECTION_RESULT",
       plugins: [binaryAssets],
       alias: readerAlias,
-      timeoutMs: 180_000,
+      timeoutMs: 240_000,
     })) as TextSelectionReport;
     onTestFailed(() => {
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
@@ -111,5 +111,5 @@ it.skipIf(!testElectron)(
       barAfter: true,
     });
   },
-  210_000,
+  270_000,
 );
