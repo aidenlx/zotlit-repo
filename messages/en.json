@@ -3667,6 +3667,7 @@
   "annot_view_conflict_keep_zotero_text": "Keep Zotero's text",
   "annot_view_conflict_delete_anyway": "Delete anyway",
   "annot_view_conflict_discard": "Discard",
+  "annot_view_edit_saved": "Saved in Zotero",
   "annot_view_unsent_waiting": "Not in Zotero yet",
   "annot_view_unsent_unknown": "This may not be saved in Zotero yet.",
   "annot_view_unsent_refused_title": "Not saved in Zotero",

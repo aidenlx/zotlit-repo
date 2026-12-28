@@ -1,5 +1,6 @@
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { CopyInstant } from "#obsidian/annotation-repository/capability-copy.ts";
+import type { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import type {
   AnnotationRepository,
   CreateOutcome,
@@ -405,6 +406,15 @@ export const reportWrite = <E>(
     notifier,
     Effect.map(write, (state) => [state]),
     options,
+  );
+
+export const closeCommentEditor = (
+  annotations: Pick<AnnotationRepository["Service"], "closeEditor">,
+  { tellClosedEdit }: Pick<CapabilityNotices["Service"], "tellClosedEdit">,
+  annotationKey: string,
+) =>
+  Effect.flatMap(annotations.closeEditor("comment", annotationKey), (closed) =>
+    tellClosedEdit(annotationKey, closed),
   );
 
 export const logReportFailure = <A, E>(report: Effect.Effect<A, E>) =>

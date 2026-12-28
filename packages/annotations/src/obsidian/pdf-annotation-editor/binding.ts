@@ -4,7 +4,10 @@ import type { InsertRunner } from "#obsidian/annot-view/insert-run.ts";
 import type { HistorySurface } from "#obsidian/annotation-repository/actions.ts";
 import type { CapabilityAffordance } from "#obsidian/annotation-repository/capability-copy.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
-import type { PopupQuestion } from "#obsidian/annotation-repository/notices.ts";
+import type {
+  CapabilityNotices,
+  PopupQuestion,
+} from "#obsidian/annotation-repository/notices.ts";
 import type {
   AnnotationList,
   AnnotationRecord,
@@ -58,6 +61,8 @@ import { decideMarkLanding } from "./mark-landing.ts";
 import { MarkPopupHost } from "./mark-popup-host.ts";
 import type { BindingWrites, WriteRun } from "./operations.ts";
 import {
+  closeCommentEditor,
+  logReportFailure,
   oneAtATime,
   pressHistory,
   readMarks,
@@ -147,6 +152,7 @@ export type AnnotationReads = Pick<
   | "discardConflict"
   | "discardTextDraft"
   | "closeEditor"
+  | "closeTagEditor"
   | "discardTagDraft"
   | "editTextField"
   | "editTags"
@@ -176,7 +182,10 @@ export type AttachmentReads = Pick<
   "resolveFile" | "resolutionsChanged"
 >;
 
-export interface CapabilityGestures {
+export interface CapabilityGestures extends Pick<
+  CapabilityNotices["Service"],
+  "tellClosedEdit"
+> {
   reportBlockedGesture: (attachmentKey: string) => void;
   allowEditing: () => void;
 }
@@ -756,6 +765,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
         blockedPress: (block) => this.#markGestures.blockedPress(block),
         reportBlockedGesture: () => this.#editGesture(),
         allowEditing: () => this.#gestures.allowEditing(),
+        tellClosedEdit: this.#gestures.tellClosedEdit,
       },
       creation: () => this.#creation,
       readerSelection: this.#reader.textSelection,
@@ -892,6 +902,16 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
           this.#selection?.reveal(annotationKey, { commenting }),
         );
       },
+      commentClosed: (annotationKey) =>
+        this.#bridge.runAndForget(
+          logReportFailure(
+            closeCommentEditor(
+              this.#annotations,
+              this.#gestures,
+              annotationKey,
+            ),
+          ),
+        ),
       reportBlockedGesture: () => this.#editGesture(),
       reportCreateFailure: (failure) =>
         this.#bridge.runAndForget(

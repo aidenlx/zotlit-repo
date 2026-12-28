@@ -141,6 +141,7 @@ const makeRepository = Effect.fnUntraced(function* ({
     question: gestures.question,
     shown: (annotationKey) =>
       Effect.map(lists.find(annotationKey), (found) => found?.shown ?? null),
+    unsent: (annotationKey) => unsentStatus(annotationKey),
     edit: (annotationKey, edits) =>
       Effect.map(
         gestures.edit(annotationKey, edits, { write: "changeTyped" }),
@@ -199,6 +200,12 @@ const makeRepository = Effect.fnUntraced(function* ({
     Effect.flatMap(lists.find(annotationKey), (found) =>
       found ? asOneGesture(found.attachmentKey, work) : work,
     );
+
+  const unsentStatus = Effect.fnUntraced(function* (annotationKey: string) {
+    const record = (yield* gestures.recordAt(annotationKey))?.record;
+    const state = yield* sender.state;
+    return record ? statusOf(record, wordOf(state, record)) : null;
+  });
 
   const shownRecord = (annotationKey: string) =>
     Effect.map(lists.find(annotationKey), (found) => found?.shown ?? undefined);
@@ -350,12 +357,9 @@ const makeRepository = Effect.fnUntraced(function* ({
     mutationFor,
     annotationState: Effect.fnUntraced(function* (annotationKey) {
       const at = yield* gestures.recordAt(annotationKey);
-      const state = yield* sender.state;
       return {
         mutation: yield* mutationFor(annotationKey),
-        unsent: at?.record
-          ? statusOf(at.record, wordOf(state, at.record))
-          : null,
+        unsent: yield* unsentStatus(annotationKey),
         textDrafts: {
           comment: yield* editors.textDraft("comment", annotationKey),
           text: yield* editors.textDraft("text", annotationKey),
@@ -390,7 +394,12 @@ const makeRepository = Effect.fnUntraced(function* ({
     ),
     discardTagDraft: editors.discardTags,
     saveTyped: unsent.storeTyped,
-    closeEditor: Effect.fn("AnnotationRepository.closeEditor")(editors.close),
+    closeEditor: named("closeEditor", (field, annotationKey) =>
+      onAnnotation(annotationKey, editors.closeEditor(field, annotationKey)),
+    ),
+    closeTagEditor: Effect.fn("AnnotationRepository.closeTagEditor")(
+      editors.closeTagEditor,
+    ),
     typeTag: editors.typeTag,
     createAnnotation: named(
       "createAnnotation",
