@@ -24,6 +24,7 @@ import type {
   AnnotationList,
   AnnotationMutation,
   AnnotationRecord,
+  AnnotationRepositoryCoreDeps,
   DatabaseAnnotationSource,
   HeldAnnotation,
   ProposedFields,
@@ -307,23 +308,34 @@ const announceReadPixels = Effect.fnUntraced(function* (
   superseded: AnnotationList | undefined,
   candidate: AnnotationList,
 ) {
-  const stood = superseded
-    ? fingerprintMap(superseded)
-    : yield* persistedFingerprints(core, candidate);
-  for (const record of candidate.annotations) {
-    const fingerprint = stood.get(record.key);
-    if (fingerprint === undefined || fingerprint === excerptFingerprint(record))
-      continue;
+  for (const record of yield* movedPixels(core, superseded, candidate))
     core.publish({
       _tag: "excerpt-pixels-changed",
       record,
       source: candidate.source,
     });
-  }
+});
+
+type PersistedExcerpt = Pick<AnnotationRepositoryCoreDeps, "persistedExcerpt">;
+
+const movedPixels = Effect.fnUntraced(function* (
+  core: PersistedExcerpt,
+  superseded: AnnotationList | undefined,
+  candidate: AnnotationList,
+) {
+  const stood = superseded
+    ? fingerprintMap(superseded)
+    : yield* persistedFingerprints(core, candidate);
+  return candidate.annotations.filter((record) => {
+    const fingerprint = stood.get(record.key);
+    return (
+      fingerprint !== undefined && fingerprint !== excerptFingerprint(record)
+    );
+  });
 });
 
 const persistedFingerprints = Effect.fnUntraced(function* (
-  core: CoreState,
+  core: PersistedExcerpt,
   candidate: AnnotationList,
 ): Effect.fn.Return<ReadonlyMap<string, string>> {
   const persisted = core.persistedExcerpt;
@@ -1058,6 +1070,7 @@ export {
   capability,
   editingCapability,
   announceReadPixels,
+  movedPixels,
   holding,
   sessionHolding,
   writeHolding,
