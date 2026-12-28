@@ -256,8 +256,7 @@ function vaultHandle(
   };
   const ranged = (): RangedDocumentSource & DocumentBytes => {
     // On Android the local server can answer one of several reads at once with
-    // the headers of another (11 of 400 reads on a Pixel 7a, 4 at once). Each
-    // answer also streams the rest of the file until its read cancels it.
+    // the headers of another (11 of 400 reads on a Pixel 7a, 4 at once).
     const inTurn = oneAtATime();
     const fetch: RangedDocumentSource["read"] = (offset, length, signal) =>
       inTurn(async () => {
