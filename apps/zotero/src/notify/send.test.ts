@@ -54,8 +54,20 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+async function senderFactory() {
+  const { Effect, Layer, ManagedRuntime } = await import("effect");
+  const { NotifySender, layerNotifySender } = await import("./send.ts");
+  const { layerCompanionHttpClient } = await import("#kit/http.ts");
+  const runtime = ManagedRuntime.make(
+    layerNotifySender.pipe(Layer.provide(layerCompanionHttpClient)),
+  );
+  const { send } = await runtime.runPromise(Effect.service(NotifySender));
+  return () => (event: Parameters<typeof send>[0]) =>
+    runtime.runPromise(send(event));
+}
+
 it("logs a preparation failure and resolves without sending", async () => {
-  const { createSender } = await import("./send.ts");
+  const createSender = await senderFactory();
 
   await expect(
     createSender()({ event: "db/updated" }),
@@ -72,7 +84,7 @@ it("logs a preparation failure and resolves without sending", async () => {
 
 it("skips notification preparation when notifications are disabled", async () => {
   enabled = false;
-  const { createSender } = await import("./send.ts");
+  const createSender = await senderFactory();
 
   await expect(
     createSender()({ event: "db/updated" }),

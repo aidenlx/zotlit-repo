@@ -21,8 +21,15 @@ vi.hoisted(() => {
   };
 });
 
-import { registerFreshness } from "./freshness.ts";
+import { Effect, Exit, Layer, ManagedRuntime, Scope } from "effect";
+import { MixedScheduler, Scheduler } from "effect/Scheduler";
 
+import { WalCheckpoint, layerWalCheckpoint } from "./freshness.ts";
+import { checkpointPort } from "./index.ts";
+
+import { ApplicationBlur } from "#kit/application-blur.ts";
+import { layerZoteroDB } from "#kit/db.ts";
+import { layerZoteroNotifier } from "#kit/notifier.ts";
 import { prefs } from "#prefs/index.ts";
 
 const applicationBlur = {
@@ -38,6 +45,38 @@ function registerBlur(callback: () => void): Disposable {
     [Symbol.dispose]() {
       applicationBlur.disposed = true;
     },
+  };
+}
+
+async function registerFreshness(register: typeof registerBlur) {
+  const blur = Layer.succeed(ApplicationBlur, {
+    observe: Effect.fnUntraced(function* (listener: () => void) {
+      yield* Effect.acquireDisposable(Effect.sync(() => register(listener)));
+    }),
+  });
+  // Fake timers hold setImmediate, so the fibers of the test run on microtasks.
+  const runtime = ManagedRuntime.make(
+    layerWalCheckpoint.pipe(
+      Layer.provide(Layer.mergeAll(layerZoteroDB, layerZoteroNotifier, blur)),
+      Layer.provideMerge(Layer.succeed(Scheduler, new MixedScheduler("sync"))),
+    ),
+  );
+  const scope = Scope.makeUnsafe();
+  const { port, settled } = await runtime.runPromise(
+    Effect.gen(function* () {
+      const checkpoint = yield* WalCheckpoint;
+      return { port: yield* checkpointPort, settled: checkpoint.settled };
+    }).pipe(Scope.provide(scope)),
+  );
+  const close = Effect.andThen(
+    Scope.close(scope, Exit.void),
+    runtime.disposeEffect,
+  );
+  return {
+    ...port,
+    settled: () => runtime.runPromise(settled),
+    [Symbol.dispose]: () => runtime.runSync(close),
+    [Symbol.asyncDispose]: () => runtime.runPromise(close),
   };
 }
 
@@ -168,7 +207,7 @@ describe("registerFreshness", () => {
   describe("probe-gated checkpoint activation", () => {
     it("keeps checkpoints inactive on a rollback-journal database", async () => {
       stubZotero("delete");
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       expect(observer).toBeUndefined();
       expect(applicationBlur.registered).toBe(false);
       expect(handle.status()).toEqual({
@@ -187,7 +226,7 @@ describe("registerFreshness", () => {
 
     it("keeps checkpoints inactive when the probe rejects", async () => {
       stubZotero(undefined);
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       expect(observer).toBeUndefined();
       expect(handle.status()).toEqual({
         active: false,
@@ -200,7 +239,7 @@ describe("registerFreshness", () => {
   });
 
   it("triggers on every write-bearing notifier type", async () => {
-    using _handle = await registerFreshness(registerBlur);
+    await using _handle = await registerFreshness(registerBlur);
     expect(registeredTypes).toEqual([
       "item",
       "item-tag",
@@ -214,7 +253,7 @@ describe("registerFreshness", () => {
 
   describe("notify", () => {
     it("sends no request after a checkpoint", async () => {
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       emitNotifierEvent();
       await vi.advanceTimersByTimeAsync(500);
       await handle.settled();
@@ -224,7 +263,7 @@ describe("registerFreshness", () => {
     });
 
     it("sends no request after a manual checkpoint", async () => {
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
 
       await expect(handle.writeNow()).resolves.toBe("done");
 
@@ -234,7 +273,7 @@ describe("registerFreshness", () => {
 
   describe("settled", () => {
     it("settles once the running checkpoint has finished", async () => {
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       checkpointGate = Promise.withResolvers<void>();
       emitNotifierEvent();
       await vi.advanceTimersByTimeAsync(500);
@@ -246,7 +285,7 @@ describe("registerFreshness", () => {
     });
 
     it("settles at once when no pipeline run has started", async () => {
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
 
       await handle.settled();
 
@@ -255,7 +294,7 @@ describe("registerFreshness", () => {
   });
 
   it("accelerates a pending pipeline run on Application Blur", async () => {
-    using handle = await registerFreshness(registerBlur);
+    await using handle = await registerFreshness(registerBlur);
     emitNotifierEvent();
     await vi.advanceTimersByTimeAsync(200);
 
@@ -276,7 +315,7 @@ describe("registerFreshness", () => {
   });
 
   it("does nothing on Application Blur when no run is pending", async () => {
-    using _handle = await registerFreshness(registerBlur);
+    await using _handle = await registerFreshness(registerBlur);
 
     applicationBlur.callback?.();
     await vi.runAllTimersAsync();
@@ -285,7 +324,7 @@ describe("registerFreshness", () => {
   });
 
   it("honors the checkpoint preference during Application Blur", async () => {
-    using handle = await registerFreshness(registerBlur);
+    await using handle = await registerFreshness(registerBlur);
     prefs.set(WAL_CHECKPOINT_PREF, false);
     emitNotifierEvent();
 
@@ -297,7 +336,7 @@ describe("registerFreshness", () => {
 
   it("coalesces a burst into one run 500 ms after the last event", async () => {
     vi.setSystemTime("2026-08-20T08:00:00Z");
-    using handle = await registerFreshness(registerBlur);
+    await using handle = await registerFreshness(registerBlur);
     for (let i = 0; i < 5; i++) {
       emitNotifierEvent();
       await vi.advanceTimersByTimeAsync(200);
@@ -326,7 +365,7 @@ describe("registerFreshness", () => {
   });
 
   it("runs at the ten second max wait during sustained write activity", async () => {
-    using _handle = await registerFreshness(registerBlur);
+    await using _handle = await registerFreshness(registerBlur);
     for (let elapsed = 0; elapsed < 9_750; elapsed += 250) {
       emitNotifierEvent();
       await vi.advanceTimersByTimeAsync(250);
@@ -345,7 +384,7 @@ describe("registerFreshness", () => {
   });
 
   it("reads the pref at checkpoint time", async () => {
-    using _handle = await registerFreshness(registerBlur);
+    await using _handle = await registerFreshness(registerBlur);
     prefs.set(WAL_CHECKPOINT_PREF, false);
     emitNotifierEvent();
     await vi.advanceTimersByTimeAsync(500);
@@ -365,7 +404,7 @@ describe("registerFreshness", () => {
   describe("writeNow", () => {
     it("truncates the wal when the automatic preference is off", async () => {
       vi.setSystemTime("2026-08-20T08:00:00Z");
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       prefs.set(WAL_CHECKPOINT_PREF, false);
 
       await expect(handle.writeNow()).resolves.toBe("done");
@@ -382,7 +421,7 @@ describe("registerFreshness", () => {
     });
 
     it("reports when another database user prevents truncation", async () => {
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       checkpointBusy = true;
 
       await expect(handle.writeNow()).resolves.toBe("in-use");
@@ -391,7 +430,7 @@ describe("registerFreshness", () => {
     });
 
     it("leaves an earlier failure standing when the database is busy", async () => {
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       checkpointFails = true;
       await handle.writeNow();
       expect(handle.status().lastRun).toEqual({
@@ -410,7 +449,7 @@ describe("registerFreshness", () => {
     });
 
     it("records and reports a failed manual write", async () => {
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       checkpointFails = true;
 
       await expect(handle.writeNow()).resolves.toBe("failed");
@@ -430,7 +469,7 @@ describe("registerFreshness", () => {
 
     it("is unavailable when the database has no wal", async () => {
       stubZotero("delete");
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
 
       await expect(handle.writeNow()).resolves.toBe("unavailable");
       expect(manualCheckpoints()).toHaveLength(0);
@@ -439,7 +478,7 @@ describe("registerFreshness", () => {
 
   describe("onChange", () => {
     it("reports every checkpoint attempt, automatic and manual", async () => {
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       const listener = vi.fn();
       handle.onChange(listener);
 
@@ -456,7 +495,7 @@ describe("registerFreshness", () => {
     });
 
     it("stays quiet when the preference skips the checkpoint", async () => {
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       const listener = vi.fn();
       handle.onChange(listener);
       prefs.set(WAL_CHECKPOINT_PREF, false);
@@ -468,7 +507,7 @@ describe("registerFreshness", () => {
     });
 
     it("stops reporting once the subscription is torn down", async () => {
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       const listener = vi.fn();
       handle.onChange(listener)();
 
@@ -478,7 +517,7 @@ describe("registerFreshness", () => {
     });
 
     it("keeps a throwing listener out of the checkpoint outcome", async () => {
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       handle.onChange(() => {
         throw new Error("repaint failed");
       });
@@ -497,7 +536,7 @@ describe("registerFreshness", () => {
 
     it("never reports on a database with no wal", async () => {
       stubZotero("delete");
-      using handle = await registerFreshness(registerBlur);
+      await using handle = await registerFreshness(registerBlur);
       const listener = vi.fn();
       const unsubscribe = handle.onChange(listener);
 
@@ -510,7 +549,7 @@ describe("registerFreshness", () => {
 
   it("stays armed after a failed checkpoint", async () => {
     vi.setSystemTime("2026-08-20T08:00:00Z");
-    using handle = await registerFreshness(registerBlur);
+    await using handle = await registerFreshness(registerBlur);
     checkpointFails = true;
     emitNotifierEvent();
     await vi.advanceTimersByTimeAsync(500);

@@ -1,4 +1,4 @@
-import type { WalCheckpoint } from "#notify/freshness.ts";
+import type { WalCheckpointPort as WalCheckpoint } from "#notify/index.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
 import { getLogger } from "@logtape/logtape";
 

@@ -1,146 +1,101 @@
-import type { Send } from "./send.ts";
+import { Effect, FiberSet, Layer } from "effect";
+
+import type { NotifyEventInput } from "./send.ts";
+import { NotifySender } from "./send.ts";
 import { currentSelection, notifyEnabled } from "./shared.ts";
 
+import { ZoteroNotifier } from "#kit/notifier.ts";
+import { ZoteroWindows } from "#kit/windows.ts";
 import { logger as appLogger } from "#lib/logger.ts";
 
 const logger = appLogger.getChild(["notify", "active-reader"]);
 
 const READER_WINDOW_URL = "chrome://zotero/content/reader.xhtml";
-const MAIN_WINDOW_URL = "chrome://zotero/content/zoteroPane.xhtml";
 
 type ReaderWindow = Window & { reader?: _ZoteroTypes.ReaderInstance };
 
-export function registerActiveReaderNotify(send: Send): Disposable {
-  let lastActiveAttachment: number | null = null;
-
-  const flushInactive = () => {
-    if (lastActiveAttachment === null) return;
-    lastActiveAttachment = null;
-    logger.debug("focused tab or window is no longer a reader");
-    void send({ event: "reader/inactive" });
-  };
-
-  const flushReader = (reader: _ZoteroTypes.ReaderInstance | undefined) => {
-    if (!notifyEnabled()) return;
-    if (!reader) {
-      flushInactive();
-      return;
-    }
-    const attachmentID = reader.itemID;
-    if (typeof attachmentID !== "number") return;
-    if (attachmentID === lastActiveAttachment) return;
-    lastActiveAttachment = attachmentID;
-    const attachment = Zotero.Items.get(attachmentID);
-    if (attachment === false) return;
-    const itemID = attachment.parentItemID;
-    if (typeof itemID !== "number") return;
-    const selected =
-      typeof attachment.libraryID === "number"
-        ? currentSelection(reader, attachment.libraryID)
-        : [];
-    logger.debug("active reader changed", {
-      itemID,
-      attachmentID,
-      selected: selected.length,
-    });
-    void send({
-      event: "reader/active",
-      itemID,
-      attachmentID,
-      selected,
-    });
-  };
-
-  const observer: { notify: _ZoteroTypes.Notifier.Notify } = {
-    notify(event, type, ids) {
-      if (type !== "tab" || event !== "select") return;
-      const tabID = ids[0];
-      if (typeof tabID !== "string") return;
-      flushReader(Zotero.Reader.getByTabID(tabID));
-    },
-  };
-  using stack = new DisposableStack();
-  stack.defer(() => logger.debug("unregistered active-reader notifier"));
-
-  const notifierID = Zotero.Notifier.registerObserver(
-    observer,
-    ["tab"],
-    "zotlit-notify-active-reader",
+const readerOfMain = (window: Window) =>
+  Zotero.Reader.getByTabID(
+    (window as _ZoteroTypes.MainWindow).Zotero_Tabs.selectedID,
   );
-  stack.defer(() => Zotero.Notifier.unregisterObserver(notifierID));
 
-  const windowTeardowns = new WeakMap<Window, () => void>();
-  let disposed = false;
-
-  const attachReaderWindow = (win: ReaderWindow) => {
-    if (windowTeardowns.has(win)) return;
-    const handler = () => flushReader(win.reader);
-    win.addEventListener("activate", handler);
-    windowTeardowns.set(win, () =>
-      win.removeEventListener("activate", handler),
-    );
-  };
-
-  const attachMainWindow = (win: _ZoteroTypes.MainWindow) => {
-    if (windowTeardowns.has(win)) return;
-    const handler = () =>
-      flushReader(Zotero.Reader.getByTabID(win.Zotero_Tabs.selectedID));
-    win.addEventListener("activate", handler);
-    windowTeardowns.set(win, () =>
-      win.removeEventListener("activate", handler),
-    );
-  };
-
-  for (const win of Services.wm.getEnumerator("zotero:reader")) {
-    attachReaderWindow(win);
-  }
-  for (const win of Zotero.getMainWindows()) {
-    attachMainWindow(win);
-  }
-
-  const windowMediatorListener: nsIWindowMediatorListener = {
-    onOpenWindow(xulWindow) {
-      const domWindow = xulWindow.docShell.domWindow as ReaderWindow &
-        _ZoteroTypes.MainWindow;
-      const onLoad = () => {
-        domWindow.removeEventListener("load", onLoad);
-        if (disposed) return;
-        if (domWindow.location.href === READER_WINDOW_URL) {
-          attachReaderWindow(domWindow);
-          flushReader(domWindow.reader);
-        } else if (domWindow.location.href === MAIN_WINDOW_URL) {
-          attachMainWindow(domWindow);
-        }
-      };
-      domWindow.addEventListener("load", onLoad);
-    },
-    onCloseWindow(xulWindow) {
-      const domWindow = xulWindow.docShell.domWindow as ReaderWindow &
-        _ZoteroTypes.MainWindow;
-      windowTeardowns.delete(domWindow);
-    },
-  };
-  Services.wm.addListener(windowMediatorListener);
-  stack.defer(() => Services.wm.removeListener(windowMediatorListener));
-  stack.defer(() => {
-    disposed = true;
-    for (const win of Services.wm.getEnumerator(
-      "zotero:reader",
-    ) as Iterable<Window>)
-      windowTeardowns.get(win)?.();
-    for (const win of Zotero.getMainWindows()) windowTeardowns.get(win)?.();
+function activeEvent(
+  reader: _ZoteroTypes.ReaderInstance,
+): NotifyEventInput | undefined {
+  const attachmentID = reader.itemID;
+  if (typeof attachmentID !== "number") return undefined;
+  const attachment = Zotero.Items.get(attachmentID);
+  if (attachment === false) return undefined;
+  const itemID = attachment.parentItemID;
+  if (typeof itemID !== "number") return undefined;
+  const selected =
+    typeof attachment.libraryID === "number"
+      ? currentSelection(reader, attachment.libraryID)
+      : [];
+  logger.debug("active reader changed", {
+    itemID,
+    attachmentID,
+    selected: selected.length,
   });
-
-  const startupWindow = (Services.focus.activeWindow ??
-    Services.wm.getMostRecentWindow(null)) as ReaderWindow | null;
-  if (startupWindow?.location.href === READER_WINDOW_URL) {
-    flushReader(startupWindow.reader);
-  } else {
-    const mainWin = Zotero.getMainWindow();
-    if (mainWin != null)
-      flushReader(Zotero.Reader.getByTabID(mainWin.Zotero_Tabs.selectedID));
-  }
-
-  logger.debug("registered active-reader notifier", { id: notifierID });
-  return stack.move();
+  return { event: "reader/active", itemID, attachmentID, selected };
 }
+
+/** Tells Obsidian which reader the researcher looks at: a tab, a reader window, or none. */
+export const layerActiveReaderNotify = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const { send } = yield* NotifySender;
+    const windows = yield* ZoteroWindows;
+    const notifier = yield* ZoteroNotifier;
+    const run = yield* FiberSet.makeRuntime();
+
+    let lastActiveAttachment: number | null = null;
+    const flush = (reader: _ZoteroTypes.ReaderInstance | undefined) => {
+      if (!notifyEnabled()) return;
+      if (!reader) {
+        if (lastActiveAttachment === null) return;
+        lastActiveAttachment = null;
+        logger.debug("focused tab or window is no longer a reader");
+        run(send({ event: "reader/inactive" }));
+        return;
+      }
+      if (reader.itemID === lastActiveAttachment) return;
+      if (typeof reader.itemID === "number")
+        lastActiveAttachment = reader.itemID;
+      const event = activeEvent(reader);
+      if (event) run(send(event));
+    };
+
+    yield* notifier.observe(
+      ["tab"],
+      "zotlit-notify-active-reader",
+      (event, type, ids) => {
+        const tabID = ids[0];
+        if (type === "tab" && event === "select" && typeof tabID === "string")
+          flush(Zotero.Reader.getByTabID(tabID));
+      },
+    );
+    let started = false;
+    yield* windows.each("reader", (window: ReaderWindow) =>
+      Effect.gen(function* () {
+        yield* windows.listen(window, "activate", () => flush(window.reader));
+        if (started) flush(window.reader);
+      }),
+    );
+    yield* windows.each("main", (window) =>
+      windows.listen(window, "activate", () => flush(readerOfMain(window))),
+    );
+    started = true;
+
+    const focused: ReaderWindow | null =
+      (yield* windows.focused) ?? (yield* windows.mostRecent);
+    if (focused?.location.href === READER_WINDOW_URL) flush(focused.reader);
+    else {
+      const main = Zotero.getMainWindow();
+      if (main !== null) flush(readerOfMain(main));
+    }
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => logger.debug("unregistered active-reader notifier")),
+    );
+    logger.debug("registered active-reader notifier");
+  }),
+);

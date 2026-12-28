@@ -1,4 +1,6 @@
-import type { Send } from "./send.ts";
+import type { NotifyEventInput } from "./send.ts";
+
+type Send = (event: NotifyEventInput) => Promise<void>;
 import { currentSelection, notifyEnabled } from "./shared.ts";
 
 import { logger as appLogger } from "#lib/logger.ts";

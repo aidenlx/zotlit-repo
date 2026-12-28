@@ -1,15 +1,22 @@
+import { Context, Effect, Layer, ManagedRuntime } from "effect";
+
 import { registerCloud } from "./cloud/index.ts";
 import { DEV_READY_FILE_NAME } from "./constant.ts";
+import { layerApplicationBlur } from "./kit/application-blur.ts";
+import { layerZoteroDB } from "./kit/db.ts";
+import { layerCompanionHttpClient } from "./kit/http.ts";
+import { legacy } from "./kit/legacy.ts";
+import { layerZoteroNotifier } from "./kit/notifier.ts";
+import { completeSandboxGlobals } from "./kit/sandbox.ts";
+import { layerZoteroWindows } from "./kit/windows.ts";
 import type { BootstrapReason } from "./lib/bootstrap-reasons.ts";
 import { BOOTSTRAP_REASONS } from "./lib/bootstrap-reasons.ts";
 import { attachFluentToWindow } from "./lib/l10n.ts";
 import { logger, setupLogging } from "./lib/logger.ts";
 import { registerMenus } from "./menus/index.ts";
-import type { NoteStatus } from "./note-status/index.ts";
 import { registerNoteStatus } from "./note-status/index.ts";
-import { registerNotify } from "./notify/index.ts";
+import { checkpointPort, layerNotify } from "./notify/index.ts";
 import { registerPrefPane } from "./prefs/index.ts";
-import type { DatabaseStatus } from "./status/index.ts";
 import { registerDatabaseStatus } from "./status/index.ts";
 import { registerDirectUpload } from "./storage/direct-upload.ts";
 
@@ -19,65 +26,117 @@ export interface PluginData {
   rootURI: string;
 }
 
+interface WindowHooks {
+  onMainWindowLoad(window: Window): void;
+  onLibraryViewLoad(window: Window): void;
+  onMainWindowUnload(window: Window): void;
+}
+
+class CompanionHooks extends Context.Service<CompanionHooks, WindowHooks>()(
+  "zotlit/zotero/CompanionHooks",
+) {}
+
+const devReadyFile = (version: string) =>
+  Effect.acquireRelease(
+    Effect.promise(async () => {
+      const path = PathUtils.join(Zotero.Profile.dir, DEV_READY_FILE_NAME);
+      await Zotero.File.putContentsAsync(path, version);
+      return path;
+    }),
+    (path) => Effect.promise(() => Zotero.File.removeIfExists(path)),
+  );
+
+const layerFeatures = (data: PluginData) =>
+  Layer.effect(
+    CompanionHooks,
+    Effect.gen(function* () {
+      for (const window of Zotero.getMainWindows())
+        attachFluentToWindow(window);
+      yield* Effect.promise(() => registerPrefPane(data.id));
+      if (__CLOUD_LINE__ !== null) {
+        const line = __CLOUD_LINE__;
+        yield* legacy(() => registerCloud(line, data.version));
+        yield* legacy(() => registerDirectUpload(line));
+      }
+      yield* legacy(() => registerMenus(data.id));
+      const checkpoint = yield* checkpointPort;
+      const databaseStatus = yield* legacy(() =>
+        registerDatabaseStatus(checkpoint),
+      );
+      const noteStatus = yield* legacy(() => registerNoteStatus(data.id));
+      if (__DEV__) yield* devReadyFile(data.version);
+      return {
+        onMainWindowLoad(window) {
+          attachFluentToWindow(window);
+          noteStatus.attachWindow(window);
+          databaseStatus.attachWindow(window);
+        },
+        onLibraryViewLoad(window) {
+          databaseStatus.attachWindow(window);
+        },
+        onMainWindowUnload(window) {
+          databaseStatus.detachWindow(window);
+        },
+      };
+    }),
+  );
+
+const layerKit = Layer.mergeAll(
+  layerZoteroNotifier,
+  layerZoteroDB,
+  layerCompanionHttpClient,
+).pipe(
+  Layer.provideMerge(
+    layerApplicationBlur.pipe(Layer.provideMerge(layerZoteroWindows)),
+  ),
+);
+
+const layerCompanion = (data: PluginData) =>
+  layerFeatures(data).pipe(
+    Layer.provide(layerNotify),
+    Layer.provide(layerKit),
+    Layer.provide(Layer.effectDiscard(legacy(setupLogging))),
+  );
+
 export class ZotLitZotero {
   readonly #data: PluginData;
-  #stack: AsyncDisposableStack | null = null;
-  #noteStatus: NoteStatus | null = null;
-  #databaseStatus: DatabaseStatus | null = null;
+  #runtime: ManagedRuntime.ManagedRuntime<CompanionHooks, never> | null = null;
+  #hooks: WindowHooks | null = null;
 
   constructor(data: PluginData) {
     this.#data = data;
   }
 
   async startup(reason: BootstrapReason): Promise<void> {
-    const stack = new AsyncDisposableStack();
-    this.#stack = stack;
-    void stack.use(await setupLogging());
-    for (const win of Zotero.getMainWindows()) {
-      attachFluentToWindow(win);
-    }
-    await registerPrefPane(this.#data.id);
-    if (__CLOUD_LINE__ !== null) {
-      stack.use(registerCloud(__CLOUD_LINE__, this.#data.version));
-      stack.use(registerDirectUpload(__CLOUD_LINE__));
-    }
-    stack.use(await registerMenus(this.#data.id));
-    const notify = stack.use(await registerNotify());
-    this.#databaseStatus = stack.use(registerDatabaseStatus(notify.checkpoint));
-    this.#noteStatus = stack.use(await registerNoteStatus(this.#data.id));
+    completeSandboxGlobals();
+    const runtime = ManagedRuntime.make(layerCompanion(this.#data));
+    this.#runtime = runtime;
+    const context = await runtime.context();
+    this.#hooks = Context.get(context, CompanionHooks);
     logger.info("startup", {
       version: this.#data.version,
       id: this.#data.id,
       reason: BOOTSTRAP_REASONS[reason],
     });
-    if (__DEV__) {
-      const readyPath = PathUtils.join(Zotero.Profile.dir, DEV_READY_FILE_NAME);
-      await Zotero.File.putContentsAsync(readyPath, this.#data.version);
-      stack.defer(async () => {
-        await Zotero.File.removeIfExists(readyPath);
-      });
-    }
   }
 
   async shutdown(reason: BootstrapReason): Promise<void> {
     logger.info("shutdown", { reason: BOOTSTRAP_REASONS[reason] });
-    await this.#stack?.[Symbol.asyncDispose]();
-    this.#stack = null;
-    this.#noteStatus = null;
-    this.#databaseStatus = null;
+    const runtime = this.#runtime;
+    this.#runtime = null;
+    this.#hooks = null;
+    await runtime?.dispose();
   }
 
   onMainWindowLoad(window: Window): void {
-    attachFluentToWindow(window);
-    this.#noteStatus?.attachWindow(window);
-    this.#databaseStatus?.attachWindow(window);
+    this.#hooks?.onMainWindowLoad(window);
   }
 
   onLibraryViewLoad(window: Window): void {
-    this.#databaseStatus?.attachWindow(window);
+    this.#hooks?.onLibraryViewLoad(window);
   }
 
   onMainWindowUnload(window: Window): void {
-    this.#databaseStatus?.detachWindow(window);
+    this.#hooks?.onMainWindowUnload(window);
   }
 }
