@@ -1,7 +1,9 @@
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 import { sqlPlugin } from "@zotlit/config/sql-module";
+import { buildConstants } from "@zotlit/config/vitest";
 
 import { pageTransform } from "./page-transform.ts";
 import { e2eResultsDir } from "./src/results-dir.ts";
@@ -23,7 +25,14 @@ export default defineConfig({
       },
       {
         extends: true,
-        define: { __PLUGIN_ID__: JSON.stringify("zotlit") },
+        define: buildConstants,
+        resolve: {
+          alias: {
+            obsidian: fileURLToPath(
+              import.meta.resolve("@zotlit/obsidian-kit/__mocks__/obsidian.ts"),
+            ),
+          },
+        },
         test: {
           name: "paired",
           include: ["src/paired-*.e2e.ts"],

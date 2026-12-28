@@ -1,10 +1,16 @@
 import { Effect, Layer, PubSub, Stream } from "effect";
 import { request } from "node:http";
-import { describe, it } from "vitest";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
 
 import type { ContractZotero } from "@zotlit/annotations/__fixtures__/send-target/contract.ts";
-import { CONTRACT } from "@zotlit/annotations/__fixtures__/send-target/contract.ts";
+import {
+  CONTRACT,
+  PDF,
+} from "@zotlit/annotations/__fixtures__/send-target/contract.ts";
 import { localApiOver } from "@zotlit/annotations/__fixtures__/send-target/local-api.ts";
+import { sharedRepositoryOver } from "@zotlit/annotations/__fixtures__/send-target/shared-repository.ts";
+import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-repository/core/model.ts";
 import { localZotero } from "@zotlit/annotations/obsidian/annotation-repository/online/local-zotero.ts";
 import { itemCopy } from "@zotlit/annotations/obsidian/annotation-repository/online/units.ts";
 import { layerFakeFetch } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
@@ -15,8 +21,10 @@ import {
   api,
   baseUrl,
   debuggerPort,
+  environment,
   registerPairedRun,
   serverID,
+  setLocalApi,
 } from "./paired-run-fixture.ts";
 import {
   grantRememberedKey,
@@ -39,10 +47,20 @@ function loseAnswer(input: RequestInfo | URL, init?: RequestInit) {
   return promise;
 }
 
+const rdpOfZotero = Effect.acquireDisposable(
+  Effect.promise(() => openZoteroRdp(debuggerPort!)),
+);
+
+const itemOf = async (itemKey: string) => {
+  const reply = await zoteroFetch(api, `users/0/items/${itemKey}`, {
+    headers: { "Zotero-Server-ID": serverID },
+  });
+  if (reply.status === 404) return null;
+  return itemCopy((await reply.json()) as Parameters<typeof itemCopy>[0]);
+};
+
 const pairedZotero = Effect.gen(function* () {
-  const rdp = yield* Effect.acquireDisposable(
-    Effect.promise(() => openZoteroRdp(debuggerPort!)),
-  );
+  const rdp = yield* rdpOfZotero;
   const run = (body: string) =>
     Effect.promise(() => rdp.json<unknown>(`(async () => { ${body} })()`));
   const key = yield* Effect.promise(() =>
@@ -65,14 +83,7 @@ const pairedZotero = Effect.gen(function* () {
     sendTarget: yield* localZotero(local, Stream.fromPubSub(wakes)),
     wake: PubSub.publish(wakes, undefined),
     tick: Effect.sleep("100 millis"),
-    item: (itemKey) =>
-      Effect.promise(async () => {
-        const reply = await zoteroFetch(api, `users/0/items/${itemKey}`, {
-          headers: { "Zotero-Server-ID": serverID },
-        });
-        if (reply.status === 404) return null;
-        return itemCopy((await reply.json()) as Parameters<typeof itemCopy>[0]);
-      }),
+    item: (itemKey) => Effect.promise(() => itemOf(itemKey)),
     trash: (itemKey) =>
       run(`const { userLibraryID } = Zotero.Libraries;
         const item = Zotero.Items.getByLibraryAndKey(userLibraryID, "${itemKey}");
@@ -95,6 +106,60 @@ const pairedZotero = Effect.gen(function* () {
   return contract;
 });
 
+const markOf = ({
+  key,
+  version,
+  type,
+  text,
+  comment,
+  color,
+  pageLabel,
+  sortIndex,
+  position,
+  tags,
+}: AnnotationRecord) => ({
+  key,
+  version,
+  type,
+  text,
+  comment,
+  color,
+  pageLabel,
+  sortIndex,
+  position,
+  tags,
+});
+const HIGHLIGHT = "PUPR5FG5";
+
+const pairedRepository = Effect.fnUntraced(function* (key: string | null) {
+  let isClosed = false;
+  const fetching: typeof fetch = async (input, init) => {
+    if (isClosed) throw new TypeError("fetch failed");
+    return fetch(input, init);
+  };
+  const local = yield* localApiOver({
+    http: layerZoteroHttp.pipe(Layer.provide(layerFakeFetch(fetching))),
+    port: Number(new URL(api).port),
+    credentials: inMemoryCredentials(key === null ? null : { serverID, key }),
+  });
+  const service = yield* sharedRepositoryOver({
+    databasePath: join(environment!.layout.dataDir, "zotero.sqlite"),
+    api: local,
+  });
+  yield* service.hold([PDF]);
+  const listed = Effect.map(service.refresh(PDF), (list) => list!);
+  return {
+    service,
+    listed,
+    close: Effect.sync(() => {
+      isClosed = true;
+    }),
+    open: Effect.sync(() => {
+      isClosed = false;
+    }),
+  };
+});
+
 describe.skipIf(!baseUrl)("the unsent annotations go to a real Zotero", () => {
   registerPairedRun();
 
@@ -103,4 +168,73 @@ describe.skipIf(!baseUrl)("the unsent annotations go to a real Zotero", () => {
       Effect.scoped(Effect.flatMap(pairedZotero, (zotero) => run(zotero))),
     ),
   );
+
+  it("reads the same rows from its database, and takes an edit of them later", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const rdp = yield* rdpOfZotero;
+        const key = yield* Effect.promise(() =>
+          grantRememberedKey(api, rdp, {
+            serverID,
+            appName: "ZotLit for Obsidian",
+          }),
+        );
+        const zotero = yield* pairedRepository(key);
+        const { service } = zotero;
+        const open = yield* zotero.listed;
+        expect(open.source.kind).toBe("zotero-local-api");
+        const access = yield* service.capabilityFor(PDF);
+        expect(access).toEqual({ kind: "writable" });
+
+        yield* zotero.close;
+        const closed = yield* zotero.listed;
+        expect(closed.source.kind).toBe("zotero-db");
+        expect(closed.annotations.map(markOf)).toEqual(
+          open.annotations.map(markOf),
+        );
+        const waiting = yield* service.capabilityFor(PDF);
+        expect(waiting).toEqual({ kind: "writable" });
+        yield* service.patchColor(HIGHLIGHT, "#ff6666");
+        yield* service.patchComment(HIGHLIGHT, "Typed while Zotero is closed");
+        const { unsent } = yield* service.annotationState(HIGHLIGHT);
+        expect(unsent?.kind).toBe("waiting");
+
+        yield* zotero.open;
+        yield* zotero.listed;
+        yield* Effect.promise(() =>
+          expect
+            .poll(() => itemOf(HIGHLIGHT), {
+              timeout: 20_000,
+            })
+            .toMatchObject({
+              fields: {
+                color: "#ff6666",
+                comment: "Typed while Zotero is closed",
+              },
+            }),
+        );
+      }).pipe(Effect.scoped),
+    ));
+
+  it("tells what the user may change without a permission or the local API", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const rdp = yield* rdpOfZotero;
+        const { service, listed } = yield* pairedRepository(null);
+        yield* listed;
+        const asked = yield* service.capabilityFor(PDF);
+        expect(asked).toEqual({
+          kind: "writable",
+          missing: "no-write-access",
+        });
+
+        yield* Effect.acquireRelease(
+          Effect.promise(() => setLocalApi(rdp, false)),
+          () => Effect.promise(() => setLocalApi(rdp, true)),
+        );
+        yield* listed;
+        const refused = yield* service.capabilityFor(PDF);
+        expect(refused).toMatchObject({ kind: "read-only" });
+      }).pipe(Effect.scoped),
+    ));
 });

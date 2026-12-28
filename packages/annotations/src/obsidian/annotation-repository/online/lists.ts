@@ -41,6 +41,7 @@ export interface SourceRows {
 
 export interface RowSource {
   rowsOf(attachmentKey: string): Effect.Effect<SourceRows, WriteReadError>;
+  readonly beforeRefresh: Effect.Effect<void>;
   readonly changes: Stream.Stream<void>;
   readonly excerptPixelsChanged: AnnotationRepository["Service"]["excerptPixelsChanged"];
 }

@@ -16,17 +16,19 @@ import {
 } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import {
   layerQueryClients,
   QueryClients,
@@ -72,7 +74,12 @@ import type {
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import { deviceDisk } from "./device-disk.ts";
+import { sharedRepository } from "./send-target/shared-repository.ts";
+
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
+import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
+import { nextStep } from "#core/unsent-annotation/model.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { AvailableExcerpt } from "#obsidian/excerpt-image/service.ts";
 
@@ -152,9 +159,11 @@ export async function writable(
     key?: string;
     newKey?: (attachmentKey: string) => NewAnnotationKey;
     external?: readonly string[];
+    shared?: boolean;
+    disk?: ReturnType<typeof deviceDisk>;
   } = {},
 ) {
-  const { newKey, external } = options;
+  const { newKey, external, shared, disk } = options;
   const key = "key" in options ? options.key : REMEMBERED_KEY;
   const harness = await setup(
     stack,
@@ -163,7 +172,7 @@ export async function writable(
       item: () => annotationItem(afterWrite("PUPR5FG5", { color: "#ff6666" })),
       ...answers,
     },
-    { key, newKey, external },
+    { key, newKey, external, shared, disk },
   );
   const held = stack.use(harness.repository.hold(["RGRPDF24"]));
   await switchToLocalApi(harness.repository);
@@ -184,8 +193,8 @@ export async function switchToLocalApi(
   repository: RepositoryClient,
 ): Promise<void> {
   const announced = nextChange(repository);
-  await repository.read("RGRPDF24");
-  await announced;
+  const list = await repository.read("RGRPDF24");
+  if (list?.source.kind !== "zotero-local-api") await announced;
 }
 
 export async function setup(
@@ -199,9 +208,13 @@ export async function setup(
     ) => Promise<string | null>;
     external?: readonly string[];
     group?: GroupLibrary;
+    shared?: boolean;
+    disk?: ReturnType<typeof deviceDisk>;
   } = {},
 ) {
   const {
+    shared = false,
+    disk = deviceDisk(),
     newKey = madeKeys(),
     persistedExcerpt,
     external = [],
@@ -310,11 +323,15 @@ export async function setup(
   const closeRepository = () =>
     runtime.runPromise(Scope.close(repositoryScope, Exit.void));
   stack.defer(closeRepository);
+  const notices = testNotifier();
   let changesHandled = 0;
   const handledWaiters = new Set<() => void>();
   const repositoryContext = await runtime.runPromise(
     Layer.buildWithScope(
-      layerAnnotationRepository({ newKey }).pipe(
+      (shared
+        ? sharedRepository(disk, notices.layer)
+        : layerAnnotationRepository({ newKey })
+      ).pipe(
         Layer.provide(
           Layer.succeedContext(
             Context.add(dependencies, DatabaseChangeRounds, {
@@ -339,23 +356,34 @@ export async function setup(
       handledWaiters.add(waiter);
       waiter();
     });
-  const service = Context.get(repositoryContext, AnnotationRepository);
+  const layerClock = Context.get(dependencies, Clock.Clock);
+  const built = Context.get(repositoryContext, AnnotationRepository);
+  const service = shared ? onClock(built, layerClock) : built;
   const bridge = effectBridge(runtime);
   const repository = repositoryClient(service, bridge, closeRepository);
   const queryClient = Object.assign(runtime.runSync(QueryClients), {
     bridge,
     runtime,
   });
-  const layerClock = Context.get(dependencies, Clock.Clock);
   const adjustLayerClock = (duration: Duration.Input) =>
     TestClock.adjust(duration).pipe(
       Effect.provideService(Clock.Clock, layerClock),
     );
+  const arrived = Effect.gen(function* () {
+    if (!shared) return;
+    for (let ticks = 0; ticks < ARRIVES_WITHIN_TICKS; ticks++) {
+      yield* adjustLayerClock("1 second");
+      yield* Effect.promise(() => yieldToMain());
+      if (!disk.records().some(isUnsent)) return;
+    }
+    expect.fail("The change did not arrive in Zotero");
+  });
   return {
     repository,
     service,
     runtime,
     adjustLayerClock,
+    arrived,
     client,
     db: { acquireRead, refresh },
     dbEvents,
@@ -368,8 +396,54 @@ export async function setup(
     bridge,
     requests,
     prefEvents,
+    disk,
+    notices,
+    closeRepository,
   };
 }
+
+const isEffect = (value: unknown): value is Effect.Effect<unknown> =>
+  Effect.isEffect(value);
+
+const onClock = (
+  service: AnnotationRepository["Service"],
+  clock: Clock.Clock,
+): AnnotationRepository["Service"] => {
+  const timed = (value: unknown): unknown => {
+    if (typeof value === "function")
+      return (...args: unknown[]) => timed(Reflect.apply(value, service, args));
+    return isEffect(value)
+      ? Effect.provideService(value, Clock.Clock, clock)
+      : value;
+  };
+  return new Proxy(service, {
+    get: (target, property) => timed(Reflect.get(target, property)),
+  });
+};
+
+const ARRIVES_WITHIN_TICKS = 200;
+const isUnsent = (record: UnsentAnnotation) => nextStep(record) !== null;
+
+const desktopWith = (shared: boolean) => ({
+  shared,
+  setup: (
+    stack: AsyncDisposableStack,
+    answers?: ZoteroAnswers,
+    options?: Parameters<typeof setup>[2],
+  ) => setup(stack, answers, { ...options, shared }),
+  writable: (
+    stack: AsyncDisposableStack,
+    answers?: ZoteroAnswers,
+    options?: Parameters<typeof writable>[2],
+  ) => writable(stack, answers, { ...options, shared }),
+});
+
+export const OLD_DESKTOP = desktopWith(false);
+export const NEW_DESKTOP = desktopWith(true);
+export const DESKTOPS = [
+  ["old writer", OLD_DESKTOP],
+  ["shared service", NEW_DESKTOP],
+] as const;
 
 export const scopedStack = Effect.acquireRelease(
   Effect.sync(() => new AsyncDisposableStack()),
@@ -393,6 +467,26 @@ export function draftUntil(
         draft = yield* service.textDraftFor(field, annotationKey);
       }
       return draft;
+    }),
+  );
+}
+
+export function listUntil(
+  service: AnnotationRepository["Service"],
+  attachmentKey: string,
+  done: (list: AnnotationList) => boolean,
+): Effect.Effect<AnnotationList> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const changed = yield* Queue.unbounded<string>();
+      yield* Stream.runForEach(service.annotationsChanged, (key) =>
+        Queue.offer(changed, key),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      for (;;) {
+        const list = (yield* service.peek(attachmentKey))?.value;
+        if (list && done(list)) return list;
+        yield* Queue.take(changed);
+      }
     }),
   );
 }
@@ -664,8 +758,8 @@ export const switchServiceToLocalApi = Effect.fnUntraced(function* (
   attachmentKey: string = "RGRPDF24",
 ) {
   const announced = yield* nextChangeOf(service);
-  yield* service.read(attachmentKey);
-  yield* announced;
+  const list = yield* service.read(attachmentKey);
+  if (list?.source.kind !== "zotero-local-api") yield* announced;
 });
 
 export function madeKeys() {
@@ -676,115 +770,121 @@ export function madeKeys() {
   };
 }
 
+interface SentAnnotation {
+  key: string;
+  version: number;
+  annotationType?: string;
+  annotationText?: string;
+  annotationComment?: string;
+  annotationColor?: string;
+  annotationPageLabel?: string;
+  annotationSortIndex?: string;
+  annotationPosition?: string;
+  tags?: Required<WireTag>[];
+}
+
+const writtenTo = (
+  standing: WireAnnotation,
+  sent: SentAnnotation,
+): WireAnnotation => {
+  const { annotationComment: comment, annotationPosition: position } = sent;
+  const fields = {
+    type: sent.annotationType,
+    text: sent.annotationText,
+    comment: comment === undefined ? undefined : normalizeText(comment),
+    color: sent.annotationColor,
+    pageLabel: sent.annotationPageLabel,
+    sortIndex: sent.annotationSortIndex,
+    position:
+      position === undefined ? undefined : (JSON.parse(position) as unknown),
+    tags: sent.tags?.map(({ tag, type }) => (type === 0 ? tag : { tag, type })),
+  };
+  const given = Object.entries(fields).filter(([, to]) => to !== undefined);
+  return { ...standing, ...Object.fromEntries(given) };
+};
+
 export function zoteroLibrary(
   seed: readonly WireAnnotation[] = ROUGIER_ANNOTATIONS,
 ) {
   const held = new Map<string, WireAnnotation>(
     seed.map((entry) => [entry.key, { ...entry }]),
   );
-  let created = 0;
+  let libraryVersion = 37;
   let next: ((request: ZoteroRequest) => Promise<Response> | Response) | null =
     null;
   let hold: Promise<void> | null = null;
   let running = true;
   const keyOf = ({ url }: ZoteroRequest): string =>
     url.pathname.split("/").at(-1) ?? "";
-  const storedTags = (tags: Required<WireTag>[]) =>
-    tags.map(({ tag, type }) => (type === 0 ? tag : { tag, type }));
-  const create = (request: ZoteroRequest): Response => {
-    const [body] = JSON.parse(request.body ?? "[]") as {
-      key: string;
-      version: number;
-      annotationType: string;
-      annotationText?: string;
-      annotationComment: string;
-      annotationColor: string;
-      annotationPageLabel: string;
-      annotationSortIndex: string;
-      annotationPosition: string;
-      tags?: Required<WireTag>[];
-    }[];
-    if (!body) return createRefused();
-    const { key } = body;
+  const keep = (record: WireAnnotation): WireAnnotation => {
+    libraryVersion += 1;
+    const kept = { ...record, version: libraryVersion };
+    held.set(record.key, kept);
+    return kept;
+  };
+  const erase = (key: string): void => {
+    if (held.delete(key)) libraryVersion += 1;
+  };
+  const post = (request: ZoteroRequest): Response => {
+    const [sent] = JSON.parse(request.body ?? "[]") as SentAnnotation[];
+    if (!sent) return createRefused();
+    const { key, version } = sent;
     const standing = held.get(key);
-    if (standing && standing.version !== body.version)
+    if ((standing?.version ?? 0) !== version)
       return createRefused(
         412,
-        `item version mismatch: expected ${body.version}, found ${standing.version}`,
+        `item version mismatch: expected ${version}, found ${standing?.version}`,
       );
     const [, , library, groupID] = request.url.pathname.split("/");
-    const record: WireAnnotation = {
-      key,
-      ...(library === "groups" && { groupID: Number(groupID) }),
-      version: standing ? standing.version + 1 : 61 + created++,
-      type: body.annotationType,
-      ...(body.annotationText !== undefined && { text: body.annotationText }),
-      comment: normalizeText(body.annotationComment),
-      color: body.annotationColor,
-      pageLabel: body.annotationPageLabel,
-      sortIndex: body.annotationSortIndex,
-      position: JSON.parse(body.annotationPosition),
-      ...(body.tags !== undefined && { tags: storedTags(body.tags) }),
-    };
-    if (isDeepStrictEqual({ ...record, version: standing?.version }, standing))
-      return createUnchanged(key);
-    held.set(key, record);
-    return createAccepted(record);
+    const written = writtenTo(
+      standing ?? {
+        key,
+        ...(library === "groups" && { groupID: Number(groupID) }),
+        version: 0,
+        type: "",
+        sortIndex: "",
+        position: null,
+      },
+      sent,
+    );
+    return standing && isDeepStrictEqual(written, standing)
+      ? createUnchanged(key)
+      : createAccepted(keep(written));
   };
   const patch = (request: ZoteroRequest): Response => {
-    const key = keyOf(request);
-    const entry = held.get(key);
-    const body = JSON.parse(request.body ?? "{}") as {
-      annotationColor?: string;
-      annotationComment?: string;
-      annotationPosition?: string;
-      annotationSortIndex?: string;
-      annotationText?: string;
-      tags?: Required<WireTag>[];
-    };
-    if (entry) {
-      held.set(key, {
-        ...entry,
-        ...(body.annotationColor !== undefined && {
-          color: body.annotationColor,
-        }),
-        ...(body.annotationComment !== undefined && {
-          comment: normalizeText(body.annotationComment),
-        }),
-        ...(body.annotationPosition !== undefined && {
-          position: JSON.parse(body.annotationPosition) as unknown,
-        }),
-        ...(body.annotationSortIndex !== undefined && {
-          sortIndex: body.annotationSortIndex,
-        }),
-        ...(body.annotationText !== undefined && { text: body.annotationText }),
-        ...(body.tags !== undefined && { tags: storedTags(body.tags) }),
-        version: entry.version + 1,
-      });
-    }
-    return writeAccepted();
+    const standing = held.get(keyOf(request));
+    if (!standing) return notFound();
+    const sent = JSON.parse(request.body ?? "{}") as SentAnnotation;
+    if (sent.version !== standing.version) return staleVersionPatch();
+    keep(writtenTo(standing, sent));
+    return writeAccepted(libraryVersion);
   };
   return {
     answers: {
       root: () => (running ? rootOk() : unreachable()),
       children: () =>
-        running ? annotationPage([...held.values()]) : unreachable(),
+        running
+          ? annotationPage([...held.values()], { libraryVersion })
+          : unreachable(),
       item: (request) => {
+        if (!running) return unreachable();
         const entry = held.get(keyOf(request));
         return entry ? annotationItem(entry) : notFound();
       },
+      items: () =>
+        running ? annotationPage([], { libraryVersion }) : unreachable(),
       write: async (request) => {
         if (!running) return unreachable();
         if (hold) await hold;
         const answer = next;
         next = null;
         if (answer) return await answer(request);
-        if (request.method === "POST") return create(request);
+        if (request.method === "POST") return post(request);
         if (request.method === "DELETE") {
           const key = keyOf(request);
           if (!held.has(key)) return notFound();
-          held.delete(key);
-          return writeAccepted();
+          erase(key);
+          return writeAccepted(libraryVersion);
         }
         return patch(request);
       },
@@ -794,11 +894,10 @@ export function zoteroLibrary(
     },
     changeInZotero(key: string, patch: Partial<WireAnnotation>): void {
       const entry = held.get(key);
-      if (entry)
-        held.set(key, { ...entry, ...patch, version: entry.version + 1 });
+      if (entry) keep({ ...entry, ...patch });
     },
     eraseInZotero(key: string): void {
-      held.delete(key);
+      erase(key);
     },
     added(): readonly WireAnnotation[] {
       return [...held.values()].filter(
@@ -813,11 +912,11 @@ export function zoteroLibrary(
     },
     restoreInZotero(key: string): void {
       const entry = seed.find((candidate) => candidate.key === key);
-      if (entry) held.set(key, { ...entry, version: entry.version + 1 });
+      if (entry) keep(entry);
     },
     closeAfterNextCreate(): void {
       next = (request) => {
-        create(request);
+        post(request);
         running = false;
         return Promise.reject(new AbortError("Zotero closed"));
       };
@@ -910,83 +1009,23 @@ function annotationRows(client: NodeDatabaseClient): unknown[] {
 }
 
 function zoteroHolding(annotationKey: string) {
-  const held = new Map<string, WireAnnotation>(
-    ROUGIER_ANNOTATIONS.map((entry) => [entry.key, { ...entry }]),
-  );
-  if (!held.has(annotationKey)) {
+  const library = zoteroLibrary();
+  if (!library.at(annotationKey))
     throw new Error(`No fixture annotation ${annotationKey}`);
-  }
-  let refuseOnce = false;
-  const list = () =>
-    ROUGIER_ANNOTATIONS.flatMap((entry) => {
-      const stored = held.get(entry.key);
-      return stored ? [stored] : [];
-    });
-  const keyOf = ({ url }: ZoteroRequest) =>
-    url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
   return {
-    answers: {
-      children: () => annotationPage(list()),
-      item: (request) => {
-        const stored = held.get(keyOf(request));
-        return stored ? annotationItem(stored) : notFound();
-      },
-      write: (request) => {
-        if (refuseOnce) {
-          refuseOnce = false;
-          return staleVersion();
-        }
-        const key = keyOf(request);
-        const stored = held.get(key);
-        const { annotationColor, annotationComment, annotationText } =
-          JSON.parse(request.body ?? "{}") as {
-            annotationColor?: string;
-            annotationComment?: string;
-            annotationText?: string;
-          };
-        const patched =
-          typeof annotationColor === "string" ||
-          typeof annotationComment === "string" ||
-          typeof annotationText === "string";
-        if (stored && patched) {
-          held.set(key, {
-            ...stored,
-            ...(typeof annotationColor === "string" && {
-              color: annotationColor,
-            }),
-            ...(typeof annotationComment === "string" && {
-              comment: annotationComment,
-            }),
-            ...(typeof annotationText === "string" && {
-              text: annotationText,
-            }),
-            version: stored.version + 1,
-          });
-        }
-        return writeAccepted();
-      },
-    } satisfies ZoteroAnswers,
+    answers: library.answers,
     get held(): WireAnnotation | null {
-      return held.get(annotationKey) ?? null;
+      return library.at(annotationKey);
     },
-    heldOf(key: string): WireAnnotation | null {
-      return held.get(key) ?? null;
-    },
+    heldOf: (key: string) => library.at(key),
     changeInZotero(patch: Partial<WireAnnotation>): void {
-      const stored = held.get(annotationKey);
-      if (stored) {
-        held.set(annotationKey, {
-          ...stored,
-          ...patch,
-          version: stored.version + 1,
-        });
-      }
+      library.changeInZotero(annotationKey, patch);
     },
     eraseInZotero(): void {
-      held.delete(annotationKey);
+      library.eraseInZotero(annotationKey);
     },
     refuseNextWrite(): void {
-      refuseOnce = true;
+      library.answerNextWrite(() => staleVersion());
     },
   };
 }
@@ -1029,48 +1068,28 @@ function zoteroTagging(
   annotationKey: string,
   tags: NonNullable<WireAnnotation["tags"]>,
 ) {
-  let stored: WireAnnotation = { ...afterWrite(annotationKey, {}), tags };
+  const library = zoteroLibrary(
+    ROUGIER_ANNOTATIONS.map((entry) =>
+      entry.key === annotationKey ? { ...entry, tags } : entry,
+    ),
+  );
   const patches: { version: number; tags: SentTag[] }[] = [];
   const patchWaiters: { count: number; reached: () => void }[] = [];
-  let hold: Promise<void> | null = null;
+  const stored = () => library.at(annotationKey)!;
   return {
     answers: {
-      children: () =>
-        annotationPage(
-          ROUGIER_ANNOTATIONS.map((entry) =>
-            entry.key === annotationKey ? stored : entry,
-          ),
-        ),
-      item: () => annotationItem(stored),
-      write: async (request) => {
-        const body = JSON.parse(request.body ?? "{}") as {
-          version: number;
-          tags?: SentTag[];
-          annotationComment?: string;
-          annotationText?: string;
-        };
-        const { tags: sent, annotationComment, annotationText } = body;
-        if (sent) {
-          patches.push({ version: body.version, tags: sent });
+      ...library.answers,
+      write: (request) => {
+        const body = JSON.parse(request.body ?? "{}") as
+          | SentAnnotation
+          | SentAnnotation[];
+        const sent = Array.isArray(body) ? body[0] : body;
+        if (sent?.tags) {
+          patches.push({ version: sent.version, tags: sent.tags });
           for (const waiter of patchWaiters)
             if (patches.length >= waiter.count) waiter.reached();
         }
-        if (hold) await hold;
-        if (body.version !== stored.version) return staleVersionPatch();
-        stored = {
-          ...stored,
-          ...(sent && {
-            tags: sent.map(({ tag, type }) =>
-              type === 0 ? tag : { tag, type },
-            ),
-          }),
-          ...(annotationComment !== undefined && {
-            comment: annotationComment,
-          }),
-          ...(annotationText !== undefined && { text: annotationText }),
-          version: stored.version + 1,
-        };
-        return writeAccepted();
+        return library.answers.write(request);
       },
     } satisfies ZoteroAnswers,
     patches,
@@ -1081,25 +1100,18 @@ function zoteroTagging(
       return promise;
     },
     get tags() {
-      return stored.tags;
+      return stored().tags;
     },
     get comment() {
-      return stored.comment;
+      return stored().comment;
     },
     get text() {
-      return stored.text;
+      return stored().text;
     },
     changeInZotero(patch: Partial<WireAnnotation>): void {
-      stored = { ...stored, ...patch, version: stored.version + 1 };
+      library.changeInZotero(annotationKey, patch);
     },
-    holdWrites(): () => void {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      hold = promise;
-      return () => {
-        hold = null;
-        resolve();
-      };
-    },
+    holdWrites: () => library.holdWrites(),
   };
 }
 

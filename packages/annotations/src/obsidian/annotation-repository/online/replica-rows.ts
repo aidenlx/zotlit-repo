@@ -53,6 +53,7 @@ export const replicaRows = Effect.gen(function* (): Effect.fn.Return<
         byKey: rowsIn(attachmentKey, found),
       };
     }),
+    beforeRefresh: Effect.void,
     changes: Stream.tap(changed(reads), () =>
       Effect.sync(() => {
         partition.databaseGeneration += 1;
