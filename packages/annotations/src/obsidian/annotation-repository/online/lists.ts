@@ -2,15 +2,20 @@ import type { SenderState } from "#core/unsent-annotation/delivery.ts";
 import type {
   Beside,
   ServerCopy,
+  Target,
   UnsentAnnotation,
 } from "#core/unsent-annotation/model.ts";
 import type {
   AnnotationList,
   AnnotationRecord,
   AnnotationRepositoryEvent,
+  AnnotationSource,
   DatabaseAnnotationSource,
   DatabaseAnswer,
+  WriteReadError,
 } from "#obsidian/annotation-repository/core/model.ts";
+import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
+import type { Stream } from "effect";
 import { Effect, FiberSet } from "effect";
 
 import type { Annotation, Attachment } from "@zotlit/db";
@@ -33,9 +38,26 @@ import {
   toRecord,
 } from "#obsidian/annotation-repository/core/model.ts";
 
-interface Row {
+export interface Row {
   readonly record: AnnotationRecord;
   readonly copy: ServerCopy;
+}
+
+/** The annotations of one PDF as Zotero has them. */
+export interface SourceRows {
+  readonly source: AnnotationSource;
+  readonly contentType: string;
+  readonly target: Target | null;
+  /** The version of the library that the rows cover. */
+  readonly libraryVersion: number;
+  readonly byKey: ReadonlyMap<string, Row>;
+}
+
+export interface RowSource {
+  rowsOf(attachmentKey: string): Effect.Effect<SourceRows, WriteReadError>;
+  /** The rows of each PDF can be different now. */
+  readonly changes: Stream.Stream<void>;
+  readonly excerptPixelsChanged: AnnotationRepository["Service"]["excerptPixelsChanged"];
 }
 
 export interface Rows {

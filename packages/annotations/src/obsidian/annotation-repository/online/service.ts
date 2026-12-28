@@ -22,6 +22,7 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { makeEditors, makeSessions, tagEdits, textEdit } from "./editors.ts";
 import { makeGestures } from "./gestures.ts";
+import type { RowSource } from "./lists.ts";
 import { makeLists } from "./lists.ts";
 import { UnsentSender } from "./sender.ts";
 import { UnsentAnnotations } from "./unsent-annotations.ts";
@@ -53,6 +54,7 @@ export interface OnlineEditAccess {
 
 export const layerOnlineAnnotationRepository = (options: {
   readonly access: OnlineEditAccess;
+  readonly rows?: RowSource;
 }): Layer.Layer<
   AnnotationRepository,
   never,

@@ -36,7 +36,9 @@ import { statusOf, wordOf } from "#core/unsent-annotation/delivery.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { OnlineLibrary } from "#obsidian/annotation-repository/online/edit-access.ts";
 import { onlineEditAccess } from "#obsidian/annotation-repository/online/edit-access.ts";
+import type { RowSource } from "#obsidian/annotation-repository/online/lists.ts";
 import { layerUnsentSender, UnsentSender } from "#obsidian/annotation-repository/online/sender.ts";
+import type { OnlineEditAccess } from "#obsidian/annotation-repository/online/service.ts";
 import { layerOnlineAnnotationRepository } from "#obsidian/annotation-repository/online/service.ts";
 import { zoteroOrg } from "#obsidian/annotation-repository/online/zotero-org.ts";
 import {
@@ -48,7 +50,7 @@ import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts
 export const USER_ID = 42;
 const REPLICA_VERSION = 5;
 
-function replicaRows(stack: AsyncDisposableStack, group?: GroupLibrary) {
+function replicaDatabase(stack: AsyncDisposableStack, group?: GroupLibrary) {
   const client: NodeDatabaseClient = createClient(":memory:");
   stack.defer(() => client.sqlite.close());
   createFixtureSchema(client.sqlite);
@@ -163,6 +165,8 @@ export const onlineRepository = Effect.fnUntraced(function* (
     readonly disk?: ReturnType<typeof deviceDisk>;
     readonly group?: GroupLibrary;
     readonly capability?: EditingCapability;
+    readonly capabilityOf?: (attachmentKey: string | null) => EditingCapability;
+    readonly rows?: RowSource;
     readonly sends?: boolean;
     readonly knownAccess?: OnlineAccess;
     readonly key?: KeyDescription["access"];
@@ -174,7 +178,7 @@ export const onlineRepository = Effect.fnUntraced(function* (
     Effect.sync(() => new AsyncDisposableStack()),
     (held) => Effect.promise(() => held.disposeAsync()),
   );
-  const client = replicaRows(stack, group);
+  const client = replicaDatabase(stack, group);
   const zotero =
     options.zotero ?? zoteroServer(client, {
       clock: yield* Clock.Clock,
@@ -266,18 +270,22 @@ export const onlineRepository = Effect.fnUntraced(function* (
     }),
   };
   const editAccess = onlineEditAccess(onlineLibrary);
+  const repositoryAccess: OnlineEditAccess = {
+    ...editAccess,
+    capabilityOf: (groupID) => {
+      const given = options.capabilityOf?.(groupID === null ? null : String(groupID)) ?? access.capability;
+      return given
+        ? Effect.succeed(given)
+        : editAccess.capabilityOf(groupID);
+    },
+  };
   const wakes = yield* PubSub.unbounded<void>();
   const scope = yield* Scope.make();
   yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
   const services = yield* Layer.buildWithScope(
       layerOnlineAnnotationRepository({
-        access: {
-          ...editAccess,
-          capabilityOf: (groupID) =>
-            access.capability
-              ? Effect.succeed(access.capability)
-              : editAccess.capabilityOf(groupID),
-        },
+        access: repositoryAccess,
+        rows: options.rows,
       }).pipe(
       Layer.provideMerge(
         layerUnsentSender({
