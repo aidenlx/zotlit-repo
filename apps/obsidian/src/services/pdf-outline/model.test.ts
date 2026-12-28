@@ -24,9 +24,7 @@ async function outlineOf(
   });
   const task = getDocument({ data, verbosity: 0 });
   try {
-    const record = await extractPageStructure(await task.promise, {
-      contentHash: "hash",
-    });
+    const record = await extractPageStructure(await task.promise);
     return await generateOutline(record, model);
   } finally {
     await task.destroy();

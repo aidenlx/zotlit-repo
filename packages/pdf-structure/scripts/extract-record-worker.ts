@@ -27,10 +27,9 @@ async function run({ pdf, out, gzip }: Job): Promise<JobResult> {
   const contentHash = createHash("md5").update(data).digest("hex");
   const task = readPdf(data);
   try {
-    const record = await extractPageStructure(await task.promise, {
-      contentHash,
-    });
-    const json = `${JSON.stringify(record)}\n`;
+    const record = await extractPageStructure(await task.promise);
+    const { version, ...facts } = record;
+    const json = `${JSON.stringify({ version, contentHash, ...facts })}\n`;
     await writeFile(out, gzip ? gzipSync(json) : json);
     const numbersWhere = (accepts: (page: PageFacts) => boolean): number[] =>
       record.pages.flatMap((page, at) => (accepts(page) ? [at + 1] : []));

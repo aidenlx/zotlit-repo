@@ -148,7 +148,7 @@ export const md5Of = async (path: string): Promise<string> =>
     .digest("hex");
 
 export async function corpusPdf(pdf: PdfFile, md5: string): Promise<CorpusPdf> {
-  const extracted = await extractPageStructure(pdf, { contentHash: md5 });
+  const extracted = await extractPageStructure(pdf);
   const record = { ...extracted, pages: extracted.pages.map(withoutClipped) };
   const live = await livePages(pdf);
   const linesOfEachPage = linesOfPages(record.pages);
