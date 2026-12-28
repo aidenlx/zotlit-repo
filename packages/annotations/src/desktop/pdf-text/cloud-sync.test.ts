@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   Clock,
   Context,
+  Duration,
   Effect,
   Exit,
   Latch,
@@ -76,6 +77,8 @@ const makeCloud = Effect.gen(function* () {
     texts: new Map<string, string>(),
     libraryCopy: new Set<string>() as Set<string> | null,
     nextLibraryCopy: new Set<string>(),
+    copyTakes: "0 seconds" as Duration.Input,
+    copyRun: null as { readonly endsAt: number } | null,
     nextRefusals: {} as Partial<Record<string, CloudTextRefused[]>>,
     tooLong: new Set<string>(),
     uploads: yield* Latch.make(true),
@@ -96,11 +99,26 @@ const makeCloud = Effect.gen(function* () {
         yield* Queue.take(signInSeen);
       }),
   };
-  const call = <A>(name: string, answer: () => A | CloudTextRefused) =>
-    Effect.suspend(() => {
+  const statusAt = (now: number) => {
+    if (cloud.copyRun !== null) {
+      if (now < cloud.copyRun.endsAt) return "syncing";
+      cloud.libraryCopy = new Set(cloud.nextLibraryCopy);
+      cloud.copyRun = null;
+    }
+    return cloud.libraryCopy === null ? "none" : "ready";
+  };
+  const call = <A>(
+    name: string,
+    answer: (
+      status: ReturnType<typeof statusAt>,
+      now: number,
+    ) => A | CloudTextRefused,
+  ) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) => {
       cloud.calls.push(name);
       const given =
-        cloud.nextRefusals[name.split(" ")[0]!]?.shift() ?? answer();
+        cloud.nextRefusals[name.split(" ")[0]!]?.shift() ??
+        answer(statusAt(now), now);
       return isRefusal(given) ? Effect.fail(given) : Effect.succeed(given);
     });
   const calls: CloudPdfTextCalls = {
@@ -113,8 +131,8 @@ const makeCloud = Effect.gen(function* () {
       return refused ? Effect.fail(refused) : Effect.succeed(cloud.account);
     }),
     runningSyncId: call("running", () => cloud.sync),
-    startOrJoin: call("start", () =>
-      cloud.libraryCopy === null
+    startOrJoin: call("start", (status) =>
+      status === "none"
         ? refusal("not-in-copy")
         : (cloud.sync ??= `sync ${++cloud.syncs}`),
     ),
@@ -126,8 +144,9 @@ const makeCloud = Effect.gen(function* () {
       }),
     ),
     check: ({ syncId }, pdfs) =>
-      call(`check ${pdfs.map(({ key }) => key).join(" ")}`, () => {
+      call(`check ${pdfs.map(({ key }) => key).join(" ")}`, (status) => {
         if (syncId !== cloud.sync) return refusal("sync-ended");
+        if (status === "syncing") return refusal("busy");
         const unheld = pdfs.filter(
           ({ library, key, md5 }) =>
             cloud.texts.get(`${library.type} ${key}`) !== md5,
@@ -157,8 +176,10 @@ const makeCloud = Effect.gen(function* () {
     zoteroConnected: Effect.never,
     searchPages: () => Effect.never,
     copyLibrary: Effect.asVoid(
-      call("copyLibrary", () => {
-        cloud.libraryCopy = new Set(cloud.nextLibraryCopy);
+      call("copyLibrary", (_status, now) => {
+        cloud.copyRun = {
+          endsAt: now + Duration.toMillis(cloud.copyTakes),
+        };
         return true;
       }),
     ),
@@ -664,16 +685,17 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
   );
 
   it.effect(
-    "asks for the copy of the Zotero library when ZotLit Cloud has none, then sends the texts",
+    "asks for the copy of the Zotero library when ZotLit Cloud has none, then sends the texts soon after the copy is ready",
     () =>
       Effect.gen(function* () {
         const cloud = yield* makeCloud;
         cloud.libraryCopy = null;
+        cloud.copyTakes = "4 seconds";
         const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
         yield* computer.turnOn;
 
         yield* computer.until("Waiting", "library");
-        yield* TestClock.adjust("16 seconds");
+        yield* TestClock.adjust("6 seconds");
 
         assert.deepStrictEqual(cloud.calls, [
           "start",
