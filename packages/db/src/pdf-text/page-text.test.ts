@@ -582,6 +582,154 @@ describe("the body of a page with its breaks", () => {
   });
 });
 
+describe("a paragraph with a formula", () => {
+  type Placed = readonly [
+    text: string,
+    box: readonly [left: number, bottom: number, right: number, top: number],
+    more?: { readonly fontSize?: number; readonly rotation?: number },
+  ];
+
+  const FULL_ROWS: readonly Placed[] = [
+    ["Heatmaps are the", [309, 730, 545, 740]],
+    ["targets of a network", [309, 718, 545, 728]],
+    ["that finds points.", [309, 706, 545, 716]],
+  ];
+
+  const bodyOf = (lines: readonly Placed[]) => {
+    const page = printedPage(lines.map(([text]) => text));
+    return textWithBreaks(
+      {
+        ...page,
+        lines: page.lines.map((line, at) => {
+          const [, box, more] = lines[at]!;
+          return {
+            ...line,
+            box,
+            fontSize: 10,
+            ...more,
+            baseline: box[1] + 3,
+            endsParagraph: true,
+          };
+        }),
+      },
+      { furniture: [], hyphens: [], runsInAt: null, runsOnAt: null },
+    ).body.split("\n\n");
+  };
+
+  it.for<[string, readonly Placed[], readonly string[]]>([
+    [
+      "is one block when raised and lowered characters divide a row",
+      [
+        ["Suppose C p", [321, 670, 373, 683]],
+        ["k = {x p", [368, 669, 406, 683]],
+        ["k} is a point.", [402, 669, 480, 680]],
+      ],
+      ["Suppose C p\nk = {x p\nk} is a point."],
+    ],
+    [
+      "goes on below a row that ends at the edge of the column",
+      [
+        ["Suppose C p", [309, 670, 373, 683]],
+        ["k is the point in Eq. (3)", [368, 669, 545, 680]],
+        ["of a person.", [309, 658, 350, 668]],
+      ],
+      ["Suppose C p\nk is the point in Eq. (3)\nof a person."],
+    ],
+    [
+      "ends at a row that is shorter than the column",
+      [
+        ["Suppose C p", [309, 670, 373, 683]],
+        ["k is a point.", [368, 669, 440, 680]],
+        ["Each person has one.", [309, 658, 500, 668]],
+      ],
+      ["Suppose C p\nk is a point.", "Each person has one."],
+    ],
+    [
+      "ends above more space than that of two rows",
+      [
+        ["Suppose C p", [309, 670, 373, 683]],
+        ["k is the last point.", [368, 669, 545, 680]],
+        ["Each person has one.", [309, 652, 500, 662]],
+      ],
+      ["Suppose C p\nk is the last point.", "Each person has one."],
+    ],
+    [
+      "stays apart from the displayed equation below it",
+      [
+        ["Then the region of C p", [309, 670, 373, 683]],
+        ["k is written as follows:", [368, 669, 545, 680]],
+        ["h = 3σ", [380, 657, 440, 667]],
+      ],
+      ["Then the region of C p\nk is written as follows:", "h = 3σ"],
+    ],
+    [
+      "stays apart from the displayed equation above it",
+      [
+        ["h p", [339, 670, 349, 683]],
+        ["k = 3σ, (1)", [345, 669, 545, 680]],
+        ["where σ is a width.", [309, 658, 450, 668]],
+      ],
+      ["h p\nk = 3σ, (1)", "where σ is a width."],
+    ],
+    [
+      "stays apart from the heading above it",
+      [
+        ["2.1. The Regression of C p", [309, 670, 449, 683], { fontSize: 12 }],
+        ["k and of Its Neighbours", [444, 669, 545, 680], { fontSize: 12 }],
+        ["Each person has one.", [309, 658, 500, 668]],
+      ],
+      [
+        "2.1. The Regression of C p\nk and of Its Neighbours",
+        "Each person has one.",
+      ],
+    ],
+    [
+      "does not join cells or columns that stand side by side",
+      [
+        [".455***", [309, 670, 345, 680]],
+        [".319", [361, 669, 380, 679]],
+      ],
+      [".455***", ".319"],
+    ],
+    [
+      "does not join a cell of two rows with the cell beside it",
+      [
+        ["Mean and standard", [309, 664, 400, 680]],
+        ["deviation", [382, 662, 420, 672]],
+      ],
+      ["Mean and standard", "deviation"],
+    ],
+    [
+      "does not join two rows of one cell",
+      [
+        ["411 units kg", [309, 667, 400, 680]],
+        ["mg-TEQ", [390, 657, 440, 668]],
+      ],
+      ["411 units kg", "mg-TEQ"],
+    ],
+    [
+      "does not join a cell with a higher one beside it",
+      [
+        ["10%", [309, 640, 330, 650]],
+        ["Fried food", [335, 670, 380, 680]],
+      ],
+      ["10%", "Fried food"],
+    ],
+    [
+      "does not join two rows of turned text",
+      [
+        ["Table 2.", [309, 500, 319, 600], { rotation: 90 }],
+        ["Water runs.", [321, 500, 331, 600], { rotation: 90 }],
+      ],
+      ["Table 2.", "Water runs."],
+    ],
+  ])("%s", ([, lines, blocks]) => {
+    expect(bodyOf([...FULL_ROWS, ...lines]).slice(FULL_ROWS.length)).toEqual(
+      blocks,
+    );
+  });
+});
+
 it("keeps the hyphen of a word that the page end divides in a note under a text that goes on", () => {
   const page = printedPage(["Water runs to", "1 Marsh has demon\u{ad}"]);
   const lines = { furniture: [], hyphens: [], runsInAt: null, runsOnAt: 0 };
