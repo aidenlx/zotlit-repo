@@ -550,7 +550,8 @@ export function annotationReads(
     submitTags: vi.fn(() => Effect.succeed(IDLE)),
     discardTextDraft: vi.fn(() => Effect.void),
     discardTagDraft: vi.fn(() => Effect.void),
-    closeEditor: vi.fn(() => Effect.void),
+    closeEditor: vi.fn(() => Effect.succeed({ kind: "saved" as const })),
+    closeTagEditor: vi.fn(() => Effect.void),
     retryTextDraft: vi.fn(() => Effect.succeed(IDLE)),
     retryWrite: vi.fn(() => Effect.succeed(IDLE)),
     keepBothComments: vi.fn(() => Effect.succeed(IDLE)),
@@ -659,6 +660,7 @@ export function capabilityGestures() {
   return {
     reportBlockedGesture: vi.fn(),
     allowEditing: vi.fn(),
+    tellClosedEdit: vi.fn(() => Effect.void),
   };
 }
 
@@ -815,6 +817,7 @@ export function readerSurfaces({
     blockedPress: vi.fn(),
     reportBlockedGesture: vi.fn(),
     allowEditing: vi.fn(),
+    tellClosedEdit: vi.fn(() => Effect.void),
   };
   const reportCreateFailure = vi.fn<(failure: UncreatedMark) => void>();
   const focusReader = vi.fn();
@@ -852,6 +855,7 @@ export function readerSurfaces({
     },
     reportBlockedGesture: gestures.reportBlockedGesture,
     reportCreateFailure,
+    commentClosed: vi.fn(),
     keepUnsaved: vi.fn(),
     notifier: notifier.service,
     pagesEl,

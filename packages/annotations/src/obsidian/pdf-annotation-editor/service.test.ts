@@ -434,15 +434,17 @@ const TYPING = {
 async function openPainted(annotations: ReturnType<typeof annotationReads>) {
   const { app } = workspace([]);
   const obsidian = new MemoryWorkspace();
+  const gestures = capabilityGestures();
   const service = await PdfAnnotationEditor({
     app,
     workspace: obsidian,
     attachments: attachmentReads(RESOLVED),
     annotations,
-    capabilityGestures: capabilityGestures(),
+    capabilityGestures: gestures,
     ...(await standingDeps()),
   });
   return {
+    gestures,
     async open(textSelection?: ReaderTextSelection) {
       const painted = paintedPage(textSelection);
       onTestFinished(painted.cleanup);
@@ -574,6 +576,21 @@ it.each(["comment", "text annotation"] as const)(
     expect(annotations.createAnnotation).toHaveBeenCalledOnce();
   },
 );
+
+it("tells what became of the first comment of a new highlight when its field closes", async () => {
+  const annotations = annotationReads();
+  await using editor = await openPainted(annotations);
+  const first = await editor.open();
+  await TYPING.comment.type(first);
+
+  first.close();
+
+  const { tellClosedEdit } = editor.gestures;
+  await vi.waitFor(() => expect(tellClosedEdit).toHaveBeenCalled());
+  expect(tellClosedEdit).toHaveBeenCalledExactlyOnceWith("MADE2345", {
+    kind: "saved",
+  });
+});
 
 it("shows words that Zotero refuses after their view closed in a view of the PDF that is open already", async () => {
   const { type, shown } = TYPING["text annotation"];

@@ -37,8 +37,10 @@ async function openLayout(
   options: Pick<AnnotationsLayoutHost, "showNewRecords" | "onListChanged"> = {},
 ) {
   const repo = repository();
+  const tellClosedEdit = vi.fn(() => Effect.void);
   const host = makeAnnotHost(layerUnreadViewServices, {
     annotations: repo.api,
+    tellClosedEdit,
   });
   const layout = new AnnotationsLayout(
     {
@@ -61,7 +63,7 @@ async function openLayout(
       attachmentKey: parentKey,
     })),
   );
-  return { layout, repo };
+  return { layout, repo, tellClosedEdit };
 }
 
 function annotationKeys(layout: AnnotationsLayout) {
@@ -308,20 +310,26 @@ it.each([
       }),
   },
   { how: "the view closes", end: (layout) => layout.unload() },
-])("tells the repository that an editor closed when $how", async ({ end }) => {
-  const { layout, repo } = await openLayout();
-  const comment = { annotationKey: ALPHA.key, field: "comment" } as const;
-  layout.store.setState({ editing: comment });
-  layout.store.setState({ editing: { ...comment } });
-  expect(repo.closeEditor).not.toHaveBeenCalled();
+])(
+  "closes an editor and tells what became of it when $how",
+  async ({ end }) => {
+    const { layout, repo, tellClosedEdit } = await openLayout();
+    const comment = { annotationKey: ALPHA.key, field: "comment" } as const;
+    layout.store.setState({ editing: comment });
+    layout.store.setState({ editing: { ...comment } });
+    expect(repo.closeEditor).not.toHaveBeenCalled();
 
-  end(layout);
+    end(layout);
 
-  expect(repo.closeEditor).toHaveBeenCalledExactlyOnceWith(
-    "comment",
-    ALPHA.key,
-  );
-});
+    expect(repo.closeEditor).toHaveBeenCalledExactlyOnceWith(
+      "comment",
+      ALPHA.key,
+    );
+    expect(tellClosedEdit).toHaveBeenCalledExactlyOnceWith(ALPHA.key, {
+      kind: "saved",
+    });
+  },
+);
 
 it("keeps the open editor, the selection and the place of a card whose mark gets a new key", async () => {
   const { layout, repo } = await openLayout();

@@ -97,6 +97,7 @@ export function editorFixtureLayer(options: EditorFixtureOptions) {
       leaveQuestionsToPopup: () => Effect.void,
       reportBlockedGesture: (key) =>
         Effect.sync(() => options.capabilityGestures.reportBlockedGesture(key)),
+      tellClosedEdit: options.capabilityGestures.tellClosedEdit,
       showEditingCapability: Effect.sync(() =>
         options.capabilityGestures.allowEditing(),
       ),

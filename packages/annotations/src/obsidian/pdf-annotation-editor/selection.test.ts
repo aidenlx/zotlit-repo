@@ -593,6 +593,34 @@ it("adds a comment from the empty comment field, and saves and closes it on Esca
   );
 });
 
+it.each([
+  { how: "a tap", leave: (h: Harness) => h.selection.select(null) },
+  { how: "the end of the view", leave: (h) => h.selection[Symbol.dispose]() },
+])(
+  "tells once what became of the comment that $how closed",
+  async ({ leave }) => {
+    await using h = await setup([PARAGRAPH, COMMENTED], undefined, {
+      shared: true,
+    });
+    h.selection.select("PARA7777");
+    const { hoverEl } = h.popup()!;
+    commentField(hoverEl)!.click();
+    commentView(hoverEl)!.dispatch({
+      changes: { from: 0, insert: "my words" },
+    });
+
+    leave(h);
+
+    const { tellClosedEdit } = h.gestures;
+    await vi.waitFor(() => expect(tellClosedEdit).toHaveBeenCalled());
+    await h.settled();
+    expect(tellClosedEdit).toHaveBeenCalledExactlyOnceWith(
+      "PARA7777",
+      objectContaining({ kind: "waiting", text: "my words" }),
+    );
+  },
+);
+
 it("keeps the comment's Write Conflict through a later conflict on the Quoted Text", async () => {
   await using h = await setup([PARAGRAPH, COMMENTED]);
   h.zotero.changeInZotero("WRDS2222", { comment: "<p>theirs</p>" });
