@@ -1,4 +1,4 @@
-import { rcompare, valid } from "semver";
+import { prerelease, rcompare, valid } from "semver";
 import type { ESTree } from "vite";
 import { parseSync } from "vite";
 
@@ -10,11 +10,13 @@ export interface FormatVersion {
   /** The path in a release from before the file moved, where git no longer sees the rename. */
   movedFrom?: string;
   constant: string;
+  field?: string;
+  firstValue?: number;
 }
 
 /**
- * Register a new ZotLit-owned persisted format at version 1 with a top-level
- * decimal integer literal. Keep upstream schema pins and Fixture copies with
+ * Register a new ZotLit-owned persisted format at version 1, or at its
+ * `firstValue`, with a decimal integer literal. Keep upstream schema pins and Fixture copies with
  * their owners. Zotero's minimum compatible version and CLI and wire protocol
  * versions follow compatibility or exchange contracts.
  */
@@ -92,6 +94,29 @@ export const formatVersions: readonly FormatVersion[] = [
     file: "packages/db/src/pdf-text/match-citations.ts",
     constant: "MATCHER_VERSION",
   },
+  {
+    name: "PDF record",
+    file: "packages/db/src/pdf-record/types.ts",
+    constant: "RECORD_VERSION",
+  },
+  {
+    name: "Search Tokenizer",
+    file: "packages/search-tokenizer/src/lib.rs",
+    constant: "VERSION",
+  },
+  {
+    name: "Reader API major",
+    file: "packages/reader-api/src/connect.ts",
+    constant: "READER_API",
+    field: "major",
+  },
+  {
+    name: "Reader API minor",
+    file: "packages/reader-api/src/connect.ts",
+    constant: "READER_API",
+    field: "minor",
+    firstValue: 0,
+  },
 ];
 
 /** A numeric version in the src of a workspace that does not follow the rule of one bump per release, and the contract that sets it. */
@@ -116,12 +141,6 @@ export const otherVersions: readonly OtherVersion[] = [
     file: "packages/notes/src/core/note-import/note-marks.ts",
     constant: "MIN_SCHEMA_VERSION",
     contract: "minimum schema of a Zotero note",
-  },
-  {
-    file: "packages/db/src/pdf-record/types.ts",
-    constant: "RECORD_VERSION",
-    contract:
-      "raised with each change of the record or of its stored form, also between releases",
   },
   {
     file: "packages/citations/src/core/pandoc/contract.ts",
@@ -160,6 +179,9 @@ export const otherVersions: readonly OtherVersion[] = [
     contract: "PDF text record that the engine of ZotLit Cloud accepts",
   },
 ];
+
+export const officialTags = (tags: readonly string[]): string[] =>
+  tags.filter((tag) => valid(tag) !== null && prerelease(tag) === null);
 
 export function latestReleaseTag(tags: readonly string[], prefix = ""): string {
   const version = tags
@@ -219,8 +241,10 @@ export function readFormatVersion(
   constant: string,
 ): number | null {
   const binding = moduleBindings(source).find(({ name }) => name === constant);
-  if (!binding) return null;
-  const { init } = binding;
+  return binding ? integerOf(binding.init, constant) : null;
+}
+
+function integerOf(init: ESTree.Expression | null, constant: string): number {
   if (
     init?.type !== "Literal" ||
     typeof init.value !== "number" ||
@@ -233,14 +257,47 @@ export function readFormatVersion(
   return init.value;
 }
 
+export function readVersionOf(
+  { file, constant, field }: Omit<FormatVersion, "name">,
+  source: string,
+): number | null {
+  if (file.endsWith(".rs")) {
+    const constants = source.matchAll(
+      regex("^pub const (\\w+): u32 = (\\d+);$", "gmu"),
+    );
+    for (const [, name, value] of constants)
+      if (name === constant) return Number(value);
+    return null;
+  }
+  if (field === undefined) return readFormatVersion(source, constant);
+  const init = moduleBindings(source).find(
+    ({ name }) => name === constant,
+  )?.init;
+  const object = init?.type === "TSAsExpression" ? init.expression : init;
+  if (object?.type !== "ObjectExpression") return null;
+  const property = object.properties.find(
+    (member) =>
+      member.type === "Property" &&
+      member.key.type === "Identifier" &&
+      member.key.name === field,
+  );
+  return property?.type === "Property"
+    ? integerOf(property.value, `${constant}.${field}`)
+    : null;
+}
+
 export function compareFormatVersion(
   entry: FormatVersion,
   head: number | null,
   released: number | null,
 ): string | null {
-  if (head !== null && (released === null ? head === 1 : head <= released + 1))
+  const first = entry.firstValue ?? 1;
+  if (
+    head !== null &&
+    (released === null ? head === first : head <= released + 1)
+  )
     return null;
-  return `${entry.name}: ${entry.constant} (${entry.file}): HEAD=${head ?? "absent"}, release=${released ?? "absent"}. One bump per release; a version that has not shipped stays where it is (a new format starts at 1).`;
+  return `${entry.name}: ${entry.constant} (${entry.file}): HEAD=${head ?? "absent"}, release=${released ?? "absent"}. One bump per release; a version that has not shipped stays where it is (this format starts at ${first}).`;
 }
 
 export interface ReleasedEntries {

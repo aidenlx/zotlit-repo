@@ -24,23 +24,10 @@ describe("the VERSION of the Search Tokenizer", () => {
       version: number;
       sha256: string;
     };
-    const changed = pin.sha256 !== sha256;
-    const target = Math.max(version, pin.version + (changed ? 1 : 0));
-    const want = { version: target, sha256 };
     expect(
-      { VERSION: version, ...pin },
-      [
-        changed
-          ? `The index outputs of fixtures/smoke.json (${INDEX_PARTS.join(", ")}) changed, so an index built with VERSION ${pin.version} keeps other tokens and search misses items until a rebuild.`
-          : "",
-        version < target ? `Raise VERSION in src/lib.rs to ${target}.` : "",
-        pin.version === want.version && pin.sha256 === want.sha256
-          ? ""
-          : `Write ${JSON.stringify(want)} into fixtures/index-version.json.`,
-      ]
-        .filter((line) => line !== "")
-        .join(" "),
-    ).toEqual({ VERSION: target, ...want });
+      pin,
+      `The index outputs of fixtures/smoke.json (${INDEX_PARTS.join(", ")}) or VERSION changed. An index built with VERSION ${pin.version} keeps its tokens until a rebuild: if a release has this VERSION, raise it in src/lib.rs; if not, keep it. Then write the version and the sha256 ${sha256} into fixtures/index-version.json.`,
+    ).toEqual({ version, sha256 });
   });
 
   it("covers each SQL function of the extension, so the smoke strings show each rule that an index stores", () => {
