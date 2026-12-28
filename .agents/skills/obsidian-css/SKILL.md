@@ -43,7 +43,7 @@ Outside a `.zt-root` there is no preflight: a border-width utility needs `zt:bor
 
 Read Obsidian's CSS variables: in Obsidian for Android, `env(safe-area-inset-*)` is 0 on all sides.
 
-- **Lower edge** → `--zotlit-covered-bottom` for an element that floats over a pane, and `--zotlit-view-padding-bottom` for the end padding of a scroll box. [covered-bottom.css](../../../packages/obsidian-kit/src/covered-bottom.css) defines both for the native bar and the keyboard.
+- **Lower edge** → `--zotlit-covered-bottom` for an element that floats over a pane, and `--zotlit-view-padding-bottom` for the end padding of a scroll box. [covered-bottom.css](../../../packages/obsidian-kit/src/covered-bottom.css) defines both, already less the keyboard.
 - **Other edges** → `--safe-area-inset-top`, `--safe-area-inset-left` and `--safe-area-inset-right`.
 - **Keyboard** → `--keyboard-height` in CSS, and `keyboardHeight(doc)` of `@zotlit/obsidian-kit/keyboard-height.ts` in code. `innerHeight` and `visualViewport` keep their size when the keyboard opens.
 - **Count the lower edge once.** While the keyboard is open, `--safe-area-inset-bottom` is the height of the keyboard, so a sum with `--keyboard-height` leaves twice the room.
