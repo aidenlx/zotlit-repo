@@ -7,6 +7,7 @@ import {
   catchRejection,
   decodeCliParams,
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
+import { formatReadableAnchorSubpath } from "@zotlit/shared/anchor-link";
 import type { LogicalPage } from "@zotlit/shared/document-view";
 import type {
   PdfOutlineEntry,
@@ -19,7 +20,6 @@ import type { AnswerRows, PdfFile, PdfReadFacts } from "./contract.ts";
 import {
   DEFAULT_READ_PAGES,
   failure,
-  passageLink,
   PDF_READ_COMMAND,
   pdfReadParams,
   PdfReadRefusal,
@@ -252,7 +252,7 @@ export function makePdfRead<E extends { readonly message: string }, R>(
           ({ continuesEarlierPage, text: paragraph, anchor }) => ({
             ...(continuesEarlierPage && { continuesEarlierPage }),
             text: paragraph,
-            link: passageLink(anchor),
+            link: formatReadableAnchorSubpath(anchor),
           }),
         ),
       })),

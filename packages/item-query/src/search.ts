@@ -7,7 +7,7 @@ import type {
   PageQualityStatus,
   PdfLocator,
 } from "@zotlit/shared/anchor";
-import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
+import type { LeftOutLine } from "@zotlit/shared/passage";
 import type { SearchGroup, SearchKey } from "@zotlit/shared/search-string";
 
 import type { FilterNode } from "./filter-plan.ts";

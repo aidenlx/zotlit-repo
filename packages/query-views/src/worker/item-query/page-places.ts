@@ -1,6 +1,5 @@
 import type { QueryRow, RowSearch } from "@zotlit/item-query";
-
-import { passageLink } from "#worker/pdf-read/contract.ts";
+import { formatReadableAnchorSubpath } from "@zotlit/shared/anchor-link";
 
 export const withPagePlace = ({
   pageIndex,
@@ -9,7 +8,11 @@ export const withPagePlace = ({
 }: RowSearch["matches"][number]) =>
   pageIndex === undefined || !anchor
     ? match
-    : { ...match, pdfPage: pageIndex + 1, link: passageLink(anchor) };
+    : {
+        ...match,
+        pdfPage: pageIndex + 1,
+        link: formatReadableAnchorSubpath(anchor),
+      };
 
 export function withPagePlaces(row: QueryRow): QueryRow {
   const { matches } = row.values as { matches?: RowSearch["matches"] };

@@ -10,6 +10,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { createHash } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import { open, stat } from "node:fs/promises";
 
@@ -33,8 +34,6 @@ import type {
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { stampOf } from "@zotlit/zotero-reads/desktop/file-stamp.ts";
 
-import { md5Of } from "./file-md5.ts";
-
 import { preparingProgress } from "#obsidian/pdf-text/counts.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
 import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
@@ -43,6 +42,8 @@ import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 const PUBLISH_EVERY_MS = 3_000;
 
 const INDEX_WAIT = "1 minute";
+
+const HASH_BYTES = 2 ** 20;
 
 class PdfUnread extends Schema.TaggedError<
   PdfUnread,
@@ -68,6 +69,18 @@ const attempt = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
 
 const statOrNull = (path: string) =>
   attempt(() => stat(path)).pipe(Effect.orElseSucceed(() => null));
+
+async function md5Of(file: FileHandle, signal: AbortSignal): Promise<string> {
+  const hash = createHash("md5");
+  const buffer = new Uint8Array(HASH_BYTES);
+  for (let offset = 0; ;) {
+    signal.throwIfAborted();
+    const { bytesRead } = await file.read(buffer, 0, HASH_BYTES, offset);
+    if (bytesRead === 0) return hash.digest("hex");
+    hash.update(buffer.subarray(0, bytesRead));
+    offset += bytesRead;
+  }
+}
 
 /** The next try on the same bytes fails in the same way. */
 const LASTING_REASONS: ReadonlySet<string> = new Set([

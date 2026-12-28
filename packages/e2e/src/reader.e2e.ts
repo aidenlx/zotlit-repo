@@ -462,24 +462,31 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const selected = selection.toString();
           const span = startNode.parentElement!;
           const box = span.getBoundingClientRect();
-          const menu = await page.menu(
-            "the text menu",
-            () =>
-              span.dispatchEvent(
-                new MouseEvent("contextmenu", {
-                  bubbles: true,
-                  cancelable: true,
-                  clientX: box.left + 1,
-                  clientY: box.top + box.height / 2,
-                  button: 2,
-                }),
-              ),
+          const link = await page.until(
+            "a copied link with the MD5 of the file",
+            async () => {
+              const menu = await page.menu(
+                "the text menu",
+                () =>
+                  span.dispatchEvent(
+                    new MouseEvent("contextmenu", {
+                      bubbles: true,
+                      cancelable: true,
+                      clientX: box.left + 1,
+                      clientY: box.top + box.height / 2,
+                      button: 2,
+                    }),
+                  ),
+                20000,
+              );
+              await navigator.clipboard.writeText("");
+              menu.press("Copy link to selection");
+              const copied = await page.until("the copied link", () =>
+                navigator.clipboard.readText(),
+              );
+              return copied.includes("&md5=") ? copied : null;
+            },
             20000,
-          );
-          await navigator.clipboard.writeText("");
-          menu.press("Copy link to selection");
-          const link = await page.until("the copied link", () =>
-            navigator.clipboard.readText(),
           );
           selection.removeAllRanges();
           const subpath = link.slice(
@@ -506,7 +513,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           );
           results.push({
             selected,
-            linked: subpath.startsWith(`#page=${pageIndex + 1}&selection=`),
+            linked:
+              subpath.startsWith(`#page=${pageIndex + 1}&exact=`) &&
+              /&md5=[\da-f]{8}&selection=[\d,]+$/u.test(subpath),
             obsidian,
           });
         }
@@ -2249,9 +2258,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         { timeoutMs: 60_000 },
       );
       const link = text.copied["Copy link to selection"] ?? "";
-      const at = regex("#page=1&selection=(\\d+),4,\\1,15\\|").exec(link)?.[1];
-      expect(at).toBeDefined();
-      const target = `chrome.pdf#page=1&selection=${at},4,${at},15`;
+      expect(link).toContain("[[chrome.pdf#page=1&exact=fox+and+the&");
+      expect(regex("&selection=(\\d+),4,\\1,15\\|").test(link)).toBe(true);
+      const target = link.slice(2, link.indexOf("|"));
       expect(text).toEqual({
         titles: [
           ...(text.mac ? ["Look up “fox and the”"] : []),
@@ -2479,8 +2488,14 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         },
         { timeoutMs: 60_000 },
       );
-      const highlight = "[[chrome.pdf#page=2&annotation=9R|chrome, page 2]]";
-      expect(annotations).toEqual({
+      const highlight = "[[chrome.pdf#page=2&…&annotation=9R|chrome, page 2]]";
+      const withoutPassage: unknown = JSON.parse(
+        JSON.stringify(annotations).replaceAll(
+          /exact=The\+highlighted\+sentence[^|]*(?=&annotation=)/gu,
+          "…",
+        ),
+      );
+      expect(withoutPassage).toEqual({
         internalLink: 2,
         externalLink: "https://example.org/paper",
         popup: {
@@ -2489,7 +2504,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         menu: {
           "Copy annotation": `> The highlighted sentence on page two.\n\n${highlight}`,
           "Copy link to annotation":
-            "[[chrome.pdf#page=2&annotation=9R|p.\u00a01 · The highlighted sentence on page two.]]",
+            "[[chrome.pdf#page=2&…&annotation=9R|p.\u00a01 · The highlighted sentence on page two.]]",
         },
         highlight: true,
         form: "Ada Lovelace",

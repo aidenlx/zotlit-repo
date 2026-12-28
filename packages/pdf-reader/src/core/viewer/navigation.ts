@@ -574,7 +574,7 @@ export class Navigation {
       const destination = pageDestination(subpath);
       const target = highlightOf(subpath);
       let outcome: NavigateOutcome = "shown";
-      if (subpath.passage && !target) {
+      if (subpath.passage) {
         this.leavePassage();
         this.#findPassage(held, subpath.passage, cause);
       } else if (destination && subpath.page !== null) {

@@ -46,7 +46,6 @@ export class ReaderOpenFailed extends Schema.TaggedError<
 export interface ReaderOpenOptions {
   readonly subpath: string;
   readonly pane: PaneType | boolean;
-  readonly md5?: () => Promise<string | null>;
 }
 
 export class ZotlitPdfReader extends Context.Service<

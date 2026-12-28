@@ -54,6 +54,10 @@ export interface DocumentBytes {
     signal: AbortSignal,
     copy: () => Promise<Uint8Array>,
   ): Promise<Uint8Array | null>;
+  readMd5(
+    signal: AbortSignal,
+    readHeld: (offset: number, length: number) => Promise<Uint8Array>,
+  ): Promise<string>;
 }
 
 export interface WholeDocumentSource {
@@ -91,21 +95,20 @@ export interface RangedDocumentSource {
 export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 
 /** A notification reloads the source. A "changed" notification asks the reader to show Open again first. */
-export type WatchedSource = DocumentSource & {
-  watch?(onChange: (reason?: "changed") => void): () => void;
-  /**
-   * Gives the source that this load reads, when the host chooses how to read
-   * the file at each load. It rejects with `PdfLoadError` reason `too-large`
-   * when only a whole read of a large file is left and `large` is false: the
-   * reader passes `large: true` after the researcher chose "Load anyway".
-   */
-  pick?(
-    signal: AbortSignal,
-    options: { readonly large: boolean },
-  ): Promise<DocumentSource>;
-  /** For a source with no `md5`. Null when it cannot be known. */
-  readMd5?(): Promise<string | null>;
-};
+export type WatchedSource = DocumentSource &
+  Partial<DocumentBytes> & {
+    watch?(onChange: (reason?: "changed") => void): () => void;
+    /**
+     * Gives the source that this load reads, when the host chooses how to read
+     * the file at each load. It rejects with `PdfLoadError` reason `too-large`
+     * when only a whole read of a large file is left and `large` is false: the
+     * reader passes `large: true` after the researcher chose "Load anyway".
+     */
+    pick?(
+      signal: AbortSignal,
+      options: { readonly large: boolean },
+    ): Promise<DocumentSource>;
+  };
 
 export interface PdfEngine extends Disposable {
   load(
@@ -533,6 +536,13 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       });
       return {
         ...managed.document,
+        knownMd5: source.md5 ?? null,
+        readMd5: async () =>
+          source.md5 ??
+          (await source.readMd5?.(reads, (offset, length) =>
+            proxy.getDataRange(offset, offset + length),
+          )) ??
+          null,
         openIn: (viewer) => viewer.open(proxy),
         [Symbol.asyncDispose]: async () => {
           if (!retirements.delete(retire)) return;

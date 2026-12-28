@@ -56,6 +56,11 @@ writes through the characters. `structureChars` is the same step for one page.
 
 ## The place of an anchor
 
+`passageAnchor` of `@zotlit/shared/passage` writes each link to a passage. A maker
+gives it the text of one page, or of two with the place of the break, and the MD5
+of the file; it chooses the quote, the text around it and the hint.
+`PdfAnchorResolver.anchorOf` calls it for a place in the open file.
+
 `PdfAnchorResolver` finds the text of a `DurableAnchor` of `@zotlit/shared/anchor`
 in the open file, and answers one of four things:
 

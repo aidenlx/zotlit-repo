@@ -3,8 +3,8 @@ import type { PageFacts } from "#pdf-record/index.ts";
 import type { InsideMatch, UnitQuery, UnitRange } from "#search/unit-search.ts";
 
 import type { PageQualityStatus } from "@zotlit/shared/anchor";
-import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
-import { leftOutIn } from "@zotlit/shared/anchor-quote";
+import type { LeftOutLine } from "@zotlit/shared/passage";
+import { leftOutIn } from "@zotlit/shared/passage";
 import { sentencesOf } from "@zotlit/shared/sentence";
 import { foldedKey } from "@zotlit/shared/text-norm";
 import { sql } from "@zotlit/sqlite";

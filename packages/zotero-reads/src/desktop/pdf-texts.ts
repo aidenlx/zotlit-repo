@@ -89,7 +89,6 @@ import {
   readCitableLibrary,
   readPaperCopies,
   settleCitations,
-  storedMd5,
   storedOutline,
   storedParts,
   textsOfPdfsOf,
@@ -1010,23 +1009,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         return own.length === 0 ? { textID, md5 } : null;
       });
 
-      const md5Of = Effect.fnUntraced(function* ({
-        attachmentKey,
-        stamp,
-      }: {
-        readonly attachmentKey: string;
-        readonly stamp: FileStamp;
-      }) {
-        const itemID = yield* attachmentIDOf(attachmentKey);
-        const held = yield* madeStore;
-        if (itemID === undefined || held === null) return null;
-        const client = yield* connection.borrow;
-        const sourceID = yield* sourceIDOf(client);
-        return yield* onStore(held, (db) =>
-          storedMd5(db, { sourceID, itemID, ...stamp }),
-        );
-      }, Effect.scoped);
-
       const withText = Effect.gen(function* () {
         const held = yield* madeStore;
         if (held === null) return [];
@@ -1164,7 +1146,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         ),
         outline: core.outline,
         unoutlined: Effect.fn("PdfTexts.unoutlined")(unoutlined),
-        storedMd5: Effect.fn("PdfTexts.storedMd5")(md5Of),
         withText,
         recordParts: Effect.fn("PdfTexts.recordParts")(recordParts),
         pages: core.pages,

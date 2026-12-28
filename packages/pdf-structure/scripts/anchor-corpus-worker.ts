@@ -246,7 +246,8 @@ function open(
       chars: pages[at]!,
       furniture: file.furniture?.[at],
     }),
-    md5: async () => file.md5,
+    md5: file.md5,
+    readMd5: async () => file.md5,
   });
   return {
     pages,

@@ -1,8 +1,7 @@
-import type { PageChars } from "#/core/selection/page-chars.ts";
+import type { Held } from "#/core/document/lifetime.ts";
 
-import type { PageRange, TextLayerSelection } from "@zotlit/pdf-structure";
+import type { TextLayerSelection, WrittenAnchor } from "@zotlit/pdf-structure";
 import {
-  anchorOfRanges,
   formatAnchorSubpath,
   offsetsByRects,
   selectedRanges,
@@ -10,39 +9,51 @@ import {
 
 type Rects = Parameters<typeof offsetsByRects>[1];
 
-export function quotedSubpath(ranges: readonly PageRange[]): string | null {
-  const anchor = anchorOfRanges(ranges);
-  return anchor && formatAnchorSubpath(anchor);
+type OpenFile = Pick<Held, "chars" | "passages">;
+
+export type PlaceLink = () => string;
+
+export function placeLink(
+  pageIndex: number,
+  anchor: WrittenAnchor | null,
+  position: string | null,
+): PlaceLink {
+  return () => {
+    const subpath = anchor
+      ? formatAnchorSubpath(anchor())
+      : `#page=${pageIndex + 1}`;
+    return position === null ? subpath : `${subpath}&${position}`;
+  };
 }
 
-async function charsOf(pageChars: PageChars, pageIndex: number) {
-  await pageChars.load(pageIndex);
-  return pageChars.get(pageIndex) ?? [];
+async function charsOf({ chars }: OpenFile, pageIndex: number) {
+  await chars.load(pageIndex);
+  return chars.get(pageIndex) ?? [];
 }
 
 export async function quotedLayers(
-  pageChars: PageChars,
+  file: OpenFile,
   text: string,
   layers: readonly TextLayerSelection[],
-): Promise<string | null> {
+): Promise<WrittenAnchor | null> {
   const ranges = selectedRanges(
     text,
     await Promise.all(
       layers.map(async (layer) => ({
         layer,
-        chars: await charsOf(pageChars, layer.pageIndex),
+        chars: await charsOf(file, layer.pageIndex),
       })),
     ),
   );
-  return ranges && quotedSubpath(ranges);
+  return ranges && file.passages.anchorOf(ranges);
 }
 
 export async function quotedRects(
-  pageChars: PageChars,
+  file: OpenFile,
   pageIndex: number,
   rects: Rects,
-): Promise<string | null> {
-  const chars = await charsOf(pageChars, pageIndex);
+): Promise<WrittenAnchor | null> {
+  const chars = await charsOf(file, pageIndex);
   const offsets = offsetsByRects(chars, rects);
-  return offsets && quotedSubpath([{ pageIndex, chars, ...offsets }]);
+  return offsets && file.passages.anchorOf([{ pageIndex, chars, ...offsets }]);
 }

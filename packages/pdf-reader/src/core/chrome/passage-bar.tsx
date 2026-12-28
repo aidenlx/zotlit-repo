@@ -48,6 +48,8 @@ function NoticeText(props: { readonly notice: PassageNotice }): JSX.Element {
       );
     case "changed":
       return <>{host.t("pdf_reader_passage_changed")}</>;
+    case "text-around-changed":
+      return <>{host.t("pdf_reader_passage_text_around_changed")}</>;
     case "ambiguous":
       return (
         <>{host.t("pdf_reader_passage_ambiguous", { total: notice.total })}</>

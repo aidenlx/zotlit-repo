@@ -22,6 +22,8 @@ export interface ReaderDocument {
 }
 
 export interface HeadlessDocument extends ReaderDocument, AsyncDisposable {
+  readonly knownMd5: string | null;
+  readMd5(): Promise<string | null>;
   openIn(viewer: ReaderViewer): void;
 }
 

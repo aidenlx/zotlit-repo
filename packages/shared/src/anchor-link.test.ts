@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { formatAnchorSubpath, parseAnchorSubpath } from "./anchor-link.ts";
+import {
+  formatAnchorSubpath,
+  formatReadableAnchorSubpath,
+  parseAnchorSubpath,
+} from "./anchor-link.ts";
 import type { DurableAnchor, PdfLocator } from "./anchor.ts";
 
 const ANCHOR: DurableAnchor<PdfLocator> = {
@@ -67,5 +71,21 @@ describe("a link to a passage", () => {
         hint: { kind: "pdf", pageIndex: 1 },
       });
     },
+  );
+});
+
+it("writes the characters of a passage as they are, and the Reader reads them back", () => {
+  const anchor: DurableAnchor<PdfLocator> = {
+    exact: "注意力 (n = 40) & 50% [2] é 𠮷",
+    prefix: "",
+    suffix: "",
+    hint: { kind: "pdf", pageIndex: 3, at: 0.25 },
+  };
+  const link = formatReadableAnchorSubpath(anchor);
+  expect(link).toContain("注意力");
+  expect(link).not.toMatch(/[\s()[\]]/u);
+  expect(parseAnchorSubpath(link)).toEqual(anchor);
+  expect(parseAnchorSubpath(new URL(`file:///a.pdf${link}`).hash)).toEqual(
+    anchor,
   );
 });

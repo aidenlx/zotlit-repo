@@ -1,10 +1,8 @@
 import { expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
-import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
-import { parseAnchorSubpath } from "@zotlit/shared/anchor-link";
 
-import { passageLink, success } from "./contract.ts";
+import { success } from "./contract.ts";
 
 const NEXT = regex(" [a-z-]+=(?<from>\\d+)(?:-(?<to>\\d+))?(?:,unread)?$", "u");
 
@@ -82,20 +80,4 @@ it.for([
     truncated: false,
     continue: next,
   });
-});
-
-it("writes the characters of a passage as they are, and the Reader reads them back", () => {
-  const anchor: DurableAnchor<PdfLocator> = {
-    exact: "注意力 (n = 40) & 50% [2] é 𠮷",
-    prefix: "",
-    suffix: "",
-    hint: { kind: "pdf", pageIndex: 3, at: 0.25 },
-  };
-  const link = passageLink(anchor);
-  expect(link).toContain("注意力");
-  expect(link).not.toMatch(/[\s()[\]]/u);
-  expect(parseAnchorSubpath(link)).toEqual(anchor);
-  expect(parseAnchorSubpath(new URL(`file:///a.pdf${link}`).hash)).toEqual(
-    anchor,
-  );
 });

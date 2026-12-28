@@ -37,7 +37,7 @@ interface CopyEvent {
 export interface MenusReport {
   readonly text: Chosen;
   readonly textIndex: number;
-  readonly relanded: string;
+  readonly relanded: readonly (string | null)[];
   readonly annotation: Chosen;
   readonly link: Chosen;
   readonly page: Chosen;
@@ -62,6 +62,8 @@ export interface MenusReport {
   readonly quoted: {
     readonly text: Chosen;
     readonly relanded: string;
+    readonly copiedBeforeMd5: string | undefined;
+    readonly heldByPdfjs: string;
     readonly twoPages: string | undefined;
     readonly annotation: Chosen;
     readonly popup: string;
@@ -157,7 +159,7 @@ async function chromeMenus(
       return [{ id: `probe-${target.kind}`, title: "Probe", run: () => {} }];
     },
   };
-  const host = testHost("chrome.pdf");
+  const host = Object.assign(testHost("chrome.pdf"), { linksPosition: true });
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/chrome.pdf"),
     host,
@@ -185,20 +187,30 @@ async function chromeMenus(
   selection.removeAllRanges();
   const quote = text.copied["copy-selection-link"] ?? "";
   const subpath = quote.slice(quote.indexOf("#"), quote.indexOf("|"));
-  await reader.navigate(subpath);
+  const { scrollTop } = reader.container;
+  const stalePosition = "selection=0,0,0,3";
+  await reader.navigate(subpath.replace(/selection=.*/u, stalePosition));
   await within("settled", reader.settled());
+  await until(
+    "a mark",
+    () => reader.root.querySelector("[data-zpr-highlight]") !== null,
+  );
   const relanded = [
-    ...reader.container.querySelectorAll("[data-zpr-highlight='text']"),
-  ]
-    .map((mark) => mark.textContent)
-    .join("");
+    ...new Set(
+      Array.from(reader.root.querySelectorAll("[data-zpr-highlight]"), (mark) =>
+        mark.getAttribute("data-zpr-highlight"),
+      ),
+    ),
+  ];
   reader.command("escape");
+  reader.container.scrollTop = scrollTop;
+  await frame();
 
   const linkPoint = pdfPoint(reader, 0, [100, 604]);
   await openMenu(host, document.elementFromPoint(...linkPoint)!, linkPoint);
   const link = await chooseAll(host);
 
-  const emptyPoint = pdfPoint(reader, 0, [500, 300]);
+  const emptyPoint = pdfPoint(reader, 0, [500, 420]);
   await openMenu(host, document.elementFromPoint(...emptyPoint)!, emptyPoint);
   const page = await chooseAll(host);
 
@@ -313,7 +325,7 @@ async function chromeMenus(
     methods,
     targets: targets.map((target) =>
       target.kind === "text"
-        ? `text:${target.text}:${target.subpath}`
+        ? `text:${target.text}:${target.link()}`
         : target.kind === "pdf-annotation"
           ? `pdf-annotation:${target.pageIndex}:${target.id}`
           : target.kind === "outline"
@@ -369,9 +381,20 @@ async function copyKey(engine: PdfEngine): Promise<MenusReport["copyKey"]> {
 }
 
 async function quoted(engine: PdfEngine): Promise<MenusReport["quoted"]> {
-  const host = Object.assign(testHost("chrome.pdf"), { linksQuoteText: true });
+  const host = testHost("chrome.pdf");
+  const md5 = Promise.withResolvers<string>();
+  let heldByPdfjs = "";
   using mounted = mountFixture(engine, {
-    source: fixtureSource("pdf-reader/chrome.pdf"),
+    source: {
+      ...fixtureSource("pdf-reader/chrome.pdf"),
+      readMd5: async (
+        _signal: AbortSignal,
+        held: (offset: number, length: number) => Promise<Uint8Array>,
+      ) => {
+        heldByPdfjs = new TextDecoder().decode(await held(1, 4));
+        return md5.promise;
+      },
+    },
     host,
   });
   const { reader } = mounted;
@@ -381,9 +404,15 @@ async function quoted(engine: PdfEngine): Promise<MenusReport["quoted"]> {
   const selection = document.getSelection()!;
   const first = textSpan(reader, 0, "The fox and the Fox.");
   const second = textSpan(reader, 1, "The highlighted sentence on page two.");
+  await until("the MD5 read ahead of a link", () => heldByPdfjs !== "");
   selection.setBaseAndExtent(first.firstChild!, 4, second.firstChild!, 15);
   await openMenu(host, second, center(second));
-  const twoPages = (await chooseAll(host)).copied["copy-as-quote"];
+  host.choose("copy-as-quote");
+  const copiedBeforeMd5 = host.copied.at(-1);
+  md5.resolve("0123456789abcdef0123456789abcdef");
+  await frame();
+  host.choose("copy-as-quote");
+  const twoPages = host.copied.at(-1);
   selection.removeAllRanges();
 
   const annotationPoint = pdfPoint(reader, 1, [150, 604]);
@@ -428,7 +457,15 @@ async function quoted(engine: PdfEngine): Promise<MenusReport["quoted"]> {
     Math.abs(box.right - chosen.right) < 3
       ? "the chosen words"
       : JSON.stringify([box, chosen]);
-  return { text, relanded, twoPages, annotation, popup };
+  return {
+    text,
+    relanded,
+    copiedBeforeMd5,
+    heldByPdfjs,
+    twoPages,
+    annotation,
+    popup,
+  };
 }
 
 async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {

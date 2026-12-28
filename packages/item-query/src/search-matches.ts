@@ -3,11 +3,11 @@ import type {
   PageQualityStatus,
   PdfLocator,
 } from "@zotlit/shared/anchor";
-import { leftOutIn, quoteAt } from "@zotlit/shared/anchor-quote";
+import { wholePage } from "@zotlit/shared/anchor";
+import { passageAnchor } from "@zotlit/shared/passage";
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
-import { widenOverPageEnd, widenWithin } from "./link-quote.ts";
 import type {
   FieldMarks,
   MatchRange,
@@ -213,69 +213,30 @@ function snippetOfField(marks: FieldMarks, terms: readonly SearchGroup[]) {
 function pageAnchor(
   pageIndex: number,
   marks: MarkedText,
-  {
-    page,
-    terms,
-  }: {
-    readonly page: PageOfText | undefined;
-    readonly terms: readonly SearchGroup[];
-  },
+  { page, terms }: { page: PageOfText; terms: readonly SearchGroup[] },
 ): DurableAnchor<PdfLocator> {
-  const { ranges } = marks;
-  const {
-    end = marks.text.length,
-    md5,
-    sentences = [],
-    rest = "",
-    leftOut = [],
-    nearbyKey = "",
-  } = page ?? {};
-  const text = marks.text + rest;
   const [shownStart, shownEnd] = windowAt(
     marks,
     startWithMostWords(marks, terms) ?? 0,
   );
-  const shown = ranges.filter(
+  const shown = marks.ranges.filter(
     ([start]) => start >= shownStart && start < shownEnd,
   );
-  const isOnNextPage = (shown[0]?.[0] ?? 0) > end;
-  const [pageStart, pageEnd] = isOnNextPage ? [end + 1, text.length] : [0, end];
-  const matches = shown.filter(([start]) => start < pageEnd);
-  const first = matches[0]?.[0] ?? pageStart;
-  const last = matches.at(-1)?.[1] ?? first;
-  const goesOn = last > pageEnd;
-  const quoted: MatchRange = [pageStart, goesOn ? text.length : pageEnd];
-  const own = sentences.filter(([start, end]) => start < last && end > first);
-  const [start, stop] = goesOn
-    ? widenOverPageEnd(text, [first, last], pageEnd)
-    : widenWithin(
-        text,
-        [first, last],
-        [
-          Math.max(own[0]?.[0] ?? first, pageStart),
-          Math.min(own.at(-1)?.[1] ?? last, pageEnd),
-        ],
-      );
-  const { quote, at } = quoteAt(
-    text.slice(...quoted),
-    [start - pageStart, stop - pageStart],
+  const first = shown[0]?.[0];
+  if (first === undefined) return wholePage(pageIndex);
+  const { md5, end, rest, leftOut, nearbyKey, sentences } = page;
+  const last = shown.findLast(([start]) => first > end || start < end)![1];
+  return passageAnchor(
     {
-      leftOut: leftOutIn(leftOut, quoted),
-      pageEnd: pageEnd - pageStart,
+      md5,
+      pageIndex,
+      text: marks.text + rest,
+      pageEnd: end,
+      leftOut,
       nearbyKey,
     },
+    { words: [first, last], sentences },
   );
-  return {
-    ...quote,
-    hint: {
-      kind: "pdf",
-      pageIndex: pageIndex + Number(isOnNextPage),
-      ...(goesOn && { endPageIndex: pageIndex + 1 }),
-      // The text can have only the start of the next page.
-      ...(!isOnNextPage && { at }),
-      ...(md5 !== undefined && { md5 }),
-    },
-  };
 }
 
 /** `marks` is null for a hit whose text is not read. */
@@ -299,10 +260,10 @@ export function rowMatch(
     ...(pageIndex !== undefined && {
       pageIndex,
       ...(marks !== null && {
-        anchor: pageAnchor(pageIndex, chosen ?? { text: "", ranges: [] }, {
-          page,
-          terms,
-        }),
+        anchor:
+          chosen && page
+            ? pageAnchor(pageIndex, chosen, { page, terms })
+            : wholePage(pageIndex),
         ...(page && page.quality !== "read" && { quality: page.quality }),
       }),
     }),

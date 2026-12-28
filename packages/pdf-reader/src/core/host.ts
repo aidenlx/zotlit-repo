@@ -29,7 +29,8 @@ export interface ReaderHost {
   menu(at: MouseEvent | HTMLElement, items: readonly MenuItem[]): void;
   copy(text: string): Promise<void>;
   link(subpath: string, alias: string): string | null;
-  readonly linksQuoteText?: boolean;
+  /** The links also open in Obsidian's own PDF view, which knows no passage: they get its `selection` or `annotation` too. */
+  readonly linksPosition?: boolean;
   openExternal(url: string): void;
   readonly storage: {
     get(key: string): unknown;

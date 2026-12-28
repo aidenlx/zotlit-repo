@@ -1,3 +1,5 @@
+import type { PageRange } from "#text-selection.ts";
+
 import type {
   AnchorResolution,
   DurableAnchor,
@@ -13,6 +15,7 @@ import type { Hit, Quote } from "./match.ts";
 import { hitsOverLines, quoteOf, spanOfHit, textHits } from "./match.ts";
 import type { AnchorPage, PageRun, PageText, PdfSpan } from "./page-run.ts";
 import { pageRun, pageText, placeOf } from "./page-run.ts";
+import { anchorOfRanges } from "./quote.ts";
 
 import { isLostText } from "#chars.ts";
 
@@ -21,11 +24,16 @@ export interface AnchorDocument {
   readonly pageCount: number;
   /** Null for a page that cannot be read. */
   readonly page: (pageIndex: number) => Promise<AnchorPage | null>;
-  /** The MD5 of the file, or null when it cannot be known. The resolver calls it only for a link that has an MD5, and no more once it has the value. */
-  readonly md5: () => Promise<string | null>;
+  /** The MD5 of the file, or null when it is not known yet. */
+  readonly md5: string | null;
+  /** Null when it cannot be known. The resolver does not call it again once it has the value. */
+  readonly readMd5: () => Promise<string | null>;
 }
 
 type PdfResolution = AnchorResolution<PdfSpan>;
+
+/** Each call writes the MD5 of the file if it is known by then. */
+export type WrittenAnchor = () => DurableAnchor<PdfLocator>;
 
 interface ReadPage {
   readonly text: PageText;
@@ -48,13 +56,22 @@ export class PdfAnchorResolver {
   readonly #pageIndexes: readonly number[];
   readonly #pages = new Map<number, ReadPage | null>();
   readonly #runs = new Map<string, PageRun>();
-  #md5: string | null = null;
+  #md5: string | null;
+  #md5Read: Promise<string | null> | null = null;
 
   constructor(document: AnchorDocument) {
     this.#document = document;
+    this.#md5 = document.md5;
     this.#pageIndexes = Array.from(
       { length: document.pageCount },
       (_, at) => at,
+    );
+  }
+
+  /** Null when the ranges have no text to find. */
+  anchorOf(ranges: readonly PageRange[]): WrittenAnchor | null {
+    return (
+      anchorOfRanges(ranges, null) && (() => anchorOfRanges(ranges, this.#md5)!)
     );
   }
 
@@ -86,13 +103,10 @@ export class PdfAnchorResolver {
           distanceFrom(hint, hit).height <= HEIGHT_TOLERANCE));
     const found = (hit: Hit): PdfResolution => {
       const place = spanOfHit(hit, quote);
-      return {
-        status:
-          hit.isVerbatim && isWithinHintedPages(place) && isAsLinked(hit)
-            ? "exact"
-            : "relocated",
-        place,
-      };
+      const { isVerbatim } = hit;
+      return isVerbatim && isWithinHintedPages(place) && isAsLinked(hit)
+        ? { status: "exact", place }
+        : { status: "relocated", place, isVerbatim };
     };
 
     let near = best(quote, this.#textHits(quote, hinted));
@@ -145,8 +159,16 @@ export class PdfAnchorResolver {
 
   async #isIntoThisFile({ md5 }: PdfLocator): Promise<boolean> {
     if (md5 === undefined) return true;
-    this.#md5 ??= await this.#document.md5();
-    return this.#md5?.startsWith(md5) === true;
+    return (await this.readMd5())?.startsWith(md5) === true;
+  }
+
+  readMd5(): Promise<string | null> {
+    if (this.#md5 !== null) return Promise.resolve(this.#md5);
+    return (this.#md5Read ??= this.#document.readMd5().then((md5) => {
+      this.#md5 = md5;
+      this.#md5Read = null;
+      return md5;
+    }));
   }
 
   async #load(

@@ -42,8 +42,12 @@ export type UnresolvableReason =
 export type AnchorResolution<Place> =
   /** The text as it was, where it was. */
   | { readonly status: "exact"; readonly place: Place }
-  /** The text at another place, or a text that differs a little. */
-  | { readonly status: "relocated"; readonly place: Place }
+  /** The text at another place, with other text around it, or a text that differs a little. */
+  | {
+      readonly status: "relocated";
+      readonly place: Place;
+      readonly isVerbatim: boolean;
+    }
   | {
       readonly status: "ambiguous";
       readonly candidates: readonly [Place, Place, ...Place[]];

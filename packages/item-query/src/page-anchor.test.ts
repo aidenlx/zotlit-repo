@@ -92,13 +92,13 @@ describe("the anchor of a page hit", () => {
       what: "enough words on each side of a page end, also of another sentence",
       page: {
         text: "All of the hills lose their soil to the wind. We have demon\u{ad}strated it. Marsh and Lee tell that the delta grows with each flood.",
-        end: 60,
+        end: 59,
         sentences: ["We have demon\u{ad}strated it."],
         matches: ["demon\u{ad}strated"],
       },
       anchor: {
         exact:
-          "soil to the wind. We have demon\u{ad}strated it. Marsh and Lee tell that",
+          "their soil to the wind. We have demonstrated it. Marsh and Lee tell that",
         hint: { pageIndex: 3, endPageIndex: 4 },
       },
     },
@@ -153,7 +153,9 @@ describe("the anchor of a page hit", () => {
     expect(match.snippet).toMatch(/^….*…$/su);
     expect(match.anchor).toMatchObject({ exact: "carry sand" });
     const { prefix, suffix, hint } = match.anchor!;
-    expect(PAGE).toContain(`${prefix}carry sand${suffix}`);
+    expect(PAGE.replaceAll("\n", " ")).toContain(
+      `${prefix}carry sand${suffix}`,
+    );
     expect([prefix, suffix].join("")).not.toContain("…");
     expect(hint.at).toBeCloseTo(0.57, 1);
   });

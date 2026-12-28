@@ -10,7 +10,7 @@ import {
   formatAnchorSubpath,
   parseAnchorSubpath,
 } from "@zotlit/shared/anchor-link";
-import { quoteAt } from "@zotlit/shared/anchor-quote";
+import { passageAnchor } from "@zotlit/shared/passage";
 
 import type { AnchorPage, PdfSpan } from "./page-run.ts";
 import { PdfAnchorResolver } from "./resolve.ts";
@@ -51,7 +51,11 @@ const NEWER_FILE = "b".repeat(32);
 
 type Page = readonly StructuredChar[] | AnchorPage | null;
 
-function open(pages: readonly Page[], md5: string | null = FILE) {
+function open(
+  pages: readonly Page[],
+  md5: string | null | (() => string | null) = FILE,
+  known: string | null = null,
+) {
   const read: number[] = [];
   const md5Reads = { count: 0 };
   const resolver = new PdfAnchorResolver({
@@ -63,9 +67,10 @@ function open(pages: readonly Page[], md5: string | null = FILE) {
         ? { chars: page as readonly StructuredChar[], furniture: [] }
         : (page as AnchorPage | null);
     },
-    md5: async () => {
+    md5: known,
+    readMd5: async () => {
       md5Reads.count++;
-      return md5;
+      return typeof md5 === "function" ? md5() : md5;
     },
   });
   return { resolver, read, md5Reads };
@@ -238,7 +243,7 @@ it("reads a sentence over a line that the page does not show, and has no place f
   });
 });
 
-describe("a link that quoteAt wrote", () => {
+describe("a link that passageAnchor wrote", () => {
   it("opens each copy of a word at its own place, also between long rows of spaces and hyphens", async () => {
     const lines = [
       `- - - - - - - - - - - - - -${" ".repeat(60)}x`,
@@ -249,8 +254,12 @@ describe("a link that quoteAt wrote", () => {
     const { resolver } = open([page]);
     const copies = Array.from(text.matchAll(/river/gu), ({ index }) => index);
     for (const [copy, start] of copies.entries()) {
-      const { quote, at } = quoteAt(text, [start, start + "river".length]);
-      const found = await resolver.resolve(link(quote.exact, { ...quote, at }));
+      const found = await resolver.resolve(
+        passageAnchor(
+          { md5: FILE, pageIndex: 0, text },
+          { all: [start, start + "river".length] },
+        ),
+      );
       const before = text.slice(0, start).replaceAll(/\s/gu, "").length;
       expect(found, `copy ${copy}`).toMatchObject({
         status: "exact",
@@ -263,23 +272,27 @@ describe("a link that quoteAt wrote", () => {
 it("opens a passage of a page that the text leaves out two lines of", async () => {
   const text = "Hills rest. The river carries sand to the sea. Ice melts.";
   const start = text.indexOf("The river");
-  const { quote, at } = quoteAt(text, [start, text.indexOf(" Ice")], {
-    leftOut: ["carries", "to the"].map((word) => ({
-      insertAt: text.indexOf(word),
-      textWithSpace: "(a) ",
-    })),
-  });
+  const anchor = passageAnchor(
+    {
+      md5: FILE,
+      pageIndex: 0,
+      text,
+      leftOut: ["carries", "to the"].map((word) => ({
+        insertAt: text.indexOf(word),
+        textWithSpace: "(a) ",
+      })),
+    },
+    { all: [start, text.indexOf(" Ice")] },
+  );
   const lines = ["Hills rest. The river", "(a)", "carries sand", "(a)"];
   const { resolver } = open([
     { chars: charsOf(...lines, "to the sea. Ice melts.") },
     { chars: charsOf(text) },
   ]);
-  expect(
-    await resolver.resolve({
-      ...quote,
-      hint: { kind: "pdf", pageIndex: 0, at },
-    }),
-  ).toMatchObject({ status: "exact", place: [{ pageIndex: 0 }] });
+  expect(await resolver.resolve(anchor)).toMatchObject({
+    status: "exact",
+    place: [{ pageIndex: 0 }],
+  });
 });
 
 describe("paragraphs under a running head that the Reader does not know", () => {
@@ -366,10 +379,27 @@ it("reads each page and the MD5 of the file one time, and the MD5 only for a lin
     await resolver.resolve(link(words, { ...at, md5: undefined })),
   ).toMatchObject(exact);
   expect(md5Reads.count).toBe(0);
-  expect(await resolver.resolve(link(words, at))).toMatchObject(exact);
+  const overlapping = [link(words, at), link(words, at)];
+  expect(
+    await Promise.all(overlapping.map((anchor) => resolver.resolve(anchor))),
+  ).toMatchObject([exact, exact]);
   expect(await resolver.resolve(link(words, at))).toMatchObject(exact);
   expect(md5Reads.count).toBe(1);
   expect(read.toSorted((a, b) => a - b)).toEqual([6, 7, 8, 9, 10, 11, 12]);
+});
+
+it("writes an anchor with the MD5 of the file as soon as it is known", async () => {
+  const sand = [{ pageIndex: 0, chars: RIVER, from: 6, to: 25 }];
+  let md5: string | null = null;
+  const { resolver } = open([RIVER], () => md5);
+  const written = resolver.anchorOf(sand)!;
+  await resolver.readMd5();
+  expect(written().hint).not.toHaveProperty("md5");
+  md5 = FILE;
+  await resolver.readMd5();
+  expect(written().hint.md5).toBe(FILE);
+  const atOpen = open([RIVER], null, FILE).resolver;
+  expect(atOpen.anchorOf(sand)!().hint.md5).toBe(FILE);
 });
 
 it("reads no further after an abort, and again after it", async () => {
@@ -451,7 +481,7 @@ describe("a passage that is gone from another file, which has the same words at 
       await resolver.resolve(
         link("samples were kept", { prefix: "The frozen ", suffix, at: 0.12 }),
       ),
-    ).toMatchObject({ status: "relocated" });
+    ).toMatchObject({ status: "relocated", isVerbatim: true });
   });
 
   it("says so when a part before a page end is higher on its page", async () => {
@@ -633,10 +663,12 @@ it("never opens another copy in a row of the same words", async () => {
   const { resolver } = open([charsOf(...text.split("\n"))]);
   for (const word of [100, 101, 102, 103]) {
     const start = text.length - row.length + word * 5;
-    const { quote, at } = quoteAt(text, [start, start + 4]);
-    const { exact, ...around } = quote;
+    const anchor = passageAnchor(
+      { md5: FILE, pageIndex: 0, text },
+      { all: [start, start + 4] },
+    );
     const found = await resolver.resolve(
-      parseAnchorSubpath(formatAnchorSubpath(link(exact, { ...around, at })))!,
+      parseAnchorSubpath(formatAnchorSubpath(anchor))!,
     );
     const right = text.slice(0, start).replaceAll(/\s/gu, "").length;
     expect(found.status === "exact" ? found.place[0].start : right).toBe(right);

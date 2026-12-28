@@ -512,7 +512,19 @@ describe("the snippet of a match", () => {
           })),
         marks: () =>
           Effect.succeed([
-            { pageLabel: null, fields: [{ field: "page", text, ranges }] },
+            {
+              pageLabel: null,
+              fields: [{ field: "page", text, ranges }],
+              page: {
+                quality: "read",
+                md5: "a".repeat(32),
+                end: text.length,
+                sentences: [],
+                rest: "",
+                leftOut: [],
+                nearbyKey: "",
+              },
+            },
           ]),
       };
 

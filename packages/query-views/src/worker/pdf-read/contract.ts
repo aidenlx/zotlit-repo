@@ -14,12 +14,7 @@ import {
   cliOneOf,
   cliParams,
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
-import type {
-  DurableAnchor,
-  PageQualityStatus,
-  PdfLocator,
-} from "@zotlit/shared/anchor";
-import { formatAnchorSubpath } from "@zotlit/shared/anchor-link";
+import type { PageQualityStatus } from "@zotlit/shared/anchor";
 import { PdfFileSchema } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { PdfTarget } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
@@ -184,13 +179,6 @@ export interface ReadPage {
     readonly link: string;
   }[];
 }
-
-const ENCODED_NON_ASCII = /(?:%[89A-F][\dA-F])+/gu;
-
-export const passageLink = (anchor: DurableAnchor<PdfLocator>): string =>
-  formatAnchorSubpath(anchor).replaceAll(ENCODED_NON_ASCII, (codes) =>
-    decodeURIComponent(codes),
-  );
 
 export interface OutlineEntry {
   /** From 1. */

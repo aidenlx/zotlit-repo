@@ -1,4 +1,5 @@
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
+import type { PlaceLink } from "#/core/subpath/quoted.ts";
 import type { ContextTarget, ReaderPage } from "#/core/types.ts";
 import type { PageView } from "#/core/viewer/viewer.ts";
 
@@ -19,10 +20,6 @@ export interface MenuSource {
 
 function truncate(text: string, length: number): string {
   return text.length <= length ? text : `${text.slice(0, length - 1).trim()}…`;
-}
-
-export function annotationSubpath(pageIndex: number, id: string): string {
-  return `#page=${pageIndex + 1}&annotation=${id}`;
 }
 
 export function quoteText(
@@ -131,6 +128,12 @@ export function builtInItems(
   const copy = (text: string) => () => {
     void host.copy(text);
   };
+  const hasLink = (link: PlaceLink) => host.link(link(), "") !== null;
+  const copyLink =
+    (link: PlaceLink, alias: string, quote: string | null = null) =>
+    () => {
+      void host.copy(quoteText(quote, host.link(link(), alias)));
+    };
   switch (target.kind) {
     case "text": {
       const items: MenuItem[] = [];
@@ -152,40 +155,34 @@ export function builtInItems(
         title: host.t("pdf_reader_copy"),
         run: copy(target.text),
       });
-      const link = host.link(
-        target.subpath,
-        pageAlias(source, target.pageIndex + 1),
-      );
-      if (link === null) return items;
+      const { link } = target;
+      if (!hasLink(link)) return items;
       items.push({
         id: "copy-as-quote",
         section: "copy",
         icon: "lucide-copy",
         title: host.t("pdf_reader_copy_as_quote"),
-        run: copy(quoteText(target.text, link)),
+        run: copyLink(
+          link,
+          pageAlias(source, target.pageIndex + 1),
+          target.text,
+        ),
       });
-      if (target.subpath.includes("&")) {
-        const passageLink = host.link(
-          target.subpath,
-          passageAlias(source, target, target.text),
-        );
+      if (link().includes("&")) {
         items.push({
           id: "copy-selection-link",
           section: "link",
           icon: "lucide-link",
           title: host.t("pdf_reader_copy_selection_link"),
-          run: copy(passageLink ?? link),
+          run: copyLink(link, passageAlias(source, target, target.text)),
         });
       }
       return items;
     }
     case "pdf-annotation": {
-      const { subpath } = target;
-      const link = host.link(subpath, pageAlias(source, target.pageIndex + 1));
-      if (link === null) return [];
-      const passageLink = annotatedText
-        ? host.link(subpath, passageAlias(source, target, annotatedText))
-        : link;
+      const { link } = target;
+      if (!hasLink(link)) return [];
+      const alias = pageAlias(source, target.pageIndex + 1);
       const items: MenuItem[] = [];
       if (annotatedText) {
         items.push({
@@ -193,7 +190,7 @@ export function builtInItems(
           section: "copy",
           icon: "lucide-copy",
           title: host.t("pdf_reader_copy_annotation"),
-          run: copy(quoteText(annotatedText, link)),
+          run: copyLink(link, alias, annotatedText),
         });
       }
       items.push({
@@ -201,7 +198,10 @@ export function builtInItems(
         section: "link",
         icon: "lucide-link",
         title: host.t("pdf_reader_copy_annotation_link"),
-        run: copy(passageLink ?? link),
+        run: copyLink(
+          link,
+          annotatedText ? passageAlias(source, target, annotatedText) : alias,
+        ),
       });
       return items;
     }

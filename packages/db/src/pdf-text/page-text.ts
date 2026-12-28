@@ -2,7 +2,8 @@ import type { LineFacts, PageFacts } from "#pdf-record/index.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
 import { regex } from "@zotlit/config/regex";
-import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
+import type { LeftOutLine } from "@zotlit/shared/passage";
+import { PAGE_BREAK_IN_WORD } from "@zotlit/shared/passage";
 import { lineJoin, UNSPACED } from "@zotlit/shared/text-norm";
 
 import type { EdgeLine, SeenPage } from "./page-edges.ts";
@@ -378,7 +379,6 @@ const spaceBetween = (
   endsParagraph || next === undefined ? " " : lineJoin(text, next.text);
 
 export const PAGE_BREAK = "\n";
-export const PAGE_BREAK_IN_WORD = "\u{ad}";
 
 export interface BodyLine {
   readonly facts: LineFacts;
@@ -515,7 +515,7 @@ export function textWithBreaks(
 }
 
 const WORD_REST = regex.as(`^[^\\s${UNSPACED}]*`, "u");
-export const WORD = regex.as(`[${UNSPACED}]|[^\\s${UNSPACED}]+`, "gu");
+const WORD = regex.as(`[${UNSPACED}]|[^\\s${UNSPACED}]+`, "gu");
 const HAS_TOKEN = /[\p{L}\p{N}]/u;
 
 const wordsOf = (text: string) =>

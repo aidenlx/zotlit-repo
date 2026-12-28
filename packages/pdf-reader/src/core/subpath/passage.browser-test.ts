@@ -1,4 +1,5 @@
-import type { PdfReader, WatchedSource } from "#/core/index.ts";
+import type { DocumentBytes } from "#/core/engine/engine.ts";
+import type { DocumentSource, PdfReader } from "#/core/index.ts";
 
 import { buildPdf, bytesSource } from "#test/pdf.ts";
 import {
@@ -136,6 +137,8 @@ const LINKS = {
     "#page=40&exact=carry+sand+to+the+sea&prefix=Rivers+&suffix=+in+each",
   changed:
     "#page=1&exact=Rivers+carry+land+to+the+sea&prefix=kept+notes.+&suffix=+in+each+environment.",
+  textAroundChanged:
+    "#page=1&exact=carry+sand+to+the+sea&prefix=Streams+&suffix=+in+each+environment.&md5=01234567",
   noText: "#page=3&exact=Rivers+dig+valleys&prefix=&suffix=",
   notFound: "#page=2&exact=Rivers+dig+valleys&prefix=&suffix=",
   pastEnd: "#page=40&exact=Rivers+dig+valleys&prefix=&suffix=",
@@ -178,7 +181,9 @@ export async function run(): Promise<PassageReport> {
   const lowOnPage = await landed(reader, `#page=5${inGlaciers}`);
   const MD5 = "a".repeat(32);
   const withMd5 = `#page=9${inGlaciers}&md5=${MD5.slice(0, 8)}`;
-  const landedIn = async (knows: Pick<WatchedSource, "md5" | "readMd5">) => {
+  const landedIn = async (
+    knows: Pick<DocumentSource, "md5"> & Partial<DocumentBytes>,
+  ) => {
     using opened = mountFixture(engine, {
       source: { ...source, ...knows },
       subpath: withMd5,

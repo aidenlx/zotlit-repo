@@ -975,34 +975,6 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
-    "knows the MD5 of a PDF only while its size and time are those of the stored text",
-    Effect.fnUntraced(
-      function* () {
-        const texts = yield* PdfTexts;
-        yield* texts.library;
-        const file = pdf(11, "RVERSPDF", "rivers");
-        yield* texts.keep(file, RIVERS);
-        const md5Of = (stamp: { size: number; modifiedMs: number }) =>
-          texts.storedMd5({ attachmentKey: "RVERSPDF", stamp });
-
-        const { size, modifiedMs } = file;
-        const same = yield* md5Of({ size, modifiedMs });
-        expect(same).toBe("rivers");
-        const resized = yield* md5Of({ size: size + 1, modifiedMs });
-        expect(resized).toBeNull();
-        const later = yield* md5Of({ size, modifiedMs: modifiedMs + 1 });
-        expect(later).toBeNull();
-        const unread = yield* texts.storedMd5({
-          attachmentKey: "LAKESPDF",
-          stamp: { size, modifiedMs },
-        });
-        expect(unread).toBeNull();
-      },
-      Effect.provide(layerWindow(KEYED)),
-    ),
-  );
-
-  it.effect(
     "lists the PDFs with a text of this version of the extraction, and no scan",
     Effect.fnUntraced(function* () {
       const store = String(++stores);
@@ -1422,7 +1394,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       ],
       words: '"河流入海口"',
       anchor: {
-        exact: "三角洲在河流入\n海口增长。水把泥沙带到这里，然后留",
+        exact: "三角洲在河流入 海口增长。水把泥沙带到这里，然后留",
         prefix: "河流研究 ",
         suffix: "在海边。 2",
         hint: { pageIndex: 0, endPageIndex: 1, at: 4 / 12 },

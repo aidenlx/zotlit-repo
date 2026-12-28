@@ -41,7 +41,7 @@ import {
   orderedEnds,
   rangeOnPage,
 } from "#/core/selection/span.ts";
-import { quotedSubpath } from "#/core/subpath/quoted.ts";
+import { placeLink } from "#/core/subpath/quoted.ts";
 
 const LONG_PRESS_MS = 500;
 const TOUCH_SLOP = 10;
@@ -234,18 +234,19 @@ export class ReaderSelection implements Disposable {
     if (!span || !held) return null;
     const selected = this.#selectedText(span);
     const [{ pageIndex }] = orderedEnds(span);
-    const subpath = this.#deps.host.linksQuoteText
-      ? quotedSubpath(this.#selectedRanges(span))
-      : await this.#indexedSubpath(held, span);
+    const quoted = held.passages.anchorOf(this.#selectedRanges(span));
+    const position = this.#deps.host.linksPosition
+      ? await this.#indexedSelection(held, span)
+      : null;
     return {
       kind: "text",
       text: selected.text,
       pageIndex,
-      subpath: subpath ?? `#page=${pageIndex + 1}`,
+      link: placeLink(pageIndex, quoted, position),
     };
   }
 
-  async #indexedSubpath(held: Held, span: TextSpan): Promise<string | null> {
+  async #indexedSelection(held: Held, span: TextSpan): Promise<string | null> {
     const [first, last] = orderedEnds(span);
     const { pageIndex } = first;
     const view = this.#deps.viewer.pageView(pageIndex);
@@ -259,7 +260,7 @@ export class ReaderSelection implements Disposable {
             }),
           )
         : null;
-    return mapped && `#page=${pageIndex + 1}&selection=${mapped.join(",")}`;
+    return mapped && `selection=${mapped.join(",")}`;
   }
 
   draw(): void {

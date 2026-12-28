@@ -1,14 +1,10 @@
 import type { LineFacts } from "#pdf-record/index.ts";
 
-import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
+import type { LeftOutLine } from "@zotlit/shared/passage";
+import { PAGE_BREAK_IN_WORD } from "@zotlit/shared/passage";
 
 import type { PageWithLines } from "./page-text.ts";
-import {
-  bodyWithLines,
-  leftOutLines,
-  PAGE_BREAK,
-  PAGE_BREAK_IN_WORD,
-} from "./page-text.ts";
+import { bodyWithLines, leftOutLines, PAGE_BREAK } from "./page-text.ts";
 
 export interface PaperLine {
   readonly pageIndex: number;
