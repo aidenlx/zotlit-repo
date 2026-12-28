@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import type { Duration } from "effect";
-import { Effect, Fiber, Stream } from "effect";
+import { Effect, Fiber, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import type { CloudPages } from "@zotlit/item-query/cloud-pages";
@@ -33,7 +33,8 @@ const setup = Effect.fnUntraced(function* () {
         ? Effect.succeed(value())
         : Effect.fail(CloudTextRefused.make({ problem: refusal }));
     });
-  const { changes, search } = yield* makeCloudPageSearch({
+  const userReturns = yield* PubSub.unbounded<void>();
+  const calls = {
     signedIn: Effect.sync(() => cloud.signedIn),
     signedInChanges: Stream.never,
     runningSyncId: answer(() => {
@@ -41,7 +42,7 @@ const setup = Effect.fnUntraced(function* () {
       return cloud.syncId;
     }).pipe(Effect.delay("200 millis")),
     zoteroConnected: answer(() => cloud.zotero),
-    searchPages: (words) =>
+    searchPages: (words: string) =>
       Effect.andThen(
         Effect.sync(() => cloud.words.push(words)),
         answer(
@@ -49,7 +50,11 @@ const setup = Effect.fnUntraced(function* () {
           () => (cloud.zotero ? cloud.problem : "no-zotero"),
         ),
       ),
-  });
+  } satisfies Parameters<typeof makeCloudPageSearch>[0];
+  const { changes, search } = yield* makeCloudPageSearch(
+    calls,
+    Stream.fromPubSub(userReturns),
+  );
   let now: CloudPageStatus = { state: null, revision: 0 };
   yield* Effect.forkScoped(
     Stream.runForEach(changes, (next) =>
@@ -66,6 +71,7 @@ const setup = Effect.fnUntraced(function* () {
     cloud,
     now: () => now,
     pass,
+    userReturns: PubSub.publish(userReturns, undefined),
     search: Effect.fnUntraced(function* (words: string) {
       const found = yield* Effect.forkChild(search(words));
       yield* settle;
@@ -177,6 +183,37 @@ it.effect(
       });
       yield* search("recall");
       assert.deepStrictEqual(cloud.words, ["memory", "recall"]);
+    }),
+);
+
+it.effect(
+  "asks for a new search soon after the person turns the sync on or connects Zotero and comes back",
+  () =>
+    Effect.gen(function* () {
+      const { cloud, now, pass, search, userReturns } = yield* setup();
+      const ready = { _tag: "CloudReady" } as const;
+      cloud.syncId = null;
+      yield* search("memory");
+      yield* pass("3 seconds");
+      cloud.syncId = "sync";
+      yield* userReturns;
+      yield* pass("1 second");
+      const afterOff = now();
+
+      cloud.zotero = false;
+      yield* search("memory");
+      yield* pass("20 seconds");
+      cloud.zotero = true;
+      yield* userReturns;
+      yield* pass("1 second");
+
+      assert.deepStrictEqual(
+        [afterOff, now()],
+        [
+          { state: ready, revision: 1 },
+          { state: ready, revision: 2 },
+        ],
+      );
     }),
 );
 
