@@ -21,6 +21,8 @@ export interface AnchorDocument {
   readonly pageCount: number;
   /** Null for a page that cannot be read. */
   readonly page: (pageIndex: number) => Promise<AnchorPage | null>;
+  /** The MD5 of the file, or null when it cannot be known. The resolver calls it only for a link that has an MD5, and no more once it has the value. */
+  readonly md5: () => Promise<string | null>;
 }
 
 type PdfResolution = AnchorResolution<PdfSpan>;
@@ -33,12 +35,20 @@ interface ReadPage {
   readonly quality: PageQualityStatus;
 }
 
-/** Make one for each file: it keeps the text of the pages. */
+/**
+ * Make one for each file: it keeps the text of the pages and the MD5.
+ *
+ * A link with an MD5 is into this file only when the MD5 of the file is known
+ * and agrees. In any other file the page and the height of the link do not
+ * choose between two copies of the text, so the resolver reads all pages,
+ * which on a phone can download the whole PDF.
+ */
 export class PdfAnchorResolver {
   readonly #document: AnchorDocument;
   readonly #pageIndexes: readonly number[];
   readonly #pages = new Map<number, ReadPage | null>();
   readonly #runs = new Map<string, PageRun>();
+  #md5: string | null = null;
 
   constructor(document: AnchorDocument) {
     this.#document = document;
@@ -50,24 +60,17 @@ export class PdfAnchorResolver {
 
   async resolve(
     anchor: DurableAnchor<PdfLocator>,
-    {
-      md5 = anchor.hint.md5,
-      signal,
-    }: {
-      /** Of the open file. Without it, a hint counts as one into this file. */
-      readonly md5?: string | undefined;
-      readonly signal?: AbortSignal;
-    } = {},
+    { signal }: { readonly signal?: AbortSignal } = {},
   ): Promise<PdfResolution> {
     const { hint } = anchor;
     const { pageIndex, endPageIndex = pageIndex } = hint;
     const hinted = this.#pageIndexes.slice(pageIndex, endPageIndex + 1);
+    const intoThisFile = this.#isIntoThisFile(hint);
     await this.#load(hinted, signal);
     const quote = quoteOf(anchor);
     if (quote === null) return this.#unresolvable(hinted);
 
-    const isSameFile =
-      hint.md5 === undefined || md5?.startsWith(hint.md5) === true;
+    const isSameFile = await intoThisFile;
     const coversHintedPages = (place: PdfSpan) =>
       place[0].pageIndex === pageIndex &&
       place.at(-1)!.pageIndex === endPageIndex;
@@ -75,11 +78,19 @@ export class PdfAnchorResolver {
     const isWithinHintedPages = (place: PdfSpan) =>
       place[0].pageIndex === pageIndex &&
       place.at(-1)!.pageIndex <= endPageIndex;
+    // In another file, the lines between two parts can be other text that repeats one part. Then only the height tells.
+    const isAsLinked = (hit: Hit) =>
+      isSameFile ||
+      (isWhole(hit) &&
+        (hit.parts.length === 1 ||
+          distanceFrom(hint, hit).height <= HEIGHT_TOLERANCE));
     const found = (hit: Hit): PdfResolution => {
       const place = spanOfHit(hit, quote);
       return {
         status:
-          hit.isVerbatim && isWithinHintedPages(place) ? "exact" : "relocated",
+          hit.isVerbatim && isWithinHintedPages(place) && isAsLinked(hit)
+            ? "exact"
+            : "relocated",
         place,
       };
     };
@@ -130,6 +141,12 @@ export class PdfAnchorResolver {
     return second === undefined
       ? found(hits[0]!)
       : { status: "ambiguous", candidates: [first, second, ...more] };
+  }
+
+  async #isIntoThisFile({ md5 }: PdfLocator): Promise<boolean> {
+    if (md5 === undefined) return true;
+    this.#md5 ??= await this.#document.md5();
+    return this.#md5?.startsWith(md5) === true;
   }
 
   async #load(
@@ -262,33 +279,36 @@ const HEIGHT_TOLERANCE = 0.1;
 const HINT_REACH = 3;
 const HEIGHT_MARGIN = 0.5 * 10 ** -AT_DECIMALS;
 
+function distanceFrom(
+  { pageIndex, at }: Pick<PdfLocator, "pageIndex" | "at">,
+  hit: Hit,
+): { readonly pages: number; readonly height: number } {
+  const place = placeOf(hit.run, hit.parts[0][0]);
+  return {
+    pages: Math.abs(place.pageIndex - pageIndex),
+    height: at === undefined ? 0 : Math.abs(place.at - at),
+  };
+}
+
 /** The hit that a hint into the same file means. Null when another hit is as near, also one on a page beside the hinted one, because the page of the hint is then the only evidence. */
 function hitOfHint(
   hint: Pick<PdfLocator, "pageIndex" | "at">,
   hits: readonly Hit[],
 ): Hit | null {
-  const places = hits.map((hit) => {
-    const place = placeOf(hit.run, hit.parts[0][0]);
-    return {
-      hit,
-      pagesAway: Math.abs(place.pageIndex - hint.pageIndex),
-      distance: hint.at === undefined ? 0 : Math.abs(place.at - hint.at),
-    };
-  });
+  const places = hits.map((hit) => ({ hit, ...distanceFrom(hint, hit) }));
   const near = places
     .filter(
-      ({ pagesAway, distance }) =>
-        pagesAway <= HINT_REACH && distance <= HEIGHT_TOLERANCE,
+      ({ pages, height }) => pages <= HINT_REACH && height <= HEIGHT_TOLERANCE,
     )
-    .toSorted((a, b) => a.distance - b.distance);
-  const nearest = near.find(({ pagesAway }) => pagesAway === 0);
+    .toSorted((a, b) => a.height - b.height);
+  const nearest = near.find(({ pages }) => pages === 0);
   if (nearest === undefined) return null;
   const hasRival = near.some(
     (other) =>
-      other !== nearest && other.distance <= nearest.distance + HEIGHT_MARGIN,
+      other !== nearest && other.height <= nearest.height + HEIGHT_MARGIN,
   );
   const isChosenByHeightAlone =
     nearest.hit.context < CONTEXT_GATE &&
-    places.some((other) => other !== nearest && other.pagesAway === 0);
+    places.some((other) => other !== nearest && other.pages === 0);
   return hasRival || isChosenByHeightAlone ? null : nearest.hit;
 }

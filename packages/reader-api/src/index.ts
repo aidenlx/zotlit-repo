@@ -64,7 +64,10 @@ export interface OpenOptions {
    * highlights its sentence, with that text stronger. `end-page`, `at` (the
    * share of the page text before that text, from 0 to 1) and `md5` (the
    * first 8 characters of the MD5 of the PDF that the text was read from)
-   * tell which copy of the text to open.
+   * tell which copy of the text to open. When a subpath has an
+   * `md5` and the MD5 of the open PDF is another one or is not known, the
+   * reader looks through the whole PDF, and lets the user choose when `prefix`
+   * and `suffix` fit more than one place.
    */
   readonly subpath?: string;
   readonly pane?: PaneType | boolean;
@@ -73,10 +76,12 @@ export interface OpenOptions {
 
 export interface FileOpenOptions extends OpenOptions {
   /**
-   * The MD5 of the file as it is now, when it is known. A subpath with another
-   * `md5` then counts as a link into another version of the PDF.
+   * Gives the MD5 of the file as it is now, or null when it cannot be known.
+   * The reader calls it only for a link with an `md5`, and no more after it
+   * gave a value, until the file loads again. It keeps the function for each
+   * later link into the file.
    */
-  readonly md5?: string;
+  readonly md5?: () => Promise<string | null>;
 }
 
 export interface LoadOptions {
@@ -90,6 +95,8 @@ export interface WholeDocumentSource {
   readonly kind?: "whole";
   readonly key: string;
   readonly name: string;
+  /** The MD5 of the PDF, when the owner knows it: see `OpenOptions.subpath`. */
+  readonly md5?: string;
   readonly owner?: string;
   /** The owner's name as the researcher knows it, such as "ZotLit": a restored source view names it while it waits. */
   readonly ownerName?: string;
@@ -101,6 +108,8 @@ export interface RangedDocumentSource {
   readonly kind: "ranged";
   readonly key: string;
   readonly name: string;
+  /** The MD5 of the PDF, when the owner knows it: see `OpenOptions.subpath`. */
+  readonly md5?: string;
   readonly owner?: string;
   /** The owner's name as the researcher knows it, such as "ZotLit": a restored source view names it while it waits. */
   readonly ownerName?: string;

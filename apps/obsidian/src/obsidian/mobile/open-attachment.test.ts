@@ -1150,22 +1150,27 @@ it.effect(
     }),
 );
 
-it.effect("opens a search hit in the ZotLit Reader at its passage", () =>
-  Effect.gen(function* () {
-    const { opened } = yield* openWith({
-      kind: "page",
-      attachmentKey: "ABCD2345",
-      anchor: {
-        exact: "analytical engine",
-        prefix: "The ",
-        suffix: "",
-        hint: { kind: "pdf", pageIndex: 1 },
-      },
-    });
-    expect(opened).toMatchObject([
-      { options: { subpath: "#page=2&exact=analytical+engine&prefix=The+" } },
-    ]);
-  }),
+it.effect(
+  "opens a search hit in the ZotLit Reader at its passage, with the MD5 of the file",
+  () =>
+    Effect.gen(function* () {
+      const { opened } = yield* openWith({
+        kind: "page",
+        attachmentKey: "ABCD2345",
+        anchor: {
+          exact: "analytical engine",
+          prefix: "The ",
+          suffix: "",
+          hint: { kind: "pdf", pageIndex: 1 },
+        },
+      });
+      expect(opened).toMatchObject([
+        {
+          source: { md5: MD5 },
+          options: { subpath: "#page=2&exact=analytical+engine&prefix=The+" },
+        },
+      ]);
+    }),
 );
 
 it.effect("opens the link to a passage in the ZotLit Reader", () => {

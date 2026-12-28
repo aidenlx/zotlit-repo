@@ -40,8 +40,6 @@ export interface MountOptions<H = unknown> {
   readonly hostContext: H;
   readonly kind: SurfaceKind;
   readonly subpath?: string | null;
-  /** Of the file as it is now, for `subpath`. */
-  readonly md5?: string | undefined;
   readonly place?: ReaderPlace | null;
   readonly extensions?: readonly ReaderExtension<H>[];
   readonly deferUntilVisible?: boolean;
@@ -51,11 +49,6 @@ export type ReaderSlot = "toolbar-start" | "toolbar-end";
 
 export type NavigationTarget =
   | string
-  | {
-      readonly subpath: string;
-      /** Of the file as it is now. */
-      readonly md5?: string | undefined;
-    }
   | { readonly pageIndex: number; readonly top?: number }
   | { readonly dest: string };
 

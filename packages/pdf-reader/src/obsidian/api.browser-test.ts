@@ -70,6 +70,10 @@ export interface ApiReport {
   readonly loaded: { readonly pages: number };
   readonly unlocked: { readonly pages: number };
   readonly rejected: { readonly reason: unknown };
+  readonly md5ReadsOfOpenReader: {
+    readonly noMd5InLink: number;
+    readonly md5InLink: number;
+  };
   readonly pending: {
     readonly opened: boolean;
     readonly waiting: SourceStatusShot | null;
@@ -258,6 +262,27 @@ export async function run(): Promise<ApiReport> {
   );
   const second = await embed(app, file, "");
   await within("second ready", second.reader.whenReady());
+  let md5Asked = 0;
+  Object.assign(app.workspace, {
+    getLeaf: () => ({ view: null, setViewState: async () => {} }),
+  });
+  await api.open(file, {
+    md5: async () => {
+      md5Asked++;
+      return null;
+    },
+  });
+  const readsAfter = async (link: string) => {
+    await within(link, first.reader.navigate(link));
+    await within(`settled after ${link}`, first.reader.settled());
+    return md5Asked;
+  };
+  const passage = "#page=1&exact=no+such+text&prefix=&suffix=";
+  const md5ReadsOfOpenReader = {
+    noMd5InLink: await readsAfter(passage),
+    md5InLink: await readsAfter(`${passage}&md5=01234567`),
+  };
+
   const lateNodes = () =>
     document.querySelectorAll(
       '[data-zpr-slot="toolbar-start"] [data-probe="late"]',
@@ -463,6 +488,7 @@ export async function run(): Promise<ApiReport> {
     unlocked,
     rejected,
     openedSource,
+    md5ReadsOfOpenReader,
     pending,
     sourceExtensions,
     sourceAfterUnload,

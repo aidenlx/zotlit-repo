@@ -72,7 +72,6 @@ export interface OpenerHarnessOptions extends Omit<
   notFoundByReader?: readonly string[];
   broken?: readonly string[];
   native?: NativeOpener;
-  md5ByPath?: Readonly<Record<string, string>>;
   settings?: Settings;
 }
 
@@ -82,7 +81,6 @@ export async function openOpener(
     notFoundByReader = [],
     broken = [],
     native,
-    md5ByPath = {},
     settings = defaults,
     ...options
   }: OpenerHarnessOptions = {},
@@ -116,7 +114,6 @@ export async function openOpener(
         },
       }),
       native: native ?? ((url) => void handed.push(url)),
-      md5Of: ({ absolutePath }) => Effect.succeed(md5ByPath[absolutePath] ?? null),
     }).pipe(
       Layer.provide(
         Layer.mergeAll(

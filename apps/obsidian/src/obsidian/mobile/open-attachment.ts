@@ -376,6 +376,7 @@ const documentSource = (
   const named = {
     key,
     name,
+    md5: source.md5,
     owner: ATTACHMENT_SOURCE_OWNER,
     ownerName: SOURCE_OWNER_NAME,
   };

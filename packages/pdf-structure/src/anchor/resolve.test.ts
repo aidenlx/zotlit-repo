@@ -51,9 +51,10 @@ const NEWER_FILE = "b".repeat(32);
 
 type Page = readonly StructuredChar[] | AnchorPage | null;
 
-function open(pages: readonly Page[], md5 = FILE) {
+function open(pages: readonly Page[], md5: string | null = FILE) {
   const read: number[] = [];
-  const file = new PdfAnchorResolver({
+  const md5Reads = { count: 0 };
+  const resolver = new PdfAnchorResolver({
     pageCount: pages.length,
     page: async (at) => {
       read.push(at);
@@ -62,12 +63,12 @@ function open(pages: readonly Page[], md5 = FILE) {
         ? { chars: page as readonly StructuredChar[], furniture: [] }
         : (page as AnchorPage | null);
     },
+    md5: async () => {
+      md5Reads.count++;
+      return md5;
+    },
   });
-  const resolver = {
-    resolve: (anchor: DurableAnchor<PdfLocator>) =>
-      file.resolve(anchor, { md5 }),
-  };
-  return { resolver, read };
+  return { resolver, read, md5Reads };
 }
 
 const link = (
@@ -81,7 +82,7 @@ const link = (
   exact,
   prefix,
   suffix,
-  hint: { kind: "pdf", pageIndex: 0, md5: FILE, ...hint },
+  hint: { kind: "pdf", pageIndex: 0, md5: FILE.slice(0, 8), ...hint },
 });
 
 const textOf = (pages: readonly Page[], span: PdfSpan) =>
@@ -354,46 +355,34 @@ describe("paragraphs under a running head that the Reader does not know", () => 
   });
 });
 
-describe("a file whose MD5 the reader does not know", () => {
+it("reads each page and the MD5 of the file one time, and the MD5 only for a link that has one", async () => {
   const pages = Array.from({ length: 20 }, () => HILLS);
   pages[9] = RIVER;
-  pages[19] = COVER;
-  const openUnknown = () => {
-    const read: number[] = [];
-    const resolver = new PdfAnchorResolver({
-      pageCount: pages.length,
-      page: async (at) => {
-        read.push(at);
-        return { chars: pages[at]! };
-      },
-    });
-    return { resolver, read };
-  };
+  const { resolver, read, md5Reads } = open(pages);
+  const at = { prefix: "Rivers ", pageIndex: 9 };
+  const words = "carry sand to the sea";
+  const exact = { status: "exact" };
+  expect(
+    await resolver.resolve(link(words, { ...at, md5: undefined })),
+  ).toMatchObject(exact);
+  expect(md5Reads.count).toBe(0);
+  expect(await resolver.resolve(link(words, at))).toMatchObject(exact);
+  expect(await resolver.resolve(link(words, at))).toMatchObject(exact);
+  expect(md5Reads.count).toBe(1);
+  expect(read.toSorted((a, b) => a - b)).toEqual([6, 7, 8, 9, 10, 11, 12]);
+});
 
-  it("counts as the file of the link, and each page is read one time", async () => {
-    const { resolver, read } = openUnknown();
-    const anchor = link("carry sand to the sea", {
-      prefix: "Rivers ",
-      suffix: " in each environment",
-      pageIndex: 9,
-    });
-    expect(await resolver.resolve(anchor)).toMatchObject({ status: "exact" });
-    expect(await resolver.resolve(anchor)).toMatchObject({ status: "exact" });
-    expect(read.toSorted((a, b) => a - b)).toEqual([6, 7, 8, 9, 10, 11, 12]);
-  });
-
-  it("is read no further after an abort, and again after it", async () => {
-    const { resolver, read } = openUnknown();
-    const anchor = link("cover page of the publisher");
-    const stop = new AbortController();
-    const stopped = resolver.resolve(anchor, { signal: stop.signal });
-    stop.abort();
-    await expect(stopped).rejects.toThrow("abort");
-    expect(read).toEqual([0]);
-    expect(await resolver.resolve(anchor)).toMatchObject({
-      status: "relocated",
-      place: [{ pageIndex: 19 }],
-    });
+it("reads no further after an abort, and again after it", async () => {
+  const { resolver, read } = open([RIVER, HILLS, COVER]);
+  const anchor = link("cover page of the publisher");
+  const stop = new AbortController();
+  const stopped = resolver.resolve(anchor, { signal: stop.signal });
+  stop.abort();
+  await expect(stopped).rejects.toThrow("abort");
+  expect(read).toEqual([0]);
+  expect(await resolver.resolve(anchor)).toMatchObject({
+    status: "relocated",
+    place: [{ pageIndex: 2 }],
   });
 });
 
@@ -442,6 +431,48 @@ describe("a link after a page was inserted", () => {
       status: "relocated",
       place: [{ pageIndex: 2, start: 6, end: 10 }],
     });
+  });
+});
+
+describe("a passage that is gone from another file, which has the same words at another place", () => {
+  const suffix = " in the dark for a year. Then we read them.";
+
+  it("says so when the words before it are others", async () => {
+    const { resolver } = open(
+      [
+        charsOf(
+          "The dry samples were kept in the",
+          "dark for a year. Then we read them.",
+        ),
+      ],
+      NEWER_FILE,
+    );
+    expect(
+      await resolver.resolve(
+        link("samples were kept", { prefix: "The frozen ", suffix, at: 0.12 }),
+      ),
+    ).toMatchObject({ status: "relocated" });
+  });
+
+  it("says so when a part before a page end is higher on its page", async () => {
+    const pages = [
+      charsOf("The samples were kept cold.", ...rows("Row of another table")),
+      charsOf("All were in the dark for a year.", "Then we read them."),
+    ];
+    const { resolver } = open(
+      pages.map((chars) => ({ chars })),
+      NEWER_FILE,
+    );
+    expect(
+      await resolver.resolve(
+        link("were kept cold. All were", {
+          prefix: "The samples ",
+          suffix,
+          endPageIndex: 1,
+          at: 0.95,
+        }),
+      ),
+    ).toMatchObject({ status: "relocated" });
   });
 });
 
@@ -512,8 +543,11 @@ describe("a text that is in the file two times", () => {
     at: 0.08,
   };
 
-  it("is ambiguous after the file changed", async () => {
-    const { resolver } = open(TWO, NEWER_FILE);
+  it.for([
+    ["after the file changed", NEWER_FILE],
+    ["when the MD5 of the file cannot be known", null],
+  ] as const)("is ambiguous %s", async ([, md5]) => {
+    const { resolver } = open(TWO, md5);
     expect(
       await resolver.resolve(link("carry sand to the sea", anchor)),
     ).toMatchObject({

@@ -106,7 +106,6 @@ interface NavigationOptions {
   readonly pages: PageRegistry;
   readonly scroller: HTMLElement;
   readonly mount: Subpath | null;
-  readonly mountMd5: string | undefined;
   readonly place: ReaderPlace | null;
   readonly lifetime: DocumentLifetime<ReaderPlace>;
   readonly cancelSearch: () => void;
@@ -474,20 +473,13 @@ export class Navigation {
       readonly stored: Spot | null;
     },
   ): Effect.Effect<void> {
-    const { viewer, lifetime, mountMd5 } = this.#options;
+    const { viewer, lifetime } = this.#options;
     const { queued, mount, stored } = initial;
     return Effect.gen({ self: this }, function* () {
       if (queued) {
         yield* this.#runQueued(held, queued);
       } else if (mount) {
-        yield* this.#run(
-          held,
-          this.#applySubpath(
-            held,
-            { subpath: mount, md5: mountMd5 },
-            "restore",
-          ),
-        );
+        yield* this.#run(held, this.#applySubpath(held, mount, "restore"));
       } else if (stored) {
         // A file that changed under the tab can end before the kept page: show its last page.
         const inside = lifetime.inRange(stored.pageIndex);
@@ -521,7 +513,7 @@ export class Navigation {
     cause: PageChangeCause,
   ): Effect.Effect<NavigateOutcome> {
     const { emitter, cancelSearch } = this.#options;
-    if (typeof target !== "string" && !("subpath" in target)) {
+    if (typeof target !== "string") {
       return this.#run(
         held,
         Effect.sync(cancelSearch).pipe(
@@ -529,10 +521,8 @@ export class Navigation {
         ),
       );
     }
-    const { subpath: raw, md5 } =
-      typeof target === "string" ? { subpath: target, md5: undefined } : target;
-    const subpath = parseSubpath(raw);
-    const navigation = this.#applySubpath(held, { subpath, md5 }, cause);
+    const subpath = parseSubpath(target);
+    const navigation = this.#applySubpath(held, subpath, cause);
     return this.#run(
       held,
       subpath.search
@@ -549,7 +539,7 @@ export class Navigation {
 
   #applyTarget(
     held: Held,
-    target: Exclude<NavigationTarget, string | { readonly subpath: string }>,
+    target: Exclude<NavigationTarget, string>,
     cause: PageChangeCause,
   ): Effect.Effect<NavigateOutcome> {
     return Effect.suspend((): Effect.Effect<NavigateOutcome> => {
@@ -576,10 +566,7 @@ export class Navigation {
 
   #applySubpath(
     held: Held,
-    {
-      subpath,
-      md5,
-    }: { readonly subpath: Subpath; readonly md5: string | undefined },
+    subpath: Subpath,
     cause: PageChangeCause,
   ): Effect.Effect<NavigateOutcome> {
     return Effect.gen({ self: this }, function* () {
@@ -589,7 +576,7 @@ export class Navigation {
       let outcome: NavigateOutcome = "shown";
       if (subpath.passage && !target) {
         this.leavePassage();
-        this.#findPassage(held, { anchor: subpath.passage, md5 }, cause);
+        this.#findPassage(held, subpath.passage, cause);
       } else if (destination && subpath.page !== null) {
         if (!lifetime.inRange(subpath.page - 1)) return "out-of-range";
         this.leavePassage();
@@ -635,13 +622,7 @@ export class Navigation {
 
   #findPassage(
     held: Held,
-    {
-      anchor,
-      md5,
-    }: {
-      readonly anchor: DurableAnchor<PdfLocator>;
-      readonly md5: string | undefined;
-    },
+    anchor: DurableAnchor<PdfLocator>,
     cause: PageChangeCause,
   ): void {
     const { atoms, host, lifetime, viewer } = this.#options;
@@ -664,7 +645,7 @@ export class Navigation {
       Effect.andThen(Effect.never),
     );
     const search = Effect.promise((signal) =>
-      held.passages.resolve(anchor, { md5, signal }),
+      held.passages.resolve(anchor, { signal }),
     ).pipe(
       Effect.tap((resolution) =>
         Effect.logDebug("Looked for the passage of a link").pipe(

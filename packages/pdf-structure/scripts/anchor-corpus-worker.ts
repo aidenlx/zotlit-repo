@@ -246,13 +246,11 @@ function open(
       chars: pages[at]!,
       furniture: file.furniture?.[at],
     }),
+    md5: async () => file.md5,
   });
   return {
     pages,
-    resolver: {
-      resolve: (anchor) =>
-        resolver.resolve(throughLink(anchor), { md5: file.md5 }),
-    },
+    resolver: { resolve: (anchor) => resolver.resolve(throughLink(anchor)) },
   };
 }
 

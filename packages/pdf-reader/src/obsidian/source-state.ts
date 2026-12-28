@@ -186,6 +186,7 @@ export function parseSource(
     ...(isText(fields.ownerName)
       ? { ownerName: bounded(fields.ownerName) }
       : {}),
+    ...(isText(fields.md5) ? { md5: fields.md5 } : {}),
   };
   if (kind === "ranged") {
     if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0)

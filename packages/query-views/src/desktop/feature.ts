@@ -170,7 +170,10 @@ export const queryViews = extendFeature(obsidianQueryViews, {
     ),
     serviceGroup(
       "PdfTargetReader",
-      { provides: [PdfTargetReader], requires: [ZotlitPdfReader, Vault] },
+      {
+        provides: [PdfTargetReader],
+        requires: [ZotlitPdfReader, Vault, ZoteroReads],
+      },
       Layer.effect(PdfTargetReader, pdfReader),
     ),
   ],

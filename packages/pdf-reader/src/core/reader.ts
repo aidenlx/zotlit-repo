@@ -213,7 +213,6 @@ class Reader<H> {
       pages: this.#pages,
       scroller: this.#chrome.scroller,
       mount: this.#mountSubpath,
-      mountMd5: options.md5,
       place: options.place ?? null,
       lifetime: this.#lifetime,
       cancelSearch: () => this.#find.cancel(),

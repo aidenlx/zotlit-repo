@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,36 +9,36 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { storedMd5 } from "./stored-md5.ts";
+import { fileMd5 } from "./file-md5.ts";
+
+const STORED = "a".repeat(32);
 
 it.effect(
-  "asks for the MD5 of the file as it is now, and knows none of a file that is gone",
+  "gives the stored MD5 of the file as it is now, and the MD5 of the bytes when the store has none",
   () => {
     using cleanup = new DisposableStack();
-    const folder = mkdtempSync(join(tmpdir(), "stored-md5-"));
+    const folder = mkdtempSync(join(tmpdir(), "file-md5-"));
     cleanup.defer(() => rmSync(folder, { recursive: true }));
-    const absolutePath = join(folder, "paper.pdf");
-    writeFileSync(absolutePath, "paper");
-    utimesSync(absolutePath, 7, 7);
+    const write = (name: string, seconds: number) => {
+      const absolutePath = join(folder, name);
+      writeFileSync(absolutePath, "paper");
+      utimesSync(absolutePath, seconds, seconds);
+      return { attachmentKey: "PDF22222", absolutePath };
+    };
     const owned = cleanup.move();
-    const asked: unknown[] = [];
     const reads = stubService<ZoteroReadsApi>("ZoteroReadsApi", {
-      StoredPdfMd5: (request) => {
-        asked.push(request);
+      StoredPdfMd5: ({ stamp: { size, modifiedMs } }) =>
         // The result type of the RPC client depends on its `Discard` type parameter, so a plain value needs a cast.
-        return Effect.succeed("md5" as never);
-      },
+        Effect.succeed(
+          (size === 5 && modifiedMs === 7000 ? STORED : null) as never,
+        ),
     });
     return Effect.gen(function* () {
-      const found = yield* storedMd5({
-        attachmentKey: "PDF22222",
-        absolutePath,
-      });
-      expect(found).toBe("md5");
-      expect(asked).toEqual([
-        { attachmentKey: "PDF22222", stamp: { size: 5, modifiedMs: 7000 } },
-      ]);
-      const gone = yield* storedMd5({
+      const read = yield* fileMd5(write("read.pdf", 7));
+      expect(read).toBe(STORED);
+      const changed = yield* fileMd5(write("changed.pdf", 8));
+      expect(changed).toBe(createHash("md5").update("paper").digest("hex"));
+      const gone = yield* fileMd5({
         attachmentKey: "PDF22222",
         absolutePath: join(folder, "gone.pdf"),
       });

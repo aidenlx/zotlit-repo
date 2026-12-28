@@ -377,6 +377,14 @@ export class DocumentLifetime<K> {
               host.report(error, { phase: "passage" });
               return null;
             }),
+          md5: async () => {
+            try {
+              return source.md5 ?? (await source.readMd5?.()) ?? null;
+            } catch (error) {
+              host.report(error, { phase: "passage" });
+              return null;
+            }
+          },
         });
         const held: Held = {
           headless,

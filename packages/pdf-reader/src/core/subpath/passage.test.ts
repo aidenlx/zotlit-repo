@@ -103,9 +103,9 @@ it.skipIf(!testElectron)(
     expect(report.lowOnPage.height).toBeGreaterThan(0.3);
     const onPage9 = { term: ["9: move slowly"], pageIndex: 8, said: "" };
     expect(report.linkWithMd5).toMatchObject({
-      unknown: onPage9,
-      same: onPage9,
-      other: { ...onPage9, said: same(2) },
+      sourceWithoutMd5: { ...onPage9, said: same(2) },
+      sourceMd5: onPage9,
+      sourceReadMd5: onPage9,
     });
     expect(report.escaped).toMatchObject(nothing);
     expect(report.left).toMatchObject({ ...nothing, pageIndex: 1 });
