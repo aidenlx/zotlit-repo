@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import type { SendableAnnotation } from "./answers.ts";
 import { answeredBy, departed, isSendable } from "./answers.ts";
 import { edited, erased, opened, undeleted } from "./gestures.ts";
+import { markUnit } from "./mark.ts";
 import type {
   AnnotationIdentity,
   ServerCopy,
@@ -12,7 +13,11 @@ import type {
 import { created, hasQuestion, nextStep } from "./model.ts";
 import { newAnnotationKey } from "./new-key.ts";
 
-const FIELDS: UnitFields = { mark: "p1", color: "red", comment: "old" };
+const FIELDS: UnitFields = {
+  mark: markUnit({ position: "", sortIndex: "", pageLabel: "1", text: "" }),
+  color: "red",
+  comment: "old",
+};
 const IDENTITY: AnnotationIdentity = {
   key: "AAAAAAAA",
   target: 1,

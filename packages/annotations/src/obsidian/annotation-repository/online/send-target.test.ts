@@ -8,6 +8,7 @@ import {
   CONTRACT,
   openSender,
   PDF,
+  typed,
 } from "#__fixtures__/send-target/contract.ts";
 import { memoryZotero } from "#__fixtures__/send-target/memory-zotero.ts";
 import { webZotero } from "#__fixtures__/send-target/web-zotero.ts";
@@ -93,6 +94,20 @@ describe("the Zotero of this computer", () => {
       yield* create(aMark(), "RGRPDF24g999");
       const status = yield* refused;
       expect(status).toMatchObject({ refusal: { kind: "pdf-not-in-zotero" } });
+    }),
+  );
+
+  it.effect("tells that an annotation went away with its group", () =>
+    Effect.gen(function* () {
+      const zotero = yield* memoryZotero;
+      const { create, gesture, settled, record } = yield* openSender(zotero);
+      yield* create(aMark(), "RGRPDF24g7");
+      yield* settled;
+      zotero.missing.add("groups/7");
+      yield* gesture(typed("Second words"));
+      yield* settled;
+      const held = yield* record;
+      expect(held).toMatchObject({ wish: { kind: "deleted-there" } });
     }),
   );
 

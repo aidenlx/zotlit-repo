@@ -806,6 +806,30 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
 
   return {
     readItem,
+
+    readLibraryVersion: Effect.fn("ZoteroLocalApi.readLibraryVersion")(
+      function* (
+        itemKey: string,
+        serverID: string,
+      ): Effect.fn.Return<LocalApiResult<number>> {
+        const parsed = parseIndexedKey(itemKey);
+        if (!parsed) return { failure: invalid(`item key ${itemKey}`) };
+        const reply = yield* send(
+          { label: "library version", serverID },
+          (client) =>
+            client.localRead.items({
+              params: libraryParams(parsed),
+              query: { itemKey: parsed.key },
+              headers: { "zotero-server-id": serverID },
+            }),
+        );
+        return "failure" in reply
+          ? reply
+          : { value: reply.value.headers["last-modified-version"] };
+      },
+      withLogCategory(LOG_CATEGORY),
+    ),
+
     readOnlyLibraries: Ref.get(readOnlyLibraries),
 
     resolvedPathsMoved: Effect.asVoid(

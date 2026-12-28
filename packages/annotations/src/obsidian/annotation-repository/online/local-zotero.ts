@@ -1,4 +1,7 @@
-import type { WriteAnswer } from "#core/unsent-annotation/answers.ts";
+import type {
+  ReadAnswer,
+  WriteAnswer,
+} from "#core/unsent-annotation/answers.ts";
 import type {
   LocalAccess,
   SenderAnswer,
@@ -101,6 +104,17 @@ function localRequests(
       ? null
       : { kind: "other-version" };
   });
+  /** The 404 of an item has no library version. */
+  const noItem = Effect.fnUntraced(function* (
+    record: UnsentAnnotation,
+  ): Effect.fn.Return<ReadAnswer> {
+    const library = yield* api.readLibraryVersion(record.key, serverID);
+    if ("value" in library)
+      return { kind: "no-item", libraryVersion: library.value };
+    return library.failure.kind === "not-found"
+      ? { kind: "no-item", libraryVersion: 0 }
+      : readFailure(library.failure);
+  });
   const isPdfGone = Effect.fnUntraced(function* (record: UnsentAnnotation) {
     const pdf = yield* api.readItem(record.attachmentKey, here);
     return "failure" in pdf && pdf.failure.kind === "not-found";
@@ -111,9 +125,11 @@ function localRequests(
       const now = yield* api.readItem(record.key, here);
       if ("value" in now)
         return reply({ kind: "item", item: itemCopy(now.value) });
-      return now.failure.kind === "not-found"
-        ? reply({ kind: "no-item", libraryVersion: 0 })
-        : reply(readFailure(now.failure));
+      return reply(
+        now.failure.kind === "not-found"
+          ? yield* noItem(record)
+          : readFailure(now.failure),
+      );
     }),
     save: Effect.fnUntraced(function* (record, request) {
       const isNew = request.kind === "create";
