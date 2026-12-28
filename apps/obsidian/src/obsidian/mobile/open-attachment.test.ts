@@ -158,7 +158,7 @@ const located: FileLocation = {
   kind: "located",
   file: {
     url: "https://r2.test/raw/ABCD2345",
-    expiresAt: Number.MAX_SAFE_INTEGER,
+    renewAt: Number.MAX_SAFE_INTEGER,
     size: PDF.byteLength,
     md5: MD5,
     name: "Lovelace 2020.pdf",
@@ -1715,7 +1715,7 @@ const expiresIn = (ms: number) => () =>
     kind: "located",
     file: {
       url: "https://r2.test/raw/ABCD2345",
-      expiresAt: now + ms,
+      renewAt: now + ms,
       size: PDF.byteLength,
       md5: MD5,
       name: "Lovelace 2020.pdf",

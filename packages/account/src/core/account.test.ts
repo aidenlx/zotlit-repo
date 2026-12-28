@@ -1406,7 +1406,7 @@ describe("the files of an account in ZotLit Cloud", () => {
 
         assert.strictEqual(location.kind, "located");
         if (location.kind !== "located") return;
-        const { url, expiresAt: _, ...facts } = location.file;
+        const { url, renewAt: _, ...facts } = location.file;
         assert.deepStrictEqual(facts, {
           size: PDF.byteLength,
           md5: stored.md5,
