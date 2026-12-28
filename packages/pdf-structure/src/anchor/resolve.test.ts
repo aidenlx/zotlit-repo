@@ -574,7 +574,7 @@ it("opens the copy that a search found on a long page, with no read of the whole
       sentences: [],
       rest: "",
       leftOut: [],
-      nearby: "",
+      nearbyKey: "",
     },
   });
   expect(snippet).not.toContain(text);

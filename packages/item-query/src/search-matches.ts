@@ -7,7 +7,7 @@ import { leftOutIn, quoteAt } from "@zotlit/shared/anchor-quote";
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
-import { quoteOverPageEnd, quoteWithin } from "./link-quote.ts";
+import { widenOverPageEnd, widenWithin } from "./link-quote.ts";
 import type {
   FieldMarks,
   MatchRange,
@@ -44,7 +44,7 @@ type RowMatch = {
   readonly pageLabel?: string;
   /** For a page only. Counts from 0. */
   readonly pageIndex?: number;
-  /** For a page only: the text from the first to the last marked word of the snippet, with the words around it when it is short, as a place in the PDF with its context on the page. Its `exact` is empty when nothing is marked. Absent when the search did not read the page (`ItemQueryRequest.rowsWithPageText`). */
+  /** For a page only: the found words of the snippet, with the words around them when they are short, as a place in the PDF. Its `exact` is empty when nothing is marked. Absent when the search did not read the page (`ItemQueryRequest.rowsWithPageText`). */
   readonly anchor?: DurableAnchor<PdfLocator>;
   /** For a page only: why its text is not what the page prints. */
   readonly quality?: Exclude<PageQualityStatus, "read">;
@@ -228,7 +228,7 @@ function pageAnchor(
     sentences = [],
     rest = "",
     leftOut = [],
-    nearby = "",
+    nearbyKey = "",
   } = page ?? {};
   const text = marks.text + rest;
   const [shownStart, shownEnd] = windowAt(
@@ -247,8 +247,8 @@ function pageAnchor(
   const quoted: MatchRange = [pageStart, goesOn ? text.length : pageEnd];
   const own = sentences.filter(([start, end]) => start < last && end > first);
   const [start, stop] = goesOn
-    ? quoteOverPageEnd(text, [first, last], pageEnd)
-    : quoteWithin(
+    ? widenOverPageEnd(text, [first, last], pageEnd)
+    : widenWithin(
         text,
         [first, last],
         [
@@ -262,7 +262,7 @@ function pageAnchor(
     {
       leftOut: leftOutIn(leftOut, quoted),
       pageEnd: pageEnd - pageStart,
-      nearby,
+      nearbyKey,
     },
   );
   return {

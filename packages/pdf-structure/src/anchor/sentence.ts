@@ -55,7 +55,6 @@ function sentencesOn(readable: readonly StructuredChar[]): TextRange[] {
   });
 }
 
-/** `place` from the start of its first sentence to the end of its last one, or `place` alone when that is too long. It stays on its pages. `charsOf` gives the `readableChars` of a page. */
 export function sentencesAround(
   place: PdfSpan,
   charsOf: (pageIndex: number) => readonly StructuredChar[],

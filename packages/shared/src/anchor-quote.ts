@@ -3,7 +3,6 @@ import { foldVariants, matchKey, unitFrom } from "./text-norm.ts";
 
 /** On each side of the text, in units of `matchKey`. */
 const CONTEXT_UNITS = 32;
-/** For a text that repeats, such as a licence or a reference. On 30 papers and books, 256 leaves 16% more links with two places, and 512 leaves 10% fewer. */
 const MOST_CONTEXT_UNITS = 384;
 const CONTEXT_STEP = 16;
 
@@ -34,16 +33,15 @@ export const withLeftOut = (
     )
     .join("") + text.slice(leftOut.at(-1)?.insertAt ?? 0);
 
-/** `context` grows until the text around the range is one time in `nearby`. */
 function contextUnits(
   folded: string,
   [first, last]: readonly [first: number, last: number],
-  nearby: string,
+  nearbyKey: string,
 ): number {
   const isRepeated = (units: number) => {
     const text = folded.slice(Math.max(0, first - units), last + units);
-    const at = nearby.indexOf(text);
-    return at !== -1 && nearby.includes(text, at + 1);
+    const at = nearbyKey.indexOf(text);
+    return at !== -1 && nearbyKey.includes(text, at + 1);
   };
   for (
     let units = CONTEXT_UNITS;
@@ -61,12 +59,11 @@ export function quoteAt(
   {
     leftOut = [],
     pageEnd = text.length,
-    nearby = "",
+    nearbyKey = "",
   }: {
     readonly leftOut?: readonly LeftOutLine[];
     readonly pageEnd?: number;
-    /** The `foldedKey` of the page and the pages around it, with their running heads. */
-    readonly nearby?: string;
+    readonly nearbyKey?: string;
   } = {},
 ): { readonly quote: TextQuote } & Required<Pick<PdfLocator, "at">> {
   const page = withLeftOut(text, leftOut);
@@ -89,7 +86,11 @@ export function quoteAt(
   const pageUnits = unitFrom(key, placeOnPage(pageEnd));
   const first = unitFrom(key, from);
   const last = unitFrom(key, to);
-  const context = contextUnits(foldVariants(key.text), [first, last], nearby);
+  const context = contextUnits(
+    foldVariants(key.text),
+    [first, last],
+    nearbyKey,
+  );
   return {
     quote: {
       exact:

@@ -3,20 +3,19 @@ import { CHINESE_JAPANESE } from "@zotlit/shared/text-norm";
 
 import type { MatchRange } from "./search.ts";
 
-/** A word alone is in many places of a file. */
-const ENOUGH_WIDTH = 32;
+const MIN_QUOTE_WIDTH = 32;
 
 const WORD = regex.as(
   `[${CHINESE_JAPANESE}]\\p{M}*|[^\\s${CHINESE_JAPANESE}]+`,
   "gu",
 );
-/** Each has 9 characters in a link, and tells more than a letter of an alphabet. */
 const WIDE_LETTER = regex.as(`[${CHINESE_JAPANESE}\\p{sc=Hangul}]`, "gu");
 
-const isEnough = (text: string): boolean =>
-  text.length + (text.match(WIDE_LETTER)?.length ?? 0) >= ENOUGH_WIDTH;
+const quoteWidth = (text: string): number =>
+  text.length + (text.match(WIDE_LETTER)?.length ?? 0);
+const isLongEnough = (text: string): boolean =>
+  quoteWidth(text) >= MIN_QUOTE_WIDTH;
 
-/** Where the words of a part of `text` start before the range, and where they end after it. */
 function wordEdges(
   text: string,
   [from, to]: MatchRange,
@@ -35,15 +34,14 @@ function wordEdges(
   };
 }
 
-/** A short range with the words around it, one before it and one after it in turn. */
-export function quoteWithin(
+export function widenWithin(
   text: string,
   range: MatchRange,
-  sentences: MatchRange,
+  limits: MatchRange,
 ): MatchRange {
-  const { starts, ends } = wordEdges(text, sentences, range);
+  const { starts, ends } = wordEdges(text, limits, range);
   let [start, end] = range;
-  const isShort = () => !isEnough(text.slice(start, end));
+  const isShort = () => !isLongEnough(text.slice(start, end));
   while (isShort() && starts.length + ends.length > 0) {
     start = starts.pop() ?? start;
     if (isShort()) end = ends.shift() ?? end;
@@ -51,8 +49,8 @@ export function quoteWithin(
   return [start, end];
 }
 
-/** Each side of the page end has enough words, also of another sentence. When a newer file no longer has the text of one side, a short side is easy to find at another line. */
-export function quoteOverPageEnd(
+/** A newer file can lack the text of one side, and a short other side also stands at the edge of other lines. */
+export function widenOverPageEnd(
   text: string,
   range: MatchRange,
   pageEnd: number,
@@ -61,8 +59,8 @@ export function quoteOverPageEnd(
   const starts = [...edges.starts, range[0]];
   const ends = [range[1], ...edges.ends];
   return [
-    starts.findLast((start) => isEnough(text.slice(start, pageEnd))) ??
+    starts.findLast((start) => isLongEnough(text.slice(start, pageEnd))) ??
       starts[0]!,
-    ends.find((end) => isEnough(text.slice(pageEnd, end))) ?? ends.at(-1)!,
+    ends.find((end) => isLongEnough(text.slice(pageEnd, end))) ?? ends.at(-1)!,
   ];
 }

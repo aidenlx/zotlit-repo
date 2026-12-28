@@ -7,7 +7,7 @@ export type PdfLocator = {
   readonly top?: number;
   /** The share of the page text before this text, from 0 to 1, in units of `matchKey`: no white space or hyphens. */
   readonly at?: number;
-  /** The MD5 of the file that the text comes from. A link has only its first characters. */
+  /** The MD5 of the file that the text comes from. */
   readonly md5?: string;
 };
 

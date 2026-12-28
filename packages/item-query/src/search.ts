@@ -275,8 +275,7 @@ export interface PageOfText {
   /** What follows the text of the field on the next page. Empty when no match goes on there. */
   readonly rest: string;
   readonly leftOut: readonly LeftOutLine[];
-  /** The `foldedKey` of the page and the pages around it. The context of a link grows until its text is one time there. */
-  readonly nearby: string;
+  readonly nearbyKey: string;
 }
 
 export interface MarksRequest {

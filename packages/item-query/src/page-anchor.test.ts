@@ -52,7 +52,7 @@ const anchorOf = ({
       sentences: placesInOrder(text, sentences),
       rest: "",
       leftOut: [],
-      nearby: foldedKey(nearby),
+      nearbyKey: foldedKey(nearby),
     },
   }).anchor!;
 
@@ -147,7 +147,7 @@ describe("the anchor of a page hit", () => {
         sentences: [],
         rest: "",
         leftOut: [],
-        nearby: "",
+        nearbyKey: "",
       },
     });
     expect(match.snippet).toMatch(/^….*…$/su);

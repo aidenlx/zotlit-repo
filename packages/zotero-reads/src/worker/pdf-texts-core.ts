@@ -397,7 +397,7 @@ export function makePdfTextsCore({
               sentences: page.sentences,
               rest: page.rest,
               leftOut: page.leftOut,
-              nearby: page.nearby,
+              nearbyKey: page.nearbyKey,
             },
             fields: [{ field: "page", text: page.text, ranges: page.ranges }],
           }

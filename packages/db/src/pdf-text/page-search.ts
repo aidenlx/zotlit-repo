@@ -181,8 +181,7 @@ export interface PageMarks {
   /** What follows `text` on the next page. Empty when no range goes on there. */
   readonly rest: string;
   readonly leftOut: readonly LeftOutLine[];
-  /** The `foldedKey` of the pages in the stored part of the page, with their running heads. */
-  readonly nearby: string;
+  readonly nearbyKey: string;
 }
 
 const placeOf = (textID: number, pageIndex: number) =>
@@ -328,7 +327,7 @@ function pageRanges(
   return ranges;
 }
 
-const nearbyText = (part: readonly PageFacts[]): string =>
+const keyOfPart = (part: readonly PageFacts[]): string =>
   foldedKey(
     part
       .flatMap((page) =>
@@ -377,10 +376,10 @@ export function pageMarks(
     readings.map((reading, at) => ({ ...reading, ranges: ranges[at]! })),
     ({ at }) => at,
   );
-  const nearbyOfPart = new Map(
+  const nearbyKeys = new Map(
     [...new Set(rows.map(({ part }) => part))].map((part) => [
       part,
-      nearbyText(part),
+      keyOfPart(part),
     ]),
   );
   const marks = pages.map((): PageMarks | null => null);
@@ -400,7 +399,7 @@ export function pageMarks(
       md5,
       ...marked,
       ...besideRanges(paperText(shown.pages), marked),
-      nearby: nearbyOfPart.get(part)!,
+      nearbyKey: nearbyKeys.get(part)!,
     };
   }
   return marks;
