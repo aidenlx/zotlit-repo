@@ -85,6 +85,7 @@ describe("PDF text in ZotLit Cloud", () => {
       userId: ZOTERO_USER,
       version: 1,
       items: MY_PDFS.length,
+      initialCopy: "ready",
       pdfAttachmentKeys: MY_PDFS,
     });
     const requestsOf = (path: string) =>
