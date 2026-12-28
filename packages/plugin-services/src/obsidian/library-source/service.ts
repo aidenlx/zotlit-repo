@@ -1186,10 +1186,10 @@ const makeLibrarySource = (
       ).pipe(Effect.forkScoped({ startImmediately: true }));
 
     const userActive = yield* SubscriptionRef.make(false);
+    yield* Stream.runForEach(userActivity(ports.focused, ports.input), (on) =>
+      SubscriptionRef.set(userActive, on),
+    ).pipe(Effect.forkScoped({ startImmediately: true }));
     if (facade) {
-      yield* Stream.runForEach(userActivity(ports.focused, ports.input), (on) =>
-        SubscriptionRef.set(userActive, on),
-      ).pipe(Effect.forkScoped({ startImmediately: true }));
       yield* Stream.drop(settings.changes, 1).pipe(
         Stream.runForEach(() =>
           Effect.suspend(() => {

@@ -7,6 +7,7 @@ import type {
   CloudTextProblem,
 } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
 import { CloudTextRefused } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
+import { makeWake } from "@zotlit/shared/wait";
 
 export type CloudPagesState =
   | { readonly _tag: "CloudReady" | "CloudSearching" }
@@ -69,10 +70,8 @@ const whileSearching = (
     ? state
     : { _tag: "CloudSearching" };
 
-const every = (time: Duration.Duration, retry: Effect.Effect<void>) =>
-  Stream.fromEffectDrain(
-    Effect.forever(Effect.andThen(Effect.sleep(time), retry)),
-  );
+const afterEach = (wait: Effect.Effect<void>, retry: Effect.Effect<void>) =>
+  Stream.fromEffectDrain(Effect.forever(Effect.andThen(wait, retry)));
 
 export const makeCloudPageSearch = Effect.fnUntraced(function* (
   calls: Pick<
@@ -83,6 +82,7 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
     | "zoteroConnected"
     | "searchPages"
   >,
+  userReturns: EffectStream.Stream<unknown>,
 ): Effect.fn.Return<CloudPageSearch> {
   const status = yield* SubscriptionRef.make<CloudPageStatus>({
     state: null,
@@ -144,17 +144,18 @@ export const makeCloudPageSearch = Effect.fnUntraced(function* (
   const checkWhileNoZotero = Effect.gen(function* () {
     if (yield* calls.zoteroConnected) yield* checkWhileOff;
   }).pipe(Effect.ignore);
+  const setupWait = makeWake(userReturns)(Effect.sleep(SETUP_RETRY));
   const retries = SubscriptionRef.changes(status).pipe(
     Stream.map(({ state }) => state?._tag),
     Stream.changes,
     Stream.switchMap((tag) => {
       switch (tag) {
         case "CloudOffline":
-          return every(OFFLINE_RETRY, askAgain);
+          return afterEach(Effect.sleep(OFFLINE_RETRY), askAgain);
         case "CloudOff":
-          return every(SETUP_RETRY, checkWhileOff);
+          return afterEach(setupWait, checkWhileOff);
         case "CloudNoZotero":
-          return every(SETUP_RETRY, checkWhileNoZotero);
+          return afterEach(setupWait, checkWhileNoZotero);
         default:
           return Stream.empty;
       }

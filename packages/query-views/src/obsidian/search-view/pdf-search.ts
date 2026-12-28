@@ -1,10 +1,12 @@
-import { Effect, Option } from "effect";
+import { Effect, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
+import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
 import { CloudPdfTexts } from "@zotlit/obsidian-kit/cloud-pdf-texts.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 
 import type { CloudPageSearch } from "./cloud-pages.ts";
 import { makeCloudPageSearch } from "./cloud-pages.ts";
@@ -36,8 +38,15 @@ export const pdfSearch = Effect.fnUntraced(function* (
   const cloud = Option.flatten(texts);
   if (Option.isSome(reading) || Option.isNone(cloud))
     return onDevicePages(pdfTexts);
+  const { userReturns } = yield* LibrarySource;
+  const zotero = yield* AccountZotero;
+  const pageClosed = Option.match(zotero, {
+    onNone: () => Stream.empty,
+    onSome: (account) => account.pageClosed,
+  });
   const { changes, search, lastPagesFor } = yield* makeCloudPageSearch(
     cloud.value,
+    Stream.merge(userReturns, pageClosed),
   );
   const status = Atom.map(Atom.make(changes), (result) =>
     Option.getOrNull(AsyncResult.value(result)),

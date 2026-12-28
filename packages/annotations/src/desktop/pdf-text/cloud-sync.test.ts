@@ -1,6 +1,6 @@
 import type { PdfTextSyncState } from "#obsidian/pdf-text/cloud-sync.ts";
 import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import {
   Clock,
   Context,
@@ -10,6 +10,7 @@ import {
   Latch,
   Layer,
   Option,
+  PubSub,
   Queue,
   Schema,
   Scope,
@@ -30,6 +31,7 @@ import {
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { PdfWithText } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -38,6 +40,12 @@ import { layerPdfTextSync } from "./cloud-sync.ts";
 
 import { PdfTextSync } from "#obsidian/pdf-text/cloud-sync.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
+
+const browser = new EventTarget();
+vi.stubGlobal("window", browser);
+const networkReturns = Effect.sync(() =>
+  browser.dispatchEvent(new Event("online")),
+);
 
 const LAB = { type: "group", id: 7 } as const;
 const MINE = { type: "user", id: 42 } as const;
@@ -197,6 +205,7 @@ const makeComputer = Effect.fnUntraced(function* (
   const scope = yield* Scope.Scope;
   const storage = new MemoryDeviceStorage();
   const reading = yield* SubscriptionRef.make<PdfTextState | null>(null);
+  const userReturns = yield* PubSub.unbounded<void>();
   const computer = { pdfs: [...pdfs] };
   for (const { key } of pdfs) {
     cloud.libraryCopy?.add(key);
@@ -219,6 +228,12 @@ const makeComputer = Effect.fnUntraced(function* (
         PdfTextReading,
         stubService<PdfTextReading["Service"]>("PdfTextReading", {
           changes: SubscriptionRef.changes(reading),
+        }),
+      ),
+      Layer.succeed(
+        LibrarySource,
+        stubService<LibrarySource["Service"]>("LibrarySource", {
+          userReturns: Stream.fromPubSub(userReturns),
         }),
       ),
       layerDeviceStorageFrom(storage),
@@ -250,6 +265,7 @@ const makeComputer = Effect.fnUntraced(function* (
     state: Effect.suspend(() => now.sync.state),
     turnOn: Effect.suspend(() => now.sync.turnOn),
     turnOff: Effect.suspend(() => now.sync.turnOffAndDeleteTexts),
+    userReturns: PubSub.publish(userReturns, undefined),
     readAnotherPdf: (pdf: PdfWithText) =>
       Effect.suspend(() => {
         computer.pdfs.unshift(pdf);
@@ -668,6 +684,63 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
       }),
   );
 
+  it.effect("sends the texts soon after the network returns", () =>
+    Effect.gen(function* () {
+      const cloud = yield* makeCloud;
+      const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+      cloud.nextRefusals["check"] = [refusal("offline")];
+      yield* computer.turnOn;
+      yield* computer.until("Failed");
+
+      yield* TestClock.adjust("3 seconds");
+      yield* networkReturns;
+      yield* TestClock.adjust("1 second");
+
+      assert.deepStrictEqual(uploadsOf(cloud), ["upload PDF1"]);
+    }),
+  );
+
+  it.effect(
+    "sends the texts soon after the person renews the plan and comes back to Obsidian",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloud;
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        cloud.nextRefusals["check"] = [refusal("no-plan")];
+        yield* computer.turnOn;
+        yield* computer.until("Failed");
+
+        yield* TestClock.adjust("2 minutes");
+        yield* computer.userReturns;
+        yield* TestClock.adjust("1 second");
+
+        assert.deepStrictEqual(uploadsOf(cloud), ["upload PDF1"]);
+      }),
+  );
+
+  it.effect(
+    "asks ZotLit Cloud one time when the person comes back twice within 10 seconds",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloud;
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        cloud.nextRefusals["check"] = Array.from({ length: 9 }, () =>
+          refusal("no-plan"),
+        );
+        yield* computer.turnOn;
+        yield* computer.until("Failed");
+        yield* TestClock.adjust("2 minutes");
+        const before = countOf(cloud, "check PDF1");
+
+        yield* computer.userReturns;
+        yield* TestClock.adjust("9 seconds");
+        yield* computer.userReturns;
+        yield* TestClock.adjust("2 minutes");
+
+        assert.strictEqual(countOf(cloud, "check PDF1") - before, 1);
+      }),
+  );
+
   it.effect(
     "waits until the time that a limit of ZotLit Cloud gives, and says no failure",
     () =>
@@ -772,7 +845,7 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
   );
 
   it.effect(
-    "asks nothing about the copy before the time that ZotLit Cloud gives",
+    "asks nothing about the copy before the time that ZotLit Cloud gives, also when the network returns",
     () =>
       Effect.gen(function* () {
         const cloud = yield* makeCloudWithNoCopy("4 seconds");
@@ -784,7 +857,9 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
         yield* computer.turnOn;
         yield* computer.until("Waiting", "library");
 
-        yield* TestClock.adjust("59 seconds");
+        yield* TestClock.adjust("30 seconds");
+        yield* networkReturns;
+        yield* TestClock.adjust("29 seconds");
         const early = [...cloud.calls];
         yield* TestClock.adjust("2 seconds");
 

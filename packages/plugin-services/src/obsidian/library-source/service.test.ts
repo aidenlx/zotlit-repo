@@ -92,6 +92,27 @@ it.effect(
 );
 
 it.effect(
+  "tells that the person comes back while ZotLit reads the Zotero database file",
+  () =>
+    Effect.gen(function* () {
+      const built = yield* setup();
+      const source = yield* serviceOf(built);
+      let returns = 0;
+      yield* Stream.runForEach(source.userReturns, () =>
+        Effect.sync(() => returns++),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* settle;
+
+      yield* built.setFocus(false);
+      yield* settle;
+      yield* built.setFocus(true);
+      yield* settle;
+
+      expect(returns).toBe(1);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "reads the online library on a device with no Zotero File Source, with no source choice",
   () =>
     Effect.gen(function* () {
