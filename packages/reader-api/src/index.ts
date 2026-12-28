@@ -8,10 +8,7 @@ export interface ReaderApi {
   readonly pdfjsBuild: string;
   readonly viewType: string;
   addExtension(extension: ReaderExtension<ReaderHostContext>): () => void;
-  open(
-    file: TFile,
-    options?: FileOpenOptions,
-  ): Promise<"opened" | "file-missing">;
+  open(file: TFile, options?: OpenOptions): Promise<"opened" | "file-missing">;
   openSource(
     source: DocumentSource,
     options?: OpenOptions,
@@ -72,16 +69,6 @@ export interface OpenOptions {
   readonly subpath?: string;
   readonly pane?: PaneType | boolean;
   readonly active?: boolean;
-}
-
-export interface FileOpenOptions extends OpenOptions {
-  /**
-   * Gives the MD5 of the file as it is now, or null when it cannot be known.
-   * The reader calls it only for a link with an `md5`, and no more after it
-   * gave a value, until the file loads again. It keeps the function for each
-   * later link into the file.
-   */
-  readonly md5?: () => Promise<string | null>;
 }
 
 export interface LoadOptions {

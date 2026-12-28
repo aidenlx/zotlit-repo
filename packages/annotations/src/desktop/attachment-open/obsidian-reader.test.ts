@@ -34,8 +34,6 @@ function reader(onOpened = vi.fn<() => void>()) {
     onOpened,
     made: obsidianAttachmentReader({
       open,
-      md5Of: ({ attachmentKey, absolutePath }) =>
-        Effect.succeed(`${attachmentKey} ${absolutePath}`),
       onOpened: Effect.sync(() => onOpened()),
     }),
   };
@@ -56,7 +54,7 @@ it.effect("opens the resolved vault file, naming the Attachment it opens", () =>
 );
 
 it.effect(
-  "lands on the page a subpath names, naming the Attachment beside it, and gives the reader the MD5 of its file",
+  "lands on the page a subpath names, naming the Attachment beside it",
   () =>
     Effect.gen(function* () {
       const file = new TFile();
@@ -65,8 +63,6 @@ it.effect(
       yield* target.open({ ...ATTACHMENT, subpath: "#page=7" }, false);
       const [, options] = open.mock.lastCall!;
       expect(options.subpath).toBe("#page=7&zt-attachment=ATCH2345");
-      const md5 = yield* Effect.promise(options.md5!);
-      expect(md5).toBe(`ATCH2345 ${ATTACHMENT.absolutePath}`);
     }),
 );
 

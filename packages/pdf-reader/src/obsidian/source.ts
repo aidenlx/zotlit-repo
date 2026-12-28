@@ -1,8 +1,12 @@
 import type { DocumentBytes, ReleasingSource } from "#/core/engine/engine.ts";
 import type { DocumentSource, RangedDocumentSource } from "#/core/index.ts";
 import type { NodeVaultAdapter } from "#/obsidian/private.ts";
+import { md5 } from "@noble/hashes/legacy.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { Cause, Effect, Exit, Semaphore } from "effect";
 import type { App, DataAdapter, TFile } from "obsidian";
+
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 
 import { PdfLoadError } from "#/core/engine/error.ts";
 import { bodyBytes, fetchRange } from "#/obsidian/ranges.ts";
@@ -16,8 +20,8 @@ export const RANGE_READ_FROM = 200 * 1024 * 1024;
 
 /**
  * Each open file needs permission to read this many bytes, including ranges
- * and copies. On iOS a whole read holds about twice
- * the file in the page, and iOS ends a page above its memory limit (1,536 MB
+ * and copies. The MD5 keeps no range that it reads, so its ranges are free of
+ * this limit. On iOS a whole read holds about twice the file in the page, and iOS ends a page above its memory limit (1,536 MB
  * on a 3 GB iPhone). On an iPhone SE, this reader and Obsidian's own PDF view
  * both opened a 419 MB (399.8 MiB) book, and both lost the page on a 625 MB
  * one.
@@ -80,10 +84,34 @@ async function onDisk(
   return { path, size: stat.size, mtime: stat.mtime };
 }
 
+const HASH_BYTES = 2 ** 20;
+
+async function md5Of(
+  source: DocumentSource,
+  signal: AbortSignal,
+): Promise<string> {
+  const hash = md5.create();
+  if (source.kind === "ranged") {
+    const { size } = source;
+    for (let at = 0; at < size; at += HASH_BYTES)
+      hash.update(
+        await source.read(at, Math.min(HASH_BYTES, size - at), signal),
+      );
+  } else {
+    const bytes = await source.read(signal);
+    for (let at = 0; at < bytes.length; at += HASH_BYTES) {
+      hash.update(bytes.subarray(at, at + HASH_BYTES));
+      await yieldToMain();
+    }
+  }
+  return bytesToHex(hash.digest());
+}
+
 type Watcher = (reason?: "changed") => void;
 
 type VaultSource = DocumentSource &
   DocumentBytes & {
+    readMd5(): Promise<string>;
     watch(onChange: Watcher): () => void;
     pick(
       signal: AbortSignal,
@@ -334,7 +362,7 @@ export function vaultSource(
       app.vault.offref(renamed);
     };
   };
-  const pick: VaultSource["pick"] = async (signal, { large }) => {
+  const choose = async (signal: AbortSignal) => {
     const path = file.path;
     let disk = await onDisk(adapter, path, signal);
     let ranged = hasNode(adapter);
@@ -348,8 +376,19 @@ export function vaultSource(
       changedOnDisk();
       throw PdfLoadError.make({ reason: "changed" });
     }
+    return { disk, ranged };
+  };
+  const pick: VaultSource["pick"] = async (signal, { large }) => {
+    const { disk, ranged } = await choose(signal);
     const handle = vaultHandle(reads, disk, large ? warned : undefined);
     return ranged ? handle.ranged() : handle.whole();
+  };
+  const readMd5 = async () => {
+    const { signal } = new AbortController();
+    const { disk, ranged } = await choose(signal);
+    const unlimited = ranged ? disk : undefined;
+    const handle = vaultHandle(reads, disk, unlimited);
+    return md5Of(ranged ? handle.ranged() : handle.whole(), signal);
   };
   let direct:
     | { disk: OnDisk; handle: ReturnType<typeof vaultHandle> }
@@ -363,6 +402,7 @@ export function vaultSource(
     watch,
     pick,
     copyWhole: async () => null,
+    readMd5,
   };
   if (hasNode(adapter))
     return {

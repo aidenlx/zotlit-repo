@@ -61,16 +61,12 @@ export interface OpenOptions {
   readonly active?: boolean;
 }
 
-export interface FileOpenOptions extends OpenOptions {
-  readonly md5?: () => Promise<string | null>;
-}
-
 export interface PdfReaderRegistration {
   readonly viewType: string;
   readonly engine: PdfEngine;
   readonly takeover: Observable<TakeoverState>;
   setTakeover(on: boolean): TakeoverState;
-  open(file: TFile, options?: FileOpenOptions): Promise<PdfReaderView | null>;
+  open(file: TFile, options?: OpenOptions): Promise<PdfReaderView | null>;
   openSource(
     source: DocumentSource,
     options?: OpenOptions,
@@ -180,8 +176,7 @@ export function registerPdfReader(
     engine,
     takeover: takeover.state,
     setTakeover: (on) => takeover.set(on),
-    open: async (file, { md5, ...open } = {}) => {
-      if (md5) layer.setMd5Of(file, md5);
+    open: async (file, open = {}) => {
       const leaf = app.workspace.getLeaf(open.pane ?? false);
       await openIn(leaf, { type: viewType, state: { file: file.path } }, open);
       return ours(leaf.view) ? leaf.view : null;

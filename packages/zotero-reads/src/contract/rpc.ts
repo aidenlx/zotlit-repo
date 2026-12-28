@@ -776,7 +776,6 @@ export const PdfAnchorSchema: Schema.Codec<DurableAnchor<PdfLocator>> =
     exact: Schema.String,
     prefix: Schema.String,
     suffix: Schema.String,
-    terms: Schema.optionalKey(Schema.Array(Schema.String)),
     hint: Schema.Struct({
       kind: Schema.Literal("pdf"),
       pageIndex: Schema.Int,
@@ -1072,12 +1071,6 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("UnoutlinedPdf", {
     payload: { attachmentKey: Schema.String },
     success: Schema.NullOr(UnoutlinedPdfSchema),
-    error: DbUnavailable,
-  }),
-  /** Null: the store has no text of the file with this stamp. */
-  Rpc.make("StoredPdfMd5", {
-    payload: { attachmentKey: Schema.String, stamp: FileStampSchema },
-    success: Schema.NullOr(Schema.String),
     error: DbUnavailable,
   }),
   /** The PDFs that have a paper and a stored text, the newest first. */

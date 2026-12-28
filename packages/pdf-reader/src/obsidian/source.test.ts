@@ -1,5 +1,14 @@
 import type { WholeDocumentSource } from "#/core/index.ts";
-import { mkdtemp, open, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import {
+  mkdtemp,
+  open,
+  rm,
+  stat,
+  truncate,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,7 +91,34 @@ function desktop(reconciled: string[]) {
 
 const signal = new AbortController().signal;
 
+const LONG = Uint8Array.from({ length: 2.5 * MiB }, (_, at) => (at >> 9) % 251);
+const md5 = (bytes: Uint8Array) =>
+  createHash("md5").update(bytes).digest("hex");
+
 describe("vaultSource on desktop", () => {
+  it("gives the MD5 of the file that is on disk now", async () => {
+    const known = await vaultFile();
+    const { app, file } = vault(known, {
+      ...desktop([]),
+      stat: async () => ({ ...(await vaultFile()).stat, type: "file" }),
+    });
+    const source = vaultSource(app, file, noRanges);
+    expect(await source.readMd5()).toBe(md5(BYTES));
+    await writeFile(join(folder, "book.pdf"), LONG);
+    expect(await source.readMd5()).toBe(md5(LONG));
+  });
+
+  it("gives the MD5 of a file above the limit of a whole read", async () => {
+    await truncate(join(folder, "book.pdf"), WHOLE_READ_LIMIT + 1);
+    const known = await vaultFile();
+    const { app, file } = vault(known, {
+      ...desktop([]),
+      stat: async () => ({ ...known.stat, type: "file" }),
+    });
+    const found = await vaultSource(app, file, noRanges).readMd5();
+    expect(found).toMatch(/^[0-9a-f]{32}$/);
+  });
+
   it("pins desktop ranges and PDF.js copies to the file that opened", async () => {
     const known = await vaultFile();
     const { app, file } = vault(known, {
@@ -539,6 +575,13 @@ describe("whole reads on Obsidian Mobile", () => {
 });
 
 describe("vaultSource on Obsidian Mobile", () => {
+  it("gives the MD5 of a file that it reads whole", async () => {
+    const { app, file, readBinary } = await mobileVault(LONG.length);
+    readBinary.mockImplementationOnce(async () => LONG.slice().buffer);
+    const source = vaultSource(app, file, noRanges);
+    expect(await source.readMd5()).toBe(md5(LONG));
+  });
+
   it("reads a PDF below 200 MiB whole through the vault, with no check of ranges, and still reports a modify", async () => {
     const { app, file, modify } = await mobileVault(BYTES.length);
     let checks = 0;
