@@ -299,3 +299,20 @@ it.skipIf(!testElectron)(
   },
   120_000,
 );
+
+it.skipIf(!testElectron)(
+  "waits once an open before it shows the loading card, and keeps a card on the view from then until the first page",
+  async () => {
+    const { loading } = await trial();
+    expect(loading).toEqual({
+      slowAnswer: {
+        opened: { phase: "resolving", visible: false },
+        waited: { phase: "resolving", visible: true },
+        answered: { phase: "shown", visible: true },
+      },
+      fastAnswer: { phase: "shown", visible: false },
+      tryAgain: { phase: "resolving", visible: true },
+    });
+  },
+  120_000,
+);

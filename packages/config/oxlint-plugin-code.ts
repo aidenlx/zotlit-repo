@@ -409,6 +409,7 @@ export function pluginCodeOverrides({
         "src/**/__mocks__/**",
       ],
       rules: {
+        "zotlit-css/no-hidden-attribute": "error",
         "zotlit-css/style-property": "error",
         "zotlit-css/ui-root": "error",
       },

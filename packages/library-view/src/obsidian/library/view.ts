@@ -601,10 +601,11 @@ export class LibraryView extends ItemView {
       .createDiv({ cls: cn("zt:contents", hidden) })
       .createDiv({
         cls: cn(
-          "zt:@container/card zt:relative zt:hidden zt:w-[var(--zt-library-card-width,24rem)] zt:shrink-0 zt:flex-col zt:min-h-0 zt:bg-(--background-primary) zt:[&:not([hidden])]:flex zt:library-card-below:w-auto zt:library-card-below:h-[var(--zt-library-card-height,16rem)]",
+          "zt:@container/card zt:relative zt:flex zt:w-[var(--zt-library-card-width,24rem)] zt:shrink-0 zt:flex-col zt:min-h-0 zt:bg-(--background-primary) zt:library-card-below:w-auto zt:library-card-below:h-[var(--zt-library-card-height,16rem)]",
         ),
-        attr: { "data-library-card": "", hidden: "" },
+        attr: { "data-library-card": "" },
       });
+    cardEl.hide();
     this.#cardEl = cardEl;
     const collapseCard = (collapsed: boolean) => {
       if (collapsed) this.#setCardHidden(true);
@@ -870,14 +871,14 @@ export class LibraryView extends ItemView {
 
   #setCardHidden(hidden: boolean): void {
     if (!this.#cardEl) return;
-    this.#cardEl.hidden = hidden;
+    this.#cardEl.toggle(!hidden);
     this.#shellEl?.toggleAttribute("data-library-card-open", !hidden);
   }
 
   #revealCard(): void {
     const card = this.#cardEl;
     const column = this.#columnEl;
-    if (!card || !column || card.hidden !== false) return;
+    if (!card || !column || !card.isShown()) return;
     const below =
       card.getBoundingClientRect().bottom -
       column.getBoundingClientRect().bottom;

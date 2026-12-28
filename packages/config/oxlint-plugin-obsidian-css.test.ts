@@ -5,6 +5,7 @@ import {
   classInCn,
   nativeControlLayout,
   noAncestorHasVariant,
+  noHiddenAttribute,
   noObsidianClass,
   noOpenHasArgument,
   noSettingInReact,
@@ -384,6 +385,28 @@ tester.run("native-control-layout", nativeControlLayout, {
           data: { element: "buttonEl", name: "zt:rounded-full" },
         },
       ],
+    },
+  ],
+});
+
+tester.run("no-hidden-attribute", noHiddenAttribute, {
+  valid: [
+    "button.buttonEl.toggle(action !== null)",
+    'el.createDiv({ attr: { "aria-hidden": "true" } })',
+    "const panel = { hidden: false }",
+  ],
+  invalid: [
+    {
+      code: "button.buttonEl.hidden = line.action === null",
+      errors: [{ messageId: "hidden" }],
+    },
+    {
+      code: 'el.createDiv({ attr: { "data-card": "", hidden: "" } })',
+      errors: [{ messageId: "hidden" }],
+    },
+    {
+      code: 'el.toggleAttribute("hidden", !open)',
+      errors: [{ messageId: "hidden" }],
     },
   ],
 });

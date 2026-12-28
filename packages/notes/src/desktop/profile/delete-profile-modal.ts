@@ -141,7 +141,7 @@ export function openProfileDeletion(
         renderProfileChoice(row.choice, row.content);
       }
       const option = profileMoveOption(plan, target);
-      moveLabel.hidden = !option.visible;
+      moveLabel.toggle(option.visible);
       caption.setText(option.caption);
       checkbox.checked = false;
       move = false;

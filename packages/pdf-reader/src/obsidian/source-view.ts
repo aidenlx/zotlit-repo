@@ -41,6 +41,14 @@ export const LOADING_SHOWN_AFTER_MS = 150;
 const STATUS_CARD =
   "zpr:pointer-events-auto zpr:flex zpr:flex-col zpr:items-center zpr:gap-2 zpr:rounded-md zpr:bg-popup zpr:p-4 zpr:text-center zpr:text-sm zpr:text-foreground zpr:shadow-md";
 
+interface StatusCard {
+  readonly element: HTMLElement;
+  readonly controls: string;
+  readonly text: HTMLElement;
+  readonly detail: HTMLElement;
+  readonly revealing: number | null;
+}
+
 export abstract class PdfSourceView extends ItemView {
   declare titleEl: HTMLElement;
   #phase: SourcePhase | null = null;
@@ -49,13 +57,7 @@ export abstract class PdfSourceView extends ItemView {
   #resolving: AbortController | null = null;
   #answered: AbortController | null = null;
   #waiting: (() => void) | null = null;
-  #status: HTMLElement | null = null;
-  #statusShape: string | null = null;
-  #statusLines: {
-    readonly text: HTMLElement;
-    readonly detail: HTMLElement;
-  } | null = null;
-  #revealing: number | null = null;
+  #card: StatusCard | null = null;
   #drawn: (() => void) | null = null;
   #trace: ReturnType<typeof loadTrace> | null = null;
 
@@ -305,50 +307,44 @@ export abstract class PdfSourceView extends ItemView {
     this.titleEl.setText(this.getDisplayText());
     const status = sourceStatus(phase);
     this.#mounted?.setLoading(status?.stop ?? false);
-    const shape =
-      status &&
-      [status.phase, status.reason, status.retry, status.stop].join(":");
-    if (shape === null || shape !== this.#statusShape) this.#clearStatus();
-    if (!status) return;
+    if (!status) {
+      this.#clearCard();
+      return;
+    }
     const { t } = this.readerLayer();
     const text = (value: NonNullable<SourceStatus["detail"]>) =>
       "key" in value ? t(value.key, value.vars) : value.message;
-    const lines = this.#statusLines ?? this.#renderStatus(status, shape);
-    lines.text.setText(text(status.text));
-    lines.detail.setText(status.detail ? text(status.detail) : "");
-    lines.detail.hidden = status.detail === null;
+    const card = this.#cardFor(status);
+    card.element.dataset.phase = status.phase;
+    card.text.setText(text(status.text));
+    card.detail.setText(status.detail ? text(status.detail) : "");
+    card.detail.toggle(status.detail !== null);
   }
 
-  #renderStatus(
-    status: SourceStatus,
-    shape: string | null,
-  ): { readonly text: HTMLElement; readonly detail: HTMLElement } {
+  #cardFor(status: SourceStatus): StatusCard {
+    const before = this.#card;
+    const controls = [status.reason, status.retry, status.stop].join(":");
+    if (before?.controls === controls) return before;
+    this.#clearCard();
     const { t } = this.readerLayer();
     const element = this.contentEl.createDiv({
       cls: STATUS,
       attr: {
         role: status.retry ? "alert" : "status",
         "data-zpr-part": "source-status",
-        "data-phase": status.phase,
         ...(status.reason ? { "data-reason": status.reason } : {}),
       },
     });
     const card = element.createDiv({ cls: STATUS_CARD });
-    const lines = {
-      text: card.createEl("p"),
-      detail: card.createEl("p", {
-        cls: "zpr:text-xs zpr:text-muted-foreground zpr:tabular-nums",
-        attr: { "data-zpr-part": "source-received" },
-      }),
-    };
+    const text = card.createEl("p");
+    const detail = card.createEl("p", {
+      cls: "zpr:text-xs zpr:text-muted-foreground zpr:tabular-nums",
+      attr: { "data-zpr-part": "source-received" },
+    });
     if (status.stop) {
       card
         .createEl("button", { text: t("pdf_reader_source_stop") })
         .addEventListener("click", () => this.#stop());
-      element.hidden = true;
-      this.#revealing = window.setTimeout(() => {
-        element.hidden = false;
-      }, LOADING_SHOWN_AFTER_MS);
     }
     if (status.retry) {
       card
@@ -357,19 +353,23 @@ export abstract class PdfSourceView extends ItemView {
           this.#dispatch({ kind: "retry", reopenAt: this.#reopenAt() }),
         );
     }
-    this.#status = element;
-    this.#statusShape = shape;
-    this.#statusLines = lines;
-    return lines;
+    const revealing =
+      status.stop && !before
+        ? window.setTimeout(() => {
+            element.show();
+          }, LOADING_SHOWN_AFTER_MS)
+        : null;
+    if (revealing !== null) element.hide();
+    this.#card = { element, controls, text, detail, revealing };
+    return this.#card;
   }
 
-  #clearStatus(): void {
-    if (this.#revealing !== null) window.clearTimeout(this.#revealing);
-    this.#revealing = null;
-    this.#status?.remove();
-    this.#status = null;
-    this.#statusShape = null;
-    this.#statusLines = null;
+  #clearCard(): void {
+    if (!this.#card) return;
+    const { element, revealing } = this.#card;
+    if (revealing !== null) window.clearTimeout(revealing);
+    element.remove();
+    this.#card = null;
   }
 
   #cancel(): void {

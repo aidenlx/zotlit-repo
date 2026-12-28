@@ -197,6 +197,8 @@ if (typeof HTMLElement !== "undefined") {
   /**
    * @type {HTMLElement & {
    *   onWindowMigrated?: () => () => void;
+   *   show?: (this: HTMLElement) => void;
+   *   hide?: (this: HTMLElement) => void;
    *   toggle?: (this: HTMLElement, visible: boolean) => void;
    *   isShown?: (this: HTMLElement) => boolean;
    *   setCssProps?: (this: HTMLElement, props: Record<string, string>) => void;
@@ -204,6 +206,12 @@ if (typeof HTMLElement !== "undefined") {
    */
   const proto = HTMLElement.prototype;
   proto.onWindowMigrated ??= () => () => {};
+  proto.show ??= function () {
+    this.style.display = "";
+  };
+  proto.hide ??= function () {
+    this.style.display = "none";
+  };
   proto.toggle ??= function (visible) {
     this.style.display = visible ? "" : "none";
   };

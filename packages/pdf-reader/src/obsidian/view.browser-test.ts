@@ -19,6 +19,7 @@ export interface ViewStateReport {
   readonly restore: RestoreReport;
   readonly reads: ReadsReport;
   readonly navigation: NavigationReport;
+  readonly loading: LoadingReport;
 }
 
 interface SourceStep {
@@ -42,11 +43,14 @@ function trialLeaf(): WorkspaceLeaf {
   });
 }
 
-function drawingReader(members: Partial<PdfReader>): PdfReader {
+function drawingReader(
+  members: Partial<PdfReader>,
+  { draws = true }: { readonly draws?: boolean } = {},
+): PdfReader {
   return {
     ...members,
     on: (event: string, listener: (...args: never[]) => void) => {
-      if (event === "page-rendered") queueMicrotask(() => listener());
+      if (draws && event === "page-rendered") queueMicrotask(() => listener());
       return () => {};
     },
     state: {
@@ -214,7 +218,7 @@ function rejection(fields: object): Promise<never> {
 
 const PLACE = { pageIndex: 2, left: -20, top: 500, zoom: 1.6 } as const;
 
-function restoreHarness() {
+function restoreHarness(drawing?: { readonly draws: boolean }) {
   const { log: record, logged, step } = recordWaiter();
   const offers = new Map<WorkspaceLeaf, DocumentSource>();
   const resolvers = new Map<string, SourceResolver>();
@@ -248,13 +252,20 @@ function restoreHarness() {
         log.push(
           `mount:${source.name}:restored=${restored}:${subpath}${place ? `:place=${Object.values(place).join(",")}` : ""}`,
         );
-        const reader = drawingReader({
-          position: () => ({ pageIndex: 2, subpath: "#page=3", place: PLACE }),
-          navigate: (target) => {
-            log.push(`navigate:${JSON.stringify(target)}`);
-            return Promise.resolve("shown");
+        const reader = drawingReader(
+          {
+            position: () => ({
+              pageIndex: 2,
+              subpath: "#page=3",
+              place: PLACE,
+            }),
+            navigate: (target) => {
+              log.push(`navigate:${JSON.stringify(target)}`);
+              return Promise.resolve("shown");
+            },
           },
-        });
+          drawing,
+        );
         names.set(reader, source.name);
         return {
           reader,
@@ -623,6 +634,90 @@ async function navigation(): Promise<NavigationReport> {
   };
 }
 
+interface CardShot {
+  readonly phase: string | null;
+  readonly visible: boolean;
+}
+
+export interface LoadingReport {
+  readonly slowAnswer: {
+    readonly opened: CardShot;
+    readonly waited: CardShot;
+    readonly answered: CardShot;
+  };
+  readonly fastAnswer: CardShot;
+  readonly tryAgain: CardShot;
+}
+
+function statusCard({ contentEl }: { readonly contentEl: HTMLElement }) {
+  const card = contentEl.querySelector<HTMLElement>(
+    '[data-zpr-part="source-status"]',
+  );
+  if (!card) throw new Error("The view shows no status card");
+  return card;
+}
+
+function cardShot(view: { readonly contentEl: HTMLElement }): CardShot {
+  const card = statusCard(view);
+  return { phase: card.dataset.phase ?? null, visible: card.isShown() };
+}
+
+function cardShown(view: { readonly contentEl: HTMLElement }): Promise<void> {
+  const card = statusCard(view);
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const observer = new MutationObserver(() => {
+    if (card.isShown()) resolve();
+  });
+  observer.observe(card, { attributeFilter: ["style"] });
+  return within("the loading card", promise).finally(() =>
+    observer.disconnect(),
+  );
+}
+
+async function loading(): Promise<LoadingReport> {
+  const slow = restoreHarness({ draws: false });
+  const answer = Promise.withResolvers<DocumentSource>();
+  slow.addResolver({ owner: "cloud", resolve: () => answer.promise });
+  const slowView = (await slow.open({ source: SAVED })).view;
+  const opened = cardShot(slowView);
+  await cardShown(slowView);
+  const waited = cardShot(slowView);
+  const slowStep = slow.step("answered");
+  answer.resolve(ownedSource("paper.pdf"));
+  await slowStep;
+  const answered = cardShot(slowView);
+  await slowView.close();
+
+  const fast = restoreHarness({ draws: false });
+  fast.addResolver({
+    owner: "cloud",
+    resolve: () => Promise.resolve(ownedSource("paper.pdf")),
+  });
+  const fastStep = fast.step("answered");
+  const fastView = (await fast.open({ source: SAVED })).view;
+  await fastStep;
+  const fastAnswer = cardShot(fastView);
+  await fastView.close();
+
+  const refusing = restoreHarness();
+  let asks = 0;
+  refusing.addResolver({
+    owner: "cloud",
+    resolve: () =>
+      asks++ === 0
+        ? rejection({ reason: "offline" })
+        : new Promise<never>(() => {}),
+  });
+  const refused = refusing.step("answered");
+  const refusedView = (await refusing.open({ source: SAVED })).view;
+  await refused;
+  click(refusedView);
+  const tryAgain = cardShot(refusedView);
+  await refusedView.close();
+
+  return { slowAnswer: { opened, waited, answered }, fastAnswer, tryAgain };
+}
+
 export async function run(): Promise<ViewStateReport> {
   const leaf = trialLeaf();
   const view = viewCreator({} as ReaderLayer)(leaf);
@@ -645,5 +740,6 @@ export async function run(): Promise<ViewStateReport> {
     restore: await restore(),
     reads: await reads(),
     navigation: await navigation(),
+    loading: await loading(),
   };
 }
