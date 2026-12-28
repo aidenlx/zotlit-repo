@@ -105,6 +105,16 @@ export const formatVersions: readonly FormatVersion[] = [
     constant: "VERSION",
   },
   {
+    name: "zotlit:read envelope",
+    file: "packages/query-views/src/worker/pdf-read/contract.ts",
+    constant: "CONTRACT_VERSION",
+  },
+  {
+    name: "Resource pack",
+    file: "packages/resource-pack/src/format.ts",
+    constant: "PACK_COMPAT",
+  },
+  {
     name: "Reader API major",
     file: "packages/reader-api/src/connect.ts",
     constant: "READER_API",
@@ -149,11 +159,6 @@ export const otherVersions: readonly OtherVersion[] = [
   },
   {
     file: "packages/citations/src/obsidian/citation-index/cli/envelope.ts",
-    constant: "CONTRACT_VERSION",
-    contract: "CLI envelope",
-  },
-  {
-    file: "packages/query-views/src/worker/pdf-read/contract.ts",
     constant: "CONTRACT_VERSION",
     contract: "CLI envelope",
   },
