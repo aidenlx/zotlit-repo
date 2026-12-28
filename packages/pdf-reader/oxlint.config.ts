@@ -107,7 +107,10 @@ export default defineConfig({
     },
     {
       files: ["src/obsidian/**"],
-      rules: { "no-restricted-imports": ["error", obsidianImports] },
+      rules: {
+        "no-restricted-imports": ["error", obsidianImports],
+        "zotlit-css/no-hidden-attribute": "error",
+      },
     },
     {
       files: ["src/**/*.{ts,tsx}"],

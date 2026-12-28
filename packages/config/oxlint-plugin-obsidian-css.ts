@@ -526,6 +526,65 @@ export const nativeControlLayout: Rule = {
   },
 };
 
+const ATTRIBUTE_CALLS = new Set([
+  "removeAttribute",
+  "setAttr",
+  "setAttribute",
+  "toggleAttribute",
+]);
+
+export const noHiddenAttribute: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects the HTML hidden attribute in imperative DOM: an assignment to hidden, hidden in the attr of a created element, and an attribute call that names it.",
+    },
+    messages: {
+      hidden:
+        "Show or hide the element with el.toggle(visible), el.show() or el.hide(). A display from the CSS of Obsidian or from a utility overrides the hidden attribute, so the element can stay visible.",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      AssignmentExpression(node) {
+        if (
+          node.left.type === "MemberExpression" &&
+          !node.left.computed &&
+          node.left.property.type === "Identifier" &&
+          node.left.property.name === "hidden"
+        )
+          context.report({ node, messageId: "hidden" });
+      },
+      Property(node) {
+        if (
+          propertyName(context, node) !== "attr" ||
+          node.value.type !== "ObjectExpression"
+        )
+          return;
+        for (const attribute of node.value.properties)
+          if (
+            attribute.type === "Property" &&
+            propertyName(context, attribute) === "hidden"
+          )
+            context.report({ node: attribute, messageId: "hidden" });
+      },
+      CallExpression(node) {
+        const [first] = node.arguments;
+        if (
+          node.callee.type === "MemberExpression" &&
+          node.callee.property.type === "Identifier" &&
+          ATTRIBUTE_CALLS.has(node.callee.property.name) &&
+          first?.type === "Literal" &&
+          first.value === "hidden"
+        )
+          context.report({ node, messageId: "hidden" });
+      },
+    };
+  },
+};
+
 const UI_ROOTS = new Set([
   "ItemView",
   "FileView",
@@ -618,6 +677,7 @@ export default {
     "class-in-cn": classInCn,
     "native-control-layout": nativeControlLayout,
     "no-ancestor-has-variant": noAncestorHasVariant,
+    "no-hidden-attribute": noHiddenAttribute,
     "no-obsidian-class": noObsidianClass,
     "no-open-has-argument": noOpenHasArgument,
     "no-setting-in-react": noSettingInReact,

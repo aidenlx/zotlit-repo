@@ -316,7 +316,7 @@ export abstract class PdfSourceView extends ItemView {
     const lines = this.#statusLines ?? this.#renderStatus(status, shape);
     lines.text.setText(text(status.text));
     lines.detail.setText(status.detail ? text(status.detail) : "");
-    lines.detail.hidden = status.detail === null;
+    lines.detail.toggle(status.detail !== null);
   }
 
   #renderStatus(
@@ -345,9 +345,9 @@ export abstract class PdfSourceView extends ItemView {
       card
         .createEl("button", { text: t("pdf_reader_source_stop") })
         .addEventListener("click", () => this.#stop());
-      element.hidden = true;
+      element.hide();
       this.#revealing = window.setTimeout(() => {
-        element.hidden = false;
+        element.show();
       }, LOADING_SHOWN_AFTER_MS);
     }
     if (status.retry) {

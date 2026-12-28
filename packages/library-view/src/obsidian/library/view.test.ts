@@ -442,9 +442,9 @@ const TAP = () => new MouseEvent("click");
 
 it("on a phone, where the Reading Card lies under the list, shows the card of a paper tapped while the card is closed, and keeps the card open", async () => {
   const { view, card, rows, stored } = await openWithCardClosed("phone");
-  expect(card.hidden).toBe(true);
+  expect(card.isShown()).toBe(false);
   rows.click("1:ABCD2345", TAP());
-  expect({ selected: view.selected.key, hidden: card.hidden }).toEqual({
+  expect({ selected: view.selected.key, hidden: !card.isShown() }).toEqual({
     selected: "1:ABCD2345",
     hidden: false,
   });
@@ -458,7 +458,7 @@ it("on a tablet, where the Reading Card lies beside the list, only selects a pap
   const { view, card, rows, stored } = await openWithCardClosed("tablet");
   await vi.waitFor(() => expect(stored()).toHaveProperty("cardClosed", true));
   rows.click("1:ABCD2345", TAP());
-  expect({ selected: view.selected.key, hidden: card.hidden }).toEqual({
+  expect({ selected: view.selected.key, hidden: !card.isShown() }).toEqual({
     selected: "1:ABCD2345",
     hidden: true,
   });
@@ -470,7 +470,7 @@ it("on desktop, selects a paper clicked while the Reading Card is closed and kee
   rows.click("1:ABCD2345", TAP());
   expect({
     selected: view.selected.key,
-    hidden: card.hidden,
+    hidden: !card.isShown(),
     pdfMark: rows.pdfMark,
   }).toEqual({ selected: "1:ABCD2345", hidden: true, pdfMark: undefined });
 });
@@ -515,7 +515,7 @@ it("on a phone, a tap inside a paper's PDF mark opens its PDF once, and the Read
   expect({
     opened: openPdf.mock.calls,
     selected: view.selected.key,
-    hidden: card.hidden,
+    hidden: !card.isShown(),
   }).toEqual({
     opened: [["1:ABCD2345", false]],
     selected: "1:BCDE3456",
@@ -539,7 +539,7 @@ it("on a phone, a tap 6 px beside the PDF mark that the WebView moved onto the m
   expect({
     opened: openPdf.mock.calls,
     selected: view.selected.key,
-    hidden: card.hidden,
+    hidden: !card.isShown(),
   }).toEqual({ opened: [], selected: "1:ABCD2345", hidden: false });
 });
 
@@ -637,7 +637,7 @@ it.each(
     const seen: Shown[] = [
       ...(menus.length > 0 ? (["row menu"] as const) : []),
       ...(openPdf.mock.calls.length > 0 ? (["PDF"] as const) : []),
-      ...(card.hidden === false ? (["card"] as const) : []),
+      ...(card.isShown() ? (["card"] as const) : []),
     ];
     expect({
       shows: seen.length === 0 ? ["nothing"] : seen,

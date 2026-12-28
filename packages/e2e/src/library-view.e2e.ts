@@ -2084,7 +2084,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             .querySelector<HTMLElement>("[data-query-item-row][data-selected]")
             ?.getAttribute("data-query-item-row") ?? null,
         card: view.card.state.key,
-        shown: !!card && card.hidden === false && card.checkVisibility(),
+        shown: !!card && card.checkVisibility(),
         empty: !!card?.querySelector("[data-library-card-empty]"),
         stats: [
           ...(card?.querySelectorAll<HTMLElement>("[data-library-card-stat]") ??
@@ -2149,7 +2149,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         press(row, "last paper");
         await until("card", () => {
           const card = el.querySelector<HTMLElement>("[data-library-card]");
-          return card!.hidden === false && card!.checkVisibility();
+          return card!.checkVisibility();
         });
         press(
           view.containerEl.querySelector<HTMLElement>(value),
@@ -2346,7 +2346,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "card",
           () => {
             const card = el.querySelector<HTMLElement>("[data-library-card]");
-            return card!.hidden === false && card!.checkVisibility();
+            return card!.checkVisibility();
           },
           5000,
         );
@@ -2666,7 +2666,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "card",
           () => {
             const card = el.querySelector<HTMLElement>("[data-library-card]");
-            return card!.hidden === false && card!.checkVisibility();
+            return card!.checkVisibility();
           },
           5000,
         );
@@ -2692,7 +2692,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )["library.document"] as StoredLibraryViewDocument | null;
         return {
           phase: view.query.state.getState().phase,
-          shown: card!.hidden === false && card!.checkVisibility(),
+          shown: card!.checkVisibility(),
           selected: view.selected.key,
           focused:
             activeDocument.activeElement?.getAttribute("data-query-item-row") ??
@@ -2750,7 +2750,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )["library.document"] as StoredLibraryViewDocument | null;
         return {
           phase: view.query.state.getState().phase,
-          shown: card!.hidden === false && card!.checkVisibility(),
+          shown: card!.checkVisibility(),
           selected: view.selected.key,
           focused:
             activeDocument.activeElement?.getAttribute("data-query-item-row") ??
@@ -2815,7 +2815,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: card!.hidden === false && card!.checkVisibility(),
+            shown: card!.checkVisibility(),
             selected: view.selected.key,
             focused:
               activeDocument.activeElement?.getAttribute(
@@ -2859,7 +2859,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: card!.hidden === false && card!.checkVisibility(),
+            shown: card!.checkVisibility(),
             selected: view.selected.key,
             focused:
               activeDocument.activeElement?.getAttribute(
@@ -2921,7 +2921,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: card!.hidden === false && card!.checkVisibility(),
+            shown: card!.checkVisibility(),
             selected: view.selected.key,
             focused:
               activeDocument.activeElement?.getAttribute(
@@ -2981,7 +2981,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await view.query.settled;
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
-          if (!(card!.hidden === false && card!.checkVisibility()))
+          if (!card!.checkVisibility())
             await page.observeFor(
               300,
               "a drag past the collapse point writes no closed state and no width before the release",
@@ -2991,7 +2991,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: card!.hidden === false && card!.checkVisibility(),
+            shown: card!.checkVisibility(),
             selected: view.selected.key,
             focused:
               activeDocument.activeElement?.getAttribute(
@@ -3032,7 +3032,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: card!.hidden === false && card!.checkVisibility(),
+            shown: card!.checkVisibility(),
             selected: view.selected.key,
             focused:
               activeDocument.activeElement?.getAttribute(
@@ -3073,7 +3073,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: card!.hidden === false && card!.checkVisibility(),
+            shown: card!.checkVisibility(),
             selected: view.selected.key,
             focused:
               activeDocument.activeElement?.getAttribute(
@@ -3137,7 +3137,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: card!.hidden === false && card!.checkVisibility(),
+            shown: card!.checkVisibility(),
             selected: view.selected.key,
             focused:
               activeDocument.activeElement?.getAttribute(
@@ -3182,7 +3182,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )["library.document"] as StoredLibraryViewDocument | null;
         return {
           phase: view.query.state.getState().phase,
-          shown: card!.hidden === false && card!.checkVisibility(),
+          shown: card!.checkVisibility(),
           selected: view.selected.key,
           focused:
             activeDocument.activeElement?.getAttribute("data-query-item-row") ??
@@ -3225,7 +3225,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await view.query.settled;
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
-          if (card!.hidden === false && card!.checkVisibility())
+          if (card!.checkVisibility())
             await page.observeFor(
               300,
               "after Escape cancels the drag, the card writes no closed state and keeps its stored width",
@@ -3235,7 +3235,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: card!.hidden === false && card!.checkVisibility(),
+            shown: card!.checkVisibility(),
             selected: view.selected.key,
             focused:
               activeDocument.activeElement?.getAttribute(

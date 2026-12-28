@@ -14,7 +14,7 @@ export function downloadFile(data: Blob, filename: string): void {
   const link = createEl("a");
   link.href = url;
   link.download = filename;
-  link.hidden = true;
+  link.hide();
 
   document.body.appendChild(link);
   link.click();

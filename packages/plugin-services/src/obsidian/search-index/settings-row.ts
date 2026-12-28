@@ -81,7 +81,7 @@ function renderSearchIndex(setting: Setting, tab: SettingTabShape): () => void {
   let button: ButtonComponent | null = null;
   setting.addButton((component) => {
     button = component;
-    component.buttonEl.hidden = true;
+    component.buttonEl.hide();
     component.onClick(() => {
       if (shown !== null) open?.(shown);
     });
@@ -103,7 +103,7 @@ function renderSearchIndex(setting: Setting, tab: SettingTabShape): () => void {
           ),
         );
         if (button === null) return;
-        button.buttonEl.hidden = line.action === null;
+        button.buttonEl.toggle(line.action !== null);
         if (line.action !== null) button.setButtonText(line.action.label);
       });
     }),
