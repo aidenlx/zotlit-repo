@@ -49,6 +49,8 @@ function staticEmbed(
   file.stat = { size: pdf.byteLength, mtime: 0, ctime: 0 };
   let diskSize = pdf.byteLength;
   const app = Object.assign({} satisfies Partial<App> as App, {
+    loadLocalStorage: () => null,
+    saveLocalStorage: () => {},
     vault: {
       adapter: {
         stat: async () => {

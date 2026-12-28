@@ -24,16 +24,16 @@ export interface AnchorDocument {
   readonly pageCount: number;
   /** Null for a page that cannot be read. */
   readonly page: (pageIndex: number) => Promise<AnchorPage | null>;
-  /** The MD5 of the file, or null when it cannot be known. The resolver calls it for `readMd5`, to write a link and for a link that has an MD5, and no more once it has the value. */
-  readonly md5: () => Promise<string | null>;
+  /** The MD5 of the file, or null when it is not known yet. */
+  readonly md5: string | null;
+  /** Null when it cannot be known. The resolver does not call it again once it has the value. */
+  readonly readMd5: () => Promise<string | null>;
 }
 
 type PdfResolution = AnchorResolution<PdfSpan>;
 
-export interface WrittenAnchor {
-  readonly draft: DurableAnchor<PdfLocator>;
-  readonly final: () => Promise<DurableAnchor<PdfLocator>>;
-}
+/** Each call writes the MD5 of the file if it is known by then. */
+export type WrittenAnchor = () => DurableAnchor<PdfLocator>;
 
 interface ReadPage {
   readonly text: PageText;
@@ -56,10 +56,12 @@ export class PdfAnchorResolver {
   readonly #pageIndexes: readonly number[];
   readonly #pages = new Map<number, ReadPage | null>();
   readonly #runs = new Map<string, PageRun>();
-  #md5: Promise<string | null> | null = null;
+  #md5: string | null;
+  #md5Read: Promise<string | null> | null = null;
 
   constructor(document: AnchorDocument) {
     this.#document = document;
+    this.#md5 = document.md5;
     this.#pageIndexes = Array.from(
       { length: document.pageCount },
       (_, at) => at,
@@ -68,12 +70,8 @@ export class PdfAnchorResolver {
 
   /** Null when the ranges have no text to find. */
   anchorOf(ranges: readonly PageRange[]): WrittenAnchor | null {
-    const draft = anchorOfRanges(ranges, null);
     return (
-      draft && {
-        draft,
-        final: async () => anchorOfRanges(ranges, await this.readMd5())!,
-      }
+      anchorOfRanges(ranges, null) && (() => anchorOfRanges(ranges, this.#md5)!)
     );
   }
 
@@ -165,8 +163,10 @@ export class PdfAnchorResolver {
   }
 
   readMd5(): Promise<string | null> {
-    return (this.#md5 ??= this.#document.md5().then((md5) => {
-      if (md5 === null) this.#md5 = null;
+    if (this.#md5 !== null) return Promise.resolve(this.#md5);
+    return (this.#md5Read ??= this.#document.readMd5().then((md5) => {
+      this.#md5 = md5;
+      this.#md5Read = null;
       return md5;
     }));
   }

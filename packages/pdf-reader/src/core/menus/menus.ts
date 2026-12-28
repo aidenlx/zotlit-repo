@@ -128,13 +128,11 @@ export function builtInItems(
   const copy = (text: string) => () => {
     void host.copy(text);
   };
-  const hasLink = ({ draft }: PlaceLink) => host.link(draft, "") !== null;
+  const hasLink = (link: PlaceLink) => host.link(link(), "") !== null;
   const copyLink =
-    ({ final }: PlaceLink, alias: string, quote: string | null = null) =>
+    (link: PlaceLink, alias: string, quote: string | null = null) =>
     () => {
-      void final().then((subpath) =>
-        host.copy(quoteText(quote, host.link(subpath, alias))),
-      );
+      void host.copy(quoteText(quote, host.link(link(), alias)));
     };
   switch (target.kind) {
     case "text": {
@@ -170,7 +168,7 @@ export function builtInItems(
           target.text,
         ),
       });
-      if (link.draft.includes("&")) {
+      if (link().includes("&")) {
         items.push({
           id: "copy-selection-link",
           section: "link",

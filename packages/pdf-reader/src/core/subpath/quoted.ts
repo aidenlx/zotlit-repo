@@ -11,25 +11,18 @@ type Rects = Parameters<typeof offsetsByRects>[1];
 
 type OpenFile = Pick<Held, "chars" | "passages">;
 
-export interface PlaceLink {
-  readonly draft: string;
-  readonly final: () => Promise<string>;
-}
+export type PlaceLink = () => string;
 
 export function placeLink(
   pageIndex: number,
   anchor: WrittenAnchor | null,
   position: string | null,
 ): PlaceLink {
-  const withPosition = (subpath: string) =>
-    position === null ? subpath : `${subpath}&${position}`;
-  if (anchor === null) {
-    const draft = withPosition(`#page=${pageIndex + 1}`);
-    return { draft, final: async () => draft };
-  }
-  return {
-    draft: withPosition(formatAnchorSubpath(anchor.draft)),
-    final: async () => withPosition(formatAnchorSubpath(await anchor.final())),
+  return () => {
+    const subpath = anchor
+      ? formatAnchorSubpath(anchor())
+      : `#page=${pageIndex + 1}`;
+    return position === null ? subpath : `${subpath}&${position}`;
   };
 }
 

@@ -54,6 +54,7 @@ type Page = readonly StructuredChar[] | AnchorPage | null;
 function open(
   pages: readonly Page[],
   md5: string | null | (() => string | null) = FILE,
+  known: string | null = null,
 ) {
   const read: number[] = [];
   const md5Reads = { count: 0 };
@@ -66,7 +67,8 @@ function open(
         ? { chars: page as readonly StructuredChar[], furniture: [] }
         : (page as AnchorPage | null);
     },
-    md5: async () => {
+    md5: known,
+    readMd5: async () => {
       md5Reads.count++;
       return typeof md5 === "function" ? md5() : md5;
     },
@@ -386,16 +388,18 @@ it("reads each page and the MD5 of the file one time, and the MD5 only for a lin
   expect(read.toSorted((a, b) => a - b)).toEqual([6, 7, 8, 9, 10, 11, 12]);
 });
 
-it("writes an anchor with no MD5 while the MD5 of the file is not known, and has it after that", async () => {
+it("writes an anchor with the MD5 of the file as soon as it is known", async () => {
   const sand = [{ pageIndex: 0, chars: RIVER, from: 6, to: 25 }];
   let md5: string | null = null;
   const { resolver } = open([RIVER], () => md5);
-  const { final } = resolver.anchorOf(sand)!;
-  const before = await final();
-  expect(before.hint).not.toHaveProperty("md5");
+  const written = resolver.anchorOf(sand)!;
+  await resolver.readMd5();
+  expect(written().hint).not.toHaveProperty("md5");
   md5 = FILE;
-  const after = await final();
-  expect(after.hint.md5).toBe(FILE);
+  await resolver.readMd5();
+  expect(written().hint.md5).toBe(FILE);
+  const atOpen = open([RIVER], null, FILE).resolver;
+  expect(atOpen.anchorOf(sand)!().hint.md5).toBe(FILE);
 });
 
 it("reads no further after an abort, and again after it", async () => {

@@ -497,12 +497,12 @@ class Reader<H> {
         /\r\n?/g,
         "\n",
       );
-      const { final } = yield* Effect.promise(() =>
+      const link = yield* Effect.promise(() =>
         this.#annotationLink(held, pageIndex, annotation),
       );
       const alias = pageAlias(this.#menuSource(), pageIndex + 1);
-      const copyText = async () =>
-        quoteText(quote, this.#host.link(await final(), alias), contents);
+      const copyText = () =>
+        quoteText(quote, this.#host.link(link(), alias), contents);
       this.#closePopup();
       const popup = showPopup(page.layer("zpr-annotation-popup"), {
         host: this.#host,

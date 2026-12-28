@@ -49,7 +49,10 @@ async function vaultFile(path = "book.pdf") {
 function vault(file: { path: string }, adapter: object) {
   const listeners = new Set<(changed: unknown) => void>();
   const reconciled: string[] = [];
+  const kept = new Map<string, unknown>();
   const app = {
+    loadLocalStorage: (key: string) => kept.get(key) ?? null,
+    saveLocalStorage: (key: string, value: unknown) => kept.set(key, value),
     vault: {
       adapter,
       readBinary: vi.fn(async () => BYTES.slice().buffer),
@@ -90,22 +93,32 @@ function desktop(reconciled: string[]) {
 }
 
 const signal = new AbortController().signal;
+const noBytes = () => Promise.reject(new Error("PDF.js has no whole file"));
 
 const LONG = Uint8Array.from({ length: 2.5 * MiB }, (_, at) => (at >> 9) % 251);
 const md5 = (bytes: Uint8Array) =>
   createHash("md5").update(bytes).digest("hex");
 
 describe("vaultSource on desktop", () => {
-  it("gives the MD5 of the file that is on disk now", async () => {
-    const known = await vaultFile();
-    const { app, file } = vault(known, {
+  it("hashes each version of a file once, and knows its MD5 at the next open", async () => {
+    const path = join(folder, "book.pdf");
+    await writeFile(path, LONG);
+    const { app, file } = vault(await vaultFile(), {
       ...desktop([]),
       stat: async () => ({ ...(await vaultFile()).stat, type: "file" }),
     });
-    const source = vaultSource(app, file, noRanges);
-    expect(await source.readMd5(signal)).toBe(md5(BYTES));
-    await writeFile(join(folder, "book.pdf"), LONG);
-    expect(await source.readMd5(signal)).toBe(md5(LONG));
+    const open = () => rangedOf(vaultSource(app, file, noRanges));
+    const first = await open();
+    expect(first.md5).toBeUndefined();
+    expect(await first.readMd5(signal, noBytes)).toBe(md5(LONG));
+    expect((await open()).md5).toBe(md5(LONG));
+
+    const edited = LONG.toReversed();
+    await writeFile(path, edited);
+    await utimes(path, 1, 1);
+    const second = await open();
+    expect(second.md5).toBeUndefined();
+    expect(await second.readMd5(signal, noBytes)).toBe(md5(edited));
   });
 
   it("gives the MD5 of a file above the limit of a whole read", async () => {
@@ -115,8 +128,8 @@ describe("vaultSource on desktop", () => {
       ...desktop([]),
       stat: async () => ({ ...known.stat, type: "file" }),
     });
-    const found = await vaultSource(app, file, noRanges).readMd5(signal);
-    expect(found).toMatch(/^[0-9a-f]{32}$/);
+    const picked = await rangedOf(vaultSource(app, file, noRanges));
+    expect(await picked.readMd5(signal, noBytes)).toMatch(/^[0-9a-f]{32}$/);
   });
 
   it("pins desktop ranges and PDF.js copies to the file that opened", async () => {
@@ -575,17 +588,13 @@ describe("whole reads on Obsidian Mobile", () => {
 });
 
 describe("vaultSource on Obsidian Mobile", () => {
-  it("gives the MD5 of a file that it reads whole", async () => {
+  it("takes the MD5 of a file that it reads whole from PDF.js, and does not read the file again", async () => {
     const { app, file, readBinary } = await mobileVault(LONG.length);
-    readBinary.mockImplementationOnce(async () => LONG.slice().buffer);
-    const source = vaultSource(app, file, noRanges);
-    expect(await source.readMd5(signal)).toBe(md5(LONG));
-    expect(source.readsMd5Ahead).toBe(true);
-    const large = await mobileVault(RANGE_READ_FROM);
-    expect(vaultSource(large.app, large.file, noRanges)).toHaveProperty(
-      "readsMd5Ahead",
-      false,
-    );
+    const picked = await wholeOf(vaultSource(app, file, noRanges));
+    const held = async (offset: number, length: number) =>
+      LONG.slice(offset, offset + length);
+    expect(await picked.readMd5(signal, held)).toBe(md5(LONG));
+    expect(readBinary).not.toHaveBeenCalled();
   });
 
   it("reads a PDF below 200 MiB whole through the vault, with no check of ranges, and still reports a modify", async () => {

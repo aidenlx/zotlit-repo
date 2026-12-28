@@ -462,24 +462,31 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const selected = selection.toString();
           const span = startNode.parentElement!;
           const box = span.getBoundingClientRect();
-          const menu = await page.menu(
-            "the text menu",
-            () =>
-              span.dispatchEvent(
-                new MouseEvent("contextmenu", {
-                  bubbles: true,
-                  cancelable: true,
-                  clientX: box.left + 1,
-                  clientY: box.top + box.height / 2,
-                  button: 2,
-                }),
-              ),
+          const link = await page.until(
+            "a copied link with the MD5 of the file",
+            async () => {
+              const menu = await page.menu(
+                "the text menu",
+                () =>
+                  span.dispatchEvent(
+                    new MouseEvent("contextmenu", {
+                      bubbles: true,
+                      cancelable: true,
+                      clientX: box.left + 1,
+                      clientY: box.top + box.height / 2,
+                      button: 2,
+                    }),
+                  ),
+                20000,
+              );
+              await navigator.clipboard.writeText("");
+              menu.press("Copy link to selection");
+              const copied = await page.until("the copied link", () =>
+                navigator.clipboard.readText(),
+              );
+              return copied.includes("&md5=") ? copied : null;
+            },
             20000,
-          );
-          await navigator.clipboard.writeText("");
-          menu.press("Copy link to selection");
-          const link = await page.until("the copied link", () =>
-            navigator.clipboard.readText(),
           );
           selection.removeAllRanges();
           const subpath = link.slice(

@@ -368,10 +368,6 @@ export class DocumentLifetime<K> {
           Effect.sync(() => holdDocument(headless)),
           (lease) => Effect.sync(() => lease.retire()),
         );
-        const { signal } = yield* Effect.acquireRelease(
-          Effect.sync(() => new AbortController()),
-          (closing) => Effect.sync(() => closing.abort()),
-        );
         const links = new SelectionLinks(lease.document, host);
         const chars = new PageChars(lease.document);
         const passages = new PdfAnchorResolver({
@@ -381,14 +377,13 @@ export class DocumentLifetime<K> {
               host.report(error, { phase: "passage" });
               return null;
             }),
-          md5: async () => {
-            try {
-              return source.md5 ?? (await source.readMd5?.(signal)) ?? null;
-            } catch (error) {
-              if (!signal.aborted) host.report(error, { phase: "passage" });
+          md5: headless.knownMd5,
+          readMd5: () =>
+            headless.readMd5().catch((error: unknown) => {
+              if (lease.document.current())
+                host.report(error, { phase: "passage" });
               return null;
-            }
-          },
+            }),
         });
         const held: Held = {
           headless,
@@ -553,7 +548,7 @@ export class DocumentLifetime<K> {
   }
 
   #ready(held: Held): void {
-    const { atoms, emitter, source, view } = this.#options;
+    const { atoms, emitter, view } = this.#options;
     const { document } = held.lease;
     const first = !this.#hadReady;
     this.#hadReady = true;
@@ -562,11 +557,10 @@ export class DocumentLifetime<K> {
     emitter.emit("ready", { document, first });
     this.#answerReady(document);
     this.check();
-    if (source.readsMd5Ahead)
-      this.settled().then(
-        () => held.passages.readMd5(),
-        () => {},
-      );
+    this.settled().then(
+      () => held.passages.readMd5(),
+      () => {},
+    );
   }
 
   #end(end: End): void {
