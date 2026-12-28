@@ -86,6 +86,7 @@ export interface Cloud extends AsyncDisposable {
   ) => void;
   readonly putFile: (accountId: string, file: NewFile) => FakeFile;
   readonly removeFile: (accountId: string, key: string) => void;
+  readonly ageFileAddresses: (seconds: number) => void;
   /** Method and path of each api request, without preflights. */
   readonly apiRequests: () => readonly string[];
   readonly endRefreshReuse: () => Promise<void>;
@@ -132,6 +133,9 @@ export async function startCloud({
   };
   const hostCloses: TokenStep[] = [];
   let accountReads: Promise<void> | undefined;
+  let passedSeconds = 0;
+  const addressNowMillis = () =>
+    Temporal.Now.instant().epochMilliseconds + passedSeconds * 1000;
   const entryOf = (accountId: string) => {
     const entry = accounts.get(accountId);
     if (!entry) throw new Error(`The stand-in has no account ${accountId}.`);
@@ -148,6 +152,7 @@ export async function startCloud({
     familyEndedAt: auth.familyEndedAt,
     takeRefusal: () => refusals.account.shift(),
     accountReadGate: () => accountReads ?? Promise.resolve(),
+    addressNowMillis,
   });
   const refusingTokens = async (request: Request): Promise<Response> => {
     const closing = isTokenRequest(request) ? hostCloses.shift() : undefined;
@@ -190,6 +195,7 @@ export async function startCloud({
             .get(accountId)
             ?.files.find((file) => file.key === key && file.md5 === md5)?.bytes,
         takeRefusal: () => refusals.file.shift(),
+        addressNowMillis,
       }),
     ),
   );
@@ -245,6 +251,9 @@ export async function startCloud({
     removeFile: (accountId, key) => {
       const entry = entryOf(accountId);
       entry.files = entry.files.filter((stored) => stored.key !== key);
+    },
+    ageFileAddresses: (seconds) => {
+      passedSeconds += seconds;
     },
     apiRequests: () => [...apiRequests],
     endRefreshReuse: auth.endRefreshReuse,

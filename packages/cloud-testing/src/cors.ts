@@ -14,6 +14,7 @@ export interface CorsRule {
   readonly allowedHeaders: readonly string[];
   readonly exposedHeaders?: readonly string[];
   readonly rejectCookies?: boolean;
+  readonly statusesWithoutCors?: readonly number[];
 }
 
 type Handler = (request: Request) => Promise<Response>;
@@ -25,6 +26,7 @@ export function withCors(
     allowedHeaders,
     exposedHeaders = [],
     rejectCookies = false,
+    statusesWithoutCors = [],
   }: CorsRule,
   handler: Handler,
 ): Handler {
@@ -83,6 +85,11 @@ export function withCors(
         answered(origin, new Response(null, { status: 403 })),
       );
     const response = await handler(request);
-    return new Response(response.body, answered(origin, response));
+    return new Response(
+      response.body,
+      statusesWithoutCors.includes(response.status)
+        ? { status: response.status, headers: varied(response) }
+        : answered(origin, response),
+    );
   };
 }
