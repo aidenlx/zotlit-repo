@@ -71,8 +71,7 @@ export async function run(): Promise<string[]> {
     using store = await openUnsentStore("vault");
     await store.put(recordOf("AAAAAAAA"));
     await store.put(mine);
-    await store.put(other);
-    await store.put(local);
+    await store.put(other, local);
     await store.put(recordOf("BBBBBBBB"));
     await store.remove(1, "BBBBBBBB");
   }

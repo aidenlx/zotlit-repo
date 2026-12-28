@@ -14,8 +14,8 @@ import {
   GROUP_ID,
   nextChangeOf,
 } from "#__fixtures__/annotation-repository.ts";
+import { deviceDisk } from "#__fixtures__/device-disk.ts";
 import {
-  deviceDisk,
   expected,
   onlineRepository,
   USER_ID,

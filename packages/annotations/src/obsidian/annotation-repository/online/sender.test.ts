@@ -8,9 +8,9 @@ import {
   GROUP_ATTACHMENT,
   GROUP_ID,
 } from "#__fixtures__/annotation-repository.ts";
+import { deviceDisk } from "#__fixtures__/device-disk.ts";
 import {
   API_KEY,
-  deviceDisk,
   expected,
   onlineRepository,
   USER_ID,

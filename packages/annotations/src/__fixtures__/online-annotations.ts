@@ -23,6 +23,7 @@ import { onlineAccessOf } from "@zotlit/plugin-services/obsidian/library-source/
 import type { KeyDescription } from "@zotlit/zotero-api";
 import { GroupRoles } from "@zotlit/zotero-api/object";
 
+import { deviceDisk } from "./device-disk.ts";
 import {
   FIXTURE_ROWS,
   GROUP_ID,
@@ -31,8 +32,6 @@ import {
 } from "./annotation-repository.ts";
 import type { GroupLibrary } from "./annotation-repository.ts";
 
-import type { Target, UnsentAnnotation } from "#core/unsent-annotation/model.ts";
-import type { UnsentStore } from "#core/unsent-annotation/store.ts";
 import { statusOf, wordOf } from "#core/unsent-annotation/delivery.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { OnlineLibrary } from "#obsidian/annotation-repository/online/edit-access.ts";
@@ -48,38 +47,6 @@ import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts
 
 export const USER_ID = 42;
 const REPLICA_VERSION = 5;
-
-export function deviceDisk(seed: readonly UnsentAnnotation[] = []) {
-  const records = new Map<string, UnsentAnnotation>();
-  const idOf = (target: Target, key: string) => `${target}/${key}`;
-  for (const record of seed) records.set(idOf(record.target, record.key), record);
-  const disk = {
-    full: false,
-    writing: async () => {},
-    records: () => [...records.values()],
-    open: async (): Promise<UnsentStore> => {
-      const write = async (change: () => void) => {
-        if (disk.full) throw new Error("The disk is full");
-        await disk.writing();
-        change();
-      };
-      return {
-        all: async () => structuredClone([...records.values()]),
-        put: (record) =>
-          write(() =>
-            records.set(
-              idOf(record.target, record.key),
-              structuredClone(record),
-            ),
-          ),
-        remove: (target, key) =>
-          write(() => records.delete(idOf(target, key))),
-        [Symbol.dispose]() {},
-      };
-    },
-  };
-  return disk;
-}
 
 function replicaRows(stack: AsyncDisposableStack, group?: GroupLibrary) {
   const client: NodeDatabaseClient = createClient(":memory:");

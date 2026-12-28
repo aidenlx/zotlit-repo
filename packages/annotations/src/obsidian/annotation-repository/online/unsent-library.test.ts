@@ -25,8 +25,8 @@ import {
   GROUP_ATTACHMENT,
   GROUP_ID,
 } from "#__fixtures__/annotation-repository.ts";
+import { deviceDisk } from "#__fixtures__/device-disk.ts";
 import {
-  deviceDisk,
   expected,
   onlineRepository,
   USER_ID,

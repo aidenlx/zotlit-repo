@@ -1,0 +1,45 @@
+import { Effect, PubSub, Stream } from "effect";
+import { TestClock } from "effect/testing";
+
+import type { ContractZotero } from "./contract.ts";
+
+import { onlineRepository, USER_ID } from "#__fixtures__/online-annotations.ts";
+import { itemCopy } from "#obsidian/annotation-repository/online/units.ts";
+import { zoteroOrg } from "#obsidian/annotation-repository/online/zotero-org.ts";
+
+export const webZotero = Effect.gen(function* () {
+  const { zotero, onlineLibrary } = yield* onlineRepository();
+  const { api, library } = zotero;
+  const wakes = yield* PubSub.unbounded<void>();
+  const put = (key: string, data: object) =>
+    library.putItem({ ...library.items.get(key)!.data, ...data, key });
+  const contract: ContractZotero = {
+    target: USER_ID,
+    sendTarget: zoteroOrg(onlineLibrary, Stream.fromPubSub(wakes)),
+    http: zotero.layer,
+    wake: PubSub.publish(wakes, undefined),
+    tick: TestClock.adjust("100 millis"),
+    item: (key) =>
+      Effect.sync(() => {
+        const item = library.items.get(key);
+        return item ? itemCopy(item) : null;
+      }),
+    trash: (key) => Effect.sync(() => put(key, { deleted: 1 })),
+    renameTag: (from, to) =>
+      Effect.sync(() => {
+        for (const [key, { data }] of library.items)
+          if (data.tags?.some(({ tag }) => tag === from))
+            put(key, {
+              tags: data.tags.map((tag) =>
+                tag.tag === from ? { ...tag, tag: to } : tag,
+              ),
+            });
+      }),
+    loseNextAnswer: Effect.sync(() => {
+      api.inject({ match: ({ method }) => method !== "GET", loseAnswer: true });
+    }),
+    // A create under the key of a deleted item takes the key from the delete log.
+    staysAfterSync: (key) => Effect.sync(() => library.items.has(key)),
+  };
+  return contract;
+});
