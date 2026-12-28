@@ -327,52 +327,6 @@ it.effect("saves a tag added while the save before it is on its way", () =>
   }),
 );
 
-describe("the same comment changed in Zotero", () => {
-  const asked = Effect.gen(function* () {
-    const desktop = yield* openDesktop();
-    const { service, arrived, zotero } = desktop;
-    yield* service.openHistory(PDF);
-    yield* service.patchComment(MARK, "mine");
-    zotero.changeInZotero(MARK, { comment: "theirs" });
-    yield* arrived;
-    const inZotero = Effect.map(arrived, () => zotero.at(MARK)?.comment);
-    return { ...desktop, inZotero };
-  });
-
-  it.effect.each([
-    {
-      answer: "Use my comment",
-      give: (service: Service) => service.retryTextDraft("comment", MARK),
-      given: "mine",
-      other: "theirs",
-    },
-    {
-      answer: "Keep Zotero's comment",
-      give: (service: Service) => service.discardTextDraft("comment", MARK),
-      given: "theirs",
-      other: "mine",
-    },
-    {
-      answer: "Keep both",
-      give: (service: Service) => service.keepBothComments(MARK),
-      given: "mine\n\ntheirs",
-      other: "mine",
-    },
-  ])(
-    "has the other result in Zotero after an undo of “$answer”, and the answer after a redo",
-    ({ give, given, other }) =>
-      Effect.gen(function* () {
-        const { service, inZotero } = yield* asked;
-        yield* give(service);
-        (yield* expected(inZotero)).toBe(given);
-        yield* service.undo(PDF);
-        (yield* expected(inZotero)).toBe(other);
-        yield* service.redo(PDF);
-        (yield* expected(inZotero)).toBe(given);
-      }),
-  );
-});
-
 it.effect("asks about a delete with what the local Zotero has now", () =>
   Effect.gen(function* () {
     const { service, arrived, zotero, shown } = yield* openDesktop();

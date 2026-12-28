@@ -1064,14 +1064,22 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             timeout: 10_000,
           })
           .toBe(committed);
-        await obRun(
+        await obRunUntil(
           vaultId!,
-          () => {
+          ({ zotlit }, { createdKey }) => {
+            const { annotationRepository, bridge } = zotlit.services;
             window.dispatchEvent(new FocusEvent("focus"));
+            const { unsent } = bridge.runSync(
+              annotationRepository.annotationState(createdKey),
+            );
+            return unsent?.kind ?? null;
           },
-          undefined,
+          { createdKey },
+          {
+            ready: (waits) => waits === null,
+            what: "the color to be saved after the user is back",
+          },
         );
-        await savedInZotero(vaultId!, createdKey);
         const stored = await annotationState(api, serverID, createdKey);
         expect(stored.version).toBeGreaterThan(before.version);
         expect(await writeOutcomeCalls(vaultId!)).toBe(1);
