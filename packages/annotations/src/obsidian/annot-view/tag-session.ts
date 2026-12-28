@@ -1,10 +1,9 @@
 export function tagLeaveAction(options: {
   movedWithin: boolean;
   savesOnLeave: boolean;
-  saving: boolean;
 }): "stay" | "leave" | "close" {
-  const { movedWithin, savesOnLeave, saving } = options;
-  if (movedWithin || (savesOnLeave && saving)) return "stay";
+  const { movedWithin, savesOnLeave } = options;
+  if (movedWithin) return "stay";
   return savesOnLeave ? "leave" : "close";
 }
 

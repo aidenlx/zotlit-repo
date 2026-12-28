@@ -174,25 +174,12 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const zotero = zoteroHolding("PUPR5FG5");
-      const sent = Promise.withResolvers<void>();
-      const answer = Promise.withResolvers<void>();
-      let hold = false;
-      stack.defer(() => answer.resolve());
-      const { service } = yield* Effect.promise(() =>
-        writable(stack, {
-          ...zotero.answers,
-          write: async (request) => {
-            if (hold) {
-              sent.resolve();
-              await answer.promise;
-            }
-            return zotero.answers.write(request);
-          },
-        }),
+      const { arrived, service, disk } = yield* Effect.promise(() =>
+        writable(stack, zotero.answers),
       );
       yield* service.openHistory("RGRPDF24");
       yield* service.patchColor("PUPR5FG5", "#ff6666");
-      hold = true;
+      const answer = disk.holdWrites();
       const host = yield* Effect.acquireDisposable(
         Effect.sync(() =>
           makeAnnotHost(layerUnreadViewServices, { annotations: service }),
@@ -208,11 +195,10 @@ it.effect(
         complete,
       };
       host.registry.set(command, request);
-      yield* Effect.promise(() => sent.promise);
       host.registry.set(command, request);
       yield* reached(1);
       expect(outcomes).toEqual([{ kind: "idle" }]);
-      answer.resolve();
+      answer();
       yield* reached(2);
       expect(outcomes).toHaveLength(2);
       expect(outcomes[1]).toEqual({
@@ -221,6 +207,7 @@ it.effect(
       });
       const canRedo = yield* service.canRedo("RGRPDF24");
       expect(canRedo).toBe(true);
+      yield* arrived;
       expect(zotero.held?.color).toBe("#2ea8e5");
     }),
 );

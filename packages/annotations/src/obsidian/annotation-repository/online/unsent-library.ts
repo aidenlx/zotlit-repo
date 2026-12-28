@@ -319,25 +319,23 @@ export const layerUnsentLibrary = (
         ),
       );
 
-      return UnsentLibrary.of(
-        Option.some({
-          changes: Stream.zipLatestWith(
-            summaries,
-            sender.condition,
-            (now, condition) => ({ ...now, condition }),
-          ),
-          open,
-          left: Effect.map(present, (now) => {
-            if (!now) return null;
-            const { target, summary } = now;
-            if (typeof target !== "number")
-              return { count: 0, remove: Effect.void };
-            return {
-              count: summary.waiting + summary.notAllowed + summary.decisions,
-              remove: unsent.removeAll(target),
-            };
-          }),
+      return UnsentLibrary.of({
+        changes: Stream.zipLatestWith(
+          summaries,
+          sender.condition,
+          (now, condition) => ({ ...now, condition }),
+        ),
+        open,
+        left: Effect.map(present, (now) => {
+          if (!now) return null;
+          const { target, summary } = now;
+          if (typeof target !== "number")
+            return { count: 0, remove: Effect.void };
+          return {
+            count: summary.waiting + summary.notAllowed + summary.decisions,
+            remove: unsent.removeAll(target),
+          };
         }),
-      );
+      });
     }).pipe(withLogCategory("annotation-repository")),
   );

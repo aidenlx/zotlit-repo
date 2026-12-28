@@ -3,13 +3,9 @@ import type {
   TagDraft,
   TextFieldDraft,
   WriteConflict,
-  WriteFailure,
 } from "#core/annotation-repository/write-state.ts";
-import type {
-  TooLong,
-  UnsentStatus,
-} from "#core/unsent-annotation/delivery.ts";
-import type { QuestionField, Refusal } from "#core/unsent-annotation/model.ts";
+import type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
+import type { QuestionField } from "#core/unsent-annotation/model.ts";
 
 import type { SendCondition } from "@zotlit/plugin-services/core/library-source/send-condition.ts";
 
@@ -115,7 +111,7 @@ export function libraryStateOf(facts: LibraryFacts): LibraryState {
   const refused = capabilityState(facts);
   if (refused) return refused;
   const { send } = facts;
-  if (!send || send.kind === "ready") return SAVED;
+  if (send.kind === "ready") return SAVED;
   return stateOf("waiting", { kind: WAITS_FOR[send.kind], since: null });
 }
 
@@ -164,7 +160,7 @@ function unsentState(
       const { cause, since } = unsent;
       return cause === "connection"
         ? stateOf("waiting", { kind: cause, since }, "reconnect")
-        : stateOf("waiting", { kind: WAITS_FOR[send?.kind ?? "ready"], since });
+        : stateOf("waiting", { kind: WAITS_FOR[send.kind], since });
     }
     case "question":
       return decision(unsent.question);
@@ -237,8 +233,7 @@ function capabilityState({
   }
 }
 
-function mutationState(facts: MarkFacts): MarkState | null {
-  const { mutation, textDrafts } = facts;
+function mutationState({ mutation, textDrafts }: MarkFacts): MarkState | null {
   const asked = Object.entries(textDrafts).flatMap(([field, draft]) =>
     draft?.state.kind === "conflict" ? [field] : [],
   );
@@ -251,10 +246,7 @@ function mutationState(facts: MarkFacts): MarkState | null {
       kind: "change-vs-change",
       fields: QUESTION_FIELDS.filter((field) => differ.includes(field)),
     });
-  if (mutation.kind === "pending") return SENDING;
-  return mutation.kind === "failed"
-    ? failureState(mutation.failure, facts)
-    : null;
+  return null;
 }
 
 function fieldsOf(conflict: WriteConflict): QuestionField[] {
@@ -272,91 +264,28 @@ function fieldsOf(conflict: WriteConflict): QuestionField[] {
   }
 }
 
-const failedWrite = (
-  kind: Exclude<ReasonOf["cannot-save"]["kind"], (Refusal | TooLong)["kind"]>,
-) => stateOf("cannot-save", { kind, wish: null }, "check-again");
-
-function failureState(
-  failure: WriteFailure,
-  facts: LibraryFacts,
-): MarkState | null {
-  const { capability } = facts;
-  switch (failure.kind) {
-    case "unknown-outcome":
-      return SENDING;
-    case "not-found":
-      return decision({ kind: "change-vs-delete" });
-    case "locked":
-    case "position-too-large":
-    case "not-stored":
-      return null;
-    case "invalid-response":
-      return capability.kind === "read-only" &&
-        capability.reason === "invalid-response"
-        ? stateOf("zotero-unavailable", { kind: failure.kind })
-        : failedWrite(failure.kind);
-    case "conflict":
-    case "unknown-annotation":
-      return failedWrite(failure.kind);
-    case "unauthorized":
-    case "denied":
-    case "not-confirmed":
-    case "not-remembered":
-    case "not-saved":
-    case "cooldown":
-    case "library-read-only":
-    case "unreachable":
-    case "local-api-disabled":
-    case "incompatible-zotero":
-    case "server-changed":
-    case "db-source": {
-      const refused = capabilityState(facts);
-      return refused?.state === "read-only"
-        ? failedWrite("library-read-only")
-        : refused;
-    }
-  }
-}
-
 function draftState({
   textDrafts: { comment, text },
   tagDraft,
-  unsent,
-  send,
-  capability,
-  lock,
 }: MarkFacts): MarkState | null {
-  const isDesktop = send === null;
-  const isStopped =
-    isDesktop &&
-    unsent === null &&
-    (capability.kind !== "writable" || lock !== null);
   const typed = [
     { field: "comment", draft: comment, isChanged: hasNewText(comment) },
     { field: "text", draft: text, isChanged: hasNewText(text) },
     { field: "tags", draft: tagDraft, isChanged: hasNewTags(tagDraft) },
   ] as const;
-  const open = typed.flatMap(({ field, draft, isChanged }) =>
-    isChanged && draft && draft.state.kind !== "conflict"
-      ? [{ field, draft }]
+  const left = typed.flatMap(({ field, draft, isChanged }) =>
+    isChanged && draft?.state.kind === "failed"
+      ? [{ field, cause: draft.state.failure.kind }]
       : [],
   );
-  const left = open.filter(
-    ({ draft }) =>
-      draft.state.kind !== "pending" && (isStopped || draft.manualSave),
-  );
-  if (left.length > 0) {
-    const causes = left.flatMap(({ draft: { state } }) =>
-      state.kind === "failed" ? [state.failure.kind] : [],
-    );
-    return stateOf(
-      "not-kept",
-      { fields: left.map(({ field }) => field), cause: causes[0] ?? null },
-      "save-again",
-    );
-  }
-  const awaitsLocalSave = isDesktop && open.length > 0;
-  return awaitsLocalSave ? SENDING : null;
+  const [first] = left;
+  return first
+    ? stateOf(
+        "not-kept",
+        { fields: left.map(({ field }) => field), cause: first.cause },
+        "save-again",
+      )
+    : null;
 }
 
 const hasNewText = (draft: TextFieldDraft | null): boolean =>

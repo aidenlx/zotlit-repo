@@ -1,4 +1,3 @@
-import type { DESKTOPS } from "#__fixtures__/annotation-repository.ts";
 import type { WriteReadError } from "#obsidian/annotation-repository/core/model.ts";
 import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import { describe, it } from "@effect/vitest";
@@ -12,11 +11,11 @@ import {
   DRAFT,
   GROUP_ATTACHMENT,
   GROUP_ID,
-  NEW_DESKTOP,
-  OLD_DESKTOP,
   REMEMBERED_KEY,
   scopedStack,
+  setup,
   switchServiceToLocalApi,
+  writable,
   zoteroLibrary,
 } from "#__fixtures__/annotation-repository.ts";
 import {
@@ -33,15 +32,14 @@ const NOTE = "C94NJNYG";
 
 type Service = AnnotationRepository["Service"];
 
-const desktopOf = ({ writable }: (typeof DESKTOPS)[number][1]) =>
-  Effect.gen(function* () {
-    const stack = yield* scopedStack;
-    const { service } = yield* Effect.promise(() =>
-      writable(stack, zoteroLibrary().answers),
-    );
-    yield* service.openHistory(PDF);
-    return service;
-  });
+const desktop = Effect.gen(function* () {
+  const stack = yield* scopedStack;
+  const { service } = yield* Effect.promise(() =>
+    writable(stack, zoteroLibrary().answers),
+  );
+  yield* service.openHistory(PDF);
+  return service;
+});
 
 const online = Effect.gen(function* () {
   const { service } = yield* onlineRepository();
@@ -76,8 +74,7 @@ const MOVED_AS_STORED = {
 };
 
 describe.each([
-  ["desktop", desktopOf(OLD_DESKTOP)],
-  ["desktop on the unsent store", desktopOf(NEW_DESKTOP)],
+  ["desktop", desktop],
   ["online library", online],
 ] as const)("the annotation repository of the %s", (_name, open) => {
   it.effect("creates an annotation, and undoes and redoes the create", () =>
@@ -313,29 +310,32 @@ interface WhileReading {
   readonly resume: Effect.Effect<void>;
 }
 
-const readingOnDesktop = ({ writable }: (typeof DESKTOPS)[number][1]) =>
-  Effect.gen(function* (): Effect.fn.Return<WhileReading, never, Scope.Scope> {
-    const stack = yield* scopedStack;
-    const { service, acquireRead, dbEvents } = yield* Effect.promise(() =>
-      writable(stack, zoteroLibrary().answers),
-    );
-    const entered = yield* Deferred.make<void>();
-    const gate = Promise.withResolvers<void>();
-    const acquire = acquireRead.getMockImplementation()!;
-    return {
-      service,
-      startRead: Effect.suspend(() => {
-        acquireRead.mockImplementation(async () => {
-          Deferred.doneUnsafe(entered, Effect.void);
-          await gate.promise;
-          return acquire();
-        });
-        dbEvents.emit("changed");
-        return Deferred.await(entered);
-      }),
-      resume: Effect.sync(gate.resolve),
-    };
-  });
+const readingOnDesktop = Effect.gen(function* (): Effect.fn.Return<
+  WhileReading,
+  never,
+  Scope.Scope
+> {
+  const stack = yield* scopedStack;
+  const { service, acquireRead, dbEvents } = yield* Effect.promise(() =>
+    writable(stack, zoteroLibrary().answers),
+  );
+  const entered = yield* Deferred.make<void>();
+  const gate = Promise.withResolvers<void>();
+  const acquire = acquireRead.getMockImplementation()!;
+  return {
+    service,
+    startRead: Effect.suspend(() => {
+      acquireRead.mockImplementation(async () => {
+        Deferred.doneUnsafe(entered, Effect.void);
+        await gate.promise;
+        return acquire();
+      });
+      dbEvents.emit("changed");
+      return Deferred.await(entered);
+    }),
+    resume: Effect.sync(gate.resolve),
+  };
+});
 
 const readingOnline = Effect.gen(function* (): Effect.fn.Return<
   WhileReading,
@@ -362,8 +362,7 @@ const readingOnline = Effect.gen(function* (): Effect.fn.Return<
 });
 
 describe.each([
-  ["desktop", readingOnDesktop(OLD_DESKTOP)],
-  ["desktop on the unsent store", readingOnDesktop(NEW_DESKTOP)],
+  ["desktop", readingOnDesktop],
   ["online library", readingOnline],
 ] as const)("a read of the %s", (_name, open) => {
   it.effect(
@@ -393,25 +392,23 @@ const inGroupLibrary = () =>
       groupID: GROUP_ID,
     })),
   );
-const groupOnDesktop = ({ setup }: (typeof DESKTOPS)[number][1]) =>
-  Effect.gen(function* () {
-    const stack = yield* scopedStack;
-    const { service } = yield* Effect.promise(() =>
-      setup(stack, inGroupLibrary().answers, {
-        key: REMEMBERED_KEY,
-        group: GROUP,
-      }),
-    );
-    yield* service.hold([GROUP_ATTACHMENT]);
-    yield* switchServiceToLocalApi(service, GROUP_ATTACHMENT);
-    yield* service.read(GROUP_ATTACHMENT);
-    return service;
-  });
+const groupOnDesktop = Effect.gen(function* () {
+  const stack = yield* scopedStack;
+  const { service } = yield* Effect.promise(() =>
+    setup(stack, inGroupLibrary().answers, {
+      key: REMEMBERED_KEY,
+      group: GROUP,
+    }),
+  );
+  yield* service.hold([GROUP_ATTACHMENT]);
+  yield* switchServiceToLocalApi(service, GROUP_ATTACHMENT);
+  yield* service.read(GROUP_ATTACHMENT);
+  return service;
+});
 const inGroup = (key: string) => `${key}g${GROUP_ID}`;
 
 describe.each([
-  ["desktop", groupOnDesktop(OLD_DESKTOP)],
-  ["desktop on the unsent store", groupOnDesktop(NEW_DESKTOP)],
+  ["desktop", groupOnDesktop],
   [
     "online library",
     Effect.gen(function* () {

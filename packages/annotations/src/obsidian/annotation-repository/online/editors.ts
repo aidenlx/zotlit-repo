@@ -36,8 +36,6 @@ import {
   tagChange,
 } from "#obsidian/annotation-repository/write.ts";
 
-export const ONLINE_SERVER = "zotero-web-api";
-
 type EditsOf = (shown: UnitFields) => readonly UnitEdit[];
 
 interface Session<V> {
@@ -328,11 +326,9 @@ export const makeEditors = Effect.fnUntraced(function* (
     return {
       annotationKey,
       attachmentKey,
-      serverID: ONLINE_SERVER,
       baseline: session?.baseline ?? fresh,
       text: session?.value ?? conflict?.attempted ?? "",
       state: conflict ? { kind: "conflict", fresh } : draftState(failure),
-      ...(failure && { manualSave: true }),
     };
   });
 
@@ -470,11 +466,9 @@ export const makeEditors = Effect.fnUntraced(function* (
     return {
       annotationKey,
       attachmentKey: session.attachmentKey,
-      serverID: ONLINE_SERVER,
       baseline: session.baseline,
       names: session.value,
       state: draftState(failure),
-      ...(failure && { manualSave: true, held: true }),
     };
   });
 

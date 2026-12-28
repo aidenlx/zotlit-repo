@@ -204,17 +204,10 @@ export function fieldEditorControls(
   draft: TextFieldDraft | null,
   now: Temporal.Instant,
 ) {
-  const manual = !!draft?.manualSave;
-  const pending = manual && draft?.state.kind === "pending";
-  let hint: string | null = null;
-  if (pending) hint = m.annot_view_card_saving();
-  else if (draft?.state.kind === "failed")
-    hint = failedSaveReason(block, draft.state.failure, now);
-  else if (block) hint = block.reason;
   return {
-    saveDisabled: block !== null || pending,
-    manual,
-    hint,
+    saveDisabled: block !== null,
+    manual: draft?.state.kind === "failed",
+    hint: draftHint(block, draft, now),
   };
 }
 
@@ -230,9 +223,9 @@ function failedSaveReason(
   return writeFailureMessage(failure, now);
 }
 
-export function tagEditorHint(
+export function draftHint(
   block: CardBlock | null,
-  draft: TagDraft | null,
+  draft: TextFieldDraft | TagDraft | null,
   now: Temporal.Instant,
 ): string | null {
   return draft?.state.kind === "failed"
@@ -244,7 +237,7 @@ export function shownTagNames(
   record: Pick<AnnotationRecord, "tags">,
   draft: TagDraft | null,
 ): readonly string[] {
-  return draft && draft.state.kind !== "pending" ? draft.names : record.tags;
+  return draft ? draft.names : record.tags;
 }
 
 export function shownComment(
@@ -304,9 +297,7 @@ export function heldTextDraft(
   draft: TextFieldDraft | null,
   { block, now }: { block: CardBlock | null; now: Temporal.Instant },
 ): HeldDraft | null {
-  if (!draft) return null;
-  if (draft.state.kind === "pending" || draft.state.kind === "conflict")
-    return null;
+  if (!draft || draft.state.kind === "conflict") return null;
   if (draft.text === draft.baseline) return null;
   const { hint, manual, saveDisabled } = fieldEditorControls(block, draft, now);
   if (!manual && !saveDisabled) return null;
@@ -330,15 +321,11 @@ export function heldTagDraft(
   draft: TagDraft | null,
   now: Temporal.Instant,
 ): HeldTags | null {
-  if (!draft?.held || draft.state.kind === "pending") return null;
+  if (draft?.state.kind !== "failed") return null;
   if (noTagChange(tagChange(draft.baseline, draft.names))) return null;
   return {
     names: draft.names,
-    reason:
-      block?.reason ??
-      (draft.state.kind === "failed"
-        ? failedSaveReason(block, draft.state.failure, now)
-        : null),
+    reason: block?.reason ?? failedSaveReason(block, draft.state.failure, now),
     actions: heldDraftActions(block, {
       save: m.annot_view_tags_save(),
       saveDisabled: block !== null,

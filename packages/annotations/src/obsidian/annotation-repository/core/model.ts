@@ -1,23 +1,12 @@
 import type { AnnotationLock } from "#core/annotation-repository/lock.ts";
-import type {
-  TagDraft,
-  TextFieldDraft,
-} from "#core/annotation-repository/write-state.ts";
 import type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
-import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { FieldHistoryStep } from "#obsidian/annotation-repository/history.ts";
 import type {
   AnnotationTag,
-  ConflictedWrite,
-  GeometryEdit,
-  GeometryInput,
-  MutationState,
   TextField,
   WriteFailure,
-  WriteTarget,
 } from "#obsidian/annotation-repository/write.ts";
-import type { Mutation, QueryKey } from "@tanstack/query-core";
 import { DateTime, Effect, Schema } from "effect";
 
 import {
@@ -35,31 +24,15 @@ import type {
   ZoteroDatabaseIdentity,
 } from "@zotlit/db";
 import { tagTypeToName } from "@zotlit/db/domain";
-import type { LegacyPortError } from "@zotlit/obsidian-kit/legacy-port.ts";
-import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import type { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type {
   LocalApiAnnotation,
   LocalApiFailure,
   LocalApiSource,
-  LocalWrite,
-  ZoteroLocalApi,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
-import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { DatabaseRowsError } from "./bridge.ts";
 
 import { lockOf } from "#core/annotation-repository/lock.ts";
-import { storedPosition } from "#obsidian/annotation-repository/reconcile.ts";
-import {
-  annotationTags,
-  commentPatch,
-  isTextField,
-  TEXT_FIELDS,
-  textPatch,
-} from "#obsidian/annotation-repository/write.ts";
-
-const ANNOTATIONS = "annotations";
 
 export interface DatabaseAnnotationSource {
   kind: "zotero-db";
@@ -127,43 +100,6 @@ export type {
   ClosedEdit,
 } from "#core/annotation-repository/write-state.ts";
 
-interface TextFieldSpec {
-  valueOf: (record: AnnotationRecord) => string | null;
-  request: (target: WriteTarget, value: string) => LocalWrite;
-  propose: (value: string) => ProposedFields;
-}
-
-const TEXT_FIELD_SPECS = {
-  comment: {
-    valueOf: (record) => record.comment,
-    request: commentPatch,
-    propose: (value) => ({ comment: value === "" ? null : value }),
-  },
-  text: {
-    valueOf: (record) => record.text,
-    request: textPatch,
-    propose: (value) => ({ text: value === "" ? null : value }),
-  },
-} satisfies Record<TextField, TextFieldSpec>;
-
-type DraftFields = { [F in TextField]: TextFieldDraft } & { tags: TagDraft };
-
-type DraftField = keyof DraftFields;
-
-const DRAFT_FIELDS: readonly DraftField[] = [...TEXT_FIELDS, "tags"];
-
-type FieldMaps<F extends string, V extends Record<F, unknown>> = {
-  [K in F]: Map<string, V[K]>;
-};
-
-function fieldMaps<F extends string, V extends Record<F, unknown>>(
-  fields: readonly F[],
-): FieldMaps<F, V> {
-  return Object.fromEntries(
-    fields.map((field) => [field, new Map()]),
-  ) as FieldMaps<F, V>;
-}
-
 export type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
 
 export class WriteRunFailed extends Schema.TaggedError<
@@ -203,11 +139,6 @@ export type CreateOutcome =
   | { kind: "created"; annotationKey: string }
   | { kind: "failed"; failure: WriteFailure };
 
-const UNKNOWN_OUTCOME: MutationState = {
-  kind: "failed",
-  failure: { kind: "unknown-outcome" },
-};
-
 export type AnnotationRepositoryEvent =
   | {
       _tag: "annotations-changed";
@@ -234,57 +165,6 @@ export type AnnotationRepositoryEvent =
       unsent?: UnsentStatus;
     };
 
-export interface AnnotationRepositoryCoreDeps {
-  bridge: Pick<EffectBridge, "runSync" | "runPromiseExit">;
-  db: Pick<ZoteroReads["Service"], "reads" | "snapshot" | "events" | "refresh">;
-  queryClient: Pick<
-    QueryClients["Service"],
-    "client" | "invalidate" | "keysUnder" | "peek" | "read"
-  >;
-  localApi: Pick<
-    ZoteroLocalApi["Service"],
-    | "authorizedSend"
-    | "changes"
-    | "demandSource"
-    | "listAnnotations"
-    | "probe"
-    | "readAnnotation"
-    | "state"
-    | "writeStateFor"
-  >;
-  newKey?: (attachmentKey: string) => NewAnnotationKey;
-  persistedExcerpt?: (
-    annotation: AnnotationRecord,
-    source: AnnotationSource,
-  ) => Effect.Effect<string | null, LegacyPortError>;
-  publish: (event: AnnotationRepositoryEvent) => void;
-}
-
-interface DraftedAnnotation {
-  serverID: string;
-  lastKnown: AnnotationRecord;
-  state: "in-zotero" | "deleted" | "keeping";
-}
-
-const DELETED_IN_ZOTERO: UnsentStatus = {
-  kind: "deleted-in-zotero",
-  onlyCopy: true,
-  mayHaveArrived: false,
-};
-
-interface HeldAnnotation {
-  queryKey: QueryKey;
-  attachmentKey: string;
-  record: AnnotationRecord;
-}
-
-type WriteAttempt =
-  | { write: Exclude<ConflictedWrite, "geometry">; attempted: string | null }
-  | { write: "geometry"; attempted: GeometryEdit; input: GeometryInput }
-  | { write: "tags"; session?: true };
-
-type OutcomeWrite = WriteAttempt["write"];
-
 type ConfirmedWrite =
   | {
       kind: "record";
@@ -293,10 +173,6 @@ type ConfirmedWrite =
     }
   | { kind: "created"; record: AnnotationRecord }
   | { kind: "deleted"; annotationKey: string };
-
-type AnnotationConfirmation =
-  | ConfirmedWrite
-  | { kind: "observed"; record: AnnotationRecord };
 
 interface GroupWrite {
   attachmentKey: string;
@@ -311,32 +187,6 @@ interface GroupWrites {
   writes: GroupWrite[];
 }
 
-type ProposedFields = Partial<
-  Pick<
-    AnnotationRecord,
-    | "color"
-    | "comment"
-    | "tags"
-    | "tagDetails"
-    | "position"
-    | "sortIndex"
-    | "text"
-  >
->;
-
-interface PendingProposal {
-  annotationKey: string;
-  attachmentKey: string;
-  serverID: string | null;
-  fields: ProposedFields;
-}
-
-type AnnotationMutation = Mutation<
-  MutationState,
-  Error,
-  PendingProposal | null
->;
-
 function sourceServerID(source: AnnotationSource): string | null {
   return source.kind === "zotero-local-api"
     ? source.serverID
@@ -347,36 +197,8 @@ function indexedID(serverID: string, key: string): string {
   return `${serverID}\0${key}`;
 }
 
-function proposedText(
-  field: TextField,
-  mutation: AnnotationMutation,
-): string | null {
-  return mutation.state.variables?.fields[field] ?? null;
-}
-
 function sameText(a: string | null, b: string | null): boolean {
   return (a ?? "") === (b ?? "");
-}
-
-function freshValueOf(
-  record: AnnotationRecord,
-  write: ConflictedWrite | "tags",
-): string | null {
-  if (isTextField(write)) return record[write];
-  switch (write) {
-    case "color":
-      return record.color;
-    case "delete":
-      return null;
-    case "geometry":
-      return JSON.stringify([storedPosition(record.position), record.text]);
-    case "tags":
-      return JSON.stringify(annotationTags(record));
-  }
-}
-
-function proposedTags(tags: readonly AnnotationTag[]): ProposedFields {
-  return { tags: tags.map(({ name }) => name), tagDetails: tags };
 }
 
 interface DatabaseAnswer {
@@ -519,18 +341,9 @@ const blockedFailure = Effect.fnUntraced(function* (
 });
 
 export {
-  ANNOTATIONS,
-  DELETED_IN_ZOTERO,
-  UNKNOWN_OUTCOME,
-  TEXT_FIELD_SPECS,
-  DRAFT_FIELDS,
-  fieldMaps,
   indexedID,
   sourceServerID,
-  proposedText,
   sameText,
-  freshValueOf,
-  proposedTags,
   templateTags,
   fromLocalApi,
   databaseAnnotationSource,
@@ -538,19 +351,9 @@ export {
   blockedFailure,
 };
 export type {
-  DraftFields,
-  DraftField,
-  DraftedAnnotation,
-  HeldAnnotation,
-  WriteAttempt,
-  OutcomeWrite,
   ConfirmedWrite,
-  AnnotationConfirmation,
   GroupWrite,
   GroupKind,
   GroupWrites,
-  ProposedFields,
-  PendingProposal,
-  AnnotationMutation,
   DatabaseAnswer,
 };

@@ -7,6 +7,7 @@ import type { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { Scope } from "effect";
 import { Effect, FiberSet, PubSub, Stream, SubscriptionRef } from "effect";
 
+import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type {
   LocalAnnotations,
@@ -24,12 +25,12 @@ import {
   databaseRows,
   databaseRowsResolver,
 } from "#obsidian/annotation-repository/core/bridge.ts";
-import { movedPixels } from "#obsidian/annotation-repository/core/lists.ts";
 import {
   databaseAnnotationSource,
   fromLocalApi,
   LocalApiReadFailed,
 } from "#obsidian/annotation-repository/core/model.ts";
+import { excerptFingerprint } from "#obsidian/excerpt-image/contract.ts";
 import { savedFingerprints } from "#obsidian/excerpt-image/saved-fingerprint.ts";
 
 export interface LocalRows extends RowSource {
@@ -130,7 +131,7 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
     databaseServerID,
     tellPictures: Effect.fnUntraced(function* (last, present) {
       const moved = yield* movedPixels(
-        { persistedExcerpt },
+        persistedExcerpt,
         last && listOf(last),
         listOf(present),
       );
@@ -175,3 +176,54 @@ const rowsOfApi = (
       return [key, { record, copy: itemCopy(items.get(key)!) }];
     }),
   );
+
+type PersistedExcerpt = Effect.Success<typeof savedFingerprints>;
+
+const movedPixels = Effect.fnUntraced(function* (
+  persistedExcerpt: PersistedExcerpt,
+  superseded: AnnotationList | undefined,
+  candidate: AnnotationList,
+) {
+  const stood = superseded
+    ? fingerprintMap(superseded)
+    : yield* persistedFingerprints(persistedExcerpt, candidate);
+  return candidate.annotations.filter((record) => {
+    const fingerprint = stood.get(record.key);
+    return (
+      fingerprint !== undefined && fingerprint !== excerptFingerprint(record)
+    );
+  });
+});
+
+const persistedFingerprints = Effect.fnUntraced(function* (
+  persistedExcerpt: PersistedExcerpt,
+  candidate: AnnotationList,
+): Effect.fn.Return<ReadonlyMap<string, string>> {
+  const stood = yield* Effect.forEach(
+    candidate.annotations,
+    (record) =>
+      persistedExcerpt(record, candidate.source).pipe(
+        recover(
+          (cause) =>
+            Effect.logDebug(
+              "A persisted excerpt could not be read",
+              cause,
+            ).pipe(Effect.annotateLogs({ annotationKey: record.key })),
+          Effect.succeed(null),
+        ),
+        Effect.map((fingerprint) => [record.key, fingerprint] as const),
+      ),
+    { concurrency: "unbounded" },
+  );
+  return new Map(
+    stood.filter(
+      (entry): entry is readonly [string, string] => entry[1] !== null,
+    ),
+  );
+});
+
+function fingerprintMap(list: AnnotationList): ReadonlyMap<string, string> {
+  return new Map(
+    list.annotations.map((record) => [record.key, excerptFingerprint(record)]),
+  );
+}

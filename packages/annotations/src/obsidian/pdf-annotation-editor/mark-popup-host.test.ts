@@ -23,7 +23,6 @@ import {
   readerSurface,
   toolColors,
 } from "#__fixtures__/pdf-annotation-editor.ts";
-import { IDLE } from "#obsidian/annotation-repository/write.ts";
 
 const NOW = Temporal.Instant.from("2026-09-17T10:00:00Z");
 
@@ -172,7 +171,7 @@ it("keeps the comment editor while the keyboard of a phone covers its mark, also
   update(
     h.surface,
     ingestAnnotationState("WORD2222", {
-      mutation: IDLE,
+      mutation: { kind: "idle" },
       unsent: {
         kind: "waiting",
         since: null,

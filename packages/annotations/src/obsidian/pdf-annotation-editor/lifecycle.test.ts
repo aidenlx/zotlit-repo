@@ -32,11 +32,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { PdfAnnotationEditor } from "./service.ts";
 
-import {
-  scopedStack,
-  writable,
-  zoteroLibrary,
-} from "#__fixtures__/annotation-repository.ts";
+import { scopedStack, writable } from "#__fixtures__/annotation-repository.ts";
 import { onlineRepository } from "#__fixtures__/online-annotations.ts";
 import {
   annotationReads,
@@ -271,27 +267,24 @@ it.effect.each<
   [
     "comment",
     (service) => service.editTextField("comment", "PUPR5FG5", "Typed words"),
-    { comment: "Typed words" },
+    { comment: { to: "Typed words" } },
   ],
   [
     "tag",
     (service) => service.editTags("PUPR5FG5", ["figure"]),
-    { tags: ["figure"] },
+    { "tag:figure": {} },
   ],
 ])(
-  "gives Zotero the %s typed less than a second before Obsidian quits",
-  ([, type, stored]) =>
+  "stores the %s typed less than a second before Obsidian quits",
+  ([, type, changes]) =>
     Effect.gen(function* () {
       const stack = yield* scopedStack;
-      const zotero = zoteroLibrary();
-      const { service } = yield* Effect.promise(() =>
-        writable(stack, zotero.answers),
-      );
+      const { service, disk } = yield* Effect.promise(() => writable(stack));
       yield* type(service);
 
       yield* quitWith(service);
 
-      expect(zotero.at("PUPR5FG5")).toMatchObject(stored);
+      expect(disk.records()).toMatchObject([{ wish: { changes } }]);
     }),
 );
 

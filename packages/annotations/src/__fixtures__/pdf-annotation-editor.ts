@@ -46,7 +46,6 @@ import {
   markExternal,
   nextChange,
   writable,
-  madeKeys,
   zoteroLibrary,
 } from "./annotation-repository.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
@@ -60,6 +59,10 @@ import type {
 } from "#obsidian/annotation-repository/service.ts";
 import { IDLE } from "#obsidian/annotation-repository/write.ts";
 import { ReaderSessionHost } from "#core/reader-session/session.ts";
+import { wantedFields } from "#core/unsent-annotation/model.ts";
+import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
+import { writtenObject } from "#obsidian/annotation-repository/online/written-object.ts";
+import type { WritablePosition } from "#obsidian/annotation-repository/write.ts";
 import { defaults } from "./settings.ts";
 
 import type { AttachmentReads } from "#obsidian/pdf-annotation-editor/binding.ts";
@@ -534,7 +537,7 @@ export function annotationReads(
     capabilityFor: vi.fn(() => Effect.sync(() => current)),
     annotationState: vi.fn(() =>
       Effect.sync((): AnnotationState => ({
-        mutation: IDLE,
+        mutation: { kind: "idle" },
         unsent: null,
         textDrafts: { comment: null, text: null },
         tagDraft: null,
@@ -632,7 +635,7 @@ export function annotationReads(
       ),
       Stream.as(undefined),
     ),
-    sendCondition: Stream.make(null),
+    sendCondition: Stream.make({ kind: "ready" as const }),
     setCapability(next: EditingCapability): void {
       current = next;
       events.emit({ _tag: "capability-changed" });
@@ -758,7 +761,6 @@ export interface ReaderSurfacesOptions {
   pagesEl?: () => HTMLElement | null;
   readerSelection?: ReaderTextSelection | null;
   nextPage?: OverlayPageView;
-  newKey?: ReturnType<typeof madeKeys>;
 }
 
 export function readerSurfaces({
@@ -779,7 +781,6 @@ export function readerSurfaces({
   currentPage = () => 0,
   pagesEl = () => containerEl,
   readerSelection = null,
-  newKey = madeKeys(),
 }: ReaderSurfacesOptions) {
   const parent: HoverParent = { hoverPopover: null };
   const draggedOut = vi.fn<MarkSelectionDeps["dragOut"]>();
@@ -868,7 +869,6 @@ export function readerSurfaces({
     annotations,
     bridge,
     writes: trackedWrites,
-    newKey: () => newKey("RGRPDF24"),
     now: () => READER_NOW,
   });
   const selection = new MarkSelection({
@@ -1007,16 +1007,32 @@ export function wireOf(record: AnnotationRecord): WireAnnotation {
   };
 }
 
+function newMarksOf(records: readonly UnsentAnnotation[]) {
+  return records.flatMap((record) => {
+    if (typeof record.server !== "string" || record.wish.kind !== "save")
+      return [];
+    const fields = wantedFields(record.wish.changes);
+    const item = writtenObject(record, { kind: "create", fields });
+    if (!("annotationType" in item)) return [];
+    return {
+      key: record.key,
+      type: item.annotationType,
+      ...(item.annotationText !== undefined && { text: item.annotationText }),
+      comment: item.annotationComment,
+      color: item.annotationColor,
+      pageLabel: item.annotationPageLabel,
+      sortIndex: item.annotationSortIndex,
+      position: JSON.parse(item.annotationPosition) as WritablePosition,
+    };
+  });
+}
+
 export async function repositoryOver(
   stack: AsyncDisposableStack,
   records: readonly AnnotationRecord[],
-  {
-    external,
-    shared,
-  }: { external?: readonly string[]; shared?: boolean } = {},
+  { external }: { external?: readonly string[] } = {},
 ) {
   const zotero = zoteroLibrary(records.map(wireOf));
-  const newKey = madeKeys();
   const {
     repository,
     service,
@@ -1029,7 +1045,9 @@ export async function repositoryOver(
     runtime,
     adjustLayerClock,
     held,
-  } = await writable(stack, zotero.answers, { external, newKey, shared });
+    disk,
+    arrived,
+  } = await writable(stack, zotero.answers, { external });
   const list = await repository.read("RGRPDF24");
   return {
     held,
@@ -1037,7 +1055,23 @@ export async function repositoryOver(
     service,
     bridge,
     zotero,
-    newKey,
+    disk,
+    arrived: () => runtime.runPromise(arrived),
+    newMarks: {
+    /** The new marks that the device keeps. */
+    get stored() {
+      return newMarksOf(disk.records());
+    },
+    /** Each new mark that a save gave to the device, also one that failed. */
+    get drafts() {
+      const first = new Map(
+        disk.given.toReversed().map((record) => [record.key, record]),
+      );
+      return newMarksOf([...first.values()].toReversed()).map(
+        ({ key: _key, ...mark }) => mark,
+      );
+    },
+    },
     requests,
     list,
     localApiService,
@@ -1060,7 +1094,9 @@ export async function repositoryOver(
       client.sqlite.exec(
         "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",
       );
+      const moved = nextChange(repository);
       dbEvents.emit("changed");
+      await moved;
       await repository.read("RGRPDF24");
     },
   };
@@ -1070,26 +1106,22 @@ export async function readerOverZotero(
   stack: AsyncDisposableStack,
   {
     external,
-    shared,
     annotations,
     ...options
   }: Omit<ReaderSurfacesOptions, "annotations" | "bridge"> & {
     external?: readonly string[];
-    shared?: boolean;
     annotations?: ReaderSurfacesOptions["annotations"];
   },
 ) {
   const zoteroSide = await repositoryOver(stack, options.records, {
     external,
-    shared,
   });
-  const { repository, service, bridge, newKey, list, held } = zoteroSide;
+  const { repository, service, bridge, list, held } = zoteroSide;
   const reader = stack.use(
     readerSurfaces({
       ...options,
       records: list?.annotations ?? [],
       annotations: annotations ?? service,
-      newKey,
       bridge,
     }),
   );

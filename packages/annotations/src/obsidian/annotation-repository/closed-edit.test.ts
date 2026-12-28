@@ -6,8 +6,8 @@ import { describe } from "vitest";
 import { libraryReadOnly } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 
 import {
-  NEW_DESKTOP,
   scopedStack,
+  writable,
   zoteroLibrary,
 } from "#__fixtures__/annotation-repository.ts";
 import {
@@ -19,9 +19,7 @@ import {
 const computer = Effect.gen(function* () {
   const zotero = zoteroLibrary();
   const stack = yield* scopedStack;
-  const desktop = yield* Effect.promise(() =>
-    NEW_DESKTOP.writable(stack, zotero.answers),
-  );
+  const desktop = yield* Effect.promise(() => writable(stack, zotero.answers));
   return {
     ...desktop,
     mark: "PUPR5FG5",

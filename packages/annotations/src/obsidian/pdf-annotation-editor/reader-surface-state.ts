@@ -1,4 +1,3 @@
-import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { CapabilityAffordance } from "#obsidian/annotation-repository/capability-copy.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
@@ -103,7 +102,6 @@ export interface TextDraft {
   text: string;
   step: "typing" | "saving" | "refused";
   key?: string;
-  sentKey?: NewAnnotationKey;
 }
 
 export interface HighlightDraft {
@@ -117,7 +115,6 @@ export interface HighlightDraft {
   tool: SelectionTool;
   color: string;
   step: "writing" | "adjusting" | "saving" | "refused";
-  sentKey?: NewAnnotationKey;
 }
 
 export type UnsavedDraft = HighlightDraft | TextDraft;
@@ -507,11 +504,7 @@ export const draftRefused =
   (state) => {
     const { floating, unsaved } = state;
     if (isShown(floating, draft))
-      return withFloating(state, {
-        ...floating,
-        step: "refused",
-        sentKey: draft.sentKey,
-      });
+      return withFloating(state, { ...floating, step: "refused" });
     if (!hasWords(draft)) return state;
     return showRefused({ ...state, unsaved: [...unsaved, refusedOf(draft)] });
   };
@@ -908,10 +901,9 @@ export const ingestAnnotationState =
     if (annotation.hidden) {
       const comment = next.commentDrafts.get(key);
       const tags = next.tagDrafts.get(key);
-      if (comment && hidden(comment, annotation.textDrafts.comment))
+      if (comment && !annotation.textDrafts.comment)
         next = hideCommentDraft(key)(next);
-      if (tags && hidden(tags, annotation.tagDraft))
-        next = hideTagDraft(key)(next);
+      if (tags && !annotation.tagDraft) next = hideTagDraft(key)(next);
     }
     next = ingestMutation(key, annotation.mutation)(next);
     next = ingestUnsent(key, annotation.unsent)(next);
@@ -973,13 +965,6 @@ const hideTagDraft =
           : floating,
     };
   };
-
-function hidden(
-  held: { serverID: string },
-  now: { serverID: string } | null,
-): boolean {
-  return now === null || now.serverID !== held.serverID;
-}
 
 function withDraft<T>(
   drafts: ReadonlyMap<string, T>,

@@ -15,7 +15,8 @@ import {
   collect,
   DRAFT,
   listUntil,
-  NEW_DESKTOP,
+  setup,
+  writable,
   scopedStack,
   zoteroLibrary,
 } from "#__fixtures__/annotation-repository.ts";
@@ -45,12 +46,12 @@ const holdNextWrite = (zotero: ZoteroLibrary) => {
 const openDesktop = Effect.fnUntraced(function* ({
   zotero = zoteroLibrary(),
   ...options
-}: Parameters<typeof NEW_DESKTOP.writable>[2] & {
+}: Parameters<typeof writable>[2] & {
   zotero?: ZoteroLibrary;
 } = {}) {
   const stack = yield* scopedStack;
   const desktop = yield* Effect.promise(() =>
-    NEW_DESKTOP.writable(stack, zotero.answers, options),
+    writable(stack, zotero.answers, options),
   );
   const { service, client, dbEvents, arrived } = desktop;
   const shown = (key = MARK) =>
@@ -159,7 +160,7 @@ describe("the local rows", () => {
       const zotero = Promise.withResolvers<Response>();
       stack.defer(() => zotero.resolve(rootOk()));
       const { service } = yield* Effect.promise(() =>
-        NEW_DESKTOP.setup(stack, { root: () => zotero.promise }),
+        setup(stack, { root: () => zotero.promise }),
       );
       const hold = yield* service.hold([PDF]);
       stack.use(hold);

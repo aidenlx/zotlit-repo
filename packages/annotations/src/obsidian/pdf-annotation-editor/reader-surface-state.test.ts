@@ -8,7 +8,6 @@ import { expect, it, vi } from "vitest";
 import { watch } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { SelectedText } from "@zotlit/pdf-structure";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
-import { passAborted } from "@zotlit/plugin-kernel/abort-error.ts";
 import type { SendCondition } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 
 import { freeTextLines } from "./free-text-layout.ts";
@@ -36,6 +35,7 @@ import {
   endCapture,
   finishTextDraft,
   hideCommentDraft,
+  ingestAnnotationState,
   ingestCapability,
   ingestCommentDraft,
   ingestMutation,
@@ -165,7 +165,6 @@ function draft(
   return {
     annotationKey,
     attachmentKey: "RGRPDF24",
-    serverID: "test",
     baseline: "",
     text: "worth quoting",
     state,
@@ -249,12 +248,11 @@ it("drops a deleted Annotation, its selection, and what was held on it at once",
 it("takes a read's records with the drafts and write states that stood before it", async () => {
   await using stack = new AsyncDisposableStack();
   const surface = reader();
-  const { repository, service, bridge, zotero } = await repositoryOver(stack, [
+  const { repository, service, bridge } = await repositoryOver(stack, [
     PARAGRAPH,
     WORD,
   ]);
-  zotero.holdWrites();
-  void repository.patchColor("PARA7777", "#ff6666").catch(passAborted);
+  await repository.patchColor("PARA7777", "#ff6666");
   repository.editTextField("comment", "WRDS2222", "worth quoting");
 
   ingestAnnotations(surface, [PARAGRAPH, WORD], {
@@ -262,50 +260,43 @@ it("takes a read's records with the drafts and write states that stood before it
     bridge,
   });
 
-  const { records, mutations, commentDrafts } = current(surface);
+  const { records, unsent, commentDrafts } = current(surface);
   expect(records).toEqual([PARAGRAPH, WORD]);
-  expect([...mutations]).toEqual([
-    ["PARA7777", { kind: "pending", write: "color" }],
-  ]);
+  expect(unsent.get("PARA7777")).toMatchObject({ kind: "waiting" });
   expect(commentDrafts.get("WRDS2222")?.text).toBe("worth quoting");
 });
 
 it("takes a write's state and a comment draft as the repository announces them", async () => {
   await using stack = new AsyncDisposableStack();
   const surface = reader();
-  const { repository, service, bridge, zotero } = await repositoryOver(stack, [
-    PARAGRAPH,
-    WORD,
-  ]);
+  const zoteroSide = await repositoryOver(stack, [PARAGRAPH, WORD]);
+  const { repository, service, bridge } = zoteroSide;
   using _listening = listenAnnotationEvents(surface, "RGRPDF24", {
     annotations: service,
     bridge,
   });
-  const release = zotero.holdWrites();
-
-  const saving = repository.patchColor("PARA7777", "#ff6666");
+  await repository.patchColor("PARA7777", "#ff6666");
   repository.editTextField("comment", "WRDS2222", "worth quoting");
-  expect(current(surface).mutations.get("PARA7777")).toEqual({
-    kind: "pending",
-    write: "color",
+  expect(current(surface).unsent.get("PARA7777")).toMatchObject({
+    kind: "waiting",
   });
   expect(current(surface).commentDrafts.get("WRDS2222")?.text).toBe(
     "worth quoting",
   );
 
-  release();
-  await saving;
-  expect(current(surface).mutations.has("PARA7777")).toBe(false);
+  await zoteroSide.adjustRepositoryClock("1 second");
+  await vi.waitFor(() =>
+    expect(current(surface).unsent.has("PARA7777")).toBe(false),
+  );
 });
 
 it("shows the saved comment from the moment its draft goes", async () => {
   await using stack = new AsyncDisposableStack();
   const surface = reader();
-  const { repository, service, bridge } = await repositoryOver(
-    stack,
-    [PARAGRAPH, WORD],
-    { shared: true },
-  );
+  const { repository, service, bridge } = await repositoryOver(stack, [
+    PARAGRAPH,
+    WORD,
+  ]);
   using _listening = listenAnnotationEvents(surface, "RGRPDF24", {
     annotations: service,
     bridge,
@@ -338,22 +329,22 @@ it("holds why the changes of the library wait", async () => {
   expect(current(surface).send).toEqual({ kind: "offline" });
 });
 
-it("drops the selected mark Zotero erased while its comment draft held no change", async () => {
-  await using stack = new AsyncDisposableStack();
+it("drops the selected mark Zotero erased while its comment draft held no change", () => {
   const surface = reader();
   update(surface, selectMark("WRDS2222"));
-  const { repository, service, bridge, zotero } = await repositoryOver(stack, [
-    PARAGRAPH,
-    WORD,
-  ]);
-  using _listening = listenAnnotationEvents(surface, "RGRPDF24", {
-    annotations: service,
-    bridge,
-  });
-  repository.editTextField("comment", "WRDS2222", "");
+  update(surface, ingestCommentDraft("WRDS2222", draft("WRDS2222")));
 
-  zotero.eraseInZotero("WRDS2222");
-  await repository.refresh("RGRPDF24");
+  update(
+    surface,
+    ingestAnnotationState("WRDS2222", {
+      mutation: { kind: "idle" },
+      unsent: null,
+      textDrafts: { comment: null, text: null },
+      tagDraft: null,
+      hidden: false,
+      gone: true,
+    }),
+  );
 
   const { records, floating, commentDrafts } = current(surface);
   expect(records).toEqual([PARAGRAPH]);

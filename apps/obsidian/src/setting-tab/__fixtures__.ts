@@ -73,7 +73,14 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(LibraryScope)({}),
   Layer.mock(PandocFilter)({}),
   Layer.succeed(AccountEntry, AccountEntry.of(Option.none())),
-  Layer.succeed(UnsentLibrary, UnsentLibrary.of(Option.none())),
+  Layer.succeed(
+    UnsentLibrary,
+    UnsentLibrary.of({
+      changes: Stream.never,
+      open: () => Effect.void,
+      left: Effect.succeed({ count: 0, remove: Effect.void }),
+    }),
+  ),
   Layer.mock(LibrarySource)({
     active: "file",
     kinds: ["file", "web-api"],

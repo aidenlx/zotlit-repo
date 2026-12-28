@@ -4,7 +4,7 @@ import type {
   OpenTarget,
 } from "#obsidian/attachment-open/open-target.ts";
 import { it } from "@effect/vitest";
-import { Effect, Layer, Option, Queue, Stream, SubscriptionRef } from "effect";
+import { Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import type { App, ConfirmationModal } from "obsidian";
 import { expect, vi } from "vitest";
@@ -68,7 +68,6 @@ const libraryOf = (
   } = {},
 ) =>
   UnsentLibrary.pipe(
-    Effect.map((library) => Option.getOrThrow(library)),
     Effect.provide(
       layerUnsentLibrary(present, stubService<App>("App", {})).pipe(
         Layer.provide([

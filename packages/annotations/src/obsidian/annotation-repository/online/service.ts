@@ -9,6 +9,7 @@ import type {
 import type { AnnotationHistory } from "#obsidian/annotation-repository/history.ts";
 import type {
   MutationState,
+  QuestionState,
   WriteFailure,
 } from "#obsidian/annotation-repository/write.ts";
 import { Clock, Effect, Equal, FiberSet, Layer, PubSub, Stream } from "effect";
@@ -37,10 +38,7 @@ import {
 } from "#obsidian/annotation-repository/core/history-steps.ts";
 import { blockedFailure } from "#obsidian/annotation-repository/core/model.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
-import {
-  IDLE,
-  writeFailureMessage,
-} from "#obsidian/annotation-repository/write.ts";
+import { writeFailureMessage } from "#obsidian/annotation-repository/write.ts";
 
 export interface AttachmentAccess {
   readonly capabilityOf: (
@@ -236,17 +234,14 @@ const makeRepository = Effect.fnUntraced(function* ({
           : (at?.found.shown ?? undefined),
       ),
     settled: shownRecord,
-    recolor: (annotationKey, color) =>
-      conflictAsStored(gestures.recolor(annotationKey, color)),
+    recolor: (annotationKey, color) => gestures.recolor(annotationKey, color),
     writeText: (annotationKey, field, value) =>
-      conflictAsStored(
-        Effect.map(
-          gestures.edit(annotationKey, textEdit(field, value)),
-          ({ outcome }) => outcome,
-        ),
+      Effect.map(
+        gestures.edit(annotationKey, textEdit(field, value)),
+        ({ outcome }) => outcome,
       ),
     moveTo: (annotationKey, edit) =>
-      conflictAsStored(gestures.patchGeometry(annotationKey, edit, "pointer")),
+      gestures.patchGeometry(annotationKey, edit, "pointer"),
     changeTags: (annotationKey, change) =>
       Effect.map(
         gestures.edit(annotationKey, tagEdits(change)),
@@ -330,9 +325,11 @@ const makeRepository = Effect.fnUntraced(function* ({
 
   const mutationFor = Effect.fnUntraced(function* (
     annotationKey: string,
-  ): Effect.fn.Return<MutationState> {
+  ): Effect.fn.Return<QuestionState> {
     const asked = yield* gestures.question(annotationKey);
-    return asked ? { kind: "conflict", conflict: asked.conflict } : IDLE;
+    return asked
+      ? { kind: "conflict", conflict: asked.conflict }
+      : { kind: "idle" };
   });
 
   const events = Stream.fromPubSub(bus);
@@ -497,8 +494,3 @@ const makeRepository = Effect.fnUntraced(function* ({
     writeConflicts: byTag("write-conflict"),
   });
 });
-
-const conflictAsStored = (write: Effect.Effect<MutationState>) =>
-  Effect.map(write, (outcome) =>
-    outcome.kind === "conflict" ? IDLE : outcome,
-  );

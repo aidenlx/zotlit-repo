@@ -189,15 +189,11 @@ const setupOtherData = Effect.fn("setupOtherData")(function* (
   });
   const library = Layer.succeed(
     UnsentLibrary,
-    UnsentLibrary.of(
-      Option.some({
-        changes: Stream.never,
-        open: () => Effect.void,
-        left: Effect.succeed(
-          unsent === null ? null : { count: unsent, remove },
-        ),
-      }),
-    ),
+    UnsentLibrary.of({
+      changes: Stream.never,
+      open: () => Effect.void,
+      left: Effect.succeed(unsent === null ? null : { count: unsent, remove }),
+    }),
   );
   const services = yield* Layer.build(
     Layer.mock(LibrarySource)({

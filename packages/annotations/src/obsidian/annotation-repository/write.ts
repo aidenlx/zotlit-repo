@@ -1,5 +1,4 @@
 import type {
-  GeometryEdit,
   MutationState,
   TextField,
   TextPosition,
@@ -14,12 +13,6 @@ import type {
 } from "@zotlit/db";
 import { fromInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type {
-  ItemParams,
-  LibraryParams,
-  LocalItemPatch,
-  LocalWrite,
-} from "@zotlit/plugin-services/core/zotero-local-api/wire.ts";
 
 import type { CopyInstant } from "./capability-copy.ts";
 import { editingCapabilityCopy } from "./capability-copy.ts";
@@ -40,6 +33,7 @@ export type {
   ConflictedWrite,
   WriteConflict,
   MutationState,
+  QuestionState,
   TextField,
 } from "#core/annotation-repository/write-state.ts";
 
@@ -57,26 +51,8 @@ export function byTextField<V>(
 
 export const IDLE: MutationState = { kind: "idle" };
 
-export interface WriteTarget {
-  library: LibraryParams;
-  key: string;
-  version: number;
-}
-
 export function wireColor(color: string): string {
   return color.toLowerCase();
-}
-
-export function colorPatch(target: WriteTarget, color: string): LocalWrite {
-  return patch(target, { annotationColor: wireColor(color) });
-}
-
-export function commentPatch(target: WriteTarget, comment: string): LocalWrite {
-  return patch(target, { annotationComment: comment });
-}
-
-export function textPatch(target: WriteTarget, text: string): LocalWrite {
-  return patch(target, { annotationText: text });
 }
 
 export interface AnnotationTag {
@@ -143,28 +119,6 @@ function typedTag(tag: string | AnnotationTag): AnnotationTag {
   return typeof tag === "string" ? { name: tag, type: MANUAL_TAG_TYPE } : tag;
 }
 
-export function tagsPatch(
-  target: WriteTarget,
-  tags: readonly AnnotationTag[],
-): LocalWrite {
-  return patch(target, {
-    tags: tags.map(({ name, type }) => ({ tag: name, type })),
-  });
-}
-
-export function geometryPatch(
-  target: WriteTarget,
-  type: ResolvedAnnotationTypeName,
-  edit: GeometryEdit,
-): LocalWrite {
-  const quotes = type === "highlight" || type === "underline";
-  return patch(target, {
-    annotationPosition: writePosition(edit.position),
-    annotationSortIndex: edit.sortIndex,
-    ...(quotes && edit.text !== undefined && { annotationText: edit.text }),
-  });
-}
-
 export const MAX_POSITION_LENGTH = 65_000;
 
 const POSITION_DECIMALS = 1e3;
@@ -192,36 +146,6 @@ export interface AnnotationDraft {
   sortIndex: string;
   position: WritablePosition;
   tags?: readonly AnnotationTag[];
-}
-
-export function createRequest(
-  { library, key, version }: WriteTarget,
-  draft: AnnotationDraft,
-): LocalWrite & { endpoint: "createItems" } {
-  const quotes = draft.type === "highlight" || draft.type === "underline";
-  return {
-    endpoint: "createItems",
-    params: library,
-    payload: [
-      {
-        annotationType: draft.type,
-        itemType: "annotation",
-        parentItem: draft.parentKey,
-        ...(quotes && { annotationText: draft.text }),
-        annotationComment: draft.comment,
-        annotationColor: wireColor(draft.color),
-        annotationPageLabel: draft.pageLabel,
-        annotationSortIndex: draft.sortIndex,
-        annotationPosition: writePosition(draft.position),
-        ...(draft.tags !== undefined &&
-          draft.tags.length > 0 && {
-            tags: draft.tags.map(({ name, type }) => ({ tag: name, type })),
-          }),
-        key,
-        version,
-      },
-    ],
-  };
 }
 
 export function roundCoordinate(value: number): number {
@@ -285,14 +209,6 @@ export function textIdentity(
   ]);
 }
 
-export function eraseRequest(target: WriteTarget): LocalWrite {
-  return {
-    endpoint: "deleteItem",
-    params: itemParams(target),
-    version: target.version,
-  };
-}
-
 export function groupFailureMessages(
   outcomes: readonly MutationState[],
   now: CopyInstant,
@@ -353,19 +269,4 @@ export function blockedReason(
 ): string {
   const copy = editingCapabilityCopy(capability, now);
   return copy.detail === null ? copy.label : `${copy.label}. ${copy.detail}`;
-}
-
-function patch(
-  target: WriteTarget,
-  fields: Omit<LocalItemPatch, "version">,
-): LocalWrite {
-  return {
-    endpoint: "updateItem",
-    params: itemParams(target),
-    payload: { version: target.version, ...fields },
-  };
-}
-
-function itemParams({ library, key }: WriteTarget): ItemParams {
-  return { ...library, itemKey: key };
 }

@@ -1,4 +1,3 @@
-import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { CopyInstant } from "#obsidian/annotation-repository/capability-copy.ts";
 import type { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import type {
@@ -145,7 +144,6 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
       draft,
       previous,
       group,
-      key: sentKey,
       uninterruptible = false,
     }: {
       attachmentKey: string;
@@ -155,7 +153,6 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
       };
       previous: { pageLabel: string; pageIndex: number }[];
       group?: string;
-      key?: NewAnnotationKey;
       uninterruptible?: boolean;
     },
     seam: CreateSeam,
@@ -182,7 +179,7 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
         return yield* annotations.createAnnotation(
           attachmentKey,
           { ...draft, sortIndex, pageLabel },
-          { group, key: sentKey },
+          { group },
         );
       }).pipe(
         Effect.catch((error) =>

@@ -19,8 +19,7 @@ import type { SendCondition } from "@zotlit/plugin-services/core/library-source/
 export interface LibraryFacts {
   readonly where: "online" | "desktop";
   readonly capability: EditingCapability;
-  /** `null`: the old writer of the desktop, which stores no change. */
-  readonly send: SendCondition | null;
+  readonly send: SendCondition;
 }
 
 export interface MarkFacts
@@ -42,18 +41,13 @@ type ReadOnlyReason = Extract<
 >["reason"];
 type LibraryReadOnly = "library-read-only" | "group-read-only";
 
-type DesktopRefusal = Extract<
-  WriteFailure["kind"],
-  "conflict" | "invalid-response" | "unknown-annotation"
->;
-
 export interface ReasonOf {
   saved: null;
   locked: { readonly kind: Exclude<LockReason, "delete-question"> };
   waiting: {
     /** `paused`: Zotero is busy, and ZotLit tries again by itself. */
     readonly kind: "offline" | "paused" | "connection" | "sending";
-    /** Epoch milliseconds of the oldest unsent change. `null`: not stored, as on the local Zotero and for the library. */
+    /** Epoch milliseconds of the oldest unsent change. `null`: the library, or a new mark on its way. */
     readonly since: number | null;
   };
   "read-only": { readonly kind: LibraryReadOnly };
@@ -73,14 +67,13 @@ export interface ReasonOf {
   "cannot-save": (
     | Refusal
     | TooLong
-    | { readonly kind: "library-read-only" | DesktopRefusal }
+    | { readonly kind: "library-read-only" }
   ) & {
-    /** `null`: the desktop does not tell. */
-    readonly wish: "save" | "delete" | null;
+    readonly wish: "save" | "delete";
   };
   "not-kept": {
     readonly fields: readonly (TextField | "tags")[];
-    /** `null`: the save did not start, or the mark is new and does not tell. */
+    /** `null`: the mark is new and does not tell. */
     readonly cause: WriteFailure["kind"] | null;
   };
 }

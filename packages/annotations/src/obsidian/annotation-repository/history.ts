@@ -17,7 +17,6 @@ import type {
   GeometryEdit,
   TagChange,
   TextField,
-  WriteConflict,
   WriteFailure,
 } from "./write.ts";
 import {
@@ -231,34 +230,6 @@ const FIELD_CHECKS: {
     sameStoredGeometry(fields.geometry, record),
   text: textHolds("text"),
 };
-
-export function stillHeldAfterConflict(
-  fields: HistoryFields,
-  conflict: WriteConflict,
-): boolean {
-  switch (conflict.write) {
-    case "color":
-      return (
-        fields.color !== undefined &&
-        resolvesSilently("color", fields.color, conflict.fresh)
-      );
-    case "comment":
-    case "text": {
-      const held = fields[conflict.write];
-      return (
-        held !== undefined &&
-        resolvesSilently(conflict.write, held, conflict.fresh)
-      );
-    }
-    case "geometry":
-      return (
-        fields.geometry !== undefined &&
-        sameStoredGeometry(fields.geometry, conflict.fresh)
-      );
-    default:
-      return false;
-  }
-}
 
 export type HistoryOutcome =
   | { kind: "idle" }

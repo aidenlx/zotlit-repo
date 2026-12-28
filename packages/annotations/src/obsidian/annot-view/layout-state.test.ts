@@ -459,10 +459,12 @@ it("updates every card that a batched group write changed", async () => {
   Atom.batch(() => {
     repo.changeAnnotation(ALPHA.key, { kind: "idle" });
     repo.changeAnnotation(BETA.key, {
-      kind: "failed",
-      failure: { kind: "unknown-outcome" },
+      kind: "conflict",
+      conflict: { write: "color", attempted: "#ff6666", fresh: "#5fb236" },
     });
   });
   expect(layout.store.getState().mutations.get(ALPHA.key)?.kind).toBe("idle");
-  expect(layout.store.getState().mutations.get(BETA.key)?.kind).toBe("failed");
+  expect(layout.store.getState().mutations.get(BETA.key)?.kind).toBe(
+    "conflict",
+  );
 });

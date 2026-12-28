@@ -189,7 +189,7 @@ import {
   heldTextDraft,
   pressControl,
   shownComment,
-  tagEditorHint,
+  draftHint,
   textFieldWording,
 } from "#obsidian/annot-view/card-controls.ts";
 import {
@@ -1046,7 +1046,7 @@ export class MarkSelection implements Disposable {
       annotation,
       draft,
       tagging,
-      hint: tagEditorHint(block, draft, input.now),
+      hint: draftHint(block, draft, input.now),
       held,
       heldActions: this.#heldTagsActions(annotation),
       libraryNames: () => this.#deps.libraryTagNames(annotation.key),

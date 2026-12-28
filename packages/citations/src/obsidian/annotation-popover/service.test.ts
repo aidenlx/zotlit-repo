@@ -17,14 +17,12 @@ import type {
   AnnotationRecord,
   AnnotationSource,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
-import {
-  EXCERPT_DISPLAY,
-  ExcerptDisplays,
-} from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
+import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { savedExcerptRequestOver } from "@zotlit/annotations/obsidian/excerpt-image/request.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -361,18 +359,13 @@ describe("AnnotationPopover with an Excerpt Image", () => {
   const DATA_DIR = "/zotero";
 
   async function harness(stack: AsyncDisposableStack) {
-    const {
-      service: annotations,
-      bridge,
-      db,
-      queryClient,
-    } = await setup(stack);
+    const { service: annotations, bridge, db } = await setup(stack);
     const images = stack.use(
       new ExcerptImageService({ read: async () => redPng }),
     );
     const display = stack.use(
       new ExcerptDisplayFixture({
-        queries: queryClient,
+        queries: stack.use(queryClientsFixture()),
         resolve: (request, signal) => images.resolve(request, signal),
         stored: (request) => images.stored(request),
       }),
@@ -432,15 +425,7 @@ describe("AnnotationPopover with an Excerpt Image", () => {
       expect(found).not.toBeNull();
       return found!;
     });
-    return {
-      card,
-      img,
-      hoverParent,
-      displayReads: () =>
-        queryClient.client
-          .getQueryCache()
-          .findAll({ queryKey: [EXCERPT_DISPLAY] }).length,
-    };
+    return { card, img };
   }
 
   it("says the Excerpt Image is unavailable when its bytes fail to decode", async () => {

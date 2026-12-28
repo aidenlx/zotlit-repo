@@ -5,7 +5,6 @@ import {
   Effect,
   FiberSet,
   Layer,
-  Option,
   Stream,
 } from "effect";
 
@@ -93,7 +92,6 @@ export class CapabilityNotices extends Context.Service<
 export interface CapabilityNoticePorts {
   readonly openEditingSettings: () => void;
   readonly cardShown: (annotationKey: string) => boolean;
-  readonly revealAnnotation: ((annotationKey: string) => void) | null;
   readonly online:
     | (Pick<LibrarySource["Service"], "askAccess" | "followAccess"> & {
         readonly view: Effect.Effect<Pick<LibrarySourceView, "status">>;
@@ -205,11 +203,8 @@ export function layerCapabilityNotices(
         if (question) yield* question.hide;
         question = yield* show(notice, allowEditing);
       });
-      const reveal = (annotationKey: string) =>
-        Effect.sync(() => ports.revealAnnotation?.(annotationKey));
-      const unsentLibrary = yield* UnsentLibrary;
-      const library = Option.getOrNull(unsentLibrary);
-      const known = (library?.changes ?? Stream.empty).pipe(
+      const library = yield* UnsentLibrary;
+      const known = library.changes.pipe(
         Stream.filter(({ summary }) => summary !== null),
         Stream.take(1),
       );
@@ -222,7 +217,7 @@ export function layerCapabilityNotices(
               annotationKeys.includes(asked.annotationKey),
             )
           : toDecide[0];
-        if (!library || !summary || !paper) return Effect.void;
+        if (!summary || !paper) return Effect.void;
         return show(
           decisionNotice({
             count: summary.decisions,
@@ -253,32 +248,24 @@ export function layerCapabilityNotices(
             if (inPopup === null) yield* askPermission(accessNotice(prompt));
             return;
           }
-          const notice = ledger.conflictOffScreen(
-            annotationKey,
-            conflict.unsent,
-          );
-          if (!notice) return;
+          if (!ledger.conflictOffScreen(annotationKey)) return;
           yield* Effect.logDebug(
             "A write conflict stands on a card no view shows",
           ).pipe(Effect.annotateLogs({ annotationKey }));
-          if (library)
-            yield* Stream.runForEach(known, (state) =>
-              tellDecisions(state, conflict),
-            );
-          else yield* show(notice, reveal(annotationKey));
+          yield* Stream.runForEach(known, (state) =>
+            tellDecisions(state, conflict),
+          );
         }),
       );
       const showAnnotation = (annotationKey: string) =>
-        library
-          ? Stream.runForEach(known, ({ toDecide }) => {
-              const paper = toDecide.find(({ annotationKeys }) =>
-                annotationKeys.includes(annotationKey),
-              );
-              if (!paper) return Effect.void;
-              const { attachmentKey } = paper;
-              return library.open({ attachmentKey, annotationKey });
-            })
-          : reveal(annotationKey);
+        Stream.runForEach(known, ({ toDecide }) => {
+          const paper = toDecide.find(({ annotationKeys }) =>
+            annotationKeys.includes(annotationKey),
+          );
+          if (!paper) return Effect.void;
+          const { attachmentKey } = paper;
+          return library.open({ attachmentKey, annotationKey });
+        });
       const nextStep = (
         annotationKey: string,
         status: UnsentStatus,

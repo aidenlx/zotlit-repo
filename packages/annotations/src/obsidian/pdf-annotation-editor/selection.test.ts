@@ -18,13 +18,8 @@ import {
 import * as confirmation from "@zotlit/obsidian-kit/confirm.ts";
 import type { RangeAdjustment, SelectedText } from "@zotlit/pdf-structure";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
-import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
-import {
-  libraryReadOnly,
-  staleVersionPatch,
-} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
@@ -83,12 +78,10 @@ async function setup(
   capability: EditingCapability = { kind: "writable" },
   {
     external,
-    shared,
     notifier,
     pagesEl,
   }: {
     external?: readonly string[];
-    shared?: boolean;
     notifier?: ReturnType<typeof testNotifier>;
     pagesEl?: () => HTMLElement | null;
   } = {},
@@ -124,7 +117,6 @@ async function setup(
     sortIndex,
     adjustRange,
     external,
-    shared,
     notifier,
     ...(pagesEl && { pagesEl }),
   });
@@ -163,12 +155,6 @@ function commentView(root: HTMLElement): EditorView | null {
 }
 
 type Harness = Awaited<ReturnType<typeof setup>>;
-
-async function settled(h: Harness, annotationKey: string): Promise<void> {
-  await vi.waitFor(() =>
-    expect(h.repository.mutationFor(annotationKey).kind).not.toBe("pending"),
-  );
-}
 
 async function reread(h: Harness): Promise<void> {
   const drawn = h.drawn();
@@ -368,7 +354,7 @@ it("leaves every key to a text field it was typed into", async () => {
 
   key(h, "Escape", field);
   key(h, "3", field);
-  await settled(h, "WRDS2222");
+  await h.arrived();
 
   expect([...h.selection.selected]).toEqual(["WRDS2222"]);
   expect(h.writes()).toEqual([]);
@@ -384,7 +370,7 @@ it("closes a comment editor when a database switch hides its draft", async () =>
   await h.switchDatabase();
 
   expect(commentView(popup.hoverEl)).toBeNull();
-  await settled(h, "WRDS2222");
+  await h.arrived();
   expect(h.writes()).toEqual([]);
 });
 
@@ -399,13 +385,8 @@ it("keeps a comment editor open when an ordinary draft settles", async () => {
     userEvent: "input.type",
   });
 
-  await h.adjustRepositoryClock("1 second");
-  await vi.waitFor(() =>
-    expect(h.zotero.at("WRDS2222")?.comment).toBe("worth quoting"),
-  );
-  await vi.waitFor(() =>
-    expect(current(h.surface).commentDrafts.has("WRDS2222")).toBe(false),
-  );
+  await h.arrived();
+  expect(h.zotero.at("WRDS2222")?.comment).toBe("worth quoting");
 
   expect(commentView(popup.hoverEl)).toBe(editor);
 });
@@ -416,10 +397,7 @@ async function typeSaved(h: Harness, words: string): Promise<EditorView> {
   commentField(popup.hoverEl)!.click();
   const editor = commentView(popup.hoverEl)!;
   type(editor, words);
-  await h.adjustRepositoryClock("1 second");
-  await vi.waitFor(() =>
-    expect(current(h.surface).commentDrafts.has("WRDS2222")).toBe(false),
-  );
+  await h.arrived();
   return editor;
 }
 
@@ -430,18 +408,15 @@ function type(editor: EditorView, words: string): void {
   });
 }
 
-it("shows Zotero's change in a comment field whose words are saved, and leaves it in Zotero", async () => {
+it("leaves Zotero's change in Zotero when a comment field whose words are saved closes", async () => {
   await using h = await setup();
-  const editor = await typeSaved(h, "mine");
+  await typeSaved(h, "mine");
 
   h.zotero.changeInZotero("WRDS2222", { comment: "mine, and theirs" });
   await h.repository.refresh("RGRPDF24");
 
-  await vi.waitFor(() =>
-    expect(editor.state.doc.toString()).toBe("mine, and theirs"),
-  );
   h.selection.select(null);
-  await settled(h, "WRDS2222");
+  await h.arrived();
   expect(h.zotero.at("WRDS2222")?.comment).toBe("mine, and theirs");
 });
 
@@ -451,11 +426,9 @@ it("keeps the space that the user typed last when Zotero saves the comment witho
   expect(h.zotero.at("WRDS2222")?.comment).toBe("worth");
 
   type(editor, "quoting");
-  await h.adjustRepositoryClock("1 second");
+  await h.arrived();
 
-  await vi.waitFor(() =>
-    expect(h.zotero.at("WRDS2222")?.comment).toBe("worth quoting"),
-  );
+  expect(h.zotero.at("WRDS2222")?.comment).toBe("worth quoting");
 });
 
 it("says why an edit key cannot run, rather than writing under a block", async () => {
@@ -467,7 +440,7 @@ it("says why an edit key cannot run, rather than writing under a block", async (
 
   key(h, "3");
   key(h, "Delete");
-  await settled(h, "WRDS2222");
+  await h.arrived();
 
   expect(h.writes()).toEqual([]);
   expect(h.gestures.reportBlockedGesture).toHaveBeenCalledTimes(1);
@@ -488,15 +461,18 @@ it("keeps the open comment editor of an Annotation deleted in Zotero, and asks a
   editor.contentDOM.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
   );
-  expect(current(h.surface)).toMatchObject({
-    floating: { key: "WRDS2222", commenting: false },
-    unsent: new Map([["WRDS2222", { kind: "deleted-in-zotero" }]]),
-    commentDrafts: new Map([["WRDS2222", { text: "worth quoting" }]]),
-  });
+  await h.arrived();
+  await vi.waitFor(() =>
+    expect(current(h.surface)).toMatchObject({
+      floating: { key: "WRDS2222", commenting: false },
+      unsent: new Map([["WRDS2222", { kind: "deleted-in-zotero" }]]),
+      records: [{ key: "PARA7777" }, { comment: "worth quoting" }],
+    }),
+  );
 });
 
 it("keeps the open comment editor while a mark that the user keeps gets its new key", async () => {
-  await using h = await setup([PARAGRAPH, WORD], undefined, { shared: true });
+  await using h = await setup([PARAGRAPH, WORD]);
   click(h.page.div, ON_WORD);
   const popup = h.popup()!;
   commentField(popup.hoverEl)!.click();
@@ -588,9 +564,8 @@ it("adds a comment from the empty comment field, and saves and closes it on Esca
 
   expect(commentView(popup.hoverEl)).toBeNull();
   expect(current(h.surface).floating).toMatchObject({ commenting: false });
-  await vi.waitFor(() =>
-    expect(h.zotero.at("PARA7777")?.comment).toBe("new note"),
-  );
+  await h.arrived();
+  expect(h.zotero.at("PARA7777")?.comment).toBe("new note");
 });
 
 it.each([
@@ -599,9 +574,7 @@ it.each([
 ])(
   "tells once what became of the comment that $how closed",
   async ({ leave }) => {
-    await using h = await setup([PARAGRAPH, COMMENTED], undefined, {
-      shared: true,
-    });
+    await using h = await setup([PARAGRAPH, COMMENTED]);
     h.selection.select("PARA7777");
     const { hoverEl } = h.popup()!;
     commentField(hoverEl)!.click();
@@ -624,9 +597,9 @@ it.each([
 it("keeps the comment's Write Conflict through a later conflict on the Quoted Text", async () => {
   await using h = await setup([PARAGRAPH, COMMENTED]);
   h.zotero.changeInZotero("WRDS2222", { comment: "<p>theirs</p>" });
-  h.zotero.answerNextWrite(() => staleVersionPatch());
   h.repository.editTextField("comment", "WRDS2222", "<p>mine</p>");
   await h.repository.submitTextField("comment", "WRDS2222");
+  await h.arrived();
   h.selection.select("WRDS2222");
   const popup = h.popup()!;
   const conflict = () =>
@@ -634,13 +607,13 @@ it("keeps the comment's Write Conflict through a later conflict on the Quoted Te
   expect(conflict()).not.toBeNull();
 
   h.zotero.changeInZotero("WRDS2222", { text: "theirs" });
-  h.zotero.answerNextWrite(() => staleVersionPatch());
   h.repository.editTextField("text", "WRDS2222", "mine");
   await h.repository.submitTextField("text", "WRDS2222");
-  expect(h.repository.mutationFor("WRDS2222")).toMatchObject({
-    conflict: { write: "text" },
-  });
+  await h.repository.refresh("RGRPDF24");
 
+  expect(h.repository.mutationFor("WRDS2222")).toMatchObject({
+    conflict: { write: "comment" },
+  });
   expect(conflict()).not.toBeNull();
 });
 
@@ -649,7 +622,7 @@ it("asks the question again when the user saves from a comment field that Zotero
   await using h = await setup([PARAGRAPH, COMMENTED]);
   h.repository.editTextField("comment", "WRDS2222", "mine");
   h.zotero.changeInZotero("WRDS2222", { comment: "<p>theirs</p>" });
-  await h.repository.refresh("RGRPDF24");
+  await h.arrived();
   h.selection.select("WRDS2222");
   const popup = h.popup()!;
   commentField(popup.hoverEl)!.click();
@@ -678,22 +651,20 @@ it("saves a tag session once as it ends, from the tag verb or a new selection", 
   verb().click();
   expect(current(h.surface).floating).toMatchObject({ tagging: true });
   tagInput(popup.hoverEl)!.value = "figure";
-  await settled(h, "WRDS2222");
+  await h.arrived();
   expect(h.writes()).toEqual([]);
 
   verb().click();
   expect(current(h.surface).floating).toMatchObject({ tagging: false });
-  await vi.waitFor(() =>
-    expect(h.zotero.at("WRDS2222")?.tags).toEqual(["figure"]),
-  );
+  await h.arrived();
+  expect(h.zotero.at("WRDS2222")?.tags).toEqual(["figure"]);
   expect(h.writes()).toHaveLength(1);
 
   verb().click();
   tagInput(popup.hoverEl)!.value = "method";
   h.selection.select("PARA7777");
-  await vi.waitFor(() =>
-    expect(h.zotero.at("WRDS2222")?.tags).toEqual(["figure", "method"]),
-  );
+  await h.arrived();
+  expect(h.zotero.at("WRDS2222")?.tags).toEqual(["figure", "method"]);
   expect(h.writes()).toHaveLength(2);
 });
 
@@ -770,7 +741,7 @@ it("takes no typed name into a tag draft a database switch hid", async () => {
   expect(current(h.surface).floating).not.toMatchObject({ tagging: true });
   expect(tagInput(popup.hoverEl)).toBeNull();
   expect(current(h.surface).tagDrafts.has("WRDS2222")).toBe(false);
-  await settled(h, "WRDS2222");
+  await h.arrived();
   expect(h.writes()).toEqual([]);
 });
 
@@ -798,9 +769,9 @@ function pointer(
   );
 }
 
-async function geometrySaved(h: Harness, annotationKey: string): Promise<void> {
+async function geometrySaved(h: Harness): Promise<void> {
   await h.selection.adjusted;
-  await settled(h, annotationKey);
+  await h.arrived();
 }
 
 async function figureSelected(capability?: EditingCapability) {
@@ -816,7 +787,7 @@ it("moves the selected image by its body", async () => {
   pointer(h.page.div, "pointerdown", ON_FIGURE);
   pointer(h.containerEl, "pointermove", { x: 230, y: 382 });
   pointer(h.containerEl, "pointerup", { x: 230, y: 382 });
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
 
   expect(h.zotero.at("FIGR3333")).toMatchObject({
     position: { pageIndex: 0, rects: [[130, 310, 330, 510]] },
@@ -841,9 +812,9 @@ it("takes the next touch after a finger moved a mark", async () => {
   click(h.page.div, ON_FIGURE);
 
   touch(ON_FIGURE, { x: 230, y: 392 });
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
   touch({ x: 230, y: 392 }, { x: 260, y: 392 });
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
 
   expect(h.writes()).toHaveLength(2);
 });
@@ -860,7 +831,7 @@ it("moves a selected image under a finger, and scrolls beside it or when it is n
   expect(h.writes()).toEqual([]);
 
   expect(drag(ON_FIGURE)).toEqual({ scrolled: false, swiped: false });
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
   expect(h.writes()).toHaveLength(1);
 });
 
@@ -869,7 +840,7 @@ it("leaves a selected image in place for a tap whose finger moves a little", asy
   click(h.page.div, ON_FIGURE);
 
   finger(h.page.div, h.pagesEl)(ON_FIGURE, { x: 206, y: 392 });
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
 
   expect(h.writes()).toEqual([]);
 });
@@ -881,7 +852,7 @@ it("moves a selected image when a repaint removes the shape under the finger", a
   h.containerEl.addEventListener("pointerdown", () => shape.remove());
 
   const moved = finger(shape, h.pagesEl)(ON_FIGURE, { x: 230, y: 392 });
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
 
   expect(moved).toEqual({ scrolled: false, swiped: false });
   expect(h.writes()).toHaveLength(1);
@@ -955,7 +926,7 @@ it("writes nothing for a release that did not move, and keeps the selection", as
   h.page.div.dispatchEvent(
     new MouseEvent("click", { clientX: 300, clientY: 492, bubbles: true }),
   );
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
 
   expect(h.writes()).toEqual([]);
   expect([...h.selection.selected]).toEqual(["FIGR3333"]);
@@ -969,7 +940,7 @@ it("gives a drag back to a pinch when a second finger comes down", async () => {
   pointer(h.containerEl, "pointermove", { x: 230, y: 382 });
   pointer(h.page.div, "pointerdown", { x: 400, y: 392, pointerId: 2 });
   pointer(h.containerEl, "pointerup", { x: 230, y: 382 });
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
 
   expect(h.writes()).toEqual([]);
   expect([...h.selection.selected]).toEqual(["FIGR3333"]);
@@ -982,7 +953,7 @@ it("cancels a drag on Escape, writes nothing, and keeps the mark selected", asyn
   pointer(h.containerEl, "pointermove", { x: 340, y: 517 });
   key(h, "Escape");
   pointer(h.containerEl, "pointerup", { x: 340, y: 517 });
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
 
   expect(h.writes()).toEqual([]);
   expect(current(h.surface).floating).toMatchObject({ key: "FIGR3333" });
@@ -998,15 +969,15 @@ it("takes a press on a handle as an ordinary click while editing is not live", a
   pointer(h.page.div, "pointerdown", { x: 299, y: 491 });
   pointer(h.containerEl, "pointermove", { x: 340, y: 517 });
   pointer(h.containerEl, "pointerup", { x: 340, y: 517 });
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
 
   expect(current(h.surface).floating).not.toHaveProperty("adjust");
   expect(h.writes()).toEqual([]);
 });
 
-it("snaps a refused write back to the confirmed geometry", async () => {
+it("snaps a move that the device does not store back to the confirmed geometry", async () => {
   await using h = await figureSelected();
-  h.zotero.answerNextWrite(() => libraryReadOnly());
+  h.disk.refuseNextWrite();
 
   pointer(h.page.div, "pointerdown", BOTTOM_RIGHT);
   pointer(h.containerEl, "pointermove", { x: 340, y: 517 });
@@ -1014,7 +985,7 @@ it("snaps a refused write back to the confirmed geometry", async () => {
   expect(current(h.surface).floating).toMatchObject({
     adjust: { phase: "saving" },
   });
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
 
   expect(current(h.surface).floating).not.toHaveProperty("adjust");
   expect(h.zotero.at("FIGR3333")?.position).toMatchObject({
@@ -1095,7 +1066,7 @@ it("commits one Geometry Edit for Shift+ArrowRight on the selected image, with a
   await using h = await figureSelected();
 
   chord(h, "ArrowRight", { shiftKey: true });
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
 
   expect(h.sortIndex).toHaveBeenCalledWith({
     kind: "pdf-rects",
@@ -1120,7 +1091,7 @@ it("writes nothing for a Geometry Edit key while editing is not live, and says w
   chord(h, "ArrowRight", { shiftKey: true });
   chord(h, "ArrowDown", { shiftKey: true });
   chord(h, "ArrowDown", { altKey: true });
-  await geometrySaved(h, "FIGR3333");
+  await geometrySaved(h);
 
   expect(h.writes()).toEqual([]);
   expect(h.gestures.reportBlockedGesture).toHaveBeenCalledTimes(3);
@@ -1140,7 +1111,7 @@ it("steps a highlight's start for Mod+Shift+ArrowLeft, saving its quoted text", 
   });
 
   chord(h, "ArrowLeft", { shiftKey: true, metaKey: true });
-  await geometrySaved(h, "QUTE5555");
+  await geometrySaved(h);
 
   expect(h.adjustRange).toHaveBeenCalledWith({
     position: QUOTE.position,
@@ -1158,7 +1129,7 @@ it("steps a highlight's end for Shift+ArrowDown, and writes nothing for a step t
   await using h = await quoteSelected();
 
   chord(h, "ArrowDown", { shiftKey: true });
-  await geometrySaved(h, "QUTE5555");
+  await geometrySaved(h);
 
   expect(h.adjustRange).toHaveBeenCalledWith({
     position: QUOTE.position,
@@ -1203,7 +1174,7 @@ it("gives a Locked Annotation no Mark Handles, and moves it by no drag", async (
     expect(current(h.surface).floating).not.toHaveProperty("adjust");
     pointer(h.containerEl, "pointerup", to);
   }
-  await geometrySaved(h, "PUPR5FG5");
+  await geometrySaved(h);
 
   expect(h.writes()).toEqual([]);
   expect(current(h.surface).floating).not.toHaveProperty("adjust");
@@ -1217,7 +1188,7 @@ it("refuses every edit key on a Locked Annotation with the Lock Reason, on every
   key(h, "Backspace");
   chord(h, "ArrowRight", { shiftKey: true });
   chord(h, "ArrowDown", { altKey: true });
-  await geometrySaved(h, "PUPR5FG5");
+  await geometrySaved(h);
 
   expect(h.writes()).toEqual([]);
   expect(current(h.surface).floating).not.toHaveProperty("adjust");
@@ -1247,7 +1218,7 @@ it("refuses a Geometry Edit the lock takes on during the drag, on release", asyn
     expect(current(h.surface).records[0]?.lock).toEqual({ reason: "external" }),
   );
   pointer(h.containerEl, "pointerup", { x: 340, y: 517 });
-  await geometrySaved(h, "PUPR5FG5");
+  await geometrySaved(h);
 
   expect(h.writes()).toEqual([]);
   expect(answered).toEqual([
@@ -1264,7 +1235,7 @@ it("refuses a group Delete or colour key with one Locked Annotation before the c
 
   key(h, "Delete");
   key(h, "3");
-  await settled(h, "PUPR5FG5");
+  await h.arrived();
 
   expect(ask).not.toHaveBeenCalled();
   expect(h.writes()).toEqual([]);
@@ -1283,7 +1254,7 @@ it("answers an edit key on a Locked Annotation with the Editing Capability's blo
   key(h, "Delete");
   chord(h, "ArrowRight", { shiftKey: true });
   chord(h, "ArrowDown", { altKey: true });
-  await geometrySaved(h, "PUPR5FG5");
+  await geometrySaved(h);
 
   expect(h.writes()).toEqual([]);
   expect(h.gestures.reportBlockedGesture).toHaveBeenCalledTimes(3);
@@ -1326,12 +1297,6 @@ it("ends a geometry edit whose PDF read fails without sending a patch", async ()
   expect(selectAdjust(current(h.surface))).toBeNull();
 });
 
-function loseNextReply(h: Harness): void {
-  h.zotero.answerNextWrite(() =>
-    Promise.reject(new AbortError("The reply was lost")),
-  );
-}
-
 it("logs a grouped recolour report defect without an unhandled rejection", async () => {
   const notifier = testNotifier();
   const defect = new Error("The write notice could not open");
@@ -1344,7 +1309,7 @@ it("logs a grouped recolour report defect without an unhandled rejection", async
   );
   await using h = await setup(undefined, undefined, { notifier });
   h.selection.selectMarks(["PARA7777", "WRDS2222"]);
-  loseNextReply(h);
+  h.disk.refuseNextWrite();
 
   using logs = captureLogRecords("warning");
   using listeners = new DisposableStack();
@@ -1380,7 +1345,7 @@ it("keeps a grouped recolour report silent when the runtime closes", async () =>
   );
   await using h = await setup(undefined, undefined, { notifier });
   h.selection.selectMarks(["PARA7777", "WRDS2222"]);
-  loseNextReply(h);
+  h.disk.refuseNextWrite();
 
   using listeners = new DisposableStack();
   const unhandled = vi.fn();
@@ -1398,11 +1363,11 @@ it("keeps a grouped recolour report silent when the runtime closes", async () =>
   expect(logs.records).toEqual([]);
 });
 
-it("says why once for a group Delete that did not land", async () => {
+it("says why once for a group Delete that the device does not store", async () => {
   await using h = await setup();
   using _ask = vi.spyOn(confirmation, "confirm").mockResolvedValue(true);
   h.selection.selectMarks(["PARA7777", "WRDS2222"]);
-  loseNextReply(h);
+  h.disk.refuseNextWrite();
 
   key(h, "Delete");
 

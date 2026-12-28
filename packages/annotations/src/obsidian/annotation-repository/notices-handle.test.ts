@@ -1,4 +1,4 @@
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import { expect, it } from "vitest";
 
 import {
@@ -33,13 +33,19 @@ async function open() {
         ran.push("open");
       },
       cardShown: () => false,
-      revealAnnotation: () => undefined,
       online: null,
     }).pipe(
       Layer.provide(
         Layer.mergeAll(
           notifier.layer,
-          Layer.succeed(UnsentLibrary, UnsentLibrary.of(Option.none())),
+          Layer.succeed(
+            UnsentLibrary,
+            UnsentLibrary.of({
+              changes: Stream.never,
+              open: () => Effect.void,
+              left: Effect.succeed(null),
+            }),
+          ),
           Layer.mock(AnnotationRepository, {
             capabilityFor: () =>
               Effect.succeed({

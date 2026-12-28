@@ -246,40 +246,32 @@ function unsentItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
   return {
     id: "settings_online_unsent",
     name: m.settings_online_unsent_name(),
-    visible: () => Option.isSome(ctx.tab.sync(unsentLibrary)),
     render: (setting) => {
       const linesEl = createDiv({ attr: { role: "status" } });
       const desc = createFragment();
       desc.append(linesEl);
       setting.setDesc(desc);
       return ctx.tab.mount(
-        Effect.flatMap(
-          unsentLibrary,
-          Option.match({
-            onNone: () => Effect.void,
-            onSome: ({ changes, open }) =>
-              paintEach(changes, (state) =>
-                linesEl.replaceChildren(
-                  ...unsentLibraryLines(state).map((text) =>
-                    createDiv({ text }),
-                  ),
-                  ...state.toDecide.map((paper) =>
-                    paperLink(
-                      paper,
-                      () =>
-                        void ctx.tab.run(
-                          leaveSettingsFor(
-                            open({
-                              attachmentKey: paper.attachmentKey,
-                              annotationKey: paper.annotationKeys[0],
-                            }),
-                          ),
-                        ),
+        Effect.flatMap(unsentLibrary, ({ changes, open }) =>
+          paintEach(changes, (state) =>
+            linesEl.replaceChildren(
+              ...unsentLibraryLines(state).map((text) => createDiv({ text })),
+              ...state.toDecide.map((paper) =>
+                paperLink(
+                  paper,
+                  () =>
+                    void ctx.tab.run(
+                      leaveSettingsFor(
+                        open({
+                          attachmentKey: paper.attachmentKey,
+                          annotationKey: paper.annotationKeys[0],
+                        }),
+                      ),
                     ),
-                  ),
                 ),
               ),
-          }),
+            ),
+          ),
         ),
       );
     },
@@ -371,8 +363,6 @@ function languageItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
   };
 }
 
-const NONE_LEFT: UnsentLeft = { count: 0, remove: Effect.void };
-
 function removalQuestion(left: UnsentLeft | null): ConfirmOptions {
   const question = {
     title: m.modal_online_remove_title(),
@@ -398,11 +388,7 @@ function removalQuestion(left: UnsentLeft | null): ConfirmOptions {
 function confirmRemoveData(ctx: SettingTabContext): void {
   void ctx.tab.run(
     Effect.gen(function* () {
-      const library = yield* unsentLibrary;
-      const left = yield* Option.match(library, {
-        onNone: () => Effect.succeed(NONE_LEFT),
-        onSome: (known) => known.left,
-      });
+      const left = yield* (yield* unsentLibrary).left;
       if (!(yield* awaitConfirm(removalQuestion(left), ctx.app))) return;
       yield* (yield* source).removeData;
       if (left) yield* left.remove;
