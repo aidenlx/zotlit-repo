@@ -2,48 +2,50 @@ import type { SenderState } from "#core/unsent-annotation/delivery.ts";
 import type {
   Beside,
   ServerCopy,
+  Target,
   UnsentAnnotation,
 } from "#core/unsent-annotation/model.ts";
 import type {
   AnnotationList,
   AnnotationRecord,
   AnnotationRepositoryEvent,
-  DatabaseAnnotationSource,
-  DatabaseAnswer,
+  AnnotationSource,
+  WriteReadError,
 } from "#obsidian/annotation-repository/core/model.ts";
+import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
+import type { Stream } from "effect";
 import { Effect, FiberSet } from "effect";
 
-import type { Annotation, Attachment } from "@zotlit/db";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
-import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { UnsentSender } from "./sender.ts";
-import { drawnRecord, rowUnits } from "./units.ts";
+import { drawnRecord } from "./units.ts";
 import type { UnsentAnnotations } from "./unsent-annotations.ts";
 
 import { isTurnedDown, wordOf } from "#core/unsent-annotation/delivery.ts";
 import { asksAboutDelete, shownFields } from "#core/unsent-annotation/model.ts";
-import {
-  databaseRows,
-  databaseRowsResolver,
-} from "#obsidian/annotation-repository/core/bridge.ts";
-import {
-  databaseAnnotationSource,
-  toRecord,
-} from "#obsidian/annotation-repository/core/model.ts";
 
-interface Row {
+export interface Row {
   readonly record: AnnotationRecord;
   readonly copy: ServerCopy;
 }
 
-export interface Rows {
-  readonly source: DatabaseAnnotationSource;
+export interface SourceRows {
+  readonly source: AnnotationSource;
   readonly contentType: string;
-  readonly userID: number | null;
+  readonly target: Target | null;
   readonly libraryVersion: number;
   readonly byKey: ReadonlyMap<string, Row>;
+}
+
+export interface RowSource {
+  rowsOf(attachmentKey: string): Effect.Effect<SourceRows, WriteReadError>;
+  readonly changes: Stream.Stream<void>;
+  readonly excerptPixelsChanged: AnnotationRepository["Service"]["excerptPixelsChanged"];
+}
+
+export interface Rows extends SourceRows {
   readonly removedButEdited: readonly string[];
 }
 
@@ -57,7 +59,7 @@ interface Drawn {
 
 export interface Found {
   readonly attachmentKey: string;
-  readonly rows: Rows & { readonly userID: number };
+  readonly rows: Rows & { readonly target: Target };
   readonly row: Row | null;
   readonly shown: AnnotationRecord | null;
   /** What the user sees beside the record now, before a gesture changes it. */
@@ -72,23 +74,19 @@ const besideIn =
   });
 
 export const makeLists = Effect.fnUntraced(function* (deps: {
-  readonly reads: ZoteroReads["Service"];
+  readonly source: RowSource;
   readonly unsent: UnsentAnnotations["Service"];
   readonly sender: UnsentSender["Service"];
   readonly publish: (event: AnnotationRepositoryEvent) => void;
   readonly isEdited: (annotationKey: string) => boolean;
   readonly usedWithNoHold: (attachmentKey: string) => boolean;
 }) {
-  const { reads, unsent, sender, publish } = deps;
+  const { source, unsent, sender, publish } = deps;
   const fibers = yield* FiberSet.make();
-  const partition = {
-    databaseGeneration: 0,
-    databaseRows: databaseRowsResolver(reads, fibers),
-  };
   const loaded = new Map<string, Rows>();
   const drawn = new Map<string, Drawn>();
   const holds = new Map<string, number>();
-  let account: number | null = null;
+  let lastTarget: Target | null = null;
 
   const kept = (attachmentKey: string) =>
     holds.has(attachmentKey) || deps.usedWithNoHold(attachmentKey);
@@ -98,36 +96,19 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
   };
 
   const load = Effect.fnUntraced(function* (attachmentKey: string) {
-    let answer: DatabaseAnswer;
-    let generation: number;
-    do {
-      generation = partition.databaseGeneration;
-      answer = yield* databaseRows(partition, attachmentKey);
-    } while (generation !== partition.databaseGeneration);
-    const { found, libraries, database } = answer;
-    const source = yield* databaseAnnotationSource(
-      attachmentKey,
-      libraries,
-      database,
-    );
-    const present = rowsOf(attachmentKey, found);
+    const present = yield* source.rowsOf(attachmentKey);
     const removed = [...(loaded.get(attachmentKey)?.byKey ?? [])].filter(
-      ([key]) => !present.has(key) && deps.isEdited(key),
+      ([key]) => !present.byKey.has(key) && deps.isEdited(key),
     );
     const rows: Rows = {
-      source,
-      contentType: found.attachment?.contentType ?? "",
-      userID: found.accountUserID,
-      libraryVersion:
-        libraries.find(({ libraryID }) => libraryID === source.libraryID)
-          ?.version ?? 0,
-      byKey: new Map([...present, ...removed]),
+      ...present,
+      byKey: new Map([...present.byKey, ...removed]),
       removedButEdited: removed.map(([key]) => key),
     };
-    account = rows.userID ?? account;
+    lastTarget = rows.target ?? lastTarget;
     if (kept(attachmentKey)) loaded.set(attachmentKey, rows);
-    if (rows.userID !== null)
-      yield* unsent.retire(rows.userID, attachmentKey, rows.libraryVersion);
+    if (rows.target !== null)
+      yield* unsent.retire(rows.target, attachmentKey, rows.libraryVersion);
     return rows;
   });
 
@@ -193,17 +174,17 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
     annotationKey: string,
   ): Effect.fn.Return<Found | null> {
     for (const [attachmentKey, rows] of loaded) {
-      const { userID } = rows;
-      if (userID === null) continue;
+      const { target } = rows;
+      if (target === null) continue;
       const row = rows.byKey.get(annotationKey) ?? null;
       const { byKey } = yield* draw(attachmentKey, rows);
       const shown = byKey.get(annotationKey) ?? null;
-      const record = yield* unsent.find(userID, annotationKey);
+      const record = yield* unsent.find(target, annotationKey);
       const state = yield* sender.state;
       if (row || shown || record?.attachmentKey === attachmentKey)
         return {
           attachmentKey,
-          rows: { ...rows, userID },
+          rows: { ...rows, target },
           row,
           shown,
           beside: besideIn(state, row),
@@ -243,7 +224,7 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
         yield* Effect.ignore(unsent.loaded);
         return loaded.get(attachmentKey) ?? (yield* load(attachmentKey));
       }),
-    account: () => account,
+    target: () => lastTarget,
     hold: (attachmentKeys: Iterable<string>) =>
       Effect.sync((): Disposable => {
         const held = [...new Set(attachmentKeys)];
@@ -259,8 +240,7 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
         });
         return releases;
       }),
-    replicaChanged: Effect.gen(function* () {
-      partition.databaseGeneration += 1;
+    sourceChanged: Effect.gen(function* () {
       for (const attachmentKey of loaded.keys()) {
         if (kept(attachmentKey))
           yield* FiberSet.run(fibers, refresh(attachmentKey));
@@ -269,41 +249,6 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
     }),
   };
 });
-
-function rowsOf(
-  attachmentKey: string,
-  {
-    attachment,
-    annotations,
-    accountUserID: userID,
-  }: {
-    readonly attachment: Attachment | null;
-    readonly annotations: readonly Annotation[];
-    readonly accountUserID: number | null;
-  },
-): ReadonlyMap<string, Row> {
-  const contentType = attachment?.contentType ?? "";
-  return new Map(
-    annotations.map((annotation) => {
-      const record = toRecord(annotation, {
-        attachmentKey,
-        contentType,
-        userID,
-      });
-      return [
-        record.key,
-        {
-          record,
-          copy: {
-            version: annotation.syncedVersion,
-            fields: rowUnits(annotation, record),
-            trashed: false,
-          },
-        },
-      ];
-    }),
-  );
-}
 
 export const ownRecord = ({
   key,
@@ -341,13 +286,13 @@ function drawnOver(
     state,
   }: Pick<Drawn, "rows" | "records"> & { readonly state: SenderState },
 ): Pick<Drawn, "list" | "byKey"> {
-  const { source, contentType, userID } = rows;
+  const { source, contentType, target } = rows;
   const byKey = new Map(
     [...rows.byKey].map(([key, { record }]) => [key, record]),
   );
   const over = records.filter(
     (record) =>
-      record.attachmentKey === attachmentKey && record.target === userID,
+      record.attachmentKey === attachmentKey && record.target === target,
   );
   for (const record of over) {
     const row = rows.byKey.get(record.key) ?? null;

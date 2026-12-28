@@ -150,7 +150,7 @@ const recordIn = (
     ? opened(
         {
           key: row.record.key,
-          target: rows.userID,
+          target: rows.target,
           attachmentKey,
           type: row.record.type,
         },
@@ -282,7 +282,7 @@ export const makeGestures = (deps: {
       { key: annotationKey, attachmentKey },
       unsent[write](
         {
-          target: rows.userID,
+          target: rows.target,
           key: annotationKey,
           replicaVersion: rows.libraryVersion,
         },
@@ -387,7 +387,7 @@ export const makeGestures = (deps: {
   ) {
     const found = yield* lists.find(annotationKey);
     if (!found) return UNKNOWN;
-    const to = storedForm(found.rows.userID, "text", comment);
+    const to = storedForm(found.rows.target, "text", comment);
     return yield* oneEdit(annotationKey, {
       verb: "comment",
       edits: (shown) => [{ unit: "comment", from: shown.comment ?? null, to }],
@@ -413,7 +413,7 @@ export const makeGestures = (deps: {
     const quotes = type === "highlight" || type === "underline";
     const quote =
       quotes && text !== undefined
-        ? cutPdfText(found.rows.userID, "quote", text)
+        ? cutPdfText(found.rows.target, "quote", text)
         : null;
     const outcome = yield* oneEdit(annotationKey, {
       verb: "geometry",
@@ -501,20 +501,20 @@ export const makeGestures = (deps: {
   > {
     const parsed = parseIndexedKey(attachmentKey);
     const rows = yield* lists.rowsOf(attachmentKey);
-    const { userID } = rows;
-    if (!parsed || userID === null)
+    const { target } = rows;
+    if (!parsed || target === null)
       return { kind: "failed", failure: { kind: "unknown-annotation" } };
     const position = writePosition(draft.position);
     if (position.length > MAX_POSITION_LENGTH)
       return { kind: "failed", failure: { kind: "position-too-large" } };
     const blocked = yield* deps.blocked(attachmentKey);
     if (blocked) return { kind: "failed", failure: blocked };
-    const quote = cutPdfText(userID, "quote", draft.text);
-    const label = cutPdfText(userID, "pageLabel", draft.pageLabel);
+    const quote = cutPdfText(target, "quote", draft.text);
+    const label = cutPdfText(target, "pageLabel", draft.pageLabel);
     const fitted = { ...draft, text: quote.text, pageLabel: label.text };
     const isNew = annotationKey === null;
-    const fields = unitsOfDraft(userID, isNew ? fitted : draft, position);
-    const identity = { target: userID, attachmentKey, type: draft.type };
+    const fields = unitsOfDraft(target, isNew ? fitted : draft, position);
+    const identity = { target, attachmentKey, type: draft.type };
     const draws = yield* Effect.replicateEffect(Random.next, 8);
     const key =
       annotationKey ??
@@ -525,7 +525,7 @@ export const makeGestures = (deps: {
     const stored = yield* store(
       { key, attachmentKey },
       unsent.change(
-        { target: userID, key, replicaVersion: rows.libraryVersion },
+        { target, key, replicaVersion: rows.libraryVersion },
         (record) =>
           isNew
             ? created({ ...identity, key: key as NewAnnotationKey }, fields)
@@ -569,7 +569,7 @@ export const makeGestures = (deps: {
     if (!at?.found.shown || at.record?.wish.kind === "delete")
       return yield* place(attachmentKey, annotationKey, content);
     const fields = unitsOfDraft(
-      at.found.rows.userID,
+      at.found.rows.target,
       content,
       writePosition(content.position),
     );
@@ -593,16 +593,16 @@ export const makeGestures = (deps: {
   const recordAt = Effect.fnUntraced(function* (annotationKey: string) {
     const found = yield* lists.find(annotationKey);
     if (!found) return null;
-    const record = yield* unsent.find(found.rows.userID, annotationKey);
+    const record = yield* unsent.find(found.rows.target, annotationKey);
     return { found, record };
   });
 
   const tryLibraryAgain = Effect.fnUntraced(function* (
     found: Found,
   ): Effect.fn.Return<MutationState> {
-    const { userID, libraryVersion } = found.rows;
+    const { target, libraryVersion } = found.rows;
     const records = yield* unsent.records;
-    const own = records.filter((record) => record.target === userID);
+    const own = records.filter((record) => record.target === target);
     const state = yield* sender.state;
     const refused = turnedDownBeside(found, own, state);
     yield* sender.touched(...refused);
@@ -610,7 +610,7 @@ export const makeGestures = (deps: {
       refused,
       ({ key }) =>
         unsent.change(
-          { target: userID, key, replicaVersion: libraryVersion },
+          { target, key, replicaVersion: libraryVersion },
           (held) => held && retried(held),
         ),
       { concurrency: 1, discard: true },

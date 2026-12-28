@@ -1,8 +1,9 @@
 import { Effect, Stream } from "effect";
 
 import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
+import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { OnlineEditAccess } from "./service.ts";
+import type { AttachmentAccess } from "./service.ts";
 
 import { onlineCapabilityOf } from "#obsidian/annotation-repository/capability.ts";
 
@@ -15,9 +16,12 @@ export const onlineEditAccess = ({
   access,
   accessChanges,
   checkAccess,
-}: OnlineLibrary): OnlineEditAccess => ({
-  capabilityOf: (groupID) =>
-    Effect.map(access, (now) => onlineCapabilityOf(now, groupID)),
+}: OnlineLibrary): AttachmentAccess => ({
+  capabilityOf: (attachmentKey) => {
+    const groupID = parseIndexedKey(attachmentKey)?.groupID ?? null;
+    return Effect.map(access, (now) => onlineCapabilityOf(now, groupID));
+  },
+  capability: Effect.map(access, (now) => onlineCapabilityOf(now, null)),
   changes: Stream.map(accessChanges, () => undefined),
   check: Effect.asVoid(checkAccess),
 });

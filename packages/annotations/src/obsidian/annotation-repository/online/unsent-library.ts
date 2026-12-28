@@ -261,12 +261,12 @@ export const layerUnsentLibrary = (
 
       const present = Effect.gen(function* () {
         const now = yield* access;
-        const userID = now.kind === "known" ? now.access.userID : null;
+        const target = now.kind === "known" ? now.access.userID : null;
         yield* unsent.loaded;
         const records = yield* unsent.records;
-        const own = records.filter((record) => record.target === userID);
+        const own = records.filter((record) => record.target === target);
         const otherAccounts = records.length - own.length;
-        const ownerUnknown = userID === null && otherAccounts > 0;
+        const ownerUnknown = target === null && otherAccounts > 0;
         if (ownerUnknown) return null;
         const state = yield* sender.state;
         const all = unsentOf(own, state);
@@ -275,7 +275,7 @@ export const layerUnsentLibrary = (
           asksForAccess(status),
         );
         return {
-          userID,
+          target,
           summary: {
             waiting: all.length - stuck.length,
             notAllowed,
@@ -324,10 +324,10 @@ export const layerUnsentLibrary = (
           open,
           left: Effect.map(present, (now) => {
             if (!now) return null;
-            const { userID, summary } = now;
+            const { target, summary } = now;
             return {
               count: summary.waiting + summary.notAllowed + summary.decisions,
-              remove: userID === null ? Effect.void : unsent.removeAll(userID),
+              remove: target === null ? Effect.void : unsent.removeAll(target),
             };
           }),
         }),

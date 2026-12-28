@@ -1025,6 +1025,26 @@ describe("a delete that the user may not do", () => {
 });
 
 describe("the edit access", () => {
+  it.effect("is that of the library that holds the PDF", () =>
+    Effect.gen(function* () {
+      const { service } = yield* onlineRepository({
+        knownAccess: {
+          userID: USER_ID,
+          library: { access: "edit", notes: true },
+          groups: { [GROUP_ID]: "group-read-only" },
+        },
+      });
+
+      (yield* expected(service.capabilityFor(PDF))).toEqual({
+        kind: "writable",
+      });
+      (yield* expected(service.capabilityFor(GROUP_ATTACHMENT))).toEqual({
+        kind: "read-only",
+        reason: "group-read-only",
+      });
+    }),
+  );
+
   it.effect("ends while the user types, and the text is stored", () =>
     Effect.gen(function* () {
       const { service, access, disk } = yield* open();
