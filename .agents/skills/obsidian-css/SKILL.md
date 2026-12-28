@@ -43,7 +43,7 @@ Outside a `.zt-root` there is no preflight: a border-width utility needs `zt:bor
 
 A pane already clears the left and top insets and ends above the keyboard, so inside it only the lower edge needs room, and in landscape the right edge where Obsidian does not clear it. The other values are for an element placed against the window, such as a popover or a child of `body`. Read Obsidian's CSS variables for them, because `env(safe-area-inset-*)` can be 0 in Obsidian for Android.
 
-- **Lower edge** → `--zotlit-covered-bottom` for an element that floats over a pane, and `--zotlit-view-padding-bottom` for the end padding of a scroll box. [covered-bottom.css](../../../packages/obsidian-kit/src/covered-bottom.css) defines both, already less the keyboard. Write `max(0px, var(--zotlit-covered-bottom, 0px))`, because the value goes below 0 on an iPhone with the keyboard open.
+- **Lower edge** → `--zotlit-covered-bottom` for an element that floats over a pane, and `--zotlit-view-padding-bottom` for the end padding of a scroll box. [covered-bottom.css](../../../packages/obsidian-kit/src/covered-bottom.css) defines both, already less the keyboard.
 - **Other edges** → `--safe-area-inset-top`, `--safe-area-inset-left` and `--safe-area-inset-right`.
 - **Keyboard** → `--keyboard-height` in CSS, and `keyboardHeight(doc)` of `@zotlit/obsidian-kit/keyboard-height.ts` in code. `innerHeight` keeps its size when the keyboard opens.
 - **Count the lower edge once.** While the keyboard is open, `--safe-area-inset-bottom` is the height of the keyboard, so a sum with `--keyboard-height` leaves twice the room.
