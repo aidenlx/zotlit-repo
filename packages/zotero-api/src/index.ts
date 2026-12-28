@@ -12,6 +12,7 @@ export { supportedVersions } from "./compat.ts";
 export { WEB_API_ORIGIN, localOrigin } from "./origin.ts";
 export { LocalRead } from "./local-read.ts";
 export {
+  AnnotationChange,
   AnnotationDraft,
   ItemPatch,
   LocalWrite,
@@ -52,7 +53,7 @@ export {
 } from "./stream.ts";
 export type { StreamCloseReason, StreamConnection } from "./stream.ts";
 export { DeletionList, SettingList, WebApi } from "./web-api.ts";
-export { AnnotationChange, AnnotationCreate, WebWrite } from "./web-write.ts";
+export { AnnotationCreate, WebWrite } from "./web-write.ts";
 
 export const ZoteroWebApi = /* @__PURE__ */ HttpApi.make("ZoteroWebApi").add(
   WebApi,

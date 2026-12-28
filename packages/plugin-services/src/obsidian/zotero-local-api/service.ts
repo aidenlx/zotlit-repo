@@ -2,6 +2,7 @@ import type {
   LocalApiAnnotation,
   LocalApiFailure,
   LocalApiResult,
+  LocalItem,
   LocalWrite,
   LocalWritten,
 } from "#core/zotero-local-api/wire.ts";
@@ -50,6 +51,8 @@ export class ZoteroLocalApi extends Context.Service<
     writeStateFor(
       attachmentKey: string | null,
     ): Effect.Effect<WriteAuthorizationState>;
+    /** The paths of the libraries that refused a write since the last probe. */
+    readonly readOnlyLibraries: Effect.Effect<ReadonlySet<string>>;
     readonly remembered: Effect.Effect<boolean>;
     readonly authorize: Effect.Effect<LocalApiResult<void>>;
     readonly forgetAuthorization: Effect.Effect<
@@ -65,6 +68,11 @@ export class ZoteroLocalApi extends Context.Service<
       serverID: string,
       instant: DateTime.Utc,
     ): Effect.Effect<void>;
+    /** Finds an item in the trash too. */
+    readItem(
+      itemKey: string,
+      options?: Pick<AuthorizedSendOptions, "expectedServerID">,
+    ): Effect.Effect<LocalApiResult<LocalItem>>;
     readAnnotation(
       annotationKey: string,
       attachmentKey: string,

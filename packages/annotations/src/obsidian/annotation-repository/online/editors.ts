@@ -1,5 +1,5 @@
 import type { UnitEdit } from "#core/unsent-annotation/gestures.ts";
-import type { UnitFields } from "#core/unsent-annotation/model.ts";
+import type { Target, UnitFields } from "#core/unsent-annotation/model.ts";
 import type {
   AnnotationRecord,
   TagDraft,
@@ -35,6 +35,7 @@ export const ONLINE_SERVER = "zotero-web-api";
 type EditsOf = (shown: UnitFields) => readonly UnitEdit[];
 
 interface Session<V> {
+  readonly target: Target;
   readonly annotationKey: string;
   readonly attachmentKey: string;
   readonly baseline: V;
@@ -54,6 +55,7 @@ export interface EditorHost {
     annotationKey: string,
     verb: TextField | "tags",
   ): Effect.Effect<{
+    readonly target: Target;
     readonly attachmentKey: string;
     readonly record: AnnotationRecord;
   } | null>;
@@ -179,7 +181,7 @@ export const makeEditors = Effect.fnUntraced(function* (
     field: TextField,
     session: TextSession,
   ) {
-    const text = storedForm("text", session.value) ?? "";
+    const text = storedForm(session.target, "text", session.value) ?? "";
     session.failure = null;
     if (text === session.stored) return;
     const outcome = yield* host.edit(
@@ -194,7 +196,9 @@ export const makeEditors = Effect.fnUntraced(function* (
   const enterTags = Effect.fnUntraced(function* (session: TagSession) {
     const wanted = [
       ...new Set(
-        session.value.flatMap((name) => storedForm("tag", name) ?? []),
+        session.value.flatMap(
+          (name) => storedForm(session.target, "tag", name) ?? [],
+        ),
       ),
     ];
     const change = typedTagChange(session, session.stored, wanted);
@@ -279,6 +283,7 @@ export const makeEditors = Effect.fnUntraced(function* (
       if (!held) return yield* textDraft(field, annotationKey);
       const baseline = held.record[field] ?? "";
       session = {
+        target: held.target,
         annotationKey,
         attachmentKey: held.attachmentKey,
         baseline,
@@ -401,8 +406,9 @@ export const makeEditors = Effect.fnUntraced(function* (
     if (!session) {
       const held = yield* host.editable(annotationKey, "tags");
       if (!held) return null;
-      const { attachmentKey, record } = held;
+      const { target, attachmentKey, record } = held;
       session = {
+        target,
         annotationKey,
         attachmentKey,
         baseline: record.tags,

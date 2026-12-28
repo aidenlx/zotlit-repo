@@ -131,7 +131,8 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     editable: Effect.fnUntraced(function* (annotationKey, verb) {
       const found = yield* lists.find(annotationKey);
       if (!found?.shown || (yield* gestures.refusal(found, verb))) return null;
-      return { attachmentKey: found.attachmentKey, record: found.shown };
+      const { rows, attachmentKey, shown: record } = found;
+      return { target: rows.userID, attachmentKey, record };
     }),
     question: gestures.question,
     shown: (annotationKey) =>

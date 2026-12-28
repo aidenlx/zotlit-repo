@@ -5,7 +5,7 @@ import type { ResolvedAnnotationTypeName } from "@zotlit/db";
 import { markOf } from "./mark.ts";
 import type { NewAnnotationKey } from "./new-key.ts";
 import type { LimitedField } from "./stored-form.ts";
-import { isTooLong } from "./stored-form.ts";
+import { isTooLong, isZoteroOrg } from "./stored-form.ts";
 
 export type Unit = "mark" | "color" | "comment" | `tag:${string}`;
 
@@ -167,6 +167,15 @@ function withNoCopy(
   };
 }
 
+/** The next save makes again what Zotero had and deleted. */
+export const comesBack = (record: UnsentAnnotation): boolean =>
+  record.server === "unknown" && nextStep(record) === "save";
+
+export const underNewKey = (
+  record: UnsentAnnotation,
+  key: NewAnnotationKey,
+): UnsentAnnotation => ({ ...record, key, server: "never-sent" as NoCopy });
+
 export const inTrash = (record: UnsentAnnotation): boolean =>
   copyOf(record)?.trashed === true;
 
@@ -207,9 +216,11 @@ export const sinceKept = (
 });
 
 export function tooLongField({
+  target,
   wish,
   delivery,
 }: UnsentAnnotation): LimitedField | null {
+  if (!isZoteroOrg(target)) return null;
   if (wish.kind !== "save" || delivery.kind !== "ready") return null;
   const wanted = wantedFields(wish.changes);
   if (isTooLong("text", markOf(wanted).text)) return "text";
