@@ -83,11 +83,6 @@ export default defineConfig({
       rules: { "zotlit-services/worker-rpc": "off" },
     },
     {
-      // A Worker has no Obsidian requestUrl, so the Web API source calls fetch.
-      files: ["src/worker/serve-web-api.ts"],
-      rules: { "obsidianmd/no-restricted-globals": "off" },
-    },
-    {
       // The Item Query seed read runs synchronously inside the snapshot answer.
       files: ["src/worker/snapshot/export.ts"],
       rules: { "zotlit-services/no-default-runtime": "off" },
