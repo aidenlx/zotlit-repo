@@ -108,8 +108,8 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
 
   const load = Effect.fnUntraced(function* (attachmentKey: string) {
     const present = yield* source.rowsOf(attachmentKey);
-    yield* source.tellPictures(loaded.get(attachmentKey), present);
-    const removed = [...(loaded.get(attachmentKey)?.byKey ?? [])].filter(
+    const last = loaded.get(attachmentKey);
+    const removed = [...(last?.byKey ?? [])].filter(
       ([key]) => !present.byKey.has(key) && deps.isEdited(key),
     );
     const rows: Rows = {
@@ -118,6 +118,7 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
       removedButEdited: removed.map(([key]) => key),
     };
     if (kept(attachmentKey)) loaded.set(attachmentKey, rows);
+    yield* source.tellPictures(last, present);
     if (rows.target !== null && rows.target !== lastTarget) {
       lastTarget = rows.target;
       deps.targetChanged();
