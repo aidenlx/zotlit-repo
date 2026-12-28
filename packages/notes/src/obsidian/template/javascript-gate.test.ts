@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Fiber } from "effect";
 import { describe, expect, onTestFinished, vi } from "vitest";
 
 import { citekeysToCiteTemplateData } from "@zotlit/db";
@@ -147,6 +147,39 @@ describe("JavaScript Templates off", () => {
         const enabled = yield* template.render("summary", data);
         expect(enabled).toBe("Summary Paper");
         expect(compiled).toHaveBeenCalled();
+      }),
+  );
+});
+
+describe("JavaScript Templates switch", () => {
+  it.effect(
+    "gives the new permission in the loaded templates while the folder still compiles",
+    () =>
+      Effect.gen(function* () {
+        const host = createTemplateHost(VAULT);
+        const template = yield* templateOf(host);
+        yield* template.setJavascriptTemplatesEnabled(true);
+        const read = Promise.withResolvers<void>();
+        host.vault.cachedRead.mockImplementation(async (file) => {
+          await read.promise;
+          return host.vault.contents.get(file.path) ?? "";
+        });
+
+        const turnOff = yield* template
+          .setJavascriptTemplatesEnabled(false)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const loaded = yield* template.outcome;
+        const drawn =
+          loaded.state === "ready" && loaded.value.javascriptTemplatesEnabled;
+        read.resolve();
+        yield* Fiber.join(turnOff);
+
+        expect(
+          drawn,
+          "a settings tab drawn before the folder compiled shows the permission before the switch",
+        ).toBe(false);
+        const enabled = yield* template.javascriptTemplatesEnabled;
+        expect(enabled).toBe(false);
       }),
   );
 });

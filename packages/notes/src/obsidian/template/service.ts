@@ -2597,7 +2597,9 @@ export const layerTemplate = Layer.effect(
     const compiledTemplates = Effect.gen(
       function* (): Effect.fn.Return<CompiledTemplates> {
         return {
-          javascriptTemplatesEnabled: engine.javascriptTemplatesEnabled,
+          get javascriptTemplatesEnabled() {
+            return engine.javascriptTemplatesEnabled;
+          },
           citation: yield* provide(engine.getCitationTemplateStatus()),
           partials: engine.getPartialDocuments(),
           reservedPartials: engine.getReservedPartialFiles(),
