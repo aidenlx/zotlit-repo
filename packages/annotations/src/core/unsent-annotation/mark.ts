@@ -7,16 +7,10 @@ export interface Mark {
   readonly text: string;
 }
 
-// zotero.org removes this character from each text. A Zotero on a computer keeps
-// it, so the quote can hold it, and stays the last part.
-const BETWEEN_PARTS = "\0";
+const NO_MARK: Mark = { position: "", sortIndex: "", pageLabel: "", text: "" };
 
 export const markUnit = ({ position, sortIndex, pageLabel, text }: Mark) =>
-  [position, sortIndex, pageLabel, text].join(BETWEEN_PARTS);
+  JSON.stringify({ position, sortIndex, pageLabel, text });
 
-export function markOf({ mark }: UnitFields): Mark {
-  const [position = "", sortIndex = "", pageLabel = "", ...text] = (
-    mark ?? ""
-  ).split(BETWEEN_PARTS);
-  return { position, sortIndex, pageLabel, text: text.join(BETWEEN_PARTS) };
-}
+export const markOf = ({ mark }: UnitFields): Mark =>
+  mark ? (JSON.parse(mark) as Mark) : NO_MARK;

@@ -22,6 +22,7 @@ import {
   retried,
   undeleted,
 } from "#core/unsent-annotation/gestures.ts";
+import { markOf } from "#core/unsent-annotation/mark.ts";
 import {
   created,
   nextStep,
@@ -134,13 +135,18 @@ export const openSender = Effect.fnUntraced(function* (zotero: ContractZotero) {
 });
 
 export const aMark = (
-  part: Partial<{ comment: string; text: string; tag: string }> = {},
+  part: Partial<{
+    comment: string;
+    text: string;
+    pageLabel: string;
+    tag: string;
+  }> = {},
 ): UnitFields =>
   annotationUnits({
     mark: {
       position: '{"pageIndex":0,"rects":[[100,700,200,712]]}',
       sortIndex: "00000|000000|00000",
-      pageLabel: "iv",
+      pageLabel: part.pageLabel ?? "iv",
       text: part.text ?? "The quote",
     },
     color: "#ffd400",
@@ -187,6 +193,16 @@ export const CONTRACT: Readonly<Record<string, Case>> = {
       }
     },
   ),
+
+  "keeps a page label with a null character out of the quote":
+    Effect.fnUntraced(function* (zotero) {
+      const { create, settled } = yield* openSender(zotero);
+      const pageLabel = storedForm(zotero.target, "text", "1\u00002")!;
+      const { key } = yield* create(aMark({ pageLabel }));
+      yield* settled;
+      const { fields } = (yield* zotero.item(key))!;
+      expect(markOf(fields)).toMatchObject({ pageLabel, text: "The quote" });
+    }),
 
   "keeps a change in Zotero beside a change of the user": Effect.fnUntraced(
     function* (zotero) {
@@ -256,7 +272,7 @@ export const CONTRACT: Readonly<Record<string, Case>> = {
 
   "finds out what each request with no answer did": Effect.fnUntraced(
     function* (zotero) {
-      const { create, settled, gesture, unanswered, record } =
+      const { unsent, create, settled, gesture, unanswered, record } =
         yield* openSender(zotero);
       yield* zotero.loseNextAnswer;
       const { key } = yield* create(aMark());
@@ -285,6 +301,11 @@ export const CONTRACT: Readonly<Record<string, Case>> = {
       yield* settled;
       const gone = yield* zotero.item(key);
       expect(gone).toBeNull();
+      const hidden = yield* unsent.find(zotero.target, key);
+      expect(hidden).toMatchObject({
+        wish: { kind: "absent" },
+        libraryVersion: changed!.version + 1,
+      });
     },
   ),
 

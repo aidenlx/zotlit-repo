@@ -42,6 +42,7 @@ export const memoryZotero = Effect.gen(function* () {
   const items = new Map<string, Stored>();
   const deleteLog = new Set<string>();
   const readOnly = new Set<string>();
+  const missing = new Set(["groups/999"]);
   const app = { isOpen: true, knowsKey: true };
   let version = 1;
   let loses = false;
@@ -131,14 +132,23 @@ export const memoryZotero = Effect.gen(function* () {
       if (!app.isOpen) return unreachable();
       arrived();
       const { library, path } = pathOf(request);
-      const item = items.get(path);
+      const item = missing.has(library) ? null : items.get(path);
       return item ? json(objectOf(library, item)) : notFound();
+    },
+    items: (request) => {
+      if (!app.isOpen) return unreachable();
+      const { library } = pathOf(request);
+      if (missing.has(library)) return notFound();
+      const item = items.get(
+        `${library}/${request.url.searchParams.get("itemKey")}`,
+      );
+      return json(item ? [objectOf(library, item)] : []);
     },
     write: (request) => {
       if (!app.isOpen) return unreachable();
       arrived();
       const { library, path } = pathOf(request);
-      if (library === "groups/999") return notFound();
+      if (missing.has(library)) return notFound();
       if (!app.knowsKey) return keyRejected();
       if (readOnly.has(library)) return libraryReadOnly();
       const write = () => {
@@ -197,5 +207,5 @@ export const memoryZotero = Effect.gen(function* () {
     staysAfterSync: (key) =>
       Effect.sync(() => !deleteLog.has(`users/0/${key}`)),
   };
-  return { ...contract, api, app, readOnly, requests };
+  return { ...contract, api, app, readOnly, missing, requests };
 });

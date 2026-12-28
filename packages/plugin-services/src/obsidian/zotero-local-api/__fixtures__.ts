@@ -160,10 +160,12 @@ export interface ZoteroAnswers {
   children?: (request: ChildrenRequest) => Response | Promise<Response>;
   authorize?: (request: ZoteroRequest) => Response | Promise<Response>;
   item?: (request: ZoteroRequest) => Response | Promise<Response>;
+  items?: (request: ZoteroRequest) => Response | Promise<Response>;
   write?: (request: ZoteroRequest) => Response | Promise<Response>;
 }
 
 const ITEM_PATH = /^\/api\/(?:users|groups)\/\d+\/items\/[^/]+$/;
+const ITEMS_PATH = /^\/api\/(?:users|groups)\/\d+\/items$/;
 
 export function fakeZotero(answers: ZoteroAnswers = {}): {
   http: Layer.Layer<ZoteroHttp>;
@@ -222,6 +224,13 @@ export function fakeZotero(answers: ZoteroAnswers = {}): {
           ITEM_PATH.test(url.pathname)
         ) {
           return answers.item(request);
+        }
+        if (
+          answers.items &&
+          request.method === "GET" &&
+          ITEMS_PATH.test(url.pathname)
+        ) {
+          return answers.items(request);
         }
         return write(request);
       }),

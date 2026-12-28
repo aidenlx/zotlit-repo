@@ -73,6 +73,11 @@ export class ZoteroLocalApi extends Context.Service<
       itemKey: string,
       options?: Pick<AuthorizedSendOptions, "expectedServerID">,
     ): Effect.Effect<LocalApiResult<LocalItem>>;
+    /** The version of the library of an item, also when the item is gone. */
+    readLibraryVersion(
+      itemKey: string,
+      serverID: string,
+    ): Effect.Effect<LocalApiResult<number>>;
     readAnnotation(
       annotationKey: string,
       attachmentKey: string,

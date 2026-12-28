@@ -28,6 +28,7 @@ import {
   retried,
   undeleted,
 } from "#core/unsent-annotation/gestures.ts";
+import { markUnit } from "#core/unsent-annotation/mark.ts";
 import {
   created,
   hasQuestion,
@@ -43,7 +44,7 @@ import { textSessionEdit } from "#obsidian/annotation-repository/online/editors.
 
 const UNITS = ["mark", "color", "comment", "tag:t"] as const;
 const FIRST_FIELDS: UnitFields = {
-  mark: "page 1",
+  mark: markUnit({ position: "", sortIndex: "", pageLabel: "1", text: "" }),
   color: "red",
   comment: "old",
   "tag:t": "t",
