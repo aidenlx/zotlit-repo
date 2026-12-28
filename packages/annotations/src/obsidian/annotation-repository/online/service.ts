@@ -16,9 +16,6 @@ import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { changed } from "@zotlit/zotero-reads/client/events.ts";
-import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { makeEditors, makeSessions, tagEdits, textEdit } from "./editors.ts";
 import { makeGestures } from "./gestures.ts";
@@ -44,31 +41,33 @@ import {
   writeFailureMessage,
 } from "#obsidian/annotation-repository/write.ts";
 
-/** What Zotero lets this account change, by its last answer. */
-export interface OnlineEditAccess {
-  capabilityOf(groupID: number | null): Effect.Effect<EditingCapability>;
+export interface AttachmentAccess {
+  readonly capabilityOf: (
+    attachmentKey: string,
+  ) => Effect.Effect<EditingCapability>;
+  readonly capability: Effect.Effect<EditingCapability>;
   readonly changes: Stream.Stream<void>;
   /** Asks Zotero again. */
   readonly check: Effect.Effect<void>;
 }
 
 export const layerOnlineAnnotationRepository = (options: {
-  readonly access: OnlineEditAccess;
-  readonly rows?: RowSource;
+  readonly access: AttachmentAccess;
+  readonly rows: RowSource;
 }): Layer.Layer<
   AnnotationRepository,
   never,
-  UnsentAnnotations | UnsentSender | ZoteroReads | Notifier
+  UnsentAnnotations | UnsentSender | Notifier
 > =>
   Layer.effect(
     AnnotationRepository,
-    makeRepository(options.access).pipe(
-      withLogCategory("annotation-repository"),
-    ),
+    makeRepository(options).pipe(withLogCategory("annotation-repository")),
   );
 
-const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
-  const reads = yield* ZoteroReads;
+const makeRepository = Effect.fnUntraced(function* ({
+  access,
+  rows,
+}: Parameters<typeof layerOnlineAnnotationRepository>[0]) {
   const unsent = yield* UnsentAnnotations;
   const sender = yield* UnsentSender;
   const notifier = yield* Notifier;
@@ -88,7 +87,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
   const working = new Map<string, number>();
 
   const lists = yield* makeLists({
-    reads,
+    source: rows,
     unsent,
     sender,
     publish,
@@ -99,10 +98,8 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       sessions.isOpenOn(attachmentKey),
   });
 
-  const capabilityFor = (attachmentKey: string) =>
-    access.capabilityOf(parseIndexedKey(attachmentKey)?.groupID ?? null);
   const blocked = (attachmentKey: string) =>
-    Effect.flatMap(capabilityFor(attachmentKey), (capability) =>
+    Effect.flatMap(access.capabilityOf(attachmentKey), (capability) =>
       blockedFailure(capability),
     );
 
@@ -134,7 +131,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       const found = yield* lists.find(annotationKey);
       if (!found?.shown || (yield* gestures.refusal(found, verb))) return null;
       const { rows, attachmentKey, shown: record } = found;
-      return { target: rows.userID, attachmentKey, record };
+      return { target: rows.target, attachmentKey, record };
     }),
     question: gestures.question,
     shown: (annotationKey) =>
@@ -147,7 +144,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     store: unsent.storeTyped,
     notStored: (annotationKey) =>
       Effect.map(
-        unsent.notStored(lists.account(), annotationKey),
+        unsent.notStored(lists.target(), annotationKey),
         (failed): WriteFailure | null =>
           failed ? { kind: "not-stored" } : null,
       ),
@@ -248,7 +245,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       Effect.asVoid(gestures.answer(annotationKey, "zotero")),
   };
 
-  yield* forkEach(changed(reads), () => lists.replicaChanged);
+  yield* forkEach(rows.changes, () => lists.sourceChanged);
   yield* forkEach(access.changes, () =>
     Effect.sync(() => publish({ _tag: "capability-changed" })),
   );
@@ -270,12 +267,12 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
   const followStatuses = Effect.gen(function* () {
     const state = yield* sender.state;
     const { access: told } = state.answer;
-    const userID = told.kind === "known" ? told.access.userID : lists.account();
-    if (userID === null) return;
+    const target = told.kind === "known" ? told.access.userID : lists.target();
+    if (target === null) return;
     const before = seen;
     seen = new Map(
       (yield* unsent.records)
-        .filter((record) => record.target === userID)
+        .filter((record) => record.target === target)
         .map((record) => {
           const status = statusOf(record, wordOf(state, record));
           return [record.key, { record, status }];
@@ -337,8 +334,8 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     hold: lists.hold,
     refresh: named("refresh", lists.refresh),
     peek: lists.peek,
-    capabilityFor,
-    capability: access.capabilityOf(null),
+    capabilityFor: access.capabilityOf,
+    capability: access.capability,
     probe: access.check,
     mutationFor,
     annotationState: Effect.fnUntraced(function* (annotationKey) {
@@ -469,7 +466,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     annotationsChanged: byTag("annotations-changed").pipe(
       Stream.map(({ attachmentKey }) => attachmentKey),
     ),
-    excerptPixelsChanged: Stream.never,
+    excerptPixelsChanged: rows.excerptPixelsChanged,
     capabilityChanges: byTag("capability-changed").pipe(Stream.as(undefined)),
     sendCondition: sender.condition,
     annotationChanged: byTag("annotation-changed").pipe(

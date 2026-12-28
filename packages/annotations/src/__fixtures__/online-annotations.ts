@@ -37,8 +37,9 @@ import type { EditingCapability } from "#obsidian/annotation-repository/capabili
 import type { OnlineLibrary } from "#obsidian/annotation-repository/online/edit-access.ts";
 import { onlineEditAccess } from "#obsidian/annotation-repository/online/edit-access.ts";
 import type { RowSource } from "#obsidian/annotation-repository/online/lists.ts";
+import { replicaRows } from "#obsidian/annotation-repository/online/replica-rows.ts";
 import { layerUnsentSender, UnsentSender } from "#obsidian/annotation-repository/online/sender.ts";
-import type { OnlineEditAccess } from "#obsidian/annotation-repository/online/service.ts";
+import type { AttachmentAccess } from "#obsidian/annotation-repository/online/service.ts";
 import { layerOnlineAnnotationRepository } from "#obsidian/annotation-repository/online/service.ts";
 import { zoteroOrg } from "#obsidian/annotation-repository/online/zotero-org.ts";
 import {
@@ -165,7 +166,7 @@ export const onlineRepository = Effect.fnUntraced(function* (
     readonly disk?: ReturnType<typeof deviceDisk>;
     readonly group?: GroupLibrary;
     readonly capability?: EditingCapability;
-    readonly capabilityOf?: (attachmentKey: string | null) => EditingCapability;
+    readonly capabilityOf?: (attachmentKey: string) => EditingCapability;
     readonly rows?: RowSource;
     readonly sends?: boolean;
     readonly knownAccess?: OnlineAccess;
@@ -270,23 +271,26 @@ export const onlineRepository = Effect.fnUntraced(function* (
     }),
   };
   const editAccess = onlineEditAccess(onlineLibrary);
-  const repositoryAccess: OnlineEditAccess = {
+  const repositoryAccess: AttachmentAccess = {
     ...editAccess,
-    capabilityOf: (groupID) => {
-      const given = options.capabilityOf?.(groupID === null ? null : String(groupID)) ?? access.capability;
-      return given
-        ? Effect.succeed(given)
-        : editAccess.capabilityOf(groupID);
+    capabilityOf: (attachmentKey) => {
+      const given = options.capabilityOf?.(attachmentKey) ?? access.capability;
+      return given ? Effect.succeed(given) : editAccess.capabilityOf(attachmentKey);
     },
+    capability: Effect.suspend(() =>
+      access.capability ? Effect.succeed(access.capability) : editAccess.capability,
+    ),
   };
   const wakes = yield* PubSub.unbounded<void>();
   const scope = yield* Scope.make();
   yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
   const services = yield* Layer.buildWithScope(
-      layerOnlineAnnotationRepository({
-        access: repositoryAccess,
-        rows: options.rows,
-      }).pipe(
+      Layer.unwrap(
+        Effect.map(
+          options.rows ? Effect.succeed(options.rows) : replicaRows,
+          (rows) => layerOnlineAnnotationRepository({ access: repositoryAccess, rows }),
+        ),
+      ).pipe(
       Layer.provideMerge(
         layerUnsentSender({
           ...zoteroOrg(onlineLibrary, Stream.fromPubSub(wakes)),
