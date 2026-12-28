@@ -51,6 +51,10 @@ it.skipIf(!testElectron)(
         term: ["1: Rivers carry sand to the sea"],
         said: `The wording here differs slightly from the link. Check that this is the passage you need. ${replaced}`,
       },
+      textAroundChanged: {
+        ...onFirstPage,
+        said: `The wording here is the same as in the link, but the text around it is different. Check that this is the passage you need. ${replaced}`,
+      },
       noText: {
         ...nothing,
         firstMarkInView: false,

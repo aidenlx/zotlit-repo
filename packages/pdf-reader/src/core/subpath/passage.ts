@@ -19,6 +19,7 @@ export type PassageNotice =
       readonly linkedPageIndex: number;
     }
   | { readonly kind: "changed" }
+  | { readonly kind: "text-around-changed" }
   | {
       readonly kind: "ambiguous";
       readonly current: number;
@@ -49,13 +50,14 @@ export function foundPassage(
     case "exact":
       return { places: [resolution.place], current: 0, notice: null };
     case "relocated": {
-      const [{ pageIndex }] = resolution.place;
+      const { place, isVerbatim } = resolution;
+      const [{ pageIndex }] = place;
       return {
-        places: [resolution.place],
+        places: [place],
         current: 0,
         notice:
           pageIndex === hint.pageIndex
-            ? { kind: "changed" }
+            ? { kind: isVerbatim ? "text-around-changed" : "changed" }
             : { kind: "moved", pageIndex, linkedPageIndex: hint.pageIndex },
       };
     }

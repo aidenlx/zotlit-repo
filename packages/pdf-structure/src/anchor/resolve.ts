@@ -95,13 +95,10 @@ export class PdfAnchorResolver {
           distanceFrom(hint, hit).height <= HEIGHT_TOLERANCE));
     const found = (hit: Hit): PdfResolution => {
       const place = spanOfHit(hit, quote);
-      return {
-        status:
-          hit.isVerbatim && isWithinHintedPages(place) && isAsLinked(hit)
-            ? "exact"
-            : "relocated",
-        place,
-      };
+      const { isVerbatim } = hit;
+      return isVerbatim && isWithinHintedPages(place) && isAsLinked(hit)
+        ? { status: "exact", place }
+        : { status: "relocated", place, isVerbatim };
     };
 
     let near = best(quote, this.#textHits(quote, hinted));

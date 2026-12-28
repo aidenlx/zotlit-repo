@@ -476,7 +476,7 @@ describe("a passage that is gone from another file, which has the same words at 
       await resolver.resolve(
         link("samples were kept", { prefix: "The frozen ", suffix, at: 0.12 }),
       ),
-    ).toMatchObject({ status: "relocated" });
+    ).toMatchObject({ status: "relocated", isVerbatim: true });
   });
 
   it("says so when a part before a page end is higher on its page", async () => {

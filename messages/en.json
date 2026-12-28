@@ -3772,6 +3772,7 @@
   "pdf_reader_passage_searching": "Looking for the linked passage…",
   "pdf_reader_passage_moved": "Found on page {page} instead of page {linked}. This PDF may have been updated or replaced.",
   "pdf_reader_passage_changed": "The wording here differs slightly from the link. Check that this is the passage you need. This PDF may have been updated or replaced.",
+  "pdf_reader_passage_text_around_changed": "The wording here is the same as in the link, but the text around it is different. Check that this is the passage you need. This PDF may have been updated or replaced.",
   "pdf_reader_passage_ambiguous": "This PDF has the same text in {total} places. Use the arrows to find the one you need.",
   "pdf_reader_passage_count": "{current} of {total}",
   "pdf_reader_passage_previous": "Previous match",

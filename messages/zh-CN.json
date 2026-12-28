@@ -3629,6 +3629,7 @@
   "pdf_reader_passage_searching": "正在查找链接指向的这段文字…",
   "pdf_reader_passage_moved": "这段文字现在位于第 {page} 页（原链接为第 {linked} 页）。此 PDF 可能已更新或替换。",
   "pdf_reader_passage_changed": "此处的文字与链接中的略有不同，请核对是否为您要找的内容。此 PDF 可能已更新或替换。",
+  "pdf_reader_passage_text_around_changed": "此处的文字与链接中的相同，但前后的文字不同，请核对是否为您要找的内容。此 PDF 可能已更新或替换。",
   "pdf_reader_passage_ambiguous": "此 PDF 中有 {total} 处相同的文字。请用箭头找到您需要的一处。",
   "pdf_reader_passage_count": "{current} / {total}",
   "pdf_reader_passage_previous": "上一处匹配",
