@@ -1175,7 +1175,7 @@ describe.each(DESKTOPS)("on the %s", (_name, { shared, setup, writable }) => {
       }),
   );
 
-  it.effect.skipIf(shared)(
+  it.effect(
     "announces the pixels a read found moved, where no write of its own said so",
     () =>
       Effect.gen(function* () {
@@ -1238,7 +1238,7 @@ describe.each(DESKTOPS)("on the %s", (_name, { shared, setup, writable }) => {
       }),
   );
 
-  it.effect.skipIf(shared)(
+  it.effect(
     "finds a source change's moved pixels with no mounted consumer to ask",
     () =>
       Effect.gen(function* () {
@@ -1278,7 +1278,7 @@ describe.each(DESKTOPS)("on the %s", (_name, { shared, setup, writable }) => {
       }),
   );
 
-  it.effect.skipIf(shared)(
+  it.effect(
     "compares a session's first read against the image this device persists",
     () =>
       Effect.gen(function* () {
@@ -1320,7 +1320,7 @@ describe.each(DESKTOPS)("on the %s", (_name, { shared, setup, writable }) => {
       }),
   );
 
-  it.effect.skipIf(shared)(
+  it.effect(
     "reads a persisted image this device cannot open as no baseline",
     () =>
       Effect.gen(function* () {

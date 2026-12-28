@@ -14,6 +14,7 @@ import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-r
 import { localZotero } from "@zotlit/annotations/obsidian/annotation-repository/online/local-zotero.ts";
 import { itemCopy } from "@zotlit/annotations/obsidian/annotation-repository/online/units.ts";
 import { layerFakeFetch } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
+import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { layerZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { inMemoryCredentials } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 
@@ -130,6 +131,7 @@ const markOf = ({
   tags,
 });
 const HIGHLIGHT = "PUPR5FG5";
+const IMAGE = "FDRFQ7C2";
 
 const pairedRepository = Effect.fnUntraced(function* (key: string | null) {
   let isClosed = false;
@@ -235,6 +237,64 @@ describe.skipIf(!baseUrl)("the unsent annotations go to a real Zotero", () => {
         yield* listed;
         const refused = yield* service.capabilityFor(PDF);
         expect(refused).toMatchObject({ kind: "read-only" });
+      }).pipe(Effect.scoped),
+    ));
+
+  it("tells each picture that changed in Zotero one time, closed and open", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const rdp = yield* rdpOfZotero;
+        const moveInZotero = (rect: readonly number[]) =>
+          Effect.promise(() =>
+            rdp.json(`(async () => {
+              const { userLibraryID } = Zotero.Libraries;
+              const item = Zotero.Items.getByLibraryAndKey(userLibraryID, "${IMAGE}");
+              item.annotationPosition = JSON.stringify({ pageIndex: 1, rects: [${JSON.stringify(rect)}] });
+              await item.saveTx();
+              return true;
+            })()`),
+          );
+        const zotero = yield* pairedRepository(null);
+        const pictures: unknown[] = [];
+        yield* forkEach(zotero.service.excerptPixelsChanged, (picture) => {
+          pictures.push(picture);
+        });
+        yield* zotero.listed;
+        yield* zotero.close;
+        yield* zotero.listed;
+
+        yield* moveInZotero([10, 20, 30, 40]);
+        yield* zotero.listed.pipe(
+          Effect.delay("100 millis"),
+          Effect.repeat({
+            until: ({ annotations }) =>
+              annotations.some(
+                ({ key, position }) =>
+                  key === IMAGE &&
+                  position.kind === "pdf-rects" &&
+                  position.rects[0]?.[0] === 10,
+              ),
+          }),
+        );
+        yield* zotero.open;
+        yield* zotero.listed;
+        yield* moveInZotero([50, 60, 70, 80]);
+        yield* zotero.listed;
+
+        yield* Effect.promise(() =>
+          expect
+            .poll(() => pictures)
+            .toMatchObject([
+              {
+                record: { key: IMAGE, position: { rects: [[10, 20, 30, 40]] } },
+                source: { kind: "zotero-db" },
+              },
+              {
+                record: { key: IMAGE, position: { rects: [[50, 60, 70, 80]] } },
+                source: { kind: "zotero-local-api" },
+              },
+            ]),
+        );
       }).pipe(Effect.scoped),
     ));
 });
