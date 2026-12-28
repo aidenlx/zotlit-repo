@@ -2,6 +2,7 @@ import type { AnnotationValue } from "#core/annotation-repository/write-state.ts
 import type { Mark } from "#core/unsent-annotation/mark.ts";
 import type {
   ServerCopy,
+  Target,
   Unit,
   UnitFields,
 } from "#core/unsent-annotation/model.ts";
@@ -20,7 +21,11 @@ import {
   unitsOf,
   valueOf,
 } from "#core/unsent-annotation/model.ts";
-import { LONGEST, storedForm } from "#core/unsent-annotation/stored-form.ts";
+import {
+  isZoteroOrg,
+  LONGEST,
+  storedForm,
+} from "#core/unsent-annotation/stored-form.ts";
 import { templateTags } from "#obsidian/annotation-repository/core/model.ts";
 import { storedPosition } from "#obsidian/annotation-repository/reconcile.ts";
 import {
@@ -155,10 +160,12 @@ export function drawnRecord(
 const PAGE_LABEL_BYTES = 50;
 
 export function cutPdfText(
+  target: Target,
   kind: "quote" | "pageLabel",
   text: string,
 ): { readonly text: string; readonly cut: boolean } {
-  const whole = storedForm("text", text) ?? "";
+  const whole = storedForm(target, "text", text) ?? "";
+  if (!isZoteroOrg(target)) return { text: whole, cut: false };
   const fitted =
     kind === "quote"
       ? Array.from(whole).slice(0, LONGEST.text).join("")

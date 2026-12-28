@@ -1,7 +1,11 @@
-import { Schema, Struct } from "effect";
+import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
-import { AnnotationDraft, ItemPatch, WriteResult } from "./local-write.ts";
+import {
+  AnnotationChange,
+  AnnotationDraft,
+  WriteResult,
+} from "./local-write.ts";
 import { refusal } from "./refusal.ts";
 import { Source } from "./source.ts";
 import { common, library, refusals, versioned } from "./web-api.ts";
@@ -11,13 +15,6 @@ export const AnnotationCreate = Schema.Struct({
   version: Schema.Literal(0),
 });
 export type AnnotationCreate = typeof AnnotationCreate.Type;
-
-export const AnnotationChange = Schema.Struct({
-  ...Struct.omit(ItemPatch.fields, ["lastRead"]),
-  key: Schema.NonEmptyString,
-  deleted: Schema.optionalKey(Schema.Literal(0)),
-});
-export type AnnotationChange = typeof AnnotationChange.Type;
 
 const access = [
   "zotero-dataserver@318c442:include/config/routes.inc.php:117",

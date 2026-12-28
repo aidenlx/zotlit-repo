@@ -4,6 +4,7 @@ import type {
   LocalApiError,
   LocalApiFailure,
   LocalApiResult,
+  LocalItem,
   LocalWrite,
   LocalWriteResult,
   LocalWritten,
@@ -780,7 +781,33 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
     return { value: { version: headers["last-modified-version"], created } };
   }, withLogCategory(LOG_CATEGORY));
 
+  const readItem = Effect.fn("ZoteroLocalApi.readItem")(function* (
+    itemKey: string,
+    { expectedServerID }: Pick<AuthorizedSendOptions, "expectedServerID"> = {},
+  ): Effect.fn.Return<LocalApiResult<LocalItem>> {
+    const current = yield* Ref.get(state);
+    if (current.kind !== "available") {
+      return { failure: noSessionFailure(current) };
+    }
+    const { serverID } = current.source;
+    if (expectedServerID !== undefined && expectedServerID !== serverID) {
+      return { failure: { kind: "server-changed" } };
+    }
+    const parsed = parseIndexedKey(itemKey);
+    if (!parsed) return { failure: invalid(`item key ${itemKey}`) };
+    const reply = yield* send({ label: "item", serverID }, (client) =>
+      client.localRead.item({
+        params: { ...libraryParams(parsed), itemKey: parsed.key },
+        headers: { "zotero-server-id": serverID },
+      }),
+    );
+    return "failure" in reply ? reply : { value: reply.value.body };
+  }, withLogCategory(LOG_CATEGORY));
+
   return {
+    readItem,
+    readOnlyLibraries: Ref.get(readOnlyLibraries),
+
     resolvedPathsMoved: Effect.asVoid(
       startProbe("resolved paths changed", { moved: true, stale: true }),
     ),
@@ -893,24 +920,9 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       annotationKey: string,
       attachmentKey: string,
     ): Effect.fn.Return<LocalApiResult<LocalApiAnnotation>> {
-      const current = yield* Ref.get(state);
-      if (current.kind !== "available") {
-        return { failure: noSessionFailure(current) };
-      }
-      const parsed = parseIndexedKey(annotationKey);
-      if (!parsed) {
-        return { failure: invalid(`annotation key ${annotationKey}`) };
-      }
-      const reply = yield* send(
-        { label: "annotation", serverID: current.source.serverID },
-        (client) =>
-          client.localRead.item({
-            params: { ...libraryParams(parsed), itemKey: parsed.key },
-            headers: { "zotero-server-id": current.source.serverID },
-          }),
-      );
+      const reply = yield* readItem(annotationKey);
       if ("failure" in reply) return reply;
-      return readAnnotationItem(reply.value.body, attachmentKey);
+      return readAnnotationItem(reply.value, attachmentKey);
     }, withLogCategory(LOG_CATEGORY)),
 
     listAnnotations: Effect.fn("ZoteroLocalApi.listAnnotations")(function* (

@@ -23,6 +23,7 @@ export default defineConfig({
       },
       {
         extends: true,
+        define: { __PLUGIN_ID__: JSON.stringify("zotlit") },
         test: {
           name: "paired",
           include: ["src/paired-*.e2e.ts"],

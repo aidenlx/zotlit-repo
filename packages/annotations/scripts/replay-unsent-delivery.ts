@@ -15,7 +15,13 @@ import { regex } from "@zotlit/config/regex";
 import type { Setting, World } from "./unsent-delivery-world.ts";
 import { inModel, nexts, starts } from "./unsent-delivery-world.ts";
 
-const CONFIGS = ["live-own", "live-group", "live-stuckOwn", "live-stuckGroup"];
+const CONFIGS = [
+  "live-own",
+  "live-group",
+  "live-stuckOwn",
+  "live-stuckGroup",
+  "live-local",
+];
 const MODELS = join(import.meta.dirname, "../models");
 const TLC =
   "http:tla2tools[url=https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar,checksum=sha256:936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88]@1.7.4";
@@ -24,9 +30,14 @@ const JAVA = "java@temurin-25";
 /** Each state, by its text, with the states after it. */
 type Graph = Map<string, Set<string>>;
 
-const VARIABLES = Object.keys(
-  inModel(starts({ groupAt: [], budget: 0, stuck: [] })[0]!),
-);
+const NO_SETTING: Setting = {
+  groupAt: [],
+  budget: 0,
+  stuck: [],
+  hasOne: false,
+  isLocal: false,
+};
+const VARIABLES = Object.keys(inModel(starts(NO_SETTING)[0]!));
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join()}]`;
@@ -53,6 +64,8 @@ function settingOf(cfg: string): Setting {
     groupAt: listOf(groupAt),
     budget: Number(budget),
     stuck: listOf(stuck),
+    hasOne: cfg.includes("Annotations <- One"),
+    isLocal: cfg.includes("IsLocal <- Yes"),
   };
 }
 

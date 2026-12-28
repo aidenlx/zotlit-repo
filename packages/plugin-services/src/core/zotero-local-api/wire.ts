@@ -14,7 +14,12 @@ import {
 import type { RetryDelay } from "@zotlit/shared/retry-delay";
 import { retryDelayMs } from "@zotlit/shared/retry-delay";
 import { AnnotationDraft } from "@zotlit/zotero-api";
-import type { Item, ItemPatch, WriteResult } from "@zotlit/zotero-api";
+import type {
+  AnnotationChange,
+  Item,
+  ItemPatch,
+  WriteResult,
+} from "@zotlit/zotero-api";
 import { formatIndexedKey, isItemKey } from "@zotlit/zotero-types/keys";
 
 export const API_VERSION = "3";
@@ -74,7 +79,10 @@ export type LocalWrite =
   | {
       readonly endpoint: "createItems";
       readonly params: LibraryParams;
-      readonly payload: readonly (typeof AnnotationDraft.Type)[];
+      readonly payload: readonly (
+        | typeof AnnotationDraft.Type
+        | AnnotationChange
+      )[];
     }
   | {
       readonly endpoint: "updateItem";

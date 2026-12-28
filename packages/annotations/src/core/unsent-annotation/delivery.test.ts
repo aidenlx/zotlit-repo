@@ -111,7 +111,8 @@ function deliver(
     const next = answeredBy(out, exchange);
     records = records.map((of) => (of === record ? next : of));
     const under = sender.answer.serial;
-    sender = learned(sender, { ...exchange, record, under }, { now, pauseMs });
+    const sent = { ...exchange, record, under, arrivesWithinMs: 0 };
+    sender = learned(sender, sent, { now, pauseMs });
     requests.set(record.key, (requests.get(record.key) ?? 0) + 1);
     if (nextStep(next) === null) arrivedAt.set(record.key, now);
   }
@@ -208,7 +209,13 @@ it("asks a network that is gone two times for each annotation in ten minutes", (
 
 const at = (now: number) => ({ now, pauseMs: null });
 const forbidden = (record: UnsentAnnotation, under = 0) =>
-  ({ step: "save", answer: { kind: "forbidden" }, record, under }) as const;
+  ({
+    step: "save",
+    answer: { kind: "forbidden" },
+    record,
+    under,
+    arrivesWithinMs: 0,
+  }) as const;
 const todoAt = (
   records: UnsentAnnotation[],
   sender: SenderState,
@@ -231,7 +238,13 @@ it("sends one request for ten keys, one second after the last", () => {
 
 it("waits as long as Zotero asks, also after a change that it took", () => {
   const taken = { kind: "item", item: ITEM } as const;
-  const sent = { step: "save", answer: taken, record: a, under: 0 } as const;
+  const sent = {
+    step: "save",
+    answer: taken,
+    record: a,
+    under: 0,
+    arrivesWithinMs: 0,
+  } as const;
   const paused = learned(START, sent, { now: 0, pauseMs: 90 * SECOND });
   expect(todoAt([typed("b")], paused, SECOND)).toEqual(["wait", 90 * SECOND]);
 });
@@ -244,7 +257,7 @@ it.each([
   "waits for the next words also when an answer to the last ones is $answer.kind",
   (exchange) => {
     const typing = touched(START, a, 500);
-    const sent = { ...exchange, record: a, under: 0 };
+    const sent = { ...exchange, record: a, under: 0, arrivesWithinMs: 0 };
     const { pace } = learned(typing, sent, at(600));
     expect(pace.get("a")!.dueAt).toBe(1500);
   },
@@ -282,7 +295,7 @@ describe("after Zotero refused a request that the access allows", () => {
     const item = { kind: "item", item: ITEM } as const;
     const taken = learned(
       editedOne,
-      { step: "save", answer: item, record: h, under: 1 },
+      { step: "save", answer: item, record: h, under: 1, arrivesWithinMs: 0 },
       at(2000),
     );
     expect(todoAt([g], taken, 2000)).toEqual(["request", "g"]);
@@ -299,7 +312,13 @@ it.each([
   ["sends at once after the network was gone", "offline", ["request", "b"]],
   ["keeps the pause that Zotero asked for", "busy", ["wait", 30_000]],
 ] as const)("the user returns: %s", (_name, kind, todo) => {
-  const sent = { step: "save", answer: { kind }, record: a, under: 0 } as const;
+  const sent = {
+    step: "save",
+    answer: { kind },
+    record: a,
+    under: 0,
+    arrivesWithinMs: 0,
+  } as const;
   const returned = woken(learned(START, sent, at(0)));
   expect(todoAt([typed("b")], returned, 0)).toEqual(todo);
 });
@@ -371,7 +390,13 @@ it("tells that Zotero can have a change when it refuses the read that the access
   if (!isSendable(g)) throw new Error("Nothing to send");
   const lost = departed(g);
   const answer = { kind: "forbidden" } as const;
-  const read = { step: "read", answer, record: lost, under: 0 } as const;
+  const read = {
+    step: "read",
+    answer,
+    record: lost,
+    under: 0,
+    arrivesWithinMs: 0,
+  } as const;
   const confirmed = checked(
     learned(START, read, at(0)),
     { record: lost, answer: says("edit", { serial: 1 }) },

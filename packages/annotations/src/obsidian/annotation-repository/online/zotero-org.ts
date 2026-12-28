@@ -24,4 +24,6 @@ export const zoteroOrg = (
   answers: accessAnswers,
   check: checkAccess,
   wakes,
+  arrivesWithinMs: 0,
+  restoresUnderNewKey: false,
 });

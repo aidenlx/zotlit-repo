@@ -19,7 +19,7 @@ interface UnsentSchema extends DBSchema {
 
 export interface UnsentStore extends Disposable {
   all(): Promise<readonly UnsentAnnotation[]>;
-  put(record: UnsentAnnotation): Promise<void>;
+  put(...records: UnsentAnnotation[]): Promise<void>;
   remove(target: Target, key: string): Promise<void>;
 }
 
@@ -54,9 +54,12 @@ export async function openUnsentStore(appId: string): Promise<UnsentStore> {
     db.transaction("records", "readwrite", { durability: "strict" });
   return {
     all: async () => (await db.getAll("records")).map(fromStored),
-    async put(record) {
+    async put(...records) {
       const tx = write();
-      await Promise.all([tx.store.put(toStored(record)), tx.done]);
+      await Promise.all([
+        ...records.map((record) => tx.store.put(toStored(record))),
+        tx.done,
+      ]);
     },
     async remove(target, key) {
       const tx = write();

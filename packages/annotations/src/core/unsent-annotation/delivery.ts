@@ -3,8 +3,10 @@ import { Equal } from "effect";
 import type {
   AccessAnswer,
   EditAccess,
+  LibraryAccess,
   OnlineAccess,
 } from "@zotlit/plugin-services/core/library-source/access.ts";
+import { libraryPath } from "@zotlit/plugin-services/core/zotero-local-api/wire.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { Exchange } from "./answers.ts";
@@ -21,9 +23,19 @@ import type { LimitedField } from "./stored-form.ts";
 /** A group ID, or `null` for My Library. */
 type LibraryID = number | null;
 
+export interface LocalAccess {
+  readonly kind: "local";
+  readonly authorized: boolean;
+  readonly readOnlyLibraries: readonly string[];
+}
+
+export type SenderAnswer = Omit<AccessAnswer, "access"> & {
+  readonly access: EditAccess | LocalAccess;
+};
+
 /** In memory, with one owner: `sender.ts`. */
 export interface SenderState {
-  readonly answer: AccessAnswer;
+  readonly answer: SenderAnswer;
   /** All requests wait. */
   readonly line: {
     readonly why: "offline" | "busy";
@@ -42,7 +54,7 @@ interface Pace {
   readonly changedUnder: number;
 }
 
-export const senderStart = (answer: AccessAnswer): SenderState => ({
+export const senderStart = (answer: SenderAnswer): SenderState => ({
   answer,
   line: null,
   lineTries: 0,
@@ -71,13 +83,26 @@ export type LibraryWord =
   | "key-problem"
   | AccessRefusal["kind"];
 
+function givenIn(
+  library: LibraryID,
+  access: OnlineAccess | LocalAccess,
+): LibraryAccess | undefined {
+  if (!("kind" in access))
+    return library === null ? access.library?.access : access.groups[library];
+  if (!access.authorized) return "no-permission";
+  const isReadOnly = access.readOnlyLibraries.includes(
+    libraryPath({ groupID: library }),
+  );
+  return isReadOnly ? "group-read-only" : "edit";
+}
+
 /** A read needs no right to edit, so a lost answer is read in a closed library too. */
 function closedTo(
   step: NextStep | null,
-  { library: own, groups }: OnlineAccess,
+  access: OnlineAccess | LocalAccess,
   library: LibraryID,
 ): AccessRefusal["kind"] | null {
-  const given = library === null ? own?.access : groups[library];
+  const given = givenIn(library, access);
   if (given === "edit" || (given && step === "read")) return null;
   if (given === "no-permission") return "no-write-access";
   if (library === null) return "my-library-lost";
@@ -85,13 +110,14 @@ function closedTo(
 }
 
 export function libraryWordOf(
-  access: EditAccess,
+  access: EditAccess | LocalAccess,
   library: LibraryID,
   step: NextStep | null = "save",
 ): LibraryWord {
   if (access.kind === "blocked") return "key-problem";
   if (access.kind === "unknown") return "unknown";
-  return closedTo(step, access.access, library) ?? "open";
+  const rights = access.kind === "local" ? access : access.access;
+  return closedTo(step, rights, library) ?? "open";
 }
 
 /** After a change by the user or a refusal, "not allowed" shows only when Zotero says it again. */
@@ -144,6 +170,9 @@ export function nextTodo(
   return { kind: "wait", until: first?.dueAt ?? null };
 }
 
+/** A write arrived up to 400 ms after its connection broke, in a test of Zotero 10. */
+export const LOCAL_WRITE_ARRIVES_WITHIN_MS = 2000;
+
 const UNCHANGED_BEFORE_SEND_MS = 1000;
 
 export const touched = (
@@ -167,7 +196,7 @@ export const woken = (sender: SenderState): SenderState => ({
 });
 
 /** An equal answer confirms a doubt. Another right or another key ends it. */
-export function told(sender: SenderState, answer: AccessAnswer): SenderState {
+export function told(sender: SenderState, answer: SenderAnswer): SenderState {
   const { access, era } = sender.answer;
   const isSame = era === answer.era && Equal.equals(access, answer.access);
   const next = woken({ ...sender, answer });
@@ -226,7 +255,7 @@ const triesOf = ({ pace }: SenderState, { key }: Where) =>
 
 export function checked(
   sender: SenderState,
-  { record, answer }: { record: Where; answer: AccessAnswer | null },
+  { record, answer }: { record: Where; answer: SenderAnswer | null },
   timing: Timing,
 ): SenderState {
   if (answer) return told(reached(sender, timing), answer);
@@ -237,8 +266,12 @@ export function checked(
 
 export function learned(
   sender: SenderState,
-  /** `under`: the `serial` when the request left. */
-  sent: Exchange & { readonly record: Where; readonly under: number },
+  sent: Exchange & {
+    readonly record: Where;
+    /** The `serial` when the request left. */
+    readonly under: number;
+    readonly arrivesWithinMs: number;
+  },
   timing: Timing,
 ): SenderState {
   const { record, under, answer } = sent;
@@ -248,8 +281,10 @@ export function learned(
   const behind = (dueAt: number, next = tries) =>
     paced(sender, record, { dueAt, tries: next });
   switch (answer.kind) {
-    case "offline":
-      return held(behind(now), "offline", timing);
+    case "offline": {
+      const arrived = sent.step === "read" ? now : now + sent.arrivesWithinMs;
+      return held(behind(arrived), "offline", timing);
+    }
     case "busy":
       return held(behind(later, tries + 1), "busy", timing);
     case "failed":

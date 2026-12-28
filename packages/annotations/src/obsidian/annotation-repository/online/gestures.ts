@@ -4,6 +4,7 @@ import type { Choice, UnitEdit } from "#core/unsent-annotation/gestures.ts";
 import type {
   AnnotationIdentity,
   Beside,
+  Target,
   UnitFields,
   UnsentAnnotation,
 } from "#core/unsent-annotation/model.ts";
@@ -380,17 +381,18 @@ export const makeGestures = (deps: {
       ...(gather && { gather }),
     });
 
-  const patchComment = (annotationKey: string, comment: string) =>
-    oneEdit(annotationKey, {
+  const patchComment = Effect.fnUntraced(function* (
+    annotationKey: string,
+    comment: string,
+  ) {
+    const found = yield* lists.find(annotationKey);
+    if (!found) return UNKNOWN;
+    const to = storedForm(found.rows.userID, "text", comment);
+    return yield* oneEdit(annotationKey, {
       verb: "comment",
-      edits: (shown) => [
-        {
-          unit: "comment",
-          from: shown.comment ?? null,
-          to: storedForm("text", comment),
-        },
-      ],
+      edits: (shown) => [{ unit: "comment", from: shown.comment ?? null, to }],
     });
+  });
 
   const typeTag = (annotationKey: string, text: string) =>
     apply(annotationKey, (held) => held && withTagTyping(held, text), {
@@ -405,10 +407,14 @@ export const makeGestures = (deps: {
     const moved = writePosition(position);
     if (moved.length > MAX_POSITION_LENGTH)
       return failed({ kind: "position-too-large" });
-    const type = (yield* lists.find(annotationKey))?.shown?.type;
+    const found = yield* lists.find(annotationKey);
+    if (!found) return UNKNOWN;
+    const type = found.shown?.type;
     const quotes = type === "highlight" || type === "underline";
     const quote =
-      quotes && text !== undefined ? cutPdfText("quote", text) : null;
+      quotes && text !== undefined
+        ? cutPdfText(found.rows.userID, "quote", text)
+        : null;
     const outcome = yield* oneEdit(annotationKey, {
       verb: "geometry",
       input,
@@ -503,7 +509,11 @@ export const makeGestures = (deps: {
       return { kind: "failed", failure: { kind: "position-too-large" } };
     const blocked = yield* deps.blocked(attachmentKey);
     if (blocked) return { kind: "failed", failure: blocked };
-    const fields = unitsOfDraft(draft, position);
+    const quote = cutPdfText(userID, "quote", draft.text);
+    const label = cutPdfText(userID, "pageLabel", draft.pageLabel);
+    const fitted = { ...draft, text: quote.text, pageLabel: label.text };
+    const isNew = annotationKey === null;
+    const fields = unitsOfDraft(userID, isNew ? fitted : draft, position);
     const identity = { target: userID, attachmentKey, type: draft.type };
     const draws = yield* Effect.replicateEffect(Random.next, 8);
     const key =
@@ -517,16 +527,17 @@ export const makeGestures = (deps: {
       unsent.change(
         { target: userID, key, replicaVersion: rows.libraryVersion },
         (record) =>
-          annotationKey === null
+          isNew
             ? created({ ...identity, key: key as NewAnnotationKey }, fields)
             : undeleted({ ...identity, key }, record, fields),
       ),
-      { endsRequest: annotationKey !== null },
+      { endsRequest: !isNew },
     );
     if (stored._tag === "Failure") {
       yield* Effect.logError("A new annotation was not stored", stored.cause);
       return { kind: "failed", failure: { kind: "not-stored" } };
     }
+    if (isNew && (quote.cut || label.cut)) yield* deps.tellShortened;
     return { kind: "created", annotationKey: key };
   });
 
@@ -535,15 +546,8 @@ export const makeGestures = (deps: {
     draft: Omit<AnnotationDraft, "parentKey">,
     group?: string,
   ) {
-    const quote = cutPdfText("quote", draft.text);
-    const label = cutPdfText("pageLabel", draft.pageLabel);
-    const outcome = yield* place(attachmentKey, null, {
-      ...draft,
-      text: quote.text,
-      pageLabel: label.text,
-    });
+    const outcome = yield* place(attachmentKey, null, draft);
     if (outcome.kind !== "created") return outcome;
-    if (quote.cut || label.cut) yield* deps.tellShortened;
     const { annotationKey } = outcome;
     const shown = (yield* lists.find(annotationKey))?.shown;
     const content = shown && contentOf(shown);
@@ -564,7 +568,11 @@ export const makeGestures = (deps: {
     const at = yield* recordAt(annotationKey);
     if (!at?.found.shown || at.record?.wish.kind === "delete")
       return yield* place(attachmentKey, annotationKey, content);
-    const fields = unitsOfDraft(content, writePosition(content.position));
+    const fields = unitsOfDraft(
+      at.found.rows.userID,
+      content,
+      writePosition(content.position),
+    );
     const { outcome } = yield* edit(annotationKey, (shown) =>
       unitsOf({ ...shown, ...fields }).map((unit) => ({
         unit,
@@ -685,6 +693,7 @@ export const makeGestures = (deps: {
 };
 
 const unitsOfDraft = (
+  target: Target,
   draft: Omit<AnnotationDraft, "parentKey">,
   position: string,
 ): UnitFields =>
@@ -693,12 +702,12 @@ const unitsOfDraft = (
       position,
       sortIndex: draft.sortIndex,
       pageLabel: draft.pageLabel,
-      text: storedForm("text", draft.text) ?? "",
+      text: storedForm(target, "text", draft.text) ?? "",
     },
     color: draft.color,
-    comment: storedForm("text", draft.comment),
+    comment: storedForm(target, "text", draft.comment),
     tags: (draft.tags ?? []).flatMap(({ name: typed, type }) => {
-      const name = storedForm("tag", typed);
+      const name = storedForm(target, "tag", typed);
       return name ? [{ name, type }] : [];
     }),
   });

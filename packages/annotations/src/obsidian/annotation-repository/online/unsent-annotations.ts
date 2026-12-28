@@ -69,7 +69,9 @@ export class UnsentAnnotations extends Context.Service<
     find(target: Target, key: string): Effect.Effect<UnsentAnnotation | null>;
     /**
      * Gives the change of the last run of `event`, or `null` when that run gave
-     * `null`. `event` runs again when typed words came in during the write.
+     * `null`. `event` runs again when typed words came in during the write. A
+     * record under another key replaces this one, which stays as a delete until
+     * the replica shows it.
      */
     change(
       place: UnsentPlace,
@@ -107,7 +109,7 @@ export const givenUp = (record: UnsentAnnotation): UnsentAnnotation => ({
 });
 
 function leftoverTypingAsTag(record: UnsentAnnotation): UnsentAnnotation {
-  const name = storedForm("tag", record.tagTyping ?? "");
+  const name = storedForm(record.target, "tag", record.tagTyping ?? "");
   const ended = withTagTyping(record, "");
   const beside = { row: null, turnedDown: false };
   const shown = shownFields(ended, beside);
@@ -226,11 +228,19 @@ export const layerUnsentAnnotations = (
               if (written) yield* writeTyped(store);
               return made;
             }
-            yield* write(store, place, made.after);
+            const { after } = made;
+            const left =
+              made.before && after && after.key !== place.key
+                ? sinceKept(givenUp(made.before), made.before, now)
+                : null;
+            yield* left && after
+              ? storing(() => store.put(after, left))
+              : write(store, place, after);
             if (recordAt(id) !== made.before) continue;
             const { before } = typed.get(id) ?? made;
             typed.delete(id);
-            show(id, made.after);
+            if (left && after) show(idOf(place.target, after.key), after);
+            show(id, left ?? after);
             yield* announce({ before, after: made.after });
             return made;
           }

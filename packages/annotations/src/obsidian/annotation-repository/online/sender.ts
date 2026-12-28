@@ -42,7 +42,13 @@ import {
   touched,
   woken,
 } from "#core/unsent-annotation/delivery.ts";
-import { copyOf, nextStep } from "#core/unsent-annotation/model.ts";
+import {
+  comesBack,
+  copyOf,
+  nextStep,
+  underNewKey,
+} from "#core/unsent-annotation/model.ts";
+import { randomAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 
 /** Nothing tells when ZotLit can read the key again, or store on the disk. */
 const LOOK_AGAIN_MS = 30_000;
@@ -83,6 +89,8 @@ const makeSender = Effect.fnUntraced(function* ({
   answers,
   check,
   wakes,
+  arrivesWithinMs,
+  restoresUnderNewKey,
 }: SendTarget) {
   const unsent = yield* UnsentAnnotations;
   const signals = yield* Queue.sliding<void>(1);
@@ -118,6 +126,13 @@ const makeSender = Effect.fnUntraced(function* ({
     { step, record }: Extract<Todo, { kind: "request" }>,
     zotero: ZoteroRequests,
   ) {
+    if (restoresUnderNewKey && comesBack(record)) {
+      const key = randomAnnotationKey(record.attachmentKey);
+      yield* change(record, (held) =>
+        comesBack(held) ? underNewKey(held, key) : null,
+      );
+      return;
+    }
     const { answer: before } = yield* SubscriptionRef.get(state);
     let exchange: Exchange;
     let pauseMs: number | null;
@@ -142,7 +157,7 @@ const makeSender = Effect.fnUntraced(function* ({
     yield* update((sender, now) =>
       learned(
         sender,
-        { ...exchange, record, under: before.serial },
+        { ...exchange, record, under: before.serial, arrivesWithinMs },
         { now, pauseMs },
       ),
     );
