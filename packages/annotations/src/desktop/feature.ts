@@ -135,7 +135,7 @@ export const annotations = extendFeature(obsidianAnnotations, {
       "PdfTextSync",
       {
         provides: [PdfTextSync],
-        requires: [CloudPdfTexts, PdfTextReading, ZoteroReads],
+        requires: [CloudPdfTexts, LibrarySource, PdfTextReading, ZoteroReads],
       },
       layerPdfTextSync,
     ),

@@ -31,7 +31,14 @@ import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
-import { makeNextGap, pollUntil, sleepUntil, waits } from "@zotlit/shared/wait";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
+import {
+  makeNextGap,
+  makeWake,
+  pollUntil,
+  sleepUntil,
+  waits,
+} from "@zotlit/shared/wait";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { PdfWithText } from "@zotlit/zotero-reads/contract/rpc.ts";
 
@@ -80,11 +87,6 @@ const isStartRefusal = (problem: CloudTextProblem): problem is StartRefusal =>
   problem === "no-zotero" ||
   problem === "library-too-large";
 
-const waitAfter = ({ problem, retryAt }: CloudTextRefused) =>
-  retryAt === undefined
-    ? Effect.sleep(RETRY_AFTER[problem])
-    : sleepUntil(retryAt);
-
 type SentPdf = PdfWithText & PdfInCloud;
 const isSent = (pdf: PdfWithText): pdf is SentPdf => pdf.library !== null;
 
@@ -111,6 +113,28 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
       const { reads } = yield* ZoteroReads;
       const reading = yield* PdfTextReading;
       const storage = yield* DeviceStorage;
+      const { userReturns } = yield* LibrarySource;
+
+      const untilNetworkReturns = makeWake(
+        Stream.fromEventListener(window, "online"),
+      );
+      const untilUserReturns = makeWake(userReturns);
+      const wakes: Partial<
+        Record<CloudTextProblem, ReturnType<typeof makeWake>>
+      > = {
+        offline: untilNetworkReturns,
+        unavailable: untilNetworkReturns,
+        "no-plan": untilUserReturns,
+        "no-zotero": untilUserReturns,
+        "library-too-large": untilUserReturns,
+      };
+      const waitAfter = (
+        { problem, retryAt }: CloudTextRefused,
+        sleep = Effect.sleep(RETRY_AFTER[problem]),
+      ) =>
+        retryAt === undefined
+          ? (wakes[problem]?.(sleep) ?? sleep)
+          : sleepUntil(retryAt);
 
       let choice = yield* storage.load(SYNC_CHOICE_KEY).pipe(
         Effect.map((stored) => Option.getOrNull(decodeChoice(stored))),
@@ -272,11 +296,7 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
           if (ended !== "ready") yield* backOff;
         },
         (waiting, _status, backOff) =>
-          waiting.pipe(
-            Effect.catch(({ retryAt }) =>
-              retryAt === undefined ? backOff : sleepUntil(retryAt),
-            ),
-          ),
+          waiting.pipe(Effect.catch((refused) => waitAfter(refused, backOff))),
       );
 
       let recheckAt = 0;

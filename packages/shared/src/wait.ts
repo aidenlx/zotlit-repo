@@ -1,4 +1,4 @@
-import { Clock, Duration, Effect, Schedule } from "effect";
+import { Clock, Duration, Effect, Schedule, Stream } from "effect";
 
 import { cannotFail } from "./cannot-fail.ts";
 
@@ -44,3 +44,26 @@ export const pollUntil = Effect.fnUntraced(function* <A, E, R>(
     if (options.until(state)) return state;
   }
 });
+
+const WAKES_APART_MS = 10_000;
+
+/**
+ * Makes a sleep end early at an event, such as the return of the network or of
+ * the user. A second event less than 10 seconds after a wake does nothing. For
+ * the time that a server gave, use `sleepUntil` alone.
+ */
+export const makeWake = (events: Stream.Stream<unknown>) => {
+  let wokeAt = Number.NEGATIVE_INFINITY;
+  const wake = events.pipe(
+    Stream.concat(Stream.never),
+    Stream.mapEffect(() => Clock.currentTimeMillis),
+    Stream.filter((now) => now - wokeAt >= WAKES_APART_MS),
+    Stream.take(1),
+    Stream.runForEach((now) =>
+      Effect.sync(() => {
+        wokeAt = now;
+      }),
+    ),
+  );
+  return (sleep: Effect.Effect<void>) => Effect.raceFirst(sleep, wake);
+};
