@@ -38,7 +38,7 @@ in Obsidian's own PDF view and highlights the same text.
 | In the PDF reader, open `sakimas-song.pdf` at page 5. Select "They left home early in the morning", right-click the selection and select **Copy link to selection**. Paste the link below. | The pasted link opens page 5 with the same text highlighted. |
 | Turn the takeover off, then open the pasted link. | Obsidian's own PDF view opens page 5 with the same text highlighted. |
 | In the PDF reader, select a line on page 1 of `rougier-2014.pdf` and select **Copy as quote**. | The quote ends with a link that highlights the same line in the PDF reader and in Obsidian's own PDF view. |
-| In the Library View, open the PDF of "Why Most Published Research Findings Are False", which is in Zotero storage, outside the vault. Select a line and select **Copy as quote**. Paste the quote in a note and click its link. | The link is a `zotero://open-pdf` link that holds the words. It opens the PDF in the PDF reader with the same words highlighted. |
+| In the Library View, open the PDF of "Why Most Published Research Findings Are False", which is in Zotero storage, outside the vault. Select a line and select **Copy as quote**. Paste the quote in a note and click its link. | The link is a `zotero://open-pdf` link that holds the words. It opens the PDF in the PDF reader with the sentence highlighted, and the same words stronger. |
 
 The desktop check, `pnpm e2e --project=desktop src/reader.e2e.ts -t R-2`, partly
 covers this page. It opens each link of the first table in Obsidian's own PDF

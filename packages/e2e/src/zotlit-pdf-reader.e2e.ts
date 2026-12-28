@@ -135,7 +135,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         textIncludes: "ioannidis-2005, page 1",
       });
       expect(await landedAt(null)).toMatchObject({ attachment: STORED.key });
-      expect(await untilOnlyMarked(STORED.words)).toEqual([1]);
+      expect(await untilOnlyMarked(STORED.words, "term")).toEqual([1]);
     }, 120_000);
 
     it("goes to a section of a paper that has no bookmarks from the table of contents that ZotLit makes", async () => {

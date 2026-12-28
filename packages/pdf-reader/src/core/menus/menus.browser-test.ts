@@ -416,9 +416,10 @@ async function quoted(engine: PdfEngine): Promise<MenusReport["quoted"]> {
   const link = text.copied["copy-as-quote"] ?? "";
   await reader.navigate(link.slice(link.indexOf("#"), link.indexOf("|")));
   await within("settled", reader.settled());
-  await until("the passage", () => marks().length > 0);
-  const [mark] = marks();
-  const box = mark!.getBoundingClientRect();
+  const quotedMark = () =>
+    reader.root.querySelector("[data-zpr-highlight='term']");
+  await until("the quoted words", () => quotedMark() !== null);
+  const box = quotedMark()!.getBoundingClientRect();
   selection.setBaseAndExtent(span.firstChild!, 4, span.firstChild!, 15);
   const chosen = selection.getRangeAt(0).getBoundingClientRect();
   selection.removeAllRanges();
@@ -428,10 +429,6 @@ async function quoted(engine: PdfEngine): Promise<MenusReport["quoted"]> {
       ? "the chosen words"
       : JSON.stringify([box, chosen]);
   return { text, relanded, twoPages, annotation, popup };
-
-  function marks() {
-    return [...reader.root.querySelectorAll("[data-zpr-highlight='passage']")];
-  }
 }
 
 async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
