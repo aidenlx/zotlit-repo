@@ -155,7 +155,7 @@ describe("the text of a PDF on the command line", () => {
       page: LAST_PAGE_WORD.page,
     });
     const start = new URLSearchParams(link.slice(1)).get("exact")!;
-    expect(await untilOnlyMarked(start)).toEqual([LAST_PAGE_WORD.page]);
+    expect(await untilOnlyMarked(start, "term")).toEqual([LAST_PAGE_WORD.page]);
 
     const { annotation, page: annotated, words } = ON_SECOND_PAGE;
     const around = await readPdf({ key: annotation.key });
@@ -197,7 +197,7 @@ describe("the text of a PDF on the command line", () => {
     expect(await landedAt(null, pdfPage)).toMatchObject({ page: pdfPage });
     const passage = new URLSearchParams(link.slice(1)).get("exact")!;
     expect(passage).toContain(LAST_PAGE_WORD.word);
-    expect(await untilOnlyMarked(passage)).toEqual([pdfPage]);
+    expect(await untilOnlyMarked(passage, "term")).toEqual([pdfPage]);
   }, 120_000);
 
   it("leads from the outline of a PDF to the text of one section", async () => {
