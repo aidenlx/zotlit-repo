@@ -197,6 +197,11 @@ export function makeSessions(target: () => Target | null) {
     tags,
     isOpen: (annotationKey: string) =>
       all().some((sessions) => sessions.get(annotationKey)),
+    isOpenAsCurrentKey: (annotationKey: string) =>
+      all().some(
+        (sessions) =>
+          sessions.get(annotationKey)?.annotationKey === annotationKey,
+      ),
     isOnlyOnOtherTarget: (annotationKey: string) =>
       all().some(
         (sessions) =>

@@ -230,3 +230,29 @@ it.effect(
       ]);
     }),
 );
+
+it.effect(
+  "shows a mark that the user keeps once, under its new key, while its editor is open",
+  () =>
+    Effect.gen(function* () {
+      const { service, arrived, zotero } = yield* openDesktop();
+      const listed = Effect.map(service.refresh(PDF), (list) =>
+        list!.annotations.map(({ key, comment }) => ({ key, comment })),
+      );
+      const before = yield* listed;
+      yield* service.editTextField("comment", MARK, "My words");
+      zotero.eraseInZotero(MARK);
+      yield* arrived;
+      yield* service.retryWrite(MARK);
+      yield* arrived;
+      const { key } = zotero.added()[0]!;
+
+      (yield* expected(listed)).toEqual(
+        before.map((mark) =>
+          mark.key === MARK ? { key, comment: "My words" } : mark,
+        ),
+      );
+      const { textDrafts } = yield* service.annotationState(key);
+      expect(textDrafts.comment).toMatchObject({ text: "My words" });
+    }),
+);
