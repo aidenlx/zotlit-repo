@@ -12,15 +12,18 @@ import {
   formatVersions,
   latestReleaseTag,
   moduleBindings,
+  officialTags,
   otherVersions,
   readFormatVersion,
+  readVersionOf,
 } from "./format-versions.ts";
 
 const root = join(import.meta.dirname, "../../..");
 
+const tsFile = regex("\\.[cm]?tsx?$");
+
 function numericVersions(): string[] {
-  const versionName = regex("(?:^|_)(?:VERSION|REVISION)$");
-  const tsFile = regex("\\.[cm]?tsx?$");
+  const versionName = regex("(?:^|_)(?:VERSION|REVISION|COMPAT)$");
   const support = regex(
     "(?:^|/)(?:__fixtures__|__mocks__)(?:/|\\.[cm]?tsx?$)|\\.(?:test|bench|browser-test)\\.[cm]?tsx?$|\\.d\\.[cm]?ts$",
   );
@@ -38,7 +41,7 @@ function numericVersions(): string[] {
         .flatMap((file) => {
           const path = `${group}/${name}/src/${file}`;
           const source = readFileSync(join(root, path), "utf8");
-          if (!regex("VERSION|REVISION").test(source)) return [];
+          if (!regex("VERSION|REVISION|COMPAT").test(source)) return [];
           const bindings = moduleBindings(source, path);
           return bindings
             .filter(
@@ -89,13 +92,16 @@ function isVersionValue(value: ModuleBinding["init"]): boolean {
 }
 
 it("lists each numeric version constant of a src folder as a persisted format or as another contract", () => {
-  const listed = [...formatVersions, ...otherVersions].map(
-    ({ file, constant }) => `${file} ${constant}`,
-  );
+  const listed = [
+    ...formatVersions.filter(
+      ({ file, field }) => tsFile.test(file) && field === undefined,
+    ),
+    ...otherVersions,
+  ].map(({ file, constant }) => `${file} ${constant}`);
   const found = numericVersions();
   expect(
     found.filter((entry) => !listed.includes(entry)),
-    "Register a ZotLit-owned persisted format in formatVersions of packages/scripts/lib/format-versions.ts at version 1. List a version that another contract sets (an upstream pin, a CLI or wire contract, a Zotero minimum, a version raised between releases) in otherVersions with that contract.",
+    "Register a ZotLit-owned persisted format in formatVersions of packages/scripts/lib/format-versions.ts at version 1. List a version that another contract sets (an upstream pin, a CLI or wire contract, a Zotero minimum) in otherVersions with that contract.",
   ).toEqual([]);
   expect(
     listed.filter((entry) => !found.includes(entry)),
@@ -129,6 +135,36 @@ describe("persisted format versions", () => {
       readFormatVersion(source(released), entry.constant),
     );
     expect(error === null).toBe(allowed);
+  });
+
+  it("allows an unreleased field of an object constant at its own first value", () => {
+    const api = {
+      name: "Fixture API",
+      file: "connect.ts",
+      constant: "API",
+      field: "minor",
+      firstValue: 0,
+    };
+    const head = readVersionOf(
+      api,
+      "export const API = { major: 1, minor: 0 } as const;",
+    );
+    expect(compareFormatVersion(api, head, null)).toBeNull();
+  });
+
+  it("reads the constant of a Rust file", () => {
+    expect(
+      readVersionOf(
+        { file: "lib.rs", constant: "VERSION" },
+        "// pub const VERSION: u32 = 9;\npub const OTHER: u32 = 7;\npub const VERSION: u32 = 4;\n",
+      ),
+    ).toBe(4);
+  });
+
+  it("lets no pre-release raise a format version", () => {
+    expect(
+      latestReleaseTag(officialTags(["2.3.0-beta.1", "2.2.4", "zt-9.0.0"])),
+    ).toBe("2.2.4");
   });
 
   it("reads exported and typed constants", () => {

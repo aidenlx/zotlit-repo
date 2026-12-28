@@ -156,7 +156,7 @@ async function storedFormOf(pdf: Uint8Array): Promise<string> {
   }
 }
 
-it("has another version when the stored record of a PDF changes", async () => {
+it("pins the stored record of a PDF to its version", async () => {
   const pdfs = await Promise.all(
     PDFS.map((pdf) => readFile(fileURLToPath(new URL(pdf, ASSETS)))),
   );
@@ -166,6 +166,6 @@ it("has another version when the stored record of a PDF changes", async () => {
 
   expect(
     { version: RECORD_VERSION, stored: hash.digest("hex").slice(0, 16) },
-    "The stored record of a PDF changed. Raise RECORD_VERSION in packages/db/src/pdf-record/types.ts, so that the plugin reads each PDF again. Then write the new version and hash here.",
-  ).toEqual({ version: 6, stored: "41a69253d3fd9e15" });
+    "The stored record of a PDF changed. If a release has this RECORD_VERSION, raise it in packages/db/src/pdf-record/types.ts, so that the plugin reads each PDF again; if not, keep it. Then write the version and the new hash here.",
+  ).toEqual({ version: 1, stored: "41a69253d3fd9e15" });
 });

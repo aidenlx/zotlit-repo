@@ -24,4 +24,4 @@ Each type declares the members that a client reads today, in the shape that `@zo
 
 - ZotLit and ZotLit Reader connect only when both are built with the same `READER_API`. `answerConnect` makes this one check. Its refusal names the plugin that the user updates.
 - A client calls each member of `ReaderApi` directly. A connected Reader has all of them.
-- Raise `READER_API` in `src/connect.ts` with each change of the contract, and release ZotLit and ZotLit Reader together.
+- Raise `READER_API` in `src/connect.ts` with a change of a contract that a release has, and release ZotLit and ZotLit Reader together.

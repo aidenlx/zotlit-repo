@@ -139,7 +139,7 @@ export interface FakeOptions {
   readonly quotaBytes?: number;
 }
 
-const PDF_RECORD_VERSION = 6;
+export const PDF_RECORD_VERSION = 1;
 const MAX_PDF_TEXT_PAGES = 1000;
 
 const randomText = (length: number) =>

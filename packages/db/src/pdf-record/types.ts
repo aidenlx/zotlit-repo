@@ -2,11 +2,11 @@
 export type Rect = readonly [number, number, number, number];
 
 /**
- * Raise it with each change of the fields, of their values or of the stored
- * form in `codec.ts`, also between two releases. The plugin then reads each PDF
- * again.
+ * After a release has this version, raise it with a change of the fields, of
+ * their values or of the stored form in `codec.ts`. The plugin then reads each
+ * PDF again.
  */
-export const RECORD_VERSION = 6;
+export const RECORD_VERSION = 1;
 
 /** A place in the document. `x` and `y` are null when the PDF names only the page. */
 export interface PageTarget {
