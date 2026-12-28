@@ -1,6 +1,6 @@
 import {
+  DEFAULT_ZOTERO_VERSION,
   PINNED_BETTER_BIBTEX_VERSION,
-  PINNED_ZOTERO_VERSION,
 } from "./paired-zotero.ts";
 import { PRISTINE_SCHEMA_VERSIONS } from "./pristine.ts";
 import type { FixtureItem, FixtureNote } from "./spec.ts";
@@ -333,7 +333,7 @@ it.`;
 const PRISTINE_TEMPLATE_SECTION = `PRISTINE TEMPLATE
 
 Every build copies packages/scripts/lib/fixture/pristine-zotero.sqlite.gz — a
-Zotero ${PINNED_ZOTERO_VERSION} database, created by Zotero itself — and inserts the Fixture Spec's
+Zotero ${DEFAULT_ZOTERO_VERSION} database, created by Zotero itself — and inserts the Fixture Spec's
 rows into the copy, so the Paired Zotero opens a database of its own making.
 The template declares userdata ${PRISTINE_SCHEMA_VERSIONS.userdata} / compatibility ${PRISTINE_SCHEMA_VERSIONS.compatibility}, and a build fails when it
 declares anything else.
@@ -349,7 +349,7 @@ Zotero. Add one by placing the .csl file there and declaring it in spec.ts.
 
 Regenerate it after a Zotero schema bump:
 
-1. Raise PINNED_ZOTERO_VERSION in packages/scripts/lib/fixture/paired-zotero.ts
+1. Raise DEFAULT_ZOTERO_VERSION in packages/scripts/lib/fixture/paired-zotero.ts
    to the Zotero release the Fixture should target.
 2. Raise PRISTINE_SCHEMA_VERSIONS in packages/scripts/lib/fixture/pristine.ts to
    the userdata and compatibility versions that release writes, and widen

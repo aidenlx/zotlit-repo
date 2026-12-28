@@ -239,7 +239,7 @@ async function readAttachmentTree(
 }
 
 describe("the generated Zotero database", () => {
-  it("opens through ZotLit's database layer at the Zotero 10 schema versions", () => {
+  it("opens through ZotLit's database layer at the Zotero 11 schema versions", () => {
     using db = openClient();
 
     expect(getSchemaVersions(db)).toEqual({

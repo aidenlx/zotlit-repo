@@ -13,8 +13,8 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_ZOTERO_VERSION,
   getZoteroBinary,
-  PINNED_ZOTERO_VERSION,
   spawnZotero,
 } from "./paired-zotero.ts";
 import { quitZotero, writePristineDatabase } from "./pristine.ts";
@@ -86,8 +86,8 @@ describe("the pristine template", () => {
 
     expect(
       value,
-      `The pristine template comes from Zotero ${value}, and PINNED_ZOTERO_VERSION is ${PINNED_ZOTERO_VERSION}.` +
-        " Run 'pnpm fixture harvest' after you raise PINNED_ZOTERO_VERSION, and align PRISTINE_SCHEMA_VERSIONS and SUPPORTED_SCHEMA_VERSIONS with that release.",
-    ).toBe(PINNED_ZOTERO_VERSION);
+      `The pristine template comes from Zotero ${value}, and DEFAULT_ZOTERO_VERSION is ${DEFAULT_ZOTERO_VERSION}.` +
+        " Run 'pnpm fixture harvest' after you raise DEFAULT_ZOTERO_VERSION, and align PRISTINE_SCHEMA_VERSIONS and SUPPORTED_SCHEMA_VERSIONS with that release.",
+    ).toBe(DEFAULT_ZOTERO_VERSION);
   });
 });

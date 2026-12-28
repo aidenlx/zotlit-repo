@@ -34,14 +34,14 @@ function stamp(
 }
 
 describe("readDatabaseLayout", () => {
-  it("reads the full layout and the stamps of a Zotero 10 copy", () => {
+  it("reads the full layout and the stamps of a Zotero 11 copy", () => {
     using copy = openCopy();
 
     const layout = readDatabaseLayout(copy.db);
 
     expect(layout.missing).toEqual([]);
     expect(readLayoutStamps(copy.db)).toEqual({
-      userdata: 131,
+      userdata: 133,
       compatibility: 9,
     });
     expect(layout.has("items", "clientVersion")).toBe(true);

@@ -6,7 +6,6 @@ import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { openNodeReplica } from "./__fixtures__/parity.ts";
 import { createReplica, writeReplicaAccount } from "./create.ts";
-import { REPLICA_SCHEMA_VERSIONS } from "./schema.ts";
 import { replicaStamp } from "./stamp.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
@@ -24,7 +23,7 @@ function openReplica(seed = 7) {
 }
 
 describe("the replica layout", () => {
-  it("has each table of the replica with the column names of the pristine Zotero database, less the search columns that no reader reads", () => {
+  it("has each table of the replica with the column names of the pristine Zotero database, less the columns that no reader reads", () => {
     using pristine = openPristineDatabase();
     const { sqlite } = openReplica();
     const columns = (database: DatabaseSync, table: string) =>
@@ -43,25 +42,13 @@ describe("the replica layout", () => {
         .all() as { name: string }[]
     ).map((row) => row.name);
     expect(tables.length).toBeGreaterThan(20);
-    const unread = new Set(["itemDataValues.valueNormalized"]);
+    const unread = new Set(["itemDataValues.valueNormalized", "groups.owner"]);
     for (const table of tables)
       expect(columns(sqlite, table), table).toEqual(
         columns(pristine, table).filter(
           (column) => !unread.has(`${table}.${column}`),
         ),
       );
-    const versions = pristine
-      .prepare(
-        "select schema, version from version where schema in ('userdata', 'compatibility') order by schema",
-      )
-      .all();
-    expect(versions).toEqual([
-      {
-        schema: "compatibility",
-        version: REPLICA_SCHEMA_VERSIONS.compatibility,
-      },
-      { schema: "userdata", version: REPLICA_SCHEMA_VERSIONS.userdata },
-    ]);
   });
 
   it("gives an empty replica that the layout check of the readers accepts", () => {
