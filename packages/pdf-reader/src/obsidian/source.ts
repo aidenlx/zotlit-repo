@@ -35,16 +35,8 @@ const hasNode = (adapter: DataAdapter): adapter is NodeVaultAdapter =>
   "getFullPath" in adapter &&
   typeof adapter.getFullPath === "function";
 
-/**
- * The range reads of one source that run at once. On Android each answer
- * streams the rest of the file until its read cancels it, and pdf.js asks for
- * the object of each page after the first page shows: hundreds of reads at
- * once raised the memory of the page during that scan.
- */
-const READS_AT_ONCE = 4;
-
-function limited(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
-  const permits = Semaphore.makeUnsafe(limit);
+function oneAtATime(): <T>(task: () => Promise<T>) => Promise<T> {
+  const permits = Semaphore.makeUnsafe(1);
   return async (task) => {
     const exit = await Effect.runPromiseExit(
       permits.withPermits(1)(Effect.promise(task)),
@@ -177,7 +169,7 @@ async function mobileRange(
 interface VaultReads {
   readonly app: App;
   readonly file: TFile;
-  readonly runWhole: ReturnType<typeof limited>;
+  readonly runWhole: ReturnType<typeof oneAtATime>;
   readonly changedOnDisk: () => void;
   readonly warn: (disk: FileVersion) => never;
 }
@@ -263,9 +255,12 @@ function vaultHandle(
     };
   };
   const ranged = (): RangedDocumentSource & DocumentBytes => {
-    const run = limited(READS_AT_ONCE);
+    // On Android the local server can answer one of several reads at once with
+    // the headers of another (11 of 400 reads on a Pixel 7a, 4 at once). Each
+    // answer also streams the rest of the file until its read cancels it.
+    const inTurn = oneAtATime();
     const fetch: RangedDocumentSource["read"] = (offset, length, signal) =>
-      run(async () => {
+      inTurn(async () => {
         check(signal, await inspect(signal));
         const { bytes, status } = await mobileRange(
           app.vault.getResourcePath(file),
@@ -342,7 +337,7 @@ export function vaultSource(
     throw PdfLoadError.make({ reason: "too-large" });
   };
   // Obsidian's readBinary keeps reading even after a reload aborts its caller.
-  const reads = { app, file, runWhole: limited(1), changedOnDisk, warn };
+  const reads = { app, file, runWhole: oneAtATime(), changedOnDisk, warn };
   const watch = (onChange: Watcher) => {
     watchers.add(onChange);
     const modified = app.vault.on("modify", (item) => {

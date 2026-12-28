@@ -693,45 +693,31 @@ describe("vaultSource on Obsidian Mobile", () => {
     expect(server.cancelled).toBe(1);
   });
 
-  it("reads at most four ranges at once, and starts a waiting read when one ends", async () => {
-    let running = 0;
-    let most = 0;
-    const answers: (() => void)[] = [];
+  it("gives each of several ranges asked for at once from a server that mixes the answers of parallel reads, as on Android", async () => {
+    let lastAsked = "";
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
-      running++;
-      most = Math.max(most, running);
-      await new Promise<void>((resolve) => answers.push(resolve));
-      running--;
-      const [start = 0, last = 0] = (
-        new Headers(init.headers).get("Range") ?? ""
-      )
-        .slice("bytes=".length)
-        .split("-")
-        .map(Number);
-      return new Response(new Uint8Array(last + 1 - start), {
+      const range = (new Headers(init.headers).get("Range") ?? "").slice(
+        "bytes=".length,
+      );
+      lastAsked = range;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const [start = 0, last = 0] = range.split("-").map(Number);
+      return new Response(new Uint8Array(last + 1 - start).fill(start / 1024), {
         status: 206,
-        headers: {
-          "Content-Range": `bytes ${start}-${last}/${400 * MiB}`,
-        },
+        headers: { "Content-Range": `bytes ${lastAsked}/${400 * MiB}` },
       });
     });
     const { app, file } = await mobileVault(400 * MiB);
     const picked = await rangedOf(vaultSource(app, file, async () => true));
 
-    const reads = Array.from({ length: 10 }, (_, index) =>
-      picked.read(index * 1024, 1024, signal),
+    const reads = await Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        picked.read(index * 1024, 1024, signal),
+      ),
     );
-    await vi.waitFor(() => expect(answers.length).toBe(4));
-    answers.shift()?.();
-    await vi.waitFor(() => expect(answers.length).toBe(4));
-    while (answers.length > 0) {
-      answers.shift()?.();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-    expect((await Promise.all(reads)).map((bytes) => bytes.length)).toEqual(
-      Array.from({ length: 10 }, () => 1024),
+    expect(reads.map((bytes) => [bytes.length, bytes[0]])).toEqual(
+      Array.from({ length: 10 }, (_, index) => [1024, index]),
     );
-    expect(most).toBe(4);
   });
 
   it("loads the file again once for a change that several reads find, and once more for a change after the reload", async () => {
@@ -905,10 +891,10 @@ describe("vaultSource on Obsidian Mobile, a range read that gets no bytes", () =
   });
 
   it.each(["headers", "body"] as const)(
-    "fails a range read after 30 s with no byte of its %s, as other failed reads fail, and frees its permit for a waiting read",
+    "fails a range read after 30 s with no byte of its %s, as other failed reads fail, and then starts a waiting read",
     async (stops) => {
       const server = pacedServer((call) =>
-        call > 4
+        call > 1
           ? { headers: 0, body: 0 }
           : stops === "headers"
             ? { headers: "never", body: 0 }
@@ -921,21 +907,19 @@ describe("vaultSource on Obsidian Mobile, a range read that gets no bytes", () =
       const picked = await rangedOf(source);
 
       const outcomes = outcomesOf(
-        Array.from({ length: 5 }, (_, index) =>
+        Array.from({ length: 2 }, (_, index) =>
           picked.read(index * 1024, 1024, signal),
         ),
       );
       await vi.advanceTimersByTimeAsync(30_000 - 1);
-      expect(server.calls).toBe(4);
-      expect(outcomes).toEqual(Array.from({ length: 5 }, () => "pending"));
+      expect(server.calls).toBe(1);
+      expect(outcomes).toEqual(["pending", "pending"]);
 
       await vi.advanceTimersByTimeAsync(1);
-      expect(outcomes.slice(0, 4)).toMatchObject(
-        Array.from({ length: 4 }, () => ({ reason: "failed" })),
-      );
+      expect(outcomes[0]).toMatchObject({ reason: "failed" });
       await vi.runAllTimersAsync();
-      expect(outcomes[4]).toEqual(bytesOf(4 * 1024, 1024));
-      expect(server.ended).toBe(5);
+      expect(outcomes[1]).toEqual(bytesOf(1024, 1024));
+      expect(server.ended).toBe(2);
       expect(changes).toBe(0);
     },
   );
