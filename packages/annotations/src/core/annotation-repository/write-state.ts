@@ -118,7 +118,6 @@ export type ClosedEdit =
 
 export interface AnnotationState {
   mutation: QuestionState;
-  /** `null`: nothing waits. */
   unsent: UnsentStatus | null;
   textDrafts: Readonly<Record<TextField, TextFieldDraft | null>>;
   tagDraft: TagDraft | null;

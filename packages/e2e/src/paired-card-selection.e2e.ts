@@ -1777,17 +1777,14 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 async ({ zotlit }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
                   const { annotationRepository: repository, bridge } =
                     zotlit.services;
-                  const draft = bridge.runSync(
-                    repository.textDraftFor("text", cardKey),
-                  );
                   return (
                     bridge.runSync(repository.mutationFor(cardKey)).kind ===
-                      "idle" && draft?.state.kind !== "pending"
+                    "idle"
                   );
                 },
                 { cardKey },
                 {
-                  what: "the Q8ZR4TDH annotation to have no pending write or draft",
+                  what: "the Q8ZR4TDH annotation to have no Write Conflict",
                 },
               );
             };

@@ -1058,19 +1058,18 @@ export async function repositoryOver(
     disk,
     arrived: () => runtime.runPromise(arrived),
     newMarks: {
-    /** The new marks that the device keeps. */
-    get stored() {
-      return newMarksOf(disk.records());
-    },
-    /** Each new mark that a save gave to the device, also one that failed. */
-    get drafts() {
-      const first = new Map(
-        disk.given.toReversed().map((record) => [record.key, record]),
-      );
-      return newMarksOf([...first.values()].toReversed()).map(
-        ({ key: _key, ...mark }) => mark,
-      );
-    },
+      get stored() {
+        return newMarksOf(disk.records());
+      },
+      /** Each new mark that a save gave to the device, also one that failed. */
+      get drafts() {
+        const first = new Map(
+          disk.given.toReversed().map((record) => [record.key, record]),
+        );
+        return newMarksOf([...first.values()].toReversed()).map(
+          ({ key: _key, ...mark }) => mark,
+        );
+      },
     },
     requests,
     list,

@@ -222,7 +222,6 @@ export class CapabilityNoticeLedger {
     return this.#rolledBack("server-changed", false);
   }
 
-  /** `false`: a notice told this conflict before. */
   conflictOffScreen(annotationKey: string): boolean {
     if (this.#conflictsSpoken.has(annotationKey)) return false;
     this.#conflictsSpoken.add(annotationKey);
