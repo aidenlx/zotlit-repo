@@ -31,7 +31,7 @@ import {
 import {
   databaseAnnotationSource,
   toRecord,
-} from "#obsidian/annotation-repository/core/lists.ts";
+} from "#obsidian/annotation-repository/core/model.ts";
 
 interface Row {
   readonly record: AnnotationRecord;

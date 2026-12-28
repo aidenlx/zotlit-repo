@@ -16,9 +16,9 @@ import type {
   DraftField,
   DraftFields,
   OutcomeWrite,
+  WriteRunFailed,
 } from "./model.ts";
 import { DRAFT_FIELDS, fieldMaps } from "./model.ts";
-import type { WriteRunFailed } from "./writes.ts";
 
 import { randomAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 

@@ -11,17 +11,7 @@ import {
   Schema,
 } from "effect";
 
-import {
-  annotationTypeToName,
-  parseAnnotationPosition,
-  resolveIndexedKeyLibraryIn,
-} from "@zotlit/db";
-import type {
-  Annotation,
-  Attachment,
-  Library,
-  ZoteroDatabaseIdentity,
-} from "@zotlit/db";
+import type { Annotation, Attachment } from "@zotlit/db";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { settleAtEdge } from "@zotlit/plugin-kernel/signal-edge.ts";
@@ -41,6 +31,7 @@ import {
 } from "./draft-store.ts";
 import type {
   AnnotationConfirmation,
+  AnnotationLibraryUnresolved,
   AnnotationList,
   AnnotationMutation,
   AnnotationRecord,
@@ -51,11 +42,12 @@ import type {
 import {
   ANNOTATIONS,
   DRAFT_FIELDS,
+  databaseAnnotationSource,
   freshValueOf,
   fromLocalApi,
   indexedID,
   sourceServerID,
-  templateTags,
+  toRecord,
 } from "./model.ts";
 import { pendingWrites } from "./outcomes.ts";
 import type { CoreState } from "./state.ts";
@@ -90,15 +82,6 @@ export class LocalApiReadFailed extends Schema.TaggedError<
 }) {
   override get message(): string {
     return `The Zotero Local API answered ${this.failure.kind}`;
-  }
-}
-
-export class AnnotationLibraryUnresolved extends Schema.TaggedError<
-  AnnotationLibraryUnresolved,
-  { readonly brand: unique symbol }
->()("AnnotationLibraryUnresolved", { attachmentKey: Schema.String }) {
-  override get message(): string {
-    return `Cannot resolve the Annotation Library for ${this.attachmentKey}`;
   }
 }
 
@@ -1089,56 +1072,6 @@ const toRecords = Effect.fnUntraced(function* (
   );
 });
 
-function databaseAnnotationSource(
-  attachmentKey: string,
-  libraries: readonly Library[],
-  database: ZoteroDatabaseIdentity,
-): Effect.Effect<DatabaseAnnotationSource, AnnotationLibraryUnresolved> {
-  const target = resolveIndexedKeyLibraryIn(libraries, attachmentKey);
-  if (!target) return AnnotationLibraryUnresolved.make({ attachmentKey });
-  const library = libraries.find(
-    ({ libraryID }) => libraryID === target.libraryID,
-  );
-  return Effect.succeed({
-    kind: "zotero-db",
-    database,
-    libraryID: target.libraryID,
-    libraryRevision: library?.clientVersion ?? null,
-  });
-}
-
-function toRecord(
-  annotation: Annotation,
-  {
-    attachmentKey,
-    contentType,
-    userID,
-  }: { attachmentKey: string; contentType: string; userID: number | null },
-): AnnotationRecord {
-  return {
-    key: annotation.indexedKey,
-    type: annotationTypeToName(annotation.type),
-    color: annotation.color,
-    comment: annotation.comment,
-    text: annotation.text,
-    parentKey: attachmentKey,
-    pageLabel: annotation.pageLabel,
-    sortIndex: annotation.sortIndex,
-    tags: annotation.tags,
-    tagDetails: annotation.tagDetails,
-    position: parseAnnotationPosition(annotation.position, contentType),
-    version: annotation.version,
-    lock: lockOf(annotation, userID),
-    templateMetadata: {
-      dateAdded: annotation.dateAdded.toString(),
-      dateModified: annotation.dateModified.toString(),
-      authorName: annotation.authorName,
-      isExternal: annotation.isExternal,
-      tags: templateTags(annotation.tagDetails),
-    },
-  };
-}
-
 export {
   inRepository,
   read,
@@ -1162,6 +1095,4 @@ export {
   compatibleApiSource,
   sourceStillBound,
   rememberAcknowledgedRevision,
-  databaseAnnotationSource,
-  toRecord,
 };

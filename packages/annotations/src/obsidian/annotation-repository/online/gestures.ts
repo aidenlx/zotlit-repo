@@ -15,10 +15,10 @@ import type {
 } from "#obsidian/annotation-repository/core/history-record.ts";
 import type {
   AnnotationRecord,
+  CreateOutcome,
   GroupKind,
   GroupWrite,
 } from "#obsidian/annotation-repository/core/model.ts";
-import type { CreateOutcome } from "#obsidian/annotation-repository/core/writes.ts";
 import type { HistoryContent } from "#obsidian/annotation-repository/history.ts";
 import type {
   AnnotationDraft,

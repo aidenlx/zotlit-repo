@@ -3,7 +3,6 @@ import type {
   LockedVerb,
 } from "#core/annotation-repository/lock.ts";
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
-import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type {
   HistoryJoin,
   HistoryStep,
@@ -47,7 +46,6 @@ import type {
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { DatabaseRowsError } from "./bridge.ts";
 import {
   cancelTextSave,
   deletedAnnotation,
@@ -58,7 +56,6 @@ import {
   withUnsavedWords,
 } from "./draft-store.ts";
 import { recordExistence, recordGroup, recordStep } from "./history-record.ts";
-import type { AnnotationLibraryUnresolved } from "./lists.ts";
 import {
   announceReadPixels,
   attachmentHolding,
@@ -79,6 +76,7 @@ import type {
   AnnotationMutation,
   AnnotationRecord,
   ConfirmedWrite,
+  CreateOutcome,
   DraftedAnnotation,
   GroupKind,
   GroupWrites,
@@ -86,10 +84,14 @@ import type {
   PendingProposal,
   ProposedFields,
   WriteAttempt,
+  WriteReadError,
 } from "./model.ts";
 import {
   ANNOTATIONS,
   TEXT_FIELD_SPECS,
+  UNKNOWN_OUTCOME,
+  WriteRunFailed,
+  blockedFailure,
   freshValueOf,
   fromLocalApi,
   indexedID,
@@ -116,16 +118,6 @@ import {
 } from "#obsidian/annotation-repository/write.ts";
 
 type LockedFailure = Extract<WriteFailure, { kind: "locked" }>;
-
-export class WriteRunFailed extends Schema.TaggedError<
-  WriteRunFailed,
-  { readonly brand: unique symbol }
->()("WriteRunFailed", { cause: Schema.Defect() }) {}
-
-const UNKNOWN_OUTCOME: MutationState = {
-  kind: "failed",
-  failure: { kind: "unknown-outcome" },
-};
 
 type WriteTurn = (
   send: Effect.Effect<MutationState, WriteReadError>,
@@ -155,12 +147,6 @@ type QueuedCommand = WriteAttempt & {
   reapplied?: true;
   progress?: { answer: MutationState | null };
 };
-
-type WriteReadError = DatabaseRowsError | AnnotationLibraryUnresolved;
-
-export type CreateOutcome =
-  | { kind: "created"; annotationKey: string }
-  | { kind: "failed"; failure: WriteFailure };
 
 interface NewAnnotation {
   draft: Omit<AnnotationDraft, "parentKey">;
@@ -925,39 +911,6 @@ const writeBlocked = Effect.fnUntraced(function* (
   return yield* blockedFailure(capability);
 });
 
-const blockedFailure = Effect.fnUntraced(function* (
-  capability: EditingCapability,
-): Effect.fn.Return<WriteFailure | null> {
-  switch (capability.kind) {
-    case "writable":
-      return null;
-    case "authorization-required":
-    case "authorizing":
-      return { kind: "unauthorized" };
-    case "cooldown": {
-      const now = yield* DateTime.now;
-      return {
-        kind: "cooldown",
-        retryAfter: DateTime.distance(now, capability.retryAfter),
-      };
-    }
-    case "read-only":
-      if (
-        capability.reason === "probing" ||
-        capability.reason === "zotero-unavailable"
-      )
-        return { kind: "unreachable" };
-      if (capability.reason === "invalid-response")
-        return {
-          kind: "invalid-response",
-          issue: "Zotero response unavailable",
-        };
-      if (capability.reason === "group-read-only")
-        return { kind: "library-read-only" };
-      return { kind: capability.reason };
-  }
-});
-
 const writeRefused = Effect.fnUntraced(function* (
   core: CoreState,
   held: HeldAnnotation,
@@ -1144,7 +1097,6 @@ function proposedGeometry(
 }
 
 export {
-  UNKNOWN_OUTCOME,
   createAnnotation,
   patchColor,
   patchColors,
@@ -1159,6 +1111,4 @@ export {
   lockRefusal,
   firstHeldLockRefusal,
   writeBlocked,
-  blockedFailure,
 };
-export type { WriteReadError };

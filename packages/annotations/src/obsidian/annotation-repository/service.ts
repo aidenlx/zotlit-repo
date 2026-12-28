@@ -1,22 +1,20 @@
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { DatabaseRowsError } from "#obsidian/annotation-repository/core/bridge.ts";
-import type { AnnotationLibraryUnresolved } from "#obsidian/annotation-repository/core/lists.ts";
 import type {
+  AnnotationLibraryUnresolved,
   AnnotationList,
   AnnotationRecord,
   AnnotationRepositoryCoreDeps,
   AnnotationRepositoryEvent,
   AnnotationSource,
   AnnotationState,
+  CreateOutcome,
   TagDraft,
   TextFieldDraft,
   UnsentStatus,
-} from "#obsidian/annotation-repository/core/model.ts";
-import type {
-  CreateOutcome,
   WriteReadError,
   WriteRunFailed,
-} from "#obsidian/annotation-repository/core/writes.ts";
+} from "#obsidian/annotation-repository/core/model.ts";
 import {
   Clock,
   Context,
@@ -102,12 +100,10 @@ import {
 import { savedExcerptRequestFor } from "#obsidian/excerpt-image/request.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
-export type {
-  CreateOutcome,
-  WriteReadError,
-} from "#obsidian/annotation-repository/core/writes.ts";
-export { WriteRunFailed } from "#obsidian/annotation-repository/core/writes.ts";
-export { AnnotationLibraryUnresolved } from "#obsidian/annotation-repository/core/lists.ts";
+export {
+  AnnotationLibraryUnresolved,
+  WriteRunFailed,
+} from "#obsidian/annotation-repository/core/model.ts";
 export type {
   DatabaseAnnotationSource,
   AnnotationSource,
@@ -118,6 +114,8 @@ export type {
   AnnotationState,
   UnsentStatus,
   AnnotationRepositoryEvent,
+  CreateOutcome,
+  WriteReadError,
 } from "#obsidian/annotation-repository/core/model.ts";
 export type { EditingCapability } from "./capability.ts";
 export type { LockReason } from "#core/annotation-repository/lock.ts";

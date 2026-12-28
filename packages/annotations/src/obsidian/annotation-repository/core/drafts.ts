@@ -37,6 +37,7 @@ import {
   DELETED_IN_ZOTERO,
   DRAFT_FIELDS,
   TEXT_FIELD_SPECS,
+  WriteRunFailed,
   indexedID,
   proposedTags,
   proposedText,
@@ -51,13 +52,7 @@ import {
   standingOutcome,
 } from "./outcomes.ts";
 import type { CoreState } from "./state.ts";
-import {
-  command,
-  lockRefusal,
-  writeBlocked,
-  writeText,
-  WriteRunFailed,
-} from "./writes.ts";
+import { command, lockRefusal, writeBlocked, writeText } from "./writes.ts";
 
 import { bothComments } from "#core/annotation-repository/both-comments.ts";
 import {
