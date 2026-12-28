@@ -20,6 +20,9 @@ const SECTIONS: Readonly<Record<NonNullable<MenuItem["section"]>, string>> = {
   system: "system",
 };
 
+/** The Back gesture of Android starts within 30 dp of a side at its default sensitivity; 2 more are a margin. */
+const ANDROID_BACK_EDGE = 32;
+
 function isMouseEvent(at: MouseEvent | HTMLElement): at is MouseEvent {
   return "clientX" in at;
 }
@@ -112,6 +115,7 @@ export function obsidianHost(
       return () => app.workspace.offref(ref);
     },
     ownTextSelection: platform.isMobile,
+    systemEdge: platform.isAndroidApp ? ANDROID_BACK_EDGE : 0,
     hanCutter: () => hanCutter(app),
   };
   if (platform.isMacOS && platform.isDesktopApp) {

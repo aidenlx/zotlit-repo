@@ -27,6 +27,7 @@ it.skipIf(!testElectron)(
       besideLineEnd,
       bracket,
       fromEdge,
+      systemEdge,
       menus,
       ...gestures
     } = report;
@@ -88,6 +89,13 @@ it.skipIf(!testElectron)(
       backToLastLine: wholeLine,
       upScrolls: true,
       downScrolls: true,
+    });
+    expect(systemEdge).toEqual({
+      startClear: true,
+      startMovedIn: "goes",
+      endClear: true,
+      endMovedIn: "another",
+      leavesWithText: true,
     });
     expect(menus).toEqual({
       afterSelecting: 0,

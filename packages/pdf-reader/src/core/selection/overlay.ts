@@ -64,7 +64,8 @@ function moveBox(
   if (box.height !== undefined) style.height = `${box.height}px`;
 }
 
-interface OverlayPages {
+interface OverlayDeps {
+  readonly systemEdge: number;
   page(pageIndex: number): ReaderPage | null;
   chars(pageIndex: number): readonly StructuredChar[] | null;
 }
@@ -72,6 +73,7 @@ interface OverlayPages {
 interface Handle {
   readonly touchArea: HTMLElement;
   readonly stem: HTMLElement;
+  readonly arm: HTMLElement;
   readonly dot: HTMLElement;
 }
 
@@ -84,7 +86,7 @@ interface DrawnPage {
 export class SelectionOverlay implements Disposable {
   readonly #scroller: HTMLElement;
   readonly #viewer: HTMLElement;
-  readonly #pages: OverlayPages;
+  readonly #deps: OverlayDeps;
   readonly #element: HTMLElement;
   readonly #marks: HTMLElement;
   readonly #handles: Readonly<Record<HandleEnd, Handle>>;
@@ -92,10 +94,10 @@ export class SelectionOverlay implements Disposable {
   readonly bar: HTMLElement;
   #drawn = new Map<number, DrawnPage>();
 
-  constructor(scroller: HTMLElement, viewer: HTMLElement, pages: OverlayPages) {
+  constructor(scroller: HTMLElement, viewer: HTMLElement, deps: OverlayDeps) {
     this.#scroller = scroller;
     this.#viewer = viewer;
-    this.#pages = pages;
+    this.#deps = deps;
     this.#element = this.#part(
       "text-selection",
       "zpr:pointer-events-none zpr:absolute zpr:top-0 zpr:left-0 zpr:z-20 zpr:overflow-clip",
@@ -148,8 +150,8 @@ export class SelectionOverlay implements Disposable {
   caret(span: TextSpan, end: HandleEnd): Caret | null {
     const [first, last] = orderedEnds(span);
     const at = end === "start" ? first : last;
-    const page = this.#pages.page(at.pageIndex);
-    const chars = this.#pages.chars(at.pageIndex);
+    const page = this.#deps.page(at.pageIndex);
+    const chars = this.#deps.chars(at.pageIndex);
     if (!page || !chars || chars.length === 0) return null;
     const { index, side } = besideEnd(chars, at, end);
     const char = chars[index]!;
@@ -269,8 +271,8 @@ export class SelectionOverlay implements Disposable {
       const [first, last] = orderedEnds(span);
       const origin = this.#element.getBoundingClientRect();
       for (let index = first.pageIndex; index <= last.pageIndex; index++) {
-        const page = this.#pages.page(index);
-        const chars = this.#pages.chars(index);
+        const page = this.#deps.page(index);
+        const chars = this.#deps.chars(index);
         if (!page || !chars) continue;
         const { from, to } = rangeOnPage(span, index, chars.length);
         const { rotation, width, height } = page.viewport;
@@ -312,11 +314,18 @@ export class SelectionOverlay implements Disposable {
     const [tip, tail] = end === "start" ? [top, bottom] : [bottom, top];
     const outward = toward(tail, tip);
     const awayFromText = { x: outward.y, y: -outward.x };
+    const dotAtTip = tip.x + (outward.x * DOT_SIZE) / 2;
+    const dot = {
+      x: this.#clearOfSystemEdge(dotAtTip),
+      y: tip.y + (outward.y * DOT_SIZE) / 2,
+    };
     const area = {
       x:
-        tip.x +
-        outward.x * TOUCH_OFF_LINE +
-        awayFromText.x * TOUCH_AWAY_FROM_TEXT -
+        (dot.x === dotAtTip
+          ? tip.x +
+            outward.x * TOUCH_OFF_LINE +
+            awayFromText.x * TOUCH_AWAY_FROM_TEXT
+          : dot.x) -
         TOUCH_SIZE / 2,
       y:
         tip.y +
@@ -337,12 +346,28 @@ export class SelectionOverlay implements Disposable {
       width: Math.abs(top.x - bottom.x) + 2,
       height: Math.abs(top.y - bottom.y) + 2,
     });
+    moveBox(handle.arm, {
+      x: Math.min(dot.x, dotAtTip) - area.x,
+      y: dot.y - 1 - area.y,
+      width: Math.abs(dot.x - dotAtTip),
+      height: 2,
+    });
     moveBox(handle.dot, {
-      x: tip.x + (outward.x * DOT_SIZE) / 2 - DOT_SIZE / 2 - area.x,
-      y: tip.y + (outward.y * DOT_SIZE) / 2 - DOT_SIZE / 2 - area.y,
+      x: dot.x - DOT_SIZE / 2 - area.x,
+      y: dot.y - DOT_SIZE / 2 - area.y,
       width: DOT_SIZE,
       height: DOT_SIZE,
     });
+  }
+
+  #clearOfSystemEdge(dotX: number): number {
+    const { systemEdge } = this.#deps;
+    const { left, right } = this.#scroller.getBoundingClientRect();
+    const seen = dotX > left - DOT_SIZE / 2 && dotX < right + DOT_SIZE / 2;
+    if (systemEdge === 0 || !seen) return dotX;
+    const { innerWidth } = this.#scroller.ownerDocument.defaultView!;
+    const nearest = systemEdge + TOUCH_SIZE / 2;
+    return clamp(dotX, [nearest, innerWidth - nearest]);
   }
 
   #handle(end: HandleEnd): Handle {
@@ -356,12 +381,16 @@ export class SelectionOverlay implements Disposable {
       "selection-stem",
       "zpr:pointer-events-none zpr:absolute zpr:bg-accent",
     );
+    const arm = this.#part(
+      "selection-arm",
+      "zpr:pointer-events-none zpr:absolute zpr:bg-accent",
+    );
     const dot = this.#part(
       "selection-dot",
       "zpr:absolute zpr:rounded-full zpr:bg-accent",
     );
-    area.append(stem, dot);
-    return { touchArea: area, stem, dot };
+    area.append(stem, arm, dot);
+    return { touchArea: area, stem, arm, dot };
   }
 
   #part(name: string, className: string): HTMLElement {

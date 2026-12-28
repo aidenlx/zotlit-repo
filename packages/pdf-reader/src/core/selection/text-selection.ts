@@ -114,13 +114,16 @@ export class ReaderSelection implements Disposable {
   #timer = 0;
   #frame = 0;
   #barHiders = 0;
+  #scrollLeft = 0;
   #gestureSelected = false;
 
   constructor(deps: TextSelectionDeps) {
     this.#deps = deps;
-    const { scroller, viewerEl, viewer, pages } = deps;
+    const { scroller, viewerEl, viewer, pages, host } = deps;
+    const systemEdge = host.systemEdge ?? 0;
     this.#window = scroller.ownerDocument.defaultView!;
     this.#overlay = new SelectionOverlay(scroller, viewerEl, {
+      systemEdge,
       page: (pageIndex) => pages.page(pageIndex),
       chars: (pageIndex) => this.#text?.get(pageIndex) ?? null,
     });
@@ -139,6 +142,12 @@ export class ReaderSelection implements Disposable {
       if (this.#state.kind === "dragging" && event.cancelable)
         event.preventDefault();
     });
+    if (systemEdge > 0)
+      on("scroll", () => {
+        if (scroller.scrollLeft === this.#scrollLeft) return;
+        this.#scrollLeft = scroller.scrollLeft;
+        this.draw();
+      });
     // iOS can send the click of a long press to what the selection has opened
     // under the finger, such as the popup that makes a highlight.
     on("touchend", (event) => {
