@@ -28,6 +28,7 @@ import {
   setLocalApi,
 } from "./paired-run-fixture.ts";
 import {
+  eraseAnnotations,
   grantRememberedKey,
   openZoteroRdp,
   zoteroFetch,
@@ -131,7 +132,24 @@ const markOf = ({
   tags,
 });
 const HIGHLIGHT = "PUPR5FG5";
-const IMAGE = "FDRFQ7C2";
+const SEEDED_IMAGE = "FDRFQ7C2";
+
+const imageCopyIn = (rdp: Effect.Success<typeof rdpOfZotero>) =>
+  Effect.acquireRelease(
+    Effect.promise(() =>
+      rdp.json<string>(`(async () => {
+        const { userLibraryID } = Zotero.Libraries;
+        const seeded = Zotero.Items.getByLibraryAndKey(userLibraryID, "${SEEDED_IMAGE}");
+        const json = await Zotero.Annotations.toJSON(seeded);
+        json.key = Zotero.DataObjectUtilities.generateKey();
+        const copy = await Zotero.Annotations.saveFromJSON(seeded.parentItem, json);
+        const busy = await Zotero.DB.valueQueryAsync("PRAGMA wal_checkpoint(TRUNCATE)");
+        if (busy !== 0) throw new Error("The copy of the image stayed in the Zotero WAL file");
+        return copy.key;
+      })()`),
+    ),
+    (key) => Effect.promise(() => eraseAnnotations(rdp, [key])),
+  );
 
 const pairedRepository = Effect.fnUntraced(function* (key: string | null) {
   let isClosed = false;
@@ -244,11 +262,12 @@ describe.skipIf(!baseUrl)("the unsent annotations go to a real Zotero", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         const rdp = yield* rdpOfZotero;
+        const image = yield* imageCopyIn(rdp);
         const moveInZotero = (rect: readonly number[]) =>
           Effect.promise(() =>
             rdp.json(`(async () => {
               const { userLibraryID } = Zotero.Libraries;
-              const item = Zotero.Items.getByLibraryAndKey(userLibraryID, "${IMAGE}");
+              const item = Zotero.Items.getByLibraryAndKey(userLibraryID, "${image}");
               item.annotationPosition = JSON.stringify({ pageIndex: 1, rects: [${JSON.stringify(rect)}] });
               await item.saveTx();
               return true;
@@ -270,7 +289,7 @@ describe.skipIf(!baseUrl)("the unsent annotations go to a real Zotero", () => {
             until: ({ annotations }) =>
               annotations.some(
                 ({ key, position }) =>
-                  key === IMAGE &&
+                  key === image &&
                   position.kind === "pdf-rects" &&
                   position.rects[0]?.[0] === 10,
               ),
@@ -286,11 +305,11 @@ describe.skipIf(!baseUrl)("the unsent annotations go to a real Zotero", () => {
             .poll(() => pictures)
             .toMatchObject([
               {
-                record: { key: IMAGE, position: { rects: [[10, 20, 30, 40]] } },
+                record: { key: image, position: { rects: [[10, 20, 30, 40]] } },
                 source: { kind: "zotero-db" },
               },
               {
-                record: { key: IMAGE, position: { rects: [[50, 60, 70, 80]] } },
+                record: { key: image, position: { rects: [[50, 60, 70, 80]] } },
                 source: { kind: "zotero-local-api" },
               },
             ]),
