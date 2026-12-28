@@ -1284,7 +1284,7 @@ it.effect(
 );
 
 it.effect(
-  "repairs the owner record that an older build wrote with the attachment key, so a clear leaves the kept file",
+  "records the paper that now holds a PDF stored when it had no parent item, so a clear leaves the kept file",
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
