@@ -188,6 +188,10 @@ export const foldChinese = (text: string): string =>
 export const foldVariants = (text: string): string =>
   foldChinese(text.replaceAll("İ", "i").toLowerCase().replaceAll("ς", "σ"));
 
+/** For matching only: `foldVariants` of the text of `matchKey`, for a text whose places nobody asks for. */
+export const foldedKey = (text: string): string =>
+  foldVariants(text.normalize("NFKC").replaceAll(KEY_GAPS, ""));
+
 /** The first unit of the key at or after a place in the source. */
 export function unitFrom({ sourceStart }: MatchKey, source: number): number {
   let low = 0;

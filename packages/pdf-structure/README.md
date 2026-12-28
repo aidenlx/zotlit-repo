@@ -74,7 +74,7 @@ read and drops their characters.
 
 `sentencesAround` widens a place to its sentences on the open page, with the
 sentence rule of `@zotlit/shared/sentence`, which the citing sentences have too. So a
-link quotes only the words that a search found, and the Reader marks the sentence.
+link can quote a part of a sentence, and the Reader marks the whole sentence.
 
 `anchor-corpus` resolves anchors into a folder of real PDFs, which are not in
 this repository, and compares each answer with the lines and boxes of the page

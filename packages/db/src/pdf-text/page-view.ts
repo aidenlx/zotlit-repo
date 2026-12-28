@@ -1,7 +1,7 @@
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 import { quoteAt, withLeftOut } from "@zotlit/shared/anchor-quote";
 import type { LogicalBlock, LogicalPage } from "@zotlit/shared/document-view";
-import { foldVariants, matchKey } from "@zotlit/shared/text-norm";
+import { foldedKey, matchKey } from "@zotlit/shared/text-norm";
 
 import { qualityOfPage } from "./page-quality.ts";
 import type { PageWithLines, TextWithBreaks } from "./page-text.ts";
@@ -24,7 +24,6 @@ function endOfStart(paragraph: string): number {
   return paragraph.length;
 }
 
-const keyOf = (text: string): string => foldVariants(matchKey(text).text);
 const onOneLine = (text: string): string => text.replaceAll(/\s+/gu, " ");
 
 type FilePage = Required<Pick<PdfLocator, "pageIndex" | "md5">>;
@@ -112,12 +111,12 @@ export function pageView(
   const own = pages.at(pageIndex)!;
   const withBreaks = textWithBreaks(own.page, own.lines);
   const { body, leftOut, lineStarts } = withBreaks;
-  const pageKey = keyOf(withLeftOut(body, leftOut));
+  const pageKey = foldedKey(withLeftOut(body, leftOut));
   const blockOf = (paragraph: Paragraph): LogicalBlock => {
     const { start } = paragraph;
     const text = withRest(pages, pageIndex, paragraph);
     const first = text.slice(0, endOfStart(text));
-    const key = keyOf(first);
+    const key = foldedKey(first);
     if (key !== "" && first.length > paragraph.text.length)
       return {
         text,

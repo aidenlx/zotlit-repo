@@ -270,9 +270,13 @@ export interface PageOfText {
   readonly md5: string;
   /** Where the page ends in the text of its field. The next page starts one character after it. */
   readonly end: number;
+  /** The sentences with a match, in order, as offsets in the text of the field and then `rest`. */
+  readonly sentences: readonly MatchRange[];
   /** What follows the text of the field on the next page. Empty when no match goes on there. */
   readonly rest: string;
   readonly leftOut: readonly LeftOutLine[];
+  /** The `foldedKey` of the page and the pages around it. The context of a link grows until its text is one time there. */
+  readonly nearby: string;
 }
 
 export interface MarksRequest {

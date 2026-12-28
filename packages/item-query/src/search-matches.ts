@@ -7,6 +7,7 @@ import { leftOutIn, quoteAt } from "@zotlit/shared/anchor-quote";
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
+import { quoteOverPageEnd, quoteWithin } from "./link-quote.ts";
 import type {
   FieldMarks,
   MatchRange,
@@ -43,7 +44,7 @@ type RowMatch = {
   readonly pageLabel?: string;
   /** For a page only. Counts from 0. */
   readonly pageIndex?: number;
-  /** For a page only: the text from the first to the last marked word of the snippet, as a place in the PDF, with its context on the whole page. Its `exact` is empty when nothing is marked. Absent when the search did not read the page (`ItemQueryRequest.rowsWithPageText`). */
+  /** For a page only: the text from the first to the last marked word of the snippet, with the words around it when it is short, as a place in the PDF with its context on the page. Its `exact` is empty when nothing is marked. Absent when the search did not read the page (`ItemQueryRequest.rowsWithPageText`). */
   readonly anchor?: DurableAnchor<PdfLocator>;
   /** For a page only: why its text is not what the page prints. */
   readonly quality?: Exclude<PageQualityStatus, "read">;
@@ -221,7 +222,14 @@ function pageAnchor(
   },
 ): DurableAnchor<PdfLocator> {
   const { ranges } = marks;
-  const { end = marks.text.length, md5, rest = "", leftOut = [] } = page ?? {};
+  const {
+    end = marks.text.length,
+    md5,
+    sentences = [],
+    rest = "",
+    leftOut = [],
+    nearby = "",
+  } = page ?? {};
   const text = marks.text + rest;
   const [shownStart, shownEnd] = windowAt(
     marks,
@@ -237,10 +245,25 @@ function pageAnchor(
   const last = matches.at(-1)?.[1] ?? first;
   const goesOn = last > pageEnd;
   const quoted: MatchRange = [pageStart, goesOn ? text.length : pageEnd];
+  const own = sentences.filter(([start, end]) => start < last && end > first);
+  const [start, stop] = goesOn
+    ? quoteOverPageEnd(text, [first, last], pageEnd)
+    : quoteWithin(
+        text,
+        [first, last],
+        [
+          Math.max(own[0]?.[0] ?? first, pageStart),
+          Math.min(own.at(-1)?.[1] ?? last, pageEnd),
+        ],
+      );
   const { quote, at } = quoteAt(
     text.slice(...quoted),
-    [first - pageStart, last - pageStart],
-    { leftOut: leftOutIn(leftOut, quoted), pageEnd: pageEnd - pageStart },
+    [start - pageStart, stop - pageStart],
+    {
+      leftOut: leftOutIn(leftOut, quoted),
+      pageEnd: pageEnd - pageStart,
+      nearby,
+    },
   );
   return {
     ...quote,

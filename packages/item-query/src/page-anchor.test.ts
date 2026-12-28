@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { foldedKey } from "@zotlit/shared/text-norm";
+
 import type { SearchHit } from "./index.ts";
 import { rowMatch } from "./search-matches.ts";
 
@@ -30,11 +32,15 @@ function placesInOrder(
 const anchorOf = ({
   text,
   end = text.length,
+  sentences = [text],
   matches,
+  nearby = text,
 }: {
   text: string;
   end?: number;
+  sentences?: readonly string[];
   matches: readonly string[];
+  nearby?: string;
 }) =>
   rowMatch(HIT, {
     pageLabel: null,
@@ -43,35 +49,56 @@ const anchorOf = ({
       quality: "read",
       md5: MD5,
       end,
+      sentences: placesInOrder(text, sentences),
       rest: "",
       leftOut: [],
+      nearby: foldedKey(nearby),
     },
   }).anchor!;
 
 describe("the anchor of a page hit", () => {
   it.for([
     {
-      what: "the text from the first match to the last one",
+      what: "the text from the first match to the last one, with the rest of a short sentence",
       page: {
         text: "Hills rest. One river and one lake dry. Ice melts.",
+        sentences: ["One river and one lake dry."],
         matches: ["river", "lake"],
       },
       anchor: {
-        exact: "river and one lake",
-        prefix: "Hills rest. One ",
-        suffix: " dry. Ice melts.",
-        hint: { kind: "pdf", pageIndex: 3, at: 13 / 41, md5: MD5 },
+        exact: "One river and one lake dry.",
+        prefix: "Hills rest. ",
+        suffix: " Ice melts.",
+        hint: { kind: "pdf", pageIndex: 3, at: 10 / 41, md5: MD5 },
       },
     },
     {
-      what: "a word that the page end divides",
+      what: "one word with only enough words on its two sides",
       page: {
-        text: "We have demon\u{ad}strated it.",
-        end: 13,
+        text: "In spring a few of the rivers that carry sand and stones to the sea run high.",
+        matches: ["sand"],
+      },
+      anchor: { exact: "rivers that carry sand and stones" },
+    },
+    {
+      what: "fewer characters of Chinese, because each is long in a link",
+      page: {
+        text: "在每年春天的时候许多河流会把大量泥沙带到遥远的海边然后慢慢地留在那里。",
+        matches: ["泥沙"],
+      },
+      anchor: { exact: "多河流会把大量泥沙带到遥远的海边" },
+    },
+    {
+      what: "enough words on each side of a page end, also of another sentence",
+      page: {
+        text: "All of the hills lose their soil to the wind. We have demon\u{ad}strated it. Marsh and Lee tell that the delta grows with each flood.",
+        end: 60,
+        sentences: ["We have demon\u{ad}strated it."],
         matches: ["demon\u{ad}strated"],
       },
       anchor: {
-        exact: "demon\u{ad}strated",
+        exact:
+          "soil to the wind. We have demon\u{ad}strated it. Marsh and Lee tell that",
         hint: { pageIndex: 3, endPageIndex: 4 },
       },
     },
@@ -83,9 +110,9 @@ describe("the anchor of a page hit", () => {
         matches: ["lake"],
       },
       anchor: {
-        exact: "lake",
-        prefix: "and one ",
-        suffix: ". Ice",
+        exact: "and one lake. Ice",
+        prefix: "",
+        suffix: "",
         hint: { kind: "pdf", pageIndex: 4, md5: MD5 },
       },
     },
@@ -117,8 +144,10 @@ describe("the anchor of a page hit", () => {
         quality: "read",
         md5: MD5,
         end: PAGE.length,
+        sentences: [],
         rest: "",
         leftOut: [],
+        nearby: "",
       },
     });
     expect(match.snippet).toMatch(/^….*…$/su);
@@ -127,5 +156,29 @@ describe("the anchor of a page hit", () => {
     expect(PAGE).toContain(`${prefix}carry sand${suffix}`);
     expect([prefix, suffix].join("")).not.toContain("…");
     expect(hint.at).toBeCloseTo(0.57, 1);
+  });
+
+  const LICENCE =
+    "This is an open access article under the terms of the licence. Rivers carry sand to the sea in each environment of the world, and the hills lose their soil to the wind.";
+  const contextOf = (nearby: string) => {
+    const { prefix, exact, suffix } = anchorOf({
+      text: LICENCE,
+      sentences: [],
+      matches: ["Rivers carry sand to the sea in each environment"],
+      nearby,
+    });
+    expect(LICENCE).toContain(prefix + exact + suffix);
+    return [prefix, suffix].map((side) => side.replaceAll(/\s/gu, "").length);
+  };
+
+  it("has more context, until the text around the match is one time in the pages nearby", () => {
+    expect(contextOf(LICENCE)).toEqual([32, 32]);
+    expect(
+      contextOf(`${LICENCE} ${LICENCE.replace("open access", "early")}`),
+    ).toEqual([48, 45]);
+  });
+
+  it("has the usual context when more does not help", () => {
+    expect(contextOf(`${LICENCE} ${LICENCE}`)).toEqual([32, 32]);
   });
 });

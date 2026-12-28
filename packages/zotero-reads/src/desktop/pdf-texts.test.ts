@@ -1407,10 +1407,10 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       ),
       words: "delta",
       anchor: {
-        exact: "delta",
-        prefix: "River Studies The ",
-        suffix: " grows. 1",
-        hint: { pageIndex: 0, at: 15 / 27 },
+        exact: "The delta grows.",
+        prefix: "River Studies ",
+        suffix: " 1",
+        hint: { pageIndex: 0, at: 12 / 27 },
       },
     },
     {
@@ -1422,13 +1422,28 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       ],
       words: '"河流入海口"',
       anchor: {
-        exact: "河流入\n海口",
-        prefix: "河流研究 三角洲在",
-        suffix: "增长。水把泥沙带到这里，然后留在海边。 2",
-        hint: { pageIndex: 0, endPageIndex: 1, at: 8 / 12 },
+        exact: "三角洲在河流入\n海口增长。水把泥沙带到这里，然后留",
+        prefix: "河流研究 ",
+        suffix: "在海边。 2",
+        hint: { pageIndex: 0, endPageIndex: 1, at: 4 / 12 },
       },
     },
-  ])("links a hit to its words: $what", ({ pages, words, anchor }) =>
+    {
+      what: "with more context when the text is on another page too",
+      pages: ["2024", "2025"].map((year) => [
+        `Licence of ${year}. Rivers carry sand to the`,
+        "well-known sea in each wide environment,",
+        "and hills lose their soil to the cold wind.",
+      ]),
+      words: "hills",
+      anchor: {
+        exact: "environment, and hills lose their",
+        prefix: "f 2025. Rivers carry sand to the well-known sea in each wide ",
+        suffix: " soil to the cold wind.",
+        hint: { pageIndex: 1 },
+      },
+    },
+  ])("links a hit to its text: $what", ({ pages, words, anchor }) =>
     Effect.gen(function* () {
       const texts = yield* PdfTexts;
       yield* texts.library;

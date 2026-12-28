@@ -5,6 +5,8 @@ import type { InsideMatch, UnitQuery, UnitRange } from "#search/unit-search.ts";
 import type { PageQualityStatus } from "@zotlit/shared/anchor";
 import type { LeftOutLine } from "@zotlit/shared/anchor-quote";
 import { leftOutIn } from "@zotlit/shared/anchor-quote";
+import { sentencesOf } from "@zotlit/shared/sentence";
+import { foldedKey } from "@zotlit/shared/text-norm";
 import { sql } from "@zotlit/sqlite";
 
 import type { LoosePhrase, PhraseParts } from "./loose-phrase.ts";
@@ -174,9 +176,13 @@ export interface PageMarks {
   /** The place of that break in `text`. */
   readonly end: number;
   readonly ranges: readonly UnitRange[];
+  /** The sentences with a part of `ranges`, in order, as offsets in `text` and then `rest`. */
+  readonly sentences: readonly UnitRange[];
   /** What follows `text` on the next page. Empty when no range goes on there. */
   readonly rest: string;
   readonly leftOut: readonly LeftOutLine[];
+  /** The `foldedKey` of the pages in the stored part of the page, with their running heads. */
+  readonly nearby: string;
 }
 
 const placeOf = (textID: number, pageIndex: number) =>
@@ -190,6 +196,7 @@ interface PageBodies {
   readonly fallback: string | null;
   readonly pageCount: number;
   readonly md5: string;
+  readonly part: readonly PageFacts[];
   readonly readings:
     | readonly [asPrinted: PageReading]
     | readonly [asPrinted: PageReading, overPageEnd: PageReading];
@@ -278,6 +285,7 @@ function pageBodies(
         fallback,
         pageCount,
         md5,
+        part: parts.get(placeOf(textID, pageIndex))!,
         readings: over === null ? [asPrinted] : [asPrinted, readingOf(...over)],
       };
     },
@@ -287,10 +295,17 @@ function pageBodies(
 function besideRanges(
   paper: PaperText,
   { text, end, ranges }: Pick<PageMarks, "text" | "end" | "ranges">,
-): Pick<PageMarks, "rest" | "leftOut"> {
+): Pick<PageMarks, "sentences" | "rest" | "leftOut"> {
   const goesOn = (ranges.at(-1)?.[1] ?? 0) > end;
   const rest = goesOn ? paper.text.slice(text.length) : "";
   return {
+    sentences: sentencesOf(paper)
+      .filter((sentence) =>
+        ranges.some(
+          ([start, end]) => start < sentence.end && end > sentence.start,
+        ),
+      )
+      .map(({ start, end }): UnitRange => [start, end]),
     rest,
     leftOut: leftOutIn(leftOutOfPaper(paper), [0, text.length + rest.length]),
   };
@@ -312,6 +327,15 @@ function pageRanges(
   }
   return ranges;
 }
+
+const nearbyText = (part: readonly PageFacts[]): string =>
+  foldedKey(
+    part
+      .flatMap((page) =>
+        page.status === "read" ? page.lines.map(({ text }) => text) : [],
+      )
+      .join("\n"),
+  );
 
 const hasRangeOverPageEnd = ({
   text: { nextStart },
@@ -353,10 +377,16 @@ export function pageMarks(
     readings.map((reading, at) => ({ ...reading, ranges: ranges[at]! })),
     ({ at }) => at,
   );
+  const nearbyOfPart = new Map(
+    [...new Set(rows.map(({ part }) => part))].map((part) => [
+      part,
+      nearbyText(part),
+    ]),
+  );
   const marks = pages.map((): PageMarks | null => null);
   for (const [
     at,
-    { requestIndex, printed, fallback, pageCount, md5 },
+    { requestIndex, printed, fallback, pageCount, md5, part },
   ] of rows.entries()) {
     const [asPrinted, over] = readingsOfRow.get(at)!;
     const shown = over && hasRangeOverPageEnd(over) ? over : asPrinted!;
@@ -370,6 +400,7 @@ export function pageMarks(
       md5,
       ...marked,
       ...besideRanges(paperText(shown.pages), marked),
+      nearby: nearbyOfPart.get(part)!,
     };
   }
   return marks;

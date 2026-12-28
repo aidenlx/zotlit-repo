@@ -571,8 +571,10 @@ it("opens the copy that a search found on a long page, with no read of the whole
       quality: "read",
       md5: FILE,
       end: text.length,
+      sentences: [],
       rest: "",
       leftOut: [],
+      nearby: "",
     },
   });
   expect(snippet).not.toContain(text);
