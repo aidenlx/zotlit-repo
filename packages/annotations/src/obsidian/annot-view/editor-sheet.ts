@@ -42,7 +42,9 @@ const EDITABLE = lazyClasses(() =>
 const POPUP_TEXT = lazyClasses(() => cn("zt:px-1.5 zt:py-1 zt:text-sm"));
 
 const CARD_BOX = lazyClasses(() =>
-  cn("zt:-mx-1.5 zt:-my-1 zt:rounded-(--input-radius) zt:px-1.5 zt:py-1"),
+  cn(
+    "zt:-mx-1.5 zt:-my-1 zt:rounded-(--input-radius) zt:px-1.5 zt:py-1 zt:[.is-mobile_&]:rounded-md",
+  ),
 );
 
 const POPUP_SCROLLING_FIELD = lazyClasses(() =>
