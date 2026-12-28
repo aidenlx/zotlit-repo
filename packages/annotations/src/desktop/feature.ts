@@ -9,7 +9,6 @@ import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
-import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
   extendFeature,
   registration,
@@ -20,10 +19,6 @@ import { advancedPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/a
 import { zoteroPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/zotero.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import {
-  openWithSystem,
-  registerFileLinkCapture,
-} from "./attachment-open/capture.ts";
 import { attachmentLink } from "./attachment-open/link.ts";
 import { layerTargetOpener } from "./attachment-open/open-target.ts";
 import { excerptCacheClearItem } from "./excerpt-image/clear-cache.ts";
@@ -42,6 +37,7 @@ import { storedMd5 } from "./pdf-text/stored-md5.ts";
 import { pdfTextSyncRow } from "./pdf-text/sync-row.ts";
 
 import { addAttachmentOpenActions } from "#obsidian/attachment-open/actions.ts";
+import { openWithSystem } from "#obsidian/attachment-open/capture.ts";
 import { bindLiteratureNoteAttachments } from "#obsidian/attachment-open/handle.ts";
 import { attachmentOpenFileMenu } from "#obsidian/attachment-open/menu.ts";
 import {
@@ -174,17 +170,9 @@ export const annotations = extendFeature(obsidianAnnotations, {
     };
   },
   onload: (ctx) => {
-    const { plugin, bridge, read, stack } = ctx;
+    const { plugin, read, stack } = ctx;
     const deps = attachmentOpenDeps(ctx);
     addAttachmentOpenActions(plugin, deps);
-    void stack.use(
-      registerFileLinkCapture({
-        opener: read(TargetOpener),
-        attachments: read(AttachmentResolver),
-        settings: read(PluginSettings),
-        bridge,
-      }),
-    );
     stack.defer(read(ViewRegistry).mount(openTargetCommand));
     return { fileMenu: { "attachment-open": attachmentOpenFileMenu(deps) } };
   },

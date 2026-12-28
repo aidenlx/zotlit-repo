@@ -32,5 +32,6 @@ export function makeReaderApi(
     onClose: (listener) => registration.onClose(listener),
     routeEmbeds: (route) => registration.routeEmbeds(route),
     addSourceResolver: (resolver) => registration.addSourceResolver(resolver),
+    addressLinks: (address) => registration.addressLinks(address),
   };
 }

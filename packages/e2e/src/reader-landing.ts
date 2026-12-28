@@ -71,10 +71,13 @@ export const landedAt = (
 const lettersOf = (text: string) =>
   text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
 
-export async function untilOnlyMarked(words: string): Promise<number[]> {
+export async function untilOnlyMarked(
+  words: string,
+  kind: "passage" | "term" = "passage",
+): Promise<number[]> {
   const { pages } = await obRunUntil(
     run.vaultId,
-    ({ page }) => {
+    ({ page }, kind) => {
       const known = page.scratch.knownReaders;
       const view = page.reader.views().find((each) => !known?.has(each));
       const marked = Array.from(
@@ -82,7 +85,7 @@ export async function untilOnlyMarked(words: string): Promise<number[]> {
           [],
         (pageEl) => {
           const boxes = Array.from(
-            pageEl.querySelectorAll('[data-zpr-highlight="passage"]'),
+            pageEl.querySelectorAll(`[data-zpr-highlight="${kind}"]`),
             (mark) => mark.getBoundingClientRect(),
           );
           const range = pageEl.ownerDocument.createRange();
@@ -115,7 +118,7 @@ export async function untilOnlyMarked(words: string): Promise<number[]> {
         pages: marked.map(({ number }) => number),
       };
     },
-    undefined,
+    kind,
     {
       ready: ({ text }) => lettersOf(text) === lettersOf(words),
       what: `the words "${words}" highlighted in the PDF`,

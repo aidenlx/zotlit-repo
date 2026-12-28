@@ -37,7 +37,7 @@ function rectBox(rect: readonly number[]): Box {
   ];
 }
 
-function quadBoxes(quadPoints: ArrayLike<number>): Box[] {
+export function quadBoxes(quadPoints: ArrayLike<number>): Box[] {
   const boxes: Box[] = [];
   for (let start = 0; start + 8 <= quadPoints.length; start += 8) {
     const xs = [0, 2, 4, 6].map((offset) => quadPoints[start + offset]!);

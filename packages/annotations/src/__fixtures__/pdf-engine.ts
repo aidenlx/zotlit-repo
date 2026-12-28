@@ -49,6 +49,7 @@ export function fakeReaderApi(
     onClose: () => () => {},
     routeEmbeds: () => () => {},
     addSourceResolver: () => () => {},
+    addressLinks: () => () => {},
   };
 }
 

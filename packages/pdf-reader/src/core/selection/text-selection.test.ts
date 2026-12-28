@@ -94,6 +94,9 @@ it.skipIf(!testElectron)(
       copied: "resume",
       more: ["copy", "copy-as-quote", "copy-selection-link"],
       link: "[[pdf-reader/chrome.pdf#page=1&selection=3,5,3,11|p.\u00a0i · resume]]",
+      quoted: expect.stringContaining(
+        "chrome.pdf#page=1&exact=resume&prefix=",
+      ) as unknown,
       onAnnotation: ["copy-annotation-link"],
       selectedOnAnnotation: null,
       barWithOtherControls: false,

@@ -17,6 +17,7 @@ import { resolverFixture } from "@zotlit/plugin-services/obsidian/attachment-res
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type { ConnectHandlers, ReaderApi } from "@zotlit/reader-api";
 
+import { ATTACHMENT_SOURCE_OWNER } from "./attachment-source.ts";
 import { layerZotlitPdfReader } from "./service.ts";
 
 import { OPENER_ROWS, VAULT } from "#__fixtures__/attachment-open.ts";
@@ -51,6 +52,7 @@ const readerOver = Effect.fnUntraced(function* (prime: boolean) {
   const scope = yield* Scope.make();
   const rounds = yield* Queue.unbounded<string>();
   const routes = new Set<Parameters<ReaderApi["routeEmbeds"]>[0]>();
+  const addresses = new Set<Parameters<ReaderApi["addressLinks"]>[0]>();
   yield* Layer.build(
     layerZotlitPdfReader.pipe(
       Layer.provideMerge(
@@ -99,13 +101,19 @@ const readerOver = Effect.fnUntraced(function* (prime: boolean) {
             routes.delete(route);
           };
         },
+        addressLinks: (address) => {
+          addresses.add(address);
+          return () => {
+            addresses.delete(address);
+          };
+        },
       }),
     );
     yield* Queue.take(rounds).pipe(
       Effect.repeat({ until: (status) => status === "connected" }),
     );
   });
-  return { connect, routes, close: Scope.close(scope, Exit.void) };
+  return { connect, routes, addresses, close: Scope.close(scope, Exit.void) };
 });
 
 const shownAs = (file: string) =>
@@ -162,5 +170,37 @@ it.effect(
 
       yield* reader.close;
       expect(reader.routes.size).toBe(0);
+    }),
+);
+
+it.effect(
+  "gives a place in a Zotero attachment an address that opens the ZotLit Reader or, with no passage, Zotero at the page",
+  () =>
+    Effect.gen(function* () {
+      const reader = yield* readerOver(true);
+      yield* reader.connect();
+      const [address] = reader.addresses;
+      const file = fileAt(ZOTERO_PDF);
+      const passage = "#page=2&exact=the+river&prefix=in+&suffix=+rises";
+      const passageUri = `zotero://open-pdf/library/items/RGRPDF24?page=2&exact=the+river&prefix=in+&suffix=+rises`;
+      const source = {
+        key: "RGRPDF24",
+        name: "a.pdf",
+        owner: ATTACHMENT_SOURCE_OWNER,
+      };
+
+      expect(address?.({ file }, passage)).toBe(passageUri);
+      expect(address?.({ file }, "#page=3&offset=72,700")).toBe(
+        `zotero://open-pdf/library/items/RGRPDF24?page=3`,
+      );
+      expect(address?.({ file: fileAt(OTHER_PDF) }, passage)).toBeNull();
+      expect(address?.({ source }, passage)).toBe(passageUri);
+      expect(address?.({ source }, "#page=3")).toBeNull();
+      expect(
+        address?.({ source: { ...source, owner: "other" } }, passage),
+      ).toBeNull();
+
+      yield* reader.close;
+      expect(reader.addresses.size).toBe(0);
     }),
 );

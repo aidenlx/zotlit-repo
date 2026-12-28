@@ -20,6 +20,7 @@ import type { App, Component, TFile, WorkspaceLeaf } from "obsidian";
 import type {
   KeptValues,
   ReaderSourceContext,
+  ShownPdf,
   SourceResolver,
 } from "@zotlit/reader-api";
 
@@ -84,6 +85,8 @@ export interface ReaderPlatform extends EnginePlatform {
   readonly isDesktopApp: boolean;
 }
 
+export type LinkAddress = (pdf: ShownPdf, subpath: string) => string | null;
+
 export interface ReaderLayer {
   readonly app: App;
   readonly platform: ReaderPlatform;
@@ -100,6 +103,7 @@ export interface ReaderLayer {
   claimSource(leaf: WorkspaceLeaf): SourceOffer | null;
   resolverOf(owner: string): SourceResolver | null;
   onResolvers(listener: () => void): () => void;
+  addressOf: LinkAddress;
   mount(request: MountRequest): Mounted | null;
   mountSource(request: SourceMountRequest): MountedSource | null;
   /** The source of a vault file, for a reader or a static embed. */
@@ -143,6 +147,7 @@ export interface OwnedLayer extends ReaderLayer, Disposable {
   onClose(listener: () => void): () => void;
   offerSource(leaf: WorkspaceLeaf, offer: SourceOffer): () => void;
   addSourceResolver(resolver: SourceResolver): () => void;
+  addressLinks(address: LinkAddress): () => void;
 }
 
 interface LiveReader<H> {
@@ -189,6 +194,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   const closeListeners = new Set<() => void>();
   const resolvers = new Map<string, SourceResolver[]>();
   const resolverListeners = new Set<() => void>();
+  const addresses = new Set<LinkAddress>();
   const foundOpen = new WeakSet(options.foundOpen);
   const frontFirst = makeFrontFirst();
   let unloading = false;
@@ -244,6 +250,13 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         resolverListeners.delete(listener);
       };
     },
+    addressOf: (pdf, subpath) => {
+      for (const address of addresses) {
+        const found = address(pdf, subpath);
+        if (found !== null) return found;
+      }
+      return null;
+    },
     mount: (request) => {
       if (unloading) return null;
       const { app } = options;
@@ -262,7 +275,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         engine: options.engine,
         source: sourceOf(request.file),
         host: obsidianHost(layer, {
-          file: request.file,
+          pdf: { file: request.file },
           sourcePath: request.sourcePath,
           element: request.element,
         }),
@@ -287,13 +300,10 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
     vaultSource: sourceOf,
     mountSource: ({ element, source, view, restored, subpath, place }) => {
       if (unloading) return null;
+      const { key, name, owner = null } = source;
       const hostContext: ReaderSourceContext = {
         kind: "view",
-        source: {
-          key: source.key,
-          name: source.name,
-          owner: source.owner ?? null,
-        },
+        source: { key, name, owner },
         view,
         restored,
         unloading: () => unloading,
@@ -302,7 +312,11 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       const mounted = mountExtensible<ReaderSourceContext>(element, {
         engine: options.engine,
         source: frontFirst.readsAfterFront(source, () => own),
-        host: obsidianHost(layer, { file: null, sourcePath: null, element }),
+        host: obsidianHost(layer, {
+          pdf: { source: hostContext.source },
+          sourcePath: null,
+          element,
+        }),
         hostContext,
         kind: "view",
         subpath,
@@ -346,6 +360,12 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           resolver.owner,
           current.filter((_, at) => at !== index),
         );
+      };
+    },
+    addressLinks: (address) => {
+      addresses.add(address);
+      return () => {
+        addresses.delete(address);
       };
     },
     addExtension: (extension) => {

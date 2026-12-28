@@ -11,6 +11,7 @@ import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/t
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
+import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import {
@@ -36,6 +37,7 @@ import {
   AnnotationRepository,
   layerAnnotationRepository,
 } from "./annotation-repository/service.ts";
+import { registerFileLinkCapture } from "./attachment-open/capture.ts";
 import { TargetOpener } from "./attachment-open/open-target.ts";
 import {
   ExcerptDisplays,
@@ -225,7 +227,15 @@ export const annotations = defineFeature({
     pdfAnnotationEditor: read(PdfAnnotationEditor),
     pdfReader: read(ZotlitPdfReader),
   }),
-  onload: ({ bridge, read }) => {
+  onload: ({ bridge, read, stack }) => {
+    void stack.use(
+      registerFileLinkCapture({
+        opener: read(TargetOpener),
+        attachments: read(AttachmentResolver),
+        settings: read(PluginSettings),
+        bridge,
+      }),
+    );
     const annotationRepository = read(AnnotationRepository);
     const pdfAnnotationEditor = read(PdfAnnotationEditor);
     return {

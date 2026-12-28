@@ -243,7 +243,7 @@ export function readableChars<Char extends StructuredChar>(
   });
 }
 
-interface PageRange {
+export interface PageRange {
   readonly pageIndex: number;
   readonly chars: readonly StructuredChar[];
   readonly from: number;
@@ -540,6 +540,40 @@ function sameGlyphs(selected: string, text: string): boolean {
 /** `selectionTextMatches` sets aside only a "-" at a line end. */
 const withOneHyphen = (text: string) => text.replaceAll("\u{2010}", "-");
 
+interface PlacedLayer {
+  readonly layer: TextLayerSelection;
+  readonly chars: readonly StructuredChar[];
+}
+
+export function selectedRanges(
+  selected: string,
+  layers: readonly PlacedLayer[],
+): readonly PageRange[] | null {
+  if (layers.length === 0) return null;
+  const quoted = (
+    ranges: readonly PageRange[] | null,
+    matches: (selected: string, text: string) => boolean,
+  ) => {
+    if (ranges === null || ranges.length === 0) return null;
+    const text = ranges
+      .map((range) => textRange(range.chars, range.from, range.to).text)
+      .join("\n");
+    return matches(withOneHyphen(selected), withOneHyphen(text))
+      ? ranges
+      : null;
+  };
+  const mapped = layers.map(({ layer, chars }) => mappedRange(layer, chars));
+  const allMapped = mapped.every((range): range is PageRange => range !== null);
+  const byRects = rangesByRects(layers);
+  // The characters under the selection's rectangles may hold its glyphs in
+  // reading order where the text layer holds them in another.
+  return (
+    quoted(allMapped ? mapped : null, selectionTextMatches) ??
+    quoted(byRects, selectionTextMatches) ??
+    quoted(byRects, sameGlyphs)
+  );
+}
+
 /**
  * Places a native text selection on the page's characters. The text layer's
  * text, aligned with the characters, places it first; when the two texts
@@ -559,30 +593,7 @@ export function placeText(
   const layersByPage = new Map(
     selection.pages.map((layer) => [layer.pageIndex, layer]),
   );
-
-  const quoted = (
-    ranges: readonly PageRange[] | null,
-    matches: (selected: string, text: string) => boolean,
-  ) => {
-    if (ranges === null || ranges.length === 0) return null;
-    const text = ranges
-      .map((range) => textRange(range.chars, range.from, range.to).text)
-      .join("\n");
-    return matches(withOneHyphen(selection.text), withOneHyphen(text))
-      ? ranges
-      : null;
-  };
-  const mapped = layers.map(({ layer, chars }) => mappedRange(layer, chars));
-  const allMapped = mapped.every((range): range is PageRange => range !== null);
-  const byRects = layers.length > 0 ? rangesByRects(layers) : null;
-  // The characters under the selection's rectangles may hold its glyphs in
-  // reading order where the text layer holds them in another.
-  const byText =
-    layers.length > 0
-      ? (quoted(allMapped ? mapped : null, selectionTextMatches) ??
-        quoted(byRects, selectionTextMatches) ??
-        quoted(byRects, sameGlyphs))
-      : null;
+  const byText = selectedRanges(selection.text, layers);
   const byTextPlaced = byText && placementOf(byText, "text", layersByPage);
   if (byTextPlaced) return byTextPlaced;
   if (!selection.pointer) return null;

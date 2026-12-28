@@ -1,7 +1,8 @@
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
-import type { ContextTarget } from "#/core/types.ts";
+import type { ContextTarget, ReaderPage } from "#/core/types.ts";
 import type { PageView } from "#/core/viewer/viewer.ts";
 
+import type { TextLayerSelection } from "@zotlit/pdf-structure";
 import { joinLines, passageLabel } from "@zotlit/pdf-structure";
 import { normalizeUnicode as untypedNormalizeUnicode } from "@zotlit/pdfjs/lib";
 
@@ -85,6 +86,26 @@ function offsetIn(div: HTMLElement, node: Node, offset: number): number {
   return range.toString().length;
 }
 
+export function selectedLayers(
+  pages: readonly ReaderPage[],
+  range: Range,
+): readonly TextLayerSelection[] {
+  return pages.flatMap(({ pageIndex, textLayer: layer }) => {
+    if (!layer || !range.intersectsNode(layer)) return [];
+    const offset = (node: Node, at: number) =>
+      layer.contains(node) ? offsetIn(layer, node, at) : null;
+    return [
+      {
+        pageIndex,
+        layerText: layer.textContent,
+        start: offset(range.startContainer, range.startOffset),
+        end: offset(range.endContainer, range.endOffset),
+        rects: [],
+      },
+    ];
+  });
+}
+
 export function selectionRange(
   view: PageView,
   range: Range,
@@ -143,7 +164,7 @@ export function builtInItems(
         title: host.t("pdf_reader_copy_as_quote"),
         run: copy(quoteText(target.text, link)),
       });
-      if (target.subpath.includes("&selection=")) {
+      if (target.subpath.includes("&")) {
         const passageLink = host.link(
           target.subpath,
           passageAlias(source, target, target.text),
@@ -159,7 +180,7 @@ export function builtInItems(
       return items;
     }
     case "pdf-annotation": {
-      const subpath = annotationSubpath(target.pageIndex, target.id);
+      const { subpath } = target;
       const link = host.link(subpath, pageAlias(source, target.pageIndex + 1));
       if (link === null) return [];
       const passageLink = annotatedText

@@ -4,8 +4,10 @@ import type { Effect } from "effect";
 import { Context } from "effect";
 import type { PaneType } from "obsidian";
 
+import { parseAnnotationSubpath } from "@zotlit/db";
 import { formatAnnotationSubpath } from "@zotlit/db/domain";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+import { wholePage } from "@zotlit/shared/anchor";
 import {
   formatAnchorSubpath,
   parseAnchorSubpath,
@@ -119,6 +121,26 @@ export function passageUri(
       formatAnchorSubpath(anchor).slice(1),
     )
   );
+}
+
+export function passageUriOf(
+  attachmentKey: string,
+  subpath: string,
+): string | null {
+  const anchor = parseAnchorSubpath(subpath);
+  return anchor && passageUri(attachmentKey, anchor);
+}
+
+export function passageOrPageUri(
+  attachmentKey: string,
+  subpath: string,
+): string | null {
+  const passage = passageUriOf(attachmentKey, subpath);
+  if (passage !== null) return passage;
+  const { page } = parseAnnotationSubpath(subpath);
+  return page === null
+    ? null
+    : zoteroUri({ kind: "page", attachmentKey, anchor: wholePage(page - 1) });
 }
 
 export function parsePassageUri(

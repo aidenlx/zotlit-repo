@@ -6,7 +6,10 @@ export type {
   PdfLocator,
   UnresolvableReason,
 } from "@zotlit/shared/anchor";
-export { parseAnchorSubpath } from "@zotlit/shared/anchor-link";
+export {
+  formatAnchorSubpath,
+  parseAnchorSubpath,
+} from "@zotlit/shared/anchor-link";
 export { passageLabel } from "@zotlit/shared/passage-label";
 export { foldChinese } from "@zotlit/shared/text-norm";
 
@@ -16,6 +19,7 @@ export type {
   PdfRun,
   PdfSpan,
 } from "#anchor/page-run.ts";
+export { anchorOfRanges } from "#anchor/quote.ts";
 export type { AnchorDocument } from "#anchor/resolve.ts";
 export { PdfAnchorResolver } from "#anchor/resolve.ts";
 export { sentencesAround } from "#anchor/sentence.ts";
@@ -50,6 +54,7 @@ export { furnitureItemsInBlocks } from "#text-items.ts";
 export type {
   LayerPoint,
   PagePoint,
+  PageRange,
   PageText,
   Placement,
   PointerMode,
@@ -67,6 +72,8 @@ export {
   annotatableText,
   joinLines,
   layerRange,
+  offsetsByRects,
   readableChars,
+  selectedRanges,
   textRange,
 } from "#text-selection.ts";

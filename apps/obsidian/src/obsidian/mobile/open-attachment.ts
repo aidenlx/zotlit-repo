@@ -19,6 +19,7 @@ import type { PaneType, View, ViewState, WorkspaceLeaf } from "obsidian";
 
 import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
 import {
+  parsePassageUri,
   subpathOf,
   TargetOpener,
 } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
@@ -1871,36 +1872,41 @@ export const layerMobileTargetOpener = Layer.effectContext(
       },
     };
 
-    return Context.make(
-      TargetOpener,
-      TargetOpener.of({
-        open: Effect.fn("TargetOpener.open")(function* (
-          target: OpenTarget,
-          pane: PaneType | boolean,
-        ) {
-          const running = opens.ofAttachment(target.attachmentKey);
-          if (running !== undefined && isRunning(running.state)) {
-            yield* join(running);
-            return { kind: "reader" } satisfies OpenOutcome;
-          }
-          const entry = opens.begin(
-            {
-              itemKey: null,
-              attachmentKey: target.attachmentKey,
-              origin: yield* workspace.activeLeaf,
-            },
-            "target",
-          );
-          yield* stage(entry, "An open of an attachment was asked");
-          const fiber = yield* FiberMap.run(
-            fibers,
-            entry.trace.openId,
-            openAttachment({ entry, target, pane }, null),
-          );
-          return yield* Fiber.join(fiber);
-        }),
-        follow: Effect.fn("TargetOpener.follow")(() => Effect.succeed(null)),
+    const opener = TargetOpener.of({
+      open: Effect.fn("TargetOpener.open")(function* (
+        target: OpenTarget,
+        pane: PaneType | boolean,
+      ) {
+        const running = opens.ofAttachment(target.attachmentKey);
+        if (running !== undefined && isRunning(running.state)) {
+          yield* join(running);
+          return { kind: "reader" } satisfies OpenOutcome;
+        }
+        const entry = opens.begin(
+          {
+            itemKey: null,
+            attachmentKey: target.attachmentKey,
+            origin: yield* workspace.activeLeaf,
+          },
+          "target",
+        );
+        yield* stage(entry, "An open of an attachment was asked");
+        const fiber = yield* FiberMap.run(
+          fibers,
+          entry.trace.openId,
+          openAttachment({ entry, target, pane }, null),
+        );
+        return yield* Fiber.join(fiber);
       }),
-    ).pipe(Context.add(MobileOpens, MobileOpens.of(mobileOpens)));
+      follow: Effect.fn("TargetOpener.follow")((url, pane) =>
+        Effect.sync(() => {
+          const target = parsePassageUri(url);
+          return target && opener.open(target, pane);
+        }),
+      ),
+    });
+    return Context.make(TargetOpener, opener).pipe(
+      Context.add(MobileOpens, MobileOpens.of(mobileOpens)),
+    );
   }),
 );
