@@ -1,9 +1,22 @@
 import { regex } from "@zotlit/config/regex";
-import { CHINESE_JAPANESE } from "@zotlit/shared/text-norm";
 
-import type { MatchRange } from "./search.ts";
+import { CHINESE_JAPANESE, UNSPACED } from "./text-norm.ts";
+
+export type TextRange = readonly [start: number, end: number];
 
 const MIN_QUOTE_WIDTH = 32;
+
+const WORD_OF_START = regex.as(`[${UNSPACED}]|[^\\s${UNSPACED}]+`, "gu");
+
+export function startOf(text: string, [start, end]: TextRange): TextRange {
+  for (const { 0: word, index } of text
+    .slice(start, end)
+    .matchAll(WORD_OF_START)) {
+    const length = index + word.length;
+    if (length >= MIN_QUOTE_WIDTH) return [start, start + length];
+  }
+  return [start, end];
+}
 
 const WORD = regex.as(
   `[${CHINESE_JAPANESE}]\\p{M}*|[^\\s${CHINESE_JAPANESE}]+`,
@@ -18,8 +31,8 @@ const isLongEnough = (text: string): boolean =>
 
 function wordEdges(
   text: string,
-  [from, to]: MatchRange,
-  [start, end]: MatchRange,
+  [from, to]: TextRange,
+  [start, end]: TextRange,
 ) {
   const words = Array.from(
     text.slice(from, to).matchAll(WORD),
@@ -36,9 +49,9 @@ function wordEdges(
 
 export function widenWithin(
   text: string,
-  range: MatchRange,
-  limits: MatchRange,
-): MatchRange {
+  range: TextRange,
+  limits: TextRange,
+): TextRange {
   const { starts, ends } = wordEdges(text, limits, range);
   let [start, end] = range;
   const isShort = () => !isLongEnough(text.slice(start, end));
@@ -52,9 +65,9 @@ export function widenWithin(
 /** A newer file can lack the text of one side, and a short other side also stands at the edge of other lines. */
 export function widenOverPageEnd(
   text: string,
-  range: MatchRange,
+  range: TextRange,
   pageEnd: number,
-): MatchRange {
+): TextRange {
   const edges = wordEdges(text, [0, text.length], range);
   const starts = [...edges.starts, range[0]];
   const ends = [range[1], ...edges.ends];

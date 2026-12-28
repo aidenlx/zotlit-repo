@@ -2,13 +2,14 @@ import type { CitableItem } from "#queries/citable-items.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
 import { regex } from "@zotlit/config/regex";
+import { PAGE_BREAK_IN_WORD } from "@zotlit/shared/passage";
 import { sentenceAround } from "@zotlit/shared/sentence";
 import { UNSPACED } from "@zotlit/shared/text-norm";
 
 import { authorYearMarkers } from "./author-year-marker.ts";
 import type { Citation } from "./match-citations.ts";
 import { numberMarkers } from "./number-marker.ts";
-import { PAGE_BREAK, PAGE_BREAK_IN_WORD } from "./page-text.ts";
+import { PAGE_BREAK } from "./page-text.ts";
 import type { PaperText } from "./paper-text.ts";
 import { pageTextOf } from "./paper-text.ts";
 import type { Range } from "./reference-number.ts";

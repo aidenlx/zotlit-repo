@@ -19,7 +19,6 @@ export type {
   PdfRun,
   PdfSpan,
 } from "#anchor/page-run.ts";
-export { anchorOfRanges } from "#anchor/quote.ts";
 export type { AnchorDocument } from "#anchor/resolve.ts";
 export { PdfAnchorResolver } from "#anchor/resolve.ts";
 export { sentencesAround } from "#anchor/sentence.ts";

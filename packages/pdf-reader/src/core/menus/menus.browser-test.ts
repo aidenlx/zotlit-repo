@@ -37,7 +37,7 @@ interface CopyEvent {
 export interface MenusReport {
   readonly text: Chosen;
   readonly textIndex: number;
-  readonly relanded: string;
+  readonly relanded: readonly (string | null)[];
   readonly annotation: Chosen;
   readonly link: Chosen;
   readonly page: Chosen;
@@ -157,7 +157,7 @@ async function chromeMenus(
       return [{ id: `probe-${target.kind}`, title: "Probe", run: () => {} }];
     },
   };
-  const host = testHost("chrome.pdf");
+  const host = Object.assign(testHost("chrome.pdf"), { linksPosition: true });
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/chrome.pdf"),
     host,
@@ -185,20 +185,30 @@ async function chromeMenus(
   selection.removeAllRanges();
   const quote = text.copied["copy-selection-link"] ?? "";
   const subpath = quote.slice(quote.indexOf("#"), quote.indexOf("|"));
-  await reader.navigate(subpath);
+  const { scrollTop } = reader.container;
+  const stalePosition = "selection=0,0,0,3";
+  await reader.navigate(subpath.replace(/selection=.*/u, stalePosition));
   await within("settled", reader.settled());
+  await until(
+    "a mark",
+    () => reader.root.querySelector("[data-zpr-highlight]") !== null,
+  );
   const relanded = [
-    ...reader.container.querySelectorAll("[data-zpr-highlight='text']"),
-  ]
-    .map((mark) => mark.textContent)
-    .join("");
+    ...new Set(
+      Array.from(reader.root.querySelectorAll("[data-zpr-highlight]"), (mark) =>
+        mark.getAttribute("data-zpr-highlight"),
+      ),
+    ),
+  ];
   reader.command("escape");
+  reader.container.scrollTop = scrollTop;
+  await frame();
 
   const linkPoint = pdfPoint(reader, 0, [100, 604]);
   await openMenu(host, document.elementFromPoint(...linkPoint)!, linkPoint);
   const link = await chooseAll(host);
 
-  const emptyPoint = pdfPoint(reader, 0, [500, 300]);
+  const emptyPoint = pdfPoint(reader, 0, [500, 420]);
   await openMenu(host, document.elementFromPoint(...emptyPoint)!, emptyPoint);
   const page = await chooseAll(host);
 
@@ -369,9 +379,12 @@ async function copyKey(engine: PdfEngine): Promise<MenusReport["copyKey"]> {
 }
 
 async function quoted(engine: PdfEngine): Promise<MenusReport["quoted"]> {
-  const host = Object.assign(testHost("chrome.pdf"), { linksQuoteText: true });
+  const host = testHost("chrome.pdf");
   using mounted = mountFixture(engine, {
-    source: fixtureSource("pdf-reader/chrome.pdf"),
+    source: {
+      ...fixtureSource("pdf-reader/chrome.pdf"),
+      md5: "0123456789abcdef0123456789abcdef",
+    },
     host,
   });
   const { reader } = mounted;

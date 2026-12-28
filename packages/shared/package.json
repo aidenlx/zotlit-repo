@@ -24,7 +24,7 @@
     "./__fixtures__/opencc": "./src/__fixtures__/opencc.ts",
     "./anchor": "./src/anchor.ts",
     "./anchor-link": "./src/anchor-link.ts",
-    "./anchor-quote": "./src/anchor-quote.ts",
+    "./passage": "./src/passage.ts",
     "./async": "./src/async.ts",
     "./cannot-fail": "./src/cannot-fail.ts",
     "./cloud-request": "./src/cloud-request.ts",

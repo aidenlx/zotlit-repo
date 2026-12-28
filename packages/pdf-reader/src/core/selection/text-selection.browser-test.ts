@@ -802,6 +802,7 @@ async function menus(): Promise<TextSelectionReport["menus"]> {
   bar()?.click();
   await until("the copy", () => host.copied.length > 0);
   const copied = host.copied.at(-1);
+  Object.assign(host, { linksPosition: true });
   own.reader.root
     .querySelector<HTMLButtonElement>("[data-zpr-part='selection-more']")
     ?.click();
@@ -809,7 +810,7 @@ async function menus(): Promise<TextSelectionReport["menus"]> {
   const more = host.menus.at(-1)!.map(({ id }) => id);
   host.choose("copy-selection-link");
   const link = host.copied.at(-1);
-  Object.assign(host, { linksQuoteText: true });
+  Object.assign(host, { linksPosition: false });
   const before = host.menus.length;
   own.reader.root
     .querySelector<HTMLButtonElement>("[data-zpr-part='selection-more']")

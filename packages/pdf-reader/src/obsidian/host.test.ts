@@ -40,13 +40,13 @@ it("links a PDF of the vault by its file, and a PDF outside the vault only by th
 
   const vault = hostOf({ file: inVault }, ADDRESS);
   expect(vault.link("#page=2", "a, page 2")).toBe("[[a.pdf#page=2|a, page 2]]");
-  expect(vault.linksQuoteText).toBe(false);
+  expect(vault.linksPosition).toBe(true);
   for (const pdf of [{ file: outside }, { source }]) {
     const host = hostOf(pdf, ADDRESS);
     expect(host.link("#page=2&exact=river", "a, page 2")).toBe(
       `[a, page 2](${ADDRESS})`,
     );
-    expect(host.linksQuoteText).toBe(true);
+    expect(host.linksPosition).toBe(false);
     expect(hostOf(pdf).link("#page=2", "a, page 2")).toBeNull();
   }
 });

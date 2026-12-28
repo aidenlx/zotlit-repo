@@ -1,3 +1,5 @@
+import type { PageRange } from "#text-selection.ts";
+
 import type {
   AnchorResolution,
   DurableAnchor,
@@ -13,6 +15,7 @@ import type { Hit, Quote } from "./match.ts";
 import { hitsOverLines, quoteOf, spanOfHit, textHits } from "./match.ts";
 import type { AnchorPage, PageRun, PageText, PdfSpan } from "./page-run.ts";
 import { pageRun, pageText, placeOf } from "./page-run.ts";
+import { anchorOfRanges } from "./quote.ts";
 
 import { isLostText } from "#chars.ts";
 
@@ -21,7 +24,7 @@ export interface AnchorDocument {
   readonly pageCount: number;
   /** Null for a page that cannot be read. */
   readonly page: (pageIndex: number) => Promise<AnchorPage | null>;
-  /** The MD5 of the file, or null when it cannot be known. The resolver calls it only for a link that has an MD5, and no more once it has the value. */
+  /** The MD5 of the file, or null when it cannot be known. The resolver calls it only to write a link and for a link that has an MD5, and no more once it has the value. */
   readonly md5: () => Promise<string | null>;
 }
 
@@ -48,7 +51,7 @@ export class PdfAnchorResolver {
   readonly #pageIndexes: readonly number[];
   readonly #pages = new Map<number, ReadPage | null>();
   readonly #runs = new Map<string, PageRun>();
-  #md5: string | null = null;
+  #md5: Promise<string | null> | null = null;
 
   constructor(document: AnchorDocument) {
     this.#document = document;
@@ -56,6 +59,12 @@ export class PdfAnchorResolver {
       { length: document.pageCount },
       (_, at) => at,
     );
+  }
+
+  async anchorOf(
+    ranges: readonly PageRange[],
+  ): Promise<DurableAnchor<PdfLocator> | null> {
+    return anchorOfRanges(ranges, await this.#fileMd5());
   }
 
   async resolve(
@@ -145,8 +154,14 @@ export class PdfAnchorResolver {
 
   async #isIntoThisFile({ md5 }: PdfLocator): Promise<boolean> {
     if (md5 === undefined) return true;
-    this.#md5 ??= await this.#document.md5();
-    return this.#md5?.startsWith(md5) === true;
+    return (await this.#fileMd5())?.startsWith(md5) === true;
+  }
+
+  #fileMd5(): Promise<string | null> {
+    return (this.#md5 ??= this.#document.md5().then((md5) => {
+      if (md5 === null) this.#md5 = null;
+      return md5;
+    }));
   }
 
   async #load(

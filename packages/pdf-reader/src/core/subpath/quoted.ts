@@ -1,8 +1,7 @@
-import type { PageChars } from "#/core/selection/page-chars.ts";
+import type { Held } from "#/core/document/lifetime.ts";
 
 import type { PageRange, TextLayerSelection } from "@zotlit/pdf-structure";
 import {
-  anchorOfRanges,
   formatAnchorSubpath,
   offsetsByRects,
   selectedRanges,
@@ -10,18 +9,28 @@ import {
 
 type Rects = Parameters<typeof offsetsByRects>[1];
 
-export function quotedSubpath(ranges: readonly PageRange[]): string | null {
-  const anchor = anchorOfRanges(ranges);
+type OpenFile = Pick<Held, "chars" | "passages">;
+
+export async function quotedSubpath(
+  { passages }: Pick<OpenFile, "passages">,
+  ranges: readonly PageRange[],
+): Promise<string | null> {
+  const anchor = await passages.anchorOf(ranges);
   return anchor && formatAnchorSubpath(anchor);
 }
 
-async function charsOf(pageChars: PageChars, pageIndex: number) {
-  await pageChars.load(pageIndex);
-  return pageChars.get(pageIndex) ?? [];
+export const withPosition = (
+  subpath: string,
+  position: string | null,
+): string => (position === null ? subpath : `${subpath}&${position}`);
+
+async function charsOf({ chars }: OpenFile, pageIndex: number) {
+  await chars.load(pageIndex);
+  return chars.get(pageIndex) ?? [];
 }
 
 export async function quotedLayers(
-  pageChars: PageChars,
+  file: OpenFile,
   text: string,
   layers: readonly TextLayerSelection[],
 ): Promise<string | null> {
@@ -30,19 +39,19 @@ export async function quotedLayers(
     await Promise.all(
       layers.map(async (layer) => ({
         layer,
-        chars: await charsOf(pageChars, layer.pageIndex),
+        chars: await charsOf(file, layer.pageIndex),
       })),
     ),
   );
-  return ranges && quotedSubpath(ranges);
+  return ranges && quotedSubpath(file, ranges);
 }
 
 export async function quotedRects(
-  pageChars: PageChars,
+  file: OpenFile,
   pageIndex: number,
   rects: Rects,
 ): Promise<string | null> {
-  const chars = await charsOf(pageChars, pageIndex);
+  const chars = await charsOf(file, pageIndex);
   const offsets = offsetsByRects(chars, rects);
-  return offsets && quotedSubpath([{ pageIndex, chars, ...offsets }]);
+  return offsets && quotedSubpath(file, [{ pageIndex, chars, ...offsets }]);
 }

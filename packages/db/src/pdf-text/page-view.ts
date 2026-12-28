@@ -1,7 +1,7 @@
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
-import { quoteAt, withLeftOut } from "@zotlit/shared/anchor-quote";
 import type { LogicalBlock, LogicalPage } from "@zotlit/shared/document-view";
-import { foldedKey, matchKey } from "@zotlit/shared/text-norm";
+import { passageAnchor } from "@zotlit/shared/passage";
+import { matchKey } from "@zotlit/shared/text-norm";
 
 import { qualityOfPage } from "./page-quality.ts";
 import type { PageWithLines, TextWithBreaks } from "./page-text.ts";
@@ -9,22 +9,8 @@ import {
   pagesOverPageEnd,
   PARAGRAPH_BREAK,
   textWithBreaks,
-  WORD,
 } from "./page-text.ts";
 import { leftOutOfPaper, paperText } from "./paper-text.ts";
-
-const SHORTEST_CLEAR_CHARACTERS = 8;
-const MIN_ANCHOR_LENGTH = 32;
-
-function endOfStart(paragraph: string): number {
-  for (const { 0: word, index } of paragraph.matchAll(WORD)) {
-    const end = index + word.length;
-    if (end >= MIN_ANCHOR_LENGTH) return end;
-  }
-  return paragraph.length;
-}
-
-const onOneLine = (text: string): string => text.replaceAll(/\s+/gu, " ");
 
 type FilePage = Required<Pick<PdfLocator, "pageIndex" | "md5">>;
 
@@ -83,25 +69,25 @@ function withRest(
 function anchorOverPageEnd(
   pages: PagesWithLines,
   { pageIndex, md5 }: FilePage,
-  { first, line }: { readonly first: string; readonly line: number },
+  { text, line }: { readonly text: string; readonly line: number },
 ): DurableAnchor<PdfLocator> {
   const page = pages.at(pageIndex)!;
   const next = pages.at(pageIndex + 1)!;
   const paper = paperText(pagesOverPageEnd(page, next) ?? [page, next]);
   const { start } = paper.lines[line]!;
-  const units = matchKey(first).text.length;
+  const units = matchKey(text).text.length;
   const { sourceEnd } = matchKey(paper.text.slice(start));
-  const { quote, at } = quoteAt(
-    paper.text,
-    [start, start + sourceEnd[units - 1]!],
-    { leftOut: leftOutOfPaper(paper), pageEnd: paper.pageStarts[1]! - 1 },
+  const endOfNextPage = sourceEnd.at(-1) ?? 0;
+  return passageAnchor(
+    {
+      md5,
+      pageIndex,
+      text: paper.text,
+      pageEnd: paper.pageStarts[1]! - 1,
+      leftOut: leftOutOfPaper(paper),
+    },
+    { startOf: [start, start + (sourceEnd[units - 1] ?? endOfNextPage)] },
   );
-  return {
-    exact: onOneLine(first),
-    prefix: onOneLine(quote.prefix),
-    suffix: onOneLine(quote.suffix),
-    hint: { kind: "pdf", pageIndex, endPageIndex: pageIndex + 1, at, md5 },
-  };
 }
 
 export function pageView(
@@ -111,42 +97,22 @@ export function pageView(
   const own = pages.at(pageIndex)!;
   const withBreaks = textWithBreaks(own.page, own.lines);
   const { body, leftOut, lineStarts } = withBreaks;
-  const pageKey = foldedKey(withLeftOut(body, leftOut));
   const blockOf = (paragraph: Paragraph): LogicalBlock => {
     const { start } = paragraph;
     const text = withRest(pages, pageIndex, paragraph);
-    const first = text.slice(0, endOfStart(text));
-    const key = foldedKey(first);
-    if (key !== "" && first.length > paragraph.text.length)
-      return {
-        text,
-        anchor: anchorOverPageEnd(
-          pages,
-          { pageIndex, md5 },
-          { first, line: lineStarts.indexOf(start) },
-        ),
-      };
-    const { quote, at } = quoteAt(body, [start, start + first.length], {
-      leftOut,
-    });
-    const isClear =
-      first.replaceAll(/\s/gu, "").length >= SHORTEST_CLEAR_CHARACTERS &&
-      pageKey.indexOf(key) === pageKey.lastIndexOf(key);
-    const goesOn = text.length > paragraph.text.length;
     return {
       text,
-      anchor: {
-        exact: key === "" ? "" : onOneLine(first),
-        prefix: isClear ? "" : onOneLine(quote.prefix),
-        suffix: isClear ? "" : onOneLine(quote.suffix),
-        hint: {
-          kind: "pdf",
-          pageIndex,
-          ...(goesOn && { endPageIndex: pageIndex + 1 }),
-          at,
-          md5,
-        },
-      },
+      anchor:
+        text.length > paragraph.text.length
+          ? anchorOverPageEnd(
+              pages,
+              { pageIndex, md5 },
+              { text, line: lineStarts.indexOf(start) },
+            )
+          : passageAnchor(
+              { md5, pageIndex, text: body, leftOut },
+              { startOf: [start, start + text.length] },
+            ),
     };
   };
   const quality = qualityOfPage(own.page, own.lines);

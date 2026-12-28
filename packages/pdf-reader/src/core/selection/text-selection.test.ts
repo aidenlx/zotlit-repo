@@ -101,7 +101,9 @@ it.skipIf(!testElectron)(
       afterSelecting: 0,
       copied: "resume",
       more: ["copy", "copy-as-quote", "copy-selection-link"],
-      link: "[[pdf-reader/chrome.pdf#page=1&selection=3,5,3,11|p.\u00a0i · resume]]",
+      link: expect.stringMatching(
+        /#page=1&exact=resume&.*&selection=3,5,3,11\|p\.\u00a0i · resume\]\]$/u,
+      ) as unknown,
       quoted: expect.stringContaining(
         "chrome.pdf#page=1&exact=resume&prefix=",
       ) as unknown,

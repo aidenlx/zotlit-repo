@@ -3,7 +3,7 @@ import type { CitableItem } from "#queries/citable-items.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
-import { quoteAt } from "@zotlit/shared/anchor-quote";
+import { passageAnchor } from "@zotlit/shared/passage";
 
 import type { Citation } from "./match-citations.ts";
 import { mentionsOf, tellingMention } from "./mentions.ts";
@@ -51,10 +51,15 @@ function anchorOf(
   pageIndex: number,
   range: UnitRange,
 ): DurableAnchor<PdfLocator> {
-  const { quote, at } = quoteAt(pageTextOf(paper, pageIndex), range, {
-    leftOut: leftOutOfPageText(paper, pageIndex),
-  });
-  return { ...quote, hint: { kind: "pdf", pageIndex, at, md5 } };
+  return passageAnchor(
+    {
+      md5,
+      pageIndex,
+      text: pageTextOf(paper, pageIndex),
+      leftOut: leftOutOfPageText(paper, pageIndex),
+    },
+    { all: range },
+  );
 }
 
 function referenceText(

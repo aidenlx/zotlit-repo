@@ -24,6 +24,15 @@ export function formatAnchorSubpath({
   return `#${params.toString()}`;
 }
 
+const ENCODED_NON_ASCII = /(?:%[89A-F][\dA-F])+/gu;
+
+export const formatReadableAnchorSubpath = (
+  anchor: DurableAnchor<PdfLocator>,
+): string =>
+  formatAnchorSubpath(anchor).replaceAll(ENCODED_NON_ASCII, (codes) =>
+    decodeURIComponent(codes),
+  );
+
 /** Null for a subpath that names no passage. */
 export function parseAnchorSubpath(
   subpath: string,

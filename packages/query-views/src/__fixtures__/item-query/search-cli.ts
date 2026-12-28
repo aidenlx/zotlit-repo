@@ -112,6 +112,15 @@ const layerPages = (pages: readonly PageOfPdf[], pdfsReadBefore?: number) =>
               return {
                 pageLabel,
                 fields: [{ field: "page" as const, text, ranges: placesIn(text, terms).flat() }],
+                page: {
+                  quality: "read" as const,
+                  md5: "a".repeat(32),
+                  end: text.length,
+                  sentences: [],
+                  rest: "",
+                  leftOut: [],
+                  nearbyKey: "",
+                },
               };
             }),
           ),

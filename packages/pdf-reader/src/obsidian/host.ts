@@ -100,7 +100,7 @@ export function obsidianHost(
         : escapeLinkText;
       return linkOf(subpath, aliasOf(alias));
     },
-    linksQuoteText: vaultFile === null,
+    linksPosition: vaultFile !== null,
     openExternal: (url) => {
       target.element.win.open(url);
     },

@@ -21,10 +21,6 @@ function truncate(text: string, length: number): string {
   return text.length <= length ? text : `${text.slice(0, length - 1).trim()}…`;
 }
 
-export function annotationSubpath(pageIndex: number, id: string): string {
-  return `#page=${pageIndex + 1}&annotation=${id}`;
-}
-
 export function quoteText(
   quote: string | null,
   link: string | null,

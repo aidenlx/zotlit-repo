@@ -11,7 +11,7 @@ import {
 } from "@zotlit/db/__fixtures__/page-text";
 import type { PageStructureRecord, ReadPage } from "@zotlit/db/pdf-record";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
-import { quoteAt } from "@zotlit/shared/anchor-quote";
+import { passageAnchor } from "@zotlit/shared/passage";
 import { normalizeRun } from "@zotlit/shared/text-norm";
 
 import type { readPdf } from "./reader-pdfjs.ts";
@@ -328,9 +328,8 @@ export function cut(
   )
     end--;
   if (end - start < shortest) return null;
-  const { quote, at } = quoteAt(text, [start, end]);
   return {
-    anchor: { ...quote, hint: { kind: "pdf", pageIndex, at, md5 } },
+    anchor: passageAnchor({ md5, pageIndex, text }, { all: [start, end] }),
     truth: {
       first: { pageIndex, offset: offsets[start]! },
       last: { pageIndex, offset: offsets[end - 1]! },

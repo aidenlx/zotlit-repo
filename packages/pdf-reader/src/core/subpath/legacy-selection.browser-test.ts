@@ -37,7 +37,7 @@ const fonts = import.meta.glob<string>(
 );
 
 const SPACES = regex("\\s", "g");
-const SELECTION = regex("#page=\\d+&selection=(?<range>[\\d,]+)\\|");
+const SELECTION = regex("#page=\\d+&exact=.+&selection=(?<range>[\\d,]+)\\|");
 const LARGE = 400 * 1024 * 1024;
 
 function fileOf(files: Readonly<Record<string, string>>, name: string) {
@@ -315,7 +315,7 @@ async function writeDirection(
   { name, pageIndex, count }: Sampled,
 ): Promise<WriteReport> {
   const opened = counted(engine);
-  const host = testHost(name);
+  const host = Object.assign(testHost(name), { linksPosition: true });
   using mounted = mountFixture(opened, { source: fixtureSource(name), host });
   const { reader } = mounted;
   await within("ready", reader.whenReady());
@@ -341,7 +341,7 @@ async function writeDirection(
     if (stripped(slice(legacy, indexes)) === stripped(selected)) sameText++;
     if (indexes.join(",") !== range.join(",")) differentIndexes++;
     if (quote.includes(link.replace(/\|.*/, ""))) quotesWithLink++;
-    await land(reader, link.slice(link.indexOf("#"), link.indexOf("|")));
+    await land(reader, `#page=${pageIndex + 1}&selection=${written}`);
     if (stripped(marked(reader, pageIndex)) === stripped(selected)) relanded++;
     reader.command("escape");
   }
@@ -388,7 +388,9 @@ async function pageOnly(
   engine: PdfEngine,
   read: () => ReturnType<PDFPageProxy["getTextContent"]>,
 ): Promise<PageOnly> {
-  const host = testHost("pdf-reader/mock-form.pdf");
+  const host = Object.assign(testHost("pdf-reader/mock-form.pdf"), {
+    linksPosition: true,
+  });
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/mock-form.pdf"),
     host,
@@ -554,8 +556,8 @@ export async function run(): Promise<LegacySelectionReport> {
       }),
     },
     write: await writeDirection(engine, {
-      name: "pdf-reader/mock-form.pdf",
-      pageIndex: 0,
+      name: "sakimas-song/sakimas-song.pdf",
+      pageIndex: 4,
       count: 5,
     }),
     fallbacks: await fallbacks(engine),

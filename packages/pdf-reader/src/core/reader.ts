@@ -46,7 +46,6 @@ import { bindZoomInput } from "#/core/input/zoom.ts";
 import { logNow } from "#/core/internal/log.ts";
 import { forkIn, joinIn, reportFailure } from "#/core/internal/scheduler.ts";
 import {
-  annotationSubpath,
   builtInItems,
   cleanText,
   pageAlias,
@@ -70,7 +69,11 @@ import { intended, opened, scaled } from "#/core/state/transitions.ts";
 import { clampZoom, stepped, zoomOf } from "#/core/state/zoom.ts";
 import { scrollNearest } from "#/core/subpath/apply.ts";
 import { parseSubpath } from "#/core/subpath/parse.ts";
-import { quotedLayers, quotedRects } from "#/core/subpath/quoted.ts";
+import {
+  quotedLayers,
+  quotedRects,
+  withPosition,
+} from "#/core/subpath/quoted.ts";
 import { readPageTheme, samePageTheme } from "#/core/theme/theme.ts";
 import { Navigation } from "#/core/viewer/navigation.ts";
 import { PageRegistry } from "#/core/viewer/pages.ts";
@@ -605,18 +608,19 @@ class Reader<H> {
     selected: NativeSelection,
   ): Promise<ContextTarget> {
     const { rawText, range } = selected;
-    const layers = this.#host.linksQuoteText
-      ? selectedLayers(this.#pages.rendered(), range)
+    const layers = selectedLayers(this.#pages.rendered(), range);
+    const pageIndex = layers[0]?.pageIndex ?? view.id - 1;
+    const quoted = await quotedLayers(held, rawText, layers);
+    const position = this.#host.linksPosition
+      ? await this.#indexedSelection(held, view, range)
       : null;
-    const pageIndex = layers?.[0]?.pageIndex ?? view.id - 1;
-    const subpath = layers
-      ? await quotedLayers(held.chars, rawText, layers)
-      : await this.#indexedSelection(held, view, range);
     return {
       kind: "text",
       text: selected.text,
       pageIndex,
-      subpath: subpath ?? `#page=${pageIndex + 1}`,
+      subpath: quoted
+        ? withPosition(quoted, position)
+        : `#page=${pageIndex + 1}`,
     };
   }
 
@@ -627,7 +631,7 @@ class Reader<H> {
   ): Promise<string | null> {
     const indexes = selectionRange(view, range);
     const mapped = indexes && (await held.links.linkRange(view, indexes));
-    return mapped && `#page=${view.id}&selection=${mapped.join(",")}`;
+    return mapped && `selection=${mapped.join(",")}`;
   }
 
   async #annotationSubpath(
@@ -635,11 +639,12 @@ class Reader<H> {
     pageIndex: number,
     { id, quadPoints }: PdfAnnotation,
   ): Promise<string> {
-    if (!this.#host.linksQuoteText) return annotationSubpath(pageIndex, id);
     const quoted =
-      quadPoints &&
-      (await quotedRects(held.chars, pageIndex, quadBoxes(quadPoints)));
-    return quoted ?? `#page=${pageIndex + 1}`;
+      quadPoints && (await quotedRects(held, pageIndex, quadBoxes(quadPoints)));
+    return withPosition(
+      quoted ?? `#page=${pageIndex + 1}`,
+      this.#host.linksPosition ? `annotation=${id}` : null,
+    );
   }
 
   #showMenu(
