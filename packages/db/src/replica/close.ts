@@ -19,7 +19,7 @@ import { BUILD_ACTIVITY_DDL } from "./sync-tables.ts";
 
 import { KEY_INDEX_DDL } from "#search/ddl.ts";
 import { hasTable } from "#search/index-tables.ts";
-import { insertTexts, PAPER_TEXTS, PAPER_WORDS } from "#search/text-index.ts";
+import { insertTexts, PAPER_TEXTS } from "#search/text-index.ts";
 
 export const SEARCH_RANGE = 2000;
 
@@ -88,9 +88,8 @@ export function* closeBuild(
     db.run(statement);
   }
   yield true;
-  const search = hasTable(db, "itemIndex");
+  const search = hasTable(db, PAPER_TEXTS.ends);
   if (search && hasTable(db, "replicaBuildSearch")) {
-    const papers = hasTable(db, PAPER_TEXTS.ends) ? PAPER_TEXTS : PAPER_WORDS;
     for (;;) {
       const after = Number(
         db.get(syncMetaValue({ key: CURSOR_KEY }))?.value ?? 0,
@@ -99,7 +98,7 @@ export function* closeBuild(
       if (high === null) break;
       insertTexts(
         db,
-        papers,
+        PAPER_TEXTS,
         sql`select itemID, title, shortTitle, creators, venue, year from replicaBuildSearch
           where itemID > ${after} and itemID <= ${high} order by itemID`,
       );

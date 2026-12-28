@@ -50,7 +50,7 @@ A reader that selects a column some copies lack asks `layout.has(table, column)`
 
 ## Search indexes
 
-- Each word index (`itemIndex`, `unitIndex`, `pageIndex`) has an ends table (`itemEnds`, `unitEnds`, `pageEnds`). Write and remove rows through `insertTexts` and `deleteTexts` (`src/search/text-index.ts`): they write both tables, so the two have the same row IDs while only builds with ends tables write the store. An earlier build writes the word index only, and `hasShapeOf` does not see that the rows differ. An ends table gives row IDs only: a phrase, a column filter or a position needs the word index.
+- Each word index (`itemIndex`, `unitIndex`, `pageIndex`) has an ends table (`itemEnds`, `unitEnds`, `pageEnds`). Write and remove rows through `insertTexts` and `deleteTexts` (`src/search/text-index.ts`): they write both tables, so the two have the same row IDs. An ends table gives row IDs only: a phrase, a column filter or a position needs the word index.
 
 ## Item Index
 

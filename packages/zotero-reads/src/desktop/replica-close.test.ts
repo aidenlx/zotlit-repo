@@ -22,7 +22,14 @@ import {
   activityApartFromZotero,
   replicaDigest,
 } from "@zotlit/db/replica/invariants";
-import { createReplicaSearchTables } from "@zotlit/db/search";
+import {
+  createReplicaSearchTables,
+  finishReplicaSearchIndex,
+  queueReplicaSearchRange,
+  replicaItemIndexBuild,
+  startReplicaItemIndexStep,
+  writePendingItemRecords,
+} from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import type {
   Collection as WebApiCollection,
@@ -168,23 +175,37 @@ describe.skipIf(LIBRARY === null)("the close of a first sync", () => {
     stopped.close();
   });
 
-  it("writes the word index of a file that an earlier build started with no ends table, in the close and in a later sync", () => {
-    const synced = (prepare: (db: ZoteroWriteDatabase) => void) => {
-      const { db, items, close } = builtWaves(30);
-      prepare(db);
-      drain(closeBuild(db));
-      const [edited, deleted] = items;
-      const later = new ReplicaWriter(db, "delta");
-      const data = { ...edited!.data, title: "Edited book" };
-      drain(later.wave(db, { libraryID: 1, items: [{ ...edited!, data }] }));
-      drain(later.remove(db, { libraryID: 1, items: [deleted!.key] }));
-      const rows = searchRows(db);
-      close();
-      return rows;
-    };
-    const rows = synced((db) => db.run("drop table itemEnds"));
-    expect(rows.index).toHaveLength(29);
-    expect(rows).toEqual(synced(() => undefined));
+  it("makes the item index again with the changes of a sync that came after its ends table was dropped", () => {
+    const { db, items, close } = builtWaves(30);
+    drain(closeBuild(db));
+    startReplicaItemIndexStep(db, 2);
+    const [edited, deleted] = items;
+    const later = new ReplicaWriter(db, "delta");
+    const data = { ...edited!.data, title: "Edited book" };
+    drain(later.wave(db, { libraryID: 1, items: [{ ...edited!, data }] }));
+    drain(later.remove(db, { libraryID: 1, items: [deleted!.key] }));
+    while (startReplicaItemIndexStep(db, 2));
+    while (queueReplicaSearchRange(db));
+    while (writePendingItemRecords(db, 10) > 0);
+    finishReplicaSearchIndex(db);
+    expect(replicaItemIndexBuild(db, 2)).toBeNull();
+    const keysOf = (table: string, word: string) =>
+      db
+        .all<{ key: string }>(
+          `select i.key from ${table} as t join items as i on i.itemID = t.rowid where ${table} match '${word}' order by i.key`,
+        )
+        .map(({ key }) => key);
+    const kept = items.slice(1).filter((item) => item !== deleted);
+    expect({
+      edited: keysOf("itemIndex", "edited"),
+      ends: keysOf("itemEnds", "dited"),
+      kept: keysOf("itemIndex", "ranged"),
+    }).toEqual({
+      edited: [edited!.key],
+      ends: [edited!.key],
+      kept: kept.map(({ key }) => key),
+    });
+    close();
   });
 
   it("writes the key rows of each range before the indexes of the key rows exist, and makes the indexes after the last range", () => {

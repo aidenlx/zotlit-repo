@@ -5,7 +5,6 @@ import { resolveIndexedKeyLibraryIn } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import {
   boundedPhrase,
-  hasInsideItems,
   hasTermWithPrefix,
   insideTitles,
   insideMatch,
@@ -333,7 +332,7 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
     const finish = (db: ZoteroDatabase, rows: SearchRow[]) => {
       const room = within.limit - rows.length;
       const more =
-        inside !== null && room > 0 && hasInsideItems(db)
+        inside !== null && room > 0
           ? titlesFirst(
               insideTitles(
                 db,

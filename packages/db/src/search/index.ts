@@ -51,7 +51,6 @@ export {
 } from "./replica-index.ts";
 export { writePendingItemRecords } from "./records.ts";
 export {
-  hasInsideItems,
   hasTermWithPrefix,
   insideItems,
   insideTitles,

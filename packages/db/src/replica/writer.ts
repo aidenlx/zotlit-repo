@@ -1,5 +1,4 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { TextIndex } from "#search/text-index.ts";
 
 import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
@@ -66,12 +65,7 @@ import { WAVE_SIZE, waves } from "./wave.ts";
 
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 import { zoteroActivity } from "#queries/index-items.ts";
-import {
-  deleteTexts,
-  insertTexts,
-  PAPER_TEXTS,
-  PAPER_WORDS,
-} from "#search/text-index.ts";
+import { deleteTexts, insertTexts, PAPER_TEXTS } from "#search/text-index.ts";
 import { changesWriteUnits, writeUnits } from "#search/units.ts";
 
 export type WriterMode = "build" | "delta";
@@ -149,13 +143,12 @@ interface WriterFacts {
   pendingCollections: number;
   skipped: number;
   search: boolean;
-  papers: TextIndex;
   staged: boolean;
   units: boolean;
 }
 
 function readFacts(db: ZoteroDatabase) {
-  const { foreignKeys, vocabulary, hasEnds, ...facts } = db.get(writerFacts())!;
+  const { foreignKeys, vocabulary, ...facts } = db.get(writerFacts())!;
   if (foreignKeys !== 0) {
     throw new Error(
       "The replica writer needs a connection with foreign keys off; open it with pragma foreign_keys = off",
@@ -165,7 +158,6 @@ function readFacts(db: ZoteroDatabase) {
     facts: {
       ...facts,
       search: facts.search === 1,
-      papers: hasEnds === 1 ? PAPER_TEXTS : PAPER_WORDS,
       staged: facts.staged === 1,
       units: facts.units === 1 && changesWriteUnits(db),
     } satisfies WriterFacts,
@@ -560,7 +552,7 @@ export class ReplicaWriter {
   ): Generator<void> {
     const { writtenAt } = this.#options;
     const delta = this.mode === "delta";
-    const { search, papers } = this.#facts;
+    const { search } = this.#facts;
     const itemIDs = new Map(
       db
         .all(writeItems({ libraryID, rows: json(batch.items) }))
@@ -706,7 +698,7 @@ export class ReplicaWriter {
       if (delta) {
         insertTexts(
           db,
-          papers,
+          PAPER_TEXTS,
           sql`select j.value ->> 8, j.value ->> 1, j.value ->> 2, j.value ->> 9, ${venue}, zot_year(j.value ->> 5)
           from json_each(${text}) as j`,
         );
@@ -763,7 +755,7 @@ export class ReplicaWriter {
     },
   ): Generator<void> {
     const delta = this.mode === "delta";
-    const { search, papers, staged } = this.#facts;
+    const { search, staged } = this.#facts;
     const doomed = { itemIDs: json(itemIDs) };
     const clear = (table: string) =>
       db.run(
@@ -804,7 +796,7 @@ export class ReplicaWriter {
         );
       yield;
       if (search) {
-        deleteTexts(db, papers, list(itemIDs));
+        deleteTexts(db, PAPER_TEXTS, list(itemIDs));
         yield;
         clear("itemIndexItems");
         yield;
