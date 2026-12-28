@@ -33,6 +33,7 @@ import type {
 } from "@zotlit/cloud-contract";
 import type { Cloud, StandInAccount } from "@zotlit/cloud-testing";
 import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
+import { PDF_RECORD_VERSION } from "@zotlit/cloud-testing/fake";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
@@ -1481,7 +1482,7 @@ describe("the text of the PDFs of an account in ZotLit Cloud", () => {
   });
   const textOf = (sync_id: string, change: Partial<PdfTextUpload> = {}) => ({
     sync_id,
-    record_version: 6,
+    record_version: PDF_RECORD_VERSION,
     md5: "0123456789abcdef0123456789abcdef",
     page_count: 2,
     text_pages: 2,
@@ -1572,7 +1573,9 @@ describe("the text of the PDFs of an account in ZotLit Cloud", () => {
         );
 
       const off = yield* reasonOf(textOf(ended));
-      const version = yield* reasonOf(textOf(sync_id, { record_version: 7 }));
+      const version = yield* reasonOf(
+        textOf(sync_id, { record_version: PDF_RECORD_VERSION + 1 }),
+      );
       const tooLarge = yield* reasonOf(textOf(sync_id, { page_count: 1001 }));
       const elsewhere = yield* reasonOf(
         textOf(sync_id, {
@@ -1619,7 +1622,9 @@ describe("the text of the PDFs of an account in ZotLit Cloud", () => {
         const first = yield* Effect.flip(pdfText.upload(text));
         const again = yield* Effect.flip(pdfText.upload(text));
         const sent = uploads();
-        yield* Effect.flip(pdfText.upload({ ...text, record_version: 7 }));
+        yield* Effect.flip(
+          pdfText.upload({ ...text, record_version: PDF_RECORD_VERSION + 1 }),
+        );
 
         assert.deepInclude(first, { code: "pdf_text_too_large" });
         assert.deepInclude(again, { code: "pdf_text_too_large" });

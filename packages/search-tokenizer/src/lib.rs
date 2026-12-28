@@ -16,7 +16,7 @@ pub use record::{creator_name, year};
 pub use unicode::fold;
 use unicode::{Span, compose, decompose, folds_to_word, is_mark, letter};
 
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 1;
 
 const TAGS: &[&str] = &[
     "<i>",

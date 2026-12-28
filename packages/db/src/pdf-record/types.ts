@@ -6,7 +6,7 @@ export type Rect = readonly [number, number, number, number];
  * form in `codec.ts`, also between two releases. The plugin then reads each PDF
  * again.
  */
-export const RECORD_VERSION = 6;
+export const RECORD_VERSION = 1;
 
 /** A place in the document. `x` and `y` are null when the PDF names only the page. */
 export interface PageTarget {

@@ -28,6 +28,7 @@ import {
 } from "@zotlit/cloud-contract";
 import { AccountId, AttachmentKey } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
+import { PDF_RECORD_VERSION } from "@zotlit/cloud-testing/fake";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -825,7 +826,7 @@ describe("an upload of the text of a PDF", () => {
 
         const kept = yield* service.api.pdfText.upload({
           sync_id: "sync",
-          record_version: 6,
+          record_version: PDF_RECORD_VERSION,
           md5,
           page_count: 1,
           text_pages: 1,
