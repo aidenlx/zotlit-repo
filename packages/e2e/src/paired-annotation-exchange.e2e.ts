@@ -296,35 +296,80 @@ const readInZotLit = (
     { filePath, position },
   );
 
+const heldInZotLit = (attachmentKey: string): Promise<string> =>
+  obRun(
+    vaultId!,
+    async ({ zotlit }, { attachmentKey }) => {
+      const { annotationRepository: repository, bridge } = zotlit.services;
+      const capability = await bridge.runPromise(
+        repository.capabilityFor(attachmentKey),
+      );
+      const list = await bridge
+        .runPromise(repository.read(attachmentKey))
+        .catch((error: unknown) => String(error));
+      if (typeof list === "string" || list === null)
+        return JSON.stringify({ capability, list });
+      const annotations = await Promise.all(
+        list.annotations.map(async ({ key, type }) => {
+          const { mutation, unsent } = await bridge.runPromise(
+            repository.annotationState(key),
+          );
+          return { key, type, mutation, unsent };
+        }),
+      );
+      return JSON.stringify({
+        capability,
+        source: list.source.kind,
+        annotations,
+      });
+    },
+    { attachmentKey },
+  );
+
 async function madeBy(
   maker: "ZotLit" | "Zotero",
   attachmentKey: string,
   gesture: () => Promise<unknown>,
 ): Promise<HighlightData> {
   await gesture();
-  const [made] = await readUntil(
+  const all = await readUntil(
     // The position is null until Zotero has the data of a new annotation.
     () =>
-      inZotero<HighlightData[]>(
+      inZotero<
+        {
+          readonly key: string;
+          readonly text: string;
+          readonly sortIndex: string;
+          readonly position: TextPosition | null;
+        }[]
+      >(
         attachmentKey,
-        `return item.getAnnotations()
-           .filter(({ annotationPosition }) => annotationPosition)
-           .map((annotation) => ({
-             text: annotation.annotationText,
-             sortIndex: annotation.annotationSortIndex,
-             position: JSON.parse(annotation.annotationPosition),
-           }));`,
+        `return item.getAnnotations().map((annotation) => ({
+           key: annotation.key,
+           text: annotation.annotationText,
+           sortIndex: annotation.annotationSortIndex,
+           position: annotation.annotationPosition ? JSON.parse(annotation.annotationPosition) : null,
+         }));`,
       ),
-    (highlights) => highlights.length > 0,
-    { what: `the highlight that ${maker} makes` },
-  );
+    (annotations) => annotations.some(({ position }) => position !== null),
+    { what: `the highlight that ${maker} makes, in Zotero` },
+  ).catch(async (error: unknown) => {
+    if (maker === "Zotero") throw error;
+    throw new Error(
+      `${(error as Error).message}; in ZotLit: ${await heldInZotLit(attachmentKey).catch((held: unknown) => String(held))}`,
+      { cause: error },
+    );
+  });
+  const { text, sortIndex, position } = all.find(
+    ({ position }) => position !== null,
+  )!;
   // Zotero starts no highlight on another highlight, so the next maker needs a clear page.
   await inZotero(
     attachmentKey,
     `for (const annotation of item.getAnnotations()) await annotation.eraseTx();
      return "erased";`,
   );
-  return made!;
+  return { text, sortIndex, position: position! };
 }
 
 /** ZotLit joins two lines of Chinese or Japanese with no space. Zotero stores text in NFC, but reads a Hangul syllable of a PDF as its parts. */
