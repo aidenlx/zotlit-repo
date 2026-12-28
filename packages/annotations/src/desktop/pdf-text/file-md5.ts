@@ -21,18 +21,18 @@ const attempt = <A>(run: (signal: AbortSignal) => Promise<A>) =>
     catch: (cause) => FileUnread.make({ cause }),
   });
 
-/** Reads from the start of a file that was just opened. */
 export async function md5Of(
   file: FileHandle,
   signal: AbortSignal,
 ): Promise<string> {
   const hash = createHash("md5");
   const buffer = new Uint8Array(HASH_BYTES);
-  for (;;) {
+  for (let offset = 0; ;) {
     signal.throwIfAborted();
-    const { bytesRead } = await file.read(buffer, 0, HASH_BYTES);
+    const { bytesRead } = await file.read(buffer, 0, HASH_BYTES, offset);
     if (bytesRead === 0) return hash.digest("hex");
     hash.update(buffer.subarray(0, bytesRead));
+    offset += bytesRead;
   }
 }
 
@@ -50,11 +50,7 @@ export interface PdfOnDisk {
   readonly absolutePath: string;
 }
 
-/**
- * The MD5 of a PDF as it is now, or null when the file cannot be read. It
- * reads the whole file only when the text store does not know the file with
- * its present size and time.
- */
+/** Null when the file cannot be read. */
 export const fileMd5 = Effect.fn("fileMd5")(
   function* ({ attachmentKey, absolutePath }: PdfOnDisk) {
     const { reads } = yield* ZoteroReads;

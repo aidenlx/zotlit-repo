@@ -39,9 +39,9 @@ interface ReadPage {
  * Make one for each file: it keeps the text of the pages and the MD5.
  *
  * A link with an MD5 is into this file only when the MD5 of the file is known
- * and agrees. For any other file the page and the height of the link prove
- * nothing, so the resolver reads all pages, which on a phone can download the
- * whole PDF.
+ * and agrees. In any other file the page and the height of the link do not
+ * choose between two copies of the text, so the resolver reads all pages,
+ * which on a phone can download the whole PDF.
  */
 export class PdfAnchorResolver {
   readonly #document: AnchorDocument;

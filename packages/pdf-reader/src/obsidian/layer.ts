@@ -145,7 +145,6 @@ export interface OwnedLayer extends ReaderLayer, Disposable {
   addExtension(extension: ObsidianExtension): () => void;
   onClose(listener: () => void): () => void;
   offerSource(leaf: WorkspaceLeaf, offer: SourceOffer): () => void;
-  /** For each reader of the file, open now or later. */
   setMd5Of(file: TFile, md5: ReadMd5): void;
   addSourceResolver(resolver: SourceResolver): () => void;
   addressLinks(address: LinkAddress): () => void;

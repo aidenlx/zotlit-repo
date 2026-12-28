@@ -51,7 +51,6 @@ const NEWER_FILE = "b".repeat(32);
 
 type Page = readonly StructuredChar[] | AnchorPage | null;
 
-/** `md5` is null for a file whose MD5 cannot be known. */
 function open(pages: readonly Page[], md5: string | null = FILE) {
   const read: number[] = [];
   const md5Reads = { count: 0 };

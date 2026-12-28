@@ -60,8 +60,9 @@ export interface PassageReport {
   readonly closed: Seen;
   readonly cancelled: Seen;
   readonly lowOnPage: Seen;
-  /** By what the source tells of its MD5. */
-  readonly linkWithMd5: Readonly<Record<"nothing" | "value" | "read", Seen>>;
+  readonly linkWithMd5: Readonly<
+    Record<"sourceWithoutMd5" | "sourceMd5" | "sourceReadMd5", Seen>
+  >;
   readonly escaped: Seen;
   readonly left: Seen;
   readonly errors: readonly string[];
@@ -187,9 +188,9 @@ export async function run(): Promise<PassageReport> {
     return seen(opened.reader);
   };
   const linkWithMd5 = {
-    nothing: await landedIn({}),
-    value: await landedIn({ md5: MD5 }),
-    read: await landedIn({ readMd5: async () => MD5 }),
+    sourceWithoutMd5: await landedIn({}),
+    sourceMd5: await landedIn({ md5: MD5 }),
+    sourceReadMd5: await landedIn({ readMd5: async () => MD5 }),
   };
 
   await landed(reader, LINKS.moved);

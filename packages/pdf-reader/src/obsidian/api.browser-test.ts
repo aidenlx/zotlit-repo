@@ -70,8 +70,7 @@ export interface ApiReport {
   readonly loaded: { readonly pages: number };
   readonly unlocked: { readonly pages: number };
   readonly rejected: { readonly reason: unknown };
-  /** The calls of the `md5` that `open` gave, in a reader that was open before. */
-  readonly md5Reads: {
+  readonly md5ReadsOfOpenReader: {
     readonly noMd5InLink: number;
     readonly md5InLink: number;
   };
@@ -279,7 +278,7 @@ export async function run(): Promise<ApiReport> {
     return md5Asked;
   };
   const passage = "#page=1&exact=no+such+text&prefix=&suffix=";
-  const md5Reads = {
+  const md5ReadsOfOpenReader = {
     noMd5InLink: await readsAfter(passage),
     md5InLink: await readsAfter(`${passage}&md5=01234567`),
   };
@@ -489,7 +488,7 @@ export async function run(): Promise<ApiReport> {
     unlocked,
     rejected,
     openedSource,
-    md5Reads,
+    md5ReadsOfOpenReader,
     pending,
     sourceExtensions,
     sourceAfterUnload,
