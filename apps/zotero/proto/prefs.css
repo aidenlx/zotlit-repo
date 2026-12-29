@@ -3,7 +3,7 @@
   max-width: 630px;
 }
 .zl-section h2 {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   margin: 0.5em 0 0.4em;
 }
@@ -30,9 +30,17 @@
   gap: 4px;
   margin-block: 4px;
 }
-/* Firefox 153 draws its own select. Zotero's menulists are native. */
+/* Firefox 153 draws its own select (global-shared.css). This gives back the native one. */
 .zl-row select {
-  appearance: auto;
-  background-image: none;
-  font-weight: inherit;
+  all: revert;
+  font: inherit;
+}
+.zl-check input {
+  margin-inline-start: 0;
+}
+/* Probe: does a plugin sheet from jar: know the platform query? */
+@media (-moz-platform: macos) {
+  .zl-section {
+    --zl-platform: macos;
+  }
 }

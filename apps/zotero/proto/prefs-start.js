@@ -2,8 +2,11 @@
 document.addEventListener(
   "load",
   (event) => {
-    if (event.target.id === "zotlit-prefs")
-      Services.obs.notifyObservers(event.target, "zotlit-prefs-pane-load");
+    const root = event.target;
+    if (root.id !== "zotlit-prefs") return;
+    Services.obs.notifyObservers(root, "zotlit-prefs-pane-load");
+    // Zotero shows the pane after this, so the drawn text is there at the first paint.
+    event.waitUntil(document.l10n.translateFragment(root));
   },
   true,
 );
