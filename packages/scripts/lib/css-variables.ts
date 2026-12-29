@@ -16,8 +16,7 @@ export interface VariableUse {
 
 const cssDeclaration = regex("(?<=[{};]\\s*)(--[\\w-]+)\\s*:", "g");
 const cssProperty = regex("@property\\s+(--[\\w-]+)", "g");
-/** `[--x:1px]` in a class, or `--x: 1px` in the text of a style attribute. */
-const declarationInText = regex("(?:^|[;[])\\s*(--[\\w-]+)\\s*:", "g");
+const classOrStyleDeclaration = regex("(?:^|[;[])\\s*(--[\\w-]+)\\s*:", "g");
 /** Tailwind compiles `bg-(--x)` and `text-(length:--x)` to `var(--x)`. */
 const readWithoutFallback = regex(
   "(?:\\bvar\\(|-\\((?:[a-z-]+:)?)\\s*(--[\\w-]+)\\s*(?:,\\s*)?\\)",
@@ -53,7 +52,7 @@ function declaredInCode({ path, text }: SourceFile): string[] {
     if (node.value.startsWith("--")) names.push(node.value);
   };
   const addDeclarations = (value: string) => {
-    for (const [, name = ""] of value.matchAll(declarationInText))
+    for (const [, name = ""] of value.matchAll(classOrStyleDeclaration))
       names.push(name);
   };
   new Visitor({
