@@ -13,6 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { fetchRange } from "@zotlit/resource-pack/fetch-range.ts";
+
 import {
   vaultSource,
   RANGE_READ_FROM,
@@ -57,7 +59,7 @@ function vault(file: { path: string }, adapter: object) {
       adapter,
       readBinary: vi.fn(async () => BYTES.slice().buffer),
       getResourcePath: (resource: { path: string }) =>
-        `capacitor://localhost/_capacitor_file_/vault/${resource.path}?1`,
+        `http://localhost/_capacitor_file_/vault/${resource.path}?1`,
       on: (
         event: "modify" | "rename",
         listener: (changed: unknown) => void,
@@ -242,7 +244,7 @@ function localServer(
 } {
   const server = { asked: [] as string[], total: size, given: 0, cancelled: 0 };
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    expect(url).toBe("capacitor://localhost/_capacitor_file_/vault/book.pdf?1");
+    expect(url).toBe("http://localhost/_capacitor_file_/vault/book.pdf?1");
     const header = new Headers(init.headers).get("Range") ?? "";
     server.asked.push(header);
     if (answer === "whole") return new Response("%PDF-", { status: 200 });
@@ -693,26 +695,37 @@ describe("vaultSource on Obsidian Mobile", () => {
     expect(server.cancelled).toBe(1);
   });
 
-  it("gives each range that two open PDFs ask for at once from a server that mixes the answers of parallel reads, as on Android", async () => {
-    let lastAsked = "";
-    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+  const mixingServer = () => {
+    const asked = Promise.withResolvers<void>();
+    let lastRange = "";
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
       const range = (new Headers(init.headers).get("Range") ?? "").slice(
         "bytes=".length,
       );
-      lastAsked = range;
+      const size = url.endsWith("main.js") ? 2 * MiB : 400 * MiB;
+      lastRange = `${range}/${size}`;
+      asked.resolve();
       await new Promise((resolve) => setTimeout(resolve, 0));
       const [start = 0, last = 0] = range.split("-").map(Number);
       return new Response(new Uint8Array(last + 1 - start).fill(start / 1024), {
         status: 206,
-        headers: { "Content-Range": `bytes ${lastAsked}/${400 * MiB}` },
+        headers: { "Content-Range": `bytes ${lastRange}` },
       });
     });
-    const open = async (path: string) => {
-      const { app, file } = await mobileVault(400 * MiB);
-      Object.assign(file, { path });
-      return rangedOf(vaultSource(app, file, async () => true));
-    };
-    const documents = [await open("a.pdf"), await open("b.pdf")] as const;
+    return { asked: asked.promise };
+  };
+  const openedAt = async (path: string) => {
+    const { app, file } = await mobileVault(400 * MiB);
+    Object.assign(file, { path });
+    return rangedOf(vaultSource(app, file, async () => true));
+  };
+
+  it("gives each range that two open PDFs ask for at once from a server that mixes the answers of parallel reads, as on Android", async () => {
+    mixingServer();
+    const documents = [
+      await openedAt("a.pdf"),
+      await openedAt("b.pdf"),
+    ] as const;
 
     const reads = await Promise.all(
       Array.from({ length: 10 }, (_, index) =>
@@ -722,6 +735,20 @@ describe("vaultSource on Obsidian Mobile", () => {
     expect(reads.map((bytes) => [bytes.length, bytes[0]])).toEqual(
       Array.from({ length: 10 }, (_, index) => [1024, index]),
     );
+  });
+
+  it("gives a PDF its range when a pack is read during the PDF read from that server", async () => {
+    const server = mixingServer();
+    const pdf = await openedAt("a.pdf");
+
+    const page = pdf.read(7 * 1024, 1024, signal);
+    await server.asked;
+    const entry = fetchRange(
+      "http://localhost/_capacitor_file_/vault/.obsidian/plugins/zotlit-reader-pack/main.js",
+    )(5 * 1024, 2048);
+
+    expect(await page).toEqual(new Uint8Array(1024).fill(7));
+    expect(await entry).toEqual(new Uint8Array(2048).fill(5));
   });
 
   it("loads the file again once for a change that several reads find, and once more for a change after the reload", async () => {

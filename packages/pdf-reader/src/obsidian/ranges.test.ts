@@ -8,13 +8,10 @@ const FILE = Uint8Array.from(
 );
 const URL_OF_FILE = "capacitor://localhost/_capacitor_file_/vault/main.js";
 
-interface Served {
+function serve(answer: (range: readonly [number, number]) => Response): {
   readonly asked: string[];
-  readonly cancelled: number;
-}
-
-function serve(answer: (range: readonly [number, number]) => Response): Served {
-  const served = { asked: [] as string[], cancelled: 0 };
+} {
+  const served = { asked: [] as string[] };
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     expect(url).toBe(URL_OF_FILE);
     const header = new Headers(init.headers).get("Range") ?? "";
@@ -23,16 +20,7 @@ function serve(answer: (range: readonly [number, number]) => Response): Served {
       .slice("bytes=".length)
       .split("-")
       .map(Number);
-    const response = answer([start, end + 1]);
-    const { body } = response;
-    if (body) {
-      const cancel = body.cancel.bind(body);
-      body.cancel = async (reason) => {
-        served.cancelled++;
-        return cancel(reason);
-      };
-    }
-    return response;
+    return answer([start, end + 1]);
   });
   return served;
 }
@@ -116,11 +104,12 @@ describe("servesRanges", () => {
   });
 
   it("finds none when the server answers with the whole file, and reads no more of it", async () => {
-    const served = serve(() => new Response(FILE, { status: 200 }));
+    const { body, counted } = pulled(FILE);
+    const served = serve(() => new Response(body, { status: 200 }));
 
     expect(await servesRanges(URL_OF_FILE)).toBe(false);
     expect(served.asked).toEqual(["bytes=0-2047"]);
-    expect(served.cancelled).toBe(1);
+    expect(counted).toEqual({ given: 0, cancelled: 1 });
   });
 
   it("finds none when the server says 206 but sends the file from its first byte", async () => {
