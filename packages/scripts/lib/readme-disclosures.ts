@@ -11,11 +11,12 @@ const DISCLOSURES = {
   "Network use": [
     "ZotLit Cloud account",
     "PDF text in ZotLit Cloud",
-    "Zotero file sync with ZotLit Cloud",
+    "This is off until you turn it on",
     "Zotero online library",
     "WebDAV",
     "GitHub",
     "https://zotlit.com/privacy",
+    "two local servers",
   ],
 } as const;
 

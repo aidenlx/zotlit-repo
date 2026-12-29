@@ -84,7 +84,6 @@ New here? Follow the [first-note lesson →](https://zotlit.com/learn/connect-zo
 > **Account and payment**
 > With Zotero on your computer, ZotLit needs no ZotLit account and no payment. ZotLit Cloud is an optional online service that needs a ZotLit account. These features also need its paid plan, ZotLit Cloud Sync:
 >
-> - Zotero file sync with ZotLit Cloud, and opening those files on a phone or tablet
 > - search inside your PDFs on a phone or tablet
 > - search of your Zotero library by AI programs that you connect to ZotLit Cloud
 >
@@ -96,7 +95,6 @@ New here? Follow the [first-note lesson →](https://zotlit.com/learn/connect-zo
 >
 > - **ZotLit Cloud account.** After you sign in, ZotLit gets your account, plan, storage use, and the key of your Zotero connection from ZotLit Cloud. Sign-in alone sends no part of your library.
 > - **PDF text in ZotLit Cloud.** This is off until you turn it on. ZotLit then sends the text of your PDFs, not the files, so that your phone and the AI programs that you connect can search it. The search on your phone or tablet sends the words that you search for. ZotLit Cloud also copies your Zotero library and group libraries from zotero.org: items, notes, annotations, collections, and tags. It makes the same copy when an AI program that you connected to ZotLit Cloud first searches your library.
-> - **Zotero file sync with ZotLit Cloud.** If you set it up, Zotero stores the attachment files of My Library in ZotLit Cloud. ZotLit downloads them when you open them on a phone or tablet.
 > - **Zotero online library.** ZotLit uses it on a phone or tablet, and on a computer when you select it. ZotLit downloads your library from zotero.org and sends your annotations there. On a phone or tablet, it can also download attachment files from Zotero storage or your WebDAV server.
 > - **Packs from GitHub.** When you select Install or Update for the ZotLit Resource Pack or the ZotLit Pandoc Pack, Obsidian downloads it from its GitHub release. ZotLit never installs it without your select, and never turns it on. ZotLit Reader downloads the ZotLit Reader Pack in the same way.
 >
