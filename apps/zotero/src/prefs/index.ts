@@ -44,10 +44,7 @@ export const layerPrefPane = (pluginID: string) =>
         src: "prefs.xhtml",
         label: label ?? undefined,
         scripts: ["prefs-start.js"],
-        stylesheets:
-          __PREFS_VARIANT__ === "x" || __PREFS_VARIANT__ === "b"
-            ? []
-            : ["prefs.css"],
+        stylesheets: __PREFS_VARIANT__ === "x" ? [] : ["prefs.css"],
       });
     }),
   );

@@ -1,46 +1,60 @@
+import type { PrefValue } from "#kit/prefs.ts";
 import type { PluginPrefKey } from "#types/prefs.ts";
-import { useEffect, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 
-import type { SliceApi } from "./slice-api.ts";
-// PROTOTYPE. The slice of the pane as a Preact tree, used by A and B.
+// PROTOTYPE. The slice of the pane as a Preact tree with zt: utilities.
 import type { SliceState } from "./status.ts";
 import { statusMessage } from "./status.ts";
 
 const PANE_TYPES = ["active", "tab", "split", "window"] as const;
 
-function usePref(api: SliceApi, key: PluginPrefKey) {
-  const [value, setValue] = useState(() => api.read(key));
-  useEffect(() => api.onPref(key, setValue), [api, key]);
-  return value;
+export interface SliceViewProps {
+  readonly paneType: unknown;
+  readonly notify: unknown;
+  readonly notifyUrl: unknown;
+  readonly cloud: SliceState;
+  readonly set: (key: PluginPrefKey, value: PrefValue) => void;
+  readonly useCloud: () => void;
 }
 
-function useCloudState(api: SliceApi) {
-  const [state, setState] = useState<SliceState>("idle");
-  useEffect(() => api.onCloud(setState), [api]);
-  return state;
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: ComponentChildren;
+}) {
+  return (
+    <section class="zt:mb-6 zt:flex zt:max-w-[630px] zt:flex-col zt:items-start zt:gap-2">
+      <h2 class="zt-heading zt:font-semibold" data-l10n-id={title} />
+      {children}
+    </section>
+  );
 }
 
-export function SliceSections({ api }: { api: SliceApi }) {
-  const paneType = usePref(api, "extensions.zotlit.pane-type");
-  const notify = usePref(api, "extensions.zotlit.notify");
-  const notifyUrl = usePref(api, "extensions.zotlit.notify-url");
-  const cloud = useCloudState(api);
-  const status = statusMessage(cloud);
+const note = "zt:text-muted-foreground";
+const row = "zt:flex zt:w-full zt:items-center zt:gap-1";
+
+export function SliceView(props: SliceViewProps) {
+  const status = statusMessage(props.cloud);
   return (
     <>
-      <section class="zl-section">
-        <h2 data-l10n-id="zotlit-prefs-open-section" />
-        <div class="zl-row">
+      <Section title="zotlit-prefs-open-section">
+        <div class={row}>
           <label for="zotlit-pane-type" data-l10n-id="zotlit-prefs-pane-type" />
           <select
             id="zotlit-pane-type"
+            class="zt-select"
             aria-describedby="zotlit-pane-type-note"
             data-search-strings={PANE_TYPES.map(
               (type) => `zotlit-prefs-pane-type-${type}`,
             ).join()}
-            value={String(paneType)}
+            value={String(props.paneType)}
             onChange={(event) =>
-              api.set("extensions.zotlit.pane-type", event.currentTarget.value)
+              props.set(
+                "extensions.zotlit.pane-type",
+                event.currentTarget.value,
+              )
             }
           >
             {PANE_TYPES.map((type) => (
@@ -54,19 +68,20 @@ export function SliceSections({ api }: { api: SliceApi }) {
         </div>
         <p
           id="zotlit-pane-type-note"
+          class={note}
           data-l10n-id="zotlit-prefs-pane-type-description"
         />
-      </section>
-      <section class="zl-section">
-        <h2 data-l10n-id="zotlit-prefs-notify-section" />
-        <div class="zl-check">
+      </Section>
+      <Section title="zotlit-prefs-notify-section">
+        <div class={row}>
           <input
             id="zotlit-notify"
+            class="zt-checkbox"
             type="checkbox"
             aria-describedby="zotlit-notify-note"
-            checked={notify === true}
+            checked={props.notify === true}
             onChange={(event) =>
-              api.set("extensions.zotlit.notify", event.currentTarget.checked)
+              props.set("extensions.zotlit.notify", event.currentTarget.checked)
             }
           />
           <label
@@ -76,44 +91,43 @@ export function SliceSections({ api }: { api: SliceApi }) {
         </div>
         <p
           id="zotlit-notify-note"
+          class={note}
           data-l10n-id="zotlit-prefs-notify-description"
         />
-        <div class="zl-row">
+        <div class={row}>
           <label
             for="zotlit-notify-url"
             data-l10n-id="zotlit-prefs-notify-url"
           />
           <input
             id="zotlit-notify-url"
+            class="zt:min-w-0 zt:flex-1"
             type="text"
-            value={String(notifyUrl)}
+            value={String(props.notifyUrl)}
             onInput={(event) =>
-              api.set("extensions.zotlit.notify-url", event.currentTarget.value)
+              props.set(
+                "extensions.zotlit.notify-url",
+                event.currentTarget.value,
+              )
             }
           />
         </div>
-      </section>
-      <section class="zl-section">
-        <h2 data-l10n-id="zotlit-prefs-cloud-section" />
+      </Section>
+      <Section title="zotlit-prefs-cloud-section">
         <button
           id="zotlit-cloud-use"
           type="button"
           data-l10n-id="zotlit-proto-cloud-use"
-          onClick={api.useCloud}
+          onClick={props.useCloud}
         />
         <p
           id="zotlit-cloud-status"
+          class={note}
           role="status"
           data-l10n-id={status?.id}
           data-l10n-args={status?.args}
         />
-        {/* Probe: a render removes this element while the search of Zotero has moved it. */}
-        {cloud === "ready" && (
-          <span id="zotlit-probe" data-search-strings-raw="zlprobe">
-            note
-          </span>
-        )}
-      </section>
+      </Section>
     </>
   );
 }

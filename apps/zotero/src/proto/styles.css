@@ -1,0 +1,68 @@
+/* PROTOTYPE. The Tailwind build of packages/obsidian-kit/src/theme.css, with the variables of Zotero. */
+@layer theme, base, utilities;
+@import "tailwindcss/theme.css" layer(theme) prefix(zt);
+
+@theme inline reference {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-inherit: inherit;
+
+  --color-background: var(--material-background);
+  --color-sidepane: var(--material-sidepane);
+  --color-foreground: var(--fill-primary);
+  --color-muted-foreground: var(--fill-secondary);
+  --color-faint: var(--fill-tertiary);
+  --color-border: var(--color-border);
+  --color-primary: var(--color-accent);
+  --color-primary-foreground: var(--color-accent-text);
+  --color-ring: var(--color-focus-border);
+  --color-destructive: var(--accent-red);
+
+  /* The root font size of Zotero is 13px, so rem utilities would come out small. */
+  --spacing: 4px;
+  --text-*: initial;
+  --text-sm: 11px;
+  --text-base: 13px;
+  /* The section headings of Zotero's own panes. */
+  --text-lg: 14px;
+  --font-*: initial;
+  --radius-*: initial;
+  --radius-sm: 5px;
+  --shadow-*: initial;
+}
+
+@import "tailwindcss/utilities.css" layer(utilities) prefix(zt) source(none);
+@source "./**/*.tsx";
+
+@layer base {
+  .zt-root {
+    @import "tailwindcss/preflight.css";
+  }
+  /* Zotero draws buttons, selects and inputs with the native theme, in the UA sheet.
+     Obsidian draws them unlayered, so its preflight cannot reach them. Here it can. */
+  .zt-root :is(button, input, select, textarea) {
+    all: revert-layer;
+  }
+}
+
+/* Firefox 153 draws an HTML select itself in unlayered rules (global-shared.css).
+   Zotero's own menus are native, so this gives the native one back. */
+.zt-select {
+  appearance: auto;
+  min-height: revert;
+  border: revert;
+  border-radius: revert;
+  background: revert;
+  padding: revert;
+  color: revert;
+  font-weight: inherit;
+}
+
+/* Firefox gives a bare h2 13px and a checkbox 3px of margin, unlayered. These copy Zotero's panes. */
+.zt-heading {
+  font-size: 14px;
+}
+.zt-checkbox {
+  margin: 0 2px 0 0;
+}

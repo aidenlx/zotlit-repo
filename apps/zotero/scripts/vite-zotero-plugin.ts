@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import AdmZip from "adm-zip";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -94,6 +95,7 @@ export function zoteroSandboxConfig(
   return {
     configFile: false,
     mode: env.mode,
+    plugins: tailwindcss(),
     oxc: { jsx: { runtime: "automatic", importSource: "preact" } },
     resolve: {
       alias: [
@@ -116,6 +118,7 @@ export function zoteroSandboxConfig(
         formats: ["iife"] satisfies LibraryFormats[],
         name: bundle.iifeName,
         fileName: () => bundle.fileName,
+        cssFileName: "prefs",
       },
       outDir: env.addonStaging,
       emptyOutDir: bundle.emptyOutDir ?? false,
@@ -196,24 +199,7 @@ export function zoteroBuildPlugin({
         join(protoDir, "prefs-start.js"),
         join(addonDistDir, "prefs-start.js"),
       );
-      if (env.variant === "b") {
-        await build(
-          zoteroSandboxConfig(
-            root,
-            { ...env, addonStaging: `${addonStaging}/content` },
-            {
-              entry: "src/proto/b-page.tsx",
-              iifeName: "__zotlitPage",
-              fileName: "page.js",
-              exports: [],
-            },
-          ),
-        );
-        await cp(
-          join(protoDir, "prefs.css"),
-          join(addonDistDir, "content/prefs.css"),
-        );
-      } else if (env.variant !== "x") {
+      if (env.variant === "c") {
         await cp(join(protoDir, "prefs.css"), join(addonDistDir, "prefs.css"));
       }
 

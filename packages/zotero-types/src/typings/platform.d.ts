@@ -55,22 +55,10 @@ interface nsIIOService {
 interface nsIScriptSecurityManager {
   getSystemPrincipal(): object;
 }
-declare const Ci: {
-  nsILoginInfo: object;
-  nsIExternalProtocolService: object;
-  amIAddonManagerStartup: object;
-};
+declare const Ci: { nsILoginInfo: object; nsIExternalProtocolService: object };
 declare const Cc: Record<
   string,
-  {
-    getService(id: object): {
-      loadURI(uri: nsIURI, principal: object): void;
-      registerChrome(
-        manifest: nsIURI,
-        entries: readonly (readonly string[])[],
-      ): { destruct(): void };
-    };
-  }
+  { getService(id: object): { loadURI(uri: nsIURI, principal: object): void } }
 >;
 declare const Components: {
   results: { NS_ERROR_ILLEGAL_VALUE: number };

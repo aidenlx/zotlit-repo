@@ -50,15 +50,17 @@ const bootstrapBundle = {
 export function createZoteroViteConfig({ mode }: ConfigEnv) {
   const env = resolveEnv(mode);
 
+  const base = zoteroSandboxConfig(packageRoot, env, {
+    entry: "src/main.ts",
+    iifeName: MAIN_IIFE_NAME,
+    fileName: MAIN_BUNDLE_NAME,
+    exports: MAIN_EXPORTS,
+    target: "es2023",
+  });
   return {
-    ...zoteroSandboxConfig(packageRoot, env, {
-      entry: "src/main.ts",
-      iifeName: MAIN_IIFE_NAME,
-      fileName: MAIN_BUNDLE_NAME,
-      exports: MAIN_EXPORTS,
-      target: "es2023",
-    }),
+    ...base,
     plugins: [
+      base.plugins,
       fluentPlugin({
         root: packageRoot,
         env,
