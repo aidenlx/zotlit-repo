@@ -5,7 +5,6 @@ import { parseJson } from "@zotlit/sqlite";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { jsonList, readByKeys } from "./_shared.ts";
-import { annotationLockFacts } from "./sql/annotationLockFacts.sql";
 import { annotationParents } from "./sql/annotationParents.sql";
 import type { AnnotationsRow } from "./sql/annotations.sql";
 import { annotations } from "./sql/annotations.sql";
@@ -46,36 +45,6 @@ export function getAnnotationsByKey(
       annotations({ parentItemIDs: "[]", libraryID, keys: list }),
     keyOf: (row) => row.key,
   }).map(toAnnotation);
-}
-
-/** The facts that `lockOf` of `@zotlit/annotations` decides on. */
-export interface AnnotationLockFacts extends Pick<
-  Annotation,
-  "indexedKey" | "isExternal" | "groupID" | "createdByUserID"
-> {
-  attachmentKey: string;
-}
-
-/** The facts of each annotation that is external or names its creator. */
-export function getAnnotationLockFacts(
-  db: ZoteroDatabase,
-  libraryID: number,
-  attachmentKeys: readonly string[],
-): AnnotationLockFacts[] {
-  return db
-    .all(
-      annotationLockFacts({
-        libraryID,
-        attachmentKeys: jsonList(attachmentKeys),
-      }),
-    )
-    .map((row) => ({
-      attachmentKey: formatIndexedKey(row.attachmentKey, row.groupID),
-      indexedKey: formatIndexedKey(row.key, row.groupID),
-      isExternal: row.isExternal !== 0,
-      groupID: row.groupID,
-      createdByUserID: row.createdByUserID,
-    }));
 }
 
 export interface ReaderTargetKeys {

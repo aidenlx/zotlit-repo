@@ -338,7 +338,7 @@ export function invalid(issue: string): LocalApiFailure {
 
 const isAnnotationType = Schema.is(AnnotationDraft.fields.annotationType);
 
-export function readAnnotationItem(
+function readAnnotationItem(
   item: LocalItem,
   attachmentKey: string,
 ): LocalApiResult<LocalApiAnnotation> {

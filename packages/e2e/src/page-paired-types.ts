@@ -5,9 +5,7 @@ import type { E2eServices } from "@zotlit/obsidian/e2e";
 export interface PairedWriteProbe {
   api: E2eServices["zoteroLocalApi"];
   authorizedSend: E2eServices["zoteroLocalApi"]["authorizedSend"];
-  listAnnotations: E2eServices["zoteroLocalApi"]["listAnnotations"];
   calls: number;
-  failRead?: boolean;
   reached?: boolean;
   heldKey?: string;
   release?: () => void;

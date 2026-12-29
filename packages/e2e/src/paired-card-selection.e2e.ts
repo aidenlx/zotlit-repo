@@ -3943,7 +3943,6 @@ async function installHeldWriteProbe(vaultId: string): Promise<void> {
       const probe: PairedWriteProbe = {
         api,
         authorizedSend: api.authorizedSend.bind(api),
-        listAnnotations: api.listAnnotations.bind(api),
         calls: 0,
         reached: false,
         release: gate.resolve,
@@ -3980,7 +3979,6 @@ async function installSecondPatchGate(vaultId: string): Promise<void> {
       const probe: PairedWriteProbe = {
         api,
         authorizedSend: api.authorizedSend.bind(api),
-        listAnnotations: api.listAnnotations.bind(api),
         calls: 0,
         release: gate.resolve,
       };

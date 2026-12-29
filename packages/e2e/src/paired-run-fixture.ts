@@ -199,7 +199,6 @@ export async function restoreWriteOutcomeProbe(vaultId: string): Promise<void> {
       if (!probe) return "clean";
       probe.release?.();
       probe.api.authorizedSend = probe.authorizedSend;
-      probe.api.listAnnotations = probe.listAnnotations;
       delete pageHelpers.scratch.__zotlitWriteOutcomeProbe;
       return "restored";
     },
