@@ -19,7 +19,8 @@ Observed on a Pixel 7a with Android 17, WebView 158 and Obsidian 1.15.1 (2026-12
 
 - `app.vault.adapter` has the methods it has on iOS: a whole file or an append. To write at an offset, use OPFS.
 - A call over the native bridge takes longer than on iOS: 1 MiB takes about 210 ms to read and 230 ms to write. [Network](#network) gives the size at which `requestUrl` fails for the same cause.
-- `fetch(app.vault.adapter.getResourcePath(path))` reads 1 MiB in about 35 ms, and its body is a stream. With a `Range` header it answers 206 from the first byte asked for, for every extension, but the body runs to the end of the file while `Content-Range` names the range asked for. Read the number of bytes you asked for from the stream, then cancel it (1 MiB in about 23 ms).
+- `fetch(app.vault.adapter.getResourcePath(path))` reads 1 MiB in about 35 ms, and its body is a stream. With a `Range` header it answers 206 from the first byte asked for, for every extension, but the body runs to the end of the file while `Content-Range` names the range asked for. Read the number of bytes you asked for from the stream, then cancel it (1 MiB in about 23 ms). Of several range requests at once, some get the `Content-Range` of another (106 of 2,400, Obsidian 1.16.2, 2026-12-29), so read a range with `localServerTurn` of `@zotlit/resource-pack`.
+- `navigator.locks` is one for the page and its Workers. A free lock takes about 1 ms on an idle thread, and longer on a busy one: at a start of Obsidian the page waited about 200 ms. The lock of a terminated Worker is free after about 3 ms (2026-12-29).
 - A file under the config folder (`.obsidian/`) stays out of the vault index, as on iOS.
 
 ## Network

@@ -1,4 +1,4 @@
-import type { RangeFetch } from "#fetch-range.ts";
+import type { RangeFetch } from "#local-range.ts";
 import type { AcceptedEntry } from "#pins.ts";
 import type { ReadRange } from "#reader.ts";
 

@@ -695,7 +695,6 @@ describe("vaultSource on Obsidian Mobile", () => {
     expect(server.cancelled).toBe(1);
   });
 
-  /** A server that answers with the headers of the last request, as on Android when two requests run at once. */
   const mixingServer = () => {
     const asked = Promise.withResolvers<void>();
     let lastRange = "";
