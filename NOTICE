@@ -43,6 +43,8 @@ Derived files include (non-exhaustive):
   packages/db/src/lib/zt-note-mark.ts   — note markup handling
   packages/search-tokenizer/src/record.rs — creator name formatting and the
                                           languageToISO6391 algorithm
+  packages/shared/src/search-fold.ts    — normalizeForSearch
+                                          (chrome/content/zotero/xpcom/utilities_internal.js)
   packages/zotero-types/src/typings/    — consumed Zotero host API declarations
   packages/zotero-types/src/keys.ts     — object key validation
   packages/zotero-types/src/uri.ts      — zotero:// link building
@@ -202,18 +204,17 @@ provenance.json records the upstream commit.
 
 =========================================================================
 
-The following files of this project are also available under the MIT
-License (https://spdx.org/licenses/MIT.html). ZotLit Cloud keeps copies of
-them for its api contract and its machine module, which are licensed under
-the MIT License. You can use each of these files under the GNU Affero General
-Public License, as stated above, or under the MIT License.
+The packages packages/config, packages/scripts and packages/shared are
+licensed under the MIT License. The file LICENSE of each package has the text.
+A file in them that names another licence or copyright, in its header or in
+this NOTICE, keeps it.
 
-  packages/config/src/worker/regex.ts
-  packages/config/src/worker/regex.test.ts
-  packages/plugin-kernel/src/worker/machine/machine.ts
-  packages/plugin-kernel/src/worker/machine/machine.test.ts
-  packages/plugin-kernel/src/worker/machine/replay.ts
-  packages/plugin-kernel/src/worker/machine/replay.test.ts
+One file of packages/shared is not under the MIT License:
+
+  packages/shared/src/search-fold.ts — AGPL-3.0-or-later, because it follows
+                                       normalizeForSearch of Zotero
+
+The published build of @zotlit/shared does not contain this file.
 
   Copyright (C) 2022-present AidenLx
 

@@ -119,6 +119,7 @@ function entryTargets(target: unknown): string[] {
   );
 }
 
+const SPDX_LICENSE = /(?<=SPDX-License-Identifier:\s*)\S+/u;
 const ASSET = /\.(?:json|wasm)$/u;
 
 function validateEntries(
@@ -269,6 +270,11 @@ function validatePackage(
   const usedInternal = new Set<string>();
   for (const file of buildFiles) {
     const text = readFileSync(join(pkgDir, file), "utf8");
+    const license = SPDX_LICENSE.exec(text)?.[0];
+    if (license !== undefined && license !== manifest.license)
+      bad(
+        `${file} is under ${license}, so the ${manifest.license} tarball cannot hold it`,
+      );
     for (const match of text.matchAll(
       /(?:from\s+|import\s*\(\s*|import\s+)["']#[^"']+["']/gu,
     ))

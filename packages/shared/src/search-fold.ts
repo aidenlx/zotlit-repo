@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { dynamicRegExp } from "@zotlit/config/regex";
 import letters from "@zotlit/search-tokenizer/letters.json" with { type: "json" };
 
