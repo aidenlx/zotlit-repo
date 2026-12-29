@@ -1,5 +1,5 @@
-import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 // @vitest-environment happy-dom
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { HoverParent } from "obsidian";
 import { createElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -248,6 +248,28 @@ it("brings the open comment field into view at each step of the keyboard, which 
     );
     await vi.waitFor(() => expect(intoView).toHaveBeenCalled());
   }
+});
+
+it("gives the next new highlight empty fields in the popup that stays open", async () => {
+  using h = host();
+  vi.spyOn(h.create, "render").mockImplementation(() => createElement("input"));
+  const captureAs = (key: string) =>
+    update(
+      h.surface,
+      captureSelection({
+        key: key as NewAnnotationKey,
+        captured: CAPTURED,
+        anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
+      }),
+    );
+  const field = () => h.popup()!.hoverEl.querySelector("input")!;
+  captureAs("NEWMARK2");
+  await vi.waitFor(() => expect(field()).not.toBeNull());
+  field().value = "about the first";
+
+  captureAs("NEWMARK3");
+
+  await vi.waitFor(() => expect(field().value).toBe(""));
 });
 
 it("closes the popup of a new highlight with no comment when the keyboard covers its text", () => {
