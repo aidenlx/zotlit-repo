@@ -5,7 +5,7 @@ import type {
   OpenTarget,
 } from "#obsidian/attachment-open/open-target.ts";
 import { it } from "@effect/vitest";
-import { Effect, Layer, PubSub, Queue, Stream } from "effect";
+import { Effect, Fiber, Layer, PubSub, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { App, ConfirmationModal } from "obsidian";
 import { expect, vi } from "vitest";
@@ -65,15 +65,10 @@ const libraryOf = (
   access: EditAccess,
   {
     opened = [],
-    asked = [],
     revealAnnotation = null,
-    present = presentOnlineZotero({
-      access: Effect.succeed(access),
-      askAccess: () => Effect.sync(() => void asked.push("askAccess")),
-    }),
+    present = presentOnlineZotero({ access: Effect.succeed(access) }),
   }: {
     readonly present?: PresentZotero;
-    readonly asked?: string[];
     readonly opened?: OpenTarget[];
     readonly revealAnnotation?: AnnotationViewReveal["Service"]["revealAnnotation"];
   } = {},
@@ -474,8 +469,13 @@ it.effect("offers to connect again where the key lost My Library", () =>
     yield* online.onlineLibrary.checkAccess;
     yield* online.sync(6, removePdf);
     const access = yield* online.onlineLibrary.access;
-    const asked: string[] = [];
-    const { open, changes } = yield* libraryOf(online, access, { asked });
+    const { open, changes, editAccessRequests } = yield* libraryOf(
+      online,
+      access,
+    );
+    const asked = yield* Stream.runHead(editAccessRequests).pipe(
+      Effect.forkChild({ startImmediately: true }),
+    );
     const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
     const { unsent } = yield* online.service.annotationState(
       target.annotationKey,
@@ -484,7 +484,7 @@ it.effect("offers to connect again where the key lost My Library", () =>
     using question = answerConfirmation("beside");
     yield* open(target);
     expect(question.opened).toHaveBeenCalledOnce();
-    expect(asked).toEqual(["askAccess"]);
+    yield* Fiber.join(asked);
     expect(online.disk.records()).toHaveLength(1);
   }),
 );
@@ -520,9 +520,7 @@ it.effect("tells the answer to the access that the question asks for", () =>
           Layer.succeed(UnsentLibrary, library),
           Layer.succeed(AnnotationRepository, online.service),
           Layer.mock(ZoteroLocalApi, {
-            writeRefusals: Stream.never,
             serverChanges: Stream.never,
-            writeRefusalsRetired: Stream.never,
           }),
         ]),
       ),
@@ -594,7 +592,7 @@ const localOf = Effect.fnUntraced(function* (
         }))) as ZoteroReads["Service"]["reads"]["DatabaseIdentity"],
     }),
   };
-  const present = presentLocalZotero({ authorize: Effect.never }, zoteroReads);
+  const present = presentLocalZotero(zoteroReads);
   const library = yield* libraryOf(online, KNOWN, { present });
   return {
     ...library,

@@ -63,6 +63,7 @@ export class UnsentLibrary extends Context.Service<
     /** Gives the present state first. */
     readonly changes: Stream.Stream<UnsentLibraryState>;
     readonly open: (annotation: AnnotationToOpen) => Effect.Effect<void>;
+    readonly editAccessRequests: Stream.Stream<void>;
     /** Asks the user first. */
     readonly discard: (
       target: UnsentElsewhere["target"],

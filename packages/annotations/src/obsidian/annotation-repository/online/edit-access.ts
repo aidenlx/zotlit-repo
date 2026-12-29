@@ -29,8 +29,7 @@ export const onlineEditAccess = ({
 
 export const presentOnlineZotero = ({
   access,
-  askAccess,
-}: Pick<LibrarySource["Service"], "access" | "askAccess">): PresentZotero => ({
+}: Pick<LibrarySource["Service"], "access">): PresentZotero => ({
   source: "web-api",
   target: Effect.map(access, (now) =>
     now.kind === "known" ? Option.some(now.access.userID) : Option.none(),
@@ -41,9 +40,4 @@ export const presentOnlineZotero = ({
       access,
       (now) => now.kind === "known" && !now.access.groups[groupID],
     ),
-  allowEditing: askAccess(() => Effect.void).pipe(
-    Effect.catch((error) =>
-      Effect.logWarning("The account page did not open", error),
-    ),
-  ),
 });

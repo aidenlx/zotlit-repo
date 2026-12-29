@@ -68,15 +68,14 @@ export const localEditAccess = (
   };
 };
 
-export const presentLocalZotero = (
-  api: Pick<ZoteroLocalApi["Service"], "authorize">,
-  { reads, events }: Pick<ZoteroReads["Service"], "reads" | "events">,
-): PresentZotero => ({
+export const presentLocalZotero = ({
+  reads,
+  events,
+}: Pick<ZoteroReads["Service"], "reads" | "events">): PresentZotero => ({
   source: "file",
   target: Effect.option(
     Effect.map(reads.DatabaseIdentity({}), ({ serverID }) => serverID),
   ),
   targetChanges: changed({ events }),
   hasLeftGroup: () => Effect.succeed(false),
-  allowEditing: Effect.asVoid(api.authorize),
 });

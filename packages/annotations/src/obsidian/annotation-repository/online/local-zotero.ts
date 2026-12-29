@@ -89,8 +89,7 @@ function localRequests(
   serverID: string,
 ): ZoteroRequests {
   const here = { expectedServerID: serverID };
-  const send = (request: LocalWrite) =>
-    api.authorizedSend(request, { ...here, silent: true });
+  const send = (request: LocalWrite) => api.authorizedSend(request, here);
   const libraryOf = ({ attachmentKey }: UnsentAnnotation) =>
     libraryParams({ groupID: parseIndexedKey(attachmentKey)?.groupID ?? null });
 
