@@ -279,7 +279,3 @@ textarea.zt-pdf-text-draft:active {
   line-height: 1.2;
   color: var(--zt-text-draft-color);
 }
-
-textarea.zt-pdf-text-draft:read-write:not(:focus) {
-  outline: 1px dashed var(--text-error);
-}
