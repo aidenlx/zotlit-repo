@@ -11,7 +11,7 @@ export interface PaperMenuItem {
   readonly hit?: {
     /** Null for a match with no place in a PDF. */
     readonly open: ((pane: PaneType | boolean) => void) | null;
-    readonly opensPassage: boolean;
+    readonly isWithoutFile: boolean;
     readonly link: string | null;
   };
 }

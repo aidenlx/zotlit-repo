@@ -36,7 +36,7 @@ export function rowMenu(
   const { actions } = deps;
   const menu = new Menu();
   const openPlace = hit?.open;
-  if (openPlace && hit.opensPassage) {
+  if (openPlace && hit.isWithoutFile) {
     menu.addItem((item) =>
       item
         .setSection(SECTION.open)

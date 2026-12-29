@@ -423,6 +423,11 @@ const LIBRARY_VIEW: Shown = {
   eState: {},
 };
 
+const SEARCH: Shown = {
+  state: { type: "zotlit-search", state: {} },
+  eState: {},
+};
+
 const NEW_TAB: Shown = { state: { type: "empty", state: {} }, eState: {} };
 
 const OTHER_PDF = sourceShown("WXYZ2345");
@@ -538,6 +543,8 @@ function standOf(stand: Stand) {
     leaves: [] as WorkspaceLeaf[],
     active: null as WorkspaceLeaf | null,
     current: null as WorkspaceLeaf | null,
+    drawer: null as WorkspaceLeaf | null,
+    drawerOpen: false,
     revealed: 0,
     detached: 0,
     answered: 0,
@@ -545,7 +552,9 @@ function standOf(stand: Stand) {
   const activate = (leaf: WorkspaceLeaf) => {
     if (!tabs.leaves.includes(leaf)) return;
     tabs.active = leaf;
+    if (leaf === tabs.drawer) return;
     tabs.current = leaf;
+    tabs.drawerOpen = false;
   };
   const navigators = new Map<
     WorkspaceLeaf,
@@ -710,7 +719,7 @@ function standOf(stand: Stand) {
     openPending: async (source, options) => {
       pendings.push({ source, options });
       if (stand.shows === false) return false;
-      const active = tabs.active;
+      const active = tabs.active === tabs.drawer ? tabs.current : tabs.active;
       const lent =
         (options?.pane ?? false) === false &&
         active !== null &&
@@ -718,6 +727,7 @@ function standOf(stand: Stand) {
           ? navigators.get(active)
           : undefined;
       const tab = lent?.(sourceShown(source.key)) ?? madeTab(source.key);
+      if (lent && active) activate(active);
       const resolves = stand.readerResolvesPendingTabs === true;
       if (resolves && !stand.readerAsksAfterPending)
         ask(source.key, tab, options);
@@ -910,7 +920,8 @@ function standOf(stand: Stand) {
           revealLeaf: (leaf) =>
             Effect.sync(() => {
               tabs.revealed++;
-              if (tabs.leaves.includes(leaf)) tabs.current = leaf;
+              if (leaf === tabs.drawer) tabs.drawerOpen = true;
+              else if (tabs.leaves.includes(leaf)) tabs.current = leaf;
             }),
         }),
       ),
@@ -969,6 +980,10 @@ function standOf(stand: Stand) {
       tab: { readonly view: View; readonly signal: AbortSignal },
     ) => {
       ask(key, tab);
+    },
+    inDrawer: () => {
+      const { leaf } = tabShowing(SEARCH);
+      Object.assign(tabs, { active: leaf, drawer: leaf, drawerOpen: true });
     },
     hideActiveBehindLibraryView: (hidden: "start" | "blank") => {
       if (place === null) return null;
@@ -1273,6 +1288,40 @@ it.effect(
         1,
       ]);
     }),
+);
+
+it.effect.each(["library-view", "note"] as const)(
+  "shows the Search View in its side drawer again, behind the passage of a hit that ZotLit Cloud has no file for, over a main area with %s",
+  (origin) => {
+    const t = standOf({
+      readerResolvesPendingTabs: true,
+      locate: answering("not-in-source"),
+      origin,
+    });
+    return Effect.gen(function* () {
+      Modal.instances.length = 0;
+      t.inDrawer();
+      const opener = yield* TargetOpener;
+      yield* opener.open(HIT, false);
+      yield* Effect.forEach(t.asks, (ask) => Effect.promise(() => ask), {
+        concurrency: 1,
+        discard: true,
+      });
+      expect({
+        passages: passagesShown().length,
+        tabs: pdfTabsOf(t).length,
+        startTab: startTabOf(t),
+        drawerOpen: t.tabs.drawerOpen,
+        activeInDrawer: t.tabs.active === t.tabs.drawer,
+      }).toEqual({
+        passages: 1,
+        tabs: 0,
+        startTab: "as it was",
+        drawerOpen: true,
+        activeInDrawer: true,
+      });
+    }).pipe(Effect.provide(t.layer));
+  },
 );
 
 it.effect("opens the link to a passage in the ZotLit Reader", () => {

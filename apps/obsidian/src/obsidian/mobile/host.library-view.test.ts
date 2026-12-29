@@ -18,6 +18,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { featureServices } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
+import type { PaperMenuItem } from "@zotlit/query-views/obsidian/search-view/paper-menu.ts";
 import {
   inProcessReadsService,
   memoryOpener,
@@ -36,6 +37,7 @@ import {
   stateWhen,
 } from "./__fixtures__/keep-stand.ts";
 import { mobileFeatures } from "./features.ts";
+import { CLOUD, itemLook } from "./item-files.ts";
 import { KeepOnDevice } from "./keep-on-device.ts";
 import { MobileOpens } from "./open-attachment.ts";
 import { makeOpens } from "./open-progress.ts";
@@ -137,6 +139,7 @@ it.effect(
 const itemMenuOn = (
   workspace: Pick<ObsidianWorkspace, "trigger">,
   indexedKey: string,
+  hit?: PaperMenuItem["hit"],
 ) => {
   rowMenu(
     {
@@ -144,7 +147,7 @@ const itemMenuOn = (
       literatureNotes: { canCreate: false, find: () => null },
       workspace,
     },
-    { indexedKey, pdf: true },
+    { indexedKey, pdf: true, hit },
   );
   return Menu.instances.at(-1)!;
 };
@@ -169,6 +172,29 @@ it.effect(
         checked: true,
         state: { kind: "downloaded" },
       });
+    }),
+);
+
+it.effect(
+  "offers Keep on this device and Download full PDF for a match in a PDF that the device can get, and neither for one whose file is only on a computer",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const t = yield* keepWith();
+      const fileCommandsOf = (isWithoutFile: boolean) => {
+        const titles = itemMenuOn(t.workspace, ITEM, {
+          open: () => {},
+          link: null,
+          isWithoutFile,
+        }).items.map(({ title }) => title);
+        return itemLook(CLOUD).menu.flatMap(({ title, command }) =>
+          titles.includes(title) ? [command] : [],
+        );
+      };
+      expect([fileCommandsOf(false), fileCommandsOf(true)]).toEqual([
+        ["download", "keep"],
+        [],
+      ]);
     }),
 );
 
