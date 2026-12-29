@@ -1,6 +1,9 @@
 import type { LogRecord } from "@logtape/logtape";
 import { configure, reset } from "@logtape/logtape";
-import { Redacted } from "effect";
+import type { Fiber } from "effect";
+import { Cause, Clock, Duration, Effect, Exit, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { MixedScheduler, Scheduler } from "effect/Scheduler";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
@@ -16,7 +19,6 @@ import {
 
 import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 
-import type { Fetch } from "./cloud-api.ts";
 import {
   credentialName,
   decodeDeviceCode,
@@ -27,6 +29,8 @@ import type { Flow, FlowEvent, SignInDeps } from "./device-flow.ts";
 import { paneView, refreshedFlow, signInAndMint, step } from "./device-flow.ts";
 import type { FileSyncState } from "./file-sync.ts";
 import type { SignInPage } from "./sign-in-page.ts";
+
+import { layerCompanionHttpClient } from "#kit/http.ts";
 
 const DEVICE_CODE = "dc-91b0-secret";
 const ACCESS_TOKEN = "at-77aa-secret";
@@ -59,6 +63,34 @@ const credential = {
 };
 const oauthError = (error: string) => ({ status: 400, body: { error } });
 
+interface Init extends RequestInit {
+  readonly headers: Record<string, string>;
+  readonly body: string;
+  readonly signal: AbortSignal;
+}
+
+type Fetch = (url: string, init: Init) => Promise<Response>;
+
+const fetchOf =
+  (fake: Fetch): typeof globalThis.fetch =>
+  async (input, init) =>
+    fake((input as URL).href, {
+      ...init,
+      headers: { ...(init?.headers as Record<string, string>) },
+      body: new TextDecoder().decode(init?.body as Uint8Array),
+      signal: init?.signal as AbortSignal,
+    });
+
+function settled<A>(fiber: Fiber.Fiber<A>): Promise<A | undefined> {
+  return new Promise((resolve, reject) => {
+    fiber.addObserver((exit) => {
+      if (Exit.isSuccess(exit)) resolve(exit.value);
+      else if (Cause.hasInterruptsOnly(exit.cause)) resolve(undefined);
+      else reject(new Error(Cause.pretty(exit.cause)));
+    });
+  });
+}
+
 interface Sent {
   url: string;
   headers: Record<string, string>;
@@ -76,8 +108,8 @@ function server(
   const fetchFn: Fetch = async (url, init) => {
     sent.push({
       url,
-      headers: init.headers ?? {},
-      body: init.body.toString(),
+      headers: init.headers,
+      body: init.body,
     });
     const answer = url.endsWith("/device/code")
       ? { status: 200, body: code }
@@ -92,34 +124,59 @@ function server(
   return { sent, fetchFn };
 }
 
-function run(fetchFn: Fetch, controller = new AbortController()) {
+function run(
+  fetchFn: Fetch,
+  controller = new AbortController(),
+  realTimers = false,
+) {
   let flow: Flow = { _tag: "Requesting" };
   const flows: Flow[] = [];
   const sleeps: number[] = [];
   const opened: string[] = [];
-  let clock = 0;
+  const virtual = !realTimers && !vi.isFakeTimers();
+  if (virtual) vi.useFakeTimers();
   const deps: SignInDeps = {
     line: "beta",
     clientVersion: "2.3.0",
     credentialName: "Zotero on lab-mac",
-    fetch: fetchFn,
-    newController: () => new AbortController(),
-    sleep: async (ms) => {
-      sleeps.push(ms);
-      if (vi.isFakeTimers())
-        await new Promise<void>((resolve) => setTimeout(resolve, ms));
-      else clock += ms;
-    },
-    now: () => (vi.isFakeTimers() ? Date.now() : clock),
     openPage: (url) => opened.push(url),
-    signal: controller.signal,
   };
   const dispatch = (event: FlowEvent) => {
     flow = step(flow, event);
     flows.push(flow);
     return flow;
   };
-  const result = signInAndMint(deps, dispatch);
+  const live = Clock.Clock.defaultValue();
+  let signIn: Fiber.Fiber<unknown> | undefined;
+  const clock: Clock.Clock = Object.assign(Object.create(live) as Clock.Clock, {
+    sleep: (duration: Duration.Duration) =>
+      Effect.withFiber((fiber) => {
+        if (fiber === signIn) sleeps.push(Duration.toMillis(duration));
+        return live.sleep(duration);
+      }),
+  });
+  const fiber = Effect.runFork(
+    signInAndMint(deps, dispatch).pipe(
+      Effect.provide(layerCompanionHttpClient),
+      Effect.provideService(FetchHttpClient.Fetch, fetchOf(fetchFn)),
+      Effect.provideService(Clock.Clock, clock),
+      Effect.provideService(Scheduler, new MixedScheduler("sync")),
+    ),
+  );
+  signIn = fiber;
+  controller.signal.addEventListener("abort", () => fiber.interruptUnsafe());
+  const done = settled(fiber);
+  const result = virtual
+    ? (async () => {
+        let over = false;
+        void done.finally(() => {
+          over = true;
+        });
+        while (!over) await vi.runAllTimersAsync();
+        vi.useRealTimers();
+        return await done;
+      })()
+    : done;
   return { result, flows, sleeps, opened, last: () => flow, dispatch };
 }
 
@@ -139,6 +196,9 @@ afterAll(async () => {
 });
 beforeEach(() => {
   logs.length = 0;
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("sign-in deadlines", () => {
@@ -382,8 +442,11 @@ describe("signing in with the device flow", () => {
     await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", resolve));
     await using _server = local;
     const { port } = local.address() as AddressInfo;
-    const flow = run((url, init) =>
-      fetch(`http://127.0.0.1:${port}${new URL(url).pathname}`, init),
+    const flow = run(
+      (url, init) =>
+        fetch(`http://127.0.0.1:${port}${new URL(url).pathname}`, init),
+      undefined,
+      true,
     );
 
     expect(await flow.result).toBeUndefined();

@@ -46,8 +46,12 @@ export const layerNotifySender = Layer.effect(
       if (!base) return Effect.void;
       return Effect.gen(function* () {
         logger.info("dispatching notify event", { event: event.event, base });
-        const dirs = yield* Effect.try({
-          try: sourceDebugDirs,
+        const { dirs, url, source } = yield* Effect.try({
+          try: () => ({
+            dirs: sourceDebugDirs(),
+            url: new URL("/notify", base),
+            source: sourceId(),
+          }),
           catch: (cause) => NotifyPreparationError.make({ cause }),
         });
         const body = yield* encodeJson({
@@ -56,10 +60,10 @@ export const layerNotifySender = Layer.effect(
         } satisfies NotifyEvent);
         yield* client
           .execute(
-            HttpClientRequest.post(new URL("/notify", base)).pipe(
+            HttpClientRequest.post(url).pipe(
               HttpClientRequest.setHeaders({
                 [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
-                [SOURCE_ID_HEADER]: sourceId(),
+                [SOURCE_ID_HEADER]: source,
               }),
               HttpClientRequest.bodyText(body, "application/json"),
             ),

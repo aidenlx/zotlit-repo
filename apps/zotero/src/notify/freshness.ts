@@ -131,11 +131,13 @@ export const layerWalCheckpoint = Layer.effect(
       const blur = yield* ApplicationBlur;
       yield* blur.observe(() => Queue.offerUnsafe(wake, "blur"));
       const notifier = yield* ZoteroNotifier;
-      yield* notifier.observe(TRIGGER_TYPES, "zotlit-notify-freshness", () =>
-        Queue.offerUnsafe(wake, "write"),
+      const id = yield* notifier.observe(
+        TRIGGER_TYPES,
+        "zotlit-notify-freshness",
+        () => Queue.offerUnsafe(wake, "write"),
       );
       yield* Effect.forkScoped(pipeline(wake));
-      logger.debug("registered freshness pipeline");
+      logger.debug("registered freshness pipeline", { id });
     }
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => logger.debug("unregistered freshness pipeline")),

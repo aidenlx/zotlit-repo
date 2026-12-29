@@ -1,10 +1,10 @@
 import type { FluentMessage } from "#lib/l10n.ts";
 import { getLogger } from "@logtape/logtape";
+import { Effect } from "effect";
 
 import type { StorageUsageWords } from "@zotlit/shared/storage-usage";
 import { storageUsageWords } from "@zotlit/shared/storage-usage";
 
-import type { StorageHttp } from "./cloud-api.ts";
 import { requestStorageUsage } from "./cloud-api.ts";
 import type { ZoteroFileSyncPort } from "./file-sync.ts";
 import { decodeRecord } from "./file-sync.ts";
@@ -23,24 +23,25 @@ export type StorageUsage =
 
 export type StorageAnswer = Exclude<StorageUsage, { readonly _tag: "Reading" }>;
 
-export async function readStorageUsage(
+export const readStorageUsage = Effect.fnUntraced(function* (
   port: Pick<ZoteroFileSyncPort, "readRecord" | "readPassword">,
-  http: StorageHttp,
-): Promise<StorageAnswer> {
+) {
   const record = decodeRecord(port.readRecord());
-  const password = record && (await port.readPassword(record.username));
-  if (!record || !password) return { _tag: "Failed" };
-  try {
-    return await requestStorageUsage(http, record.line, {
-      username: record.username,
-      password,
-    });
-  } catch (error) {
-    if (!http.aborter.signal.aborted)
-      logger.warning("could not read the storage use", { error });
-    return { _tag: "Failed" };
-  }
-}
+  const password =
+    record && (yield* Effect.promise(() => port.readPassword(record.username)));
+  if (!record || !password) return { _tag: "Failed" } as const;
+  return yield* requestStorageUsage(record.line, {
+    username: record.username,
+    password,
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.sync((): StorageAnswer => {
+        logger.warning("could not read the storage use", { error });
+        return { _tag: "Failed" };
+      }),
+    ),
+  );
+});
 
 export interface UsageView {
   readonly line: FluentMessage;

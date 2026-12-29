@@ -64,7 +64,7 @@ export const layerActiveReaderNotify = Layer.effectDiscard(
       if (event) run(send(event));
     };
 
-    yield* notifier.observe(
+    const id = yield* notifier.observe(
       ["tab"],
       "zotlit-notify-active-reader",
       (event, type, ids) => {
@@ -95,6 +95,6 @@ export const layerActiveReaderNotify = Layer.effectDiscard(
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => logger.debug("unregistered active-reader notifier")),
     );
-    logger.debug("registered active-reader notifier");
+    logger.debug("registered active-reader notifier", { id });
   }),
 );

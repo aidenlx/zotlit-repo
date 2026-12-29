@@ -1,5 +1,14 @@
 import { getLogger } from "@logtape/logtape";
-import { Option, Redacted, Schema } from "effect";
+import { Clock, Effect, Option, Redacted, Schema } from "effect";
+import type { HttpClientResponse } from "effect/http";
+import {
+  FetchHttpClient,
+  Headers,
+  HttpBody,
+  HttpClient,
+  HttpClientRequest,
+  UrlParams,
+} from "effect/http";
 
 import {
   API_PREFIX,
@@ -34,23 +43,6 @@ const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
 const DEFAULT_INTERVAL_S = 5;
 const NAME_LIMIT = 100;
-
-export interface PostInit {
-  readonly method: "POST";
-  readonly body: string | URLSearchParams;
-  readonly headers?: Record<string, string>;
-  readonly redirect: "error";
-  readonly signal: AbortSignal;
-}
-
-export type Fetch = (url: string, init: PostInit) => Promise<Response>;
-
-export interface CloudHttp {
-  readonly newController: () => AbortController;
-  readonly now: () => number;
-  readonly fetch: Fetch;
-  readonly signal: AbortSignal;
-}
 
 const failed = (reason: FailReason) => ({ _tag: "Failed", reason }) as const;
 
@@ -131,126 +123,117 @@ export function credentialName(text: string): string {
   return text.trim().slice(0, NAME_LIMIT).trim();
 }
 
-type Post = (
-  url: string,
-  init: Pick<PostInit, "body" | "headers">,
-) => Promise<{ status: number; body: unknown }>;
+export class CodeExpired extends Schema.TaggedError<
+  CodeExpired,
+  { readonly brand: unique symbol }
+>()("CodeExpired", {}) {}
 
-export class CodeExpired extends Error {}
+const CLOUD_FETCH: RequestInit = {
+  redirect: "error",
+  credentials: "omit",
+  cache: "no-store",
+};
 
-async function withRequestDeadline<A>(
-  request: AbortController,
-  {
-    now,
-    expiresAt,
-  }: { readonly now: () => number; readonly expiresAt: number },
-  send: (check: () => void) => Promise<A>,
-): Promise<A> {
-  const { signal } = request;
-  signal.throwIfAborted();
-  const start = now();
-  const budget = Math.min(CLOUD_REQUEST_DEADLINE_MS, expiresAt - start);
-  if (budget <= 0) throw new CodeExpired();
+const exchange = <A, E>(
+  request: HttpClientRequest.HttpClientRequest,
+  read: (
+    response: HttpClientResponse.HttpClientResponse,
+  ) => Effect.Effect<A, E>,
+  budgetMs: number,
+) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+    const response = yield* client.execute(request);
+    return { status: response.status, body: yield* read(response) };
+  }).pipe(
+    Effect.timeout(budgetMs),
+    Effect.provideService(FetchHttpClient.RequestInit, CLOUD_FETCH),
+  );
 
-  const stopped = Promise.withResolvers<never>();
-  const stop = () => stopped.reject(new Error("Cloud request stopped"));
-  using cleanup = new DisposableStack();
-  signal.addEventListener("abort", stop);
-  cleanup.defer(() => signal.removeEventListener("abort", stop));
-  const timer = setTimeout(() => request.abort(), budget);
-  cleanup.defer(() => clearTimeout(timer));
+const jsonOrNothing = (response: HttpClientResponse.HttpClientResponse) =>
+  response.json.pipe(Effect.orElseSucceed((): unknown => undefined));
 
-  const check = () => {
-    if (now() >= start + budget) request.abort();
-    signal.throwIfAborted();
-  };
-  return await Promise.race([send(check), stopped.promise]);
-}
+const signInPost = Effect.fnUntraced(function* (
+  request: HttpClientRequest.HttpClientRequest,
+  expiresAt: number,
+) {
+  const budget = Math.min(
+    CLOUD_REQUEST_DEADLINE_MS,
+    expiresAt - (yield* Clock.currentTimeMillis),
+  );
+  if (budget <= 0) return yield* CodeExpired.make({});
+  return yield* exchange(request, jsonOrNothing, budget);
+});
 
-export function signInPost(http: CloudHttp, expiresAt: number): Post {
-  return async (url, init) => {
-    http.signal.throwIfAborted();
-    const request = http.newController();
-    const stop = () => request.abort();
-    using cleanup = new DisposableStack();
-    http.signal.addEventListener("abort", stop);
-    cleanup.defer(() => http.signal.removeEventListener("abort", stop));
-    return await withRequestDeadline(
-      request,
-      { now: http.now, expiresAt },
-      async (check) => {
-        const response = await http.fetch(url, {
-          ...init,
-          method: "POST",
-          redirect: "error",
-          signal: request.signal,
-        });
-        check();
-        const body: unknown = await response.json().catch(() => undefined);
-        check();
-        return { status: response.status, body };
-      },
-    );
-  };
-}
-
-export async function requestDeviceCode(post: Post, line: WorkerLine) {
+export const requestDeviceCode = Effect.fnUntraced(function* (
+  line: WorkerLine,
+) {
   const { issuer, apiAudience } = lineOrigins(line);
-  const { status, body } = await post(`${issuer}/device/code`, {
-    body: new URLSearchParams({
-      client_id: ZOTERO_CLIENT_ID,
-      scope: ZOTERO_SCOPES.join(" "),
-      resource: apiAudience,
-    }),
-  });
+  const { status, body } = yield* signInPost(
+    HttpClientRequest.post(`${issuer}/device/code`).pipe(
+      HttpClientRequest.bodyUrlParams({
+        client_id: ZOTERO_CLIENT_ID,
+        scope: ZOTERO_SCOPES.join(" "),
+        resource: apiAudience,
+      }),
+    ),
+    Infinity,
+  );
   return decodeDeviceCode(line, status, body);
-}
+});
 
-export async function pollToken(
-  post: Post,
+export const pollToken = Effect.fnUntraced(function* (
   line: WorkerLine,
   deviceCode: Redacted.Redacted<string>,
-): Promise<TokenPoll> {
+  expiresAt: number,
+) {
   const { issuer, apiAudience } = lineOrigins(line);
-  const { status, body } = await post(`${issuer}/oauth2/token`, {
-    body: new URLSearchParams({
-      grant_type: DEVICE_CODE_GRANT_TYPE,
-      client_id: ZOTERO_CLIENT_ID,
-      device_code: Redacted.value(deviceCode),
-      resource: apiAudience,
-    }),
-  });
+  const { status, body } = yield* signInPost(
+    HttpClientRequest.post(`${issuer}/oauth2/token`).pipe(
+      HttpClientRequest.bodyUrlParams({
+        grant_type: DEVICE_CODE_GRANT_TYPE,
+        client_id: ZOTERO_CLIENT_ID,
+        device_code: Redacted.value(deviceCode),
+        resource: apiAudience,
+      }),
+    ),
+    expiresAt,
+  );
   return decodeTokenPoll(status, body);
-}
+});
 
-export async function mintCredential(
-  post: Post,
+const MINT_UNKNOWN: MintAnswer = { _tag: "Unknown" };
+
+export const mintCredential = (
   line: WorkerLine,
   request: {
     readonly accessToken: Redacted.Redacted<string>;
     readonly name: string;
     readonly clientVersion: string;
   },
-): Promise<MintAnswer> {
+  expiresAt: number,
+): Effect.Effect<MintAnswer, CodeExpired, HttpClient.HttpClient> => {
   const { apiOrigin } = lineOrigins(line);
-  try {
-    const { status, body } = await post(
-      `${apiOrigin}${API_PREFIX}/webdav_credentials`,
-      {
-        body: JSON.stringify({ name: request.name }),
-        headers: {
-          authorization: `Bearer ${Redacted.value(request.accessToken)}`,
-          "content-type": "application/json",
-          [CLIENT_VERSION_HEADER]: request.clientVersion,
-        },
-      },
-    );
-    return decodeMint(status, body);
-  } catch (error) {
-    if (error instanceof CodeExpired) throw error;
-    return { _tag: "Unknown" };
-  }
-}
+  return signInPost(
+    HttpClientRequest.post(`${apiOrigin}${API_PREFIX}/webdav_credentials`).pipe(
+      HttpClientRequest.setHeaders({
+        authorization: `Bearer ${Redacted.value(request.accessToken)}`,
+        [CLIENT_VERSION_HEADER]: request.clientVersion,
+      }),
+      HttpClientRequest.bodyText(
+        JSON.stringify({ name: request.name }),
+        "application/json",
+      ),
+    ),
+    expiresAt,
+  ).pipe(
+    Effect.map(({ status, body }) => decodeMint(status, body)),
+    Effect.catchTags({
+      HttpClientError: () => Effect.succeed(MINT_UNKNOWN),
+      TimeoutError: () => Effect.succeed(MINT_UNKNOWN),
+    }),
+  );
+};
 
 const QUOTA_QUERY = `<?xml version="1.0" encoding="utf-8"?><propfind xmlns="DAV:" xmlns:Z="${ZOTLIT_DAV_NAMESPACE}"><prop><quota-used-bytes/><quota-available-bytes/><Z:quota-bytes/></prop></propfind>`;
 
@@ -280,43 +263,35 @@ export function decodeStorageUsage(
   return { _tag: planEnded ? "Locked" : "Open", usedBytes, quotaBytes };
 }
 
-export interface StorageHttp {
-  readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
-  readonly aborter: AbortController;
-}
+const propfind = (url: string) =>
+  HttpClientRequest.makeWith(
+    "PROPFIND",
+    url,
+    UrlParams.empty,
+    Option.none(),
+    Headers.empty,
+    HttpBody.empty,
+  );
 
-export function requestStorageUsage(
-  http: StorageHttp,
+export const requestStorageUsage = Effect.fnUntraced(function* (
   line: WorkerLine,
   login: WebdavLogin,
-): Promise<StorageAnswer> {
-  return withRequestDeadline(
-    http.aborter,
-    { now: Date.now, expiresAt: Infinity },
-    async (check) => {
-      const basic = btoa(`${login.username}:${Redacted.value(login.password)}`);
-      const response = await http.fetch(`${storageOrigins[line]}/zotero/`, {
-        method: "PROPFIND",
-        headers: {
-          authorization: `Basic ${basic}`,
-          depth: "0",
-          "content-type": "application/xml; charset=utf-8",
-        },
-        body: QUOTA_QUERY,
-        credentials: "omit",
-        redirect: "error",
-        signal: http.aborter.signal,
-      });
-      check();
-      const body = await response.text();
-      check();
-      const answer = decodeStorageUsage(response.status, body);
-      if (answer._tag === "Failed") {
-        logger.warning("the storage Worker gave no storage use", {
-          status: response.status,
-        });
-      }
-      return answer;
-    },
+) {
+  const basic = btoa(`${login.username}:${Redacted.value(login.password)}`);
+  const { status, body } = yield* exchange(
+    propfind(`${storageOrigins[line]}/zotero/`).pipe(
+      HttpClientRequest.setHeaders({
+        authorization: `Basic ${basic}`,
+        depth: "0",
+      }),
+      HttpClientRequest.bodyText(QUOTA_QUERY, "application/xml; charset=utf-8"),
+    ),
+    (response) => response.text,
+    CLOUD_REQUEST_DEADLINE_MS,
   );
-}
+  const answer = decodeStorageUsage(status, body);
+  if (answer._tag === "Failed") {
+    logger.warning("the storage Worker gave no storage use", { status });
+  }
+  return answer;
+});

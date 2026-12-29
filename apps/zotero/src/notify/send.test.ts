@@ -2,7 +2,7 @@ import type { LogRecord } from "@logtape/logtape";
 import { configure, reset } from "@logtape/logtape";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 const dirError = new Error("Zotero data directory unavailable");
 const readDataDir = vi.fn((): string => {
@@ -11,6 +11,7 @@ const readDataDir = vi.fn((): string => {
 const fetch = vi.fn();
 const records: LogRecord[] = [];
 let enabled: boolean;
+let url: string;
 
 beforeEach(async () => {
   vi.resetModules();
@@ -18,13 +19,14 @@ beforeEach(async () => {
   fetch.mockClear();
   records.length = 0;
   enabled = true;
+  url = "http://localhost";
   vi.stubGlobal("fetch", fetch);
   vi.stubGlobal("Localization", class {});
   vi.stubGlobal("Zotero", {
     Prefs: {
       get(key: string) {
         if (key === "extensions.zotlit.notify") return enabled;
-        if (key === "extensions.zotlit.notify-url") return "http://localhost";
+        if (key === "extensions.zotlit.notify-url") return url;
       },
     },
     Profile: { dir: "/profile" },
@@ -122,6 +124,25 @@ it("stops a request that the listener does not answer in 10 seconds", async () =
     expect.objectContaining({
       level: "warning",
       message: ["failed to notify listener"],
+    }),
+  );
+});
+
+it("logs a warning and sends nothing for a notify URL with no scheme", async () => {
+  readDataDir.mockImplementationOnce(() => "/data");
+  url = "127.0.0.1:9091";
+  const createSender = await senderFactory();
+
+  await expect(
+    createSender()({ event: "db/updated" }),
+  ).resolves.toBeUndefined();
+
+  expect(fetch).not.toHaveBeenCalled();
+  expect(records).toContainEqual(
+    expect.objectContaining({
+      level: "warning",
+      message: ["failed to notify listener"],
+      properties: objectContaining({ error: anyOf(TypeError) }),
     }),
   );
 });
