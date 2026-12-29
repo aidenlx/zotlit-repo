@@ -64,10 +64,7 @@ export class UnsentAnnotations extends Context.Service<
   {
     /** Fails when the store does not open: a number is then unknown, not 0. */
     readonly loaded: Effect.Effect<void, UnsentStoreFailed>;
-    /**
-     * Empty until `loaded`, and the same array until a record changes. It has no
-     * unfinished annotation.
-     */
+    /** Empty until `loaded`, and the same array until a record changes. */
     readonly records: Effect.Effect<readonly UnsentAnnotation[]>;
     find(target: Target, key: string): Effect.Effect<UnsentAnnotation | null>;
     readonly formerKeys: ReadonlyMap<string, readonly string[]>;
@@ -81,10 +78,6 @@ export class UnsentAnnotations extends Context.Service<
       place: UnsentPlace,
       event: UnsentEvent,
     ): Effect.Effect<UnsentChange | null, UnsentStoreFailed>;
-    /**
-     * A change that is `unfinished` keeps a new annotation unfinished until a
-     * change without it, or until the app starts again.
-     */
     changeTyped(
       place: UnsentPlace,
       event: UnsentEvent,

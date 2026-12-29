@@ -1,5 +1,5 @@
-import type { QuestionCounts } from "#core/unsent-annotation/question-counts.ts";
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
+import type { QuestionCounts } from "#core/unsent-annotation/question-counts.ts";
 import type {
   AnnotationList,
   AnnotationRecord,
@@ -118,15 +118,14 @@ export type AnnotationRepositoryShape = {
     attachmentKey: string,
     draft: Omit<AnnotationDraft, "parentKey">,
     options?: {
-      /** Of the annotation that `typeNewAnnotation` keeps. */
       key?: NewAnnotationKey;
       group?: string;
     },
   ): Effect.Effect<CreateOutcome, WriteReadError>;
   /**
    * Keeps an annotation on the device while the user writes its first words.
-   * Nothing shows or sends it before `createAnnotation` or the next start of the
-   * app. `null`: it has no words.
+   * Nothing shows or sends it before `createAnnotation` with its key or the next
+   * start of the app. `null`: it has no words.
    */
   typeNewAnnotation(
     attachmentKey: string,
