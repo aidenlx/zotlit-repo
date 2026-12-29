@@ -246,6 +246,12 @@ const repoLayer = defineConfig({
       },
     },
     {
+      files: ["**/*.{ts,tsx,mts,js,mjs,cjs}"],
+      excludeFiles: testSupportFiles,
+      jsPlugins: [jsPlugin("oxlint-plugin-owners.ts")],
+      rules: { "zotlit-owners/zotero-profile": "error" },
+    },
+    {
       // An Obsidian update can change or remove these private members, so the guarded modules alone read them and a fix knows where to look. A test or its host stands in for them.
       files: ["**/*.{ts,tsx,mts}"],
       excludeFiles: testSupportFiles,

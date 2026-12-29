@@ -6,6 +6,7 @@ import {
   cloudContractClient,
   fileMenu,
   libraryLogSink,
+  zoteroProfile,
 } from "./oxlint-plugin-owners.ts";
 
 RuleTester.describe = (name, fn) => {
@@ -160,6 +161,41 @@ tester.run("cloud-contract-client", cloudContractClient, {
     {
       code: "HttpApiClient.make(ZotlitApi);",
       filename: join(repo, "packages/account/src/core/api.tsx"),
+      errors: owned,
+    },
+  ],
+});
+
+tester.run("zotero-profile", zoteroProfile, {
+  valid: [
+    {
+      code: 'const line = `user_pref(${JSON.stringify(name)}, false);`;\nspawn(zotero, ["--profile", dir]);',
+      filename: join(repo, "packages/scripts/lib/zotero-profile.ts"),
+    },
+    {
+      code: "const USER_PREF = regex('^user_pref\\\\((?<key>.+)\\\\);$');",
+      filename,
+    },
+  ],
+  invalid: [
+    {
+      code: 'spawn(zotero, ["-profile", dir, "-datadir", data]);',
+      filename,
+      errors: owned,
+    },
+    {
+      code: 'const args = ["--purgecaches", "--new-instance", "--profile", dir];',
+      filename,
+      errors: owned,
+    },
+    {
+      code: `const QUIET = ['user_pref("extensions.zotero.firstRun2", false);'];`,
+      filename,
+      errors: owned,
+    },
+    {
+      code: "const lines = Object.entries(prefs).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`);",
+      filename,
       errors: owned,
     },
   ],
