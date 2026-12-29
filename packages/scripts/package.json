@@ -99,6 +99,7 @@
     "#plugin-packages": "./lib/plugin-packages.ts",
     "#plugin-package-lists": "./lib/plugin-package-lists.ts",
     "#read-config": "./lib/read-config.ts",
+    "#readme-disclosures": "./lib/readme-disclosures.ts",
     "#shell/*": "./lib/shell/*.ts",
     "#release/*": "./lib/release/*.ts",
     "#git-repos": "./lib/__fixtures__/git-repos.ts",
