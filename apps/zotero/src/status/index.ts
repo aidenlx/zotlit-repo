@@ -1,22 +1,20 @@
+import type { ZoteroEnv } from "#kit/env.ts";
 import type { LaunchError } from "#kit/launcher.ts";
 import type { LibraryPane } from "#kit/main-windows.ts";
+import type { ProgressNotice } from "#kit/progress-notice.ts";
 import type { WalCheckpointStatus } from "#notify/freshness.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
 import { Clock, Effect, FiberSet, Layer, Stream } from "effect";
 
 import databaseIcon from "./database.svg?inline";
 import type { DatabaseIconState } from "./model.ts";
-import {
-  databaseIconState,
-  databaseStatusMenuModel,
-  manualOutcomeMessages,
-} from "./model.ts";
+import { databaseIconState, databaseStatusMenuModel } from "./model.ts";
+import { showWriteOutcome } from "./write-now.ts";
 
-import { ZoteroEnv } from "#kit/env.ts";
 import { Launcher } from "#kit/launcher.ts";
 import { getLogger } from "#kit/log.ts";
 import { MainWindows } from "#kit/main-windows.ts";
-import { ProgressNotice } from "#kit/progress-notice.ts";
+import { docsUrl } from "#lib/docs-url.ts";
 import { requireMessage } from "#lib/l10n.ts";
 import { WalCheckpoint } from "#notify/freshness.ts";
 import { CompanionPrefs } from "#prefs/index.ts";
@@ -25,12 +23,6 @@ const logger = getLogger(["zotlit", "zotero", "database-status"]);
 
 const CONTROL_ID = "zotlit-database-status";
 const SIDENAV_ID = "zotero-view-item-sidenav";
-
-const docsUrl = (path: string) =>
-  Effect.map(Effect.service(ZoteroEnv), ({ locale }) => {
-    const prefix = locale === "zh-CN" ? "/zh-CN" : "";
-    return `https://zotlit.com${prefix}${path}`;
-  });
 
 const ICON_APPEARANCE = {
   neutral: { stroke: "", tooltip: "zotlit-database-status" },
@@ -57,34 +49,6 @@ function menuItem(
   if (disabled) item.setAttribute("disabled", "true");
   return item;
 }
-
-const writeOutcome = Effect.gen(function* () {
-  const checkpoint = yield* WalCheckpoint;
-  const outcome = yield* checkpoint.writeNow;
-  if (outcome === "unavailable") {
-    logger.warn("manual wal checkpoint became unavailable");
-  }
-  const copy = manualOutcomeMessages(
-    outcome === "unavailable" ? "failed" : outcome,
-  );
-  const failed = outcome === "failed" || outcome === "unavailable";
-  const debugLogsUrl = yield* docsUrl("/docs/how-to/collect-debug-logs");
-  const [title, message] = yield* Effect.promise(() =>
-    Promise.all([
-      requireMessage(copy.title),
-      requireMessage(copy.message, failed ? { debugLogsUrl } : undefined),
-    ]),
-  );
-  return { title, message };
-});
-
-const showWriteOutcome = Effect.fnUntraced(function* (window: Window) {
-  const progress = yield* ProgressNotice;
-  const running = yield* Effect.promise(() =>
-    requireMessage("zotlit-database-write-running-title"),
-  );
-  yield* progress.during(running, writeOutcome, window);
-});
 
 const openGuide = Effect.gen(function* () {
   const launcher = yield* Launcher;

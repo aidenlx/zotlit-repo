@@ -1878,52 +1878,33 @@
   ],
   "zotero": {
     "prefs_pane_label": "ZotLit",
-    "prefs_open_section": "在 Obsidian 中打开",
-    "prefs_pane_type": "笔记打开位置",
-    "prefs_pane_type_active": {
-      "label": "当前标签页"
-    },
-    "prefs_pane_type_tab": {
-      "label": "新标签页"
-    },
-    "prefs_pane_type_split": {
-      "label": "新标签页组"
-    },
-    "prefs_pane_type_window": {
-      "label": "新窗口"
-    },
-    "prefs_pane_type_description": "文献笔记或模板数据浏览器在 Obsidian 中的打开位置。新窗口仅限桌面端。",
-    "prefs_notify_section": "Obsidian 通知",
-    "prefs_notify_enable": {
-      "label": "启用"
-    },
-    "prefs_notify_description": "在您阅读和标注时通知 Obsidian 中的 ZotLit。",
-    "prefs_notify_url": "通知 URL",
-    "prefs_database_section": "数据库",
-    "prefs_wal_checkpoint": {
-      "label": "为 Obsidian 保持数据库文件最新"
-    },
-    "prefs_wal_checkpoint_description": "将最新更改保存到主数据库文件，使 ZotLit 能够显示这些更改。",
-    "prefs_logging_section": "日志",
-    "prefs_logging_level": "控制台日志级别",
-    "prefs_log_level_trace": {
-      "label": "Trace"
-    },
-    "prefs_log_level_debug": {
-      "label": "Debug"
-    },
-    "prefs_log_level_info": {
-      "label": "Info"
-    },
-    "prefs_log_level_warning": {
-      "label": "Warning"
-    },
-    "prefs_log_level_error": {
-      "label": "Error"
-    },
-    "prefs_log_level_fatal": {
-      "label": "Fatal"
-    },
+    "pane_obsidian_section": "Obsidian",
+    "pane_live_updates": "向 Obsidian 发送实时更新",
+    "pane_live_updates_note": "让 Obsidian 跟随您阅读的 PDF 和选中的标注。",
+    "pane_address": "ZotLit 地址",
+    "pane_address_note": "端口：见 Obsidian → 设置 → ZotLit → 高级 → 正在使用的端口",
+    "pane_address_invalid": "请输入类似 http://localhost:9091 的地址",
+    "pane_open_in": "笔记和 PDF 的打开位置",
+    "pane_open_in_active": "当前标签页",
+    "pane_open_in_tab": "新标签页",
+    "pane_open_in_split": "新标签页组",
+    "pane_open_in_window": "新窗口",
+    "pane_database_section": "供 Obsidian 使用的 Zotero 数据库",
+    "pane_database_updated": "{time}已更新",
+    "pane_database_updated_now": "刚刚更新",
+    "pane_database_never": "自 Zotero 启动以来尚未更新",
+    "pane_database_failed": "{time}更新失败",
+    "pane_database_failed_now": "刚刚更新失败",
+    "pane_database_safe": "Obsidian 可能显示旧数据。您的更改已安全保存在 Zotero 中。",
+    "pane_database_old": "Obsidian 可能显示旧数据。",
+    "pane_database_stopped": "无法启动数据库更新",
+    "pane_database_stopped_note": "Obsidian 可能显示旧数据。请重启 Zotero 后重试。",
+    "pane_database_update": "立即更新",
+    "pane_try_again": "重试",
+    "pane_database_automatic": "自动更新",
+    "pane_database_automatic_note": "在 Obsidian 中显示您在 Zotero 中的最新更改。",
+    "pane_database_direct": "始终保持最新",
+    "pane_database_direct_note": "Zotero 会直接保存每次更改。",
     "menu_item_open": {
       "label": "在 Obsidian 中打开文献笔记"
     },

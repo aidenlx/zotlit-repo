@@ -22,7 +22,7 @@ export interface DatabaseStatusMenuModel {
   writeEnabled: boolean;
 }
 
-function relativeTime(at: Date, now: Date): string {
+export function relativeTime(at: Date, now: Date): string {
   const seconds = Math.round((at.getTime() - now.getTime()) / 1000);
   const absoluteSeconds = Math.abs(seconds);
   let value = seconds;

@@ -5,6 +5,8 @@ export interface PaneOptions {
   readonly pluginID: string;
   readonly src: string;
   readonly label?: string;
+  readonly scripts?: string[];
+  readonly stylesheets?: string[];
 }
 
 export type PrefValue = boolean | string | number;

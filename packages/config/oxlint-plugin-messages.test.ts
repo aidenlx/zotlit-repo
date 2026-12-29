@@ -17,9 +17,9 @@ const plugin = 'import * as m from "@zotlit/plugin-messages/messages.ts";\n';
 tester.run("no-computed-message", noComputedMessage, {
   valid: [
     `${plugin}m.welcome_view_name();`,
-    `${plugin}m["zotero.prefs_notify_url"]();`,
-    `${plugin}m[\`zotero.prefs_notify_section\`]();`,
-    `${plugin}m["zotero.prefs_notify_url" as const]();`,
+    `${plugin}m["zotero.pane_address"]();`,
+    `${plugin}m[\`zotero.pane_obsidian_section\`]();`,
+    `${plugin}m["zotero.pane_address" as const]();`,
     `${plugin}m[("welcome_view_name" satisfies string)]();`,
     `${plugin}const LABELS = { a: m.a, b: m.b }; LABELS[key]();`,
     `${plugin}for (const m of text.matchAll(re)) out.push(m[1]);`,

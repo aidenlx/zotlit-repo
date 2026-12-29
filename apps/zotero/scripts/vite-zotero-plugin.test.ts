@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import { resolve } from "node:path";
 import { build } from "vite";
 import { describe, expect, it } from "vitest";
@@ -43,6 +44,7 @@ describe("the cloud code in main.js", () => {
     const output = await build({
       ...config,
       logLevel: "silent",
+      plugins: [tailwindcss()],
       build: { ...config.build, write: false },
     });
     const [result] = Array.isArray(output) ? output : [output];
@@ -61,7 +63,7 @@ describe("the cloud code in main.js", () => {
     ]);
 
     const cloudCode = [
-      "zotlit-prefs-pane-load",
+      "zotlit-cloud-user-code",
       "/webdav_credentials",
       "r2.cloudflarestorage.com",
     ];

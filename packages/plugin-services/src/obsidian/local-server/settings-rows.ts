@@ -33,7 +33,7 @@ export function localServerItems(
       id: "settings_live_updates_port",
       name: m.settings_live_updates_port_name(),
       desc: m.settings_live_updates_port_desc({
-        label: m["zotero.prefs_notify_url"](),
+        label: m["zotero.pane_address"](),
       }),
       visible: enabled,
       control: {
@@ -137,8 +137,8 @@ function liveUpdateDescription(): DocumentFragment {
   const hint = createDiv({ cls: cx("zt:mt-2 zt:text-(--text-muted)") });
   hint.append(
     m.settings_live_updates_companion_desc({
-      section: m["zotero.prefs_notify_section"](),
-      label: m["zotero.prefs_notify_enable.label"](),
+      section: m["zotero.pane_obsidian_section"](),
+      label: m["zotero.pane_live_updates"](),
     }),
     " ",
     createEl("a", {

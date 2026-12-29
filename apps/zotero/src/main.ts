@@ -34,6 +34,7 @@ import { layerCompanionMenus } from "./menus/index.ts";
 import { layerNoteStatus } from "./note-status/index.ts";
 import { layerNotify } from "./notify/index.ts";
 import { layerCompanionPrefs, layerPrefPane } from "./prefs/index.ts";
+import { layerSettingsPane } from "./prefs/pane/index.tsx";
 import { layerDatabaseStatus } from "./status/index.ts";
 import { layerDirectUpload } from "./storage/direct-upload.ts";
 
@@ -91,6 +92,7 @@ const layerCompanion = (
   layerFeatures(data, reason).pipe(
     Layer.provide(layerNoteStatus),
     Layer.provide(layerDatabaseStatus),
+    Layer.provide(layerSettingsPane),
     Layer.provide(
       __CLOUD_LINE__ === null
         ? Layer.empty

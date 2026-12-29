@@ -89,6 +89,7 @@ export function zoteroSandboxConfig(
   return {
     configFile: false,
     mode: env.mode,
+    oxc: { jsx: { runtime: "automatic", importSource: "preact" } },
     define: {
       __DEV__: JSON.stringify(env.isDev),
       __CLOUD_LINE__: JSON.stringify(env.cloudLine),
@@ -100,6 +101,7 @@ export function zoteroSandboxConfig(
         formats: ["iife"] satisfies LibraryFormats[],
         name: bundle.iifeName,
         fileName: () => bundle.fileName,
+        cssFileName: "prefs",
       },
       outDir: env.addonStaging,
       emptyOutDir: bundle.emptyOutDir ?? false,

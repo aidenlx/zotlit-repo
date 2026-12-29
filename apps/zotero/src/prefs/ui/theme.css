@@ -1,0 +1,182 @@
+@layer theme, base, utilities;
+@import "tailwindcss/theme.css" layer(theme) prefix(zt);
+
+/* Same-name mappings are compile-time references, so that they do not override
+   the CSS variables of Zotero. */
+@theme inline reference {
+  --color-*: initial;
+
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-inherit: inherit;
+
+  --color-foreground: var(--fill-primary);
+  --color-muted-foreground: var(--fill-secondary);
+
+  --color-card: var(--material-background);
+  --color-border: var(--color-border);
+
+  --color-primary: var(--color-accent);
+  --color-primary-foreground: var(--color-accent-text);
+  --color-ring: var(--focus-outline-color, var(--color-accent));
+
+  /* Zotero's accents are too faint for small text: the red measures 3.06:1 in
+     dark and the green 2.38:1 in light. */
+  --color-success: color-mix(
+    in srgb,
+    var(--accent-green) 60%,
+    var(--fill-primary)
+  );
+  --color-warning: color-mix(
+    in srgb,
+    var(--accent-gold) 60%,
+    var(--fill-primary)
+  );
+  --color-destructive: color-mix(
+    in srgb,
+    var(--accent-red) 60%,
+    var(--fill-primary)
+  );
+  --color-destructive-fill: var(--accent-red);
+  --color-destructive-foreground: var(--accent-white);
+
+  --color-meter: color-mix(
+    in srgb,
+    var(--accent-blue) 85%,
+    var(--fill-primary)
+  );
+  --color-meter-track: var(--fill-quarternary);
+
+  /* The root font size of Zotero is 13px, so a rem scale would come out small. */
+  --spacing: 4px;
+
+  --text-*: initial;
+  --text-sm: 11px;
+  --text-base: 13px;
+
+  --font-*: initial;
+
+  --radius-*: initial;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+
+  --shadow-*: initial;
+}
+
+@import "tailwindcss/utilities.css" layer(utilities) prefix(zt) source(none);
+@source "..";
+@source not "../**/*.test.ts";
+
+@layer base {
+  .zt-root {
+    @import "tailwindcss/preflight.css";
+  }
+
+  /* The browser draws a control with the native theme, and any reset takes that
+     look away. */
+  .zt-root :is(button, input, select) {
+    all: revert-layer;
+  }
+}
+
+/* Zotero's own rules are in no layer, so a rule that has to win over one of them
+   is in no layer either. */
+.zt-root {
+  & :is(button, input, select) {
+    margin: 0;
+  }
+
+  /* Zotero paints no focus ring on a native button or checkbox. */
+  & :is(button, input[type="checkbox"], select):focus-visible {
+    outline: 2px solid --theme(--color-ring);
+    outline-offset: 1px;
+  }
+
+  /* Firefox replaces the native look of an HTML select, and Zotero's menus are native. */
+  & select {
+    appearance: auto;
+    min-height: revert;
+    border: revert;
+    border-radius: revert;
+    background: revert;
+    padding: revert;
+    color: revert;
+    font-weight: inherit;
+  }
+}
+
+.zt-root .zt-button-colored {
+  appearance: none;
+  min-height: 24px;
+  border: 1px solid transparent;
+  border-radius: --theme(--radius-sm);
+  background: var(--zt-button-background);
+  background-clip: border-box;
+  padding: 0 11px;
+  color: var(--zt-button-text);
+
+  &:hover {
+    background: color-mix(
+      in srgb,
+      var(--zt-button-background),
+      --theme(--color-foreground) 8%
+    );
+  }
+
+  &:active {
+    background: color-mix(
+      in srgb,
+      var(--zt-button-background),
+      --theme(--color-foreground) 18%
+    );
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    background: var(--zt-button-background);
+  }
+}
+.zt-button-cta {
+  --zt-button-background: --theme(--color-primary);
+  --zt-button-text: --theme(--color-primary-foreground);
+}
+.zt-button-warning {
+  --zt-button-background: color-mix(
+    in srgb,
+    --theme(--color-destructive) 12%,
+    transparent
+  );
+  --zt-button-text: --theme(--color-destructive);
+}
+.zt-button-destructive {
+  --zt-button-background: --theme(--color-destructive-fill);
+  --zt-button-text: --theme(--color-destructive-foreground);
+}
+
+/* Some icons of Zotero have a fixed fill that is too light at this size, so the
+   icon is only a mask. */
+.zt-icon {
+  background: currentColor;
+  mask: var(--zt-icon) center / contain no-repeat;
+  forced-color-adjust: none;
+}
+
+/* A radius or a border on the native field takes its native look away, so the
+   box around the field has the ring. */
+.zt-field[data-invalid] {
+  outline: 1.5px solid --theme(--color-destructive);
+  border-radius: --theme(--radius-sm);
+}
+
+/* Firefox sizes a bare h2 as a title. */
+:is(.zt-root, #zotlit-cloud) h2 {
+  font-size: 14px;
+}
+
+#zotlit-cloud {
+  margin-bottom: 32px;
+
+  & h2 {
+    margin: 0 0 8px;
+  }
+}

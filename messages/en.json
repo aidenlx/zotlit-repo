@@ -3079,52 +3079,33 @@
   ],
   "zotero": {
     "prefs_pane_label": "ZotLit",
-    "prefs_open_section": "Opening in Obsidian",
-    "prefs_pane_type": "Open notes in",
-    "prefs_pane_type_active": {
-      "label": "Active tab"
-    },
-    "prefs_pane_type_tab": {
-      "label": "New tab"
-    },
-    "prefs_pane_type_split": {
-      "label": "New tab group"
-    },
-    "prefs_pane_type_window": {
-      "label": "New window"
-    },
-    "prefs_pane_type_description": "Where a literature note or the template data explorer opens in Obsidian. New window is desktop only.",
-    "prefs_notify_section": "Obsidian Notifications",
-    "prefs_notify_enable": {
-      "label": "Enable"
-    },
-    "prefs_notify_description": "Notifies ZotLit in Obsidian as you read and annotate.",
-    "prefs_notify_url": "Notify URL",
-    "prefs_database_section": "Database",
-    "prefs_wal_checkpoint": {
-      "label": "Keep the database file up to date for Obsidian"
-    },
-    "prefs_wal_checkpoint_description": "Saves recent changes to the main database file, so that ZotLit can show them.",
-    "prefs_logging_section": "Logging",
-    "prefs_logging_level": "Console log level",
-    "prefs_log_level_trace": {
-      "label": "Trace"
-    },
-    "prefs_log_level_debug": {
-      "label": "Debug"
-    },
-    "prefs_log_level_info": {
-      "label": "Info"
-    },
-    "prefs_log_level_warning": {
-      "label": "Warning"
-    },
-    "prefs_log_level_error": {
-      "label": "Error"
-    },
-    "prefs_log_level_fatal": {
-      "label": "Fatal"
-    },
+    "pane_obsidian_section": "Obsidian",
+    "pane_live_updates": "Send live updates to Obsidian",
+    "pane_live_updates_note": "Lets Obsidian follow the PDF you read and the annotations you select.",
+    "pane_address": "ZotLit address",
+    "pane_address_note": "Port: see Obsidian → Settings → ZotLit → Advanced → Port in use",
+    "pane_address_invalid": "Enter an address like http://localhost:9091",
+    "pane_open_in": "Open notes and PDFs in",
+    "pane_open_in_active": "Active tab",
+    "pane_open_in_tab": "New tab",
+    "pane_open_in_split": "New tab group",
+    "pane_open_in_window": "New window",
+    "pane_database_section": "Zotero database for Obsidian",
+    "pane_database_updated": "Updated {time}",
+    "pane_database_updated_now": "Updated just now",
+    "pane_database_never": "Not updated since Zotero started",
+    "pane_database_failed": "Update failed {time}",
+    "pane_database_failed_now": "Update failed just now",
+    "pane_database_safe": "Obsidian can show old data. Your changes are safe in Zotero.",
+    "pane_database_old": "Obsidian can show old data.",
+    "pane_database_stopped": "Couldn't start database updates",
+    "pane_database_stopped_note": "Obsidian can show old data. Restart Zotero to try again.",
+    "pane_database_update": "Update now",
+    "pane_try_again": "Try again",
+    "pane_database_automatic": "Update automatically",
+    "pane_database_automatic_note": "Shows your latest Zotero changes in Obsidian.",
+    "pane_database_direct": "Always up to date",
+    "pane_database_direct_note": "Zotero saves each change directly.",
     "menu_item_open": {
       "label": "Open Literature Note in Obsidian"
     },

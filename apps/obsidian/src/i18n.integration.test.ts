@@ -9,7 +9,7 @@ test("the plugin pack contains its shared labels and no message of another host"
     workbench_tab_match: "Match",
   });
   expect(basePack.messages).not.toHaveProperty(["zotero.menu_file.label"]);
-  expect(basePack.messages).toHaveProperty(["zotero.prefs_notify_section"]);
+  expect(basePack.messages).toHaveProperty(["zotero.pane_obsidian_section"]);
   expect(
     Object.keys(basePack.messages).filter((key) =>
       ["dev_replica_benchmark_", "reader_", "pdf_reader_"].some((prefix) =>
