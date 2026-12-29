@@ -46,18 +46,16 @@ import type {
 } from "@zotlit/reader-api";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import type { BindingTarget, UnsavedDrafts } from "./binding.ts";
+import type { BindingTarget } from "./binding.ts";
 import { PdfViewBinding } from "./binding.ts";
 import type { HostedReader } from "./hosted-reader.ts";
 import { bindingResources } from "./operations.ts";
-import type { UnsavedDraft } from "./reader-surface-state.ts";
 import { forgetInterfaceFonts } from "./render.ts";
 import type { MarkGestures } from "./selection.ts";
 import { toolColorStore } from "./tools.ts";
 
 import { PdfReads } from "#core/pdf-annotation-editor/reads.ts";
 import { AnnotationNoteActions } from "#obsidian/annot-view/note-actions.ts";
-import { indexedID } from "#obsidian/annotation-repository/core/model.ts";
 import { addHistoryEntries } from "#obsidian/annotation-repository/menu.ts";
 import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
@@ -137,27 +135,6 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
       yield* Effect.addFinalizer(() => PubSub.shutdown(events));
       const bindings = new Map<View, PdfViewBinding>();
       const scopes = new Map<PdfViewBinding, Scope.Closeable>();
-      const kept = new Map<string, readonly UnsavedDraft[]>();
-      const unsaved: UnsavedDrafts = {
-        take: (key, serverID) => {
-          const ids = new Set([
-            indexedID("", key),
-            indexedID(serverID ?? "", key),
-          ]);
-          return [...ids].flatMap((id) => {
-            const drafts = kept.get(id) ?? [];
-            kept.delete(id);
-            return drafts;
-          });
-        },
-        keep: (key, drafts) => {
-          for (const draft of drafts) {
-            const id = indexedID(draft.serverID ?? "", key);
-            kept.set(id, [...(kept.get(id) ?? []), draft]);
-          }
-          for (const binding of bindings.values()) binding.takeUnsaved();
-        },
-      };
       yield* notices.leaveQuestionsToPopup(
         (key) =>
           bindings
@@ -276,7 +253,6 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
             ),
           now,
           reads,
-          unsaved,
           openedAt: restored ? null : now(),
           anchor,
           registry,
@@ -444,7 +420,7 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
       yield* workspace.onQuit(annotations.saveTyped);
       yield* workspace.onQuit(
         Effect.suspend(() => {
-          for (const binding of bindings.values()) binding.saveAtQuit();
+          for (const binding of bindings.values()) binding.leaveDrafts();
           return FiberSet.awaitEmpty(running);
         }),
       );

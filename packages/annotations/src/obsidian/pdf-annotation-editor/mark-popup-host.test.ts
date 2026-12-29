@@ -1,3 +1,4 @@
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 // @vitest-environment happy-dom
 import type { HoverParent } from "obsidian";
 import { createElement } from "react";
@@ -100,6 +101,7 @@ function host() {
   };
 }
 
+const KEY = "NEWMARK2" as NewAnnotationKey;
 const KEYBOARD_HEIGHT = "--keyboard-height";
 
 afterEach(() => {
@@ -122,6 +124,7 @@ it("shows what floats now once the PDF is back, after a change made while anothe
   update(
     h.surface,
     captureSelection({
+      key: KEY,
       captured: CAPTURED,
       anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
     }),
@@ -142,6 +145,7 @@ it("tells the create variant its anchor left the screen, so it can drop its sele
   update(
     h.surface,
     captureSelection({
+      key: KEY,
       captured: CAPTURED,
       anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
     }),
@@ -251,6 +255,7 @@ it("closes the popup of a new highlight with no comment when the keyboard covers
   update(
     h.surface,
     captureSelection({
+      key: KEY,
       captured: CAPTURED,
       anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
     }),
@@ -269,6 +274,7 @@ it("keeps the popup of a new highlight while the keyboard closes after its comme
   update(
     h.surface,
     captureSelection({
+      key: KEY,
       captured: CAPTURED,
       anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
     }),
@@ -291,6 +297,7 @@ it("keeps the popup of a new highlight while the keyboard closes after its comme
 it("hides the popup of a new highlight while its selection is adjusted with the keyboard open, and shows it after", () => {
   using h = host();
   const draft = {
+    key: KEY,
     captured: CAPTURED,
     anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
   };
@@ -299,7 +306,7 @@ it("hides the popup of a new highlight while its selection is adjusted with the 
   update(h.surface, typeComment("worth quoting"));
   document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
 
-  update(h.surface, adjustSelection);
+  update(h.surface, adjustSelection(KEY));
   h.host.sync();
   expect(h.popup()).toBeNull();
   expect(h.create.unanchored).not.toHaveBeenCalled();

@@ -6,6 +6,7 @@ import { describe } from "vitest";
 import { libraryReadOnly } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 
 import {
+  DRAFT,
   scopedStack,
   writable,
   zoteroLibrary,
@@ -15,6 +16,7 @@ import {
   onlineRepository,
   WRITE_ALL,
 } from "#__fixtures__/online-annotations.ts";
+import { randomAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 
 const computer = Effect.gen(function* () {
   const zotero = zoteroLibrary();
@@ -119,6 +121,23 @@ describe.each([
       });
       (yield* expected(service.textDraftFor("comment", mark))).toMatchObject({
         text: "Lost at a quit",
+      });
+    }),
+  );
+
+  it.effect("of a new mark tells when the device cannot store its words", () =>
+    Effect.gen(function* () {
+      const { service, pdf, disk } = yield* open;
+      const key = randomAnnotationKey(pdf);
+      const draft = { ...DRAFT, comment: "Typed words" };
+      yield* service.typeNewAnnotation(pdf, key, draft);
+      disk.full = true;
+      yield* service.createAnnotation(pdf, draft, { key });
+
+      (yield* expected(service.closeEditor("comment", key))).toEqual({
+        kind: "not-kept",
+        text: "Typed words",
+        reason: { kind: "not-stored" },
       });
     }),
   );

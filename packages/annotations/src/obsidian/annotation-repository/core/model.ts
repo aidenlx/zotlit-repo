@@ -187,16 +187,6 @@ interface GroupWrites {
   writes: GroupWrite[];
 }
 
-function sourceServerID(source: AnnotationSource): string | null {
-  return source.kind === "zotero-local-api"
-    ? source.serverID
-    : source.database.serverID;
-}
-
-function indexedID(serverID: string, key: string): string {
-  return `${serverID}\0${key}`;
-}
-
 function sameText(a: string | null, b: string | null): boolean {
   return (a ?? "") === (b ?? "");
 }
@@ -341,8 +331,6 @@ const blockedFailure = Effect.fnUntraced(function* (
 });
 
 export {
-  indexedID,
-  sourceServerID,
   sameText,
   templateTags,
   fromLocalApi,
