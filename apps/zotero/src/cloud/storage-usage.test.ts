@@ -1,24 +1,34 @@
-import { Effect, Redacted } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { MixedScheduler, Scheduler } from "effect/Scheduler";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { FileSyncRecord } from "./zotero-storage.ts";
+
+vi.hoisted(() => {
+  (globalThis as { Localization?: unknown }).Localization = class {};
+});
+
 import { ZOTLIT_DAV_NAMESPACE } from "@zotlit/cloud-contract/lines";
 import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 
-import { decodeStorageUsage } from "./cloud-api.ts";
-import type { FileSyncRecord } from "./file-sync.ts";
-import { encodeRecord } from "./file-sync.ts";
+import { decodeStorageUsage, layerCompanionCloud } from "./cloud-api.ts";
 import { readStorageUsage, usageView } from "./storage-usage.ts";
+import { ZoteroStorage } from "./zotero-storage.ts";
 
 import { layerCompanionHttpClient } from "#kit/http.ts";
+import { ZoteroSync } from "#kit/zotero-sync.ts";
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
-const read = (port: Parameters<typeof readStorageUsage>[0], fetch: Fetch) =>
+const layerCloud = layerCompanionCloud("development", "2.3.0").pipe(
+  Layer.provide(layerCompanionHttpClient),
+);
+
+const read = (zotero: Layer.Layer<ZoteroStorage | ZoteroSync>, fetch: Fetch) =>
   Effect.runPromise(
-    readStorageUsage(port).pipe(
-      Effect.provide(layerCompanionHttpClient),
+    readStorageUsage.pipe(
+      Effect.provide(Layer.merge(layerCloud, zotero)),
       Effect.provideService(FetchHttpClient.Fetch, async (input, init) =>
         fetch((input as URL).href, {
           ...init,
@@ -156,13 +166,21 @@ describe("readStorageUsage", () => {
       username: "",
     },
   };
-  const port = (password: string | undefined) => ({
-    readRecord: () => encodeRecord(record),
-    readPassword: async (username: string) =>
-      username === record.username && password !== undefined
-        ? Redacted.make(password)
-        : undefined,
-  });
+  const port = (password: string | undefined) =>
+    Layer.mergeAll(
+      Layer.mock(ZoteroStorage, {
+        settings: Effect.succeed({
+          ...record.prior,
+          username: record.username,
+        }),
+        record: Effect.succeed(record),
+      }),
+      Layer.mock(ZoteroSync, {
+        password: Effect.succeed(
+          password === undefined ? undefined : Redacted.make(password),
+        ),
+      }),
+    );
 
   it("asks the storage Worker of the line with the WebDAV login that Zotero holds", async () => {
     const sent: { url: string; init: RequestInit }[] = [];

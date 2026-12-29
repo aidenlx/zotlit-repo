@@ -1,4 +1,6 @@
-import { Redacted } from "effect";
+import { Effect, Redacted } from "effect";
+
+import { Clipboard } from "#kit/clipboard.ts";
 
 export function fillPasswordField(
   input: HTMLInputElement,
@@ -8,6 +10,9 @@ export function fillPasswordField(
   input.value = password ? Redacted.value(password) : "";
 }
 
-export function copyPassword(password: Redacted.Redacted<string>): void {
-  Zotero.Utilities.Internal.copyTextToClipboard(Redacted.value(password));
-}
+export const copyPassword = Effect.fnUntraced(function* (
+  password: Redacted.Redacted<string>,
+) {
+  const clipboard = yield* Clipboard;
+  yield* clipboard.copy(Redacted.value(password));
+});

@@ -4,13 +4,9 @@ import { Effect } from "effect";
 import type { StorageUsageWords } from "@zotlit/shared/storage-usage";
 import { storageUsageWords } from "@zotlit/shared/storage-usage";
 
-import { requestStorageUsage } from "./cloud-api.ts";
-import type { ZoteroFileSyncPort } from "./file-sync.ts";
-import { decodeRecord } from "./file-sync.ts";
-
-import { getLogger } from "#kit/log.ts";
-
-const logger = getLogger(["zotlit", "zotero", "cloud"]);
+import { CompanionCloud } from "./cloud-api.ts";
+import { readPassword } from "./file-sync.ts";
+import { ZoteroStorage } from "./zotero-storage.ts";
 
 export type StorageUsage =
   | { readonly _tag: "Reading" }
@@ -24,24 +20,16 @@ export type StorageUsage =
 
 export type StorageAnswer = Exclude<StorageUsage, { readonly _tag: "Reading" }>;
 
-export const readStorageUsage = Effect.fnUntraced(function* (
-  port: Pick<ZoteroFileSyncPort, "readRecord" | "readPassword">,
-) {
-  const record = decodeRecord(port.readRecord());
-  const password =
-    record && (yield* Effect.promise(() => port.readPassword(record.username)));
-  if (!record || !password) return { _tag: "Failed" } as const;
-  return yield* requestStorageUsage(record.line, {
+export const readStorageUsage = Effect.gen(function* () {
+  const storage = yield* ZoteroStorage;
+  const cloud = yield* CompanionCloud;
+  const record = yield* storage.record;
+  const password = record && (yield* readPassword(record.username));
+  if (!record || !password) return { _tag: "Failed" } satisfies StorageAnswer;
+  return yield* cloud.storageUsage(record.line, {
     username: record.username,
     password,
-  }).pipe(
-    Effect.catch((error) =>
-      Effect.sync((): StorageAnswer => {
-        logger.warn("could not read the storage use", { error });
-        return { _tag: "Failed" };
-      }),
-    ),
-  );
+  });
 });
 
 export interface UsageView {

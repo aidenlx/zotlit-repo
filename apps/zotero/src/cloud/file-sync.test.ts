@@ -1,14 +1,27 @@
+import type { WebdavLogin } from "#kit/credential-store.ts";
 import type { LogRecord } from "#kit/log.ts";
-import { Redacted } from "effect";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Effect, Fiber, Layer, Redacted } from "effect";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import type {
+  FileSyncRecord,
+  UnverifiedFileSync,
+  ZoteroFileSync,
+} from "./zotero-storage.ts";
+
+vi.hoisted(() => {
+  (globalThis as { Localization?: unknown }).Localization = class {};
+});
 
 import { initialFlow, refreshedFlow, step } from "./device-flow.ts";
-import type {
-  FileSyncPatch,
-  WebdavLogin,
-  ZoteroFileSync,
-  ZoteroFileSyncPort,
-} from "./file-sync.ts";
 import {
   fileSyncState,
   readFileSyncState,
@@ -16,8 +29,11 @@ import {
   storageAddress,
   useCloudFileSync,
 } from "./file-sync.ts";
+import { decodeRecord, encodeRecord, ZoteroStorage } from "./zotero-storage.ts";
 
-import { replaceLogSink } from "#kit/log.ts";
+import { CredentialStore, LoginNotSaved } from "#kit/credential-store.ts";
+import { layerZoteroLog, replaceLogSink } from "#kit/log.ts";
+import { ZoteroSync } from "#kit/zotero-sync.ts";
 
 const PASSWORD = "pw-4f9c1e7a-secret";
 const OURS: WebdavLogin = {
@@ -51,51 +67,84 @@ function fakeZotero(
     logins: { ...logins },
     record: "",
     pending: false,
-    writes: [] as FileSyncPatch[],
+    writes: [] as UnverifiedFileSync[],
     resets: 0,
     drops: 0,
   };
-  const port: ZoteroFileSyncPort = {
-    read: () => {
+  const zoteroStorage = Layer.succeed(ZoteroStorage, {
+    settings: Effect.sync(() => {
       const { verified: _, ...rest } = zotero.settings;
       return rest;
-    },
-    write(patch) {
-      zotero.writes.push(patch);
-      Object.assign(zotero.settings, patch);
-    },
-    readRecord: () => zotero.record,
-    accountCheckPending: () => zotero.pending,
-    setAccountCheckPending(value) {
-      zotero.pending = value;
-    },
-    saveRecord(json) {
-      zotero.record = json;
-    },
-    async addLogin(login) {
-      if (refusesLogins) throw new Error("User canceled OS unlock entry");
+    }),
+    write: Effect.fn("write")((settings: UnverifiedFileSync) =>
+      Effect.sync(() => {
+        zotero.writes.push(settings);
+        Object.assign(zotero.settings, settings);
+      }),
+    ),
+    record: Effect.sync(() => decodeRecord(zotero.record)),
+    saveRecord: Effect.fn("saveRecord")((record: FileSyncRecord | undefined) =>
+      Effect.sync(() => {
+        zotero.record = record ? encodeRecord(record) : "";
+      }),
+    ),
+    accountCheckPending: Effect.sync(() => zotero.pending),
+    setAccountCheckPending: Effect.fn("setAccountCheckPending")(
+      (value: boolean) =>
+        Effect.sync(() => {
+          zotero.pending = value;
+        }),
+    ),
+  });
+  const credentialStore = Layer.succeed(CredentialStore, {
+    save: Effect.fn("save")(function* (login: WebdavLogin) {
+      yield* Effect.yieldNow;
+      if (refusesLogins)
+        return yield* LoginNotSaved.make({
+          cause: new Error("User canceled OS unlock entry"),
+        });
       zotero.logins[login.username] = Redacted.value(login.password);
-    },
-    async removeLogin(username) {
-      delete zotero.logins[username];
-    },
-    async readPassword(username) {
-      const password = zotero.logins[username];
-      return password === undefined ? undefined : Redacted.make(password);
-    },
-    async resetSyncStates() {
+    }),
+    remove: Effect.fn("remove")((username: string) =>
+      Effect.sync(() => {
+        delete zotero.logins[username];
+      }),
+    ),
+  });
+  const zoteroSync = Layer.mock(ZoteroSync, {
+    resetFileStates: Effect.sync(() => {
       zotero.resets += 1;
-    },
-    dropController() {
+    }),
+    dropController: Effect.sync(() => {
       zotero.drops += 1;
+    }),
+  });
+  const services = Layer.mergeAll(zoteroStorage, credentialStore, zoteroSync);
+  const run = <A>(
+    effect: Effect.Effect<A, never, Layer.Success<typeof services>>,
+  ) =>
+    Effect.runFork(
+      effect.pipe(Effect.provide(services), Effect.provide(logging)),
+    );
+  return {
+    zotero,
+    /** Uses ZotLit Cloud, and closes the pane while Zotero saves the password. */
+    useAndClose: async (line: "production" | "beta", login: WebdavLogin) => {
+      const change = run(useCloudFileSync(line, login));
+      change.interruptUnsafe();
+      await Effect.runPromise(Fiber.await(change));
     },
-    verify: async () => true,
+    use: (line: "production" | "beta", login: WebdavLogin) =>
+      Effect.runPromise(Fiber.join(run(useCloudFileSync(line, login)))),
+    stop: () => Effect.runPromise(Fiber.join(run(stopCloudFileSync))),
+    state: () =>
+      Effect.runSync(readFileSyncState.pipe(Effect.provide(services))),
   };
-  return { zotero, port };
 }
 
 const logs: LogRecord[] = [];
 let capture: Disposable;
+const logging = Effect.runSync(Effect.scoped(Layer.build(layerZoteroLog)));
 beforeAll(() => {
   capture = replaceLogSink((record) => logs.push(record));
 });
@@ -121,9 +170,9 @@ describe("storageAddress", () => {
 
 describe("using ZotLit Cloud for file sync", () => {
   it("replaces Zotero storage with the WebDAV server of the line and records what was there", async () => {
-    const { zotero, port } = fakeZotero(ZOTERO_STORAGE, {});
+    const { zotero, use, state } = fakeZotero(ZOTERO_STORAGE, {});
 
-    await useCloudFileSync(port, "beta", OURS);
+    await use("beta", OURS);
 
     expect(zotero.settings).toEqual({
       enabled: true,
@@ -140,13 +189,13 @@ describe("using ZotLit Cloud for file sync", () => {
       prior: ZOTERO_STORAGE,
     });
     expect(zotero.resets).toBe(1);
-    expect(readFileSyncState(port)).toMatchObject({ _tag: "InUse" });
+    expect(state()).toMatchObject({ _tag: "InUse" });
   });
 
   it("keeps the login of the researcher's own WebDAV server and records its settings", async () => {
-    const { zotero, port } = fakeZotero(OWN_WEBDAV, { researcher: "theirs" });
+    const { zotero, use } = fakeZotero(OWN_WEBDAV, { researcher: "theirs" });
 
-    await useCloudFileSync(port, "production", OURS);
+    await use("production", OURS);
 
     expect(zotero.logins).toEqual({ researcher: "theirs", wd_ours: PASSWORD });
     expect(zotero.settings.url).toBe("storage.zotlit.com");
@@ -156,15 +205,13 @@ describe("using ZotLit Cloud for file sync", () => {
   });
 
   it("changes nothing and says so when Zotero does not save the password", async () => {
-    const { zotero, port } = fakeZotero(
+    const { zotero, use } = fakeZotero(
       OWN_WEBDAV,
       { researcher: "theirs" },
       { refusesLogins: true },
     );
 
-    expect(await useCloudFileSync(port, "beta", OURS)).toBe(
-      "password-not-saved",
-    );
+    expect(await use("beta", OURS)).toBe("password-not-saved");
 
     expect(zotero.settings).toEqual({ ...OWN_WEBDAV, verified: true });
     expect(zotero.writes).toEqual([]);
@@ -173,14 +220,23 @@ describe("using ZotLit Cloud for file sync", () => {
     expect(JSON.stringify(logs)).not.toContain(PASSWORD);
   });
 
+  it("changes Zotero to the end when the pane closes while Zotero saves the password", async () => {
+    const { zotero, useAndClose, state } = fakeZotero(ZOTERO_STORAGE, {});
+
+    await useAndClose("beta", OURS);
+
+    expect(zotero.logins).toEqual({ wd_ours: PASSWORD });
+    expect(state()).toMatchObject({ _tag: "InUse" });
+  });
+
   it("replaces its earlier login when it is used again after a change by hand", async () => {
-    const { zotero, port } = fakeZotero(ZOTERO_STORAGE, {});
-    await useCloudFileSync(port, "beta", OURS);
+    const { zotero, use } = fakeZotero(ZOTERO_STORAGE, {});
+    await use("beta", OURS);
     Object.assign(zotero.settings, OWN_WEBDAV);
     zotero.logins.researcher = "theirs";
 
     expect(
-      await useCloudFileSync(port, "beta", {
+      await use("beta", {
         username: "wd_second",
         password: Redacted.make("pw-second-secret"),
       }),
@@ -199,10 +255,10 @@ describe("using ZotLit Cloud for file sync", () => {
       url: "storage-beta.zotlit.com",
       username: "wd_typed_by_hand",
     };
-    const { zotero, port } = fakeZotero(sameServer, {});
+    const { zotero, use, stop } = fakeZotero(sameServer, {});
 
-    await useCloudFileSync(port, "beta", OURS);
-    await stopCloudFileSync(port);
+    await use("beta", OURS);
+    await stop();
 
     expect(zotero.resets).toBe(0);
     expect(zotero.settings).toMatchObject(sameServer);
@@ -211,10 +267,12 @@ describe("using ZotLit Cloud for file sync", () => {
 
 describe("stopping ZotLit Cloud file sync", () => {
   it("gives back the prior settings exactly and removes only its own login", async () => {
-    const { zotero, port } = fakeZotero(OWN_WEBDAV, { researcher: "theirs" });
-    await useCloudFileSync(port, "beta", OURS);
+    const { zotero, use, stop } = fakeZotero(OWN_WEBDAV, {
+      researcher: "theirs",
+    });
+    await use("beta", OURS);
 
-    await stopCloudFileSync(port);
+    await stop();
 
     expect(zotero.settings).toEqual({ ...OWN_WEBDAV, verified: false });
     expect(zotero.logins).toEqual({ researcher: "theirs" });
@@ -223,13 +281,13 @@ describe("stopping ZotLit Cloud file sync", () => {
   });
 
   it("writes no setting after the researcher changed the settings, and still removes its login and record", async () => {
-    const { zotero, port } = fakeZotero(ZOTERO_STORAGE, {});
-    await useCloudFileSync(port, "beta", OURS);
+    const { zotero, use, stop, state } = fakeZotero(ZOTERO_STORAGE, {});
+    await use("beta", OURS);
     Object.assign(zotero.settings, { url: "dav.example.org" });
-    readFileSyncState(port);
+    state();
     const writes = zotero.writes.length;
 
-    await stopCloudFileSync(port);
+    await stop();
 
     expect(zotero.writes).toHaveLength(writes);
     expect(zotero.settings.url).toBe("dav.example.org");
@@ -257,33 +315,33 @@ describe("the file sync state", () => {
   });
 
   it("keeps its login and record while the researcher has changed the settings by hand, and is in use again after they change back", async () => {
-    const { zotero, port } = fakeZotero(ZOTERO_STORAGE, {});
-    await useCloudFileSync(port, "beta", OURS);
+    const { zotero, use, state } = fakeZotero(ZOTERO_STORAGE, {});
+    await use("beta", OURS);
     Object.assign(zotero.settings, { protocol: "zotero" });
 
-    expect(readFileSyncState(port)._tag).toBe("Off");
+    expect(state()._tag).toBe("Off");
     expect(zotero.logins).toEqual({ wd_ours: PASSWORD });
     expect(zotero.record).not.toBe("");
 
     Object.assign(zotero.settings, { protocol: "webdav" });
-    expect(readFileSyncState(port)._tag).toBe("InUse");
+    expect(state()._tag).toBe("InUse");
   });
 
   it("is still in use while the researcher pauses file sync in Zotero, so the password stays", async () => {
-    const { zotero, port } = fakeZotero(ZOTERO_STORAGE, {});
-    await useCloudFileSync(port, "beta", OURS);
+    const { zotero, use, state } = fakeZotero(ZOTERO_STORAGE, {});
+    await use("beta", OURS);
     Object.assign(zotero.settings, { enabled: false });
 
-    expect(readFileSyncState(port)._tag).toBe("InUse");
+    expect(state()._tag).toBe("InUse");
   });
 });
 
 describe("secrets", () => {
   it("keeps the password out of the record and the log records", async () => {
-    const { zotero, port } = fakeZotero(OWN_WEBDAV, {});
-    await useCloudFileSync(port, "beta", OURS);
+    const { zotero, use, stop } = fakeZotero(OWN_WEBDAV, {});
+    await use("beta", OURS);
     const record = zotero.record;
-    await stopCloudFileSync(port);
+    await stop();
 
     expect(record).not.toContain(PASSWORD);
     expect(logs.length).toBeGreaterThan(0);
@@ -294,17 +352,17 @@ describe("secrets", () => {
 it.each([ZOTERO_STORAGE, OWN_WEBDAV])(
   "restores a pending account check over $protocol settings",
   (settings) => {
-    const { port } = fakeZotero(settings, {});
-    const idle = initialFlow(readFileSyncState(port));
-    port.setAccountCheckPending(true);
-    const reopened = initialFlow(readFileSyncState(port));
+    const { zotero, state } = fakeZotero(settings, {});
+    const idle = initialFlow(state());
+    zotero.pending = true;
+    const reopened = initialFlow(state());
     expect(reopened).toEqual({ _tag: "Failed", reason: "mint-unknown" });
-    expect(refreshedFlow(idle, readFileSyncState(port))).toEqual(reopened);
+    expect(refreshedFlow(idle, state())).toEqual(reopened);
     expect(step(reopened, { _tag: "Start", otherServer: undefined })).toBe(
       reopened,
     );
-    port.setAccountCheckPending(false);
-    expect(refreshedFlow(reopened, readFileSyncState(port))).toEqual(idle);
-    expect(port.read()).toEqual(settings);
+    zotero.pending = false;
+    expect(refreshedFlow(reopened, state())).toEqual(idle);
+    expect(zotero.settings).toEqual({ ...settings, verified: true });
   },
 );

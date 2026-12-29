@@ -1,55 +1,34 @@
+import type { CredentialStore } from "#kit/credential-store.ts";
+import type { LaunchError } from "#kit/launcher.ts";
+import type { PrefsPane } from "#kit/prefs-pane-events.ts";
+import type { ZoteroSync } from "#kit/zotero-sync.ts";
 import type { FluentMessage, FluentMessageArgs } from "#lib/l10n.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
-import type { Fiber, Redacted } from "effect";
-import { Cause, Effect, Exit } from "effect";
-import type { HttpClient } from "effect/http";
+import { Effect, FiberSet, Stream, SubscriptionRef } from "effect";
 
-import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { lineOrigins } from "@zotlit/cloud-contract/lines";
 
-import { credentialName } from "./cloud-api.ts";
-import type { Flow, FlowEvent } from "./device-flow.ts";
-import {
-  accountCheckPending,
-  initialFlow,
-  paneView,
-  refreshedFlow,
-  signInAndMint,
-  step,
-} from "./device-flow.ts";
-import type { WebdavLogin } from "./file-sync.ts";
-import {
-  addressText,
-  decodeRecord,
-  lineAddress,
-  readFileSyncState,
-  stopCloudFileSync,
-  useCloudFileSync,
-} from "./file-sync.ts";
+import type { CompanionCloud } from "./cloud-api.ts";
+import { makeCloudFileSync } from "./cloud-file-sync.ts";
+import type { Flow } from "./device-flow.ts";
+import { paneView } from "./device-flow.ts";
+import { addressText, lineAddress } from "./file-sync.ts";
 import { copyPassword, fillPasswordField } from "./password-field.ts";
-import type { StorageAnswer, StorageUsage } from "./storage-usage.ts";
-import { readStorageUsage, usageView } from "./storage-usage.ts";
-import {
-  zoteroFileSyncPort as port,
-  redrawZoteroFileSync,
-} from "./zotero-port.ts";
+import type { StorageUsage } from "./storage-usage.ts";
+import { usageView } from "./storage-usage.ts";
+import type { ZoteroStorage } from "./zotero-storage.ts";
 
-import { launchExternalUrl } from "#kit/launcher.ts";
-import { getLogger } from "#kit/log.ts";
-import { l10nArgs, requireMessage } from "#lib/l10n.ts";
+import { Clipboard } from "#kit/clipboard.ts";
+import { Launcher } from "#kit/launcher.ts";
+import { ZoteroNotifier } from "#kit/notifier.ts";
+import { l10nArgs } from "#lib/l10n.ts";
 
-const logger = getLogger(["zotlit", "zotero", "cloud"]);
-
-export type CloudRun = <A>(
-  effect: Effect.Effect<A, never, HttpClient.HttpClient>,
-) => Fiber.Fiber<A>;
-
-export interface PaneOptions {
-  readonly run: CloudRun;
-  readonly line: WorkerLine;
-  readonly clientVersion: string;
-  readonly onClose: () => void;
-}
+type CloudServices =
+  | Clipboard
+  | CompanionCloud
+  | CredentialStore
+  | ZoteroStorage
+  | ZoteroSync;
 
 function setText<I extends FluentMessageId>(
   element: Element,
@@ -108,55 +87,26 @@ function paneElements(doc: Document) {
   };
 }
 
-function outcome<A>(fiber: Fiber.Fiber<A>): Promise<A | undefined> {
-  const { promise, resolve, reject } = Promise.withResolvers<A | undefined>();
-  fiber.addObserver((exit) => {
-    if (Exit.isSuccess(exit)) resolve(exit.value);
-    else if (Cause.hasInterruptsOnly(exit.cause)) resolve(undefined);
-    else reject(Cause.squash(exit.cause));
-  });
-  return promise;
-}
+export const attachPane = Effect.fnUntraced(function* ({
+  root,
+  window,
+}: PrefsPane) {
+  const ui = paneElements(window.document);
+  const clipboard = yield* Clipboard;
+  const launcher = yield* Launcher;
+  const notifier = yield* ZoteroNotifier;
+  const fileSync = yield* makeCloudFileSync(window);
+  const run = yield* FiberSet.makeRuntime<CloudServices>();
+  const { accountOrigin, filesUrl, pricingUrl } = lineOrigins(fileSync.line);
 
-function hostName(): string | undefined {
-  try {
-    return Services.dns.myHostName || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-async function nameOfThisComputer(): Promise<string> {
-  const host = hostName();
-  return credentialName(
-    host
-      ? await requireMessage("zotlit-cloud-credential-name", { host })
-      : await requireMessage("zotlit-cloud-credential-name-fallback"),
-  );
-}
-
-export function attachPane(root: Element, options: PaneOptions): Disposable {
-  const doc = root.ownerDocument;
-  const view = doc.defaultView;
-  if (!view) throw new Error("the ZotLit pane has no window");
-  const window = view;
-  const ui = paneElements(doc);
-  using stack = new DisposableStack();
-  stack.defer(() => {
-    ui.group.hidden = true;
-  });
-  let flow: Flow = initialFlow(readFileSyncState(port));
-  let made: Redacted.Redacted<string> | undefined;
-  let running: Fiber.Fiber<WebdavLogin | undefined> | undefined;
-  let usage: StorageUsage = { _tag: "Reading" };
-  let reading: Fiber.Fiber<StorageAnswer> | undefined;
-
-  function showPassword(password: Redacted.Redacted<string> | undefined) {
+  const showPassword = (
+    password: ReturnType<typeof fileSync.madePassword>,
+  ): void => {
     fillPasswordField(ui.password, password);
     ui.showPassword.hidden = password !== undefined;
-  }
+  };
 
-  function renderUsage(): void {
+  const renderUsage = (usage: StorageUsage): void => {
     const { line, action, note } = usageView(usage);
     setMessage(ui.usage, line);
     ui.files.hidden = action !== "files";
@@ -166,43 +116,21 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
     setMessage(ui.usageRoom, note.text);
     ui.makeSpace.hidden = !note.makeSpace;
     ui.usageNote.style.fontWeight = note.strong ? "600" : "";
-  }
+  };
 
-  async function readUsage(): Promise<void> {
-    if (flow._tag !== "InUse") return;
-    reading?.interruptUnsafe();
-    const fiber = options.run(readStorageUsage(port));
-    reading = fiber;
-    const answer = await outcome(fiber);
-    if (reading !== fiber || answer === undefined) return;
-    reading = undefined;
-    usage = answer;
-    renderUsage();
-  }
-
-  function renderInUse(justMade: boolean): void {
-    const record = decodeRecord(port.readRecord());
+  const renderInUse = Effect.fnUntraced(function* (justMade: boolean) {
+    const record = yield* fileSync.record;
     if (!record) return;
-    renderUsage();
     const address = lineAddress(record.line);
     ui.url.value = addressText(address);
     setText(ui.urlNote, "zotlit-prefs-cloud-url-note", {
       scheme: `${address.scheme}://`,
     });
     ui.username.value = record.username;
-    showPassword(justMade ? made : undefined);
-  }
+    showPassword(justMade ? fileSync.madePassword() : undefined);
+  });
 
-  function clearInUse(): void {
-    reading?.interruptUnsafe();
-    reading = undefined;
-    usage = { _tag: "Reading" };
-    ui.url.value = "";
-    ui.username.value = "";
-    showPassword(undefined);
-  }
-
-  function render(): void {
+  const render = Effect.fnUntraced(function* (flow: Flow) {
     const view = paneView(flow);
     ui.idle.hidden = !view.idle;
     ui.failed.hidden = view.failure === undefined;
@@ -217,201 +145,89 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
       ui.checked.hidden = !view.failure.checkAccount;
     }
     if (view.userCode !== undefined) ui.userCode.value = view.userCode;
-    if (view.inUse) renderInUse(view.inUse.justMade);
-    else clearInUse();
-  }
-
-  function dispatch(event: FlowEvent): Flow {
-    const next = step(flow, event);
-    const pending = accountCheckPending(next);
-    if (pending !== accountCheckPending(flow))
-      port.setAccountCheckPending(pending);
-    flow = next;
-    render();
-    return flow;
-  }
-
-  function refresh(): void {
-    const next = refreshedFlow(flow, readFileSyncState(port));
-    if (next !== flow) {
-      flow = next;
-      render();
+    if (view.inUse) yield* renderInUse(view.inUse.justMade);
+    else {
+      ui.url.value = "";
+      ui.username.value = "";
+      showPassword(undefined);
     }
-    void readUsage();
-  }
-
-  async function confirmReplacing(server: string): Promise<boolean> {
-    const [title, message] = await Promise.all([
-      requireMessage("zotlit-prefs-cloud-other-server-title"),
-      requireMessage("zotlit-prefs-cloud-other-server-message", { server }),
-    ]);
-    return Services.prompt.confirm(window, title, message);
-  }
-
-  async function start(): Promise<void> {
-    const state = readFileSyncState(port);
-    if (state._tag === "InUse" || state._tag === "AccountCheck") {
-      flow = initialFlow(state);
-      render();
-      return;
-    }
-    const otherServer = state._tag === "OtherServer" ? state.server : undefined;
-    if (dispatch({ _tag: "Start", otherServer })._tag === "Confirm") {
-      const confirmed = await confirmReplacing(otherServer ?? "");
-      if (!confirmed) {
-        dispatch({ _tag: "Cancel" });
-        return;
-      }
-      dispatch({ _tag: "Confirmed" });
-    }
-    if (flow._tag !== "Requesting") return;
-    const fiber = options.run(
-      Effect.flatMap(Effect.promise(nameOfThisComputer), (credentialName) =>
-        signInAndMint(
-          {
-            line: options.line,
-            clientVersion: options.clientVersion,
-            credentialName,
-            openPage: launchExternalUrl,
-          },
-          dispatch,
-        ),
-      ),
-    );
-    running = fiber;
-    const login = await outcome(fiber);
-    running = undefined;
-    if (!login) return;
-    if (
-      (await useCloudFileSync(port, options.line, login)) ===
-      "password-not-saved"
-    ) {
-      dispatch({ _tag: "Failed", reason: "not-saved" });
-      return;
-    }
-    await redrawZoteroFileSync(window);
-    made = login.password;
-    dispatch({ _tag: "Written" });
-    await port.verify(window);
-    dispatch({ _tag: "Verified" });
-    void readUsage();
-  }
-
-  async function stop(): Promise<void> {
-    await stopCloudFileSync(port);
-    await redrawZoteroFileSync(window);
-    made = undefined;
-    dispatch({ _tag: "Stopped" });
-  }
-
-  async function passwordNow(): Promise<Redacted.Redacted<string> | undefined> {
-    return made ?? (await port.readPassword(ui.username.value));
-  }
-
-  function act(name: string, action: () => Promise<void> | void) {
-    return () => {
-      Promise.resolve()
-        .then(action)
-        .catch((error: unknown) => {
-          logger.error("file sync action failed", { action: name, error });
-          dispatch({ _tag: "Failed", reason: "failed" });
-        });
-    };
-  }
-
-  const copy = (text: string) =>
-    Zotero.Utilities.Internal.copyTextToClipboard(text);
-
-  const handlers: [HTMLElement, () => void][] = [
-    [ui.use, act("use", start)],
-    [
-      ui.cancel,
-      act("cancel", () => {
-        running?.interruptUnsafe();
-        dispatch({ _tag: "Cancel" });
-      }),
-    ],
-    [
-      ui.open,
-      act("open", () => {
-        if (flow._tag === "Code") launchExternalUrl(flow.page);
-      }),
-    ],
-    [
-      ui.pricing,
-      act("pricing", () =>
-        launchExternalUrl(lineOrigins(options.line).pricingUrl),
-      ),
-    ],
-    [
-      ui.account,
-      act("account", () =>
-        launchExternalUrl(`${lineOrigins(options.line).accountOrigin}/account`),
-      ),
-    ],
-    [
-      ui.checked,
-      act("account-checked", () => {
-        dispatch({ _tag: "AccountChecked" });
-      }),
-    ],
-    [ui.stop, act("stop", stop)],
-    [
-      ui.files,
-      act("files", () => launchExternalUrl(lineOrigins(options.line).filesUrl)),
-    ],
-    [
-      ui.plans,
-      act("plans", () =>
-        launchExternalUrl(lineOrigins(options.line).pricingUrl),
-      ),
-    ],
-    [
-      ui.showPassword,
-      act("show-password", async () => showPassword(await passwordNow())),
-    ],
-    [ui.copyUrl, act("copy-url", () => copy(ui.url.value))],
-    [ui.copyUsername, act("copy-username", () => copy(ui.username.value))],
-    [
-      ui.copyPassword,
-      act("copy-password", async () => {
-        const password = await passwordNow();
-        if (password) copyPassword(password);
-      }),
-    ],
-  ];
-  for (const [element, handler] of handlers) {
-    element.addEventListener("command", handler);
-    stack.defer(() => element.removeEventListener("command", handler));
-  }
-  const onShowing = act("refresh", refresh);
-  root.addEventListener("showing", onShowing);
-  stack.defer(() => root.removeEventListener("showing", onShowing));
-  root.addEventListener("unload", onUnload);
-  stack.defer(() => root.removeEventListener("unload", onUnload));
-  const syncEnded = Zotero.Notifier.registerObserver(
-    {
-      notify(event: string) {
-        if (event === "finish") void readUsage();
-      },
-    },
-    ["sync"],
-    "zotlit-cloud-usage",
-  );
-  stack.defer(() => Zotero.Notifier.unregisterObserver(syncEnded));
-  stack.defer(() => {
-    running?.interruptUnsafe();
-    reading?.interruptUnsafe();
-    reading = undefined;
-    made = undefined;
+    ui.group.hidden = false;
   });
 
-  ui.group.hidden = false;
-  render();
-  const pane = stack.move();
-  function onUnload() {
-    pane.dispose();
-    options.onClose();
-  }
-  return pane;
-}
+  const copy = (input: HTMLInputElement) =>
+    Effect.suspend(() => clipboard.copy(input.value));
+
+  const actions: [
+    target: Element,
+    type: "command" | "showing",
+    name: string,
+    action: Effect.Effect<unknown, LaunchError, CloudServices>,
+  ][] = [
+    [ui.use, "command", "use", fileSync.use],
+    [ui.cancel, "command", "cancel", fileSync.cancel],
+    [
+      ui.open,
+      "command",
+      "open",
+      Effect.flatMap(SubscriptionRef.get(fileSync.flow), (flow) =>
+        flow._tag === "Code" ? launcher.open(flow.page) : Effect.void,
+      ),
+    ],
+    [ui.pricing, "command", "pricing", launcher.open(pricingUrl)],
+    [
+      ui.account,
+      "command",
+      "account",
+      launcher.open(`${accountOrigin}/account`),
+    ],
+    [ui.checked, "command", "account-checked", fileSync.accountChecked],
+    [ui.stop, "command", "stop", fileSync.stop],
+    [ui.files, "command", "files", launcher.open(filesUrl)],
+    [ui.plans, "command", "plans", launcher.open(pricingUrl)],
+    [
+      ui.showPassword,
+      "command",
+      "show-password",
+      Effect.map(fileSync.password, showPassword),
+    ],
+    [ui.copyUrl, "command", "copy-url", copy(ui.url)],
+    [ui.copyUsername, "command", "copy-username", copy(ui.username)],
+    [
+      ui.copyPassword,
+      "command",
+      "copy-password",
+      Effect.flatMap(fileSync.password, (password) =>
+        password ? copyPassword(password) : Effect.void,
+      ),
+    ],
+    [root, "showing", "refresh", fileSync.refresh],
+  ];
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      actions.map(([target, type, name, action]) => {
+        const listener = () => {
+          run(fileSync.act(name, action));
+        };
+        target.addEventListener(type, listener);
+        return () => target.removeEventListener(type, listener);
+      }),
+    ),
+    (removals) =>
+      Effect.sync(() => {
+        for (const remove of removals) remove();
+        ui.group.hidden = true;
+      }),
+  );
+  yield* notifier.observe(["sync"], "zotlit-cloud-usage", (event) => {
+    if (event === "finish") run(fileSync.readUsage);
+  });
+  yield* SubscriptionRef.changes(fileSync.usage).pipe(
+    Stream.runForEach((usage) => Effect.sync(() => renderUsage(usage))),
+    Effect.forkScoped,
+  );
+  yield* SubscriptionRef.changes(fileSync.flow).pipe(
+    Stream.changes,
+    Stream.runForEach(render),
+    Effect.forkScoped,
+  );
+});

@@ -1,48 +1,37 @@
+import { Effect, Layer } from "effect";
+
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
+import { LogCategory } from "@zotlit/shared/logging";
 
-import type { CloudRun } from "./pane.ts";
+import { layerCompanionCloud } from "./cloud-api.ts";
 import { attachPane } from "./pane.ts";
+import { layerZoteroStorage } from "./zotero-storage.ts";
 
-import { getLogger } from "#kit/log.ts";
+import { layerCredentialStore } from "#kit/credential-store.ts";
+import {
+  layerPrefsPaneEvents,
+  PrefsPaneEvents,
+} from "#kit/prefs-pane-events.ts";
+import { layerZoteroSync } from "#kit/zotero-sync.ts";
 
-const logger = getLogger(["zotlit", "zotero", "cloud"]);
-
-const PANE_TOPIC = "zotlit-prefs-pane-load";
-
-function isElement(subject: unknown): subject is Element {
-  return (
-    typeof subject === "object" &&
-    subject !== null &&
-    "ownerDocument" in subject &&
-    "addEventListener" in subject
+export const layerCloud = (line: WorkerLine, clientVersion: string) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const panes = yield* PrefsPaneEvents;
+      yield* panes.each(attachPane);
+      yield* Effect.logInfo("ZotLit Cloud file sync registered").pipe(
+        Effect.annotateLogs({ line }),
+      );
+    }),
+  ).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        layerCompanionCloud(line, clientVersion),
+        layerCredentialStore,
+        layerPrefsPaneEvents,
+        layerZoteroStorage,
+        layerZoteroSync,
+      ),
+    ),
+    Layer.provide(Layer.succeed(LogCategory, ["cloud"])),
   );
-}
-
-export function registerCloud(
-  run: CloudRun,
-  line: WorkerLine,
-  clientVersion: string,
-): Disposable {
-  using stack = new DisposableStack();
-  const panes = new Set<Disposable>();
-  stack.defer(() => {
-    for (const pane of panes) pane[Symbol.dispose]();
-    panes.clear();
-  });
-  const observer = {
-    observe(subject: unknown) {
-      if (!isElement(subject)) return;
-      const pane = attachPane(subject, {
-        run,
-        line,
-        clientVersion,
-        onClose: () => panes.delete(pane),
-      });
-      panes.add(pane);
-    },
-  };
-  Services.obs.addObserver(observer, PANE_TOPIC);
-  stack.defer(() => Services.obs.removeObserver(observer, PANE_TOPIC));
-  logger.info("ZotLit Cloud file sync registered", { line });
-  return stack.move();
-}

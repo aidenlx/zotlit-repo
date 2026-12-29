@@ -46,7 +46,7 @@ export interface PollWaits {
 
 export type PollStep<T> = Data.TaggedEnum<{
   Wait: { readonly waits: PollWaits };
-  End: { readonly notice: "failed" | "codeExpired" };
+  End: { readonly notice: "failed" | "denied" | "codeExpired" };
   SignIn: { readonly tokens: T };
 }>;
 interface PollStepOf extends Data.TaggedEnum.WithGenerics<1> {
@@ -76,7 +76,7 @@ export const pollStep = <T>(
     case "expired":
       return PollStep.End({ notice: "codeExpired" });
     case "denied":
-      return PollStep.End({ notice: "failed" });
+      return PollStep.End({ notice: "denied" });
     case undefined:
       return refusal === undefined
         ? PollStep.End({ notice: "failed" })

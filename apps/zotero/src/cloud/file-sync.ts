@@ -1,36 +1,17 @@
-import type { Redacted } from "effect";
-import { Option, Schema } from "effect";
+import type { WebdavLogin } from "#kit/credential-store.ts";
+import { Effect } from "effect";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { storageOrigins } from "@zotlit/cloud-contract/lines";
+import { failureFacts } from "@zotlit/shared/log-text";
 
-import { getLogger } from "#kit/log.ts";
+import type { FileSyncRecord, ZoteroFileSync } from "./zotero-storage.ts";
+import { ZoteroStorage } from "./zotero-storage.ts";
 
-const logger = getLogger(["zotlit", "zotero", "cloud"]);
-
-export const ZoteroFileSync = Schema.Struct({
-  enabled: Schema.Boolean,
-  protocol: Schema.Literals(["zotero", "webdav"]),
-  scheme: Schema.Literals(["http", "https"]),
-  // host[:port][/path], as Zotero stores it: no scheme, no trailing /zotero.
-  url: Schema.String,
-  username: Schema.String,
-});
-export type ZoteroFileSync = typeof ZoteroFileSync.Type;
+import { CredentialStore } from "#kit/credential-store.ts";
+import { ZoteroSync } from "#kit/zotero-sync.ts";
 
 export type StorageAddress = Pick<ZoteroFileSync, "scheme" | "url">;
-
-export const FileSyncRecord = Schema.Struct({
-  line: Schema.Literals(["production", "beta", "development"]),
-  username: Schema.String,
-  prior: ZoteroFileSync,
-});
-export type FileSyncRecord = typeof FileSyncRecord.Type;
-
-export interface WebdavLogin {
-  readonly username: string;
-  readonly password: Redacted.Redacted<string>;
-}
 
 export type FileSyncState =
   | { readonly _tag: "AccountCheck" }
@@ -41,27 +22,6 @@ export type FileSyncState =
       readonly record: FileSyncRecord;
       readonly address: StorageAddress;
     };
-
-export type FileSyncPatch = Partial<ZoteroFileSync> & {
-  readonly verified?: false;
-};
-
-export interface ZoteroFileSyncPort {
-  read(): ZoteroFileSync;
-  write(patch: FileSyncPatch): void;
-  accountCheckPending(): boolean;
-  setAccountCheckPending(value: boolean): void;
-  readRecord(): string;
-  saveRecord(json: string): void;
-  addLogin(login: WebdavLogin): Promise<void>;
-  removeLogin(username: string): Promise<void>;
-  readPassword(
-    username: string,
-  ): Promise<Redacted.Redacted<string> | undefined>;
-  resetSyncStates(): Promise<void>;
-  dropController(): void;
-  verify(window: Window): Promise<boolean>;
-}
 
 export function storageAddress(origin: string): StorageAddress {
   const { protocol, host, pathname } = new URL(origin);
@@ -77,20 +37,6 @@ export function addressText({ scheme, url }: StorageAddress): string {
 
 export function lineAddress(line: WorkerLine): StorageAddress {
   return storageAddress(storageOrigins[line]);
-}
-
-const decodeRecordJson = Schema.decodeUnknownOption(
-  Schema.fromJsonString(FileSyncRecord),
-);
-
-export function decodeRecord(json: string): FileSyncRecord | undefined {
-  return json === ""
-    ? undefined
-    : Option.getOrUndefined(decodeRecordJson(json));
-}
-
-export function encodeRecord(record: FileSyncRecord): string {
-  return JSON.stringify(record);
 }
 
 function isOurs(record: FileSyncRecord, current: ZoteroFileSync): boolean {
@@ -116,63 +62,83 @@ export function fileSyncState(
   return { _tag: "Off" };
 }
 
-export function readFileSyncState(port: ZoteroFileSyncPort): FileSyncState {
-  if (port.accountCheckPending()) return { _tag: "AccountCheck" };
-  return fileSyncState(decodeRecord(port.readRecord()), port.read());
-}
+export const readFileSyncState = Effect.gen(function* () {
+  const storage = yield* ZoteroStorage;
+  if (yield* storage.accountCheckPending)
+    return { _tag: "AccountCheck" } satisfies FileSyncState;
+  const record = yield* storage.record;
+  const settings = yield* storage.settings;
+  return fileSyncState(record, settings);
+});
 
-function serverChanged(from: ZoteroFileSync, to: ZoteroFileSync): boolean {
-  return from.protocol !== to.protocol || from.url !== to.url;
-}
+/** The password of `username` while Zotero's file sync uses it. */
+export const readPassword = Effect.fnUntraced(function* (username: string) {
+  const storage = yield* ZoteroStorage;
+  const sync = yield* ZoteroSync;
+  const settings = yield* storage.settings;
+  return settings.username === username ? yield* sync.password : undefined;
+});
 
-export async function useCloudFileSync(
-  port: ZoteroFileSyncPort,
+const writeSettings = Effect.fnUntraced(function* (
+  from: ZoteroFileSync,
+  to: ZoteroFileSync,
+) {
+  const storage = yield* ZoteroStorage;
+  const sync = yield* ZoteroSync;
+  yield* storage.write({ ...to, verified: false });
+  if (from.protocol !== to.protocol || from.url !== to.url)
+    yield* sync.resetFileStates;
+  yield* sync.dropController;
+});
+
+// A close of the pane interrupts its fibers. A half-made change would leave a
+// login that no record names, so this one and the stop below run to their end.
+export const useCloudFileSync = Effect.fnUntraced(function* (
   line: WorkerLine,
   login: WebdavLogin,
-): Promise<"in-use" | "password-not-saved"> {
-  const earlier = decodeRecord(port.readRecord());
-  const current = port.read();
+) {
+  const storage = yield* ZoteroStorage;
+  const credentials = yield* CredentialStore;
+  const earlier = yield* storage.record;
+  const current = yield* storage.settings;
   const prior = earlier && isOurs(earlier, current) ? earlier.prior : current;
-  try {
-    await port.addLogin(login);
-  } catch (error) {
-    logger.error("Zotero did not save the WebDAV password", { error });
-    return "password-not-saved";
-  }
-  if (earlier && earlier.username !== login.username) {
-    await port.removeLogin(earlier.username);
-  }
-  const next: ZoteroFileSync = {
+  const saved = yield* credentials.save(login).pipe(
+    Effect.as(true),
+    Effect.catch((error) =>
+      Effect.logError("Zotero did not save the WebDAV password").pipe(
+        Effect.annotateLogs({ failure: failureFacts(error) }),
+        Effect.as(false),
+      ),
+    ),
+  );
+  if (!saved) return "password-not-saved";
+  if (earlier && earlier.username !== login.username)
+    yield* credentials.remove(earlier.username);
+  yield* storage.saveRecord({ line, username: login.username, prior });
+  yield* writeSettings(current, {
     enabled: true,
     protocol: "webdav",
     ...lineAddress(line),
     username: login.username,
-  };
-  port.saveRecord(encodeRecord({ line, username: login.username, prior }));
-  port.write({ ...next, verified: false });
-  if (serverChanged(current, next)) await port.resetSyncStates();
-  port.dropController();
-  logger.info("set Zotero file sync to ZotLit Cloud", {
-    line,
-    from: current.protocol,
   });
+  yield* Effect.logInfo("set Zotero file sync to ZotLit Cloud").pipe(
+    Effect.annotateLogs({ line, from: current.protocol }),
+  );
   return "in-use";
-}
+}, Effect.uninterruptible);
 
-export async function stopCloudFileSync(
-  port: ZoteroFileSyncPort,
-): Promise<void> {
-  const record = decodeRecord(port.readRecord());
+export const stopCloudFileSync = Effect.gen(function* () {
+  const storage = yield* ZoteroStorage;
+  const credentials = yield* CredentialStore;
+  const record = yield* storage.record;
   if (!record) return;
-  const current = port.read();
+  const current = yield* storage.settings;
   if (isOurs(record, current)) {
-    port.write({ ...record.prior, verified: false });
-    if (serverChanged(current, record.prior)) await port.resetSyncStates();
-    port.dropController();
-    logger.info("gave back the prior Zotero file sync settings", {
-      to: record.prior.protocol,
-    });
+    yield* writeSettings(current, record.prior);
+    yield* Effect.logInfo("gave back the prior Zotero file sync settings").pipe(
+      Effect.annotateLogs({ to: record.prior.protocol }),
+    );
   }
-  await port.removeLogin(record.username);
-  port.saveRecord("");
-}
+  yield* credentials.remove(record.username);
+  yield* storage.saveRecord(undefined);
+}).pipe(Effect.uninterruptible);

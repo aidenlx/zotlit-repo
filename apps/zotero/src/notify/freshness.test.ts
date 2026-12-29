@@ -60,6 +60,9 @@ async function registerFreshness(register: typeof registerBlur) {
     get: Effect.fnUntraced(function* (key: PluginPrefKey) {
       return yield* Effect.sync(() => prefs.get(key));
     }),
+    set: Effect.fnUntraced(function* () {
+      yield* Effect.void;
+    }),
     changes: () => Stream.empty,
   });
   // Fake timers hold setImmediate, so the fibers of the test run on microtasks.
