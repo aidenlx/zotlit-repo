@@ -1,4 +1,4 @@
-import type { RequestArgs, Send } from "#kit/http-patch.ts";
+import type { RequestArgs, RequestUnpatched } from "#kit/http-patch.ts";
 import { getLogger } from "@logtape/logtape";
 import { Effect, Layer } from "effect";
 
@@ -95,14 +95,14 @@ function zoteroHeaders(options: RequestOptions): Map<string, string> {
 }
 
 async function putInBucket(
-  send: Send,
+  requestUnpatched: RequestUnpatched,
   line: WorkerLine,
   { url, options, size }: ZipUpload,
 ): Promise<XMLHttpRequest> {
   const headers = zoteroHeaders(options);
   const authorization = headers.get("authorization");
   const contentType = headers.get("content-type");
-  const signed = await send("POST", url, {
+  const signed = await requestUnpatched("POST", url, {
     headers: {
       ...(authorization !== undefined && { Authorization: authorization }),
       "Content-Type": "application/json",
@@ -128,7 +128,7 @@ async function putInBucket(
       observe?.(xhr);
     },
   };
-  return send("PUT", `${address.origin}${address.pathname}`, put);
+  return requestUnpatched("PUT", `${address.origin}${address.pathname}`, put);
 }
 
 export const layerDirectUpload = (line: WorkerLine) =>
@@ -136,7 +136,7 @@ export const layerDirectUpload = (line: WorkerLine) =>
     Effect.gen(function* () {
       const origin = storageOrigins[line];
       const httpPatch = yield* ZoteroHttpPatch;
-      yield* httpPatch.intercept((args, send) => {
+      yield* httpPatch.intercept((args, requestUnpatched) => {
         let upload: ZipUpload | undefined;
         try {
           upload = zipUpload(origin, args);
@@ -150,7 +150,7 @@ export const layerDirectUpload = (line: WorkerLine) =>
         }
         if (upload === undefined) return undefined;
         logger.debug("sending the ZIP to the bucket", { size: upload.size });
-        return putInBucket(send, line, upload);
+        return putInBucket(requestUnpatched, line, upload);
       });
       logger.info("direct upload to the bucket registered", { line });
     }),

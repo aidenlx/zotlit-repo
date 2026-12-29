@@ -4,16 +4,11 @@ import { around } from "monkey-around";
 
 type Request = _ZoteroTypes.HTTP["request"];
 export type RequestArgs = Parameters<Request>;
-export type Send = (...args: RequestArgs) => ReturnType<Request>;
+export type RequestUnpatched = (...args: RequestArgs) => ReturnType<Request>;
 
-/**
- * Runs inside Zotero's own call, so it chooses at once: it returns the answer
- * of a call that it takes, or undefined to give the call to Zotero. `send`
- * calls Zotero.HTTP.request past the patch.
- */
 type Intercept = (
   args: RequestArgs,
-  send: Send,
+  requestUnpatched: RequestUnpatched,
 ) => ReturnType<Request> | undefined;
 
 export class ZoteroHttpPatch extends Context.Service<
@@ -32,8 +27,9 @@ export const layerZoteroHttpPatch = Layer.succeed(ZoteroHttpPatch, {
         around(Zotero.HTTP, {
           request: (next) =>
             function (this: unknown, ...args: RequestArgs) {
-              const send: Send = (...sent) => next.apply(this, sent);
-              return decide(args, send) ?? next.apply(this, args);
+              const requestUnpatched: RequestUnpatched = (...sent) =>
+                next.apply(this, sent);
+              return decide(args, requestUnpatched) ?? next.apply(this, args);
             },
         }),
       ),
