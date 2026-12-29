@@ -1,7 +1,11 @@
 import { Clock, Context, Effect, Option, Result, Semaphore } from "effect";
 
+import type { SignInEnd } from "@zotlit/cloud-contract";
 import type { CloudConfig } from "@zotlit/device-grant/cloud.ts";
-import type { TokenFailure } from "@zotlit/device-grant/oauth-requests.ts";
+import type {
+  TokenFailure,
+  TokenRequestFailed,
+} from "@zotlit/device-grant/oauth-requests.ts";
 import {
   isSecureIssuer,
   tokenFailureLog,
@@ -12,8 +16,13 @@ import { run } from "@zotlit/shared/machine";
 import type { AccountApiError } from "./api.ts";
 import type { OAuthClient, Tokens } from "./oauth.ts";
 import { Online, TokenStore } from "./ports.ts";
-import type { StoredSession } from "./session-record.ts";
-import { sessionText, storedSession } from "./session-record.ts";
+import type { SessionEnd, StoredSession } from "./session-record.ts";
+import {
+  endText,
+  sessionText,
+  storedEnd,
+  storedSession,
+} from "./session-record.ts";
 import {
   AccountRefreshUnsettled,
   AccountRefused,
@@ -42,8 +51,17 @@ export const outsideTokenLock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 interface SessionOptions {
   readonly clientFor: (config: CloudConfig) => OAuthClient;
-  readonly ended: Effect.Effect<unknown>;
+  readonly ended: (end: SessionEnd) => Effect.Effect<unknown>;
 }
+
+const sessionEnds: Record<SignInEnd, SessionEnd> = {
+  reuse: "endedByReuse",
+  "signed-out": "endedBySignOut",
+  password: "endedByPassword",
+};
+
+const sessionEndOf = ({ signInEnd }: TokenRequestFailed): SessionEnd =>
+  signInEnd === undefined ? "endedByServer" : sessionEnds[signInEnd];
 
 const ofIssuer = (
   record: Option.Option<Option.Option<StoredSession>>,
@@ -86,16 +104,18 @@ export const makeSession = Effect.fnUntraced(function* ({
     } satisfies Access;
   });
 
-  const signedOutByServer = Effect.gen(function* () {
-    yield* tokenStore.clear;
-    yield* ended;
+  const signedOutByServer = Effect.fnUntraced(function* (how: SessionEnd) {
+    const record = yield* endText(how);
+    yield* tokenStore.write(record);
+    yield* ended(how);
     return yield* AccountSignedOut.make({});
   });
 
-  const end = Effect.andThen(
-    Effect.option(session.send(TokensEvent.SessionEndedByServer())),
-    signedOutByServer,
-  );
+  const end = (how: SessionEnd) =>
+    Effect.andThen(
+      Effect.option(session.send(TokensEvent.SessionEndedByServer())),
+      signedOutByServer(how),
+    );
 
   const unsettle = Effect.fnUntraced(function* (
     config: CloudConfig,
@@ -131,7 +151,7 @@ export const makeSession = Effect.fnUntraced(function* ({
     if (Result.isFailure(answer)) {
       const failure = answer.failure;
       yield* tokenFailureLog("refresh", failure);
-      if (failure.invalidGrant) return yield* end;
+      if (failure.invalidGrant) return yield* end(sessionEndOf(failure));
       if (failure.refusal !== undefined) {
         yield* Effect.option(session.send(TokensEvent.RefreshRefused()));
         return yield* AccountRefused.make({ refusal: failure.refusal });
@@ -153,7 +173,7 @@ export const makeSession = Effect.fnUntraced(function* ({
 
   const refreshHeld = Effect.fnUntraced(function* (config: CloudConfig) {
     const record = yield* Effect.map(held, (text) => Option.flatten(text));
-    if (Option.isNone(record)) return yield* end;
+    if (Option.isNone(record)) return yield* end("endedByServer");
     return yield* refresh(config, record.value);
   });
 
@@ -182,7 +202,8 @@ export const makeSession = Effect.fnUntraced(function* ({
         session.send(TokensEvent.MeUnauthorized()),
       );
       if (Option.isNone(next)) return false;
-      if (next.value._tag === "None") return yield* signedOutByServer;
+      if (next.value._tag === "None")
+        return yield* signedOutByServer("endedByServer");
       if (next.value._tag !== "Expired") return false;
       yield* refreshHeld(next.value.config);
       return true;
@@ -262,8 +283,15 @@ export const makeSession = Effect.fnUntraced(function* ({
   const restore = Effect.fnUntraced(function* (
     config: CloudConfig,
     restored: Effect.Effect<unknown>,
+    endRestored: (end: SessionEnd) => Effect.Effect<unknown>,
   ) {
-    const record = yield* held;
+    const text = yield* tokenStore.read;
+    const kept = Option.flatMap(text, (value) => storedEnd(value));
+    if (Option.isSome(kept)) {
+      yield* endRestored(kept.value);
+      return "absent" as const;
+    }
+    const record = Option.map(text, (value) => storedSession(value));
     const stored = ofIssuer(record, config);
     if (Option.isSome(stored)) {
       const mark = Option.match(stored.value.unsettled, {

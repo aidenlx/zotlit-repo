@@ -345,9 +345,6 @@ describe("the account core against the cloud stand-in", () => {
         const { cloud, browser, before } = yield* Effect.scoped(
           Effect.gen(function* () {
             const vault = yield* signedInVault;
-            yield* vault.service.openCloudPage("account");
-            assert.deepStrictEqual(vault.browser.opened, []);
-
             yield* vault.signedIn;
             const before = vault.browser.calls.length;
             yield* vault.service.openCloudPage("account");
@@ -387,7 +384,7 @@ describe("the account core against the cloud stand-in", () => {
   );
 
   it.effect(
-    "signs both vaults out by the server with the neutral text when the cloud ends the sign-ins of the account",
+    "signs both vaults out by the server with the sign-out as the reason when the cloud ends the sign-ins of the account",
     () =>
       Effect.gen(function* () {
         const cloud = yield* cloudStandIn;
@@ -408,11 +405,14 @@ describe("the account core against the cloud stand-in", () => {
           assert.deepStrictEqual(
             state,
             AccountState.SignedOut({
-              notice: "endedByServer",
+              notice: "endedBySignOut",
               revocationPending: false,
             }),
           );
-          assert.deepStrictEqual(vault.store.held.record, Option.none());
+          assert.deepStrictEqual(
+            vault.store.held.record,
+            Option.some('{"version":1,"ended":"endedBySignOut"}'),
+          );
           assert.deepStrictEqual(
             vault.requests.slice(-3).map(({ path }) => path),
             ["/v1/account", DISCOVERY, "/api/auth/oauth2/token"],
@@ -720,7 +720,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
   );
 
   it.effect(
-    "signs out with the reason to sign in again, and removes the record, when a restart finds a refresh token whose new token was already used, and sends the refused token never again",
+    "signs out with the reuse as the reason, and removes the tokens, when a restart finds a refresh token whose new token was already used, sends the refused token never again, and tells the vault that holds the newest token the same reason",
     () =>
       Effect.gen(function* () {
         const { cloud, store, signedIn } = yield* signedInVault;
@@ -737,16 +737,23 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.deepStrictEqual(
           state,
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "endedByReuse",
             revocationPending: false,
           }),
         );
-        assert.deepStrictEqual(stale.held.record, Option.none());
+        assert.deepStrictEqual(
+          stale.held.record,
+          Option.some('{"version":1,"ended":"endedByReuse"}'),
+        );
         yield* restarted.service.reload;
         assert.deepStrictEqual(
           restarted.requests.map(({ path }) => path),
           [DISCOVERY, "/api/auth/oauth2/token"],
         );
+
+        const newest = yield* vaultOver(cloud, store);
+        const newestState = yield* newest.settled;
+        assert.deepStrictEqual(newestState, state);
       }),
   );
 

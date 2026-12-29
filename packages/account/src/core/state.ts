@@ -8,13 +8,14 @@ import type { RefusalKind } from "@zotlit/device-grant/refusal.ts";
 import { Refusal } from "@zotlit/device-grant/refusal.ts";
 import type { Machine } from "@zotlit/shared/machine";
 
+import type { SessionEnd } from "./session-record.ts";
 import type { SignOutState } from "./sign-out.ts";
 
 export type SignedOutNotice =
   | "none"
   | "cancelled"
   | "failed"
-  | "endedByServer"
+  | SessionEnd
   | "codeExpired"
   | "codeAnswerLost";
 
@@ -125,7 +126,8 @@ export type AccountEvent = Data.TaggedEnum<{
   RetryTimePasses: { readonly retryAt: number };
   StartTimePasses: { readonly attempt: string; readonly retryAt: number };
   SessionRestored: { readonly session: string };
-  SessionEndedByServer: object;
+  SessionEndedByServer: { readonly end: SessionEnd };
+  EndRestored: { readonly end: SessionEnd };
   SignOutRequested: object;
 }>;
 export const AccountEvent = Data.taggedEnum<AccountEvent>();
@@ -312,7 +314,11 @@ export function transition(
         : Option.none();
     case "SessionEndedByServer":
       return state._tag === "SignedIn"
-        ? Option.some(RowState.SignedOut({ notice: "endedByServer" }))
+        ? Option.some(RowState.SignedOut({ notice: event.end }))
+        : Option.none();
+    case "EndRestored":
+      return state._tag === "SignedOut"
+        ? Option.some(RowState.SignedOut({ notice: event.end }))
         : Option.none();
     case "SignOutRequested":
       return state._tag === "SignedIn"

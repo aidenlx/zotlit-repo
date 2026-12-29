@@ -4,7 +4,7 @@ import type {
   SignedOutNotice,
   Warning,
 } from "#core/state.ts";
-import { DateTime, Option } from "effect";
+import { DateTime, Option, Schema } from "effect";
 
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import { dateText } from "@zotlit/obsidian-kit/date-text.ts";
@@ -15,7 +15,10 @@ import { storageUsageWords } from "@zotlit/shared/storage-usage";
 
 import { codeRefusedText, retryTimeText } from "./sign-in-model.ts";
 
+import { SessionEnd } from "#core/session-record.ts";
 import { checksAgain, lastReadOf } from "#core/state.ts";
+
+const isSessionEnd = Schema.is(SessionEnd);
 
 export type AccountAction =
   | "sign-in"
@@ -89,6 +92,19 @@ const accountRow = (row: Omit<AccountRow, "id" | "name">): AccountRow => ({
   ...row,
 });
 
+export function sessionEndText(end: SessionEnd): string {
+  switch (end) {
+    case "endedByReuse":
+      return m.settings_account_ended_by_reuse();
+    case "endedBySignOut":
+      return m.settings_account_ended_by_sign_out();
+    case "endedByPassword":
+      return m.settings_account_ended_by_password();
+    case "endedByServer":
+      return m.settings_account_signed_out_by_server();
+  }
+}
+
 export function noticeText(notice: SignedOutNotice): string | undefined {
   switch (notice) {
     case "none":
@@ -97,8 +113,11 @@ export function noticeText(notice: SignedOutNotice): string | undefined {
       return m.settings_account_sign_in_cancelled();
     case "failed":
       return m.settings_account_sign_in_failed();
+    case "endedByReuse":
+    case "endedBySignOut":
+    case "endedByPassword":
     case "endedByServer":
-      return m.settings_account_signed_out_by_server();
+      return sessionEndText(notice);
     case "codeExpired":
       return m.settings_account_code_expired();
     case "codeAnswerLost":
@@ -262,7 +281,7 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
   switch (state._tag) {
     case "SignedOut": {
       const warning = noticeText(state.notice);
-      const ended = state.notice === "endedByServer";
+      const ended = isSessionEnd(state.notice);
       return [
         accountRow({
           desc: m.settings_account_sign_in_desc(),
@@ -276,7 +295,7 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
               label: m.settings_account_sign_in_action(),
               look: "cta",
             },
-            ...(ended ? [] : [useCode()]),
+            ...(ended ? [manageAccount()] : [useCode()]),
           ],
         }),
       ];
