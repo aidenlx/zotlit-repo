@@ -1434,11 +1434,17 @@
   ],
   "settings_online_unsent_offline": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "input source",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["source", "countPlural"],
       "match": {
-        "countPlural=one": "Changes to 1 annotation wait until ZotLit can connect to zotero.org.",
-        "countPlural=*": "Changes to {count} annotations wait until ZotLit can connect to zotero.org."
+        "source=file, countPlural=one": "Changes to 1 annotation wait until Zotero is open on this computer.",
+        "source=file, countPlural=*": "Changes to {count} annotations wait until Zotero is open on this computer.",
+        "source=*, countPlural=one": "Changes to 1 annotation wait until ZotLit can connect to zotero.org.",
+        "source=*, countPlural=*": "Changes to {count} annotations wait until ZotLit can connect to zotero.org."
       }
     }
   ],
@@ -1466,7 +1472,7 @@
       }
     }
   ],
-  "settings_online_unsent_other_account": [
+  "settings_unsent_other_account": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
@@ -1476,6 +1482,48 @@
       }
     }
   ],
+  "settings_unsent_online_library": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation wait for the Zotero online library. ZotLit keeps them until you use that library source here again.",
+        "countPlural=*": "Changes to {count} annotations wait for the Zotero online library. ZotLit keeps them until you use that library source here again."
+      }
+    }
+  ],
+  "settings_unsent_this_computer": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation wait for Zotero on this computer. ZotLit keeps them until you use that library source here again.",
+        "countPlural=*": "Changes to {count} annotations wait for Zotero on this computer. ZotLit keeps them until you use that library source here again."
+      }
+    }
+  ],
+  "settings_unsent_other_database": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation belong to another Zotero database on this computer. ZotLit keeps them until you use that database here again.",
+        "countPlural=*": "Changes to {count} annotations belong to another Zotero database on this computer. ZotLit keeps them until you use that database here again."
+      }
+    }
+  ],
+  "modal_unsent_discard_title": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Discard the changes to 1 annotation?",
+        "countPlural=*": "Discard the changes to {count} annotations?"
+      }
+    }
+  ],
+  "modal_unsent_discard_content": "These changes are not in Zotero. You cannot get them back after this.",
+  "settings_failed_unsent_discard": "Could not discard the changes",
   "settings_online_status_downloading": "Downloading items and collections: {done} of {total}…",
   "settings_online_status_downloaded": "Downloading items and collections: {done} so far…",
   "settings_online_status_applying": "Updating your library: {done} of {total}…",

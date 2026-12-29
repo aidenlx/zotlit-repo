@@ -11,9 +11,11 @@ import { itemToTemplateBaseData } from "@zotlit/db/domain";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { LibrarySourceKind } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
   AnnotationToOpen,
   PaperToDecide,
+  UnsentElsewhere,
 } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -30,6 +32,7 @@ import {
 } from "#core/unsent-annotation/delivery.ts";
 import { markOf } from "#core/unsent-annotation/mark.ts";
 import { shownFields } from "#core/unsent-annotation/model.ts";
+import { isZoteroOrg } from "#core/unsent-annotation/stored-form.ts";
 import {
   accessLabel,
   accessPrompt,
@@ -42,7 +45,8 @@ import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 
 export interface PresentZotero {
-  readonly target: Effect.Effect<Target | null>;
+  readonly source: LibrarySourceKind;
+  readonly target: Effect.Effect<Option.Option<Target | null>>;
   readonly targetChanges: Stream.Stream<unknown>;
   readonly hasLeftGroup: (groupID: number) => Effect.Effect<boolean>;
   readonly allowEditing: Effect.Effect<void>;
@@ -61,6 +65,13 @@ const unsentOf = (
     const status = statusOf(record, wordOf(sender, record));
     return status ? [{ record, status }] : [];
   });
+
+const NOT_KNOWN = {
+  target: null,
+  summary: null,
+  elsewhere: [] as readonly UnsentElsewhere[],
+  stuck: [] as readonly Unsent[],
+};
 
 const needsUser = ({ status }: Unsent) => status.kind !== "waiting";
 
@@ -225,7 +236,7 @@ export const layerUnsentLibrary = (
       }: AnnotationToOpen): Effect.fn.Return<void> {
         const paperOf = yield* papersOn([attachmentKey]);
         const { gone, item } = paperOf(attachmentKey);
-        const target = yield* zotero.target;
+        const target = (yield* zotero.target).pipe(Option.getOrNull);
         const record =
           gone && target !== null
             ? yield* unsent.find(target, annotationKey)
@@ -264,31 +275,70 @@ export const layerUnsentLibrary = (
         );
       });
 
-      const present = Effect.gen(function* () {
-        const target = yield* zotero.target;
+      const unsentByTarget = Effect.gen(function* () {
         yield* unsent.loaded;
         const records = yield* unsent.records;
-        const own = records.filter((record) => record.target === target);
-        const otherAccounts = records.length - own.length;
-        const ownerUnknown = target === null && otherAccounts > 0;
-        if (ownerUnknown) return null;
         const state = yield* sender.state;
-        const all = unsentOf(own, state);
+        return Map.groupBy(
+          unsentOf(records, state),
+          ({ record }) => record.target,
+        );
+      });
+
+      const present = Effect.gen(function* () {
+        const target = yield* zotero.target;
+        const byTarget = yield* unsentByTarget;
+        const mayBePresent = (of: Target) =>
+          Option.match(target, {
+            onNone: () => isZoteroOrg(of) === (zotero.source === "web-api"),
+            onSome: (known) => of === known,
+          });
+        const all: Unsent[] = [];
+        const elsewhere: UnsentElsewhere[] = [];
+        for (const [of, ofTarget] of byTarget)
+          if (mayBePresent(of)) all.push(...ofTarget);
+          else elsewhere.push({ target: of, count: ofTarget.length });
+        if (Option.isNone(target) && all.length > 0)
+          return { ...NOT_KNOWN, elsewhere };
         const stuck = all.filter(needsUser);
         const notAllowed = Arr.countBy(stuck, ({ status }) =>
           asksForAccess(status),
         );
         return {
-          target,
+          target: Option.getOrNull(target),
           summary: {
             waiting: all.length - stuck.length,
             notAllowed,
             decisions: stuck.length - notAllowed,
-            otherAccounts,
           },
+          elsewhere,
           stuck,
         };
-      }).pipe(Effect.orElseSucceed(() => null));
+      }).pipe(Effect.orElseSucceed(() => NOT_KNOWN));
+
+      const discard = Effect.fn("UnsentLibrary.discard")(function* (
+        target: Target,
+      ) {
+        const records = ((yield* unsentByTarget).get(target) ?? []).map(
+          ({ record }) => record,
+        );
+        const content = createFragment();
+        content.createEl("p", { text: m.modal_unsent_discard_content() });
+        const names = content.createEl("ul");
+        for (const record of records)
+          names.createEl("li", { text: nameOf(record).slice(0, LABEL_LENGTH) });
+        const discards = yield* awaitConfirm(
+          {
+            title: m.modal_unsent_discard_title({ count: records.length }),
+            content,
+            action: m.annot_view_conflict_discard(),
+            destructive: true,
+            beside: copyHelp(records.flatMap(wordsOf)),
+          },
+          app,
+        );
+        if (discards) yield* unsent.removeAll(target);
+      });
 
       const summaries = Stream.mergeAll(
         [
@@ -306,16 +356,17 @@ export const layerUnsentLibrary = (
         Stream.changes,
         Stream.mapEffect(
           Effect.fnUntraced(function* (now) {
+            const { summary, elsewhere, stuck } = now;
             return {
-              source: "file" as const,
-              elsewhere: [],
-              summary: now && now.summary,
+              source: zotero.source,
+              summary,
+              elsewhere,
               access: Option.getOrNull(
-                Arr.findFirst(now?.stuck ?? [], ({ status }) =>
+                Arr.findFirst(stuck, ({ status }) =>
                   Option.fromNullOr(accessPrompt(status)),
                 ),
               ),
-              toDecide: yield* papersOf(now?.stuck ?? []),
+              toDecide: yield* papersOf(stuck),
             };
           }),
         ),
@@ -328,10 +379,9 @@ export const layerUnsentLibrary = (
           (now, condition) => ({ ...now, condition }),
         ),
         open,
-        discard: Effect.fnUntraced(function* () {}),
-        left: Effect.map(present, (now) => {
-          if (!now) return null;
-          const { target, summary } = now;
+        discard,
+        left: Effect.map(present, ({ target, summary }) => {
+          if (summary === null) return null;
           if (typeof target !== "number")
             return { count: 0, remove: Effect.void };
           return {

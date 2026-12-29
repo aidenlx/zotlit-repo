@@ -5,7 +5,7 @@ import type {
   OpenTarget,
 } from "#obsidian/attachment-open/open-target.ts";
 import { it } from "@effect/vitest";
-import { Effect, Layer, PubSub, Queue, Stream, SubscriptionRef } from "effect";
+import { Effect, Layer, PubSub, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { App, ConfirmationModal } from "obsidian";
 import { expect, vi } from "vitest";
@@ -537,11 +537,7 @@ const localOf = Effect.fnUntraced(function* (
         }))) as ZoteroReads["Service"]["reads"]["DatabaseIdentity"],
     }),
   };
-  const present = presentLocalZotero(
-    { authorize: Effect.never },
-    { databaseServerID: yield* SubscriptionRef.make<string | null>(serverID) },
-    zoteroReads,
-  );
+  const present = presentLocalZotero({ authorize: Effect.never }, zoteroReads);
   const library = yield* libraryOf(online, KNOWN, { present });
   return {
     ...library,

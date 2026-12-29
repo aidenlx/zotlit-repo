@@ -2656,10 +2656,15 @@
   ],
   "settings_online_unsent_offline": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "input source",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["source", "countPlural"],
       "match": {
-        "countPlural=*": "{count} 条标注的更改正在等待 ZotLit 连接到 zotero.org。"
+        "source=file, countPlural=*": "{count} 条标注的更改正在等待此电脑上的 Zotero 打开。",
+        "source=*, countPlural=*": "{count} 条标注的更改正在等待 ZotLit 连接到 zotero.org。"
       }
     }
   ],
@@ -2685,7 +2690,7 @@
       }
     }
   ],
-  "settings_online_unsent_other_account": [
+  "settings_unsent_other_account": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
@@ -2694,6 +2699,44 @@
       }
     }
   ],
+  "settings_unsent_online_library": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "{count} 条标注的更改正在等待 Zotero 在线文库。ZotLit 会保留它们，直到您在此处再次使用该文库来源。"
+      }
+    }
+  ],
+  "settings_unsent_this_computer": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "{count} 条标注的更改正在等待此电脑上的 Zotero。ZotLit 会保留它们，直到您在此处再次使用该文库来源。"
+      }
+    }
+  ],
+  "settings_unsent_other_database": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "{count} 条标注的更改属于此电脑上的另一个 Zotero 数据库。ZotLit 会保留它们，直到您在此处再次使用该数据库。"
+      }
+    }
+  ],
+  "modal_unsent_discard_title": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "放弃 {count} 条标注的更改？"
+      }
+    }
+  ],
+  "modal_unsent_discard_content": "这些更改不在 Zotero 中，此操作后无法恢复。",
+  "settings_failed_unsent_discard": "无法放弃更改",
   "settings_online_status_downloading": "正在下载条目和分类：{done} / {total}…",
   "settings_online_status_downloaded": "正在下载条目和分类：已下载 {done} 个…",
   "settings_online_status_applying": "正在更新您的文库：{done} / {total}…",

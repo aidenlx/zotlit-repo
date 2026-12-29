@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect";
+import { Effect, Option, Stream } from "effect";
 
 import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
@@ -31,8 +31,9 @@ export const presentOnlineZotero = ({
   access,
   askAccess,
 }: Pick<LibrarySource["Service"], "access" | "askAccess">): PresentZotero => ({
+  source: "web-api",
   target: Effect.map(access, (now) =>
-    now.kind === "known" ? now.access.userID : null,
+    now.kind === "known" ? Option.some(now.access.userID) : Option.none(),
   ),
   targetChanges: Stream.empty,
   hasLeftGroup: (groupID) =>
