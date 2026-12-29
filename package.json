@@ -40,7 +40,7 @@
     "lint:plugin-packages": "node packages/scripts/scripts/check-plugin-packages.ts",
     "lint:program": "node packages/scripts/scripts/zotlit-check.ts --config packages/scripts/lib/check-config.ts --root .",
     "lint:release-workflow": "node packages/scripts/scripts/check-release-workflow.ts",
-    "lint:workflows": "arbitre",
+    "lint:workflows": "arbitre --shellcheck=shellcheck",
     "lint:styles": "node packages/scripts/scripts/check-styles.ts",
     "lint:design": "pnpm --filter @zotlit/obsidian-kit lint:design",
     "lint:agent-guides": "node packages/scripts/scripts/check-agent-guides.ts",
