@@ -25,8 +25,6 @@ beforeEach(async () => {
         if (key === "extensions.zotlit.notify-url") return "http://localhost";
       },
     },
-    Profile: { dir: "/profile" },
-    DataDirectory: { dir: "/data" },
     File: { pathToFileURI: (path: string) => `file://${path}` },
     getMainWindow: vi.fn(),
     ProgressWindow: class {

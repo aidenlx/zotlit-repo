@@ -38,8 +38,10 @@ import type { RowScope } from "./collection-scope.ts";
 import { Dialogs } from "#kit/dialogs.ts";
 import { L10n } from "#kit/l10n.ts";
 import { Launcher } from "#kit/launcher.ts";
+import { ProgressNotice } from "#kit/progress-notice.ts";
 import { notifyUrl } from "#notify/shared.ts";
-import { sourceId } from "#notify/source.ts";
+import { sourceReader } from "#notify/source.ts";
+import { CompanionPrefs } from "#prefs/index.ts";
 import { preferredPaneType } from "#prefs/pane-type.ts";
 
 const log = withLogCategory("menus", "obsidian");
@@ -112,6 +114,10 @@ export const layerObsidianLinks = Layer.effect(
     const launcher = yield* Launcher;
     const dialogs = yield* Dialogs;
     const l10n = yield* L10n;
+    const progress = yield* ProgressNotice;
+    const prefs = yield* CompanionPrefs;
+    const readSource = yield* sourceReader;
+    const sourceId = () => readSource().sourceId;
 
     const text = (message: FluentMessage) =>
       Effect.map(l10n.formatValue(message), (value) => value ?? "");
@@ -190,7 +196,7 @@ export const layerObsidianLinks = Layer.effect(
       yield* Effect.logInfo("{label} link over cap, putting listener").pipe(
         Effect.annotateLogs(size),
       );
-      const base = notifyUrl();
+      const base = notifyUrl(prefs);
       if (base === undefined) {
         yield* Effect.logWarning("no notify URL for {label} fallback").pipe(
           Effect.annotateLogs({ label }),
@@ -205,18 +211,16 @@ export const layerObsidianLinks = Layer.effect(
         return;
       }
 
-      const progress = new Zotero.ProgressWindow({
-        window: Zotero.getMainWindow(),
-      });
       const sending = yield* text(batch.sending);
-      progress.changeHeadline(sending);
-      progress.show();
-      const notice = yield* putBatch(base, batch);
-      const title = yield* text(notice.title);
-      const message = yield* text(notice.message);
-      progress.changeHeadline(title);
-      progress.addDescription(message);
-      progress.startCloseTimer(8000);
+      yield* progress.during(
+        sending,
+        Effect.gen(function* () {
+          const notice = yield* putBatch(base, batch);
+          const title = yield* text(notice.title);
+          const message = yield* text(notice.message);
+          return { title, message };
+        }),
+      );
     }, log);
 
     return ObsidianLinks.of({
@@ -224,7 +228,7 @@ export const layerObsidianLinks = Layer.effect(
         const url = buildProtocolUrl(action, item.id, {
           sourceId: sourceId(),
           scope,
-          paneType: preferredPaneType(),
+          paneType: preferredPaneType(prefs),
         });
         yield* Effect.logInfo("opening obsidian").pipe(
           Effect.annotateLogs({
@@ -239,7 +243,7 @@ export const layerObsidianLinks = Layer.effect(
       openAttachment: Effect.fnUntraced(function* (item) {
         const url = buildOpenAttachmentProtocolUrl(item.id, {
           sourceId: sourceId(),
-          paneType: preferredPaneType(),
+          paneType: preferredPaneType(prefs),
         });
         yield* Effect.logInfo("opening obsidian (open-attachment)").pipe(
           Effect.annotateLogs({
@@ -253,7 +257,7 @@ export const layerObsidianLinks = Layer.effect(
         const url = buildExploreProtocolUrl(item.id, {
           sourceId: sourceId(),
           annotation,
-          paneType: preferredPaneType(),
+          paneType: preferredPaneType(prefs),
         });
         yield* Effect.logInfo("opening obsidian (explore)").pipe(
           Effect.annotateLogs({

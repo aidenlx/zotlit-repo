@@ -10,6 +10,7 @@ import { getLogger } from "#kit/log.ts";
 import { ZoteroNotifier } from "#kit/notifier.ts";
 import { ReaderKit } from "#kit/reader.ts";
 import { ZoteroWindows } from "#kit/windows.ts";
+import { CompanionPrefs } from "#prefs/index.ts";
 
 const logger = getLogger(["zotlit", "zotero", "notify", "active-reader"]);
 
@@ -46,6 +47,7 @@ export const layerActiveReaderNotify = Layer.effectDiscard(
     const notifier = yield* ZoteroNotifier;
     const library = yield* Library;
     const readers = yield* ReaderKit;
+    const prefs = yield* CompanionPrefs;
     const run = yield* FiberSet.makeRuntime();
     const readerOfMain = (window: Window) =>
       readers.byTabID(
@@ -54,7 +56,7 @@ export const layerActiveReaderNotify = Layer.effectDiscard(
 
     let lastActiveAttachment: number | null = null;
     const flush = (reader: ReaderInstance | undefined) => {
-      if (!notifyEnabled()) return;
+      if (!notifyEnabled(prefs)) return;
       if (!reader) {
         if (lastActiveAttachment === null) return;
         lastActiveAttachment = null;
@@ -94,7 +96,7 @@ export const layerActiveReaderNotify = Layer.effectDiscard(
       (yield* windows.focused) ?? (yield* windows.mostRecent);
     if (focused?.location.href === READER_WINDOW_URL) flush(focused.reader);
     else {
-      const main = Zotero.getMainWindow();
+      const main = yield* windows.mostRecentMain;
       if (main !== null) flush(readerOfMain(main));
     }
     yield* Effect.addFinalizer(() =>

@@ -13,6 +13,7 @@ export class ProgressNotice extends Context.Service<
     readonly during: <E, R>(
       running: string,
       work: Effect.Effect<ProgressResult, E, R>,
+      window?: Window,
     ) => Effect.Effect<void, E, R>;
   }
 >()("zotlit/zotero/ProgressNotice") {}
@@ -21,9 +22,10 @@ export const layerProgressNotice = Layer.succeed(ProgressNotice, {
   during: Effect.fnUntraced(function* <E, R>(
     running: string,
     work: Effect.Effect<ProgressResult, E, R>,
+    window?: Window,
   ) {
     const progress = new Zotero.ProgressWindow({
-      window: Zotero.getMainWindow(),
+      window: window ?? Zotero.getMainWindow(),
     });
     progress.changeHeadline(running);
     progress.show();

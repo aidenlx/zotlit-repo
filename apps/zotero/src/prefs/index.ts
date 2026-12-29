@@ -6,30 +6,11 @@ import { Context, Effect, Layer } from "effect";
 import { L10n } from "#kit/l10n.ts";
 import { ZoteroPrefs } from "#kit/prefs.ts";
 
-export const prefs = {
-  get<T extends PrefValue = PrefValue>(k: PluginPrefKey): T | undefined {
-    return Zotero.Prefs.get(k, true) as T | undefined;
-  },
-  set(k: PluginPrefKey, v: PrefValue): void {
-    Zotero.Prefs.set(k, v, true);
-  },
-  onChange<T extends PrefValue = PrefValue>(
-    k: PluginPrefKey,
-    cb: (v: T | undefined) => void,
-  ): () => void {
-    const id = Zotero.Prefs.registerObserver(
-      k,
-      () => cb(prefs.get<T>(k)),
-      true,
-    );
-    return () => Zotero.Prefs.unregisterObserver(id);
-  },
-};
-
 export class CompanionPrefs extends Context.Service<
   CompanionPrefs,
   {
     readonly get: (key: PluginPrefKey) => Effect.Effect<unknown>;
+    readonly read: (key: PluginPrefKey) => unknown;
     readonly set: (key: PluginPrefKey, value: PrefValue) => Effect.Effect<void>;
     readonly changes: (key: PluginPrefKey) => Stream.Stream<unknown>;
   }
@@ -43,6 +24,7 @@ export const layerCompanionPrefs = Layer.effect(
       get: Effect.fnUntraced(function* (key: PluginPrefKey) {
         return yield* prefs.get(key, true);
       }),
+      read: (key) => prefs.read(key, true),
       set: Effect.fnUntraced(function* (key: PluginPrefKey, value: PrefValue) {
         yield* prefs.set(key, value, true);
       }),

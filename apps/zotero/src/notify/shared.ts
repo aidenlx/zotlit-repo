@@ -1,14 +1,16 @@
 import type { Library } from "#kit/library.ts";
 import type { ReaderInstance } from "#kit/reader.ts";
+import type { CompanionPrefs } from "#prefs/index.ts";
 
-import { prefs } from "#prefs/index.ts";
-
-export function notifyEnabled(): boolean {
-  return prefs.get<boolean>("extensions.zotlit.notify") === true;
+export function notifyEnabled(prefs: CompanionPrefs["Service"]): boolean {
+  return prefs.read("extensions.zotlit.notify") === true;
 }
 
-export function notifyUrl(): string | undefined {
-  const url = (prefs.get<string>("extensions.zotlit.notify-url") ?? "").trim();
+export function notifyUrl(
+  prefs: CompanionPrefs["Service"],
+): string | undefined {
+  const stored = prefs.read("extensions.zotlit.notify-url");
+  const url = typeof stored === "string" ? stored.trim() : "";
   return url.length > 0 ? url : undefined;
 }
 

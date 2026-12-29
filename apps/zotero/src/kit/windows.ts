@@ -40,6 +40,7 @@ export class ZoteroWindows extends Context.Service<
     /** The active Zotero window; null while another app has the focus. */
     readonly focused: Effect.Effect<Window | null>;
     readonly mostRecent: Effect.Effect<Window | null>;
+    readonly mostRecentMain: Effect.Effect<Window | null>;
   }
 >()("zotlit/zotero/ZoteroWindows") {}
 
@@ -98,6 +99,7 @@ export const layerZoteroWindows = Layer.effect(
       mostRecent: Effect.sync(
         () => Services.wm.getMostRecentWindow(null) as Window | null,
       ),
+      mostRecentMain: Effect.sync(() => Zotero.getMainWindow()),
     };
   }),
 );

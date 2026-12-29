@@ -1,5 +1,4 @@
 import type { LogRecord } from "#kit/log.ts";
-import type { PluginPrefKey } from "#types/prefs.ts";
 import {
   afterAll,
   afterEach,
@@ -23,7 +22,7 @@ vi.hoisted(() => {
   };
 });
 
-import { Effect, Exit, Layer, ManagedRuntime, Scope, Stream } from "effect";
+import { Effect, Exit, Layer, ManagedRuntime, Scope } from "effect";
 import { MixedScheduler, Scheduler } from "effect/Scheduler";
 
 import { WalCheckpoint, layerWalCheckpoint } from "./freshness.ts";
@@ -31,7 +30,8 @@ import { WalCheckpoint, layerWalCheckpoint } from "./freshness.ts";
 import { ApplicationBlur } from "#kit/application-blur.ts";
 import { layerZoteroDB } from "#kit/db.ts";
 import { layerZoteroNotifier } from "#kit/notifier.ts";
-import { CompanionPrefs, prefs } from "#prefs/index.ts";
+import { layerZoteroPrefs } from "#kit/prefs.ts";
+import { layerCompanionPrefs } from "#prefs/index.ts";
 import { repaintOnChange } from "#status/index.ts";
 
 const applicationBlur = {
@@ -56,18 +56,11 @@ async function registerFreshness(register: typeof registerBlur) {
       yield* Effect.acquireDisposable(Effect.sync(() => register(listener)));
     }),
   });
-  const layerPrefs = Layer.succeed(CompanionPrefs, {
-    get: Effect.fnUntraced(function* (key: PluginPrefKey) {
-      return yield* Effect.sync(() => prefs.get(key));
-    }),
-    set: Effect.fnUntraced(function* () {
-      yield* Effect.void;
-    }),
-    changes: () => Stream.empty,
-  });
+  const layerPrefs = layerCompanionPrefs.pipe(Layer.provide(layerZoteroPrefs));
   // Fake timers hold setImmediate, so the fibers of the test run on microtasks.
   const runtime = ManagedRuntime.make(
-    Layer.mergeAll(layerWalCheckpoint, layerPrefs).pipe(
+    layerWalCheckpoint.pipe(
+      Layer.provideMerge(layerPrefs),
       Layer.provide(Layer.mergeAll(layerZoteroDB, layerZoteroNotifier, blur)),
       Layer.provideMerge(Layer.succeed(Scheduler, new MixedScheduler("sync"))),
     ),
@@ -157,6 +150,8 @@ function stubZotero(journalMode: string | undefined): void {
       get(key: string) {
         return prefStore.get(key);
       },
+      registerObserver: () => Symbol("pref observer"),
+      unregisterObserver() {},
       set(key: string, value: boolean | string | number) {
         prefStore.set(key, value);
       },
@@ -326,7 +321,7 @@ describe("registerFreshness", () => {
 
   it("honors the checkpoint preference during Application Blur", async () => {
     await using handle = await registerFreshness(registerBlur);
-    prefs.set(WAL_CHECKPOINT_PREF, false);
+    prefStore.set(WAL_CHECKPOINT_PREF, false);
     emitNotifierEvent();
 
     applicationBlur.callback?.();
@@ -386,7 +381,7 @@ describe("registerFreshness", () => {
 
   it("reads the pref at checkpoint time", async () => {
     await using _handle = await registerFreshness(registerBlur);
-    prefs.set(WAL_CHECKPOINT_PREF, false);
+    prefStore.set(WAL_CHECKPOINT_PREF, false);
     emitNotifierEvent();
     await vi.advanceTimersByTimeAsync(500);
     expect(checkpoints()).toHaveLength(0);
@@ -396,7 +391,7 @@ describe("registerFreshness", () => {
       }),
     );
 
-    prefs.set(WAL_CHECKPOINT_PREF, true);
+    prefStore.set(WAL_CHECKPOINT_PREF, true);
     emitNotifierEvent();
     await vi.advanceTimersByTimeAsync(500);
     expect(checkpoints()).toHaveLength(1);
@@ -406,7 +401,7 @@ describe("registerFreshness", () => {
     it("truncates the wal when the automatic preference is off", async () => {
       vi.setSystemTime("2026-08-20T08:00:00Z");
       await using handle = await registerFreshness(registerBlur);
-      prefs.set(WAL_CHECKPOINT_PREF, false);
+      prefStore.set(WAL_CHECKPOINT_PREF, false);
 
       await expect(handle.writeNow()).resolves.toBe("done");
 
@@ -499,7 +494,7 @@ describe("registerFreshness", () => {
       await using handle = await registerFreshness(registerBlur);
       const listener = vi.fn();
       handle.onChange(listener);
-      prefs.set(WAL_CHECKPOINT_PREF, false);
+      prefStore.set(WAL_CHECKPOINT_PREF, false);
 
       emitNotifierEvent();
       await vi.advanceTimersByTimeAsync(500);
