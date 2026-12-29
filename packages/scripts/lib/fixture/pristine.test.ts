@@ -12,12 +12,10 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  DEFAULT_ZOTERO_VERSION,
-  getZoteroBinary,
-  spawnZotero,
-} from "./paired-zotero.ts";
+import { DEFAULT_ZOTERO_VERSION, getZoteroBinary } from "./paired-zotero.ts";
 import { quitZotero, writePristineDatabase } from "./pristine.ts";
+
+import { launchZotero } from "#zotero-profile";
 
 function isAlive(pid: number): boolean {
   try {
@@ -56,11 +54,12 @@ describe("quitZotero", () => {
       await chmod(launcher, 0o755);
       await chmod(binary, 0o755);
 
-      const zotero = spawnZotero(
-        applicationDir,
-        { profileDir: workDir, dataDir: workDir },
-        { detached: true },
-      );
+      const zotero = launchZotero({
+        binaryPath: launcher,
+        profileDir: workDir,
+        dataDir: workDir,
+        detached: true,
+      });
       const zoteroBin = Number(await readFile(pidPipe, "utf8"));
       started = [zotero.pid!, zoteroBin];
       expect(isAlive(zoteroBin)).toBe(true);

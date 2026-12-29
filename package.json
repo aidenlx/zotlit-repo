@@ -52,6 +52,7 @@
     "quality": "pnpm lint && pnpm format",
     "quality:fix": "pnpm lint:fix && pnpm format:fix",
     "verify": "node packages/scripts/scripts/verify.ts",
+    "zotero-profile": "node packages/scripts/scripts/zotero-profile.ts",
     "prepare": "node packages/scripts/scripts/prepare.ts"
   },
   "dependencies": {

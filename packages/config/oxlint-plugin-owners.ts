@@ -8,9 +8,10 @@ interface Owned {
   readonly owners: readonly string[];
   readonly message: string;
   /** Names that reach the owned API, in any position but their own declaration, and as a string (a computed member). */
-  readonly names: readonly string[];
+  readonly names?: readonly string[];
   /** Strings that name the owned API, as a literal or a template with no expression. */
   readonly strings?: readonly string[];
+  readonly stringPrefixes?: readonly string[];
 }
 
 const declares = (node: AstNode) =>
@@ -22,8 +23,9 @@ function owned({
   description,
   owners,
   message,
-  names,
+  names = [],
   strings = [],
+  stringPrefixes = [],
 }: Owned): Rule {
   return {
     meta: {
@@ -46,6 +48,8 @@ function owned({
       // An import or export specifier with no alias holds its name twice, at one place.
       const reported = new Set<number>();
       const values = new Set([...names, ...strings]);
+      const starts = (text: string) =>
+        stringPrefixes.some((prefix) => text.trimStart().startsWith(prefix));
       const report = (node: AstNode) => {
         const { start } = node as AstNode & { start: number };
         if (reported.has(start)) return;
@@ -57,15 +61,19 @@ function owned({
           if (names.includes(node.name) && !declares(node)) report(node);
         },
         Literal(node) {
-          if (typeof node.value === "string" && values.has(node.value))
+          if (
+            typeof node.value === "string" &&
+            (values.has(node.value) || starts(node.value))
+          )
             report(node);
         },
         TemplateLiteral(node) {
           const [quasi] = node.quasis;
+          const text = quasi?.value.cooked;
           if (
-            node.expressions.length === 0 &&
-            quasi?.value.cooked != null &&
-            values.has(quasi.value.cooked)
+            text != null &&
+            ((node.expressions.length === 0 && values.has(text)) ||
+              starts(text))
           )
             report(node);
         },
@@ -108,11 +116,22 @@ export const cloudContractClient = owned({
   names: ["ZotlitApi", "AccountGroup", "FilesGroup", "WebdavCredentialsGroup"],
 });
 
+export const zoteroProfile = owned({
+  description:
+    "Report a line of a Zotero prefs file (`user_pref(`) or a Zotero launch argument (`-profile`, `--profile`) outside the module that owns Zotero profiles.",
+  message:
+    "Make and start a Zotero profile through packages/scripts/lib/zotero-profile.ts (@zotlit/scripts/zotero-profile): createZoteroProfile, prepareZoteroProfile and launchZotero. They give it the prefs that keep Zotero from opening its start page in the browser and from showing the upgrade banner. For a profile to try something in, run `pnpm zotero-profile open <name>`.",
+  owners: ["packages/scripts/lib/zotero-profile.ts"],
+  strings: ["-profile", "--profile"],
+  stringPrefixes: ["user_pref("],
+});
+
 export default {
   meta: { name: "zotlit-owners" },
   rules: {
     "file-menu": fileMenu,
     "library-log-sink": libraryLogSink,
     "cloud-contract-client": cloudContractClient,
+    "zotero-profile": zoteroProfile,
   },
 };

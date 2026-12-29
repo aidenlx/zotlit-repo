@@ -24,6 +24,11 @@ first: the guest runs the pinned Zotero, and API names follow that version.
    (prerequisites: `docs/fixture.md`, "Run a Paired Run"):
    `pnpm fixture dev > .scratch/fixture-dev.log 2>&1 &`. It holds a Desktop Slot while it runs, so it also wraps the walk (`pnpm desktop-slot --help` gives exits 75 and 76); after exit 76, start it again once that run ends. Done when `zotero-rdp.ts 'Zotero.version'` prints a version — the
    Fixture's Zotero, which can differ from the source checkout.
+   For a question that needs no Fixture library (an empty library, an add-on build, another
+   Zotero version, a second Zotero), start one on its own profile with
+   `pnpm zotero-profile open <name>` instead; its `--help` has the add-on option, the port and
+   the stop command. Start Zotero for a harness of your own with this command too: it gives
+   the profile the prefs that keep start pages out of the user's browser.
 3. **Probe** — evaluate until the runtime answers your question. Eval can also drive the app
    (open readers, select tabs, save items) and fires the same notifiers and observers as a
    user action does.

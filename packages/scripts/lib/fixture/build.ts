@@ -1,3 +1,4 @@
+import type { ZoteroPrefs } from "#zotero-profile";
 import { readFileSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -17,11 +18,7 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { FixtureLayout } from "./layout.ts";
 import { holdsZotLit } from "./layout.ts";
-import {
-  BETTER_BIBTEX_PREFS,
-  OBSIDIAN_PROTOCOL_PREFS,
-  QUIET_FIRST_RUN_PREFS,
-} from "./paired-zotero.ts";
+import { BETTER_BIBTEX_PREFS } from "./paired-zotero.ts";
 import {
   assertSchemaVersions,
   writePristineDatabase,
@@ -86,6 +83,8 @@ import {
   vaultCaseZoteroData,
   VAULT_PROPERTY_TYPES,
 } from "./spec.ts";
+
+import { createZoteroProfile } from "#zotero-profile";
 
 export {
   ANNOTATIONS,
@@ -270,14 +269,13 @@ export async function buildFixture(
 
   await rm(layout.root, { recursive: true, force: true });
   await mkdir(layout.dataDir, { recursive: true });
-  await mkdir(layout.profileDir, { recursive: true });
   await writeDatabase(layout, data, options);
   await writePristineStyles(layout.dataDir);
   await writeInstalledStyles(layout);
   const demo = holdsDemoPapers(vaultCase.id);
   await writeAttachmentFiles(layout, data.attachments, demo);
   await writeAnnotationCacheFiles(layout, data.annotations);
-  await writePrefs(layout, options);
+  createZoteroProfile(layout.profileDir, fixtureZoteroPrefs(layout, options));
   await writeLocalApiAuthorizations(layout, options);
   await writeVault(layout, options);
   if (vaultCase.ownItems === undefined) {
@@ -969,9 +967,6 @@ function seedItemData(
   );
 }
 
-const LOCAL_API_PREF =
-  'user_pref("extensions.zotero.httpServer.localAPI.enabled", true);';
-
 export const FIXTURE_LOCAL_API_SERVER_ID = "zotlitserver";
 
 export const FIXTURE_LOCAL_API_WRITE_KEY = "zotlitFixtureWriteAuthorization1";
@@ -995,33 +990,28 @@ function writeLocalApiAuthorizations(
   });
 }
 
-function writePrefs(
+function fixtureZoteroPrefs(
   layout: FixtureLayout,
   options: BuildOptions,
-): Promise<void> {
-  const lines = [
-    'user_pref("intl.locale.requested", "en-US");',
-    'user_pref("intl.regional_prefs.use_os_locales", false);',
-    'user_pref("extensions.zotero.useDataDir", true);',
-    `user_pref("extensions.zotero.dataDir", ${JSON.stringify(layout.dataDir)});`,
-    ...QUIET_FIRST_RUN_PREFS,
-    ...OBSIDIAN_PROTOCOL_PREFS,
+): ZoteroPrefs {
+  return {
+    "intl.locale.requested": "en-US",
+    "intl.regional_prefs.use_os_locales": false,
+    "extensions.zotero.useDataDir": true,
+    "extensions.zotero.dataDir": layout.dataDir,
+    "network.protocol-handler.external.obsidian": true,
     ...BETTER_BIBTEX_PREFS,
-    ...(options.localApi ? [LOCAL_API_PREF] : []),
-    ...(options.zoteroHttpPort === undefined
-      ? []
-      : [
-          `user_pref("extensions.zotero.httpServer.port", ${options.zoteroHttpPort});`,
-        ]),
-    ...(options.liveUpdatePort === undefined
-      ? []
-      : [
-          'user_pref("extensions.zotlit.notify", true);',
-          `user_pref("extensions.zotlit.notify-url", "http://${LIVE_UPDATE_HOSTNAME}:${options.liveUpdatePort}");`,
-        ]),
-    "",
-  ];
-  return writeFile(join(layout.profileDir, "prefs.js"), lines.join("\n"));
+    ...(options.localApi && {
+      "extensions.zotero.httpServer.localAPI.enabled": true,
+    }),
+    ...(options.zoteroHttpPort !== undefined && {
+      "extensions.zotero.httpServer.port": options.zoteroHttpPort,
+    }),
+    ...(options.liveUpdatePort !== undefined && {
+      "extensions.zotlit.notify": true,
+      "extensions.zotlit.notify-url": `http://${LIVE_UPDATE_HOSTNAME}:${options.liveUpdatePort}`,
+    }),
+  };
 }
 
 const SETTINGS_VERSION = 11;
