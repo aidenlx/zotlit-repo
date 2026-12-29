@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
+import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import type {
   OpenOutcome,
   OpenTarget,
 } from "#obsidian/attachment-open/open-target.ts";
 import { it } from "@effect/vitest";
-import { Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
+import { Effect, Layer, PubSub, Queue, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import type { App, ConfirmationModal } from "obsidian";
 import { expect, vi } from "vitest";
@@ -15,6 +16,7 @@ import type { EditAccess } from "@zotlit/plugin-services/core/library-source/acc
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import type { UnsentLibraryState } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 
 import { presentOnlineZotero } from "./edit-access.ts";
 import { presentLocalZotero } from "./local-access.ts";
@@ -497,7 +499,10 @@ it.effect(
       });
       const { changes } = yield* libraryOf(beside, KNOWN);
       const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
-      expect(state?.summary).toMatchObject({ waiting: 1, otherAccounts: 1 });
+      expect(state).toMatchObject({
+        summary: { waiting: 1 },
+        elsewhere: [{ target: 7, count: 1 }],
+      });
 
       const left = yield* leftOf(online, KNOWN);
       (yield* expected(Effect.succeed(left))).toMatchObject({ count: 1 });
@@ -515,43 +520,134 @@ it.effect(
     }),
 );
 
+const localOf = Effect.fnUntraced(function* (
+  records: readonly UnsentAnnotation[],
+) {
+  const online = yield* onlineRepository({ disk: deviceDisk(records) });
+  let serverID: string | null = "ThisComputer";
+  const events = yield* PubSub.unbounded<ZoteroReadsEvent>();
+  const zoteroReads = {
+    events: Stream.fromPubSub(events),
+    reads: stubService<ZoteroReads["Service"]["reads"]>("ZoteroReadsApi", {
+      DatabaseIdentity: (() =>
+        Effect.sync(() => ({
+          userID: null,
+          localUserKey: null,
+          serverID,
+        }))) as ZoteroReads["Service"]["reads"]["DatabaseIdentity"],
+    }),
+  };
+  const present = presentLocalZotero(
+    { authorize: Effect.never },
+    { databaseServerID: yield* SubscriptionRef.make<string | null>(serverID) },
+    zoteroReads,
+  );
+  const library = yield* libraryOf(online, KNOWN, { present });
+  return {
+    ...library,
+    disk: online.disk,
+    openZotero10Database: Effect.suspend(() => {
+      serverID = null;
+      return PubSub.publish(events, { _tag: "changed" });
+    }),
+  };
+});
+
+const unsentComment = Effect.gen(function* () {
+  const { online, annotationKey } = yield* inMyLibrary();
+  online.zotero.network.connected = false;
+  yield* online.service.patchComment(annotationKey, "mine");
+  return online.disk.records()[0]!;
+});
+
+const savedComment = Effect.gen(function* () {
+  const { online, annotationKey } = yield* inMyLibrary();
+  yield* online.service.patchComment(annotationKey, "mine");
+  yield* TestClock.adjust("10 seconds");
+  return online.disk.records()[0]!;
+});
+
 it.effect(
-  "counts the changes for the database of this computer before a PDF opens, and gives none of them to the end of an online library",
+  "counts what each other Zotero does not have, and discards only what waits for the chosen one",
   () =>
     Effect.gen(function* () {
-      const online = yield* onlineRepository();
-      yield* online.service.hold(["RGRPDF24"]);
-      yield* online.service.read("RGRPDF24");
-      yield* online.service.patchComment("C94NJNYG", "mine");
-      const [record] = online.disk.records();
-      const { unsent, sender, reads } = yield* onlineRepository({
-        disk: deviceDisk([{ ...record!, target: "ThisComputer" }]),
+      const record = yield* unsentComment;
+      const saved = yield* savedComment;
+      const { changes, left, discard, disk } = yield* localOf([
+        { ...record, target: "ThisComputer" },
+        { ...record, target: "OtherDatabase" },
+        { ...record, target: "OtherDatabase", key: "SECOND01" },
+        { ...record, target: USER_ID },
+        { ...saved, target: 7 },
+      ]);
+      const now = Effect.map(
+        Stream.runCollect(Stream.take(changes, 1)),
+        ([state]) => state,
+      );
+      (yield* expected(now)).toMatchObject({
+        source: "file",
+        summary: { waiting: 1 },
+        elsewhere: [
+          { target: "OtherDatabase", count: 2 },
+          { target: USER_ID, count: 1 },
+        ],
       });
-      const present = presentLocalZotero(
-        { authorize: Effect.never },
-        { databaseServerID: yield* SubscriptionRef.make<string | null>(null) },
-        {
-          reads: stubService<ZoteroReads["Service"]["reads"]>(
-            "ZoteroReadsApi",
-            {
-              DatabaseIdentity: (() =>
-                Effect.succeed({
-                  userID: null,
-                  localUserKey: null,
-                  serverID: "ThisComputer",
-                })) as ZoteroReads["Service"]["reads"]["DatabaseIdentity"],
-            },
-          ),
-        },
-      );
-      const { changes, left } = yield* libraryOf(
-        { ...online, unsent, sender, reads },
-        KNOWN,
-        { present },
-      );
+      (yield* expected(left)).toMatchObject({ count: 0 });
 
+      for (const [yes, records] of [
+        [false, 5],
+        [true, 3],
+      ] as const) {
+        using question = answerConfirmation(yes);
+        yield* discard("OtherDatabase");
+        expect(question.opened).toHaveBeenCalledOnce();
+        expect(disk.records()).toHaveLength(records);
+      }
+      (yield* expected(now)).toMatchObject({
+        summary: { waiting: 1 },
+        elsewhere: [{ target: USER_ID, count: 1 }],
+      });
+    }),
+);
+
+it.effect(
+  "counts for the earlier database after a switch of the database",
+  () =>
+    Effect.gen(function* () {
+      const record = yield* unsentComment;
+      const { changes, openZotero10Database } = yield* localOf([
+        { ...record, target: "ThisComputer" },
+      ]);
+      const states = yield* Queue.unbounded<UnsentLibraryState>();
+      yield* Effect.forkScoped(
+        Stream.runForEach(changes, (state) => Queue.offer(states, state)),
+      );
+      (yield* expected(Queue.take(states))).toMatchObject({
+        summary: { waiting: 1 },
+      });
+      yield* openZotero10Database;
+      (yield* expected(Queue.take(states))).toMatchObject({
+        summary: { waiting: 0 },
+        elsewhere: [{ target: "ThisComputer", count: 1 }],
+      });
+    }),
+);
+
+it.effect(
+  "counts what waits for this computer when the online account is not known yet",
+  () =>
+    Effect.gen(function* () {
+      const record = yield* unsentComment;
+      const online = yield* onlineRepository({
+        disk: deviceDisk([{ ...record, target: "ThisComputer" }]),
+      });
+      const { changes, left } = yield* libraryOf(online, { kind: "unknown" });
       const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
-      expect(state?.summary).toMatchObject({ waiting: 1, otherAccounts: 0 });
+      expect(state).toMatchObject({
+        source: "web-api",
+        summary: { waiting: 0 },
+        elsewhere: [{ target: "ThisComputer", count: 1 }],
+      });
       (yield* expected(left)).toMatchObject({ count: 0 });
     }),
 );

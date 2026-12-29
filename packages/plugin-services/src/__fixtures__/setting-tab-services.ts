@@ -43,6 +43,7 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
     UnsentLibrary.of({
       changes: Stream.never,
       open: () => Effect.void,
+      discard: () => Effect.void,
       left: Effect.succeed({ count: 0, remove: Effect.void }),
     }),
   ),

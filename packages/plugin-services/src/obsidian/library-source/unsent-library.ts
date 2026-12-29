@@ -6,6 +6,7 @@ import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { formatSyncTime } from "./status.ts";
+import type { LibrarySourceKind } from "./tag.ts";
 
 export type { SendCondition } from "#core/library-source/send-condition.ts";
 
@@ -15,6 +16,13 @@ export interface UnsentSummary {
   readonly decisions: number;
   /** The annotations of other Zotero accounts. They wait until that account is back. */
   readonly otherAccounts: number;
+}
+
+/** The changes for one other Zotero. They wait until ZotLit reads that one again. */
+export interface UnsentElsewhere {
+  /** A user ID of zotero.org, or the server ID of a database on this computer. */
+  readonly target: number | string;
+  readonly count: number;
 }
 
 export interface AnnotationToOpen {
@@ -35,8 +43,10 @@ export interface AccessPrompt {
 }
 
 export interface UnsentLibraryState {
+  readonly source: LibrarySourceKind;
   /** `null`: the number is not known, which is not 0. */
   readonly summary: UnsentSummary | null;
+  readonly elsewhere: readonly UnsentElsewhere[];
   readonly access: AccessPrompt | null;
   readonly toDecide: readonly PaperToDecide[];
   readonly condition: SendCondition;
@@ -55,6 +65,10 @@ export class UnsentLibrary extends Context.Service<
     /** Gives the present state first. */
     readonly changes: Stream.Stream<UnsentLibraryState>;
     readonly open: (annotation: AnnotationToOpen) => Effect.Effect<void>;
+    /** Asks the user first. */
+    readonly discard: (
+      target: UnsentElsewhere["target"],
+    ) => Effect.Effect<void, Error>;
     /** `null`: the number is not known, which is not 0. */
     readonly left: Effect.Effect<UnsentLeft | null>;
   }

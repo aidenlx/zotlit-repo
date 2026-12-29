@@ -307,6 +307,8 @@ export const layerUnsentLibrary = (
         Stream.mapEffect(
           Effect.fnUntraced(function* (now) {
             return {
+              source: "file" as const,
+              elsewhere: [],
               summary: now && now.summary,
               access: Option.getOrNull(
                 Arr.findFirst(now?.stuck ?? [], ({ status }) =>
@@ -326,6 +328,7 @@ export const layerUnsentLibrary = (
           (now, condition) => ({ ...now, condition }),
         ),
         open,
+        discard: Effect.fnUntraced(function* () {}),
         left: Effect.map(present, (now) => {
           if (!now) return null;
           const { target, summary } = now;
