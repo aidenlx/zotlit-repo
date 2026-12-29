@@ -27,7 +27,6 @@ import { resolvedChanged, ZoteroPref } from "#core/zotero-pref/service.ts";
 
 export type {
   LocalAnnotations,
-  LocalApiAnnotation,
   LocalApiFailure,
   LocalApiResult,
   LocalWrite,

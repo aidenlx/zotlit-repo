@@ -320,6 +320,12 @@ export const ownRecord = ({
   },
 });
 
+export const byReadingOrder = (
+  a: Pick<AnnotationRecord, "sortIndex">,
+  b: Pick<AnnotationRecord, "sortIndex">,
+): number =>
+  a.sortIndex < b.sortIndex ? -1 : a.sortIndex > b.sortIndex ? 1 : 0;
+
 function drawnOver(
   attachmentKey: string,
   {
@@ -362,8 +368,6 @@ function drawnOver(
   }
   const annotations = [...byKey.values()];
   if (over.length > 0 || rows.removedButEdited.length > 0)
-    annotations.sort((a, b) =>
-      a.sortIndex < b.sortIndex ? -1 : a.sortIndex > b.sortIndex ? 1 : 0,
-    );
+    annotations.sort(byReadingOrder);
   return { list: { source, annotations }, byKey };
 }

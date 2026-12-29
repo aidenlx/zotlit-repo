@@ -1,26 +1,16 @@
 import { Duration, Redacted, Schema, SchemaIssue } from "effect";
 import type { HttpClientError } from "effect/http";
 
-import type {
-  AnnotationPosition,
-  AnnotationPositionRaw,
-  ResolvedAnnotationTypeName,
-} from "@zotlit/db";
-import { parseAnnotationPosition } from "@zotlit/db/domain";
-import {
-  isTransportAbort,
-  parseJson,
-} from "@zotlit/plugin-kernel/zotero-http.ts";
+import { isTransportAbort } from "@zotlit/plugin-kernel/zotero-http.ts";
 import type { RetryDelay } from "@zotlit/shared/retry-delay";
 import { retryDelayMs } from "@zotlit/shared/retry-delay";
-import { AnnotationDraft } from "@zotlit/zotero-api";
 import type {
   AnnotationChange,
+  AnnotationDraft,
   Item,
   ItemPatch,
   WriteResult,
 } from "@zotlit/zotero-api";
-import { formatIndexedKey, isItemKey } from "@zotlit/zotero-types/keys";
 
 export const API_VERSION = "3";
 
@@ -29,10 +19,6 @@ export const CLIENT_NAME = "ZotLit for Obsidian";
 const SERVER_ID_RE = /^[0-9A-Za-z]{12}$/;
 
 const API_KEY_RE = /^[0-9A-Za-z]{32}$/;
-
-const COLOR_RE = /^#[0-9a-f]{6}$/;
-
-const SORT_INDEX_RE = /^(?:\d{5}\|\d{6}\|\d{5}|\d{5}\|\d{8}|\d{7,8})$/;
 
 export type LocalApiFailure =
   | { kind: "unreachable" }
@@ -128,28 +114,8 @@ export type LocalApiError =
       readonly headers: { readonly retryAfterMs: RetryDelay | undefined };
     };
 
-export interface LocalApiAnnotation {
-  key: string;
-  type: ResolvedAnnotationTypeName;
-  color: string | null;
-  comment: string | null;
-  text: string | null;
-  position: AnnotationPosition;
-  version: number;
-  sortIndex: string;
-  parentKey: string;
-  pageLabel: string | null;
-  dateAdded: string | null;
-  dateModified?: string | null;
-  authorName?: string | null;
-  isExternal?: boolean | null;
-  tags: string[];
-  tagDetails?: { name: string; type: number }[];
-}
-
 export interface LocalAnnotations {
   readonly libraryVersion: number;
-  readonly annotations: readonly LocalApiAnnotation[];
   readonly items: ReadonlyMap<string, LocalItem>;
 }
 
@@ -239,19 +205,6 @@ export function connectionBroke({
   );
 }
 
-export function readAnnotationPage(
-  items: readonly LocalItem[],
-  attachmentKey: string,
-): LocalApiResult<LocalApiAnnotation[]> {
-  const annotations: LocalApiAnnotation[] = [];
-  for (const item of items) {
-    const record = readAnnotationItem(item, attachmentKey);
-    if ("failure" in record) return record;
-    annotations.push(record.value);
-  }
-  return { value: annotations };
-}
-
 export function libraryParams({
   groupID,
 }: {
@@ -293,122 +246,6 @@ export function isServerID(value: string): boolean {
 
 export function invalid(issue: string): LocalApiFailure {
   return { kind: "invalid-response", issue };
-}
-
-const isAnnotationType = Schema.is(AnnotationDraft.fields.annotationType);
-
-function readAnnotationItem(
-  item: LocalItem,
-  attachmentKey: string,
-): LocalApiResult<LocalApiAnnotation> {
-  const { data } = item;
-  if (!isItemKey(item.key) || item.key !== data.key) {
-    return { failure: invalid(`annotation key ${item.key}`) };
-  }
-  const {
-    parentItem,
-    annotationType: type,
-    annotationSortIndex: sortIndex,
-    annotationPosition: rawPosition,
-  } = data;
-  if (
-    data.itemType !== "annotation" ||
-    typeof parentItem !== "string" ||
-    type === undefined ||
-    sortIndex === undefined ||
-    rawPosition === undefined
-  ) {
-    return { failure: invalid(`${item.key} is not an annotation`) };
-  }
-  if (!isAnnotationType(type)) {
-    return { failure: invalid(`${item.key} annotation type ${type}`) };
-  }
-
-  const groupID = item.library.type === "group" ? item.library.id : null;
-  const parent = formatIndexedKey(parentItem, groupID);
-  if (parent !== attachmentKey) {
-    return { failure: invalid(`${item.key} belongs to ${parent}`) };
-  }
-
-  const color = emptyToNull(data.annotationColor);
-  if (color !== null && !COLOR_RE.test(color)) {
-    return { failure: invalid(`${item.key} colour ${color}`) };
-  }
-
-  if (!SORT_INDEX_RE.test(sortIndex)) {
-    return { failure: invalid(`${item.key} sort index ${sortIndex}`) };
-  }
-
-  const position = narrowPosition(rawPosition);
-  if (position.kind === "unknown") {
-    return { failure: invalid(`${item.key} position`) };
-  }
-  if (!pairsWithType(type, position)) {
-    return { failure: invalid(`${item.key} is ${type}, ${position.kind}`) };
-  }
-
-  const tags = data.tags ?? [];
-  return {
-    value: {
-      key: formatIndexedKey(item.key, groupID),
-      type,
-      color,
-      comment: emptyToNull(data.annotationComment),
-      text: emptyToNull(data.annotationText),
-      position,
-      version: item.version,
-      sortIndex,
-      parentKey: parent,
-      pageLabel: emptyToNull(data.annotationPageLabel),
-      dateAdded: emptyToNull(data.dateAdded),
-      dateModified: emptyToNull(data.dateModified),
-      authorName: emptyToNull(data.annotationAuthorName),
-      isExternal: null,
-      tags: tags.map((entry) => entry.tag),
-      tagDetails: tags.map((entry) => ({
-        name: entry.tag,
-        type: entry.type ?? 0,
-      })),
-    },
-  };
-}
-
-function narrowPosition(raw: string): AnnotationPosition {
-  const value = parseJson(raw);
-  if (typeof value !== "object" || value === null)
-    return { kind: "unknown", raw };
-  for (const contentType of [
-    "application/pdf",
-    "application/epub+zip",
-    "text/html",
-  ]) {
-    const position = parseAnnotationPosition(
-      value as AnnotationPositionRaw,
-      contentType,
-    );
-    if (position.kind !== "unknown") return position;
-  }
-  return { kind: "unknown", raw };
-}
-
-function pairsWithType(
-  type: ResolvedAnnotationTypeName,
-  position: AnnotationPosition,
-): boolean {
-  switch (position.kind) {
-    case "pdf-ink":
-      return type === "ink";
-    case "pdf-text":
-      return type === "text";
-    case "pdf-rects":
-      return type !== "ink" && type !== "text";
-    default:
-      return true;
-  }
-}
-
-function emptyToNull(value: string | undefined): string | null {
-  return value === undefined || value === "" ? null : value;
 }
 
 const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1();

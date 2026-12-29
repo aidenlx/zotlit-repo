@@ -433,6 +433,76 @@ it.effect(
     }),
 );
 
+it.effect(
+  "leaves out only an annotation of a type it does not know, and keeps Zotero as the source",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const { service } = yield* Effect.promise(() =>
+        writable(stack, {
+          children: () =>
+            annotationPage([
+              { ...MADE, type: "sticker" },
+              ...ROUGIER_ANNOTATIONS,
+            ]),
+        }),
+      );
+
+      const list = yield* service.read("RGRPDF24");
+
+      expect(list?.source.kind).toBe("zotero-local-api");
+      expect(list?.annotations.map(({ key, type }) => [key, type])).toEqual(
+        READING_ORDER,
+      );
+    }),
+);
+
+it.effect("shows an annotation whose color has an opacity", () =>
+  Effect.gen(function* () {
+    const stack = yield* scopedStack;
+    const { service } = yield* Effect.promise(() =>
+      writable(stack, {
+        children: () => annotationPage([{ ...MADE, color: "#ffd40080" }]),
+      }),
+    );
+
+    const list = yield* service.read("RGRPDF24");
+
+    expect(colorOf(list, MADE.key)).toBe("#ffd40080");
+  }),
+);
+
+it.effect("gives templates the dates and the author that Zotero answers", () =>
+  Effect.gen(function* () {
+    const stack = yield* scopedStack;
+    const { service } = yield* Effect.promise(() =>
+      writable(stack, {
+        children: async () => {
+          const page = annotationPage([ROUGIER_ANNOTATIONS[0]!]);
+          const [item] = (await page.json()) as { data: object }[];
+          Object.assign(item!.data, {
+            dateModified: "2026-09-20T01:02:03Z",
+            annotationAuthorName: "A. Reader",
+          });
+          return new Response(JSON.stringify([item]), {
+            headers: page.headers,
+          });
+        },
+      }),
+    );
+
+    const list = yield* service.read("RGRPDF24");
+
+    expect(list?.annotations[0]?.templateMetadata).toEqual({
+      dateAdded: "2026-08-23T16:17:50Z",
+      dateModified: "2026-09-20T01:02:03Z",
+      authorName: "A. Reader",
+      isExternal: null,
+      tags: [],
+    });
+  }),
+);
+
 it.effect("drops the server partition when the resolved paths move", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;

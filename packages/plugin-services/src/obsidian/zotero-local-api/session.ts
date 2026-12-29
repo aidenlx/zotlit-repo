@@ -1,7 +1,6 @@
 import type {
   AuthorizationGrant,
   LocalAnnotations,
-  LocalApiAnnotation,
   LocalApiError,
   LocalApiFailure,
   LocalApiResult,
@@ -30,7 +29,7 @@ import { HttpClientError } from "effect/http";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { LocalApiClient } from "./client.ts";
 import { localApiClientAt } from "./client.ts";
@@ -45,7 +44,6 @@ import {
   isServerID,
   libraryParams,
   libraryPath,
-  readAnnotationPage,
   readGrant,
   serverFailure,
   transportFailure,
@@ -944,7 +942,6 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       }
       const params = { ...libraryParams(parsed), itemKey: parsed.key };
 
-      const annotations: LocalApiAnnotation[] = [];
       const items = new Map<string, LocalItem>();
       let libraryVersion: number | undefined;
       let expectedTotal: number | null | undefined;
@@ -957,7 +954,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
               query: {
                 itemType: "annotation",
                 limit: PAGE_SIZE,
-                start: annotations.length,
+                start: items.size,
                 sort: "dateAdded",
                 direction: "asc",
               },
@@ -966,8 +963,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
         );
         if ("failure" in reply) return yield* report(reply);
 
-        const page = readAnnotationPage(reply.value.body, attachmentKey);
-        if ("failure" in page) return yield* report(page);
+        const page = reply.value.body;
         libraryVersion ??= reply.value.headers["last-modified-version"];
         const total = reply.value.headers["total-results"];
         if (expectedTotal === undefined) expectedTotal = total;
@@ -976,21 +972,18 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
             failure: invalid("annotation total changed during pagination"),
           });
         }
-        for (const [index, { key }] of page.value.entries()) {
+        for (const item of page) {
+          const key = formatIndexedKey(item.key, parsed.groupID);
           if (items.has(key)) {
             return yield* report({
               failure: invalid("annotation page repeated an annotation"),
             });
           }
-          items.set(key, reply.value.body[index]!);
+          items.set(key, item);
         }
-        annotations.push(...page.value);
 
-        if (
-          page.value.length < PAGE_SIZE ||
-          annotations.length >= expectedTotal
-        ) {
-          if (annotations.length !== expectedTotal) {
+        if (page.length < PAGE_SIZE || items.size >= expectedTotal) {
+          if (items.size !== expectedTotal) {
             return yield* report({
               failure: invalid("annotation pages did not match their total"),
             });
@@ -1000,17 +993,11 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
           ).pipe(
             Effect.annotateLogs({
               attachmentKey,
-              annotations: annotations.length,
+              annotations: items.size,
               serverID: current.source.serverID,
             }),
           );
-          return {
-            value: {
-              libraryVersion,
-              annotations: annotations.toSorted(byReadingOrder),
-              items,
-            },
-          };
+          return { value: { libraryVersion, items } };
         }
       }
     }, withLogCategory(LOG_CATEGORY)),
@@ -1055,10 +1042,6 @@ function probeFailure(failure: LocalApiFailure): LocalApiFailure {
     default:
       return { kind: "unreachable" };
   }
-}
-
-function byReadingOrder(a: LocalApiAnnotation, b: LocalApiAnnotation): number {
-  return a.sortIndex < b.sortIndex ? -1 : a.sortIndex > b.sortIndex ? 1 : 0;
 }
 
 function writeWith(

@@ -1,11 +1,18 @@
-import type { AnnotationLock } from "#core/annotation-repository/lock.ts";
 import type {
   AnnotationList,
+  AnnotationRecord,
   WriteReadError,
 } from "#obsidian/annotation-repository/core/model.ts";
 import type { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { Scope } from "effect";
-import { Effect, FiberSet, PubSub, Stream, SubscriptionRef } from "effect";
+import {
+  Effect,
+  FiberSet,
+  PubSub,
+  Schema,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -14,12 +21,14 @@ import type {
   LocalApiSource,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { AnnotationDraft } from "@zotlit/zotero-api";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { Row, RowSource, SourceRows } from "./lists.ts";
+import { byReadingOrder, ownRecord } from "./lists.ts";
 import { rowsIn } from "./replica-rows.ts";
-import { itemCopy } from "./units.ts";
+import { drawnRecord, itemCopy } from "./units.ts";
 
 import {
   databaseRows,
@@ -27,7 +36,6 @@ import {
 } from "#obsidian/annotation-repository/core/bridge.ts";
 import {
   databaseAnnotationSource,
-  fromLocalApi,
   LocalApiReadFailed,
 } from "#obsidian/annotation-repository/core/model.ts";
 import { excerptFingerprint } from "#obsidian/excerpt-image/contract.ts";
@@ -88,10 +96,7 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
       ...rows,
       source: running,
       libraryVersion: listed.value.libraryVersion,
-      byKey: rowsOfApi(
-        listed.value,
-        (key) => rows.byKey.get(key)?.record.lock ?? null,
-      ),
+      byKey: yield* rowsOfApi(attachmentKey, listed.value, rows),
     };
   });
 
@@ -169,17 +174,40 @@ const listOf = ({ source, byKey }: SourceRows): AnnotationList => ({
   annotations: [...byKey.values()].map(({ record }) => record),
 });
 
-const rowsOfApi = (
-  { annotations, items }: LocalAnnotations,
-  lockOf: (key: string) => AnnotationLock | null,
-): ReadonlyMap<string, Row> =>
-  new Map(
-    annotations.map((annotation) => {
-      const { key } = annotation;
-      const record = { ...fromLocalApi(annotation), lock: lockOf(key) };
-      return [key, { record, copy: itemCopy(items.get(key)!) }];
-    }),
-  );
+const isAnnotationType = Schema.is(AnnotationDraft.fields.annotationType);
+
+const rowsOfApi = Effect.fnUntraced(function* (
+  attachmentKey: string,
+  { items }: LocalAnnotations,
+  { contentType, byKey }: SourceRows,
+): Effect.fn.Return<ReadonlyMap<string, Row>> {
+  const rows: Row[] = [];
+  for (const [key, item] of items) {
+    const { data } = item;
+    const type = data.annotationType;
+    if (!isAnnotationType(type)) {
+      yield* Effect.logDebug("Skipped an annotation of an unknown type").pipe(
+        Effect.annotateLogs({ attachmentKey, annotationKey: key, type }),
+      );
+      continue;
+    }
+    const copy = itemCopy(item);
+    const base: AnnotationRecord = {
+      ...ownRecord({ key, type, attachmentKey }),
+      version: copy.version,
+      lock: byKey.get(key)?.record.lock ?? null,
+      templateMetadata: {
+        dateAdded: data.dateAdded || null,
+        dateModified: data.dateModified || null,
+        authorName: data.annotationAuthorName || null,
+        isExternal: null,
+      },
+    };
+    rows.push({ record: drawnRecord(base, copy.fields, contentType), copy });
+  }
+  rows.sort((a, b) => byReadingOrder(a.record, b.record));
+  return new Map(rows.map((row) => [row.record.key, row]));
+});
 
 type PersistedExcerpt = Effect.Success<typeof savedFingerprints>;
 
