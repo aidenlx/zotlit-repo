@@ -348,7 +348,6 @@ function beginDraft(
   });
 }
 
-/** The draft that the user adjusts keeps its own key. */
 export const captureSelection =
   (selection: DraftSelection): Transition =>
   (state) => {
@@ -364,7 +363,6 @@ export const captureSelection =
     });
   };
 
-/** The adjusted selection of a draft that saves becomes a new draft at `key`. */
 export const adjustSelection =
   (key: NewAnnotationKey): Transition =>
   (state) => {
@@ -394,8 +392,7 @@ export const pressTool =
     });
   };
 
-/** The draft that ends with the step from `before` to `now`, and has to be saved. */
-export function endedDraft(
+export function draftToSave(
   now: FloatingDraft | null,
   before: FloatingDraft | null,
 ): FloatingDraft | null {
@@ -404,7 +401,6 @@ export function endedDraft(
   return hasWords(before) ? before : null;
 }
 
-/** A draft whose save failed takes changes again. */
 export const reopenDraft =
   (key: string): Transition =>
   (state) => {

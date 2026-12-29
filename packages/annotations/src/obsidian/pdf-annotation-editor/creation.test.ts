@@ -1860,7 +1860,6 @@ interface OpenField
   shown: () => string | null;
 }
 
-/** Its middle field is 0 until the text of the page is read. */
 const READ_FROM_PAGE = expect.stringMatching(/^00000\|000[1-9]/) as string;
 const KINDS = ["comment", "text annotation"] as const;
 const OTHER_MARK = { ...DRAFT, comment: "Another mark" };

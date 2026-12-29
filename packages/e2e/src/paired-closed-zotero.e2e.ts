@@ -35,7 +35,6 @@ const NOTE = {
   field: ".zt-pdf-mark-popup .cm-content",
   words: "Read again before Zotero opens",
 } as const;
-/** The user does not close its field before Obsidian quits. */
 const TEXT = {
   tool: "text",
   at: [150, 350],

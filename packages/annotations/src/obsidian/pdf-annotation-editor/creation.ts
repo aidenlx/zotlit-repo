@@ -110,7 +110,7 @@ import {
   clearFloating,
   dropPendingStroke,
   endCapture,
-  endedDraft,
+  draftToSave,
   escapeDraft,
   finishTextDraft,
   hasWords,
@@ -279,7 +279,6 @@ interface MarkDraft {
 }
 
 interface CreateOptions extends Pick<SelectOptions, "commenting"> {
-  /** The typed draft that the create ends. It has a place from its first letter. */
   typed?: DraftPlace;
   group?: string;
   background?: boolean;
@@ -841,13 +840,12 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   #draftChanged(now: FloatingDraft | null, before: FloatingDraft | null) {
-    const ended = endedDraft(now, before);
+    const ended = draftToSave(now, before);
     if (ended) this.#save(ended, { shown: ended === now });
-    if (now) this.#keep(now);
+    if (now) this.#storeWords(now);
   }
 
-  /** The device has the words from the first letter, before the user ends them. */
-  #keep(draft: FloatingDraft): void {
+  #storeWords(draft: FloatingDraft): void {
     const place = this.#draftPlace;
     if (draft.step === "saving" || !place || place.key !== draft.key) return;
     this.#deps.bridge.runAndForget(
@@ -859,7 +857,6 @@ export class MarkCreation implements CreationGestures, Disposable {
     );
   }
 
-  /** The document can close before the words end, so its facts are read now. */
   #readPlace(): void {
     const draft = selectDraft(this.#state());
     if (!draft) return;
@@ -874,10 +871,10 @@ export class MarkCreation implements CreationGestures, Disposable {
     this.#draftPlace = place;
     const previous = previousAnnotations(this.#deps.records());
     this.#deps.writes(
-      landPlace(position, { ...place, previous }, (known) => {
+      landPlace(position, { structure: place.structure, previous }, (known) => {
         place.known = known;
         const now = selectDraft(this.#state());
-        if (now && this.#draftPlace === place) this.#keep(now);
+        if (now && this.#draftPlace === place) this.#storeWords(now);
       }),
     );
   }
@@ -1047,7 +1044,7 @@ export class MarkCreation implements CreationGestures, Disposable {
         place: {
           structure,
           previous: previousAnnotations(this.#deps.records()),
-          known: typed?.known,
+          fallback: typed?.known,
         },
         draft: { type, color, comment, text, position },
         key: typed?.key,

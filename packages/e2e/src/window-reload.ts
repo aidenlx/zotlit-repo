@@ -8,7 +8,6 @@ function runAppReload(vaultId: string): Promise<boolean> {
   });
 }
 
-/** For `reloadWindow`: Obsidian quits, with its quit event, and starts again. */
 export function restartApp(vaultId: string): Promise<boolean> {
   return obRun(vaultId, () => {
     const { app } = require("@electron/remote") as {

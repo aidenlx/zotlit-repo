@@ -66,7 +66,7 @@ export class UnsentAnnotations extends Context.Service<
     readonly loaded: Effect.Effect<void, UnsentStoreFailed>;
     /**
      * Empty until `loaded`, and the same array until a record changes. It has no
-     * unfinished annotation: only the disk gets that one.
+     * unfinished annotation.
      */
     readonly records: Effect.Effect<readonly UnsentAnnotation[]>;
     find(target: Target, key: string): Effect.Effect<UnsentAnnotation | null>;

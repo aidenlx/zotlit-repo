@@ -13,7 +13,7 @@ import {
   captureSelection,
   clearFloating,
   colorTool,
-  endedDraft,
+  draftToSave,
   escapeDraft,
   hasWords,
   ingestCapability,
@@ -297,7 +297,7 @@ function check(world: World): void {
 function after(world: World, event: WorldEvent): World | null {
   const next = event(world);
   if (!next) return null;
-  const ended = endedDraft(selectDraft(next.state), selectDraft(world.state));
+  const ended = draftToSave(selectDraft(next.state), selectDraft(world.state));
   if (ended?.kind === "create" && !hasWords(ended) && !isLive(next))
     throw new Error("a save with no words starts while editing is off");
   const reached =

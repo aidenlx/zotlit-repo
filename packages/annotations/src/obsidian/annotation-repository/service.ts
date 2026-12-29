@@ -125,7 +125,8 @@ export type AnnotationRepositoryShape = {
   ): Effect.Effect<CreateOutcome, WriteReadError>;
   /**
    * Keeps an annotation on the device while the user writes its first words.
-   * Nothing shows or sends it before `createAnnotation`. `null`: it has no words.
+   * Nothing shows or sends it before `createAnnotation` or the next start of the
+   * app. `null`: it has no words.
    */
   typeNewAnnotation(
     attachmentKey: string,

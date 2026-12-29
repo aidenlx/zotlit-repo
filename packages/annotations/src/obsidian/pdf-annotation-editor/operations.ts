@@ -114,16 +114,14 @@ class PdfStructureReadError extends Schema.TaggedError<
 export type MarkPlace = Pick<AnnotationDraft, "sortIndex" | "pageLabel">;
 
 export interface PlaceRead {
-  /** `null`: the document is closed. */
   readonly structure: PdfTextStructure | null;
   readonly previous: readonly PreviousAnnotation[];
-  /** Stands in when the document cannot be read. */
-  readonly known?: MarkPlace;
+  readonly fallback?: MarkPlace;
 }
 
 const readPlace = (
   position: PdfPosition,
-  { structure, previous, known }: PlaceRead,
+  { structure, previous, fallback }: PlaceRead,
 ): Effect.Effect<MarkPlace, PdfStructureReadError> => {
   const read = Effect.tryPromise({
     try: async () => {
@@ -136,7 +134,7 @@ const readPlace = (
     },
     catch: (cause) => PdfStructureReadError.make({ cause }),
   });
-  return known ? Effect.orElseSucceed(read, () => known) : read;
+  return fallback ? Effect.orElseSucceed(read, () => fallback) : read;
 };
 
 export const landPlace = (
@@ -149,7 +147,6 @@ export const landPlace = (
     Effect.ignore,
   );
 
-/** The place until the text of the page and the Page Labels are read. */
 export const placeWithNoText = (
   position: PdfPosition,
   [x1 = 0, y1 = 0, x2 = 0, y2 = 0]: readonly number[] = [],
@@ -205,7 +202,6 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
       draft: Omit<AnnotationDraft, "parentKey" | "sortIndex" | "pageLabel"> & {
         position: PdfPosition;
       };
-      /** The device has the words of `draft` under this key. */
       key?: NewAnnotationKey;
       group?: string;
       uninterruptible?: boolean;
