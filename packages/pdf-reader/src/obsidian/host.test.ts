@@ -3,6 +3,7 @@ import type { App } from "obsidian";
 import { TExternalFile, TFile } from "obsidian";
 import { expect, it, vi } from "vitest";
 
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ShownPdf } from "@zotlit/reader-api";
 
 import { obsidianHost } from "#/obsidian/host.ts";
@@ -16,8 +17,10 @@ function hostOf(pdf: ShownPdf, address: string | null = null) {
       App["fileManager"]["generateMarkdownLink"]
     >
   ) => `[[${file.path}${subpath}|${alias}]]`;
-  const app = Object.assign({} satisfies Partial<App> as App, {
-    fileManager: { generateMarkdownLink },
+  const app = stubService<App>("App", {
+    fileManager: stubService<App["fileManager"]>("FileManager", {
+      generateMarkdownLink,
+    }),
   });
   const layer = Object.assign(
     {} satisfies Partial<ReaderLayer> as ReaderLayer,

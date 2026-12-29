@@ -545,10 +545,12 @@ async function vaultReadsWhileHidden(
     using layer = makeLayer({
       app: Object.assign({} satisfies Partial<App> as App, app, {
         vault: Object.assign({}, app.vault, {
-          readBinary: async () => {
-            count++;
-            return NAVIGATION.slice().buffer;
-          },
+          adapter: Object.assign({}, app.vault.adapter, {
+            readBinary: async () => {
+              count++;
+              return NAVIGATION.slice().buffer;
+            },
+          }),
         }),
       }),
       viewType: "trial-vault",

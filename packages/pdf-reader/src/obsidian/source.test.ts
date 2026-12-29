@@ -13,13 +13,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { fetchRange } from "@zotlit/resource-pack/fetch-range.ts";
-
 import {
-  vaultSource,
+  fetchRange,
   RANGE_READ_FROM,
   WHOLE_READ_LIMIT,
-} from "#/obsidian/source.ts";
+} from "@zotlit/obsidian-kit/obsidian-vault-file.ts";
+
+import { vaultSource } from "#/obsidian/source.ts";
 
 const BYTES = Uint8Array.from({ length: 300_000 }, (_, index) => index % 251);
 
@@ -52,14 +52,17 @@ function vault(file: { path: string }, adapter: object) {
   const listeners = new Set<(changed: unknown) => void>();
   const reconciled: string[] = [];
   const kept = new Map<string, unknown>();
+  const readBinary = vi.fn(async () => BYTES.slice().buffer);
   const app = {
     loadLocalStorage: (key: string) => kept.get(key) ?? null,
     saveLocalStorage: (key: string, value: unknown) => kept.set(key, value),
     vault: {
-      adapter,
-      readBinary: vi.fn(async () => BYTES.slice().buffer),
-      getResourcePath: (resource: { path: string }) =>
-        `http://localhost/_capacitor_file_/vault/${resource.path}?1`,
+      adapter: {
+        readBinary,
+        getResourcePath: (path: string) =>
+          `http://localhost/_capacitor_file_/vault/${path}?1`,
+        ...adapter,
+      },
       on: (
         event: "modify" | "rename",
         listener: (changed: unknown) => void,
@@ -73,7 +76,7 @@ function vault(file: { path: string }, adapter: object) {
     },
   };
   return {
-    readBinary: app.vault.readBinary,
+    readBinary,
     app: app as never,
     file: file as never,
     reconciled,

@@ -17,6 +17,7 @@ import type { PdfSourceView } from "#/obsidian/source-view.ts";
 import type { PdfReaderView } from "#/obsidian/view.ts";
 import type { App, Component, TFile, WorkspaceLeaf } from "obsidian";
 
+import { servesRanges } from "@zotlit/obsidian-kit/obsidian-vault-file.ts";
 import type {
   KeptValues,
   ReaderSourceContext,
@@ -27,7 +28,6 @@ import type {
 import { mountExtensible } from "#/core/index.ts";
 import { makeFrontFirst } from "#/obsidian/front-first.ts";
 import { obsidianHost } from "#/obsidian/host.ts";
-import { servesRanges } from "#/obsidian/ranges.ts";
 import { vaultSource } from "#/obsidian/source.ts";
 
 export interface ObsidianHostContext {

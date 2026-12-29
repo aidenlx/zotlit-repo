@@ -4,17 +4,8 @@ import type { AcceptedEntry } from "#pins.ts";
 import { PACK_COMPAT, PACK_INDEX_BYTES, parseIndex } from "#format.ts";
 import { sha256Hex } from "#sha256.ts";
 
+/** Reads one range of the pack file. It rejects with an error whose `reason` is `missing` when the file is not there. */
 export type ReadRange = (offset: number, length: number) => Promise<Uint8Array>;
-
-export interface PackEntryLocation {
-  readonly url: string;
-  readonly entry: AcceptedEntry;
-  readonly version: string;
-}
-
-export class PackAbsentError extends Error {
-  override readonly name = "PackAbsentError";
-}
 
 export type PackRead =
   | {
@@ -34,6 +25,12 @@ const refused = (
   ok: false,
   failure,
 });
+
+const isMissing = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "reason" in error &&
+  error.reason === "missing";
 
 const detailOf = (error: unknown): string =>
   error instanceof Error ? error.message || error.name : String(error);
@@ -136,7 +133,7 @@ export async function readPackText(
     head = await read(0, PACK_INDEX_BYTES);
   } catch (error) {
     return refused(
-      error instanceof PackAbsentError
+      isMissing(error)
         ? { kind: "pack-absent" }
         : { kind: "pack-unreadable", detail: detailOf(error) },
     );

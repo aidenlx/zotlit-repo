@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { servesRanges } from "#/obsidian/ranges.ts";
+import { fetchRange, servesRanges } from "#obsidian-vault-file.ts";
 
 const FILE = Uint8Array.from(
   { length: 8192 },
@@ -177,5 +177,47 @@ describe("servesRanges, when the server sends nothing", () => {
     await vi.runAllTimersAsync();
     expect(outcome).toMatchObject({ reason: "failed" });
     expect(ended).toBe(1);
+  });
+});
+
+describe("fetchRange", () => {
+  const read = () => fetchRange(URL_OF_FILE)(1024, 2048);
+
+  it.each([
+    [
+      "a 206 answer that runs to the end of the file, as on Android",
+      ([start, end]: readonly [number, number]) =>
+        new Response(FILE.slice(start), {
+          status: 206,
+          headers: {
+            "Content-Range": `bytes ${start}-${end - 1}/${FILE.length}`,
+          },
+        }),
+    ],
+    [
+      "a 200 answer with the full file, as on iOS",
+      () => new Response(FILE, { status: 200 }),
+    ],
+    [
+      "a 200 answer with the range, as on desktop",
+      ([start, end]: readonly [number, number]) =>
+        new Response(FILE.slice(start, end), { status: 200 }),
+    ],
+  ])("gives the range from %s", async (_name, answer) => {
+    serve(answer);
+    expect(await read()).toEqual(FILE.slice(1024, 3072));
+  });
+
+  it("refuses an answer whose Content-Range is for another range", async () => {
+    serve(() => partial([2048, 4096]));
+    await expect(read()).rejects.toMatchObject({ reason: "failed" });
+  });
+
+  it.each([
+    [404, "missing"],
+    [500, "failed"],
+  ])("fails for status %i as %s", async (status, reason) => {
+    serve(() => new Response(null, { status }));
+    await expect(read()).rejects.toMatchObject({ reason });
   });
 });

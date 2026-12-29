@@ -6,7 +6,7 @@ import { Context, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { obsidianListener } from "@zotlit/obsidian-kit/obsidian-event-source.ts";
-import { fetchRange } from "@zotlit/resource-pack/fetch-range.ts";
+import { fetchRange } from "@zotlit/obsidian-kit/obsidian-vault-file.ts";
 import type { AcceptedEntry, PackPins } from "@zotlit/resource-pack/pins.ts";
 import type { ReadRange } from "@zotlit/resource-pack/reader.ts";
 

@@ -30,6 +30,7 @@
   "dependencies": {
     "@effect/atom-react": "catalog:",
     "@noble/hashes": "catalog:",
+    "@zotlit/obsidian-kit": "workspace:*",
     "@zotlit/pdf-structure": "workspace:*",
     "@zotlit/reader-api": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
@@ -46,7 +47,6 @@
     "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/electron-renderer": "workspace:*",
-    "@zotlit/obsidian-kit": "workspace:*",
     "@zotlit/pdfjs": "catalog:",
     "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/scripts": "workspace:*",

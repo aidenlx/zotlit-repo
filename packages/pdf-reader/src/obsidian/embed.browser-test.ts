@@ -58,8 +58,8 @@ function staticEmbed(
           diskSize = grownSize ?? current;
           return { type: "file", size: current, mtime: 0, ctime: 0 };
         },
+        readBinary: async () => pdf.slice().buffer,
       },
-      readBinary: async () => pdf.slice().buffer,
       on: () => ({}),
       offref: () => {},
     },

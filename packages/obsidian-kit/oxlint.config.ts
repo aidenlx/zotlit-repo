@@ -115,6 +115,15 @@ export default defineConfig({
       rules: { "zotlit-css/no-raw-inset": "off" },
     },
     {
+      // requestUrl gives no range of a local file, and a read serves every window.
+      files: ["src/obsidian-vault-file.ts"],
+      rules: {
+        "obsidianmd/no-restricted-globals": "off",
+        "obsidianmd/prefer-window-timers": "off",
+        "zotlit-obsidian/no-global-timer": "off",
+      },
+    },
+    {
       files: ["src/disposables.ts"],
       rules: { "zotlit-obsidian/no-global-timer": "off" },
     },
