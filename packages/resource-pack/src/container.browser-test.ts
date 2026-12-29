@@ -99,11 +99,11 @@ function rangeOf(init: Parameters<Fetch>[1]): { start: number; end: number } {
 
 function toEndOfFile(pack: Uint8Array<ArrayBuffer>): Fetch {
   return async (_url, init) => {
-    const { start } = rangeOf(init);
+    const { start, end } = rangeOf(init);
     return new Response(new Blob([pack.subarray(start)]).stream(), {
       status: 206,
       headers: {
-        "Content-Range": `bytes ${start}-${pack.length - 1}/${pack.length}`,
+        "Content-Range": `bytes ${start}-${end}/${pack.length}`,
       },
     });
   };
@@ -458,6 +458,26 @@ export const cases: readonly ContainerCase[] = [
       fullFile: { alpha: "same", beta: "same" },
       rangeAs200: { alpha: "same", beta: "same" },
     },
+  },
+  {
+    name: "refuses an answer whose Content-Range is for another range",
+    run: async () => {
+      const pack = await fixturePack();
+      return outcome(
+        fetchRange("pack", {
+          fetch: async (_url, init) => {
+            const { start } = rangeOf(init);
+            return new Response(new Blob([pack.subarray(start)]).stream(), {
+              status: 206,
+              headers: { "Content-Range": "bytes 8192-12287/99999" },
+            });
+          },
+        }),
+        await alphaAccepted(),
+        ALPHA,
+      );
+    },
+    expected: "pack-unreadable",
   },
   {
     name: "reads through the host's own fetch",
