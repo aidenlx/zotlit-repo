@@ -27,7 +27,6 @@ import { ZoteroSync } from "#kit/zotero-sync.ts";
 import { requireMessage } from "#lib/l10n.ts";
 import { launchExternalUrl } from "#kit/launcher.ts";
 
-/** The sign-in and the storage use of one settings pane in `window`. They end with the scope. */
 export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
   const cloud = yield* CompanionCloud;
   const env = yield* ZoteroEnv;
@@ -145,7 +144,6 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
     act,
     readUsage,
     record: storage.record,
-    /** The password that this pane made. Only the pane that made it shows it at once. */
     madePassword: () => made,
     password: Effect.gen(function* () {
       if (made) return made;

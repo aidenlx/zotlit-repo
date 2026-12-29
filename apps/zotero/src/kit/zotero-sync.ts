@@ -1,6 +1,5 @@
 import { Context, Effect, Layer, Redacted } from "effect";
 
-/** The WebDAV file sync of Zotero. */
 export class ZoteroSync extends Context.Service<
   ZoteroSync,
   {

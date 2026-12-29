@@ -91,8 +91,8 @@ const writeSettings = Effect.fnUntraced(function* (
   yield* sync.dropController;
 });
 
-// A closed pane interrupts its fibers. The settings, the login and the record of
-// Zotero change together, so both changes run to their end.
+// A close of the pane interrupts its fibers. A half-made change would leave a
+// login that no record names, so this one and the stop below run to their end.
 export const useCloudFileSync = Effect.fnUntraced(function* (
   line: WorkerLine,
   login: WebdavLogin,

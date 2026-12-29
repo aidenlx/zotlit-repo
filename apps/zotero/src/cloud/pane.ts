@@ -84,7 +84,6 @@ function paneElements(doc: Document) {
   };
 }
 
-/** Binds the cloud section of the ZotLit settings pane until the scope closes. */
 export const attachPane = Effect.fnUntraced(function* ({
   root,
   window,
