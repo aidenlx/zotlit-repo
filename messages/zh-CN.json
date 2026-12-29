@@ -3524,6 +3524,7 @@
   "annot_view_conflict_keep_zotero_text": "保留 Zotero 的文本",
   "annot_view_conflict_delete_anyway": "仍然删除",
   "annot_view_conflict_discard": "放弃",
+  "annot_view_edit_saved": "已保存到 Zotero",
   "annot_view_unsent_waiting": "尚未保存到 Zotero",
   "annot_view_unsent_unknown": "可能尚未保存到 Zotero。",
   "annot_view_unsent_refused_title": "未保存到 Zotero",

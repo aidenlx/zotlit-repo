@@ -115,6 +115,11 @@ export interface TagDraft {
   held?: boolean;
 }
 
+export type ClosedEdit =
+  | { kind: "saved" }
+  | { kind: "waiting"; text: string; status: UnsentStatus }
+  | { kind: "not-kept"; text: string; reason: WriteFailure };
+
 export interface AnnotationState {
   mutation: MutationState;
   /**

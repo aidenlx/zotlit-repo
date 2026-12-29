@@ -63,6 +63,7 @@ export function annotationCardShown(app: App, annotationKey: string): boolean {
     .some(
       (leaf) =>
         leaf.view instanceof AnnotationView &&
+        leaf.view.containerEl.isShown() &&
         leaf.view.snapshot.annotations?.some(
           (record) => record.key === annotationKey,
         ) === true,

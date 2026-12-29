@@ -619,14 +619,9 @@ function useFieldEditing(annot: AnnotationRecord, field: TextField) {
   const actions = useContext(AnnotActionsContext);
   const target = useEditingTarget(annot.key, field);
   const text = useShownText(annot, field);
-  const saveAndClose = (typed: string): void => {
-    target.close();
-    actions.onSaveField(annot, field, { text: typed, automatic: true });
-  };
   return {
     text,
     close: target.close,
-    saveAndClose,
     press: (control: CardControl, caretAt?: CaretPoint): void =>
       pressControl(control, {
         act: () => {
@@ -654,7 +649,7 @@ function FieldEditor({
   field: TextField;
 }) {
   const actions = useContext(AnnotActionsContext);
-  const { text, close, saveAndClose } = useFieldEditing(annot, field);
+  const { text, close } = useFieldEditing(annot, field);
   const block = useVerbBlocks(annot)[field];
   const draft = useAnnotStore((state) => fieldDraft(state, field, annot.key));
   const controls = fieldEditorControls(block, draft, Temporal.Now.instant());
@@ -700,7 +695,7 @@ function FieldEditor({
         const card =
           sheet.current?.editor.view.dom.closest<HTMLElement>(CARD_SELECTOR);
         closing.current = true;
-        saveAndClose(editorText());
+        close();
         card?.focus({ preventScroll: true });
       }}
       onLeave={saveOnLeave}

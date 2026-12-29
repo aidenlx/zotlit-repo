@@ -921,7 +921,7 @@ describe("a tag name that is not a tag yet", () => {
   it.effect("is a tag when its editor closes, and Undo takes it back", () =>
     Effect.gen(function* () {
       const { service, shown } = yield* half();
-      yield* service.closeEditor("tags", NOTE);
+      yield* service.closeTagEditor(NOTE);
       (yield* expected(shown(NOTE))).toMatchObject({ tags: ["method"] });
       yield* service.submitTags(NOTE);
 
@@ -984,7 +984,9 @@ describe("an open editor whose annotation a sync removes", () => {
         const { service, shown, disk } = yield* removed(field);
         (yield* expected(shown(NOTE))).not.toBeNull();
 
-        yield* service.closeEditor(field, NOTE);
+        yield* field === "tags"
+          ? service.closeTagEditor(NOTE)
+          : service.closeEditor(field, NOTE);
         (yield* expected(shown(NOTE))).toBeNull();
         expect(disk.records()).toEqual([]);
       }),

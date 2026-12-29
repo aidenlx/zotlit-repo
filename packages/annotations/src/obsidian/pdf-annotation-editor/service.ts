@@ -260,6 +260,8 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
             reportBlockedGesture: (key) =>
               bridge.runAndForget(notices.reportBlockedGesture(key)),
             allowEditing: showCapability,
+            tellClosedEdit: (key, closed) =>
+              notices.tellClosedEdit(key, closed),
           },
           markGestures: {
             revealAnnotation: ports.revealAnnotation,

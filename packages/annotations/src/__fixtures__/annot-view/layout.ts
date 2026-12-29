@@ -62,7 +62,9 @@ export function repository() {
   const hold = vi.fn((_keys: Iterable<string>) =>
     Effect.succeed<Disposable>({ [Symbol.dispose]: () => {} }),
   );
-  const closeEditor = vi.fn((_field: string, _key: string) => Effect.void);
+  const closeEditor = vi.fn((_field: string, _key: string) =>
+    Effect.succeed({ kind: "saved" as const }),
+  );
   const api = stubService<
     AnnotationRepository["Service"] & { read: typeof read }
   >("AnnotationRepository", {

@@ -16,8 +16,15 @@ import {
   capabilityReason,
   editingOffered,
 } from "./capability.ts";
-import type { UnsentStatus } from "./core/model.ts";
+import type { ClosedEdit, UnsentStatus } from "./core/model.ts";
 import { librariesText, withoutPermission } from "./online-editing.ts";
+import { writeFailureReason } from "./write.ts";
+
+import {
+  refusalText,
+  unsentTitle,
+  waitingText,
+} from "#obsidian/annot-view/card-conflict.ts";
 
 export interface CapabilityNotice {
   title: string;
@@ -113,6 +120,59 @@ export function decisionNotice({
     sticky: false,
     action: m.notice_write_conflict_show(),
   };
+}
+
+type ClosedEditNews =
+  | { readonly kind: "screen-reader"; readonly line: string }
+  | {
+      readonly kind: "message";
+      readonly title: string;
+      readonly reason: string;
+      readonly text: string;
+      readonly status: UnsentStatus | null;
+    };
+
+export function closedEditNews(
+  closed: ClosedEdit,
+  now: DateTime.Utc,
+): ClosedEditNews {
+  if (closed.kind === "saved")
+    return { kind: "screen-reader", line: m.annot_view_edit_saved() };
+  const { text } = closed;
+  if (closed.kind === "not-kept")
+    return {
+      kind: "message",
+      title: m.notice_write_not_saved(),
+      reason: writeFailureReason(closed.reason, now),
+      text,
+      status: null,
+    };
+  const { status } = closed;
+  if (status.kind === "waiting")
+    return { kind: "screen-reader", line: waitingText(status) };
+  return { kind: "message", ...decisionText(status), text, status };
+}
+
+function decisionText(
+  status: Exclude<UnsentStatus, { kind: "waiting" }>,
+): Record<"title" | "reason", string> {
+  switch (status.kind) {
+    case "refused":
+      return {
+        title: unsentTitle(status),
+        reason: refusalText(status.refusal),
+      };
+    case "question":
+      return {
+        title: m.notice_write_conflict(),
+        reason: m.notice_write_conflict_detail(),
+      };
+    case "deleted-in-zotero":
+      return {
+        title: unsentTitle(status),
+        reason: m.annot_view_unsent_deleted_prompt(),
+      };
+  }
 }
 
 function plainNotice(title: string): CapabilityNotice {

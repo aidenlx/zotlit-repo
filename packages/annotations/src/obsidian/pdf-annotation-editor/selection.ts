@@ -19,6 +19,7 @@ import type {
 import type { EndTagSession } from "#obsidian/annot-view/tag-editor.tsx";
 import type { CopyInstant } from "#obsidian/annotation-repository/capability-copy.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
+import type { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import type {
   AnnotationRecord,
   AnnotationRepository,
@@ -107,6 +108,7 @@ import type {
 import { markPopupRow, popupHolds, SelectedMarkPopup } from "./mark-popup.tsx";
 import type { BindingWrites } from "./operations.ts";
 import {
+  closeCommentEditor,
   eraseMarks,
   logReportFailure,
   recolorMarks,
@@ -205,6 +207,7 @@ export type AnnotationEdits = Pick<
   | "deleteAnnotations"
   | "discardTextDraft"
   | "closeEditor"
+  | "closeTagEditor"
   | "discardTagDraft"
   | "editTextField"
   | "discardConflict"
@@ -225,7 +228,10 @@ export interface SelectOptions {
   commenting?: boolean;
 }
 
-export interface MarkGestures {
+export interface MarkGestures extends Pick<
+  CapabilityNotices["Service"],
+  "tellClosedEdit"
+> {
   revealAnnotation: ((annotationKey: string) => void) | null;
   reportBlockedGesture: () => void;
   blockedPress: (block: CardBlock) => void;
@@ -462,11 +468,13 @@ export class MarkSelection implements Disposable {
         if (previous.key === null) return;
         const stays = head.markId === previous.markId;
         if (previous.commenting && !(stays && commenting))
-          this.#editorClosed("comment", previous.key);
+          this.#closeComment(previous.key);
         if (!previous.tagging || (stays && head.tagging)) return;
         this.#endTags();
         this.#submitTags(previous.key);
-        this.#editorClosed("tags", previous.key);
+        this.#deps.bridge.runSync(
+          this.#deps.annotations.closeTagEditor(previous.key),
+        );
       }),
     );
   }
@@ -493,13 +501,14 @@ export class MarkSelection implements Disposable {
       this.select(annotationKeys[0] ?? null, { popup: false });
       return;
     }
-    this.#submitAndCloseCommentEditor();
+    this.#leaveCommentEditor();
     this.#at = null;
     update(this.#deps.surface, selectGroup(annotationKeys));
   }
 
   [Symbol.dispose](): void {
-    this.#submitAndCloseCommentEditor();
+    this.#leaveCommentEditor();
+    update(this.#deps.surface, setCommenting(false));
     this.#endTagSession();
     this.#disarmDragOut();
     this.#touch?.[Symbol.dispose]();
@@ -519,7 +528,7 @@ export class MarkSelection implements Disposable {
     { popup = true, commenting = false }: SelectOptions = {},
   ): void {
     if (key !== this.#selectedKey()) {
-      this.#submitAndCloseCommentEditor();
+      this.#leaveCommentEditor();
     }
     this.#at =
       key !== null && at !== null
@@ -1220,7 +1229,7 @@ export class MarkSelection implements Disposable {
       return null;
     }
     const close = (): void => {
-      this.#submitCommentEditor(annotation, true);
+      this.#takeEditorText(annotation);
       update(this.#deps.surface, setCommenting(false));
     };
     const save = (): void => {
@@ -1266,7 +1275,7 @@ export class MarkSelection implements Disposable {
     );
   }
 
-  #submitCommentEditor(annotation: AnnotationRecord, automatic = false): void {
+  #takeEditorText(annotation: AnnotationRecord): void {
     const editor = this.#sheet.current;
     if (!editor) return;
     this.#deps.bridge.runSync(
@@ -1276,25 +1285,25 @@ export class MarkSelection implements Disposable {
         editor.text(),
       ),
     );
+  }
+
+  #submitCommentEditor(annotation: AnnotationRecord): void {
+    if (!this.#sheet.current) return;
+    this.#takeEditorText(annotation);
     this.#write(
-      this.#deps.annotations.submitTextField("comment", annotation.key, {
-        automatic,
-      }),
+      this.#deps.annotations.submitTextField("comment", annotation.key),
     );
   }
 
-  #submitAndCloseCommentEditor(): void {
+  #leaveCommentEditor(): void {
     const annotation = this.#record();
-    if (annotation && this.#sheet.current) {
-      this.#submitCommentEditor(annotation, true);
-      this.#editorClosed("comment", annotation.key);
-    }
+    if (annotation) this.#takeEditorText(annotation);
     this.#closeCommentEditor();
   }
 
-  #editorClosed(field: "comment" | "tags", annotationKey: string): void {
-    const { annotations, bridge } = this.#deps;
-    bridge.runSync(annotations.closeEditor(field, annotationKey));
+  #closeComment(annotationKey: string): void {
+    const { annotations, gestures } = this.#deps;
+    this.#runReport(closeCommentEditor(annotations, gestures, annotationKey));
   }
 
   #closeCommentEditor(): void {
@@ -1359,7 +1368,7 @@ export class MarkSelection implements Disposable {
       )
     )
       return;
-    this.#submitCommentEditor(annotation, true);
+    this.#takeEditorText(annotation);
     update(this.#deps.surface, setTagging(true));
   }
 

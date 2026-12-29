@@ -322,6 +322,7 @@ export interface MarkCreationDeps {
     annotationKey: string,
     options?: Pick<SelectOptions, "commenting">,
   ) => void;
+  commentClosed: (annotationKey: string) => void;
   reportBlockedGesture: () => void;
   reportCreateFailure: (failure: UncreatedMark) => void;
   keepUnsaved: (drafts: readonly UnsavedDraft[]) => void;
@@ -877,12 +878,16 @@ export class MarkCreation implements CreationGestures, Disposable {
         uninterruptible: true,
         key: draft.sentKey,
         settle: (key) => {
-          if (key === null) this.#refuse(draft);
-          else if (modify(surface, draftSaved(draft))) {
-            const commenting = draft.commenting && this.#appHidden;
+          if (key === null) {
+            this.#refuse(draft);
+            return;
+          }
+          const commenting = draft.commenting && this.#appHidden;
+          if (modify(surface, draftSaved(draft))) {
             this.#deps.reveal(key, { commenting });
             this.#collapse();
           }
+          if (hasWords(draft) && !commenting) this.#deps.commentClosed(key);
         },
       },
     );

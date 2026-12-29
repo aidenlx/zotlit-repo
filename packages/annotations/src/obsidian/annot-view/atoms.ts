@@ -3,7 +3,7 @@ import type {
   AnnotationInsertRequest,
 } from "#obsidian/annot-view/note-actions.ts";
 import type { LoadTarget } from "#obsidian/annot-view/resolve-target.ts";
-import type { EditingField, FollowMode } from "#obsidian/annot-view/state.ts";
+import type { FollowMode } from "#obsidian/annot-view/state.ts";
 import type {
   AnnotationRecord,
   HistoryDirection,
@@ -131,7 +131,7 @@ type DraftRequest =
   | { kind: "type-tag"; key: string; text: string }
   | { kind: "discard-field"; key: string; field: TextField }
   | { kind: "discard-tags"; key: string }
-  | { kind: "close-editor"; key: string; field: EditingField }
+  | { kind: "close-tags"; key: string }
   | { kind: "discard-conflict"; key: string; asShown: AnnotationRecord };
 
 export const annotationDraftCommand = viewRuntime.fn((request: DraftRequest) =>
@@ -163,8 +163,8 @@ export const annotationDraftCommand = viewRuntime.fn((request: DraftRequest) =>
       case "discard-tags":
         yield* repository.discardTagDraft(request.key);
         return false;
-      case "close-editor":
-        yield* repository.closeEditor(request.field, request.key);
+      case "close-tags":
+        yield* repository.closeTagEditor(request.key);
         return false;
       case "discard-conflict":
         yield* repository.discardConflict(request.key, request.asShown);
@@ -181,6 +181,7 @@ export type AnnotationWriteRequest =
       automatic?: boolean;
       text?: string;
     }
+  | { kind: "close-field"; key: string; field: TextField }
   | { kind: "submit-tags"; key: string; automatic?: boolean }
   | { kind: "retry"; key: string; field?: TextField }
   | { kind: "keep-both"; key: string }
@@ -209,6 +210,12 @@ export const annotationWriteCommand = Atom.keepAlive(
                 automatic: request.automatic,
               }),
             ];
+          case "close-field": {
+            const { field, key } = request;
+            const closed = yield* repository.closeEditor(field, key);
+            yield* (yield* CapabilityNotices).tellClosedEdit(key, closed);
+            return [];
+          }
           case "submit-tags":
             return [
               yield* repository.submitTags(request.key, {

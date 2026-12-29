@@ -9,12 +9,17 @@ import {
   Stream,
 } from "effect";
 
-import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
+import { LiveRegion } from "@zotlit/obsidian-kit/live-region.ts";
+import type {
+  NoticeAction,
+  NoticeContent,
+} from "@zotlit/obsidian-kit/notice.ts";
 import type { NoticeHandle } from "@zotlit/obsidian-kit/notifier.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { dateTimeClock } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { LibrarySourceView } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type { UnsentLibraryState } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
@@ -26,15 +31,24 @@ import {
   allowEditingNotice,
   accessNotice,
   CapabilityNoticeLedger,
+  closedEditNews,
   decisionNotice,
   onlineAccessNotice,
 } from "./capability-notices.ts";
 import type { EditingCapability } from "./capability.ts";
+import type { ClosedEdit, UnsentStatus } from "./core/model.ts";
 import { AnnotationRepository } from "./service.ts";
 
-import { accessPrompt } from "#obsidian/annot-view/card-conflict.ts";
+import {
+  accessLabel,
+  accessPrompt,
+} from "#obsidian/annot-view/card-conflict.ts";
+import { copyHelp } from "#obsidian/annot-view/card-verbs.ts";
+import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 
 const NOTICE_DURATION = Duration.seconds(10);
+const SHOWN_TEXT_LENGTH = 200;
+const POPUP_CLOSES_WITHIN = Duration.millis(500);
 
 export function capabilityNoticeMessage(
   { title, lines, action }: CapabilityNotice,
@@ -69,6 +83,10 @@ export class CapabilityNotices extends Context.Service<
       questionInPopup: (annotationKey: string) => PopupQuestion,
     ) => Effect.Effect<void>;
     reportBlockedGesture(attachmentKey: string): Effect.Effect<void>;
+    tellClosedEdit(
+      annotationKey: string,
+      closed: ClosedEdit,
+    ): Effect.Effect<void>;
   }
 >()("zotlit/annotation-repository/CapabilityNotices") {}
 
@@ -114,6 +132,12 @@ export function layerCapabilityNotices(
       });
       let question: NoticeHandle | null = null;
       let questionInPopup = (_annotationKey: string): PopupQuestion => null;
+      const closedWords = new Map<string, string>();
+      let message: { annotationKey: string; notice: NoticeHandle } | null =
+        null;
+      const liveRegion = yield* Effect.acquireDisposable(
+        Effect.sync(() => new LiveRegion()),
+      );
       const openEditingSettings = Effect.sync(() =>
         ports.openEditingSettings(),
       );
@@ -222,6 +246,8 @@ export function layerCapabilityNotices(
           if (ports.cardShown(annotationKey)) return;
           const inPopup = questionInPopup(annotationKey);
           if (inPopup === "shown") return;
+          if (closedWords.has(annotationKey)) return;
+          if (message?.annotationKey === annotationKey) return;
           const prompt = conflict.unsent && accessPrompt(conflict.unsent);
           if (prompt) {
             if (inPopup === null) yield* askPermission(accessNotice(prompt));
@@ -242,11 +268,92 @@ export function layerCapabilityNotices(
           else yield* show(notice, reveal(annotationKey));
         }),
       );
+      const showAnnotation = (annotationKey: string) =>
+        library
+          ? Stream.runForEach(known, ({ toDecide }) => {
+              const paper = toDecide.find(({ annotationKeys }) =>
+                annotationKeys.includes(annotationKey),
+              );
+              if (!paper) return Effect.void;
+              const { attachmentKey } = paper;
+              return library.open({ attachmentKey, annotationKey });
+            })
+          : reveal(annotationKey);
+      const nextStep = (
+        annotationKey: string,
+        status: UnsentStatus,
+      ): NoticeAction =>
+        accessPrompt(status)
+          ? { label: accessLabel(status), run: () => void run(allowEditing) }
+          : {
+              label: m.notice_write_conflict_show(),
+              run: () => void run(showAnnotation(annotationKey)),
+            };
+      const tellClosedEdit = Effect.fn("CapabilityNotices.tellClosedEdit")(
+        function* (annotationKey: string, closed: ClosedEdit) {
+          const news = closedEditNews(closed, now());
+          closedWords.delete(annotationKey);
+          if (news.kind === "screen-reader") {
+            if (closed.kind === "waiting")
+              closedWords.set(annotationKey, closed.text);
+            return yield* Effect.sync(() => liveRegion.say(news.line));
+          }
+          if (ports.cardShown(annotationKey)) return;
+          if (questionInPopup(annotationKey) === "shown") {
+            yield* Effect.sleep(POPUP_CLOSES_WITHIN);
+            if (questionInPopup(annotationKey) === "shown") return;
+          }
+          if (message) yield* message.notice.hide;
+          const { title, reason, text, status } = news;
+          const card = { text: null, comment: text, tags: [] };
+          const words = copiedText([card]);
+          const excerpt =
+            words.length > SHOWN_TEXT_LENGTH
+              ? `${words.slice(0, SHOWN_TEXT_LENGTH)}…`
+              : words;
+          const notice = yield* notifier.show(
+            {
+              title,
+              lines: excerpt ? [reason, excerpt] : [reason],
+              actions: [
+                ...copyHelp([card]),
+                ...(status ? [nextStep(annotationKey, status)] : []),
+              ],
+            },
+            { duration: 0 },
+          );
+          message = { annotationKey, notice };
+        },
+      );
+      const followClosedEdit = Effect.fnUntraced(function* (
+        annotationKey: string,
+      ) {
+        const text = closedWords.get(annotationKey);
+        const told = message?.annotationKey === annotationKey ? message : null;
+        if (text === undefined && !told) return;
+        const { unsent, textDrafts } =
+          yield* repository.annotationState(annotationKey);
+        if (!unsent) {
+          if (textDrafts.comment || textDrafts.text) return;
+          closedWords.delete(annotationKey);
+          if (told) yield* told.notice.hide;
+          if (message === told) message = null;
+          return;
+        }
+        if (text === undefined || unsent.kind === "waiting") return;
+        if (questionInPopup(annotationKey) === "after-comment") return;
+        yield* tellClosedEdit(annotationKey, {
+          kind: "waiting",
+          text,
+          status: unsent,
+        });
+      });
       yield* forkEach(repository.annotationChanged, (annotationKey) =>
         Effect.gen(function* () {
           const mutation = yield* repository.mutationFor(annotationKey);
           if (mutation.kind !== "conflict")
             ledger.conflictResolved(annotationKey);
+          yield* followClosedEdit(annotationKey);
         }),
       );
       yield* forkEach(api.writeRefusals, ({ failure, library }) =>
@@ -269,6 +376,7 @@ export function layerCapabilityNotices(
             questionInPopup = inPopup;
           }),
         ),
+        tellClosedEdit,
         showEditingCapability: (ports.online
           ? allowEditing
           : Effect.andThen(repository.probe, openEditingSettings)

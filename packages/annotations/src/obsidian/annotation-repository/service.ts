@@ -6,6 +6,7 @@ import type {
   AnnotationRepositoryEvent,
   AnnotationSource,
   AnnotationState,
+  ClosedEdit,
   CreateOutcome,
   TagDraft,
   TextFieldDraft,
@@ -107,6 +108,7 @@ export type {
   TextFieldDraft,
   TagDraft,
   AnnotationState,
+  ClosedEdit,
   UnsentStatus,
   AnnotationRepositoryEvent,
   CreateOutcome,
@@ -174,9 +176,10 @@ export type AnnotationRepositoryShape = {
   discardTagDraft(annotationKey: string): Effect.Effect<void>;
   readonly saveTyped: Effect.Effect<void>;
   closeEditor(
-    field: TextField | "tags",
+    field: TextField,
     annotationKey: string,
-  ): Effect.Effect<void>;
+  ): Effect.Effect<ClosedEdit, WriteRunFailed>;
+  closeTagEditor(annotationKey: string): Effect.Effect<void>;
   /** Give a second try the `key` of the first, so that Zotero holds one annotation. The online library stores a new annotation before it sends it, so it takes no key. */
   createAnnotation(
     attachmentKey: string,
@@ -409,7 +412,28 @@ export function layerAnnotationRepository(
         ),
         closeEditor: Effect.fn("AnnotationRepository.closeEditor")(
           (field, annotationKey) =>
-            closeEditor(shared, field, annotationKey).pipe(
+            Effect.gen(function* (): Effect.fn.Return<
+              ClosedEdit,
+              WriteRunFailed
+            > {
+              yield* submitTextField(shared, field, {
+                annotationKey,
+                automatic: true,
+              });
+              yield* closeEditor(shared, field, annotationKey);
+              const held = yield* textDraftFor(shared, field, annotationKey);
+              if (!held) return { kind: "saved" };
+              const { text, state } = held;
+              const reason =
+                state.kind === "failed"
+                  ? state.failure
+                  : ({ kind: "unreachable" } as const);
+              return { kind: "not-kept", text, reason };
+            }).pipe(inRepository, onLayerClock),
+        ),
+        closeTagEditor: Effect.fn("AnnotationRepository.closeTagEditor")(
+          (annotationKey) =>
+            closeEditor(shared, "tags", annotationKey).pipe(
               inRepository,
               onLayerClock,
             ),

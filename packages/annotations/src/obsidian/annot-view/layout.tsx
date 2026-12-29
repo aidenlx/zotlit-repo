@@ -116,7 +116,7 @@ import {
   byTextField,
   IDLE,
   TEXT_FIELDS,
-  writeFailureMessage,
+  groupFailureMessages,
 } from "#obsidian/annotation-repository/write.ts";
 import { inTextEntry } from "#obsidian/pdf-annotation-editor/capability-affordance.ts";
 
@@ -896,11 +896,21 @@ export class AnnotationsLayout extends Component {
           const { annotations } = this.store.getState();
           const present = presentKey(annotations ?? [], key);
           if (now?.annotationKey === present && now.field === field) return;
-          registry.set(annotationDraftCommand, {
-            kind: "close-editor",
-            key,
-            field,
-          });
+          if (field === "tags")
+            registry.set(annotationDraftCommand, { kind: "close-tags", key });
+          else
+            registry.set(annotationWriteCommand, {
+              kind: "close-field",
+              key,
+              field,
+              complete: (states) => {
+                for (const message of groupFailureMessages(
+                  states,
+                  Temporal.Now.instant(),
+                ))
+                  new BaseNotice(message);
+              },
+            });
           if (!this.#rerunAfterEditor) return;
           this.#rerunAfterEditor = false;
           this.#host.rerun?.();
@@ -1248,27 +1258,8 @@ export class AnnotationsLayout extends Component {
 
   #closeEditors(): boolean {
     if (!editorOpen(this.store.getState())) return false;
-    this.#submitOpenEditor();
     this.store.setState({ editing: null });
     return true;
-  }
-
-  #submitOpenEditor(): void {
-    const { editing } = this.store.getState();
-    if (!editing || editing.field === "tags") return;
-    this.#deps.registry.set(annotationWriteCommand, {
-      kind: "submit-field",
-      key: editing.annotationKey,
-      field: editing.field,
-      automatic: true,
-      complete: (outcomes) => {
-        for (const outcome of outcomes)
-          if (outcome.kind === "failed")
-            new BaseNotice(
-              writeFailureMessage(outcome.failure, Temporal.Now.instant()),
-            );
-      },
-    });
   }
 
   #boundPdfSession(): ReaderSession | null {

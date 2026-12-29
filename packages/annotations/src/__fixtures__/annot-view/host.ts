@@ -46,6 +46,7 @@ export const ANNOT_PATHS: ZoteroPrefSnapshot = {
 
 export type AnnotHostOptions<R = never> = {
   annotations?: Partial<AnnotationRepository["Service"]>;
+  tellClosedEdit?: CapabilityNotices["Service"]["tellClosedEdit"];
   holdCommands?: boolean;
   display?: Partial<ExcerptDisplays["Service"]>;
   notes?: Partial<AnnotationNoteActions["Service"]>;
@@ -86,6 +87,7 @@ export function layerAnnotServices<R = never>(
     Layer.mock(CapabilityNotices, {
       allowEditing: Effect.void,
       reportBlockedGesture: () => Effect.void,
+      tellClosedEdit: options.tellClosedEdit ?? (() => Effect.void),
     }),
     Layer.mock(AnnotationRepository, {
       ...annotationReads(),

@@ -92,6 +92,11 @@ export class BaseNotice extends Notice {
     if (kept) return;
     this.buttonContainerEl?.remove();
     this.buttonContainerEl = null;
+    // The phone's own notice puts all buttons beside the text, which leaves it one word wide.
+    if (actions.length > 1 && this.nativeHandle && this.showInPage) {
+      this.nativeHandle.hide();
+      this.showInPage();
+    }
     actions.forEach((action, index) => {
       this.addButton(action.label, () => this.#actions[index]?.run());
     });

@@ -124,6 +124,7 @@ export type {
   TextFieldDraft,
   TagDraft,
   AnnotationState,
+  ClosedEdit,
 } from "#core/annotation-repository/write-state.ts";
 
 interface TextFieldSpec {

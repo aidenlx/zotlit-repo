@@ -7,6 +7,9 @@ declare module "obsidian" {
   interface Notice {
     addButton(text: string, callback: (evt: MouseEvent) => void): this;
     buttonContainerEl: HTMLElement | null;
+    /** The notice of the phone's own system, which shows in place of the element. */
+    nativeHandle?: { hide(): void } | null;
+    showInPage?(): void;
   }
   interface MenuItem {
     setSubmenu(): Menu;

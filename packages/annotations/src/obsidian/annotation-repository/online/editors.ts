@@ -6,8 +6,10 @@ import type {
 } from "#core/unsent-annotation/model.ts";
 import type {
   AnnotationRecord,
+  ClosedEdit,
   TagDraft,
   TextFieldDraft,
+  UnsentStatus,
 } from "#obsidian/annotation-repository/core/model.ts";
 import type {
   AnnotationTag,
@@ -65,6 +67,7 @@ export interface EditorHost {
   } | null>;
   question(annotationKey: string): Effect.Effect<Question | null>;
   shown(annotationKey: string): Effect.Effect<AnnotationRecord | null>;
+  unsent(annotationKey: string): Effect.Effect<UnsentStatus | null>;
   edit(annotationKey: string, edits: EditsOf): Effect.Effect<MutationState>;
   readonly store: Effect.Effect<void>;
   notStored(annotationKey: string): Effect.Effect<WriteFailure | null>;
@@ -375,6 +378,8 @@ export const makeEditors = Effect.fnUntraced(function* (
     if (!session) return IDLE;
     const failure = yield* save(session, enterText(field, session));
     if (failure) return { kind: "failed", failure };
+    const isClosed = texts[field].get(session.annotationKey) !== session;
+    if (isClosed) return IDLE;
     const question = yield* host.question(session.annotationKey);
     if (question && textOf(question, field)) {
       closeText(field, annotationKey);
@@ -387,6 +392,20 @@ export const makeEditors = Effect.fnUntraced(function* (
     }
     closeText(field, annotationKey);
     return IDLE;
+  });
+
+  const closeEditor = Effect.fnUntraced(function* (
+    field: TextField,
+    annotationKey: string,
+  ): Effect.fn.Return<ClosedEdit> {
+    const session = texts[field].get(annotationKey);
+    const outcome = yield* submitText(field, annotationKey);
+    const key = session?.annotationKey ?? annotationKey;
+    const text = session?.value ?? (yield* host.shown(key))?.[field] ?? "";
+    if (outcome.kind === "failed")
+      return { kind: "not-kept", text, reason: outcome.failure };
+    const status = yield* host.unsent(key);
+    return status ? { kind: "waiting", text, status } : { kind: "saved" };
   });
 
   const answerText = Effect.fnUntraced(function* (
@@ -532,24 +551,16 @@ export const makeEditors = Effect.fnUntraced(function* (
     if (!noTagChange(change)) yield* takeBack(annotationKey, tagEdits(change));
   });
 
-  const close = Effect.fnUntraced(function* (
-    field: TextField | "tags",
-    annotationKey: string,
-  ) {
-    if (field === "tags") {
-      const session = tags.get(annotationKey);
-      if (!session) return;
-      yield* endTagTyping(session);
-      if (session.stored === session.baseline) closeTags(annotationKey);
-      return;
-    }
-    const session = texts[field].get(annotationKey);
-    if (session && session.value === session.baseline)
-      closeText(field, annotationKey);
+  const closeTagEditor = Effect.fnUntraced(function* (annotationKey: string) {
+    const session = tags.get(annotationKey);
+    if (!session) return;
+    yield* endTagTyping(session);
+    if (session.stored === session.baseline) closeTags(annotationKey);
   });
 
   return {
-    close,
+    closeEditor,
+    closeTagEditor,
     typeTag,
     textDraft,
     editText,

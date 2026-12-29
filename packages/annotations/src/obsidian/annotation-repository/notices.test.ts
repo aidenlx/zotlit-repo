@@ -9,7 +9,8 @@ import {
   Option,
   Stream,
 } from "effect";
-import { expect } from "vitest";
+import { TestClock } from "effect/testing";
+import { expect, vi } from "vitest";
 
 import {
   noticeContentOf,
@@ -32,8 +33,8 @@ import type {
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import type { EditingCapability } from "./capability.ts";
-import type { UnsentStatus } from "./core/model.ts";
-import type { CapabilityNoticePorts } from "./notices.ts";
+import type { ClosedEdit, TextFieldDraft, UnsentStatus } from "./core/model.ts";
+import type { CapabilityNoticePorts, PopupQuestion } from "./notices.ts";
 import { CapabilityNotices, layerCapabilityNotices } from "./notices.ts";
 import { AnnotationRepository } from "./service.ts";
 import type { MutationState, WriteConflict } from "./write.ts";
@@ -90,6 +91,8 @@ function seam(
     const ran: string[] = [];
     let capability: EditingCapability = CLOSED;
     let mutation: MutationState = IDLE;
+    let unsent: UnsentStatus | null = null;
+    let held: TextFieldDraft | null = null;
     const events = {
       capabilityChanges: testEvent<void>(),
       annotationChanged: testEvent<string>(),
@@ -143,6 +146,15 @@ function seam(
             Layer.mock(AnnotationRepository, {
               capabilityFor: () => Effect.sync(() => capability),
               mutationFor: () => Effect.sync(() => mutation),
+              annotationState: () =>
+                Effect.sync(() => ({
+                  mutation,
+                  unsent,
+                  textDrafts: { comment: held, text: null },
+                  tagDraft: null,
+                  hidden: false,
+                  gone: false,
+                })),
               probe: options.probe ?? Effect.void,
               capabilityChanges: events.capabilityChanges.stream,
               annotationChanged: events.annotationChanged.stream,
@@ -171,6 +183,14 @@ function seam(
       },
       setMutation: (next: MutationState) => {
         mutation = next;
+      },
+      nowUnsent: (next: UnsentStatus | null) => {
+        unsent = next;
+        events.annotationChanged.emit(ANNOTATION);
+      },
+      nowHeld: (next: TextFieldDraft | null) => {
+        held = next;
+        events.annotationChanged.emit(ANNOTATION);
       },
     };
   });
@@ -479,5 +499,124 @@ it.effect.each<[boolean, string]>([
       press(notifier.notices[0]!);
       expect([...steps, ...ran]).toEqual([expected]);
       expect(notifier.notices).toHaveLength(fromAccount ? 2 : 1);
+    }).pipe(Effect.scoped),
+);
+
+const WAITING: UnsentStatus = {
+  kind: "waiting",
+  since: 0,
+  onlyCopy: true,
+  mayHaveArrived: false,
+};
+const READ_ONLY: UnsentStatus = {
+  ...REFUSED,
+  refusal: { kind: "library-read-only" },
+};
+const WORDS = "My words. ".repeat(40).trim();
+const closedAs = (status: UnsentStatus): ClosedEdit => ({
+  kind: "waiting",
+  text: WORDS,
+  status,
+});
+
+it.effect(
+  "shows the words of a closed field that Zotero refused until Zotero has them",
+  () =>
+    Effect.gen(function* () {
+      const { notices, notifier, shown, nowUnsent } = yield* seam();
+      yield* notices.tellClosedEdit(ANNOTATION, { kind: "saved" });
+      yield* notices.tellClosedEdit(ANNOTATION, closedAs(WAITING));
+      expect(shown()).toEqual([]);
+
+      yield* notices.tellClosedEdit(ANNOTATION, closedAs(REFUSED));
+      const [notice] = notifier.notices;
+      expect(notice!.duration).toBe(0);
+
+      nowUnsent(WAITING);
+      expect(notice!.hidden).toBe(false);
+      nowUnsent(null);
+      expect(notice!.hidden).toBe(true);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "shows the words of a closed field until the device could store them",
+  () =>
+    Effect.gen(function* () {
+      const { notices, notifier, nowHeld } = yield* seam();
+      const reason = { kind: "not-stored" } as const;
+      yield* notices.tellClosedEdit(ANNOTATION, {
+        kind: "not-kept",
+        text: WORDS,
+        reason,
+      });
+      const [notice] = notifier.notices;
+
+      nowHeld({
+        annotationKey: ANNOTATION,
+        attachmentKey: ATTACHMENT,
+        serverID: "zotero-web-api",
+        baseline: "",
+        text: WORDS,
+        state: { kind: "failed", failure: reason },
+      });
+      expect(notice!.hidden).toBe(false);
+      nowHeld(null);
+      expect(notice!.hidden).toBe(true);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "tells after the close about a refusal that came while the user still typed",
+  () =>
+    Effect.gen(function* () {
+      const { events, notices, notifier, nowUnsent } = yield* seam();
+      let popup: PopupQuestion = "after-comment";
+      yield* notices.leaveQuestionsToPopup(() => popup);
+      events.writeConflicts.emit({
+        annotationKey: ANNOTATION,
+        attachmentKey: ATTACHMENT,
+        unsent: REFUSED,
+      });
+
+      popup = null;
+      yield* notices.tellClosedEdit(ANNOTATION, closedAs(WAITING));
+      expect(notifier.notices).toEqual([]);
+      nowUnsent(READ_ONLY);
+      events.writeConflicts.emit({
+        annotationKey: ANNOTATION,
+        attachmentKey: ATTACHMENT,
+        unsent: READ_ONLY,
+      });
+
+      const copied = vi
+        .spyOn(navigator.clipboard, "writeText")
+        .mockResolvedValue();
+      expect(notifier.notices).toHaveLength(1);
+      press(notifier.notices[0]!);
+      expect(copied).toHaveBeenCalledExactlyOnceWith(WORDS);
+    }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  { popup: "closes", leaves: null, told: 1 },
+  { popup: "stays", leaves: "shown", told: 0 },
+] as const)(
+  "tells about a refusal when the popup $popup after the press that left its field",
+  ({ leaves, told }) =>
+    Effect.gen(function* () {
+      const { notices, notifier } = yield* seam();
+      let popup: PopupQuestion = "shown";
+      yield* notices.leaveQuestionsToPopup(() => popup);
+
+      const telling = yield* Effect.forkChild(
+        notices.tellClosedEdit(ANNOTATION, closedAs(REFUSED)),
+      );
+      yield* Effect.yieldNow;
+      popup = leaves;
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(telling);
+
+      expect(notifier.notices).toHaveLength(told);
     }).pipe(Effect.scoped),
 );
