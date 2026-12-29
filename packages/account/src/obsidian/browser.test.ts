@@ -3,6 +3,7 @@ import { it } from "@effect/vitest";
 import { Effect, Fiber, Option, Stream } from "effect";
 import { expect, expectTypeOf } from "vitest";
 
+import { accountPage } from "@zotlit/device-grant/cloud.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import type { BrowserPage } from "./browser.ts";
@@ -14,7 +15,6 @@ import {
 } from "./browser.ts";
 
 import { SCRIPTED_CLOUD } from "#__fixtures__/scripted-cloud.ts";
-import { accountPage } from "#core/cloud.ts";
 
 const SIGN_IN = Option.getOrThrow(
   accountPage(

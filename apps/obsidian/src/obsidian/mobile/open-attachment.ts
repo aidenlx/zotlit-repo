@@ -17,7 +17,6 @@ import {
 } from "effect";
 import type { PaneType, View, ViewState, WorkspaceLeaf } from "obsidian";
 
-import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
 import {
   parsePassageUri,
   subpathOf,
@@ -42,6 +41,7 @@ import {
 } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
 import type { Attachment } from "@zotlit/db";
 import { itemWebUrl } from "@zotlit/db";
+import { linePricingUrl } from "@zotlit/device-grant/cloud.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { loadingNotice } from "@zotlit/obsidian-kit/notice.ts";

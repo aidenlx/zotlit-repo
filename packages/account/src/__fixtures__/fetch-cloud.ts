@@ -1,7 +1,7 @@
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 
-import { layerCloudHttpClient } from "#core/transport.ts";
+import { layerCloudHttpClient } from "@zotlit/device-grant/transport.ts";
 
 import { SCRIPTED_CLOUD } from "./scripted-cloud.ts";
 

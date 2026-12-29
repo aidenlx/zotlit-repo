@@ -12,7 +12,7 @@ Two TLA+ models describe the account code of the plugin. A test checks the cases
 
 ## Covered code
 
-Sync commit: `2f22a7480` on `next`. At this commit the models describe the code below. Paths are under `packages/account/src/`.
+Sync commit: `2f22a7480` on `next`. At this commit the models describe the code below. Paths are under `packages/account/src/`, and the paths that start with `device-grant/` are under `packages/device-grant/src/`.
 
 | Model | File | What the model describes |
 | --- | --- | --- |
@@ -21,10 +21,12 @@ Sync commit: `2f22a7480` on `next`. At this commit the models describe the code 
 | Tokens, PluginAttempt | `core/state.ts` | machine `Account.row` |
 | Tokens | `obsidian/page-model.ts` | the row text and its buttons |
 | Tokens | `core/read-failure.ts` | `failedRead`: the warning of each refused read |
-| Tokens | `core/transport.ts` | `REQUEST_DEADLINE` (the 15 s time-out) |
-| Tokens | `core/oauth.ts` | the token request: `invalidGrant`, `refusal` and the transport failure that choose the branch of a refresh; `reachable`, the request with no token that `notSent` sends before each refresh |
+| Tokens | `device-grant/transport.ts` | `REQUEST_DEADLINE` (the 15 s time-out) |
+| Tokens | `device-grant/oauth-requests.ts` | the token request (`answered`, `token`): `invalidGrant`, `refusal` and the transport failure that choose the branch of a refresh |
+| Tokens | `core/oauth.ts` | `reachable`, the request with no token that `notSent` sends before each refresh |
 | Tokens, PluginAttempt | `core/account.ts` | `reload`, `readFor` and `load` with the retry wait, the `ended` hook of `makeSession`, `signOut`, the shared token lock |
 | PluginAttempt | `core/sign-in-attempt.ts` | `signIn`, `startCode`, `signInWithCode`, `cancel`, `finishSignIn`, `pollCode`, `receiveCallback` (`callbackDecision`, `arrivalDecision`, the consume), `restore` |
+| PluginAttempt | `device-grant/code-poll.ts` | `pollDeviceToken`, the loop of `pollCode`: it ends at the tokens, at a refused code or at the expiry of the code |
 | PluginAttempt | `core/ended.ts` | machine `Authorize.endedKnown`: the ended and withdrawn attempts |
 | PluginAttempt | `obsidian/storage.ts` | the `PendingStore`: the routes, their transactions, `withdraw` and `end` |
 

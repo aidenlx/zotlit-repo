@@ -1,16 +1,19 @@
 import { Clock, Context, Effect, Option, Result, Semaphore } from "effect";
 
+import type { CloudConfig } from "@zotlit/device-grant/cloud.ts";
+import type { TokenFailure } from "@zotlit/device-grant/oauth-requests.ts";
+import {
+  isSecureIssuer,
+  tokenFailureLog,
+} from "@zotlit/device-grant/oauth-requests.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { run } from "@zotlit/shared/machine";
 
 import type { AccountApiError } from "./api.ts";
-import type { CloudConfig } from "./cloud.ts";
 import type { OAuthClient, Tokens } from "./oauth.ts";
-import { isSecureIssuer, tokenFailureLog } from "./oauth.ts";
 import { Online, TokenStore } from "./ports.ts";
 import type { StoredSession } from "./session-record.ts";
 import { sessionText, storedSession } from "./session-record.ts";
-import type { TokenFailure } from "./state.ts";
 import {
   AccountRefreshUnsettled,
   AccountRefused,

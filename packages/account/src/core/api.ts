@@ -20,16 +20,19 @@ import type {
   ZoteroConnection,
   ZoteroKeyCheck,
 } from "@zotlit/cloud-contract";
+import { refusalOf } from "@zotlit/device-grant/refusal.ts";
+import {
+  PDF_TEXT_DEADLINE,
+  RequestDeadline,
+} from "@zotlit/device-grant/transport.ts";
 
 import type { AccountFiles } from "./files.ts";
 import type { AccountPdfTexts, PdfTextRequests } from "./pdf-text.ts";
-import { refusalOf } from "./refusal.ts";
 import {
   AccountRefreshUnsettled,
   AccountRefused,
   AccountSignedOut,
 } from "./state.ts";
-import { PDF_TEXT_DEADLINE, RequestDeadline } from "./transport.ts";
 
 export class AccountApiFailed extends Schema.TaggedError<
   AccountApiFailed,

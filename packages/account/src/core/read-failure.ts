@@ -1,7 +1,7 @@
 import type { ErrorCode } from "@zotlit/cloud-contract";
+import { linePricingUrl } from "@zotlit/device-grant/cloud.ts";
 
 import type { AccountApiError, AccountApiFailed } from "./api.ts";
-import { linePricingUrl } from "./cloud.ts";
 import { Warning } from "./state.ts";
 
 interface ReadFailure {

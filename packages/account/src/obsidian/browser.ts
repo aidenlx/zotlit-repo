@@ -1,7 +1,7 @@
-import type { AccountPage } from "#core/cloud.ts";
 import type { PageEnd } from "#core/ports.ts";
 import { Effect, Layer, Queue, Stream } from "effect";
 
+import type { AccountPage } from "@zotlit/device-grant/cloud.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import type { AppPage } from "@zotlit/obsidian-kit/platform.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";

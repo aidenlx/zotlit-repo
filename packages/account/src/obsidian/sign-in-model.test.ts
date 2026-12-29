@@ -1,10 +1,10 @@
-import type { AccountPage } from "#core/cloud.ts";
 import type { CallbackFailure, SignedOutNotice } from "#core/state.ts";
 import { DateTime, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
+import type { AccountPage } from "@zotlit/device-grant/cloud.ts";
 
 import {
   attemptEndNotice,

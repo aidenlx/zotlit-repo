@@ -1,9 +1,8 @@
 import type { Redacted } from "effect";
 import { Data, Option } from "effect";
 
+import type { CloudConfig } from "@zotlit/device-grant/cloud.ts";
 import type { Machine } from "@zotlit/shared/machine";
-
-import type { CloudConfig } from "./cloud.ts";
 
 export interface Access {
   readonly token: Redacted.Redacted;

@@ -4,7 +4,7 @@ import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import type { CloudConfig } from "#core/cloud.ts";
+import type { CloudConfig } from "@zotlit/device-grant/cloud.ts";
 
 export const SCRIPTED_CLOUD: CloudConfig = {
   accountOrigin: "https://account.test",

@@ -2,11 +2,12 @@ import type { Redacted } from "effect";
 import { Data, Option, Schema } from "effect";
 
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
+import type { AccountPage, CloudConfig } from "@zotlit/device-grant/cloud.ts";
+import { TokenFailure } from "@zotlit/device-grant/oauth-requests.ts";
+import type { RefusalKind } from "@zotlit/device-grant/refusal.ts";
+import { Refusal } from "@zotlit/device-grant/refusal.ts";
 import type { Machine } from "@zotlit/shared/machine";
 
-import type { AccountPage, CloudConfig } from "./cloud.ts";
-import type { RefusalKind } from "./refusal.ts";
-import { Refusal } from "./refusal.ts";
 import type { SignOutState } from "./sign-out.ts";
 
 export type SignedOutNotice =
@@ -348,15 +349,6 @@ export interface CallbackParams {
   readonly error?: string | undefined;
   readonly iss?: string | undefined;
 }
-
-export const TokenFailure = Schema.Literals([
-  "transport",
-  "refused",
-  "status",
-  "malformed",
-  "insecure",
-]);
-export type TokenFailure = typeof TokenFailure.Type;
 
 export class AccountSignedOut extends Schema.TaggedError<
   AccountSignedOut,

@@ -34,6 +34,7 @@ import type {
 import type { Cloud, StandInAccount } from "@zotlit/cloud-testing";
 import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
 import { PDF_RECORD_VERSION } from "@zotlit/cloud-testing/fake";
+import { cloudConfig } from "@zotlit/device-grant/cloud.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
@@ -42,7 +43,6 @@ import { BytesHeld } from "@zotlit/plugin-services/worker/attachment-file/source
 
 import { Account, layerAccount } from "./account.ts";
 import { authCallbackAction, signedOutAction } from "./callback-action.ts";
-import { cloudConfig } from "./cloud.ts";
 import {
   cloudSource,
   layerFileHttpClient,

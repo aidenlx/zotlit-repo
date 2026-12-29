@@ -2,6 +2,8 @@ import { Effect, Layer, Stream } from "effect";
 import type { App } from "obsidian";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
+import { cloudConfig } from "@zotlit/device-grant/cloud.ts";
+import { layerCloudHttpClient } from "@zotlit/device-grant/transport.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
@@ -44,9 +46,7 @@ import {
 } from "./zotero-connection.ts";
 
 import { Account, layerAccount } from "#core/account.ts";
-import { cloudConfig } from "#core/cloud.ts";
 import { PendingStore, RevocationStore, TokenStore } from "#core/ports.ts";
-import { layerCloudHttpClient } from "#core/transport.ts";
 
 export const accountOff = defineFeature({
   name: "account",

@@ -1,10 +1,9 @@
-import type { RefusalKind } from "#core/refusal.ts";
 import type { AccountState, CallbackOutcome, Via } from "#core/state.ts";
 
+import type { RefusalKind } from "@zotlit/device-grant/refusal.ts";
+import { shownRetryTime } from "@zotlit/device-grant/refusal.ts";
 import { timeText } from "@zotlit/obsidian-kit/date-text.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-
-import { shownRetryTime } from "#core/refusal.ts";
 
 export type SignInView =
   | { readonly kind: "start" }

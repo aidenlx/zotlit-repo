@@ -1,32 +1,23 @@
 import type { Redacted } from "effect";
-import {
-  Clock,
-  Data,
-  Duration,
-  Effect,
-  FiberHandle,
-  Option,
-  Result,
-  Schedule,
-} from "effect";
+import { Clock, Data, Effect, FiberHandle, Option, Result } from "effect";
 
+import type { AccountPage, CloudConfig } from "@zotlit/device-grant/cloud.ts";
+import { accountPage } from "@zotlit/device-grant/cloud.ts";
+import { pollDeviceToken } from "@zotlit/device-grant/code-poll.ts";
+import type { DeviceCode } from "@zotlit/device-grant/oauth-requests.ts";
+import { tokenFailureLog } from "@zotlit/device-grant/oauth-requests.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { Runner } from "@zotlit/shared/machine";
 import { run } from "@zotlit/shared/machine";
 
-import type { AccountPage, CloudConfig } from "./cloud.ts";
-import { accountPage } from "./cloud.ts";
 import type { AttemptEnd } from "./ended.ts";
 import { EndedEvent, EndedMachine, endOf } from "./ended.ts";
 import type {
   AuthorizationRefused,
   CallbackRejected,
-  DeviceCode,
   OAuthClient,
-  TokenRequestFailed,
   Tokens,
 } from "./oauth.ts";
-import { tokenFailureLog } from "./oauth.ts";
 import type { PageEnd, PendingRoute } from "./ports.ts";
 import { Browser, BrowserOpenFailed, PendingStore } from "./ports.ts";
 import type { OutsideTokenLock, TokenLock } from "./session.ts";
@@ -40,74 +31,6 @@ import type {
 import { AccountEvent, CallbackOutcome } from "./state.ts";
 
 const SIGN_IN_LIFETIME_MS = 10 * 60 * 1000;
-const SLOW_DOWN_MS = 5 * 1000;
-const MAX_BACKOFF_MS = 60 * 1000;
-
-const lostAnswerBackoff = (waitMs: number) =>
-  Schedule.exponential(Duration.millis(waitMs * 2)).pipe(
-    Schedule.modifyDelay(({ duration }) =>
-      Effect.succeed(
-        Duration.min(
-          duration,
-          Duration.millis(Math.max(waitMs, MAX_BACKOFF_MS)),
-        ),
-      ),
-    ),
-  );
-
-const isLostPoll = ({
-  reason,
-  status,
-  refusal,
-  deviceAnswer,
-}: TokenRequestFailed) =>
-  reason === "transport" ||
-  (status !== undefined &&
-    status >= 500 &&
-    refusal === undefined &&
-    deviceAnswer === undefined);
-
-export interface PollWaits {
-  readonly waitMs: number;
-  readonly nextMs: number;
-}
-
-export type PollStep = Data.TaggedEnum<{
-  Wait: { readonly waits: PollWaits };
-  End: { readonly notice: "failed" | "codeExpired" };
-  SignIn: { readonly tokens: Tokens };
-}>;
-export const PollStep = Data.taggedEnum<PollStep>();
-
-export const pollStep = (
-  { waitMs }: PollWaits,
-  answer: Result.Result<Tokens, TokenRequestFailed>,
-  answeredAt: number,
-): PollStep => {
-  if (Result.isSuccess(answer))
-    return PollStep.SignIn({ tokens: answer.success });
-  const { deviceAnswer, refusal } = answer.failure;
-  const nextMs =
-    refusal === undefined
-      ? waitMs
-      : Math.max(waitMs, refusal.retryAt - answeredAt);
-  switch (deviceAnswer) {
-    case "pending":
-      return PollStep.Wait({ waits: { waitMs, nextMs } });
-    case "slow-down":
-      return PollStep.Wait({
-        waits: { waitMs: waitMs + SLOW_DOWN_MS, nextMs: waitMs + SLOW_DOWN_MS },
-      });
-    case "expired":
-      return PollStep.End({ notice: "codeExpired" });
-    case "denied":
-      return PollStep.End({ notice: "failed" });
-    case undefined:
-      return refusal === undefined
-        ? PollStep.End({ notice: "failed" })
-        : PollStep.Wait({ waits: { waitMs, nextMs } });
-  }
-};
 
 export type CallbackDecision = Data.TaggedEnum<{
   Withdrawn: object;
@@ -350,52 +273,25 @@ export const makeSignInAttempt = Effect.fnUntraced(function* ({
     id,
     config,
     code,
-    expiresAt,
+    issuedAt,
   }: {
     readonly id: string;
     readonly config: CloudConfig;
     readonly code: DeviceCode;
-    readonly expiresAt: number;
+    readonly issuedAt: number;
   }) {
     const client = clientFor(config);
-    const end = (notice: "failed" | "codeExpired") =>
-      apply(AccountEvent.AttemptEnded({ attempt: id, notice }));
-    const intervalMs = code.intervalSeconds * 1000;
-    let waits: PollWaits = { waitMs: intervalMs, nextMs: intervalMs };
-    for (;;) {
-      const left = expiresAt - (yield* Clock.currentTimeMillis);
-      yield* Effect.sleep(
-        Duration.millis(Math.max(0, Math.min(waits.nextMs, left))),
+    const step = yield* pollDeviceToken({
+      code,
+      issuedAt,
+      token: (deviceCode) => client.deviceToken(deviceCode),
+    });
+    if (step._tag === "End")
+      return yield* apply(
+        AccountEvent.AttemptEnded({ attempt: id, notice: step.notice }),
       );
-      const now = yield* Clock.currentTimeMillis;
-      if (now >= expiresAt) return yield* end("codeExpired");
-      const answered = yield* client.deviceToken(code.deviceCode).pipe(
-        Effect.tapError((failure) =>
-          isLostPoll(failure)
-            ? tokenFailureLog("code-token", failure)
-            : Effect.void,
-        ),
-        Effect.retry({
-          while: isLostPoll,
-          schedule: lostAnswerBackoff(waits.waitMs),
-        }),
-        Effect.result,
-        Effect.timeoutOption(Duration.millis(expiresAt - now)),
-      );
-      if (Option.isNone(answered)) return yield* end("codeExpired");
-      const answer = answered.value;
-      const answeredAt = yield* Clock.currentTimeMillis;
-      const step = pollStep(waits, answer, answeredAt);
-      if (step._tag === "SignIn") {
-        const kept = yield* finishSignIn(id, config, step.tokens);
-        if (kept === "signed-in") yield* signedIn;
-        return;
-      }
-      if (Result.isFailure(answer) && answer.failure.deviceAnswer === undefined)
-        yield* tokenFailureLog("code-token", answer.failure);
-      if (step._tag === "End") return yield* end(step.notice);
-      waits = step.waits;
-    }
+    const kept = yield* finishSignIn(id, config, step.tokens);
+    if (kept === "signed-in") yield* signedIn;
   }, withLogCategory("account"));
 
   const startCode = lock(
@@ -480,7 +376,7 @@ export const makeSignInAttempt = Effect.fnUntraced(function* ({
         id,
         config,
         code,
-        expiresAt: issuedAt + code.expiresInSeconds * 1000,
+        issuedAt,
       }).pipe(
         Effect.ensuring(
           pages.close({ flow: "code", state: id }, "ended-in-plugin"),

@@ -3,7 +3,7 @@ import { Duration, Effect, Fiber, Tracer } from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 
-import { REQUEST_DEADLINE } from "./transport.ts";
+import { REQUEST_DEADLINE } from "@zotlit/device-grant/transport.ts";
 
 import { fetchCloud, transportOver } from "#__fixtures__/fetch-cloud.ts";
 
