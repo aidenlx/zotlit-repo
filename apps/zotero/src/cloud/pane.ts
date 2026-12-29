@@ -213,7 +213,7 @@ export const attachPane = Effect.fnUntraced(function* ({
           run(
             fileSync.act(
               name,
-              Effect.tapDefect(action, () => redraw),
+              Effect.tapCause(action, () => redraw),
             ),
           );
         };

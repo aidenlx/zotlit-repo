@@ -18,7 +18,7 @@ import { layerClipboard } from "#kit/clipboard.ts";
 import { CredentialStore } from "#kit/credential-store.ts";
 import { Dialogs } from "#kit/dialogs.ts";
 import { ZoteroEnv } from "#kit/env.ts";
-import { Launcher } from "#kit/launcher.ts";
+import { Launcher, LaunchError } from "#kit/launcher.ts";
 import { ZoteroNotifier } from "#kit/notifier.ts";
 import { ZoteroSync } from "#kit/zotero-sync.ts";
 
@@ -89,7 +89,9 @@ async function openPane() {
     }),
     Layer.mock(CredentialStore, {}),
     Layer.mock(Dialogs, {}),
-    Layer.mock(Launcher, {}),
+    Layer.mock(Launcher, {
+      open: () => Effect.fail(LaunchError.make({ cause: "no browser" })),
+    }),
     Layer.mock(ZoteroEnv, { profileDir: "", dataDir: "", locale: "en-US" }),
     Layer.mock(ZoteroNotifier, { observe: () => Effect.succeed("observer") }),
     Layer.mock(ZoteroSync, {
@@ -121,12 +123,15 @@ async function openPane() {
   };
 }
 
-it("hides a shown password again when its copy fails", async () => {
+it.each([
+  ["its copy", "zotlit-cloud-copy-password"],
+  ["a browser launch", "zotlit-cloud-files"],
+])("hides a shown password again when %s fails", async (_action, button) => {
   await using pane = await openPane();
   pane.click("zotlit-cloud-show-password");
   await vi.waitFor(() => expect(pane.password.value).toBe(PASSWORD));
 
-  pane.click("zotlit-cloud-copy-password");
+  pane.click(button);
 
   await vi.waitFor(() => expect(pane.password.value).toBe(""));
   expect(pane.password.type).toBe("password");
