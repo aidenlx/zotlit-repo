@@ -18,7 +18,10 @@ interface MainScope {
   ZotLitZotero?: typeof ZotLitZoteroCtor;
 }
 
+const SHUTDOWN_LIMIT_MS = 5000;
+
 let plugin: InstanceType<typeof ZotLitZoteroCtor> | undefined;
+let lastShutdown: Promise<void> = Promise.resolve();
 
 function logBootstrapError(message: string, error: unknown): void {
   const detail =
@@ -58,21 +61,44 @@ export function startup(
 ): void {
   try {
     const ZotLitZotero = loadMain(rootURI);
-    plugin = new ZotLitZotero({ id, version, rootURI });
-    plugin.startup(reason).catch((error: unknown) => {
-      logBootstrapError("ZotLit startup error", error);
-    });
+    const current = new ZotLitZotero({ id, version, rootURI });
+    plugin = current;
+    lastShutdown
+      .then(() => current.startup(reason))
+      .catch((error: unknown) => {
+        logBootstrapError("ZotLit startup error", error);
+      });
   } catch (error: unknown) {
     logBootstrapError("ZotLit startup error", error);
   }
 }
 
-export function shutdown(_data: BootstrapData, reason: BootstrapReason): void {
+/** Zotero awaits the returned Promise on disable and on quit. */
+export function shutdown(
+  _data: BootstrapData,
+  reason: BootstrapReason,
+): Promise<void> {
   const current = plugin;
   plugin = undefined;
-  current?.shutdown(reason).catch((error: unknown) => {
-    logBootstrapError("ZotLit shutdown error", error);
+  const dispose = lastShutdown
+    .then(() => current?.shutdown(reason))
+    .catch((error: unknown) => {
+      logBootstrapError("ZotLit shutdown error", error);
+    });
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const timer = setTimeout(() => {
+    logBootstrapError(
+      "ZotLit shutdown error",
+      `dispose not finished after ${SHUTDOWN_LIMIT_MS} ms`,
+    );
+    resolve();
+  }, SHUTDOWN_LIMIT_MS);
+  void dispose.then(() => {
+    clearTimeout(timer);
+    resolve();
   });
+  lastShutdown = promise;
+  return lastShutdown;
 }
 
 export function onMainWindowLoad({ window }: WindowBootstrapData): void {
