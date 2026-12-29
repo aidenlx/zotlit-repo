@@ -342,7 +342,7 @@ function vmStatPageBytes(vmStat: string): number {
     : Number.parseInt(vmStat.slice(at + marker.length), 10);
 }
 
-/** The used megabytes of a `vm.swapusage` line, such as "total = 2048.00M  used = 1306.25M  free = 741.75M  (encrypted)". Its "free" is only the unused part of the swap files that exist, and is 0 on a Mac with no swap file, so the gate reads "used". */
+/** macOS adds swap files on demand, so "free" in `vm.swapusage` is only the unused part of the files that exist, and is 0 on a Mac with no swap file. */
 function swapUsedBytes(swapUsage: string): number {
   const marker = "used = ";
   const at = swapUsage.indexOf(marker);
