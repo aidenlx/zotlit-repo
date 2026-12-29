@@ -28,7 +28,6 @@ export interface WebDavAccountShape {
     setting: WebDavSetting,
     value: string,
   ): Effect.Effect<void, DeviceStorageError>;
-  /** An address that does not read as a WebDAV address counts as missing. */
   readonly readiness: Effect.Effect<WebDavReadiness>;
 }
 

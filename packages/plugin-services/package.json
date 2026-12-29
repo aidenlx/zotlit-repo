@@ -27,6 +27,7 @@
     "@effect/platform-browser": "catalog:",
     "@noble/hashes": "catalog:",
     "@tanstack/query-core": "catalog:",
+    "@zotlit/cloud-contract": "catalog:",
     "@zotlit/db": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",
     "@zotlit/obsidian-i18n": "workspace:*",

@@ -4,6 +4,7 @@ import { Cause, Effect, Exit, Redacted, Schema } from "effect";
 import { createHash, randomBytes } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
 
+import { storageOrigins } from "@zotlit/cloud-contract/lines";
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
@@ -163,6 +164,19 @@ describe("webDavAddressOf", () => {
       { kind: "malformed" },
       { kind: "malformed" },
       { kind: "empty" },
+    ]);
+  });
+
+  it("refuses the storage address of each ZotLit Cloud line", () => {
+    const { production, beta, development } = storageOrigins;
+    expect(
+      [production, `${beta}/zotero/`, development].map((entered) =>
+        webDavAddressOf(entered),
+      ),
+    ).toEqual([
+      { kind: "zotlit-cloud-storage" },
+      { kind: "zotlit-cloud-storage" },
+      { kind: "zotlit-cloud-storage" },
     ]);
   });
 });
