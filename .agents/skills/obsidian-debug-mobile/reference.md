@@ -81,6 +81,9 @@ Read in the code of Obsidian 1.15.1 (`refs/obsidian-app-1.15.1/app.js`, line num
 | Rule | Enforced by |
 | --- | --- |
 | Give the phone back when the job is done | `device-slot run`: a hold without `--measure` ends at its cap after its admission; `device-slot.test.ts` |
+| Wait for the hold of another session, and leave its length alone | `device-slot run` gives no notice without `--give-notice`; `device-slot.test.ts`. A hold without `--measure` has a cap, so `--wait 35m` outlasts it, and a waiting run ends a hold 2 min past its end by itself. Prose only: `--give-notice` ends a hold without `--measure` after 5 min, so use it only when a person asks for the phone now, or when `status` shows the hold past its end |
+| Put a plugin build only with `install.mjs` | `vault.mjs push` refuses a path in the plugins folder |
+| With a simulated Zotero, test a development build | `install.mjs put` refuses a release build; `device-slot.test.ts` |
 | Put files in the folder of the open vault | `vault.mjs`: it reads the folder from the page, refuses another vault, and checks each size that the page reads |
 | Keep the old build, its data and its log; install a pack, not enabled | `install.mjs`; its restore touches only the files of the put |
 | Hold only a phone that its owner offers for tests | `device-slot` holds only a phone that the list of phones for tests names (`pnpm device-slot --help` gives its path), refuses each other phone, also by its serial, and `status` reads nothing from it; `device-slot.test.ts`. Prose only: only the owner of a phone adds it to the list |

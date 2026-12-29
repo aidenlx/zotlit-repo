@@ -41,7 +41,7 @@ it("starts no second emulator inside a hand hold of the Emulator Slot", async ()
   );
 });
 
-it("gives a hand hold its notice from the queue, and exits 75 at the Admission Deadline", async () => {
+it("waits behind a hand hold with no notice, and exits 75 at the Admission Deadline", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mobile-setup-"));
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
   using held = await acquireDesktopSlot({
@@ -70,7 +70,7 @@ it("gives a hand hold its notice from the queue, and exits 75 at the Admission D
   const owner = JSON.parse(
     await readFile(join(held.dir, "slot-0/owner.json"), "utf8"),
   ) as { notice?: { waiter: string } };
-  expect(owner.notice?.waiter).toContain("(pnpm e2e:mobile)");
+  expect(owner.notice).toBeUndefined();
 });
 
 it("passes the Memory Gate only in the admission of the Emulator Slot, so the run waits in its queue first", () => {

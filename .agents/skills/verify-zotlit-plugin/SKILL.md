@@ -16,7 +16,7 @@ Verify on each surface that the change reaches. A pass on one surface is no evid
 | Obsidian on desktop | Walk | `mise run walk start` |
 | What ZotLit saves to a running Zotero, or shows after a change in Zotero: annotations, tags, edit permission, live updates, the Zotero reader, the Companion | Paired walk | `mise run walk start --paired` (add `--ask-permission` to start without saved edit permission) |
 | Obsidian on Android: touch, the phone layout, the WebView, the online library | Android walk, or an Android journey | `mise run walk start --android`; [Open a PDF on Android](features/open-pdf-on-android.md) shows the walk and the journey |
-| iOS, a real phone, or an Android state that no journey reaches | A hold of the device | `/obsidian-debug-mobile` |
+| iOS, a real phone, or an Android state that no journey reaches | A hold of the device | `/obsidian-debug-mobile`; wait your turn, without `--give-notice` |
 | The account website | A journey of ZotLit Cloud | `verify-zotlit-cloud` in ZotLit Cloud |
 
 To see why an existing journey fails, hold that journey: "Inspect a held run" in `packages/e2e/AGENTS.md`.
