@@ -693,7 +693,7 @@ describe("vaultSource on Obsidian Mobile", () => {
     expect(server.cancelled).toBe(1);
   });
 
-  it("gives each of several ranges asked for at once from a server that mixes the answers of parallel reads, as on Android", async () => {
+  it("gives each range that two open PDFs ask for at once from a server that mixes the answers of parallel reads, as on Android", async () => {
     let lastAsked = "";
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
       const range = (new Headers(init.headers).get("Range") ?? "").slice(
@@ -707,12 +707,16 @@ describe("vaultSource on Obsidian Mobile", () => {
         headers: { "Content-Range": `bytes ${lastAsked}/${400 * MiB}` },
       });
     });
-    const { app, file } = await mobileVault(400 * MiB);
-    const picked = await rangedOf(vaultSource(app, file, async () => true));
+    const open = async (path: string) => {
+      const { app, file } = await mobileVault(400 * MiB);
+      Object.assign(file, { path });
+      return rangedOf(vaultSource(app, file, async () => true));
+    };
+    const documents = [await open("a.pdf"), await open("b.pdf")] as const;
 
     const reads = await Promise.all(
       Array.from({ length: 10 }, (_, index) =>
-        picked.read(index * 1024, 1024, signal),
+        documents[index % 2 === 0 ? 0 : 1].read(index * 1024, 1024, signal),
       ),
     );
     expect(reads.map((bytes) => [bytes.length, bytes[0]])).toEqual(
@@ -923,6 +927,35 @@ describe("vaultSource on Obsidian Mobile, a range read that gets no bytes", () =
       expect(changes).toBe(0);
     },
   );
+
+  it("ends a waiting range read as soon as the caller aborts it, and then starts the read after it", async () => {
+    const server = pacedServer((call) => ({
+      headers: call > 1 ? 0 : "never",
+      body: 0,
+    }));
+    const { app, file } = await mobileVault(400 * MiB);
+    const picked = await rangedOf(vaultSource(app, file, async () => true));
+    const caller = new AbortController();
+
+    const outcomes = outcomesOf([
+      picked.read(0, 1024, signal),
+      picked.read(1024, 1024, caller.signal),
+      picked.read(2048, 1024, signal),
+    ]);
+    await server.reached(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    caller.abort();
+    await vi.advanceTimersByTimeAsync(1);
+    const afterAbort = [...outcomes];
+    await vi.runAllTimersAsync();
+    expect(afterAbort).toMatchObject([
+      "pending",
+      { name: "AbortError" },
+      "pending",
+    ]);
+    expect(outcomes[2]).toEqual(bytesOf(2048, 1024));
+    expect(server.calls).toBe(2);
+  });
 
   it("goes on with a slow range read while each part comes within 30 s", async () => {
     pacedServer(() => ({ headers: 20_000, body: 20_000 }));
