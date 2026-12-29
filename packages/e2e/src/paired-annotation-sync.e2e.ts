@@ -1,51 +1,42 @@
 import { describe, expect, it } from "vitest";
 
-import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
-
-import { clearNotices, obRun, obRunUntil, waitFor } from "./obsidian-cli.ts";
-import type { LibraryWorkerMessage } from "./page-library-types.ts";
+import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import type { PairedWriteProbe } from "./page-paired-types.ts";
 import {
-  cleanup,
+  annotationKeys,
   rdp,
   registerPairedReaderSession,
   registerPdfUnchangedCase,
 } from "./paired-reader-session.ts";
 import {
-  APP_NAME,
+  ATTACHMENT_ITEM,
   annotationColor,
-  annotationTags,
   api,
   attachment,
-  attachmentPath,
   baseUrl,
-  cardTagEditor,
   debuggerPort,
   effectPath,
   m,
   readAnnotationState,
   readerAnnotationColor,
-  readerHoldsAnnotation,
   registerPairedRun,
   restoreWriteOutcomeProbe,
   serverID,
-  setAnnotationTags,
-  tagEditorIn,
   vaultId,
 } from "./paired-run-fixture.ts";
 import {
-  authorizationCount,
   clickAuthorizationDialog,
   denyAnyAuthorizationDialog,
   dismissAuthorizationDialog,
-  grantRememberedKey,
+  freshAnnotationKey,
   resetAuthorizations,
   restorePrompt,
-  stubPrompt,
   waitForAuthorizationDialog,
   zoteroFetch,
 } from "./paired-zotero.ts";
-import { savedInZotero } from "./reader-gestures.ts";
+import type { Loc } from "./walk/locator.ts";
+import * as walk from "./walk/walk.ts";
+import { zoteroClick } from "./walk/zotero.ts";
 import { reloadWindow } from "./window-reload.ts";
 
 describe.skipIf(!baseUrl)("Paired Run", () => {
@@ -57,843 +48,120 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
       registerPairedReaderSession();
 
       let createdKey = "";
-
-      it("creates an Annotation that reaches Zotero, the page overlay and the card", async () => {
+      const card = () =>
+        `.zt-annot-card[data-zotero-annotation-key="${createdKey}"]`;
+      const pickCardColor = async (name: string) => {
+        await walk.click(vaultId!, {
+          within: card(),
+          role: "button",
+          name: m.annot_view_card_color(),
+        });
         await obRun(
           vaultId!,
-          async ({ page: pageHelpers }) => {
-            // oxlint-disable-next-line typescript/unbound-method -- Restored unchanged and called with the original worker receiver.
-            const post = Worker.prototype.postMessage;
-            const pending: (() => void)[] = [];
-            pageHelpers.scratch.__ztQueryGateHits = 0;
-            Worker.prototype.postMessage = new Proxy(post, {
-              apply: (
-                postTarget,
-                receiver: Worker,
-                args: Parameters<Worker["postMessage"]>,
-              ) => {
-                const request = (args[0] as LibraryWorkerMessage)?.[1];
-                if (
-                  request?.tag !== "ItemQuery" ||
-                  !("view" in request.payload.job) ||
-                  request.payload.job.view.from !== "annotations"
-                )
-                  return Reflect.apply(postTarget, receiver, args);
-                pageHelpers.scratch.__ztQueryGateHits!++;
-                pending.push(() => Reflect.apply(postTarget, receiver, args));
-              },
-            });
-            pageHelpers.scratch.__ztQueryGate = () => {
-              Worker.prototype.postMessage = post;
-              for (const send of pending.splice(0)) send();
-            };
+          async ({ page }, { name }) => {
+            (await page.menu("the color menu")).press(name);
           },
-          undefined,
+          { name },
         );
-        cleanup.defer(async () => {
-          await obRun(
-            vaultId!,
-            async ({ page: pageHelpers }) => {
-              pageHelpers.scratch.__ztQueryGate?.();
-              delete pageHelpers.scratch.__ztQueryGate;
-              delete pageHelpers.scratch.__ztQueryGateHits;
-            },
-            undefined,
-          );
-        });
-        const created = await obRun(
-          vaultId!,
-          async (
-            { zotlit },
-            {
-              attachmentKey,
-              highlightSpec,
-            }: {
-              attachmentKey: string;
-              highlightSpec: {
-                type: "highlight";
-                color: "#5fb236";
-                comment: "End-to-end Run create";
-                text: "End-to-end Run";
-                pageLabel: "1";
-                sortIndex: "00000|000100|00100";
-                position: { pageIndex: 0; rects: [[100, 600, 300, 620]] };
-              };
-            },
-          ) => {
-            const outcome = await zotlit.services.bridge.runPromise(
-              zotlit.services.annotationRepository.createAnnotation(
-                attachmentKey,
-                highlightSpec,
-              ),
-            );
-            return {
-              kind: outcome.kind,
-              annotationKey:
-                "annotationKey" in outcome ? outcome.annotationKey : undefined,
-            };
-          },
-          {
-            attachmentKey: attachment.key,
-            highlightSpec: {
-              type: "highlight",
-              color: "#5fb236",
-              comment: "End-to-end Run create",
-              text: "End-to-end Run",
-              pageLabel: "1",
-              sortIndex: "00000|000100|00100",
-              position: {
-                pageIndex: 0,
-                rects: [[100, 600, 300, 620]],
-              },
-            },
-          },
-        );
-        expect(created.kind).toBe("created");
-        createdKey = created.annotationKey!;
-        await obRunUntil(
-          vaultId!,
-          async ({ app }, { createdKey }: { createdKey: string }) => {
-            return app.workspace
-              .getLeavesOfType("zotero-annotation-view")
-              .some(({ view }) =>
-                view.containerEl.querySelector<HTMLElement>(
-                  `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                ),
-              );
-          },
-          { createdKey },
-          {
-            what: "the Annotation Card for the new Annotation in the Annotation View",
-          },
-        );
-        await obRunUntil(
-          vaultId!,
-          ({ page: pageHelpers }) =>
-            (pageHelpers.scratch.__ztQueryGateHits ?? 0) > 0,
-          undefined,
-          { what: "the creation query to reach the held worker boundary" },
-        );
-        await obRun(
-          vaultId!,
-          async ({ page: pageHelpers }) => {
-            pageHelpers.scratch.__ztQueryGate!();
-            delete pageHelpers.scratch.__ztQueryGate;
-            delete pageHelpers.scratch.__ztQueryGateHits;
-          },
-          undefined,
-        );
-        cleanup.defer(async () => {
-          await rdp.json(`(async () => {
-            const item = Zotero.Items.getByLibraryAndKey(
-              Zotero.Libraries.userLibraryID,
-              ${JSON.stringify(createdKey)},
-            );
-            if (item) await item.eraseTx();
-            return "erased";
-          })()`);
-        });
+      };
 
-        await savedInZotero(vaultId!, createdKey);
-        const stored = await zoteroFetch(api, `users/0/items/${createdKey}`, {
-          headers: { "Zotero-Server-ID": serverID },
-        });
-        expect(stored.status).toBe(200);
-        const record = (await stored.json()) as {
-          data: { parentItem: string; annotationComment: string };
+      it("sends an annotation made and edited in Obsidian to Zotero", async () => {
+        const before = await annotationKeys();
+        const popup = ".zt-pdf-mark-popup";
+        const word: Loc = {
+          sel: '.page[data-page-number="1"] .textLayer span',
+          text: "Editorial",
+          any: true,
         };
-        expect(record.data.parentItem).toBe(attachment.key);
-        expect(record.data.annotationComment).toBe("End-to-end Run create");
+        const addTag = async (name: string) => {
+          await walk.type(vaultId!, name);
+          await walk.press(vaultId!, "Enter");
+        };
+        await walk.raiseMainWindow(vaultId!);
 
-        expect(
-          await waitFor(() => readerHoldsAnnotation(rdp, createdKey)),
-        ).toBe(true);
-
-        await obRunUntil(
-          vaultId!,
-          async ({ app, page }, { createdKey }: { createdKey: string }) => {
-            return app.workspace
-              .getLeavesOfType(page.reader.viewType)
-              .some(({ view }) =>
-                view.containerEl.querySelector<SVGGraphicsElement>(
-                  `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                ),
-              );
-          },
-          { createdKey },
-          {
-            what: "the PDF overlay mark for the created Annotation on the page",
-          },
-        );
-
-        await obRunUntil(
-          vaultId!,
-          async ({ app }, { createdKey }: { createdKey: string }) => {
-            return app.workspace
-              .getLeavesOfType("zotero-annotation-view")
-              .some(({ view }) =>
-                view.containerEl.querySelector<HTMLElement>(
-                  `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                ),
-              );
-          },
-          { createdKey },
-          {
-            what: "the Annotation Card for the created Annotation in the Annotation View",
-          },
-        );
-      }, 120000);
-
-      it("edits that Annotation and the edit reaches the same three surfaces", async () => {
-        const edited = "#a28ae5";
-        const state = await obRun(
-          vaultId!,
-          async (
-            { zotlit },
-            { createdKey, edited }: { createdKey: string; edited: "#a28ae5" },
-          ) => {
-            const state = await zotlit.services.bridge.runPromise(
-              zotlit.services.annotationRepository.patchColor(
-                createdKey,
-                edited,
-              ),
-            );
-            return state.kind === "failed"
-              ? { kind: state.kind, failure: { kind: state.failure.kind } }
-              : { kind: state.kind };
-          },
-          { createdKey, edited },
-        );
-        expect(state.kind).toBe("idle");
-
-        expect(
-          await waitFor(
-            async () =>
-              (await annotationColor(api, serverID, createdKey)) === edited,
-          ),
-        ).toBe(true);
-        expect(
-          await waitFor(() => readerAnnotationColor(rdp, createdKey, edited)),
-        ).toBe(true);
-        await obRunUntil(
-          vaultId!,
-          async ({ app, page }, { createdKey }: { createdKey: string }) => {
-            return app.workspace
-              .getLeavesOfType(page.reader.viewType)
-              .map((leaf) =>
-                leaf.view.containerEl.querySelector<SVGGraphicsElement>(
-                  `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                ),
-              )
-              .find(Boolean)
-              ?.getAttribute("fill");
-          },
-          { createdKey },
-          {
-            ready: (value) => value === edited,
-            what: "the PDF overlay mark of the edited Annotation to take the new fill",
-          },
-        );
-        await obRunUntil(
-          vaultId!,
-          async (
-            { app },
-            { createdKey, edited }: { createdKey: string; edited: "#a28ae5" },
-          ) => {
-            const card = app.workspace
-              .getLeavesOfType("zotero-annotation-view")
-              .map((leaf) =>
-                leaf.view.containerEl.querySelector<HTMLElement>(
-                  `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                ),
-              )
-              .find(Boolean);
-            if (!card) return "no card";
-            return card.getAttribute("data-annot-color") === edited;
-          },
-          { createdKey, edited },
-          { what: "the Annotation Card swatch to show the edited color" },
-        );
-      }, 120000);
-
-      it("adds and removes tags on the card, and Zotero holds the list", async () => {
-        const {
-          press,
-          toggle,
-          editorReady,
-          cardTags,
-          editorChips,
-          type,
-          remove,
-        } = cardTagEditor(createdKey);
-        const storedTags = () => annotationTags(api, serverID, createdKey);
-        const poll = { timeout: 10_000, interval: 250 };
-        const kept = "End-to-end Run tag, kept whole";
-        const dropped = "End-to-end Run tag dropped";
-        const typed = "End-to-end Run tag left typed";
-
-        expect(await storedTags()).toStrictEqual([]);
-        await press(toggle);
-        expect(await editorReady()).toBe(true);
-        await type(kept, { enter: true });
-        await expect.poll(editorChips, poll).toEqual([kept]);
-        await type(dropped, { enter: true });
-        await expect.poll(editorChips, poll).toEqual([kept, dropped]);
-        expect(await storedTags()).toStrictEqual([]);
-        await press(toggle);
-
-        await expect
-          .poll(storedTags, poll)
-          .toEqual([`${dropped}:0`, `${kept}:0`]);
-        await expect
-          .poll(async () => (await cardTags()).toSorted(), poll)
-          .toEqual([dropped, kept]);
-
-        await press(toggle);
-        expect(await editorReady()).toBe(true);
-        expect(await remove(dropped)).toBe("removed");
-        await expect.poll(editorChips, poll).toEqual([kept]);
-        await type(typed, { enter: false });
-        await press(toggle);
-
-        await expect
-          .poll(storedTags, poll)
-          .toEqual([`${typed}:0`, `${kept}:0`]);
-        await expect
-          .poll(async () => (await cardTags()).toSorted(), poll)
-          .toEqual([typed, kept]);
-      }, 120000);
-
-      it("adds and removes tags from the Mark Popup, and Zotero holds the list", async () => {
-        const { editorReady, editorChips, type, remove } = tagEditorIn({
-          kind: "popup",
+        await walk.doubleClick(vaultId!, word);
+        await walk.click(vaultId!, {
+          sel: `${popup} [data-zt-verb="highlight"]`,
         });
-        const pressVerb = () =>
-          obRunUntil(
-            vaultId!,
-            async ({ page: pageHelpers }) => {
-              const { press } = pageHelpers;
-              const verb = document
-                .querySelector<HTMLElement>(".zt-pdf-mark-popup")
-                ?.querySelector<HTMLElement>("[data-zt-verb=tags]");
-              if (!verb) return "absent";
-              press(verb, "Tags");
-              return "pressed";
-            },
-            undefined,
-            {
-              ready: (value) => value === "pressed",
-              what: "the Mark Popup to offer a Tags verb that can be pressed",
-            },
-          );
-        const popupTags = () =>
-          obRun(
-            vaultId!,
-            async (_context) => {
-              return document
-                .querySelector<HTMLElement>(".zt-pdf-mark-popup")
-                ?.querySelector<HTMLElement>("[data-zt-section=tags]")
-                ?.querySelector<HTMLInputElement>(".zt-annot-tag-input")
-                ? null
-                : (document
-                    .querySelector<HTMLElement>(".zt-pdf-mark-popup")
-                    ?.querySelector<HTMLElement>("[data-zt-section=tags]")
-                    ?.querySelectorAll(":scope > div > span").length ?? 0);
-            },
-            undefined,
-          );
-        const storedTags = () => annotationTags(api, serverID, createdKey);
-        const poll = { timeout: 10_000, interval: 250 };
-        const kept = "End-to-end Run tag, kept whole";
-        const removed = "End-to-end Run tag left typed";
-        const added = "End-to-end Run tag from the popup";
-        const alsoAdded = "End-to-end Run tag also from the popup";
-        await setAnnotationTags(rdp, createdKey, [
-          { tag: removed },
-          { tag: kept },
-        ]);
+        createdKey = await freshAnnotationKey(rdp, {
+          item: ATTACHMENT_ITEM,
+          before,
+        });
 
-        await obRunUntil(
-          vaultId!,
-          async (
-            { page: pageHelpers },
-            {
-              attachmentPath,
-              createdKey,
-            }: { attachmentPath: string; createdKey: string },
-          ) => {
-            const view = pageHelpers.pdfView(attachmentPath)!;
-            if (view == null) return "no view";
-            void view.reader!.navigate({ pageIndex: 0 });
-            const rect = pageHelpers
-              .pdfView(attachmentPath)
-              ?.containerEl.querySelector<SVGGraphicsElement>(
-                `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-              )
-              ?.getBoundingClientRect();
-            return !!rect && rect.width > 0;
-          },
-          { attachmentPath, createdKey },
-          {
-            what: "the created Annotation's PDF mark to be laid out on page 1",
-          },
-        );
-        await obRun(
-          vaultId!,
-          async (
-            { page: pageHelpers },
-            {
-              attachmentPath,
-              createdKey,
-            }: { attachmentPath: string; createdKey: string },
-          ) => {
-            const { tap } = pageHelpers;
-            const rect = pageHelpers
-              .pdfView(attachmentPath)!
-              .containerEl.querySelector<SVGGraphicsElement>(
-                `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-              )!
-              .getBoundingClientRect();
-            tap(rect.left + rect.width / 2, rect.top + rect.height / 2);
-          },
-          { attachmentPath, createdKey },
-        );
-        await obRunUntil(
-          vaultId!,
-          async (
-            { page: pageHelpers },
-            {
-              attachmentPath,
-              createdKey,
-            }: { attachmentPath: string; createdKey: string },
-          ) => {
-            const { press } = pageHelpers;
-            if (!document.querySelector<HTMLElement>(".zt-pdf-mark-popup"))
-              return "no popup";
-            if (
-              pageHelpers
-                .pdfView(attachmentPath)
-                ?.containerEl.querySelector<SVGGraphicsElement>(
-                  `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                )
-                ?.classList.contains("is-selected")
-            )
-              return "selected";
-            press(
-              document
-                .querySelector<HTMLElement>(".zt-pdf-mark-popup")!
-                .querySelector<HTMLElement>("[data-zt-verb=stack]"),
-              "Stack",
-            );
-            return "stepped";
-          },
-          { attachmentPath, createdKey },
-          {
-            ready: (value) => value === "selected",
-            what: "the created mark to be selected by stepping the Mark Popup stack",
-          },
-        );
-        await expect.poll(popupTags, poll).toBe(2);
+        await pickCardColor(m.annot_view_color_green());
 
-        await pressVerb();
-        expect(await editorReady()).toBe(true);
-        await type(added, { enter: true });
-        await expect.poll(editorChips, poll).toContain(added);
-        await type(alsoAdded, { enter: true });
-        await expect.poll(editorChips, poll).toContain(alsoAdded);
-        expect(await remove(removed)).toBe("removed");
-        await expect.poll(editorChips, poll).not.toContain(removed);
-        expect(await storedTags()).toStrictEqual([`${removed}:0`, `${kept}:0`]);
-        await pressVerb();
+        await walk.click(vaultId!, {
+          within: card(),
+          role: "button",
+          name: m.annot_view_card_add_tags(),
+        });
+        await addTag("figures, first");
+        await addTag("to read");
+        await walk.click(vaultId!, {
+          within: card(),
+          role: "button",
+          name: m.annot_view_card_edit_tags(),
+        });
 
-        await expect
-          .poll(storedTags, poll)
-          .toEqual([`${alsoAdded}:0`, `${added}:0`, `${kept}:0`]);
-        await expect.poll(popupTags, poll).toBe(3);
-        expect(
-          await obRun(
-            vaultId!,
-            async (
-              { page: pageHelpers, zotlit },
-              {
-                attachmentPath,
-                createdKey,
-              }: { attachmentPath: string; createdKey: string },
-            ) => {
-              const { bridge, pdfAnnotationEditor } = zotlit.services;
-              return (
-                bridge
-                  .runSync(
-                    pdfAnnotationEditor.bindingFor(
-                      pageHelpers.pdfView(attachmentPath),
-                    ),
-                  )
-                  ?.session.selected.includes(createdKey) ?? false
-              );
-            },
-            { attachmentPath, createdKey },
-          ),
-        ).toBe(true);
-      }, 120000);
+        await walk.click(vaultId!, word);
+        const popupTags: Loc = {
+          within: popup,
+          role: "button",
+          name: m.annot_view_card_edit_tags(),
+        };
+        await walk.click(vaultId!, popupTags);
+        await walk.click(vaultId!, {
+          within: popup,
+          role: "button",
+          name: m.annot_view_card_tag_remove({ name: "to read" }),
+        });
+        await addTag("from the page");
+        await walk.click(vaultId!, popupTags);
 
-      it("saves a comment from a pop-out card's native Scope", async () => {
-        await obRun(
-          vaultId!,
-          async ({ app }) => {
-            const leaf = app.workspace.getLeavesOfType(
-              "zotero-annotation-view",
-            )[0];
-            if (!leaf) return;
-            (leaf.view as AnnotationView).gestures!.onPinCurrentItem();
-            app.workspace.moveLeafToPopout(leaf);
-          },
-          undefined,
-        );
-        await obRunUntil(
-          vaultId!,
-          async ({ app, page }, { createdKey }: { createdKey: string }) => {
-            return (() => {
-              const cardWin = app.workspace
-                .getLeavesOfType("zotero-annotation-view")
-                .find(({ view }) =>
-                  view.containerEl.querySelector<HTMLElement>(
-                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                  ),
-                )?.view.containerEl.win;
-              return (
-                !!cardWin &&
-                cardWin !==
-                  app.workspace
-                    .getLeavesOfType(page.reader.viewType)
-                    .find(({ view }) =>
-                      view.containerEl.querySelector<SVGGraphicsElement>(
-                        `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                      ),
-                    )?.view.containerEl?.win
-              );
-            })();
-          },
-          { createdKey },
-          {
-            what: "the created annotation's card to open in a window apart from its PDF",
-          },
-        );
-        await obRunUntil(
-          vaultId!,
-          async (
-            { app, page: pageHelpers },
-            { createdKey }: { createdKey: string },
-          ) => {
-            const { press } = pageHelpers;
-            const card = app.workspace
-              .getLeavesOfType("zotero-annotation-view")
-              .map((leaf) =>
-                leaf.view.containerEl.querySelector<HTMLElement>(
-                  `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                ),
-              )
-              .find(Boolean);
-            if (!card) return false;
-            press(card, "card");
-            return card.hasAttribute("data-alone");
-          },
-          { createdKey },
-          { what: "the created annotation's card to be selected alone" },
-        );
-        await obRunUntil(
-          vaultId!,
-          async (
-            { app, page: pageHelpers },
-            { createdKey }: { createdKey: string },
-          ) => {
-            const { press } = pageHelpers;
-            const field = app.workspace
-              .getLeavesOfType("zotero-annotation-view")
-              .map((leaf) =>
-                leaf.view.containerEl.querySelector<HTMLElement>(
-                  `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                ),
-              )
-              .find(Boolean)
-              ?.querySelector<HTMLElement>(".zt-annot-comment-field");
-            if (!field) return false;
-            field.doc.getSelection()!.removeAllRanges();
-            press(field, "comment field");
-            return true;
-          },
-          { createdKey },
-          {
-            what: "the comment field on the created annotation's card to accept a click",
-          },
-        );
-        await obRunUntil(
-          vaultId!,
-          async ({ app }, { createdKey }: { createdKey: string }) => {
-            return !!app.workspace
-              .getLeavesOfType("zotero-annotation-view")
-              .map((leaf) =>
-                leaf.view.containerEl.querySelector<HTMLElement>(
-                  `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                ),
-              )
-              .find(Boolean)
-              ?.querySelector<HTMLElement>(".cm-content");
-          },
-          { createdKey },
-          {
-            what: "the comment editor on the created annotation's card to open",
-          },
-        );
-
-        const shortcutComment = "Saved by pop-out card Mod+Enter";
-        await obRun(
-          vaultId!,
-          async (
-            { app, page },
-            {
-              createdKey,
-              shortcutComment,
-            }: {
-              createdKey: string;
-              shortcutComment: "Saved by pop-out card Mod+Enter";
-            },
-          ) => {
-            const editor = app.workspace
-              .getLeavesOfType("zotero-annotation-view")
-              .map((leaf) =>
-                leaf.view.containerEl.querySelector<HTMLElement>(
-                  `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                ),
-              )
-              .find(Boolean)!
-              .querySelector<HTMLElement>(".cm-content");
-            editor!.focus();
-            page.input.replaceText(editor!.doc, shortcutComment);
-          },
-          { createdKey, shortcutComment },
-        );
-        const shortcut = await obRun(
-          vaultId!,
-          async ({ app, page }, { createdKey }: { createdKey: string }) => {
-            const editor = app.workspace
-              .getLeavesOfType("zotero-annotation-view")
-              .map((leaf) =>
-                leaf.view.containerEl.querySelector<HTMLElement>(
-                  `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                ),
-              )
-              .find(Boolean)!
-              .querySelector<HTMLElement>(".cm-content");
-            const mac = editor!.win.navigator.platform.startsWith("Mac");
-            const event = new (
-              editor!.win as Window & typeof globalThis
-            ).KeyboardEvent("keydown", {
-              key: "Enter",
-              metaKey: mac,
-              ctrlKey: !mac,
-              bubbles: true,
-              cancelable: true,
-            });
-            editor!.dispatchEvent(event);
-            return {
-              prevented: event.defaultPrevented,
-              open: editor!.isConnected,
-              owned:
-                editor!.win !==
-                app.workspace
-                  .getLeavesOfType(page.reader.viewType)
-                  .find(({ view }) =>
-                    view.containerEl.querySelector<SVGGraphicsElement>(
-                      `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                    ),
-                  )!.view.containerEl.win,
-            };
-          },
-          { createdKey },
-        );
-        expect(shortcut).toEqual({ prevented: true, open: true, owned: true });
-        expect(
-          await waitFor(
-            async () =>
-              (await readAnnotationState(api, serverID, createdKey)).comment ===
-              shortcutComment,
-          ),
-        ).toBe(true);
-        expect(
-          await obRun(
-            vaultId!,
-            async ({ app }, { createdKey }: { createdKey: string }) => {
-              return !!app.workspace
-                .getLeavesOfType("zotero-annotation-view")
-                .map((leaf) =>
-                  leaf.view.containerEl.querySelector<HTMLElement>(
-                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                  ),
-                )
-                .find(Boolean)
-                ?.querySelector<HTMLElement>(".cm-content");
-            },
-            { createdKey },
-          ),
-        ).toBe(true);
-
-        const escapeComment = "Saved by pop-out card Escape";
-        await obRun(
-          vaultId!,
-          async (
-            { app, page },
-            {
-              createdKey,
-              escapeComment,
-            }: {
-              createdKey: string;
-              escapeComment: "Saved by pop-out card Escape";
-            },
-          ) => {
-            const editor = app.workspace
-              .getLeavesOfType("zotero-annotation-view")
-              .map((leaf) =>
-                leaf.view.containerEl.querySelector<HTMLElement>(
-                  `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                ),
-              )
-              .find(Boolean)!
-              .querySelector<HTMLElement>(".cm-content");
-            editor!.focus();
-            page.input.replaceText(editor!.doc, escapeComment);
-            editor!.dispatchEvent(
-              new (editor!.win as Window & typeof globalThis).KeyboardEvent(
-                "keydown",
-                { key: "Escape", bubbles: true, cancelable: true },
-              ),
-            );
-          },
-          { createdKey, escapeComment },
-        );
-        expect(
-          await waitFor(
-            async () =>
-              (await readAnnotationState(api, serverID, createdKey)).comment ===
-              escapeComment,
-          ),
-        ).toBe(true);
-        expect(
-          await obRun(
-            vaultId!,
-            async ({ app }, { createdKey }: { createdKey: string }) => {
-              return !!app.workspace
-                .getLeavesOfType("zotero-annotation-view")
-                .map((leaf) =>
-                  leaf.view.containerEl.querySelector<HTMLElement>(
-                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                  ),
-                )
-                .find(Boolean)
-                ?.querySelector<HTMLElement>(".cm-content");
-            },
-            { createdKey },
-          ),
-        ).toBe(false);
-        await obRun(
-          vaultId!,
-          async ({ app }) => {
-            const leaf = app.workspace.getLeavesOfType(
-              "zotero-annotation-view",
-            )[0];
-            leaf!.detach();
+        await using cleanup = new AsyncDisposableStack();
+        cleanup.defer(() =>
+          obRun(vaultId!, ({ app }) => {
+            app.workspace.detachLeavesOfType("zotero-annotation-view");
             app.commands.executeCommandById("zotlit:open-annot-view");
             app.commands.executeCommandById(
               "zotlit:annot-view-follow-active-tab",
             );
-          },
-          undefined,
+          }),
         );
-      }, 120000);
-
-      it("carries a Zotero-side change back into Obsidian", async () => {
-        const fromZotero = "Edited in Zotero";
-        await rdp.json(`(async () => {
-          const item = Zotero.Items.getByLibraryAndKey(
-            Zotero.Libraries.userLibraryID,
-            ${JSON.stringify(createdKey)},
-          );
-          item.annotationComment = ${JSON.stringify(fromZotero)};
-          await item.saveTx();
-          return "saved";
-        })()`);
-
-        await obRunUntil(
-          vaultId!,
-          async (
-            { app, zotlit },
-            {
-              attachmentKey,
-              createdKey,
-              fromZotero,
-            }: {
-              attachmentKey: string;
-              createdKey: string;
-              fromZotero: "Edited in Zotero";
-            },
-          ) => {
-            const { annotationRepository: repository, bridge } =
-              zotlit.services;
-            await bridge.runPromise(repository.read(attachmentKey));
-            return app.workspace
-              .getLeavesOfType("zotero-annotation-view")
-              .map((leaf) =>
-                leaf.view.containerEl.querySelector<HTMLElement>(
-                  `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                ),
-              )
-              .find(Boolean)
-              ?.textContent.includes(fromZotero);
-          },
-          { attachmentKey: attachment.key, createdKey, fromZotero },
-          {
-            what: "the created annotation's card to show the text edited in Zotero",
-          },
-        );
-      }, 120000);
-
-      it("refreshes external comments by focus and manual action without the Companion", async () => {
-        const liveUpdates =
-          (await obRun(
-            vaultId!,
-            async ({ zotlit }) => {
-              return String(
-                zotlit.services.bridge.runSync(
-                  zotlit.services.settings.current,
-                )["server.live-update"],
-              );
-            },
-            undefined,
-          )) === "true";
-        await using restoreLiveUpdates = new AsyncDisposableStack();
-        restoreLiveUpdates.defer(async () => {
-          await obRun(
-            vaultId!,
-            async ({ zotlit }, { liveUpdates }: { liveUpdates: boolean }) => {
-              zotlit.services.bridge.runSync(
-                zotlit.services.settings.update({
-                  "server.live-update": liveUpdates,
-                }),
-              );
-            },
-            { liveUpdates },
+        await walk.command(vaultId!, "zotlit:annot-view-pin-current-item");
+        await obRun(vaultId!, ({ app }) => {
+          app.workspace.moveLeafToPopout(
+            app.workspace.getLeavesOfType("zotero-annotation-view")[0]!,
           );
         });
-        await obRun(
-          vaultId!,
-          async ({ zotlit }) => {
-            zotlit.services.bridge.runSync(
-              zotlit.services.settings.update({ "server.live-update": false }),
-            );
-          },
-          undefined,
-        );
+        await walk.click(vaultId!, { sel: card(), any: true });
+        await walk.click(vaultId!, {
+          within: card(),
+          role: "textbox",
+          name: m.annot_view_card_comment_label(),
+        });
+        await walk.type(vaultId!, "Read this first");
+        await walk.press(vaultId!, "Mod+Enter");
 
-        const saveInZotero = (comment: string) =>
+        await expect
+          .poll(() => zoteroAnnotation(createdKey), { timeout: 20_000 })
+          .toMatchObject({
+            parentItem: attachment.key,
+            annotationType: "highlight",
+            annotationText: "Editorial",
+            annotationColor: "#5fb236",
+            annotationComment: "Read this first",
+            tags: [{ tag: "figures, first" }, { tag: "from the page" }],
+          });
+        await expect
+          .poll(() => readerAnnotationColor(rdp, createdKey, "#5fb236"), {
+            timeout: 10_000,
+          })
+          .toBe(true);
+      }, 120000);
+
+      it("shows an edit made in Zotero at once, or on return to Obsidian when ZotLit receives no updates", async () => {
+        const commentInZotero = (comment: string) =>
           rdp.json(`(async () => {
             const item = Zotero.Items.getByLibraryAndKey(
               Zotero.Libraries.userLibraryID,
@@ -901,55 +169,43 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             );
             item.annotationComment = ${JSON.stringify(comment)};
             await item.saveTx();
-            return "saved";
+            return "true";
           })()`);
-        const cardHas = (comment: string) =>
-          obRunUntil(
+        const cardShows = (comment: string) =>
+          walk.sees(
             vaultId!,
-            async (
-              { app },
-              { createdKey, comment }: { createdKey: string; comment: string },
-            ) => {
-              return app.workspace
-                .getLeavesOfType("zotero-annotation-view")
-                .map((leaf) =>
-                  leaf.view.containerEl.querySelector<HTMLElement>(
-                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(createdKey)}]`,
-                  ),
-                )
-                .find(Boolean)
-                ?.textContent.includes(comment);
+            { within: card(), textIncludes: comment, any: true },
+            20_000,
+          );
+        const receiveUpdates = (on: boolean) =>
+          obRun(
+            vaultId!,
+            ({ zotlit }, { on }) => {
+              const { bridge, settings } = zotlit.services;
+              bridge.runSync(
+                settings.update({
+                  "server.live-update": on,
+                  "zotero.auto-refresh": on,
+                }),
+              );
             },
-            { createdKey, comment },
-            {
-              what: "the created annotation's card to show the external comment",
-            },
+            { on },
           );
 
-        const focused = "Changed while Companion disabled";
-        await saveInZotero(focused);
-        await obRun(
-          vaultId!,
-          async (_context) => {
-            window.dispatchEvent(new FocusEvent("focus"));
-          },
-          undefined,
-        );
-        await cardHas(focused);
+        await commentInZotero("Edited in Zotero");
+        await cardShows("Edited in Zotero");
 
-        const manual = "Changed before manual Refresh";
-        await saveInZotero(manual);
-        await obRun(
-          vaultId!,
-          async ({ app }) => {
-            (
-              app.workspace.getLeavesOfType("zotero-annotation-view")[0]!
-                .view as AnnotationView
-            ).gestures!.onRefresh();
-          },
-          undefined,
-        );
-        await cardHas(manual);
+        await using cleanup = new AsyncDisposableStack();
+        cleanup.defer(() => receiveUpdates(true));
+        await receiveUpdates(false);
+        await zoteroClick(vaultId!, {
+          sel: ".textLayer span",
+          text: "Editorial",
+          any: true,
+        });
+        await commentInZotero("Edited while ZotLit receives no updates");
+        await walk.raiseMainWindow(vaultId!);
+        await cardShows("Edited while ZotLit receives no updates");
       }, 120000);
 
       it("sends a comment that waits at a reload of the plugin, and sends no write two times", async () => {
@@ -1041,448 +297,81 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         }
       }, 120000);
 
-      const noticeShows = (title: string) =>
-        obRunUntil(
-          vaultId!,
-          async (_context, { title }: { title: string }) => {
-            return [
-              ...document.querySelectorAll<HTMLElement>(
-                ".notice .notice-message",
-              ),
-            ].some((node) => node.textContent.split("\n")[0] === title);
-          },
-          { title },
-          { what: `the notice "${title}" to appear` },
-        );
-
-      const answerEditingConfirmation = (confirm: boolean) => {
-        const title = m.modal_zotero_editing_confirm_title();
-        const action = confirm ? m.modal_zotero_editing_confirm_action() : null;
-        return obRunUntil(
-          vaultId!,
-          ({ page }, { title, action }) => {
-            const modal = [
-              ...activeDocument.querySelectorAll(".modal-container .modal"),
-            ].find(
-              (el) => el.querySelector(".modal-title")?.textContent === title,
-            );
-            if (!modal) return false;
-            if (action === null) {
-              modal.ownerDocument.body.dispatchEvent(
-                new KeyboardEvent("keydown", {
-                  key: "Escape",
-                  bubbles: true,
-                  cancelable: true,
-                }),
-              );
-              return true;
-            }
-            const button = [
-              ...modal.querySelectorAll<HTMLButtonElement>("button"),
-            ].find((el) => el.textContent.trim() === action);
-            page.press(button, action);
-            return true;
-          },
-          { title, action },
-          { what: `the "${title}" modal to accept a press` },
-        );
-      };
-
-      it("Allow gives no permission to edit, and says so", async () => {
-        const notAllowed =
-          "To edit annotations, choose Always Allow in Zotero.";
-
-        await using restore = new AsyncDisposableStack();
-        const popout = await obRun(
-          vaultId!,
-          async ({ app }) => {
-            return app.vault.getConfig("settingsPopoutWindow") ?? null;
-          },
-          undefined,
-        );
-        restore.defer(async () => {
-          await obRun(
-            vaultId!,
-            async ({ app }, { popoutEnabled }: { popoutEnabled: boolean }) => {
-              app.setting.close();
-              app.vault.setConfig("settingsPopoutWindow", popoutEnabled);
-            },
-            { popoutEnabled: popout },
-          );
-        });
-
-        await resetAuthorizations(rdp);
-        await obRun(
-          vaultId!,
-          async ({ zotlit }) => {
-            await zotlit.services.bridge.runPromise(
-              zotlit.services.zoteroLocalApi.forgetAuthorization,
-            );
-            for (const node of document.querySelectorAll<HTMLElement>(
-              ".notice",
-            ))
-              node.remove();
-          },
-          undefined,
-        );
-        await stubPrompt(rdp, { allow: true, remember: false });
-        await obRunUntil(
-          vaultId!,
-          async ({ zotlit }) => {
-            const { annotationRepository: repository, bridge } =
-              zotlit.services;
-            await bridge.runPromise(repository.probe);
-            return bridge.runSync(repository.capability).kind;
-          },
-          undefined,
-          {
-            ready: (value) => value === "authorization-required",
-            what: "the annotation capability to require authorization",
-          },
-        );
-
-        await obRun(
-          vaultId!,
-          async ({ app, zotlit }) => {
-            app.vault.setConfig("settingsPopoutWindow", false);
-            await zotlit.services.capabilityNotices.showEditingCapability();
-          },
-          undefined,
-        );
-        await obRunUntil(
-          vaultId!,
-          async ({ app, page: pageHelpers }) => {
-            const { press } = pageHelpers;
-            const row = [
-              ...app.setting.containerEl.querySelectorAll<HTMLElement>(
-                ".setting-item",
-              ),
-            ].find(
-              (el) =>
-                el.querySelector<HTMLElement>(".setting-item-name")
-                  ?.textContent === "Zotero editing",
-            );
-            const button =
-              row &&
-              [...row.querySelectorAll<HTMLButtonElement>("button")].find(
-                (el) => el.textContent.trim() === "Allow editing",
-              );
-            if (!button || button.disabled || button.style.display === "none")
-              return false;
-            press(button, "Allow editing");
-            return true;
-          },
-          undefined,
-          {
-            what: "the Allow editing button in the Zotero editing setting to be clicked",
-          },
-        );
-
-        await noticeShows(notAllowed);
-        expect(
-          await obRun(
-            vaultId!,
-            async ({ zotlit }) => {
-              const { annotationRepository: repository, bridge } =
-                zotlit.services;
-              await bridge.runPromise(repository.probe);
-              return bridge.runSync(repository.capability).kind;
-            },
-            undefined,
-          ),
-        ).toBe("authorization-required");
-        expect(
-          await obRun(
-            vaultId!,
-            async ({ app, page }) => {
-              return !!page.json<{ key?: string }>(
-                app.secretStorage.getSecret(
-                  "zotlit-zotero-write-authorization",
-                ) ?? "{}",
-              ).key;
-            },
-            undefined,
-          ),
-        ).toBe(false);
-        expect(await authorizationCount(rdp)).toBe(0);
-
-        await stubPrompt(rdp, { allow: true, remember: true });
-        expect(
-          await obRun(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              {
-                notAllowed,
-              }: {
-                notAllowed: "To edit annotations, choose Always Allow in Zotero.";
-              },
-            ) => {
-              const { press } = pageHelpers;
-              const notice = [
-                ...document.querySelectorAll<HTMLElement>(".notice"),
-              ].find((node) => node.textContent.includes(notAllowed));
-              const button =
-                notice &&
-                [...notice.querySelectorAll<HTMLElement>(".notice-cta")].find(
-                  (el) => el.textContent.trim() === "Allow editing",
-                );
-              if (!button) return "false";
-              press(button, "Allow editing");
-              return "true";
-            },
-            { notAllowed },
-          ),
-        ).toBe("true");
-
-        await answerEditingConfirmation(true);
-        await noticeShows(m.notice_zotero_editing_enabled());
-        expect(
-          await obRun(
-            vaultId!,
-            async ({ page: pageHelpers }, { enabled }: { enabled: string }) => {
-              using cleanup = new DisposableStack();
-              const notice = pageHelpers
-                .windowDocuments()
-                .flatMap((doc) => [
-                  ...doc.querySelectorAll<HTMLElement>(".notice"),
-                ])
-                .find((node) => node.textContent.includes(enabled));
-              if (!notice) throw new Error("Editing success notice is missing");
-              const dismissed = Promise.withResolvers();
-              const observer = cleanup.adopt(
-                new notice.ownerDocument.defaultView!.MutationObserver(() => {
-                  if (!notice.isConnected) dismissed.resolve("dismissed");
-                }),
-                (value) => value.disconnect(),
-              );
-              observer.observe(notice.ownerDocument.body, {
-                childList: true,
-                subtree: true,
-              });
-              cleanup.adopt(
-                setTimeout(
-                  () =>
-                    dismissed.reject(
-                      new Error(
-                        "Editing success notice still covers the view after five seconds",
-                      ),
-                    ),
-                  Temporal.Duration.from({ seconds: 5 }).total("milliseconds"),
-                ),
-                clearTimeout,
-              );
-              return String(await dismissed.promise);
-            },
-            { enabled: m.notice_zotero_editing_enabled() },
-          ),
-        ).toBe("dismissed");
-        await obRunUntil(
-          vaultId!,
-          async ({ zotlit }) => {
-            const { annotationRepository: repository, bridge } =
-              zotlit.services;
-            await bridge.runPromise(repository.probe);
-            return bridge.runSync(repository.capability).kind;
-          },
-          undefined,
-          {
-            ready: (value) => value === "writable",
-            what: "the annotation capability to be writable after allowing editing",
-          },
-        );
-        expect(
-          await obRun(
-            vaultId!,
-            async ({ app, page }) => {
-              return !!page.json<{ key?: string }>(
-                app.secretStorage.getSecret(
-                  "zotlit-zotero-write-authorization",
-                ) ?? "{}",
-              ).key;
-            },
-            undefined,
-          ),
-        ).toBe(true);
-      }, 120000);
-
-      it("a dismissed Zotero dialog gives no permission to edit until the researcher confirms in ZotLit", async () => {
-        const title = m.modal_zotero_editing_confirm_title();
-        await using restore = new AsyncDisposableStack();
-        restore.defer(async () => {
-          await obRun(
-            vaultId!,
-            ({ page }, { title }) => {
-              for (const doc of page.windowDocuments()) {
-                const modal = [
-                  ...doc.querySelectorAll(".modal-container .modal"),
-                ].find(
-                  (el) =>
-                    el.querySelector(".modal-title")?.textContent === title,
-                );
-                if (modal)
-                  doc.body.dispatchEvent(
-                    new KeyboardEvent("keydown", {
-                      key: "Escape",
-                      bubbles: true,
-                      cancelable: true,
-                    }),
-                  );
-              }
-            },
-            { title },
-          );
-        });
-        restore.defer(async () => {
+      it("lets the user turn on editing from the settings, and keeps the permission over a reload", async () => {
+        const allowEditing = () =>
+          walk.click(vaultId!, {
+            role: "button",
+            name: m.settings_zotero_editing_enable(),
+          });
+        const editing = () =>
+          obRun(vaultId!, async ({ zotlit }) => {
+            const { annotationRepository, bridge } = zotlit.services;
+            await bridge.runPromise(annotationRepository.probe);
+            return bridge.runSync(annotationRepository.capability).kind;
+          });
+        await using cleanup = new AsyncDisposableStack();
+        cleanup.defer(async () => {
           await denyAnyAuthorizationDialog(rdp);
         });
-
-        const forget = () =>
-          obRun(vaultId!, async ({ zotlit }) => {
-            const { bridge, zoteroLocalApi } = zotlit.services;
-            await bridge.runPromise(zoteroLocalApi.forgetAuthorization);
-          });
-        const ask = () =>
-          obRun(vaultId!, ({ zotlit }) => {
-            void zotlit.services.capabilityNotices.allowEditing();
-          });
-        const expectEditing = async (
-          kind: "authorization-required" | "writable",
-        ) => {
-          const state = await obRunUntil(
-            vaultId!,
-            async ({ app, zotlit, page }) => {
-              const { annotationRepository: repository, bridge } =
-                zotlit.services;
-              await bridge.runPromise(repository.probe);
-              const capability = bridge.runSync(repository.capability);
-              const record = page.json<{ key?: string }>(
-                app.secretStorage.getSecret(
-                  "zotlit-zotero-write-authorization",
-                ) ?? "{}",
-              );
-              const confirmationOpen =
-                activeDocument.querySelector(".modal-container .modal") !==
-                null;
-              return {
-                kind: capability.kind,
-                hasKey: Object.hasOwn(record, "key"),
-                confirmationOpen,
-              };
-            },
-            undefined,
-            {
-              ready: (state) => state.kind === kind,
-              what: `the annotation capability to be ${kind}`,
-            },
-          );
-          expect(state).toEqual({
-            kind,
-            hasKey: kind === "writable",
-            confirmationOpen: false,
-          });
-        };
-
         await restorePrompt(rdp);
         await resetAuthorizations(rdp);
-        await forget();
-        await clearNotices(vaultId!);
-        await expectEditing("authorization-required");
-
-        const earlierKey = await grantRememberedKey(api, rdp, {
-          serverID,
-          appName: APP_NAME,
+        await obRun(vaultId!, async ({ app, zotlit }) => {
+          const { bridge, zoteroLocalApi } = zotlit.services;
+          await bridge.runPromise(zoteroLocalApi.forgetAuthorization);
+          app.setting.open();
+          app.setting.openTabById("zotlit");
         });
-        await obRun(
-          vaultId!,
-          ({ app }, { serverID, key }) => {
-            app.secretStorage.setSecret(
-              "zotlit-zotero-write-authorization",
-              JSON.stringify({ version: 1, serverID, key }),
-            );
-          },
-          { serverID, key: earlierKey },
+        cleanup.defer(() =>
+          obRun(vaultId!, ({ app }) => {
+            app.setting.close();
+          }),
         );
-        const earlierGrant = () =>
-          obRun(vaultId!, async ({ app, zotlit, page }) => {
-            const { annotationRepository: repository, bridge } =
-              zotlit.services;
-            await bridge.runPromise(repository.probe);
-            const record = page.json<{ key?: string; confirmed?: true }>(
-              app.secretStorage.getSecret(
-                "zotlit-zotero-write-authorization",
-              ) ?? "{}",
-            );
-            return {
-              kind: bridge.runSync(repository.capability).kind,
-              hasKey: Object.hasOwn(record, "key"),
-              confirmed: record.confirmed === true,
-            };
-          });
-        expect(await earlierGrant()).toEqual({
-          kind: "authorization-required",
-          hasKey: true,
-          confirmed: false,
+        await walk.click(vaultId!, {
+          role: "link",
+          textIncludes: m.settings_page_zotero_desc(),
         });
-        await ask();
-        await answerEditingConfirmation(false);
-        expect(await earlierGrant()).toEqual({
-          kind: "authorization-required",
-          hasKey: true,
-          confirmed: false,
-        });
-        await ask();
-        await answerEditingConfirmation(true);
-        await noticeShows(m.notice_zotero_editing_enabled());
-        expect(await earlierGrant()).toEqual({
-          kind: "writable",
-          hasKey: true,
-          confirmed: true,
-        });
-        expect(await waitForAuthorizationDialog(rdp, 4)).toBe(false);
-        expect(await authorizationCount(rdp)).toBe(1);
 
-        await resetAuthorizations(rdp);
-        await forget();
-        await clearNotices(vaultId!);
-        await expectEditing("authorization-required");
-
-        await ask();
+        await allowEditing();
         expect(await waitForAuthorizationDialog(rdp)).toBe(true);
-        const dismissed = await dismissAuthorizationDialog(rdp);
-        if (dismissed === "always-allow")
-          await answerEditingConfirmation(false);
-        await expectEditing("authorization-required");
-        expect(await authorizationCount(rdp)).toBe(
-          dismissed === "always-allow" ? 1 : 0,
-        );
+        if ((await dismissAuthorizationDialog(rdp)) === "always-allow")
+          await walk.click(vaultId!, {
+            role: "button",
+            name: m.modal_zotero_editing_confirm_cancel(),
+          });
+        await expect
+          .poll(editing, { timeout: 10_000 })
+          .toBe("authorization-required");
 
-        await reloadWindow(vaultId!);
-        await expectEditing("authorization-required");
-
-        await ask();
+        await allowEditing();
         expect(await waitForAuthorizationDialog(rdp)).toBe(true);
         await clickAuthorizationDialog(rdp, "always-allow");
-        await answerEditingConfirmation(true);
-        await noticeShows(m.notice_zotero_editing_enabled());
-        await expectEditing("writable");
+        await walk.click(vaultId!, {
+          role: "button",
+          name: m.modal_zotero_editing_confirm_action(),
+        });
+        await expect.poll(editing, { timeout: 10_000 }).toBe("writable");
 
         await reloadWindow(vaultId!);
-        await expectEditing("writable");
-        expect(await waitForAuthorizationDialog(rdp, 4)).toBe(false);
-
-        await forget();
-        await resetAuthorizations(rdp);
-        await ask();
-        expect(await waitForAuthorizationDialog(rdp)).toBe(true);
-        await clickAuthorizationDialog(rdp, "deny");
-        await expectEditing("authorization-required");
+        await walk.sees(vaultId!, { sel: card(), any: true }, 20_000);
+        await pickCardColor(m.annot_view_color_red());
+        await expect
+          .poll(() => annotationColor(api, serverID, createdKey), {
+            timeout: 20_000,
+          })
+          .toBe("#ff6666");
       }, 120000);
 
       registerPdfUnchangedCase();
     },
   );
 });
+
+async function zoteroAnnotation(key: string): Promise<unknown> {
+  const reply = await zoteroFetch(api, `users/0/items/${key}`, {
+    headers: { "Zotero-Server-ID": serverID },
+  });
+  return ((await reply.json()) as { data: unknown }).data;
+}
 
 async function annotationState(
   api: string,

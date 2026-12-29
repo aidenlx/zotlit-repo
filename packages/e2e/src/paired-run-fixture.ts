@@ -347,7 +347,128 @@ export async function setAnnotationTags(
 
 export function cardTagEditor(annotationKey: string) {
   return {
-    ...tagEditorIn({ kind: "card", annotationKey }),
+    editorReady: () =>
+      obRunUntil(
+        vaultId!,
+        async ({ app }, { annotationKey }: { annotationKey: string }) => {
+          return !!app.workspace
+            .getLeavesOfType("zotero-annotation-view")
+            .map((leaf) =>
+              leaf.view.containerEl.querySelector<HTMLElement>(
+                `.zt-annot-card[data-zotero-annotation-key="${annotationKey}"]`,
+              ),
+            )
+            .find(Boolean)
+            ?.querySelector<HTMLInputElement>(
+              ".zt-annot-tag-input:not([readonly])",
+            );
+        },
+        { annotationKey },
+        {
+          what: "the editable tag input in the annotation card",
+        },
+      ),
+    editorChips: () =>
+      obRun(
+        vaultId!,
+        async ({ app }, { annotationKey }: { annotationKey: string }) => {
+          return [
+            ...(app.workspace
+              .getLeavesOfType("zotero-annotation-view")
+              .map((leaf) =>
+                leaf.view.containerEl.querySelector<HTMLElement>(
+                  `.zt-annot-card[data-zotero-annotation-key="${annotationKey}"]`,
+                ),
+              )
+              .find(Boolean)
+              ?.querySelectorAll<HTMLInputElement>(
+                "[data-slot=tags-input-item-text]",
+              ) ?? []),
+          ].map((chip) => chip.textContent);
+        },
+        { annotationKey },
+      ),
+    type: (text: string, { enter }: { enter: boolean }) =>
+      obRun(
+        vaultId!,
+        async (
+          { app },
+          {
+            annotationKey,
+            text,
+            enter,
+          }: {
+            annotationKey: string;
+            text: string;
+            enter: boolean;
+          },
+        ) => {
+          const field = app.workspace
+            .getLeavesOfType("zotero-annotation-view")
+            .map((leaf) =>
+              leaf.view.containerEl.querySelector<HTMLElement>(
+                `.zt-annot-card[data-zotero-annotation-key="${annotationKey}"]`,
+              ),
+            )
+            .find(Boolean)!
+            .querySelector<HTMLInputElement>(".zt-annot-tag-input");
+          field!.value = text;
+          field!.dispatchEvent(new Event("input", { bubbles: true }));
+          if (enter)
+            field!.dispatchEvent(
+              new KeyboardEvent("keydown", {
+                key: "Enter",
+                bubbles: true,
+                cancelable: true,
+              }),
+            );
+          return "typed";
+        },
+        { annotationKey, text, enter },
+      ),
+    remove: (name: string) =>
+      obRun(
+        vaultId!,
+        async (
+          { app, page: pageHelpers },
+          {
+            annotationKey,
+            name,
+          }: {
+            annotationKey: string;
+            name: string;
+          },
+        ) => {
+          const { press } = pageHelpers;
+          const chip = [
+            ...app.workspace
+              .getLeavesOfType("zotero-annotation-view")
+              .map((leaf) =>
+                leaf.view.containerEl.querySelector<HTMLElement>(
+                  `.zt-annot-card[data-zotero-annotation-key="${annotationKey}"]`,
+                ),
+              )
+              .find(Boolean)!
+              .querySelectorAll<HTMLInputElement>(
+                "[data-slot=tags-input-item]",
+              ),
+          ].find(
+            (item) =>
+              item.querySelector<HTMLInputElement>(
+                "[data-slot=tags-input-item-text]",
+              )?.textContent === name,
+          );
+          if (!chip) return "absent";
+          press(
+            chip.querySelector<HTMLInputElement>(
+              "[data-slot=tags-input-item-remove]",
+            ),
+            `remove ${name}`,
+          );
+          return "removed";
+        },
+        { annotationKey, name },
+      ),
     press: (target: string) =>
       obRunUntil(
         vaultId!,
@@ -379,184 +500,6 @@ export function cardTagEditor(annotationKey: string) {
         },
       ),
     toggle: ".clickable-icon:has(svg.lucide-tag)",
-    cardTags: () =>
-      obRun(
-        vaultId!,
-        async ({ app }, { annotationKey }: { annotationKey: string }) => {
-          return [
-            ...(app.workspace
-              .getLeavesOfType("zotero-annotation-view")
-              .map((leaf) =>
-                leaf.view.containerEl.querySelector<HTMLElement>(
-                  `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(annotationKey)}]`,
-                ),
-              )
-              .find(Boolean)
-              ?.querySelectorAll<HTMLElement>("[aria-pressed]") ?? []),
-          ].map((chip) => chip.textContent);
-        },
-        { annotationKey },
-      ),
-  };
-}
-
-export function tagEditorIn(
-  root: { kind: "popup" } | { kind: "card"; annotationKey: string },
-) {
-  return {
-    editorReady: () =>
-      obRunUntil(
-        vaultId!,
-        async (
-          { app },
-          {
-            root,
-          }: {
-            root: { kind: "popup" } | { kind: "card"; annotationKey: string };
-          },
-        ) => {
-          return !!(
-            root.kind === "popup"
-              ? document.querySelector<HTMLElement>(
-                  ".zt-pdf-mark-popup [data-zt-section=tags]",
-                )
-              : app.workspace
-                  .getLeavesOfType("zotero-annotation-view")
-                  .map((leaf) =>
-                    leaf.view.containerEl.querySelector<HTMLElement>(
-                      `.zt-annot-card[data-zotero-annotation-key="${root.annotationKey}"]`,
-                    ),
-                  )
-                  .find(Boolean)
-          )?.querySelector<HTMLInputElement>(
-            ".zt-annot-tag-input:not([readonly])",
-          );
-        },
-        { root },
-        {
-          what: "the editable tag input in the PDF mark popup or annotation card",
-        },
-      ),
-    editorChips: () =>
-      obRun(
-        vaultId!,
-        async (
-          { app },
-          {
-            root,
-          }: {
-            root: { kind: "popup" } | { kind: "card"; annotationKey: string };
-          },
-        ) => {
-          return [
-            ...((root.kind === "popup"
-              ? document.querySelector<HTMLElement>(
-                  ".zt-pdf-mark-popup [data-zt-section=tags]",
-                )
-              : app.workspace
-                  .getLeavesOfType("zotero-annotation-view")
-                  .map((leaf) =>
-                    leaf.view.containerEl.querySelector<HTMLElement>(
-                      `.zt-annot-card[data-zotero-annotation-key="${root.annotationKey}"]`,
-                    ),
-                  )
-                  .find(Boolean)
-            )?.querySelectorAll<HTMLInputElement>(
-              "[data-slot=tags-input-item-text]",
-            ) ?? []),
-          ].map((chip) => chip.textContent);
-        },
-        { root },
-      ),
-    type: (text: string, { enter }: { enter: boolean }) =>
-      obRun(
-        vaultId!,
-        async (
-          { app },
-          {
-            root,
-            text,
-            enter,
-          }: {
-            root: { kind: "popup" } | { kind: "card"; annotationKey: string };
-            text: string;
-            enter: boolean;
-          },
-        ) => {
-          const field = (
-            root.kind === "popup"
-              ? document.querySelector<HTMLElement>(
-                  ".zt-pdf-mark-popup [data-zt-section=tags]",
-                )
-              : app.workspace
-                  .getLeavesOfType("zotero-annotation-view")
-                  .map((leaf) =>
-                    leaf.view.containerEl.querySelector<HTMLElement>(
-                      `.zt-annot-card[data-zotero-annotation-key="${root.annotationKey}"]`,
-                    ),
-                  )
-                  .find(Boolean)
-          )!.querySelector<HTMLInputElement>(".zt-annot-tag-input");
-          field!.value = text;
-          field!.dispatchEvent(new Event("input", { bubbles: true }));
-          if (enter)
-            field!.dispatchEvent(
-              new KeyboardEvent("keydown", {
-                key: "Enter",
-                bubbles: true,
-                cancelable: true,
-              }),
-            );
-          return "typed";
-        },
-        { root, text, enter },
-      ),
-    remove: (name: string) =>
-      obRun(
-        vaultId!,
-        async (
-          { app, page: pageHelpers },
-          {
-            root,
-            name,
-          }: {
-            root: { kind: "popup" } | { kind: "card"; annotationKey: string };
-            name: string;
-          },
-        ) => {
-          const { press } = pageHelpers;
-          const chip = [
-            ...(root.kind === "popup"
-              ? document.querySelector<HTMLElement>(
-                  ".zt-pdf-mark-popup [data-zt-section=tags]",
-                )
-              : app.workspace
-                  .getLeavesOfType("zotero-annotation-view")
-                  .map((leaf) =>
-                    leaf.view.containerEl.querySelector<HTMLElement>(
-                      `.zt-annot-card[data-zotero-annotation-key="${root.annotationKey}"]`,
-                    ),
-                  )
-                  .find(Boolean))!.querySelectorAll<HTMLInputElement>(
-              "[data-slot=tags-input-item]",
-            ),
-          ].find(
-            (item) =>
-              item.querySelector<HTMLInputElement>(
-                "[data-slot=tags-input-item-text]",
-              )?.textContent === name,
-          );
-          if (!chip) return "absent";
-          press(
-            chip.querySelector<HTMLInputElement>(
-              "[data-slot=tags-input-item-remove]",
-            ),
-            `remove ${name}`,
-          );
-          return "removed";
-        },
-        { root, name },
-      ),
   };
 }
 
