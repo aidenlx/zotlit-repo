@@ -6,12 +6,12 @@ const MEMSIZE = 32 * 1024 ** 3;
 const TOP = "Processes: 3 total\n\nCOMMAND          MEM\ncom.apple.Virtua 5716M\nnode             1181M\nnode             498M\n";
 
 function reading(command: string): string {
-  const [level = "1", compressorPages = "0", freePercent = "50"] = readFileSync(process.env.ZOTLIT_TEST_PRESSURE!, "utf8").trim().split(" ");
+  const [level = "1", compressorPages = "0", freePercent = "50", swapUsedMb = "0"] = readFileSync(process.env.ZOTLIT_TEST_PRESSURE!, "utf8").trim().split(" ");
   if (command === "vm_stat")
     return `Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages occupied by compressor:            ${compressorPages}.\n`;
   if (level === "1" && process.env.ZOTLIT_TEST_PROBES)
     appendFileSync(process.env.ZOTLIT_TEST_PROBES, `${process.pid}\n`);
-  return `${level}\n${freePercent}\n${MEMSIZE}\n`;
+  return `${level}\n${freePercent}\n${MEMSIZE}\ntotal = 45056.00M  used = ${swapUsedMb}.00M  free = 0.00M  (encrypted)\n`;
 }
 
 function subtree(ps: string, root: number): string {

@@ -23,6 +23,7 @@ import {
   defaultDesktopStateDir,
   desktopStateDir,
   EXIT_ADMISSION_BLOCKED,
+  gb,
   isAlive,
   MACOS_SYSCTL_ARGS,
   MEMORY_RUNNING,
@@ -89,7 +90,10 @@ const SPACES = regex("\\s+");
 
 export function macosVerdict(
   memory: MacosMemory,
-  config: Pick<MemoryConfig, "gatePressureLevel" | "gateCompressorPercent">,
+  config: Pick<
+    MemoryConfig,
+    "gatePressureLevel" | "gateCompressorPercent" | "gateSwapUsedGb"
+  >,
 ): string | undefined {
   if (memory.pressureLevel >= PRESSURE_LEVELS[config.gatePressureLevel])
     return `macOS memory pressure is ${pressureName(memory.pressureLevel)}`;
@@ -99,6 +103,11 @@ export function macosVerdict(
     share >= config.gateCompressorPercent
   )
     return `the memory compressor holds ${share}% of memory, at or above ${config.gateCompressorPercent}%`;
+  if (
+    config.gateSwapUsedGb !== null &&
+    memory.swapUsedBytes >= config.gateSwapUsedGb * 1024 ** 3
+  )
+    return `macOS uses ${gb(memory.swapUsedBytes)} of swap, at or above ${config.gateSwapUsedGb} GB`;
   return undefined;
 }
 

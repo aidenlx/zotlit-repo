@@ -62,6 +62,7 @@ export function pressureName(level: number): string {
 export interface MemoryConfig {
   readonly gatePressureLevel: RaisedPressure;
   readonly gateCompressorPercent: number | null;
+  readonly gateSwapUsedGb: number | null;
   readonly loneRunWaits: boolean;
   readonly cpuSlots: number | null;
   readonly maxCommitRatio: number;
@@ -81,6 +82,7 @@ type MemoryConfigKey = keyof MemoryConfig;
 export const MEMORY_CONFIG_DEFAULTS: MemoryConfig = {
   gatePressureLevel: "warning",
   gateCompressorPercent: null,
+  gateSwapUsedGb: null,
   loneRunWaits: false,
   cpuSlots: null,
   maxCommitRatio: 1.25,
@@ -135,6 +137,12 @@ export const MEMORY_SETTINGS: { readonly [K in MemoryConfigKey]: Setting } = {
     accepts: (value) => value === null || percent.accepts(value),
     meaning:
       "a number: on macOS, a new run also waits while the compressor holds at least this percent of physical memory",
+  },
+  gateSwapUsedGb: {
+    expected: "null or a number above 0",
+    accepts: (value) => value === null || positive.accepts(value),
+    meaning:
+      "a number: on macOS, a new run also waits while macOS uses at least this many GB of swap",
   },
   loneRunWaits: {
     ...flag,
@@ -310,6 +318,7 @@ export interface MacosMemory {
   readonly freePercent: number;
   readonly physicalBytes: number;
   readonly compressorBytes: number;
+  readonly swapUsedBytes: number;
 }
 
 export const MACOS_SYSCTL_ARGS = [
@@ -317,6 +326,7 @@ export const MACOS_SYSCTL_ARGS = [
   "kern.memorystatus_vm_pressure_level",
   "kern.memorystatus_level",
   "hw.memsize",
+  "vm.swapusage",
 ];
 
 function vmStatCount(vmStat: string, label: string): number {
@@ -332,8 +342,19 @@ function vmStatPageBytes(vmStat: string): number {
     : Number.parseInt(vmStat.slice(at + marker.length), 10);
 }
 
+/** macOS adds swap files on demand, so "free" in `vm.swapusage` is only the unused part of the files that exist, and is 0 on a Mac with no swap file. */
+function swapUsedBytes(swapUsage: string): number {
+  const marker = "used = ";
+  const at = swapUsage.indexOf(marker);
+  return at < 0
+    ? 0
+    : Number.parseFloat(swapUsage.slice(at + marker.length)) * 1024 ** 2;
+}
+
 export function parseMacosMemory(sysctl: string, vmStat: string): MacosMemory {
-  const [level = "", free = "", memsize = ""] = sysctl.trim().split("\n");
+  const [level = "", free = "", memsize = "", swapUsage = ""] = sysctl
+    .trim()
+    .split("\n");
   return {
     pressureLevel: Number(level),
     freePercent: Number(free),
@@ -341,6 +362,7 @@ export function parseMacosMemory(sysctl: string, vmStat: string): MacosMemory {
     compressorBytes:
       vmStatCount(vmStat, "Pages occupied by compressor:") *
       vmStatPageBytes(vmStat),
+    swapUsedBytes: swapUsedBytes(swapUsage),
   };
 }
 
@@ -356,7 +378,7 @@ export const compressorPercent = (memory: MacosMemory) =>
   Math.round((memory.compressorBytes / memory.physicalBytes) * 100);
 
 export function describeMacosMemory(memory: MacosMemory): string {
-  return `macOS memory pressure ${pressureName(memory.pressureLevel)}, free ${memory.freePercent}%, compressor ${gb(memory.compressorBytes)} (${compressorPercent(memory)}% of ${gb(memory.physicalBytes)})`;
+  return `macOS memory pressure ${pressureName(memory.pressureLevel)}, free ${memory.freePercent}%, compressor ${gb(memory.compressorBytes)} (${compressorPercent(memory)}% of ${gb(memory.physicalBytes)}), swap ${gb(memory.swapUsedBytes)} used`;
 }
 
 export interface HostProcess {

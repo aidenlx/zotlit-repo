@@ -50,6 +50,7 @@ it("gives the defaults when the config file is absent", () => {
   expect(MEMORY_CONFIG_DEFAULTS).toEqual({
     gatePressureLevel: "warning",
     gateCompressorPercent: null,
+    gateSwapUsedGb: null,
     loneRunWaits: false,
     cpuSlots: null,
     maxCommitRatio: 1.25,
