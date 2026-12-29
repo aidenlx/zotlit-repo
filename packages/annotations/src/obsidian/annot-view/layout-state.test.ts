@@ -1,3 +1,4 @@
+import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import type { App } from "obsidian";
@@ -25,21 +26,31 @@ import {
   record,
   repository,
 } from "#__fixtures__/annot-view/layout.ts";
+import {
+  annotation,
+  repositoryOver,
+} from "#__fixtures__/pdf-annotation-editor.ts";
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 import { cardPlace } from "#core/annot-view/card-selection.ts";
 import { ReaderSessionHost } from "#core/reader-session/session.ts";
+import { shownTagNames } from "#obsidian/annot-view/card-controls.ts";
 import {
   annotationInsertSnapshot,
   visibleOrder,
 } from "#obsidian/annot-view/state.ts";
 
-async function openLayout(
-  options: Pick<AnnotationsLayoutHost, "showNewRecords" | "onListChanged"> = {},
+type LayoutOptions = Pick<
+  AnnotationsLayoutHost,
+  "showNewRecords" | "onListChanged"
+>;
+
+function layoutOver(
+  annotations: AnnotationRepository["Service"],
+  options: LayoutOptions = {},
 ) {
-  const repo = repository();
   const tellClosedEdit = vi.fn(() => Effect.void);
   const host = makeAnnotHost(layerUnreadViewServices, {
-    annotations: repo.api,
+    annotations,
     tellClosedEdit,
   });
   const layout = new AnnotationsLayout(
@@ -57,6 +68,12 @@ async function openLayout(
     await host[Symbol.asyncDispose]();
   });
   layout.load();
+  return { layout, tellClosedEdit };
+}
+
+async function openLayout(options: LayoutOptions = {}) {
+  const repo = repository();
+  const { layout, tellClosedEdit } = layoutOver(repo.api, options);
   await layout.showRows(
     [ALPHA, BETA].map(({ key, parentKey }) => ({
       annotationKey: key,
@@ -467,4 +484,48 @@ it("updates every card that a batched group write changed", async () => {
   expect(layout.store.getState().mutations.get(BETA.key)?.kind).toBe(
     "conflict",
   );
+});
+
+it("shows the saved tags of a card from the moment its tag draft goes", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { service, repository: zotero } = await repositoryOver(stack, [
+    annotation("WRDS2222", "highlight", {
+      pageIndex: 0,
+      rects: [[0, 0, 9, 9]],
+    }),
+  ]);
+  const reading = Promise.withResolvers<void>();
+  let isReadHeld = false;
+  const { layout } = layoutOver({
+    ...service,
+    read: (key) =>
+      Effect.andThen(
+        Effect.promise(async () => isReadHeld && (await reading.promise)),
+        service.read(key),
+      ),
+  });
+  await layout.showRows([
+    { annotationKey: "WRDS2222", attachmentKey: "RGRPDF24" },
+  ]);
+  isReadHeld = true;
+  zotero.editTags("WRDS2222", ["method"]);
+  const draft = () => layout.store.getState().tagDrafts.get("WRDS2222") ?? null;
+  await vi.waitFor(() => expect(draft()?.names).toEqual(["method"]));
+  const shownLater: string[] = [];
+  stack.defer(
+    layout.store.subscribe(
+      ({ annotations }) =>
+        shownTagNames(
+          annotations!.find(({ key }) => key === "WRDS2222")!,
+          draft(),
+        ).join(),
+      (tags) => shownLater.push(tags),
+    ),
+  );
+
+  await zotero.submitTags("WRDS2222");
+  await vi.waitFor(() => expect(draft()).toBeNull());
+  reading.resolve();
+  await layout.read;
+  expect(shownLater).toEqual([]);
 });

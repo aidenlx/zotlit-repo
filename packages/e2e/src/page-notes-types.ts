@@ -9,8 +9,6 @@ export interface FrameRecord {
 
 declare module "./page-helpers.ts" {
   interface PageScratch {
-    __zotlitCapabilitySubjects?: string[];
-    __zotlitCapabilityFor?: import("@zotlit/obsidian/e2e").E2eServices["annotationRepository"]["capabilityFor"];
     originalOpen?: Window["open"];
     workbenchLaunch?: string | URL;
     pixels?: string[];

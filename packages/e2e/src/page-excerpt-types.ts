@@ -61,7 +61,6 @@ declare module "./page-helpers.ts" {
     __zotlitExcerptImport?: ExcerptImportState;
     __zotlitExcerptProbe?: ExcerptProbeState;
     __zotlitExcerptAcceptance?: ExcerptAcceptanceState;
-    __zotlitExcerptStale?: ExcerptRequest;
     __zotlitExcerptUrlProbe?: {
       create: typeof URL.createObjectURL;
       revoke: typeof URL.revokeObjectURL;
