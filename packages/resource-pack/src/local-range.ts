@@ -70,7 +70,6 @@ function totalOf(
     : null;
 }
 
-/** Gives `run` the only way to read ranges of `url`: await each read before the next one. */
 export function localServerTurn<T>(
   url: string,
   run: (read: ReadInTurn) => Promise<T>,
