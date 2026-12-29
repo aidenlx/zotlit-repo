@@ -128,6 +128,10 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
 
   return {
     rowsOf,
+    isBehind: (present, last) =>
+      present.source.kind === "zotero-db" &&
+      present.target === last.target &&
+      present.libraryVersion < last.libraryVersion,
     databaseServerID,
     tellPictures: Effect.fnUntraced(function* (last, present) {
       const moved = yield* movedPixels(

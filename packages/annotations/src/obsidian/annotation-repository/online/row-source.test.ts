@@ -57,6 +57,7 @@ const sourceOf = Effect.fnUntraced(function* (first: SourceRows) {
     yield* Queue.unbounded<Stream.Success<RowSource["excerptPixelsChanged"]>>();
   const rows: RowSource = {
     rowsOf: () => SubscriptionRef.get(present),
+    isBehind: () => false,
     tellPictures: () => Effect.void,
     beforeRefresh: Effect.void,
     changes: SubscriptionRef.changes(present).pipe(

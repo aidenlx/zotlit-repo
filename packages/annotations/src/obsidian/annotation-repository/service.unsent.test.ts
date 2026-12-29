@@ -15,6 +15,7 @@ import {
   collect,
   DRAFT,
   listUntil,
+  nextChangeOf,
   setup,
   writable,
   scopedStack,
@@ -82,9 +83,10 @@ const openDesktop = Effect.fnUntraced(function* ({
       yield* service.refresh(PDF);
     }),
     openDatabase: Effect.fnUntraced(function* (serverID: string) {
-      client.sqlite.exec(
-        `update settings set value = '${serverID}' where setting = 'localAPI' and key = 'serverID'`,
-      );
+      client.sqlite.exec(`
+        update libraries set clientVersion = 1 where libraryID = 1;
+        update settings set value = '${serverID}'
+          where setting = 'localAPI' and key = 'serverID';`);
       dbEvents.emit("changed");
       yield* listUntil(
         service,
@@ -192,9 +194,10 @@ describe("the local rows", () => {
     Effect.gen(function* () {
       const { service, arrived, zotero, client, db } = yield* openDesktop();
       db.refresh.mockImplementation(async () => {
-        client.sqlite.exec(
-          "update itemAnnotations set color = '#ff6666' where itemID = 48",
-        );
+        client.sqlite.exec(`
+          update libraries set clientVersion = 39 where libraryID = 1;
+          update itemAnnotations set color = '#ff6666', comment = 'In Zotero'
+            where itemID = 48;`);
       });
       yield* service.patchColor(MARK, "#ff6666");
       yield* arrived;
@@ -207,7 +210,27 @@ describe("the local rows", () => {
         ({ source }) => source.kind === "zotero-db",
       );
       const mark = annotations.find(({ key }) => key === MARK);
-      expect(mark?.color).toBe("#ff6666");
+      expect(mark).toMatchObject({ color: "#ff6666", comment: "In Zotero" });
+    }),
+  );
+
+  it.effect("keep what Zotero saved last until the database has it", () =>
+    Effect.gen(function* () {
+      const { service, shown, arrived, closeZotero, client, dbEvents } =
+        yield* openDesktop();
+      yield* service.patchColor(MARK, "#ff6666");
+      yield* arrived;
+      yield* service.refresh(PDF);
+      yield* closeZotero();
+      (yield* expected(shown())).toMatchObject({ color: "#ff6666" });
+
+      client.sqlite.exec(`
+        update libraries set clientVersion = 39 where libraryID = 1;
+        update itemAnnotations set color = '#5fb236' where itemID = 48;`);
+      const announced = yield* nextChangeOf(service);
+      dbEvents.emit("changed");
+      yield* announced;
+      (yield* expected(shown())).toMatchObject({ color: "#5fb236" });
     }),
   );
 

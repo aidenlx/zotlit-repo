@@ -41,6 +41,7 @@ export interface SourceRows {
 
 export interface RowSource {
   rowsOf(attachmentKey: string): Effect.Effect<SourceRows, WriteReadError>;
+  isBehind(present: SourceRows, last: SourceRows): boolean;
   tellPictures(
     last: SourceRows | undefined,
     present: SourceRows,
@@ -106,19 +107,29 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
     drawn.delete(attachmentKey);
   };
 
-  const load = Effect.fnUntraced(function* (attachmentKey: string) {
-    const present = yield* source.rowsOf(attachmentKey);
-    const last = loaded.get(attachmentKey);
+  const withEditedRows = (
+    present: SourceRows,
+    last: Rows | undefined,
+  ): Rows => {
     const removed = [...(last?.byKey ?? [])].filter(
       ([key]) => !present.byKey.has(key) && deps.isEdited(key),
     );
-    const rows: Rows = {
+    return {
       ...present,
       byKey: new Map([...present.byKey, ...removed]),
       removedButEdited: removed.map(([key]) => key),
     };
+  };
+
+  const load = Effect.fnUntraced(function* (attachmentKey: string) {
+    const present = yield* source.rowsOf(attachmentKey);
+    const last = loaded.get(attachmentKey);
+    const rows =
+      last && source.isBehind(present, last)
+        ? { ...last, source: present.source }
+        : withEditedRows(present, last);
     if (kept(attachmentKey)) loaded.set(attachmentKey, rows);
-    yield* source.tellPictures(last, present);
+    yield* source.tellPictures(last, rows);
     if (rows.target !== null && rows.target !== lastTarget) {
       lastTarget = rows.target;
       deps.targetChanged();
