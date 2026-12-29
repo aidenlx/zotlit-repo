@@ -119,6 +119,7 @@ function entryTargets(target: unknown): string[] {
   );
 }
 
+const SPDX_LICENSE = /(?<=SPDX-License-Identifier:\s*)\S+/u;
 const ASSET = /\.(?:json|wasm)$/u;
 
 function validateEntries(
@@ -171,8 +172,7 @@ function validatePackage(
   function bad(message: string): never {
     return fail(`${folder}: ${message}`);
   }
-  const license = folder === "packages/shared" ? "AGPL-3.0-or-later" : "MIT";
-  if (manifest.license !== license) bad(`license must be ${license}`);
+  if (manifest.license !== "MIT") bad("license must be MIT");
   if (manifest.private !== undefined) bad("remove private");
   if (manifest.repository?.url !== REPOSITORY_URL)
     bad(`repository.url must be ${REPOSITORY_URL}`);
@@ -182,11 +182,9 @@ function validatePackage(
   if (
     !readFileSync(join(pkgDir, "LICENSE"), "utf8")
       .trimStart()
-      .startsWith(
-        license === "MIT" ? "MIT License" : "GNU AFFERO GENERAL PUBLIC LICENSE",
-      )
+      .startsWith("MIT License")
   )
-    bad(`LICENSE does not match ${license}`);
+    bad("LICENSE does not match MIT");
   const files = manifest.files;
   if (files === undefined) bad("package.json has no files list");
   if (new Set(files).size !== files.length) bad("files has a duplicate entry");
@@ -272,6 +270,11 @@ function validatePackage(
   const usedInternal = new Set<string>();
   for (const file of buildFiles) {
     const text = readFileSync(join(pkgDir, file), "utf8");
+    const license = SPDX_LICENSE.exec(text)?.[0];
+    if (license !== undefined && license !== manifest.license)
+      bad(
+        `${file} is under ${license}, so the ${manifest.license} tarball cannot hold it`,
+      );
     for (const match of text.matchAll(
       /(?:from\s+|import\s*\(\s*|import\s+)["']#[^"']+["']/gu,
     ))
