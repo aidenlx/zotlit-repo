@@ -112,12 +112,13 @@ function seam(
               UnsentLibrary.of({
                 changes: Stream.fromEffect(
                   Effect.sync(() => ({
+                    source: "file" as const,
                     summary: {
                       waiting: 0,
                       decisions: toDecide.length,
                       notAllowed: options.access ? 1 : 0,
-                      otherAccounts: 0,
                     },
+                    elsewhere: [],
                     access: options.access ?? null,
                     toDecide,
                     condition: { kind: "ready" as const },
@@ -127,6 +128,7 @@ function seam(
                   Effect.sync(() => {
                     ran.push(`open ${annotationKey}`);
                   }),
+                discard: () => Effect.void,
                 left: Effect.succeed(null),
               }),
             ),

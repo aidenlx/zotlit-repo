@@ -6,13 +6,13 @@ import type {
 import { cx } from "class-variance-authority";
 import { Effect, Option, Stream } from "effect";
 import type {
-  ButtonComponent,
   ExtraButtonComponent,
   Setting,
   SettingDefinitionItem,
   SettingDefinitionList,
   SettingGroupItem,
 } from "obsidian";
+import { ButtonComponent } from "obsidian";
 
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
@@ -41,7 +41,11 @@ import {
 import type { StoredReplicaFolder } from "./stored-replica.ts";
 import { syncOnlineLibrary } from "./sync-action.ts";
 import type { PaperToDecide, UnsentLeft } from "./unsent-library.ts";
-import { UnsentLibrary, unsentLibraryLines } from "./unsent-library.ts";
+import {
+  elsewhereLine,
+  UnsentLibrary,
+  unsentLibraryLines,
+} from "./unsent-library.ts";
 
 import { AUTOMATIC_ZOTERO_LANGUAGE } from "#core/database/settings.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
@@ -242,18 +246,42 @@ function paperLink({ label }: PaperToDecide, open: () => void): HTMLElement {
   return line;
 }
 
+function elsewhereRow(text: string, discard: () => void): HTMLElement {
+  const row = createDiv({
+    cls: cx("zt:mt-2 zt:flex zt:items-center zt:justify-between zt:gap-3"),
+  });
+  row.createSpan({ text });
+  new ButtonComponent(row)
+    .setButtonText(m.annot_view_conflict_discard())
+    .onClick(discard);
+  return row;
+}
+
 function unsentItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
   return {
     id: "settings_online_unsent",
     name: m.settings_online_unsent_name(),
     render: (setting) => {
       const linesEl = createDiv({ attr: { role: "status" } });
+      const elsewhereEl = createDiv();
       const desc = createFragment();
-      desc.append(linesEl);
+      desc.append(linesEl, elsewhereEl);
       setting.setDesc(desc);
       return ctx.tab.mount(
-        Effect.flatMap(unsentLibrary, ({ changes, open }) =>
-          paintEach(changes, (state) =>
+        Effect.flatMap(unsentLibrary, ({ changes, open, discard }) =>
+          paintEach(changes, (state) => {
+            elsewhereEl.replaceChildren(
+              ...state.elsewhere.map((unsent) =>
+                elsewhereRow(
+                  elsewhereLine(state.source, unsent),
+                  () =>
+                    void ctx.tab.run(
+                      discard(unsent.target),
+                      m.settings_failed_unsent_discard(),
+                    ),
+                ),
+              ),
+            );
             linesEl.replaceChildren(
               ...unsentLibraryLines(state).map((text) => createDiv({ text })),
               ...state.toDecide.map((paper) =>
@@ -270,8 +298,8 @@ function unsentItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
                     ),
                 ),
               ),
-            ),
-          ),
+            );
+          }),
         ),
       );
     },
@@ -621,7 +649,7 @@ export function librarySourceItems(
         choosable(reloadItem(ctx)),
         ...(accountOffered ? [] : [key]),
         running(statusItem(ctx)),
-        running(unsentItem(ctx)),
+        unsentItem(ctx),
         running(turnOnItem(ctx)),
         running(replaceItem(ctx)),
         online(languageItem(ctx)),

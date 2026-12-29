@@ -1,4 +1,7 @@
-import type { OtherDataView } from "#obsidian/library-source/service.ts";
+import type {
+  LibrarySourceKind,
+  OtherDataView,
+} from "#obsidian/library-source/service.ts";
 import type { StoredReplicaFolder } from "#obsidian/library-source/stored-replica.ts";
 import type { SettingTabContext } from "#obsidian/setting-tab/context.ts";
 // @vitest-environment happy-dom
@@ -107,61 +110,73 @@ function listOf<K extends string>(
   return item as SettingDefinitionList<K>;
 }
 
+const sourceRows = Effect.fnUntraced(function* (
+  selected: LibrarySourceKind,
+  account: AccountEntry["Service"] = Option.none(),
+) {
+  const services = yield* Layer.build(
+    Layer.mergeAll(
+      Layer.succeed(AccountEntry, AccountEntry.of(account)),
+      Layer.mock(LibrarySource)({
+        active: selected,
+        reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
+        kinds: ["file", "web-api"],
+        language: Effect.succeed({
+          setting: "auto",
+          automatic: "en-US",
+          effective: "en-US",
+        }),
+        view: Effect.succeed({
+          selected,
+          status: { kind: "no-key" },
+          actions: {
+            syncNow: false,
+            stopSync: false,
+            replace: null,
+            remove: true,
+          },
+        }),
+      }),
+    ),
+  );
+  const { tab } = yield* scopedSettingTab(services);
+  const ctx = stubService<SettingTabContext>("SettingTabContext", { tab });
+  return librarySourceItems(ctx)
+    .filter((group) => shown(group))
+    .flatMap((group) => groupRows(group))
+    .filter((row) => shown(row))
+    .map(({ id }) => id);
+});
+
 it.effect(
   "shows one API key row for the online library, in a build with an account and in one without, and none for the library of this computer",
   () =>
     Effect.gen(function* () {
-      const account = { changes: Stream.empty, activate: () => Effect.void };
-      const shownKeyRows = Effect.fnUntraced(function* (
-        selected: "file" | "web-api",
-        hasAccount: boolean,
-      ) {
-        const services = yield* Layer.build(
-          Layer.mergeAll(
-            Layer.succeed(
-              AccountEntry,
-              AccountEntry.of(
-                hasAccount ? Option.some(account) : Option.none(),
-              ),
-            ),
-            Layer.mock(LibrarySource)({
-              active: selected,
-              reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
-              kinds: ["file", "web-api"],
-              language: Effect.succeed({
-                setting: "auto",
-                automatic: "en-US",
-                effective: "en-US",
-              }),
-              view: Effect.succeed({
-                selected,
-                status: { kind: "no-key" },
-                actions: {
-                  syncNow: false,
-                  stopSync: false,
-                  replace: null,
-                  remove: true,
-                },
-              }),
-            }),
-          ),
-        );
-        const { tab } = yield* scopedSettingTab(services);
-        const ctx = stubService<SettingTabContext>("SettingTabContext", {
-          tab,
-        });
-        return librarySourceItems(ctx)
-          .filter((group) => shown(group))
-          .flatMap((group) => groupRows(group))
-          .filter((row) => row.id === ONLINE_KEY_ROW_ID && shown(row)).length;
+      const account = Option.some({
+        changes: Stream.empty,
+        activate: () => Effect.void,
       });
+      const keyRows = (...args: Parameters<typeof sourceRows>) =>
+        Effect.map(
+          sourceRows(...args),
+          (ids) => ids.filter((id) => id === ONLINE_KEY_ROW_ID).length,
+        );
       expect([
-        yield* shownKeyRows("web-api", true),
-        yield* shownKeyRows("web-api", false),
-        yield* shownKeyRows("file", true),
-        yield* shownKeyRows("file", false),
+        yield* keyRows("web-api", account),
+        yield* keyRows("web-api"),
+        yield* keyRows("file", account),
+        yield* keyRows("file"),
       ]).toEqual([1, 1, 0, 0]);
     }).pipe(Effect.scoped),
+);
+
+it.effect("offers the row of unsent changes with each library source", () =>
+  Effect.gen(function* () {
+    for (const source of ["web-api", "file"] as const) {
+      const rows = yield* sourceRows(source);
+      expect(rows).toContain("settings_online_unsent");
+    }
+  }).pipe(Effect.scoped),
 );
 
 const GONE: StoredReplicaFolder = {
@@ -192,6 +207,7 @@ const setupOtherData = Effect.fn("setupOtherData")(function* (
     UnsentLibrary.of({
       changes: Stream.never,
       open: () => Effect.void,
+      discard: () => Effect.void,
       left: Effect.succeed(unsent === null ? null : { count: unsent, remove }),
     }),
   );

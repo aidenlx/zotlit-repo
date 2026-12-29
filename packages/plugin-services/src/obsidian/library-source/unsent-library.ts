@@ -6,6 +6,7 @@ import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { formatSyncTime } from "./status.ts";
+import type { LibrarySourceKind } from "./tag.ts";
 
 export type { SendCondition } from "#core/library-source/send-condition.ts";
 
@@ -13,8 +14,13 @@ export interface UnsentSummary {
   readonly waiting: number;
   readonly notAllowed: number;
   readonly decisions: number;
-  /** The annotations of other Zotero accounts. They wait until that account is back. */
-  readonly otherAccounts: number;
+}
+
+/** The changes for one other Zotero. They wait until ZotLit reads that one again. */
+export interface UnsentElsewhere {
+  /** A user ID of zotero.org, or the server ID of a database on this computer. */
+  readonly target: number | string;
+  readonly count: number;
 }
 
 export interface AnnotationToOpen {
@@ -35,8 +41,10 @@ export interface AccessPrompt {
 }
 
 export interface UnsentLibraryState {
+  readonly source: LibrarySourceKind;
   /** `null`: the number is not known, which is not 0. */
   readonly summary: UnsentSummary | null;
+  readonly elsewhere: readonly UnsentElsewhere[];
   readonly access: AccessPrompt | null;
   readonly toDecide: readonly PaperToDecide[];
   readonly condition: SendCondition;
@@ -55,17 +63,24 @@ export class UnsentLibrary extends Context.Service<
     /** Gives the present state first. */
     readonly changes: Stream.Stream<UnsentLibraryState>;
     readonly open: (annotation: AnnotationToOpen) => Effect.Effect<void>;
+    /** Asks the user first. */
+    readonly discard: (
+      target: UnsentElsewhere["target"],
+    ) => Effect.Effect<void, Error>;
     /** `null`: the number is not known, which is not 0. */
     readonly left: Effect.Effect<UnsentLeft | null>;
   }
 >()("zotlit/library-source/UnsentLibrary") {}
 
-function waitingLine(count: number, condition: SendCondition): string {
+function waitingLine(
+  count: number,
+  { source, condition }: UnsentLibraryState,
+): string {
   switch (condition.kind) {
     case "ready":
       return m.settings_online_unsent_waiting({ count });
     case "offline":
-      return m.settings_online_unsent_offline({ count });
+      return m.settings_online_unsent_offline({ count, source });
     case "paused":
       return m.settings_online_unsent_paused({
         count,
@@ -74,25 +89,32 @@ function waitingLine(count: number, condition: SendCondition): string {
   }
 }
 
-export function unsentLibraryLines({
-  summary,
-  condition,
-}: UnsentLibraryState): string[] {
+export function unsentLibraryLines(state: UnsentLibraryState): string[] {
+  const { summary, elsewhere } = state;
   if (summary === null) return [m.settings_online_unsent_unknown()];
-  const { waiting, notAllowed, decisions, otherAccounts } = summary;
+  const { waiting, notAllowed, decisions } = summary;
+  const isNone = waiting + notAllowed + decisions + elsewhere.length === 0;
   return [
-    ...(waiting > 0 ? [waitingLine(waiting, condition)] : []),
+    ...(waiting > 0 ? [waitingLine(waiting, state)] : []),
     ...(notAllowed > 0
       ? [m.settings_online_unsent_not_allowed({ count: notAllowed })]
       : []),
     ...(decisions > 0
       ? [m.settings_online_unsent_decisions({ count: decisions })]
       : []),
-    ...(waiting + notAllowed + decisions + otherAccounts === 0
-      ? [m.settings_online_unsent_none()]
-      : []),
-    ...(otherAccounts > 0
-      ? [m.settings_online_unsent_other_account({ count: otherAccounts })]
-      : []),
+    ...(isNone ? [m.settings_online_unsent_none()] : []),
   ];
+}
+
+export function elsewhereLine(
+  source: LibrarySourceKind,
+  { target, count }: UnsentElsewhere,
+): string {
+  if (typeof target === "number")
+    return source === "web-api"
+      ? m.settings_unsent_other_account({ count })
+      : m.settings_unsent_online_library({ count });
+  return source === "file"
+    ? m.settings_unsent_other_database({ count })
+    : m.settings_unsent_this_computer({ count });
 }

@@ -2,6 +2,7 @@ import type { EditingCapability } from "#obsidian/annotation-repository/capabili
 import { DateTime, Effect, Stream, SubscriptionRef } from "effect";
 
 import type { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { changed } from "@zotlit/zotero-reads/client/events.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { LocalRows } from "./local-rows.ts";
@@ -69,14 +70,13 @@ export const localEditAccess = (
 
 export const presentLocalZotero = (
   api: Pick<ZoteroLocalApi["Service"], "authorize">,
-  { databaseServerID }: Pick<LocalRows, "databaseServerID">,
-  { reads }: Pick<ZoteroReads["Service"], "reads">,
+  { reads, events }: Pick<ZoteroReads["Service"], "reads" | "events">,
 ): PresentZotero => ({
-  target: Effect.gen(function* () {
-    const known = yield* SubscriptionRef.get(databaseServerID);
-    return known ?? (yield* reads.DatabaseIdentity({})).serverID;
-  }).pipe(Effect.orElseSucceed(() => null)),
-  targetChanges: SubscriptionRef.changes(databaseServerID),
+  source: "file",
+  target: Effect.option(
+    Effect.map(reads.DatabaseIdentity({}), ({ serverID }) => serverID),
+  ),
+  targetChanges: changed({ events }),
   hasLeftGroup: () => Effect.succeed(false),
   allowEditing: Effect.asVoid(api.authorize),
 });

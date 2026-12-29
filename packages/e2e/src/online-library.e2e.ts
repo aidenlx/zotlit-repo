@@ -605,13 +605,17 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           ready: (shown) => shown.source === "file",
           what: "the Library source to show Zotero on this computer",
         }),
-      ).toMatchObject({ rows: [names.source], source: "file" });
+      ).toMatchObject({
+        rows: [names.source, m.settings_online_unsent_name()],
+        source: "file",
+      });
 
       await pickRowOption(vaultId, { name: names.source, value: "web-api" });
       await rowsShow(
         [
           names.source,
           m.settings_library_source_reload_name(),
+          m.settings_online_unsent_name(),
           m.settings_online_language_name(),
           m.settings_online_remove_name(),
         ],
@@ -2188,13 +2192,17 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       await ensureOnlineSource();
       await pickRowOption(vaultId, { name: names.source, value: "file" });
       await rowsShow(
-        [names.source, m.settings_library_source_reload_name()],
+        [
+          names.source,
+          m.settings_library_source_reload_name(),
+          m.settings_online_unsent_name(),
+        ],
         "the reload prompt for the file source",
       );
       await reloadWithButton();
       await openZoteroPage();
       await librarySourceRows(vaultId, names, {
-        ready: (shown) => shown.rows.length === 1 && shown.source === "file",
+        ready: (shown) => shown.rows.length === 2 && shown.source === "file",
         what: "the Library source group of the file source",
       });
       await searchUntil(

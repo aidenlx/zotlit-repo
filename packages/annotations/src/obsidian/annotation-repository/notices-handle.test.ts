@@ -43,6 +43,7 @@ async function open() {
             UnsentLibrary.of({
               changes: Stream.never,
               open: () => Effect.void,
+              discard: () => Effect.void,
               left: Effect.succeed(null),
             }),
           ),
