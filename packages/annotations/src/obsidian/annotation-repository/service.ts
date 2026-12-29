@@ -1,3 +1,4 @@
+import type { QuestionCounts } from "#core/unsent-annotation/question-counts.ts";
 import type {
   AnnotationList,
   AnnotationRecord,
@@ -68,6 +69,8 @@ export type AnnotationRepositoryShape = {
   readonly probe: Effect.Effect<void>;
   mutationFor(annotationKey: string): Effect.Effect<QuestionState>;
   annotationState(annotationKey: string): Effect.Effect<AnnotationState>;
+  /** The open questions of one PDF. Emits the present counts first. */
+  questionCounts(attachmentKey: string): Stream.Stream<QuestionCounts>;
   textDraftFor(
     field: TextField,
     annotationKey: string,

@@ -1,13 +1,16 @@
+import type { QuestionCounts } from "#core/unsent-annotation/question-counts.ts";
 import type { WriteReadError } from "#obsidian/annotation-repository/core/model.ts";
 import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import { describe, it } from "@effect/vitest";
 import type { Scope } from "effect";
-import { Deferred, Effect } from "effect";
-import { expect } from "vitest";
+import { Deferred, Effect, Queue } from "effect";
+import { TestClock } from "effect/testing";
+import { assert, expect } from "vitest";
 
 import { ROUGIER_ANNOTATIONS } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 
 import {
+  collect,
   DRAFT,
   GROUP_ATTACHMENT,
   GROUP_ID,
@@ -23,6 +26,7 @@ import {
   onlineRepository,
   USER_ID,
 } from "#__fixtures__/online-annotations.ts";
+import { nextStep } from "#core/unsent-annotation/model.ts";
 
 const PDF = "RGRPDF24";
 const HIGHLIGHT = "PUPR5FG5";
@@ -300,6 +304,100 @@ describe.each([
         }),
       )).toEqual({ kind: "failed", failure: { kind: "position-too-large" } });
       (yield* expected(service.canUndo(PDF))).toBe(false);
+    }),
+  );
+});
+
+interface BesideZotero {
+  readonly service: Service;
+  readonly changeInZotero: (
+    key: string,
+    to: { readonly comment: string; readonly color?: string },
+  ) => void;
+  readonly settled: Effect.Effect<void>;
+}
+
+const besideDesktop = Effect.gen(function* (): Effect.fn.Return<
+  BesideZotero,
+  never,
+  Scope.Scope
+> {
+  const stack = yield* scopedStack;
+  const zotero = zoteroLibrary();
+  const { service, arrived } = yield* Effect.promise(() =>
+    writable(stack, zotero.answers),
+  );
+  return {
+    service,
+    changeInZotero: (key, to) => zotero.changeInZotero(key, to),
+    settled: arrived,
+  };
+});
+
+const besideOnline = Effect.gen(function* (): Effect.fn.Return<
+  BesideZotero,
+  WriteReadError,
+  Scope.Scope
+> {
+  const { service, zotero, disk } = yield* onlineRepository({ sends: true });
+  yield* service.hold([PDF]);
+  yield* service.read(PDF);
+  return {
+    service,
+    changeInZotero: (key, { comment, color }) => {
+      zotero.library.updateItem(key, {
+        annotationComment: comment,
+        ...(color && { annotationColor: color }),
+      });
+    },
+    settled: Effect.gen(function* () {
+      const isUnsettled = () =>
+        disk.records().some((record) => nextStep(record) !== null);
+      for (let second = 0; isUnsettled(); second++) {
+        assert(second < 200, "The changes did not settle");
+        yield* TestClock.adjust("1 second");
+      }
+    }),
+  };
+});
+
+describe.each([
+  ["desktop", besideDesktop],
+  ["online library", besideOnline],
+] as const)("the open questions of the %s", (_name, open) => {
+  const following = Effect.fnUntraced(function* (service: Service) {
+    const told = yield* Queue.unbounded<QuestionCounts>();
+    yield* collect(service.questionCounts(PDF), (counts) =>
+      Queue.offer(told, counts),
+    );
+    return Effect.fnUntraced(function* (awaited: number) {
+      const { byAnnotation } = yield* Queue.take(told).pipe(
+        Effect.repeat({ until: ({ total }) => total === awaited }),
+      );
+      return Object.fromEntries(byAnnotation);
+    });
+  });
+
+  it.effect("go down for each mark and for the PDF with each answer", () =>
+    Effect.gen(function* () {
+      const { service, changeInZotero, settled } = yield* open;
+      const countsAt = yield* following(service);
+      (yield* expected(countsAt(0))).toEqual({});
+
+      yield* service.patchComment(HIGHLIGHT, "mine");
+      yield* service.patchColor(HIGHLIGHT, "#ff6666");
+      yield* service.patchComment(NOTE, "mine");
+      changeInZotero(HIGHLIGHT, { comment: "theirs", color: "#5fb236" });
+      changeInZotero(NOTE, { comment: "theirs" });
+      yield* settled;
+      (yield* expected(countsAt(3))).toEqual({ [HIGHLIGHT]: 2, [NOTE]: 1 });
+
+      yield* service.retryWrite(HIGHLIGHT);
+      (yield* expected(countsAt(2))).toEqual({ [HIGHLIGHT]: 1, [NOTE]: 1 });
+      yield* service.retryWrite(NOTE);
+      (yield* expected(countsAt(1))).toEqual({ [HIGHLIGHT]: 1 });
+      yield* service.retryWrite(HIGHLIGHT);
+      (yield* expected(countsAt(0))).toEqual({});
     }),
   );
 });
