@@ -152,6 +152,10 @@
       ],
       "outputLogs": "errors-only"
     },
+    "//#lint:workflows": {
+      "inputs": [".github/**"],
+      "outputLogs": "errors-only"
+    },
     "//#lint:messages": {
       "outputLogs": "errors-only"
     },

@@ -12,6 +12,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: site-build
+  cancel-in-progress: false
+
 jobs:
   hook:
     runs-on: ubuntu-latest

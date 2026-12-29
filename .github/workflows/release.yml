@@ -39,6 +39,7 @@ jobs:
   plan:
     if: github.ref == 'refs/heads/next' || github.ref == 'refs/heads/stable'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       obsidian: ${{ steps.plan.outputs.obsidian }}
       zotero: ${{ steps.plan.outputs.zotero }}
@@ -47,7 +48,7 @@ jobs:
       reader-pack: ${{ steps.plan.outputs.reader-pack }}
       pandoc: ${{ steps.plan.outputs.pandoc }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-workspace
         with:
@@ -70,11 +71,12 @@ jobs:
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.obsidian == 'true' && (needs.plan.outputs.resources == 'false' || needs.resources.result == 'success') }}
     runs-on: ubuntu-latest
     environment: release
+    timeout-minutes: 20
     permissions:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
           fetch-depth: 0
@@ -91,13 +93,14 @@ jobs:
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.zotero == 'true' }}
     runs-on: ubuntu-latest
     environment: release
+    timeout-minutes: 20
     permissions:
       contents: write
       id-token: write
       attestations: write
       artifact-metadata: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
           fetch-depth: 0
@@ -111,7 +114,7 @@ jobs:
           RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
 
       - name: Attest provenance
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ steps.publish.outputs.attest }}
 
@@ -120,11 +123,12 @@ jobs:
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.reader == 'true' && (needs.plan.outputs.reader-pack == 'false' || needs.reader-pack.result == 'success') }}
     runs-on: ubuntu-latest
     environment: release
+    timeout-minutes: 20
     permissions:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
           fetch-depth: 0
@@ -141,11 +145,12 @@ jobs:
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.resources == 'true' }}
     runs-on: ubuntu-latest
     environment: release
+    timeout-minutes: 20
     permissions:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
           fetch-depth: 0
@@ -162,11 +167,12 @@ jobs:
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.reader-pack == 'true' }}
     runs-on: ubuntu-latest
     environment: release
+    timeout-minutes: 20
     permissions:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
           fetch-depth: 0
@@ -183,11 +189,12 @@ jobs:
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.pandoc == 'true' }}
     runs-on: ubuntu-latest
     environment: release
+    timeout-minutes: 20
     permissions:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
           fetch-depth: 0

@@ -26,6 +26,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: publish-packages-${{ github.sha }}
+  cancel-in-progress: false
+
 jobs:
   pack:
     if: github.ref == 'refs/heads/next'

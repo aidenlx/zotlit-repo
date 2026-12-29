@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jdx/arbitre/main/schema/arbitre-config.json
+profile: default
+
+ignores:
+  - rule: concurrency-limits
+    file: .github/workflows/search-tokenizer.yml
+    reason: >-
+      It runs only through workflow_call and workflow_dispatch, each of which the rule exempts on its own.
+      The workflows that call it through tokenizer-build.yml hold the concurrency; a group here would join
+      the runs of other pull requests or wait on the group of its caller.
