@@ -11,6 +11,7 @@ import {
   SESSION_SECRET_KEY,
   TRANSACTION_NAMESPACE,
 } from "@zotlit/account/obsidian/storage.ts";
+import { OAUTH_CLIENT_ID } from "@zotlit/cloud-contract";
 import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
 
 import { obsidianLaunch } from "./container-obsidian.ts";
@@ -42,7 +43,7 @@ const LATER_PLAN_UNTIL = DateTime.makeUnsafe("2100-06-15T12:00:00Z");
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the Continue in Obsidian link of the cloud, the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row and when the settings open again, shows in the storage row how much of the plan's storage is used, at once with a loading line before the first read ends, near and over the quota, after a failed read, in the month after the plan and with no plan, with Manage files opening the files page, shows the account again after a plugin reload, keeps the sign-in with the connection line past 5 s at a start while the account host refuses each connection and shows the account at Check again once the host answers, keeps it with the unsettled mark past 5 s when the refresh of a start left and got no answer before the host closed, and shows the account when the settings open again once the host answers, with no sign-in, signs out from the revealed row while the cloud cannot be reached, with the pending line until the next start confirms the sign-out, cancels a sign-in from the settings row and shows the Withdrawn notice for its late callback, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a sign-in denied in the browser brings that window to the front with the failed notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until the cloud ends the sign-ins of the account and Check again shows that ZotLit signed the vault out", async () => {
+  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the Continue in Obsidian link of the cloud, the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row and when the settings open again, shows in the storage row how much of the plan's storage is used, at once with a loading line before the first read ends, near and over the quota, after a failed read, in the month after the plan and with no plan, with Manage files opening the files page, shows the account again after a plugin reload, keeps the sign-in with the connection line past 5 s at a start while the account host refuses each connection and shows the account at Check again once the host answers, keeps it with the unsettled mark past 5 s when the refresh of a start left and got no answer before the host closed, and shows the account when the settings open again once the host answers, with no sign-in, signs out from the revealed row while the cloud cannot be reached, with the pending line until the next start confirms the sign-out, cancels a sign-in from the settings row and shows the Withdrawn notice for its late callback, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a sign-in denied in the browser brings that window to the front with the failed notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until a copy of the vault uses its sign-in and Check again shows, in one notice and in the row, that ZotLit Cloud signed the vault out to protect the account, which the row still shows after a plugin reload", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     const researcher = await cloud.createAccount({
@@ -334,15 +335,27 @@ describe.skipIf(!reachable)("Account", () => {
     const closeNotices = () =>
       obRun(
         run.vaultId,
-        async ({ page }) => {
-          for (const notice of document.querySelectorAll<HTMLElement>(
-            ".notice",
-          ))
-            notice.click();
+        async ({ app, page }) => {
+          const notices = () =>
+            [document, app.setting.getPopoutWindow()?.document].flatMap(
+              (doc) => [
+                ...(doc?.querySelectorAll<HTMLElement>(".notice") ?? []),
+              ],
+            );
+          for (const notice of notices()) notice.click();
           await page.until("the notices to close", () =>
-            document.querySelector(".notice") === null ? true : null,
+            notices().length === 0 ? true : null,
           );
         },
+        undefined,
+      );
+    const noticeCount = () =>
+      obRun(
+        run.vaultId,
+        ({ app }) =>
+          document.querySelectorAll(".notice").length +
+          (app.setting.getPopoutWindow()?.document.querySelectorAll(".notice")
+            .length ?? 0),
         undefined,
       );
     const libraryRow = { selector: "[data-library-account]" } as const;
@@ -407,13 +420,44 @@ describe.skipIf(!reachable)("Account", () => {
               ? (app.secretStorage.getSecret(secret) ?? "")
               : "";
           return {
-            held: record !== "",
+            held: record.includes('"refreshToken"'),
             ofCloud: record.includes(origin),
             unsettled: record.includes('"unsettled"'),
           };
         },
         { key: SESSION_SECRET_KEY, origin: cloud.accountOrigin },
       );
+    const useSignInInCopy = async () => {
+      let refreshToken = await obRun(
+        run.vaultId,
+        ({ app }, { key }) =>
+          (
+            JSON.parse(
+              app.secretStorage.getSecret(app.loadLocalStorage(key) as string)!,
+            ) as { refreshToken: string }
+          ).refreshToken,
+        { key: SESSION_SECRET_KEY },
+      );
+      for (const refresh of ["first", "second"]) {
+        const response = await fetch(
+          `${cloud.accountOrigin}/api/auth/oauth2/token`,
+          {
+            method: "POST",
+            body: new URLSearchParams({
+              client_id: OAUTH_CLIENT_ID,
+              grant_type: "refresh_token",
+              refresh_token: refreshToken,
+              resource: `${cloud.apiOrigin}/`,
+            }),
+          },
+        );
+        expect(response.status, `the ${refresh} refresh of the copy`).toBe(200);
+        ({ refresh_token: refreshToken } = (await response.json()) as {
+          refresh_token: string;
+        });
+      }
+      await cloud.endRefreshReuse();
+    };
     const goOnline = () =>
       obRun(
         run.vaultId,
@@ -1583,7 +1627,9 @@ describe.skipIf(!reachable)("Account", () => {
           "the account row in the settings window to say who signed in",
         );
         await screenshotSettingsWindow("settings-window-revealed");
-        await cloud.endSignIns(researcher.id);
+        await closeNotices();
+        await useSignInInCopy();
+        cloud.refuseNext("account", { status: 401 });
         await pressAt(
           {
             row: m.settings_account_name(),
@@ -1594,15 +1640,32 @@ describe.skipIf(!reachable)("Account", () => {
         );
         await rowShows(
           m.settings_account_name(),
-          m.settings_account_signed_out_by_server(),
-          "the account row in the settings window to say that ZotLit signed the vault out after the cloud ended the sign-ins",
+          m.settings_account_ended_by_reuse(),
+          "the account row in the settings window to say that a copy of the vault used the sign-in",
         );
+        expect(await noticeCount()).toBe(1);
         expect(await sessionRecord()).toEqual({
           held: false,
           ofCloud: false,
           unsettled: false,
         });
-        await screenshotSettingsWindow("settings-window-signed-out-by-server");
+        await screenshotSettingsWindow("settings-window-ended-by-reuse");
+        await closeNotices();
+        await reloadPlugin();
+        await obRun(
+          run.vaultId,
+          ({ app }) => {
+            app.setting.openTabById("zotlit");
+          },
+          undefined,
+        );
+        await rowShows(
+          m.settings_account_name(),
+          m.settings_account_ended_by_reuse(),
+          "the account row to say after a plugin reload that a copy of the vault used the sign-in",
+        );
+        expect(await noticeCount()).toBe(0);
+        await screenshotSettingsWindow("settings-window-ended-by-reuse-later");
       }
     }
 
