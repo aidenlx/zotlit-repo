@@ -260,7 +260,7 @@ it("probes with the verdict, the numbers, the config, the admitted runs and the 
     );
     return { code, output };
   };
-  await writeFile(pressure, "2 664976 17");
+  await writeFile(pressure, "2 664976 17 13312");
   await writeFile(
     config,
     JSON.stringify({ guardEndsRuns: true, loneRunWaits: "yes" }),
@@ -283,12 +283,13 @@ it("probes with the verdict, the numbers, the config, the admitted runs and the 
   expect(closed.code).toBe(EXIT_ADMISSION_BLOCKED);
   expect(closed.output.split("\n")).toEqual([
     "Memory Gate: closed: macOS memory pressure is warning.",
-    "macOS memory pressure warning, free 17%, compressor 10.1 GB (32% of 32.0 GB).",
+    "macOS memory pressure warning, free 17%, compressor 10.1 GB (32% of 32.0 GB), swap 13.0 GB used.",
     "Largest: com.apple.Virtua 5.6 GB, node x2 1.6 GB.",
     "Admitted runs running: 1.",
     `Config: ${config}`,
     '  gatePressureLevel: "warning" (default)',
     "  gateCompressorPercent: null (default)",
+    "  gateSwapUsedGb: null (default)",
     "  loneRunWaits: false (default)",
     "  cpuSlots: null (default)",
     "  maxCommitRatio: 1.25 (default)",
@@ -422,7 +423,7 @@ it("is skipped under a run it already admitted", async () => {
 it("reads the macOS memory numbers from sysctl and vm_stat", () => {
   expect(
     parseMacosMemory(
-      "1\n69\n34359738368\n",
+      "1\n69\n34359738368\ntotal = 14336.00M  used = 13151.06M  free = 1184.94M  (encrypted)\n",
       "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                               53205.\nPages occupied by compressor:            664976.\n",
     ),
   ).toEqual({
@@ -430,15 +431,21 @@ it("reads the macOS memory numbers from sysctl and vm_stat", () => {
     freePercent: 69,
     physicalBytes: 34_359_738_368,
     compressorBytes: 664_976 * 16_384,
+    swapUsedBytes: 13_151.06 * 1024 ** 2,
   });
 });
 
-it("closes at the configured pressure level, and on the compressor share only when the config names one", () => {
-  const mac = (pressureLevel: number, compressorPages: number) => ({
+it("closes at the configured pressure level, and on the compressor share or the used swap only when the config names one", () => {
+  const mac = (
+    pressureLevel: number,
+    compressorPages: number,
+    swapUsedGb = 0,
+  ) => ({
     pressureLevel,
     freePercent: 50,
     physicalBytes: 2_097_152 * 16_384,
     compressorBytes: compressorPages * 16_384,
+    swapUsedBytes: swapUsedGb * 1024 ** 3,
   });
   const defaults = MEMORY_CONFIG_DEFAULTS;
   expect(macosVerdict(mac(1, 664_976), defaults)).toBeUndefined();
@@ -455,6 +462,12 @@ it("closes at the configured pressure level, and on the compressor share only wh
     "the memory compressor holds 32% of memory, at or above 25%",
   );
   expect(macosVerdict(mac(1, 445_710), compressor)).toBeUndefined();
+  expect(macosVerdict(mac(1, 0, 43), defaults)).toBeUndefined();
+  const swap = { ...defaults, gateSwapUsedGb: 32 };
+  expect(macosVerdict(mac(1, 0, 43), swap)).toBe(
+    "macOS uses 43.0 GB of swap, at or above 32 GB",
+  );
+  expect(macosVerdict(mac(1, 0, 31.9), swap)).toBeUndefined();
 
   const windows = (committedGiB: number) => ({
     TotalVisibleMemorySize: 16 * GiB,
