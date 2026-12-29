@@ -46,7 +46,6 @@ function oneAtATime(): <T>(task: () => Promise<T>) => Promise<T> {
 
 const HASH_BYTES = 2 ** 20;
 
-/** From this size, a reload that reads the file whole needs the memory of the PDF.js worker of the closed document. */
 const RELEASE_WORKER_FROM = 200 * 1024 * 1024;
 
 async function md5Of(
@@ -126,11 +125,11 @@ function vaultHandle(
     if (!allowed(length)) warn(opened);
     used += length;
   };
-  const readWhole = (signal: AbortSignal, from?: () => Promise<Uint8Array>) =>
+  const readWhole = (signal: AbortSignal, held?: () => Promise<Uint8Array>) =>
     runWhole(() =>
       pinned(signal, () => {
         reserve(size);
-        return opened.readWhole(signal, { large: approved, from });
+        return opened.readWhole(signal, { allowLarge: approved, held });
       }),
     );
   const known = storedMd5(app, opened);
@@ -202,7 +201,6 @@ export function vaultSource(app: App, file: TFile, probe: string): VaultSource {
     warned = disk;
     throw PdfLoadError.make({ reason: "too-large" });
   };
-  // A whole read goes on after a reload aborts its caller.
   const reads = { app, file, runWhole: oneAtATime(), changedOnDisk, warn };
   const watch = (onChange: Watcher) => {
     watchers.add(onChange);

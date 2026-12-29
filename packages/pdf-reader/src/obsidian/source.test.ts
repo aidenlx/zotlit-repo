@@ -222,7 +222,6 @@ describe("vaultSource on desktop", () => {
 
 type Answer = (url: string, init: RequestInit) => Promise<Response>;
 
-/** Stands in the app's local server, which gives ranges of the probe file, as on Android. `book` answers for the PDFs. */
 function serve(book: Answer, givesRanges = true): void {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (!url.includes(PROBE)) return book(url, init);
@@ -314,7 +313,6 @@ async function mobileVault(size: number) {
   return { ...vault(known, adapter), disk };
 }
 
-/** A `mobileVault` on a local server that gives no range, as on iOS. */
 async function wholeVault(size: number) {
   const readWhole = vi.fn(async () => BYTES.slice());
   serve(async (_url, init) => {
@@ -402,7 +400,6 @@ describe("whole reads on Obsidian Mobile", () => {
   it("starts the whole read of a reload only after the read before it ends", async () => {
     const { app, file, readWhole } = await wholeVault(BYTES.length);
     const source = vaultSource(app, file, PROBE);
-    // It reads from the same server.
     const other = await mobileVault(BYTES.length);
     const otherPdf = await wholeOf(vaultSource(other.app, other.file, PROBE));
     const started = Promise.withResolvers<void>();

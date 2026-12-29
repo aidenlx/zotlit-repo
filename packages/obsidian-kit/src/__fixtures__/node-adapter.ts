@@ -1,6 +1,5 @@
 import type { DataAdapter } from "obsidian";
 
-/** The members of the desktop adapter that read a file through Node, over the files that `bytesOf` gives by path. */
 export function nodeAdapter(
   bytesOf: (path: string) => Uint8Array | undefined,
 ): Partial<DataAdapter> &

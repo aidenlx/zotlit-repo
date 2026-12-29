@@ -16,7 +16,6 @@ export function buildPdf(objects: readonly string[]): Uint8Array {
   return new TextEncoder().encode(body);
 }
 
-/** An address that gives all of `pdf` for each request, as Obsidian's local server on iOS does. */
 export function pdfDataUrl(pdf: Uint8Array): string {
   let binary = "";
   for (const byte of pdf) binary += String.fromCodePoint(byte);

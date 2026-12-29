@@ -19,7 +19,6 @@ function accepted(pins: PackPins, name: string) {
   return { name, ...pin };
 }
 
-/** Reads the PDF.js worker and data entries of the Reader Pack, and decodes them in a Worker of its own, which stops after that. */
 export async function readPdfjsPack(
   read: ReadRange,
   pins: PackPins,

@@ -33,10 +33,8 @@ export interface VaultFile extends FileVersion {
   readWhole(
     signal: AbortSignal,
     options?: {
-      /** The user permits a read of `WHOLE_READ_LIMIT` or more. */
-      readonly large?: boolean;
-      /** Gives the bytes in place of a read, for a caller that holds them. */
-      readonly from?: () => Promise<Uint8Array>;
+      readonly allowLarge?: boolean;
+      readonly held?: () => Promise<Uint8Array>;
     },
   ): Promise<Uint8Array>;
 }
@@ -53,7 +51,6 @@ export class VaultFileError extends Schema.TaggedError<
     "failed",
   ]),
   detail: Schema.optionalKey(Schema.String),
-  /** The version on disk that is too large. */
   disk: Schema.optionalKey(
     Schema.Struct({
       path: Schema.String,
@@ -136,7 +133,6 @@ interface Range {
   readonly length: number;
 }
 
-/** Fewer bytes than `length` mean the end of the file. */
 async function readHandle(
   handle: NodeFileHandle,
   { offset, length }: Range,
@@ -206,14 +202,12 @@ interface ServedFile {
 }
 
 interface RangeRequest extends Range {
-  /** The size that the file must have. */
-  readonly size?: number;
+  readonly expectedTotal?: number;
 }
 
 interface RangeAnswer {
   readonly status: number;
   readonly total: number | null;
-  /** Null when the server did not give exactly the range. */
   readonly bytes: Uint8Array | null;
 }
 
@@ -278,19 +272,14 @@ async function readUpTo(
   return bytes.subarray(0, filled);
 }
 
-/**
- * Runs range reads of one file on Obsidian Mobile's local server, one at a
- * time over the page and both plugins. `run` awaits each read before the next.
- * A turn of the page starts only when its thread is free, so reads that follow
- * each other go in one turn.
- */
+/** A turn starts only when the page thread is free, so reads that follow each other share one. `run` awaits each read before the next. */
 function localServerTurn<T>(
   { adapter, path }: ServedFile,
   run: (read: ReadInTurn) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
   const read: ReadInTurn = async (request) => {
-    const { offset, length, size } = request;
+    const { offset, length, expectedTotal } = request;
     const response = await unlessStalled((stalled) =>
       fetch(adapter.getResourcePath(path), {
         headers: { Range: `bytes=${offset}-${offset + length - 1}` },
@@ -303,7 +292,11 @@ function localServerTurn<T>(
       checkStatus(response, path);
       const { status } = response;
       const total = totalOf(response, request);
-      if (!reader || total === null || (size !== undefined && total !== size))
+      if (
+        !reader ||
+        total === null ||
+        (expectedTotal !== undefined && total !== expectedTotal)
+      )
         return { status, total, bytes: null };
       const bytes = await readUpTo(reader, length);
       return { status, total, bytes: bytes.length === length ? bytes : null };
@@ -361,7 +354,11 @@ function servesRanges(adapter: DataAdapter, probe: string): Promise<boolean> {
     const { bytes, total } = await read({ offset: 0, length: PROBE_BYTES });
     if (!bytes || total === null) return false;
     const half = PROBE_BYTES / 2;
-    const tail = await read({ offset: half, length: half, size: total });
+    const tail = await read({
+      offset: half,
+      length: half,
+      expectedTotal: total,
+    });
     return (
       tail.bytes?.every((byte, index) => byte === bytes[half + index]) ?? false
     );
@@ -384,7 +381,7 @@ function pinned(
     ? desktopRead(adapter, opened)
     : async (offset, length, signal) => {
         check(await onDisk(adapter, path, signal));
-        const request = { offset, length, size };
+        const request = { offset, length, expectedTotal: size };
         const bytes = await localServerRead({ adapter, path }, request, signal);
         check(await onDisk(adapter, path, signal));
         return bytes;
@@ -404,11 +401,11 @@ function pinned(
         return read(offset, length, signal);
       },
     }),
-    readWhole: async (signal, { large = false, from } = {}) => {
+    readWhole: async (signal, { allowLarge = false, held } = {}) => {
       const disk = await onDisk(adapter, path, signal);
-      if (!large) refuseLarge(disk);
+      if (!allowLarge) refuseLarge(disk);
       check(disk);
-      const bytes = await (from?.() ??
+      const bytes = await (held?.() ??
         (ranged ? read(0, size, signal) : localServerWhole({ adapter, path })));
       check(await onDisk(adapter, path, signal));
       if (bytes.byteLength !== size)
@@ -421,10 +418,6 @@ function pinned(
 /**
  * Opens the version of a vault file that is on disk. After a change on disk,
  * Obsidian's `TFile.stat` can still report the previous file size.
- *
- * Desktop reads ranges through Obsidian's Node `fs`. Obsidian Mobile reads
- * them from the app's local server when that server gives ranges, and else
- * reads the file whole.
  */
 export async function openVaultFile(
   { vault: { adapter } }: App,

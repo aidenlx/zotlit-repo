@@ -108,13 +108,11 @@ export type PackReads =
     }
   | { readonly ok: false; readonly failure: PackFailure };
 
-/** The text of accepted entries, as the pack file holds it. A host can send it to a Worker to decode. */
 export interface PackText {
   readonly entries: readonly {
     readonly accepted: AcceptedEntry;
     readonly found: PackIndexEntry;
   }[];
-  /** The bytes of the pack file from `start`, which hold every entry. */
   readonly bytes: Uint8Array;
   readonly start: number;
 }

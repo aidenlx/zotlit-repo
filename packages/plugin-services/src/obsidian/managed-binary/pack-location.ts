@@ -5,7 +5,6 @@ import { PACKS } from "#core/managed-binary/resource-pack.ts";
 
 export interface PackLocation {
   readonly version: string;
-  /** The vault path of the pack file. */
   readonly path: string;
 }
 

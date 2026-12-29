@@ -130,7 +130,6 @@ export interface LayerOptions {
   readonly report: ReaderHost["report"];
   readonly log: NonNullable<ReaderHost["log"]>;
   readonly foundOpen: ReadonlySet<WorkspaceLeaf>;
-  /** The `probe` of `openVaultFile`. Without it, the PDF that opens is the probe. */
   readonly rangeProbe?: string;
 }
 

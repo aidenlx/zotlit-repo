@@ -17,7 +17,6 @@ const signal = new AbortController().signal;
 type Asked = readonly [number, number];
 type Answer = (range: Asked | null) => Response | Promise<Response>;
 
-/** Obsidian Mobile. Each request goes to `answer`; `null` is a request for the whole file. */
 function mobile(answer: Answer) {
   const asked: string[] = [];
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
@@ -57,14 +56,12 @@ const partial = ([start, end]: Asked, body: BodyInit | null = null) =>
 
 const ranges: Answer = (range) => (range ? partial(range) : new Response(FILE));
 
-/** The module reads by range from a server that serves ranges, and else whole. */
 async function readsByRange(answer: Answer): Promise<boolean> {
   const { app } = mobile(answer);
   const file = await openVaultFile(app, "a.pdf", { signal, probe: PROBE });
   return file.readRange !== undefined;
 }
 
-/** A body that gives `bytes` in chunks of 1 KiB as the reader pulls them, and counts what it gave and each cancel of the rest. */
 function pulled(bytes: Uint8Array): {
   readonly body: ReadableStream<Uint8Array>;
   readonly counted: { given: number; cancelled: number };
