@@ -6,7 +6,7 @@ import {
   verifyExcerptRendering,
   verifyZoteroExcerptParity,
 } from "./excerpt-rendering.ts";
-import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import { obRun } from "./obsidian-cli.ts";
 import {
   baseUrl,
   debuggerPort,
@@ -47,6 +47,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             const before = item.annotationColor;
             item.annotationColor = ${JSON.stringify(color)};
             await item.saveTx();
+            const busy = await Zotero.DB.valueQueryAsync(
+              "PRAGMA wal_checkpoint(TRUNCATE)",
+            );
+            if (busy !== 0) throw new Error("The new color stayed in the Zotero WAL file");
             return JSON.stringify(before);
           })()`);
         const setLiveAnnotations = (live: boolean) =>
@@ -73,24 +77,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             },
             { live },
           );
-        // Without reflink support, Auto does not read the write-ahead log of Zotero.
-        const setReadMode = (mode: "auto" | "copy") =>
-          obRunUntil(
-            vaultId!,
-            ({ zotlit }, { mode }) => {
-              const { bridge, settings, zoteroReads } = zotlit.services;
-              if (bridge.runSync(settings.current)["zotero.read-mode"] !== mode)
-                bridge.runSync(settings.update({ "zotero.read-mode": mode }));
-              const { activeReadMode } = bridge.runSync(zoteroReads.current);
-              return mode === "auto" || activeReadMode === mode;
-            },
-            { mode },
-            { what: `the Read Mode to be ${mode}` },
-          );
-        cleanup.defer(async () => {
-          await setReadMode("auto");
-        });
-        await setReadMode("copy");
         const { path: notePath, images: seededImages } = await obRun(
           vaultId!,
           async ({ app, zotlit }) => {
@@ -165,23 +151,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         cleanup.defer(async () => {
           await recolorInZotero(seededColor);
         });
-        await obRunUntil(
-          vaultId!,
-          async ({ zotlit }, { inkKey }) => {
-            const { annotationRepository, bridge, zoteroReads } =
-              zotlit.services;
-            await bridge.runPromise(zoteroReads.refresh);
-            const list = await bridge.runPromise(
-              annotationRepository.refresh("RGRPDF24"),
-            );
-            return list!.annotations.find(({ key }) => key === inkKey)!.color;
-          },
-          { inkKey: INK_KEY },
-          {
-            ready: (color) => color === changedColor,
-            what: "ZotLit to read the new color of the drawing",
-          },
-        );
+        await obRun(vaultId!, async ({ zotlit }) => {
+          const { bridge, zoteroReads } = zotlit.services;
+          await bridge.runPromise(zoteroReads.refresh);
+        });
         const after = await importedImages();
 
         const retired = [...before.keys()].filter((image) => !after.has(image));
