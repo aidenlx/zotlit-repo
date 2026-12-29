@@ -1,5 +1,6 @@
 import type { NotifierType } from "#kit/notifier.ts";
 import {
+  Clock,
   Context,
   Effect,
   Layer,
@@ -84,7 +85,9 @@ export const layerWalCheckpoint = Layer.effect(
 
     const lastRun = yield* SubscriptionRef.make<LastRun>(null);
     const record = (result: "done" | "failed") =>
-      SubscriptionRef.set(lastRun, { at: new Date(), result });
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        SubscriptionRef.set(lastRun, { at: new Date(now), result }),
+      );
     const running = yield* Semaphore.make(1);
 
     const checkpoint = Effect.gen(function* () {
@@ -114,9 +117,10 @@ export const layerWalCheckpoint = Layer.effect(
     const pipeline = (wake: Queue.Dequeue<Wake>) =>
       Effect.gen(function* () {
         if ((yield* Queue.take(wake)) === "blur") return;
-        const deadline = Date.now() + MAX_WAIT_MS;
+        const deadline = (yield* Clock.currentTimeMillis) + MAX_WAIT_MS;
         while (true) {
-          const wait = Math.min(DEBOUNCE_MS, deadline - Date.now());
+          const now = yield* Clock.currentTimeMillis;
+          const wait = Math.min(DEBOUNCE_MS, deadline - now);
           const next = yield* Queue.take(wake).pipe(Effect.timeoutOption(wait));
           if (Option.isNone(next)) break;
           if (next.value === "blur") {

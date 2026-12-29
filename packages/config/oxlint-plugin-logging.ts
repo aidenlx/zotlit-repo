@@ -41,7 +41,7 @@ export const effectLoggingOnly: Rule = {
     },
     messages: {
       logtape:
-        "log through Effect (`Effect.log*`, `withLogCategory`); the Obsidian plugins import no LogTape",
+        "log through Effect (`Effect.log*`, `withLogCategory`); no ZotLit plugin imports LogTape",
       getLogger:
         "log through Effect (`Effect.log*`, `withLogCategory`) run on a bridge or `Effect.runSyncWith(logServices)`; the kernel has no getLogger",
       console:

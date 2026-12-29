@@ -102,8 +102,9 @@ export function testRuleEntries(root: string): Map<string, OxlintOverride[]> {
     [".", [...testRules.base, ...testRules.journeys]],
     ...plugins.map((folder): [string, OxlintOverride[]] => [
       folder,
-      [...testRules.base, ...testRules.pluginCode],
+      [...testRules.base, ...testRules.effectPlugin, ...testRules.pluginCode],
     ]),
+    ["apps/zotero", [...testRules.base, ...testRules.effectPlugin]],
   ]);
 }
 
@@ -128,7 +129,7 @@ export function testRuleConfigErrors(
     .flatMap(({ rules }) => Object.keys(rules ?? {}));
   if (missing.length > 0)
     errors.push(
-      `these test rules are missing: ${[...new Set(missing)].join(", ")}. Extend the config of @zotlit/config/oxlint; a plugin package also takes pluginCodeOverrides of @zotlit/config/oxlint-plugin-code, and the root config takes testRules.journeys.`,
+      `these test rules are missing: ${[...new Set(missing)].join(", ")}. Extend the config of @zotlit/config/oxlint; a plugin package also takes pluginCodeOverrides of @zotlit/config/oxlint-plugin-code, the Companion takes effectPluginOverrides of @zotlit/config/oxlint-effect-code, and the root config takes testRules.journeys.`,
     );
   return errors;
 }

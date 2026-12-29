@@ -188,7 +188,7 @@ export const attachPane = Effect.fnUntraced(function* ({
       ui.showPassword,
       "command",
       "show-password",
-      Effect.map(fileSync.password, showPassword),
+      Effect.map(fileSync.password, (password) => showPassword(password)),
     ],
     [ui.copyUrl, "command", "copy-url", copy(ui.url)],
     [ui.copyUsername, "command", "copy-username", copy(ui.username)],
@@ -227,7 +227,7 @@ export const attachPane = Effect.fnUntraced(function* ({
   );
   yield* SubscriptionRef.changes(fileSync.flow).pipe(
     Stream.changes,
-    Stream.runForEach(render),
+    Stream.runForEach((flow) => render(flow)),
     Effect.forkScoped,
   );
 });

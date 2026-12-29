@@ -868,11 +868,11 @@ export const noLocalLogger: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects Logger.layer and CurrentLoggers in a test or a fixture of plugin code, through an import under another name, a const alias and a destructured name. Logger.make passes: a fake sink needs it. The four tests of packages/plugin-kernel whose subject is the logger of a runtime set it.",
+        "Rejects Logger.layer and CurrentLoggers in a test or a fixture of a plugin, through an import under another name, a const alias and a destructured name. Logger.make passes: a fake sink needs it. The four tests of packages/plugin-kernel whose subject is the logger of a runtime set it.",
     },
     messages: {
       local:
-        "Capture plugin logs with captureLogRecords, forwardLogRecords or capturedLogQueue from @zotlit/plugin-kernel/__fixtures__/log-capture.ts. A local logger sees only the Effect that it is supplied to, so it misses the records of callbacks and other runtimes.",
+        "Capture plugin logs with captureLogRecords, forwardLogRecords or capturedLogQueue from @zotlit/plugin-kernel/__fixtures__/log-capture.ts, and Companion logs with replaceLogSink from apps/zotero/src/kit/log.ts. A local logger sees only the Effect that it is supplied to, so it misses the records of callbacks and other runtimes.",
     },
     schema: [],
   },
