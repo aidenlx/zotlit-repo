@@ -40,7 +40,7 @@ export const CLOUD_SCENES = {
   "in-use": inUse({ _tag: "Open", usedBytes: 2.4 * GB, quotaBytes }),
   "usage-reading": inUse({ _tag: "Reading" }),
   "usage-failed": inUse({ _tag: "Failed" }),
-  "near-full": inUse({ _tag: "Open", usedBytes: 9.6 * GB, quotaBytes }),
+  "near-full": inUse({ _tag: "Open", usedBytes: 9.9 * GB, quotaBytes }),
   full: inUse({ _tag: "Open", usedBytes: quotaBytes, quotaBytes }),
   "plan-ended": inUse({ _tag: "Locked", usedBytes: 2.4 * GB, quotaBytes }),
   "no-plan": inUse({ _tag: "NoPlan" }),
@@ -54,7 +54,9 @@ export const CLOUD_SCENES = {
 } as const satisfies Record<string, CloudScene>;
 
 const lastRun = (result: "done" | "failed") => ({
-  at: new Date(Date.now() - 2 * 60_000),
+  get at() {
+    return new Date(Date.now() - 2 * 60_000);
+  },
   result,
 });
 
@@ -73,25 +75,34 @@ export const DATABASE_SCENES = {
 export type CloudSceneName = keyof typeof CLOUD_SCENES;
 export type DatabaseSceneName = keyof typeof DATABASE_SCENES;
 
+/** The two layouts that were compared for the status. */
+export const LAYOUTS = { card: true, flat: true } as const;
+export const LIVE = { off: false, on: true } as const;
+
 export interface SceneChoice {
   readonly cloud: CloudSceneName;
   readonly database: DatabaseSceneName;
+  readonly live: keyof typeof LIVE;
+  readonly layout: keyof typeof LAYOUTS;
 }
 
 const has = <T extends object>(table: T, name: unknown): name is keyof T =>
   typeof name === "string" && Object.hasOwn(table, name);
 
 export function sceneChoice(pref: unknown): SceneChoice {
-  const [cloud, database] = String(pref).split(" ");
+  const [cloud, database, live, layout] = String(pref).split(" ");
   return {
     cloud: has(CLOUD_SCENES, cloud) ? cloud : "signed-out",
     database: has(DATABASE_SCENES, database) ? database : "updated",
+    live: has(LIVE, live) ? live : "off",
+    layout: has(LAYOUTS, layout) ? layout : "card",
   };
 }
 
 export const LOGIN = {
   scheme: "https://",
   address: "storage.zotlit.com",
+  path: "/zotero/",
   username: "zt-7f3k9q2m",
   password: "mulberry-lantern-quartz-52",
   name: "Zotero on Ada's MacBook",

@@ -8,10 +8,16 @@ import "#proto/styles.css";
 import { CloudSection } from "./cloud.tsx";
 import { DatabaseSection } from "./database.tsx";
 import { confirmReplace, confirmStop } from "./dialogs.ts";
-import { LoggingSection } from "./logging.tsx";
 import { ObsidianSection } from "./obsidian.tsx";
+import { LayoutContext } from "./parts.tsx";
 import type { SceneChoice } from "./scenes.ts";
-import { CLOUD_SCENES, DATABASE_SCENES, sceneChoice } from "./scenes.ts";
+import {
+  CLOUD_SCENES,
+  DATABASE_SCENES,
+  LAYOUTS,
+  LIVE,
+  sceneChoice,
+} from "./scenes.ts";
 
 import { CompanionPrefs } from "#prefs/index.ts";
 
@@ -48,6 +54,8 @@ function DevSwitch({
     <div class="zt:flex zt:gap-2 zt:border-t zt:border-border zt:pt-3">
       Design state: {part("cloud", CLOUD_SCENES)}
       {part("database", DATABASE_SCENES)}
+      {part("live", LIVE)}
+      {part("layout", LAYOUTS)}
     </div>
   );
 }
@@ -58,8 +66,11 @@ function Pane({ api }: { api: DesignApi }) {
   const go = (next: Partial<SceneChoice>) =>
     api.setScene({ ...api.scene(), ...next });
   return (
-    <>
-      <ObsidianSection />
+    <LayoutContext.Provider value={scene.layout}>
+      <ObsidianSection
+        live={LIVE[scene.live]}
+        onLive={(on) => go({ live: on ? "on" : "off" })}
+      />
       <CloudSection
         key={scene.cloud === "just-made" ? "made" : "sync"}
         scene={CLOUD_SCENES[scene.cloud]}
@@ -81,9 +92,8 @@ function Pane({ api }: { api: DesignApi }) {
         onKeep={(on) => go({ database: on ? "updated" : "off" })}
         onUpdate={() => go({ database: "updated" })}
       />
-      <LoggingSection />
       {api.showSwitch && <DevSwitch scene={scene} set={api.setScene} />}
-    </>
+    </LayoutContext.Provider>
   );
 }
 
@@ -96,8 +106,8 @@ export const attachDesign = Effect.fnUntraced(function* ({
   const api: DesignApi = {
     window,
     scene: () => sceneChoice(prefs.read(SCENE)),
-    setScene: ({ cloud, database }) =>
-      void run(prefs.set(SCENE, `${cloud} ${database}`)),
+    setScene: ({ cloud, database, live, layout }) =>
+      void run(prefs.set(SCENE, `${cloud} ${database} ${live} ${layout}`)),
     onScene: (listener) => {
       const fiber = run(
         Stream.runForEach(prefs.changes(SCENE), () => Effect.sync(listener)),

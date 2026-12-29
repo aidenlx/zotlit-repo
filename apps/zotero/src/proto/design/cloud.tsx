@@ -1,18 +1,34 @@
 // PROTOTYPE. The states of file sync with ZotLit Cloud.
 import type { FailReason } from "#cloud/device-flow.ts";
 import type { StorageUsage } from "#cloud/storage-usage.ts";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { FluentMessageId } from "#types/fluent.ts";
+import type { ComponentChildren } from "preact";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "preact/hooks";
 
 import { storageUsageWords } from "@zotlit/shared/storage-usage";
 
+import type { IconName } from "./icons.tsx";
+import { Icon } from "./icons.tsx";
 import {
   Button,
+  buttons,
+  Fact,
+  facts,
   focusRing,
+  Group,
+  LayoutContext,
   Live,
+  Meter,
   muted,
-  Notice,
-  row,
+  Row,
   Section,
+  StatusRow,
   t,
 } from "./parts.tsx";
 import type { CloudScene, CloudSceneName } from "./scenes.ts";
@@ -24,53 +40,148 @@ export interface CloudActions {
   readonly stop: () => void;
 }
 
-const STEP_TEXT = {
-  connecting: "zotlit-pane-sync-connecting",
-  finishing: "zotlit-pane-sync-finishing",
-  verifying: "zotlit-pane-sync-verifying",
-} as const;
+type Go = Pick<CloudActions, "go">;
+
+const strong = "zt:font-semibold";
+
+function Place({
+  icon,
+  name,
+  note,
+}: {
+  icon: IconName;
+  name: FluentMessageId;
+  note?: FluentMessageId;
+}) {
+  return (
+    <li class="zt:flex zt:min-w-0 zt:flex-1 zt:flex-col zt:items-center zt:text-center">
+      <Icon name={icon} class="zt:mb-1.5 zt:size-8 zt:text-meter" />
+      <span class={strong} {...t(name as "zotlit-pane-sync-setup")} />
+      {note && <span class={muted} {...t(note as "zotlit-pane-sync-setup")} />}
+    </li>
+  );
+}
+
+const link = (
+  <li aria-hidden="true" class="zt:mt-1 zt:shrink-0">
+    <Icon name="both" class={`zt:size-6 ${muted}`} />
+  </li>
+);
+
+const NEEDS = [
+  ["account", "zotlit-pane-sync-needs"],
+  ["swap", "zotlit-pane-sync-replaces"],
+  ["group", "zotlit-pane-sync-groups"],
+] as const;
 
 function SignedOut({
   setUp,
   otherServer,
-}: CloudActions & { otherServer: string | undefined }) {
+}: Pick<CloudActions, "setUp"> & { otherServer: string | undefined }) {
   return (
-    <>
-      <p {...t("zotlit-pane-sync-intro")} />
-      <p class={muted} {...t("zotlit-pane-sync-conditions")} />
-      <div class={row}>
-        <Button
-          autofocus
-          label="zotlit-pane-sync-setup"
-          onClick={() => setUp(otherServer)}
+    <Group>
+      <ul class="zt:flex zt:items-start zt:gap-2 zt:px-3 zt:py-4">
+        <Place
+          icon="computer"
+          name="zotlit-pane-sync-library"
+          note="zotlit-pane-sync-library-note"
         />
-        <Button label="zotlit-pane-sync-plans" />
+        {link}
+        <Place icon="cloud" name="zotlit-pane-sync-cloud" />
+        {link}
+        <Place
+          icon="phone"
+          name="zotlit-pane-sync-phone"
+          note="zotlit-pane-sync-phone-note"
+        />
+      </ul>
+      <div class="zt:flex zt:flex-col zt:gap-1 zt:py-1">
+        {NEEDS.map(([icon, text]) => (
+          <Row
+            key={icon}
+            dense
+            lead={<Icon name={icon} class={`zt:size-4 ${muted}`} />}
+          >
+            <p {...t(text)} />
+          </Row>
+        ))}
+        <Row dense>
+          <div class={`zt:my-1.5 ${buttons}`}>
+            <Button
+              autofocus
+              label="zotlit-pane-sync-setup"
+              onClick={() => setUp(otherServer)}
+            />
+            <Button label="zotlit-pane-sync-plans" />
+          </div>
+        </Row>
       </div>
-    </>
+    </Group>
   );
 }
 
-function CodeText({ userCode }: { userCode: string }) {
-  return (
-    <>
-      <p {...t("zotlit-pane-sync-code-intro")} />
-      <p class="zt:my-1 zt:text-xl zt:font-semibold zt:tracking-[0.08em] zt:select-text">
-        {userCode}
-      </p>
-      <p class={muted} {...t("zotlit-pane-sync-code-wait")} />
-    </>
-  );
-}
+const STEPS = ["code", "finishing", "verifying"] as const;
 
-function CodeActions({ go }: Pick<CloudActions, "go">) {
+const STEP_TEXT = {
+  connecting: "zotlit-pane-sync-connecting",
+  code: "zotlit-pane-sync-code-intro",
+  finishing: "zotlit-pane-sync-finishing",
+  verifying: "zotlit-pane-sync-verifying",
+} as const;
+
+/** The setup as three segments, in the place where the storage meter comes. The title says the same in words. */
+function Steps({ step }: { step: keyof typeof STEP_TEXT }) {
+  const at = STEPS.indexOf(step === "connecting" ? "code" : step);
   return (
-    <div class={row}>
-      <Button autofocus label="zotlit-pane-sync-code-open" />
-      <Button
-        label="zotlit-pane-sync-cancel"
-        onClick={() => go("signed-out")}
-      />
+    <div aria-hidden="true" class="zt:flex zt:gap-1">
+      {STEPS.map((name, i) => (
+        <span
+          key={name}
+          class={`zt:h-1.5 zt:flex-1 zt:rounded-full ${i <= at ? "zt:bg-meter" : "zt:bg-track"}`}
+        />
+      ))}
     </div>
+  );
+}
+
+function SettingUp({
+  go,
+  scene,
+}: Go & { scene: Extract<CloudScene, { _tag: "Busy" | "Code" }> }) {
+  const step = scene._tag === "Code" ? "code" : scene.step;
+  const cancel = (
+    <Button
+      autofocus={step === "connecting"}
+      label="zotlit-pane-sync-cancel"
+      onClick={() => go("signed-out")}
+    />
+  );
+  return (
+    <StatusRow
+      tone="busy"
+      trail={step === "connecting" && cancel}
+      below={
+        <>
+          <Steps step={step} />
+          {scene._tag === "Code" && (
+            <>
+              <div class="zt:flex zt:flex-wrap zt:items-center zt:gap-x-3">
+                <span class="zt:font-mono zt:text-xl zt:font-semibold zt:tracking-[0.06em] zt:select-text">
+                  {scene.userCode}
+                </span>
+                <span {...t("zotlit-pane-sync-code-check")} />
+              </div>
+              <div class={buttons}>
+                <Button autofocus label="zotlit-pane-sync-code-open" />
+                {cancel}
+              </div>
+            </>
+          )}
+        </>
+      }
+    >
+      <p class={strong} {...t(STEP_TEXT[step])} />
+    </StatusRow>
   );
 }
 
@@ -79,105 +190,247 @@ const FAILURE_TEXT = {
   denied: "zotlit-pane-sync-failed-denied",
   expired: "zotlit-pane-sync-failed-expired",
   "plan-required": "zotlit-pane-sync-failed-plan",
+  "mint-unknown": "zotlit-pane-sync-failed-unknown",
+  "not-saved": "zotlit-pane-sync-failed-not-saved",
   failed: "zotlit-pane-sync-failed",
+} as const satisfies Record<FailReason, FluentMessageId>;
+
+const UNCHANGED: readonly FailReason[] = [
+  "denied",
+  "plan-required",
+  "mint-unknown",
+  "not-saved",
+];
+
+const RETRY = {
+  expired: "zotlit-pane-sync-new-code",
+  "mint-unknown": "zotlit-pane-sync-checked",
 } as const;
 
-function FailureText({ reason }: { reason: FailReason }) {
+function Failure({ reason, go }: Go & { reason: FailReason }) {
   const { name } = LOGIN;
-  if (reason === "mint-unknown")
-    return <p {...t("zotlit-pane-sync-failed-unknown", { name })} />;
-  if (reason === "not-saved")
-    return <p {...t("zotlit-pane-sync-failed-not-saved", { name })} />;
-  return <p {...t(FAILURE_TEXT[reason])} />;
+  const account = reason === "mint-unknown" || reason === "not-saved";
+  const plan = reason === "plan-required";
+  const retry = (
+    <Button
+      autofocus={!account && !plan}
+      label={
+        reason in RETRY
+          ? RETRY[reason as keyof typeof RETRY]
+          : "zotlit-pane-sync-try-again"
+      }
+      onClick={() => go("code")}
+    />
+  );
+  return (
+    <StatusRow
+      tone="error"
+      trail={!account && !plan && retry}
+      below={
+        (account || plan) && (
+          <div class={buttons}>
+            <Button
+              autofocus
+              label={
+                account ? "zotlit-pane-sync-account" : "zotlit-pane-sync-plans"
+              }
+            />
+            {retry}
+          </div>
+        )
+      }
+    >
+      <p class={strong} {...t(FAILURE_TEXT[reason])} />
+      {reason === "offline" && (
+        <p {...t("zotlit-pane-sync-failed-offline-fix")} />
+      )}
+      {reason === "mint-unknown" && (
+        <p {...t("zotlit-pane-sync-failed-unknown-fix", { name })} />
+      )}
+      {reason === "not-saved" && (
+        <p {...t("zotlit-pane-sync-failed-not-saved-fix", { name })} />
+      )}
+      {UNCHANGED.includes(reason) && (
+        <p class={muted} {...t("zotlit-pane-sync-unchanged")} />
+      )}
+    </StatusRow>
+  );
 }
 
-function FailureActions({ reason, go }: CloudActions & { reason: FailReason }) {
-  const account = reason === "mint-unknown" || reason === "not-saved";
+/** ZotLit Cloud takes no larger file, so more room than this limits nothing. */
+const LARGEST_FILE = 200e6;
+
+const USED = "zotlit-sync-used";
+
+function Used({
+  usage,
+  fill,
+}: {
+  usage: Extract<StorageUsage, { usedBytes: number }>;
+  fill: "ok" | "warning" | "error" | "off";
+}) {
+  const { used, limit } = storageUsageWords(usage.usedBytes, usage.quotaBytes);
   return (
-    <div class={row}>
-      {account && <Button autofocus label="zotlit-pane-sync-account" />}
-      {reason === "plan-required" && (
-        <Button autofocus label="zotlit-pane-sync-plans" />
-      )}
-      <Button
-        autofocus={!account && reason !== "plan-required"}
-        label={
-          reason === "mint-unknown"
-            ? "zotlit-pane-sync-checked"
-            : "zotlit-pane-sync-try-again"
-        }
-        onClick={() => go("code")}
+    <div class="zt:flex zt:flex-col zt:gap-1.5">
+      <Meter
+        value={usage.usedBytes}
+        max={usage.quotaBytes}
+        fill={fill}
+        labelledBy={USED}
+      />
+      <p
+        id={USED}
+        class={`zt:tabular-nums ${muted}`}
+        {...t("zotlit-pane-sync-usage", { used, limit })}
       />
     </div>
   );
 }
 
-function UsageNote({ usage }: { usage: StorageUsage }) {
-  if (usage._tag === "Locked")
-    return (
-      <Notice tone="error">
-        <p {...t("zotlit-pane-sync-locked")} />
-      </Notice>
-    );
-  if (usage._tag === "NoPlan")
-    return (
-      <Notice tone="error">
-        <p {...t("zotlit-pane-sync-no-plan")} />
-      </Notice>
-    );
-  if (usage._tag !== "Open") return null;
-  const { room, left } = storageUsageWords(usage.usedBytes, usage.quotaBytes);
-  if (room === "space") return null;
-  return (
-    <Notice tone={room === "full" ? "error" : "warning"}>
-      {room === "full" ? (
-        <p {...t("zotlit-pane-sync-full")} />
-      ) : (
-        <p {...t("zotlit-pane-sync-near", { left })} />
-      )}
-      <p class={muted} {...t("zotlit-pane-sync-free-space")} />
-    </Notice>
-  );
+const ROOM = {
+  space: { tone: "ok", title: "zotlit-pane-sync-on" },
+  near: { tone: "warning", title: "zotlit-pane-sync-near-title" },
+  full: { tone: "error", title: "zotlit-pane-sync-full-title" },
+} as const;
+
+function Storage({ usage, go }: Go & { usage: StorageUsage }) {
+  const files = <Button autofocus label="zotlit-pane-sync-files" />;
+  const plans = <Button autofocus label="zotlit-pane-sync-plans" />;
+  switch (usage._tag) {
+    case "NoPlan":
+      return (
+        <StatusRow tone="error" trail={plans}>
+          <p class={strong} {...t("zotlit-pane-sync-no-plan-title")} />
+          <p {...t("zotlit-pane-sync-no-plan")} />
+        </StatusRow>
+      );
+    case "Locked":
+      return (
+        <StatusRow
+          tone="error"
+          trail={
+            <div class={buttons}>
+              {plans}
+              {files}
+            </div>
+          }
+          below={
+            <>
+              <Used usage={usage} fill="off" />
+              <ul class={facts}>
+                <Fact icon="cross">
+                  <span {...t("zotlit-pane-sync-no-upload")} />
+                </Fact>
+                <Fact icon="down">
+                  <span {...t("zotlit-pane-sync-locked-download")} />
+                </Fact>
+                <Fact icon="trash">
+                  <span {...t("zotlit-pane-sync-locked-delete")} />
+                </Fact>
+              </ul>
+            </>
+          }
+        >
+          <p class={strong} {...t("zotlit-pane-sync-locked-title")} />
+        </StatusRow>
+      );
+    case "Reading":
+      return (
+        <StatusRow
+          tone="ok"
+          trail={files}
+          below={
+            <div class="zt:flex zt:flex-col zt:gap-1.5">
+              <div
+                aria-hidden="true"
+                class="zt:h-1.5 zt:rounded-full zt:bg-track"
+              />
+              <p class={muted} {...t("zotlit-pane-sync-usage-reading")} />
+            </div>
+          }
+        >
+          <p class={strong} {...t("zotlit-pane-sync-on")} />
+        </StatusRow>
+      );
+    case "Failed":
+      return (
+        <StatusRow
+          tone="ok"
+          trail={files}
+          below={
+            <div class="zt:flex zt:items-center zt:gap-2">
+              <Icon name="warning" class="zt:size-4 zt:text-warning" />
+              <p {...t("zotlit-pane-sync-usage-failed")} />
+              <Button
+                autofocus
+                label="zotlit-pane-sync-try-again"
+                onClick={() => go("in-use")}
+              />
+            </div>
+          }
+        >
+          <p class={strong} {...t("zotlit-pane-sync-on")} />
+        </StatusRow>
+      );
+    case "Open": {
+      const { room, left } = storageUsageWords(
+        usage.usedBytes,
+        usage.quotaBytes,
+      );
+      const { tone, title } = ROOM[room];
+      const leftBytes = usage.quotaBytes - usage.usedBytes;
+      return (
+        <StatusRow
+          tone={tone}
+          trail={files}
+          below={
+            <>
+              <Used usage={usage} fill={tone} />
+              {room !== "space" && (
+                <ul class={facts}>
+                  {room === "full" ? (
+                    <>
+                      <Fact icon="cross">
+                        <span {...t("zotlit-pane-sync-no-upload")} />
+                      </Fact>
+                      <Fact icon="tick">
+                        <span {...t("zotlit-pane-sync-full-stay")} />
+                      </Fact>
+                    </>
+                  ) : (
+                    leftBytes < LARGEST_FILE && (
+                      <Fact icon="cross">
+                        <span {...t("zotlit-pane-sync-near", { left })} />
+                      </Fact>
+                    )
+                  )}
+                  <Fact icon="trash">
+                    <span {...t("zotlit-pane-sync-free-space")} />
+                  </Fact>
+                </ul>
+              )}
+            </>
+          }
+        >
+          <p class={strong} {...t(title)} />
+        </StatusRow>
+      );
+    }
+  }
 }
 
-function UsageText({ usage }: { usage: StorageUsage }) {
-  if (usage._tag === "Reading")
-    return <p class={muted} {...t("zotlit-pane-sync-usage-reading")} />;
-  if (!("usedBytes" in usage))
-    return <p {...t("zotlit-pane-sync-usage-failed")} />;
-  const { used, limit } = storageUsageWords(usage.usedBytes, usage.quotaBytes);
-  return (
-    <p
-      class="zt:tabular-nums"
-      {...t("zotlit-pane-sync-usage", { used, limit })}
-    />
-  );
-}
-
-function CopyRow({
+function PhoneValue({
   id,
   label,
-  value,
-  secret,
-  startShown,
+  children,
 }: {
   id: "url" | "username" | "password";
   label: `zotlit-pane-phone-${"url" | "username" | "password"}`;
-  value: string;
-  secret?: boolean;
-  startShown?: boolean;
+  children: ComponentChildren;
 }) {
-  const [shown, setShown] = useState(!secret || startShown === true);
   const [copied, setCopied] = useState(false);
-  const field = `zotlit-phone-${id}`;
-  const input = {
-    id: field,
-    // The Show button takes the place of the eye of Gecko, which the keyboard cannot reach.
-    class: "zt:[appearance:textfield]",
-    readOnly: true,
-    value,
-    "aria-describedby": id === "url" ? "zotlit-phone-url-note" : undefined,
-  };
+  const labelId = `zotlit-phone-${id}-label`;
+  const copyId = `zotlit-phone-${id}-copy`;
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 2000);
@@ -185,107 +438,100 @@ function CopyRow({
   }, [copied]);
   return (
     <>
-      <label id={`${field}-label`} for={field} {...t(label)} />
-      {shown ? (
-        <input type="text" {...input} />
-      ) : (
-        <input type="password" {...input} />
-      )}
-      <div class="zt:flex zt:gap-2">
-        <Button
-          id={`${field}-copy`}
-          describedBy={`${field}-label`}
-          label={copied ? "zotlit-pane-phone-copied" : "zotlit-pane-phone-copy"}
+      <dt id={labelId} class={muted} {...t(label)} />
+      <dd
+        data-value
+        class="zt:min-w-0 zt:font-mono zt:text-md zt:break-words zt:select-text"
+      >
+        {children}
+      </dd>
+      <dd class="zt:flex zt:items-center">
+        <button
+          id={copyId}
+          type="button"
+          class={`zt-button zt:flex zt:h-6 zt:w-8 zt:items-center zt:justify-center zt:p-0 ${focusRing}`}
           onClick={() => setCopied(true)}
-        />
-        <span class="zt:sr-only">
-          <Live role="status">
-            {copied && <span {...t("zotlit-pane-phone-copied")} />}
-          </Live>
-        </span>
-        {secret && (
-          <Button
-            id={`${field}-show`}
-            describedBy={`${field}-label`}
-            label={shown ? "zotlit-pane-phone-hide" : "zotlit-pane-phone-show"}
-            onClick={() => setShown(!shown)}
+          {...t(`zotlit-pane-phone-copy-${id}`)}
+        >
+          <Icon
+            name={copied ? "checkmark" : "copy"}
+            class={`zt:size-3.5 ${copied ? "zt:text-success" : ""}`}
           />
-        )}
-      </div>
+        </button>
+        <span class="zt:sr-only">
+          <Live>{copied && <span {...t("zotlit-pane-phone-copied")} />}</Live>
+        </span>
+      </dd>
     </>
+  );
+}
+
+function Step({
+  number,
+  children,
+}: {
+  number: number;
+  children: ComponentChildren;
+}) {
+  return (
+    <li class="zt:grid zt:grid-cols-[20px_minmax(0,1fr)] zt:gap-x-2.5">
+      <span
+        aria-hidden="true"
+        class="zt:flex zt:size-5 zt:items-center zt:justify-center zt:rounded-full zt:border zt:border-current zt:text-sm zt:font-semibold zt:text-meter"
+      >
+        {number}
+      </span>
+      <div class="zt:min-w-0 zt:pt-px">{children}</div>
+    </li>
   );
 }
 
 function PhoneSetup({ justMade }: { justMade: boolean }) {
   return (
-    <details open={justMade} class="zt:w-full">
-      <summary class={`zt:w-fit ${focusRing}`} {...t("zotlit-pane-phone")} />
-      <div class="zt:ms-4 zt:mt-2 zt:flex zt:flex-col zt:gap-2">
-        <p {...t("zotlit-pane-phone-steps")} />
-        <div class="zt:grid zt:grid-cols-[max-content_15.5rem_minmax(0,1fr)] zt:items-center zt:gap-x-1 zt:gap-y-2">
-          <CopyRow
-            id="url"
-            label="zotlit-pane-phone-url"
-            value={LOGIN.address}
-          />
+    <details open={justMade} class="zt:group">
+      <summary class={`zt:list-none zt:-outline-offset-2! ${focusRing}`}>
+        <Row
+          lead={<Icon name="phone" class={`zt:size-5 ${muted}`} />}
+          trail={
+            <Icon
+              name="chevron"
+              class={`zt:size-4 zt:-rotate-90 zt:group-open:rotate-0 ${muted}`}
+            />
+          }
+        >
+          <span {...t("zotlit-pane-phone")} />
+        </Row>
+      </summary>
+      <ol
+        class={`zt:flex zt:flex-col zt:gap-3 zt:pt-1 ${useContext(LayoutContext) === "card" ? "zt:px-3 zt:pb-3" : ""}`}
+      >
+        <Step number={1}>
+          <p {...t("zotlit-pane-phone-path")} />
+        </Step>
+        <Step number={2}>
+          <dl class="zt:-mt-0.75 zt:grid zt:grid-cols-[max-content_minmax(0,1fr)_auto] zt:items-center zt:gap-x-4 zt:gap-y-1.5">
+            <PhoneValue id="url" label="zotlit-pane-phone-url">
+              <span class={muted}>{LOGIN.scheme}</span>
+              <span class={strong}>{LOGIN.address}</span>
+              <span class={muted}>{LOGIN.path}</span>
+            </PhoneValue>
+            <PhoneValue id="username" label="zotlit-pane-phone-username">
+              <span class={strong}>{LOGIN.username}</span>
+            </PhoneValue>
+            <PhoneValue id="password" label="zotlit-pane-phone-password">
+              <span class={strong}>{LOGIN.password}</span>
+            </PhoneValue>
+          </dl>
+        </Step>
+        <Step number={3}>
+          <p {...t("zotlit-pane-phone-verify")} />
           <p
-            id="zotlit-phone-url-note"
-            class={`${muted} zt:col-span-2 zt:col-start-2 zt:ms-0.75`}
-            {...t("zotlit-pane-phone-url-note", { scheme: LOGIN.scheme })}
+            class={`zt:mt-3 zt:text-sm ${muted}`}
+            {...t("zotlit-pane-phone-limit")}
           />
-          <CopyRow
-            id="username"
-            label="zotlit-pane-phone-username"
-            value={LOGIN.username}
-          />
-          <CopyRow
-            id="password"
-            label="zotlit-pane-phone-password"
-            value={LOGIN.password}
-            secret
-            startShown={justMade}
-          />
-        </div>
-        <p class={muted} {...t("zotlit-pane-phone-limit")} />
-      </div>
+        </Step>
+      </ol>
     </details>
-  );
-}
-
-function Storage({
-  usage,
-  go,
-}: Pick<CloudActions, "go"> & { usage: StorageUsage }) {
-  const needsPlan = usage._tag === "NoPlan" || usage._tag === "Locked";
-  const files = <Button autofocus label="zotlit-pane-sync-files" />;
-  return (
-    <>
-      {!needsPlan && <p {...t("zotlit-pane-sync-on")} />}
-      <div class={row}>
-        <Live role="status">
-          {needsPlan ? (
-            <UsageNote usage={usage} />
-          ) : (
-            <UsageText usage={usage} />
-          )}
-        </Live>
-        {usage._tag === "Failed" && (
-          <Button
-            autofocus
-            label="zotlit-pane-sync-try-again"
-            onClick={() => go("in-use")}
-          />
-        )}
-        {!needsPlan && usage._tag !== "Failed" && files}
-      </div>
-      <Live role="status">{!needsPlan && <UsageNote usage={usage} />}</Live>
-      {needsPlan && (
-        <div class={row}>
-          <Button autofocus label="zotlit-pane-sync-plans" />
-          {usage._tag === "Locked" && files}
-        </div>
-      )}
-    </>
   );
 }
 
@@ -311,45 +557,27 @@ export function CloudSection({
   }, [scene]);
   return (
     <Section id="zotlit-sync" title="zotlit-pane-sync-section">
-      <div ref={boxRef} class="zt:flex zt:flex-col zt:items-start zt:gap-2">
-        {scene._tag === "SignedOut" && (
-          <SignedOut
-            {...actions}
-            go={go}
-            setUp={setUp}
-            otherServer={scene.otherServer}
-          />
-        )}
-        <Live role="status">
-          {scene._tag === "Busy" && <p {...t(STEP_TEXT[scene.step])} />}
-          {scene._tag === "Code" && <CodeText userCode={scene.userCode} />}
-        </Live>
-        {scene._tag === "Code" && <CodeActions go={go} />}
-        {scene._tag === "Busy" && scene.step === "connecting" && (
-          <Button
-            autofocus
-            label="zotlit-pane-sync-cancel"
-            onClick={() => go("signed-out")}
-          />
-        )}
-        <Live role="alert">
-          {scene._tag === "Failed" && (
-            <Notice tone="error">
-              <FailureText reason={scene.reason} />
-            </Notice>
-          )}
-        </Live>
-        {scene._tag === "Failed" && (
-          <FailureActions {...actions} go={go} reason={scene.reason} />
-        )}
-        {scene._tag === "InUse" && (
-          <>
-            <Storage usage={scene.usage} go={go} />
-            {scene.usage._tag !== "NoPlan" && (
+      <div ref={boxRef} class="zt:flex zt:flex-col">
+        {scene._tag === "SignedOut" ? (
+          <SignedOut setUp={setUp} otherServer={scene.otherServer} />
+        ) : (
+          <Group>
+            {(scene._tag === "Busy" || scene._tag === "Code") && (
+              <SettingUp go={go} scene={scene} />
+            )}
+            {scene._tag === "Failed" && (
+              <Failure go={go} reason={scene.reason} />
+            )}
+            {scene._tag === "InUse" && <Storage usage={scene.usage} go={go} />}
+            {scene._tag === "InUse" && scene.usage._tag !== "NoPlan" && (
               <PhoneSetup justMade={scene.justMade} />
             )}
+          </Group>
+        )}
+        {scene._tag === "InUse" && (
+          <div class="zt:mt-4 zt:self-end">
             <Button label="zotlit-pane-sync-stop" onClick={actions.stop} />
-          </>
+          </div>
         )}
       </div>
     </Section>

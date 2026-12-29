@@ -28,18 +28,33 @@
     var(--accent-gold) 70%,
     var(--fill-primary)
   );
+  --color-success: color-mix(
+    in srgb,
+    var(--accent-green) 70%,
+    var(--fill-primary)
+  );
+  --color-meter: color-mix(
+    in srgb,
+    var(--accent-blue) 85%,
+    var(--fill-primary)
+  );
+  --color-card: var(--material-background);
+  --color-track: var(--fill-quarternary);
 
   /* The root font size of Zotero is 13px, so rem utilities would come out small. */
   --spacing: 4px;
   --text-*: initial;
   --text-sm: 11px;
   --text-base: 13px;
+  --text-md: 15px;
   /* The section headings of Zotero's own panes. */
   --text-lg: 14px;
   --text-xl: 20px;
   --font-*: initial;
+  --font-mono: Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --radius-*: initial;
   --radius-sm: 5px;
+  --radius-md: 8px;
   --shadow-*: initial;
 }
 
@@ -61,6 +76,7 @@
    Zotero's own menus are native, so this gives the native one back. */
 .zt-select {
   appearance: auto;
+  margin: 0;
   min-height: revert;
   border: revert;
   border-radius: revert;
@@ -75,5 +91,19 @@
   font-size: 14px;
 }
 .zt-checkbox {
-  margin: 0 2px 0 0;
+  margin: 0;
+}
+.zt-button {
+  margin: 0;
+}
+/* The native button of macOS paints 2px past its box. */
+@media (-moz-platform: macos) {
+  .zt-button {
+    margin-inline: 2px;
+  }
+}
+/* A ring around the box of the native field: a border of its own would take its native look away. */
+.zt-invalid {
+  outline: 1.5px solid var(--color-invalid);
+  border-radius: 7px;
 }
