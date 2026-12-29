@@ -158,6 +158,21 @@ describe("the one check of the local server", () => {
     expect(await read(0, 16)).toEqual(FILE.slice(0, 16));
   });
 
+  it("reads a PDF whole when the check fails, and asks again for the next PDF", async () => {
+    let failures = 1;
+    const { app } = mobile((range) =>
+      range && failures-- > 0
+        ? new Response(null, { status: 500 })
+        : ranges(range),
+    );
+    const open = () => openVaultFile(app, "a.pdf", { signal, probe: PROBE });
+
+    const first = await open();
+    expect(first.readRange).toBeUndefined();
+    expect(await first.readWhole(signal)).toEqual(FILE);
+    expect((await open()).readRange).toBeDefined();
+  });
+
   it("finds ranges when the server sends the rest of the file after the range, as on Android, reads only the bytes it asks for, and cancels the rest", async () => {
     const bodies: { given: number; cancelled: number }[] = [];
     const found = await readsByRange((range) => {
@@ -211,6 +226,8 @@ describe("a server that sends nothing", () => {
   it("fails the read after 30 s, and ends the request", async () => {
     let ended = 0;
     const { app } = mobile(ranges);
+    const read = vaultFileRanges(app, PACK);
+    await read(0, 16);
     vi.stubGlobal(
       "fetch",
       (_url: string, init: RequestInit) =>
@@ -227,7 +244,7 @@ describe("a server that sends nothing", () => {
         }),
     );
     let outcome: unknown = "pending";
-    void vaultFileRanges(app, PACK)(0, 16).then(
+    void read(0, 16).then(
       (bytes) => {
         outcome = bytes;
       },
@@ -241,6 +258,49 @@ describe("a server that sends nothing", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(outcome).toMatchObject({ reason: "failed" });
     expect(ended).toBe(1);
+  });
+
+  describe("during a whole read", () => {
+    async function stalledRead(caller: AbortSignal) {
+      const counted = { ended: 0 };
+      const { app } = mobile(() => new Response(FILE));
+      const file = await openVaultFile(app, "a.pdf", { signal, probe: PROBE });
+      vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+        const body = new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            controller.enqueue(FILE.slice(0, 1024));
+            init.signal?.addEventListener("abort", () => {
+              counted.ended++;
+              controller.error(init.signal?.reason);
+            });
+          },
+          cancel: () => {
+            counted.ended++;
+          },
+        });
+        return new Response(body);
+      });
+      const read = file.readWhole(caller);
+      read.catch(() => undefined);
+      await vi.advanceTimersByTimeAsync(30_000 - 1);
+      expect(counted.ended).toBe(0);
+      return { read, counted };
+    }
+
+    it("fails the read 30 s after the last byte, and ends the request", async () => {
+      const { read, counted } = await stalledRead(signal);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(read).rejects.toMatchObject({ reason: "failed" });
+      expect(counted.ended).toBe(1);
+    });
+
+    it("ends the request when the caller aborts", async () => {
+      const caller = new AbortController();
+      const { read, counted } = await stalledRead(caller.signal);
+      caller.abort("closed");
+      await expect(read).rejects.toBe("closed");
+      expect(counted.ended).toBe(1);
+    });
   });
 });
 
