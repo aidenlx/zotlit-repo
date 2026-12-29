@@ -1202,6 +1202,13 @@ const makeLibrarySource = (
         ),
         Effect.forkScoped({ startImmediately: true }),
       );
+      yield* Stream.runForEach(ports.networkReturns, () =>
+        Effect.suspend(() =>
+          running
+            ? Effect.ignore(running.client.NetworkReturned())
+            : Effect.void,
+        ),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
       const changes = ports.webSocket
         ? libraryStream({
             key: SubscriptionRef.changes(streamKey),
