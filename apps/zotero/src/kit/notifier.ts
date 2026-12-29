@@ -17,7 +17,7 @@ export class ZoteroNotifier extends Context.Service<
       types: readonly NotifierType[],
       name: string,
       listener: NotifierListener,
-    ) => Effect.Effect<void, never, Scope.Scope>;
+    ) => Effect.Effect<string, never, Scope.Scope>;
   }
 >()("zotlit/zotero/ZoteroNotifier") {}
 
@@ -27,7 +27,7 @@ export const layerZoteroNotifier = Layer.succeed(ZoteroNotifier, {
     name: string,
     listener: NotifierListener,
   ) {
-    yield* Effect.acquireRelease(
+    return yield* Effect.acquireRelease(
       Effect.sync(() =>
         Zotero.Notifier.registerObserver(
           {

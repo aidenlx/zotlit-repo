@@ -1,4 +1,5 @@
-import { Context, Effect, Layer, ManagedRuntime } from "effect";
+import { Context, Effect, FiberSet, Layer, ManagedRuntime } from "effect";
+import type { HttpClient } from "effect/http";
 
 import { registerCloud } from "./cloud/index.ts";
 import { DEV_READY_FILE_NAME } from "./constant.ts";
@@ -56,7 +57,8 @@ const layerFeatures = (data: PluginData, reason: BootstrapReason) =>
       yield* Effect.promise(() => registerPrefPane(data.id));
       if (__CLOUD_LINE__ !== null) {
         const line = __CLOUD_LINE__;
-        yield* legacy(() => registerCloud(line, data.version));
+        const run = yield* FiberSet.makeRuntime<HttpClient.HttpClient>();
+        yield* legacy(() => registerCloud(run, line, data.version));
       }
       yield* legacy(() => registerMenus(data.id));
       const checkpoint = yield* checkpointPort;

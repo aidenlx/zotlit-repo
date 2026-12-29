@@ -1,17 +1,11 @@
 import type { FluentMessageId } from "#types/fluent.ts";
 import { getLogger } from "@logtape/logtape";
 import type { Redacted } from "effect";
+import { Clock, Effect } from "effect";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 
-import type { CloudHttp } from "./cloud-api.ts";
-import {
-  CodeExpired,
-  mintCredential,
-  pollToken,
-  requestDeviceCode,
-  signInPost,
-} from "./cloud-api.ts";
+import { mintCredential, pollToken, requestDeviceCode } from "./cloud-api.ts";
 import type { FileSyncState, WebdavLogin } from "./file-sync.ts";
 import type { SignInPage } from "./sign-in-page.ts";
 
@@ -236,23 +230,21 @@ export function refreshedFlow(flow: Flow, state: FileSyncState): Flow {
   return flow;
 }
 
-export interface SignInDeps extends CloudHttp {
+export interface SignInDeps {
   readonly line: WorkerLine;
   readonly clientVersion: string;
   readonly credentialName: string;
-  readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly openPage: (page: SignInPage) => void;
 }
 
-export async function signInAndMint(
+const UNANSWERED: TokenPoll = { _tag: "Unanswered" };
+
+export const signInAndMint = (
   deps: SignInDeps,
   dispatch: (event: FlowEvent) => Flow,
-): Promise<WebdavLogin | undefined> {
-  try {
-    const issued = await requestDeviceCode(
-      signInPost(deps, Infinity),
-      deps.line,
-    );
+) =>
+  Effect.gen(function* () {
+    const issued = yield* requestDeviceCode(deps.line);
     if (issued._tag === "Failed") {
       logger.warning("device code refused");
       dispatch(issued);
@@ -261,38 +253,42 @@ export async function signInAndMint(
     let flow = dispatch({
       _tag: "CodeIssued",
       code: issued.code,
-      now: deps.now(),
+      now: yield* Clock.currentTimeMillis,
     });
     if (flow._tag !== "Code") return undefined;
     logger.debug("waiting for approval of the device code");
-    const post = signInPost(deps, flow.expiresAt);
+    const { expiresAt } = flow;
     deps.openPage(flow.page);
     while (flow._tag === "Code") {
-      const left = flow.expiresAt - deps.now();
-      if (left > 0)
-        await deps.sleep(Math.min(flow.intervalMs, left), deps.signal);
-      if (deps.now() >= flow.expiresAt) {
+      const left = flow.expiresAt - (yield* Clock.currentTimeMillis);
+      if (left > 0) yield* Effect.sleep(Math.min(flow.intervalMs, left));
+      if ((yield* Clock.currentTimeMillis) >= flow.expiresAt) {
         dispatch({ _tag: "Failed", reason: "expired" });
         return undefined;
       }
-      const answer = await pollToken(
-        post,
+      const answer = yield* pollToken(
         deps.line,
         issued.code.deviceCode,
-      ).catch((error: unknown): TokenPoll => {
-        if (deps.signal.aborted || error instanceof CodeExpired) throw error;
-        return { _tag: "Unanswered" };
-      });
+        expiresAt,
+      ).pipe(
+        Effect.catchTags({
+          HttpClientError: () => Effect.succeed(UNANSWERED),
+          TimeoutError: () => Effect.succeed(UNANSWERED),
+        }),
+      );
       logger.debug("polled the token endpoint", { answer: answer._tag });
       flow = dispatch({ _tag: "Polled", answer });
       if (answer._tag === "Approved" && flow._tag === "Minting") {
-        const minted = await mintCredential(post, deps.line, {
-          accessToken: answer.accessToken,
-          name: deps.credentialName,
-          clientVersion: deps.clientVersion,
-        });
+        const minted = yield* mintCredential(
+          deps.line,
+          {
+            accessToken: answer.accessToken,
+            name: deps.credentialName,
+            clientVersion: deps.clientVersion,
+          },
+          expiresAt,
+        );
         logger.debug("asked for a WebDAV credential", { answer: minted._tag });
-        if (deps.signal.aborted) return undefined;
         if (minted._tag === "Minted") {
           dispatch({ _tag: "Minted" });
           return minted.login;
@@ -308,13 +304,15 @@ export async function signInAndMint(
       logger.info("sign-in ended", { reason: flow.reason });
     }
     return undefined;
-  } catch (error) {
-    if (deps.signal.aborted) return undefined;
-    logger.warning("could not reach ZotLit Cloud", { error });
-    dispatch({
-      _tag: "Failed",
-      reason: error instanceof CodeExpired ? "expired" : "offline",
-    });
-    return undefined;
-  }
-}
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        logger.warning("could not reach ZotLit Cloud", { error });
+        dispatch({
+          _tag: "Failed",
+          reason: error._tag === "CodeExpired" ? "expired" : "offline",
+        });
+        return undefined;
+      }),
+    ),
+  );

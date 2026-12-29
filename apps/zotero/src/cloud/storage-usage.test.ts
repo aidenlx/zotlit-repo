@@ -1,14 +1,34 @@
-import { Redacted } from "effect";
+import { Effect, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { MixedScheduler, Scheduler } from "effect/Scheduler";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ZOTLIT_DAV_NAMESPACE } from "@zotlit/cloud-contract/lines";
 import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 
-import type { StorageHttp } from "./cloud-api.ts";
 import { decodeStorageUsage } from "./cloud-api.ts";
 import type { FileSyncRecord } from "./file-sync.ts";
 import { encodeRecord } from "./file-sync.ts";
 import { readStorageUsage, usageView } from "./storage-usage.ts";
+
+import { layerCompanionHttpClient } from "#kit/http.ts";
+
+type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+
+const read = (port: Parameters<typeof readStorageUsage>[0], fetch: Fetch) =>
+  Effect.runPromise(
+    readStorageUsage(port).pipe(
+      Effect.provide(layerCompanionHttpClient),
+      Effect.provideService(FetchHttpClient.Fetch, async (input, init) =>
+        fetch((input as URL).href, {
+          ...init,
+          headers: { ...(init?.headers as Record<string, string>) },
+          body: new TextDecoder().decode(init?.body as Uint8Array),
+        }),
+      ),
+      Effect.provideService(Scheduler, new MixedScheduler("sync")),
+    ),
+  );
 
 const QUOTA = 25_000_000_000;
 
@@ -146,7 +166,7 @@ describe("readStorageUsage", () => {
 
   it("asks the storage Worker of the line with the WebDAV login that Zotero holds", async () => {
     const sent: { url: string; init: RequestInit }[] = [];
-    const fetch: StorageHttp["fetch"] = async (url, init) => {
+    const fetch: Fetch = async (url, init) => {
       sent.push({ url, init });
       const asked =
         typeof init.body === "string" && init.body.includes("quota-");
@@ -155,10 +175,7 @@ describe("readStorageUsage", () => {
       });
     };
 
-    const answer = await readStorageUsage(port("pw-5e21"), {
-      fetch,
-      aborter: new AbortController(),
-    });
+    const answer = await read(port("pw-5e21"), fetch);
 
     expect(answer).toEqual({
       _tag: "Open",
@@ -186,12 +203,9 @@ describe("readStorageUsage", () => {
 
   it("asks nothing when Zotero holds no password", async () => {
     let asked = false;
-    const answer = await readStorageUsage(port(undefined), {
-      fetch: async () => {
-        asked = true;
-        return new Response(null, { status: 500 });
-      },
-      aborter: new AbortController(),
+    const answer = await read(port(undefined), async () => {
+      asked = true;
+      return new Response(null, { status: 500 });
     });
 
     expect({ answer, asked }).toEqual({
@@ -209,25 +223,26 @@ describe("readStorageUsage", () => {
       "settles at the deadline when the %s ignore cancellation",
       async (stall) => {
         vi.useFakeTimers();
-        const aborter = new AbortController();
+        let request: AbortSignal | undefined;
         const settled = vi.fn();
-        void readStorageUsage(port("pw-5e21"), {
-          fetch: async () =>
-            stall === "headers"
-              ? new Promise<Response>(() => {})
-              : new Response(new ReadableStream(), { status: 207 }),
-          aborter,
+        void read(port("pw-5e21"), async (_url, init) => {
+          request = init.signal ?? undefined;
+          return stall === "headers"
+            ? new Promise<Response>(() => {})
+            : new Response(new ReadableStream(), { status: 207 });
         }).then(settled);
         await vi.advanceTimersByTimeAsync(CLOUD_REQUEST_DEADLINE_MS - 1);
         expect(settled).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(1);
-        expect(aborter.signal.aborted).toBe(true);
+        expect(request?.aborted).toBe(true);
         expect(settled).toHaveBeenCalledWith({ _tag: "Failed" });
       },
     );
 
-    const silent: StorageHttp["fetch"] = (_url, init) =>
+    let request: AbortSignal | undefined;
+    const silent: Fetch = (_url, init) =>
       new Promise((_resolve, reject) => {
+        request = init.signal ?? undefined;
         init.signal?.addEventListener("abort", () => {
           reject(new DOMException("aborted", "AbortError"));
         });
@@ -235,24 +250,20 @@ describe("readStorageUsage", () => {
 
     it("gives up at the deadline of the plugin's reads, ends the request and fails, and a later read asks again", async () => {
       vi.useFakeTimers();
-      const aborter = new AbortController();
       let settled = false;
-      const pending = readStorageUsage(port("pw-5e21"), {
-        fetch: silent,
-        aborter,
-      }).finally(() => {
+      const pending = read(port("pw-5e21"), silent).finally(() => {
         settled = true;
       });
 
       await vi.advanceTimersByTimeAsync(CLOUD_REQUEST_DEADLINE_MS - 1);
-      expect({ settled, aborted: aborter.signal.aborted }).toEqual({
+      expect({ settled, aborted: request?.aborted }).toEqual({
         settled: false,
         aborted: false,
       });
       await vi.advanceTimersByTimeAsync(1);
       expect({
         answer: await pending,
-        aborted: aborter.signal.aborted,
+        aborted: request?.aborted,
         line: usageView(await pending).line,
       }).toEqual({
         answer: { _tag: "Failed" },
@@ -260,10 +271,10 @@ describe("readStorageUsage", () => {
         line: { id: "zotlit-prefs-cloud-usage-failed" },
       });
 
-      const later = await readStorageUsage(port("pw-5e21"), {
-        fetch: async () => new Response(quotaAnswer(2400), { status: 207 }),
-        aborter: new AbortController(),
-      });
+      const later = await read(
+        port("pw-5e21"),
+        async () => new Response(quotaAnswer(2400), { status: 207 }),
+      );
       expect(later).toEqual({
         _tag: "Open",
         usedBytes: 2400,

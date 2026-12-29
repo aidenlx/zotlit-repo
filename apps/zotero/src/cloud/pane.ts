@@ -1,7 +1,9 @@
 import type { FluentMessage, FluentMessageArgs } from "#lib/l10n.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
 import { getLogger } from "@logtape/logtape";
-import type { Redacted } from "effect";
+import type { Fiber, Redacted } from "effect";
+import { Cause, Effect, Exit } from "effect";
+import type { HttpClient } from "effect/http";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { lineOrigins } from "@zotlit/cloud-contract/lines";
@@ -16,6 +18,7 @@ import {
   signInAndMint,
   step,
 } from "./device-flow.ts";
+import type { WebdavLogin } from "./file-sync.ts";
 import {
   addressText,
   decodeRecord,
@@ -25,7 +28,7 @@ import {
   useCloudFileSync,
 } from "./file-sync.ts";
 import { copyPassword, fillPasswordField } from "./password-field.ts";
-import type { StorageUsage } from "./storage-usage.ts";
+import type { StorageAnswer, StorageUsage } from "./storage-usage.ts";
 import { readStorageUsage, usageView } from "./storage-usage.ts";
 import {
   zoteroFileSyncPort as port,
@@ -37,7 +40,12 @@ import { launchExternalUrl } from "#lib/launch-url.ts";
 
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
+export type CloudRun = <A>(
+  effect: Effect.Effect<A, never, HttpClient.HttpClient>,
+) => Fiber.Fiber<A>;
+
 export interface PaneOptions {
+  readonly run: CloudRun;
   readonly line: WorkerLine;
   readonly clientVersion: string;
   readonly onClose: () => void;
@@ -100,17 +108,13 @@ function paneElements(doc: Document) {
   };
 }
 
-function sleepIn(window: Window, ms: number, signal: AbortSignal) {
-  const { promise, resolve, reject } = Promise.withResolvers<void>();
-  const id = window.setTimeout(resolve, ms);
-  signal.addEventListener(
-    "abort",
-    () => {
-      window.clearTimeout(id);
-      reject(new Error("cancelled"));
-    },
-    { once: true },
-  );
+function outcome<A>(fiber: Fiber.Fiber<A>): Promise<A | undefined> {
+  const { promise, resolve, reject } = Promise.withResolvers<A | undefined>();
+  fiber.addObserver((exit) => {
+    if (Exit.isSuccess(exit)) resolve(exit.value);
+    else if (Cause.hasInterruptsOnly(exit.cause)) resolve(undefined);
+    else reject(Cause.squash(exit.cause));
+  });
   return promise;
 }
 
@@ -143,9 +147,9 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   });
   let flow: Flow = initialFlow(readFileSyncState(port));
   let made: Redacted.Redacted<string> | undefined;
-  let running: AbortController | undefined;
+  let running: Fiber.Fiber<WebdavLogin | undefined> | undefined;
   let usage: StorageUsage = { _tag: "Reading" };
-  let reading: AbortController | undefined;
+  let reading: Fiber.Fiber<StorageAnswer> | undefined;
 
   function showPassword(password: Redacted.Redacted<string> | undefined) {
     fillPasswordField(ui.password, password);
@@ -166,14 +170,11 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
 
   async function readUsage(): Promise<void> {
     if (flow._tag !== "InUse") return;
-    reading?.abort();
-    const aborter = new window.AbortController();
-    reading = aborter;
-    const answer = await readStorageUsage(port, {
-      fetch: (url, init) => window.fetch(url, init),
-      aborter,
-    });
-    if (reading !== aborter) return;
+    reading?.interruptUnsafe();
+    const fiber = options.run(readStorageUsage(port));
+    reading = fiber;
+    const answer = await outcome(fiber);
+    if (reading !== fiber || answer === undefined) return;
     reading = undefined;
     usage = answer;
     renderUsage();
@@ -193,7 +194,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   }
 
   function clearInUse(): void {
-    reading?.abort();
+    reading?.interruptUnsafe();
     reading = undefined;
     usage = { _tag: "Reading" };
     ui.url.value = "";
@@ -264,23 +265,21 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
       dispatch({ _tag: "Confirmed" });
     }
     if (flow._tag !== "Requesting") return;
-    // The add-on scope has no AbortController; the pane window has one.
-    const aborter = new window.AbortController();
-    running = aborter;
-    const login = await signInAndMint(
-      {
-        line: options.line,
-        clientVersion: options.clientVersion,
-        credentialName: await nameOfThisComputer(),
-        fetch: (url, init) => fetch(url, init),
-        newController: () => new window.AbortController(),
-        sleep: (ms, signal) => sleepIn(window, ms, signal),
-        now: () => Date.now(),
-        openPage: launchExternalUrl,
-        signal: aborter.signal,
-      },
-      dispatch,
+    const fiber = options.run(
+      Effect.flatMap(Effect.promise(nameOfThisComputer), (credentialName) =>
+        signInAndMint(
+          {
+            line: options.line,
+            clientVersion: options.clientVersion,
+            credentialName,
+            openPage: launchExternalUrl,
+          },
+          dispatch,
+        ),
+      ),
     );
+    running = fiber;
+    const login = await outcome(fiber);
     running = undefined;
     if (!login) return;
     if (
@@ -328,7 +327,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
     [
       ui.cancel,
       act("cancel", () => {
-        running?.abort();
+        running?.interruptUnsafe();
         dispatch({ _tag: "Cancel" });
       }),
     ],
@@ -401,8 +400,8 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   );
   stack.defer(() => Zotero.Notifier.unregisterObserver(syncEnded));
   stack.defer(() => {
-    running?.abort();
-    reading?.abort();
+    running?.interruptUnsafe();
+    reading?.interruptUnsafe();
     reading = undefined;
     made = undefined;
   });
