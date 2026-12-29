@@ -821,6 +821,7 @@ export function readerSurfaces({
     tellClosedEdit: vi.fn(() => Effect.void),
   };
   const reportCreateFailure = vi.fn<(failure: UncreatedMark) => void>();
+  const commentClosed = vi.fn<(annotationKey: string) => void>();
   const focusReader = vi.fn();
   const reported: (readonly string[])[] = [];
   const session = new ReaderSessionHost({
@@ -856,7 +857,7 @@ export function readerSurfaces({
     },
     reportBlockedGesture: gestures.reportBlockedGesture,
     reportCreateFailure,
-    commentClosed: vi.fn(),
+    commentClosed,
     keepUnsaved: vi.fn(),
     notifier: notifier.service,
     pagesEl,
@@ -951,6 +952,7 @@ export function readerSurfaces({
     colors,
     gestures,
     reportCreateFailure,
+    commentClosed,
     draggedOut,
     notices: notifier.notices,
     focusReader,

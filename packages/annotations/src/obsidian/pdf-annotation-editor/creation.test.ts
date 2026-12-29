@@ -5,7 +5,9 @@ import type { AnnotationRepository } from "#obsidian/annotation-repository/servi
 import type { TextPosition } from "#obsidian/annotation-repository/write.ts";
 import { EditorView } from "@codemirror/view";
 import { it as effectIt } from "@effect/vitest";
+import type { Duration } from "effect";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import {
@@ -46,7 +48,12 @@ import type { OverlayPageView } from "./render.ts";
 import { SHOWN_TOLERANCE } from "./selection-capture.ts";
 import type { ToolColorStore } from "./tools.ts";
 
-import { useFakeTimers } from "#__fixtures__/annotation-repository.ts";
+import {
+  scopedStack,
+  useFakeTimers,
+  writable,
+} from "#__fixtures__/annotation-repository.ts";
+import { deviceDisk } from "#__fixtures__/device-disk.ts";
 import { onlineRepository } from "#__fixtures__/online-annotations.ts";
 import {
   annotation,
@@ -301,6 +308,11 @@ async function reader(
 
   return {
     app,
+    service: reader.service,
+    zotero: reader.zotero,
+    commentClosed: reader.commentClosed,
+    adjustRepositoryClock: (duration: Duration.Input) =>
+      reader.adjustRepositoryClock(duration),
     creation,
     surface,
     focusReader: reader.focusReader,
@@ -1462,10 +1474,12 @@ async function imageReader(
     colors,
     closed = false,
     structure: given,
+    annotations,
   }: {
     colors?: ToolColorStore;
     closed?: boolean;
     structure?: () => PdfTextStructure | null;
+    annotations?: AnnotationRepository["Service"];
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -1496,6 +1510,7 @@ async function imageReader(
     capability,
     structure: closed ? null : (given ?? (structure as never)),
     pagesEl: () => pagesEl,
+    annotations,
   });
   useFakeTimers();
   const slot = document.body.createDiv();
@@ -1987,6 +2002,128 @@ async function notStored() {
   await open.settled();
   return open;
 }
+
+interface OpenField
+  extends
+    AsyncDisposable,
+    Pick<
+      ImageReader,
+      | "adjustRepositoryClock"
+      | "commentClosed"
+      | "disk"
+      | "reportCreateFailure"
+      | "service"
+      | "settled"
+      | "stored"
+      | "surface"
+      | "zotero"
+    > {
+  escape: () => void;
+  shown: () => string | null;
+}
+
+const KINDS = ["comment", "text annotation"] as const;
+const WRITING: Record<
+  (typeof KINDS)[number],
+  {
+    type: string;
+    write: (
+      annotations?: AnnotationRepository["Service"],
+    ) => Promise<OpenField>;
+  }
+> = {
+  comment: {
+    type: "highlight",
+    write: async (annotations) => {
+      const open = await reader({ annotations });
+      await open.selectText();
+      typeComment(open, "Typed words");
+      return Object.assign(open, {
+        escape: () => escapeField(open),
+        shown: () => typedIn(open) ?? null,
+      });
+    },
+  },
+  "text annotation": {
+    type: "text",
+    write: async (annotations) => {
+      const open = await toolReader("text", undefined, { annotations });
+      typeDraft(open, "Typed words");
+      return Object.assign(open, {
+        escape: () => open.key("Escape"),
+        shown: () => typedOnPage(open),
+      });
+    },
+  },
+};
+
+effectIt.effect.each(KINDS)(
+  "gives Zotero a %s one time after Obsidian ended with its field open",
+  (kind) =>
+    Effect.gen(function* () {
+      const { type, write } = WRITING[kind];
+      const open = yield* Effect.acquireDisposable(
+        Effect.promise(() => write()),
+      );
+      const { service, zotero, disk } = open;
+      yield* Effect.promise(() => open.adjustRepositoryClock("5 seconds"));
+      expect(zotero.added()).toEqual([]);
+      yield* service.saveTyped;
+
+      const stack = yield* scopedStack;
+      const after = yield* Effect.promise(() =>
+        writable(stack, zotero.answers, { disk: deviceDisk(disk.records()) }),
+      );
+      yield* after.arrived;
+
+      expect(zotero.added()).toMatchObject([{ type, comment: "Typed words" }]);
+    }),
+);
+
+effectIt.effect.each(KINDS)(
+  "gives zotero.org a %s one time after Obsidian ended with its field open",
+  (kind) =>
+    Effect.gen(function* () {
+      const { type, write } = WRITING[kind];
+      const { service, disk, zotero } = yield* onlineRepository({
+        sends: true,
+      });
+      yield* Effect.acquireDisposable(Effect.promise(() => write(service)));
+      yield* TestClock.adjust("5 seconds");
+      expect(zotero.writes()).toEqual([]);
+      yield* service.saveTyped;
+
+      yield* onlineRepository({
+        disk: deviceDisk(disk.records()),
+        sends: true,
+        zotero,
+      });
+      yield* TestClock.adjust("5 seconds");
+
+      const items = [...zotero.library.items.values()];
+      expect(
+        items.filter(({ data }) => data.annotationComment === "Typed words"),
+      ).toMatchObject([{ data: { annotationType: type } }]);
+    }),
+);
+
+it.each(KINDS)(
+  "closes the field of a %s and keeps its words when editing stopped while the user typed",
+  async (kind) => {
+    await using open = await WRITING[kind].write();
+    update(open.surface, ingestCapability(STOPPED, NOW));
+
+    open.escape();
+    await open.settled();
+
+    expect(open.shown()).toBeNull();
+    expect(open.stored).toMatchObject([{ comment: "Typed words" }]);
+    expect(open.reportCreateFailure).not.toHaveBeenCalled();
+    expect(open.commentClosed).toHaveBeenCalledExactlyOnceWith(
+      open.stored[0]!.key,
+    );
+  },
+);
 
 it("says why when the device does not store a Text Draft, and keeps the text on the page", async () => {
   await using open = await notStored();
