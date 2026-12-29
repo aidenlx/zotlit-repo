@@ -28,7 +28,7 @@
    The refusal of the token of an ended sign-in names the cause (sign_in_end):
    "reuse", "signed-out" or "password". An account delete leaves no reason,
    so the refusal names none. The plugin keeps the end that it learned in the
-   place of the tokens, and shows it until the next sign-in.
+   place of the tokens, and shows it until a sign-in succeeds.
    Leaves out: under WipeScope "pair" the api also refuses the access tokens
    that vault B had; here vault B keeps its access token until it expires
    and learns of the end at its next refresh. OtherVaultKept is checked when
@@ -48,7 +48,9 @@ CONSTANTS
   LoadingButtons, \* FALSE: the loading row has no button (negative control of WayForward)
   EndedText,      \* "told": design: the text names the cause that the refusal gives, and no cause when it gives none
                   \* "causes": control (the text names a new password after each end)
-  EndStored,      \* TRUE: design: the end is in the session record | FALSE: control, a restart forgets it
+  EndKept,        \* "untilSignIn": design: the end is in the session record, and the row keeps it through a sign-in
+                  \* "untilRestart": control: a restart forgets it
+                  \* "untilAttempt": control: a sign-in that you cancel, or that fails, takes its place
   WithB,          \* TRUE: vault B reads and expires (FALSE only for the chart)
   WithCred,       \* TRUE: a reset, change or delete can end the vaults (FALSE only for the chart)
   WithRestart,    \* TRUE: Obsidian can end, also during a refresh, and start again (FALSE only for the chart)
@@ -142,6 +144,12 @@ YouSignInAgain ==     \* a browser or code sign-in succeeds
   /\ wipeA' = "none" /\ reached' = FALSE /\ refused' = FALSE /\ told' = "none"
   /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, cred, cause, wipeB, why, warning, waitOn, shownAt, forced, unsettled, restarted, vB>>
 
+\* the row while the sign-in is in progress is left out: it says nothing of the end
+YouCancelSignInOrItFails ==
+  /\ row = "out"
+  /\ IF EndKept # "untilAttempt" THEN UNCHANGED <<notice, told>> ELSE notice' = "none" /\ told' = "none"
+  /\ UNCHANGED <<env, srvA, row, warning, waitOn, shownAt, pc, forced, unsettled, fresh, reached, refused, restarted, vB>>
+
 \* Obsidian quits while no request is in flight and starts again: the record
 \* keeps the refresh token, and the mark only under MarkStored, and no access token
 Restart ==
@@ -152,11 +160,11 @@ Restart ==
   /\ unsettled' = (unsettled /\ MarkStored)
   /\ UNCHANGED <<env, famA, lag, phase, preA, notice, fresh, told, reached, refused, vB>>
 
-\* Obsidian starts again in a vault with no tokens: the record keeps the end only under EndStored
+\* Obsidian starts again in a vault with no tokens: "untilRestart" forgets the end
 RestartSignedOut ==
   /\ WithRestart /\ ~restarted /\ row = "out"
   /\ restarted' = TRUE
-  /\ IF EndStored THEN UNCHANGED <<notice, told>> ELSE notice' = "none" /\ told' = "none"
+  /\ IF EndKept # "untilRestart" THEN UNCHANGED <<notice, told>> ELSE notice' = "none" /\ told' = "none"
   /\ UNCHANGED <<env, srvA, row, warning, waitOn, shownAt, pc, forced, unsettled, fresh, reached, refused, vB>>
 
 \* Obsidian ends after the cloud rotated the token and before the plugin stored
@@ -321,7 +329,7 @@ YouSignOut ==         \* the revocation and the sign-out page are left out
   /\ UNCHANGED <<env, famA, lag, phase, preA, fresh, told, restarted, vB>>
 
 Next ==
-  \/ YouCheckAgain \/ YouSignInAgain \/ Restart \/ RestartSignedOut \/ KilledDuringRefresh \/ FirstRead \/ SecondRead \/ ReadWithoutTokens \/ NoAnswer \/ RefreshNotSent
+  \/ YouCheckAgain \/ YouSignInAgain \/ YouCancelSignInOrItFails \/ Restart \/ RestartSignedOut \/ KilledDuringRefresh \/ FirstRead \/ SecondRead \/ ReadWithoutTokens \/ NoAnswer \/ RefreshNotSent
   \/ TokenAnswered \/ TokenAnswerLost \/ WindowEnds
   \/ NetworkFails \/ NetworkIsBack \/ ServerHangs \/ ServerAnswersAgain
   \/ ApiUnavailable \/ ApiAvailableAgain \/ OneStray401 \/ RetryTimePasses
@@ -341,7 +349,8 @@ SignedInWithTokens == (row \in SignedInRows) = HoldsTokens
 EndedTextTrue == notice = "ended" =>
   /\ why \in {"cred", "list", "reuse", "early"}
   /\ told \in {"unknown", IF why = "early" THEN "reuse" ELSE why}
-\* a vault that the cloud ended says so until the next sign-in, also after a restart
+\* a vault that the cloud ended says so until a sign-in succeeds, also after a restart
+\* and after a sign-in that you cancelled or that failed
 EndShownUntilSignIn == (refused /\ row = "out") => notice = "ended"
 \* what happens in vault A never ends vault B
 OtherVaultKept == wipeB # "reuse"

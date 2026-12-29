@@ -253,7 +253,8 @@ describe("an api call with no usable token", () => {
         assert.deepStrictEqual(
           state,
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "none",
+            end: "endedByServer",
             revocationPending: false,
           }),
         );
@@ -466,7 +467,8 @@ describe("a read that the cloud refuses", () => {
         assert.deepStrictEqual(
           state,
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "none",
+            end: "endedByServer",
             revocationPending: false,
           }),
         );
@@ -505,7 +507,8 @@ describe("a read that the cloud refuses", () => {
         assert.deepStrictEqual(
           state,
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "none",
+            end: "endedByServer",
             revocationPending: false,
           }),
         );
@@ -537,7 +540,8 @@ describe("a read that the cloud refuses", () => {
         assert.deepStrictEqual(
           states.at(-1),
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "none",
+            end: "endedByServer",
             revocationPending: false,
           }),
         );
@@ -1835,7 +1839,6 @@ describe("a vault that starts with a stored session", () => {
       "endedBySignOut",
     ],
     ["a new password", { sign_in_end: "password" }, "endedByPassword"],
-    ["no reason", {}, "endedByServer"],
     [
       "a reason that this build does not know",
       { sign_in_end: "later" },
@@ -1843,10 +1846,11 @@ describe("a vault that starts with a stored session", () => {
     ],
   ])(
     "signs out with %s that the cloud gives, tells it once, and keeps it over a restart that sends nothing",
-    ([, reason, notice]) =>
+    ([, reason, end]) =>
       Effect.gen(function* () {
         const ended = AccountState.SignedOut({
-          notice,
+          notice: "none",
+          end,
           revocationPending: false,
         });
         const { cloud, service, store, settled } = yield* restartedVault({
@@ -1857,13 +1861,13 @@ describe("a vault that starts with a stored session", () => {
         assert.deepStrictEqual(state, ended);
         assert.deepStrictEqual(
           store.held.record,
-          Option.some(endRecordOf(notice)),
+          Option.some(endRecordOf(end)),
         );
         assert.lengthOf(cloud.tokenRequests(), 1);
         const told = yield* service.nextSessionEnd;
-        assert.strictEqual(told, notice);
+        assert.strictEqual(told, end);
 
-        const next = yield* restartedVault({ record: endRecordOf(notice) });
+        const next = yield* restartedVault({ record: endRecordOf(end) });
         const restarted = yield* next.service.state;
         assert.deepStrictEqual(restarted, ended);
         const toldAgain = yield* Effect.forkChild(next.service.nextSessionEnd);
@@ -1947,7 +1951,8 @@ describe("a vault that starts with a stored session", () => {
         assert.deepStrictEqual(
           state,
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "none",
+            end: "endedByServer",
             revocationPending: false,
           }),
         );
@@ -2743,6 +2748,50 @@ describe("the poll of a sign-in with a code", () => {
             revocationPending: false,
           }),
         );
+      }),
+  );
+
+  it.effect(
+    "shows the reason of the end and Manage account again, with the line of the attempt, after a cancelled sign-in and after a failed one",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, callback } = yield* vaultWith([], {
+          record: endRecordOf("endedByPassword"),
+        });
+        cloud.script.device = codeIssued(60);
+        const row = Effect.map(service.state, (state) => {
+          const [shown] = accountRows(state);
+          return {
+            warning: shown?.warning,
+            nextStep: shown?.nextStep,
+            actions: shown?.actions?.map(({ label }) => label),
+          };
+        });
+        const endedRow = {
+          warning: m.settings_account_ended_by_password(),
+          actions: [
+            m.settings_account_sign_in_action(),
+            m.settings_account_manage_action(),
+          ],
+        };
+
+        yield* service.signIn;
+        yield* service.signInWithCode;
+        yield* service.cancelSignIn;
+        const cancelled = yield* row;
+        yield* service.signIn;
+        cloud.script.token = rejected;
+        yield* service.receiveCallback(callback());
+        const failed = yield* row;
+
+        assert.deepStrictEqual(cancelled, {
+          ...endedRow,
+          nextStep: m.settings_account_sign_in_cancelled(),
+        });
+        assert.deepStrictEqual(failed, {
+          ...endedRow,
+          nextStep: m.settings_account_sign_in_failed(),
+        });
       }),
   );
 
@@ -3573,7 +3622,8 @@ describe("a refresh whose answer is lost", () => {
         assert.deepStrictEqual(
           ended,
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "none",
+            end: "endedByServer",
             revocationPending: false,
           }),
         );

@@ -405,7 +405,8 @@ describe("the account core against the cloud stand-in", () => {
           assert.deepStrictEqual(
             state,
             AccountState.SignedOut({
-              notice: "endedBySignOut",
+              notice: "none",
+              end: "endedBySignOut",
               revocationPending: false,
             }),
           );
@@ -737,7 +738,8 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.deepStrictEqual(
           state,
           AccountState.SignedOut({
-            notice: "endedByReuse",
+            notice: "none",
+            end: "endedByReuse",
             revocationPending: false,
           }),
         );

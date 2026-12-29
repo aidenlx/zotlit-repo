@@ -1,10 +1,12 @@
+import type { SessionEnd } from "#core/session-record.ts";
 import type {
   AccountRead,
   AccountState,
   SignedOutNotice,
   Warning,
 } from "#core/state.ts";
-import { DateTime, Option, Schema } from "effect";
+import type { Data } from "effect";
+import { DateTime, Option } from "effect";
 
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import { dateText } from "@zotlit/obsidian-kit/date-text.ts";
@@ -15,10 +17,7 @@ import { storageUsageWords } from "@zotlit/shared/storage-usage";
 
 import { codeRefusedText, retryTimeText } from "./sign-in-model.ts";
 
-import { SessionEnd } from "#core/session-record.ts";
 import { checksAgain, lastReadOf } from "#core/state.ts";
-
-const isSessionEnd = Schema.is(SessionEnd);
 
 export type AccountAction =
   | "sign-in"
@@ -113,11 +112,6 @@ export function noticeText(notice: SignedOutNotice): string | undefined {
       return m.settings_account_sign_in_cancelled();
     case "failed":
       return m.settings_account_sign_in_failed();
-    case "endedByReuse":
-    case "endedBySignOut":
-    case "endedByPassword":
-    case "endedByServer":
-      return sessionEndText(notice);
     case "codeExpired":
       return m.settings_account_code_expired();
     case "codeAnswerLost":
@@ -277,25 +271,39 @@ function storageRows(read: AccountRead): readonly AccountRow[] {
   ];
 }
 
+function signedOutLines({
+  notice,
+  end,
+}: Data.TaggedEnum.Value<AccountState, "SignedOut">): Pick<
+  AccountRow,
+  "warning" | "nextStep"
+> {
+  const attempt = noticeText(notice);
+  if (end === undefined)
+    return attempt === undefined ? {} : { warning: attempt };
+  return {
+    warning: sessionEndText(end),
+    ...(attempt === undefined ? {} : { nextStep: attempt }),
+  };
+}
+
 export function accountRows(state: AccountState): readonly AccountRow[] {
   switch (state._tag) {
     case "SignedOut": {
-      const warning = noticeText(state.notice);
-      const ended = isSessionEnd(state.notice);
       return [
         accountRow({
           desc: m.settings_account_sign_in_desc(),
           ...(state.revocationPending
             ? { status: m.settings_account_sign_out_pending() }
             : {}),
-          ...(warning === undefined ? {} : { warning }),
+          ...signedOutLines(state),
           actions: [
             {
               kind: "sign-in",
               label: m.settings_account_sign_in_action(),
               look: "cta",
             },
-            ...(ended ? [manageAccount()] : [useCode()]),
+            state.end === undefined ? useCode() : manageAccount(),
           ],
         }),
       ];

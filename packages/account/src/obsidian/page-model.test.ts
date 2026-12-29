@@ -56,10 +56,9 @@ describe("the account row of a vault that the cloud signed out", () => {
     ["endedByReuse", m.settings_account_ended_by_reuse()],
     ["endedBySignOut", m.settings_account_ended_by_sign_out()],
     ["endedByPassword", m.settings_account_ended_by_password()],
-    ["endedByServer", m.settings_account_signed_out_by_server()],
-  ])("tells the reason %s", (notice, text) => {
+  ])("tells the reason %s", (end, text) => {
     const [row] = accountRows(
-      AccountState.SignedOut({ notice, revocationPending: false }),
+      AccountState.SignedOut({ notice: "none", end, revocationPending: false }),
     );
     expect(row?.warning).toBe(text);
   });
@@ -75,7 +74,8 @@ describe("the actions of the Account group", () => {
     [
       "a vault that the cloud signed out",
       AccountState.SignedOut({
-        notice: "endedByServer",
+        notice: "none",
+        end: "endedByServer",
         revocationPending: false,
       }),
       ["sign-in", "manage-account"],

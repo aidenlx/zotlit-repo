@@ -40,6 +40,7 @@ export const step = (a, f, t) => {
         ? "you press Check again [after the wait]"
         : "you open the settings or press Check again",
     YouSignInAgain: "you sign in again",
+    YouCancelSignInOrItFails: "you cancel a sign-in, or it fails",
     Restart: "Obsidian starts again",
     RestartSignedOut: "Obsidian starts again",
     FirstRead: null,

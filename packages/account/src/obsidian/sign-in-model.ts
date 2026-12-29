@@ -120,10 +120,6 @@ function codeEndNotice(after: AccountState): string | undefined {
       return m.notice_account_sign_in_failed();
     case "none":
     case "cancelled":
-    case "endedByReuse":
-    case "endedBySignOut":
-    case "endedByPassword":
-    case "endedByServer":
     case "codeAnswerLost":
       return undefined;
   }

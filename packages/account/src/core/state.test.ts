@@ -328,7 +328,7 @@ describe("the transitions of the account state", () => {
       "signs out when the session ended",
       read,
       ended,
-      RowState.SignedOut({ notice: "endedByServer" }),
+      RowState.SignedOut({ notice: "none", end: "endedByServer" }),
     ],
   ])("%s", (...[, state, event, next]) => {
     expect(transition(state, event)).toEqual(Option.some(next));
