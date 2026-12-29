@@ -1,7 +1,7 @@
+import { getLogger } from "#kit/log.ts";
 import { formatObjectKeys, identityForObject } from "#lib/indexed-key.ts";
-import { logger as appLogger } from "#lib/logger.ts";
 
-const logger = appLogger.getChild(["menus", "copy-key"]);
+const logger = getLogger(["zotlit", "zotero", "menus", "copy-key"]);
 
 type KeyedObject = Pick<Zotero.Item, "key" | "libraryID">;
 

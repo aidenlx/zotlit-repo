@@ -1,7 +1,7 @@
-import { getLogger } from "@logtape/logtape";
-
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { lineOrigins } from "@zotlit/cloud-contract/lines";
+
+import { getLogger } from "#kit/log.ts";
 
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
@@ -18,13 +18,10 @@ function onAccountSiteOf(line: WorkerLine, text: string) {
   ) {
     return url.href as SignInPage;
   }
-  logger.warning(
-    "the sign-in page is not on the account site; opened nothing",
-    {
-      scheme: url?.protocol,
-      host: url?.host,
-    },
-  );
+  logger.warn("the sign-in page is not on the account site; opened nothing", {
+    scheme: url?.protocol,
+    host: url?.host,
+  });
   return undefined;
 }
 

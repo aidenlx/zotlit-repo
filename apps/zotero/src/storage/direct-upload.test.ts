@@ -1,5 +1,4 @@
-import type { LogRecord } from "@logtape/logtape";
-import { configure, reset } from "@logtape/logtape";
+import type { LogRecord } from "#kit/log.ts";
 import { Effect, Exit, Layer, Scope } from "effect";
 import { around } from "monkey-around";
 import {
@@ -18,6 +17,7 @@ import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { layerDirectUpload, signedPut, zipUpload } from "./direct-upload.ts";
 
 import { layerZoteroHttpPatch } from "#kit/http-patch.ts";
+import { replaceLogSink } from "#kit/log.ts";
 
 vi.hoisted(() => {
   (globalThis as { Localization?: unknown }).Localization = class {
@@ -108,18 +108,12 @@ const zoteroPut = (observer = vi.fn()) => ({
 });
 
 const logs: LogRecord[] = [];
-beforeAll(async () => {
-  await configure({
-    reset: true,
-    sinks: { memory: (record) => logs.push(record) },
-    loggers: [
-      { category: "zotlit", lowestLevel: "trace", sinks: ["memory"] },
-      { category: ["logtape", "meta"], lowestLevel: "warning", sinks: [] },
-    ],
-  });
+let capture: Disposable;
+beforeAll(() => {
+  capture = replaceLogSink((record) => logs.push(record));
 });
-afterAll(async () => {
-  await reset();
+afterAll(() => {
+  capture[Symbol.dispose]();
   delete (globalThis as { Localization?: unknown }).Localization;
 });
 beforeEach(() => {

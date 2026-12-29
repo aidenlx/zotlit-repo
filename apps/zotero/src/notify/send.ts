@@ -12,9 +12,9 @@ import { encodeJson } from "@zotlit/shared/json";
 import { notifyEnabled, notifyUrl } from "./shared.ts";
 import { sourceDebugDirs, sourceId } from "./source.ts";
 
-import { logger as appLogger } from "#lib/logger.ts";
+import { getLogger } from "#kit/log.ts";
 
-const logger = appLogger.getChild(["notify", "send"]);
+const logger = getLogger(["zotlit", "zotero", "notify", "send"]);
 
 const SEND_TIMEOUT = "10 seconds";
 

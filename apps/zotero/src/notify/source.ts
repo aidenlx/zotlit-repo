@@ -1,7 +1,5 @@
 import { sourceIdFromUris } from "@zotlit/protocol";
 
-import { logger } from "#lib/logger.ts";
-
 export interface DebugDirs {
   profilePath?: string;
   dataPath?: string;
@@ -36,7 +34,6 @@ export function sourceId(): string {
 }
 
 export function sourceDebugDirs(): DebugDirs {
-  if (!logger.isEnabledFor("debug")) return {};
   const { profileDir, dataDir } = resolve();
   return { profilePath: profileDir, dataPath: dataDir };
 }

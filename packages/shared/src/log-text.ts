@@ -13,6 +13,8 @@ const FORMATS = {
   id: /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?::\d+)?$/u,
   route: /^\/(?:users|groups|keys)(?:\/[A-Za-z0-9]+)*$/u,
   database: /(?:^|[\\/])zotero\.sqlite(?:-wal)?$/u,
+  /** A release version, such as the version of an add-on. */
+  version: /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z.]{1,20})?$/u,
 } as const;
 
 export const logText = (format: keyof typeof FORMATS, text: string): LogText =>

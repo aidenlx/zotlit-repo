@@ -1,4 +1,3 @@
-import { getLogger } from "@logtape/logtape";
 import { Clock, Effect, Option, Redacted, Schema } from "effect";
 import type { HttpClientResponse } from "effect/http";
 import {
@@ -38,6 +37,8 @@ import type {
 import type { WebdavLogin } from "./file-sync.ts";
 import { signInPage } from "./sign-in-page.ts";
 import type { StorageAnswer } from "./storage-usage.ts";
+
+import { getLogger } from "#kit/log.ts";
 
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
@@ -291,7 +292,7 @@ export const requestStorageUsage = Effect.fnUntraced(function* (
   );
   const answer = decodeStorageUsage(status, body);
   if (answer._tag === "Failed") {
-    logger.warning("the storage Worker gave no storage use", { status });
+    logger.warn("the storage Worker gave no storage use", { status });
   }
   return answer;
 });

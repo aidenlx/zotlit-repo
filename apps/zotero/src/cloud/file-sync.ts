@@ -1,9 +1,10 @@
-import { getLogger } from "@logtape/logtape";
 import type { Redacted } from "effect";
 import { Option, Schema } from "effect";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { storageOrigins } from "@zotlit/cloud-contract/lines";
+
+import { getLogger } from "#kit/log.ts";
 
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
 

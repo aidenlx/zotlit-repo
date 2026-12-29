@@ -1,5 +1,4 @@
-import type { LogRecord } from "@logtape/logtape";
-import { configure, reset } from "@logtape/logtape";
+import type { LogRecord } from "#kit/log.ts";
 import type { Fiber } from "effect";
 import { Cause, Clock, Duration, Effect, Exit, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -31,6 +30,7 @@ import type { FileSyncState } from "./file-sync.ts";
 import type { SignInPage } from "./sign-in-page.ts";
 
 import { layerCompanionHttpClient } from "#kit/http.ts";
+import { replaceLogSink } from "#kit/log.ts";
 
 const DEVICE_CODE = "dc-91b0-secret";
 const ACCESS_TOKEN = "at-77aa-secret";
@@ -181,18 +181,12 @@ function run(
 }
 
 const logs: LogRecord[] = [];
-beforeAll(async () => {
-  await configure({
-    reset: true,
-    sinks: { memory: (record) => logs.push(record) },
-    loggers: [
-      { category: "zotlit", lowestLevel: "trace", sinks: ["memory"] },
-      { category: ["logtape", "meta"], lowestLevel: "warning", sinks: [] },
-    ],
-  });
+let capture: Disposable;
+beforeAll(() => {
+  capture = replaceLogSink((record) => logs.push(record));
 });
-afterAll(async () => {
-  await reset();
+afterAll(() => {
+  capture[Symbol.dispose]();
 });
 beforeEach(() => {
   logs.length = 0;

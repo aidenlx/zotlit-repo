@@ -12,11 +12,11 @@ import {
 
 import { ApplicationBlur } from "#kit/application-blur.ts";
 import { ZoteroDB } from "#kit/db.ts";
+import { getLogger } from "#kit/log.ts";
 import { ZoteroNotifier } from "#kit/notifier.ts";
-import { logger as appLogger } from "#lib/logger.ts";
 import { prefs } from "#prefs/index.ts";
 
-const logger = appLogger.getChild(["notify", "freshness"]);
+const logger = getLogger(["zotlit", "zotero", "notify", "freshness"]);
 
 const DEBOUNCE_MS = 500;
 const MAX_WAIT_MS = 10_000;
@@ -73,7 +73,7 @@ export const layerWalCheckpoint = Layer.effect(
       }),
       Effect.catch((error) =>
         Effect.sync(() => {
-          logger.warning("journal mode probe failed, checkpoints inactive", {
+          logger.warn("journal mode probe failed, checkpoints inactive", {
             error: error.cause,
           });
           return "probe-failed" as const;
@@ -104,7 +104,7 @@ export const layerWalCheckpoint = Layer.effect(
           return record("done");
         }),
         Effect.catch((error) => {
-          logger.warning("wal checkpoint failed", { error: error.cause });
+          logger.warn("wal checkpoint failed", { error: error.cause });
           return record("failed");
         }),
       );
@@ -160,7 +160,7 @@ export const layerWalCheckpoint = Layer.effect(
                   );
             }),
             Effect.catch((error) => {
-              logger.warning("manual wal checkpoint failed", {
+              logger.warn("manual wal checkpoint failed", {
                 error: error.cause,
               });
               return Effect.as(record("failed"), "failed" as const);

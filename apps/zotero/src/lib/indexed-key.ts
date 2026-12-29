@@ -1,7 +1,7 @@
-import { getLogger } from "@logtape/logtape";
-
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import type { ParsedIndexedKey } from "@zotlit/zotero-types/keys";
+
+import { getLogger } from "#kit/log.ts";
 
 const logger = getLogger(["zotlit", "zotero", "indexed-key"]);
 

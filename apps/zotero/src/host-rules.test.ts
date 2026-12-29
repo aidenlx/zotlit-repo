@@ -33,30 +33,6 @@ const reported = [
     fix: "plain assignment",
   },
   {
-    name: "LogTape configure",
-    code: 'import { configure as setup } from "@logtape/logtape";\nawait setup({ sinks: {}, loggers: [] });',
-    rule: "eslint(no-restricted-imports)",
-    fix: "setupLogging()",
-  },
-  {
-    name: "LogTape namespace",
-    code: 'import * as logtape from "@logtape/logtape";\nawait logtape.configure({ sinks: {}, loggers: [] });',
-    rule: "eslint(no-restricted-imports)",
-    fix: "setupLogging()",
-  },
-  {
-    name: "LogTape configure re-export",
-    code: 'export { configure } from "@logtape/logtape";',
-    rule: "eslint(no-restricted-imports)",
-    fix: "setupLogging()",
-  },
-  {
-    name: "aliased getLogger",
-    code: 'import { getLogger as loggerFor } from "@logtape/logtape";\nexport const logger = loggerFor(["zotlit", "cloud"]);',
-    rule: "zotlit-zotero(logger-category)",
-    fix: '["zotlit", "zotero", "<module>"]',
-  },
-  {
     name: "global Zotero.Prefs",
     code: 'export const notify: unknown = globalThis.Zotero.Prefs.get("extensions.zotlit.notify");',
     rule: "zotlit-zotero(pref-global-flag)",
@@ -94,10 +70,6 @@ const passed = [
   {
     name: "a local debug",
     code: 'const debug = (text: string) => text; debug("x");',
-  },
-  {
-    name: "a rooted logger",
-    code: 'import { getLogger } from "@logtape/logtape";\nexport const logger = getLogger(["zotlit", "zotero", "cloud"]);',
   },
   {
     name: "a global pref read",

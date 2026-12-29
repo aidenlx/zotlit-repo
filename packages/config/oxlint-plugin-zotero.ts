@@ -44,65 +44,6 @@ export const l10nArgsString: Rule = {
   },
 };
 
-const CATEGORY_ROOT = ["zotlit", "zotero"];
-
-const LOGTAPE = "@logtape/logtape";
-
-export const loggerCategory: Rule = {
-  meta: {
-    type: "problem",
-    docs: {
-      description:
-        'Require a getLogger category that is an array literal under ["zotlit", "zotero"].',
-    },
-    messages: {
-      category:
-        'Name the category as an array literal under the Companion\'s root: getLogger(["zotlit", "zotero", "<module>"]). The sink that setupLogging() in src/lib/logger.ts configures takes the records under that root.',
-    },
-    schema: [],
-  },
-  create(context) {
-    const names = new Set(["getLogger"]);
-    const namespaces = new Set<string>();
-    return {
-      ImportDeclaration(node) {
-        if (node.source.value !== LOGTAPE) return;
-        for (const specifier of node.specifiers) {
-          if (specifier.type === "ImportNamespaceSpecifier") {
-            namespaces.add(specifier.local.name);
-          } else if (
-            specifier.type === "ImportSpecifier" &&
-            specifier.imported.type === "Identifier" &&
-            specifier.imported.name === "getLogger"
-          ) {
-            names.add(specifier.local.name);
-          }
-        }
-      },
-      CallExpression(node) {
-        const { callee } = node;
-        const getLogger =
-          callee.type === "Identifier"
-            ? names.has(callee.name)
-            : callee.type === "MemberExpression" &&
-              callee.object.type === "Identifier" &&
-              namespaces.has(callee.object.name) &&
-              callee.property.type === "Identifier" &&
-              callee.property.name === "getLogger";
-        if (!getLogger) return;
-        const [category] = node.arguments;
-        const rooted =
-          category?.type === "ArrayExpression" &&
-          CATEGORY_ROOT.every((segment, index) => {
-            const element = category.elements[index];
-            return element?.type === "Literal" && element.value === segment;
-          });
-        if (!rooted) context.report({ node, messageId: "category" });
-      },
-    };
-  },
-};
-
 // The position of the `global` flag in Zotero.Prefs (chrome/content/zotero/xpcom/prefs.js).
 const GLOBAL_FLAG_INDEX: Readonly<Record<string, number>> = {
   get: 1,
@@ -185,7 +126,6 @@ export default {
   meta: { name: "zotlit-zotero" },
   rules: {
     "l10n-args-string": l10nArgsString,
-    "logger-category": loggerCategory,
     "pref-global-flag": prefGlobalFlag,
   },
 };

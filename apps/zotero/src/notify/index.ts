@@ -10,9 +10,9 @@ import { WalCheckpoint, layerWalCheckpoint } from "./freshness.ts";
 import { NotifySender, layerNotifySender } from "./send.ts";
 
 import { legacy } from "#kit/legacy.ts";
-import { logger as appLogger } from "#lib/logger.ts";
+import { getLogger } from "#kit/log.ts";
 
-const logger = appLogger.getChild(["notify", "freshness"]);
+const logger = getLogger(["zotlit", "zotero", "notify", "freshness"]);
 
 export interface WalCheckpointPort {
   status(): WalCheckpointStatus;
@@ -36,7 +36,7 @@ export const checkpointPort = Effect.gen(function* () {
             try {
               listener();
             } catch (error) {
-              logger.warning("wal checkpoint status listener failed", {
+              logger.warn("wal checkpoint status listener failed", {
                 error,
               });
             }
@@ -58,7 +58,7 @@ const layerAnnotSelectNotify = Layer.effectDiscard(
   }),
 );
 
-const notifyLogger = appLogger.getChild("notify");
+const notifyLogger = getLogger(["zotlit", "zotero", "notify"]);
 
 export const layerNotify = Layer.mergeAll(
   layerWalCheckpoint,

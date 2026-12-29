@@ -155,9 +155,6 @@ catalogs:
     '@lezer/markdown':
       specifier: 1.7.2
       version: 1.7.2
-    '@logtape/logtape':
-      specifier: ^2.0.7
-      version: 2.1.0
     '@noble/hashes':
       specifier: ^2.4.0
       version: 2.4.0
@@ -903,9 +900,6 @@ importers:
 
   apps/zotero:
     dependencies:
-      '@logtape/logtape':
-        specifier: 'catalog:'
-        version: 2.1.0
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
         version: https://packages.zotlit.com/cloud-contract/72682b897e7caf347f6700af0d0fafe53360c051.tgz(effect@4.2.0)
@@ -4976,9 +4970,6 @@ packages:
 
   '@lix-js/server-protocol-schema@0.1.1':
     resolution: {integrity: sha512-jBeALB6prAbtr5q4vTuxnRZZv1M2rKe8iNqRQhFJ4Tv7150unEa0vKyz0hs8Gl3fUGsWaNJBh3J8++fpbrpRBQ==}
-
-  '@logtape/logtape@2.1.0':
-    resolution: {integrity: sha512-KpKQBeLJSlFtkGr9Dpi03ld96nqBEG8WiD5lTrwE33oaKdQXOcO5oJAr28hsCQ1RnZ0U8xaVvxwopNDgjFNYuw==}
 
   '@marijn/find-cluster-break@1.0.2':
     resolution: {integrity: sha512-l0h88YhZFyKdXIFNfSWpyjStDjGHwZ/U7iobcK1cQQD8sejsONdQtTVU+1wVN1PBw40PiiHB1vA5S7VTfQiP9g==}
@@ -11553,8 +11544,6 @@ snapshots:
       - babel-plugin-macros
 
   '@lix-js/server-protocol-schema@0.1.1': {}
-
-  '@logtape/logtape@2.1.0': {}
 
   '@marijn/find-cluster-break@1.0.2': {}
 

@@ -9,13 +9,13 @@ import {
 
 import obsidianLogo from "./obsidian-logo.svg?inline";
 
+import { getLogger } from "#kit/log.ts";
 import { formatObjectKeys, identityForObject } from "#lib/indexed-key.ts";
 import { formatValue, registerMenu } from "#lib/l10n.ts";
-import { logger as appLogger } from "#lib/logger.ts";
 import { notifyUrl } from "#notify/shared.ts";
 import { sourceId } from "#notify/source.ts";
 
-const logger = appLogger.getChild(["note-status"]);
+const logger = getLogger(["zotlit", "zotero", "note-status"]);
 
 const COLUMN_DATA_KEY = "obsidian-note";
 const MENU_ID = "zotlit-tools-menu";

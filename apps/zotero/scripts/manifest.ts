@@ -2,6 +2,8 @@ import { Schema } from "effect";
 import { basename } from "node:path";
 import { valid } from "semver";
 
+import { ADDON_ID } from "#constant";
+
 const SemverSchema = Schema.String.check(
   Schema.makeFilter(
     (s: string) => valid(s) !== null || "must be a valid semver version",
@@ -18,7 +20,7 @@ export const ZoteroManifestSchema = Schema.Struct({
   icons: Schema.Record(Schema.String, Schema.String),
   applications: Schema.Struct({
     zotero: Schema.Struct({
-      id: Schema.String,
+      id: Schema.Literal(ADDON_ID),
       strict_min_version: Schema.String,
       strict_max_version: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
       update_url: Schema.String,

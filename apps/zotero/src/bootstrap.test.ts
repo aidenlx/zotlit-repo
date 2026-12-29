@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import type { BootstrapReason } from "./lib/bootstrap-reasons.ts";
+import type { BootstrapReason } from "./kit/bootstrap-reasons.ts";
 
 interface WindowData {
   id: string;
