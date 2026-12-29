@@ -65,3 +65,15 @@ it("saves on leaving only while the save is automatic and the editor writes", ()
 
   expect(onLeave).toHaveBeenCalledOnce();
 });
+
+it("keeps the place of the selection when the text changes from outside, up to its new end", () => {
+  using mounted = sheet({ value: "one two three" });
+  const { editor } = mounted.sheet;
+  editor.view.contentDOM.blur();
+  editor.view.dispatch({ selection: { anchor: 5, head: 11 } });
+
+  editor.setText("1 2 one");
+
+  const { anchor, head } = editor.view.state.selection.main;
+  expect({ anchor, head }).toEqual({ anchor: 5, head: 7 });
+});

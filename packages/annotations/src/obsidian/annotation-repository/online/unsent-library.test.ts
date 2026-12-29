@@ -124,7 +124,7 @@ it.effect(
       const online = yield* onlineRepository();
       yield* online.service.hold(["RGRPDF24"]);
       yield* online.service.read("RGRPDF24");
-      yield* online.service.editTextField("comment", "C94NJNYG");
+      yield* online.service.editTextField("comment", "C94NJNYG", "my");
       yield* online.sync(
         6,
         `insert into itemTypes (itemTypeID, typeName) values (1, 'journalArticle');
@@ -175,7 +175,7 @@ it.effect(
       const { service } = online;
       yield* service.hold(["RGRPDF24"]);
       yield* service.read("RGRPDF24");
-      yield* service.editTextField("comment", "C94NJNYG");
+      yield* service.editTextField("comment", "C94NJNYG", "my");
       yield* online.sync(
         6,
         `update itemAnnotations set comment = 'computer' where itemID = 52;

@@ -408,12 +408,14 @@ function type(editor: EditorView, words: string): void {
   });
 }
 
-it("leaves Zotero's change in Zotero when a comment field whose words are saved closes", async () => {
+it("shows Zotero's change in a comment field whose words are saved, and leaves it in Zotero at the close", async () => {
   await using h = await setup();
-  await typeSaved(h, "mine");
+  const editor = await typeSaved(h, "mine");
 
   h.zotero.changeInZotero("WRDS2222", { comment: "mine, and theirs" });
   await h.repository.refresh("RGRPDF24");
+  await h.arrived();
+  expect(editor.state.doc.toString()).toBe("mine, and theirs");
 
   h.selection.select(null);
   await h.arrived();
