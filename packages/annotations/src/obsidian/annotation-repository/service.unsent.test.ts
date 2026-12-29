@@ -351,6 +351,25 @@ it.effect("saves a tag added while the save before it is on its way", () =>
   }),
 );
 
+it.effect(
+  "sends a color one time when the last view of the PDF closes during the send",
+  () =>
+    Effect.gen(function* () {
+      const { service, arrived, zotero, requests, held, adjustLayerClock } =
+        yield* openDesktop();
+      const { reached, release } = holdNextWrite(zotero);
+      yield* service.patchColor(MARK, "#ff6666");
+      yield* adjustLayerClock("1 second");
+      yield* reached;
+      held[Symbol.dispose]();
+      yield* adjustLayerClock("1 second");
+      release();
+      yield* arrived;
+      expect(zotero.at(MARK)?.color).toBe("#ff6666");
+      expect(requests.filter(({ method }) => method !== "GET")).toHaveLength(1);
+    }),
+);
+
 it.effect("asks about a delete with what the local Zotero has now", () =>
   Effect.gen(function* () {
     const { service, arrived, zotero, shown } = yield* openDesktop();

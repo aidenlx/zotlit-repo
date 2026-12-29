@@ -30,7 +30,9 @@ export function deviceDisk(seed: readonly UnsentAnnotation[] = []) {
     given: [] as UnsentAnnotation[],
     records: () => [...records.values()],
     open: async (): Promise<UnsentStore> => {
+      let closed = false;
       const write = async (change: () => void) => {
+        if (closed) throw new Error("The store is closed");
         if (disk.full) throw new Error("The disk is full");
         const answer = next;
         next = null;
@@ -52,7 +54,9 @@ export function deviceDisk(seed: readonly UnsentAnnotation[] = []) {
         },
         remove: (target, key) =>
           write(() => records.delete(idOf(target, key))),
-        [Symbol.dispose]() {},
+        [Symbol.dispose]() {
+          closed = true;
+        },
       };
     },
   };
