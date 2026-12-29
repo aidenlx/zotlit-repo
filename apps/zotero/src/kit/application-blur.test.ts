@@ -8,7 +8,25 @@ vi.hoisted(() => {
   };
 });
 
-import { registerApplicationBlur } from "./application-blur.ts";
+import { Effect, Exit, Layer, ManagedRuntime, Scope } from "effect";
+
+import { ApplicationBlur, layerApplicationBlur } from "./application-blur.ts";
+import { layerZoteroWindows } from "./windows.ts";
+
+function registerApplicationBlur(listener: () => void): Disposable {
+  const runtime = ManagedRuntime.make(
+    layerApplicationBlur.pipe(Layer.provide(layerZoteroWindows)),
+  );
+  const scope = Scope.makeUnsafe();
+  runtime.runSync(
+    Effect.flatMap(Effect.service(ApplicationBlur), (blur) =>
+      Scope.provide(blur.observe(listener), scope),
+    ),
+  );
+  return {
+    [Symbol.dispose]: () => runtime.runSync(Scope.close(scope, Exit.void)),
+  };
+}
 
 class FakeWindow extends EventTarget {
   setTimeout = globalThis.setTimeout;

@@ -2,16 +2,21 @@ import { Context, Effect, Layer, ManagedRuntime } from "effect";
 
 import { registerCloud } from "./cloud/index.ts";
 import { DEV_READY_FILE_NAME } from "./constant.ts";
+import { layerApplicationBlur } from "./kit/application-blur.ts";
+import { layerZoteroDB } from "./kit/db.ts";
 import { layerZoteroHttpPatch } from "./kit/http-patch.ts";
+import { layerCompanionHttpClient } from "./kit/http.ts";
 import { legacy } from "./kit/legacy.ts";
+import { layerZoteroNotifier } from "./kit/notifier.ts";
 import { completeSandboxGlobals } from "./kit/sandbox.ts";
+import { layerZoteroWindows } from "./kit/windows.ts";
 import type { BootstrapReason } from "./lib/bootstrap-reasons.ts";
 import { BOOTSTRAP_REASONS } from "./lib/bootstrap-reasons.ts";
 import { attachFluentToWindow } from "./lib/l10n.ts";
 import { logger, setupLogging } from "./lib/logger.ts";
 import { registerMenus } from "./menus/index.ts";
 import { registerNoteStatus } from "./note-status/index.ts";
-import { registerNotify } from "./notify/index.ts";
+import { checkpointPort, layerNotify } from "./notify/index.ts";
 import { registerPrefPane } from "./prefs/index.ts";
 import { registerDatabaseStatus } from "./status/index.ts";
 import { layerDirectUpload } from "./storage/direct-upload.ts";
@@ -54,9 +59,9 @@ const layerFeatures = (data: PluginData, reason: BootstrapReason) =>
         yield* legacy(() => registerCloud(line, data.version));
       }
       yield* legacy(() => registerMenus(data.id));
-      const notify = yield* legacy(registerNotify);
+      const checkpoint = yield* checkpointPort;
       const databaseStatus = yield* legacy(() =>
-        registerDatabaseStatus(notify.checkpoint),
+        registerDatabaseStatus(checkpoint),
       );
       const noteStatus = yield* legacy(() => registerNoteStatus(data.id));
       logger.info("startup", {
@@ -81,12 +86,24 @@ const layerFeatures = (data: PluginData, reason: BootstrapReason) =>
     }),
   );
 
+const layerKit = Layer.mergeAll(
+  layerZoteroNotifier,
+  layerZoteroDB,
+  layerCompanionHttpClient,
+  layerZoteroHttpPatch,
+).pipe(
+  Layer.provideMerge(
+    layerApplicationBlur.pipe(Layer.provideMerge(layerZoteroWindows)),
+  ),
+);
+
 const layerCompanion = (data: PluginData, reason: BootstrapReason) =>
   layerFeatures(data, reason).pipe(
     Layer.provide(
       __CLOUD_LINE__ === null ? Layer.empty : layerDirectUpload(__CLOUD_LINE__),
     ),
-    Layer.provide(layerZoteroHttpPatch),
+    Layer.provide(layerNotify),
+    Layer.provide(layerKit),
     Layer.provide(Layer.effectDiscard(legacy(setupLogging))),
   );
 

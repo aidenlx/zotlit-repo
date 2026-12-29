@@ -1,4 +1,4 @@
-import type { WalCheckpoint } from "#notify/freshness.ts";
+import type { WalCheckpointPort } from "#notify/index.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
 import { getLogger } from "@logtape/logtape";
 
@@ -55,7 +55,7 @@ function menuItem(
 }
 
 async function showWriteOutcome(
-  checkpoint: WalCheckpoint,
+  checkpoint: WalCheckpointPort,
   window: Window,
 ): Promise<void> {
   const progress = new Zotero.ProgressWindow({ window });
@@ -88,7 +88,7 @@ async function showWriteOutcome(
 
 async function buildMenu(
   popup: Element,
-  checkpoint: WalCheckpoint,
+  checkpoint: WalCheckpointPort,
   window: Window,
 ): Promise<void> {
   const document = popup.ownerDocument;
@@ -139,7 +139,7 @@ function controlOf(sidenav: Element): Element | null {
   return sidenav.querySelector(`:scope > .${CONTROL_ID}`);
 }
 
-function paintControl(checkpoint: WalCheckpoint, sidenav: Element): void {
+function paintControl(checkpoint: WalCheckpointPort, sidenav: Element): void {
   const wrapper = controlOf(sidenav);
   const button = wrapper?.firstElementChild;
   if (!wrapper || !button) return;
@@ -156,7 +156,7 @@ function paintControl(checkpoint: WalCheckpoint, sidenav: Element): void {
 }
 
 function injectControl(
-  checkpoint: WalCheckpoint,
+  checkpoint: WalCheckpointPort,
   window: Window,
   sidenav: Element,
 ): void {
@@ -208,7 +208,7 @@ function injectControl(
 }
 
 export function registerDatabaseStatus(
-  checkpoint: WalCheckpoint,
+  checkpoint: WalCheckpointPort,
 ): DatabaseStatus {
   function attachWindow(window: Window): void {
     for (const sidenav of librarySidenavs(window))
