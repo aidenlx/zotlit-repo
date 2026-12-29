@@ -26,9 +26,23 @@ describe("undefinedVariables", () => {
   it.each([
     ["a class", 'cn("zt:[--own:1px]")'],
     ["a style object", '({ "--own": "1px" })'],
+    ["setProperty", 'el.style.setProperty("--own", "1px")'],
+    ["a style attribute", "({ style: `--own: ${size}` })"],
   ])("accepts a variable that %s defines in another file", (_, text) => {
     const read = { path: "a.css", text: ".a { top: var(--own) }" };
     expect(undefinedVariables([read, { path: "b.tsx", text }], [])).toEqual([]);
+  });
+
+  it.each([
+    ["a comment", '// `--own` and { "--own": 1 }'],
+    ["a string that is no key", 'const name = tall ? "--own" : "--other"'],
+  ])("takes no definition from %s", (_, text) => {
+    const code = `${text}\ncn("zt:p-(--own)")`;
+    expect(names("a.tsx", code)).toEqual(["--own"]);
+  });
+
+  it("reports a read with an empty fallback", () => {
+    expect(names("a.css", ".a { top: var(--x,) }")).toEqual(["--x"]);
   });
 
   it("takes neither a @theme name nor getPropertyValue as a definition", () => {
