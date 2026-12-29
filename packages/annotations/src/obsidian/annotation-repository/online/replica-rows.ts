@@ -58,6 +58,7 @@ export const replicaRows = Effect.gen(function* (): Effect.fn.Return<
         ),
       };
     }),
+    isBehind: () => false,
     tellPictures: () => Effect.void,
     beforeRefresh: Effect.void,
     changes: Stream.tap(changed(reads), () =>
