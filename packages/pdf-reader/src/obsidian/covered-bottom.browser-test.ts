@@ -6,6 +6,7 @@ import {
   mountFixture,
   part,
   testEngine,
+  until,
   within,
 } from "#test/reader.ts";
 
@@ -47,6 +48,11 @@ export async function run(): Promise<SpaceUnderBar> {
     subpath: "#page=1&exact=Words+that+the+page+does+not+have",
   });
   const { reader } = mounted;
+  window.resizeTo(400, 800);
+  await until(
+    "portrait",
+    () => window.matchMedia("(orientation: portrait)").matches,
+  );
   await within("ready", reader.whenReady());
   await within("settled", reader.settled());
   const space = () =>

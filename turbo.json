@@ -171,6 +171,7 @@
     "//#lint:styles": {
       "dependsOn": ["@zotlit/pdf-reader#generate"],
       "inputs": [
+        "packages/config/raw-inset.ts",
         "packages/scripts/scripts/check-styles.ts",
         "packages/scripts/lib/component-registry.ts",
         "packages/scripts/lib/scope-walk.ts",

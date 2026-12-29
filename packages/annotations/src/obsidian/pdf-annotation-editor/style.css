@@ -152,6 +152,7 @@
   width: max-content;
   --zt-mark-popup-inset-top: var(--safe-area-inset-top, 0px);
   --zt-mark-popup-inset-bottom: var(--zotlit-covered-bottom, 0px);
+  --zt-mark-popup-inset-right: var(--zotlit-keyboard-button-width, 0px);
 }
 
 /* The native header of an iPhone also takes touches just under its buttons. */
@@ -159,16 +160,6 @@ body.is-phone.has-native-chrome .popover.zt-pdf-mark-popup {
   --zt-mark-popup-inset-header: calc(
     var(--native-header-top, var(--safe-area-inset-top, 0px)) +
       var(--view-header-height) + 8px
-  );
-}
-
-/* While the keyboard is open, the app on an iPhone draws a round button that
-   closes it: 44 px wide, 8 px from the right edge. No variable of Obsidian
-   gives its place. */
-body.is-ios.is-phone.has-native-chrome .popover.zt-pdf-mark-popup {
-  --zt-mark-popup-inset-right: min(
-    var(--keyboard-height, 0px),
-    var(--safe-area-inset-right, 0px) + 52px
   );
 }
 

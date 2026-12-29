@@ -111,6 +111,10 @@ export default defineConfig({
       },
     },
     {
+      files: ["src/keyboard-height.ts"],
+      rules: { "zotlit-css/no-raw-inset": "off" },
+    },
+    {
       files: ["src/disposables.ts"],
       rules: { "zotlit-obsidian/no-global-timer": "off" },
     },

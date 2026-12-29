@@ -67,7 +67,7 @@ const LATE = lazyClasses(() =>
 const SCROLL = lazyClasses(() =>
   cn(
     "zt:max-h-(--zt-popup-height) zt:overflow-y-auto zt:overscroll-contain zt:scroll-py-1 zt:[--zt-popup-height:--spacing(69)] zt:[.is-phone_&]:[--zt-popup-height:--spacing(64)]",
-    "zt:[.is-mobile_&]:max-h-[clamp(var(--touch-size-m),100vh-max(var(--keyboard-height,0px),var(--view-bottom-spacing,0px))-var(--zt-popup-top,0px)-var(--size-4-2),var(--zt-popup-height))]",
+    "zt:[.is-mobile_&]:max-h-[clamp(var(--touch-size-m),100vh-var(--zotlit-window-covered-bottom,0px)-var(--zt-popup-top,0px)-var(--size-4-2),var(--zt-popup-height))]",
   ),
 );
 
