@@ -12,7 +12,16 @@ import type {
   QuestionState,
   WriteFailure,
 } from "#obsidian/annotation-repository/write.ts";
-import { Clock, Effect, Equal, FiberSet, Layer, PubSub, Stream } from "effect";
+import {
+  Clock,
+  Effect,
+  Equal,
+  FiberSet,
+  Layer,
+  Option,
+  PubSub,
+  Stream,
+} from "effect";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -25,6 +34,7 @@ import type { RowSource } from "./lists.ts";
 import { makeLists } from "./lists.ts";
 import { UnsentSender } from "./sender.ts";
 import { UnsentAnnotations } from "./unsent-annotations.ts";
+import type { PresentZotero } from "./unsent-library.ts";
 
 import { newsOf, statusOf, wordOf } from "#core/unsent-annotation/delivery.ts";
 import { questionCountsOf } from "#core/unsent-annotation/question-counts.ts";
@@ -54,6 +64,7 @@ export interface AttachmentAccess {
 export const layerOnlineAnnotationRepository = (options: {
   readonly access: AttachmentAccess;
   readonly rows: RowSource;
+  readonly present: Pick<PresentZotero, "target">;
 }): Layer.Layer<
   AnnotationRepository,
   never,
@@ -67,6 +78,7 @@ export const layerOnlineAnnotationRepository = (options: {
 const makeRepository = Effect.fnUntraced(function* ({
   access,
   rows,
+  present,
 }: Parameters<typeof layerOnlineAnnotationRepository>[0]) {
   const unsent = yield* UnsentAnnotations;
   const sender = yield* UnsentSender;
@@ -278,10 +290,10 @@ const makeRepository = Effect.fnUntraced(function* ({
   let announced: Announced = new Map();
   /** The first look tells nothing: the notice of the start names what waited. */
   const followStatuses = Effect.gen(function* () {
-    const state = yield* sender.state;
-    const { access: told } = state.answer;
-    const target = told.kind === "known" ? told.access.userID : lists.target();
+    const known = yield* present.target;
+    const target = Option.getOrElse(known, () => lists.target());
     if (target === null) return;
+    const state = yield* sender.state;
     const before = seen;
     seen = new Map(
       (yield* unsent.records)

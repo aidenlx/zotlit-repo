@@ -16,11 +16,13 @@ import {
   DRAFT,
   listUntil,
   nextChangeOf,
+  REMEMBERED_KEY,
   setup,
   writable,
   scopedStack,
   zoteroLibrary,
 } from "#__fixtures__/annotation-repository.ts";
+import { deviceDisk } from "#__fixtures__/device-disk.ts";
 import { expected } from "#__fixtures__/online-annotations.ts";
 
 type Service = AnnotationRepository["Service"];
@@ -460,6 +462,30 @@ it.effect(
         "three",
       ]);
     }),
+);
+
+it.effect("tells a question that comes before any list was read", () =>
+  Effect.gen(function* () {
+    const zotero = zoteroLibrary();
+    const disk = deviceDisk();
+    const first = yield* openDesktop({ zotero, disk });
+    yield* first.closeZotero();
+    yield* first.service.patchComment(MARK, "mine");
+    yield* Effect.promise(() => first.closeRepository());
+
+    zotero.changeInZotero(MARK, { comment: "theirs" });
+    const stack = yield* scopedStack;
+    const { service, arrived } = yield* Effect.promise(() =>
+      setup(stack, zotero.answers, { key: REMEMBERED_KEY, disk }),
+    );
+    const told = yield* Queue.unbounded<string>();
+    yield* collect(service.writeConflicts, ({ annotationKey }) =>
+      Queue.offer(told, annotationKey),
+    );
+    zotero.start();
+    yield* arrived;
+    (yield* expected(Queue.take(told))).toBe(MARK);
+  }),
 );
 
 it.effect(
