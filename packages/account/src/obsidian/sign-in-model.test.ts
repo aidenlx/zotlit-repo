@@ -245,7 +245,11 @@ describe("whether a callback shows a notice", () => {
     [
       "not after the exchange when the vault is signed out again",
       CallbackOutcome.SignedIn(),
-      signedOut("endedByServer"),
+      AccountState.SignedOut({
+        notice: "none",
+        end: "endedByServer",
+        revocationPending: false,
+      }),
       false,
     ],
     [
