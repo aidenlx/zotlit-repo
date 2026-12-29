@@ -28,7 +28,7 @@
    The refusal of the token of an ended sign-in names the cause (sign_in_end):
    "reuse", "signed-out" or "password". An account delete leaves no reason,
    so the refusal names none. The plugin keeps the end that it learned in the
-   place of the tokens, and shows it until a sign-in succeeds.
+   place of the tokens, and a signed-out row shows it until a sign-in succeeds.
    Leaves out: under WipeScope "pair" the api also refuses the access tokens
    that vault B had; here vault B keeps its access token until it expires
    and learns of the end at its next refresh. OtherVaultKept is checked when

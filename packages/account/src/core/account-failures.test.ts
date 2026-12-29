@@ -2756,7 +2756,7 @@ describe("the poll of a sign-in with a code", () => {
     () =>
       Effect.gen(function* () {
         const { cloud, service, callback } = yield* vaultWith([], {
-          record: endRecordOf("endedByPassword"),
+          record: endRecordOf("endedByServer"),
         });
         cloud.script.device = codeIssued(60);
         const row = Effect.map(service.state, (state) => {
@@ -2768,7 +2768,7 @@ describe("the poll of a sign-in with a code", () => {
           };
         });
         const endedRow = {
-          warning: m.settings_account_ended_by_password(),
+          warning: m.settings_account_signed_out_by_server(),
           actions: [
             m.settings_account_sign_in_action(),
             m.settings_account_manage_action(),
