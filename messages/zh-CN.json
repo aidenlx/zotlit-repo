@@ -2552,6 +2552,7 @@
   "settings_webdav_address_credentials": "请在各自的设置中填写用户名和密码，不要写在地址里。",
   "settings_webdav_address_malformed": "请删除地址中以 ? 或 # 开头的部分。",
   "settings_webdav_address_zotlit_cloud": "这是 ZotLit Cloud 的存储地址，不是您自己的 WebDAV 服务器。要打开其中的文件，请将“附件文件来源”设为 ZotLit Cloud。",
+  "settings_webdav_address_zotlit_cloud_not_offered": "这是 ZotLit Cloud 的存储地址。Zotero 仍可与它同步您的文件，但 ZotLit 无法在此设备上打开其中的文件。在此设备上，ZotLit 可以打开 Zotero 云存储或您自己的 WebDAV 服务器中的文件。",
   "settings_webdav_address_clear_text": "使用 http:// 时，密码以明文传输。如果服务器支持，请使用 https://。",
   "settings_webdav_user_name": "WebDAV 用户名",
   "settings_webdav_user_desc": "Zotero 用于您的 WebDAV 服务器的用户名。",

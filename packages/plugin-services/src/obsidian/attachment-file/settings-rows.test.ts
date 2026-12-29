@@ -4,11 +4,16 @@ import { expect, it } from "@effect/vitest";
 import { Context, Effect, Option } from "effect";
 import type { App, PluginManifest } from "obsidian";
 
+import { storageOrigins } from "@zotlit/cloud-contract/lines";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { attachmentSpaceItems, clearUnkeptFiles } from "./settings-rows.ts";
+import {
+  attachmentSpaceItems,
+  clearUnkeptFiles,
+  webDavAddressWarning,
+} from "./settings-rows.ts";
 import type { AttachmentSpaceShape } from "./space.ts";
 import { AttachmentSpace } from "./space.ts";
 
@@ -65,4 +70,18 @@ it("gives no storage row on a host with no attachment space", () => {
     ),
   ).toEqual([]);
   expect(attachmentSpaceItems(contextWith(Context.empty()))).toEqual([]);
+});
+
+it("points a ZotLit Cloud address at the ZotLit Cloud file source only in a build that offers it", () => {
+  const address = `${storageOrigins.beta}/zotero/`;
+  expect(
+    webDavAddressWarning(address, [{ id: "zotero-storage" }, { id: "webdav" }]),
+  ).toBe("zotlit-cloud-not-offered");
+  expect(
+    webDavAddressWarning(address, [
+      { id: "zotero-storage" },
+      { id: "zotlit-cloud" },
+      { id: "webdav" },
+    ]),
+  ).toBe("use-zotlit-cloud");
 });
