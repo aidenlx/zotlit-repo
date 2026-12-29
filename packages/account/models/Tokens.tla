@@ -25,6 +25,10 @@
    that the account host answers; the answer of the cloud settles it.
    Obsidian can also end while a refresh is in flight: no code runs, so the
    vault keeps the old token with no mark, and the next start sends it.
+   The refusal of the token of an ended sign-in names the cause (sign_in_end):
+   "reuse", "signed-out" or "password". An account delete leaves no reason,
+   so the refusal names none. The plugin keeps the end that it learned in the
+   place of the tokens, and shows it until the next sign-in.
    Leaves out: under WipeScope "pair" the api also refuses the access tokens
    that vault B had; here vault B keeps its access token until it expires
    and learns of the end at its next refresh. OtherVaultKept is checked when
@@ -42,8 +46,9 @@ CONSTANTS
   ShowRetryAt,    \* FALSE: warnings without "Try again at HH:MM" (negative control of WaitShown)
   ClientTimeout,  \* FALSE: no 15 s time-out (negative control of BusyEnds)
   LoadingButtons, \* FALSE: the loading row has no button (negative control of WayForward)
-  EndedText,      \* "neutral": design "ZotLit signed you out of this vault. Sign in again."
-                  \* "causes": control (the text names reset, change, delete)
+  EndedText,      \* "told": design: the text names the cause that the refusal gives, and no cause when it gives none
+                  \* "causes": control (the text names a new password after each end)
+  EndStored,      \* TRUE: design: the end is in the session record | FALSE: control, a restart forgets it
   WithB,          \* TRUE: vault B reads and expires (FALSE only for the chart)
   WithCred,       \* TRUE: a reset, change or delete can end the vaults (FALSE only for the chart)
   WithRestart,    \* TRUE: Obsidian can end, also during a refresh, and start again (FALSE only for the chart)
@@ -65,6 +70,7 @@ VARIABLES
                                                   \* net: "up" | "down" | "offline" (down, and navigator.onLine is false)
   famA, lag, phase, accA, preA,                   \* vault A on the cloud; phase: "open" in the 10 s after a rotation, else "closed"
   row, notice, warning, waitOn, shownAt, pc, forced, unsettled, fresh,  \* plugin A
+  told,                                            \* the cause that the ended text names; "unknown": it names none
   reached,                                         \* the plugin saw a refresh of these tokens end with no answer, and it may have reached the cloud
   refused,                                         \* the cloud answered invalid_grant to these tokens
   restarted,                                       \* Obsidian started again (one time)
@@ -72,7 +78,7 @@ VARIABLES
 
 env  == <<net, apiUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why>>
 srvA == <<famA, lag, phase, accA, preA>>
-plA  == <<row, notice, warning, waitOn, shownAt, pc, forced, unsettled, fresh, reached, refused, restarted>>
+plA  == <<row, notice, warning, waitOn, shownAt, pc, forced, unsettled, fresh, told, reached, refused, restarted>>
 vB   == <<famB, accB, preB, rowB>>
 vars == <<env, srvA, plA, vB>>
 
@@ -87,7 +93,7 @@ Init ==
   /\ famA = "live" /\ lag = 0 /\ phase = "closed" /\ accA = "valid" /\ preA = FALSE
   /\ row = "read" /\ notice = "none" /\ warning = "none" /\ waitOn = FALSE /\ shownAt = FALSE
   /\ pc = "idle" /\ forced = FALSE /\ unsettled = FALSE /\ fresh = TRUE /\ reached = FALSE
-  /\ refused = FALSE /\ restarted = FALSE
+  /\ refused = FALSE /\ restarted = FALSE /\ told = "none"
   /\ famB = "live" /\ accB = "valid" /\ preB = FALSE /\ rowB = "read"
 
 Warn(w, wait) ==
@@ -101,6 +107,13 @@ DropA(n) ==
 
 AccRefused == cred /\ preA
 
+\* the cause that the refusal of a token names, by the cause of its end;
+\* "cred" is a new password or an account delete, and the delete names none
+Named(w) == IF EndedText = "causes" THEN {"cred"}
+            ELSE CASE w \in {"reuse", "early"} -> {"reuse"}
+                   [] w = "cred" -> {"cred", "unknown"}
+                   [] OTHER -> {w}
+
 ReuseEnds(w) ==
   /\ famA' = "wiped" /\ wipeA' = w
   /\ famB' = IF WipeScope = "pair" THEN "wiped" ELSE famB
@@ -109,24 +122,24 @@ ReuseEnds(w) ==
 GrantRefused(w) ==
   /\ refused' = TRUE
   /\ IF ResendRefusal = "keeps" /\ unsettled
-       THEN Warn("connection", FALSE) /\ UNCHANGED <<accA, notice, unsettled, why>>
+       THEN Warn("connection", FALSE) /\ UNCHANGED <<accA, notice, unsettled, why, told>>
      ELSE IF DropEndsRow
-       THEN DropA("ended") /\ why' = w
+       THEN DropA("ended") /\ why' = w /\ told' \in Named(w)
      ELSE /\ Warn("other", FALSE) /\ accA' = "none" /\ unsettled' = FALSE /\ why' = w
-          /\ UNCHANGED notice
+          /\ UNCHANGED <<notice, told>>
 
 \* ---------- the person ----------
 YouCheckAgain ==      \* opening the settings page or "Check again"
   /\ row \in {"read", "warn"} /\ pc = "idle" /\ ~waitOn /\ warning # "updateRequired"
   /\ row' = "loading"
   /\ pc' = IF accA = "expired" \/ unsettled THEN "refresh" ELSE "me"
-  /\ UNCHANGED <<env, srvA, notice, warning, waitOn, shownAt, forced, unsettled, fresh, reached, refused, restarted, vB>>
+  /\ UNCHANGED <<env, srvA, notice, warning, waitOn, shownAt, forced, unsettled, fresh, told, reached, refused, restarted, vB>>
 
 YouSignInAgain ==     \* a browser or code sign-in succeeds
   /\ row = "out"
   /\ row' = "loading" /\ notice' = "none" /\ pc' = "me" /\ fresh' = FALSE
   /\ famA' = "live" /\ lag' = 0 /\ phase' = "closed" /\ accA' = "valid" /\ preA' = FALSE
-  /\ wipeA' = "none" /\ reached' = FALSE /\ refused' = FALSE
+  /\ wipeA' = "none" /\ reached' = FALSE /\ refused' = FALSE /\ told' = "none"
   /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, cred, cause, wipeB, why, warning, waitOn, shownAt, forced, unsettled, restarted, vB>>
 
 \* Obsidian quits while no request is in flight and starts again: the record
@@ -137,7 +150,14 @@ Restart ==
   /\ accA' = "expired" /\ row' = "loading" /\ pc' = "refresh" /\ forced' = FALSE
   /\ warning' = "none" /\ waitOn' = FALSE /\ shownAt' = FALSE
   /\ unsettled' = (unsettled /\ MarkStored)
-  /\ UNCHANGED <<env, famA, lag, phase, preA, notice, fresh, reached, refused, vB>>
+  /\ UNCHANGED <<env, famA, lag, phase, preA, notice, fresh, told, reached, refused, vB>>
+
+\* Obsidian starts again in a vault with no tokens: the record keeps the end only under EndStored
+RestartSignedOut ==
+  /\ WithRestart /\ ~restarted /\ row = "out"
+  /\ restarted' = TRUE
+  /\ IF EndStored THEN UNCHANGED <<notice, told>> ELSE notice' = "none" /\ told' = "none"
+  /\ UNCHANGED <<env, srvA, row, warning, waitOn, shownAt, pc, forced, unsettled, fresh, reached, refused, vB>>
 
 \* Obsidian ends after the cloud rotated the token and before the plugin stored
 \* the new one: a kill, a crash or a page that the system ends
@@ -148,7 +168,7 @@ KilledDuringRefresh ==
   /\ accA' = "expired" /\ row' = "loading" /\ forced' = FALSE
   /\ warning' = "none" /\ waitOn' = FALSE /\ shownAt' = FALSE
   /\ unsettled' = (unsettled /\ MarkStored)
-  /\ UNCHANGED <<env, famA, preA, notice, pc, fresh, reached, refused, vB>>
+  /\ UNCHANGED <<env, famA, preA, notice, pc, fresh, told, reached, refused, vB>>
 
 \* ---------- the account read (GET /v1/account) of the api ----------
 MeAnswered(second) ==
@@ -164,7 +184,8 @@ MeAnswered(second) ==
         /\ t401' = FALSE /\ UNCHANGED strayDone
         /\ IF AsIs401 THEN Warn("other", FALSE) /\ UNCHANGED <<srvA, unsettled>>
            ELSE IF second \/ Single401Drops
-                THEN DropA("ended") /\ why' = (IF AccRefused THEN cause ELSE "stray") /\ UNCHANGED <<famA, lag, phase, preA>>
+                THEN DropA("ended") /\ why' = (IF AccRefused THEN cause ELSE "stray")
+                     /\ told' = (IF EndedText = "causes" THEN "cred" ELSE "unknown") /\ UNCHANGED <<famA, lag, phase, preA>>
            ELSE /\ pc' = "refresh" /\ forced' = TRUE
                 /\ UNCHANGED <<srvA, row, notice, warning, waitOn, shownAt, unsettled>>
      \/ /\ apiUp /\ ~AccRefused /\ ~t401 /\ accA = "valid"      \* 200
@@ -172,7 +193,7 @@ MeAnswered(second) ==
         /\ pc' = "idle" /\ forced' = FALSE
         /\ UNCHANGED <<t401, strayDone, srvA, unsettled>>
   /\ fresh' = TRUE
-  /\ IF row' = "out" THEN TRUE ELSE why' = why /\ notice' = notice
+  /\ IF row' = "out" THEN TRUE ELSE why' = why /\ notice' = notice /\ told' = told
   /\ UNCHANGED <<net, apiUp, hang, cred, cause, wipeA, wipeB, reached, refused, restarted, vB>>
 FirstRead == MeAnswered(FALSE)
 SecondRead == MeAnswered(TRUE)
@@ -182,7 +203,7 @@ SecondRead == MeAnswered(TRUE)
 ReadWithoutTokens ==
   /\ pc \in {"me", "me2"} /\ accA = "none"
   /\ Warn("other", FALSE)
-  /\ UNCHANGED <<env, srvA, notice, unsettled, fresh, reached, refused, restarted, vB>>
+  /\ UNCHANGED <<env, srvA, notice, unsettled, fresh, told, reached, refused, restarted, vB>>
 
 \* no answer: the 15 s time-out ends the wait, or the request failed before
 \* the cloud read it; the plugin cannot tell whether a refresh reached the
@@ -194,7 +215,7 @@ NoAnswer ==
   /\ Warn("connection", FALSE)
   /\ unsettled' = (unsettled \/ (pc = "refresh" /\ Unsent # "anyFailure"))
   /\ reached' = (reached \/ (pc = "refresh" /\ net # "offline"))
-  /\ UNCHANGED <<env, srvA, notice, fresh, refused, restarted, vB>>
+  /\ UNCHANGED <<env, srvA, notice, fresh, told, refused, restarted, vB>>
 
 \* navigator.onLine is false, or the account host does not answer the
 \* request with no token that goes before each refresh: nothing is sent
@@ -202,7 +223,7 @@ RefreshNotSent ==
   /\ pc = "refresh" /\ Unsent # "marks"
   /\ net \in {"offline", "down"}
   /\ Warn("connection", FALSE)
-  /\ UNCHANGED <<env, srvA, notice, unsettled, fresh, reached, refused, restarted, vB>>
+  /\ UNCHANGED <<env, srvA, notice, unsettled, fresh, told, reached, refused, restarted, vB>>
 
 \* ---------- refresh at /oauth2/token ----------
 TokenAnswered ==
@@ -218,7 +239,7 @@ TokenAnswered ==
         /\ phase' = IF lag = 1 THEN phase ELSE "open"
         /\ accA' = "valid" /\ preA' = (lag = 1 /\ preA)          \* a replay gives the same token
         /\ pc' = (IF forced THEN "me2" ELSE "me") /\ unsettled' = FALSE /\ reached' = FALSE
-        /\ UNCHANGED <<famA, famB, wipeA, wipeB, why, row, notice, warning, waitOn, shownAt, forced, refused>>
+        /\ UNCHANGED <<famA, famB, wipeA, wipeB, why, row, notice, warning, waitOn, shownAt, forced, told, refused>>
   /\ fresh' = TRUE
   /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, cred, cause, accB, preB, rowB, restarted>>
 
@@ -234,7 +255,7 @@ TokenAnswerLost ==
           /\ UNCHANGED <<famA, wipeA, wipeB, famB>>
   /\ Warn("connection", FALSE) /\ unsettled' = (unsettled \/ Unsent # "anyFailure")
   /\ reached' = TRUE
-  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, cred, cause, why, accA, preA, notice, fresh, refused, restarted, accB, preB, rowB>>
+  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, cred, cause, why, accA, preA, notice, fresh, told, refused, restarted, accB, preB, rowB>>
 
 \* 10 s pass after the rotation
 WindowEnds ==
@@ -259,7 +280,7 @@ ApiAvailableAgain == ~apiUp /\ apiUp' = TRUE
 OneStray401 == F("network") /\ ~t401 /\ ~cred /\ ~strayDone /\ t401' = TRUE /\ strayDone' = TRUE
   /\ UNCHANGED <<net, apiUp, hang, cred, cause, wipeA, wipeB, why, srvA, plA, vB>>
 RetryTimePasses == waitOn /\ waitOn' = FALSE
-  /\ UNCHANGED <<env, srvA, row, notice, warning, shownAt, pc, forced, unsettled, fresh, reached, refused, restarted, vB>>
+  /\ UNCHANGED <<env, srvA, row, notice, warning, shownAt, pc, forced, unsettled, fresh, told, reached, refused, restarted, vB>>
 AccessTokenAExpires == accA = "valid" /\ pc = "idle" /\ accA' = "expired"   \* 1 hour: never inside one read
   /\ UNCHANGED <<env, famA, lag, phase, preA, plA, vB>>
 AccessTokenBExpires == WithB /\ accB = "valid" /\ accB' = "expired"
@@ -273,7 +294,7 @@ CredentialsChangeElsewhere ==
   /\ UNCHANGED why
   /\ preA' = (accA # "none") /\ preB' = TRUE
   /\ fresh' = FALSE
-  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, lag, phase, accA, row, notice, warning, waitOn, shownAt, pc, forced, unsettled, reached, refused, restarted, accB, rowB>>
+  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, lag, phase, accA, row, notice, warning, waitOn, shownAt, pc, forced, unsettled, told, reached, refused, restarted, accB, rowB>>
 
 \* "Sign out all vaults" on the account page: every vault
 SignOutAllVaults ==
@@ -284,7 +305,7 @@ SignOutAllVaults ==
        ELSE UNCHANGED <<famB, wipeB, preB>>                             \* vault B left out (chart)
   /\ UNCHANGED why
   /\ fresh' = FALSE
-  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, lag, phase, accA, row, notice, warning, waitOn, shownAt, pc, forced, unsettled, reached, refused, restarted, accB, rowB>>
+  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, lag, phase, accA, row, notice, warning, waitOn, shownAt, pc, forced, unsettled, told, reached, refused, restarted, accB, rowB>>
 
 \* vault B reads its account (its own refresh is plain: no faults)
 BReads == WithB /\
@@ -296,10 +317,11 @@ BReads == WithB /\
 
 YouSignOut ==         \* the revocation and the sign-out page are left out
   /\ row \in SignedInRows
-  /\ DropA("none") /\ UNCHANGED <<env, famA, lag, phase, preA, fresh, refused, restarted, vB>>
+  /\ DropA("none") /\ refused' = FALSE
+  /\ UNCHANGED <<env, famA, lag, phase, preA, fresh, told, restarted, vB>>
 
 Next ==
-  \/ YouCheckAgain \/ YouSignInAgain \/ Restart \/ KilledDuringRefresh \/ FirstRead \/ SecondRead \/ ReadWithoutTokens \/ NoAnswer \/ RefreshNotSent
+  \/ YouCheckAgain \/ YouSignInAgain \/ Restart \/ RestartSignedOut \/ KilledDuringRefresh \/ FirstRead \/ SecondRead \/ ReadWithoutTokens \/ NoAnswer \/ RefreshNotSent
   \/ TokenAnswered \/ TokenAnswerLost \/ WindowEnds
   \/ NetworkFails \/ NetworkIsBack \/ ServerHangs \/ ServerAnswersAgain
   \/ ApiUnavailable \/ ApiAvailableAgain \/ OneStray401 \/ RetryTimePasses
@@ -314,9 +336,13 @@ Spec == Init /\ [][Next]_vars
 HoldsTokens == accA # "none"
 \* the row says "signed in" only while the vault holds tokens
 SignedInWithTokens == (row \in SignedInRows) = HoldsTokens
-\* "ZotLit signed you out of this vault." shows only when the cloud ended
-\* this vault; the "causes" text also needs a reset, change or delete
-EndedTextTrue == notice = "ended" => why \in (IF EndedText = "causes" THEN {"cred"} ELSE {"cred", "list", "reuse", "early"})
+\* the ended text shows only when the cloud ended this vault, and a cause
+\* that it names is the cause of the end
+EndedTextTrue == notice = "ended" =>
+  /\ why \in {"cred", "list", "reuse", "early"}
+  /\ told \in {"unknown", IF why = "early" THEN "reuse" ELSE why}
+\* a vault that the cloud ended says so until the next sign-in, also after a restart
+EndShownUntilSignIn == (refused /\ row = "out") => notice = "ended"
 \* what happens in vault A never ends vault B
 OtherVaultKept == wipeB # "reuse"
 \* a resend that reaches the cloud within 10 s of the rotation gets the answer again
@@ -327,7 +353,7 @@ StaysSignedIn == wipeA \notin {"reuse", "early"} /\ (~cred => notice # "ended")
 AUsable == (accA = "valid" /\ ~AccRefused) \/ famA = "live"
 SignedInAfterOwnAnswer == (fresh /\ pc = "idle" /\ (row = "read" \/ warning = "other")) => AUsable
 \* a way forward in every row state
-Buttons == CASE row = "out" -> {"signIn", "useCode"}
+Buttons == CASE row = "out" -> {"signIn", IF notice = "ended" THEN "manage" ELSE "useCode"}
              [] row = "loading" -> IF LoadingButtons THEN {"signOut"} ELSE {}
              [] row = "read" -> {"checkAgain", "manage", "signOut"}
              [] OTHER -> {"manage", "signOut"} \cup (IF waitOn \/ warning = "updateRequired" THEN {} ELSE {"checkAgain"})
