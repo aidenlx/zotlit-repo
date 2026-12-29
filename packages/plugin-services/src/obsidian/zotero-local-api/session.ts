@@ -53,7 +53,6 @@ import {
 
 export type {
   AuthorizationGrant,
-  LocalApiAnnotation,
   LocalApiFailure,
   LocalApiResult,
   LocalWrite,
