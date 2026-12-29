@@ -111,11 +111,26 @@ export type PackReads =
     }
   | { readonly ok: false; readonly failure: PackFailure };
 
+/** The text of accepted entries, as the pack file holds it. A host can send it to a Worker to decode. */
+export interface PackText {
+  readonly entries: readonly {
+    readonly accepted: AcceptedEntry;
+    readonly found: PackIndexEntry;
+  }[];
+  /** The bytes of the pack file from `start`, which hold every entry. */
+  readonly bytes: Uint8Array;
+  readonly start: number;
+}
+
+export type PackTextRead =
+  | { readonly ok: true; readonly text: PackText }
+  | { readonly ok: false; readonly failure: PackFailure };
+
 /** Reads the index and then, in one more read, every accepted entry. */
-export async function readPackEntries(
+export async function readPackText(
   read: ReadRange,
   accepted: readonly AcceptedEntry[],
-): Promise<PackReads> {
+): Promise<PackTextRead> {
   let head: Uint8Array;
   try {
     head = await read(0, PACK_INDEX_BYTES);
@@ -140,33 +155,35 @@ export async function readPackEntries(
       reader: PACK_COMPAT,
     });
   }
-  const found: PackIndexEntry[] = [];
-  for (const { name } of accepted) {
-    const entry = index.entries.find((candidate) => candidate.name === name);
-    if (!entry) return refused({ kind: "entry-missing", name });
-    found.push(entry);
+  const entries: PackText["entries"][number][] = [];
+  for (const pin of accepted) {
+    const { name } = pin;
+    const found = index.entries.find((candidate) => candidate.name === name);
+    if (!found) return refused({ kind: "entry-missing", name });
+    entries.push({ accepted: pin, found });
   }
-  const start = Math.min(...found.map(({ offset }) => offset));
-  const end = Math.max(...found.map(({ offset, length }) => offset + length));
-  let span: Uint8Array;
+  const start = Math.min(...entries.map(({ found }) => found.offset));
+  const end = Math.max(
+    ...entries.map(({ found }) => found.offset + found.length),
+  );
   try {
-    span = await read(start, end - start);
+    const bytes = await read(start, end - start);
+    return { ok: true, text: { entries, bytes, start } };
   } catch (error) {
     return refused({ kind: "pack-unreadable", detail: detailOf(error) });
   }
+}
+
+export async function decodePackText(text: PackText): Promise<PackReads> {
   const entries = new Map<
     string,
     { readonly bytes: Uint8Array<ArrayBuffer>; readonly sha256: string }
   >();
-  for (const [at, entry] of found.entries()) {
-    const pin = accepted[at]!;
-    const text = span.subarray(
-      entry.offset - start,
-      entry.offset - start + entry.length,
-    );
+  for (const { accepted: pin, found: entry } of text.entries) {
+    const at = entry.offset - text.start;
     let bytes: Uint8Array<ArrayBuffer>;
     try {
-      bytes = await decodeEntry(text);
+      bytes = await decodeEntry(text.bytes.subarray(at, at + entry.length));
     } catch (error) {
       return refused(unaccepted(entry, pin, detailOf(error)));
     }
@@ -183,6 +200,14 @@ export async function readPackEntries(
     entries.set(pin.name, { bytes, sha256: actual });
   }
   return { ok: true, entries };
+}
+
+export async function readPackEntries(
+  read: ReadRange,
+  accepted: readonly AcceptedEntry[],
+): Promise<PackReads> {
+  const result = await readPackText(read, accepted);
+  return result.ok ? decodePackText(result.text) : result;
 }
 
 export async function readPackEntry(

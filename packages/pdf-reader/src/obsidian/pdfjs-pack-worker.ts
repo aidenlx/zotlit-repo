@@ -1,13 +1,12 @@
-import { fetchRange } from "@zotlit/resource-pack/fetch-range.ts";
 import { decodeFileGroup } from "@zotlit/resource-pack/file-group.ts";
 import type { PackFailure } from "@zotlit/resource-pack/format.ts";
-import type { AcceptedEntry } from "@zotlit/resource-pack/pins.ts";
-import { readPackEntries } from "@zotlit/resource-pack/reader.ts";
+import type { PackText } from "@zotlit/resource-pack/reader.ts";
+import { decodePackText } from "@zotlit/resource-pack/reader.ts";
 
 export interface PackRequest {
-  readonly url: string;
-  readonly worker: AcceptedEntry;
-  readonly data: AcceptedEntry;
+  readonly text: PackText;
+  readonly worker: string;
+  readonly data: string;
 }
 
 export type PackAnswer =
@@ -18,21 +17,25 @@ export type PackAnswer =
     }
   | { readonly ok: false; readonly failure: PackFailure };
 
-async function answer({ url, worker, data }: PackRequest): Promise<PackAnswer> {
-  const read = await readPackEntries(fetchRange(url), [worker, data]);
+async function answer({
+  text,
+  worker,
+  data,
+}: PackRequest): Promise<PackAnswer> {
+  const read = await decodePackText(text);
   if (!read.ok) return read;
   try {
     return {
       ok: true,
-      worker: read.entries.get(worker.name)!.bytes,
-      files: decodeFileGroup(read.entries.get(data.name)!.bytes),
+      worker: read.entries.get(worker)!.bytes,
+      files: decodeFileGroup(read.entries.get(data)!.bytes),
     };
   } catch (error) {
     return {
       ok: false,
       failure: {
         kind: "entry-damaged",
-        name: data.name,
+        name: data,
         detail: error instanceof Error ? error.message : String(error),
       },
     };
