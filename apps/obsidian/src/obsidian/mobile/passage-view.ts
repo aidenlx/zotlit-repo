@@ -28,13 +28,26 @@ export const NOT_IN_SOURCE: Record<FileSyncSourceId, () => string> = {
 };
 
 export interface PassageView {
-  /** Null when the library copy does not have the paper. */
   readonly title: string | null;
   readonly passage: PassageText;
-  /** The source that has no file for the PDF. Null when the library names no file, so that no source can have one. */
+  /** Null when the library names no file, so that no source was asked. */
   readonly missingFrom: FileSyncSourceId | null;
   readonly link: string | null;
 }
+
+function quotedPassage({ anchor }: PageTarget): PassageText | null {
+  const { exact, prefix, suffix, hint } = anchor;
+  if (exact === "") return null;
+  const before = prefix && `…${prefix}`;
+  return {
+    text: before + exact + (suffix && `${suffix}…`),
+    ranges: [[before.length, before.length + exact.length]],
+    page: m.search_view_hit_page_place({ page: hint.pageIndex + 1 }),
+  };
+}
+
+export const passageOf = (place: PageTarget): PassageText | null =>
+  place.passage ?? quotedPassage(place);
 
 export function passageLinkOf(
   { attachmentKey, anchor }: PageTarget,
@@ -45,7 +58,6 @@ export function passageLinkOf(
   return uri && markdownLink(passageLabel(page, quote), uri);
 }
 
-/** Over the view that asked for the place, so that Close gives that view back as it was. */
 export class PassageDialog extends Modal {
   readonly view: PassageView;
   readonly #copy: (link: string, win: Window) => void;
@@ -95,7 +107,6 @@ export class PassageDialog extends Modal {
       cls: cn(
         "zt:flex zt:items-start zt:gap-1.5 zt:text-sm zt:text-muted-foreground",
       ),
-      attr: { "data-passage-why": "" },
     });
     setIcon(why.createSpan({ cls: cn("zt:mt-0.5 zt:shrink-0") }), "monitor");
     why.createSpan({

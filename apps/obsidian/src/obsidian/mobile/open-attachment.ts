@@ -110,7 +110,12 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { OpenEntry, OpenEvent, Opens } from "./open-progress.ts";
 import { isRunning, makeOpens } from "./open-progress.ts";
-import { NOT_IN_SOURCE, PassageDialog, passageLinkOf } from "./passage-view.ts";
+import {
+  NOT_IN_SOURCE,
+  PassageDialog,
+  passageLinkOf,
+  passageOf,
+} from "./passage-view.ts";
 
 const openFailedNotice = (error: unknown) =>
   isOutOfSpace(error)
@@ -1092,8 +1097,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
       attachment: AttachmentRef,
       place: PageTarget | null,
     ) {
-      if (refusal.kind === "not-in-source" && place?.passage)
-        return yield* showPassage(place, place.passage, refusal.source);
+      const passage = place && passageOf(place);
+      if (refusal.kind === "not-in-source" && passage)
+        return yield* showPassage(place, passage, refusal.source);
       yield* notify(refusal, attachment);
       return { kind: "failed" } satisfies OpenOutcome;
     });
@@ -1670,12 +1676,13 @@ export const layerMobileTargetOpener = Layer.effectContext(
             }
           }
           const { place } = entry;
+          const passage = place && passageOf(place);
           if (
-            place?.passage &&
+            passage &&
             (yield* withoutFile([place.attachmentKey])).has(place.attachmentKey)
           ) {
             yield* end(entry, { kind: "failed", reason: "not-in-source" });
-            return yield* showPassage(place, place.passage, null);
+            return yield* showPassage(place, passage, null);
           }
           if (
             state.status !== "connected" ||

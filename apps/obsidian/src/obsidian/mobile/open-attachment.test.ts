@@ -1294,6 +1294,41 @@ it.effect("opens the link to a passage in the ZotLit Reader", () => {
   }).pipe(Effect.provide(layer));
 });
 
+it.effect(
+  "shows the quote of a passage link in a note, with the text around it, when the library names no file for the PDF, and gives the same link to copy",
+  () => {
+    Modal.instances.length = 0;
+    const { layer, locates } = standOf({ replicaFile: null });
+    return Effect.gen(function* () {
+      const opener = yield* TargetOpener;
+      const link =
+        "zotero://open-pdf/library/items/ABCD2345?page=2&exact=analytical+engine&prefix=The+&suffix=+weaves";
+      const open = yield* opener.follow(link, false);
+      const outcome = yield* open!;
+      expect({
+        outcome,
+        locates,
+        views: passagesShown().map(({ view }) => view),
+      }).toEqual({
+        outcome: { kind: "passage" },
+        locates: [],
+        views: [
+          {
+            title: "Notes on the Analytical Engine",
+            passage: {
+              text: "…The analytical engine weaves…",
+              ranges: [[5, 22]],
+              page: "PDF page 2",
+            },
+            missingFrom: null,
+            link: `[PDF page 2 · analytical engine weaves…](${link})`,
+          },
+        ],
+      });
+    }).pipe(Effect.provide(layer));
+  },
+);
+
 const storageChosen = () =>
   deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]);
 
