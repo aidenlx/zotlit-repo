@@ -535,8 +535,8 @@ async function main() {
     sourceDb.close();
   }
   const prefsText = await readFile(prefs, "utf8");
-  const oldLine = `user_pref("extensions.zotero.dataDir", ${JSON.stringify(join(source, "zotero-data"))});`;
-  if (!prefsText.includes(oldLine))
+  const sourceData = JSON.stringify(join(source, "zotero-data"));
+  if (!prefsText.includes(sourceData))
     fail("source profile does not point at the source Fixture database");
   await cp(source, destination, {
     recursive: true,
@@ -553,8 +553,8 @@ async function main() {
   await writeFile(
     copiedPrefs,
     prefsText.replace(
-      oldLine,
-      `user_pref("extensions.zotero.dataDir", ${JSON.stringify(join(destination, "zotero-data"))});`,
+      sourceData,
+      JSON.stringify(join(destination, "zotero-data")),
     ),
   );
   const copiedDb = new DatabaseSync(

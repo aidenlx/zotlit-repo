@@ -1,5 +1,4 @@
-import type { ChildProcess } from "node:child_process";
-import { spawn } from "node:child_process";
+import type { ZoteroPrefs } from "#zotero-profile";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -22,6 +21,8 @@ import type { ReadableStream } from "node:stream/web";
 import { promisify } from "node:util";
 import { $ } from "zx";
 
+import { launchZotero } from "#zotero-profile";
+
 const execFileAsync = promisify(execFile);
 
 export const DEFAULT_ZOTERO_VERSION = "11.0";
@@ -43,11 +44,11 @@ const BETTER_BIBTEX_SHA256 =
 const BETTER_BIBTEX_ARCHIVE = `zotero-better-bibtex-${PINNED_BETTER_BIBTEX_VERSION}.xpi`;
 const BETTER_BIBTEX_DOWNLOAD_URL = `https://github.com/retorquere/zotero-better-bibtex/releases/download/v${PINNED_BETTER_BIBTEX_VERSION}/${BETTER_BIBTEX_ARCHIVE}`;
 
-export const BETTER_BIBTEX_PREFS = [
-  'user_pref("extensions.update.enabled", false);',
-  'user_pref("extensions.zotero.translators.better-bibtex.fillKeyAfter", 0);',
-  'user_pref("extensions.zotero.translators.better-bibtex.resetKeyOnChange", false);',
-] as const;
+export const BETTER_BIBTEX_PREFS = {
+  "extensions.update.enabled": false,
+  "extensions.zotero.translators.better-bibtex.fillKeyAfter": 0,
+  "extensions.zotero.translators.better-bibtex.resetKeyOnChange": false,
+} as const satisfies ZoteroPrefs;
 
 export function pairedZoteroVersion(
   env: NodeJS.ProcessEnv = process.env,
@@ -240,7 +241,7 @@ async function installManagedZotero(
   await rm(staging, { recursive: true, force: true });
   await mkdir(staging, { recursive: true });
   try {
-    console.log(
+    console.error(
       `Downloading Zotero ${pairedZoteroVersion()} from ${layout.downloadUrl}`,
     );
     await download(layout.downloadUrl, archivePath);
@@ -249,7 +250,7 @@ async function installManagedZotero(
     await rm(layout.cacheDir, { recursive: true, force: true });
     await mkdir(dirname(layout.cacheDir), { recursive: true });
     await rename(staging, layout.cacheDir);
-    console.log(`Installed the managed Zotero at ${layout.cacheDir}`);
+    console.error(`Installed the managed Zotero at ${layout.cacheDir}`);
   } catch (error) {
     await rm(staging, { recursive: true, force: true });
     throw new Error(
@@ -301,7 +302,7 @@ async function resolveBetterBibtex(
     await rm(staging, { force: true });
     await mkdir(dirname(layout.archivePath), { recursive: true });
     try {
-      console.log(
+      console.error(
         `Downloading Better BibTeX ${PINNED_BETTER_BIBTEX_VERSION} from ${layout.downloadUrl}`,
       );
       await download(layout.downloadUrl, staging);
@@ -344,7 +345,7 @@ async function* reportProgress(
     const percent = total === 0 ? 0 : Math.floor((received / total) * 100);
     if (percent >= reported + 10) {
       reported = percent;
-      console.log(`  ${percent}%`);
+      console.error(`  ${percent}%`);
     }
     yield chunk;
   }
@@ -372,23 +373,6 @@ async function extractApplication(
   }
 }
 
-export const QUIET_FIRST_RUN_PREFS = [
-  'user_pref("extensions.autoDisableScopes", 0);',
-  'user_pref("extensions.zotero.firstRun2", false);',
-  'user_pref("extensions.zotero.firstRunGuidance", false);',
-  'user_pref("extensions.zotero.showPostUpgradeBanner", false);',
-  'user_pref("extensions.zotero.sync.autoSync", false);',
-  'user_pref("extensions.zotero.sync.reminder.setUp.enabled", false);',
-  'user_pref("extensions.zotero.sync.reminder.autoSync.enabled", false);',
-  'user_pref("extensions.zotero.backup.numBackups", 0);',
-  'user_pref("extensions.zotero.automaticScraperUpdates", false);',
-  'user_pref("app.update.auto", false);',
-] as const;
-
-export const OBSIDIAN_PROTOCOL_PREFS = [
-  'user_pref("network.protocol-handler.external.obsidian", true);',
-] as const;
-
 export interface ZoteroTarget {
   profileDir: string;
   dataDir: string;
@@ -398,7 +382,7 @@ interface CompanionManifest {
   applications?: { zotero?: { id?: unknown } };
 }
 
-async function installCompanionProxy(
+export async function installCompanionProxy(
   profileDir: string,
   companionDir: string,
 ): Promise<void> {
@@ -434,22 +418,6 @@ async function installCompanionProxy(
   await writeFile(join(extensionsDir, addonId), resolve(companionDir));
 }
 
-export function spawnZotero(
-  applicationDir: string,
-  target: ZoteroTarget,
-  options: { detached: boolean },
-): ChildProcess {
-  return spawn(
-    getZoteroBinary(applicationDir),
-    ["-profile", target.profileDir, "-datadir", target.dataDir],
-    {
-      detached: options.detached,
-      stdio: "ignore",
-      env: { ...process.env, MOZ_NO_REMOTE: "1" },
-    },
-  );
-}
-
 export interface PairedZotero {
   applicationDir: string;
   pid: number;
@@ -471,7 +439,12 @@ export async function launchPairedZotero(
   await installCompanionProxy(target.profileDir, companionDir);
   await installBetterBibtex(target.profileDir);
   const applicationDir = await resolveZoteroApp();
-  const child = spawnZotero(applicationDir, target, { detached: true });
+  const child = launchZotero({
+    binaryPath: getZoteroBinary(applicationDir),
+    profileDir: target.profileDir,
+    dataDir: target.dataDir,
+    detached: true,
+  });
   child.unref();
 
   const { pid } = child;

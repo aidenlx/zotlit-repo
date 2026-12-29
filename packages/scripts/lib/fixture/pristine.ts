@@ -14,12 +14,12 @@ import { gunzipSync, gzipSync } from "node:zlib";
 
 import {
   DEFAULT_ZOTERO_VERSION,
-  QUIET_FIRST_RUN_PREFS,
+  getZoteroBinary,
   resolveZoteroApp,
-  spawnZotero,
 } from "./paired-zotero.ts";
 
 import { isErrnoException } from "#errno";
+import { createZoteroProfile, launchZotero } from "#zotero-profile";
 
 export const PRISTINE_SCHEMA_VERSIONS = {
   userdata: 133,
@@ -133,16 +133,16 @@ export async function harvestPristineTemplate(
   const databasePath = join(target.dataDir, "zotero.sqlite");
 
   await rm(workDir, { recursive: true, force: true });
-  await mkdir(target.profileDir, { recursive: true });
   await mkdir(target.dataDir, { recursive: true });
-  await writeFile(
-    join(target.profileDir, "prefs.js"),
-    [...QUIET_FIRST_RUN_PREFS, ""].join("\n"),
-  );
+  createZoteroProfile(target.profileDir);
 
   const applicationDir = await resolveZoteroApp();
   console.log(`First-running ${applicationDir} on an empty data directory`);
-  const zotero = spawnZotero(applicationDir, target, { detached: true });
+  const zotero = launchZotero({
+    binaryPath: getZoteroBinary(applicationDir),
+    ...target,
+    detached: true,
+  });
   try {
     await waitForInitialization(zotero, target.dataDir);
     console.log("Zotero settled; quitting it");
