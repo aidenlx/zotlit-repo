@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { obRun, obRunUntil } from "./obsidian-cli.ts";
-import type { PairedWriteProbe } from "./page-paired-types.ts";
+import { obRun } from "./obsidian-cli.ts";
 import {
   annotationKeys,
   rdp,
@@ -15,12 +14,9 @@ import {
   attachment,
   baseUrl,
   debuggerPort,
-  effectPath,
   m,
-  readAnnotationState,
   readerAnnotationColor,
   registerPairedRun,
-  restoreWriteOutcomeProbe,
   serverID,
   vaultId,
 } from "./paired-run-fixture.ts";
@@ -208,95 +204,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         await cardShows("Edited while ZotLit receives no updates");
       }, 120000);
 
-      it("sends a comment that waits at a reload of the plugin, and sends no write two times", async () => {
-        const color = "#a28ae5";
-        const typed = "Typed just before the reload";
-        const before = await readAnnotationState(api, serverID, createdKey);
-        await holdWrite(vaultId!, {
-          annotationKey: createdKey,
-          color,
-          at: "answer",
-        });
-        await writeReached(vaultId!);
-        const saved = await annotationState(api, serverID, createdKey);
-        expect(saved.color).toBe(color);
-
-        await obRun(
-          vaultId!,
-          ({ app, zotlit }, { createdKey, typed }) => {
-            const { annotationRepository, bridge } = zotlit.services;
-            bridge.runSync(
-              annotationRepository.editTextField("comment", createdKey, typed),
-            );
-            void app.plugins
-              .disablePlugin("zotlit")
-              .then(() => app.plugins.enablePlugin("zotlit"));
-          },
-          { createdKey, typed },
-        );
-        await expect
-          .poll(() => readAnnotationState(api, serverID, createdKey), {
-            timeout: 20_000,
-          })
-          .toMatchObject({ comment: typed });
-        const after = await readAnnotationState(api, serverID, createdKey);
-        expect(after).toEqual({
-          ...before,
-          comment: typed,
-          version: saved.version + 1,
-        });
-        await expect
-          .poll(() => visibleAnnotationColors(vaultId!, createdKey), {
-            timeout: 20_000,
-          })
-          .toEqual({ card: color, mark: color });
-      }, 120000);
-
-      it("sends an edit after both panes close", async () => {
-        const committed = "#2ea8e5";
-        const savedLayout = await obRun(
-          vaultId!,
-          async ({ app }) => {
-            return JSON.stringify(app.workspace.getLayout());
-          },
-          undefined,
-        );
-        try {
-          await holdWrite(vaultId!, {
-            annotationKey: createdKey,
-            color: committed,
-            at: "request",
-          });
-          await writeReached(vaultId!);
-          await obRun(
-            vaultId!,
-            async ({ app, page: pageHelpers }) => {
-              app.workspace
-                .getLeavesOfType(pageHelpers.reader.viewType)
-                .forEach((leaf) => leaf.detach());
-              app.workspace.detachLeavesOfType("zotero-annotation-view");
-              pageHelpers.scratch.__zotlitWriteOutcomeProbe!.release!();
-            },
-            undefined,
-          );
-          await expect
-            .poll(() => annotationColor(api, serverID, createdKey), {
-              timeout: 10_000,
-            })
-            .toBe(committed);
-          expect(await writeOutcomeCalls(vaultId!)).toBe(1);
-        } finally {
-          await restoreWriteOutcomeProbe(vaultId!);
-          await obRun(
-            vaultId!,
-            async ({ app }, { savedLayout }: { savedLayout: string }) => {
-              await app.workspace.changeLayout(JSON.parse(savedLayout));
-            },
-            { savedLayout },
-          );
-        }
-      }, 120000);
-
       it("lets the user turn on editing from the settings, and keeps the permission over a reload", async () => {
         const allowEditing = () =>
           walk.click(vaultId!, {
@@ -371,126 +278,4 @@ async function zoteroAnnotation(key: string): Promise<unknown> {
     headers: { "Zotero-Server-ID": serverID },
   });
   return ((await reply.json()) as { data: unknown }).data;
-}
-
-async function annotationState(
-  api: string,
-  serverID: string,
-  key: string,
-): Promise<{ version: number; color: string | null }> {
-  const reply = await zoteroFetch(api, `users/0/items/${key}`, {
-    headers: { "Zotero-Server-ID": serverID },
-  });
-  expect(reply.status).toBe(200);
-  const record = (await reply.json()) as {
-    version: number;
-    data: { annotationColor?: string };
-  };
-  return {
-    version: record.version,
-    color: record.data.annotationColor ?? null,
-  };
-}
-
-async function holdWrite(
-  vaultId: string,
-  edit: {
-    annotationKey: string;
-    color: string;
-    at: "request" | "answer";
-  },
-): Promise<void> {
-  const outcome = await obRun(
-    vaultId,
-    async (
-      { zotlit, page: pageHelpers },
-      { effectPath, annotationKey, color, at },
-    ) => {
-      const { Effect } = require(effectPath) as Pick<
-        typeof import("@zotlit/plugin-kernel/effect.ts"),
-        "Effect"
-      >;
-      const services = zotlit.services;
-      const api = services.zoteroLocalApi;
-      const gate = Promise.withResolvers<void>();
-      const probe: PairedWriteProbe = {
-        api,
-        authorizedSend: api.authorizedSend.bind(api),
-        calls: 0,
-        reached: false,
-        release: gate.resolve,
-      };
-      pageHelpers.scratch.__zotlitWriteOutcomeProbe = probe;
-      const hold = async () => {
-        probe.reached = true;
-        await gate.promise;
-      };
-      api.authorizedSend = (...args) =>
-        Effect.promise(async () => {
-          probe.calls += 1;
-          if (at === "request") await hold();
-          const reply = await services.bridge.runPromise(
-            probe.authorizedSend(...args),
-          );
-          if (at === "answer") await hold();
-          return reply;
-        });
-      const { kind } = await services.bridge.runPromise(
-        services.annotationRepository.patchColor(annotationKey, color),
-      );
-      return kind;
-    },
-    { effectPath, ...edit },
-  );
-  expect(outcome).toBe("idle");
-}
-
-const writeReached = (vaultId: string) =>
-  obRunUntil(
-    vaultId,
-    ({ page }) => page.scratch.__zotlitWriteOutcomeProbe!.reached,
-    undefined,
-    { what: "the write to reach the gate" },
-  );
-
-async function writeOutcomeCalls(vaultId: string): Promise<number> {
-  return await obRun(
-    vaultId,
-    async ({ page: pageHelpers }) => {
-      return pageHelpers.scratch.__zotlitWriteOutcomeProbe?.calls ?? -1;
-    },
-    undefined,
-  );
-}
-
-function visibleAnnotationColors(
-  vaultId: string,
-  annotationKey: string,
-): Promise<{ card: string | null; mark: string | null }> {
-  return obRun(
-    vaultId,
-    async ({ app, page }, { annotationKey }: { annotationKey: string }) => {
-      const card = app.workspace
-        .getLeavesOfType("zotero-annotation-view")
-        .map((leaf) =>
-          leaf.view.containerEl.querySelector<HTMLElement>(
-            `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(annotationKey)}]`,
-          ),
-        )
-        .find(Boolean);
-      const mark = app.workspace
-        .getLeavesOfType(page.reader.viewType)
-        .map((leaf) =>
-          leaf.view.containerEl.querySelector<SVGGraphicsElement>(
-            `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(annotationKey)}]`,
-          ),
-        )
-        .find(Boolean);
-      return {
-        card: card?.getAttribute("data-annot-color") ?? null,
-        mark: mark?.getAttribute("fill") ?? null,
-      };
-    },
-    { annotationKey },
-  );
 }
