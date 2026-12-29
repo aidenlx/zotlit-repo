@@ -122,3 +122,26 @@ export function getAttachmentFile(
   if (!row || !isMd5(row.md5) || !isCount(row.mtime)) return null;
   return { md5: row.md5, mtime: row.mtime, size: row.size };
 }
+
+/**
+ * Of the attachments `keys`, the ones that the library has and that Zotero
+ * never synced a file for. Zotero can store the mtime with no md5 when the
+ * metadata on a WebDAV server has no hash, so either one counts as a synced
+ * file.
+ */
+export function getAttachmentsWithoutFile(
+  db: ZoteroDatabase,
+  libraryID: number,
+  keys: readonly string[],
+): string[] {
+  return readByKeys(db, keys, {
+    statement: (list) => sql<{ key: string }>`select i.key as key
+      from items as i
+      join itemAttachments as a on a.itemID = i.itemID
+      where i.libraryID = ${libraryID}
+        and i.key in (select value from json_each(${list}))
+        and a.storageHash is null and a.storageModTime is null
+        and not exists (select 1 from deletedItems as d where d.itemID = i.itemID)`,
+    keyOf: (row) => row.key,
+  }).map(({ key }) => key);
+}

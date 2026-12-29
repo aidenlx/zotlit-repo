@@ -25,6 +25,8 @@ import {
 import type {
   OpenOutcome,
   OpenTarget,
+  PageTarget,
+  PassageText,
 } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { ATTACHMENT_SOURCE_OWNER } from "@zotlit/annotations/obsidian/pdf-reader/attachment-source.ts";
 import { ReaderOpenFailed } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
@@ -41,17 +43,23 @@ import {
 } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
 import type { Attachment } from "@zotlit/db";
 import { itemWebUrl } from "@zotlit/db";
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { linePricingUrl } from "@zotlit/device-grant/cloud.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { loadingNotice } from "@zotlit/obsidian-kit/notice.ts";
-import { Notifier, withOutcome } from "@zotlit/obsidian-kit/notifier.ts";
+import {
+  Notifier,
+  reportOutcome,
+  withOutcome,
+} from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { titleOf } from "@zotlit/plugin-kernel/item-summary.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   AttachmentRef,
@@ -102,6 +110,12 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { OpenEntry, OpenEvent, Opens } from "./open-progress.ts";
 import { isRunning, makeOpens } from "./open-progress.ts";
+import {
+  NOT_IN_SOURCE,
+  PassageDialog,
+  passageLinkOf,
+  passageOf,
+} from "./passage-view.ts";
 
 const openFailedNotice = (error: unknown) =>
   isOutOfSpace(error)
@@ -238,12 +252,6 @@ const READER_TITLES: Record<
     m.notice_open_mobile_reader_update({ plugin: "ZotLit Reader" }),
   "update-zotlit": () =>
     m.notice_open_mobile_reader_update({ plugin: "ZotLit" }),
-};
-
-const NOT_IN_SOURCE: Record<FileSyncSourceId, () => string> = {
-  "zotero-storage": () => m.notice_open_mobile_not_in_zotero_storage(),
-  "zotlit-cloud": () => m.notice_open_mobile_not_in_cloud(),
-  webdav: () => m.notice_open_mobile_not_on_webdav(),
 };
 
 const OFFLINE: Record<FileSyncSourceId, () => string> = {
@@ -591,6 +599,11 @@ const storedName = (path: string | null, key: string) =>
   path?.startsWith(STORAGE_PATH_PREFIX)
     ? path.slice(STORAGE_PATH_PREFIX.length)
     : `${key}.pdf`;
+
+class CopyFailed extends Schema.TaggedError<
+  CopyFailed,
+  { readonly brand: unique symbol }
+>()("CopyFailed", { cause: Schema.Defect() }) {}
 
 export const layerMobileTargetOpener = Layer.effectContext(
   Effect.gen(function* () {
@@ -1041,10 +1054,55 @@ export const layerMobileTargetOpener = Layer.effectContext(
       yield* notifier.show(notice);
     });
 
-    const refused = (refusal: OpenRefusal, attachment: AttachmentRef) =>
-      Effect.as(notify(refusal, attachment), {
-        kind: "failed",
-      } satisfies OpenOutcome);
+    const paperTitle = (indexedKey: string) =>
+      library.reads
+        .AttachmentSources({ attachmentKeys: [indexedKey], username: null })
+        .pipe(
+          Effect.map(({ parentItems: [paper] }) => {
+            const title = paper && titleOf(paper.fields);
+            return title ? markupToPlainText(title) : null;
+          }),
+          Effect.orElseSucceed(() => null),
+        );
+
+    const copyLink = (link: string, win: Window) =>
+      reportOutcome(
+        Effect.tryPromise({
+          try: () => win.navigator.clipboard.writeText(link),
+          catch: (cause) => CopyFailed.make({ cause }),
+        }),
+        {
+          success: () => m.search_view_link_copied(),
+          error: () => m.search_view_link_copy_failed(),
+        },
+      ).pipe(Effect.ignore, Effect.provideService(Notifier, notifier));
+
+    const showPassage = Effect.fnUntraced(function* (
+      place: PageTarget,
+      passage: PassageText,
+      missingFrom: FileSyncSourceId | null,
+    ) {
+      const title = yield* paperTitle(place.attachmentKey);
+      const link = passageLinkOf(place, passage);
+      new PassageDialog(
+        app,
+        { title, passage, missingFrom, link },
+        (text, win) => bridge.runAndForget(copyLink(text, win)),
+      ).open();
+      return { kind: "passage" } satisfies OpenOutcome;
+    });
+
+    const refused = Effect.fnUntraced(function* (
+      refusal: OpenRefusal,
+      attachment: AttachmentRef,
+      place: PageTarget | null,
+    ) {
+      const passage = place && passageOf(place);
+      if (refusal.kind === "not-in-source" && passage)
+        return yield* showPassage(place, passage, refusal.source);
+      yield* notify(refusal, attachment);
+      return { kind: "failed" } satisfies OpenOutcome;
+    });
 
     const logStoreFailure = (failure: StoreFailed) =>
       Effect.logWarning(
@@ -1115,6 +1173,16 @@ export const layerMobileTargetOpener = Layer.effectContext(
         .AttachmentFile({ attachmentKey })
         .pipe(Effect.orElseSucceed(() => null));
 
+    const withoutFile = (
+      attachmentKeys: readonly string[],
+    ): Effect.Effect<ReadonlySet<string>> =>
+      attachmentKeys.length === 0
+        ? Effect.succeed(new Set())
+        : library.reads.AttachmentsWithoutFile({ attachmentKeys }).pipe(
+            Effect.map((keys) => new Set(keys)),
+            Effect.orElseSucceed(() => new Set<string>()),
+          );
+
     const throughStore = (
       file: FileIdentity,
       presence: PresenceMap,
@@ -1179,7 +1247,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
     ) {
       const state = yield* connection.current;
       if (state.status !== "connected")
-        return yield* refused(readerRefusal(state), attachment);
+        return yield* refused(readerRefusal(state), attachment, null);
       const subpath = subpathOf(target);
       const reader = yield* tabOf(entry, target.attachmentKey, () =>
         state.api.openSource(
@@ -1479,7 +1547,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       });
       if (choice.kind === "refused") {
         yield* end(entry, { kind: "failed", reason: choice.refusal.kind });
-        return yield* refused(choice.refusal, attachment);
+        return yield* refused(choice.refusal, attachment, entry.place);
       }
       const outcome = yield* show(
         { entry, target, attachment, pane, track },
@@ -1606,6 +1674,15 @@ export const layerMobileTargetOpener = Layer.effectContext(
                 ? yield* showNewFile(open, { tab, reader }, file)
                 : yield* showTab(entry, target, { tab, reader });
             }
+          }
+          const { place } = entry;
+          const passage = place && passageOf(place);
+          if (
+            passage &&
+            (yield* withoutFile([place.attachmentKey])).has(place.attachmentKey)
+          ) {
+            yield* end(entry, { kind: "failed", reason: "not-in-source" });
+            return yield* showPassage(place, passage, null);
           }
           if (
             state.status !== "connected" ||
@@ -1742,8 +1819,18 @@ export const layerMobileTargetOpener = Layer.effectContext(
             ),
           );
           if (choice.kind === "refused") {
-            if (tapped) yield* notify(choice.refusal, attachment);
-            yield* end(entry, { kind: "failed", reason: choice.refusal.kind });
+            // Closing the tab interrupts this read, so the rest must be uninterruptible. The tab closes first, so that the passage opens over the view below it.
+            yield* end(entry, {
+              kind: "failed",
+              reason: choice.refusal.kind,
+            }).pipe(
+              Effect.andThen(
+                tapped
+                  ? refused(choice.refusal, attachment, entry.place)
+                  : Effect.void,
+              ),
+              Effect.uninterruptible,
+            );
             return yield* Effect.fail(
               sourceRefusal(
                 choice.refusal.kind,
@@ -1888,6 +1975,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
             itemKey: null,
             attachmentKey: target.attachmentKey,
             origin: yield* workspace.activeLeaf,
+            place: target.kind === "page" ? target : null,
           },
           "target",
         );
@@ -1905,6 +1993,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           return target && opener.open(target, pane);
         }),
       ),
+      withoutFile,
     });
     return Context.make(TargetOpener, opener).pipe(
       Context.add(MobileOpens, MobileOpens.of(mobileOpens)),

@@ -250,7 +250,7 @@ const ATTACHMENT_FILES_SEED = `
           where itemID = 10;
         insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
           values (11, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'TRSA2345'),
-                 (12, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'NOFL2345'),
+                 (12, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'NFKE2345'),
                  (301, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 2, 'GRPATTCH');
         insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path, storageHash, storageModTime)
           values (11, 1, 0, 'application/pdf', 'storage:old.pdf', '1123456789abcdef0123456789abcdef', 1700000001000),
@@ -894,7 +894,7 @@ function describeReadOperations(source: ReadsSource) {
                 "ATCH2345",
                 "GRPATTCHg900",
                 "TRSA2345",
-                "NOFL2345",
+                "NFKE2345",
                 "MISS2345",
                 "GRPATTCH",
               ],
@@ -918,6 +918,33 @@ function describeReadOperations(source: ReadsSource) {
             null,
             null,
           ]);
+        }),
+    );
+
+    it.effect(
+      "AttachmentsWithoutFile answers only an attachment that the library has and names no file for, in a personal or a group library",
+      () =>
+        Effect.gen(function* () {
+          const withoutFile = yield* withSource(
+            `${ATTACHMENT_FILES_SEED}
+        insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+          values (260, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 2, 'GRPNFKE2');
+        insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path)
+          values (260, null, 0, 'application/pdf', 'storage:group.pdf');`,
+            (reads) =>
+              reads.AttachmentsWithoutFile({
+                attachmentKeys: [
+                  "ATCH2345",
+                  "GRPATTCHg900",
+                  "GRPNFKE2g900",
+                  "TRSA2345",
+                  "NFKE2345",
+                  "MISS2345",
+                  "GRPNFKE2",
+                ],
+              }),
+          );
+          expect(withoutFile).toEqual(["NFKE2345", "GRPNFKE2g900"]);
         }),
     );
 

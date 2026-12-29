@@ -25,6 +25,7 @@ import {
 } from "./android.ts";
 import type { OnlineLibrary } from "./online-library.ts";
 import {
+  ABSENT,
   HELD,
   noticeShows,
   openPdfFromCard,
@@ -334,6 +335,36 @@ const PAGE_HIT = {
   ranges: [[21, 32]],
   unlisted: 0,
 } as const;
+const NO_FILE_HIT = {
+  ...PAGE_HIT,
+  key: AttachmentKey.make(ABSENT.pdf),
+  page_label: "11",
+  pdf_page: 5,
+} as const;
+
+const markedHits = () =>
+  inObsidian(
+    ({ all }) =>
+      all("[data-search-paper]")
+        .filter((paper) => paper.querySelector("[data-search-without-file]"))
+        .map((paper) => paper.dataset.searchPaper),
+    undefined,
+  );
+
+const passage = () =>
+  inObsidian(({ all }) => {
+    const [dialog] = all("[data-zotlit-passage]");
+    const text = dialog?.querySelector("[data-passage-text]");
+    return text
+      ? {
+          text: text.textContent,
+          marked: Array.from(
+            text.querySelectorAll("mark"),
+            (mark) => mark.textContent,
+          ),
+        }
+      : null;
+  }, undefined);
 
 const lineOfFoundWords = () =>
   inObsidian(({ all }) => {
@@ -382,7 +413,8 @@ describe("The PDF pages of the Search View on Android", () => {
       version: 1,
       items: 1,
       initialCopy: "ready",
-      searchPdfTexts: (search) => (search === PAGE_WORDS ? [PAGE_HIT] : []),
+      searchPdfTexts: (search) =>
+        search === PAGE_WORDS ? [PAGE_HIT, NO_FILE_HIT] : [],
     });
   });
 
@@ -390,7 +422,7 @@ describe("The PDF pages of the Search View on Android", () => {
     await online?.close();
   });
 
-  it("finds words that only a PDF has, opens the PDF at the marked words from a tap, and with no network keeps the papers and says that the PDFs need a connection", async ({
+  it("finds words that only a PDF has, shows the passage of the PDF that is only on a computer, opens the other PDF at the marked words from a tap, and with no network keeps the papers and says that the PDFs need a connection", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -411,11 +443,30 @@ describe("The PDF pages of the Search View on Android", () => {
     await typeInField(PAGE_WORDS);
     await waitForDevice(searchPapers, {
       ready: (papers) =>
-        isDeepStrictEqual(papers, [{ key: SECOND.item, hits: ["page"] }]),
-      what: "the Search View to show only the paper whose PDF has the words",
+        isDeepStrictEqual(papers, [
+          { key: SECOND.item, hits: ["page"] },
+          { key: ABSENT.item, hits: ["page"] },
+        ]),
+      what: "the Search View to show only the papers whose PDFs have the words",
       timeoutMs: 60_000,
     });
+    expect(await markedHits()).toEqual([ABSENT.item]);
     await capture("pdf-pages");
+    await tapOnRested(
+      `[data-search-paper="${ABSENT.item}"] [data-search-hit="page"]`,
+    );
+    expect(
+      await waitForDevice(passage, {
+        ready: (shown) => shown !== null,
+        what: "a tap on the hit with no file to show its passage",
+      }),
+    ).toEqual({ text: PAGE_HIT.snippet, marked: [PAGE_WORDS] });
+    await capture("pdf-pages-without-file");
+    await tapOnRested("[data-zotlit-passage] .modal-header-button");
+    await waitForDevice(passage, {
+      ready: (shown) => shown === null,
+      what: "the passage to close",
+    });
     await tapOn(
       `[data-search-paper="${SECOND.item}"] [data-search-hit="page"]`,
     );

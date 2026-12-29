@@ -279,21 +279,23 @@ export async function startOnlineLibrary(): Promise<OnlineLibrary> {
     const accountId = (
       await cloud.createAccount({ ...RESEARCHER, planUntil: PLAN_UNTIL })
     ).id;
+    const api = new FakeZoteroApi(ZOTERO);
+    api.addKey(ZOTERO_KEY, READ_ALL_ACCESS);
+    libraryOf(api);
     for (const { pdf, name, file } of [
       { ...HELD, file: PDF_PATH },
       FIRST,
       SECOND,
       TO_KEEP,
       TO_DOWNLOAD,
-    ])
-      cloud.putFile(accountId, {
+    ]) {
+      const { md5 } = cloud.putFile(accountId, {
         key: pdf,
         name,
         bytes: new Uint8Array(await readFile(file)),
       });
-    const api = new FakeZoteroApi(ZOTERO);
-    api.addKey(ZOTERO_KEY, READ_ALL_ACCESS);
-    libraryOf(api);
+      api.user.updateItem(pdf, { md5, mtime: 1 });
+    }
     const stored = await readFile(PDF_PATH);
     api.user.updateItem(
       IN_ZOTERO.pdf,

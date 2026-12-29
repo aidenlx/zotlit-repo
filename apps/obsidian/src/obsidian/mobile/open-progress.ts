@@ -1,5 +1,6 @@
 import type { WorkspaceLeaf } from "obsidian";
 
+import type { PageTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type { FileSyncSourceId } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 
 export type OpenState =
@@ -103,6 +104,7 @@ export interface OpenEntry {
   attachmentKey: string | null;
   state: OpenState;
   readonly origin: WorkspaceLeaf | null;
+  readonly place: PageTarget | null;
   tab: WorkspaceLeaf | null;
   staleTabs: readonly WorkspaceLeaf[];
   stop: (() => void) | null;
@@ -154,12 +156,14 @@ export function makeOpens(now: () => number) {
         readonly itemKey: string | null;
         readonly attachmentKey: string | null;
         readonly origin?: WorkspaceLeaf | null;
+        readonly place?: PageTarget | null;
       },
       via: OpenTrace["via"],
     ): OpenEntry {
       const entry: OpenEntry = {
         startedAt: now(),
         origin: null,
+        place: null,
         ...keys,
         state: { kind: "asked" },
         tab: null,

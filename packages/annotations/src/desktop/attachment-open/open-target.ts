@@ -294,6 +294,10 @@ export function layerTargetOpener<R, E>({
             ),
           withLogCategory("attachment-open"),
         ),
+
+        withoutFile: Effect.fn("TargetOpener.withoutFile")(() =>
+          Effect.succeed(new Set<string>()),
+        ),
       });
       return opener;
     }),

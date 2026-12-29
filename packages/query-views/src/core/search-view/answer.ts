@@ -180,9 +180,16 @@ export const pageTextsRequest = (
 });
 
 export function withPageTexts(shown: Shown, result: QueryViewResult): Shown {
+  const withoutFile = new Set(
+    shown.papers.flatMap(({ hits }) =>
+      hits.flatMap((hit) =>
+        hit.kind === "page" && hit.isWithoutFile ? [hit.attachmentKey] : [],
+      ),
+    ),
+  );
   const read = new Map(
     rowsOf(result).flatMap((row) =>
-      hitsOf(row, new Map()).hits.map((hit) => [hit.key, hit]),
+      hitsOf(row, new Map(), withoutFile).hits.map((hit) => [hit.key, hit]),
     ),
   );
   const gains = ({ hits }: Paper) =>
@@ -214,6 +221,15 @@ export function annotationKeys(
     ),
   );
 }
+
+export const pagePdfKeys = (rows: readonly QueryViewRow[]): readonly string[] =>
+  rows.flatMap((row) =>
+    matchesOf(row).flatMap((match) =>
+      match.kind === PAGE_KIND
+        ? [formatIndexedKey(match.key, groupOf(row.indexedKey))]
+        : [],
+    ),
+  );
 
 export function hitsRequest(keys: readonly string[]): QueryViewRequest {
   return {
@@ -316,6 +332,7 @@ function titleOf(
 function hitsOf(
   row: QueryViewRow,
   annotations: ReadonlyMap<string, QueryViewRow>,
+  withoutFile: ReadonlySet<string>,
 ): Pick<
   Paper,
   "hits" | "listed" | "matchCount" | "matchCountAtLeast" | "exhausted"
@@ -343,6 +360,7 @@ function hitsOf(
                 attachmentKey: key,
                 anchor: anchor ?? wholePage(pageIndex),
                 isGarbled,
+                isWithoutFile: withoutFile.has(key),
               },
             ];
       }
@@ -370,6 +388,7 @@ function hitsOf(
 function paperOf(
   row: QueryViewRow,
   annotations: ReadonlyMap<string, QueryViewRow>,
+  withoutFile: ReadonlySet<string>,
 ): Paper {
   const fileTypes = row.values["attachments[].fileType"];
   return {
@@ -377,7 +396,7 @@ function paperOf(
     title: titleOf(row.values, matchesOf(row)),
     meta: metaOf(row.values),
     pdf: isList(fileTypes) && fileTypes.includes("pdf"),
-    ...hitsOf(row, annotations),
+    ...hitsOf(row, annotations, withoutFile),
   };
 }
 
@@ -412,9 +431,11 @@ export function readAnswer(
   {
     annotations,
     pdfPages,
+    withoutFile,
   }: {
     readonly annotations: QueryViewResult | null;
     readonly pdfPages: PdfPages;
+    readonly withoutFile: ReadonlySet<string>;
   },
 ): Shown {
   const byKey = byKeyOf(annotations);
@@ -424,7 +445,7 @@ export function readAnswer(
   return {
     ask,
     papers: rowsOf(papers).map((row) =>
-      withGroup(paperOf(row, byKey), groups.get(row.indexedKey)),
+      withGroup(paperOf(row, byKey, withoutFile), groups.get(row.indexedKey)),
     ),
     pdfPages,
     search: papers.search ?? null,
@@ -438,10 +459,13 @@ export function readAnswer(
 export function withMorePapers(
   shown: Shown,
   page: QueryViewResult,
-  annotations: QueryViewResult | null,
+  read: {
+    readonly annotations: QueryViewResult | null;
+    readonly withoutFile: ReadonlySet<string>;
+  },
 ): Shown {
   const { ask, pdfPages } = shown;
-  const next = readAnswer(ask, page, { annotations, pdfPages });
+  const next = readAnswer(ask, page, { ...read, pdfPages });
   const listed = new Set(shown.papers.map((paper) => paper.key));
   return {
     ...next,
@@ -457,11 +481,12 @@ interface MoreHitsRead {
   readonly asked: QueryViewRequest;
   readonly result: QueryViewResult;
   readonly annotations: QueryViewResult | null;
+  readonly withoutFile: ReadonlySet<string>;
 }
 
 export function withMoreHits(
   shown: Shown,
-  { paper: paperKey, asked, result, annotations }: MoreHitsRead,
+  { paper: paperKey, asked, result, annotations, withoutFile }: MoreHitsRead,
 ): Shown {
   const rows = rowsOf(result);
   const more = (paper: Paper): Partial<Paper> => {
@@ -469,7 +494,7 @@ export function withMoreHits(
       const [row] = rows;
       return row === undefined
         ? { exhausted: true }
-        : hitsOf(row, byKeyOf(annotations));
+        : hitsOf(row, byKeyOf(annotations), withoutFile);
     }
     const hits = rows.flatMap(
       ({ indexedKey, values }) => annotationHit(indexedKey, values, null) ?? [],

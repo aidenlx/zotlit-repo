@@ -90,6 +90,7 @@ describe("the two reads of one answer", () => {
     const [paper] = readAnswer(ASK, result([GROUP_PAPER]), {
       annotations: ANNOTATIONS,
       pdfPages: "none",
+      withoutFile: new Set(),
     }).papers;
     expect(paper).toMatchObject({
       key: "PAPER222g7",
@@ -123,6 +124,7 @@ describe("the two reads of one answer", () => {
     const [paper] = readAnswer(ASK, result([GROUP_PAPER]), {
       annotations: result([ANNOTATIONS.rows![0]!]),
       pdfPages: "none",
+      withoutFile: new Set(),
     }).papers;
     expect(paper!.hits.map(({ key }) => key)).toEqual(["ANNTEXT2g7"]);
   });
@@ -146,6 +148,7 @@ describe("Show more", () => {
     const shown = readAnswer(ASK, result([GROUP_PAPER]), {
       annotations: ANNOTATIONS,
       pdfPages: "none",
+      withoutFile: new Set(),
     });
     const paper = shown.papers[0]!;
     const after = (pages: readonly QueryViewValue[]) =>
@@ -165,6 +168,7 @@ describe("Show more", () => {
           },
         ]),
         annotations: ANNOTATIONS,
+        withoutFile: new Set(),
       }).papers[0]!;
     expect(after([page(6, "31")])).toMatchObject({
       listed: 4,

@@ -1,12 +1,12 @@
-import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
-
-type PageTarget = Extract<OpenTarget, { kind: "page" }>;
+import type { PageTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 
 export const pageTarget = ({
   attachmentKey,
   anchor,
+  passage,
 }: Omit<PageTarget, "kind">): PageTarget => ({
   kind: "page",
   attachmentKey,
   anchor,
+  passage,
 });

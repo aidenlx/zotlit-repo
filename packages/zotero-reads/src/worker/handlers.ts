@@ -45,6 +45,7 @@ import {
   getAttachmentPathPage,
   getAttachmentsByKey,
   getAttachmentsByParents,
+  getAttachmentsWithoutFile,
   getChildNotesByParentIDs,
   getAllTagNames,
   getCollectionIDByKey,
@@ -722,6 +723,30 @@ export function handlersLayer(options: HandlersOptions) {
             return library
               ? getAttachmentFile(client, library.libraryID, library.key)
               : null;
+          }),
+
+        AttachmentsWithoutFile: ({ attachmentKeys, snapshot }) =>
+          withClient(snapshot, (client) => {
+            const attachments = resolveIndexedKeyLibraries(
+              client,
+              attachmentKeys,
+            ).flatMap((library, at) =>
+              library ? [{ ...library, indexedKey: attachmentKeys[at]! }] : [],
+            );
+            return Array.from(
+              Map.groupBy(attachments, ({ libraryID }) => libraryID),
+            ).flatMap(([libraryID, ofLibrary]) => {
+              const withoutFile = new Set(
+                getAttachmentsWithoutFile(
+                  client,
+                  libraryID,
+                  ofLibrary.map(({ key }) => key),
+                ),
+              );
+              return ofLibrary.flatMap(({ key, indexedKey }) =>
+                withoutFile.has(key) ? [indexedKey] : [],
+              );
+            });
           }),
 
         AttachmentsByKeys: ({ libraryID, keys, snapshot }) =>

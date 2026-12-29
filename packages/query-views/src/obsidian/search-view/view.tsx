@@ -51,7 +51,7 @@ import "./style.css";
 import type { ValueReads } from "./value-reads.ts";
 import { makeValueReads } from "./value-reads.ts";
 
-import { hitLinkLabel } from "#core/search-view/hits.ts";
+import { hitLinkLabel, pageLabelText } from "#core/search-view/hits.ts";
 import { askOf, sameAsk } from "#core/search-view/model.ts";
 import { readKinds } from "#core/search-view/tables.ts";
 import { pageTarget } from "#obsidian/citing-papers/page-target.ts";
@@ -63,7 +63,7 @@ export const SEARCH_VIEW_ICON = "text-search";
 
 interface SearchViewDeps {
   readonly registry: ViewRegistryHandle;
-  readonly opener: Pick<TargetOpener["Service"], "open">;
+  readonly opener: Pick<TargetOpener["Service"], "open" | "withoutFile">;
   readonly navigation: Pick<
     LiteratureNoteNavigation["Service"],
     "open" | "openItem" | "create"
@@ -84,7 +84,12 @@ const hitTarget = (hit: Hit): OpenTarget | null => {
         pageLabel: hit.pageLabel,
       };
     case "page":
-      return pageTarget(hit);
+      return pageTarget({
+        ...hit,
+        passage: hit.text
+          ? { ...hit.text, page: pageLabelText(hit) }
+          : undefined,
+      });
     case "abstract":
     case "match":
       return null;
@@ -187,7 +192,10 @@ export class SearchView extends ItemView {
     const tasks = makeViewRunner(registry);
     const { pdfs } = this.#deps;
     const pageSource = () => pdfs.source(registry.get(pdfs.state));
-    const runner = makeSearchRunner(registry, tasks, pageSource);
+    const runner = makeSearchRunner(registry, tasks, {
+      pageSource,
+      files: this.#deps.opener,
+    });
     const citing = makeCitingReads(registry, tasks);
     const citations = makeCitationReads(registry, tasks);
     const stopFollowing = followPapers(registry, runner.state, {
@@ -303,6 +311,7 @@ export class SearchView extends ItemView {
           pdf: paper.pdf,
           hit: {
             open: target && ((pane) => readers.open(target, pane)),
+            opensPassage: hit.kind === "page" && hit.isWithoutFile,
             link: hitLink(paper, hit),
           },
         });

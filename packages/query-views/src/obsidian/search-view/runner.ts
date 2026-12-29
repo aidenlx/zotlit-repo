@@ -17,6 +17,7 @@ import type { Fiber } from "effect";
 import { Duration, Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
+import type { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { searchWords } from "@zotlit/item-query";
 import type {
   ViewRegistryHandle,
@@ -33,6 +34,7 @@ import {
   hitsToReopen,
   moreHitsRequest,
   openedOf,
+  pagePdfKeys,
   pageTextsRequest,
   PAPERS_PAGE,
   papersRequest,
@@ -79,6 +81,8 @@ const LONGEST_REST_MS = 150;
 
 export type PageSource = "none" | "on-device" | SearchCloudPages;
 
+type FileFacts = Pick<TargetOpener["Service"], "withoutFile">;
+
 export interface SearchRunner extends Disposable {
   readonly state: Atom.Atom<SearchViewState>;
   readonly extending: Atom.Atom<Extending>;
@@ -94,6 +98,7 @@ type Read =
       readonly kind: "read";
       readonly papers: QueryViewResult;
       readonly hits: QueryViewResult | null;
+      readonly withoutFile: ReadonlySet<string>;
     }
   | { readonly kind: "failed"; readonly fault: Diagnostic }
   | { readonly kind: "cancelled" };
@@ -124,18 +129,28 @@ const failedOf = (
 
 const answerOf = Effect.fn("SearchView.answer")(function* (
   request: QueryViewRequest,
+  files: FileFacts,
 ) {
   const papers = yield* run(request);
   if (papers.kind !== "result") return failedOf(papers);
+  const withoutFile = yield* files.withoutFile(
+    pagePdfKeys(papers.result.rows ?? []),
+  );
   const asked = answerHitsRequest(papers.result);
   if (asked === null)
-    return { kind: "read", papers: papers.result, hits: null } satisfies Read;
+    return {
+      kind: "read",
+      papers: papers.result,
+      hits: null,
+      withoutFile,
+    } satisfies Read;
   const hits = yield* run(asked);
   if (hits.kind !== "result") return failedOf(hits);
   return {
     kind: "read",
     papers: papers.result,
     hits: hits.result,
+    withoutFile,
   } satisfies Read;
 });
 
@@ -144,10 +159,12 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
   opened: Opened | null,
   {
     pageSource,
+    files,
     preview,
     pageRead,
   }: {
     readonly pageSource: PageSource;
+    readonly files: FileFacts;
     readonly preview: (shown: Shown) => void;
     readonly pageRead: { lastMs: number };
   },
@@ -164,10 +181,11 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
       ? !asksOnlyPages(ask.kinds)
       : pageSource === "on-device" && words !== null && pagesJoinLater(ask))
   ) {
-    const first = yield* answerOf(papersRequest(ask));
+    const first = yield* answerOf(papersRequest(ask), files);
     if (first.kind !== "read") return first;
     library = readAnswer(ask, first.papers, {
       annotations: first.hits,
+      withoutFile: first.withoutFile,
       pdfPages: "none",
     });
     if (library.papers.length > 0) preview(library);
@@ -189,6 +207,7 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
         withPageText: opened?.withPageText,
         pdfPages,
       }),
+      files,
     ),
   );
   pageRead.lastMs = Duration.toMillis(took);
@@ -196,14 +215,16 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
   let shown = readAnswer(ask, read.papers, {
     annotations: read.hits,
     pdfPages,
+    withoutFile: read.withoutFile,
   });
   for (const more of opened ? hitsToReopen(shown, opened) : []) {
-    const outcome = yield* answerOf(more.asked);
+    const outcome = yield* answerOf(more.asked, files);
     if (outcome.kind !== "read") return outcome;
     shown = withMoreHits(shown, {
       ...more,
       result: outcome.papers,
       annotations: outcome.hits,
+      withoutFile: outcome.withoutFile,
     });
   }
   return { kind: "answer", shown } satisfies Answer;
@@ -232,7 +253,10 @@ const withReading = (
 export function makeSearchRunner(
   registry: ViewRegistryHandle,
   tasks: Pick<ViewRunner, "run">,
-  pageSource: () => PageSource,
+  {
+    pageSource,
+    files,
+  }: { readonly pageSource: () => PageSource; readonly files: FileFacts },
 ): SearchRunner {
   const state = Atom.make<SearchViewState>(EMPTY);
   const extending = Atom.make<Extending>(NO_EXTENDING);
@@ -322,6 +346,7 @@ export function makeSearchRunner(
     answers.run(
       answerFor(next, opened, {
         pageSource: pageSource(),
+        files,
         preview: (shown) => step({ _tag: "Previewed", shown }),
         pageRead,
       }).pipe(
@@ -374,7 +399,7 @@ export function makeSearchRunner(
       }));
       extension(
         ask,
-        Effect.flatMap(answerOf(asked), (outcome) =>
+        Effect.flatMap(answerOf(asked, files), (outcome) =>
           Effect.sync(() => {
             if (outcome.kind === "read")
               extend(ask, (from) =>
@@ -383,6 +408,7 @@ export function makeSearchRunner(
                   asked,
                   result: outcome.papers,
                   annotations: outcome.hits,
+                  withoutFile: outcome.withoutFile,
                 }),
               );
             settle(ask, (now) => ({
@@ -408,12 +434,15 @@ export function makeSearchRunner(
       extension(
         ask,
         Effect.flatMap(
-          answerOf(papersRequest(ask, { page, pdfPages })),
+          answerOf(papersRequest(ask, { page, pdfPages }), files),
           (outcome) =>
             Effect.sync(() => {
               if (outcome.kind === "read")
                 extend(ask, (from) =>
-                  withMorePapers(from, outcome.papers, outcome.hits),
+                  withMorePapers(from, outcome.papers, {
+                    annotations: outcome.hits,
+                    withoutFile: outcome.withoutFile,
+                  }),
                 );
               settle(ask, (now) => ({
                 ...now,
