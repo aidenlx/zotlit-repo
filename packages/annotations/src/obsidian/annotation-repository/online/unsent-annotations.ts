@@ -64,7 +64,11 @@ export class UnsentAnnotations extends Context.Service<
   {
     /** Fails when the store does not open: a number is then unknown, not 0. */
     readonly loaded: Effect.Effect<void, UnsentStoreFailed>;
-    /** Empty until `loaded`, and the same array until a record changes. */
+    /**
+     * Empty until `loaded`, and the same array until a record changes. Leaves
+     * out a new annotation whose field is still open; `find`, `retire` and
+     * `removeAll` include it.
+     */
     readonly records: Effect.Effect<readonly UnsentAnnotation[]>;
     find(target: Target, key: string): Effect.Effect<UnsentAnnotation | null>;
     readonly formerKeys: ReadonlyMap<string, readonly string[]>;

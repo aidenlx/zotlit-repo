@@ -178,8 +178,13 @@ export function createFieldEditor(opts: FieldEditorOptions): FieldEditor {
     setText(text) {
       const edit = diff(view.state.doc.toString(), text);
       if (!edit) return;
+      const { anchor, head } = selOf(view);
       view.dispatch({
         changes: edit,
+        selection: {
+          anchor: Math.min(anchor, text.length),
+          head: Math.min(head, text.length),
+        },
         annotations: [external.of(true), Transaction.addToHistory.of(false)],
       });
     },
