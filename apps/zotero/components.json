@@ -1,0 +1,8 @@
+{
+  "tailwind": {
+    "css": "src/prefs/ui/theme.css"
+  },
+  "aliases": {
+    "ui": "src/prefs/ui"
+  }
+}

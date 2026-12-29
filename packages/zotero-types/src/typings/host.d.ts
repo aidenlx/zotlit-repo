@@ -48,6 +48,8 @@ declare namespace Zotero {
       pluginID: string;
       src: string;
       label?: string;
+      scripts?: string[];
+      stylesheets?: string[];
     }): Promise<string>;
     unregister(id: string): void;
   };

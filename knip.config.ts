@@ -112,6 +112,7 @@ const config = {
       entry: [
         "src/bootstrap.ts!",
         "src/main.ts!",
+        "src/prefs/pane/scenes.tsx",
         "scripts/**/*.ts",
         "vite.config.ts",
         "vite.serve.config.ts",

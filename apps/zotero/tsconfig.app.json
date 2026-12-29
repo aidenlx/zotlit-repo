@@ -5,6 +5,8 @@
     "moduleResolution": "bundler",
     "noEmit": true,
     "allowJs": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
     "isolatedDeclarations": false,
     "plugins": [
       {
@@ -23,6 +25,6 @@
     ],
     "types": ["@zotlit/zotero-types/host", "node"]
   },
-  "include": ["./src/**/*.ts", "./src/types/**/*.d.ts"],
+  "include": ["./src/**/*.ts", "./src/**/*.tsx", "./src/types/**/*.d.ts"],
   "exclude": ["./node_modules", "./dist", "./dist-dev"]
 }

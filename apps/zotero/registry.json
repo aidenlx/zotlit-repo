@@ -1,0 +1,81 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "zotlit-zotero",
+  "homepage": "https://zotlit.com",
+  "items": [
+    {
+      "name": "section",
+      "type": "registry:ui",
+      "title": "Section",
+      "description": "Use for one topic of the pane: a heading in the size of Zotero's own, with its card below.",
+      "files": [{ "path": "src/prefs/ui/section.tsx", "type": "registry:ui" }]
+    },
+    {
+      "name": "card",
+      "type": "registry:ui",
+      "title": "Card",
+      "description": "Use for the rows of a section; draws the box and the line between two rows.",
+      "files": [{ "path": "src/prefs/ui/card.tsx", "type": "registry:ui" }]
+    },
+    {
+      "name": "row",
+      "type": "registry:ui",
+      "title": "Row and StatusRow",
+      "description": "Use Row for one thing: an icon or a checkbox, its text, and its control at the end. Use StatusRow for a state; its tone gives the icon and the tint, and a screen reader reads each new text.",
+      "files": [{ "path": "src/prefs/ui/row.tsx", "type": "registry:ui" }]
+    },
+    {
+      "name": "checkbox-row",
+      "type": "registry:ui",
+      "title": "CheckboxRow",
+      "description": "Use for one setting that is on or off, with a line that tells its effect and room below for what depends on it.",
+      "files": [
+        { "path": "src/prefs/ui/checkbox-row.tsx", "type": "registry:ui" }
+      ]
+    },
+    {
+      "name": "select",
+      "type": "registry:ui",
+      "title": "Select",
+      "description": "Use to pick one option from a short, fixed list; Zotero's native menu, whose options the search of the settings window finds.",
+      "files": [{ "path": "src/prefs/ui/select.tsx", "type": "registry:ui" }]
+    },
+    {
+      "name": "url-field",
+      "type": "registry:ui",
+      "title": "UrlField",
+      "description": "Use for an address that the user types; one line below it gives help, and tells the error while the value is wrong.",
+      "files": [{ "path": "src/prefs/ui/url-field.tsx", "type": "registry:ui" }]
+    },
+    {
+      "name": "button",
+      "type": "registry:ui",
+      "title": "Button",
+      "description": "Use for a labelled action; variants default, cta, warning and destructive.",
+      "files": [{ "path": "src/prefs/ui/button.tsx", "type": "registry:ui" }]
+    },
+    {
+      "name": "status-icon",
+      "type": "registry:ui",
+      "title": "StatusIcon",
+      "description": "Use for the state of a thing outside a StatusRow; tones ok, idle, warning and error, each with its own shape and color.",
+      "files": [
+        { "path": "src/prefs/ui/status-icon.tsx", "type": "registry:ui" }
+      ]
+    },
+    {
+      "name": "icon",
+      "type": "registry:ui",
+      "title": "Icon",
+      "description": "Use for every other glyph; draws an icon of Zotero, or one of ours, in the text color.",
+      "files": [{ "path": "src/prefs/ui/icon.tsx", "type": "registry:ui" }]
+    },
+    {
+      "name": "meter",
+      "type": "registry:ui",
+      "title": "Meter",
+      "description": "Use for an amount that has a limit, such as storage; its tone follows the state of the row.",
+      "files": [{ "path": "src/prefs/ui/meter.tsx", "type": "registry:ui" }]
+    }
+  ]
+}

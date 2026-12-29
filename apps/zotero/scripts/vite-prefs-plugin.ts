@@ -15,7 +15,7 @@ export interface PrefsPluginOpts {
   typesOutput: string;
 }
 
-const PREFERENCE_RE = regex('\\bpreference="([^"]+)"', "g");
+const INLINE_HANDLER_ATTRIBUTE_RE = regex("<[^<>]*?\\s(on[a-z]+)\\s*=", "g");
 
 function emitTypesFile(keys: ReadonlyArray<string>): string {
   const sorted = [...keys].sort();
@@ -29,10 +29,11 @@ function emitTypesFile(keys: ReadonlyArray<string>): string {
   return `${banner}\nexport type PluginPrefKey =\n${union};\n`;
 }
 
-function extractPreferenceRefs(text: string): string[] {
-  const out: string[] = [];
-  for (const m of text.matchAll(PREFERENCE_RE)) out.push(m[1]!);
-  return out;
+export function inlineHandlerErrors(markup: string, path: string): string[] {
+  return [...markup.matchAll(INLINE_HANDLER_ATTRIBUTE_RE)].map(
+    ({ 1: name }) =>
+      `  ${path}: ${name}="…" is an inline handler, which the content security policy of Zotero 11 blocks. Add the listener in addon/prefs-start.js or in the code of the pane.`,
+  );
 }
 
 export function prefsPlugin({
@@ -85,14 +86,8 @@ export function prefsPlugin({
         absolute: true,
       });
       for (const xhtmlPath of xhtmlPaths) {
-        const text = await readFile(xhtmlPath, "utf-8");
-        for (const ref of extractPreferenceRefs(text)) {
-          if (!declaredKeys.has(ref)) {
-            errors.push(
-              `  ${relative(root, xhtmlPath)}: preference="${ref}" not declared in ${prefsFileRel}`,
-            );
-          }
-        }
+        const markup = await readFile(xhtmlPath, "utf-8");
+        errors.push(...inlineHandlerErrors(markup, relative(root, xhtmlPath)));
       }
 
       if (errors.length > 0) {

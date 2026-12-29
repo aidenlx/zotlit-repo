@@ -234,19 +234,8 @@ export const uiSeamRules: DummyRuleMap = {
   "zotlit-menu/raised-menu-sections": "error",
 };
 
-export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
+export function kitRules(hostClasses: readonly string[]): DummyRuleMap {
   return {
-    ...effectPluginRules,
-    "zotlit-obsidian/no-cross-window-instanceof": "error",
-    "zotlit-obsidian/no-global-resize-observer": "error",
-    "zotlit-obsidian/no-html-popover": "error",
-    "zotlit-keyboard/no-layer-check": "error",
-    "zotlit-menu/no-literal-section": "error",
-    ...uiSeamRules,
-    "zotlit-services/no-plain-service-adapters": "error",
-    "zotlit-services/query-observer-owner": "error",
-    "zotlit-services/family-key": "error",
-    "zotlit-services/cli-command-registration": "error",
     "zotlit-css/native-control-layout": "error",
     "shadcn/no-restyle": ["error", { allow: ["layout"] }],
     "shadcn/no-raw-colors": "error",
@@ -260,10 +249,27 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     "shadcn/no-unknown-classes": [
       "error",
       {
-        allow: ["zt-*", ...obsidianHostClasses],
+        allow: ["zt-*", ...hostClasses],
       },
     ],
     "shadcn/require-static-classes": "error",
+  };
+}
+
+export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
+  return {
+    ...effectPluginRules,
+    "zotlit-obsidian/no-cross-window-instanceof": "error",
+    "zotlit-obsidian/no-global-resize-observer": "error",
+    "zotlit-obsidian/no-html-popover": "error",
+    "zotlit-keyboard/no-layer-check": "error",
+    "zotlit-menu/no-literal-section": "error",
+    ...uiSeamRules,
+    "zotlit-services/no-plain-service-adapters": "error",
+    "zotlit-services/query-observer-owner": "error",
+    "zotlit-services/family-key": "error",
+    "zotlit-services/cli-command-registration": "error",
+    ...kitRules(obsidianHostClasses),
     "no-restricted-imports": ["error", imports],
     "zotlit-imports/no-restricted-module": [
       "error",

@@ -10,6 +10,7 @@ import {
   effectPluginOverrides,
   effectPluginRules,
 } from "@zotlit/config/oxlint-effect-code";
+import { kitRules, shadcnLintPlugin } from "@zotlit/config/oxlint-plugin-code";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const companionNodeFix =
@@ -98,10 +99,15 @@ const handBuiltChrome = [
   "parseXULToFragment",
   "cloneNode",
   "importNode",
-  "insertAdjacentHTML",
-  "innerHTML",
-  "outerHTML",
 ].map((property) => ({ property, message: chromeMessage }));
+
+const parsedMarkup = ["insertAdjacentHTML", "innerHTML", "outerHTML"].map(
+  (property) => ({
+    property,
+    message:
+      "Text that Zotero parses as markup can carry elements and links of an item title or a server answer into a privileged window. Draw the settings pane with JSX, and set textContent elsewhere.",
+  }),
+);
 
 const collectionTreeRow = {
   property: "collectionTreeRow",
@@ -121,6 +127,7 @@ const companionProperties: readonly RestrictedProperty[] = [
   zoteroHttp,
   collectionTreeRow,
   ...handBuiltChrome,
+  ...parsedMarkup,
 ];
 
 /** The restricted properties of the Companion, less the entries that a file may use. */
@@ -135,9 +142,23 @@ function restrictedProperties(
 
 export default defineConfig({
   extends: [baseConfig],
-  jsPlugins: [...effectPluginJsPlugins, jsPlugin("oxlint-plugin-zotero.ts")],
+  settings: {
+    shadcn: {
+      note: "The rules are in apps/zotero/DESIGN.md; the components are in apps/zotero/registry.json.",
+    },
+  },
+  jsPlugins: [
+    ...effectPluginJsPlugins,
+    jsPlugin("oxlint-plugin-obsidian-css.ts"),
+    jsPlugin("oxlint-plugin-zotero.ts"),
+    shadcnLintPlugin,
+  ],
   rules: {
     ...effectPluginRules,
+    ...kitRules([]),
+    "react/no-danger": "error",
+    "zotlit-css/class-in-cn": "error",
+    "zotlit-css/style-property": "error",
     "zotlit-zotero/l10n-args-string": "error",
     "zotlit-zotero/pref-global-flag": "error",
     "zotlit-runtime/no-node-builtin": ["error", { message: companionNodeFix }],
@@ -210,6 +231,14 @@ export default defineConfig({
           "error",
           restrictImports(companionImports, { allow: [monkeyAround] }),
         ],
+      },
+    },
+    {
+      files: ["src/prefs/ui/**"],
+      rules: {
+        "shadcn/no-restyle": "off",
+        "shadcn/require-static-classes": "off",
+        "zotlit-css/native-control-layout": "off",
       },
     },
     {

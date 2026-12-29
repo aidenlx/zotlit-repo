@@ -445,11 +445,11 @@ export const nativeControlLayout: Rule = {
     type: "suggestion",
     docs: {
       description:
-        "Rejects a background, border, padding, radius, height or text color utility on a bare button, input, textarea or select, which Obsidian draws.",
+        "Rejects a background, border, padding, radius, height or text color utility on a bare button, input, textarea or select, which the host app draws.",
     },
     messages: {
       appearance:
-        'Obsidian draws a bare <{{element}}>, so "{{name}}" fights its theme. Keep layout utilities here and draw the control with its kit component (packages/obsidian-kit/registry.json). A control whose whole look comes from its utilities, such as a chip, disables this rule on the line and says why the wrapper adds nothing (the obsidian-css skill).',
+        'The host app draws a bare <{{element}}>, so "{{name}}" fights its theme. Keep layout utilities here and draw the control with its kit component, such as Button with a variant (packages/obsidian-kit/registry.json in Obsidian, apps/zotero/registry.json in Zotero). A control whose whole look comes from its utilities, such as a chip, disables this rule on the line and says why the wrapper adds nothing (the obsidian-css skill).',
     },
     schema: [],
   },

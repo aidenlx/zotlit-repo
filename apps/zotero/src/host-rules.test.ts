@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
+
 const oxlint = join(
   dirname(createRequire(import.meta.url).resolve("oxlint/package.json")),
   "bin/oxlint",
@@ -62,6 +64,24 @@ const reported = [
     rule: "eslint(no-restricted-properties)",
     fix: "collection-scope.ts",
   },
+  {
+    name: "innerHTML",
+    code: "export const show = (row: Element, title: string) => { row.innerHTML = title; };",
+    rule: "eslint(no-restricted-properties)",
+    fix: "textContent",
+  },
+  {
+    name: "dangerouslySetInnerHTML",
+    code: "export const note = (title: string) => <p dangerouslySetInnerHTML={{ __html: title }} />;",
+    rule: "react(no-danger)",
+    fix: "",
+  },
+  {
+    name: "color on a native button",
+    code: 'export const stop = <button type="button" className="zt:text-destructive" />;',
+    rule: "zotlit-css(native-control-layout)",
+    fix: "apps/zotero/registry.json",
+  },
 ] as const;
 
 const passed = [
@@ -84,7 +104,11 @@ interface Diagnostic {
   readonly help?: string;
 }
 
-const caseFile = (name: string) => `${name.replaceAll(/\W+/g, "-")}.ts`;
+const RULES = regex(
+  "no-restricted-|zotlit-zotero|no-danger|native-control-layout",
+);
+
+const caseFile = (name: string) => `${name.replaceAll(/\W+/g, "-")}.tsx`;
 
 function lintAll(): ReadonlyMap<string, { code: string; help: string }[]> {
   const files = [...reported, ...passed].map(({ name, code }) => {
@@ -105,8 +129,7 @@ function lintAll(): ReadonlyMap<string, { code: string; help: string }[]> {
   for (const { code, filename, message, help } of (
     JSON.parse(output) as { diagnostics: readonly Diagnostic[] }
   ).diagnostics) {
-    if (!code.includes("no-restricted-") && !code.includes("zotlit-zotero"))
-      continue;
+    if (!RULES.test(code)) continue;
     byFile.set(filename, [
       ...(byFile.get(filename) ?? []),
       { code, help: `${message} ${help ?? ""}` },

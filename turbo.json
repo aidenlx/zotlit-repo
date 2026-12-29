@@ -168,7 +168,11 @@
         "packages/obsidian-kit/DESIGN.md",
         "packages/obsidian-kit/registry.json",
         "packages/obsidian-kit/package.json",
-        "packages/obsidian-kit/src/components/**"
+        "packages/obsidian-kit/src/components/**",
+        "apps/zotero/DESIGN.md",
+        "apps/zotero/registry.json",
+        "apps/zotero/package.json",
+        "apps/zotero/src/prefs/ui/**"
       ],
       "outputLogs": "errors-only"
     },
@@ -185,6 +189,8 @@
         "packages/scripts/lib/stylesheet-importers.ts",
         "apps/*/package.json",
         "packages/*/package.json",
+        "apps/zotero/registry.json",
+        "packages/obsidian-kit/registry.json",
         "apps/*/src/**",
         "packages/*/src/**",
         "packages/*/build/**"

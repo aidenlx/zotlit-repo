@@ -8,9 +8,9 @@ export const EXCLUDE_MESSAGE_PREFIXES = [
 ] as const;
 
 export const INCLUDE_MESSAGES = [
-  "zotero.prefs_notify_section",
-  "zotero.prefs_notify_enable.label",
-  "zotero.prefs_notify_url",
+  "zotero.pane_obsidian_section",
+  "zotero.pane_live_updates",
+  "zotero.pane_address",
 ] as const;
 
 /** main.js holds these in each locale, because they render before or without the Language Pack of the Resource Pack. */

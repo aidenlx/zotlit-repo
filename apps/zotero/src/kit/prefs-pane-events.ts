@@ -1,6 +1,5 @@
 import { Context, Effect, Exit, FiberSet, Layer, Scope } from "effect";
 
-/** `addon/prefs.xhtml` sends it with the pane as its subject when the pane loads. */
 const PANE_TOPIC = "zotlit-prefs-pane-load";
 
 export interface PrefsPane {

@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import { join } from "node:path";
 import type { ConfigEnv } from "vite";
 import { defineConfig } from "vite";
@@ -59,6 +60,7 @@ export function createZoteroViteConfig({ mode }: ConfigEnv) {
       target: "es2023",
     }),
     plugins: [
+      tailwindcss(),
       fluentPlugin({
         root: packageRoot,
         env,

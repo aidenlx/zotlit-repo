@@ -105,6 +105,12 @@ const surfaces = [
     prefix: "zt:",
     themes: ["packages/obsidian-kit/src/theme.css"],
   },
+  {
+    merger: "apps/zotero/src/prefs/ui/cn.ts",
+    name: "cn",
+    prefix: "zt:",
+    themes: ["apps/zotero/src/prefs/ui/theme.css"],
+  },
 ];
 
 function isMerger(value: unknown): value is (classes: string) => string {
@@ -143,6 +149,10 @@ const kits = [
   {
     registry: "packages/obsidian-kit/registry.json",
     folder: "packages/obsidian-kit/src/components/",
+  },
+  {
+    registry: "apps/zotero/registry.json",
+    folder: "apps/zotero/src/prefs/ui/",
   },
 ];
 for (const { registry, folder } of kits) {
