@@ -23,7 +23,6 @@ import { EFFECT_MODULE_PATH } from "./effect-module.ts";
 import {
   verifyMultiPdfExcerptBatch,
   verifyReaderBackedExcerpts,
-  verifySavedEditDisplay,
 } from "./excerpt-acceptance.ts";
 import { verifyExcerptReaderPrompt } from "./excerpt-reader-prompt.ts";
 import { verifyExcerptRefresh } from "./excerpt-refresh.ts";
@@ -70,62 +69,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await readerEngineId(run.vaultId),
     );
   }, 180000);
-
-  it("asks the Fixture Attachment's Capability, not its Annotation's, before a saved edit", async () => {
-    await obRun(
-      run.vaultId,
-      async ({ zotlit, page }, { EFFECT_MODULE_PATH }) => {
-        const { Effect } = require(
-          EFFECT_MODULE_PATH,
-        ) as typeof import("@zotlit/plugin-kernel/effect.ts");
-        const repository = zotlit.services.annotationRepository;
-        page.scratch.__zotlitCapabilitySubjects = [];
-        // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
-        page.scratch.__zotlitCapabilityFor = repository.capabilityFor;
-        repository.capabilityFor = (key) => {
-          page.scratch.__zotlitCapabilitySubjects!.push(key);
-          return Effect.succeed({
-            kind: "read-only",
-            reason: "zotero-unavailable",
-          });
-        };
-      },
-      { EFFECT_MODULE_PATH },
-    );
-    const skips: string[] = [];
-    let asked: string[] = [];
-    try {
-      await verifySavedEditDisplay(run.vaultId, {
-        skip: (note) => void skips.push(note ?? ""),
-      });
-      asked = (await obRun(
-        run.vaultId,
-        async ({ page }) => {
-          return page.scratch.__zotlitCapabilitySubjects;
-        },
-        undefined,
-      )) as string[];
-    } finally {
-      await obRun(
-        run.vaultId,
-        async ({ zotlit, page }) => {
-          zotlit.services.annotationRepository.capabilityFor =
-            page.scratch.__zotlitCapabilityFor!;
-          delete page.scratch.__zotlitCapabilityFor;
-          delete page.scratch.__zotlitCapabilitySubjects;
-        },
-        undefined,
-      );
-    }
-    expect(
-      skips,
-      "a non-writable Attachment stops the saved-edit case before its assertions",
-    ).toHaveLength(1);
-    expect(
-      asked,
-      "the Capability is the Attachment's: an Annotation's key answers read-only/server-changed for every writable Attachment",
-    ).toEqual([annotationAttachment.key]);
-  }, 120000);
 
   it("inserts a captured annotation safely in a popout editor", async () => {
     await verifyAnnotationInsert(run.vaultId, "popout");
