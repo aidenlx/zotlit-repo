@@ -49,7 +49,6 @@ export interface UnsentLeft {
   readonly remove: Effect.Effect<void, Error>;
 }
 
-/** What the annotations feature tells about the changes that Zotero does not have yet. */
 export class UnsentLibrary extends Context.Service<
   UnsentLibrary,
   {

@@ -1061,8 +1061,8 @@ export async function repositoryOver(
       get stored() {
         return newMarksOf(disk.records());
       },
-      /** Each new mark that a save gave to the device, also one that failed. */
-      get drafts() {
+      /** Each new mark as its first save gave it to the device, also when that save failed. */
+      get firstSaves() {
         const first = new Map(
           disk.given.toReversed().map((record) => [record.key, record]),
         );

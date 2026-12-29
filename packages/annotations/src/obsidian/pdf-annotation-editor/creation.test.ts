@@ -317,7 +317,7 @@ async function reader(
     disk,
     notices,
     get drafts() {
-      return reader.newMarks.drafts;
+      return reader.newMarks.firstSaves;
     },
     get stored() {
       return reader.newMarks.stored;
@@ -1508,7 +1508,7 @@ async function imageReader(
     containerEl,
     slot,
     get drafts() {
-      return surfaces.newMarks.drafts;
+      return surfaces.newMarks.firstSaves;
     },
     get stored() {
       return surfaces.newMarks.stored;
