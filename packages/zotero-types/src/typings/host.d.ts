@@ -57,5 +57,6 @@ declare namespace Zotero {
     addDescription(text: string): void;
     show(): boolean;
     startCloseTimer(ms: number): void;
+    close(): void;
   }
 }

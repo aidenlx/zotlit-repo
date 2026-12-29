@@ -6,6 +6,7 @@ const itemIDs = Array.from({ length: 300 }, (_, i) => 1_000_000 + i);
 const items = itemIDs.map((id) => ({ id }) as Zotero.Item);
 const changeHeadline = vi.fn();
 const addDescription = vi.fn();
+const closeNotice = vi.fn();
 const fetch = vi.fn();
 
 beforeEach(async () => {
@@ -32,6 +33,7 @@ beforeEach(async () => {
       addDescription = addDescription;
       show() {}
       startCloseTimer() {}
+      close = closeNotice;
     },
   });
   await import("#prefs/index.ts");
@@ -48,6 +50,8 @@ async function obsidianLinks() {
     Effect.provide(Effect.service(ObsidianLinks), layer),
   );
   return {
+    startUpdate: (items: Zotero.Item[]) =>
+      Effect.runFork(links.updateMany(items)),
     updateManyInObsidian: (items: Zotero.Item[]) =>
       Effect.runPromise(links.updateMany(items)),
     importManyInObsidian: (
@@ -156,4 +160,20 @@ it("shows the handoff when Obsidian accepts a batch update", async () => {
   expect(addDescription).toHaveBeenCalledWith(
     "zotlit-batch-update-sent-message",
   );
+});
+
+it("closes the notice when the Companion stops before Obsidian answers a batch update", async () => {
+  const { Effect, Fiber } = await import("effect");
+  const { startUpdate } = await obsidianLinks();
+  const sent = Promise.withResolvers<void>();
+  fetch.mockImplementationOnce(() => {
+    sent.resolve();
+    return new Promise(() => {});
+  });
+  const update = startUpdate(items);
+  await sent.promise;
+
+  await Effect.runPromise(Fiber.interrupt(update));
+
+  expect(closeNotice).toHaveBeenCalledTimes(1);
 });

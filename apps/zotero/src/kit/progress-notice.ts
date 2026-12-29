@@ -35,6 +35,7 @@ export const layerProgressNotice = Layer.succeed(ProgressNotice, {
         progress.addDescription(message);
       }),
       Effect.ensuring(Effect.sync(() => progress.startCloseTimer(CLOSE_MS))),
+      Effect.onInterrupt(() => Effect.sync(() => progress.close())),
     );
   }),
 });
