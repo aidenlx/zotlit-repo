@@ -49,6 +49,7 @@ export class VaultFileError extends Schema.TaggedError<
     "changed",
     "too-large",
     "failed",
+    "in-icloud",
   ]),
   detail: Schema.optionalKey(Schema.String),
   disk: Schema.optionalKey(
@@ -100,6 +101,24 @@ const changed = () => VaultFileError.make({ reason: "changed" });
 const failed = (detail: string) =>
   VaultFileError.make({ reason: "failed", detail });
 
+/** Obsidian itself knows an iCloud vault on iOS by this `dir`. */
+const inICloud = (adapter: DataAdapter): boolean =>
+  "fs" in adapter &&
+  typeof adapter.fs === "object" &&
+  adapter.fs !== null &&
+  "dir" in adapter.fs &&
+  adapter.fs.dir === "ICLOUD";
+
+/** No API of Obsidian tells whether iCloud has downloaded a file. */
+const readFailure = (adapter: DataAdapter, cause: unknown): unknown =>
+  inICloud(adapter)
+    ? VaultFileError.make({
+        reason: "in-icloud",
+        detail: `The vault is in iCloud: ${cause instanceof Error ? cause.message : String(cause)}`,
+        cause,
+      })
+    : cause;
+
 async function onDisk(
   adapter: DataAdapter,
   path: string,
@@ -107,10 +126,14 @@ async function onDisk(
 ): Promise<FileVersion> {
   signal?.throwIfAborted();
   const stat = await adapter.stat(path).catch((cause: unknown) => {
-    throw VaultFileError.make({ reason: "unreadable", cause });
+    throw readFailure(
+      adapter,
+      VaultFileError.make({ reason: "unreadable", cause }),
+    );
   });
   signal?.throwIfAborted();
-  if (stat === null) throw VaultFileError.make({ reason: "missing" });
+  if (stat === null)
+    throw readFailure(adapter, VaultFileError.make({ reason: "missing" }));
   if (
     stat.type !== "file" ||
     !Number.isSafeInteger(stat.size) ||
@@ -283,23 +306,27 @@ async function askLocalServer<T>(
   ) => Promise<T>,
   { range, signal }: { readonly range?: Range; readonly signal?: AbortSignal },
 ): Promise<T> {
-  const response = await unlessStalled((stalled) =>
-    fetch(adapter.getResourcePath(path), {
-      ...(range && {
-        headers: {
-          Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
-        },
-      }),
-      cache: "no-store",
-      signal: signal ? AbortSignal.any([signal, stalled]) : stalled,
-    }),
-  );
-  const reader = response.body?.getReader();
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
+    const response = await unlessStalled((stalled) =>
+      fetch(adapter.getResourcePath(path), {
+        ...(range && {
+          headers: {
+            Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
+          },
+        }),
+        cache: "no-store",
+        signal: signal ? AbortSignal.any([signal, stalled]) : stalled,
+      }),
+    );
+    reader = response.body?.getReader();
     checkStatus(response, path);
     return await take(response, async (limit) =>
       reader ? readUpTo(reader, limit) : new Uint8Array(),
     );
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw readFailure(adapter, error);
   } finally {
     // The Android server sends the file on to its end, past the range asked for.
     await reader?.cancel().catch(() => undefined);

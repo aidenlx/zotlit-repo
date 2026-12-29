@@ -87,6 +87,7 @@ function failureOf(error: PdfLoadError): Failure {
     case "changed":
     case "invalid":
     case "too-large":
+    case "in-icloud":
     case "engine-disposed":
       return { reason: error.reason, message: error.message };
     default:

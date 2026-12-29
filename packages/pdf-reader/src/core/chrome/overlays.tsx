@@ -15,6 +15,7 @@ const FAILURES: Readonly<Record<FailureReason, ReaderStringKey>> = {
   changed: "pdf_reader_error_changed",
   invalid: "pdf_reader_error_invalid",
   "too-large": "pdf_reader_error_too_large",
+  "in-icloud": "pdf_reader_error_in_icloud",
   "password-cancelled": "pdf_reader_error_password_cancelled",
   "engine-disposed": "pdf_reader_error_engine_disposed",
   "pdfjs-data": "pdf_reader_error_pack_damaged",
@@ -100,7 +101,7 @@ export function Overlays(): JSX.Element | null {
         <p className="zpr:text-sm zpr:text-muted">
           {host.t(FAILURES[failure.reason])}
         </p>
-        {failure.reason === "changed" && (
+        {(failure.reason === "changed" || failure.reason === "in-icloud") && (
           <button
             type="button"
             data-zpr-part="open-again"
