@@ -176,9 +176,7 @@ export function vaultWindow(download: Download) {
       .slice("bytes=".length)
       .split("-")
       .map(Number);
-    return new Response(Buffer.from(main).subarray(from, to! + 1), {
-      status: 206,
-    });
+    return new Response(Buffer.from(main).subarray(from, to! + 1));
   });
 
   return {
