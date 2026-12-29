@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Layer, Scope } from "effect";
+import { Context, Effect, Exit, FiberSet, Layer, Scope } from "effect";
 
 /** `addon/prefs.xhtml` sends it with the pane as its subject when the pane loads. */
 const PANE_TOPIC = "zotlit-prefs-pane-load";
@@ -41,7 +41,7 @@ export const layerPrefsPaneEvents = Layer.succeed(PrefsPaneEvents, {
     const parent = yield* Effect.scope;
     const context = yield* Effect.context<R>();
     const runSync = Effect.runSyncWith(context);
-    const runFork = Effect.runForkWith(context);
+    const runFork = yield* FiberSet.makeRuntime();
     const observer = {
       observe(subject: unknown) {
         const pane = paneOf(subject);

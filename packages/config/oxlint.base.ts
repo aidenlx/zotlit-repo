@@ -277,11 +277,11 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/generic-effect-services": ["off", effectV3Reason],
   "effecttsgo/global-console": [
     "off",
-    "the feature packages turn it on through pluginCodeRules",
+    "the plugins turn it on through effectPluginRules",
   ],
   "effecttsgo/global-console-in-effect": [
     "off",
-    "the feature packages turn it on through pluginCodeRules",
+    "the plugins turn it on through effectPluginRules",
   ],
   "effecttsgo/global-date": "error",
   "effecttsgo/global-date-in-effect": "error",

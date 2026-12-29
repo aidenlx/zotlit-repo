@@ -5,6 +5,11 @@ import baseConfig, {
   jsPlugin,
   nodeGlobalNames,
 } from "@zotlit/config/oxlint";
+import {
+  effectPluginJsPlugins,
+  effectPluginOverrides,
+  effectPluginRules,
+} from "@zotlit/config/oxlint-effect-code";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const companionNodeFix =
@@ -69,8 +74,18 @@ const monkeyAround = {
     "The reader lives in the content compartment, and around() reparents prototypes across compartments, which trips Gecko's security membrane. Patch a reader method by plain assignment and restore it on dispose (apps/zotero/docs/reader-patching.md).",
 };
 
+const managedRuntimePaths = [
+  { name: "effect", importNames: ["ManagedRuntime"] },
+  { name: "effect/ManagedRuntime" },
+].map((path) => ({
+  ...path,
+  allowTypeImports: true,
+  message:
+    "The Companion has one ManagedRuntime, in src/main.ts. Build the service as a Layer of that runtime, and run an Effect from a Zotero callback with FiberSet.makeRuntime or Effect.runSyncWith in the layer.",
+}));
+
 const companionImports = restrictImports(baseImports, {
-  add: [monkeyAround],
+  add: [monkeyAround, ...managedRuntimePaths],
 });
 
 const chromeMessage =
@@ -120,8 +135,9 @@ function restrictedProperties(
 
 export default defineConfig({
   extends: [baseConfig],
-  jsPlugins: [jsPlugin("oxlint-plugin-zotero.ts")],
+  jsPlugins: [...effectPluginJsPlugins, jsPlugin("oxlint-plugin-zotero.ts")],
   rules: {
+    ...effectPluginRules,
     "zotlit-zotero/l10n-args-string": "error",
     "zotlit-zotero/pref-global-flag": "error",
     "zotlit-runtime/no-node-builtin": ["error", { message: companionNodeFix }],
@@ -129,6 +145,27 @@ export default defineConfig({
     "no-restricted-imports": ["error", companionImports],
   },
   overrides: [
+    ...effectPluginOverrides({ services: ["src/**"] }),
+    {
+      // The scripts are Node programs that print to the terminal.
+      files: ["scripts/**"],
+      rules: { "effecttsgo/global-console": "off" },
+    },
+    {
+      // getLogger stamps the records of plain code, which has no Effect Clock.
+      files: ["src/kit/log.ts"],
+      rules: { "zotlit-services/clock-time": "off" },
+    },
+    {
+      // The one runtime of the Companion.
+      files: ["src/main.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(companionImports, { allow: managedRuntimePaths }),
+        ],
+      },
+    },
     {
       // Zotero's Firefox 140 ESR ships no Temporal. A Zotero global stays behind a service of src/kit.
       files: ["src/**"],

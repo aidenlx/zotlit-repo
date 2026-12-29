@@ -2,6 +2,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DummyRuleMap, OxlintOverride } from "oxlint";
 
+import {
+  effectPluginJsPlugins,
+  effectPluginOverrides,
+  effectPluginRules,
+  pluginTestFiles,
+} from "./oxlint-effect-code.ts";
 import { obsidianHostClasses } from "./oxlint-host-classes.ts";
 import type { RestrictedModule } from "./oxlint-plugin-imports.ts";
 import { testRules } from "./oxlint-test-rules.ts";
@@ -26,14 +32,12 @@ export const shadcnLintPlugin = fileURLToPath(
 );
 
 export const pluginCodeJsPlugins: string[] = [
+  ...effectPluginJsPlugins,
   plugin("oxlint-plugin-design.ts"),
   plugin("oxlint-plugin-popout-windows.ts"),
   plugin("oxlint-plugin-menu-sections.ts"),
   plugin("oxlint-plugin-obsidian-css.ts"),
   plugin("oxlint-plugin-private-api.ts"),
-  plugin("oxlint-plugin-services.ts"),
-  plugin("oxlint-plugin-logging.ts"),
-  plugin("oxlint-plugin-effect-style.ts"),
   plugin("oxlint-plugin-keyboard.ts"),
   plugin("oxlint-plugin-obsidian.ts"),
   plugin("oxlint-plugin-imports.ts"),
@@ -232,21 +236,17 @@ export const uiSeamRules: DummyRuleMap = {
 
 export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
   return {
-    "effecttsgo/global-console": "error",
-    "effecttsgo/global-console-in-effect": "error",
+    ...effectPluginRules,
     "zotlit-obsidian/no-cross-window-instanceof": "error",
     "zotlit-obsidian/no-global-resize-observer": "error",
     "zotlit-obsidian/no-html-popover": "error",
     "zotlit-keyboard/no-layer-check": "error",
     "zotlit-menu/no-literal-section": "error",
     ...uiSeamRules,
-    "zotlit-services/service-tag-id": "error",
     "zotlit-services/no-plain-service-adapters": "error",
-    "zotlit-services/no-hand-subscribe": "error",
     "zotlit-services/query-observer-owner": "error",
     "zotlit-services/family-key": "error",
     "zotlit-services/cli-command-registration": "error",
-    "zotlit-effect-style/no-tacit": "error",
     "zotlit-css/native-control-layout": "error",
     "shadcn/no-restyle": ["error", { allow: ["layout"] }],
     "shadcn/no-raw-colors": "error",
@@ -271,14 +271,6 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     ],
   };
 }
-
-const TESTS = [
-  "**/*.test.{ts,tsx}",
-  "**/*.bench.ts",
-  "**/*.browser-test.ts",
-  "**/__fixtures__/**",
-  "**/__fixtures__.ts",
-];
 
 /** No plugin bundle holds a test, so it can reach the engines, the Effect runtime, the schema and the file-system adapter. */
 const testAllowances: ImportRestriction[] = [
@@ -395,10 +387,7 @@ export function pluginCodeOverrides({
       },
     },
     obsidianGuidelines(),
-    {
-      files: ["src/**"],
-      rules: { "zotlit-services/worker-rpc": "error" },
-    },
+    ...effectPluginOverrides({ services }),
     {
       // A test double of a view or a modal renders no zt: utilities, and a test sets the theme variables of Obsidian.
       files: ["src/**"],
@@ -414,22 +403,11 @@ export function pluginCodeOverrides({
         "zotlit-css/ui-root": "error",
       },
     },
-    {
-      files: ["src/**"],
-      rules: { "zotlit-logging/effect-logging-only": "error" },
-    },
-    {
-      files: ["src/**"],
-      excludeFiles: ["src/**/*.test.{ts,tsx}"],
-      rules: { "zotlit-errors/no-message-match": "error" },
-    },
     ...testRules.pluginCode,
     {
       files: ["src/**"],
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
-        "zotlit-services/interrupt-predicate": "error",
-        "zotlit-services/join-forked": "error",
         "zotlit-services/layer-stream-consumer": "error",
         "zotlit-services/scope-closed": "error",
       },
@@ -442,66 +420,16 @@ export function pluginCodeOverrides({
         "**/__fixtures__.ts",
         "**/__mocks__/**",
       ],
-      rules: {
-        "zotlit-services/obsidian-capabilities": "error",
-        "zotlit-services/layer-name": "error",
-        "zotlit-services/no-signal-in-effect-api": "error",
-        "zotlit-services/service-method-span": "error",
-      },
+      rules: { "zotlit-services/obsidian-capabilities": "error" },
     },
     {
-      // A test double needs no span; Effect.fn spans matter in plugin code. A menu that a test builds needs no icon.
-      files: TESTS,
-      rules: {
-        "effecttsgo/effect-fn-opportunity": "off",
-        "zotlit-menu/item-look": "off",
-      },
+      // A menu that a test builds needs no icon.
+      files: pluginTestFiles,
+      rules: { "zotlit-menu/item-look": "off" },
     },
     {
       files: ["src/**"],
       rules: { "zotlit-services/no-nanoevents": "error" },
-    },
-    {
-      files: ["src/**/*.{ts,tsx}"],
-      // Tests, test support and benchmarks hold no plugin runtime.
-      excludeFiles: [
-        "**/*.test.ts",
-        "**/*.test.tsx",
-        "**/*.browser-test.ts",
-        "**/__fixtures__/**",
-        "**/__fixtures__.ts",
-        "**/__mocks__/**",
-        "**/*.bench.ts",
-      ],
-      rules: { "zotlit-services/no-default-runtime": "error" },
-    },
-    {
-      files: services,
-      excludeFiles: [
-        "**/*.test.{ts,tsx}",
-        "**/*.browser-test.ts",
-        "**/__fixtures__/**",
-        "**/__fixtures__.ts",
-      ],
-      rules: { "zotlit-services/scoped-runner": "error" },
-    },
-    {
-      files: ["src/**/*.{ts,tsx}"],
-      excludeFiles: [
-        "**/*.test.ts",
-        "**/*.test.tsx",
-        "**/*.browser-test.ts",
-        "**/__fixtures__/**",
-        "**/__fixtures__.ts",
-        "**/__mocks__/**",
-        // Benchmarks measure wall time on purpose.
-        "**/*.bench.ts",
-      ],
-      rules: { "zotlit-services/clock-time": "error" },
-    },
-    {
-      files: ["src/**/*.{ts,tsx}"],
-      rules: { "zotlit-services/temporal-in-effect": "error" },
     },
     {
       files: ["src/views/**", "src/components/**", "src/**/*.tsx"],

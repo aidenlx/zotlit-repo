@@ -2,7 +2,7 @@ import type { LaunchError } from "#kit/launcher.ts";
 import type { LibraryPane } from "#kit/main-windows.ts";
 import type { WalCheckpointStatus } from "#notify/freshness.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
-import { Effect, FiberSet, Layer, Stream } from "effect";
+import { Clock, Effect, FiberSet, Layer, Stream } from "effect";
 
 import databaseIcon from "./database.svg?inline";
 import type { DatabaseIconState } from "./model.ts";
@@ -112,7 +112,8 @@ const openMenu = Effect.fnUntraced(function* (
   const checkpoint = yield* WalCheckpoint;
   const document = popup.ownerDocument;
   const status = yield* checkpoint.status;
-  const model = databaseStatusMenuModel(status, new Date());
+  const now = yield* Clock.currentTimeMillis;
+  const model = databaseStatusMenuModel(status, new Date(now));
   const [state, timestamp, writeLabel, guideLabel] = yield* Effect.promise(() =>
     Promise.all([
       requireMessage(model.stateMessage),
@@ -213,7 +214,7 @@ export const repaintOnChange = Effect.fnUntraced(function* (
     prefs.changes("extensions.zotlit.wal-checkpoint"),
   ).pipe(
     Stream.runForEach(() =>
-      Effect.map(checkpoint.status, repaint).pipe(
+      Effect.map(checkpoint.status, (status) => repaint(status)).pipe(
         Effect.catchDefect((error) =>
           Effect.sync(() =>
             logger.warn("wal checkpoint status listener failed", { error }),
@@ -236,7 +237,7 @@ export const layerDatabaseStatus = Layer.effectDiscard(
       runFork(
         effect.pipe(
           Effect.catch(({ cause }) => logFailure(cause)),
-          Effect.catchDefect(logFailure),
+          Effect.catchDefect((defect) => logFailure(defect)),
         ),
       );
     yield* Effect.addFinalizer(() =>

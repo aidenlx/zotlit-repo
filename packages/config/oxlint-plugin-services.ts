@@ -612,7 +612,7 @@ export const noHandSubscribe: Rule = {
     },
     messages: {
       subscribe:
-        "Subscribe with `bridge.subscribe(stream, callback)` when you hold the plugin runtime's bridge, or `subscribe(runtime, stream, callback)` from @zotlit/plugin-kernel/effect-stream.ts when you hold a runtime; an Effect consumer in a layer uses `forkEach`.",
+        "Subscribe with `bridge.subscribe(stream, callback)` when you hold the plugin runtime's bridge, or `subscribe(runtime, stream, callback)` from @zotlit/plugin-kernel/effect-stream.ts when you hold a runtime; an Effect consumer in a layer uses `forkEach`, and in the Companion `Stream.runForEach` with `Effect.forkScoped`.",
     },
     schema: [],
   },
@@ -1379,7 +1379,7 @@ export const joinForked: Rule = {
         "Forbid Fiber.join and Fiber.await on a fiber that a synchronous call started, such as a host runner.",
     },
     messages: {
-      wait: "Wait for this fiber with joinForked from @zotlit/plugin-kernel/fiber-exit.ts (joinOnView or latestSlot for a view runner), in Effect.exit for an Exit: Fiber.{{wait}} leaves the fiber running when its caller is interrupted, also before the wait starts.",
+      wait: "Wait for this fiber with joinForked from @zotlit/plugin-kernel/fiber-exit.ts (joinOnView or latestSlot for a view runner), in Effect.exit for an Exit: Fiber.{{wait}} leaves the fiber running when its caller is interrupted, also before the wait starts. In the Companion, run the Effect in the caller's own fiber.",
     },
     schema: [],
   },

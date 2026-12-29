@@ -79,13 +79,16 @@ export const testRules = {
       "zotlit-tests/no-class-assertion",
     ),
   ],
-  /** In the packages that the plugin bundles hold. */
-  pluginCode: [
-    on(["src/**/*.test.{ts,tsx}"], "zotlit-effect-tests/no-notice-mock"),
+  /** In the packages that the bundles of the Obsidian plugins hold, and in the Companion. */
+  effectPlugin: [
     on(
       ["**/*.{test,browser-test}.{ts,tsx}", ...FIXTURES],
       "zotlit-effect-tests/no-local-logger",
     ),
+  ],
+  /** In the packages that the bundles of the Obsidian plugins hold. */
+  pluginCode: [
+    on(["src/**/*.test.{ts,tsx}"], "zotlit-effect-tests/no-notice-mock"),
     on(
       [
         "src/**/*.test.{ts,tsx}",

@@ -71,8 +71,8 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
         Effect.andThen(dispatch({ _tag: "Failed", reason: "failed" })),
       );
     return effect.pipe(
-      Effect.catch(failed),
-      Effect.catchDefect(failed),
+      Effect.catch((error) => failed(error)),
+      Effect.catchDefect((defect) => failed(defect)),
       Effect.asVoid,
     );
   };

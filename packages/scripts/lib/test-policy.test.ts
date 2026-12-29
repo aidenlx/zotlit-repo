@@ -68,7 +68,7 @@ describe("testRuleConfigErrors", () => {
     [".", testRules.journeys, "zotlit-tests/no-eval-capture"],
     [
       "packages/notes",
-      testRules.pluginCode,
+      [...testRules.effectPlugin, ...testRules.pluginCode],
       "zotlit-effect-tests/no-notice-mock",
     ],
   ])("asks the config of %s for its own entries", (folder, own, name) => {
