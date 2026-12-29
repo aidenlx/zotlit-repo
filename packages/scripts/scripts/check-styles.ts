@@ -8,7 +8,7 @@ import { RAW_INSET_MESSAGE, rawInset } from "@zotlit/config/raw-inset";
 import { regex } from "@zotlit/config/regex";
 
 import { listsComponent } from "#component-registry";
-import { undefinedVariables } from "#css-variables";
+import { bareVariables, undefinedVariables } from "#css-variables";
 import { OBSIDIAN_RUNTIME_VERSION } from "#obsidian-runtime";
 import obsidian from "#obsidian-variables" with { type: "json" };
 import { unimportedStylesheets } from "#stylesheet-importers";
@@ -73,10 +73,15 @@ if (obsidian.version !== OBSIDIAN_RUNTIME_VERSION)
   );
 const inObsidian =
   /^(?:apps\/(?!zotero\/)|packages\/)[^/]+\/src\/(?!.*(?:__fixtures__|\.(?:browser-)?test\.)).*\.(?:css|tsx?)$/;
+const obsidianSources = tracked
+  .filter((file) => inObsidian.test(file))
+  .map((path) => ({ path, text: read(path) }));
+for (const { path, line, name } of bareVariables(obsidianSources))
+  errors.push(
+    `${path}:${line} puts ${name} in square brackets, which Tailwind writes as the bare name, so the declaration has no effect: write it in parentheses, such as bg-(${name})`,
+  );
 for (const { path, line, name } of undefinedVariables(
-  tracked
-    .filter((file) => inObsidian.test(file))
-    .map((path) => ({ path, text: read(path) })),
+  obsidianSources,
   obsidian.variables,
 ))
   errors.push(

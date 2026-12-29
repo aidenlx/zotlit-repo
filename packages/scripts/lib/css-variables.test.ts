@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { undefinedVariables } from "./css-variables.ts";
+import { bareVariables, undefinedVariables } from "./css-variables.ts";
 
 const names = (path: string, text: string, host: string[] = []) =>
   undefinedVariables([{ path, text }], host).map(({ name }) => name);
@@ -51,5 +51,14 @@ describe("undefinedVariables", () => {
     expect(names("a.css", theme)).toEqual(["--cursor-b"]);
     const code = 'cs.getPropertyValue("--own"); cn("zt:p-(--own)")';
     expect(names("a.tsx", code)).toEqual(["--own"]);
+  });
+});
+
+describe("bareVariables", () => {
+  it("reports a variable in square brackets without var()", () => {
+    const text = 'cn("zt:[--x:1px] zt:bg-[--x] zt:p-[var(--x)]")';
+    expect(bareVariables([{ path: "a.tsx", text }])).toEqual([
+      { path: "a.tsx", line: 1, name: "--x" },
+    ]);
   });
 });
