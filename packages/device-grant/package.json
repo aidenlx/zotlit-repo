@@ -1,0 +1,35 @@
+{
+  "name": "@zotlit/device-grant",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The OAuth device grant of ZotLit Cloud that the Obsidian plugin and the Zotero Companion share: the device code and token requests, the poll rules, the refusals and the request transport",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./*": "./src/*",
+    "./package.json": "./package.json",
+    "./ambient": {
+      "types": "./src/typings/build-env.d.ts"
+    }
+  },
+  "scripts": {
+    "lint": "oxlint",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zotlit/cloud-contract": "catalog:",
+    "@zotlit/shared": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@zotlit/config": "workspace:*",
+    "oxlint": "catalog:",
+    "tsrs": "catalog:",
+    "vitest": "catalog:"
+  },
+  "zotlit": {
+    "layer": "worker"
+  }
+}

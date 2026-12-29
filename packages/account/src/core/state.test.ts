@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 
 import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
+import type { AccountPage } from "@zotlit/device-grant/cloud.ts";
 import type { TraceNames, TraceStep } from "@zotlit/shared/machine/replay";
 import { fromTrace, replay } from "@zotlit/shared/machine/replay";
 
-import type { AccountPage } from "./cloud.ts";
 import { SignOutState } from "./sign-out.ts";
 import type { AccountEvent as Event } from "./state.ts";
 import {

@@ -7,12 +7,13 @@ import {
   Semaphore,
 } from "effect";
 
+import type { CloudConfig } from "@zotlit/device-grant/cloud.ts";
+import type { TokenRequestFailed } from "@zotlit/device-grant/oauth-requests.ts";
+import { tokenFailureLog } from "@zotlit/device-grant/oauth-requests.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { run } from "@zotlit/shared/machine";
 
-import type { CloudConfig } from "./cloud.ts";
-import type { OAuthClient, TokenRequestFailed } from "./oauth.ts";
-import { tokenFailureLog } from "./oauth.ts";
+import type { OAuthClient } from "./oauth.ts";
 import { RevocationStore } from "./ports.ts";
 import type { Revocation } from "./session-record.ts";
 import { revocationsOf, revocationsText } from "./session-record.ts";

@@ -6,6 +6,7 @@ import { onTestFinished, vi } from "vitest";
 
 import { completeSignIn, startCloud } from "@zotlit/cloud-testing";
 import type { FakeZoteroConnection } from "@zotlit/cloud-testing/fake";
+import { cloudConfig } from "@zotlit/device-grant/cloud.ts";
 import type { AccountZoteroState } from "@zotlit/obsidian-kit/account-zotero.ts";
 import {
   enableStartupLogging,
@@ -29,7 +30,6 @@ import {
 } from "#__fixtures__/ports.ts";
 import { Account, layerAccount } from "#core/account.ts";
 import { AccountApiFailed } from "#core/api.ts";
-import { cloudConfig } from "#core/cloud.ts";
 import { AccountRefreshUnsettled, AccountRefused } from "#core/state.ts";
 
 const PASSWORD = "a long test password";

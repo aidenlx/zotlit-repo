@@ -14,6 +14,7 @@ import { TestClock } from "effect/testing";
 import type { App, PluginManifest, SettingsModal, SettingTab } from "obsidian";
 import { describe, expect } from "vitest";
 
+import { cloudConfig } from "@zotlit/device-grant/cloud.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -30,7 +31,6 @@ import { ACCOUNT_GROUP_ID, ACCOUNT_ROW_ID } from "./page-model.ts";
 import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
-import { cloudConfig } from "#core/cloud.ts";
 import {
   AccountRead,
   AccountState,

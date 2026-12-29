@@ -12,13 +12,13 @@ import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 import { HttpClient } from "effect/http";
 
+import type { CloudConfig, CloudPage } from "@zotlit/device-grant/cloud.ts";
+import { cloudPageUrl } from "@zotlit/device-grant/cloud.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { run } from "@zotlit/shared/machine";
 
 import type { AccountApi } from "./api.ts";
 import { makeAccountApi } from "./api.ts";
-import type { CloudConfig, CloudPage } from "./cloud.ts";
-import { cloudPageUrl } from "./cloud.ts";
 import { locateFile } from "./files.ts";
 import { endSessionUrl, oauthClient } from "./oauth.ts";
 import { makePdfTexts } from "./pdf-text.ts";

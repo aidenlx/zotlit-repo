@@ -1,7 +1,8 @@
 import type { Option, Redacted, Stream } from "effect";
 import { Context, Effect, Schema } from "effect";
 
-import type { AccountPage } from "./cloud.ts";
+import type { AccountPage } from "@zotlit/device-grant/cloud.ts";
+
 import type { Transaction } from "./oauth.ts";
 
 export const PendingRoute = Schema.Struct({

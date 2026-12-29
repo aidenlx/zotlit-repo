@@ -172,7 +172,7 @@ export const noRawRetryHeader: Rule = {
     const file = context.filename.replaceAll("\\", "/");
     if (
       file.endsWith("packages/shared/src/retry-delay.ts") ||
-      file.endsWith("packages/account/src/core/refusal.ts") ||
+      file.endsWith("packages/device-grant/src/refusal.ts") ||
       file.endsWith(".test.ts") ||
       file.includes("/__fixtures__/")
     )

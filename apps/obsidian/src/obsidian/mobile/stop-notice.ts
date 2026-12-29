@@ -1,4 +1,4 @@
-import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
+import { linePricingUrl } from "@zotlit/device-grant/cloud.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep.ts";

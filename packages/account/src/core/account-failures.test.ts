@@ -29,12 +29,13 @@ import {
 import { AccountId, AttachmentKey } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import { PDF_RECORD_VERSION } from "@zotlit/cloud-testing/fake";
+import type { CloudConfig } from "@zotlit/device-grant/cloud.ts";
+import { cloudConfig } from "@zotlit/device-grant/cloud.ts";
+import { REQUEST_DEADLINE } from "@zotlit/device-grant/transport.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { Account, layerAccount } from "./account.ts";
-import type { CloudConfig } from "./cloud.ts";
-import { cloudConfig } from "./cloud.ts";
 import type { PendingRoute } from "./ports.ts";
 import { Online } from "./ports.ts";
 import {
@@ -45,7 +46,6 @@ import {
   Via,
   Warning,
 } from "./state.ts";
-import { REQUEST_DEADLINE } from "./transport.ts";
 
 import { fetchCloud } from "#__fixtures__/fetch-cloud.ts";
 import {
