@@ -31,6 +31,11 @@ it("keeps no line of the message in the stack of an error with no cause", () => 
   expect(stack).not.toContain(WORD);
 });
 
+it("keeps a release version, and no word of text as a version", () => {
+  expect(logText("version", "2.3.0-beta.0")).toBe("2.3.0-beta.0");
+  expect(logText("version", WORD)).toBe("<not a version>");
+});
+
 it("keeps a text of the named format, and no other text", () => {
   expect(logText("key", "ABCD2345g12")).toBe("ABCD2345g12");
   expect(logText("key", WORD)).toBe("<not a key>");

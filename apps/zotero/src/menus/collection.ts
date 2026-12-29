@@ -5,10 +5,10 @@ import type { RowScope } from "./collection-scope.ts";
 import { contextScope } from "./collection-scope.ts";
 import { importAllNotesInObsidian, updateAllInObsidian } from "./obsidian.ts";
 
+import { getLogger } from "#kit/log.ts";
 import { registerMenu } from "#lib/l10n.ts";
-import { logger as appLogger } from "#lib/logger.ts";
 
-const logger = appLogger.getChild(["menus", "collection"]);
+const logger = getLogger(["zotlit", "zotero", "menus", "collection"]);
 
 const MENU_ID = "zotlit-collection-menu";
 

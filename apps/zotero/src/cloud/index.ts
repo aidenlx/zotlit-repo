@@ -1,9 +1,9 @@
-import { getLogger } from "@logtape/logtape";
-
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 
 import type { CloudRun } from "./pane.ts";
 import { attachPane } from "./pane.ts";
+
+import { getLogger } from "#kit/log.ts";
 
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
 

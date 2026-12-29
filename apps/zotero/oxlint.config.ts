@@ -15,14 +15,14 @@ const zoteroPrefs = {
   object: "Zotero",
   property: "Prefs",
   message:
-    "Use the typed `prefs` wrapper in src/prefs/index.ts, which passes the required global:true flag. Raw Zotero.Prefs targets the wrong extensions.zotero.* branch.",
+    "Use CompanionPrefs or the typed `prefs` wrapper in src/prefs/index.ts, which pass the required global:true flag. Raw Zotero.Prefs targets the wrong extensions.zotero.* branch.",
 };
 
 const zoteroDebug = {
   object: "Zotero",
   property: "debug",
   message:
-    'Log through getLogger from @logtape/logtape with a category under ["zotlit", "zotero", ...]. The sink in src/lib/logger.ts writes the records to Zotero.debug.',
+    'Log through Effect.log* or, in plain code, getLogger(["zotlit", "zotero", ...]) from src/kit/log.ts. Its sink writes the records to Zotero.debug.',
 };
 
 const companionGlobals = {
@@ -46,22 +46,8 @@ const monkeyAround = {
     "The reader lives in the content compartment, and around() reparents prototypes across compartments, which trips Gecko's security membrane. Patch a reader method by plain assignment and restore it on dispose (apps/zotero/docs/reader-patching.md).",
 };
 
-const logtapeConfigure = {
-  name: "@logtape/logtape",
-  importNames: [
-    "configure",
-    "configureSync",
-    "dispose",
-    "disposeSync",
-    "reset",
-    "resetSync",
-  ],
-  message:
-    'Log through getLogger(["zotlit", "zotero", ...]). Only setupLogging() in src/lib/logger.ts configures the LogTape sinks.',
-};
-
 const companionImports = restrictImports(baseImports, {
-  add: [monkeyAround, logtapeConfigure],
+  add: [monkeyAround],
 });
 
 const chromeMessage =
@@ -114,7 +100,6 @@ export default defineConfig({
   jsPlugins: [jsPlugin("oxlint-plugin-zotero.ts")],
   rules: {
     "zotlit-zotero/l10n-args-string": "error",
-    "zotlit-zotero/logger-category": "error",
     "zotlit-zotero/pref-global-flag": "error",
     "zotlit-runtime/no-node-builtin": ["error", { message: companionNodeFix }],
     "no-restricted-properties": restrictedProperties(),
@@ -142,8 +127,7 @@ export default defineConfig({
       rules: { "effecttsgo/schema-sync": "off" },
     },
     {
-      // The typed prefs wrapper itself calls Zotero.Prefs.
-      files: ["src/prefs/index.ts"],
+      files: ["src/kit/prefs.ts", "src/prefs/index.ts"],
       rules: { "no-restricted-properties": restrictedProperties(zoteroPrefs) },
     },
     {
@@ -158,17 +142,8 @@ export default defineConfig({
       },
     },
     {
-      files: ["src/lib/logger.ts"],
-      rules: {
-        "no-restricted-imports": [
-          "error",
-          restrictImports(companionImports, { allow: [logtapeConfigure] }),
-        ],
-      },
-    },
-    {
       // The log sink writes to Zotero.debug, and bootstrap reports a load failure before the sink exists.
-      files: ["src/lib/logger.ts", "src/bootstrap.ts"],
+      files: ["src/kit/log.ts", "src/bootstrap.ts"],
       rules: { "no-restricted-properties": restrictedProperties(zoteroDebug) },
     },
     {

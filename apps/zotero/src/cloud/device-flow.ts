@@ -1,5 +1,4 @@
 import type { FluentMessageId } from "#types/fluent.ts";
-import { getLogger } from "@logtape/logtape";
 import type { Redacted } from "effect";
 import { Clock, Effect } from "effect";
 
@@ -8,6 +7,8 @@ import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { mintCredential, pollToken, requestDeviceCode } from "./cloud-api.ts";
 import type { FileSyncState, WebdavLogin } from "./file-sync.ts";
 import type { SignInPage } from "./sign-in-page.ts";
+
+import { getLogger } from "#kit/log.ts";
 
 export type FailReason =
   | "offline"
@@ -246,7 +247,7 @@ export const signInAndMint = (
   Effect.gen(function* () {
     const issued = yield* requestDeviceCode(deps.line);
     if (issued._tag === "Failed") {
-      logger.warning("device code refused");
+      logger.warn("device code refused");
       dispatch(issued);
       return undefined;
     }
@@ -307,7 +308,7 @@ export const signInAndMint = (
   }).pipe(
     Effect.catch((error) =>
       Effect.sync(() => {
-        logger.warning("could not reach ZotLit Cloud", { error });
+        logger.warn("could not reach ZotLit Cloud", { error });
         dispatch({
           _tag: "Failed",
           reason: error._tag === "CodeExpired" ? "expired" : "offline",

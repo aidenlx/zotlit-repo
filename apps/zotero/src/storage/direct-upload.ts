@@ -1,11 +1,11 @@
 import type { RequestArgs, RequestUnpatched } from "#kit/http-patch.ts";
-import { getLogger } from "@logtape/logtape";
 import { Effect, Layer } from "effect";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { storageOrigins } from "@zotlit/cloud-contract/lines";
 
 import { ZoteroHttpPatch } from "#kit/http-patch.ts";
+import { getLogger } from "#kit/log.ts";
 import { requireMessage } from "#lib/l10n.ts";
 
 const logger = getLogger(["zotlit", "zotero", "storage"]);
@@ -77,7 +77,7 @@ export function signedPut(
   ) {
     return address as SignedPut;
   }
-  logger.warning("the upload address is not in the bucket; sent nothing", {
+  logger.warn("the upload address is not in the bucket; sent nothing", {
     scheme: address?.protocol,
     host: address?.host,
   });
@@ -141,12 +141,9 @@ export const layerDirectUpload = (line: WorkerLine) =>
         try {
           upload = zipUpload(origin, args);
         } catch (error) {
-          logger.warning(
-            "could not read the upload call; passed it to Zotero",
-            {
-              error,
-            },
-          );
+          logger.warn("could not read the upload call; passed it to Zotero", {
+            error,
+          });
         }
         if (upload === undefined) return undefined;
         logger.debug("sending the ZIP to the bucket", { size: upload.size });

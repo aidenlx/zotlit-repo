@@ -1,5 +1,4 @@
 import type { FluentMessage } from "#lib/l10n.ts";
-import { getLogger } from "@logtape/logtape";
 import { Effect } from "effect";
 
 import type { StorageUsageWords } from "@zotlit/shared/storage-usage";
@@ -8,6 +7,8 @@ import { storageUsageWords } from "@zotlit/shared/storage-usage";
 import { requestStorageUsage } from "./cloud-api.ts";
 import type { ZoteroFileSyncPort } from "./file-sync.ts";
 import { decodeRecord } from "./file-sync.ts";
+
+import { getLogger } from "#kit/log.ts";
 
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
@@ -36,7 +37,7 @@ export const readStorageUsage = Effect.fnUntraced(function* (
   }).pipe(
     Effect.catch((error) =>
       Effect.sync((): StorageAnswer => {
-        logger.warning("could not read the storage use", { error });
+        logger.warn("could not read the storage use", { error });
         return { _tag: "Failed" };
       }),
     ),

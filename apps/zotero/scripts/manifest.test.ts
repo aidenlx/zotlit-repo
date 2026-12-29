@@ -32,6 +32,7 @@ describe("parseManifest", () => {
 
   it.each([
     ["id", { id: undefined }],
+    ["id", { id: "zotlit@example.org" }],
     ["strict_min_version", { strict_min_version: 9 }],
   ])("refuses a bad %s", (_name, patch) => {
     expect(() =>

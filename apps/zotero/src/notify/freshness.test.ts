@@ -1,5 +1,4 @@
-import type { LogRecord } from "@logtape/logtape";
-import { configure, reset } from "@logtape/logtape";
+import type { LogRecord } from "#kit/log.ts";
 import {
   afterAll,
   afterEach,
@@ -12,6 +11,8 @@ import {
 } from "vitest";
 
 import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+
+import { replaceLogSink } from "#kit/log.ts";
 
 vi.hoisted(() => {
   (globalThis as { Localization?: unknown }).Localization = class {
@@ -171,22 +172,16 @@ let records: LogRecord[];
 const recordsAt = (level: LogRecord["level"]) =>
   records.filter((record) => record.level === level);
 
-beforeAll(async () => {
+let capture: Disposable;
+
+beforeAll(() => {
   records = [];
-  await configure({
-    sinks: {
-      memory: (record: LogRecord) => {
-        records.push(record);
-      },
-    },
-    loggers: [
-      { category: ["zotlit"], lowestLevel: "debug", sinks: ["memory"] },
-      { category: ["logtape", "meta"], lowestLevel: "error", sinks: [] },
-    ],
+  capture = replaceLogSink((record) => {
+    records.push(record);
   });
 });
 
-afterAll(() => reset());
+afterAll(() => capture[Symbol.dispose]());
 
 beforeEach(() => {
   applicationBlur.callback = undefined;

@@ -1,11 +1,9 @@
 import type { FluentMessageId, FluentMessages } from "#types/fluent.ts";
 
-import { FLUENT_FILE_NAME } from "#constant.ts";
-import { logger as appLogger } from "#lib/logger.ts";
+import { localization } from "#kit/l10n.ts";
+import { getLogger } from "#kit/log.ts";
 
-const FTL_FILES = [FLUENT_FILE_NAME];
-
-export const l10n = new Localization(FTL_FILES);
+const logger = getLogger(["zotlit", "zotero", "l10n"]);
 
 type InputFreeMembers<I extends FluentMessageId> = I extends FluentMessageId
   ? [FluentMessages[I]] extends [never]
@@ -31,7 +29,7 @@ export function formatValue<I extends FluentMessageId>(
   id: I,
   ...[args]: FluentMessageArgs<I>
 ): Promise<string | null> {
-  return l10n.formatValue(id, args);
+  return localization.formatValue(id, args);
 }
 
 export function l10nArgs<I extends FluentMessageId>(
@@ -41,28 +39,16 @@ export function l10nArgs<I extends FluentMessageId>(
   return JSON.stringify(args);
 }
 
-const fluentLogger = () => appLogger.getChild("l10n");
-
 export async function requireMessage<I extends FluentMessageId>(
   id: I,
   ...args: FluentMessageArgs<I>
 ): Promise<string> {
   const message = await formatValue(id, ...args);
   if (message === null) {
-    fluentLogger().error("missing FTL message", { id });
+    logger.error("missing FTL message", { id });
     throw new Error(`missing FTL message: ${id}`);
   }
   return message;
-}
-
-export function attachFluentToWindow(win: Window): void {
-  for (const path of FTL_FILES) {
-    win.MozXULElement.insertFTLIfNeeded(path);
-  }
-  fluentLogger().debug("attached fluent files to window", {
-    paths: FTL_FILES,
-    href: win.location.href,
-  });
 }
 
 type MenuData<C> = _ZoteroTypes.MenuManager.MenuData<C>;

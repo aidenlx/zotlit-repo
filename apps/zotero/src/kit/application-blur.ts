@@ -1,7 +1,7 @@
-import { getLogger } from "@logtape/logtape";
 import type { Scope } from "effect";
 import { Context, Effect, FiberSet, Layer } from "effect";
 
+import { getLogger } from "./log.ts";
 import { ZoteroWindows } from "./windows.ts";
 
 const logger = getLogger(["zotlit", "zotero", "application-blur"]);

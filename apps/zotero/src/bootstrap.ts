@@ -1,7 +1,7 @@
 import "core-js/proposals/explicit-resource-management";
 import { BOOTSTRAP_BUNDLE_NAME, MAIN_BUNDLE_NAME } from "./constant.ts";
-import type { BootstrapReason } from "./lib/bootstrap-reasons.ts";
-import { logToBrowserConsole } from "./lib/zotero-log.js";
+import type { BootstrapReason } from "./kit/bootstrap-reasons.ts";
+import { logToBrowserConsole } from "./kit/zotero-log.js";
 import type { ZotLitZotero as ZotLitZoteroCtor } from "./main.ts";
 
 interface BootstrapData {

@@ -1,5 +1,4 @@
-import type { LogRecord } from "@logtape/logtape";
-import { configure, reset } from "@logtape/logtape";
+import type { LogRecord } from "#kit/log.ts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
@@ -38,22 +37,12 @@ beforeEach(async () => {
     File: { pathToFileURI: (path: string) => `file://${path}` },
   });
   await import("#prefs/index.ts");
-  await configure({
-    sinks: { memory: (record) => void records.push(record) },
-    loggers: [
-      {
-        category: ["zotlit", "zotero"],
-        lowestLevel: "debug",
-        sinks: ["memory"],
-      },
-      { category: ["logtape", "meta"], lowestLevel: "error", sinks: [] },
-    ],
-  });
+  const { replaceLogSink } = await import("#kit/log.ts");
+  replaceLogSink((record) => void records.push(record));
 });
 
-afterEach(async () => {
+afterEach(() => {
   vi.useRealTimers();
-  await reset();
   vi.unstubAllGlobals();
 });
 

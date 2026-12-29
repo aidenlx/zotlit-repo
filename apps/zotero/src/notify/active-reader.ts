@@ -4,11 +4,11 @@ import type { NotifyEventInput } from "./send.ts";
 import { NotifySender } from "./send.ts";
 import { currentSelection, notifyEnabled } from "./shared.ts";
 
+import { getLogger } from "#kit/log.ts";
 import { ZoteroNotifier } from "#kit/notifier.ts";
 import { ZoteroWindows } from "#kit/windows.ts";
-import { logger as appLogger } from "#lib/logger.ts";
 
-const logger = appLogger.getChild(["notify", "active-reader"]);
+const logger = getLogger(["zotlit", "zotero", "notify", "active-reader"]);
 
 const READER_WINDOW_URL = "chrome://zotero/content/reader.xhtml";
 

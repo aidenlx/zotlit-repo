@@ -3,9 +3,9 @@ import { registerItemMenu } from "./item.ts";
 import { registerReaderAnnotationMenu } from "./reader-annotation.ts";
 import { registerReaderPageMenu } from "./reader-page.ts";
 
-import { logger as appLogger } from "#lib/logger.ts";
+import { getLogger } from "#kit/log.ts";
 
-const logger = appLogger.getChild("menus");
+const logger = getLogger(["zotlit", "zotero", "menus"]);
 
 export async function registerMenus(
   pluginID: string,

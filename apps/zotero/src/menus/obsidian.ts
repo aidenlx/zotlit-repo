@@ -25,14 +25,14 @@ import type {
   UpdateScope,
 } from "@zotlit/protocol";
 
+import { getLogger } from "#kit/log.ts";
 import { formatValue } from "#lib/l10n.ts";
 import { launchExternalUrl } from "#lib/launch-url.ts";
-import { logger as appLogger } from "#lib/logger.ts";
 import { notifyUrl } from "#notify/shared.ts";
 import { sourceId } from "#notify/source.ts";
 import { preferredPaneType } from "#prefs/pane-type.ts";
 
-const logger = appLogger.getChild(["menus", "obsidian"]);
+const logger = getLogger(["zotlit", "zotero", "menus", "obsidian"]);
 
 const URL_LENGTH_CAP = 2000;
 

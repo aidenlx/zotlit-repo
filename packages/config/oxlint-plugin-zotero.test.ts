@@ -1,11 +1,7 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import {
-  l10nArgsString,
-  loggerCategory,
-  prefGlobalFlag,
-} from "./oxlint-plugin-zotero.ts";
+import { l10nArgsString, prefGlobalFlag } from "./oxlint-plugin-zotero.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -29,46 +25,6 @@ tester.run("l10n-args-string", l10nArgsString, {
     {
       code: "context.setL10nArgs(args);",
       errors: [{ messageId: "object" }],
-    },
-  ],
-});
-
-tester.run("logger-category", loggerCategory, {
-  valid: [
-    'const logger = getLogger(["zotlit", "zotero", "cloud"]);',
-    'export const logger = getLogger(["zotlit", "zotero"]);',
-    'import { getLogger as logtapeLogger } from "@logtape/logtape";\nconst logger = logtapeLogger(["zotlit", "zotero", "cloud"]);',
-    'import * as logtape from "@logtape/logtape";\nconst logger = logtape.getLogger(["zotlit", "zotero", "cloud"]);',
-    'import { getLogger as other } from "other-logger";\nconst logger = other("cloud");',
-  ],
-  invalid: [
-    {
-      code: 'import { getLogger as logtapeLogger } from "@logtape/logtape";\nconst logger = logtapeLogger(["zotlit", "cloud"]);',
-      errors: [{ messageId: "category" }],
-    },
-    {
-      code: 'import * as logtape from "@logtape/logtape";\nconst logger = logtape.getLogger("zotlit");',
-      errors: [{ messageId: "category" }],
-    },
-    {
-      code: 'const CATEGORY = ["zotlit", "zotero", "cloud"];\nconst logger = getLogger(CATEGORY);',
-      errors: [{ messageId: "category" }],
-    },
-    {
-      code: 'const logger = getLogger(["zotlit", "cloud"]);',
-      errors: [{ messageId: "category" }],
-    },
-    {
-      code: 'const logger = getLogger("zotlit.zotero.cloud");',
-      errors: [{ messageId: "category" }],
-    },
-    {
-      code: "const logger = getLogger(category);",
-      errors: [{ messageId: "category" }],
-    },
-    {
-      code: "const logger = getLogger();",
-      errors: [{ messageId: "category" }],
     },
   ],
 });

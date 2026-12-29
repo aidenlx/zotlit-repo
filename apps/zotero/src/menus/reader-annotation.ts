@@ -1,10 +1,10 @@
 import { copyObjectKeys } from "./copy-key.ts";
 import { exploreInObsidian, readerTopLevelItem } from "./obsidian.ts";
 
+import { getLogger } from "#kit/log.ts";
 import { requireMessage } from "#lib/l10n.ts";
-import { logger as appLogger } from "#lib/logger.ts";
 
-const logger = appLogger.getChild(["menus", "reader-annot"]);
+const logger = getLogger(["zotlit", "zotero", "menus", "reader-annot"]);
 
 type AnnotationEvent =
   _ZoteroTypes.Reader.EventParams<"createAnnotationContextMenu">;

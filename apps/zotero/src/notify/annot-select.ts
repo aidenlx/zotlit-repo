@@ -1,11 +1,11 @@
 import type { NotifyEventInput } from "./send.ts";
 import { currentSelection, notifyEnabled } from "./shared.ts";
 
-import { logger as appLogger } from "#lib/logger.ts";
+import { getLogger } from "#kit/log.ts";
 
 type Send = (event: NotifyEventInput) => Promise<void>;
 
-const logger = appLogger.getChild(["notify", "annot-select"]);
+const logger = getLogger(["zotlit", "zotero", "notify", "annot-select"]);
 
 type InternalReader = _ZoteroTypes.ReaderInstance["_internalReader"];
 

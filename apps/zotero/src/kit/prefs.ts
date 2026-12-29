@@ -1,0 +1,47 @@
+import type { Scope } from "effect";
+import { Context, Effect, Layer, Queue, Stream } from "effect";
+
+export interface PaneOptions {
+  readonly pluginID: string;
+  readonly src: string;
+  readonly label?: string;
+}
+
+export class ZoteroPrefs extends Context.Service<
+  ZoteroPrefs,
+  {
+    /** Without `global`, Zotero reads `extensions.zotero.<key>`. */
+    readonly get: (key: string, global: boolean) => Effect.Effect<unknown>;
+    readonly changes: (key: string, global: boolean) => Stream.Stream<unknown>;
+    readonly pane: (
+      options: PaneOptions,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+  }
+>()("zotlit/zotero/ZoteroPrefs") {}
+
+export const layerZoteroPrefs = Layer.succeed(ZoteroPrefs, {
+  get: Effect.fnUntraced(function* (key: string, global: boolean) {
+    return yield* Effect.sync(() => Zotero.Prefs.get(key, global));
+  }),
+  changes: (key, global) =>
+    Stream.callback<unknown>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() =>
+          Zotero.Prefs.registerObserver(
+            key,
+            () => {
+              Queue.offerUnsafe(queue, Zotero.Prefs.get(key, global));
+            },
+            global,
+          ),
+        ),
+        (id) => Effect.sync(() => Zotero.Prefs.unregisterObserver(id)),
+      ),
+    ),
+  pane: Effect.fnUntraced(function* (options: PaneOptions) {
+    yield* Effect.acquireRelease(
+      Effect.promise(() => Zotero.PreferencePanes.register(options)),
+      (id) => Effect.sync(() => Zotero.PreferencePanes.unregister(id)),
+    );
+  }),
+});

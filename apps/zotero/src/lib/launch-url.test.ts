@@ -1,8 +1,9 @@
-import type { LogRecord } from "@logtape/logtape";
-import { configure, reset } from "@logtape/logtape";
+import type { LogRecord } from "#kit/log.ts";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { launchExternalUrl } from "./launch-url.ts";
+
+import { replaceLogSink } from "#kit/log.ts";
 
 const LINK = "obsidian://zotlit/open?item=859&source-id=4c7df3cb";
 const SYSTEM_PRINCIPAL = "system-principal";
@@ -80,26 +81,17 @@ describe("launchExternalUrl", () => {
     ]);
   });
 
-  it("logs only the scheme and host of the address when it repeats the launch", async () => {
+  it("logs only the scheme and host of the address when it repeats the launch", () => {
     const logs: LogRecord[] = [];
-    await configure({
-      reset: true,
-      sinks: { memory: (record) => logs.push(record) },
-      loggers: [
-        { category: "zotlit", lowestLevel: "trace", sinks: ["memory"] },
-        { category: ["logtape", "meta"], lowestLevel: "warning", sinks: [] },
-      ],
-    });
     installGlobals(() => {
       throw missingPrincipalFailure();
     });
 
-    try {
+    {
+      using _ = replaceLogSink((record) => logs.push(record));
       launchExternalUrl(
         "https://account-beta.zotlit.com/device?user_code=WDJB-MJHT",
       );
-    } finally {
-      await reset();
     }
 
     expect(logs.map((record) => record.properties)).toEqual([

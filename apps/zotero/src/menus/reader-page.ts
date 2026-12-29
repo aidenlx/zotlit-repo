@@ -4,10 +4,10 @@ import {
   readerTopLevelItem,
 } from "./obsidian.ts";
 
+import { getLogger } from "#kit/log.ts";
 import { requireMessage } from "#lib/l10n.ts";
-import { logger as appLogger } from "#lib/logger.ts";
 
-const logger = appLogger.getChild(["menus", "reader-page"]);
+const logger = getLogger(["zotlit", "zotero", "menus", "reader-page"]);
 
 type ViewEvent = _ZoteroTypes.Reader.EventParams<"createViewContextMenu">;
 

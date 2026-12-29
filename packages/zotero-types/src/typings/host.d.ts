@@ -49,6 +49,7 @@ declare namespace Zotero {
       src: string;
       label?: string;
     }): Promise<string>;
+    unregister(id: string): void;
   };
   class ProgressWindow {
     constructor(options: { window: Window | null; closeOnClick?: boolean });

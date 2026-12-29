@@ -1,6 +1,5 @@
 import type { WalCheckpointPort } from "#notify/index.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
-import { getLogger } from "@logtape/logtape";
 
 import databaseIcon from "./database.svg?inline";
 import type { DatabaseIconState } from "./model.ts";
@@ -10,6 +9,7 @@ import {
   manualOutcomeMessages,
 } from "./model.ts";
 
+import { getLogger } from "#kit/log.ts";
 import { requireMessage } from "#lib/l10n.ts";
 import { prefs } from "#prefs/index.ts";
 
@@ -66,7 +66,7 @@ async function showWriteOutcome(
 
   const outcome = await checkpoint.writeNow();
   if (outcome === "unavailable") {
-    logger.warning("manual wal checkpoint became unavailable");
+    logger.warn("manual wal checkpoint became unavailable");
   }
   const copy = manualOutcomeMessages(
     outcome === "unavailable" ? "failed" : outcome,
@@ -164,7 +164,7 @@ function injectControl(
   const document = window.document;
   const popupset = sidenav.querySelector(":scope > popupset");
   if (!popupset) {
-    logger.warning("library sidenav unavailable for database status", {
+    logger.warn("library sidenav unavailable for database status", {
       href: window.location.href,
     });
     return;

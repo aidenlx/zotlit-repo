@@ -10,10 +10,10 @@ import {
   updateManyInObsidian,
 } from "./obsidian.ts";
 
+import { getLogger } from "#kit/log.ts";
 import { l10nArgs, registerMenu } from "#lib/l10n.ts";
-import { logger as appLogger } from "#lib/logger.ts";
 
-const logger = appLogger.getChild(["menus", "item"]);
+const logger = getLogger(["zotlit", "zotero", "menus", "item"]);
 
 const MENU_ID = "zotlit-item-menu";
 

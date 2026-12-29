@@ -9,6 +9,8 @@ export const BOOTSTRAP_REASONS = {
   8: "ADDON_DOWNGRADE",
   9: "MAIN_WINDOW_LOAD",
   10: "MAIN_WINDOW_UNLOAD",
+  11: "LIBRARY_VIEW_LOAD",
+  12: "LIBRARY_VIEW_UNLOAD",
 } as const;
 
 export type BootstrapReason = keyof typeof BOOTSTRAP_REASONS;

@@ -1,5 +1,4 @@
-import type { LogRecord } from "@logtape/logtape";
-import { configure, reset } from "@logtape/logtape";
+import type { LogRecord } from "#kit/log.ts";
 import { Redacted } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -17,6 +16,8 @@ import {
   storageAddress,
   useCloudFileSync,
 } from "./file-sync.ts";
+
+import { replaceLogSink } from "#kit/log.ts";
 
 const PASSWORD = "pw-4f9c1e7a-secret";
 const OURS: WebdavLogin = {
@@ -94,18 +95,12 @@ function fakeZotero(
 }
 
 const logs: LogRecord[] = [];
-beforeAll(async () => {
-  await configure({
-    reset: true,
-    sinks: { memory: (record) => logs.push(record) },
-    loggers: [
-      { category: "zotlit", lowestLevel: "trace", sinks: ["memory"] },
-      { category: ["logtape", "meta"], lowestLevel: "warning", sinks: [] },
-    ],
-  });
+let capture: Disposable;
+beforeAll(() => {
+  capture = replaceLogSink((record) => logs.push(record));
 });
-afterAll(async () => {
-  await reset();
+afterAll(() => {
+  capture[Symbol.dispose]();
 });
 beforeEach(() => {
   logs.length = 0;

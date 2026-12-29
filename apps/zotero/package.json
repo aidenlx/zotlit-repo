@@ -17,7 +17,6 @@
     "lint": "oxlint"
   },
   "dependencies": {
-    "@logtape/logtape": "catalog:",
     "@zotlit/cloud-contract": "catalog:",
     "@zotlit/db": "workspace:*",
     "@zotlit/protocol": "workspace:*",

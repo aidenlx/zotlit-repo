@@ -1,6 +1,5 @@
 import type { FluentMessage, FluentMessageArgs } from "#lib/l10n.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
-import { getLogger } from "@logtape/logtape";
 import type { Fiber, Redacted } from "effect";
 import { Cause, Effect, Exit } from "effect";
 import type { HttpClient } from "effect/http";
@@ -35,6 +34,7 @@ import {
   redrawZoteroFileSync,
 } from "./zotero-port.ts";
 
+import { getLogger } from "#kit/log.ts";
 import { l10nArgs, requireMessage } from "#lib/l10n.ts";
 import { launchExternalUrl } from "#lib/launch-url.ts";
 
