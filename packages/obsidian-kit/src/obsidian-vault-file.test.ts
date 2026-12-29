@@ -30,6 +30,7 @@ function mobile(answer: Answer) {
     return answer([start, end + 1]);
   });
   const adapter = {
+    fs: { dir: "DOCUMENTS" },
     getResourcePath: (path: string) => `http://localhost/${path}`,
     stat: async () => ({
       type: "file" as const,
@@ -38,10 +39,12 @@ function mobile(answer: Answer) {
       ctime: 0,
     }),
   };
-  return { app: appOf(adapter), asked };
+  return { app: appOf(adapter), adapter, asked };
 }
 
-const appOf = (adapter: Partial<DataAdapter>) =>
+type PhoneAdapter = Partial<DataAdapter & { fs: { dir: string } }>;
+
+const appOf = (adapter: PhoneAdapter) =>
   stubService<App>("App", {
     vault: stubService<App["vault"]>("Vault", {
       adapter: stubService<DataAdapter>("DataAdapter", adapter),
@@ -301,6 +304,46 @@ describe("a server that sends nothing", () => {
       await expect(read).rejects.toBe("closed");
       expect(counted.ended).toBe(1);
     });
+  });
+});
+
+describe("a vault in iCloud", () => {
+  const inICloud = (adapter: PhoneAdapter) =>
+    appOf({ ...adapter, fs: { dir: "ICLOUD" } });
+
+  it("names iCloud when the disk has no file", async () => {
+    const app = inICloud({ stat: async () => null });
+    await expect(
+      openVaultFile(app, "a.pdf", { signal, probe: PROBE }),
+    ).rejects.toMatchObject({ reason: "in-icloud" });
+  });
+
+  it("names iCloud when the disk cannot be asked", async () => {
+    const app = inICloud({ stat: () => Promise.reject(new Error("EIO")) });
+    await expect(
+      openVaultFile(app, "a.pdf", { signal, probe: PROBE }),
+    ).rejects.toMatchObject({ reason: "in-icloud" });
+  });
+
+  it("names iCloud when the local server cannot give the file", async () => {
+    const { adapter } = mobile(() =>
+      Promise.reject(new TypeError("Load failed")),
+    );
+    await expect(
+      vaultFileRanges(inICloud(adapter), PACK)(0, 16),
+    ).rejects.toMatchObject({ reason: "in-icloud" });
+  });
+
+  it("ends a read that its caller stops as an abort", async () => {
+    const { adapter } = mobile(() => new Response(FILE));
+    const app = inICloud(adapter);
+    const file = await openVaultFile(app, "a.pdf", { signal, probe: PROBE });
+    const caller = new AbortController();
+    mobile(() => {
+      caller.abort("closed");
+      return Promise.reject(new TypeError("Load failed"));
+    });
+    await expect(file.readWhole(caller.signal)).rejects.toBe("closed");
   });
 });
 

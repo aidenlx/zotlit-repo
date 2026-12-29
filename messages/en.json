@@ -3805,6 +3805,7 @@
   "pdf_reader_error_unreadable": "The file cannot be read.",
   "pdf_reader_error_invalid": "The file is not a valid PDF.",
   "pdf_reader_error_too_large": "This PDF is too large to open safely on this device. Loading it anyway may close Obsidian.",
+  "pdf_reader_error_in_icloud": "This PDF may be only in iCloud, not on this device. In the Files app, touch and hold the vault folder, then select Download Now. To keep the vault on this device, select Keep Downloaded.",
   "pdf_reader_error_changed": "This PDF changed or moved. Open it again to read the current version.",
   "pdf_reader_open_again": "Open again",
   "pdf_reader_load_anyway": "Load anyway",

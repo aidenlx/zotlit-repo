@@ -107,6 +107,7 @@ export type FailureReason =
   | "changed"
   | "invalid"
   | "too-large"
+  | "in-icloud"
   | "password-cancelled"
   | "engine-disposed"
   | "pdfjs-data";

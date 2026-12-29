@@ -3662,6 +3662,7 @@
   "pdf_reader_error_unreadable": "无法读取此文件。",
   "pdf_reader_error_invalid": "此文件不是有效的 PDF。",
   "pdf_reader_error_too_large": "此 PDF 过大，无法在此设备上安全打开。仍要加载可能导致 Obsidian 关闭。",
+  "pdf_reader_error_in_icloud": "此 PDF 可能只在 iCloud 中，尚未下载到此设备。请在“文件”App 中按住仓库文件夹，然后选择“现在下载”。要将仓库保留在此设备上，请选择“保留下载”。",
   "pdf_reader_error_changed": "此 PDF 已更改或移动。请重新打开以阅读当前版本。",
   "pdf_reader_open_again": "重新打开",
   "pdf_reader_load_anyway": "仍要加载",

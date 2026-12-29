@@ -7,6 +7,7 @@ const PdfLoadFailure = Schema.Literals([
   "password-required",
   "password-incorrect",
   "too-large",
+  "in-icloud",
   "aborted",
   "engine-disposed",
   "pdfjs-data",

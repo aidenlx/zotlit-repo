@@ -1,4 +1,5 @@
 import type { HeadlessDocument, PdfReader, SurfaceKind } from "#/core/index.ts";
+import type { ReaderStringKey } from "#/generated/strings.ts";
 import type { Mounted, ReaderLayer } from "#/obsidian/layer.ts";
 import type { EmbedContext } from "#/obsidian/private.ts";
 import * as Effect from "effect/Effect";
@@ -16,6 +17,13 @@ import { keptValues } from "#/obsidian/kept.ts";
 const isPdfLoadError = Schema.is(PdfLoadError);
 
 const STATIC_SCALE = 2;
+
+const STATIC_EMBED_FAILURES: Partial<
+  Record<PdfLoadError["reason"], ReaderStringKey>
+> = {
+  "too-large": "pdf_reader_error_too_large",
+  "in-icloud": "pdf_reader_error_in_icloud",
+};
 
 function kindOf(context: EmbedContext): SurfaceKind {
   if (context.displayMode === true) return "static";
@@ -170,11 +178,13 @@ export class PdfEmbed extends Component {
         });
       });
     const failed = (error: unknown) => {
-      // A static embed has no "Load anyway": for a large PDF that Obsidian Mobile can read only whole, it says why it shows no page.
-      if (isPdfLoadError(error) && error.reason === "too-large") {
+      const message = isPdfLoadError(error)
+        ? STATIC_EMBED_FAILURES[error.reason]
+        : undefined;
+      if (message !== undefined) {
         containerEl.createDiv({
           cls: "zpr-static-message",
-          text: this.#layer.t("pdf_reader_error_too_large"),
+          text: this.#layer.t(message),
         });
         return;
       }

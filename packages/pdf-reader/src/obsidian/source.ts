@@ -28,7 +28,9 @@ function loadError(error: unknown): unknown {
   const { reason } = error;
   return PdfLoadError.make({
     reason:
-      reason === "changed" || reason === "too-large" ? reason : "unreadable",
+      reason === "changed" || reason === "too-large" || reason === "in-icloud"
+        ? reason
+        : "unreadable",
     cause: error,
   });
 }

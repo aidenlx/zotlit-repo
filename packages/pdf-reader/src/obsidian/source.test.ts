@@ -436,6 +436,19 @@ describe("whole reads on Obsidian Mobile", () => {
     });
   });
 
+  it("says that a PDF of an iCloud vault may not be downloaded when it cannot be read", async () => {
+    const known = await vaultFile();
+    const { app, file } = vault(known, {
+      fs: { dir: "ICLOUD" },
+      stat: async () => ({ type: "file", ...known.stat }),
+    });
+    serve(() => Promise.reject(new TypeError("Load failed")), false);
+    const picked = await wholeOf(vaultSource(app, file, PROBE));
+    await expect(picked.read(signal)).rejects.toMatchObject({
+      reason: "in-icloud",
+    });
+  });
+
   it.each([
     null,
     { type: "folder" },
