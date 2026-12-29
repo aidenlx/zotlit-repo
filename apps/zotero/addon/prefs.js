@@ -5,3 +5,5 @@ pref("extensions.zotlit.log.console-level", "warning");
 pref("extensions.zotlit.wal-checkpoint", true);
 pref("extensions.zotlit.cloud-file-sync", "");
 pref("extensions.zotlit.cloud-account-check", false);
+pref("extensions.zotlit.design-scene", "signed-out updated");
+pref("extensions.zotlit.design-switch", false);

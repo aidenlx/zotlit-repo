@@ -4,6 +4,8 @@
 export type PluginPrefKey =
   | "extensions.zotlit.cloud-account-check"
   | "extensions.zotlit.cloud-file-sync"
+  | "extensions.zotlit.design-scene"
+  | "extensions.zotlit.design-switch"
   | "extensions.zotlit.log.console-level"
   | "extensions.zotlit.notify"
   | "extensions.zotlit.notify-url"

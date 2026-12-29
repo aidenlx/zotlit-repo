@@ -76,6 +76,21 @@ declare global {
     obs: nsIObserverService;
     prompt: {
       confirm(parent: Window | null, title: string, text: string): boolean;
+      readonly BUTTON_POS_0: number;
+      readonly BUTTON_POS_1: number;
+      readonly BUTTON_TITLE_IS_STRING: number;
+      /** Gives the position of the button that the user selected. */
+      confirmEx(
+        parent: Window | null,
+        title: string,
+        text: string,
+        flags: number,
+        button0: string,
+        button1: string,
+        button2: null,
+        checkLabel: null,
+        checkState: object,
+      ): number;
     };
     dns: nsIDNSService;
     console: {

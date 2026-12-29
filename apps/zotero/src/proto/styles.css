@@ -16,8 +16,18 @@
   --color-border: var(--color-border);
   --color-primary: var(--color-accent);
   --color-primary-foreground: var(--color-accent-text);
-  --color-ring: var(--color-focus-border);
-  --color-destructive: var(--accent-red);
+  --color-ring: var(--focus-outline-color, var(--color-accent));
+  /* Mixed with the text color: alone, the red has 2.5:1 in dark and the gold 2.4:1 in light. */
+  --color-destructive: color-mix(
+    in srgb,
+    var(--accent-red) 70%,
+    var(--fill-primary)
+  );
+  --color-warning: color-mix(
+    in srgb,
+    var(--accent-gold) 70%,
+    var(--fill-primary)
+  );
 
   /* The root font size of Zotero is 13px, so rem utilities would come out small. */
   --spacing: 4px;
@@ -26,6 +36,7 @@
   --text-base: 13px;
   /* The section headings of Zotero's own panes. */
   --text-lg: 14px;
+  --text-xl: 20px;
   --font-*: initial;
   --radius-*: initial;
   --radius-sm: 5px;

@@ -194,7 +194,10 @@ export function zoteroBuildPlugin({
       await cp(addonSrcDir, addonDistDir, { recursive: true });
 
       const protoDir = join(root, "proto");
-      await cp(join(protoDir, env.variant), addonDistDir, { recursive: true });
+      if (env.variant !== "next")
+        await cp(join(protoDir, env.variant), addonDistDir, {
+          recursive: true,
+        });
       await cp(
         join(protoDir, "prefs-start.js"),
         join(addonDistDir, "prefs-start.js"),
