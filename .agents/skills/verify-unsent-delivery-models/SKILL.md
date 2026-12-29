@@ -16,6 +16,7 @@ Each annotation that a researcher makes in the online library goes to Zotero one
 | QuestionStays | The question "Deleted in Zotero" stays until I answer it. |
 | NoSecondAnnotation | Zotero gets each annotation one time. |
 | NobodyIsOverwritten | Nobody's newer text or delete goes before I saw it. |
+| NoHalfMark | Zotero does not get a new annotation while I still type in its field. |
 | OneCheck | One reason asks Zotero about my rights one time, not one time for each annotation. |
 | AnswerIsTrue | After Zotero answered, "not allowed" is what my rights are. |
 | EachSettlesOrAsks | Each annotation arrives or asks me, also while another one fails for ever. |

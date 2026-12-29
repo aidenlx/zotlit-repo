@@ -1,7 +1,8 @@
 ---------------------------- MODULE UnsentDelivery ----------------------------
 (* Annotations on their way to Zotero: two, or one with a local Zotero (IsLocal),
    each in My Library or in one group, one text each. Or one with an editor that
-   stays open when its mark goes (EditorStays).
+   stays open when its mark goes (EditorStays), or one that the user makes in a
+   field, on a device whose disk is behind while the user types (TypesNew).
    Code: packages/annotations/src/core/unsent-annotation.
    One step of the code that nothing can divide is one action. A request arrives
    when it leaves, or never; its answer comes later, or never. A local Zotero can
@@ -35,7 +36,10 @@ AllFaults == {
   "writes-with-no-read",    \* no read goes before a write to a local Zotero
   "trash-reads-as-gone",    \* a mark in the trash of a local Zotero counts as not there
   "reads-at-once",          \* a lost write to a local Zotero is read before it can arrive
-  "refuses-late-keys" }     \* the editor of a mark that a sync removed takes no word
+  "refuses-late-keys",      \* the editor of a mark that a sync removed takes no word
+  "sends-open-draft",       \* a new mark goes to Zotero while its field is open
+  "ends-with-view",         \* the field of a new mark takes its words with it
+  "quit-without-flush" }    \* a quit does not wait for the last words
 ASSUME Faults \subseteq AllFaults
 Has(f) == f \in Faults
 
@@ -44,6 +48,7 @@ A == {1, 2}
 Annotations == A                           \* those that the user has or makes
 IsLocal == FALSE                           \* a local Zotero, not zotero.org
 EditorStays == FALSE                       \* the user can type after a sync removed the mark
+TypesNew == FALSE                          \* a new mark starts in a field, and a letter is in the memory first
 One == {1}
 Yes == TRUE
 No == "-"                                  \* no value
@@ -69,6 +74,8 @@ VARIABLES
   late,     \* which one has the later turn (dueAt), 0: there are not two
   undo,     \* the text that Undo of a delete brings back
   open,     \* the text of a mark that a sync removed under its open editor
+  field,    \* the field of a new mark is open (TypesNew)
+  disk,     \* the record that the disk has (TypesNew)
   typed,    \* how many texts the user typed
   left,     \* what is left of Budget
   \* ghosts
@@ -83,7 +90,7 @@ VARIABLES
   delog,    \* its key is in the delete log of the local Zotero
   over, twice, checks
 
-vars == <<z, bin, transit, rec, out, net, truth, news, bel, doubt, touched, late, undo, open, typed, left,
+vars == <<z, bin, transit, rec, out, net, truth, news, bel, doubt, touched, late, undo, open, field, disk, typed, left,
           mine, mineOff, back, off, asked, unseen, unheard, fresh, delog, over, twice, checks>>
 
 NoRec == [w |-> "none", copy |-> No, stale |-> FALSE, seen |-> No, to |-> No, th |-> No,
@@ -118,7 +125,7 @@ Word(i) == IF i \notin GroupAt THEN "open"
            ELSE IF doubt = "ask" THEN "unknown"
            ELSE IF doubt = "no" \/ touched[i] THEN "open" ELSE "no-write-access"
 \* delivery.ts isTurnedDown
-TurnedDown(i) == Word(i) \in Refusals /\ ~Question(rec[i]) /\ NextRequest(rec[i]) # No
+TurnedDown(i) == ~field[i] /\ Word(i) \in Refusals /\ ~Question(rec[i]) /\ NextRequest(rec[i]) # No
 \* model.ts shownFields
 Shown(i) == LET r == rec[i] IN
   CASE r.w = "none" -> IF Away(i) THEN No ELSE z[i]
@@ -194,6 +201,12 @@ Wants == <<undo, open, typed, mine, mineOff, back, off>>
 Zotero_ == <<z, bin, transit, out, net, Access, unheard, over, twice>>
 World_ == <<Zotero_, delog>>
 
+\* unsent-annotations.ts: changeTyped writes a letter later, and each other step writes
+\* its record first.
+Stores == /\ UNCHANGED field
+          /\ disk' = IF ~TypesNew THEN disk
+                     ELSE [i \in A |-> IF rec'[i] = rec[i] \/ typed'[i] # typed[i] THEN disk[i] ELSE rec'[i]]
+
 NextText(i) == IF typed[i] = 0 THEN "d1" ELSE "d2"
 Type(i) ==
   /\ Spend /\ typed[i] < 2 /\ Shown(i) # No
@@ -226,9 +239,19 @@ Create(i) ==
   /\ delog' = [delog EXCEPT ![i] = FALSE]
   /\ Touch(i) /\ UNCHANGED <<undo, open, mineOff, back, asked, unseen, Zotero_>>
 
+\* gestures.ts typeNewAnnotation: the record comes with the first letter.
+CreateInField(i) == /\ TypesNew /\ Create(i) /\ field' = [field EXCEPT ![i] = TRUE] /\ UNCHANGED disk
+\* The user closes the field, or its view.
+CloseField(i) ==
+  /\ field[i] /\ field' = [field EXCEPT ![i] = FALSE]
+  /\ rec' = IF Has("ends-with-view") THEN [rec EXCEPT ![i] = NoRec] ELSE rec
+  /\ disk' = rec' /\ Touch(i) /\ UNCHANGED <<left, Wants, unseen, asked, World_>>
+Flush == /\ disk # rec /\ TypesNew /\ disk' = rec
+         /\ UNCHANGED <<z, bin, transit, rec, out, net, Access, doubt, touched, late, Wants, field, left, unseen, unheard, delog, Proof, checks>>
+
 \* The user deletes a mark with the text that Zotero has: that text is seen.
 Erase(i) ==
-  /\ Spend /\ Shown(i) # No /\ (Question(rec[i]) => rec[i].w = "gone")
+  /\ Spend /\ Shown(i) # No /\ ~field[i] /\ (Question(rec[i]) => rec[i].w = "gone")
   /\ LET held == IF rec[i].w = "none" THEN Opened(i) ELSE rec[i]
          r == Erased(held)
      IN /\ Put(i, r)
@@ -351,11 +374,17 @@ GoOffline == /\ Spend /\ net /\ net' = FALSE /\ out' = NoOut /\ unheard' = Unhea
              /\ rec' = rec /\ IF out = NoOut THEN late' = late ELSE Turn(out.i, TRUE)
              /\ UNCHANGED <<z, bin, transit, Access, doubt, touched, Wants, unseen, delog, Proof, checks>>
 GoOnline == ~net /\ net' = TRUE /\ UNCHANGED <<left, z, bin, transit, rec, out, Access, mine, mineOff, back, unseen, unheard, delog, Editors>>
-Restart == /\ Spend /\ out' = NoOut /\ unheard' = Unheard /\ doubt' = "no" /\ checks' = 0
-           /\ news' = ~IsLocal /\ late' = IF \E j \in A : rec[j] = NoRec THEN 0 ELSE 2
-           /\ touched' = [i \in A |-> FALSE] /\ undo' = [i \in A |-> No]
-           /\ open' = [i \in A |-> No]
-           /\ UNCHANGED <<z, bin, transit, rec, net, truth, bel, fresh, typed, mine, mineOff, back, off, unseen, delog, Proof>>
+StartsWith(records) ==
+  /\ Spend /\ rec' = records /\ out' = NoOut /\ unheard' = Unheard /\ doubt' = "no" /\ checks' = 0
+  /\ news' = ~IsLocal /\ late' = IF \E j \in A : rec'[j] = NoRec THEN 0 ELSE 2
+  /\ touched' = [i \in A |-> FALSE] /\ undo' = [i \in A |-> No]
+  /\ open' = [i \in A |-> No] /\ field' = [i \in A |-> FALSE]
+  /\ disk' = IF TypesNew THEN rec' ELSE disk
+  /\ UNCHANGED <<z, bin, transit, net, truth, bel, fresh, typed, mineOff, back, off, unseen, delog, Proof>>
+Restart == StartsWith(IF Has("quit-without-flush") THEN disk ELSE rec) /\ UNCHANGED mine
+\* The app ends with no event: the words that the disk does not have yet are lost.
+Kill == /\ TypesNew /\ StartsWith(disk)
+        /\ mine' = [i \in A |-> IF rec[i] = disk[i] THEN mine[i] ELSE No]
 
 \* online-access.ts. What starts a read of the access in this model:
 \* 1. A sync that lists another version of the group (follow). An administrator
@@ -388,7 +417,7 @@ UserReturns == /\ Spend /\ doubt # "no" /\ doubt' = "no" /\ checks' = 0
 \* delivery.ts nextTodo: of those that are due, the one that did not move last
 IsOpen(i) == \/ Word(i) = "open"
              \/ Has("reads-closed-group") /\ NextRequest(rec[i]) = "read"
-Due(i) == NextRequest(rec[i]) # No /\ (IsOpen(i) \/ Word(i) = "unknown")
+Due(i) == NextRequest(rec[i]) # No /\ (~field[i] \/ Has("sends-open-draft")) /\ (IsOpen(i) \/ Word(i) = "unknown")
 Picks(i) == /\ net /\ out = NoOut /\ Due(i) /\ (Still \/ Has("reads-at-once"))
             /\ \A j \in A \ {i} : Due(j) => IF Has("oldest-first") THEN i < j ELSE late = j
 \* local-zotero.ts reads a mark before it changes or deletes it, and the read needs no right.
@@ -511,25 +540,31 @@ Init ==
   /\ truth = "edit" /\ news = FALSE /\ bel = "edit" /\ fresh = TRUE
   /\ doubt = "no" /\ touched = [i \in A |-> FALSE] /\ late = 0
   /\ undo = [i \in A |-> No] /\ open = [i \in A |-> No] /\ typed = [i \in A |-> 0] /\ left = Budget
+  /\ field = [i \in A |-> FALSE] /\ disk = [i \in A |-> NoRec]
   /\ mine = [i \in A |-> No] /\ mineOff = [i \in A |-> No] /\ back = [i \in A |-> FALSE]
   /\ off = [i \in A |-> FALSE] /\ asked = [i \in A |-> FALSE] /\ unseen = [i \in A |-> FALSE] /\ unheard = [i \in A |-> FALSE]
   /\ delog = [i \in A |-> FALSE] /\ over = FALSE /\ twice = FALSE /\ checks = 0
 
-Gesture == \E i \in A : \/ Type(i) \/ TypeLate(i) \/ Create(i) \/ Erase(i) \/ Undo(i) \/ KeepMine(i) \/ KeepZotero(i)
+Gesture == \E i \in A : \/ Type(i) \/ TypeLate(i) \/ (~TypesNew /\ Create(i)) \/ Erase(i) \/ Undo(i) \/ KeepMine(i) \/ KeepZotero(i)
                         \/ Keep(i) \/ Discard(i) \/ TryAgain(i)
 \* A write that comes late comes in less than a second. Only the user is as quick.
 World == /\ Still
          /\ \/ \E i \in A : ComputerEdits(i) \/ ComputerBins(i) \/ ComputerDeletes(i)
-            \/ Syncs \/ GoOffline \/ Restart \/ GroupChanges \/ AllowEditing \/ UserReturns
-Sender == \/ \E fate \in {"ok", "lost"} : Check(fate)
-          \/ \E i \in A, fate \in {"ok", "failed", "request lost", "answer lost", "late"} : Send(i, fate)
-          \/ \E i \in A : NewKey(i)
+            \/ Syncs \/ GoOffline \/ GroupChanges \/ AllowEditing \/ UserReturns
+Sender == /\ \/ \E fate \in {"ok", "lost"} : Check(fate)
+             \/ \E i \in A, fate \in {"ok", "failed", "request lost", "answer lost", "late"} : Send(i, fate)
+             \/ \E i \in A : NewKey(i)
+          /\ Stores
+Answers == (GoOnline \/ Learn \/ Receive \/ Arrives) /\ Stores
+Field == \/ \E i \in A : CreateInField(i) \/ CloseField(i)
+         \/ Flush
 \* Nothing more happens. The liveness rules tell where that is allowed.
 Rest == left = 0 /\ UNCHANGED vars
-Next == Gesture \/ World \/ GoOnline \/ Learn \/ Sender \/ Receive \/ Arrives \/ Rest
+Next == ((Gesture \/ World) /\ Stores) \/ Field \/ (Still /\ (Restart \/ Kill)) \/ Answers \/ Sender \/ Rest
 
 \* The network comes back, the sender and the sync run, an answer comes or is lost.
-Fair == WF_vars(GoOnline) /\ WF_vars(Learn) /\ WF_vars(Sender) /\ WF_vars(Receive) /\ WF_vars(Arrives)
+Fair == /\ WF_vars(GoOnline /\ Stores) /\ WF_vars(Learn /\ Stores) /\ WF_vars(Sender)
+        /\ WF_vars(Receive /\ Stores) /\ WF_vars(Arrives /\ Stores)
 Spec == Init /\ [][Next]_vars /\ Fair
 
 -----------------------------------------------------------------------------
@@ -546,6 +581,8 @@ QuestionStays == \A i \in A : asked[i] => rec[i].w \in {"gone", "delete"}
 NoSecondAnnotation == ~twice
 \* Nobody's newer text or delete goes before I saw it.
 NobodyIsOverwritten == ~over
+\* Zotero does not get a new mark while I still type in it.
+NoHalfMark == \A i \in A : field[i] => z[i] \in Absent
 \* One reason, one question to Zotero about the access.
 OneCheck == checks <= 1
 \* After an answer, "not allowed" is what my rights are.
@@ -555,7 +592,7 @@ AnswerIsTrue ==
                                  /\ truth = "edit" => Word(i) \notin Closed
 
 Asks(i) == Question(rec[i]) \/ TurnedDown(i)
-Settled(i) == rec[i] = NoRec
+Settled(i) == rec[i] = NoRec \/ field[i]
 \* Each annotation arrives, or I am asked, also while another one fails for ever.
 EachSettlesOrAsks == \A i \in A \ Stuck : []<>(Settled(i) \/ Asks(i))
 \* A lost answer is read when its library can be read, also with no right to edit. Not
@@ -573,6 +610,7 @@ TypeOK ==
   /\ net \in BOOLEAN /\ truth \in Truths /\ bel \in Truths
   /\ news \in BOOLEAN /\ doubt \in {"no", "ask", "refusing"} /\ late \in {0} \cup A
   /\ touched \in [A -> BOOLEAN] /\ undo \in [A -> Text] /\ open \in [A -> Text] /\ typed \in [A -> 0 .. 2] /\ left \in 0 .. Budget
+  /\ field \in [A -> BOOLEAN] /\ (~TypesNew => ~(\E i \in A : field[i] \/ disk[i] # NoRec))
   /\ mine \in [A -> Text] /\ mineOff \in [A -> Text] /\ back \in [A -> BOOLEAN] /\ off \in [A -> BOOLEAN]
   /\ asked \in [A -> BOOLEAN] /\ unseen \in [A -> BOOLEAN] /\ unheard \in [A -> BOOLEAN] /\ fresh \in BOOLEAN
   /\ delog \in [A -> BOOLEAN] /\ over \in BOOLEAN /\ twice \in BOOLEAN /\ checks \in 0 .. 2
