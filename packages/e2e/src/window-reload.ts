@@ -8,6 +8,19 @@ function runAppReload(vaultId: string): Promise<boolean> {
   });
 }
 
+export function restartApp(vaultId: string): Promise<boolean> {
+  return obRun(vaultId, () => {
+    const { app } = require("@electron/remote") as {
+      app: { relaunch(): void; quit(): void };
+    };
+    setTimeout(() => {
+      app.relaunch();
+      app.quit();
+    });
+    return true;
+  });
+}
+
 export async function reloadWindow(
   vaultId: string,
   reload: (vaultId: string) => Promise<boolean> = runAppReload,

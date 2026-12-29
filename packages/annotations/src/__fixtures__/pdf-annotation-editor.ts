@@ -67,7 +67,7 @@ import { defaults } from "./settings.ts";
 
 import type { AttachmentReads } from "#obsidian/pdf-annotation-editor/binding.ts";
 import { MarkCreation } from "#obsidian/pdf-annotation-editor/creation.ts";
-import type { AnnotationCreates, UncreatedMark } from "#obsidian/pdf-annotation-editor/creation.ts";
+import type { AnnotationCreates } from "#obsidian/pdf-annotation-editor/creation.ts";
 import type { Point } from "#obsidian/pdf-annotation-editor/hit-test.ts";
 import {
   distance,
@@ -76,7 +76,7 @@ import {
 import type { HostedReader } from "#obsidian/pdf-annotation-editor/hosted-reader.ts";
 import { MarkPopupHost } from "#obsidian/pdf-annotation-editor/mark-popup-host.ts";
 import { bindingResources } from "#obsidian/pdf-annotation-editor/operations.ts";
-import type { BindingWrites } from "#obsidian/pdf-annotation-editor/operations.ts";
+import type { BindingWrites, CreateFailure } from "#obsidian/pdf-annotation-editor/operations.ts";
 import { mountReaderKeymap } from "#obsidian/pdf-annotation-editor/reader-keymap.ts";
 import type { HistoryVerb } from "#obsidian/pdf-annotation-editor/reader-keymap.ts";
 import {
@@ -575,6 +575,11 @@ export function annotationReads(
       ): Effect.Effect<CreateOutcome> =>
         Effect.succeed({ kind: "created", annotationKey: "MADE2345" }),
     ),
+    typeNewAnnotation: vi.fn(
+      (
+        ..._typed: Parameters<AnnotationCreates["typeNewAnnotation"]>
+      ): Effect.Effect<void> => Effect.void,
+    ),
     capability: Effect.sync(() => current),
     probe: Effect.suspend(probeRuns),
     probeRuns,
@@ -639,15 +644,6 @@ export function annotationReads(
     setCapability(next: EditingCapability): void {
       current = next;
       events.emit({ _tag: "capability-changed" });
-    },
-    readFrom(serverID: string | null): void {
-      list = {
-        ...list,
-        source: {
-          ...databaseSource,
-          database: { ...databaseSource.database, serverID },
-        },
-      };
     },
     replace(attachmentKey: string, next: readonly AnnotationRecord[]): void {
       list = { source: databaseSource, annotations: next };
@@ -820,7 +816,8 @@ export function readerSurfaces({
     allowEditing: vi.fn(),
     tellClosedEdit: vi.fn(() => Effect.void),
   };
-  const reportCreateFailure = vi.fn<(failure: UncreatedMark) => void>();
+  const reportCreateFailure = vi.fn<(failure: CreateFailure) => void>();
+  const commentClosed = vi.fn<(annotationKey: string) => void>();
   const focusReader = vi.fn();
   const reported: (readonly string[])[] = [];
   const session = new ReaderSessionHost({
@@ -856,8 +853,7 @@ export function readerSurfaces({
     },
     reportBlockedGesture: gestures.reportBlockedGesture,
     reportCreateFailure,
-    commentClosed: vi.fn(),
-    keepUnsaved: vi.fn(),
+    commentClosed,
     notifier: notifier.service,
     pagesEl,
     currentPage,
@@ -951,6 +947,7 @@ export function readerSurfaces({
     colors,
     gestures,
     reportCreateFailure,
+    commentClosed,
     draggedOut,
     notices: notifier.notices,
     focusReader,

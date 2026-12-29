@@ -38,6 +38,7 @@ import { nextQuestionOf } from "./questions.ts";
 import type { UnsentSender } from "./sender.ts";
 import { annotationUnits, cutPdfText, drawnRecord } from "./units.ts";
 import type { UnsentAnnotations } from "./unsent-annotations.ts";
+import { givenUp } from "./unsent-annotations.ts";
 
 import { lockRefuses } from "#core/annotation-repository/lock.ts";
 import { turnedDownBeside } from "#core/unsent-annotation/delivery.ts";
@@ -493,8 +494,8 @@ export const makeGestures = (deps: {
 
   const place = Effect.fnUntraced(function* (
     attachmentKey: string,
-    annotationKey: string | null,
     draft: Omit<AnnotationDraft, "parentKey">,
+    { restored, typed }: { restored?: string; typed?: NewAnnotationKey } = {},
   ): Effect.fn.Return<
     CreateOutcome,
     Effect.Error<ReturnType<Lists["rowsOf"]>>
@@ -504,49 +505,69 @@ export const makeGestures = (deps: {
     const { target } = rows;
     if (!parsed || target === null)
       return { kind: "failed", failure: { kind: "unknown-annotation" } };
-    const position = writePosition(draft.position);
-    if (position.length > MAX_POSITION_LENGTH)
-      return { kind: "failed", failure: { kind: "position-too-large" } };
-    const blocked = yield* deps.blocked(attachmentKey);
-    if (blocked) return { kind: "failed", failure: blocked };
-    const quote = cutPdfText(target, "quote", draft.text);
-    const label = cutPdfText(target, "pageLabel", draft.pageLabel);
-    const fitted = { ...draft, text: quote.text, pageLabel: label.text };
-    const isNew = annotationKey === null;
-    const fields = unitsOfDraft(target, isNew ? fitted : draft, position);
+    if (!typed) {
+      if (writePosition(draft.position).length > MAX_POSITION_LENGTH)
+        return { kind: "failed", failure: { kind: "position-too-large" } };
+      const blocked = yield* deps.blocked(attachmentKey);
+      if (blocked) return { kind: "failed", failure: blocked };
+    }
+    const isNew = restored === undefined;
+    const { fields, shortened } = newFields(target, draft);
     const identity = { target, attachmentKey, type: draft.type };
     const draws = yield* Effect.replicateEffect(Random.next, 8);
     const key =
-      annotationKey ??
+      typed ??
+      restored ??
       newAnnotationKey(
         (count) => Math.floor(draws.pop()! * count),
         parsed.groupID,
       );
+    const at = { target, key, replicaVersion: rows.libraryVersion };
+    const event = (record: UnsentAnnotation | null) =>
+      isNew
+        ? created({ ...identity, key: key as NewAnnotationKey }, fields)
+        : undeleted({ ...identity, key }, record, unitsOfDraft(target, draft));
     const stored = yield* store(
       { key, attachmentKey },
-      unsent.change(
-        { target, key, replicaVersion: rows.libraryVersion },
-        (record) =>
-          isNew
-            ? created({ ...identity, key: key as NewAnnotationKey }, fields)
-            : undeleted({ ...identity, key }, record, fields),
-      ),
+      typed
+        ? Effect.tap(unsent.changeTyped(at, event), () => unsent.storeTyped)
+        : unsent.change(at, event),
       { endsRequest: !isNew },
     );
     if (stored._tag === "Failure") {
       yield* Effect.logError("A new annotation was not stored", stored.cause);
       return { kind: "failed", failure: { kind: "not-stored" } };
     }
-    if (isNew && (quote.cut || label.cut)) yield* deps.tellShortened;
+    if (isNew && shortened) yield* deps.tellShortened;
     return { kind: "created", annotationKey: key };
+  });
+
+  const typeNewAnnotation = Effect.fnUntraced(function* (
+    attachmentKey: string,
+    key: NewAnnotationKey,
+    draft: Omit<AnnotationDraft, "parentKey"> | null,
+  ) {
+    const { target, libraryVersion } = yield* lists.rowsOf(attachmentKey);
+    if (target === null) return;
+    yield* unsent.changeTyped(
+      { target, key, replicaVersion: libraryVersion },
+      (held) =>
+        draft
+          ? created(
+              { target, attachmentKey, key, type: draft.type },
+              newFields(target, draft).fields,
+            )
+          : held && givenUp(held),
+      { unfinished: true },
+    );
   });
 
   const createAnnotation = Effect.fnUntraced(function* (
     attachmentKey: string,
     draft: Omit<AnnotationDraft, "parentKey">,
-    group?: string,
+    { key, group }: { key?: NewAnnotationKey; group?: string } = {},
   ) {
-    const outcome = yield* place(attachmentKey, null, draft);
+    const outcome = yield* place(attachmentKey, draft, { typed: key });
     if (outcome.kind !== "created") return outcome;
     const { annotationKey } = outcome;
     const shown = (yield* lists.find(annotationKey))?.shown;
@@ -567,12 +588,8 @@ export const makeGestures = (deps: {
   ) {
     const at = yield* recordAt(annotationKey);
     if (!at?.found.shown || at.record?.wish.kind === "delete")
-      return yield* place(attachmentKey, annotationKey, content);
-    const fields = unitsOfDraft(
-      at.found.rows.target,
-      content,
-      writePosition(content.position),
-    );
+      return yield* place(attachmentKey, content, { restored: annotationKey });
+    const fields = unitsOfDraft(at.found.rows.target, content);
     const { outcome } = yield* edit(annotationKey, (shown) =>
       unitsOf({ ...shown, ...fields }).map((unit) => ({
         unit,
@@ -687,19 +704,32 @@ export const makeGestures = (deps: {
     erase: (annotationKey: string) => erase(annotationKey),
     eraseGroup: (annotationKeys: readonly string[]) =>
       groupWrite("existence", annotationKeys, erase),
+    typeNewAnnotation,
     createAnnotation,
     restore,
   };
 };
 
+function newFields(
+  target: Target,
+  draft: Omit<AnnotationDraft, "parentKey">,
+): { fields: UnitFields; shortened: boolean } {
+  const quote = cutPdfText(target, "quote", draft.text);
+  const label = cutPdfText(target, "pageLabel", draft.pageLabel);
+  const fitted = { ...draft, text: quote.text, pageLabel: label.text };
+  return {
+    fields: unitsOfDraft(target, fitted),
+    shortened: quote.cut || label.cut,
+  };
+}
+
 const unitsOfDraft = (
   target: Target,
   draft: Omit<AnnotationDraft, "parentKey">,
-  position: string,
 ): UnitFields =>
   annotationUnits({
     mark: {
-      position,
+      position: writePosition(draft.position),
       sortIndex: draft.sortIndex,
       pageLabel: draft.pageLabel,
       text: storedForm(target, "text", draft.text) ?? "",

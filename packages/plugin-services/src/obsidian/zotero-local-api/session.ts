@@ -45,7 +45,6 @@ import {
   isServerID,
   libraryParams,
   libraryPath,
-  readAnnotationItem,
   readAnnotationPage,
   readGrant,
   serverFailure,
@@ -54,7 +53,6 @@ import {
 
 export type {
   AuthorizationGrant,
-  LocalApiAnnotation,
   LocalApiFailure,
   LocalApiResult,
   LocalWrite,
@@ -939,15 +937,6 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
         return yield* Effect.failCause(exit.cause);
       }
-    }, withLogCategory(LOG_CATEGORY)),
-
-    readAnnotation: Effect.fn("ZoteroLocalApi.readAnnotation")(function* (
-      annotationKey: string,
-      attachmentKey: string,
-    ): Effect.fn.Return<LocalApiResult<LocalApiAnnotation>> {
-      const reply = yield* readItem(annotationKey);
-      if ("failure" in reply) return reply;
-      return readAnnotationItem(reply.value, attachmentKey);
     }, withLogCategory(LOG_CATEGORY)),
 
     readAnnotations: Effect.fn("ZoteroLocalApi.readAnnotations")(function* (

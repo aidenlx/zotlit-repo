@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { HoverParent } from "obsidian";
 import { createElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -100,6 +101,7 @@ function host() {
   };
 }
 
+const KEY = "NEWMARK2" as NewAnnotationKey;
 const KEYBOARD_HEIGHT = "--keyboard-height";
 
 afterEach(() => {
@@ -122,6 +124,7 @@ it("shows what floats now once the PDF is back, after a change made while anothe
   update(
     h.surface,
     captureSelection({
+      key: KEY,
       captured: CAPTURED,
       anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
     }),
@@ -142,6 +145,7 @@ it("tells the create variant its anchor left the screen, so it can drop its sele
   update(
     h.surface,
     captureSelection({
+      key: KEY,
       captured: CAPTURED,
       anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
     }),
@@ -246,11 +250,34 @@ it("brings the open comment field into view at each step of the keyboard, which 
   }
 });
 
+it("gives the next new highlight empty fields in the popup that stays open", async () => {
+  using h = host();
+  vi.spyOn(h.create, "render").mockImplementation(() => createElement("input"));
+  const captureAs = (key: string) =>
+    update(
+      h.surface,
+      captureSelection({
+        key: key as NewAnnotationKey,
+        captured: CAPTURED,
+        anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
+      }),
+    );
+  const field = () => h.popup()!.hoverEl.querySelector("input")!;
+  captureAs("NEWMARK2");
+  await vi.waitFor(() => expect(field()).not.toBeNull());
+  field().value = "about the first";
+
+  captureAs("NEWMARK3");
+
+  await vi.waitFor(() => expect(field().value).toBe(""));
+});
+
 it("closes the popup of a new highlight with no comment when the keyboard covers its text", () => {
   using h = host();
   update(
     h.surface,
     captureSelection({
+      key: KEY,
       captured: CAPTURED,
       anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
     }),
@@ -269,6 +296,7 @@ it("keeps the popup of a new highlight while the keyboard closes after its comme
   update(
     h.surface,
     captureSelection({
+      key: KEY,
       captured: CAPTURED,
       anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
     }),
@@ -291,6 +319,7 @@ it("keeps the popup of a new highlight while the keyboard closes after its comme
 it("hides the popup of a new highlight while its selection is adjusted with the keyboard open, and shows it after", () => {
   using h = host();
   const draft = {
+    key: KEY,
     captured: CAPTURED,
     anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
   };
@@ -299,7 +328,7 @@ it("hides the popup of a new highlight while its selection is adjusted with the 
   update(h.surface, typeComment("worth quoting"));
   document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
 
-  update(h.surface, adjustSelection);
+  update(h.surface, adjustSelection(KEY));
   h.host.sync();
   expect(h.popup()).toBeNull();
   expect(h.create.unanchored).not.toHaveBeenCalled();

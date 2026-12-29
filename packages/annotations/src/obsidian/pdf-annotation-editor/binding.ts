@@ -51,7 +51,7 @@ import {
   removeCapabilityAffordance,
   renderCapabilityAffordance,
 } from "./capability-affordance.ts";
-import type { ReaderPage, UncreatedMark } from "./creation.ts";
+import type { ReaderPage } from "./creation.ts";
 import { MarkCreation } from "./creation.ts";
 import type { TextRotation } from "./geometry-edit.ts";
 import { isRangeGrip, rangeHandles } from "./geometry-edit.ts";
@@ -59,7 +59,7 @@ import type { HostedReader } from "./hosted-reader.ts";
 import type { MarkLandingMiss, MarkLandingTarget } from "./mark-landing.ts";
 import { decideMarkLanding } from "./mark-landing.ts";
 import { MarkPopupHost } from "./mark-popup-host.ts";
-import type { BindingWrites, WriteRun } from "./operations.ts";
+import type { BindingWrites, CreateFailure, WriteRun } from "./operations.ts";
 import {
   closeCommentEditor,
   logReportFailure,
@@ -82,16 +82,11 @@ import {
   makeReaderSurfaceModel,
   update,
 } from "./reader-surface-model.ts";
-import type {
-  Adjustment,
-  ReaderSurfaceState,
-  UnsavedDraft,
-} from "./reader-surface-state.ts";
+import type { Adjustment, ReaderSurfaceState } from "./reader-surface-state.ts";
 import {
   arm,
   ingestCapability,
   initialReaderSurfaceState,
-  restoreDrafts,
   selectAdjust,
   selectCapture,
   selectMarkHandles,
@@ -124,7 +119,6 @@ import { editingLive } from "#obsidian/annot-view/card-controls.ts";
 import { createCommentRenderer } from "#obsidian/annot-view/comment-render.ts";
 import { createDragInsertHandler } from "#obsidian/annot-view/drag-insert.ts";
 import { editingOffered } from "#obsidian/annotation-repository/capability.ts";
-import { sourceServerID } from "#obsidian/annotation-repository/core/model.ts";
 
 const KEPT_ATTACHMENT = "zotlit-attachment";
 
@@ -146,6 +140,7 @@ export type AnnotationReads = Pick<
   | "closeHistory"
   | "textDraftFor"
   | "createAnnotation"
+  | "typeNewAnnotation"
   | "deleteAnnotation"
   | "deleteAnnotations"
   | "discardConflict"
@@ -195,14 +190,6 @@ export type BindingTarget =
   | { kind: "file"; file: TFile; kept: KeptValues }
   | { kind: "source"; attachmentKey: string };
 
-export interface UnsavedDrafts {
-  take: (
-    attachmentKey: string,
-    serverID: string | null,
-  ) => readonly UnsavedDraft[];
-  keep: (attachmentKey: string, drafts: readonly UnsavedDraft[]) => void;
-}
-
 export interface PdfViewBindingDeps {
   view: View;
   target: BindingTarget;
@@ -222,7 +209,6 @@ export interface PdfViewBindingDeps {
   noteIndex: CommentNotes;
   libraryTagNames: (annotationKey: string) => Promise<readonly string[]>;
   reads?: PdfReads;
-  unsaved: UnsavedDrafts;
   anchor?: ParsedAnnotationSubpath | null;
   openedAt?: Temporal.Instant | null;
   now?: () => Temporal.Instant;
@@ -249,7 +235,6 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   readonly #libraryTagNames;
   readonly #now;
   readonly #reads;
-  readonly #unsaved;
   readonly #openedAt;
   readonly #registry;
   readonly #dragOut: ReturnType<typeof createDragInsertHandler<never>>;
@@ -266,7 +251,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   #capturedOn: number | null = null;
   #strokeOn: number | null = null;
   #draftArea: HTMLTextAreaElement | null = null;
-  #draftOn: number | null = null;
+  #draftOn: string | null = null;
   #patchedOn: { key: string; pages: ReadonlySet<number> } | null = null;
   #attachment: AttachmentResolution = { kind: "pending" };
   #filePath: string | null = null;
@@ -320,7 +305,6 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     libraryTagNames,
     now = () => Temporal.Now.instant(),
     reads,
-    unsaved,
     openedAt = null,
     anchor = null,
     registry,
@@ -344,7 +328,6 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#libraryTagNames = libraryTagNames;
     this.#now = now;
     this.#reads = reads;
-    this.#unsaved = unsaved;
     this.#registry = registry;
     this.#openedAt = openedAt;
     this.#dragOut = createDragInsertHandler({
@@ -429,8 +412,8 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     return this.#creation?.settled ?? Promise.resolve();
   }
 
-  saveAtQuit(): void {
-    this.#creation?.saveAtQuit();
+  leaveDrafts(): void {
+    this.#creation?.leaveDrafts();
   }
 
   placePopup(): void {
@@ -872,15 +855,6 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#surfaces.defer(watch(registry, model.toolsOffered, followRights));
   }
 
-  takeUnsaved(): void {
-    const surface = this.#surface;
-    if (!surface || !this.#creation || this.#attachment.kind !== "resolved")
-      return;
-    const { serverID } = current(surface);
-    const drafts = this.#unsaved.take(this.#attachment.attachmentKey, serverID);
-    if (drafts.length > 0) update(surface, restoreDrafts(drafts));
-  }
-
   #newCreation(attachmentKey: string, surface: ReaderSurface): MarkCreation {
     return new MarkCreation({
       app: this.#view.app,
@@ -916,7 +890,6 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
         this.#bridge.runAndForget(
           this.#notifier.show(createFailureText(failure)),
         ),
-      keepUnsaved: (drafts) => this.#unsaved.keep(attachmentKey, drafts),
       notifier: this.#notifier,
       pagesEl: () => (this.#attached ? this.#reader.container : null),
       currentPage: () =>
@@ -1063,8 +1036,8 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       this.#dropTextDraftArea();
       return;
     }
-    if (this.#draftOn !== draft.id) this.#dropTextDraftArea();
-    this.#draftOn = draft.id;
+    if (this.#draftOn !== draft.key) this.#dropTextDraftArea();
+    this.#draftOn = draft.key;
     const page = this.#pageAt(draft.pageIndex);
     if (!page) return;
     const area = (this.#draftArea ??= createTextDraftArea(
@@ -1072,7 +1045,6 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       {
         input: (text) => creation.typeDraft(text),
         finish: () => creation.finishDraft(),
-        resume: () => creation.resumeDraft(),
       },
       {
         scope: this.#view.scope ?? this.#view.app.scope,
@@ -1348,13 +1320,10 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#source = list.source;
     this.#marks = groupAnnotationsByPage(list.annotations);
     if (this.#surface) {
-      const serverID = sourceServerID(list.source);
-      update(this.#surface, (state) => ({ ...state, serverID }));
       ingestAnnotations(this.#surface, list.annotations, {
         annotations: this.#annotations,
         bridge: this.#bridge,
       });
-      this.takeUnsaved();
     }
     this.#bridge.runSync(
       Effect.logDebug("Annotation marks rebuilt for a PDF view").pipe(
@@ -1451,17 +1420,9 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   }
 }
 
-function createFailureText({
-  reason,
-  mayHaveArrived,
-  kept,
-}: UncreatedMark): string {
-  if (mayHaveArrived)
-    return kept
-      ? m.pdf_create_unconfirmed_text_kept()
-      : m.pdf_create_unconfirmed();
-  return kept
-    ? m.pdf_create_failed_text_kept({ reason })
+function createFailureText({ reason, mayHaveArrived }: CreateFailure): string {
+  return mayHaveArrived
+    ? m.pdf_create_unconfirmed()
     : m.pdf_create_failed({ reason });
 }
 

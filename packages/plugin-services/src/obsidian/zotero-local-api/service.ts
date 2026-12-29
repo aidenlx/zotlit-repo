@@ -1,6 +1,5 @@
 import type {
   LocalAnnotations,
-  LocalApiAnnotation,
   LocalApiFailure,
   LocalApiResult,
   LocalItem,
@@ -80,13 +79,6 @@ export class ZoteroLocalApi extends Context.Service<
       itemKey: string,
       serverID: string,
     ): Effect.Effect<LocalApiResult<number>>;
-    readAnnotation(
-      annotationKey: string,
-      attachmentKey: string,
-    ): Effect.Effect<LocalApiResult<LocalApiAnnotation>>;
-    listAnnotations(
-      attachmentKey: string,
-    ): Effect.Effect<LocalApiResult<readonly LocalApiAnnotation[]>>;
     readAnnotations(
       attachmentKey: string,
     ): Effect.Effect<LocalApiResult<LocalAnnotations>>;
@@ -126,12 +118,6 @@ export function layerZoteroLocalApi(options: {
         filterTag(events, tag);
       return ZoteroLocalApi.of({
         ...api,
-        listAnnotations: Effect.fn("ZoteroLocalApi.listAnnotations")(
-          function* (attachmentKey) {
-            const read = yield* api.readAnnotations(attachmentKey);
-            return "failure" in read ? read : { value: read.value.annotations };
-          },
-        ),
         changes: byTag("changed").pipe(Stream.as(undefined)),
         capabilityChanges: byTag("capability-changed").pipe(
           Stream.as(undefined),

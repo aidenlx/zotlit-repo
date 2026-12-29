@@ -7,6 +7,7 @@
 - The user types two texts for each annotation.
 - The local configs have one annotation, in a group of a local Zotero. The replay runs `live-local`.
 - The configs with `EditorStays` have one annotation too, and the replay does not run them. `online/service.test.ts` checks the open editor in the code.
+- The configs with `TypesNew` have one annotation that the user makes in a field, and the disk beside the memory. A quit writes the last letters first. After a kill of the app, the letters that were not on the disk are no promise more. The replay does not run them: `pdf-annotation-editor/creation.test.ts` checks the field and the quit in the code.
 
 ## What the model assumes
 
@@ -21,10 +22,11 @@
 | Left out | Checked by |
 | --- | --- |
 | More than one field, tags, the trash of zotero.org, a restore in Zotero from its trash, a replica that is behind, a refusal of one annotation, a delete at a question other than "Deleted in Zotero" | `every-order.test.ts` |
+| A new annotation whose words the user erased before the field closed | `pdf-annotation-editor/creation.test.ts` |
 | A tag half typed when the app ends, a text that is too long for Zotero | `online/service.test.ts` |
 | The waits, the count of requests, the notices, a new key, a late 403 | `delivery.test.ts` |
 | The change of the account, and a store that fails | `online/sender.test.ts`, `online/service.test.ts` |
-| The write to the disk, and typing during it | `online/sender.test.ts`: "with the last words, when a write of … to the disk ends after them" and "not when the user … the words during the write" |
+| A write to the disk that takes time or fails, and typing during it | `online/sender.test.ts`: "with the last words, when a write of … to the disk ends after them" and "not when the user … the words during the write" |
 | The former text of an annotation that a computer writes again: it looks like a save that did not arrive | nothing |
 
 ## Accepted gaps

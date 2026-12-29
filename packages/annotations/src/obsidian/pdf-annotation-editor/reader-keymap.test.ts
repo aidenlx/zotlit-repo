@@ -100,7 +100,7 @@ it("leaves the history keys to a Text Draft holding focus", async () => {
   const area = h.containerEl.appendChild(
     createTextDraftArea(
       document,
-      { input: vi.fn(), finish: vi.fn(), resume: vi.fn() },
+      { input: vi.fn(), finish: vi.fn() },
       editorApp(),
     ),
   );

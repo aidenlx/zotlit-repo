@@ -2083,9 +2083,7 @@ async function installLostWriteProbe(vaultId: string): Promise<void> {
       const probe: PairedWriteProbe = {
         api,
         authorizedSend: api.authorizedSend.bind(api),
-        listAnnotations: api.listAnnotations.bind(api),
         calls: 0,
-        failRead: false,
       };
       pageHelpers.scratch.__zotlitWriteOutcomeProbe = probe;
       api.authorizedSend = (...args) =>
@@ -2094,20 +2092,9 @@ async function installLostWriteProbe(vaultId: string): Promise<void> {
           const reply = await services.bridge.runPromise(
             probe.authorizedSend(...args),
           );
-          if ("value" in reply) {
-            probe.failRead = true;
-            return { failure: { kind: "unknown-outcome" } };
-          }
-          return reply;
-        });
-      api.listAnnotations = (...args) =>
-        Effect.promise(async () => {
-          if (!probe.failRead)
-            return await services.bridge.runPromise(
-              probe.listAnnotations(...args),
-            );
-          probe.failRead = false;
-          return { failure: { kind: "unreachable" } };
+          return "value" in reply
+            ? { failure: { kind: "unknown-outcome" } }
+            : reply;
         });
     },
     { effectPath },
@@ -2138,7 +2125,6 @@ async function holdWrite(
       const probe: PairedWriteProbe = {
         api,
         authorizedSend: api.authorizedSend.bind(api),
-        listAnnotations: api.listAnnotations.bind(api),
         calls: 0,
         reached: false,
         release: gate.resolve,

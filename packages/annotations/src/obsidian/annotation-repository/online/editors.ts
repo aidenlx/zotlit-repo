@@ -398,8 +398,9 @@ export const makeEditors = Effect.fnUntraced(function* (
     const outcome = yield* submitText(field, annotationKey);
     const key = session?.annotationKey ?? annotationKey;
     const text = session?.value ?? (yield* host.shown(key))?.[field] ?? "";
-    if (outcome.kind === "failed")
-      return { kind: "not-kept", text, reason: outcome.failure };
+    const reason =
+      outcome.kind === "failed" ? outcome.failure : yield* host.notStored(key);
+    if (reason) return { kind: "not-kept", text, reason };
     const status = yield* host.unsent(key);
     return status ? { kind: "waiting", text, status } : { kind: "saved" };
   });

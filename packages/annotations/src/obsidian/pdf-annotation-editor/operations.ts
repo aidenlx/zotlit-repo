@@ -1,3 +1,4 @@
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { CopyInstant } from "#obsidian/annotation-repository/capability-copy.ts";
 import type { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import type {
@@ -29,8 +30,10 @@ import type {
   PdfPosition,
   PdfTextStructure,
   Placement,
+  PreviousAnnotation,
   TextSelection,
 } from "@zotlit/pdf-structure";
+import { alignPageLabel, computeSortIndex } from "@zotlit/pdf-structure";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import {
@@ -108,6 +111,54 @@ class PdfStructureReadError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfStructureReadError", { cause: Schema.Defect() }) {}
 
+export type MarkPlace = Pick<AnnotationDraft, "sortIndex" | "pageLabel">;
+
+export interface PlaceRead {
+  readonly structure: PdfTextStructure | null;
+  readonly previous: readonly PreviousAnnotation[];
+  readonly fallback?: MarkPlace;
+}
+
+const readPlace = (
+  position: PdfPosition,
+  { structure, previous, fallback }: PlaceRead,
+): Effect.Effect<MarkPlace, PdfStructureReadError> => {
+  const read = Effect.tryPromise({
+    try: async () => {
+      if (!structure) throw new Error("The PDF is closed");
+      const [sortIndex, pageLabel] = await Promise.all([
+        structure.sortIndex(position),
+        structure.pageLabel(position.pageIndex, previous),
+      ]);
+      return { sortIndex, pageLabel };
+    },
+    catch: (cause) => PdfStructureReadError.make({ cause }),
+  });
+  return fallback ? Effect.orElseSucceed(read, () => fallback) : read;
+};
+
+export const landPlace = (
+  position: PdfPosition,
+  read: PlaceRead,
+  land: (place: MarkPlace) => void,
+): Effect.Effect<void> =>
+  readPlace(position, read).pipe(
+    Effect.map((place) => land(place)),
+    Effect.ignore,
+  );
+
+export const placeWithNoText = (
+  position: PdfPosition,
+  [x1 = 0, y1 = 0, x2 = 0, y2 = 0]: readonly number[] = [],
+): MarkPlace => {
+  const { pageIndex } = position;
+  const page = { pageIndex, viewBox: [x1, y1, x2, y2], chars: [] } as const;
+  return {
+    sortIndex: computeSortIndex(page, position),
+    pageLabel: alignPageLabel([], pageIndex, []),
+  };
+};
+
 class CreateSeamError extends Schema.TaggedError<
   CreateSeamError,
   { readonly brand: unique symbol }
@@ -140,18 +191,18 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
     >,
     {
       attachmentKey,
-      structure,
+      place,
       draft,
-      previous,
+      key,
       group,
       uninterruptible = false,
     }: {
       attachmentKey: string;
-      structure: PdfTextStructure;
+      place: PlaceRead;
       draft: Omit<AnnotationDraft, "parentKey" | "sortIndex" | "pageLabel"> & {
         position: PdfPosition;
       };
-      previous: { pageLabel: string; pageIndex: number }[];
+      key?: NewAnnotationKey;
       group?: string;
       uninterruptible?: boolean;
     },
@@ -162,24 +213,15 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
         reason: writeFailureReason(failure, seam.now()),
         mayHaveArrived: failure.kind === "unknown-outcome",
       });
-    let key: string | null = null;
+    let createdKey: string | null = null;
     return yield* Effect.uninterruptibleMask((restore) => {
-      const read = Effect.tryPromise({
-        try: () =>
-          Promise.all([
-            structure.sortIndex(draft.position),
-            structure.pageLabel(draft.position.pageIndex, previous),
-          ]),
-        catch: (cause) => PdfStructureReadError.make({ cause }),
-      });
       const send = Effect.gen(function* () {
-        const [sortIndex, pageLabel] = yield* uninterruptible
-          ? read
-          : restore(read);
+        const reading = readPlace(draft.position, place);
+        const read = yield* uninterruptible ? reading : restore(reading);
         return yield* annotations.createAnnotation(
           attachmentKey,
-          { ...draft, sortIndex, pageLabel },
-          { group },
+          { ...draft, ...read },
+          { key, group },
         );
       }).pipe(
         Effect.catch((error) =>
@@ -199,7 +241,7 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
               return Effect.succeed(null);
             }
             const created = outcome.annotationKey;
-            key = created;
+            createdKey = created;
             return Effect.try({
               try: () => seam.created(created),
               catch: (cause) => CreateSeamError.make({ cause }),
@@ -216,12 +258,12 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
         (held, exit) =>
           Effect.sync(() => {
             if (
-              key === null &&
+              createdKey === null &&
               Exit.isFailure(exit) &&
               !Cause.hasInterruptsOnly(exit.cause)
             )
               failed(UNKNOWN_OUTCOME.failure);
-            seam.end(key);
+            seam.end(createdKey);
             held[Symbol.dispose]();
           }),
       );

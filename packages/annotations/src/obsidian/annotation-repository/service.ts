@@ -1,3 +1,4 @@
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { QuestionCounts } from "#core/unsent-annotation/question-counts.ts";
 import type {
   AnnotationList,
@@ -116,8 +117,21 @@ export type AnnotationRepositoryShape = {
   createAnnotation(
     attachmentKey: string,
     draft: Omit<AnnotationDraft, "parentKey">,
-    options?: { group?: string },
+    options?: {
+      key?: NewAnnotationKey;
+      group?: string;
+    },
   ): Effect.Effect<CreateOutcome, WriteReadError>;
+  /**
+   * Keeps an annotation on the device while the user writes its first words.
+   * Nothing shows or sends it before `createAnnotation` with its key or the next
+   * start of the app. `null`: it has no words.
+   */
+  typeNewAnnotation(
+    attachmentKey: string,
+    annotationKey: NewAnnotationKey,
+    draft: Omit<AnnotationDraft, "parentKey"> | null,
+  ): Effect.Effect<void>;
   patchColor(
     annotationKey: string,
     color: string,

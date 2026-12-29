@@ -5,7 +5,9 @@ import type { AnnotationRepository } from "#obsidian/annotation-repository/servi
 import type { TextPosition } from "#obsidian/annotation-repository/write.ts";
 import { EditorView } from "@codemirror/view";
 import { it as effectIt } from "@effect/vitest";
+import type { Duration } from "effect";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import {
@@ -46,7 +48,13 @@ import type { OverlayPageView } from "./render.ts";
 import { SHOWN_TOLERANCE } from "./selection-capture.ts";
 import type { ToolColorStore } from "./tools.ts";
 
-import { useFakeTimers } from "#__fixtures__/annotation-repository.ts";
+import {
+  DRAFT,
+  scopedStack,
+  useFakeTimers,
+  writable,
+} from "#__fixtures__/annotation-repository.ts";
+import { deviceDisk } from "#__fixtures__/device-disk.ts";
 import { onlineRepository } from "#__fixtures__/online-annotations.ts";
 import {
   annotation,
@@ -59,7 +67,6 @@ import {
   viewport,
 } from "#__fixtures__/pdf-annotation-editor.ts";
 import {
-  blockedReason,
   MAX_POSITION_LENGTH,
   writePosition,
 } from "#obsidian/annotation-repository/write.ts";
@@ -301,6 +308,11 @@ async function reader(
 
   return {
     app,
+    service: reader.service,
+    zotero: reader.zotero,
+    commentClosed: reader.commentClosed,
+    adjustRepositoryClock: (duration: Duration.Input) =>
+      reader.adjustRepositoryClock(duration),
     creation,
     surface,
     focusReader: reader.focusReader,
@@ -996,11 +1008,6 @@ it("saves the comment with the create from the sheet's commit, named for the mar
   expect(open.drafts.map(({ comment }) => comment)).toEqual(["worth quoting"]);
 });
 
-const LAPSED: EditingCapability = {
-  kind: "read-only",
-  reason: "zotero-unavailable",
-};
-
 const OUT_OF_VIEW = domRect({ ...PAGE_BOX, top: -5000, bottom: -3000 });
 
 type Reader = Awaited<ReturnType<typeof reader>>;
@@ -1084,78 +1091,6 @@ effectIt.effect.each<[string, (open: Reader) => void]>([
       expect(open.reportCreateFailure).not.toHaveBeenCalled();
     }),
 );
-
-function showApp(hidden: boolean) {
-  vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
-  document.dispatchEvent(new Event("visibilitychange"));
-}
-
-effectIt.effect(
-  "stores a highlight one time when a phone hides the app, and goes on in its comment",
-  () =>
-    Effect.gen(function* () {
-      setMockPlatform({ isMobile: true });
-      const online = yield* onlineRepository({ sends: true });
-      online.zotero.network.connected = false;
-      const selection = readerSelection();
-      const open = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
-          reader({ annotations: online.service, readerSelection: selection }),
-        ),
-      );
-      const quote = onPage(0, "Scientific visualization");
-      selection.select({ text: quote.text, pages: [quote] });
-      yield* Effect.promise(async () => open.settled());
-      typeComment(open, "worth quoting");
-
-      showApp(true);
-      yield* Effect.promise(async () => open.settled());
-      const stored = online.disk.records();
-      showApp(false);
-      selection.select(null);
-      yield* Effect.promise(async () => open.settled());
-
-      expect(stored).toMatchObject([
-        { wish: { changes: { comment: { to: "worth quoting" } } } },
-      ]);
-      expect(online.disk.records()).toHaveLength(1);
-      expect(open.revealedWith).toEqual([{ commenting: true }]);
-    }),
-);
-
-it.each<[string, { isMobile: boolean; write: (open: Reader) => void }]>([
-  [
-    "a selection with no comment on a phone",
-    { isMobile: true, write: () => undefined },
-  ],
-  [
-    "a comment that cannot be saved on a phone",
-    {
-      isMobile: true,
-      write: (open) => {
-        typeComment(open, "worth quoting");
-        update(open.surface, ingestCapability(LAPSED, NOW));
-      },
-    },
-  ],
-  [
-    "a typed comment on a computer",
-    { isMobile: false, write: (open) => typeComment(open, "worth quoting") },
-  ],
-])("leaves %s open when the app is hidden", async (_, { isMobile, write }) => {
-  setMockPlatform({ isMobile });
-  await using open = await reader();
-  await open.selectText();
-  write(open);
-  const typed = typedIn(open);
-
-  showApp(true);
-  await open.settled();
-
-  expect(open.drafts).toEqual([]);
-  expect(open.popup()).not.toBeNull();
-  expect(typedIn(open)).toBe(typed);
-});
 
 it("saves the typed comment on its own text when the user selects other text", async () => {
   await using open = await reader();
@@ -1244,28 +1179,6 @@ it.each<[string, (open: Reader) => void]>([
   },
 );
 
-it("keeps a typed comment that cannot be saved on Escape in its field and in the page, and says why", async () => {
-  await using open = await reader();
-  await open.selectText();
-  typeComment(open, "worth quoting");
-  update(open.surface, ingestCapability(LAPSED, NOW));
-  const said = {
-    reason: blockedReason(LAPSED, NOW),
-    mayHaveArrived: false,
-    kept: true,
-  };
-
-  escapeField(open);
-  expect(open.focusReader).toHaveBeenCalledOnce();
-  expect(open.reportCreateFailure.mock.calls).toEqual([[said]]);
-  open.press("Escape");
-  await open.settled();
-
-  expect(typedIn(open)).toBe("worth quoting");
-  expect(open.reportCreateFailure.mock.calls).toEqual([[said], [said]]);
-  expect(open.drafts).toEqual([]);
-});
-
 it("saves a typed comment one time when its save button is pressed and the text then leaves the view", async () => {
   await using open = await reader();
   await open.selectText();
@@ -1276,61 +1189,6 @@ it("saves a typed comment one time when its save button is pressed and the text 
   await open.settled();
 
   expect(open.drafts.map(({ comment }) => comment)).toEqual(["worth quoting"]);
-});
-
-it.each<[string, (open: Reader) => void]>([
-  ["the text leaves the view", scrollAway],
-  ["the user presses outside", (open) => open.pressEmpty()],
-  [
-    "the save button is pressed before the text leaves the view",
-    (open) => {
-      open.popup()!.querySelector<HTMLButtonElement>("button.mod-cta")!.click();
-      scrollAway(open);
-    },
-  ],
-])(
-  "brings the typed comment back when the device does not store it after %s",
-  async (_, closePopup) => {
-    await using open = await reader();
-    await open.selectText();
-    typeComment(open, "worth quoting");
-    open.disk.refuseNextWrite();
-
-    closePopup(open);
-    await open.settled();
-    scrollBack(open);
-
-    expect(typedIn(open)).toBe("worth quoting");
-    expect(open.reportCreateFailure).toHaveBeenCalledOnce();
-    open.pressEmpty();
-    await open.settled();
-    expect(open.stored.map(({ comment }) => comment)).toEqual([
-      "worth quoting",
-    ]);
-  },
-);
-
-it("keeps a typed comment that cannot be saved, and says why once its text leaves the view", async () => {
-  await using open = await reader();
-  await open.selectText();
-  typeComment(open, "worth quoting");
-  update(open.surface, ingestCapability(LAPSED, NOW));
-
-  open.pressEmpty();
-  update(open.surface, selectMark("PUPR5FG5", { quiet: true }));
-  expect(typedIn(open)).toBe("worth quoting");
-  expect(open.reportCreateFailure).not.toHaveBeenCalled();
-
-  scrollAway(open);
-  open.sync();
-  expect(open.popup()).toBeNull();
-  expect(open.reportCreateFailure.mock.calls).toEqual([
-    [{ reason: blockedReason(LAPSED, NOW), mayHaveArrived: false, kept: true }],
-  ]);
-
-  scrollBack(open);
-  expect(typedIn(open)).toBe("worth quoting");
-  expect(open.drafts).toEqual([]);
 });
 
 it("commits a released selection at once while a tool is armed", async () => {
@@ -1462,10 +1320,12 @@ async function imageReader(
     colors,
     closed = false,
     structure: given,
+    annotations,
   }: {
     colors?: ToolColorStore;
     closed?: boolean;
     structure?: () => PdfTextStructure | null;
+    annotations?: AnnotationRepository["Service"];
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -1496,6 +1356,7 @@ async function imageReader(
     capability,
     structure: closed ? null : (given ?? (structure as never)),
     pagesEl: () => pagesEl,
+    annotations,
   });
   useFakeTimers();
   const slot = document.body.createDiv();
@@ -1979,86 +1840,166 @@ const STOPPED: EditingCapability = {
 const typedOnPage = (open: Pick<ImageReader, "surface">) =>
   selectTextDraft(current(open.surface))?.text ?? null;
 
-async function notStored() {
-  const open = await toolReader("text");
-  open.disk.refuseNextWrite();
-  typeDraft(open, "Typed");
-  open.key("Escape");
-  await open.settled();
-  return open;
+interface OpenField
+  extends
+    AsyncDisposable,
+    Pick<
+      ImageReader,
+      | "adjustRepositoryClock"
+      | "commentClosed"
+      | "disk"
+      | "reportCreateFailure"
+      | "service"
+      | "settled"
+      | "stored"
+      | "surface"
+      | "zotero"
+    > {
+  escape: () => void;
+  erase: () => void;
+  shown: () => string | null;
 }
 
-it("says why when the device does not store a Text Draft, and keeps the text on the page", async () => {
-  await using open = await notStored();
+const READ_FROM_PAGE = expect.stringMatching(/^00000\|000[1-9]/) as string;
+const KINDS = ["comment", "text annotation"] as const;
+const OTHER_MARK = { ...DRAFT, comment: "Another mark" };
+const WRITING: Record<
+  (typeof KINDS)[number],
+  {
+    type: string;
+    write: (
+      annotations?: AnnotationRepository["Service"],
+    ) => Promise<OpenField>;
+  }
+> = {
+  comment: {
+    type: "highlight",
+    write: async (annotations) => {
+      const open = await reader({ annotations });
+      await open.selectText();
+      typeComment(open, "Typed words");
+      return Object.assign(open, {
+        escape: () => escapeField(open),
+        erase: () => {
+          const field = commentView(open.popup()!)!;
+          field.dispatch({
+            changes: { from: 0, to: field.state.doc.length },
+          });
+        },
+        shown: () => typedIn(open) ?? null,
+      });
+    },
+  },
+  "text annotation": {
+    type: "text",
+    write: async (annotations) => {
+      const open = await toolReader("text", undefined, { annotations });
+      typeDraft(open, "Typed words");
+      return Object.assign(open, {
+        escape: () => open.key("Escape"),
+        erase: () => open.creation.typeDraft(""),
+        shown: () => typedOnPage(open),
+      });
+    },
+  },
+};
 
-  expect(open.drafts).toHaveLength(1);
-  expect(open.reportCreateFailure.mock.calls).toMatchObject([
-    [{ mayHaveArrived: false, kept: true }],
-  ]);
-  expect(typedOnPage(open)).toBe("Typed");
-});
+effectIt.effect.each(KINDS)(
+  "gives Zotero a %s one time after Obsidian ended with its field open",
+  (kind) =>
+    Effect.gen(function* () {
+      const { type, write } = WRITING[kind];
+      const open = yield* Effect.acquireDisposable(
+        Effect.promise(() => write()),
+      );
+      const { service, zotero, disk } = open;
+      yield* service.createAnnotation("RGRPDF24", OTHER_MARK);
+      yield* Effect.promise(() => open.adjustRepositoryClock("5 seconds"));
+      expect(zotero.added()).toMatchObject([{ comment: "Another mark" }]);
+      yield* service.saveTyped;
 
-it("saves a kept Text Draft again only once the user types in it, not for a press or a selection elsewhere", async () => {
-  await using open = await notStored();
+      const stack = yield* scopedStack;
+      const after = yield* Effect.promise(() =>
+        writable(stack, zotero.answers, { disk: deviceDisk(disk.records()) }),
+      );
+      yield* after.arrived;
 
-  open.pointer("pointerdown", [400, 500]);
-  open.pointer("pointerup", [400, 500]);
-  open.selection.select("PUPR5FG5");
-  open.selection.select(null);
-  await open.settled();
-  expect(open.drafts).toHaveLength(1);
-  expect(typedOnPage(open)).toBe("Typed");
+      expect(zotero.added()).toMatchObject([
+        { comment: "Another mark" },
+        { type, comment: "Typed words", sortIndex: READ_FROM_PAGE },
+      ]);
+    }),
+);
 
-  open.creation.typeDraft("Typed again");
-  open.key("Escape");
-  await open.settled();
-  expect(open.stored).toMatchObject([{ comment: "Typed again" }]);
-  expect(open.drafts).toHaveLength(2);
-});
+effectIt.effect.each(KINDS)(
+  "stores no %s once the user erased its words",
+  (kind) =>
+    Effect.gen(function* () {
+      const open = yield* Effect.acquireDisposable(
+        Effect.promise(() => WRITING[kind].write()),
+      );
+      yield* open.service.saveTyped;
+      expect(open.stored).toHaveLength(1);
 
-it("says why a Text Draft finished after editing lapsed was not created, and keeps its text on the page", async () => {
-  await using open = await toolReader("text");
+      open.erase();
+      yield* open.service.saveTyped;
 
-  typeDraft(open, "Typed");
-  update(open.surface, ingestCapability(STOPPED, NOW));
-  open.key("Escape");
-  await open.settled();
+      expect(open.stored).toEqual([]);
+    }),
+);
 
-  expect(open.drafts).toEqual([]);
-  expect(open.reportCreateFailure.mock.calls).toMatchObject([
-    [{ reason: blockedReason(STOPPED, NOW), mayHaveArrived: false }],
-  ]);
-  expect(open.gestures.reportBlockedGesture).not.toHaveBeenCalled();
-  expect(typedOnPage(open)).toBe("Typed");
-});
+effectIt.effect.each(KINDS)(
+  "gives zotero.org a %s one time after Obsidian ended with its field open",
+  (kind) =>
+    Effect.gen(function* () {
+      const { type, write } = WRITING[kind];
+      const { service, disk, zotero } = yield* onlineRepository({
+        sends: true,
+      });
+      const comments = () =>
+        [...zotero.library.items.values()].map(
+          ({ data }) => data.annotationComment,
+        );
+      yield* Effect.acquireDisposable(Effect.promise(() => write(service)));
+      yield* service.createAnnotation("RGRPDF24", OTHER_MARK);
+      yield* TestClock.adjust("5 seconds");
+      expect(comments()).toContain("Another mark");
+      expect(comments()).not.toContain("Typed words");
+      yield* service.saveTyped;
 
-it("keeps a Text Draft on the page when no document stands to save it to", async () => {
-  await using open = await toolReader("text", undefined, {
-    structure: () => null,
-  });
+      yield* onlineRepository({
+        disk: deviceDisk(disk.records()),
+        sends: true,
+        zotero,
+      });
+      yield* TestClock.adjust("5 seconds");
 
-  typeDraft(open, "Typed");
-  open.key("Escape");
-  await open.settled();
+      const items = [...zotero.library.items.values()];
+      expect(
+        items.filter(({ data }) => data.annotationComment === "Typed words"),
+      ).toMatchObject([
+        { data: { annotationType: type, annotationSortIndex: READ_FROM_PAGE } },
+      ]);
+    }),
+);
 
-  expect(open.drafts).toEqual([]);
-  expect(typedOnPage(open)).toBe("Typed");
-});
+it.each(KINDS)(
+  "closes the field of a %s and keeps its words when editing stopped while the user typed",
+  async (kind) => {
+    await using open = await WRITING[kind].write();
+    update(open.surface, ingestCapability(STOPPED, NOW));
 
-it("shows a Text Draft again that the device did not store while another annotation is selected, once that one is left", async () => {
-  await using open = await toolReader("text");
-  const refuse = open.disk.holdNextWrite();
-  typeDraft(open, "Typed");
-  open.key("Escape");
-  open.selection.select("PUPR5FG5");
-  refuse();
-  await open.settled();
-  expect([...open.selection.selected]).toEqual(["PUPR5FG5"]);
+    open.escape();
+    await open.settled();
 
-  open.selection.select(null);
-
-  expect(typedOnPage(open)).toBe("Typed");
-});
+    expect(open.shown()).toBeNull();
+    expect(open.stored).toMatchObject([{ comment: "Typed words" }]);
+    expect(open.reportCreateFailure).not.toHaveBeenCalled();
+    expect(open.commentClosed).toHaveBeenCalledExactlyOnceWith(
+      open.stored[0]!.key,
+    );
+  },
+);
 
 it("saves the Text Draft in typing when the view selects another annotation, as an undo does", async () => {
   await using open = await toolReader("text");
@@ -2080,103 +2021,6 @@ it("leaves the Text Draft in typing open when an annotation made before it is re
 
   expect(typedOnPage(open)).toBe("Typed");
   expect(open.drafts).toEqual([]);
-});
-
-it.each([
-  { typed: "Typed", saved: ["Typed"], stays: false },
-  { typed: "", saved: [], stays: true },
-])(
-  'saves a Text Draft with the text "$typed" as $saved when a phone hides the app',
-  async ({ typed, saved, stays }) => {
-    setMockPlatform({ isMobile: true });
-    await using open = await toolReader("text");
-    typeDraft(open, typed);
-
-    showApp(true);
-    await open.settled();
-
-    expect(open.drafts.map(({ comment }) => comment)).toEqual(saved);
-    expect(selectTextDraft(current(open.surface)) !== null).toBe(stays);
-  },
-);
-
-async function typeWhileACommentIsRefused(open: Reader, text: string) {
-  await open.selectText();
-  typeComment(open, "worth quoting");
-  const refuse = open.disk.holdNextWrite();
-  update(open.surface, arm("text"));
-  typeDraft(
-    {
-      creation: open.creation,
-      pointer: pointerOn(open.pageEl, open.containerEl),
-    },
-    text,
-  );
-  refuse();
-  await vi.waitFor(() => expect(open.reportCreateFailure).toHaveBeenCalled());
-}
-
-const savedIn = (open: Reader) =>
-  open.drafts.map(({ type, comment }) => `${type}: ${comment}`);
-
-it("shows the refused comment, and saves it no second time, once the Text Draft typed over it is saved", async () => {
-  await using open = await reader();
-  await typeWhileACommentIsRefused(open, "page text");
-
-  open.press("Escape");
-  await open.settled();
-
-  expect(typedIn(open)).toBe("worth quoting");
-  expect(savedIn(open)).toEqual([
-    "highlight: worth quoting",
-    "text: page text",
-  ]);
-});
-
-it.each([
-  { surface: "Obsidian's reader", readerSelection: undefined },
-  { surface: "ZotLit Reader", readerSelection: readerSelection() },
-])(
-  "shows the refused comment, and saves it no second time, when a tap in $surface closes an empty Text Draft",
-  async (options) => {
-    await using open = await reader(options);
-    await typeWhileACommentIsRefused(open, "");
-
-    const at = { clientX: 400, clientY: 500 };
-    open.creation.press(new PointerEvent("pointerdown", at));
-    open.creation.settle(new PointerEvent("pointerup", at));
-    await open.settled();
-
-    expect(typedIn(open)).toBe("worth quoting");
-    expect(savedIn(open)).toEqual(["highlight: worth quoting"]);
-  },
-);
-
-it("saves the refused comment and the Text Draft typed over it when the view closes", async () => {
-  await using open = await reader();
-  await typeWhileACommentIsRefused(open, "page text");
-
-  open.close();
-  await open.settled();
-
-  expect(savedIn(open).slice(1).toSorted()).toEqual([
-    "highlight: worth quoting",
-    "text: page text",
-  ]);
-});
-
-it("saves a refused comment that waits behind an empty Text Draft when a phone hides the app", async () => {
-  setMockPlatform({ isMobile: true });
-  await using open = await reader();
-  await typeWhileACommentIsRefused(open, "");
-
-  showApp(true);
-  await open.settled();
-
-  expect(savedIn(open)).toEqual([
-    "highlight: worth quoting",
-    "highlight: worth quoting",
-  ]);
 });
 
 it("creates a Text Draft finished as the view closes, from the page it read at the click", async () => {
@@ -2517,33 +2361,6 @@ it.each<
   expect(selection.get()).toBeNull();
 });
 
-it("saves a comment that came back after a refusal, on the same tool and color, when a finger taps the page", async () => {
-  const selection = readerSelection();
-  await using open = await reader({ readerSelection: selection });
-  const quote = onPage(0, "Scientific visualization");
-  selection.select({ text: quote.text, pages: [quote] });
-  await open.settled();
-  typeComment(open, "worth quoting");
-  open.disk.refuseNextWrite();
-  pressIcon(open, "underline");
-  selection.select(null);
-  await open.settled();
-  expect(typedIn(open)).toBe("worth quoting");
-
-  const at = { clientX: 100, clientY: 100 };
-  open.creation.press(new PointerEvent("pointerdown", at));
-  open.creation.settle(new PointerEvent("pointerup", at));
-  await open.settled();
-
-  expect(open.stored).toMatchObject([
-    {
-      type: "underline",
-      comment: "worth quoting",
-    },
-  ]);
-  expect(open.popup()).toBeNull();
-});
-
 it("keeps what is typed while the save of the comment is out as it was sent, and closes the popup also after a press in it", async () => {
   await using open = await reader();
   await open.selectText();
@@ -2578,78 +2395,6 @@ it("saves the comment when the view closes just after a tool is pressed", async 
 
   expect(open.drafts).toMatchObject([
     { type: "underline", comment: "worth quoting" },
-  ]);
-});
-
-async function refusedBehindAnother(
-  open: Reader,
-  selection: ReturnType<typeof readerSelection>,
-): Promise<void> {
-  const select = (text: string) =>
-    selection.select({ text, pages: [onPage(0, text)] });
-  select("Scientific");
-  await open.settled();
-  typeComment(open, "first");
-  const refuse = open.disk.holdNextWrite();
-  selection.select(null);
-  select("visualization");
-  await vi.waitFor(() => expect(open.popup()).not.toBeNull());
-  typeComment(open, "second");
-  refuse();
-  await open.settled();
-}
-
-it("shows and saves the refused comment on its own text when it takes the place of another comment", async () => {
-  const selection = readerSelection();
-  await using open = await reader({ readerSelection: selection });
-  await refusedBehindAnother(open, selection);
-
-  selection.select(null);
-  await open.settled();
-  const shown = typedIn(open);
-  const editor = commentView(open.popup()!)!;
-  editor.dispatch({ changes: { from: editor.state.doc.length, insert: "!" } });
-  pressIcon(open, "highlight");
-  await open.settled();
-
-  expect(shown).toBe("first");
-  expect(open.stored.map(({ comment }) => comment).toSorted()).toEqual([
-    "first!",
-    "second",
-  ]);
-});
-
-it("saves one comment for one tap, and shows the refused one that waited", async () => {
-  const selection = readerSelection();
-  await using open = await reader({ readerSelection: selection });
-  await refusedBehindAnother(open, selection);
-  const before = open.drafts.length;
-
-  const at = { clientX: 100, clientY: 100 };
-  open.creation.press(new PointerEvent("pointerdown", at));
-  selection.select(null);
-  open.creation.settle(new PointerEvent("pointerup", at));
-  await open.settled();
-
-  expect(open.drafts.slice(before)).toMatchObject([{ comment: "second" }]);
-  expect(typedIn(open)).toBe("first");
-});
-
-it("says why at the close when a refused comment waits behind a save and editing is off", async () => {
-  const selection = readerSelection();
-  await using open = await reader({ readerSelection: selection });
-  await refusedBehindAnother(open, selection);
-  const answer = open.disk.holdWrites();
-  pressIcon(open, "highlight");
-  update(open.surface, ingestCapability(LAPSED, NOW));
-  open.reportCreateFailure.mockClear();
-
-  open.close();
-  answer();
-  await open.settled();
-
-  expect(open.reportCreateFailure.mock.calls).toEqual([
-    [{ reason: blockedReason(LAPSED, NOW), mayHaveArrived: false, kept: true }],
   ]);
 });
 

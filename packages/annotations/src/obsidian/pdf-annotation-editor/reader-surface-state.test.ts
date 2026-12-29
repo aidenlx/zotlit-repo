@@ -1,3 +1,4 @@
+import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type {
   AnnotationRecord,
@@ -28,7 +29,6 @@ import {
   cancelAdjust,
   captureSelection,
   hasWords,
-  draftRefused,
   dropPendingStroke,
   dropRecord,
   endAdjust,
@@ -40,7 +40,6 @@ import {
   ingestCommentDraft,
   ingestMutation,
   ingestRecords,
-  leaveAll,
   moveAdjust,
   moveCapture,
   openTextDraft,
@@ -59,8 +58,6 @@ import {
   setCommenting,
   setTagging,
   settlePendingStroke,
-  settleTextDraft,
-  takeSaves,
   typeComment,
 } from "./reader-surface-state.ts";
 
@@ -74,6 +71,7 @@ import {
 } from "#__fixtures__/pdf-annotation-editor.ts";
 import { IDLE, writePosition } from "#obsidian/annotation-repository/write.ts";
 
+const KEY = "NEWMARK2" as NewAnnotationKey;
 const NOW = Temporal.Instant.from("2026-09-17T10:00:00Z");
 
 function observed(capability: EditingCapability = { kind: "writable" }) {
@@ -194,13 +192,12 @@ it("lets a captured selection take the place of a selected mark", () => {
 
   update(
     surface,
-    captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT }),
+    captureSelection({ key: KEY, captured: CAPTURED, anchorAt: ANCHOR_AT }),
   );
 
   expect(current(surface).floating).toEqual({
     kind: "create",
-    id: 1,
-    serverID: null,
+    key: KEY,
     captured: CAPTURED,
     anchorAt: ANCHOR_AT,
     commenting: false,
@@ -511,7 +508,7 @@ it.each([
   const surface = reader();
   update(
     surface,
-    captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT }),
+    captureSelection({ key: KEY, captured: CAPTURED, anchorAt: ANCHOR_AT }),
   );
   update(surface, typeComment(comment));
 
@@ -523,7 +520,7 @@ it("stands the create row down while its create is in flight", () => {
   const surface = reader();
   update(
     surface,
-    captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT }),
+    captureSelection({ key: KEY, captured: CAPTURED, anchorAt: ANCHOR_AT }),
   );
 
   update(surface, pressTool("highlight"));
@@ -873,6 +870,7 @@ function drafting() {
   update(
     surface,
     openTextDraft({
+      key: KEY,
       pageIndex: 0,
       at: [100, 500],
       fontSize: 14,
@@ -909,7 +907,7 @@ it.each(["", " \n\t "])(
     const surface = drafting();
     update(surface, refitTextDraft(text, FIT));
 
-    expect(modify(surface, finishTextDraft)).toBeNull();
+    update(surface, finishTextDraft);
     expect(current(surface).floating).toEqual({ kind: "none" });
   },
 );
@@ -917,18 +915,20 @@ it.each(["", " \n\t "])(
 it("takes no more typing once a Text Draft is saving, and commits it once", () => {
   const surface = drafting();
   update(surface, refitTextDraft("abcd", FIT));
-  expect(modify(surface, finishTextDraft)?.step).toBe("saving");
+  update(surface, finishTextDraft);
+  const saving = selectTextDraft(current(surface));
 
   update(surface, refitTextDraft("abcde", FIT));
+  update(surface, finishTextDraft);
 
-  expect(selectTextDraft(current(surface))?.text).toBe("abcd");
-  expect(modify(surface, finishTextDraft)).toBeNull();
+  expect(saving).toMatchObject({ text: "abcd", step: "saving" });
+  expect(selectTextDraft(current(surface))).toBe(saving);
 });
 
 it("keeps a saving Text Draft through a read that does not yet hold it", () => {
   const surface = drafting();
   update(surface, refitTextDraft("abcd", FIT));
-  modify(surface, finishTextDraft);
+  update(surface, finishTextDraft);
 
   update(
     surface,
@@ -978,6 +978,7 @@ it("opens a Text Draft on a font-size square round the press, and stands the too
   update(
     surface,
     openTextDraft({
+      key: KEY,
       pageIndex: 0,
       at: [100, 500],
       fontSize: 14,
@@ -988,8 +989,7 @@ it("opens a Text Draft on a font-size square round the press, and stands the too
   expect(frames).toEqual([{ armed: null, kind: "text-draft" }]);
   expect(selectTextDraft(current(surface))).toEqual({
     kind: "text-draft",
-    id: 1,
-    serverID: null,
+    key: KEY,
     pageIndex: 0,
     fontSize: 14,
     color: "#ffd400",
@@ -1032,20 +1032,10 @@ it("stores a box as wide as each line the fit measured, once Zotero rounds it", 
   ).toEqual(["ab", "cd"]);
 });
 
-it("holds a finished Text Draft as saving and hands it to the create", () => {
-  const surface = drafting();
-  update(surface, refitTextDraft("abcd", FIT));
-
-  const committed = modify(surface, finishTextDraft);
-
-  expect(committed).toMatchObject({ text: "abcd", step: "saving" });
-  expect(selectTextDraft(current(surface))).toBe(committed);
-});
-
 it("swaps a saving Text Draft for its record in one update", () => {
   const surface = drafting();
   update(surface, refitTextDraft("abcd", FIT));
-  modify(surface, finishTextDraft);
+  update(surface, finishTextDraft);
   const frames: { records: number; draft: boolean }[] = [];
   watch(
     surface.registry,
@@ -1060,132 +1050,18 @@ it("swaps a saving Text Draft for its record in one update", () => {
     (frame) => frames.push(frame),
   );
 
-  update(
-    surface,
-    ingestRecords([PARAGRAPH, WORD, typed("TEXT1111", { color: "#FFD400" })]),
-  );
+  update(surface, ingestRecords([PARAGRAPH, WORD, typed(KEY)]));
 
   expect(frames).toEqual([{ records: 3, draft: false }]);
 });
 
-it("drops a settled Text Draft whose record already stands", () => {
-  const surface = drafting();
-  update(surface, refitTextDraft("abcd", FIT));
-  modify(surface, finishTextDraft);
-  update(
-    surface,
-    ingestRecords([
-      PARAGRAPH,
-      WORD,
-      { ...typed("TEXT1111"), position: typed("X").position, comment: "abcd " },
-    ]),
-  );
-  expect(selectTextDraft(current(surface))).not.toBeNull();
-
-  update(surface, settleTextDraft("TEXT1111"));
-
-  expect(current(surface).floating).toEqual({ kind: "none" });
+const SELECTED = captureSelection({
+  key: KEY,
+  captured: CAPTURED,
+  anchorAt: ANCHOR_AT,
 });
-
-it("swaps a settled Text Draft for the record of its key when the read lands", () => {
-  const surface = drafting();
-  update(surface, refitTextDraft("abcd", FIT));
-  modify(surface, finishTextDraft);
-
-  update(surface, settleTextDraft("TEXT1111"));
-  expect(selectTextDraft(current(surface))?.key).toBe("TEXT1111");
-  update(
-    surface,
-    ingestRecords([PARAGRAPH, WORD, typed("TEXT1111", { comment: "x" })]),
-  );
-
-  expect(current(surface).floating).toEqual({ kind: "none" });
-});
-
-it.each(["before", "after"] as const)(
-  "drops a Text Draft whose reply was lost when a read shows that Zotero saved it, %s its save ends",
-  (order) => {
-    const surface = drafting();
-    update(surface, refitTextDraft("abcd", FIT));
-    const refused = draftRefused(modify(surface, finishTextDraft)!);
-    const read = ingestRecords([typed("TEXT1111")]);
-
-    for (const step of order === "before" ? [read, refused] : [refused, read])
-      update(surface, step);
-
-    expect(current(surface)).toMatchObject({
-      floating: { kind: "none" },
-      unsaved: [],
-    });
-  },
-);
-
-function finishTypingAfterARefusedComment() {
-  const surface = reader();
-  update(
-    surface,
-    captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT }),
-  );
-  update(surface, typeComment("worth quoting"));
-  update(surface, pressTool());
-  const [comment] = modify(surface, takeSaves);
-  update(
-    surface,
-    openTextDraft({
-      pageIndex: 0,
-      at: [100, 500],
-      fontSize: 14,
-      color: "#ffd400",
-    }),
-  );
-  update(surface, refitTextDraft("ab", FIT));
-  update(surface, draftRefused(comment!));
-  update(surface, refitTextDraft("abcd", FIT));
-  return { surface, committed: modify(surface, finishTextDraft) };
-}
-
-it.each([
-  {
-    order: "its save ends before the read that holds it",
-    saved: [settleTextDraft("TEXT1111"), ingestRecords([typed("TEXT1111")])],
-  },
-  {
-    order: "the read that holds its key lands before its save ends",
-    saved: [
-      ingestRecords([typed("TEXT1111", { comment: "abcd " })]),
-      settleTextDraft("TEXT1111"),
-    ],
-  },
-])(
-  "keeps a Text Draft typed while Zotero refuses a comment, and shows the comment once $order",
-  ({ saved }) => {
-    const { surface, committed } = finishTypingAfterARefusedComment();
-    expect(committed?.text).toBe("abcd");
-    expect(selectTextDraft(current(surface))).toBe(committed);
-
-    for (const step of saved) update(surface, step);
-
-    expect(current(surface).floating).toMatchObject({
-      kind: "create",
-      comment: "worth quoting",
-      step: "refused",
-    });
-  },
-);
-
-it("hands over a refused comment for one more save when the view closes while a Text Draft is saving", () => {
-  const { surface, committed } = finishTypingAfterARefusedComment();
-  expect(committed?.text).toBe("abcd");
-
-  expect(modify(surface, leaveAll)).toEqual([]);
-
-  expect(modify(surface, takeSaves)).toMatchObject([
-    { comment: "worth quoting" },
-  ]);
-});
-
-const SELECTED = captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT });
 const TYPING = openTextDraft({
+  key: KEY,
   pageIndex: 0,
   at: [100, 700],
   fontSize: 14,
@@ -1205,17 +1081,6 @@ it.each<{ open: string; steps: Transition[]; offered: boolean }>([
     offered: true,
   },
   { open: "text annotation in typing", steps: [TYPING], offered: true },
-  {
-    open: "refused text annotation behind a selected mark",
-    steps: [
-      TYPING,
-      refitTextDraft("abcd", FIT),
-      (state) => draftRefused(selectTextDraft(state)!)(state),
-      ingestRecords([PARAGRAPH]),
-      selectMark(PARAGRAPH.key),
-    ],
-    offered: true,
-  },
 ])(
   "keeps the tools of a group that becomes read-only for a $open: $offered",
   ({ steps, offered }) => {

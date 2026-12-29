@@ -12,6 +12,7 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 
 import type {
   Floating,
+  FloatingDraft,
   ReaderSurfaceState,
   Step,
   Transition,
@@ -29,6 +30,7 @@ import {
   selectCapture,
   selectCreateRow,
   selectCreationToolbar,
+  selectDraft,
   selectFloatingHead,
   selectSelectedKey,
   selectSelectedKeys,
@@ -77,7 +79,7 @@ export interface ReaderSurfaceModel {
   readonly drawing: Atom.Atom<boolean>;
   readonly pendingStrokes: Atom.Atom<ReaderSurfaceState["pendingStrokes"]>;
   readonly popup: Atom.Atom<PopupView>;
-  readonly unsaved: Atom.Atom<ReaderSurfaceState["unsaved"]>;
+  readonly draft: Atom.Atom<FloatingDraft | null>;
 }
 
 export function makeReaderSurfaceModel(
@@ -111,7 +113,7 @@ export function makeReaderSurfaceModel(
         current.liveStroke !== null || selectCapture(current) !== null,
     ),
     pendingStrokes: derive(({ pendingStrokes }) => pendingStrokes),
-    unsaved: derive(({ unsaved }) => unsaved),
+    draft: derive(selectDraft),
     popup: derive(
       (current): PopupView => ({
         floating: current.floating,

@@ -1,7 +1,6 @@
 import type {
   MutationState,
   TextField,
-  TextPosition,
   WritablePosition,
   WriteFailure,
 } from "#core/annotation-repository/write-state.ts";
@@ -191,22 +190,6 @@ export function storedWide([left, bottom, right, top]: readonly [
     Math.ceil(right * POSITION_DECIMALS) / POSITION_DECIMALS,
     top,
   ];
-}
-
-export function textIdentity(
-  position: TextPosition,
-  { color, comment }: { color: string | null; comment: string | null },
-): string {
-  return JSON.stringify([
-    color?.toLowerCase(),
-    comment,
-    writePosition({
-      pageIndex: position.pageIndex,
-      fontSize: position.fontSize,
-      rotation: position.rotation,
-      rects: position.rects,
-    }),
-  ]);
 }
 
 export function groupFailureMessages(

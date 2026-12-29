@@ -1,4 +1,4 @@
-import { Cause, Duration, Exit } from "effect";
+import { Cause, Duration, Effect, Exit } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, it } from "vitest";
 
@@ -30,6 +30,14 @@ import type {
   ZoteroLocalApi,
 } from "./service.ts";
 
+const listed = (
+  service: ZoteroLocalApi["Service"],
+  attachmentKey: string,
+): Effect.Effect<LocalApiResult<readonly LocalApiAnnotation[]>> =>
+  Effect.map(service.readAnnotations(attachmentKey), (read) =>
+    "failure" in read ? read : { value: read.value.annotations },
+  );
+
 it("probes lazily on the first demand and names the server the probe answered", async () => {
   await using stack = new AsyncDisposableStack();
   const { requests, service, bridge } = await setup(stack);
@@ -55,7 +63,7 @@ it("carries the allowed-request and API version headers, and asks no cache", asy
   });
 
   await bridge.runPromise(service.probe);
-  await bridge.runPromise(service.listAnnotations(ATTACHMENT_KEY));
+  await bridge.runPromise(listed(service, ATTACHMENT_KEY));
 
   expect(requests).toHaveLength(2);
   for (const { headers } of requests) {
@@ -75,9 +83,7 @@ it("reads every Annotation of one Attachment in Zotero's reading order", async (
   });
   await bridge.runPromise(service.probe);
 
-  const result = await bridge.runPromise(
-    service.listAnnotations(ATTACHMENT_KEY),
-  );
+  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
 
   expect(read(result).map(({ key }) => key)).toEqual([
     "TYY6Z6ZF",
@@ -133,7 +139,7 @@ it("preserves template metadata supplied by the Local API", async () => {
   });
   await bridge.runPromise(service.probe);
   expect(
-    read(await bridge.runPromise(service.listAnnotations(ATTACHMENT_KEY)))[0],
+    read(await bridge.runPromise(listed(service, ATTACHMENT_KEY)))[0],
   ).toMatchObject({
     dateModified: "2026-09-20T01:02:03Z",
     authorName: "A. Reader",
@@ -163,9 +169,7 @@ it.each([null, "two"])(
     });
     await bridge.runPromise(service.probe);
 
-    expect(
-      await bridge.runPromise(service.listAnnotations(ATTACHMENT_KEY)),
-    ).toEqual({
+    expect(await bridge.runPromise(listed(service, ATTACHMENT_KEY))).toEqual({
       failure: {
         kind: "invalid-response",
         issue: totalIssue,
@@ -182,9 +186,7 @@ it("rejects a duplicate Annotation within one page", async () => {
   });
   await bridge.runPromise(service.probe);
 
-  expect(
-    await bridge.runPromise(service.listAnnotations(ATTACHMENT_KEY)),
-  ).toEqual({
+  expect(await bridge.runPromise(listed(service, ATTACHMENT_KEY))).toEqual({
     failure: {
       kind: "invalid-response",
       issue: "annotation page repeated an annotation",
@@ -206,9 +208,7 @@ it("carries a page label and tags, in the order Zotero answered them", async () 
   });
   await bridge.runPromise(service.probe);
 
-  const result = await bridge.runPromise(
-    service.listAnnotations(ATTACHMENT_KEY),
-  );
+  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
 
   expect(read(result)[0]).toMatchObject({
     pageLabel: "xiv",
@@ -223,9 +223,7 @@ it("answers an empty tags list for an annotation with no tags key", async () => 
   });
   await bridge.runPromise(service.probe);
 
-  const result = await bridge.runPromise(
-    service.listAnnotations(ATTACHMENT_KEY),
-  );
+  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
 
   expect(read(result)[0]).toMatchObject({ tags: [] });
 });
@@ -238,9 +236,7 @@ it("reads an empty-string page label as null, the way Zotero stores an unset one
   });
   await bridge.runPromise(service.probe);
 
-  const result = await bridge.runPromise(
-    service.listAnnotations(ATTACHMENT_KEY),
-  );
+  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
 
   expect(read(result)[0]).toMatchObject({ pageLabel: null });
 });
@@ -255,9 +251,7 @@ it("names the Attachment's Indexed Key as parentKey, group suffix included", asy
   });
   await bridge.runPromise(service.probe);
 
-  const result = await bridge.runPromise(
-    service.listAnnotations("SHAREPDFg42"),
-  );
+  const result = await bridge.runPromise(listed(service, "SHAREPDFg42"));
 
   expect(read(result)[0]).toMatchObject({ parentKey: "SHAREPDFg42" });
 });
@@ -274,9 +268,7 @@ it("follows the list route to its end, so an Attachment past one page is whole",
   });
   await bridge.runPromise(service.probe);
 
-  const result = await bridge.runPromise(
-    service.listAnnotations(ATTACHMENT_KEY),
-  );
+  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
 
   expect(read(result)).toHaveLength(total);
   expect(new Set(read(result).map(({ key }) => key)).size).toBe(total);
@@ -301,9 +293,7 @@ it("rejects a collection whose total changes between pages", async () => {
   });
   await bridge.runPromise(service.probe);
 
-  expect(
-    await bridge.runPromise(service.listAnnotations(ATTACHMENT_KEY)),
-  ).toEqual({
+  expect(await bridge.runPromise(listed(service, ATTACHMENT_KEY))).toEqual({
     failure: {
       kind: "invalid-response",
       issue: "annotation total changed during pagination",
@@ -316,9 +306,9 @@ it("answers an empty list for a key Zotero does not hold", async () => {
   const { service, bridge } = await setup(stack);
   await bridge.runPromise(service.probe);
 
-  expect(
-    read(await bridge.runPromise(service.listAnnotations("ABSENT24"))),
-  ).toEqual([]);
+  expect(read(await bridge.runPromise(listed(service, "ABSENT24")))).toEqual(
+    [],
+  );
 });
 
 it("reads a group library through its own route", async () => {
@@ -331,9 +321,7 @@ it("reads a group library through its own route", async () => {
   });
   await bridge.runPromise(service.probe);
 
-  const result = await bridge.runPromise(
-    service.listAnnotations("SHAREPDFg42"),
-  );
+  const result = await bridge.runPromise(listed(service, "SHAREPDFg42"));
 
   expect(requests[1]?.url.pathname).toBe(
     "/api/groups/42/items/SHAREPDF/children",
@@ -381,9 +369,7 @@ it("names the field when an item is not the shape this client reads", async () =
   });
   await bridge.runPromise(service.probe);
 
-  const result = await bridge.runPromise(
-    service.listAnnotations(ATTACHMENT_KEY),
-  );
+  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
 
   const issue: unknown = expect.stringContaining("annotation list: 0.library");
   expect(result).toEqual({
@@ -545,9 +531,7 @@ it("takes a Zotero database swapped under the port as a changed server", async (
   await bridge.runPromise(service.probe);
 
   answering = "Zzzz11119999";
-  const result = await bridge.runPromise(
-    service.listAnnotations(ATTACHMENT_KEY),
-  );
+  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
 
   expect(result).toEqual({ failure: { kind: "server-changed" } });
   expect(bridge.runSync(service.demandSource)).toBeNull();
@@ -572,10 +556,9 @@ it("leaves the session standing when a read is interrupted", async () => {
   await bridge.runPromise(service.probe);
 
   const cancel = new AbortController();
-  const reading = bridge.runPromiseExit(
-    service.listAnnotations(ATTACHMENT_KEY),
-    { signal: cancel.signal },
-  );
+  const reading = bridge.runPromiseExit(listed(service, ATTACHMENT_KEY), {
+    signal: cancel.signal,
+  });
   await requested((all) => all.length === 2);
   cancel.abort();
   const exit = await reading;
@@ -605,9 +588,7 @@ it("refuses to read at all while no session stands, rather than sending a reques
   });
   await bridge.runPromise(service.probe);
 
-  const result = await bridge.runPromise(
-    service.listAnnotations(ATTACHMENT_KEY),
-  );
+  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
 
   expect(result).toEqual({ failure: { kind: "local-api-disabled" } });
   expect(requests).toHaveLength(1);
@@ -737,9 +718,7 @@ async function failedRead(patch: Partial<WireAnnotation>) {
     children: () => annotationPage([{ ...ROUGIER_ANNOTATIONS[0]!, ...patch }]),
   });
   await bridge.runPromise(service.probe);
-  const result = await bridge.runPromise(
-    service.listAnnotations(ATTACHMENT_KEY),
-  );
+  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
   return "failure" in result ? result.failure : null;
 }
 

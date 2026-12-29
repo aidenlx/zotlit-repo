@@ -81,6 +81,7 @@ export class UnsentAnnotations extends Context.Service<
     changeTyped(
       place: UnsentPlace,
       event: UnsentEvent,
+      options?: { readonly unfinished: boolean },
     ): Effect.Effect<UnsentChange | null, UnsentStoreFailed>;
     readonly storeTyped: Effect.Effect<void>;
     notStored(target: Target | null, key: string): Effect.Effect<boolean>;
@@ -132,6 +133,7 @@ export const layerUnsentAnnotations = (
     UnsentAnnotations,
     Effect.gen(function* () {
       const records = new Map<string, UnsentAnnotation>();
+      const unfinished = new Set<string>();
       let list: readonly UnsentAnnotation[] = [];
       const formerKeys = new Map<string, readonly string[]>();
       const changes = yield* PubSub.unbounded<UnsentChange>();
@@ -168,7 +170,9 @@ export const layerUnsentAnnotations = (
       const show = (id: string, after: UnsentAnnotation | null) => {
         if (after) records.set(id, after);
         else records.delete(id);
-        list = [...records.values()];
+        list = [...records].flatMap(([shown, record]) =>
+          unfinished.has(shown) ? [] : [record],
+        );
       };
       const announce = (change: UnsentChange) =>
         change.before || change.after
@@ -184,7 +188,8 @@ export const layerUnsentAnnotations = (
             yield* Effect.logError("Typed words not stored", stored.cause);
           } else if (recordAt(id) !== record) continue;
           else typed.delete(id);
-          yield* announce({ before: words.before, after: record });
+          if (!unfinished.has(id))
+            yield* announce({ before: words.before, after: record });
         }
       });
       const storeTyped = (store: UnsentStore) =>
@@ -254,7 +259,7 @@ export const layerUnsentAnnotations = (
       });
 
       const changeTyped: UnsentAnnotations["Service"]["changeTyped"] =
-        Effect.fnUntraced(function* (place, event) {
+        Effect.fnUntraced(function* (place, event, options) {
           const store = yield* opened;
           const { target, key } = place;
           const id = idOf(target, key);
@@ -263,8 +268,10 @@ export const layerUnsentAnnotations = (
           if (!made || made.after === made.before) return made;
           const { before } = typed.get(id) ?? made;
           typed.set(id, { target, key, before, failed: false });
+          if (options?.unfinished) unfinished.add(id);
+          else unfinished.delete(id);
           show(id, made.after);
-          yield* announce({ ...made, typing: true });
+          if (!options?.unfinished) yield* announce({ ...made, typing: true });
           yield* FiberHandle.run(
             timer,
             Effect.sleep(STORE_TYPED_DELAY).pipe(
@@ -287,7 +294,7 @@ export const layerUnsentAnnotations = (
         );
 
       const ownedBy = (target: Target) =>
-        list.filter((record) => record.target === target);
+        [...records.values()].filter((record) => record.target === target);
 
       return UnsentAnnotations.of({
         loaded: Effect.asVoid(opened),

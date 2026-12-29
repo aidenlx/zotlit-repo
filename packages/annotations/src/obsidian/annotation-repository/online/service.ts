@@ -433,8 +433,19 @@ const makeRepository = Effect.fnUntraced(function* ({
       (attachmentKey, draft, create) =>
         asOneGesture(
           attachmentKey,
-          gestures.createAnnotation(attachmentKey, draft, create?.group),
+          gestures.createAnnotation(attachmentKey, draft, create),
         ),
+    ),
+    typeNewAnnotation: Effect.fnUntraced(
+      function* (attachmentKey, annotationKey, draft) {
+        yield* asOneGesture(
+          attachmentKey,
+          gestures.typeNewAnnotation(attachmentKey, annotationKey, draft),
+        );
+      },
+      Effect.catchCause((cause) =>
+        Effect.logError("The words of a new annotation were not taken", cause),
+      ),
     ),
     patchColor: named("patchColor", (annotationKey, color) =>
       onAnnotation(annotationKey, gestures.recolor(annotationKey, color)),

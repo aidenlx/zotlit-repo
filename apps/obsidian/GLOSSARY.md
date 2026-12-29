@@ -423,7 +423,7 @@ An Ink Stroke that has been released and rounded, drawn on the page while its cr
 _Avoid_: optimistic mark, draft stroke, Annotation Draft (that is a comment)
 
 **Text Draft**:
-A text box the text tool opened on a page, typed into in Obsidian and created in Zotero once, with its text, when it is finished. Drawn on the page while its create is in flight.
+A text box the text tool opened on a page, typed into in Obsidian, kept on the device from its first letter and created in Zotero once, with its text, when it is finished. Drawn on the page while its create is in flight.
 _Avoid_: text box (Zotero's, which exists in Zotero while it is typed), text editor, Annotation Draft (that is a comment)
 
 **Reader Surface State**:

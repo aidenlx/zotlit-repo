@@ -27,15 +27,26 @@ import {
   raiseWindow,
 } from "./reader-gestures.ts";
 import * as walk from "./walk/walk.ts";
+import { reloadWindow, restartApp } from "./window-reload.ts";
 
-const CLEAR = [150, 250] as const;
-const COMMENT = "Read again before Zotero opens";
+const NOTE = {
+  tool: "note",
+  at: [150, 250],
+  field: ".zt-pdf-mark-popup .cm-content",
+  words: "Read again before Zotero opens",
+} as const;
+const TEXT = {
+  tool: "text",
+  at: [150, 350],
+  field: ".zt-pdf-text-draft",
+  words: "Half a sentence",
+} as const;
 
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
 
   describe.skipIf(debuggerPort === null || debuggerPort === 0 || !vaultId)(
-    "a mark made without Zotero",
+    "marks made without Zotero",
     () => {
       let cleanup: AsyncDisposableStack;
       beforeAll(async () => {
@@ -48,16 +59,13 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         await restorePairedFixture();
       }, 120_000);
 
-      it("reaches Zotero one time with its comment, after Obsidian and then Zotero start again", async () => {
-        const { rdp } = authorizationFixture!;
-        const before = await heldAnnotationKeys(rdp, ATTACHMENT_ITEM);
-        const startZotero = await quitZotero(rdp, api);
-
-        await armToolOnFirstPage(vaultId!, {
-          attachmentPath,
-          tool: "note",
-          at: CLEAR,
-        });
+      const typeInNewMark = async ({
+        tool,
+        at,
+        field,
+        words,
+      }: typeof NOTE | typeof TEXT) => {
+        await armToolOnFirstPage(vaultId!, { attachmentPath, tool, at });
         await obRun(
           vaultId!,
           ({ page }, { attachmentPath, at }) => {
@@ -65,33 +73,42 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             const { x, y } = page.clientOfFirstPage(view, at[0], at[1]);
             page.tap(x, y);
           },
-          { attachmentPath, at: CLEAR },
+          { attachmentPath, at },
         );
-        await walk.sees(vaultId!, { sel: ".zt-pdf-mark-popup .cm-content" });
-        await walk.type(vaultId!, COMMENT);
-        await walk.press(vaultId!, "Escape");
+        await walk.sees(vaultId!, { sel: field });
+        await walk.type(vaultId!, words);
+      };
 
-        await walk.reload(vaultId!);
+      it("reach Zotero one time with their words, after Obsidian quits with a field open and then Zotero starts again", async () => {
+        const { rdp } = authorizationFixture!;
+        const before = await heldAnnotationKeys(rdp, ATTACHMENT_ITEM);
+        const startZotero = await quitZotero(rdp, api);
+
+        await typeInNewMark(NOTE);
+        await walk.press(vaultId!, "Escape");
+        await typeInNewMark(TEXT);
+
+        await reloadWindow(vaultId!, restartApp);
         await obRunUntil(
           vaultId!,
-          async ({ zotlit }, { attachmentKey, comment }) => {
+          async ({ zotlit }, { attachmentKey, words }) => {
             const { annotationRepository, bridge } = zotlit.services;
             const list = await bridge.runPromise(
               annotationRepository.read(attachmentKey),
             );
-            const marks = list!.annotations.filter(
-              (mark) => mark.comment === comment,
-            );
-            return marks.map(
-              ({ key }) =>
-                bridge.runSync(annotationRepository.annotationState(key)).unsent
-                  ?.kind,
-            );
+            return list!.annotations
+              .filter(
+                ({ key }) =>
+                  bridge.runSync(annotationRepository.annotationState(key))
+                    .unsent?.kind === "waiting",
+              )
+              .map(({ comment }) => comment)
+              .filter((comment) => words.some((own) => own === comment));
           },
-          { attachmentKey: attachment.key, comment: COMMENT },
+          { attachmentKey: attachment.key, words: [NOTE.words, TEXT.words] },
           {
-            ready: (kinds) => kinds.length === 1 && kinds[0] === "waiting",
-            what: "the mark to wait for Zotero after the restart of Obsidian",
+            ready: (waiting) => waiting.length === 2,
+            what: "both marks to wait for Zotero after the restart of Obsidian",
           },
         );
 
@@ -102,25 +119,30 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           (
             await heldAnnotationKeys(authorizationFixture!.rdp, ATTACHMENT_ITEM)
           ).filter((key) => !before.includes(key));
-        await expect.poll(made, { timeout: 45_000 }).toHaveLength(1);
-        const [key] = await made();
-        expect(await storedAnnotation(api, serverID, key!)).toMatchObject({
-          annotationType: "note",
-          annotationComment: COMMENT,
-        });
+        await expect.poll(made, { timeout: 45_000 }).toHaveLength(2);
+        const keys = await made();
+        const stored = await Promise.all(
+          keys.map((key) => storedAnnotation(api, serverID, key)),
+        );
+        expect(
+          Object.fromEntries(
+            stored.map((mark) => [mark.annotationType, mark.annotationComment]),
+          ),
+        ).toEqual({ note: NOTE.words, text: TEXT.words });
         await obRunUntil(
           vaultId!,
-          ({ zotlit }, { key }) => {
+          ({ zotlit }, { keys }) => {
             const { annotationRepository, bridge } = zotlit.services;
-            return (
-              bridge.runSync(annotationRepository.annotationState(key))
-                .unsent === null
+            return keys.every(
+              (key) =>
+                bridge.runSync(annotationRepository.annotationState(key))
+                  .unsent === null,
             );
           },
-          { key: key! },
-          { what: "the mark to be saved" },
+          { keys },
+          { what: "both marks to be saved" },
         );
-        expect(await made()).toEqual([key]);
+        expect(await made()).toEqual(keys);
       }, 240_000);
     },
   );
