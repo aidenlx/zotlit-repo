@@ -1,19 +1,23 @@
-import { Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 
-import { AttachmentKey } from "@zotlit/cloud-contract";
+import { AttachmentKey, FILE_ADDRESS_SECONDS } from "@zotlit/cloud-contract";
 import type { AttachmentFile, ErrorCode } from "@zotlit/cloud-contract";
 import type {
   FileIdentity,
   FileUnavailableReason,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 
 import type { AccountApiError } from "./api.ts";
 import { AccountApiFailed } from "./api.ts";
 
+const FILE_ADDRESS_MARGIN_MS = 2 * CLOUD_REQUEST_DEADLINE_MS;
+const RENEW_AFTER_MS = FILE_ADDRESS_SECONDS * 1000 - FILE_ADDRESS_MARGIN_MS;
+
 export interface LocatedFile extends FileIdentity {
   readonly url: string;
-  readonly expiresAt: number;
+  readonly renewAt: number;
   readonly name: string;
 }
 
@@ -93,16 +97,16 @@ const locatedOf = (
   Option.match(decodeMd5(file.md5), {
     onNone: () => Effect.fail(AccountApiFailed.make({ category: "malformed" })),
     onSome: (md5) =>
-      Effect.succeed({
+      Effect.map(Clock.currentTimeMillis, (now) => ({
         kind: "located",
         file: {
           url: file.url,
-          expiresAt: file.expires_at.getTime(),
+          renewAt: now + RENEW_AFTER_MS,
           size: file.size,
           md5,
           name: baseName(file.name, file.id),
         },
-      }),
+      })),
   });
 
 export const locateFile = <R>(

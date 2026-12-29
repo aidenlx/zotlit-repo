@@ -10,6 +10,7 @@ import {
   AccountId,
   BearerAuth,
   CLIENT_VERSION_HEADER,
+  FILE_ADDRESS_SECONDS,
   layerClientVersionClient,
   OAUTH_CLIENT_ID,
   OAUTH_REDIRECT_URI,
@@ -1431,24 +1432,43 @@ describe("the file route of the cloud stand-in", () => {
   );
 
   it.effect(
-    "refuses an address past its expiry, and a read that the test refused, with 403",
+    "refuses an address past its expiry, and a read that the test refused, with a 403 that has no cross-origin headers, as R2 answers",
     () =>
       Effect.gen(function* () {
         const { cloud, accessToken } = yield* withFile;
         const url = new URL(
           String((yield* located(cloud, accessToken)).body.url),
         );
-        const expired = new URL(url);
-        expired.searchParams.set("expires", "1");
+        const fromObsidian = { headers: { origin: OBSIDIAN } };
+        const answerOf = ({
+          status,
+          headers,
+        }: Effect.Success<ReturnType<typeof readRange>>) => ({
+          status,
+          allowed: headers.get("access-control-allow-origin"),
+          exposed: headers.get("access-control-expose-headers"),
+          vary: headers.get("vary"),
+        });
 
-        const old = yield* readRange(expired.href);
         cloud.refuseNext("file", { status: 403 });
-        const refused = yield* readRange(url.href);
-        const read = yield* readRange(url.href);
+        const refused = yield* readRange(url.href, fromObsidian);
+        const read = yield* readRange(url.href, fromObsidian);
+        cloud.ageFileAddresses(FILE_ADDRESS_SECONDS);
+        const old = yield* readRange(url.href, fromObsidian);
+        const next = String((yield* located(cloud, accessToken)).body.url);
+        const renewed = yield* readRange(next, fromObsidian);
 
-        assert.strictEqual(old.status, 403);
-        assert.strictEqual(refused.status, 403);
-        assert.deepStrictEqual(read.bytes, PDF);
+        const plain = {
+          status: 403,
+          allowed: null,
+          exposed: null,
+          vary: "Origin",
+        };
+        assert.deepStrictEqual(
+          { refused: answerOf(refused), old: answerOf(old) },
+          { refused: plain, old: plain },
+        );
+        assert.deepStrictEqual([read.bytes, renewed.bytes], [PDF, PDF]);
       }),
   );
 

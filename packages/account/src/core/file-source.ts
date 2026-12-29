@@ -205,7 +205,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
     );
 
   const fresh = Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    now < current.expiresAt ? Effect.succeed(current) : renew(current),
+    now < current.renewAt ? Effect.succeed(current) : renew(current),
   );
 
   const parts = new Map<string, Part>();

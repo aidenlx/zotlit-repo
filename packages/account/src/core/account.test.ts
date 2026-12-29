@@ -1397,28 +1397,22 @@ describe("the files of an account in ZotLit Cloud", () => {
   });
 
   it.effect(
-    "locates a file that ZotLit Cloud holds, with its size, md5, the base name of its stored name and an address that lasts 15 minutes",
+    "locates a file that ZotLit Cloud holds, with its size, md5, the base name of its stored name and its address",
     () =>
       Effect.gen(function* () {
         const { cloud, stored, service } = yield* vaultWithFile;
-        const before = yield* serverTimeMillis;
 
         const location = yield* service.api.files.locate(KEY);
 
         assert.strictEqual(location.kind, "located");
         if (location.kind !== "located") return;
-        const { url, expiresAt, ...facts } = location.file;
+        const { url, renewAt: _, ...facts } = location.file;
         assert.deepStrictEqual(facts, {
           size: PDF.byteLength,
           md5: stored.md5,
           name: "Paper.pdf",
         });
         assert.isTrue(url.startsWith(`${cloud.filesOrigin}/raw/`));
-        assert.approximately(
-          expiresAt - before,
-          FILE_ADDRESS_SECONDS * 1000,
-          2000,
-        );
       }),
   );
 
@@ -1638,8 +1632,23 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
   const PDF = new Uint8Array(4096).map((_, index) => (index * 7) % 251);
   const ETAG = `"${createHash("md5").update(PDF).digest("hex")}"`;
 
-  const sourceOf = Effect.gen(function* () {
+  const fetchAsPage: typeof fetch = async (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("origin", "capacitor://localhost");
+    const answer = await fetch(input, { ...init, headers });
+    if (!answer.headers.has("access-control-allow-origin"))
+      throw new TypeError("Failed to fetch");
+    return answer;
+  };
+
+  const sourceWith = Effect.fnUntraced(function* ({
+    clockBehind,
+  }: {
+    readonly clockBehind: Duration.Duration;
+  }) {
     const cloud = yield* cloudStandIn;
+    const serverTime = yield* serverTimeMillis;
+    yield* TestClock.setTime(serverTime - Duration.toMillis(clockBehind));
     const account = yield* Effect.promise(() =>
       cloud.createAccount({ ...ADA, ...PRO }),
     );
@@ -1663,7 +1672,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
       if (typeof answer === "function") return answer(init);
       if (answer) return Promise.resolve(answer);
       return r2Reaches.now
-        ? fetch(input, init)
+        ? fetchAsPage(input, init)
         : Promise.reject(new TypeError("Failed to fetch"));
     };
     const answer = yield* openCloudFile(vault.service.api.files, KEY).pipe(
@@ -1694,6 +1703,8 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
       locates,
     };
   });
+
+  const sourceOf = sourceWith({ clockBehind: Duration.zero });
 
   const failureOf = (read: Effect.Effect<Uint8Array, SourceReadFailed>) =>
     Effect.map(Effect.flip(read), ({ reason }) => reason);
@@ -1914,12 +1925,29 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
   );
 
   it.effect(
-    "asks for a new address when R2 refuses the address in the middle of a read, and reads on",
+    "asks for a new address before R2 refuses the old one, on a device whose clock is 20 minutes behind and that got the address 5 seconds after ZotLit Cloud made it",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, source, locates } = yield* sourceWith({
+          clockBehind: Duration.minutes(20),
+        });
+
+        cloud.ageFileAddresses(FILE_ADDRESS_SECONDS);
+        yield* TestClock.adjust(Duration.seconds(FILE_ADDRESS_SECONDS - 5));
+        const bytes = yield* source.read(0, 64);
+
+        assert.deepStrictEqual(bytes, PDF.slice(0, 64));
+        assert.strictEqual(locates(), 2);
+      }),
+  );
+
+  it.effect(
+    "asks for a new address when R2 answers 404 in the middle of a read, and reads on",
     () =>
       Effect.gen(function* () {
         const { cloud, source, locates } = yield* sourceOf;
 
-        cloud.refuseNext("file", { status: 403 });
+        cloud.refuseNext("file", { status: 404 });
         const bytes = yield* source.read(100, 200);
 
         assert.deepStrictEqual(bytes, PDF.slice(100, 300));
@@ -1928,13 +1956,13 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
   );
 
   it.effect(
-    "fails a read as refused when R2 refuses the new address too or when the plan ended, and as offline when R2 cannot be reached",
+    "fails a read as refused when R2 answers 404 at the new address too or when the plan ended, and as offline when R2 cannot be reached",
     () =>
       Effect.gen(function* () {
         const { cloud, account, source, r2Reaches } = yield* sourceOf;
 
-        cloud.refuseNext("file", { status: 403 });
-        cloud.refuseNext("file", { status: 403 });
+        cloud.refuseNext("file", { status: 404 });
+        cloud.refuseNext("file", { status: 404 });
         const refusedTwice = yield* failureOf(source.read(0, 10));
         r2Reaches.now = false;
         const offline = yield* failureOf(source.read(0, 10));
@@ -2171,14 +2199,14 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
   );
 
   it.effect(
-    "continues a broken range at a new address when R2 refuses the old one",
+    "continues a broken range at a new address when R2 answers 404 at the old one",
     () =>
       Effect.gen(function* () {
         const setup = yield* sourceOf;
         const range = reading(setup);
 
         const broke = yield* range.broken([10, 60]);
-        setup.cloud.refuseNext("file", { status: 403 });
+        setup.cloud.refuseNext("file", { status: 404 });
         const bytes = yield* range.read;
 
         assert.deepStrictEqual(

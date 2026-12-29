@@ -1,5 +1,6 @@
 import {
   ByteSize,
+  Clock,
   Context,
   DateTime,
   Effect,
@@ -137,6 +138,7 @@ export interface FakeOptions {
   readonly webdavUrl?: string;
   readonly filesUrl?: string;
   readonly quotaBytes?: number;
+  readonly addressNowMillis?: () => number;
 }
 
 export const PDF_RECORD_VERSION = 1;
@@ -282,9 +284,9 @@ export const layerFake = (options: FakeOptions) => {
     const file = entry.files?.find((file) => file.key === key);
     if (!file) return yield* ResourceMissing.make({});
     if (file.kind === "zip") return yield* FileNotReadable.make({});
-    const now = yield* DateTime.now;
-    const expires =
-      Math.floor(DateTime.toEpochMillis(now) / 1000) + FILE_ADDRESS_SECONDS;
+    const now =
+      options.addressNowMillis?.() ?? (yield* Clock.currentTimeMillis);
+    const expires = Math.floor(now / 1000) + FILE_ADDRESS_SECONDS;
     const url = new URL(
       `raw/${entry.account.id}/${key}/${file.md5}`,
       options.filesUrl ?? "https://files.example/",

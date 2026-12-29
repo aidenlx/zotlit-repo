@@ -68,6 +68,7 @@ export interface ApiSettings {
   readonly familyEndedAt: (familyId: string) => number | undefined;
   readonly takeRefusal?: () => AccountRefusal | undefined;
   readonly accountReadGate?: () => Promise<void>;
+  readonly addressNowMillis?: () => number;
 }
 
 const isAccountRead = (request: HttpServerRequest.HttpServerRequest) =>
@@ -164,6 +165,9 @@ export function startApi(settings: ApiSettings) {
       minimumClientVersion: settings.minimumClientVersion,
       filesUrl: settings.filesUrl,
       retryAfterSeconds: RETRY_AFTER_SECONDS,
+      ...(settings.addressNowMillis && {
+        addressNowMillis: settings.addressNowMillis,
+      }),
     }).pipe(Layer.provide(HttpServer.layerServices)),
     { disableLogger: true },
   );

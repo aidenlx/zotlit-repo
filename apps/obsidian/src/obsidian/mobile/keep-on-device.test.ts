@@ -851,7 +851,7 @@ it.effect(
             kind: "located",
             file: {
               url: `https://r2.test/raw/${FIRST}`,
-              expiresAt: Number.MAX_SAFE_INTEGER,
+              renewAt: Number.MAX_SAFE_INTEGER,
               size: file.bytes.byteLength,
               md5: file.md5,
               name: file.name,

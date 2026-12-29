@@ -72,7 +72,7 @@ export const located = (key: string): FileLocation => ({
   kind: "located",
   file: {
     url: `https://r2.test/raw/${key}`,
-    expiresAt: Number.MAX_SAFE_INTEGER,
+    renewAt: Number.MAX_SAFE_INTEGER,
     size: FILES[key]!.bytes.byteLength,
     md5: FILES[key]!.md5,
     name: `${key}.pdf`,

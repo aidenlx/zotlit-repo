@@ -9,10 +9,11 @@ export const FILES_CORS: CorsRule = {
   ],
   allowedHeaders: ["range"],
   exposedHeaders: ["Content-Range", "Content-Length", "ETag", "Accept-Ranges"],
+  statusesWithoutCors: [403],
 };
 
 export interface FileReadRefusal {
-  readonly status: 403 | 500;
+  readonly status: 403 | 404 | 500;
 }
 
 export interface FilesSettings {
@@ -22,6 +23,7 @@ export interface FilesSettings {
     md5: string,
   ) => Uint8Array | undefined;
   readonly takeRefusal: () => FileReadRefusal | undefined;
+  readonly addressNowMillis: () => number;
 }
 
 const DIGITS = /^\d*$/u;
@@ -39,7 +41,11 @@ function rangeOf(header: string, size: number) {
   return start <= end ? { start, end } : undefined;
 }
 
-export function filesHandler({ bytesOf, takeRefusal }: FilesSettings) {
+export function filesHandler({
+  bytesOf,
+  takeRefusal,
+  addressNowMillis,
+}: FilesSettings) {
   return (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const [, raw, accountId = "", key = "", md5 = "", ...rest] =
@@ -49,10 +55,7 @@ export function filesHandler({ bytesOf, takeRefusal }: FilesSettings) {
     if (request.headers.has("authorization"))
       return Promise.resolve(new Response(null, { status: 400 }));
     const expires = Number(url.searchParams.get("expires"));
-    if (
-      request.method !== "GET" ||
-      !(expires * 1000 > Temporal.Now.instant().epochMilliseconds)
-    )
+    if (request.method !== "GET" || !(expires * 1000 > addressNowMillis()))
       return Promise.resolve(new Response(null, { status: 403 }));
     const refusal = takeRefusal();
     if (refusal) return Promise.resolve(new Response(null, refusal));
