@@ -49,6 +49,7 @@ Add a rule when its mistake happens the second time, with the strongest thing th
 | Import a value of a workspace package from the narrowest public entry that exports it                                                                | `zotlit-imports/narrowest-entry`                                                                                                                            |
 | Show or hide an element that Obsidian renders with `el.toggle(visible)`, `el.show()` or `el.hide()`, not the HTML `hidden` attribute                 | `zotlit-css/no-hidden-attribute`                                                                                                                            |
 | Give an element or a scroll box its room at the lower edge of a phone from the variables of `covered-bottom.css`, already less the keyboard          | `zotlit-css/no-raw-inset` in code and `pnpm lint:styles` in CSS                                                                                             |
+| Make and start each Zotero profile, also in a scratch harness, with `pnpm zotero-profile` or `packages/scripts/lib/zotero-profile.ts`                | `launchZotero` prepares each profile that it starts, `zotlit-owners/zotero-profile` in lint, and `paired-zotero-profile.e2e.ts` on a real Zotero            |
 
 ## Target users
 
