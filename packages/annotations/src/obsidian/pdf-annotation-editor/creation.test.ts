@@ -49,6 +49,7 @@ import { SHOWN_TOLERANCE } from "./selection-capture.ts";
 import type { ToolColorStore } from "./tools.ts";
 
 import {
+  DRAFT,
   scopedStack,
   useFakeTimers,
   writable,
@@ -1862,6 +1863,7 @@ interface OpenField
 /** Its middle field is 0 until the text of the page is read. */
 const READ_FROM_PAGE = expect.stringMatching(/^00000\|000[1-9]/) as string;
 const KINDS = ["comment", "text annotation"] as const;
+const OTHER_MARK = { ...DRAFT, comment: "Another mark" };
 const WRITING: Record<
   (typeof KINDS)[number],
   {
@@ -1912,8 +1914,9 @@ effectIt.effect.each(KINDS)(
         Effect.promise(() => write()),
       );
       const { service, zotero, disk } = open;
+      yield* service.createAnnotation("RGRPDF24", OTHER_MARK);
       yield* Effect.promise(() => open.adjustRepositoryClock("5 seconds"));
-      expect(zotero.added()).toEqual([]);
+      expect(zotero.added()).toMatchObject([{ comment: "Another mark" }]);
       yield* service.saveTyped;
 
       const stack = yield* scopedStack;
@@ -1923,6 +1926,7 @@ effectIt.effect.each(KINDS)(
       yield* after.arrived;
 
       expect(zotero.added()).toMatchObject([
+        { comment: "Another mark" },
         { type, comment: "Typed words", sortIndex: READ_FROM_PAGE },
       ]);
     }),
@@ -1953,9 +1957,15 @@ effectIt.effect.each(KINDS)(
       const { service, disk, zotero } = yield* onlineRepository({
         sends: true,
       });
+      const comments = () =>
+        [...zotero.library.items.values()].map(
+          ({ data }) => data.annotationComment,
+        );
       yield* Effect.acquireDisposable(Effect.promise(() => write(service)));
+      yield* service.createAnnotation("RGRPDF24", OTHER_MARK);
       yield* TestClock.adjust("5 seconds");
-      expect(zotero.writes()).toEqual([]);
+      expect(comments()).toContain("Another mark");
+      expect(comments()).not.toContain("Typed words");
       yield* service.saveTyped;
 
       yield* onlineRepository({

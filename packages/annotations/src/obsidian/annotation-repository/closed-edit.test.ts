@@ -125,6 +125,32 @@ describe.each([
     }),
   );
 
+  it.effect(
+    "of a new mark keeps its words when Zotero took the permission away while the user typed",
+    () =>
+      Effect.gen(function* () {
+        const { service, mark, pdf, refuse, seconds } = yield* open;
+        const key = randomAnnotationKey(pdf);
+        const draft = { ...DRAFT, comment: "Typed words" };
+        yield* service.typeNewAnnotation(pdf, key, draft);
+        refuse();
+        yield* service.editTextField("comment", mark, "Refused words");
+        yield* service.annotationState(mark).pipe(
+          Effect.tap(() => seconds(1)),
+          Effect.repeat({
+            until: ({ unsent }) => unsent?.kind === "refused",
+            times: 10,
+          }),
+        );
+        yield* service.createAnnotation(pdf, draft, { key });
+
+        (yield* expected(service.closeEditor("comment", key))).toMatchObject({
+          kind: "waiting",
+          text: "Typed words",
+        });
+      }),
+  );
+
   it.effect("of a new mark tells when the device cannot store its words", () =>
     Effect.gen(function* () {
       const { service, pdf, disk } = yield* open;
