@@ -1,4 +1,4 @@
-import { Context, Effect, FiberSet, Layer, ManagedRuntime } from "effect";
+import { Effect, FiberSet, Layer, ManagedRuntime } from "effect";
 import type { HttpClient } from "effect/http";
 
 import { logText } from "@zotlit/shared/log-text";
@@ -12,9 +12,14 @@ import { layerZoteroDB } from "./kit/db.ts";
 import { layerZoteroEnv, ZoteroEnv } from "./kit/env.ts";
 import { layerZoteroHttpPatch } from "./kit/http-patch.ts";
 import { layerCompanionHttpClient } from "./kit/http.ts";
-import { L10n, layerL10n } from "./kit/l10n.ts";
+import { layerL10n } from "./kit/l10n.ts";
 import { legacy } from "./kit/legacy.ts";
 import { getLogger } from "./kit/log.ts";
+import {
+  layerMainWindows,
+  MainWindowHooks,
+  MainWindows,
+} from "./kit/main-windows.ts";
 import { layerZoteroNotifier } from "./kit/notifier.ts";
 import { layerZoteroPrefs } from "./kit/prefs.ts";
 import { completeSandboxGlobals } from "./kit/sandbox.ts";
@@ -22,9 +27,9 @@ import { layerZoteroWindows } from "./kit/windows.ts";
 import { layerLogging } from "./lib/logger.ts";
 import { registerMenus } from "./menus/index.ts";
 import { registerNoteStatus } from "./note-status/index.ts";
-import { checkpointPort, layerNotify } from "./notify/index.ts";
+import { layerNotify } from "./notify/index.ts";
 import { layerCompanionPrefs, layerPrefPane } from "./prefs/index.ts";
-import { registerDatabaseStatus } from "./status/index.ts";
+import { layerDatabaseStatus } from "./status/index.ts";
 import { layerDirectUpload } from "./storage/direct-upload.ts";
 
 export interface PluginData {
@@ -32,16 +37,6 @@ export interface PluginData {
   version: string;
   rootURI: string;
 }
-
-interface WindowHooks {
-  onMainWindowLoad(window: Window): void;
-  onLibraryViewLoad(window: Window): void;
-  onMainWindowUnload(window: Window): void;
-}
-
-class CompanionHooks extends Context.Service<CompanionHooks, WindowHooks>()(
-  "zotlit/zotero/CompanionHooks",
-) {}
 
 const logger = getLogger(["zotlit", "zotero"]);
 
@@ -56,10 +51,8 @@ const devReadyFile = (version: string, profileDir: string) =>
   );
 
 const layerFeatures = (data: PluginData, reason: BootstrapReason) =>
-  Layer.effect(
-    CompanionHooks,
+  Layer.effectDiscard(
     Effect.gen(function* () {
-      const l10n = yield* L10n;
       const env = yield* ZoteroEnv;
       if (__CLOUD_LINE__ !== null) {
         const line = __CLOUD_LINE__;
@@ -67,11 +60,11 @@ const layerFeatures = (data: PluginData, reason: BootstrapReason) =>
         yield* legacy(() => registerCloud(run, line, data.version));
       }
       yield* legacy(() => registerMenus(data.id));
-      const checkpoint = yield* checkpointPort;
-      const databaseStatus = yield* legacy(() =>
-        registerDatabaseStatus(checkpoint),
-      );
       const noteStatus = yield* legacy(() => registerNoteStatus(data.id));
+      const mainWindows = yield* MainWindows;
+      yield* mainWindows.each((window) =>
+        Effect.sync(() => noteStatus.attachWindow(window)),
+      );
       yield* Effect.logInfo("startup").pipe(
         Effect.annotateLogs({
           version: logText("version", data.version),
@@ -80,19 +73,6 @@ const layerFeatures = (data: PluginData, reason: BootstrapReason) =>
         }),
       );
       if (__DEV__) yield* devReadyFile(data.version, env.profileDir);
-      return {
-        onMainWindowLoad(window) {
-          l10n.attachWindow(window);
-          noteStatus.attachWindow(window);
-          databaseStatus.attachWindow(window);
-        },
-        onLibraryViewLoad(window) {
-          databaseStatus.attachWindow(window);
-        },
-        onMainWindowUnload(window) {
-          databaseStatus.detachWindow(window);
-        },
-      };
     }),
   );
 
@@ -107,8 +87,13 @@ const layerKit = Layer.mergeAll(
   ),
 );
 
-const layerCompanion = (data: PluginData, reason: BootstrapReason) =>
+const layerCompanion = (
+  data: PluginData,
+  reason: BootstrapReason,
+  hooks: MainWindowHooks,
+) =>
   layerFeatures(data, reason).pipe(
+    Layer.provide(layerDatabaseStatus),
     Layer.provide(
       __CLOUD_LINE__ === null ? Layer.empty : layerDirectUpload(__CLOUD_LINE__),
     ),
@@ -116,6 +101,7 @@ const layerCompanion = (data: PluginData, reason: BootstrapReason) =>
     Layer.provide(layerKit),
     Layer.provide(layerPrefPane(data.id)),
     Layer.provide(layerL10n),
+    Layer.provide(layerMainWindows(hooks)),
     Layer.provide(layerLogging),
     Layer.provide(layerCompanionPrefs),
     Layer.provide(Layer.mergeAll(layerZoteroPrefs, layerZoteroEnv)),
@@ -123,8 +109,8 @@ const layerCompanion = (data: PluginData, reason: BootstrapReason) =>
 
 export class ZotLitZotero {
   readonly #data: PluginData;
-  #runtime: ManagedRuntime.ManagedRuntime<CompanionHooks, never> | null = null;
-  #hooks: WindowHooks | null = null;
+  readonly #hooks = new MainWindowHooks();
+  #runtime: ManagedRuntime.ManagedRuntime<never, never> | null = null;
 
   constructor(data: PluginData) {
     this.#data = data;
@@ -132,9 +118,10 @@ export class ZotLitZotero {
 
   async startup(reason: BootstrapReason): Promise<void> {
     completeSandboxGlobals();
-    const runtime = ManagedRuntime.make(layerCompanion(this.#data, reason));
-    this.#runtime = runtime;
-    this.#hooks = Context.get(await runtime.context(), CompanionHooks);
+    this.#runtime = ManagedRuntime.make(
+      layerCompanion(this.#data, reason, this.#hooks),
+    );
+    await this.#runtime.context();
   }
 
   async shutdown(reason: BootstrapReason): Promise<void> {
@@ -143,14 +130,18 @@ export class ZotLitZotero {
   }
 
   onMainWindowLoad(window: Window): void {
-    this.#hooks?.onMainWindowLoad(window);
-  }
-
-  onLibraryViewLoad(window: Window): void {
-    this.#hooks?.onLibraryViewLoad(window);
+    this.#hooks.windows.opened(window);
   }
 
   onMainWindowUnload(window: Window): void {
-    this.#hooks?.onMainWindowUnload(window);
+    this.#hooks.windows.closed(window);
+  }
+
+  onLibraryViewLoad(view: _ZoteroTypes.LibraryView): void {
+    this.#hooks.libraryViews.opened(view);
+  }
+
+  onLibraryViewUnload(view: _ZoteroTypes.LibraryView): void {
+    this.#hooks.libraryViews.closed(view);
   }
 }

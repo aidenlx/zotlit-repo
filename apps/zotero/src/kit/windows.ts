@@ -1,31 +1,35 @@
-import { Context, Effect, Exit, Layer, Scope } from "effect";
+import type { Scope } from "effect";
+import { Context, Effect, Layer } from "effect";
 
-/** A window is ready for its kind after its `load` event, when its address is final. */
-const KINDS = {
-  main: {
-    open: () => Zotero.getMainWindows() as Window[],
-    url: "chrome://zotero/content/zoteroPane.xhtml",
-  },
-  reader: {
-    open: () => [...Services.wm.getEnumerator("zotero:reader")],
-    url: "chrome://zotero/content/reader.xhtml",
-  },
-  any: { open: () => [...Services.wm.getEnumerator(null)], url: null },
+import type { ScopedUse } from "./window-hook.ts";
+import { WindowHook } from "./window-hook.ts";
+
+const URLS = {
+  main: "chrome://zotero/content/zoteroPane.xhtml",
+  reader: "chrome://zotero/content/reader.xhtml",
 } as const;
 
-export type WindowKind = keyof typeof KINDS;
+/** A window has its final address, and is ready for its kind, after its `load` event. */
+const OPEN = {
+  main: () =>
+    (Zotero.getMainWindows() as Window[]).filter(
+      (window) => window.location.href === URLS.main,
+    ),
+  reader: () =>
+    [...Services.wm.getEnumerator("zotero:reader")].filter(
+      (window) => window.location.href === URLS.reader,
+    ),
+  any: () => [...Services.wm.getEnumerator(null)],
+} as const;
+
+export type WindowKind = keyof typeof OPEN;
 
 export class ZoteroWindows extends Context.Service<
   ZoteroWindows,
   {
-    /**
-     * Runs `use` for each open window of `kind` and each one that opens later,
-     * in a scope that closes with the window or with the caller's scope.
-     * `use` must not suspend: it runs inside Zotero's window callbacks.
-     */
     readonly each: (
       kind: WindowKind,
-      use: (window: Window) => Effect.Effect<void, never, Scope.Scope>,
+      use: ScopedUse<Window>,
     ) => Effect.Effect<void, never, Scope.Scope>;
     /** A closed window keeps the listener: Gecko throws on a closed window. */
     readonly listen: (
@@ -39,33 +43,31 @@ export class ZoteroWindows extends Context.Service<
   }
 >()("zotlit/zotero/ZoteroWindows") {}
 
-interface Watcher {
-  readonly url: string | null;
-  opened(window: Window): void;
-  closed(window: Window): void;
-}
-
 export const layerZoteroWindows = Layer.effect(
   ZoteroWindows,
   Effect.gen(function* () {
     const closed = new WeakSet<Window>();
-    const watchers = new Set<Watcher>();
+    const hooks = {
+      main: new WindowHook<Window>(),
+      reader: new WindowHook<Window>(),
+      any: new WindowHook<Window>(),
+    } satisfies Record<WindowKind, unknown>;
     const listener: nsIWindowMediatorListener = {
       onOpenWindow(appWindow) {
         const window = appWindow.docShell.domWindow as Window;
-        for (const watcher of watchers)
-          if (watcher.url === null) watcher.opened(window);
+        hooks.any.opened(window);
         const onLoad = () => {
           window.removeEventListener("load", onLoad);
-          for (const watcher of watchers)
-            if (watcher.url !== null) watcher.opened(window);
+          const { href } = window.location;
+          if (href === URLS.main) hooks.main.opened(window);
+          else if (href === URLS.reader) hooks.reader.opened(window);
         };
         window.addEventListener("load", onLoad);
       },
       onCloseWindow(appWindow) {
         const window = appWindow.docShell.domWindow as Window;
         closed.add(window);
-        for (const watcher of watchers) watcher.closed(window);
+        for (const hook of Object.values(hooks)) hook.closed(window);
       },
     };
     yield* Effect.acquireRelease(
@@ -73,41 +75,11 @@ export const layerZoteroWindows = Layer.effect(
       () => Effect.sync(() => Services.wm.removeListener(listener)),
     );
 
-    const each = Effect.fnUntraced(function* (
-      kind: WindowKind,
-      use: (window: Window) => Effect.Effect<void, never, Scope.Scope>,
-    ) {
-      const { open, url } = KINDS[kind];
-      const parent = yield* Effect.scope;
-      const context = yield* Effect.context<never>();
-      const runSync = Effect.runSyncWith(context);
-      const scopes = new Map<Window, Scope.Closeable>();
-      const watcher: Watcher = {
-        url,
-        opened(window) {
-          if (scopes.has(window)) return;
-          if (url !== null && window.location.href !== url) return;
-          const scope = Scope.forkUnsafe(parent);
-          scopes.set(window, scope);
-          runSync(Scope.provide(use(window), scope));
-        },
-        closed(window) {
-          const scope = scopes.get(window);
-          scopes.delete(window);
-          if (scope) runSync(Scope.close(scope, Exit.void));
-        },
-      };
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          for (const window of open()) watcher.opened(window);
-          watchers.add(watcher);
-        }),
-        () => Effect.sync(() => watchers.delete(watcher)),
-      );
-    });
-
     return {
-      each,
+      each: Effect.fn("ZoteroWindows.each")(
+        (kind: WindowKind, use: ScopedUse<Window>) =>
+          hooks[kind].each(OPEN[kind], use),
+      ),
       listen: Effect.fnUntraced(function* (
         window: Window,
         type: string,
