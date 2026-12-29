@@ -33,8 +33,8 @@ describe("an entry of a pack", () => {
       let replaced = false;
       const entry = yield* entryOf({
         ...device,
-        open: (url) => async (offset, length) => {
-          const bytes = await device.open(url)(offset, length);
+        open: (path) => async (offset, length) => {
+          const bytes = await device.open(path)(offset, length);
           if (!replaced) {
             replaced = true;
             device.put(GOOD, "1.1.0");

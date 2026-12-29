@@ -2,11 +2,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { App } from "obsidian";
 
-export interface FileVersion {
-  readonly path: string;
-  readonly size: number;
-  readonly mtime: number;
-}
+import type { FileVersion } from "@zotlit/obsidian-kit/obsidian-vault-file.ts";
+import { sameVersion } from "@zotlit/obsidian-kit/obsidian-vault-file.ts";
 
 const KEY = "zotlit-pdf:md5s";
 const KEPT = 200;
@@ -24,10 +21,6 @@ const decodeMd5s = Schema.decodeUnknownOption(
 
 const stored = (app: App) =>
   Option.getOrElse(decodeMd5s(app.loadLocalStorage(KEY)), () => []);
-
-export function sameVersion(a: FileVersion, b: FileVersion): boolean {
-  return a.path === b.path && a.size === b.size && a.mtime === b.mtime;
-}
 
 export function storedMd5(app: App, file: FileVersion): string | undefined {
   return stored(app).find((entry) => sameVersion(entry, file))?.md5;

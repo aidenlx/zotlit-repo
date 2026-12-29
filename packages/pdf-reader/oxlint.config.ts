@@ -13,6 +13,7 @@ import {
   registryProviderPath,
   uiSeamRules,
 } from "@zotlit/config/oxlint-plugin-code";
+import { testRules } from "@zotlit/config/oxlint-test-rules";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const hostAgnostic =
@@ -94,6 +95,8 @@ export default defineConfig({
     "./lint/oxlint-plugin.ts",
   ],
   overrides: [
+    ...testRules.effectPlugin,
+    ...testRules.pluginCode,
     // The disposal signal races the Promises of pdf.js tasks.
     promiseBridge(["src/core/engine/engine.ts"]),
     // Build scripts, lint rules and test support run in Node.

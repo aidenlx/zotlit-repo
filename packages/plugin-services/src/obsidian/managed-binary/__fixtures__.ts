@@ -118,7 +118,7 @@ export function packDevice(
       () =>
         installed && {
           version: installed.version,
-          url: "app://device/plugins/zotlit-resources/main.js",
+          path: "plugins/zotlit-resources/main.js",
         },
     ),
     open: () => (offset, length) => {

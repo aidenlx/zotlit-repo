@@ -126,6 +126,15 @@ export const zoteroProfile = owned({
   stringPrefixes: ["user_pref("],
 });
 
+export const vaultFileBytes = owned({
+  description:
+    "Report `getResourcePath`, `fsPromises` and `readBinary` of the Obsidian vault outside the module that reads the bytes of a vault file.",
+  message:
+    "Read the bytes of a vault file through packages/obsidian-kit/src/obsidian-vault-file.ts (@zotlit/obsidian-kit/obsidian-vault-file.ts): openVaultFile for a file that can change while it is open, vaultFileRanges for one that its reader checks by a hash. It reads through Node on desktop, and on Obsidian Mobile it takes turns on the local server, which can mix up two range requests at once. When a URL of getResourcePath only shows the file, such as the `src` of an image, disable this line and say so.",
+  owners: ["packages/obsidian-kit/src/obsidian-vault-file.ts"],
+  names: ["getResourcePath", "fsPromises", "readBinary"],
+});
+
 export default {
   meta: { name: "zotlit-owners" },
   rules: {
@@ -133,5 +142,6 @@ export default {
     "library-log-sink": libraryLogSink,
     "cloud-contract-client": cloudContractClient,
     "zotero-profile": zoteroProfile,
+    "vault-file-bytes": vaultFileBytes,
   },
 };

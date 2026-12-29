@@ -6,6 +6,8 @@ import type {
 import type { TFile } from "obsidian";
 import { expect, it } from "vitest";
 
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+
 import { registryApp } from "#/obsidian/__fixtures__/registry-app.ts";
 import { makeTakeover } from "#/obsidian/takeover.ts";
 
@@ -45,7 +47,7 @@ function registries() {
     (
       embedByExtension.pdf?.(
         {} as EmbedContext,
-        { path } satisfies Partial<TFile> as TFile,
+        stubService<TFile>("TFile", { path }),
         "",
       ) as (EmbedComponent & { by: string }) | null | undefined
     )?.by ?? null;

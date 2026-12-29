@@ -18,7 +18,7 @@ import { keptValues } from "#/obsidian/kept.ts";
 import { makeLayer } from "#/obsidian/layer.ts";
 import { registerPdfReader } from "#/obsidian/register.ts";
 import { fixturePdf } from "#test/fixtures.ts";
-import { paddingBeforeContentPdf } from "#test/pdf.ts";
+import { paddingBeforeContentPdf, pdfDataUrl } from "#test/pdf.ts";
 import {
   addStyle,
   installStyles,
@@ -536,6 +536,8 @@ async function failedWhileHidden(
   return { status, drawnAfterRetry: true };
 }
 
+const PROBE = "plugins/reader/main.js";
+
 async function vaultReadsWhileHidden(
   app: App,
 ): Promise<OpenTabReport["vaultReadsWhileHidden"]> {
@@ -545,10 +547,12 @@ async function vaultReadsWhileHidden(
     using layer = makeLayer({
       app: Object.assign({} satisfies Partial<App> as App, app, {
         vault: Object.assign({}, app.vault, {
-          readBinary: async () => {
-            count++;
-            return NAVIGATION.slice().buffer;
-          },
+          adapter: Object.assign({}, app.vault.adapter, {
+            getResourcePath: (path: string) => {
+              if (path !== PROBE) count++;
+              return pdfDataUrl(NAVIGATION);
+            },
+          }),
         }),
       }),
       viewType: "trial-vault",
@@ -562,6 +566,7 @@ async function vaultReadsWhileHidden(
       report: () => {},
       log: () => {},
       foundOpen: new Set(),
+      rangeProbe: PROBE,
     });
     const host = document.createElement("div");
     addStyle(host, "display: none;");

@@ -2284,6 +2284,9 @@ importers:
       '@noble/hashes':
         specifier: 'catalog:'
         version: 2.4.0
+      '@zotlit/obsidian-kit':
+        specifier: workspace:*
+        version: link:../obsidian-kit
       '@zotlit/pdf-structure':
         specifier: workspace:*
         version: link:../pdf-structure
@@ -2327,9 +2330,6 @@ importers:
       '@zotlit/electron-renderer':
         specifier: workspace:*
         version: link:../electron-renderer
-      '@zotlit/obsidian-kit':
-        specifier: workspace:*
-        version: link:../obsidian-kit
       '@zotlit/pdfjs':
         specifier: 'catalog:'
         version: https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz

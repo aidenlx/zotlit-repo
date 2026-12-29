@@ -6,7 +6,7 @@ import { Context, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { obsidianListener } from "@zotlit/obsidian-kit/obsidian-event-source.ts";
-import { fetchRange } from "@zotlit/resource-pack/fetch-range.ts";
+import { vaultFileRanges } from "@zotlit/obsidian-kit/obsidian-vault-file.ts";
 import type { AcceptedEntry, PackPins } from "@zotlit/resource-pack/pins.ts";
 import type { ReadRange } from "@zotlit/resource-pack/reader.ts";
 
@@ -20,7 +20,7 @@ import { PACKS } from "#core/managed-binary/resource-pack.ts";
 export interface PackPorts {
   readonly locate: Effect.Effect<PackLocation | null>;
   readonly install: PackInstall;
-  open(url: string): ReadRange;
+  open(path: string): ReadRange;
   pin(name: string): AcceptedEntry | null;
 }
 
@@ -54,7 +54,7 @@ export const layerResourcePackPlatform = (requiredPack: RequiredPackName) =>
         return {
           locate: Effect.sync(() => packLocation(app, pack)),
           install: yield* makePackInstall(pack, app.plugins),
-          open: (url) => fetchRange(url),
+          open: (path) => vaultFileRanges(app, path),
           pin: pinIn(__ACCEPTED_BINARIES__),
         } satisfies PackPorts;
       });

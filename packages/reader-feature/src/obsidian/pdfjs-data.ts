@@ -9,14 +9,16 @@ import { RequiredPackDamaged } from "@zotlit/plugin-services/obsidian/managed-bi
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 
 export function packPdfjsData(
-  required: Pick<RequiredPackPorts, "name" | "locate" | "damaged">,
+  required: Pick<RequiredPackPorts, "name" | "locate" | "open" | "damaged">,
   pins: PackPins,
   { runPromise }: Pick<EffectBridge, "runPromise">,
 ): PdfjsDataSource {
   const read = Effect.gen(function* () {
     const location = yield* required.locate;
     const answer = location
-      ? yield* Effect.promise(() => readPdfjsPack(location.url, pins))
+      ? yield* Effect.promise(() =>
+          readPdfjsPack(required.open(location.path), pins),
+        )
       : { ok: false as const, failure: { kind: "pack-absent" as const } };
     if (answer.ok) return answer.data;
     yield* Effect.logWarning("The Reader Pack gave no PDF.js data").pipe(

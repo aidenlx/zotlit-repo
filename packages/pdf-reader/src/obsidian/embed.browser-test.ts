@@ -6,7 +6,7 @@ import { TFile } from "obsidian";
 
 import { PdfEmbed } from "#/obsidian/embed.ts";
 import { vaultSource } from "#/obsidian/source.ts";
-import { bytesSource, pagesPdf } from "#test/pdf.ts";
+import { bytesSource, pagesPdf, pdfDataUrl } from "#test/pdf.ts";
 import { onRender, testEngine, within } from "#test/reader.ts";
 
 export interface EmbedReport {
@@ -58,15 +58,15 @@ function staticEmbed(
           diskSize = grownSize ?? current;
           return { type: "file", size: current, mtime: 0, ctime: 0 };
         },
+        getResourcePath: () => pdfDataUrl(pdf),
       },
-      readBinary: async () => pdf.slice().buffer,
       on: () => ({}),
       offref: () => {},
     },
   });
   const layer = {
     vaultSource: (vaultFile: TFile): WatchedSource =>
-      vaultSource(app, vaultFile, async () => false),
+      vaultSource(app, vaultFile, vaultFile.path),
     engine: {
       [Symbol.dispose]: () => {},
       load: async (...args: Parameters<PdfEngine["load"]>) => {

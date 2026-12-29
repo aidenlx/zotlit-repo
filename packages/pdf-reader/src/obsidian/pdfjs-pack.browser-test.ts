@@ -4,6 +4,7 @@ import type { PDFPageProxy } from "#/pdfjs.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
 
 import { getDocument } from "@zotlit/pdfjs/lib";
+import type { ReadRange } from "@zotlit/resource-pack/reader.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
 
@@ -107,7 +108,7 @@ async function packagePixels(name: FixturePdf) {
 }
 
 async function packOf(version: string): Promise<{
-  readonly url: string;
+  readonly read: ReadRange;
   readonly pins: Record<string, { version: string; sha256: string }>;
 }> {
   const entries = [
@@ -124,7 +125,7 @@ async function packOf(version: string): Promise<{
   );
   const pack = await writePack({ entries: sources });
   return {
-    url: URL.createObjectURL(new Blob([pack], { type: "text/javascript" })),
+    read: async (offset, length) => pack.slice(offset, offset + length),
     pins: Object.fromEntries(
       sources.map(({ name, sha256 }) => [name, { version: "1.0.0", sha256 }]),
     ),
@@ -145,18 +146,18 @@ async function damagedPack(): Promise<string | undefined> {
 }
 
 export async function run(): Promise<PdfjsPackReport> {
-  const { url, pins } = await packOf("1.0.0");
+  const { read, pins } = await packOf("1.0.0");
   let packReads = 0;
   const pack: PdfjsDataSource = {
     read: async () => {
       packReads++;
-      const read = await readPdfjsPack(url, pins);
-      if (!read.ok) throw new Error(read.failure.kind);
-      return read.data;
+      const result = await readPdfjsPack(read, pins);
+      if (!result.ok) throw new Error(result.failure.kind);
+      return result.data;
     },
   };
   const older = await packOf("0.9.0");
-  const outdated = await readPdfjsPack(older.url, {
+  const outdated = await readPdfjsPack(older.read, {
     ...pins,
     [PDFJS_PACK_ENTRIES.data]: {
       version: "1.0.0",
@@ -195,7 +196,5 @@ export async function run(): Promise<PdfjsPackReport> {
     };
   } finally {
     window.fetch = original;
-    URL.revokeObjectURL(url);
-    URL.revokeObjectURL(older.url);
   }
 }

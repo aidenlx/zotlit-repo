@@ -6,6 +6,10 @@ A member of the Obsidian API that exists only on desktop is a service tag here, 
 
 DOM handlers, component lifetimes and direct leaf edges stay on the Obsidian object itself; a capability tag holds its readiness, events, reads and calls.
 
+## Bytes of a vault file
+
+`obsidian-vault-file.ts` is the one place that reads them: `openVaultFile` for a file that can change while it is open, such as a PDF, and `vaultFileRanges` for a file that its reader checks by a hash, such as a pack. It picks the way to read: Node on desktop, and on Obsidian Mobile the app's local server, by range when that server gives ranges.
+
 ## Menus
 
 `menu-events.ts` raises a menu that ZotLit builds: the menu registers its sections and raises a `zotlit:*-menu` workspace event, so a listener adds entries to the right group. The file that raises a menu holds its event, info type and section order. It calls `raiseMenu` after ZotLit's entries and before the menu shows.

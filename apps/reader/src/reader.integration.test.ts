@@ -6,9 +6,11 @@ import { Events, Plugin } from "obsidian";
 import { expect, it } from "vitest";
 
 import "@zotlit/pdfjs/worker";
+import { nodeAdapter } from "@zotlit/obsidian-kit/__fixtures__/node-adapter.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
+import { PDFJS_PACK_ENTRIES } from "@zotlit/pdf-reader/pack-entries";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import type { CapturedLogRecord } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -17,6 +19,7 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { jsonLine } from "@zotlit/plugin-services/obsidian/log/vault-sink.ts";
+import { packFile } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import { layerResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { shellProvided } from "@zotlit/plugin-shell/obsidian/feature.ts";
@@ -109,7 +112,7 @@ async function startReader(options: {
       ? {
           vault: stubService<App["vault"]>("Vault", {
             adapter: stubService<DataAdapter>("DataAdapter", {
-              getResourcePath: (path) => `app://local/${path}`,
+              ...nodeAdapter(() => readerPack),
             }),
           }),
         }
@@ -338,7 +341,7 @@ const packManifest: PluginManifest = {
   dir: `.obsidian/plugins/${PACKS.reader.id}`,
 };
 
-async function packFile(file: string): Promise<Uint8Array<ArrayBuffer>> {
+async function pdfjsFile(file: string): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(
     await readFile(
       new URL(import.meta.resolve(`@zotlit/pdf-reader/pack/${file}`)),
@@ -346,12 +349,17 @@ async function packFile(file: string): Promise<Uint8Array<ArrayBuffer>> {
   );
 }
 
+const readerPack = await packFile({
+  [PDFJS_PACK_ENTRIES.worker]: await pdfjsFile("pdfjs-worker.js"),
+  [PDFJS_PACK_ENTRIES.data]: await pdfjsFile("pdfjs-data.bin"),
+});
+
 /** Answers as the pack Worker of the Reader does, from the files of its two entries. */
 class InProcessPackWorker extends EventTarget {
   postMessage(): void {
     void Promise.all([
-      packFile("pdfjs-worker.js"),
-      packFile("pdfjs-data.bin"),
+      pdfjsFile("pdfjs-worker.js"),
+      pdfjsFile("pdfjs-data.bin"),
     ]).then(([worker, data]) =>
       this.dispatchEvent(
         new MessageEvent("message", {

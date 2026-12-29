@@ -6,6 +6,7 @@ import {
   cloudContractClient,
   fileMenu,
   libraryLogSink,
+  vaultFileBytes,
   zoteroProfile,
 } from "./oxlint-plugin-owners.ts";
 
@@ -195,6 +196,37 @@ tester.run("zotero-profile", zoteroProfile, {
     },
     {
       code: "const lines = Object.entries(prefs).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`);",
+      filename,
+      errors: owned,
+    },
+  ],
+});
+
+tester.run("vault-file-bytes", vaultFileBytes, {
+  valid: [
+    {
+      code: 'import { openVaultFile } from "@zotlit/obsidian-kit/obsidian-vault-file.ts";\nawait openVaultFile(app, path, options);',
+      filename,
+    },
+    { code: "await app.vault.adapter.read(path);", filename },
+    {
+      code: "fetch(adapter.getResourcePath(path));\nawait adapter.fsPromises.open(path);",
+      filename: join(repo, "packages/obsidian-kit/src/obsidian-vault-file.ts"),
+    },
+  ],
+  invalid: [
+    {
+      code: "const response = await fetch(app.vault.adapter.getResourcePath(path));",
+      filename,
+      errors: owned,
+    },
+    {
+      code: "const handle = await adapter.fsPromises.open(path);",
+      filename,
+      errors: owned,
+    },
+    {
+      code: "const bytes = await app.vault.readBinary(file);",
       filename,
       errors: owned,
     },

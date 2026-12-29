@@ -1,0 +1,256 @@
+import type { App, DataAdapter } from "obsidian";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+
+import { nodeAdapter } from "#__fixtures__/node-adapter.ts";
+import { openVaultFile, vaultFileRanges } from "#obsidian-vault-file.ts";
+
+const FILE = Uint8Array.from(
+  { length: 8192 },
+  (_, index) => (index * 31) % 251,
+);
+const PACK = "plugins/pack/main.js";
+const PROBE = "plugins/reader/main.js";
+const signal = new AbortController().signal;
+
+type Asked = readonly [number, number];
+type Answer = (range: Asked | null) => Response | Promise<Response>;
+
+function mobile(answer: Answer) {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const header = new Headers(init.headers).get("Range");
+    asked.push(`${url.slice("http://localhost/".length)} ${header ?? "whole"}`);
+    if (header === null) return answer(null);
+    const [start = 0, end = 0] = header
+      .slice("bytes=".length)
+      .split("-")
+      .map(Number);
+    return answer([start, end + 1]);
+  });
+  const adapter = {
+    getResourcePath: (path: string) => `http://localhost/${path}`,
+    stat: async () => ({
+      type: "file" as const,
+      size: FILE.length,
+      mtime: 0,
+      ctime: 0,
+    }),
+  };
+  return { app: appOf(adapter), asked };
+}
+
+const appOf = (adapter: Partial<DataAdapter>) =>
+  stubService<App>("App", {
+    vault: stubService<App["vault"]>("Vault", {
+      adapter: stubService<DataAdapter>("DataAdapter", adapter),
+    }),
+  });
+
+const partial = ([start, end]: Asked, body: BodyInit | null = null) =>
+  new Response(body ?? FILE.slice(start, end), {
+    status: 206,
+    headers: { "Content-Range": `bytes ${start}-${end - 1}/${FILE.length}` },
+  });
+
+const ranges: Answer = (range) => (range ? partial(range) : new Response(FILE));
+
+async function readsByRange(answer: Answer): Promise<boolean> {
+  const { app } = mobile(answer);
+  const file = await openVaultFile(app, "a.pdf", { signal, probe: PROBE });
+  return file.readRange !== undefined;
+}
+
+function pulled(bytes: Uint8Array): {
+  readonly body: ReadableStream<Uint8Array>;
+  readonly counted: { given: number; cancelled: number };
+} {
+  const counted = { given: 0, cancelled: 0 };
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull: (controller) => {
+        const chunk = bytes.subarray(counted.given, counted.given + 1024);
+        if (chunk.length === 0) {
+          controller.close();
+          return;
+        }
+        counted.given += chunk.length;
+        controller.enqueue(chunk.slice());
+      },
+      cancel: () => {
+        counted.cancelled++;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { body, counted };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("a pack on desktop", () => {
+  const desktop = (bytes?: Uint8Array) =>
+    appOf({
+      ...nodeAdapter((path) => (path === PACK ? bytes : undefined)),
+      getResourcePath: (path: string) => `app://vault/${path}`,
+    });
+
+  // Electron's `protocol.handle` answers 206, and a page of another origin cannot read its Content-Range.
+  it("comes from the disk with no request to app://, whose ranges the page may not be able to read", async () => {
+    const fetch = vi.fn(async () => new Response(FILE, { status: 206 }));
+    vi.stubGlobal("fetch", fetch);
+    const read = vaultFileRanges(desktop(FILE), PACK);
+
+    expect(await read(1024, 2048)).toEqual(FILE.slice(1024, 3072));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("is missing when the disk has no such file", async () => {
+    const read = vaultFileRanges(desktop(), PACK);
+    await expect(read(0, 1)).rejects.toMatchObject({ reason: "missing" });
+  });
+});
+
+describe("the one check of the local server", () => {
+  it("serves all files, and reads by range when the server gives ranges", async () => {
+    const { app, asked } = mobile(ranges);
+    const read = vaultFileRanges(app, PACK);
+    const [bytes, pdf] = await Promise.all([
+      read(1024, 2048),
+      openVaultFile(app, "a.pdf", { signal, probe: PROBE }),
+    ]);
+
+    expect(bytes).toEqual(FILE.slice(1024, 3072));
+    expect(await pdf.readRange?.(10, 20, signal)).toEqual(FILE.slice(10, 30));
+    expect(asked).toEqual([
+      `${PACK} bytes=0-2047`,
+      `${PACK} bytes=1024-2047`,
+      `${PACK} bytes=1024-3071`,
+      "a.pdf bytes=10-29",
+    ]);
+  });
+
+  it("reads a pack whole, one time, when the server gives the full file for a range, as on iOS", async () => {
+    const { body, counted } = pulled(FILE);
+    const { app, asked } = mobile((range) => new Response(range ? body : FILE));
+    const read = vaultFileRanges(app, PACK);
+
+    expect(await read(1024, 2048)).toEqual(FILE.slice(1024, 3072));
+    expect(await read(0, 16)).toEqual(FILE.slice(0, 16));
+    expect(asked).toEqual([`${PACK} bytes=0-2047`, `${PACK} whole`]);
+    expect(counted).toEqual({ given: 0, cancelled: 1 });
+  });
+
+  it("runs again after it failed", async () => {
+    let status = 500;
+    const { app } = mobile((range) =>
+      status === 200 ? ranges(range) : new Response(null, { status }),
+    );
+    const read = vaultFileRanges(app, PACK);
+
+    await expect(read(0, 16)).rejects.toMatchObject({ reason: "failed" });
+    status = 404;
+    await expect(read(0, 16)).rejects.toMatchObject({ reason: "missing" });
+    status = 200;
+    expect(await read(0, 16)).toEqual(FILE.slice(0, 16));
+  });
+
+  it("finds ranges when the server sends the rest of the file after the range, as on Android, reads only the bytes it asks for, and cancels the rest", async () => {
+    const bodies: { given: number; cancelled: number }[] = [];
+    const found = await readsByRange((range) => {
+      const { body, counted } = pulled(FILE.slice(range![0]));
+      bodies.push(counted);
+      return partial(range!, body);
+    });
+
+    expect(found).toBe(true);
+    expect(bodies).toEqual([
+      { given: 2048, cancelled: 1 },
+      { given: 1024, cancelled: 1 },
+    ]);
+  });
+
+  it.each<[string, (range: Asked) => Response]>([
+    [
+      "gives overlapping ranges with different totals",
+      ([start, end]) =>
+        new Response(FILE.slice(start, end), {
+          status: 206,
+          headers: {
+            "Content-Range": `bytes ${start}-${end - 1}/${FILE.length + start}`,
+          },
+        }),
+    ],
+    [
+      "says 206 but sends the file from its first byte",
+      ([start, end]) => partial([start, end], FILE.slice(0, end - start)),
+    ],
+    [
+      "sends a short range",
+      ([start, end]) => partial([start, end], FILE.slice(start, end - 1)),
+    ],
+  ])("finds none when the server %s", async (_name, answer) => {
+    expect(await readsByRange((range) => answer(range!))).toBe(false);
+  });
+});
+
+describe("a server that sends nothing", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setImmediate", "clearImmediate"],
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("fails the read after 30 s, and ends the request", async () => {
+    let ended = 0;
+    const { app } = mobile(ranges);
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          const { signal: stalled } = init;
+          stalled?.addEventListener(
+            "abort",
+            () => {
+              ended++;
+              reject(stalled.reason as Error);
+            },
+            { once: true },
+          );
+        }),
+    );
+    let outcome: unknown = "pending";
+    void vaultFileRanges(app, PACK)(0, 16).then(
+      (bytes) => {
+        outcome = bytes;
+      },
+      (error: unknown) => {
+        outcome = error;
+      },
+    );
+
+    await vi.advanceTimersByTimeAsync(30_000 - 1);
+    expect(outcome).toBe("pending");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outcome).toMatchObject({ reason: "failed" });
+    expect(ended).toBe(1);
+  });
+});
+
+it("refuses an answer whose Content-Range is for another range", async () => {
+  let mixed = false;
+  const { app } = mobile((range) =>
+    mixed ? partial([2048, 4096]) : ranges(range),
+  );
+  const read = vaultFileRanges(app, PACK);
+  await read(0, 16);
+  mixed = true;
+  await expect(read(1024, 2048)).rejects.toMatchObject({ reason: "failed" });
+});

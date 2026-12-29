@@ -1,17 +1,11 @@
-import type { RangeFetch } from "#local-range.ts";
 import type { AcceptedEntry } from "#pins.ts";
 import type { ReadRange } from "#reader.ts";
 
-import { regex } from "@zotlit/config/regex";
-
-import { fetchRange } from "#fetch-range.ts";
 import { PACK_INDEX_BYTES, parseIndex } from "#format.ts";
 import { applyObsidianInstall } from "#obsidian/install.ts";
 import { bytesRange, readPackEntry } from "#reader.ts";
 import { sha256Hex } from "#sha256.ts";
 import { writePack } from "#writer.ts";
-
-const RANGE = regex("^bytes=(?<start>\\d+)-(?<end>\\d+)$");
 
 function noise(length: number, seed: number): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(length);
@@ -87,39 +81,6 @@ async function both(read: ReadRange) {
       BETA,
     ),
   };
-}
-
-type Fetch = RangeFetch;
-
-function rangeOf(init: Parameters<Fetch>[1]): { start: number; end: number } {
-  const match = RANGE.exec(init.headers.Range);
-  if (!match) throw new Error(`Unexpected Range header ${init.headers.Range}`);
-  return { start: Number(match.groups.start), end: Number(match.groups.end) };
-}
-
-function toEndOfFile(pack: Uint8Array<ArrayBuffer>): Fetch {
-  return async (_url, init) => {
-    const { start, end } = rangeOf(init);
-    return new Response(new Blob([pack.subarray(start)]).stream(), {
-      status: 206,
-      headers: {
-        "Content-Range": `bytes ${start}-${end}/${pack.length}`,
-      },
-    });
-  };
-}
-
-function rangeAs200(pack: Uint8Array<ArrayBuffer>): Fetch {
-  return async (_url, init) => {
-    const { start, end } = rangeOf(init);
-    return new Response(new Blob([pack.subarray(start, end + 1)]).stream(), {
-      status: 200,
-    });
-  };
-}
-
-function fullFile(pack: Uint8Array<ArrayBuffer>): Fetch {
-  return async () => new Response(new Blob([pack]).stream(), { status: 200 });
 }
 
 export interface ContainerCase {
@@ -414,82 +375,22 @@ export const cases: readonly ContainerCase[] = [
         await alphaAccepted(),
         ALPHA,
       ),
-      serverError: await outcome(
-        fetchRange("pack", {
-          fetch: async () => new Response(null, { status: 500 }),
-        }),
-        await alphaAccepted(),
-        ALPHA,
-      ),
     }),
     expected: {
       otherPlugin: "pack-unreadable",
       emptyFile: "pack-unreadable",
       failedRead: "pack-unreadable",
-      serverError: "pack-unreadable",
     },
   },
   {
     name: "reports a pack file the host does not find as absent",
     run: async () =>
       outcome(
-        fetchRange("pack", {
-          fetch: async () => new Response(null, { status: 404 }),
-        }),
+        () => Promise.reject(Object.assign(new Error(), { reason: "missing" })),
         await alphaAccepted(),
         ALPHA,
       ),
     expected: "pack-absent",
-  },
-  {
-    name: "gives the same bytes from a 206 answer that runs to the end of the file, from a 200 answer with the full file, and from a 200 answer with the range",
-    run: async () => {
-      const pack = bytesOf(applyObsidianInstall(text(await fixturePack())));
-      return {
-        toEndOfFile: await both(
-          fetchRange("pack", { fetch: toEndOfFile(pack) }),
-        ),
-        fullFile: await both(fetchRange("pack", { fetch: fullFile(pack) })),
-        rangeAs200: await both(fetchRange("pack", { fetch: rangeAs200(pack) })),
-      };
-    },
-    expected: {
-      toEndOfFile: { alpha: "same", beta: "same" },
-      fullFile: { alpha: "same", beta: "same" },
-      rangeAs200: { alpha: "same", beta: "same" },
-    },
-  },
-  {
-    name: "refuses an answer whose Content-Range is for another range",
-    run: async () => {
-      const pack = await fixturePack();
-      return outcome(
-        fetchRange("pack", {
-          fetch: async (_url, init) => {
-            const { start } = rangeOf(init);
-            return new Response(new Blob([pack.subarray(start)]).stream(), {
-              status: 206,
-              headers: { "Content-Range": "bytes 8192-12287/99999" },
-            });
-          },
-        }),
-        await alphaAccepted(),
-        ALPHA,
-      );
-    },
-    expected: "pack-unreadable",
-  },
-  {
-    name: "reads through the host's own fetch",
-    run: async () => {
-      using stack = new DisposableStack();
-      const url = stack.adopt(
-        URL.createObjectURL(new Blob([await fixturePack()])),
-        (objectUrl) => URL.revokeObjectURL(objectUrl),
-      );
-      return await both(fetchRange(url));
-    },
-    expected: { alpha: "same", beta: "same" },
   },
 ];
 
