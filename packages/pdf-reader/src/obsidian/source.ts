@@ -9,7 +9,7 @@ import type { App, DataAdapter, TFile } from "obsidian";
 
 import { PdfLoadError } from "#/core/engine/error.ts";
 import { sameVersion, storedMd5, storeMd5 } from "#/obsidian/md5s.ts";
-import { bodyBytes, fetchRange } from "#/obsidian/ranges.ts";
+import { readRange } from "#/obsidian/ranges.ts";
 
 /**
  * On Obsidian Mobile, a PDF this large is read by range when the app's local
@@ -140,32 +140,6 @@ function desktopRead(
   };
 }
 
-async function mobileRange(
-  url: string,
-  {
-    offset,
-    length,
-    size,
-    signal,
-  }: {
-    readonly offset: number;
-    readonly length: number;
-    readonly size: number;
-    readonly signal: AbortSignal;
-  },
-) {
-  const response = await fetchRange(url, { offset, length, signal });
-  const expected = `bytes ${offset}-${offset + length - 1}/${size}`;
-  if (
-    response.status !== 206 ||
-    response.headers.get("Content-Range")?.trim() !== expected
-  ) {
-    await response.body?.cancel();
-    return { status: response.status, bytes: null };
-  }
-  return { status: response.status, bytes: await bodyBytes(response, length) };
-}
-
 interface VaultReads {
   readonly app: App;
   readonly file: TFile;
@@ -255,26 +229,26 @@ function vaultHandle(
     };
   };
   const ranged = (): RangedDocumentSource & DocumentBytes => {
-    // On Android the local server can answer one of several reads at once with
-    // the headers of another (11 of 400 reads on a Pixel 7a, 4 at once).
-    const inTurn = oneAtATime();
-    const fetch: RangedDocumentSource["read"] = (offset, length, signal) =>
-      inTurn(async () => {
-        check(signal, await inspect(signal));
-        const { bytes, status } = await mobileRange(
-          app.vault.getResourcePath(file),
-          { offset, length, size, signal },
+    const fetch: RangedDocumentSource["read"] = async (
+      offset,
+      length,
+      signal,
+    ) => {
+      check(signal, await inspect(signal));
+      const { bytes, status } = await readRange(
+        app.vault.getResourcePath(file),
+        { offset, length, size, signal },
+      );
+      check(signal, await inspect(signal));
+      if (!bytes)
+        throw Object.assign(
+          new Error(
+            `The local server answered ${status} with no range of ${path}`,
+          ),
+          { reason: "failed" },
         );
-        check(signal, await inspect(signal));
-        if (!bytes)
-          throw Object.assign(
-            new Error(
-              `The local server answered ${status} with no range of ${path}`,
-            ),
-            { reason: "failed" },
-          );
-        return bytes;
-      });
+      return bytes;
+    };
     const read = hasNode(adapter)
       ? desktopRead(adapter, opened, { check, changed })
       : fetch;

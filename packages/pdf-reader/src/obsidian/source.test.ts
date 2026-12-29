@@ -707,11 +707,12 @@ describe("vaultSource on Obsidian Mobile", () => {
         headers: { "Content-Range": `bytes ${lastAsked}/${400 * MiB}` },
       });
     });
-    const open = async () => {
+    const open = async (path: string) => {
       const { app, file } = await mobileVault(400 * MiB);
+      Object.assign(file, { path });
       return rangedOf(vaultSource(app, file, async () => true));
     };
-    const documents = [await open(), await open()] as const;
+    const documents = [await open("a.pdf"), await open("b.pdf")] as const;
 
     const reads = await Promise.all(
       Array.from({ length: 10 }, (_, index) =>
@@ -945,13 +946,13 @@ describe("vaultSource on Obsidian Mobile, a range read that gets no bytes", () =
     await vi.advanceTimersByTimeAsync(1000);
     caller.abort();
     await vi.advanceTimersByTimeAsync(1);
-    expect(outcomes).toMatchObject([
+    const afterAbort = [...outcomes];
+    await vi.runAllTimersAsync();
+    expect(afterAbort).toMatchObject([
       "pending",
       { name: "AbortError" },
       "pending",
     ]);
-
-    await vi.runAllTimersAsync();
     expect(outcomes[2]).toEqual(bytesOf(2048, 1024));
     expect(server.calls).toBe(2);
   });

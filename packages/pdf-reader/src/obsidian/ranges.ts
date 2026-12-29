@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Semaphore } from "effect";
 
 const PROBE_BYTES = 2048;
 
@@ -25,17 +25,15 @@ function unlessStalled<T>(
   );
 }
 
-export function fetchRange(
+interface RangeRequest {
+  readonly offset: number;
+  readonly length: number;
+  readonly signal?: AbortSignal;
+}
+
+function fetchRange(
   url: string,
-  {
-    offset,
-    length,
-    signal,
-  }: {
-    readonly offset: number;
-    readonly length: number;
-    readonly signal?: AbortSignal;
-  },
+  { offset, length, signal }: RangeRequest,
 ): Promise<Response> {
   return unlessStalled((stalled) =>
     // oxlint-disable-next-line obsidianmd/no-restricted-globals -- requestUrl gives no stream and takes no signal
@@ -53,7 +51,7 @@ export function fetchRange(
  * its `Content-Range`, but sends the file from the start of the range on to
  * its end, so the read stops at `length` and cancels the rest.
  */
-export async function bodyBytes(
+async function bodyBytes(
   response: Response,
   length: number,
 ): Promise<Uint8Array | null> {
@@ -80,25 +78,50 @@ export async function bodyBytes(
   }
 }
 
-async function range(url: string, start: number, size?: number) {
-  const end = PROBE_BYTES;
-  const response = await fetchRange(url, {
-    offset: start,
-    length: end - start,
-  });
-  const header = response.headers.get("Content-Range")?.trim();
-  const total = size ?? Number(header?.split("/").at(-1));
-  if (
-    response.status !== 206 ||
-    !Number.isSafeInteger(total) ||
-    total < end ||
-    header !== `bytes ${start}-${end - 1}/${total}`
-  ) {
-    await response.body?.cancel();
-    return null;
+// On Android the local server can answer one of several reads at once with the
+// headers of another (11 of 400 reads on a Pixel 7a, 4 at once).
+const localServer = Semaphore.makeUnsafe(1);
+
+async function inTurn<T>(
+  read: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  try {
+    return await Effect.runPromise(
+      localServer.withPermits(1)(Effect.uninterruptible(Effect.promise(read))),
+      { signal },
+    );
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
   }
-  const bytes = await bodyBytes(response, end - start);
-  return bytes && { bytes, total };
+}
+
+export function readRange(
+  url: string,
+  { size, ...request }: RangeRequest & { readonly size?: number },
+): Promise<{
+  readonly status: number;
+  readonly total: number;
+  readonly bytes: Uint8Array | null;
+}> {
+  const { offset, length, signal } = request;
+  return inTurn(async () => {
+    const response = await fetchRange(url, request);
+    const { status } = response;
+    const header = response.headers.get("Content-Range")?.trim();
+    const total = size ?? Number(header?.split("/").at(-1));
+    if (
+      status !== 206 ||
+      !Number.isSafeInteger(total) ||
+      total < offset + length ||
+      header !== `bytes ${offset}-${offset + length - 1}/${total}`
+    ) {
+      await response.body?.cancel();
+      return { status, total, bytes: null };
+    }
+    return { status, total, bytes: await bodyBytes(response, length) };
+  }, signal);
 }
 
 /**
@@ -109,12 +132,16 @@ async function range(url: string, start: number, size?: number) {
  * so it reads no more of the file. The file must hold at least 2 KiB.
  */
 export async function servesRanges(url: string): Promise<boolean> {
-  const head = await range(url, 0);
-  if (!head) return false;
+  const head = await readRange(url, { offset: 0, length: PROBE_BYTES });
+  if (!head.bytes) return false;
+  const { bytes, total } = head;
   const half = PROBE_BYTES / 2;
-  const tail = await range(url, half, head.total);
+  const tail = await readRange(url, {
+    offset: half,
+    length: half,
+    size: total,
+  });
   return (
-    tail !== null &&
-    tail.bytes.every((byte, index) => byte === head.bytes[half + index])
+    tail.bytes?.every((byte, index) => byte === bytes[half + index]) ?? false
   );
 }
