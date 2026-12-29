@@ -541,6 +541,28 @@ it.effect(
 );
 
 it.effect(
+  "opens the annotation whose words Zotero refused from the message of its closed field",
+  () =>
+    Effect.gen(function* () {
+      const { notices, notifier, ran } = yield* seam({
+        toDecide: [
+          {
+            label: "Paper",
+            attachmentKey: ATTACHMENT,
+            annotationKeys: ["MARK0000", ANNOTATION],
+          },
+        ],
+      });
+      yield* notices.tellClosedEdit(ANNOTATION, closedAs(READ_ONLY));
+
+      const { actions } = noticeContentOf(notifier.notices.at(-1)!.messages[0]);
+      actions!.at(-1)!.run();
+
+      expect(ran).toEqual([`open ${ANNOTATION}`]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "shows the words of a closed field until the device could store them",
   () =>
     Effect.gen(function* () {
