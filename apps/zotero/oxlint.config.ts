@@ -37,7 +37,7 @@ const zoteroHttp = {
   object: "Zotero",
   property: "HTTP",
   message:
-    "Use fetch. Zotero.HTTP.request is only for a CORS bypass that chrome-scope fetch cannot do: disable this rule on that line and give the reason.",
+    "Use fetch. To change a request that Zotero itself sends, intercept it through ZoteroHttpPatch of src/kit/http-patch.ts.",
 };
 
 const monkeyAround = {
@@ -148,7 +148,7 @@ export default defineConfig({
     },
     {
       // The one patch of Zotero.HTTP.request: Zotero's WebDAV upload has no other hook. Zotero.HTTP is a chrome object, so around() crosses no content compartment.
-      files: ["src/storage/direct-upload.ts"],
+      files: ["src/kit/http-patch.ts"],
       rules: {
         "no-restricted-properties": restrictedProperties(zoteroHttp),
         "no-restricted-imports": [
