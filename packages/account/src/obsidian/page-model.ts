@@ -1,9 +1,11 @@
+import type { SessionEnd } from "#core/session-record.ts";
 import type {
   AccountRead,
   AccountState,
   SignedOutNotice,
   Warning,
 } from "#core/state.ts";
+import type { Data } from "effect";
 import { DateTime, Option } from "effect";
 
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
@@ -89,6 +91,19 @@ const accountRow = (row: Omit<AccountRow, "id" | "name">): AccountRow => ({
   ...row,
 });
 
+export function sessionEndText(end: SessionEnd): string {
+  switch (end) {
+    case "endedByReuse":
+      return m.settings_account_ended_by_reuse();
+    case "endedBySignOut":
+      return m.settings_account_ended_by_sign_out();
+    case "endedByPassword":
+      return m.settings_account_ended_by_password();
+    case "endedByServer":
+      return m.settings_account_signed_out_by_server();
+  }
+}
+
 export function noticeText(notice: SignedOutNotice): string | undefined {
   switch (notice) {
     case "none":
@@ -97,8 +112,6 @@ export function noticeText(notice: SignedOutNotice): string | undefined {
       return m.settings_account_sign_in_cancelled();
     case "failed":
       return m.settings_account_sign_in_failed();
-    case "endedByServer":
-      return m.settings_account_signed_out_by_server();
     case "codeExpired":
       return m.settings_account_code_expired();
     case "codeAnswerLost":
@@ -258,25 +271,39 @@ function storageRows(read: AccountRead): readonly AccountRow[] {
   ];
 }
 
+function signedOutLines({
+  notice,
+  end,
+}: Data.TaggedEnum.Value<AccountState, "SignedOut">): Pick<
+  AccountRow,
+  "warning" | "nextStep"
+> {
+  const attempt = noticeText(notice);
+  if (end === undefined)
+    return attempt === undefined ? {} : { warning: attempt };
+  return {
+    warning: sessionEndText(end),
+    ...(attempt === undefined ? {} : { nextStep: attempt }),
+  };
+}
+
 export function accountRows(state: AccountState): readonly AccountRow[] {
   switch (state._tag) {
     case "SignedOut": {
-      const warning = noticeText(state.notice);
-      const ended = state.notice === "endedByServer";
       return [
         accountRow({
           desc: m.settings_account_sign_in_desc(),
           ...(state.revocationPending
             ? { status: m.settings_account_sign_out_pending() }
             : {}),
-          ...(warning === undefined ? {} : { warning }),
+          ...signedOutLines(state),
           actions: [
             {
               kind: "sign-in",
               label: m.settings_account_sign_in_action(),
               look: "cta",
             },
-            ...(ended ? [] : [useCode()]),
+            state.end === undefined ? useCode() : manageAccount(),
           ],
         }),
       ];

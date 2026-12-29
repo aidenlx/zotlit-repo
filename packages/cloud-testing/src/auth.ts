@@ -13,6 +13,7 @@ import { jwt } from "better-auth/plugins";
 import { DateTime, Option, Schema } from "effect";
 import { randomBytes, randomUUID } from "node:crypto";
 
+import type { SignInEnd } from "@zotlit/cloud-contract";
 import {
   ACCESS_TOKEN_SECONDS,
   OAUTH_CLIENT_ID,
@@ -79,6 +80,7 @@ const revokeRequest = Schema.decodeUnknownOption(
 
 interface PresentedRefresh {
   readonly id: string;
+  readonly token: string;
   readonly userId: string;
   readonly clientId?: string | null;
   readonly revoked?: DateTime.DateTime.Input | null;
@@ -154,6 +156,7 @@ export async function startAuth(
   const db: MemoryDB = {};
   const ended = new Map<string, number>();
   const familiesEnded = new Map<string, number>();
+  const signInEnds = new Map<string, SignInEnd>();
   const familyOfRow = new Map<string, string>();
   const successorOfRow = new Map<string, string>();
   const issues = new WeakMap<Request, FamilyIssue>();
@@ -167,8 +170,25 @@ export async function startAuth(
   };
   const nowSecond = () =>
     Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
+  const refusedRefresh = (end?: SignInEnd) =>
+    new APIError("BAD_REQUEST", {
+      error_description: "invalid refresh token",
+      error: "invalid_grant",
+      ...(end !== undefined && { sign_in_end: end }),
+    });
+  const keepSignInEnds = async (
+    end: SignInEnd,
+    ended: (row: PresentedRefresh) => boolean,
+  ) => {
+    const { adapter } = await auth.$context;
+    for (const row of await adapter.findMany<PresentedRefresh>({
+      model: "oauthRefreshToken",
+    }))
+      if (ended(row)) signInEnds.set(row.token, end);
+  };
   const endFamily = async (familyId: string) => {
     const { adapter } = await auth.$context;
+    await keepSignInEnds("reuse", ({ id }) => familyOfRow.get(id) === familyId);
     for (const [rowId, family] of familyOfRow)
       if (family === familyId)
         await adapter.delete({
@@ -181,9 +201,13 @@ export async function startAuth(
     const family = familyOfRow.get(row.id);
     return family === undefined ? endSignIns(row.userId) : endFamily(family);
   };
-  const endSignIns = async (userId: string): Promise<number> => {
+  const endSignIns = async (
+    userId: string,
+    end: SignInEnd = "signed-out",
+  ): Promise<number> => {
     const { adapter } = await auth.$context;
     const endedAt = nowSecond();
+    await keepSignInEnds(end, (row) => row.userId === userId);
     for (const model of ["oauthAccessToken", "oauthRefreshToken"])
       await adapter.deleteMany({
         model,
@@ -292,14 +316,20 @@ export async function startAuth(
           }
           const grant = refreshGrant(ctx.body);
           if (Option.isNone(grant)) return;
+          const stored = await getOAuthProviderApi(ctx, provider).hashToken(
+            grant.value.refresh_token,
+            "refresh_token",
+          );
+          if (signInEnds.has(stored))
+            throw refusedRefresh(signInEnds.get(stored));
           const row = await storedRefreshOf(ctx, grant.value.refresh_token);
           if (row === null) return;
           issue.family = familyOfRow.get(row.id) ?? row.id;
           issue.presented = row.id;
           if (await reopenUnused(ctx, row)) return;
-          if (isReuse(row, Temporal.Now.instant().epochMilliseconds))
-            await endReused(row);
-          return;
+          if (!isReuse(row, Temporal.Now.instant().epochMilliseconds)) return;
+          await endReused(row);
+          throw refusedRefresh("reuse");
         }
         if (ctx.path !== "/oauth2/revoke") return;
         const presented = revokeRequest(ctx.body);
@@ -332,10 +362,7 @@ export async function startAuth(
             model: "oauthRefreshToken",
             where: [{ field: "id", value: row.id }],
           });
-          throw new APIError("BAD_REQUEST", {
-            error_description: "invalid refresh token",
-            error: "invalid_grant",
-          });
+          throw refusedRefresh();
         }
         familyOfRow.set(row.id, family);
         if (presented !== undefined) successorOfRow.set(presented, row.id);

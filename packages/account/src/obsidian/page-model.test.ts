@@ -1,9 +1,11 @@
+import type { SessionEnd } from "#core/session-record.ts";
 import { DateTime, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import type { AccountPage } from "@zotlit/device-grant/cloud.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { accountRows, STORAGE_ROW_ID } from "./page-model.ts";
 
@@ -49,6 +51,19 @@ const actionsOf = (state: AccountState) =>
     ),
   );
 
+describe("the account row of a vault that the cloud signed out", () => {
+  it.each<[SessionEnd, string]>([
+    ["endedByReuse", m.settings_account_ended_by_reuse()],
+    ["endedBySignOut", m.settings_account_ended_by_sign_out()],
+    ["endedByPassword", m.settings_account_ended_by_password()],
+  ])("tells the reason %s", (end, text) => {
+    const [row] = accountRows(
+      AccountState.SignedOut({ notice: "none", end, revocationPending: false }),
+    );
+    expect(row?.warning).toBe(text);
+  });
+});
+
 describe("the actions of the Account group", () => {
   it.each<[string, AccountState, readonly string[]]>([
     [
@@ -59,10 +74,11 @@ describe("the actions of the Account group", () => {
     [
       "a vault that the cloud signed out",
       AccountState.SignedOut({
-        notice: "endedByServer",
+        notice: "none",
+        end: "endedByServer",
         revocationPending: false,
       }),
-      ["sign-in"],
+      ["sign-in", "manage-account"],
     ],
     [
       "a browser sign-in",

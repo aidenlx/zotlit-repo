@@ -16,6 +16,22 @@ const RecordText = Schema.fromJsonString(SessionRecord);
 const decodeRecord = Schema.decodeUnknownOption(RecordText);
 const encodeRecord = Schema.encodeEffect(RecordText);
 
+export const SessionEnd = Schema.Literals([
+  "endedByReuse",
+  "endedBySignOut",
+  "endedByPassword",
+  "endedByServer",
+]);
+export type SessionEnd = typeof SessionEnd.Type;
+
+const EndRecord = Schema.Struct({
+  version: Schema.Literal(SESSION_RECORD_VERSION),
+  ended: SessionEnd,
+});
+const EndText = Schema.fromJsonString(EndRecord);
+const decodeEnd = Schema.decodeUnknownOption(EndText);
+const encodeEnd = Schema.encodeEffect(EndText);
+
 const RevocationList = Schema.Struct({
   version: Schema.Literal(SESSION_RECORD_VERSION),
   revocations: Schema.Array(
@@ -74,6 +90,15 @@ export const sessionText = ({
   }).pipe(
     Effect.map((text) => Redacted.make(text)),
     cannotFail("A session record is a struct of JSON values"),
+  );
+
+export const storedEnd = (text: Redacted.Redacted): Option.Option<SessionEnd> =>
+  Option.map(decodeEnd(Redacted.value(text)), ({ ended }) => ended);
+
+export const endText = (ended: SessionEnd): Effect.Effect<Redacted.Redacted> =>
+  encodeEnd({ version: SESSION_RECORD_VERSION, ended }).pipe(
+    Effect.map((text) => Redacted.make(text)),
+    cannotFail("The end of a session is a struct of JSON values"),
   );
 
 export const revocationsOf = (text: Redacted.Redacted): readonly Revocation[] =>

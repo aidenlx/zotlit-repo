@@ -6,6 +6,7 @@ import {
   FiberHandle,
   Layer,
   Option,
+  Queue,
   Stream,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
@@ -26,6 +27,7 @@ import type { BrowserOpenFailed, PageEnd } from "./ports.ts";
 import { Browser, PendingStore } from "./ports.ts";
 import { failedRead } from "./read-failure.ts";
 import { makeRevocationQueue } from "./revocation-queue.ts";
+import type { SessionEnd } from "./session-record.ts";
 import { makeSession, outsideTokenLock } from "./session.ts";
 import type { PageOwner } from "./sheet.ts";
 import { SheetEvent, SheetMachine } from "./sheet.ts";
@@ -39,6 +41,7 @@ export class Account extends Context.Service<
   {
     readonly state: Effect.Effect<AccountState>;
     readonly changes: Stream.Stream<AccountState>;
+    readonly nextSessionEnd: Effect.Effect<SessionEnd>;
     readonly signIn: Effect.Effect<void>;
     readonly continueSignIn: Effect.Effect<void>;
     readonly signInWithCode: Effect.Effect<void>;
@@ -78,11 +81,16 @@ export const layerAccount = (options: AccountOptions) =>
       const machine = yield* run(AccountMachine);
       const revocationQueue = yield* makeRevocationQueue({ clientFor });
       const sheet = yield* run(SheetMachine);
+      const newSessionEnds = yield* Queue.unbounded<SessionEnd>();
       const session = yield* makeSession({
         clientFor,
-        ended: Effect.option(
-          machine.send(AccountEvent.SessionEndedByServer()),
-        ).pipe(Effect.andThen(FiberHandle.clear(retryWait))),
+        ended: (end) =>
+          Effect.option(
+            machine.send(AccountEvent.SessionEndedByServer({ end })),
+          ).pipe(
+            Effect.andThen(FiberHandle.clear(retryWait)),
+            Effect.andThen(Queue.offer(newSessionEnds, end)),
+          ),
       });
 
       const state = Effect.zipWith(
@@ -238,6 +246,7 @@ export const layerAccount = (options: AccountOptions) =>
         Effect.flatMap(newAttemptId, (sessionId) =>
           apply(AccountEvent.SessionRestored({ session: sessionId })),
         ),
+        (end) => apply(AccountEvent.EndRestored({ end })),
       );
       if (restored === "usable")
         yield* Effect.forkScoped(outsideTokenLock(load));
@@ -282,8 +291,12 @@ export const layerAccount = (options: AccountOptions) =>
         cloudPage: CloudPage,
       ) {
         const cloud = yield* session.config;
-        if (Option.isNone(cloud)) return;
-        yield* browser.open(cloudPageUrl(cloud.value, cloudPage));
+        yield* browser.open(
+          cloudPageUrl(
+            Option.getOrElse(cloud, () => config),
+            cloudPage,
+          ),
+        );
       });
 
       const receiveSignedOut = (signedOutState: string | undefined) =>
@@ -298,6 +311,7 @@ export const layerAccount = (options: AccountOptions) =>
       return Account.of({
         state,
         changes,
+        nextSessionEnd: Queue.take(newSessionEnds),
         signIn: attempt.signIn,
         continueSignIn: attempt.continueSignIn,
         signInWithCode: outsideTokenLock(attempt.signInWithCode),

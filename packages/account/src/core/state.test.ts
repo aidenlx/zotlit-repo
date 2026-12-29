@@ -88,7 +88,9 @@ const loadFailed = AccountEvent.AccountLoadFailed({
   session: "first",
   warning: Warning.Connection(),
 });
-const ended = AccountEvent.SessionEndedByServer();
+const ended = AccountEvent.SessionEndedByServer({
+  end: "endedByServer",
+});
 const restored = AccountEvent.SessionRestored({ session: "first" });
 const signOut = AccountEvent.SignOutRequested();
 
@@ -326,7 +328,7 @@ describe("the transitions of the account state", () => {
       "signs out when the session ended",
       read,
       ended,
-      RowState.SignedOut({ notice: "endedByServer" }),
+      RowState.SignedOut({ notice: "none", end: "endedByServer" }),
     ],
   ])("%s", (...[, state, event, next]) => {
     expect(transition(state, event)).toEqual(Option.some(next));
@@ -435,7 +437,7 @@ const OUT_ROW =
   "'The sign-in page opens in your browser.' [Sign in] [Use a code]";
 const LOADING_ROW = "'Loading your account' [Sign out]";
 const ENDED_ROW =
-  "'ZotLit signed you out of this vault. Sign in again.' [Sign in]";
+  "'This vault is signed out of ZotLit Cloud. Sign in again.' [Sign in] [Manage account]";
 const CONNECTION_ROW =
   "Signed in + 'Cannot connect to ZotLit Cloud. Check your internet connection.' [Check again]";
 
@@ -546,7 +548,9 @@ const modelButtons = (values: Readonly<Record<string, string>>) => {
         ? ["manage", "signOut"]
         : ["checkAgain", "manage", "signOut"];
     default:
-      return values["Vault A"] === OUT_ROW ? ["signIn", "useCode"] : ["signIn"];
+      return values["Vault A"] === OUT_ROW
+        ? ["signIn", "useCode"]
+        : ["signIn", "manage"];
   }
 };
 

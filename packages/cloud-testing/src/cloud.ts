@@ -1,6 +1,7 @@
 import { DateTime } from "effect";
 import { createHash } from "node:crypto";
 
+import type { SignInEnd } from "@zotlit/cloud-contract";
 import { lineOrigins, storageOrigins } from "@zotlit/cloud-contract/lines";
 import type {
   FakeFile,
@@ -94,7 +95,7 @@ export interface Cloud extends AsyncDisposable {
   readonly apiRequests: () => readonly string[];
   readonly endRefreshReuse: () => Promise<void>;
   readonly expireRotatedRefresh: () => Promise<void>;
-  readonly endSignIns: (accountId: string) => Promise<number>;
+  readonly endSignIns: (accountId: string, end?: SignInEnd) => Promise<number>;
   readonly refuseNext: <Route extends RefusedRoute>(
     route: Route,
     refusal: Refusals[Route],

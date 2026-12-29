@@ -12,6 +12,7 @@ import {
   DEVICE_CODE_GRANT_TYPE,
   OAuthApi,
   OAuthError,
+  SignInEnd,
 } from "@zotlit/cloud-contract";
 
 import type { AccountPage, CloudConfig } from "./cloud.ts";
@@ -49,6 +50,7 @@ export class TokenRequestFailed extends Schema.TaggedError<
   reason: TokenFailure,
   status: Schema.optionalKey(Schema.Finite),
   invalidGrant: Schema.optionalKey(Schema.Literal(true)),
+  signInEnd: Schema.optionalKey(SignInEnd),
   deviceAnswer: Schema.optionalKey(DeviceAnswer),
   refusal: Schema.optionalKey(Refusal),
 }) {}
@@ -110,6 +112,7 @@ type AnswerDecodeError =
   | Schema.SchemaError;
 
 const isOAuthError = Schema.is(OAuthError);
+const isSignInEnd = Schema.is(SignInEnd);
 
 const decodeToken = HttpApiClient.decodeResponse(OAuthApi, {
   group: "oauth",
@@ -221,6 +224,9 @@ export const oauthRequests = Effect.gen(function* () {
                   status,
                   ...(oauthError.error === "invalid_grant"
                     ? { invalidGrant: true as const }
+                    : {}),
+                  ...(isSignInEnd(oauthError.sign_in_end)
+                    ? { signInEnd: oauthError.sign_in_end }
                     : {}),
                   ...(deviceAnswer === undefined ? {} : { deviceAnswer }),
                 }),

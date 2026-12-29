@@ -8,15 +8,20 @@ import type { RefusalKind } from "@zotlit/device-grant/refusal.ts";
 import { Refusal } from "@zotlit/device-grant/refusal.ts";
 import type { Machine } from "@zotlit/shared/machine";
 
+import type { SessionEnd } from "./session-record.ts";
 import type { SignOutState } from "./sign-out.ts";
 
-export type SignedOutNotice =
-  | "none"
+export type AttemptEnd =
   | "cancelled"
   | "failed"
-  | "endedByServer"
   | "codeExpired"
   | "codeAnswerLost";
+
+export type SignedOutNotice = "none" | AttemptEnd;
+
+interface KeptEnd {
+  readonly end?: SessionEnd;
+}
 
 export type Wait = "running" | "ended";
 
@@ -65,21 +70,24 @@ export type AccountRead = Data.TaggedEnum<{
 export const AccountRead = Data.taggedEnum<AccountRead>();
 
 export type RowState = Data.TaggedEnum<{
-  SignedOut: { readonly notice: SignedOutNotice };
-  SigningIn: { readonly attempt: SignInAttempt };
+  SignedOut: KeptEnd & { readonly notice: SignedOutNotice };
+  SigningIn: KeptEnd & { readonly attempt: SignInAttempt };
   SignedIn: { readonly session: string; readonly account: AccountRead };
 }>;
 export const RowState = Data.taggedEnum<RowState>();
 
 export type AccountState = Data.TaggedEnum<{
-  SignedOut: {
+  SignedOut: KeptEnd & {
     readonly notice: SignedOutNotice;
     readonly revocationPending: boolean;
   };
-  SigningIn: { readonly attempt: SignInAttempt };
+  SigningIn: KeptEnd & { readonly attempt: SignInAttempt };
   SignedIn: { readonly account: AccountRead };
 }>;
 export const AccountState = Data.taggedEnum<AccountState>();
+
+const keptEnd = (row: RowState): KeptEnd =>
+  row._tag === "SignedIn" || row.end === undefined ? {} : { end: row.end };
 
 export function accountStateOf(
   row: RowState,
@@ -88,6 +96,7 @@ export function accountStateOf(
   switch (row._tag) {
     case "SignedOut":
       return AccountState.SignedOut({
+        ...keptEnd(row),
         notice: row.notice,
         revocationPending: signOut._tag === "Queued",
       });
@@ -97,12 +106,6 @@ export function accountStateOf(
       return AccountState.SignedIn({ account: row.account });
   }
 }
-
-export type AttemptEnd =
-  | "cancelled"
-  | "failed"
-  | "codeExpired"
-  | "codeAnswerLost";
 
 export type AccountEvent = Data.TaggedEnum<{
   SignInStarted: {
@@ -125,7 +128,8 @@ export type AccountEvent = Data.TaggedEnum<{
   RetryTimePasses: { readonly retryAt: number };
   StartTimePasses: { readonly attempt: string; readonly retryAt: number };
   SessionRestored: { readonly session: string };
-  SessionEndedByServer: object;
+  SessionEndedByServer: { readonly end: SessionEnd };
+  EndRestored: { readonly end: SessionEnd };
   SignOutRequested: object;
 }>;
 export const AccountEvent = Data.taggedEnum<AccountEvent>();
@@ -144,8 +148,8 @@ const startsAnew = (state: RowState) =>
     state.attempt.via._tag === "Refused" &&
     state.attempt.via.wait === "ended");
 
-const signingIn = (attempt: SignInAttempt) =>
-  Option.some(RowState.SigningIn({ attempt }));
+const signingIn = (from: RowState, attempt: SignInAttempt) =>
+  Option.some(RowState.SigningIn({ ...keptEnd(from), attempt }));
 const warningOf = (read: AccountRead): Option.Option<Warning> =>
   read._tag === "Loading" ? Option.none() : Option.some(read.warning);
 
@@ -208,7 +212,7 @@ const codeWaitEnded = (
   state.attempt.via._tag === "Refused" &&
   state.attempt.via.wait === "running" &&
   state.attempt.via.retryAt === retryAt
-    ? signingIn({
+    ? signingIn(state, {
         ...state.attempt,
         via: Via.Refused({ ...state.attempt.via, wait: "ended" }),
       })
@@ -238,7 +242,7 @@ export function transition(
   switch (event._tag) {
     case "SignInStarted":
       return startsAnew(state)
-        ? signingIn({
+        ? signingIn(state, {
             id: event.attempt,
             config: event.config,
             via: event.via === "browser" ? Via.Browser() : Via.Getting(),
@@ -246,7 +250,7 @@ export function transition(
         : Option.none();
     case "SwitchedToCode":
       return state._tag === "SigningIn" && state.attempt.via._tag === "Browser"
-        ? signingIn({
+        ? signingIn(state, {
             id: event.attempt,
             config: event.config,
             via: Via.Getting(),
@@ -256,13 +260,16 @@ export function transition(
       return waitsFor(state, event.attempt) &&
         state._tag === "SigningIn" &&
         state.attempt.via._tag === "Getting"
-        ? signingIn({ ...state.attempt, via: Via.Shown({ code: event.code }) })
+        ? signingIn(state, {
+            ...state.attempt,
+            via: Via.Shown({ code: event.code }),
+          })
         : Option.none();
     case "CodeRefused":
       return waitsFor(state, event.attempt) &&
         state._tag === "SigningIn" &&
         state.attempt.via._tag === "Getting"
-        ? signingIn({
+        ? signingIn(state, {
             ...state.attempt,
             via: Via.Refused({
               kind: event.kind,
@@ -273,7 +280,9 @@ export function transition(
         : Option.none();
     case "AttemptEnded":
       return waitsFor(state, event.attempt)
-        ? Option.some(RowState.SignedOut({ notice: event.notice }))
+        ? Option.some(
+            RowState.SignedOut({ ...keptEnd(state), notice: event.notice }),
+          )
         : Option.none();
     case "AttemptSucceeded":
       return waitsFor(state, event.attempt)
@@ -312,7 +321,11 @@ export function transition(
         : Option.none();
     case "SessionEndedByServer":
       return state._tag === "SignedIn"
-        ? Option.some(RowState.SignedOut({ notice: "endedByServer" }))
+        ? Option.some(RowState.SignedOut({ notice: "none", end: event.end }))
+        : Option.none();
+    case "EndRestored":
+      return state._tag === "SignedOut"
+        ? Option.some(RowState.SignedOut({ notice: "none", end: event.end }))
         : Option.none();
     case "SignOutRequested":
       return state._tag === "SignedIn"

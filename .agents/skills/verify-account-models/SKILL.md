@@ -17,12 +17,13 @@ Sync commit: `2f22a7480` on `next`. At this commit the models describe the code 
 | Model | File | What the model describes |
 | --- | --- | --- |
 | Tokens | `core/tokens.ts` | machine `Tokens.session` |
-| Tokens | `core/session.ts` | `unsettle`, `refresh`, `notSent`, `forcedRefresh`, `access`, `readMe`, `restore` |
+| Tokens | `core/session.ts` | `unsettle`, `refresh`, `notSent`, `forcedRefresh`, `access`, `readMe`, `restore`, `end` and `signedOutByServer` with the cause that they store |
+| Tokens | `core/session-record.ts` | the stored end of a session, which takes the place of the tokens |
 | Tokens, PluginAttempt | `core/state.ts` | machine `Account.row` |
 | Tokens | `obsidian/page-model.ts` | the row text and its buttons |
 | Tokens | `core/read-failure.ts` | `failedRead`: the warning of each refused read |
 | Tokens | `device-grant/transport.ts` | `REQUEST_DEADLINE` (the 15 s time-out) |
-| Tokens | `device-grant/oauth-requests.ts` | the token request (`answered`, `token`): `invalidGrant`, `refusal` and the transport failure that choose the branch of a refresh |
+| Tokens | `device-grant/oauth-requests.ts` | the token request (`answered`, `token`): `invalidGrant`, `signInEnd`, `refusal` and the transport failure that choose the branch of a refresh |
 | Tokens | `core/oauth.ts` | `reachable`, the request with no token that `notSent` sends before each refresh |
 | Tokens, PluginAttempt | `core/account.ts` | `reload`, `readFor` and `load` with the retry wait, the `ended` hook of `makeSession`, `signOut`, the shared token lock |
 | PluginAttempt | `core/sign-in-attempt.ts` | `signIn`, `startCode`, `signInWithCode`, `cancel`, `finishSignIn`, `pollCode`, `receiveCallback` (`callbackDecision`, `arrivalDecision`, the consume), `restore` |

@@ -38,6 +38,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { Account, layerAccount } from "./account.ts";
 import type { PendingRoute } from "./ports.ts";
 import { Online } from "./ports.ts";
+import type { SessionEnd } from "./session-record.ts";
 import {
   AccountRead,
   AccountRefreshUnsettled,
@@ -109,6 +110,8 @@ const markedRecordOf = (refreshToken: string, firstSentAt: number) =>
     issuer: SCRIPTED_CLOUD.issuer,
     unsettled: { firstSentAt },
   });
+const endRecordOf = (ended: SessionEnd) =>
+  JSON.stringify({ version: 1, ended });
 const pagesOf = (urls: readonly string[]) =>
   urls.map((url) => url.split("?")[0]);
 
@@ -250,12 +253,13 @@ describe("an api call with no usable token", () => {
         assert.deepStrictEqual(
           state,
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "none",
+            end: "endedByServer",
             revocationPending: false,
           }),
         );
         const kept = store.held.record;
-        assert.deepStrictEqual(kept, Option.none());
+        assert.deepStrictEqual(kept, Option.some(endRecordOf("endedByServer")));
         const sent = cloud.requests.length;
         const next = yield* Effect.flip(service.api.me);
         assert.strictEqual(next._tag, "AccountSignedOut");
@@ -463,11 +467,15 @@ describe("a read that the cloud refuses", () => {
         assert.deepStrictEqual(
           state,
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "none",
+            end: "endedByServer",
             revocationPending: false,
           }),
         );
-        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.deepStrictEqual(
+          store.held.record,
+          Option.some(endRecordOf("endedByServer")),
+        );
         assert.deepStrictEqual(
           cloud.requests.slice(sent).map(({ url }) => new URL(url).pathname),
           [
@@ -499,7 +507,8 @@ describe("a read that the cloud refuses", () => {
         assert.deepStrictEqual(
           state,
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "none",
+            end: "endedByServer",
             revocationPending: false,
           }),
         );
@@ -531,7 +540,8 @@ describe("a read that the cloud refuses", () => {
         assert.deepStrictEqual(
           states.at(-1),
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "none",
+            end: "endedByServer",
             revocationPending: false,
           }),
         );
@@ -543,7 +553,10 @@ describe("a read that the cloud refuses", () => {
               state.account.warning._tag === "Other",
           ),
         );
-        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.deepStrictEqual(
+          store.held.record,
+          Option.some(endRecordOf("endedByServer")),
+        );
         assert.lengthOf(
           cloud.requests.filter(({ url }) => meOf(url)),
           2,
@@ -1818,25 +1831,49 @@ describe("a vault that starts with a stored session", () => {
       }),
   );
 
-  it.effect(
-    "signs out with the reason to sign in again and removes the record when the cloud rejects the refresh token",
-    () =>
+  it.effect.each<[string, object, SessionEnd]>([
+    ["a reuse", { sign_in_end: "reuse" }, "endedByReuse"],
+    [
+      "a sign-out on the account page",
+      { sign_in_end: "signed-out" },
+      "endedBySignOut",
+    ],
+    ["a new password", { sign_in_end: "password" }, "endedByPassword"],
+    [
+      "a reason that this build does not know",
+      { sign_in_end: "later" },
+      "endedByServer",
+    ],
+  ])(
+    "signs out with %s that the cloud gives, tells it once, and keeps it over a restart that sends nothing",
+    ([, reason, end]) =>
       Effect.gen(function* () {
-        const { cloud, store, settled } = yield* restartedVault({
-          token: rejected,
+        const ended = AccountState.SignedOut({
+          notice: "none",
+          end,
+          revocationPending: false,
+        });
+        const { cloud, service, store, settled } = yield* restartedVault({
+          token: answers.json(400, { error: "invalid_grant", ...reason }),
         });
 
         const state = yield* settled;
-
+        assert.deepStrictEqual(state, ended);
         assert.deepStrictEqual(
-          state,
-          AccountState.SignedOut({
-            notice: "endedByServer",
-            revocationPending: false,
-          }),
+          store.held.record,
+          Option.some(endRecordOf(end)),
         );
-        assert.deepStrictEqual(store.held.record, Option.none());
         assert.lengthOf(cloud.tokenRequests(), 1);
+        const told = yield* service.nextSessionEnd;
+        assert.strictEqual(told, end);
+
+        const next = yield* restartedVault({ record: endRecordOf(end) });
+        const restarted = yield* next.service.state;
+        assert.deepStrictEqual(restarted, ended);
+        const toldAgain = yield* Effect.forkChild(next.service.nextSessionEnd);
+        yield* TestClock.adjust(Duration.minutes(1));
+        assert.isUndefined(toldAgain.pollUnsafe());
+        assert.lengthOf(next.cloud.requests, 0);
       }),
   );
 
@@ -1914,7 +1951,8 @@ describe("a vault that starts with a stored session", () => {
         assert.deepStrictEqual(
           state,
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "none",
+            end: "endedByServer",
             revocationPending: false,
           }),
         );
@@ -2710,6 +2748,50 @@ describe("the poll of a sign-in with a code", () => {
             revocationPending: false,
           }),
         );
+      }),
+  );
+
+  it.effect(
+    "shows the reason of the end and Manage account again, with the line of the attempt, after a cancelled sign-in and after a failed one",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, callback } = yield* vaultWith([], {
+          record: endRecordOf("endedByServer"),
+        });
+        cloud.script.device = codeIssued(60);
+        const row = Effect.map(service.state, (state) => {
+          const [shown] = accountRows(state);
+          return {
+            warning: shown?.warning,
+            nextStep: shown?.nextStep,
+            actions: shown?.actions?.map(({ label }) => label),
+          };
+        });
+        const endedRow = {
+          warning: m.settings_account_signed_out_by_server(),
+          actions: [
+            m.settings_account_sign_in_action(),
+            m.settings_account_manage_action(),
+          ],
+        };
+
+        yield* service.signIn;
+        yield* service.signInWithCode;
+        yield* service.cancelSignIn;
+        const cancelled = yield* row;
+        yield* service.signIn;
+        cloud.script.token = rejected;
+        yield* service.receiveCallback(callback());
+        const failed = yield* row;
+
+        assert.deepStrictEqual(cancelled, {
+          ...endedRow,
+          nextStep: m.settings_account_sign_in_cancelled(),
+        });
+        assert.deepStrictEqual(failed, {
+          ...endedRow,
+          nextStep: m.settings_account_sign_in_failed(),
+        });
       }),
   );
 
@@ -3524,7 +3606,7 @@ describe("a refresh whose answer is lost", () => {
       }),
   );
   it.effect(
-    "Tokens-neg-resendRefusedKeeps: a resend that gets invalid_grant ends the vault with the neutral text, removes the record, and sends that refresh token never again",
+    "Tokens-neg-resendRefusedKeeps: a resend that gets invalid_grant ends the vault with the neutral text, removes the tokens, and sends that refresh token never again",
     () =>
       Effect.gen(function* () {
         const { cloud, service, store } = yield* lostRefresh;
@@ -3540,7 +3622,8 @@ describe("a refresh whose answer is lost", () => {
         assert.deepStrictEqual(
           ended,
           AccountState.SignedOut({
-            notice: "endedByServer",
+            notice: "none",
+            end: "endedByServer",
             revocationPending: false,
           }),
         );
@@ -3548,7 +3631,10 @@ describe("a refresh whose answer is lost", () => {
           accountRows(ended)[0]?.warning,
           m.settings_account_signed_out_by_server(),
         );
-        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.deepStrictEqual(
+          store.held.record,
+          Option.some(endRecordOf("endedByServer")),
+        );
         assert.strictEqual(error._tag, "AccountSignedOut");
         assert.lengthOf(cloud.tokenRequests(), sent);
       }),

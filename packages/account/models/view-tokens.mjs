@@ -1,7 +1,14 @@
+const ENDED = {
+  reuse:
+    "ZotLit Cloud signed out this vault to protect your account, because its sign-in was also used from another place.",
+  list: "This vault was signed out from your account page.",
+  cred: "This vault was signed out because the password of your account changed.",
+  unknown: "This vault is signed out of ZotLit Cloud.",
+};
 const rowA = (v) =>
   v.row === "out"
     ? v.notice === "ended"
-      ? "'ZotLit signed you out of this vault. Sign in again.' [Sign in]"
+      ? `'${ENDED[v.told]} Sign in again.' [Sign in] [Manage account]`
       : "'The sign-in page opens in your browser.' [Sign in] [Use a code]"
     : v.row === "loading"
       ? "'Loading your account' [Sign out]"
@@ -23,10 +30,7 @@ export const title =
   "Token refresh and the account read (vault A, with vault B beside it)";
 export const state = (v) => ({
   "Vault A": rowA(v),
-  "Vault B":
-    v.rowB === "ended"
-      ? "'ZotLit signed you out of this vault. Sign in again.' [Sign in]"
-      : "Signed in",
+  "Vault B": v.rowB === "ended" ? "signed out by the cloud" : "Signed in",
 });
 export const step = (a, f, t) => {
   const M = {
@@ -36,7 +40,9 @@ export const step = (a, f, t) => {
         ? "you press Check again [after the wait]"
         : "you open the settings or press Check again",
     YouSignInAgain: "you sign in again",
+    YouCancelSignInOrItFails: "you cancel a sign-in, or it fails",
     Restart: "Obsidian starts again",
+    RestartSignedOut: "Obsidian starts again",
     FirstRead: null,
     SecondRead: null,
     MeAnswered:

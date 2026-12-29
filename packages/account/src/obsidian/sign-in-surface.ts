@@ -11,7 +11,7 @@ import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { ACCOUNT_ROW_ID } from "./page-model.ts";
+import { ACCOUNT_ROW_ID, sessionEndText } from "./page-model.ts";
 import { SignInDialog } from "./sign-in-dialog.ts";
 import {
   attemptEndNotice,
@@ -59,6 +59,7 @@ export const layerSignInSurface: Layer.Layer<
     let shown: { readonly dialog: SignInDialog; readonly win: Window } | null =
       null;
     let origin: SignInOrigin = "elsewhere";
+    let hideEnd: Effect.Effect<void> = Effect.void;
 
     const fire = <A, E>(effect: Effect.Effect<A, E>) =>
       bridge.runAndForget(
@@ -125,23 +126,47 @@ export const layerSignInSurface: Layer.Layer<
         else shown?.dialog.draw(signInView(state));
         if (reveal) revealSetting(app, manifest.id, ACCOUNT_ROW_ID);
         if (notice !== undefined) yield* notifier.show(notice);
+        if (state._tag === "SignedIn") yield* hideEnd;
       }),
     ).pipe(Effect.forkScoped);
     yield* Effect.addFinalizer(() => Effect.sync(close));
 
+    const start = Effect.fn("SignInSurface.start")(function* (
+      win: Window,
+      from: SignInOrigin,
+      via: "browser" | "code",
+    ) {
+      const state = yield* account.state;
+      if (state._tag === "SignedIn") return;
+      origin = from;
+      open(win);
+      if (via === "code") yield* run(begin(account.signInWithCode));
+      else if (state._tag === "SignedOut") yield* run(begin(account.signIn));
+    });
+
+    yield* Effect.gen(function* () {
+      const end = yield* account.nextSessionEnd;
+      const { hide } = yield* notifier.show(
+        {
+          title: sessionEndText(end),
+          actions: [
+            {
+              label: m.settings_account_sign_in_action(),
+              run: () => fire(start(activeWindow, "elsewhere", "browser")),
+            },
+            {
+              label: m.settings_account_manage_action(),
+              run: () => fire(account.openCloudPage("account")),
+            },
+          ],
+        },
+        { duration: 0 },
+      );
+      hideEnd = hide;
+    }).pipe(Effect.forever, Effect.forkScoped);
+
     return SignInSurface.of({
-      start: Effect.fn("SignInSurface.start")(function* (
-        win: Window,
-        from: SignInOrigin,
-        via: "browser" | "code",
-      ) {
-        const state = yield* account.state;
-        if (state._tag === "SignedIn") return;
-        origin = from;
-        open(win);
-        if (via === "code") yield* run(begin(account.signInWithCode));
-        else if (state._tag === "SignedOut") yield* run(begin(account.signIn));
-      }),
+      start,
       resume: Effect.fn("SignInSurface.resume")(function* (
         win: Window,
         from: SignInOrigin,
