@@ -720,14 +720,14 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
   );
 
   it.effect(
-    "signs out with the reason to sign in again, and removes the record, when a restart finds a refresh token that the cloud already replaced",
+    "signs out with the reason to sign in again, and removes the record, when a restart finds a refresh token whose new token was already used, and sends the refused token never again",
     () =>
       Effect.gen(function* () {
         const { cloud, store, signedIn } = yield* signedInVault;
         yield* signedIn;
         const unsaved = Option.getOrThrow(store.held.record);
-        const refreshed = yield* vaultOver(cloud, store);
-        yield* refreshed.settled;
+        for (let start = 0; start < 2; start++)
+          yield* (yield* vaultOver(cloud, store)).settled;
         yield* Effect.promise(() => cloud.endRefreshReuse());
 
         const stale = memoryTokenStore(unsaved);
@@ -742,6 +742,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
           }),
         );
         assert.deepStrictEqual(stale.held.record, Option.none());
+        yield* restarted.service.reload;
         assert.deepStrictEqual(
           restarted.requests.map(({ path }) => path),
           [DISCOVERY, "/api/auth/oauth2/token"],
@@ -1010,7 +1011,7 @@ describe("a refresh whose answer is lost, against the cloud stand-in", () => {
 
   const lostThenBack = Effect.fnUntraced(function* (
     step: "request" | "answer",
-    { wait, restart }: (typeof RETURNS)[number],
+    { wait, restart }: Pick<(typeof RETURNS)[number], "wait" | "restart">,
   ) {
     const here = yield* signedInVault;
     const there = yield* vaultOver(here.cloud);
@@ -1059,15 +1060,20 @@ describe("a refresh whose answer is lost, against the cloud stand-in", () => {
     assert.strictEqual(sentOffline, 1);
     assert.deepStrictEqual(resent.at(-1)?.record, marked);
     assert.deepStrictEqual(otherState, READ_ROW(here.account));
-    return { here, back, state, sentBack, sentLater };
+    return { here, state, sentBack, sentLater };
   });
 
-  it.effect.each(RETURNS)(
-    "keeps the sign-in when a refresh that never reached the cloud gets no answer, and carries on with the same refresh token when the account host answers again $when",
-    (back) =>
+  it.effect.each(
+    RETURNS.flatMap((back) => [
+      { ...back, step: "request" as const, lost: "never reached the cloud" },
+      { ...back, step: "answer" as const, lost: "reached the cloud" },
+    ]),
+  )(
+    "keeps the sign-in when a refresh that $lost gets no answer, and carries on with the same refresh token when the account host answers again $when",
+    ({ step, ...back }) =>
       Effect.gen(function* () {
         const { here, state, sentBack, sentLater } = yield* lostThenBack(
-          "request",
+          step,
           back,
         );
 
@@ -1075,33 +1081,6 @@ describe("a refresh whose answer is lost, against the cloud stand-in", () => {
         const record = Option.getOrThrow(here.store.held.record);
         assert.notInclude(record, "unsettled");
         assert.strictEqual(sentLater, sentBack);
-      }),
-  );
-
-  it.effect.each(RETURNS)(
-    "ends only the sign-in of this vault, with the text that ZotLit signed it out, when a refresh reached the cloud, its answer is lost and the same refresh token goes again $when, and sends that refresh token never again; another vault of the account stays signed in and refreshes",
-    (back) =>
-      Effect.gen(function* () {
-        const {
-          here,
-          back: vault,
-          state,
-          sentBack,
-          sentLater,
-        } = yield* lostThenBack("answer", back);
-        const error = yield* Effect.flip(vault.service.api.me);
-
-        assert.deepStrictEqual(
-          state,
-          AccountState.SignedOut({
-            notice: "endedByServer",
-            revocationPending: false,
-          }),
-        );
-        assert.deepStrictEqual(here.store.held.record, Option.none());
-        assert.strictEqual(error._tag, "AccountSignedOut");
-        assert.strictEqual(sentLater, sentBack);
-        assert.strictEqual(vault.tokenRequests(), sentBack);
       }),
   );
 });

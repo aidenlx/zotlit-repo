@@ -67,6 +67,6 @@ A config that expects `breaks` and now holds has lost its ability to fail: find 
 
 ## Scope
 
-[scope.md](scope.md) gives the bounds of each check and what the models leave out or assume: read it before you trust a pass. The main gaps: a kill while a refresh is in flight, a refusal of the token endpoint, and the sign-out guard `queuesToken`.
+[scope.md](scope.md) gives the bounds of each check and what the models leave out or assume: read it before you trust a pass. The main gaps: a second holder of the tokens, a refusal of the token endpoint, and the sign-out guard `queuesToken`.
 
 For drift that built up over many commits, run the pstack `/maintain-formal-verification-skill` with this skill as its input.
