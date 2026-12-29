@@ -32,7 +32,7 @@ declare namespace _ZoteroTypes {
     > = {
       reader: ReaderInstance;
       params: T extends "createAnnotationContextMenu"
-        ? { currentID: string }
+        ? { ids: string[]; currentID?: string }
         : unknown;
       append(this: void, menu: { label: string; onCommand(): void }): void;
     };

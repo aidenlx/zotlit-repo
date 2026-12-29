@@ -30,9 +30,14 @@ const itemOf = (key: string) =>
 const PAPER = itemOf("RUGIER24");
 const NOTED = itemOf("BUSH45AA");
 const UNNOTED = itemOf("DMTUFBKT");
-const ANNOTATION = ANNOTATIONS.find(({ key }) => key === "HRK7BG32")!;
+const ANNOTATION = ANNOTATIONS.find(({ key }) => key === "PUPR5FG5")!;
 
 const PAGE_TEXT = { any: true, sel: ".textLayer span", text: "Editorial" };
+const HIGHLIGHTED_TEXT = {
+  any: true,
+  sel: ".textLayer span",
+  textIncludes: ANNOTATION.text!,
+};
 
 const rdp = () => authorizationFixture!.rdp;
 const menuEntry = async (message: Parameters<typeof companionLabel>[1]) => ({
@@ -106,12 +111,7 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
       await activeNoteKey(PAPER.key);
       expect(await lastLink()).toContain(`open?item=${PAPER.itemID}&`);
 
-      await zoteroClick(vaultId!, { role: "button", name: "Toggle Sidebar" });
-      await zoteroRightClick(vaultId!, {
-        any: true,
-        sel: "[data-sidebar-annotation-id]",
-        textIncludes: ANNOTATION.comment!,
-      });
+      await zoteroRightClick(vaultId!, HIGHLIGHTED_TEXT);
       await zoteroClick(vaultId!, {
         any: true,
         text: await companionLabel(rdp(), "zotlit-menu-reader-annot-explore"),
@@ -125,11 +125,24 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
         undefined,
         {
           ready: (titles) =>
-            titles.some((title) => title.includes(ANNOTATION.comment!)),
+            titles.some((title) => title.includes(ANNOTATION.text!)),
           what: "the template fields of the annotation",
         },
       );
       expect(await lastLink()).toContain(`annotation=${ANNOTATION.key}`);
+
+      await zoteroRightClick(vaultId!, HIGHLIGHTED_TEXT);
+      await zoteroClick(vaultId!, {
+        any: true,
+        text: await companionLabel(rdp(), "zotlit-menu-reader-annot-copy-key"),
+      });
+      await expect
+        .poll(() =>
+          rdp().json<string | false>(
+            `Zotero.Utilities.Internal.getClipboard("text/plain")`,
+          ),
+        )
+        .toBe(ANNOTATION.key);
 
       const setCompanion = (method: "enable" | "disable") =>
         rdp().json(`(async () => {

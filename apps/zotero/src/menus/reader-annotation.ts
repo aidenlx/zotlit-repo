@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 
 import { withLogCategory } from "@zotlit/shared/logging";
 
+import { annotationTarget } from "./annotation-target.ts";
 import { commandRunner } from "./command.ts";
 import { copyObjectKeys } from "./copy-key.ts";
 import { ObsidianLinks } from "./obsidian.ts";
@@ -29,22 +30,28 @@ export const layerReaderAnnotationMenu = Layer.effectDiscard(
     yield* readers.onMenu(
       "createAnnotationContextMenu",
       ({ reader, params, append }) => {
-        append({
-          label: exploreLabel,
-          onCommand() {
-            const item = readerAttachment(library, reader)?.topLevelItem;
-            if (item) run(links.explore(item, params.currentID));
-          },
-        });
+        const target = annotationTarget(params);
+        if (target !== undefined)
+          append({
+            label: exploreLabel,
+            onCommand() {
+              const item = readerAttachment(library, reader)?.topLevelItem;
+              if (item) run(links.explore(item, target));
+            },
+          });
         append({
           label: copyLabel,
           onCommand() {
             const item = readerAttachment(library, reader)?.topLevelItem;
             if (item)
               run(
-                copyObjectKeys([
-                  { key: params.currentID, libraryID: item.libraryID },
-                ]),
+                copyObjectKeys(
+                  // `params.ids.map` gives an array of the reader frame, which refuses our objects.
+                  Array.from(params.ids, (key) => ({
+                    key,
+                    libraryID: item.libraryID,
+                  })),
+                ),
               );
           },
         });
