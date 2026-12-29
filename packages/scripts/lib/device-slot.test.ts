@@ -854,6 +854,44 @@ describe("the iPhone that usbmuxd dropped", () => {
   });
 });
 
+describe("the Device Queue", () => {
+  it("lets a hold end by itself before the next run takes the phone, and gives it no notice", async () => {
+    vi.stubEnv("ANDROID_SERIAL", undefined);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const dir = await tempDir();
+    const first = await hold(dir, PIXEL, "Pixel 7a");
+    const seen: (SlotOwner | undefined)[] = [];
+    const next = await acquireDeviceSlot(
+      "pixel",
+      {
+        manual: true,
+        command: "next",
+        signals: false,
+        log: () => undefined,
+        host: { ...SLOT_HOST, env: {} },
+        pollMs: 10,
+        whileWaiting: async () => {
+          const { holders } = await readDesktopSlotStatus({
+            admission: deviceAdmission(
+              { serial: PIXEL, name: "Pixel 7a" },
+              dir,
+            ),
+          });
+          seen.push(holders[0]);
+          first.release();
+        },
+      },
+      { host: fakeMac({ adb: { [PIXEL]: "device" } }), dir },
+    );
+    next.release();
+    expect(seen).toEqual([
+      { ...first.owner, alive: true, kind: "manual", overdue: false },
+    ]);
+  });
+});
+
 describe("the repair of adb", () => {
   it("leaves adb running when it lists every Android device", async () => {
     const mac = fakeMac({ adb: { [PIXEL]: "device" } });

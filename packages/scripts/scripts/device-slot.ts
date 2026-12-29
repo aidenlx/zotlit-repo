@@ -41,7 +41,7 @@ import { runHeld } from "#slot-run";
 
 const EXIT_USAGE = 2;
 
-const epilogue = `A phone or an emulator runs one Obsidian, with one open vault and one set of plugin builds. One task holds the device from its first write to its last read, and every other session on this Mac waits in that device's queue, in first-in, first-out order.
+const epilogue = `A phone or an emulator runs one Obsidian, with one open vault and one set of plugin builds. One task holds the device from its first write to its last read, and every other session on this Mac waits in that device's queue, in first-in, first-out order. A waiting run never shortens the hold before it, unless it has --give-notice.
 
 Device: a part of the name (pixel, iphone, ipad), a serial that status prints, or ${EMULATOR_DEVICE}. The Device Slot holds only a phone that ${testDevicesFile()} lists, as {"<serial>": "<name>"}, and finds it by that name. Only the owner of a phone adds it there: a phone that the list does not name, such as the owner's own phone, is not for tests.
 
@@ -55,12 +55,12 @@ A hold covers only its command and the processes that it starts. A script of .ag
 Exit codes of run:
   1    the emulator did not start; the message names the cause.
   ${EXIT_DEVICE_UNREACHABLE}   the Mac cannot reach the device; the message names the cause and who repairs it.
-  ${EXIT_ADMISSION_BLOCKED}   another session has the device, the Memory Gate stayed closed, or the Memory Guard ended the run; the message names it. Run again later, or give a longer --wait.
-  ${EXIT_LEASE_ENDED}   the hold ended before the command did: a waiter's notice ran out, a hold without --measure reached its cap of ${formatDuration(MANUAL_HOLD_CAP_MS)}, or a --measure command was silent or too long.
+  ${EXIT_ADMISSION_BLOCKED}   another session has the device, the Memory Gate stayed closed, or the Memory Guard ended the run; the message names it. Run again later, or give a longer --wait: more than ${formatDuration(MANUAL_HOLD_CAP_MS)} outlasts a hold without --measure.
+  ${EXIT_LEASE_ENDED}   the hold ended before the command did: the notice of a run with --give-notice ran out, a hold without --measure reached its cap of ${formatDuration(MANUAL_HOLD_CAP_MS)}, or a --measure command was silent or too long.
   ${EXIT_USAGE}    usage error.
   otherwise the command's code, or 128 plus the signal number.
 
-A hold ends when its command ends or its process is gone. When the command ends, each process that it left running in its process group gets SIGTERM, and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, before the end of the hold. SIGTERM, SIGINT and SIGHUP end the hold: the command's process group gets the signal and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, the emulator stops at once, and the slot is free when both are gone. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends; a hold without --measure ends ${formatDuration(MANUAL_HOLD_CAP_MS)} after its admission at the latest. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
+A hold ends when its command ends or its process is gone. When the command ends, each process that it left running in its process group gets SIGTERM, and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, before the end of the hold. SIGTERM, SIGINT and SIGHUP end the hold: the command's process group gets the signal and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, the emulator stops at once, and the slot is free when both are gone. A hold without --measure ends ${formatDuration(MANUAL_HOLD_CAP_MS)} after its admission at the latest, so a waiting run needs no notice to get past a forgotten one; a run with --give-notice ends it ${formatDuration(NOTICE_MS)} after the notice. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
 
 At the end of a hold of a phone, the Device Slot leaves the phone as the hold found it: airplane mode off, the Wi-Fi connected when it was, Obsidian answering, and the tabs of the start open. It prints each state that it repaired, and NOT REPAIRED for one that it could not repair. It also prints NOT REPAIRED with the name of each secret that the hold lost, or with the two vaults when the hold ends in another vault than it began in.
 
@@ -123,7 +123,7 @@ await yargs(hideBin(process.argv))
   )
   .command(
     "run",
-    "hold a device around a command: run --device <device> [--measure] [--wait <dur>] -- <command...>",
+    "hold a device around a command: run --device <device> [--measure] [--wait <dur>] [--give-notice] -- <command...>",
     (y) =>
       y
         .option("device", {
@@ -140,6 +140,11 @@ await yargs(hideBin(process.argv))
         .option("wait", {
           type: "string",
           describe: `how long to wait for the device (default ${formatDuration(ADMISSION_DEADLINE_MS)})`,
+        })
+        .option("give-notice", {
+          type: "boolean",
+          default: false,
+          describe: `end a hold without --measure early: it gets ${formatDuration(NOTICE_MS)} of notice, and then its command ends with ${EXIT_LEASE_ENDED}. Only for a person who asks for the device now`,
         }),
     async (argv) => {
       const command = ((argv["--"] as unknown[] | undefined) ?? []).map(String);
@@ -154,6 +159,7 @@ await yargs(hideBin(process.argv))
           acquireDeviceSlot(argv.device, {
             ...hold,
             waitMs,
+            giveNotice: argv.giveNotice,
             ...(argv.measure
               ? { silenceMs: MEASURE_SILENCE_MS }
               : { manual: true, capMs: MANUAL_HOLD_CAP_MS }),

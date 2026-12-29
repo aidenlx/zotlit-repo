@@ -38,6 +38,7 @@ await runHeld({
         tokenEnv: "ZOTLIT_DEVICE_SLOT",
         memoryGate: true,
         display: false,
+        givesNoticeByDefault: false,
         slotName: "Emulator Slot",
         queueName: "Device Queue",
       },

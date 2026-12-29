@@ -28,6 +28,7 @@ await acquireEmulatorSlot(
   {
     silenceMs: 60_000,
     waitMs: 0,
+    giveNotice: true,
     signals: false,
     command: "waiter",
     worktree: "/waiter",

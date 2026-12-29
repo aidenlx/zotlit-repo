@@ -62,6 +62,7 @@ export interface Admission {
   /** The state dir of the Memory Gate, when it is not the dir of the slot. The machine gate and the Memory Guard read only desktopStateDir(). */
   gateDir?: () => string;
   display: boolean;
+  givesNoticeByDefault: boolean;
   slotName: string;
   queueName: string;
 }
@@ -84,6 +85,7 @@ export const DESKTOP_ADMISSION: Admission = {
   // One Vitest worker (the e2e and docs-walk configs set fileParallelism: false) and the one desktop app that it drives.
   gateWidth: 2,
   display: true,
+  givesNoticeByDefault: true,
   slotName: "Desktop Slot",
   queueName: "Desktop Queue",
 };
@@ -215,6 +217,7 @@ export type DesktopSlotOptions = HoldKind & {
   command?: string;
   worktree?: string;
   waitMs?: number;
+  giveNotice?: boolean;
   pollMs?: number;
   whileWaiting?: () => Promise<void>;
   remindMs?: number;
@@ -357,6 +360,7 @@ export async function acquireDesktopSlot(
           graceMs,
           killAfterMs,
           insideOwnHold: options.insideOwnHold ?? false,
+          giveNotice: options.giveNotice ?? admission.givesNoticeByDefault,
           worktree: record.worktree,
         });
         for (const holder of plan.takeOver) {
@@ -665,13 +669,10 @@ export function describeHolder(owner: SlotOwner, now: number): string {
   const progress = owner.progress
     ? `last progress ${owner.progress.at} (${owner.progress.what})`
     : "no progress yet";
-  const cap = owner.capEndsAt
-    ? `, ends at ${owner.capEndsAt} at the latest`
-    : "";
   const lease = owner.manual
     ? owner.notice
       ? `manual hold, ${progress}, on notice for ${owner.notice.waiter}: ends ${owner.leaseEndsAt}${overdue}`
-      : `manual hold, ${progress}, yields when a run waits${cap}`
+      : `manual hold, ${progress}, ${owner.capEndsAt ? `ends with its command, at ${owner.capEndsAt} at the latest` : "yields when a run waits"}`
     : `automated, ${progress}, silence limit ${formatDuration(owner.silenceMs ?? 0)}, Lease ends ${owner.leaseEndsAt ?? "after admission"}${overdue}`;
   return `pid ${owner.pid} (${owner.command}) in ${owner.worktree}${exclusive}, admitted ${owner.admittedAt}, ${lease}`;
 }
@@ -761,6 +762,7 @@ export function headPlan(seen: {
   graceMs: number;
   killAfterMs: number;
   insideOwnHold: boolean;
+  giveNotice: boolean;
   worktree: string;
 }): HeadPlan {
   const alive = seen.holders.filter((holder) => holder.alive);
@@ -795,7 +797,9 @@ export function headPlan(seen: {
   }
   return {
     ...plan,
-    notify: alive.filter((holder) => holder.manual && !holder.notice),
+    notify: seen.giveNotice
+      ? alive.filter((holder) => holder.manual && !holder.notice)
+      : [],
   };
 }
 

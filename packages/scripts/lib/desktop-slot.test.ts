@@ -231,6 +231,7 @@ describe("the head waiter", () => {
       graceMs: EVICTION_GRACE_MS,
       killAfterMs: KILL_AFTER_MS,
       insideOwnHold: false,
+      giveNotice: true,
       worktree: "/b",
       ...seen,
     });

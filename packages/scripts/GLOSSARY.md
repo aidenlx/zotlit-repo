@@ -112,7 +112,8 @@ _Avoid_: idle timeout, heartbeat timeout
 
 **Notice**:
 The period a manual hold keeps its Desktop Slot after a waiter that needs the
-slot asks for it; the hold prints who waits and when it ends, then ends.
+slot asks for it; the hold prints who waits and when it ends, then ends. A
+hold of a Device Slot gets one only from a run that asks for it with a flag.
 _Avoid_: preemption warning, grace period
 
 **Device Slot**:
