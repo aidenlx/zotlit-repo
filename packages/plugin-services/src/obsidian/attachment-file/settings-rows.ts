@@ -315,6 +315,8 @@ export function webDavAddressWarning(entered: string): string | null {
       return m.settings_webdav_address_credentials();
     case "malformed":
       return m.settings_webdav_address_malformed();
+    case "zotlit-cloud-storage":
+      return m.settings_webdav_address_zotlit_cloud();
   }
 }
 

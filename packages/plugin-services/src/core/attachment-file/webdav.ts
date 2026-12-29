@@ -9,6 +9,7 @@ import { Base64, Hex } from "effect/encoding";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
+import { storageOrigins } from "@zotlit/cloud-contract/lines";
 import { regex } from "@zotlit/config/regex";
 
 import type { SourceReason } from "./file-sync.ts";
@@ -44,7 +45,14 @@ export type WebDavAddress =
       readonly root: WebDavRoot;
       readonly clearText: boolean;
     }
-  | { readonly kind: "empty" | "not-absolute" | "credentials" | "malformed" };
+  | {
+      readonly kind:
+        | "empty"
+        | "not-absolute"
+        | "credentials"
+        | "malformed"
+        | "zotlit-cloud-storage";
+    };
 
 export interface WebDavAccess {
   readonly root: WebDavRoot;
@@ -128,12 +136,11 @@ const PROP_RANGE = regex("^bytes 0-(\\d+)/(\\d+)$", "u");
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
-/**
- * The address that the user entered, read as Zotero reads its WebDAV URL: an
- * absolute `http:` or `https:` address with no user or password in it, to
- * which Zotero adds `zotero/`. An address that already ends in `zotero`
- * names that folder, so the root ends in one `zotero/`.
- */
+const CLOUD_STORAGE_ORIGINS: ReadonlySet<string> = new Set(
+  Object.values(storageOrigins),
+);
+
+/** Zotero adds `zotero/` to the WebDAV URL that its user enters. */
 export function webDavAddressOf(entered: string): WebDavAddress {
   const text = entered.trim();
   if (text === "") return { kind: "empty" };
@@ -144,6 +151,8 @@ export function webDavAddressOf(entered: string): WebDavAddress {
     return { kind: "credentials" };
   if (url.hostname === "" || url.search !== "" || url.hash !== "")
     return { kind: "malformed" };
+  if (CLOUD_STORAGE_ORIGINS.has(url.origin))
+    return { kind: "zotlit-cloud-storage" };
   const path = url.pathname.replace(/\/+$/u, "");
   const folder = path.endsWith("/zotero") ? path : `${path}/zotero`;
   return {
