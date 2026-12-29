@@ -1,9 +1,11 @@
+import type { RequestArgs, Send } from "#kit/http-patch.ts";
 import { getLogger } from "@logtape/logtape";
-import { around } from "monkey-around";
+import { Effect, Layer } from "effect";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { storageOrigins } from "@zotlit/cloud-contract/lines";
 
+import { ZoteroHttpPatch } from "#kit/http-patch.ts";
 import { requireMessage } from "#lib/l10n.ts";
 
 const logger = getLogger(["zotlit", "zotero", "storage"]);
@@ -19,8 +21,6 @@ const BUCKETS: Record<WorkerLine, string> = {
 
 const ZIP_PATH = /^\/zotero\/[23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8}\.zip$/u;
 
-type Request = _ZoteroTypes.HTTP["request"];
-type RequestArgs = Parameters<Request>;
 type RequestOptions = NonNullable<RequestArgs[2]>;
 
 export interface ZipUpload {
@@ -95,13 +95,14 @@ function zoteroHeaders(options: RequestOptions): Map<string, string> {
 }
 
 async function putInBucket(
-  call: { readonly next: Request; readonly self: unknown; line: WorkerLine },
+  send: Send,
+  line: WorkerLine,
   { url, options, size }: ZipUpload,
 ): Promise<XMLHttpRequest> {
   const headers = zoteroHeaders(options);
   const authorization = headers.get("authorization");
   const contentType = headers.get("content-type");
-  const signed = await call.next.call(call.self, "POST", url, {
+  const signed = await send("POST", url, {
     headers: {
       ...(authorization !== undefined && { Authorization: authorization }),
       "Content-Type": "application/json",
@@ -111,7 +112,7 @@ async function putInBucket(
     errorDelayIntervals: options.errorDelayIntervals,
     errorDelayMax: options.errorDelayMax,
   });
-  const address = signedPut(call.line, signed.response);
+  const address = signedPut(line, signed.response);
   if (address === undefined) {
     throw new Error(
       await requireMessage("zotlit-cloud-upload-address-refused"),
@@ -127,19 +128,15 @@ async function putInBucket(
       observe?.(xhr);
     },
   };
-  return call.next.call(
-    call.self,
-    "PUT",
-    `${address.origin}${address.pathname}`,
-    put,
-  );
+  return send("PUT", `${address.origin}${address.pathname}`, put);
 }
 
-export function registerDirectUpload(line: WorkerLine): Disposable {
-  const origin = storageOrigins[line];
-  const remove = around(Zotero.HTTP, {
-    request: (next) =>
-      function (this: unknown, ...args: RequestArgs) {
+export const layerDirectUpload = (line: WorkerLine) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const origin = storageOrigins[line];
+      const httpPatch = yield* ZoteroHttpPatch;
+      yield* httpPatch.intercept((args, send) => {
         let upload: ZipUpload | undefined;
         try {
           upload = zipUpload(origin, args);
@@ -151,11 +148,10 @@ export function registerDirectUpload(line: WorkerLine): Disposable {
             },
           );
         }
-        if (upload === undefined) return next.apply(this, args);
+        if (upload === undefined) return undefined;
         logger.debug("sending the ZIP to the bucket", { size: upload.size });
-        return putInBucket({ next, self: this, line }, upload);
-      },
-  });
-  logger.info("direct upload to the bucket registered", { line });
-  return { [Symbol.dispose]: remove };
-}
+        return putInBucket(send, line, upload);
+      });
+      logger.info("direct upload to the bucket registered", { line });
+    }),
+  );

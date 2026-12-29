@@ -2,6 +2,7 @@ import { Context, Effect, Layer, ManagedRuntime } from "effect";
 
 import { registerCloud } from "./cloud/index.ts";
 import { DEV_READY_FILE_NAME } from "./constant.ts";
+import { layerZoteroHttpPatch } from "./kit/http-patch.ts";
 import { legacy } from "./kit/legacy.ts";
 import { completeSandboxGlobals } from "./kit/sandbox.ts";
 import type { BootstrapReason } from "./lib/bootstrap-reasons.ts";
@@ -13,7 +14,7 @@ import { registerNoteStatus } from "./note-status/index.ts";
 import { registerNotify } from "./notify/index.ts";
 import { registerPrefPane } from "./prefs/index.ts";
 import { registerDatabaseStatus } from "./status/index.ts";
-import { registerDirectUpload } from "./storage/direct-upload.ts";
+import { layerDirectUpload } from "./storage/direct-upload.ts";
 
 export interface PluginData {
   id: string;
@@ -41,18 +42,16 @@ const devReadyFile = (version: string) =>
     (path) => Effect.promise(() => Zotero.File.removeIfExists(path)),
   );
 
-const layerCompanion = (data: PluginData, reason: BootstrapReason) =>
+const layerFeatures = (data: PluginData, reason: BootstrapReason) =>
   Layer.effect(
     CompanionHooks,
     Effect.gen(function* () {
-      yield* legacy(setupLogging);
       for (const window of Zotero.getMainWindows())
         attachFluentToWindow(window);
       yield* Effect.promise(() => registerPrefPane(data.id));
       if (__CLOUD_LINE__ !== null) {
         const line = __CLOUD_LINE__;
         yield* legacy(() => registerCloud(line, data.version));
-        yield* legacy(() => registerDirectUpload(line));
       }
       yield* legacy(() => registerMenus(data.id));
       const notify = yield* legacy(registerNotify);
@@ -80,6 +79,15 @@ const layerCompanion = (data: PluginData, reason: BootstrapReason) =>
         },
       };
     }),
+  );
+
+const layerCompanion = (data: PluginData, reason: BootstrapReason) =>
+  layerFeatures(data, reason).pipe(
+    Layer.provide(
+      __CLOUD_LINE__ === null ? Layer.empty : layerDirectUpload(__CLOUD_LINE__),
+    ),
+    Layer.provide(layerZoteroHttpPatch),
+    Layer.provide(Layer.effectDiscard(legacy(setupLogging))),
   );
 
 export class ZotLitZotero {

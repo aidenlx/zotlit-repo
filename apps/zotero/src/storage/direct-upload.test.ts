@@ -1,5 +1,6 @@
 import type { LogRecord } from "@logtape/logtape";
 import { configure, reset } from "@logtape/logtape";
+import { Effect, Exit, Layer, Scope } from "effect";
 import { around } from "monkey-around";
 import {
   afterAll,
@@ -12,7 +13,11 @@ import {
   vi,
 } from "vitest";
 
-import { registerDirectUpload, signedPut, zipUpload } from "./direct-upload.ts";
+import type { WorkerLine } from "@zotlit/cloud-contract/lines";
+
+import { layerDirectUpload, signedPut, zipUpload } from "./direct-upload.ts";
+
+import { layerZoteroHttpPatch } from "#kit/http-patch.ts";
 
 vi.hoisted(() => {
   (globalThis as { Localization?: unknown }).Localization = class {
@@ -76,6 +81,19 @@ function fakeZotero(
   };
   (globalThis as { Zotero?: unknown }).Zotero = { HTTP: http };
   return { http, original: http.request, calls, xhrs, results };
+}
+
+function registerDirectUpload(line: WorkerLine): Disposable {
+  const scope = Scope.makeUnsafe();
+  Effect.runSync(
+    Layer.buildWithScope(
+      layerDirectUpload(line).pipe(Layer.provide(layerZoteroHttpPatch)),
+      scope,
+    ),
+  );
+  return {
+    [Symbol.dispose]: () => Effect.runSync(Scope.close(scope, Exit.void)),
+  };
 }
 
 const zipFile = { size: 123_456 };
