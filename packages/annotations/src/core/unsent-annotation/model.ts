@@ -179,8 +179,11 @@ export const underNewKey = (
 export const inTrash = (record: UnsentAnnotation): boolean =>
   copyOf(record)?.trashed === true;
 
+export const clashingUnits = (changes: UnitChanges): Unit[] =>
+  unitsOf(changes).filter((unit) => changes[unit]!.theirs !== undefined);
+
 export const clashes = (changes: UnitChanges): boolean =>
-  unitsOf(changes).some((unit) => changes[unit]!.theirs !== undefined);
+  clashingUnits(changes).length > 0;
 
 export const asksAboutDelete = ({ wish }: UnsentAnnotation): boolean =>
   wish.kind === "delete" && wish.theirs !== null;

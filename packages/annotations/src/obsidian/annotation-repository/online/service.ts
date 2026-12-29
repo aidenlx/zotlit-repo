@@ -27,6 +27,7 @@ import { UnsentSender } from "./sender.ts";
 import { UnsentAnnotations } from "./unsent-annotations.ts";
 
 import { newsOf, statusOf, wordOf } from "#core/unsent-annotation/delivery.ts";
+import { questionCountsOf } from "#core/unsent-annotation/question-counts.ts";
 import { recordStep } from "#obsidian/annotation-repository/core/history-record.ts";
 import {
   canRedo,
@@ -332,6 +333,34 @@ const makeRepository = Effect.fnUntraced(function* ({
       : { kind: "idle" };
   });
 
+  const questionCountsNow = Effect.fnUntraced(function* (
+    attachmentKey: string,
+  ) {
+    const target = yield* lists.rowsOf(attachmentKey).pipe(
+      Effect.map((rows) => rows.target),
+      Effect.orElseSucceed(() => lists.target()),
+    );
+    const records = yield* unsent.records;
+    const state = yield* sender.state;
+    return questionCountsOf({ target, attachmentKey }, records, state);
+  });
+  const questionCounts = (attachmentKey: string) =>
+    Stream.unwrap(
+      Effect.map(PubSub.subscribe(bus), (subscription) =>
+        Stream.concat(
+          Stream.succeed({ attachmentKey }),
+          filterTag(
+            Stream.fromSubscription(subscription),
+            "annotations-changed",
+          ),
+        ),
+      ),
+    ).pipe(
+      Stream.filter((changed) => changed.attachmentKey === attachmentKey),
+      Stream.mapEffect(() => questionCountsNow(attachmentKey)),
+      Stream.changes,
+    );
+
   const events = Stream.fromPubSub(bus);
   const byTag = <T extends AnnotationRepositoryEvent["_tag"]>(tag: T) =>
     filterTag(events, tag);
@@ -366,6 +395,7 @@ const makeRepository = Effect.fnUntraced(function* ({
         gone: sessions.isOpenAsCurrentKey(annotationKey) && !at?.found.shown,
       };
     }),
+    questionCounts,
     textDraftFor: editors.textDraft,
     editTextField: editors.editText,
     submitTextField: named("submitTextField", (field, annotationKey) =>
