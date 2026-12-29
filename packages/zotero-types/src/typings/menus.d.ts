@@ -57,7 +57,6 @@ declare namespace Zotero {
     registerMenu<T extends _ZoteroTypes.MenuManager.ValidTarget>(
       options: _ZoteroTypes.MenuManager.MenuOptions<T>,
     ): string | false;
-    unregisterMenu(id: string): boolean;
   };
   const ItemTreeManager: {
     registerColumn(

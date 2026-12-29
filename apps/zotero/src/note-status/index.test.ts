@@ -54,7 +54,7 @@ beforeEach(() => {
     DataDirectory: { dir: "/data" },
     File: { pathToFileURI: (path: string) => `file://${path}` },
     Libraries: { get: () => ({ libraryType: "user" }) },
-    MenuManager: { registerMenu: () => "menu", unregisterMenu() {} },
+    MenuManager: { registerMenu: () => "menu" },
     ItemTreeManager: {
       registerColumn(
         column: _ZoteroTypes.ItemTreeManager.ItemTreeColumnOptions,
@@ -134,9 +134,9 @@ it("ends a request that Obsidian does not answer, and refreshes on a later activ
   const [window] = mainWindows;
   await using _status = await startNoteStatus();
 
-  await vi.advanceTimersByTimeAsync(5_999);
+  await vi.advanceTimersByTimeAsync(59_997);
   await activate(window!);
-  await vi.advanceTimersByTimeAsync(3_999);
+  await vi.advanceTimersByTimeAsync(1);
   expect(fetch).toHaveBeenCalledTimes(1);
 
   await activate(window!);

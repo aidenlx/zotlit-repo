@@ -154,6 +154,10 @@ export const attachPane = Effect.fnUntraced(function* ({
     ui.group.hidden = false;
   });
 
+  const redraw = Effect.flatMap(SubscriptionRef.get(fileSync.flow), (flow) =>
+    render(flow),
+  );
+
   const copy = (input: HTMLInputElement) =>
     Effect.suspend(() => clipboard.copy(input.value));
 
@@ -206,7 +210,12 @@ export const attachPane = Effect.fnUntraced(function* ({
     Effect.sync(() =>
       actions.map(([target, type, name, action]) => {
         const listener = () => {
-          run(fileSync.act(name, action));
+          run(
+            fileSync.act(
+              name,
+              Effect.tapDefect(action, () => redraw),
+            ),
+          );
         };
         target.addEventListener(type, listener);
         return () => target.removeEventListener(type, listener);

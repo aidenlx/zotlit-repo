@@ -19,7 +19,7 @@ import { notifyUrl } from "#notify/shared.ts";
 import { sourceReader } from "#notify/source.ts";
 import { CompanionPrefs } from "#prefs/index.ts";
 
-const REQUEST_TIMEOUT = "10 seconds";
+const REQUEST_TIMEOUT = "60 seconds";
 const STALE_AFTER_MS = 5000;
 
 const log = withLogCategory("note-status");
