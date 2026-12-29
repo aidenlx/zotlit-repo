@@ -1,9 +1,13 @@
+import { Context, Effect, Layer, Schema } from "effect";
+import { HttpClient, HttpClientRequest } from "effect/http";
+
 import {
   PROTOCOL_VERSION,
   PROTOCOL_VERSION_HEADER,
   SOURCE_ID_HEADER,
 } from "@zotlit/protocol";
 import type { NotifyEvent } from "@zotlit/protocol";
+import { encodeJson } from "@zotlit/shared/json";
 
 import { notifyEnabled, notifyUrl } from "./shared.ts";
 import { sourceDebugDirs, sourceId } from "./source.ts";
@@ -11,6 +15,8 @@ import { sourceDebugDirs, sourceId } from "./source.ts";
 import { logger as appLogger } from "#lib/logger.ts";
 
 const logger = appLogger.getChild(["notify", "send"]);
+
+const SEND_TIMEOUT = "10 seconds";
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
@@ -21,37 +27,57 @@ export type NotifyEventInput = DistributiveOmit<
   "profilePath" | "dataPath"
 >;
 
-export type Send = (event: NotifyEventInput) => Promise<void>;
+class NotifyPreparationError extends Schema.TaggedError<
+  NotifyPreparationError,
+  { readonly brand: unique symbol }
+>()("NotifyPreparationError", { cause: Schema.Defect() }) {}
 
-export function createSender(): Send {
-  return async function send(event) {
-    if (!notifyEnabled()) return;
+export class NotifySender extends Context.Service<
+  NotifySender,
+  { readonly send: (event: NotifyEventInput) => Effect.Effect<void> }
+>()("zotlit/zotero/NotifySender") {}
 
-    const base = notifyUrl();
-    if (!base) return;
-
-    try {
-      logger.info("dispatching notify event", { event: event.event, base });
-      const body = JSON.stringify({
-        ...event,
-        ...sourceDebugDirs(),
-      } satisfies NotifyEvent);
-      await fetch(new URL("/notify", base), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
-          [SOURCE_ID_HEADER]: sourceId(),
-        },
-        body,
-      });
-      logger.debug("notified listener", { event: event.event, base });
-    } catch (error) {
-      logger.warn("failed to notify listener", {
-        event: event.event,
-        base,
-        error,
-      });
-    }
-  };
-}
+export const layerNotifySender = Layer.effect(
+  NotifySender,
+  Effect.map(Effect.service(HttpClient.HttpClient), (client) => ({
+    send: (event: NotifyEventInput) => {
+      if (!notifyEnabled()) return Effect.void;
+      const base = notifyUrl();
+      if (!base) return Effect.void;
+      return Effect.gen(function* () {
+        logger.info("dispatching notify event", { event: event.event, base });
+        const dirs = yield* Effect.try({
+          try: sourceDebugDirs,
+          catch: (cause) => NotifyPreparationError.make({ cause }),
+        });
+        const body = yield* encodeJson({
+          ...event,
+          ...dirs,
+        } satisfies NotifyEvent);
+        yield* client
+          .execute(
+            HttpClientRequest.post(new URL("/notify", base)).pipe(
+              HttpClientRequest.setHeaders({
+                [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
+                [SOURCE_ID_HEADER]: sourceId(),
+              }),
+              HttpClientRequest.bodyText(body, "application/json"),
+            ),
+          )
+          .pipe(Effect.timeout(SEND_TIMEOUT));
+        logger.debug("notified listener", { event: event.event, base });
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.sync(() =>
+            logger.warn("failed to notify listener", {
+              event: event.event,
+              base,
+              error:
+                error._tag === "NotifyPreparationError" ? error.cause : error,
+            }),
+          ),
+        ),
+      );
+    },
+  })),
+);

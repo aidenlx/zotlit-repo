@@ -4,8 +4,36 @@ vi.hoisted(() => {
   (globalThis as { Localization?: unknown }).Localization = class {};
 });
 
-import { registerActiveReaderNotify } from "./active-reader.ts";
+import { Effect, Layer, ManagedRuntime } from "effect";
+
+import { layerActiveReaderNotify } from "./active-reader.ts";
 import type { NotifyEventInput } from "./send.ts";
+import { NotifySender } from "./send.ts";
+
+import { layerZoteroNotifier } from "#kit/notifier.ts";
+import { layerZoteroWindows } from "#kit/windows.ts";
+
+function registerActiveReaderNotify(
+  send: (event: NotifyEventInput) => Promise<void>,
+): Disposable {
+  const runtime = ManagedRuntime.make(
+    layerActiveReaderNotify.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          layerZoteroNotifier,
+          layerZoteroWindows,
+          Layer.succeed(NotifySender, {
+            send: Effect.fnUntraced(function* (event: NotifyEventInput) {
+              yield* Effect.promise(() => send(event));
+            }),
+          }),
+        ),
+      ),
+    ),
+  );
+  runtime.runSync(Effect.void);
+  return { [Symbol.dispose]: () => runtime.runSync(runtime.disposeEffect) };
+}
 
 const READER_WINDOW_URL = "chrome://zotero/content/reader.xhtml";
 const MAIN_WINDOW_URL = "chrome://zotero/content/zoteroPane.xhtml";

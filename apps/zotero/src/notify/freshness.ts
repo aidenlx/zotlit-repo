@@ -1,6 +1,18 @@
-import { debounce } from "@zotlit/shared/async";
+import type { NotifierType } from "#kit/notifier.ts";
+import {
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Queue,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 
-import { registerApplicationBlur } from "#lib/application-blur.ts";
+import { ApplicationBlur } from "#kit/application-blur.ts";
+import { ZoteroDB } from "#kit/db.ts";
+import { ZoteroNotifier } from "#kit/notifier.ts";
 import { logger as appLogger } from "#lib/logger.ts";
 import { prefs } from "#prefs/index.ts";
 
@@ -8,8 +20,9 @@ const logger = appLogger.getChild(["notify", "freshness"]);
 
 const DEBOUNCE_MS = 500;
 const MAX_WAIT_MS = 10_000;
+const PREF = "extensions.zotlit.wal-checkpoint";
 
-const TRIGGER_TYPES: _ZoteroTypes.Notifier.Type[] = [
+const TRIGGER_TYPES: NotifierType[] = [
   "item",
   "item-tag",
   "tag",
@@ -19,17 +32,11 @@ const TRIGGER_TYPES: _ZoteroTypes.Notifier.Type[] = [
   "group",
 ];
 
+type LastRun = { at: Date; result: "done" | "failed" } | null;
+
 export type WalCheckpointStatus =
-  | {
-      active: true;
-      automaticEnabled: boolean;
-      lastRun: { at: Date; result: "done" | "failed" } | null;
-    }
-  | {
-      active: false;
-      reason: "not-wal" | "probe-failed";
-      lastRun: null;
-    };
+  | { active: true; automaticEnabled: boolean; lastRun: LastRun }
+  | { active: false; reason: "not-wal" | "probe-failed"; lastRun: null };
 
 export type ManualCheckpointOutcome =
   | "done"
@@ -37,165 +44,145 @@ export type ManualCheckpointOutcome =
   | "failed"
   | "unavailable";
 
-export interface WalCheckpoint extends Disposable {
-  status(): WalCheckpointStatus;
-  writeNow(): Promise<ManualCheckpointOutcome>;
-  onChange(listener: () => void): () => void;
-  settled(): Promise<void>;
-}
-
-export async function registerFreshness(
-  registerBlur: typeof registerApplicationBlur = registerApplicationBlur,
-): Promise<WalCheckpoint> {
-  let inactiveReason: "not-wal" | "probe-failed" | undefined;
-  try {
-    const rows = await Zotero.DB.queryAsync("PRAGMA journal_mode");
-    const mode: unknown = rows?.[0]?.journal_mode;
-    if (mode !== "wal") {
-      inactiveReason = "not-wal";
-      logger.debug("journal mode is not wal, checkpoints inactive", {
-        journalMode: mode,
-      });
-    }
-  } catch (error) {
-    inactiveReason = "probe-failed";
-    logger.warning("journal mode probe failed, checkpoints inactive", {
-      error,
-    });
+export class WalCheckpoint extends Context.Service<
+  WalCheckpoint,
+  {
+    readonly status: Effect.Effect<WalCheckpointStatus>;
+    /** Emits after each run, automatic or manual. */
+    readonly changes: Stream.Stream<void>;
+    readonly writeNow: Effect.Effect<ManualCheckpointOutcome>;
+    /** Waits for the automatic run in progress, if one is. */
+    readonly settled: Effect.Effect<void>;
   }
+>()("zotlit/zotero/WalCheckpoint") {}
 
-  let lastRun: { at: Date; result: "done" | "failed" } | null = null;
-  const listeners = new Set<() => void>();
-  const emitChange = () => {
-    for (const listener of listeners) {
-      try {
-        listener();
-      } catch (error) {
-        logger.warning("wal checkpoint status listener failed", { error });
-      }
-    }
-  };
+type Wake = "write" | "blur";
 
-  const checkpoint = async () => {
-    if (prefs.get<boolean>("extensions.zotlit.wal-checkpoint") === false) {
-      logger.debug("wal checkpoint skipped, preference is off", {
-        pref: "extensions.zotlit.wal-checkpoint",
-      });
-      return;
-    }
-    try {
-      const rows = await Zotero.DB.queryAsync("PRAGMA wal_checkpoint(PASSIVE)");
-      const row = rows?.[0];
-      logger.debug("wal checkpoint done", {
-        busy: row?.busy,
-        log: row?.log,
-        checkpointed: row?.checkpointed,
-      });
-      lastRun = { at: new Date(), result: "done" };
-    } catch (error) {
-      logger.warning("wal checkpoint failed", { error });
-      lastRun = { at: new Date(), result: "failed" };
-    }
-    emitChange();
-  };
-
-  const writeNow = async (): Promise<ManualCheckpointOutcome> => {
-    if (inactiveReason !== undefined) return "unavailable";
-    let outcome: ManualCheckpointOutcome;
-    try {
-      const rows = await Zotero.DB.queryAsync(
-        "PRAGMA wal_checkpoint(TRUNCATE)",
-      );
-      outcome = rows?.[0]?.busy ? "in-use" : "done";
-      if (outcome === "done") lastRun = { at: new Date(), result: "done" };
-      logger.debug("manual wal checkpoint finished", { outcome });
-    } catch (error) {
-      outcome = "failed";
-      lastRun = { at: new Date(), result: "failed" };
-      logger.warning("manual wal checkpoint failed", { error });
-    }
-    emitChange();
-    return outcome;
-  };
-
-  type Timer = ReturnType<typeof setTimeout>;
-  let maxWaitTimer: Timer | undefined;
-
-  const clearMaxWait = () => {
-    if (maxWaitTimer !== undefined) clearTimeout(maxWaitTimer);
-    maxWaitTimer = undefined;
-  };
-
-  let pipeline = Promise.resolve();
-  const pipelineDebounced = debounce(() => {
-    clearMaxWait();
-    pipeline = checkpoint();
-  }, DEBOUNCE_MS);
-
-  const cancel = () => {
-    pipelineDebounced.clear();
-    clearMaxWait();
-  };
-
-  const observer: { notify: _ZoteroTypes.Notifier.Notify } = {
-    notify() {
-      pipelineDebounced();
-      const maxWaitArmed = maxWaitTimer === undefined;
-      maxWaitTimer ??= setTimeout(() => pipelineDebounced.flush(), MAX_WAIT_MS);
-      logger.trace("freshness debounce timer {action}", {
-        action: maxWaitArmed ? "started" : "reset",
-        debounceMs: DEBOUNCE_MS,
-        maxWaitArmed,
-        maxWaitMs: MAX_WAIT_MS,
-      });
-    },
-  };
-
-  using stack = new DisposableStack();
-  stack.defer(() => logger.debug("unregistered freshness pipeline"));
-  stack.defer(cancel);
-  if (inactiveReason === undefined) {
-    stack.use(
-      registerBlur(() => {
-        const accelerated = pipelineDebounced.pending;
-        pipelineDebounced.flush();
-        if (accelerated) {
-          logger.debug("accelerated freshness pipeline on application blur");
-        }
+export const layerWalCheckpoint = Layer.effect(
+  WalCheckpoint,
+  Effect.gen(function* () {
+    const db = yield* ZoteroDB;
+    const inactive = yield* db.query("PRAGMA journal_mode").pipe(
+      Effect.map((rows) => {
+        const mode: unknown = rows[0]?.["journal_mode"];
+        if (mode === "wal") return undefined;
+        logger.debug("journal mode is not wal, checkpoints inactive", {
+          journalMode: mode,
+        });
+        return "not-wal" as const;
       }),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          logger.warning("journal mode probe failed, checkpoints inactive", {
+            error: error.cause,
+          });
+          return "probe-failed" as const;
+        }),
+      ),
     );
 
-    const id = Zotero.Notifier.registerObserver(
-      observer,
-      TRIGGER_TYPES,
-      "zotlit-notify-freshness",
+    const lastRun = yield* SubscriptionRef.make<LastRun>(null);
+    const record = (result: "done" | "failed") =>
+      SubscriptionRef.set(lastRun, { at: new Date(), result });
+    const running = yield* Semaphore.make(1);
+
+    const checkpoint = Effect.gen(function* () {
+      if (prefs.get<boolean>(PREF) === false) {
+        logger.debug("wal checkpoint skipped, preference is off", {
+          pref: PREF,
+        });
+        return;
+      }
+      yield* db.query("PRAGMA wal_checkpoint(PASSIVE)").pipe(
+        Effect.flatMap((rows) => {
+          const row = rows[0];
+          logger.debug("wal checkpoint done", {
+            busy: row?.["busy"],
+            log: row?.["log"],
+            checkpointed: row?.["checkpointed"],
+          });
+          return record("done");
+        }),
+        Effect.catch((error) => {
+          logger.warning("wal checkpoint failed", { error: error.cause });
+          return record("failed");
+        }),
+      );
+    });
+
+    const pipeline = (wake: Queue.Dequeue<Wake>) =>
+      Effect.gen(function* () {
+        if ((yield* Queue.take(wake)) === "blur") return;
+        const deadline = Date.now() + MAX_WAIT_MS;
+        while (true) {
+          const wait = Math.min(DEBOUNCE_MS, deadline - Date.now());
+          const next = yield* Queue.take(wake).pipe(Effect.timeoutOption(wait));
+          if (Option.isNone(next)) break;
+          if (next.value === "blur") {
+            logger.debug("accelerated freshness pipeline on application blur");
+            break;
+          }
+        }
+        yield* Semaphore.withPermits(running, 1)(checkpoint);
+      }).pipe(Effect.forever);
+
+    if (inactive === undefined) {
+      const wake = yield* Queue.unbounded<Wake>();
+      const blur = yield* ApplicationBlur;
+      yield* blur.observe(() => Queue.offerUnsafe(wake, "blur"));
+      const notifier = yield* ZoteroNotifier;
+      yield* notifier.observe(TRIGGER_TYPES, "zotlit-notify-freshness", () =>
+        Queue.offerUnsafe(wake, "write"),
+      );
+      yield* Effect.forkScoped(pipeline(wake));
+      logger.debug("registered freshness pipeline");
+    }
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => logger.debug("unregistered freshness pipeline")),
     );
-    stack.defer(() => Zotero.Notifier.unregisterObserver(id));
-    logger.debug("registered freshness pipeline", { id });
-  }
-  const disposable = stack.move();
-  return {
-    status: () =>
-      inactiveReason !== undefined
-        ? { active: false, reason: inactiveReason, lastRun: null }
-        : {
-            active: true,
-            automaticEnabled:
-              prefs.get<boolean>("extensions.zotlit.wal-checkpoint") !== false,
-            lastRun:
-              lastRun === null
-                ? null
-                : { at: new Date(lastRun.at), result: lastRun.result },
-          },
-    writeNow,
-    onChange(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    settled: () => pipeline,
-    [Symbol.dispose]() {
-      listeners.clear();
-      disposable[Symbol.dispose]();
-    },
-  };
-}
+
+    const writeNow: Effect.Effect<ManualCheckpointOutcome> =
+      inactive !== undefined
+        ? Effect.succeed("unavailable")
+        : db.query("PRAGMA wal_checkpoint(TRUNCATE)").pipe(
+            Effect.flatMap((rows) => {
+              const outcome: ManualCheckpointOutcome = rows[0]?.["busy"]
+                ? "in-use"
+                : "done";
+              logger.debug("manual wal checkpoint finished", { outcome });
+              return outcome === "done"
+                ? Effect.as(record("done"), outcome)
+                : Effect.as(
+                    SubscriptionRef.update(lastRun, (run) => run),
+                    outcome,
+                  );
+            }),
+            Effect.catch((error) => {
+              logger.warning("manual wal checkpoint failed", {
+                error: error.cause,
+              });
+              return Effect.as(record("failed"), "failed" as const);
+            }),
+          );
+
+    return {
+      status: Effect.map(SubscriptionRef.get(lastRun), (run) =>
+        inactive !== undefined
+          ? { active: false, reason: inactive, lastRun: null }
+          : {
+              active: true,
+              automaticEnabled: prefs.get<boolean>(PREF) !== false,
+              lastRun:
+                run === null
+                  ? null
+                  : { at: new Date(run.at), result: run.result },
+            },
+      ),
+      changes: Stream.drop(SubscriptionRef.changes(lastRun), 1).pipe(
+        Stream.as(undefined),
+      ),
+      writeNow,
+      settled: Semaphore.withPermits(running, 1)(Effect.void),
+    };
+  }),
+);

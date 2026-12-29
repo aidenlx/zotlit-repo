@@ -1,7 +1,9 @@
-import type { Send } from "./send.ts";
+import type { NotifyEventInput } from "./send.ts";
 import { currentSelection, notifyEnabled } from "./shared.ts";
 
 import { logger as appLogger } from "#lib/logger.ts";
+
+type Send = (event: NotifyEventInput) => Promise<void>;
 
 const logger = appLogger.getChild(["notify", "annot-select"]);
 

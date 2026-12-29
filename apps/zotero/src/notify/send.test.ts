@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 const dirError = new Error("Zotero data directory unavailable");
-const readDataDir = vi.fn(() => {
+const readDataDir = vi.fn((): string => {
   throw dirError;
 });
 const fetch = vi.fn();
@@ -50,12 +50,25 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await reset();
   vi.unstubAllGlobals();
 });
 
+async function senderFactory() {
+  const { Effect, Layer, ManagedRuntime } = await import("effect");
+  const { NotifySender, layerNotifySender } = await import("./send.ts");
+  const { layerCompanionHttpClient } = await import("#kit/http.ts");
+  const runtime = ManagedRuntime.make(
+    layerNotifySender.pipe(Layer.provide(layerCompanionHttpClient)),
+  );
+  const { send } = await runtime.runPromise(Effect.service(NotifySender));
+  return () => (event: Parameters<typeof send>[0]) =>
+    runtime.runPromise(send(event));
+}
+
 it("logs a preparation failure and resolves without sending", async () => {
-  const { createSender } = await import("./send.ts");
+  const createSender = await senderFactory();
 
   await expect(
     createSender()({ event: "db/updated" }),
@@ -72,7 +85,7 @@ it("logs a preparation failure and resolves without sending", async () => {
 
 it("skips notification preparation when notifications are disabled", async () => {
   enabled = false;
-  const { createSender } = await import("./send.ts");
+  const createSender = await senderFactory();
 
   await expect(
     createSender()({ event: "db/updated" }),
@@ -81,4 +94,34 @@ it("skips notification preparation when notifications are disabled", async () =>
   expect(readDataDir).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
   expect(records).toEqual([]);
+});
+
+it("stops a request that the listener does not answer in 10 seconds", async () => {
+  vi.useFakeTimers();
+  readDataDir.mockImplementationOnce(() => "/data");
+  let signal: AbortSignal | undefined;
+  fetch.mockImplementationOnce(
+    (_url: URL, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        signal = init.signal ?? undefined;
+        signal?.addEventListener("abort", () =>
+          reject(new Error("request aborted")),
+        );
+      }),
+  );
+  const createSender = await senderFactory();
+
+  const sent = createSender()({ event: "db/updated" });
+  await vi.advanceTimersByTimeAsync(9_999);
+  expect(signal?.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+
+  await expect(sent).resolves.toBeUndefined();
+  expect(signal?.aborted).toBe(true);
+  expect(records).toContainEqual(
+    expect.objectContaining({
+      level: "warning",
+      message: ["failed to notify listener"],
+    }),
+  );
 });
