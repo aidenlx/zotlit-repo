@@ -10,7 +10,7 @@ export interface LoopbackServer {
   readonly reopen: () => Promise<void>;
 }
 
-export async function listen(): Promise<LoopbackServer> {
+export async function listen(fixedOrigin?: string): Promise<LoopbackServer> {
   let handler = (_request: Request): Promise<Response> =>
     Promise.resolve(new Response(null, { status: 503 }));
   const {
@@ -19,14 +19,18 @@ export async function listen(): Promise<LoopbackServer> {
     reject,
   } = Promise.withResolvers<AddressInfo>();
   const server = serve(
-    { fetch: (request) => handler(request), port: 0, hostname: LOOPBACK },
+    {
+      fetch: (request) => handler(request),
+      port: fixedOrigin === undefined ? 0 : Number(new URL(fixedOrigin).port),
+      hostname: LOOPBACK,
+    },
     resolve,
   );
   server.once("error", reject);
   const address = await listening;
   let open = true;
   return {
-    origin: `http://${LOOPBACK}:${address.port}`,
+    origin: fixedOrigin ?? `http://${LOOPBACK}:${address.port}`,
     handle: (next) => {
       handler = next;
     },

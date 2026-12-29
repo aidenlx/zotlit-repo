@@ -7,7 +7,7 @@ import { HttpApi } from "effect/http-api";
 import {
   CLIENT_VERSION_HEADER,
   CLOCK_TOLERANCE_SECONDS,
-  OAUTH_CLIENT_ID,
+  isOAuthClientId,
   ServiceUnavailable,
   ZotlitApi,
 } from "@zotlit/cloud-contract";
@@ -16,6 +16,7 @@ import type {
   FakeAccount,
   FakeFile,
   FakeLibrary,
+  FakeOptions,
   FakeZoteroConnection,
 } from "@zotlit/cloud-testing/fake";
 
@@ -69,6 +70,7 @@ export interface ApiSettings {
   readonly takeRefusal?: () => AccountRefusal | undefined;
   readonly accountReadGate?: () => Promise<void>;
   readonly addressNowMillis?: () => number;
+  readonly webdav?: Pick<FakeOptions, "webdavUrl" | "onWebdavCredential">;
 }
 
 const isAccountRead = (request: HttpServerRequest.HttpServerRequest) =>
@@ -103,7 +105,7 @@ export function startApi(settings: ApiSettings) {
       if (isAPIError(cause)) return undefined;
       throw cause;
     });
-    if (payload?.azp !== OAUTH_CLIENT_ID || typeof payload.sub !== "string")
+    if (!isOAuthClientId(payload?.azp) || typeof payload?.sub !== "string")
       return [];
     const ends = [
       settings.endedAt(payload.sub),
@@ -125,6 +127,7 @@ export function startApi(settings: ApiSettings) {
       {
         token: Redacted.make(authorizationHeader.slice(BEARER.length)),
         account: entry.account,
+        clientId: payload.azp,
         files: entry.files,
         ...(entry.library === undefined ? {} : { library: entry.library }),
         ...(entry.zotero === undefined ? {} : { zotero: entry.zotero }),
@@ -164,6 +167,7 @@ export function startApi(settings: ApiSettings) {
       accounts,
       minimumClientVersion: settings.minimumClientVersion,
       filesUrl: settings.filesUrl,
+      ...settings.webdav,
       retryAfterSeconds: RETRY_AFTER_SECONDS,
       ...(settings.addressNowMillis && {
         addressNowMillis: settings.addressNowMillis,

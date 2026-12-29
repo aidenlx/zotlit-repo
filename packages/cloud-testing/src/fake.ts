@@ -136,6 +136,7 @@ export interface FakeOptions {
   readonly retryAfterSeconds: number;
   readonly line?: WorkerLine;
   readonly webdavUrl?: string;
+  readonly onWebdavCredential?: (id: string, password: string) => void;
   readonly filesUrl?: string;
   readonly quotaBytes?: number;
   readonly addressNowMillis?: () => number;
@@ -269,11 +270,14 @@ export const layerFake = (options: FakeOptions) => {
             )
           )
             return yield* PlanRequired.make({ pricing_url: pricing });
+          const id = WebdavUserName.make(randomText(12));
+          const password = randomText(26);
+          options.onWebdavCredential?.(id, password);
           return WebdavCredential.make({
-            id: WebdavUserName.make(randomText(12)),
+            id,
             name,
             url: options.webdavUrl ?? "http://127.0.0.1:8896/",
-            password: Redacted.make(randomText(26)),
+            password: Redacted.make(password),
             created: DateTime.toDateUtc(now),
           });
         }),

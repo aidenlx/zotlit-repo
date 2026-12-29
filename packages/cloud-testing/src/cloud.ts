@@ -1,6 +1,7 @@
 import { DateTime } from "effect";
 import { createHash } from "node:crypto";
 
+import { lineOrigins, storageOrigins } from "@zotlit/cloud-contract/lines";
 import type {
   FakeFile,
   FakeLibrary,
@@ -19,6 +20,7 @@ import { OBSIDIAN_ORIGINS, withCors } from "./cors.ts";
 import type { FileReadRefusal } from "./files.ts";
 import { FILES_CORS, filesHandler } from "./files.ts";
 import { listen } from "./loopback.ts";
+import { emptyStorageHandler } from "./storage.ts";
 
 const EACH_CLIENT_VERSION = "0.0.0";
 
@@ -67,6 +69,7 @@ export interface CloudOptions {
   readonly allowedOrigins?: readonly string[];
   readonly codeIntervalSeconds?: number;
   readonly codeLifetimeSeconds?: number;
+  readonly atDevelopmentOrigins?: boolean;
 }
 
 export interface Cloud extends AsyncDisposable {
@@ -108,10 +111,15 @@ export async function startCloud({
   allowedOrigins = OBSIDIAN_ORIGINS,
   codeIntervalSeconds = 5,
   codeLifetimeSeconds = 10 * 60,
+  atDevelopmentOrigins = false,
 }: CloudOptions = {}): Promise<Cloud> {
-  const accountServer = await listen();
-  const apiServer = await listen();
+  const fixed = atDevelopmentOrigins
+    ? { ...lineOrigins("development"), storage: storageOrigins.development }
+    : undefined;
+  const accountServer = await listen(fixed?.accountOrigin);
+  const apiServer = await listen(fixed?.apiOrigin);
   const filesServer = await listen();
+  const storageServer = await listen(fixed?.storage);
   const auth = await startAuth(accountServer.origin, `${apiServer.origin}/`, {
     intervalSeconds: codeIntervalSeconds,
     lifetimeSeconds: codeLifetimeSeconds,
@@ -141,6 +149,10 @@ export async function startCloud({
     if (!entry) throw new Error(`The stand-in has no account ${accountId}.`);
     return entry;
   };
+  const webdavLogins = new Map<string, string>();
+  storageServer.handle(
+    emptyStorageHandler((username) => webdavLogins.get(username)),
+  );
   const api = startApi({
     issuer: auth.issuer,
     apiAudience: `${apiServer.origin}/`,
@@ -153,6 +165,12 @@ export async function startCloud({
     takeRefusal: () => refusals.account.shift(),
     accountReadGate: () => accountReads ?? Promise.resolve(),
     addressNowMillis,
+    webdav: {
+      webdavUrl: `${storageServer.origin}/`,
+      onWebdavCredential: (username, password) => {
+        webdavLogins.set(username, password);
+      },
+    },
   });
   const refusingTokens = async (request: Request): Promise<Response> => {
     const closing = isTokenRequest(request) ? hostCloses.shift() : undefined;
@@ -205,6 +223,7 @@ export async function startCloud({
       accountServer.close(),
       apiServer.close(),
       filesServer.close(),
+      storageServer.close(),
     ]);
     await api.dispose();
   };

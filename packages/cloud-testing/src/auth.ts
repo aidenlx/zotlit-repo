@@ -21,6 +21,9 @@ import {
   OAUTH_REDIRECT_URI,
   OAUTH_SCOPES,
   REFRESH_REUSE_SECONDS,
+  ZOTERO_CLIENT_ID,
+  ZOTERO_CLIENT_NAME,
+  ZOTERO_SCOPES,
 } from "@zotlit/cloud-contract";
 
 import type { StandInAccount as Account } from "./api.ts";
@@ -351,10 +354,18 @@ export async function startAuth(
   const context = await auth.$context;
   for (const table of Object.values(context.tables)) db[table.modelName] ??= [];
 
-  await context.adapter.create({
-    model: "oauthClient",
-    forceAllowId: true,
-    data: {
+  const publicClient = {
+    tokenEndpointAuthMethod: "none",
+    applicationType: "native",
+    requirePKCE: true,
+    skipConsent: false,
+    disabled: false,
+    clientCredentialsScopes: [],
+    dpopBoundAccessTokens: false,
+  };
+  const clients = [
+    {
+      ...publicClient,
       id: OAUTH_CLIENT_ID,
       clientId: OAUTH_CLIENT_ID,
       name: OAUTH_CLIENT_NAME,
@@ -362,17 +373,25 @@ export async function startAuth(
       postLogoutRedirectUris: [OAUTH_POST_LOGOUT_REDIRECT_URI],
       enableEndSession: true,
       scopes: [...OAUTH_SCOPES],
-      tokenEndpointAuthMethod: "none",
-      applicationType: "native",
       grantTypes: ["authorization_code", "refresh_token", DEVICE_CODE_GRANT],
       responseTypes: ["code"],
-      requirePKCE: true,
-      skipConsent: false,
-      disabled: false,
-      clientCredentialsScopes: [],
-      dpopBoundAccessTokens: false,
     },
-  });
+    {
+      ...publicClient,
+      id: ZOTERO_CLIENT_ID,
+      clientId: ZOTERO_CLIENT_ID,
+      name: ZOTERO_CLIENT_NAME,
+      redirectUris: [],
+      scopes: [...ZOTERO_SCOPES],
+      grantTypes: [DEVICE_CODE_GRANT],
+    },
+  ];
+  for (const data of clients)
+    await context.adapter.create({
+      model: "oauthClient",
+      forceAllowId: true,
+      data,
+    });
   await context.adapter.create({
     model: "oauthResource",
     forceAllowId: true,
@@ -385,15 +404,16 @@ export async function startAuth(
       policyVersion: 1,
     },
   });
-  await context.adapter.create({
-    model: "oauthClientResource",
-    forceAllowId: true,
-    data: {
-      id: `${OAUTH_CLIENT_ID}:${API_RESOURCE_ID}`,
-      clientId: OAUTH_CLIENT_ID,
-      resourceId: apiAudience,
-    },
-  });
+  for (const { clientId } of clients)
+    await context.adapter.create({
+      model: "oauthClientResource",
+      forceAllowId: true,
+      data: {
+        id: `${clientId}:${API_RESOURCE_ID}`,
+        clientId,
+        resourceId: apiAudience,
+      },
+    });
 
   const metadata = oauthProviderAuthServerMetadata(auth);
 
