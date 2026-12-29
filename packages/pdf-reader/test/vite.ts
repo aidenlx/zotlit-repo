@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { Plugin } from "vite";
 import { normalizePath } from "vite";
 
+import { buildConstants } from "@zotlit/config/vitest";
 import { obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
 
 export const binaryAssets: Plugin = {
@@ -23,6 +24,7 @@ export const obsidianStandIn: Record<string, string> = {
 export function obsidianSetup(entry: string): Plugin {
   return {
     name: "pdf-reader-obsidian-setup",
+    config: () => ({ define: buildConstants }),
     transform: (code, id) =>
       id === normalizePath(entry)
         ? `import ${JSON.stringify(obsidianSetupFile)};\n${code}`

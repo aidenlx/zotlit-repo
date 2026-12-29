@@ -1,6 +1,10 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { App, DataAdapter } from "obsidian";
 
+import {
+  logServices,
+  withLogCategory,
+} from "@zotlit/plugin-kernel/effect-log.ts";
 import { isErrno } from "@zotlit/plugin-kernel/errno.ts";
 
 /**
@@ -412,8 +416,16 @@ function servesRanges(adapter: DataAdapter, probe: string): Promise<boolean> {
     return (
       tail.bytes?.every((byte, index) => byte === bytes[half + index]) ?? false
     );
-  }).catch(() => {
+  }).catch((error: unknown) => {
     rangeServers.delete(adapter);
+    Effect.runSyncWith(logServices)(
+      Effect.logWarning(
+        "The range check of the local server failed; reading whole files until the next check",
+      ).pipe(
+        Effect.annotateLogs({ error, probe }),
+        withLogCategory("vault-file"),
+      ),
+    );
     return false;
   });
   rangeServers.set(adapter, asked);
