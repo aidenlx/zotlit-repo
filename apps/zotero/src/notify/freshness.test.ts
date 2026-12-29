@@ -1,4 +1,5 @@
 import type { LogRecord } from "#kit/log.ts";
+import type { PluginPrefKey } from "#types/prefs.ts";
 import {
   afterAll,
   afterEach,
@@ -22,16 +23,16 @@ vi.hoisted(() => {
   };
 });
 
-import { Effect, Exit, Layer, ManagedRuntime, Scope } from "effect";
+import { Effect, Exit, Layer, ManagedRuntime, Scope, Stream } from "effect";
 import { MixedScheduler, Scheduler } from "effect/Scheduler";
 
 import { WalCheckpoint, layerWalCheckpoint } from "./freshness.ts";
-import { checkpointPort } from "./index.ts";
 
 import { ApplicationBlur } from "#kit/application-blur.ts";
 import { layerZoteroDB } from "#kit/db.ts";
 import { layerZoteroNotifier } from "#kit/notifier.ts";
-import { prefs } from "#prefs/index.ts";
+import { CompanionPrefs, prefs } from "#prefs/index.ts";
+import { repaintOnChange } from "#status/index.ts";
 
 const applicationBlur = {
   callback: undefined as (() => void) | undefined,
@@ -55,29 +56,31 @@ async function registerFreshness(register: typeof registerBlur) {
       yield* Effect.acquireDisposable(Effect.sync(() => register(listener)));
     }),
   });
+  const layerPrefs = Layer.succeed(CompanionPrefs, {
+    get: Effect.fnUntraced(function* (key: PluginPrefKey) {
+      return yield* Effect.sync(() => prefs.get(key));
+    }),
+    changes: () => Stream.empty,
+  });
   // Fake timers hold setImmediate, so the fibers of the test run on microtasks.
   const runtime = ManagedRuntime.make(
-    layerWalCheckpoint.pipe(
+    Layer.mergeAll(layerWalCheckpoint, layerPrefs).pipe(
       Layer.provide(Layer.mergeAll(layerZoteroDB, layerZoteroNotifier, blur)),
       Layer.provideMerge(Layer.succeed(Scheduler, new MixedScheduler("sync"))),
     ),
   );
-  const scope = Scope.makeUnsafe();
-  const { port, settled } = await runtime.runPromise(
-    Effect.gen(function* () {
-      const checkpoint = yield* WalCheckpoint;
-      return { port: yield* checkpointPort, settled: checkpoint.settled };
-    }).pipe(Scope.provide(scope)),
-  );
-  const close = Effect.andThen(
-    Scope.close(scope, Exit.void),
-    runtime.disposeEffect,
-  );
+  const checkpoint = await runtime.runPromise(Effect.service(WalCheckpoint));
   return {
-    ...port,
-    settled: () => runtime.runPromise(settled),
-    [Symbol.dispose]: () => runtime.runSync(close),
-    [Symbol.asyncDispose]: () => runtime.runPromise(close),
+    status: () => runtime.runSync(checkpoint.status),
+    writeNow: () => runtime.runPromise(checkpoint.writeNow),
+    onChange(listener: () => void) {
+      const scope = Scope.makeUnsafe();
+      runtime.runSync(Scope.provide(repaintOnChange(listener), scope));
+      return () => runtime.runSync(Scope.close(scope, Exit.void));
+    },
+    settled: () => runtime.runPromise(checkpoint.settled),
+    [Symbol.dispose]: () => runtime.runSync(runtime.disposeEffect),
+    [Symbol.asyncDispose]: () => runtime.dispose(),
   };
 }
 

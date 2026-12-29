@@ -14,6 +14,10 @@ interface WindowBootstrapData extends BootstrapData {
   window: Window;
 }
 
+interface LibraryViewBootstrapData extends BootstrapData {
+  libraryView: _ZoteroTypes.LibraryView;
+}
+
 interface MainScope {
   ZotLitZotero?: typeof ZotLitZoteroCtor;
 }
@@ -109,7 +113,15 @@ export function onMainWindowUnload({ window }: WindowBootstrapData): void {
   plugin?.onMainWindowUnload(window);
 }
 
-/** Zotero 11 calls this for each library tab of a main window. */
-export function onLibraryViewLoad({ window }: WindowBootstrapData): void {
-  plugin?.onLibraryViewLoad(window);
+/** Zotero 11 calls the library view hooks for each library tab of a main window. */
+export function onLibraryViewLoad({
+  libraryView,
+}: LibraryViewBootstrapData): void {
+  plugin?.onLibraryViewLoad(libraryView);
+}
+
+export function onLibraryViewUnload({
+  libraryView,
+}: LibraryViewBootstrapData): void {
+  plugin?.onLibraryViewUnload(libraryView);
 }

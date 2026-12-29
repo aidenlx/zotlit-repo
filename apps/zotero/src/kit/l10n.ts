@@ -2,6 +2,7 @@ import type { FluentMessage } from "#lib/l10n.ts";
 import { Context, Effect, Layer } from "effect";
 
 import { getLogger } from "./log.ts";
+import { MainWindows } from "./main-windows.ts";
 
 import { FLUENT_FILE_NAME } from "#constant.ts";
 
@@ -17,7 +18,6 @@ export class L10n extends Context.Service<
     readonly formatValue: (
       message: FluentMessage,
     ) => Effect.Effect<string | null>;
-    readonly attachWindow: (window: Window) => void;
   }
 >()("zotlit/zotero/L10n") {}
 
@@ -40,14 +40,14 @@ function detachWindow(window: Window): void {
 export const layerL10n = Layer.effect(
   L10n,
   Effect.gen(function* () {
-    yield* Effect.acquireRelease(
+    const mainWindows = yield* MainWindows;
+    yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
-        for (const window of Zotero.getMainWindows()) attachWindow(window);
+        for (const window of Zotero.getMainWindows()) detachWindow(window);
       }),
-      () =>
-        Effect.sync(() => {
-          for (const window of Zotero.getMainWindows()) detachWindow(window);
-        }),
+    );
+    yield* mainWindows.each((window) =>
+      Effect.sync(() => attachWindow(window)),
     );
     return L10n.of({
       formatValue: Effect.fnUntraced(function* (message: FluentMessage) {
@@ -58,7 +58,6 @@ export const layerL10n = Layer.effect(
           ),
         );
       }),
-      attachWindow,
     });
   }),
 );

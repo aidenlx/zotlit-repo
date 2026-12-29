@@ -1,5 +1,7 @@
-import type { WalCheckpointPort } from "#notify/index.ts";
+import type { LibraryPane } from "#kit/main-windows.ts";
+import type { WalCheckpointStatus } from "#notify/freshness.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
+import { Effect, FiberSet, Layer, Stream } from "effect";
 
 import databaseIcon from "./database.svg?inline";
 import type { DatabaseIconState } from "./model.ts";
@@ -10,8 +12,10 @@ import {
 } from "./model.ts";
 
 import { getLogger } from "#kit/log.ts";
+import { MainWindows } from "#kit/main-windows.ts";
 import { requireMessage } from "#lib/l10n.ts";
-import { prefs } from "#prefs/index.ts";
+import { WalCheckpoint } from "#notify/freshness.ts";
+import { CompanionPrefs } from "#prefs/index.ts";
 
 const logger = getLogger(["zotlit", "zotero", "database-status"]);
 
@@ -38,11 +42,6 @@ const ICON_APPEARANCE = {
   { stroke: string; tooltip: FluentMessageId }
 >;
 
-export interface DatabaseStatus extends Disposable {
-  attachWindow(window: Window): void;
-  detachWindow(window: Window): void;
-}
-
 function menuItem(
   document: Document,
   label: string,
@@ -54,17 +53,16 @@ function menuItem(
   return item;
 }
 
-async function showWriteOutcome(
-  checkpoint: WalCheckpointPort,
-  window: Window,
-): Promise<void> {
+const showWriteOutcome = Effect.fnUntraced(function* (window: Window) {
+  const checkpoint = yield* WalCheckpoint;
   const progress = new Zotero.ProgressWindow({ window });
-  progress.changeHeadline(
-    await requireMessage("zotlit-database-write-running-title"),
+  const running = yield* Effect.promise(() =>
+    requireMessage("zotlit-database-write-running-title"),
   );
+  progress.changeHeadline(running);
   progress.show();
 
-  const outcome = await checkpoint.writeNow();
+  const outcome = yield* checkpoint.writeNow;
   if (outcome === "unavailable") {
     logger.warn("manual wal checkpoint became unavailable");
   }
@@ -72,37 +70,53 @@ async function showWriteOutcome(
     outcome === "unavailable" ? "failed" : outcome,
   );
   const failed = outcome === "failed" || outcome === "unavailable";
-  const [title, message] = await Promise.all([
-    requireMessage(copy.title),
-    requireMessage(
-      copy.message,
-      failed
-        ? { debugLogsUrl: docsUrl("/docs/how-to/collect-debug-logs") }
-        : undefined,
-    ),
-  ]);
+  const [title, message] = yield* Effect.promise(() =>
+    Promise.all([
+      requireMessage(copy.title),
+      requireMessage(
+        copy.message,
+        failed
+          ? { debugLogsUrl: docsUrl("/docs/how-to/collect-debug-logs") }
+          : undefined,
+      ),
+    ]),
+  );
   progress.changeHeadline(title);
   progress.addDescription(message);
   progress.startCloseTimer(8000);
+});
+
+type Run = (effect: Effect.Effect<void, never, WalCheckpoint>) => unknown;
+
+type MenuButton = HTMLElement & { open: boolean };
+
+interface Control {
+  readonly window: Window;
+  readonly wrapper: HTMLElement;
+  readonly button: MenuButton;
+  readonly popup: XULElement;
 }
 
-async function buildMenu(
-  popup: Element,
-  checkpoint: WalCheckpointPort,
-  window: Window,
-): Promise<void> {
+const openMenu = Effect.fnUntraced(function* (
+  { window, button, popup }: Control,
+  run: Run,
+) {
+  const checkpoint = yield* WalCheckpoint;
   const document = popup.ownerDocument;
-  const model = databaseStatusMenuModel(checkpoint.status(), new Date());
-  const [state, timestamp, writeLabel, guideLabel] = await Promise.all([
-    requireMessage(model.stateMessage),
-    requireMessage(model.timestampMessage, model.timestampArgs),
-    requireMessage("zotlit-database-status-write-now"),
-    requireMessage("zotlit-database-status-guide"),
-  ]);
+  const status = yield* checkpoint.status;
+  const model = databaseStatusMenuModel(status, new Date());
+  const [state, timestamp, writeLabel, guideLabel] = yield* Effect.promise(() =>
+    Promise.all([
+      requireMessage(model.stateMessage),
+      requireMessage(model.timestampMessage, model.timestampArgs),
+      requireMessage("zotlit-database-status-write-now"),
+      requireMessage("zotlit-database-status-guide"),
+    ]),
+  );
 
   const write = menuItem(document, writeLabel, !model.writeEnabled);
   write.addEventListener("command", () => {
-    void showWriteOutcome(checkpoint, window);
+    run(showWriteOutcome(window));
   });
   const guide = menuItem(document, guideLabel);
   guide.addEventListener("command", () =>
@@ -117,38 +131,20 @@ async function buildMenu(
     document.createXULElement("menuseparator"),
     guide,
   );
-}
+  button.open = true;
+});
 
-function paintIcon(button: Element, state: DatabaseIconState): void {
-  const { stroke, tooltip } = ICON_APPEARANCE[state];
-  (button as HTMLElement).style.setProperty("stroke", stroke);
-  button.setAttribute("data-l10n-id", tooltip);
-}
-
-// Zotero 11 gives each library tab its own sidenav, and only the first tab
-// of a window keeps the element ids.
-function librarySidenavs(window: Window): Element[] {
-  const views = (window as _ZoteroTypes.MainWindow).ZoteroPane?.libraryViews;
-  const sidenavs = views
-    ? Array.from(views, (view) => view.getElement(SIDENAV_ID))
-    : [window.document.getElementById(SIDENAV_ID)];
-  return sidenavs.filter((sidenav) => sidenav !== null);
-}
-
-function controlOf(sidenav: Element): Element | null {
-  return sidenav.querySelector(`:scope > .${CONTROL_ID}`);
-}
-
-function paintControl(checkpoint: WalCheckpointPort, sidenav: Element): void {
-  const wrapper = controlOf(sidenav);
-  const button = wrapper?.firstElementChild;
-  if (!wrapper || !button) return;
-  const status = checkpoint.status();
+function paintControl(
+  { wrapper, button }: Control,
+  status: WalCheckpointStatus,
+): void {
   const hidden = !status.active && status.reason === "not-wal";
   wrapper.toggleAttribute("hidden", hidden);
   const state = databaseIconState(status);
-  paintIcon(button, state);
-  void sidenav.ownerDocument.l10n?.translateFragment(wrapper);
+  const { stroke, tooltip } = ICON_APPEARANCE[state];
+  button.style.setProperty("stroke", stroke);
+  button.setAttribute("data-l10n-id", tooltip);
+  void wrapper.ownerDocument.l10n?.translateFragment(wrapper);
   logger.trace("painted database status control", {
     state,
     hidden,
@@ -156,25 +152,22 @@ function paintControl(checkpoint: WalCheckpointPort, sidenav: Element): void {
 }
 
 function injectControl(
-  checkpoint: WalCheckpointPort,
-  window: Window,
-  sidenav: Element,
-): void {
-  if (controlOf(sidenav)) return;
-  const document = window.document;
-  const popupset = sidenav.querySelector(":scope > popupset");
-  if (!popupset) {
+  { window, getElement }: LibraryPane,
+  run: Run,
+): Control | undefined {
+  const sidenav = getElement(SIDENAV_ID);
+  const popupset = sidenav?.querySelector(":scope > popupset");
+  if (!sidenav || !popupset) {
     logger.warn("library sidenav unavailable for database status", {
       href: window.location.href,
     });
-    return;
+    return undefined;
   }
 
+  const document = window.document;
   const wrapper = document.createElement("div");
   wrapper.className = `pin-wrapper ${CONTROL_ID}`;
-  const button = document.createXULElement("toolbarbutton") as Element & {
-    open: boolean;
-  };
+  const button = document.createXULElement("toolbarbutton");
   button.className = "btn";
   button.setAttribute("type", "menu");
   button.setAttribute("data-action", CONTROL_ID);
@@ -188,59 +181,85 @@ function injectControl(
   button.append(popup);
   wrapper.append(button);
   sidenav.insertBefore(wrapper, popupset);
-  paintControl(checkpoint, sidenav);
 
-  button.addEventListener(
-    "mousedown",
-    (event) =>
-      void (async () => {
-        const mouseEvent = event as MouseEvent;
-        if (mouseEvent.button !== 0) return;
-        if (button.open) return;
-        event.preventDefault();
-        await buildMenu(popup, checkpoint, window);
-        button.open = true;
-      })(),
-  );
+  const control: Control = { window, wrapper, button, popup };
+  button.addEventListener("mousedown", (event) => {
+    if (event.button !== 0) return;
+    if (button.open) return;
+    event.preventDefault();
+    run(openMenu(control, run));
+  });
   logger.debug("attached database status control", {
     href: window.location.href,
   });
+  return control;
 }
 
-export function registerDatabaseStatus(
-  checkpoint: WalCheckpointPort,
-): DatabaseStatus {
-  function attachWindow(window: Window): void {
-    for (const sidenav of librarySidenavs(window))
-      injectControl(checkpoint, window, sidenav);
-  }
+export const repaintOnChange = Effect.fnUntraced(function* (
+  repaint: (status: WalCheckpointStatus) => void,
+) {
+  const checkpoint = yield* WalCheckpoint;
+  const prefs = yield* CompanionPrefs;
+  yield* Stream.merge(
+    checkpoint.changes,
+    prefs.changes("extensions.zotlit.wal-checkpoint"),
+  ).pipe(
+    Stream.runForEach(() =>
+      Effect.map(checkpoint.status, repaint).pipe(
+        Effect.catchDefect((error) =>
+          Effect.sync(() =>
+            logger.warn("wal checkpoint status listener failed", { error }),
+          ),
+        ),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+});
 
-  function detachWindow(window: Window): void {
-    for (const sidenav of librarySidenavs(window)) controlOf(sidenav)?.remove();
-  }
+export const layerDatabaseStatus = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const mainWindows = yield* MainWindows;
+    const checkpoint = yield* WalCheckpoint;
+    const runFork = yield* FiberSet.makeRuntime<WalCheckpoint>();
+    const run: Run = (effect) =>
+      runFork(
+        effect.pipe(
+          Effect.catchDefect((error) =>
+            Effect.sync(() =>
+              logger.error("database status menu failed", { error }),
+            ),
+          ),
+        ),
+      );
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => logger.info("database status torn down")),
+    );
 
-  function repaintAll(): void {
-    for (const window of Zotero.getMainWindows()) {
-      for (const sidenav of librarySidenavs(window))
-        paintControl(checkpoint, sidenav);
-    }
-  }
-
-  using stack = new DisposableStack();
-  stack.defer(() => {
-    for (const window of Zotero.getMainWindows()) detachWindow(window);
-  });
-  for (const window of Zotero.getMainWindows()) attachWindow(window);
-  stack.defer(checkpoint.onChange(repaintAll));
-  stack.defer(prefs.onChange("extensions.zotlit.wal-checkpoint", repaintAll));
-  const disposable = stack.move();
-  logger.info("database status registered");
-  return {
-    attachWindow,
-    detachWindow,
-    [Symbol.dispose]() {
-      disposable[Symbol.dispose]();
-      logger.info("database status torn down");
-    },
-  };
-}
+    const controls = new Set<Control>();
+    yield* repaintOnChange((status) => {
+      for (const control of controls) paintControl(control, status);
+    });
+    yield* mainWindows.eachLibrary(
+      Effect.fnUntraced(function* (library) {
+        const status = yield* checkpoint.status;
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const control = injectControl(library, run);
+            if (!control) return undefined;
+            paintControl(control, status);
+            controls.add(control);
+            return control;
+          }),
+          (control) =>
+            Effect.sync(() => {
+              if (!control) return;
+              controls.delete(control);
+              control.wrapper.remove();
+            }),
+        );
+      }),
+    );
+    logger.info("database status registered");
+  }),
+);

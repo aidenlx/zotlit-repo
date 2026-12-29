@@ -10,6 +10,8 @@ declare namespace _ZoteroTypes {
   }
   /** Zotero 11: `elements/libraryView.js`. */
   interface LibraryView extends Element {
+    /** True from just before `onLibraryViewLoad`. */
+    loaded: boolean;
     getElement(id: string): Element | null;
   }
   type CollectionTree = Zotero.CollectionTreeRow;
