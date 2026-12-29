@@ -4,19 +4,15 @@ import { tagEscapeAction, tagLeaveAction } from "./tag-session.ts";
 
 it.each([
   {
-    options: { movedWithin: true, savesOnLeave: true, saving: false },
+    options: { movedWithin: true, savesOnLeave: true },
     action: "stay",
   },
   {
-    options: { movedWithin: false, savesOnLeave: true, saving: true },
-    action: "stay",
-  },
-  {
-    options: { movedWithin: false, savesOnLeave: true, saving: false },
+    options: { movedWithin: false, savesOnLeave: true },
     action: "leave",
   },
   {
-    options: { movedWithin: false, savesOnLeave: false, saving: false },
+    options: { movedWithin: false, savesOnLeave: false },
     action: "close",
   },
 ] as const)(

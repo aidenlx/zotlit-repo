@@ -10,7 +10,6 @@ import {
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { DatabaseAnswer } from "./model.ts";
-import type { CoreState } from "./state.ts";
 
 type DatabaseRowsError =
   | Effect.Error<ZoteroReads["Service"]["snapshot"]>
@@ -64,7 +63,10 @@ function databaseRowsResolver(
 }
 
 function databaseRows(
-  core: Pick<CoreState, "databaseGeneration" | "databaseRows">,
+  core: {
+    readonly databaseGeneration: number;
+    readonly databaseRows: RequestResolver.RequestResolver<DatabaseRows>;
+  },
   attachmentKey: string,
 ): Effect.Effect<DatabaseAnswer, DatabaseRowsError> {
   return Effect.request(

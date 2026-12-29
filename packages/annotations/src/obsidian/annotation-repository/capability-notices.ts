@@ -222,25 +222,10 @@ export class CapabilityNoticeLedger {
     return this.#rolledBack("server-changed", false);
   }
 
-  conflictOffScreen(
-    annotationKey: string,
-    unsent?: UnsentStatus,
-  ): CapabilityNotice | null {
-    if (this.#conflictsSpoken.has(annotationKey)) return null;
+  conflictOffScreen(annotationKey: string): boolean {
+    if (this.#conflictsSpoken.has(annotationKey)) return false;
     this.#conflictsSpoken.add(annotationKey);
-    const [title, line] =
-      unsent?.kind === "deleted-in-zotero"
-        ? [
-            m.annot_view_unsent_deleted_title(),
-            m.annot_view_unsent_deleted_prompt(),
-          ]
-        : [m.notice_write_conflict(), m.notice_write_conflict_detail()];
-    return {
-      title,
-      lines: [line],
-      sticky: false,
-      action: m.notice_write_conflict_show(),
-    };
+    return true;
   }
 
   conflictResolved(annotationKey: string): void {

@@ -151,7 +151,6 @@ export const annotations = defineFeature({
                 "settings_zotero_editing",
               ),
             cardShown: view.cardShown,
-            revealAnnotation: view.revealAnnotation,
             online: editsOnline(source) ? source : null,
           });
         }),

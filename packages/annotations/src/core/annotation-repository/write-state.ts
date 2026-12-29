@@ -77,42 +77,38 @@ export type WriteConflict =
 
 export type PendingWrite = ConflictedWrite | "create" | "tags";
 
-export type MutationState =
+export type QuestionState =
   | { kind: "idle" }
+  | { kind: "conflict"; conflict: WriteConflict };
+
+export type MutationState =
+  | QuestionState
   | { kind: "pending"; write: PendingWrite; session?: true }
-  | { kind: "conflict"; conflict: WriteConflict }
   | { kind: "failed"; failure: WriteFailure };
 
 export type TextFieldDraftState =
   | { kind: "editing" }
-  | { kind: "pending" }
   | { kind: "conflict"; fresh: string }
   | { kind: "failed"; failure: WriteFailure };
 
 export interface TextFieldDraft {
   annotationKey: string;
   attachmentKey: string;
-  serverID: string;
   baseline: string;
   text: string;
   state: TextFieldDraftState;
-  manualSave?: boolean;
 }
 
 export type TagDraftState =
   | { kind: "editing" }
-  | { kind: "pending" }
   | { kind: "failed"; failure: WriteFailure };
 
 export interface TagDraft {
   annotationKey: string;
   attachmentKey: string;
-  serverID: string;
   baseline: readonly string[];
   names: readonly string[];
   state: TagDraftState;
-  manualSave?: boolean;
-  held?: boolean;
 }
 
 export type ClosedEdit =
@@ -121,11 +117,7 @@ export type ClosedEdit =
   | { kind: "not-kept"; text: string; reason: WriteFailure };
 
 export interface AnnotationState {
-  mutation: MutationState;
-  /**
-   * `null`: nothing waits. The local Zotero source gives only
-   * `deleted-in-zotero`.
-   */
+  mutation: QuestionState;
   unsent: UnsentStatus | null;
   textDrafts: Readonly<Record<TextField, TextFieldDraft | null>>;
   tagDraft: TagDraft | null;

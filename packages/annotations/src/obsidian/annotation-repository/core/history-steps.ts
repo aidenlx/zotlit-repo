@@ -35,7 +35,6 @@ import {
   isRestore,
   opposite,
   sameContent,
-  stillHeldAfterConflict,
   stillHolds,
 } from "#obsidian/annotation-repository/history.ts";
 import {
@@ -242,23 +241,12 @@ const takeStep = Effect.fnUntraced(function* (
   for (const { change, record } of checked) {
     const { annotationKey } = change;
     const before = historyFieldsOf(step.kind, record) ?? change.after;
-    let outcome = yield* stepWrite(host, annotationKey, change.before);
-    if (
-      outcome.kind === "conflict" &&
-      stillHeldAfterConflict(change.after, outcome.conflict)
-    ) {
-      outcome = yield* stepWrite(host, annotationKey, change.before);
-    }
+    const outcome = yield* stepWrite(host, annotationKey, change.before);
     if (outcome.kind === "failed") {
       stopped = failedStep(outcome.failure, left, {
         direction,
         total: step.changes.length,
       });
-      break;
-    }
-    if (outcome.kind !== "idle") {
-      yield* host.discard(annotationKey);
-      stopped = { kind: "changed", annotationKey };
       break;
     }
     const settled = yield* host.settled(annotationKey);

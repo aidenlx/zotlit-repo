@@ -32,13 +32,9 @@ const DESKTOP: MarkFacts = {
   hidden: false,
   lock: null,
   capability: { kind: "writable" },
-  send: null,
-};
-const ONLINE: MarkFacts = {
-  ...DESKTOP,
-  where: "online",
   send: { kind: "ready" },
 };
+const ONLINE: MarkFacts = { ...DESKTOP, where: "online" };
 
 const about = { onlyCopy: false, mayHaveArrived: false };
 const waits = { ...about, kind: "waiting", since: MONDAY } as const;
@@ -52,7 +48,7 @@ const asks = {
   question: { kind: "change-vs-change", fields: ["comment", "color"] },
 } as const;
 
-const where = { annotationKey: "A", attachmentKey: "P", serverID: "S" };
+const where = { annotationKey: "A", attachmentKey: "P" };
 const typed = (of: Partial<TextFieldDraft> = {}): TextFieldDraft => ({
   ...where,
   baseline: "old",
@@ -70,9 +66,9 @@ const tagged = (of: Partial<TagDraft> = {}): TagDraft => ({
 const comment = (of?: Partial<TextFieldDraft>) => ({
   textDrafts: { comment: typed(of), text: null },
 });
-const failed = (
-  failure: Extract<MarkFacts["mutation"], { kind: "failed" }>["failure"],
-) => ({ mutation: { kind: "failed", failure } }) as const;
+const lost = {
+  state: { kind: "failed", failure: { kind: "not-stored" } },
+} as const;
 const conflict = (of: WriteConflict) =>
   ({ mutation: { kind: "conflict", conflict: of } }) as const;
 const recolored = conflict({ write: "color", attempted: "red", fresh: "blue" });
@@ -225,10 +221,7 @@ describe("a mark of the online library", () => {
     [
       "the device did not store the words",
       {
-        ...comment({
-          state: { kind: "failed", failure: { kind: "not-stored" } },
-          manualSave: true,
-        }),
+        ...comment(lost),
         unsent: waits,
       },
       notKept(["comment"], "not-stored"),
@@ -246,53 +239,23 @@ describe("a mark of the online library", () => {
 describe("a mark of the local Zotero", () => {
   it.each<Row>([
     [
-      "a color is being saved",
-      { mutation: { kind: "pending", write: "color" } },
-      waiting("sending", null),
-    ],
-    ["words wait for their autosave", comment(), waiting("sending", null)],
-    [
-      "words wait for the press on Save",
-      comment({ manualSave: true }),
-      notKept(["comment"]),
-    ],
-    [
-      "words are typed while Zotero is closed",
-      { ...comment(), ...readOnly("zotero-unavailable") },
-      notKept(["comment"]),
-    ],
-    [
-      "Zotero locks the mark under the words",
-      { ...comment(), lock: { reason: "another-user" } },
-      notKept(["comment"]),
-    ],
-    [
       "a comment, a quoted text and tags did not reach Zotero",
       {
         textDrafts: {
           comment: typed({
             state: { kind: "failed", failure: { kind: "unknown-outcome" } },
-            manualSave: true,
           }),
-          text: typed({ manualSave: true }),
+          text: typed(lost),
         },
-        tagDraft: tagged({ held: true, manualSave: true }),
+        tagDraft: tagged(lost),
       },
       notKept(["comment", "text", "tags"], "unknown-outcome"),
     ],
     [
-      "the words are saved again",
-      {
-        ...comment({ state: { kind: "pending" }, manualSave: true }),
-        mutation: { kind: "pending", write: "comment" },
-      },
-      waiting("sending", null),
-    ],
-    [
       "an editor is open with nothing typed",
       {
-        ...comment({ text: "old", manualSave: true }),
-        tagDraft: tagged({ names: [], manualSave: true }),
+        ...comment({ ...lost, text: "old" }),
+        tagDraft: tagged({ ...lost, names: [] }),
       },
       SAVED,
     ],
@@ -344,79 +307,6 @@ describe("a mark of the local Zotero", () => {
       decision({ kind: "delete-vs-change", fields: [] }),
     ],
     [
-      "Zotero does not have the mark that changes",
-      failed({ kind: "not-found" }),
-      decision({ kind: "change-vs-delete" }),
-    ],
-    [
-      "no answer came to a color",
-      failed({ kind: "unknown-outcome" }),
-      waiting("sending", null),
-    ],
-    [
-      "a color failed, and Zotero wants an approval",
-      {
-        ...failed({ kind: "unauthorized" }),
-        capability: { kind: "authorization-required" },
-      },
-      needsPermission({ where: "desktop", kind: "authorization-required" }),
-    ],
-    [
-      "a color failed, and Zotero is closed",
-      {
-        ...failed({ kind: "unreachable" }),
-        ...readOnly("zotero-unavailable"),
-      },
-      unavailable("zotero-unavailable"),
-    ],
-    [
-      "a color failed, and the library is read-only",
-      {
-        ...failed({ kind: "library-read-only" }),
-        ...readOnly("library-read-only"),
-      },
-      cannotSave({ kind: "library-read-only", wish: null }),
-    ],
-    [
-      "a color failed, and Zotero is open again",
-      failed({ kind: "unreachable" }),
-      SAVED,
-    ],
-    [
-      "Zotero has a newer version than a color, and ZotLit cannot read it",
-      failed({ kind: "conflict" }),
-      cannotSave({ kind: "conflict", wish: null }),
-    ],
-    [
-      "Zotero did not accept a color, and then closed",
-      {
-        ...failed({ kind: "invalid-response", issue: "400 Bad color" }),
-        ...readOnly("zotero-unavailable"),
-      },
-      cannotSave({ kind: "invalid-response", wish: null }),
-    ],
-    [
-      "ZotLit does not find the mark that changes",
-      failed({ kind: "unknown-annotation" }),
-      cannotSave({ kind: "unknown-annotation", wish: null }),
-    ],
-    [
-      "ZotLit cannot read what Zotero answers, so it did not send a color",
-      {
-        ...failed({ kind: "invalid-response", issue: "" }),
-        ...readOnly("invalid-response"),
-      },
-      unavailable("invalid-response"),
-    ],
-    [
-      "a move was too large, so it did not happen",
-      {
-        ...failed({ kind: "position-too-large" }),
-        ...readOnly("zotero-unavailable"),
-      },
-      SAVED,
-    ],
-    [
       "the library needs an approval, and the mark is in Zotero",
       { capability: { kind: "authorization-required" } },
       SAVED,
@@ -432,19 +322,18 @@ describe("a mark of the local Zotero", () => {
 });
 
 it("needs the permission of the local Zotero, before and after a change", () => {
-  const local = { ...DESKTOP, send: { kind: "ready" } } as const;
   const missing = needsPermission({
     where: "desktop",
     kind: "no-write-access",
   });
   expect(
     libraryStateOf({
-      ...local,
+      ...DESKTOP,
       capability: { kind: "writable", missing: "no-write-access" },
     }),
   ).toEqual(missing);
   expect(
-    markStateOf({ ...local, unsent: refused({ kind: "no-write-access" }) }),
+    markStateOf({ ...DESKTOP, unsent: refused({ kind: "no-write-access" }) }),
   ).toEqual(missing);
 });
 
@@ -488,7 +377,7 @@ describe("a new mark with no key", () => {
 
 describe("a mark with several states shows the first of the order", () => {
   const lock = { reason: "another-user" } as const;
-  const held = comment({ manualSave: true });
+  const held = comment(lost);
   const noAccess = refused({ kind: "no-write-access" });
   it.each<[string, MarkFacts, MarkState["state"]]>([
     [
@@ -518,7 +407,7 @@ describe("a mark with several states shows the first of the order", () => {
     ],
     [
       "Zotero not available before Waiting",
-      { ...DESKTOP, ...comment(), hidden: true },
+      { ...DESKTOP, unsent: waits, hidden: true },
       "zotero-unavailable",
     ],
     ["Waiting before Locked", { ...ONLINE, unsent: waits, lock }, "waiting"],
@@ -545,12 +434,12 @@ describe("a library", () => {
     ],
     [
       "is read-only in the local Zotero",
-      { ...readOnly("library-read-only"), send: null },
+      { ...readOnly("library-read-only") },
       readOnlyFor("library-read-only"),
     ],
     [
       "waits for the approval in Zotero",
-      { capability: { kind: "authorizing", awaiting: "zotero" }, send: null },
+      { capability: { kind: "authorizing", awaiting: "zotero" } },
       needsPermission({
         where: "desktop",
         kind: "authorizing",
@@ -559,7 +448,7 @@ describe("a library", () => {
     ],
     [
       "can ask again in some seconds",
-      { capability: { kind: "cooldown", retryAfter: LATER }, send: null },
+      { capability: { kind: "cooldown", retryAfter: LATER } },
       needsPermission({
         where: "desktop",
         kind: "cooldown",
@@ -577,7 +466,7 @@ describe("a library", () => {
       ] as const
     ).map((reason): [string, Partial<LibraryFacts>, LibraryState] => [
       `cannot reach Zotero: ${reason}`,
-      { ...readOnly(reason), send: null },
+      { ...readOnly(reason) },
       unavailable(reason),
     ]),
   ])("%s", (_name, facts, state) => {
@@ -644,7 +533,7 @@ describe("the summary of a PDF", () => {
     const library = libraryStateOf({
       where: "desktop",
       capability: { kind: "authorization-required" },
-      send: null,
+      send: { kind: "ready" },
     });
     expect(summaryOf([], library)).toMatchObject({
       pending: 1,

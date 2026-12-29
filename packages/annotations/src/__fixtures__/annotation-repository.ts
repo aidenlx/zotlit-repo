@@ -29,10 +29,6 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
-import {
-  layerQueryClients,
-  QueryClients,
-} from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { WireTag } from "@zotlit/plugin-services/core/zotero-local-api/wire.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -68,16 +64,13 @@ import {
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   ZoteroReadLease,
-  ZoteroReadsApi,
   ZoteroReadsEvent,
 } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
-import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { deviceDisk } from "./device-disk.ts";
 import { sharedRepository } from "./send-target/shared-repository.ts";
 
-import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import { nextStep } from "#core/unsent-annotation/model.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
@@ -90,11 +83,8 @@ import type {
 } from "#obsidian/annotation-repository/service.ts";
 import {
   AnnotationRepository,
-  DatabaseChangeRounds,
-  layerAnnotationRepository,
 } from "#obsidian/annotation-repository/service.ts";
-import type { TextFieldDraft } from "#obsidian/annotation-repository/core/model.ts";
-import type { GeometryEdit, TextField } from "#obsidian/annotation-repository/write.ts";
+import type { GeometryEdit } from "#obsidian/annotation-repository/write.ts";
 
 export const NOW = toInstant(DateTime.makeUnsafe("2026-09-16T15:52:21Z"));
 
@@ -148,22 +138,16 @@ export const FIXTURE_ROWS = `
 
 export const REMEMBERED_KEY = "XmplApiKey0000000000000000000001";
 
-export const sentBody = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
-);
-
 export async function writable(
   stack: AsyncDisposableStack,
   answers: ZoteroAnswers = {},
   options: {
     key?: string;
-    newKey?: (attachmentKey: string) => NewAnnotationKey;
     external?: readonly string[];
-    shared?: boolean;
     disk?: ReturnType<typeof deviceDisk>;
   } = {},
 ) {
-  const { newKey, external, shared, disk } = options;
+  const { external, disk } = options;
   const key = "key" in options ? options.key : REMEMBERED_KEY;
   const harness = await setup(
     stack,
@@ -172,7 +156,7 @@ export async function writable(
       item: () => annotationItem(afterWrite("PUPR5FG5", { color: "#ff6666" })),
       ...answers,
     },
-    { key, newKey, external, shared, disk },
+    { key, external, disk },
   );
   const held = stack.use(harness.repository.hold(["RGRPDF24"]));
   await switchToLocalApi(harness.repository);
@@ -201,21 +185,17 @@ export async function setup(
   stack: AsyncDisposableStack,
   answers: ZoteroAnswers = { root: unreachable },
   options: ClientOptions & {
-    newKey?: (attachmentKey: string) => NewAnnotationKey;
     persistedExcerpt?: (
       annotation: AnnotationRecord,
       source: AnnotationSource,
     ) => Promise<string | null>;
     external?: readonly string[];
     group?: GroupLibrary;
-    shared?: boolean;
     disk?: ReturnType<typeof deviceDisk>;
   } = {},
 ) {
   const {
-    shared = false,
     disk = deviceDisk(),
-    newKey = madeKeys(),
     persistedExcerpt,
     external = [],
     group,
@@ -258,16 +238,6 @@ export async function setup(
   ).pipe(Effect.map((lease) => lease.reads));
   const readsService = stubService<ZoteroReads["Service"]>("ZoteroReads", {
     snapshot,
-    reads: stubService<ZoteroReads["Service"]["reads"]>("ZoteroReads.reads", {
-      AnnotationLockFacts: ((
-        ...args: Parameters<ZoteroReadsApi["AnnotationLockFacts"]>
-      ) =>
-        Effect.scoped(
-          Effect.flatMap(snapshot, (reads) =>
-            reads.AnnotationLockFacts(...args),
-          ),
-        )) as ZoteroReadsApi["AnnotationLockFacts"],
-    }),
     refresh: Effect.tryPromise({
       try: () => refresh(),
       catch: unavailable,
@@ -311,7 +281,6 @@ export async function setup(
   const runtime = buildRuntime(
     Layer.mergeAll(
       Layer.succeed(ZoteroReads, readsService),
-      layerQueryClients,
       Layer.succeed(ZoteroLocalApi, localApiService),
       Layer.succeed(ExcerptImageService, excerptImages),
       pref,
@@ -324,53 +293,26 @@ export async function setup(
     runtime.runPromise(Scope.close(repositoryScope, Exit.void));
   stack.defer(closeRepository);
   const notices = testNotifier();
-  let changesHandled = 0;
-  const handledWaiters = new Set<() => void>();
   const repositoryContext = await runtime.runPromise(
     Layer.buildWithScope(
-      (shared
-        ? sharedRepository(disk, notices.layer)
-        : layerAnnotationRepository({ newKey })
-      ).pipe(
-        Layer.provide(
-          Layer.succeedContext(
-            Context.add(dependencies, DatabaseChangeRounds, {
-              handled: () => {
-                changesHandled += 1;
-                for (const waiter of handledWaiters) waiter();
-              },
-            }),
-          ),
-        ),
+      sharedRepository(disk, notices.layer).pipe(
+        Layer.provide(Layer.succeedContext(dependencies)),
       ),
       repositoryScope,
     ),
   );
-  const databaseChangesHandled = (count: number): Promise<void> =>
-    new Promise((resolve) => {
-      const waiter = () => {
-        if (changesHandled < count) return;
-        handledWaiters.delete(waiter);
-        resolve();
-      };
-      handledWaiters.add(waiter);
-      waiter();
-    });
   const layerClock = Context.get(dependencies, Clock.Clock);
-  const built = Context.get(repositoryContext, AnnotationRepository);
-  const service = shared ? onClock(built, layerClock) : built;
+  const service = onClock(
+    Context.get(repositoryContext, AnnotationRepository),
+    layerClock,
+  );
   const bridge = effectBridge(runtime);
   const repository = repositoryClient(service, bridge, closeRepository);
-  const queryClient = Object.assign(runtime.runSync(QueryClients), {
-    bridge,
-    runtime,
-  });
   const adjustLayerClock = (duration: Duration.Input) =>
     TestClock.adjust(duration).pipe(
       Effect.provideService(Clock.Clock, layerClock),
     );
   const arrived = Effect.gen(function* () {
-    if (!shared) return;
     for (let ticks = 0; ticks < ARRIVES_WITHIN_TICKS; ticks++) {
       yield* adjustLayerClock("1 second");
       yield* Effect.promise(() => yieldToMain());
@@ -387,10 +329,8 @@ export async function setup(
     client,
     db: { acquireRead, refresh },
     dbEvents,
-    databaseChangesHandled,
     acquireRead,
     excerptBaselines,
-    queryClient,
     localApiService,
     localApiBridge,
     bridge,
@@ -424,52 +364,10 @@ const onClock = (
 const ARRIVES_WITHIN_TICKS = 200;
 const isUnsent = (record: UnsentAnnotation) => nextStep(record) !== null;
 
-const desktopWith = (shared: boolean) => ({
-  shared,
-  setup: (
-    stack: AsyncDisposableStack,
-    answers?: ZoteroAnswers,
-    options?: Parameters<typeof setup>[2],
-  ) => setup(stack, answers, { ...options, shared }),
-  writable: (
-    stack: AsyncDisposableStack,
-    answers?: ZoteroAnswers,
-    options?: Parameters<typeof writable>[2],
-  ) => writable(stack, answers, { ...options, shared }),
-});
-
-export const OLD_DESKTOP = desktopWith(false);
-export const NEW_DESKTOP = desktopWith(true);
-export const DESKTOPS = [
-  ["old writer", OLD_DESKTOP],
-  ["shared service", NEW_DESKTOP],
-] as const;
-
 export const scopedStack = Effect.acquireRelease(
   Effect.sync(() => new AsyncDisposableStack()),
   (stack) => Effect.promise(() => stack.disposeAsync()),
 );
-
-export function draftUntil(
-  service: AnnotationRepository["Service"],
-  { field, annotationKey }: { field: TextField; annotationKey: string },
-  done: (draft: TextFieldDraft | null) => boolean,
-): Effect.Effect<TextFieldDraft | null> {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const changed = yield* Queue.unbounded<void>();
-      yield* Stream.runForEach(service.annotationChanged, (key) =>
-        key === annotationKey ? Queue.offer(changed, undefined) : Effect.void,
-      ).pipe(Effect.forkScoped({ startImmediately: true }));
-      let draft = yield* service.textDraftFor(field, annotationKey);
-      while (!done(draft)) {
-        yield* Queue.take(changed);
-        draft = yield* service.textDraftFor(field, annotationKey);
-      }
-      return draft;
-    }),
-  );
-}
 
 export function listUntil(
   service: AnnotationRepository["Service"],
@@ -489,14 +387,6 @@ export function listUntil(
       }
     }),
   );
-}
-
-export function settledDraft(
-  service: AnnotationRepository["Service"],
-  field: TextField,
-  annotationKey = "PUPR5FG5",
-) {
-  return draftUntil(service, { field, annotationKey }, (draft) => !draft);
 }
 
 type FixtureEvents = {
@@ -761,14 +651,6 @@ export const switchServiceToLocalApi = Effect.fnUntraced(function* (
   const list = yield* service.read(attachmentKey);
   if (list?.source.kind !== "zotero-local-api") yield* announced;
 });
-
-export function madeKeys() {
-  let made = 2345;
-  return (attachmentKey: string): NewAnnotationKey => {
-    const group = parseIndexedKey(attachmentKey)?.groupID ?? null;
-    return formatIndexedKey(`MADE${made++}`, group) as NewAnnotationKey;
-  };
-}
 
 interface SentAnnotation {
   key: string;

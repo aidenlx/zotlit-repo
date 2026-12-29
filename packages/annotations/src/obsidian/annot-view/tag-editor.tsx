@@ -38,7 +38,6 @@ export interface TagEditorProps {
   onType: (text: string) => void;
   onClose: () => void;
   onLeave?: () => void;
-  saving?: boolean;
   endSession: RefObject<EndTagSession | null>;
   within?: HTMLElement;
   suggestRef?: RefObject<HTMLElement | null>;
@@ -53,7 +52,6 @@ export function TagEditor({
   onType,
   onClose,
   onLeave,
-  saving = false,
   endSession,
   within,
   suggestRef,
@@ -99,7 +97,6 @@ export function TagEditor({
             <TagsInput.ItemText className="zt:block zt:truncate" />
             <TagsInput.ItemRemove
               className={cn(iconButton(), "zt-annot-tag-remove")}
-              disabled={saving}
               {...tooltipAttrs(m.annot_view_card_tag_remove({ name }))}
             >
               <Icon name="x" size="xs" />
@@ -111,7 +108,6 @@ export function TagEditor({
           onType={onType}
           onClose={onClose}
           onLeave={onLeave}
-          saving={saving}
           endSession={endSession}
           within={within}
           suggestRef={suggestRef}
@@ -134,7 +130,6 @@ function TagField({
   onType,
   onClose,
   onLeave,
-  saving,
   endSession: endSessionRef,
   within,
   suggestRef,
@@ -144,7 +139,6 @@ function TagField({
   | "onType"
   | "onClose"
   | "onLeave"
-  | "saving"
   | "endSession"
   | "within"
   | "suggestRef"
@@ -161,7 +155,6 @@ function TagField({
     onType,
     onClose,
     onLeave,
-    saving,
     libraryNames,
     within,
     suggestRef,
@@ -173,7 +166,6 @@ function TagField({
       onType,
       onClose,
       onLeave,
-      saving,
       libraryNames,
       within,
       suggestRef,
@@ -218,13 +210,12 @@ function TagField({
     });
     const keys = holdScopeWhileFocused(editor, scope, { keymap: app.keymap });
     const leave = (event: FocusEvent) => {
-      const { within, onLeave, saving } = latest.current;
+      const { within, onLeave } = latest.current;
       const action = tagLeaveAction({
         movedWithin: (within ?? editor).contains(
           event.relatedTarget as Node | null,
         ),
         savesOnLeave: onLeave !== undefined,
-        saving: saving === true,
       });
       if (action !== "stay") end(true, action === "close");
     };
@@ -252,7 +243,6 @@ function TagField({
         placeholder={m.annot_view_card_tag_placeholder()}
         aria-labelledby={labelId}
         autoComplete="off"
-        readOnly={saving}
         onBlur={(event) => {
           if (ended.current) event.preventDefault();
         }}

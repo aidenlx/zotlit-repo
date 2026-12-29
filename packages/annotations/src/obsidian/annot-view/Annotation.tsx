@@ -88,7 +88,7 @@ import {
   pressControl,
   shownText,
   shownTagNames,
-  tagEditorHint,
+  draftHint,
   textFieldWording,
 } from "#obsidian/annot-view/card-controls.ts";
 import {
@@ -454,13 +454,12 @@ function TagSlot({
         <TagEditor
           names={shownTagNames(annot, draft)}
           auto={auto}
-          hint={tagEditorHint(block, draft, now)}
+          hint={draftHint(block, draft, now)}
           libraryNames={() => actions.libraryTagNames(annot)}
           onChange={(names) => actions.onEditTags(annot, names)}
           onType={(text) => actions.onTypeTag(annot, text)}
           onClose={session.close}
           onLeave={session.leave}
-          saving={draft?.state.kind === "pending"}
           endSession={endSession}
         />
       </div>

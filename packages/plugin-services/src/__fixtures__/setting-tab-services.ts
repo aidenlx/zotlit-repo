@@ -38,7 +38,14 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
   }),
   Layer.mock(LibraryScope)({}),
   Layer.succeed(AccountEntry, AccountEntry.of(Option.none())),
-  Layer.succeed(UnsentLibrary, UnsentLibrary.of(Option.none())),
+  Layer.succeed(
+    UnsentLibrary,
+    UnsentLibrary.of({
+      changes: Stream.never,
+      open: () => Effect.void,
+      left: Effect.succeed({ count: 0, remove: Effect.void }),
+    }),
+  ),
   Layer.mock(LibrarySource)({
     active: "file",
     reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),

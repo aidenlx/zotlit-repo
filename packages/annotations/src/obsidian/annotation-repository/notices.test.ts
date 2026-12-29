@@ -1,14 +1,6 @@
 import type { AccessRefusal } from "#core/unsent-annotation/delivery.ts";
 import { it } from "@effect/vitest";
-import {
-  Context,
-  Deferred,
-  Effect,
-  Fiber,
-  Layer,
-  Option,
-  Stream,
-} from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 
@@ -37,8 +29,7 @@ import type { ClosedEdit, TextFieldDraft, UnsentStatus } from "./core/model.ts";
 import type { CapabilityNoticePorts, PopupQuestion } from "./notices.ts";
 import { CapabilityNotices, layerCapabilityNotices } from "./notices.ts";
 import { AnnotationRepository } from "./service.ts";
-import type { MutationState, WriteConflict } from "./write.ts";
-import { IDLE } from "./write.ts";
+import type { QuestionState, WriteConflict } from "./write.ts";
 
 import { cooldownFailureOf } from "#__fixtures__/annotation-repository/capability.ts";
 import { conflictPanel } from "#obsidian/annot-view/card-conflict.ts";
@@ -56,7 +47,7 @@ const REFUSED: UnsentStatus = {
   onlyCopy: true,
   mayHaveArrived: false,
 };
-const CONFLICT: MutationState = {
+const CONFLICT: QuestionState = {
   kind: "conflict",
   conflict: {} as WriteConflict,
 };
@@ -90,7 +81,8 @@ function seam(
   return Effect.gen(function* () {
     const ran: string[] = [];
     let capability: EditingCapability = CLOSED;
-    let mutation: MutationState = IDLE;
+    let mutation: QuestionState = { kind: "idle" };
+    let toDecide = options.toDecide ?? [];
     let unsent: UnsentStatus | null = null;
     let held: TextFieldDraft | null = null;
     const events = {
@@ -110,8 +102,6 @@ function seam(
       layerCapabilityNotices({
         openEditingSettings: () => ran.push("open"),
         cardShown: () => options.cardShown ?? false,
-        revealAnnotation: (annotationKey) =>
-          ran.push(`reveal ${annotationKey}`),
         online: options.online ?? null,
       }).pipe(
         Layer.provide(
@@ -119,29 +109,26 @@ function seam(
             notifier.layer,
             Layer.succeed(
               UnsentLibrary,
-              UnsentLibrary.of(
-                Option.map(
-                  Option.fromUndefinedOr(options.toDecide),
-                  (toDecide) => ({
-                    changes: Stream.make({
-                      summary: {
-                        waiting: 0,
-                        decisions: toDecide.length,
-                        notAllowed: options.access ? 1 : 0,
-                        otherAccounts: 0,
-                      },
-                      access: options.access ?? null,
-                      toDecide,
-                      condition: { kind: "ready" as const },
-                    }),
-                    open: ({ annotationKey }) =>
-                      Effect.sync(() => {
-                        ran.push(`open ${annotationKey}`);
-                      }),
-                    left: Effect.succeed(null),
-                  }),
+              UnsentLibrary.of({
+                changes: Stream.fromEffect(
+                  Effect.sync(() => ({
+                    summary: {
+                      waiting: 0,
+                      decisions: toDecide.length,
+                      notAllowed: options.access ? 1 : 0,
+                      otherAccounts: 0,
+                    },
+                    access: options.access ?? null,
+                    toDecide,
+                    condition: { kind: "ready" as const },
+                  })),
                 ),
-              ),
+                open: ({ annotationKey }) =>
+                  Effect.sync(() => {
+                    ran.push(`open ${annotationKey}`);
+                  }),
+                left: Effect.succeed(null),
+              }),
             ),
             Layer.mock(AnnotationRepository, {
               capabilityFor: () => Effect.sync(() => capability),
@@ -181,8 +168,15 @@ function seam(
       setCapability: (next: EditingCapability) => {
         capability = next;
       },
-      setMutation: (next: MutationState) => {
+      setMutation: (next: QuestionState) => {
         mutation = next;
+      },
+      askAbout: (...annotationKeys: string[]) => {
+        toDecide = annotationKeys.map((annotationKey) => ({
+          label: "Ten Simple Rules",
+          attachmentKey: ATTACHMENT,
+          annotationKeys: [annotationKey],
+        }));
       },
       nowUnsent: (next: UnsentStatus | null) => {
         unsent = next;
@@ -274,10 +268,11 @@ it.effect(
 );
 
 it.effect(
-  "says a write conflict once while it stands on a card no view shows, and reveals the card",
+  "says a write conflict once while it stands on a card no view shows, and opens it",
   () =>
     Effect.gen(function* () {
       const built = yield* seam();
+      built.askAbout(ANNOTATION);
       const conflict = { annotationKey: ANNOTATION, attachmentKey: ATTACHMENT };
 
       built.events.writeConflicts.emit(conflict);
@@ -287,9 +282,9 @@ it.effect(
       expect(built.notifier.notices).toHaveLength(1);
 
       press(built.notifier.notices[0]!);
-      expect(built.ran).toEqual([`reveal ${ANNOTATION}`]);
+      expect(built.ran).toEqual([`open ${ANNOTATION}`]);
 
-      built.setMutation(IDLE);
+      built.setMutation({ kind: "idle" });
       built.events.annotationChanged.emit(ANNOTATION);
       built.events.writeConflicts.emit(conflict);
       expect(built.notifier.notices).toHaveLength(2);
@@ -382,7 +377,10 @@ it.effect("names and opens the annotation that now needs a decision", () =>
 
 it.effect("leaves an online question to the popup that shows it", () =>
   Effect.gen(function* () {
-    const { events, notices, notifier } = yield* seam({ online: ONLINE });
+    const { askAbout, events, notices, notifier } = yield* seam({
+      online: ONLINE,
+    });
+    askAbout(ANNOTATION, "OTHER001");
     yield* notices.leaveQuestionsToPopup((annotationKey) =>
       annotationKey === ANNOTATION ? "shown" : null,
     );
@@ -404,7 +402,10 @@ it.effect(
   "asks for edit access after the comment, and a question at once",
   () =>
     Effect.gen(function* () {
-      const { events, notices, notifier } = yield* seam({ online: ONLINE });
+      const { askAbout, events, notices, notifier } = yield* seam({
+        online: ONLINE,
+      });
+      askAbout(ANNOTATION);
       yield* notices.leaveQuestionsToPopup(() => "after-comment");
       const refuse = (refusal: AccessRefusal) => {
         events.writeConflicts.emit({
@@ -555,7 +556,6 @@ it.effect(
       nowHeld({
         annotationKey: ANNOTATION,
         attachmentKey: ATTACHMENT,
-        serverID: "zotero-web-api",
         baseline: "",
         text: WORDS,
         state: { kind: "failed", failure: reason },

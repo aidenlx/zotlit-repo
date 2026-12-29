@@ -2,10 +2,7 @@
 
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
-import type {
-  TextPosition,
-  WritablePosition,
-} from "#obsidian/annotation-repository/write.ts";
+import type { TextPosition } from "#obsidian/annotation-repository/write.ts";
 import { EditorView } from "@codemirror/view";
 import { it as effectIt } from "@effect/vitest";
 import { Effect } from "effect";
@@ -27,10 +24,7 @@ import type {
 } from "@zotlit/pdf-structure";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
-import { createRefused } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
-import type { ZoteroRequest } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import type {
   ReaderTextSelection,
   TextSelectionState,
@@ -207,35 +201,6 @@ function commentView(popup: HTMLElement): EditorView | null {
   return dom && EditorView.findFromDOM(dom);
 }
 
-function createsIn(requests: readonly ZoteroRequest[]) {
-  return requests
-    .filter(
-      ({ method, url }) => method === "POST" && url.pathname.endsWith("/items"),
-    )
-    .map(({ body }) => {
-      const [item] = JSON.parse(body ?? "[]") as {
-        annotationType: string;
-        annotationText?: string;
-        annotationComment: string;
-        annotationColor: string;
-        annotationPageLabel: string;
-        annotationSortIndex: string;
-        annotationPosition: string;
-      }[];
-      return {
-        type: item!.annotationType,
-        ...(item!.annotationText !== undefined && {
-          text: item!.annotationText,
-        }),
-        comment: item!.annotationComment,
-        color: item!.annotationColor,
-        pageLabel: item!.annotationPageLabel,
-        sortIndex: item!.annotationSortIndex,
-        position: JSON.parse(item!.annotationPosition) as WritablePosition,
-      };
-    });
-}
-
 const noticeTexts = (notices: readonly { messages: NoticeMessage[] }[]) =>
   notices.map(({ messages }) => noticeText(messages[0]!));
 
@@ -332,7 +297,7 @@ async function reader(
     annotations: options.annotations,
   });
   useFakeTimers();
-  const { app, creation, surface, revealed, zotero, notices } = reader;
+  const { app, creation, surface, revealed, disk, notices } = reader;
 
   return {
     app,
@@ -349,11 +314,13 @@ async function reader(
     containerEl,
     pageEl,
     textLayer,
-    zotero,
-    openZotero: () => reader.openZotero(),
+    disk,
     notices,
     get drafts() {
-      return createsIn(reader.requests);
+      return reader.newMarks.firstSaves;
+    },
+    get stored() {
+      return reader.newMarks.stored;
     },
     sorted,
     selections,
@@ -936,7 +903,7 @@ it("says why when no document stands to read a selection from", async () => {
 it("places a selection made while a create saves, once the create ends", async () => {
   await using open = await reader();
   await open.selectText();
-  const answer = open.zotero.holdWrites();
+  const answer = open.disk.holdWrites();
   open.press("h");
 
   open.startSelecting();
@@ -1270,7 +1237,9 @@ it.each<[string, (open: Reader) => void]>([
     expect(window.getSelection()!.isCollapsed).toBe(true);
     await open.settled();
 
-    expect(open.zotero.at("MADE2345")?.comment).toBe("worth quoting");
+    expect(open.stored.map(({ comment }) => comment)).toEqual([
+      "worth quoting",
+    ]);
     expect(open.drafts).toHaveLength(1);
   },
 );
@@ -1320,12 +1289,12 @@ it.each<[string, (open: Reader) => void]>([
     },
   ],
 ])(
-  "brings the typed comment back when Zotero refuses it after %s",
+  "brings the typed comment back when the device does not store it after %s",
   async (_, closePopup) => {
     await using open = await reader();
     await open.selectText();
     typeComment(open, "worth quoting");
-    open.zotero.answerNextWrite(() => createRefused());
+    open.disk.refuseNextWrite();
 
     closePopup(open);
     await open.settled();
@@ -1335,32 +1304,9 @@ it.each<[string, (open: Reader) => void]>([
     expect(open.reportCreateFailure).toHaveBeenCalledOnce();
     open.pressEmpty();
     await open.settled();
-    expect(open.zotero.at("MADE2345")?.comment).toBe("worth quoting");
-  },
-);
-
-it.each(["", ", twice"])(
-  "makes one highlight in Zotero when the answer to the first save is lost and the user saves again with '%s' added",
-  async (added) => {
-    await using open = await reader();
-    await open.selectText();
-    typeComment(open, "worth quoting");
-    open.zotero.closeAfterNextCreate();
-    open.pressEmpty();
-    await open.settled();
-    await open.openZotero();
-
-    const comment = commentView(open.popup()!)!;
-    comment.dispatch({
-      changes: { from: comment.state.doc.length, insert: added },
-    });
-    open.pressEmpty();
-    await open.settled();
-
-    expect(open.zotero.added()).toMatchObject([
-      { comment: `worth quoting${added}` },
+    expect(open.stored.map(({ comment }) => comment)).toEqual([
+      "worth quoting",
     ]);
-    expect(open.popup()).toBeNull();
   },
 );
 
@@ -1397,7 +1343,7 @@ it("commits a released selection at once while a tool is armed", async () => {
   expect(open.drafts.map(({ type }) => type)).toEqual(["underline"]);
   expect(current(open.surface).floating).toMatchObject({
     kind: "selected",
-    key: "MADE2345",
+    key: open.stored[0]!.key,
   });
 });
 
@@ -1463,7 +1409,7 @@ it("keeps the comment sheet and its text through capability announcements", asyn
 
 it("creates a drag released while an armed create is still in flight, once that create ends", async () => {
   await using open = await reader();
-  const answer = open.zotero.holdWrites();
+  const answer = open.disk.holdWrites();
   open.press("u");
   open.startSelecting();
   await vi.waitFor(() => expect(open.sorted).toHaveLength(1));
@@ -1562,7 +1508,10 @@ async function imageReader(
     containerEl,
     slot,
     get drafts() {
-      return createsIn(surfaces.requests);
+      return surfaces.newMarks.firstSaves;
+    },
+    get stored() {
+      return surfaces.newMarks.stored;
     },
     structure,
     pointer,
@@ -1757,13 +1706,13 @@ it("names every stroke its own group, in one reader and across two", async () =>
   using other = secondInkView(one);
   await other.drag([100, 140], [110, 140]);
 
-  const strokes = ["MADE2345", "MADE2346", "MADE2347"];
-  const held = () => strokes.filter((key) => one.zotero.at(key) !== null);
-  expect(held()).toEqual(strokes);
+  const held = () => one.stored.map(({ key }) => key);
+  const strokes = held();
+  expect(strokes).toHaveLength(3);
   await one.repository.undo("RGRPDF24");
-  expect(held()).toEqual(["MADE2345", "MADE2346"]);
+  expect(held()).toEqual(strokes.slice(0, 2));
   await one.repository.undo("RGRPDF24");
-  expect(held()).toEqual(["MADE2345"]);
+  expect(held()).toEqual(strokes.slice(0, 1));
   await one.repository.undo("RGRPDF24");
   expect(held()).toEqual([]);
 });
@@ -1830,31 +1779,35 @@ it("saves a stroke in the colour it was pressed in", async () => {
 it("creates an image while an ink stroke still saves", async () => {
   await using open = await toolReader("ink");
   const inkAnswered = Promise.withResolvers<void>();
-  const inkArrived = Promise.withResolvers<void>();
-  open.zotero.answerNextWrite(async (request) => {
-    inkArrived.resolve();
-    await inkAnswered.promise;
-    return await open.zotero.answers.write(request);
-  });
+  const create = open.service.createAnnotation.bind(open.service);
+  const creating = vi
+    .spyOn(open.service, "createAnnotation")
+    .mockImplementationOnce((...args) =>
+      Effect.andThen(
+        Effect.promise(() => inkAnswered.promise),
+        create(...args),
+      ),
+    );
   open.pointer("pointerdown", [100, 100]);
   open.pointer("pointerup", [100, 100]);
-  await inkArrived.promise;
-  expect(open.drafts).toHaveLength(1);
+  await vi.waitFor(() => expect(creating).toHaveBeenCalledOnce());
 
   update(open.surface, arm("image"));
   open.pointer("pointerdown", [300, 292]);
   open.pointer("pointermove", [100, 100]);
   open.pointer("pointerup", [100, 100]);
-  await vi.waitFor(() => expect(open.revealed).toEqual(["MADE2346"]));
+  await vi.waitFor(() => expect(open.revealed).toHaveLength(1));
 
-  expect(open.drafts.map(({ type }) => type)).toEqual(["ink", "image"]);
+  expect(open.stored.map(({ type }) => type)).toEqual(["image"]);
   inkAnswered.resolve();
-  await vi.waitFor(() => expect(open.zotero.at("MADE2345")?.type).toBe("ink"));
+  await vi.waitFor(() =>
+    expect(open.stored.map(({ type }) => type)).toContain("ink"),
+  );
 });
 
 it("draws while an earlier stroke saves, and creates in release order", async () => {
   await using open = await toolReader("ink");
-  const answerFirst = open.zotero.holdWrites();
+  const answerFirst = open.disk.holdWrites();
 
   open.pointer("pointerdown", [100, 100]);
   open.pointer("pointerup", [100, 100]);
@@ -1866,7 +1819,7 @@ it("draws while an earlier stroke saves, and creates in release order", async ()
     current(open.surface).pendingStrokes.map(({ paths }) => paths),
   ).toEqual([[[100, 692]], [[200, 592]]]);
   answerFirst();
-  const answerSecond = open.zotero.holdWrites();
+  const answerSecond = open.disk.holdWrites();
   await vi.waitFor(() => expect(open.drafts).toHaveLength(2));
   answerSecond();
   await open.settled();
@@ -1879,7 +1832,7 @@ it("draws while an earlier stroke saves, and creates in release order", async ()
 
 it("sends no stroke still waiting behind a create when its view closes", async () => {
   await using open = await toolReader("ink");
-  const answerFirst = open.zotero.holdWrites();
+  const answerFirst = open.disk.holdWrites();
   open.pointer("pointerdown", [100, 100]);
   open.pointer("pointerup", [100, 100]);
   open.pointer("pointerdown", [200, 200]);
@@ -1897,19 +1850,20 @@ it("sends no stroke still waiting behind a create when its view closes", async (
   expect(open.gestures.reportBlockedGesture).not.toHaveBeenCalled();
 });
 
-it("takes a refused stroke off the page", async () => {
+it("takes a stroke that the device does not store off the page, and saves the next", async () => {
   await using open = await toolReader("ink");
-  open.zotero.answerNextWrite(() => createRefused());
+  open.disk.refuseNextWrite();
 
   await open.drag([100, 100], [150, 150]);
-
-  expect(open.drafts).toHaveLength(1);
   expect(current(open.surface).pendingStrokes).toEqual([]);
+
+  await open.drag([200, 200], [250, 250]);
+  expect(open.stored).toHaveLength(1);
 });
 
 it("takes a stroke off the page and says why when editing lapsed while it waited", async () => {
   await using open = await toolReader("ink");
-  const answer = open.zotero.holdWrites();
+  const answer = open.disk.holdWrites();
   open.pointer("pointerdown", [100, 100]);
   open.pointer("pointerup", [100, 100]);
   open.pointer("pointerdown", [200, 200]);
@@ -1927,23 +1881,10 @@ it("takes a stroke off the page and says why when editing lapsed while it waited
   expect(open.gestures.reportBlockedGesture).toHaveBeenCalledOnce();
   const { records, pendingStrokes } = current(open.surface);
   expect(records.map(({ key, type }) => [key, type])).toContainEqual([
-    "MADE2345",
+    open.stored[0]!.key,
     "ink",
   ]);
   expect(pendingStrokes).toEqual([]);
-});
-
-it("takes a stroke off the page when its create's reply is lost, and creates the next", async () => {
-  await using open = await toolReader("ink");
-  open.zotero.answerNextWrite(() =>
-    Promise.reject(new AbortError("The reply was lost")),
-  );
-
-  await open.drag([100, 100], [150, 150]);
-  expect(current(open.surface).pendingStrokes).toEqual([]);
-
-  await open.drag([200, 200], [250, 250]);
-  expect(open.drafts).toHaveLength(2);
 });
 
 it("finishes a stroke that reaches the position ceiling as its own Annotation, and draws on with the pointer held", async () => {
@@ -1981,10 +1922,7 @@ it("finishes a stroke that reaches the position ceiling as its own Annotation, a
     liveStroke: null,
   });
   await open.repository.undo("RGRPDF24");
-  expect([open.zotero.at("MADE2345"), open.zotero.at("MADE2346")]).toEqual([
-    null,
-    null,
-  ]);
+  expect(open.stored).toEqual([]);
 });
 
 function halfEmContext() {
@@ -2041,29 +1979,27 @@ const STOPPED: EditingCapability = {
 const typedOnPage = (open: Pick<ImageReader, "surface">) =>
   selectTextDraft(current(open.surface))?.text ?? null;
 
-async function lostReply() {
+async function notStored() {
   const open = await toolReader("text");
-  open.zotero.answerNextWrite(() =>
-    Promise.reject(new AbortError("The reply was lost")),
-  );
+  open.disk.refuseNextWrite();
   typeDraft(open, "Typed");
   open.key("Escape");
   await open.settled();
   return open;
 }
 
-it("says why when a Text Draft's create reply is lost, and keeps the text on the page", async () => {
-  await using open = await lostReply();
+it("says why when the device does not store a Text Draft, and keeps the text on the page", async () => {
+  await using open = await notStored();
 
   expect(open.drafts).toHaveLength(1);
   expect(open.reportCreateFailure.mock.calls).toMatchObject([
-    [{ mayHaveArrived: true, kept: true }],
+    [{ mayHaveArrived: false, kept: true }],
   ]);
   expect(typedOnPage(open)).toBe("Typed");
 });
 
 it("saves a kept Text Draft again only once the user types in it, not for a press or a selection elsewhere", async () => {
-  await using open = await lostReply();
+  await using open = await notStored();
 
   open.pointer("pointerdown", [400, 500]);
   open.pointer("pointerup", [400, 500]);
@@ -2076,7 +2012,7 @@ it("saves a kept Text Draft again only once the user types in it, not for a pres
   open.creation.typeDraft("Typed again");
   open.key("Escape");
   await open.settled();
-  expect(open.zotero.at("MADE2345")).toMatchObject({ comment: "Typed again" });
+  expect(open.stored).toMatchObject([{ comment: "Typed again" }]);
   expect(open.drafts).toHaveLength(2);
 });
 
@@ -2109,17 +2045,13 @@ it("keeps a Text Draft on the page when no document stands to save it to", async
   expect(typedOnPage(open)).toBe("Typed");
 });
 
-it("shows a Text Draft again that Zotero refuses while another annotation is selected, once that one is left", async () => {
+it("shows a Text Draft again that the device did not store while another annotation is selected, once that one is left", async () => {
   await using open = await toolReader("text");
-  const answer = Promise.withResolvers<void>();
-  open.zotero.answerNextWrite(async () => {
-    await answer.promise;
-    return createRefused();
-  });
+  const refuse = open.disk.holdNextWrite();
   typeDraft(open, "Typed");
   open.key("Escape");
   open.selection.select("PUPR5FG5");
-  answer.resolve();
+  refuse();
   await open.settled();
   expect([...open.selection.selected]).toEqual(["PUPR5FG5"]);
 
@@ -2135,7 +2067,7 @@ it("saves the Text Draft in typing when the view selects another annotation, as 
   open.selection.select("PUPR5FG5", { popup: false });
   await open.settled();
 
-  expect(open.zotero.at("MADE2345")).toMatchObject({ comment: "Typed" });
+  expect(open.stored).toMatchObject([{ comment: "Typed" }]);
   expect([...open.selection.selected]).toEqual(["PUPR5FG5"]);
 });
 
@@ -2168,14 +2100,10 @@ it.each([
   },
 );
 
-async function typeWhileZoteroRefusesAComment(open: Reader, text: string) {
+async function typeWhileACommentIsRefused(open: Reader, text: string) {
   await open.selectText();
   typeComment(open, "worth quoting");
-  const answer = Promise.withResolvers<void>();
-  open.zotero.answerNextWrite(async () => {
-    await answer.promise;
-    return createRefused();
-  });
+  const refuse = open.disk.holdNextWrite();
   update(open.surface, arm("text"));
   typeDraft(
     {
@@ -2184,7 +2112,7 @@ async function typeWhileZoteroRefusesAComment(open: Reader, text: string) {
     },
     text,
   );
-  answer.resolve();
+  refuse();
   await vi.waitFor(() => expect(open.reportCreateFailure).toHaveBeenCalled());
 }
 
@@ -2193,7 +2121,7 @@ const savedIn = (open: Reader) =>
 
 it("shows the refused comment, and saves it no second time, once the Text Draft typed over it is saved", async () => {
   await using open = await reader();
-  await typeWhileZoteroRefusesAComment(open, "page text");
+  await typeWhileACommentIsRefused(open, "page text");
 
   open.press("Escape");
   await open.settled();
@@ -2212,7 +2140,7 @@ it.each([
   "shows the refused comment, and saves it no second time, when a tap in $surface closes an empty Text Draft",
   async (options) => {
     await using open = await reader(options);
-    await typeWhileZoteroRefusesAComment(open, "");
+    await typeWhileACommentIsRefused(open, "");
 
     const at = { clientX: 400, clientY: 500 };
     open.creation.press(new PointerEvent("pointerdown", at));
@@ -2226,7 +2154,7 @@ it.each([
 
 it("saves the refused comment and the Text Draft typed over it when the view closes", async () => {
   await using open = await reader();
-  await typeWhileZoteroRefusesAComment(open, "page text");
+  await typeWhileACommentIsRefused(open, "page text");
 
   open.close();
   await open.settled();
@@ -2240,7 +2168,7 @@ it("saves the refused comment and the Text Draft typed over it when the view clo
 it("saves a refused comment that waits behind an empty Text Draft when a phone hides the app", async () => {
   setMockPlatform({ isMobile: true });
   await using open = await reader();
-  await typeWhileZoteroRefusesAComment(open, "");
+  await typeWhileACommentIsRefused(open, "");
 
   showApp(true);
   await open.settled();
@@ -2326,22 +2254,16 @@ it("stops an image create waiting for PDF geometry when its view closes", async 
   expect(open.reportCreateFailure).not.toHaveBeenCalled();
 });
 
-it("waits for a create Zotero holds when its view closes, and says why it failed", async () => {
+it("waits for a create that the device still writes when its view closes, and says why it failed", async () => {
   await using open = await imageReader();
-  const reply = Promise.withResolvers<Response>();
-  const arrived = Promise.withResolvers<void>();
-  open.zotero.answerNextWrite(() => {
-    arrived.resolve();
-    return reply.promise;
-  });
+  const refuse = open.disk.holdNextWrite();
   open.pointer("pointerdown", [100, 100]);
   open.pointer("pointermove", [200, 200]);
   open.pointer("pointerup", [200, 200]);
-  await arrived.promise;
-  expect(open.drafts).toHaveLength(1);
+  await vi.waitFor(() => expect(open.drafts).toHaveLength(1));
 
   open[Symbol.dispose]();
-  reply.reject(new AbortError("The reply was lost"));
+  refuse();
   await open.settled();
 
   expect(open.reportCreateFailure.mock.calls).toHaveLength(1);
@@ -2602,7 +2524,7 @@ it("saves a comment that came back after a refusal, on the same tool and color, 
   selection.select({ text: quote.text, pages: [quote] });
   await open.settled();
   typeComment(open, "worth quoting");
-  open.zotero.answerNextWrite(() => createRefused());
+  open.disk.refuseNextWrite();
   pressIcon(open, "underline");
   selection.select(null);
   await open.settled();
@@ -2613,10 +2535,12 @@ it("saves a comment that came back after a refusal, on the same tool and color, 
   open.creation.settle(new PointerEvent("pointerup", at));
   await open.settled();
 
-  expect(open.zotero.at("MADE2345")).toMatchObject({
-    type: "underline",
-    comment: "worth quoting",
-  });
+  expect(open.stored).toMatchObject([
+    {
+      type: "underline",
+      comment: "worth quoting",
+    },
+  ]);
   expect(open.popup()).toBeNull();
 });
 
@@ -2624,7 +2548,7 @@ it("keeps what is typed while the save of the comment is out as it was sent, and
   await using open = await reader();
   await open.selectText();
   typeComment(open, "worth quoting");
-  const answer = open.zotero.holdWrites();
+  const answer = open.disk.holdWrites();
 
   pressIcon(open, "highlight");
   const saving = commentView(open.popup()!)!.state.readOnly;
@@ -2639,7 +2563,7 @@ it("keeps what is typed while the save of the comment is out as it was sent, and
   expect(saving).toBe(true);
   expect(current(open.surface).floating).toMatchObject({
     kind: "selected",
-    key: "MADE2345",
+    key: open.stored[0]!.key,
   });
 });
 
@@ -2666,16 +2590,12 @@ async function refusedBehindAnother(
   select("Scientific");
   await open.settled();
   typeComment(open, "first");
-  const answer = Promise.withResolvers<void>();
-  open.zotero.answerNextWrite(async () => {
-    await answer.promise;
-    return createRefused();
-  });
+  const refuse = open.disk.holdNextWrite();
   selection.select(null);
   select("visualization");
   await vi.waitFor(() => expect(open.popup()).not.toBeNull());
   typeComment(open, "second");
-  answer.resolve();
+  refuse();
   await open.settled();
 }
 
@@ -2693,8 +2613,10 @@ it("shows and saves the refused comment on its own text when it takes the place 
   await open.settled();
 
   expect(shown).toBe("first");
-  expect(open.zotero.at("MADE2345")).toMatchObject({ comment: "first!" });
-  expect(open.zotero.at("MADE2346")).toMatchObject({ comment: "second" });
+  expect(open.stored.map(({ comment }) => comment).toSorted()).toEqual([
+    "first!",
+    "second",
+  ]);
 });
 
 it("saves one comment for one tap, and shows the refused one that waited", async () => {
@@ -2717,7 +2639,7 @@ it("says why at the close when a refused comment waits behind a save and editing
   const selection = readerSelection();
   await using open = await reader({ readerSelection: selection });
   await refusedBehindAnother(open, selection);
-  const answer = open.zotero.holdWrites();
+  const answer = open.disk.holdWrites();
   pressIcon(open, "highlight");
   update(open.surface, ingestCapability(LAPSED, NOW));
   open.reportCreateFailure.mockClear();
@@ -2740,7 +2662,7 @@ it("makes no second highlight when a finger touches a selection end while the fi
   await open.settled();
   typeComment(open, "worth quoting");
   update(open.surface, arm("underline"));
-  const answer = open.zotero.holdWrites();
+  const answer = open.disk.holdWrites();
   pressIcon(open, "underline");
 
   selection.select("adjusting");

@@ -32,6 +32,11 @@ import { IDLE } from "#obsidian/annotation-repository/write.ts";
 
 const NOW = Temporal.Instant.from("2026-09-16T15:52:21Z");
 
+const NOT_STORED = {
+  kind: "failed",
+  failure: { kind: "not-stored" },
+} as const;
+
 const LIVE: EditingCapability = { kind: "writable" };
 
 const BLOCKED: EditingCapability[] = [
@@ -173,71 +178,40 @@ it("stands every verb down while a tag undo or redo is in flight", () => {
   );
 });
 
-function flags(...args: Parameters<typeof fieldEditorControls>) {
-  const { saveDisabled, manual } = fieldEditorControls(...args);
-  return { saveDisabled, manual };
-}
-
-it("shows the current save outcome and preserves a manual recovery action", () => {
+it("asks for a press on Save only after a save that failed, and only where the field can change", () => {
   const draft: TextFieldDraft = {
     annotationKey: "PUPR5FG5",
     attachmentKey: "RGRPDF24",
-    serverID: "fixture",
     baseline: "",
     text: "Research note",
     state: { kind: "editing" },
   };
-  expect(
-    flags(
-      capabilityBlock({ kind: "authorization-required" }, NOW),
-      { ...draft, manualSave: true, state: { kind: "pending" } },
+  const failed: TextFieldDraft = { ...draft, state: NOT_STORED };
+  const flags = (capability: EditingCapability, shown: TextFieldDraft) => {
+    const { saveDisabled, manual } = fieldEditorControls(
+      capabilityBlock(capability, NOW),
+      shown,
       NOW,
-    ),
-  ).toEqual({
-    saveDisabled: true,
-    manual: true,
+    );
+    return { saveDisabled, manual };
+  };
+  expect(flags({ kind: "writable" }, draft)).toEqual({
+    saveDisabled: false,
+    manual: false,
   });
-  expect(
-    flags(
-      capabilityBlock({ kind: "writable" }, NOW),
-      {
-        ...draft,
-        manualSave: true,
-        state: { kind: "failed", failure: { kind: "unknown-outcome" } },
-      },
-      NOW,
-    ),
-  ).toEqual({
+  expect(flags({ kind: "writable" }, failed)).toEqual({
     saveDisabled: false,
     manual: true,
   });
   expect(
-    flags(
-      capabilityBlock({ kind: "read-only", reason: "zotero-unavailable" }, NOW),
-      { ...draft, manualSave: true },
-      NOW,
-    ),
-  ).toEqual({
-    saveDisabled: true,
-    manual: true,
-  });
-  expect(
-    flags(
-      capabilityBlock({ kind: "writable" }, NOW),
-      { ...draft, manualSave: true },
-      NOW,
-    ),
-  ).toEqual({
-    saveDisabled: false,
-    manual: true,
-  });
+    flags({ kind: "read-only", reason: "zotero-unavailable" }, failed),
+  ).toEqual({ saveDisabled: true, manual: true });
 });
 
 describe("the held-draft panel", () => {
   const draft: TextFieldDraft = {
     annotationKey: "PUPR5FG5",
     attachmentKey: "RGRPDF24",
-    serverID: "fixture",
     baseline: "",
     text: "Research note",
     state: { kind: "editing" },
@@ -265,13 +239,6 @@ describe("the held-draft panel", () => {
     expect(
       heldTextDraft(
         "comment",
-        { ...draft, state: { kind: "pending" } },
-        { block: capabilityBlock({ kind: "writable" }, NOW), now: NOW },
-      ),
-    ).toBeNull();
-    expect(
-      heldTextDraft(
-        "comment",
         { ...draft, state: { kind: "conflict", fresh: "In Zotero" } },
         { block: capabilityBlock({ kind: "writable" }, NOW), now: NOW },
       ),
@@ -285,9 +252,9 @@ describe("the held-draft panel", () => {
   });
 
   it("carries a way out of every state it announces", () => {
-    expect(kinds({ kind: "writable" }, { ...draft, manualSave: true })).toEqual(
-      ["save", "discard"],
-    );
+    expect(
+      kinds({ kind: "writable" }, { ...draft, state: NOT_STORED }),
+    ).toEqual(["save", "discard"]);
     expect(kinds({ kind: "authorization-required" }, draft)).toEqual([
       "save",
       "allow-editing",
@@ -332,19 +299,16 @@ describe("the held tags panel", () => {
   const draft: TagDraft = {
     annotationKey: "PUPR5FG5",
     attachmentKey: "RGRPDF24",
-    serverID: "fixture",
     baseline: ["review"],
     names: ["review", "figure"],
-    state: { kind: "editing" },
-    manualSave: true,
-    held: true,
+    state: NOT_STORED,
   };
 
-  it("stays quiet while a session is open, a save is in flight, or nothing changed", () => {
+  it("stays quiet while a session is open, or nothing changed", () => {
     expect(
       heldTagDraft(
         capabilityBlock({ kind: "writable" }, NOW),
-        { ...draft, held: false },
+        { ...draft, state: { kind: "editing" } },
         NOW,
       ),
     ).toBeNull();
@@ -352,13 +316,6 @@ describe("the held tags panel", () => {
       heldTagDraft(
         capabilityBlock({ kind: "writable" }, NOW),
         { ...draft, names: ["review"] },
-        NOW,
-      ),
-    ).toBeNull();
-    expect(
-      heldTagDraft(
-        capabilityBlock({ kind: "writable" }, NOW),
-        { ...draft, state: { kind: "pending" } },
         NOW,
       ),
     ).toBeNull();
@@ -405,7 +362,6 @@ describe("what a surface draws of an Annotation", () => {
   const tags: TagDraft = {
     annotationKey: "PUPR5FG5",
     attachmentKey: "RGRPDF24",
-    serverID: "fixture",
     baseline: ["review"],
     names: ["review", "nlp"],
     state: { kind: "editing" },
@@ -413,7 +369,6 @@ describe("what a surface draws of an Annotation", () => {
   const comment: TextFieldDraft = {
     annotationKey: "PUPR5FG5",
     attachmentKey: "RGRPDF24",
-    serverID: "fixture",
     baseline: "",
     text: "Typed note",
     state: { kind: "editing" },
@@ -426,18 +381,6 @@ describe("what a surface draws of an Annotation", () => {
     expect(
       shownTagNames(record, { ...tags, state: { kind: "failed", failure } }),
     ).toEqual(["review", "nlp"]);
-  });
-
-  it("draws the record once a tag draft is saving, since it holds the proposal", () => {
-    expect(
-      shownTagNames(record, { ...tags, state: { kind: "pending" } }),
-    ).toEqual(["review", "figure"]);
-  });
-
-  it("keeps a text draft's own value while it saves, so a submit sends what was typed", () => {
-    expect(
-      shownComment(record, { ...comment, state: { kind: "pending" } }),
-    ).toBe("Typed note");
   });
 });
 

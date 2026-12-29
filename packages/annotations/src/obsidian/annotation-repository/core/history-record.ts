@@ -15,7 +15,7 @@ import type {
   GroupWrite,
   GroupWrites,
 } from "./model.ts";
-import { TEXT_FIELD_SPECS, sameText } from "./model.ts";
+import { sameText } from "./model.ts";
 
 import {
   contentOf,
@@ -138,18 +138,17 @@ const recordTextStep = Effect.fnUntraced(function* (
     record: AnnotationRecord;
   },
 ) {
-  const { valueOf } = TEXT_FIELD_SPECS[field];
   const top = history.peek("undo");
   const open =
     top?.kind === field &&
     !top.standsAlone &&
     top.changes.length === 1 &&
     top.changes[0]!.annotationKey === record.key &&
-    sameText(valueOf(before), top.changes[0]!.after[field] ?? null)
+    sameText(before[field], top.changes[0]!.after[field] ?? null)
       ? top
       : null;
-  const origin = open?.changes[0]!.before[field] ?? valueOf(before) ?? "";
-  const after = valueOf(record) ?? "";
+  const origin = open?.changes[0]!.before[field] ?? before[field] ?? "";
+  const after = record[field] ?? "";
   const step: HistoryStep | null = sameText(origin, after)
     ? null
     : {

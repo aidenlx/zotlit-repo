@@ -218,9 +218,9 @@ describe("a Write Conflict the user cannot see", () => {
     const ledger = new CapabilityNoticeLedger(time.read);
     ledger.conflictOffScreen("PUPR5FG5");
 
-    expect(ledger.conflictOffScreen("C94NJNYG")).not.toBeNull();
+    expect(ledger.conflictOffScreen("C94NJNYG")).toBe(true);
 
     ledger.conflictResolved("PUPR5FG5");
-    expect(ledger.conflictOffScreen("PUPR5FG5")).not.toBeNull();
+    expect(ledger.conflictOffScreen("PUPR5FG5")).toBe(true);
   });
 });

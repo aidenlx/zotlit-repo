@@ -22,7 +22,6 @@ const annotation: AnnotationRecord = {
 const draft = (text: string): TextFieldDraft => ({
   annotationKey: annotation.key,
   attachmentKey: annotation.parentKey,
-  serverID: "fixture",
   baseline: "Saved",
   text,
   state: { kind: "conflict", fresh: "From Zotero" },
@@ -58,8 +57,7 @@ it("keeps a held Quoted Text draft in the Excerpt surface", () => {
       field: "text",
       draft: {
         ...draft("Corrected text"),
-        manualSave: true,
-        state: { kind: "editing" },
+        state: { kind: "failed", failure: { kind: "not-stored" } },
       },
       capability: { kind: "writable" },
       now,

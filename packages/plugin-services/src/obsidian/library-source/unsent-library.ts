@@ -1,5 +1,5 @@
 import type { SendCondition } from "#core/library-source/send-condition.ts";
-import type { Array as Arr, Effect, Option, Stream } from "effect";
+import type { Array as Arr, Effect, Stream } from "effect";
 import { Context } from "effect";
 
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
@@ -49,19 +49,15 @@ export interface UnsentLeft {
   readonly remove: Effect.Effect<void, Error>;
 }
 
-/**
- * What the annotations feature tells about the changes that Zotero does not
- * have yet. `None` on a host that sends no annotations to the online library.
- */
 export class UnsentLibrary extends Context.Service<
   UnsentLibrary,
-  Option.Option<{
+  {
     /** Gives the present state first. */
     readonly changes: Stream.Stream<UnsentLibraryState>;
     readonly open: (annotation: AnnotationToOpen) => Effect.Effect<void>;
     /** `null`: the number is not known, which is not 0. */
     readonly left: Effect.Effect<UnsentLeft | null>;
-  }>
+  }
 >()("zotlit/library-source/UnsentLibrary") {}
 
 function waitingLine(count: number, condition: SendCondition): string {
