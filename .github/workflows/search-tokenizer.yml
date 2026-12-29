@@ -22,11 +22,11 @@ jobs:
       run:
         working-directory: packages/search-tokenizer
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: actions/cache@v5
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cargo/registry
           key: cargo-registry-${{ runner.os }}-${{ hashFiles('packages/search-tokenizer/Cargo.lock') }}
@@ -69,7 +69,7 @@ jobs:
         shell: bash
         working-directory: packages/search-tokenizer
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
@@ -79,7 +79,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Install the dependencies of the scripts
         run: pnpm install --filter @zotlit/search-tokenizer --frozen-lockfile --ignore-scripts
-      - uses: actions/cache@v5
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cargo/registry
           key: cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/search-tokenizer/Cargo.lock') }}
@@ -95,7 +95,7 @@ jobs:
         run: diff --recursive dist/first dist/second
       - name: Load into SQLite
         run: node scripts/check-library.ts --arch ${{ matrix.arch }} dist/first/search-tokenizer.*
-      - uses: actions/cache@v5
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: packages/search-tokenizer/dist/electron
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/search-tokenizer/electron.json') }}
@@ -106,7 +106,7 @@ jobs:
           sudo apt-get install --yes --no-install-recommends xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1
       - name: Load into Electron
         run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum ' || '' }}node scripts/check-electron.ts --arch ${{ matrix.arch }} dist/first/search-tokenizer.*
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: packages/search-tokenizer/dist/first/
@@ -121,7 +121,7 @@ jobs:
       run:
         working-directory: packages/search-tokenizer
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
@@ -131,11 +131,11 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Install the dependencies of the scripts
         run: pnpm install --filter @zotlit/search-tokenizer --frozen-lockfile --ignore-scripts
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: search-tokenizer-linux-x64
           path: packages/search-tokenizer/dist/library
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: sqlite-engine
           path: packages/search-tokenizer/dist/engine
@@ -148,7 +148,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
@@ -158,15 +158,16 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Install the dependencies of the scripts
         run: pnpm install --filter @zotlit/search-tokenizer --frozen-lockfile --ignore-scripts
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: search-tokenizer-*-*
           path: built
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: sqlite-engine
           path: built-engine
       - name: Name each library after its Pack Entry
+        shell: bash
         run: |
           mkdir libraries
           for artifact in built/search-tokenizer-*; do
@@ -175,14 +176,15 @@ jobs:
             done
           done
           cp built-engine/sqlite3.wasm libraries/sqlite-engine.wasm
-          test "$(ls libraries | wc -l)" -eq 7
+          files=(libraries/*)
+          test "${#files[@]}" -eq 7
           cd libraries
           sha256sum search-tokenizer-* sqlite-engine.wasm | tee SHA256SUMS
           echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > RUN
           git rev-parse HEAD > REVISION
           node ../packages/search-tokenizer/scripts/source-digest.ts > SOURCE_DIGEST
           cat SOURCE_DIGEST
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: search-tokenizer-libraries
           path: libraries/
@@ -196,7 +198,7 @@ jobs:
       run:
         working-directory: packages/search-tokenizer
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
@@ -206,7 +208,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Install the dependencies of the scripts
         run: pnpm install --filter @zotlit/search-tokenizer --frozen-lockfile --ignore-scripts
-      - uses: actions/cache@v5
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -220,7 +222,7 @@ jobs:
         run: diff --recursive dist/first dist/second
       - name: Load into Node
         run: node scripts/check-engine.ts dist/first
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sqlite-engine
           path: packages/search-tokenizer/dist/first/
