@@ -1,67 +1,46 @@
-import {
-  openAttachmentInObsidian,
-  openInObsidian,
-  readerTopLevelItem,
-} from "./obsidian.ts";
+import { Effect, Layer } from "effect";
 
-import { getLogger } from "#kit/log.ts";
+import { withLogCategory } from "@zotlit/shared/logging";
+
+import { commandRunner } from "./command.ts";
+import { ObsidianLinks } from "./obsidian.ts";
+import { readerAttachment } from "./reader-attachment.ts";
+
+import { Library } from "#kit/library.ts";
+import { ReaderKit } from "#kit/reader.ts";
 import { requireMessage } from "#lib/l10n.ts";
 
-const logger = getLogger(["zotlit", "zotero", "menus", "reader-page"]);
+export const layerReaderPageMenu = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const readers = yield* ReaderKit;
+    const library = yield* Library;
+    const links = yield* ObsidianLinks;
+    const run = yield* commandRunner();
 
-type ViewEvent = _ZoteroTypes.Reader.EventParams<"createViewContextMenu">;
-
-function readerAttachment(
-  reader: _ZoteroTypes.ReaderInstance,
-): Zotero.Item | null {
-  if (reader.itemID === undefined) {
-    logger.debug("reader has no itemID");
-    return null;
-  }
-  const attachment = Zotero.Items.get(reader.itemID);
-  return attachment === false ? null : attachment;
-}
-
-export async function registerReaderPageMenu(
-  pluginID: string,
-): Promise<Disposable> {
-  logger.debug("registering reader-page menu", { pluginID });
-  const [label, openPdfLabel] = await Promise.all([
-    requireMessage("zotlit-menu-reader-page-open"),
-    requireMessage("zotlit-menu-reader-page-open-pdf"),
-  ]);
-  logger.debug("loaded reader-page labels", { label, openPdfLabel });
-
-  const handler = ({ reader, append }: ViewEvent): void => {
-    append({
-      label,
-      onCommand: () => {
-        const item = readerTopLevelItem(reader);
-        if (item === null) return;
-        openInObsidian("open", item);
-      },
-    });
-    const attachment = readerAttachment(reader);
-    if (attachment !== null && attachment.isPDFAttachment()) {
+    yield* Effect.logDebug("registering reader-page menu");
+    const [label, openPdfLabel] = yield* Effect.promise(() =>
+      Promise.all([
+        requireMessage("zotlit-menu-reader-page-open"),
+        requireMessage("zotlit-menu-reader-page-open-pdf"),
+      ]),
+    );
+    yield* readers.onMenu("createViewContextMenu", ({ reader, append }) => {
       append({
-        label: openPdfLabel,
-        onCommand: () => {
-          openAttachmentInObsidian(attachment);
+        label,
+        onCommand() {
+          const item = readerAttachment(library, reader)?.topLevelItem;
+          if (item) run(links.open("open", item));
         },
       });
-    }
-  };
-
-  Zotero.Reader.registerEventListener(
-    "createViewContextMenu",
-    handler,
-    pluginID,
-  );
-  logger.debug("registered reader-page menu");
-  return {
-    [Symbol.dispose]() {
-      logger.debug("unregistering reader-page menu");
-      Zotero.Reader.unregisterEventListener("createViewContextMenu", handler);
-    },
-  };
-}
+      const attachment = readerAttachment(library, reader);
+      if (attachment?.isPDFAttachment())
+        append({
+          label: openPdfLabel,
+          onCommand() {
+            run(links.openAttachment(attachment));
+          },
+        });
+    });
+    yield* Effect.logDebug("registered reader-page menu");
+  }).pipe(withLogCategory("menus", "reader-page")),
+);

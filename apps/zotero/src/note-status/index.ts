@@ -1,3 +1,4 @@
+import type { Library } from "#kit/library.ts";
 import { Schema } from "effect";
 
 import {
@@ -10,8 +11,9 @@ import {
 import obsidianLogo from "./obsidian-logo.svg?inline";
 
 import { getLogger } from "#kit/log.ts";
+import { registerMenu } from "#kit/menus.ts";
 import { formatObjectKeys, identityForObject } from "#lib/indexed-key.ts";
-import { formatValue, registerMenu } from "#lib/l10n.ts";
+import { formatValue } from "#lib/l10n.ts";
 import { notifyUrl } from "#notify/shared.ts";
 import { sourceId } from "#notify/source.ts";
 
@@ -119,6 +121,7 @@ function renderCell(
 
 export async function registerNoteStatus(
   pluginID: string,
+  library: Library["Service"],
 ): Promise<NoteStatus> {
   logger.info("registering note status", { pluginID });
   const notedKeys = new Set<string>();
@@ -179,7 +182,7 @@ export async function registerNoteStatus(
     width: "32",
     pluginID,
     dataProvider: (item) => {
-      const identity = identityForObject(item);
+      const identity = identityForObject(library, item);
       if (identity === null) return "";
       return notedKeys.has(formatObjectKeys([identity])) ? "1" : "";
     },

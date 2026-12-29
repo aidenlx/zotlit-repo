@@ -1,23 +1,22 @@
-import type { ProtocolAction, UpdateScope } from "@zotlit/protocol";
+import type { Clipboard } from "#kit/clipboard.ts";
+import type { LibraryMenuContext } from "#kit/menus.ts";
+import { Effect, Layer } from "effect";
 
+import type { ImportMode, ProtocolAction, UpdateScope } from "@zotlit/protocol";
+import { withLogCategory } from "@zotlit/shared/logging";
+
+import { commandRunner } from "./command.ts";
 import { copyObjectKeys } from "./copy-key.ts";
-import {
-  exploreInObsidian,
-  importInObsidian,
-  importManyInObsidian,
-  openAttachmentInObsidian,
-  openInObsidian,
-  updateManyInObsidian,
-} from "./obsidian.ts";
+import { ObsidianLinks } from "./obsidian.ts";
 
+import { Library } from "#kit/library.ts";
 import { getLogger } from "#kit/log.ts";
-import { l10nArgs, registerMenu } from "#lib/l10n.ts";
+import { Menus } from "#kit/menus.ts";
+import { l10nArgs } from "#lib/l10n.ts";
 
 const logger = getLogger(["zotlit", "zotero", "menus", "item"]);
 
 const MENU_ID = "zotlit-item-menu";
-
-type LibraryMenuContext = _ZoteroTypes.MenuManager.LibraryMenuContext;
 
 function allItems(context: LibraryMenuContext): Zotero.Item[] {
   return context.items ?? [];
@@ -55,12 +54,15 @@ function selectedKind(items: Zotero.Item[]): SelectedObjectKind {
   return kinds.size === 1 ? [...kinds][0]! : "mixed";
 }
 
-function pdfOpenableItem(context: LibraryMenuContext): Zotero.Item | null {
+function pdfOpenableItem(
+  library: Library["Service"],
+  context: LibraryMenuContext,
+): Zotero.Item | null {
   const items = allItems(context);
   if (items.length !== 1) return null;
   const item = items[0]!;
   if (item.isAttachment()) return item.isPDFAttachment() ? item : null;
-  const children = Zotero.Items.get(item.getAttachments());
+  const children = library.items(item.getAttachments());
   return children.some((child) => child.isPDFAttachment()) ? item : null;
 }
 
@@ -80,158 +82,153 @@ function onShowing(action: ProtocolAction) {
   };
 }
 
-function onCommand(action: ProtocolAction, scope?: UpdateScope) {
-  return (_event: Event, context: LibraryMenuContext): void => {
-    const items = regularItems(context);
-    if (items.length === 0) {
-      logger.debug("library-item menu invoked with no regular items", {
-        action,
-        scope,
-      });
-      return;
-    }
-    if (action === "update" && items.length > 1) {
-      void updateManyInObsidian(items, scope);
-      return;
-    }
-    for (const item of items) openInObsidian(action, item, scope);
-  };
-}
+export const layerItemMenu = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const menus = yield* Menus;
+    const library = yield* Library;
+    const links = yield* ObsidianLinks;
+    const run = yield* commandRunner<Clipboard | Library>();
 
-export function registerItemMenu(pluginID: string): Disposable {
-  logger.debug("registering library-item menu", { pluginID, menuID: MENU_ID });
-  const menuID = registerMenu({
-    menuID: MENU_ID,
-    pluginID,
-    target: "main/library/item",
-    menus: [
-      {
-        menuType: "menuitem",
-        l10nID: "zotlit-menu-item-open",
-        onShowing: onShowing("open"),
-        onCommand: onCommand("open"),
-      },
-      {
-        menuType: "menuitem",
-        l10nID: "zotlit-menu-item-open-pdf",
-        onShowing(_event: Event, context: LibraryMenuContext): void {
-          context.setVisible(pdfOpenableItem(context) !== null);
-        },
-        onCommand(_event: Event, context: LibraryMenuContext): void {
-          const item = pdfOpenableItem(context);
-          if (item === null) return;
-          openAttachmentInObsidian(item);
-        },
-      },
-      {
-        menuType: "menuitem",
-        l10nID: "zotlit-menu-item-copy-key",
-        onShowing(_event: Event, context: LibraryMenuContext): void {
-          const items = allItems(context);
-          context.setVisible(items.length >= 1);
-          context.setL10nArgs(
-            l10nArgs("zotlit-menu-item-copy-key", {
-              count: items.length,
-              kind: selectedKind(items),
-            }),
+    const importNotes = (items: Zotero.Item[], mode: ImportMode) =>
+      items.length === 1
+        ? links.importNote(items[0]!.id, mode)
+        : links.importNotes(
+            items.map((item) => item.id),
+            mode,
           );
-        },
-        onCommand(_event: Event, context: LibraryMenuContext): void {
-          const items = allItems(context);
-          if (items.length === 0) return;
-          copyObjectKeys(items);
-        },
-      },
-      {
-        menuType: "submenu",
-        l10nID: "zotlit-menu-submenu",
-        onShowing(_event: Event, context: LibraryMenuContext): void {
-          context.setVisible(allItems(context).length >= 1);
-          context.setEnabled(submenuHasEntries(context));
-        },
-        menus: [
-          {
-            menuType: "menuitem",
-            l10nID: "zotlit-menu-item-update",
-            onShowing: onShowing("update"),
-            onCommand: onCommand("update"),
-          },
-          {
-            menuType: "menuitem",
-            l10nID: "zotlit-menu-item-update-metadata",
-            onShowing: onShowing("update"),
-            onCommand: onCommand("update", "metadata"),
-          },
-          {
-            menuType: "menuitem",
-            l10nID: "zotlit-menu-item-import-child-notes",
-            onShowing(_event: Event, context: LibraryMenuContext): void {
-              context.setVisible(
-                regularItemsWithChildNotes(context).length >= 1,
-              );
-            },
-            onCommand(_event: Event, context: LibraryMenuContext): void {
-              const items = regularItemsWithChildNotes(context);
-              if (items.length === 0) return;
-              if (items.length === 1) {
-                importInObsidian(items[0]!.id, "child");
-                return;
-              }
-              void importManyInObsidian(
-                items.map((item) => item.id),
-                "child",
-              );
-            },
-          },
-          {
-            menuType: "menuitem",
-            l10nID: "zotlit-menu-item-import-notes",
-            onShowing(_event: Event, context: LibraryMenuContext): void {
-              const items = noteItems(context);
-              context.setVisible(items.length >= 1);
-              context.setL10nArgs(JSON.stringify({ count: items.length }));
-            },
-            onCommand(_event: Event, context: LibraryMenuContext): void {
-              const items = noteItems(context);
-              if (items.length === 0) return;
-              if (items.length === 1) {
-                importInObsidian(items[0]!.id, "note");
-                return;
-              }
-              void importManyInObsidian(
-                items.map((item) => item.id),
-                "note",
-              );
-            },
-          },
-          {
-            menuType: "menuitem",
-            l10nID: "zotlit-menu-item-explore",
-            onShowing(_event: Event, context: LibraryMenuContext): void {
-              context.setVisible(regularItems(context).length === 1);
-            },
-            onCommand(_event: Event, context: LibraryMenuContext): void {
-              const items = regularItems(context);
-              if (items.length !== 1) return;
-              exploreInObsidian(items[0]!);
-            },
-          },
-        ],
-      },
-    ],
-  });
-  if (menuID === false) {
-    logger.error("MenuManager.registerMenu returned false", {
+
+    const onCommand =
+      (action: ProtocolAction, scope?: UpdateScope) =>
+      (_event: Event, context: LibraryMenuContext): void => {
+        const items = regularItems(context);
+        if (items.length === 0) {
+          logger.debug("library-item menu invoked with no regular items", {
+            action,
+            scope,
+          });
+          return;
+        }
+        run(
+          action === "update" && items.length > 1
+            ? links.updateMany(items, scope)
+            : Effect.forEach(items, (item) => links.open(action, item, scope), {
+                concurrency: 1,
+                discard: true,
+              }),
+        );
+      };
+
+    yield* Effect.logDebug("registering library-item menu").pipe(
+      Effect.annotateLogs({ menuID: MENU_ID }),
+    );
+    yield* Effect.addFinalizer(() =>
+      Effect.logDebug("unregistering library-item menu"),
+    );
+    yield* menus.register({
       menuID: MENU_ID,
-      pluginID,
+      target: "main/library/item",
+      menus: [
+        {
+          menuType: "menuitem",
+          l10nID: "zotlit-menu-item-open",
+          onShowing: onShowing("open"),
+          onCommand: onCommand("open"),
+        },
+        {
+          menuType: "menuitem",
+          l10nID: "zotlit-menu-item-open-pdf",
+          onShowing(_event: Event, context: LibraryMenuContext): void {
+            context.setVisible(pdfOpenableItem(library, context) !== null);
+          },
+          onCommand(_event: Event, context: LibraryMenuContext): void {
+            const item = pdfOpenableItem(library, context);
+            if (item === null) return;
+            run(links.openAttachment(item));
+          },
+        },
+        {
+          menuType: "menuitem",
+          l10nID: "zotlit-menu-item-copy-key",
+          onShowing(_event: Event, context: LibraryMenuContext): void {
+            const items = allItems(context);
+            context.setVisible(items.length >= 1);
+            context.setL10nArgs(
+              l10nArgs("zotlit-menu-item-copy-key", {
+                count: items.length,
+                kind: selectedKind(items),
+              }),
+            );
+          },
+          onCommand(_event: Event, context: LibraryMenuContext): void {
+            const items = allItems(context);
+            if (items.length === 0) return;
+            run(copyObjectKeys(items));
+          },
+        },
+        {
+          menuType: "submenu",
+          l10nID: "zotlit-menu-submenu",
+          onShowing(_event: Event, context: LibraryMenuContext): void {
+            context.setVisible(allItems(context).length >= 1);
+            context.setEnabled(submenuHasEntries(context));
+          },
+          menus: [
+            {
+              menuType: "menuitem",
+              l10nID: "zotlit-menu-item-update",
+              onShowing: onShowing("update"),
+              onCommand: onCommand("update"),
+            },
+            {
+              menuType: "menuitem",
+              l10nID: "zotlit-menu-item-update-metadata",
+              onShowing: onShowing("update"),
+              onCommand: onCommand("update", "metadata"),
+            },
+            {
+              menuType: "menuitem",
+              l10nID: "zotlit-menu-item-import-child-notes",
+              onShowing(_event: Event, context: LibraryMenuContext): void {
+                context.setVisible(
+                  regularItemsWithChildNotes(context).length >= 1,
+                );
+              },
+              onCommand(_event: Event, context: LibraryMenuContext): void {
+                const items = regularItemsWithChildNotes(context);
+                if (items.length === 0) return;
+                run(importNotes(items, "child"));
+              },
+            },
+            {
+              menuType: "menuitem",
+              l10nID: "zotlit-menu-item-import-notes",
+              onShowing(_event: Event, context: LibraryMenuContext): void {
+                const items = noteItems(context);
+                context.setVisible(items.length >= 1);
+                context.setL10nArgs(JSON.stringify({ count: items.length }));
+              },
+              onCommand(_event: Event, context: LibraryMenuContext): void {
+                const items = noteItems(context);
+                if (items.length === 0) return;
+                run(importNotes(items, "note"));
+              },
+            },
+            {
+              menuType: "menuitem",
+              l10nID: "zotlit-menu-item-explore",
+              onShowing(_event: Event, context: LibraryMenuContext): void {
+                context.setVisible(regularItems(context).length === 1);
+              },
+              onCommand(_event: Event, context: LibraryMenuContext): void {
+                const items = regularItems(context);
+                if (items.length !== 1) return;
+                run(links.explore(items[0]!));
+              },
+            },
+          ],
+        },
+      ],
     });
-    throw new Error("MenuManager.registerMenu failed for zotlit-item-menu");
-  }
-  logger.debug("registered library-item menu", { menuID });
-  return {
-    [Symbol.dispose]() {
-      logger.debug("unregistering library-item menu", { menuID });
-      Zotero.MenuManager.unregisterMenu(menuID);
-    },
-  };
-}
+    yield* Effect.logDebug("registered library-item menu");
+  }).pipe(withLogCategory("menus", "item")),
+);

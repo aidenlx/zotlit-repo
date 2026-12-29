@@ -1,8 +1,16 @@
+import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { contextScope } from "./collection-scope.ts";
+import { contextScope as scopeIn } from "./collection-scope.ts";
+
+import { Library, layerLibrary } from "#kit/library.ts";
 
 type LibraryMenuContext = _ZoteroTypes.MenuManager.LibraryMenuContext;
+
+const library = Effect.runSync(
+  Effect.provide(Effect.service(Library), layerLibrary),
+);
+const contextScope = (context: LibraryMenuContext) => scopeIn(library, context);
 
 const USER_LIBRARY_ID = 1;
 const GROUP_LIBRARY_ID = 7;

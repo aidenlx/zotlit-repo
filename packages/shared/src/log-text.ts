@@ -15,6 +15,9 @@ const FORMATS = {
   database: /(?:^|[\\/])zotero\.sqlite(?:-wal)?$/u,
   /** A release version, such as the version of an add-on. */
   version: /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z.]{1,20})?$/u,
+  origin: /^https?:\/\/[\w.:[\]-]{1,255}\/?$/u,
+  obsidianLink:
+    /^obsidian:\/\/zotlit\/(?:open|update|update-many|update-all|open-attachment|explore|import-note|import-notes|import-all-notes)\?(?:(?:item=\d{1,16}|items=\d{1,16}(?:%2C\d{1,16})*|source-id=[0-9a-f]{8}|library=\d{1,16}|(?:annotation|collection)=[0-9A-Z]{8}|mode=(?:note|child)|scope=metadata|paneType=(?:tab|split|window))(?:&(?!$)|$))+$/u,
 } as const;
 
 export const logText = (format: keyof typeof FORMATS, text: string): LogText =>

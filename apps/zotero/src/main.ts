@@ -8,24 +8,31 @@ import { ADDON_ID, DEV_READY_FILE_NAME } from "./constant.ts";
 import { layerApplicationBlur } from "./kit/application-blur.ts";
 import type { BootstrapReason } from "./kit/bootstrap-reasons.ts";
 import { BOOTSTRAP_REASONS } from "./kit/bootstrap-reasons.ts";
+import { layerClipboard } from "./kit/clipboard.ts";
 import { layerZoteroDB } from "./kit/db.ts";
+import { layerDialogs } from "./kit/dialogs.ts";
 import { layerZoteroEnv, ZoteroEnv } from "./kit/env.ts";
 import { layerZoteroHttpPatch } from "./kit/http-patch.ts";
 import { layerCompanionHttpClient } from "./kit/http.ts";
 import { layerL10n } from "./kit/l10n.ts";
+import { layerLauncher } from "./kit/launcher.ts";
 import { legacy } from "./kit/legacy.ts";
+import { layerLibrary, Library } from "./kit/library.ts";
 import { getLogger } from "./kit/log.ts";
 import {
   layerMainWindows,
   MainWindowHooks,
   MainWindows,
 } from "./kit/main-windows.ts";
+import type { MenuRefused } from "./kit/menus.ts";
+import { layerMenus } from "./kit/menus.ts";
 import { layerZoteroNotifier } from "./kit/notifier.ts";
 import { layerZoteroPrefs } from "./kit/prefs.ts";
+import { layerReaderKit } from "./kit/reader.ts";
 import { completeSandboxGlobals } from "./kit/sandbox.ts";
 import { layerZoteroWindows } from "./kit/windows.ts";
 import { layerLogging } from "./lib/logger.ts";
-import { registerMenus } from "./menus/index.ts";
+import { layerCompanionMenus } from "./menus/index.ts";
 import { registerNoteStatus } from "./note-status/index.ts";
 import { layerNotify } from "./notify/index.ts";
 import { layerCompanionPrefs, layerPrefPane } from "./prefs/index.ts";
@@ -59,8 +66,10 @@ const layerFeatures = (data: PluginData, reason: BootstrapReason) =>
         const run = yield* FiberSet.makeRuntime<HttpClient.HttpClient>();
         yield* legacy(() => registerCloud(run, line, data.version));
       }
-      yield* legacy(() => registerMenus(data.id));
-      const noteStatus = yield* legacy(() => registerNoteStatus(data.id));
+      const library = yield* Library;
+      const noteStatus = yield* legacy(() =>
+        registerNoteStatus(data.id, library),
+      );
       const mainWindows = yield* MainWindows;
       yield* mainWindows.each((window) =>
         Effect.sync(() => noteStatus.attachWindow(window)),
@@ -81,6 +90,12 @@ const layerKit = Layer.mergeAll(
   layerZoteroDB,
   layerCompanionHttpClient,
   layerZoteroHttpPatch,
+  layerMenus,
+  layerLibrary,
+  layerReaderKit,
+  layerLauncher,
+  layerClipboard,
+  layerDialogs,
 ).pipe(
   Layer.provideMerge(
     layerApplicationBlur.pipe(Layer.provideMerge(layerZoteroWindows)),
@@ -97,6 +112,7 @@ const layerCompanion = (
     Layer.provide(
       __CLOUD_LINE__ === null ? Layer.empty : layerDirectUpload(__CLOUD_LINE__),
     ),
+    Layer.provide(layerCompanionMenus),
     Layer.provide(layerNotify),
     Layer.provide(layerKit),
     Layer.provide(layerPrefPane(data.id)),
@@ -110,7 +126,7 @@ const layerCompanion = (
 export class ZotLitZotero {
   readonly #data: PluginData;
   readonly #hooks = new MainWindowHooks();
-  #runtime: ManagedRuntime.ManagedRuntime<never, never> | null = null;
+  #runtime: ManagedRuntime.ManagedRuntime<never, MenuRefused> | null = null;
 
   constructor(data: PluginData) {
     this.#data = data;

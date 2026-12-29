@@ -41,8 +41,26 @@ beforeEach(async () => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+async function obsidianLinks() {
+  const { Effect, Layer } = await import("effect");
+  const { layerObsidianLinks, ObsidianLinks } = await import("./obsidian.ts");
+  const { layerMenuKit } = await import("./__fixtures__/menu-kit.ts");
+  const layer = layerObsidianLinks.pipe(Layer.provide(layerMenuKit));
+  const links = await Effect.runPromise(
+    Effect.provide(Effect.service(ObsidianLinks), layer),
+  );
+  return {
+    updateManyInObsidian: (items: Zotero.Item[]) =>
+      Effect.runPromise(links.updateMany(items)),
+    importManyInObsidian: (
+      itemIDs: number[],
+      mode: Parameters<typeof links.importNotes>[1],
+    ) => Effect.runPromise(links.importNotes(itemIDs, mode)),
+  };
+}
+
 it("shows the source mismatch when Obsidian discards a batch update", async () => {
-  const { updateManyInObsidian } = await import("./obsidian.ts");
+  const { updateManyInObsidian } = await obsidianLinks();
   fetch.mockResolvedValueOnce(
     new Response(null, { status: SOURCE_MISMATCH_STATUS }),
   );
@@ -59,7 +77,7 @@ it("shows the source mismatch when Obsidian discards a batch update", async () =
 });
 
 it("shows the source mismatch when Obsidian discards a batch import", async () => {
-  const { importManyInObsidian } = await import("./obsidian.ts");
+  const { importManyInObsidian } = await obsidianLinks();
   fetch.mockResolvedValueOnce(
     new Response(null, { status: SOURCE_MISMATCH_STATUS }),
   );
@@ -79,14 +97,14 @@ it.each([
   {
     action: "update",
     send: async () => {
-      const { updateManyInObsidian } = await import("./obsidian.ts");
+      const { updateManyInObsidian } = await obsidianLinks();
       await updateManyInObsidian(items);
     },
   },
   {
     action: "import",
     send: async () => {
-      const { importManyInObsidian } = await import("./obsidian.ts");
+      const { importManyInObsidian } = await obsidianLinks();
       await importManyInObsidian(itemIDs, "note");
     },
   },
@@ -112,7 +130,7 @@ it.each([
 );
 
 it("shows the source mismatch when Obsidian names a different database", async () => {
-  const { updateManyInObsidian } = await import("./obsidian.ts");
+  const { updateManyInObsidian } = await obsidianLinks();
   fetch.mockResolvedValueOnce(
     Response.json(
       { reason: "other-database" },
@@ -129,7 +147,7 @@ it("shows the source mismatch when Obsidian names a different database", async (
 });
 
 it("shows the handoff when Obsidian accepts a batch update", async () => {
-  const { updateManyInObsidian } = await import("./obsidian.ts");
+  const { updateManyInObsidian } = await obsidianLinks();
   fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
 
   await updateManyInObsidian(items);

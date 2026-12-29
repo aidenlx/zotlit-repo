@@ -1,3 +1,6 @@
+import type { Library } from "#kit/library.ts";
+import type { ReaderInstance } from "#kit/reader.ts";
+
 import { prefs } from "#prefs/index.ts";
 
 export function notifyEnabled(): boolean {
@@ -10,12 +13,13 @@ export function notifyUrl(): string | undefined {
 }
 
 export function currentSelection(
-  reader: _ZoteroTypes.ReaderInstance,
+  library: Library["Service"],
+  reader: ReaderInstance,
   libraryID: number,
 ): number[] {
   const keys = reader._internalReader?._state?.selectedAnnotationIDs ?? [];
   return [...keys]
-    .map((key) => Zotero.Items.getIDFromLibraryAndKey(libraryID, key))
-    .filter((id): id is number => id !== false)
+    .map((key) => library.itemID(libraryID, key))
+    .filter((id): id is number => id !== undefined)
     .sort((a, b) => a - b);
 }

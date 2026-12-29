@@ -1,6 +1,11 @@
-import type { FluentMessageArgs } from "#lib/l10n.ts";
-import type { FluentMessageId, FluentMessages } from "#types/fluent.ts";
-import { Schema } from "effect";
+import type { LaunchError } from "#kit/launcher.ts";
+import type { FluentMessage } from "#lib/l10n.ts";
+import { Context, Effect, Layer, Schema } from "effect";
+import {
+  HttpClient,
+  HttpClientRequest,
+  HttpIncomingMessage,
+} from "effect/http";
 
 import {
   buildBatchProtocolUrl,
@@ -24,285 +29,334 @@ import type {
   ProtocolAction,
   UpdateScope,
 } from "@zotlit/protocol";
+import { encodeJson } from "@zotlit/shared/json";
+import { failureFacts, logText } from "@zotlit/shared/log-text";
+import { withLogCategory } from "@zotlit/shared/logging";
 
-import { getLogger } from "#kit/log.ts";
-import { formatValue } from "#lib/l10n.ts";
-import { launchExternalUrl } from "#lib/launch-url.ts";
+import type { RowScope } from "./collection-scope.ts";
+
+import { Dialogs } from "#kit/dialogs.ts";
+import { L10n } from "#kit/l10n.ts";
+import { Launcher } from "#kit/launcher.ts";
 import { notifyUrl } from "#notify/shared.ts";
 import { sourceId } from "#notify/source.ts";
 import { preferredPaneType } from "#prefs/pane-type.ts";
 
-const logger = getLogger(["zotlit", "zotero", "menus", "obsidian"]);
+const log = withLogCategory("menus", "obsidian");
 
 const URL_LENGTH_CAP = 2000;
 
-export function openInObsidian(
-  action: ProtocolAction,
-  item: Zotero.Item,
-  scope?: UpdateScope,
-): void {
-  const url = buildProtocolUrl(action, item.id, {
-    sourceId: sourceId(),
-    scope,
-    paneType: preferredPaneType(),
-  });
-  logger.info("opening obsidian", { action, itemID: item.id, scope, url });
-  launchExternalUrl(url);
-}
+type Launch = Effect.Effect<void, LaunchError>;
 
-export function openAttachmentInObsidian(item: Zotero.Item): void {
-  const url = buildOpenAttachmentProtocolUrl(item.id, {
-    sourceId: sourceId(),
-    paneType: preferredPaneType(),
-  });
-  logger.info("opening obsidian (open-attachment)", { itemID: item.id, url });
-  launchExternalUrl(url);
-}
-
-export function exploreInObsidian(
-  item: Zotero.Item,
-  annotation?: string,
-): void {
-  const url = buildExploreProtocolUrl(item.id, {
-    sourceId: sourceId(),
-    annotation,
-    paneType: preferredPaneType(),
-  });
-  logger.info("opening obsidian (explore)", {
-    itemID: item.id,
-    annotation,
-    url,
-  });
-  launchExternalUrl(url);
-}
-
-export function updateAllInObsidian(
-  groupID: number,
-  collectionKey?: string,
-): void {
-  const url = buildUpdateAllProtocolUrl(sourceId(), groupID, collectionKey);
-  logger.info("opening obsidian (update-all)", { groupID, collectionKey, url });
-  launchExternalUrl(url);
-}
-
-export function importAllNotesInObsidian(
-  groupID: number,
-  collectionKey?: string,
-): void {
-  const url = buildImportAllNotesProtocolUrl(
-    sourceId(),
-    groupID,
-    collectionKey,
-  );
-  logger.info("opening obsidian (import-all-notes)", {
-    groupID,
-    collectionKey,
-    url,
-  });
-  launchExternalUrl(url);
-}
-
-interface ListenerMessages {
-  sendingTitleId: FluentMessageId;
-  sentTitleId: FluentMessageId;
-  sentMessageId: FluentMessageId;
-  failedTitleId: FluentMessageId;
-  failedMessageId: FluentMessageId;
-}
-
-async function launchOrPut(
-  url: string,
+export class ObsidianLinks extends Context.Service<
+  ObsidianLinks,
   {
-    label,
-    path,
-    body,
-    count,
-    messages,
-  }: {
-    label: string;
-    path: string;
-    body: unknown;
-    count: number;
-    messages: ListenerMessages;
-  },
-): Promise<void> {
-  if (url.length <= URL_LENGTH_CAP) {
-    logger.info(`opening obsidian (${label} link)`, {
-      count,
-      length: url.length,
-    });
-    launchExternalUrl(url);
-    return;
+    readonly open: (
+      action: ProtocolAction,
+      item: Zotero.Item,
+      scope?: UpdateScope,
+    ) => Launch;
+    readonly openAttachment: (item: Zotero.Item) => Launch;
+    readonly explore: (item: Zotero.Item, annotation?: string) => Launch;
+    readonly updateAll: (scope: RowScope) => Launch;
+    readonly updateMany: (
+      items: readonly Zotero.Item[],
+      scope?: UpdateScope,
+    ) => Launch;
+    readonly importAllNotes: (scope: RowScope) => Launch;
+    readonly importNote: (itemID: number, mode: ImportMode) => Launch;
+    readonly importNotes: (
+      itemIDs: readonly number[],
+      mode: ImportMode,
+    ) => Launch;
   }
+>()("zotlit/zotero/ObsidianLinks") {}
 
-  logger.info(`${label} link over cap, putting listener`, {
-    count,
-    length: url.length,
-  });
+interface Notice {
+  readonly title: FluentMessage;
+  readonly message: FluentMessage;
+}
 
-  const base = notifyUrl();
-  if (!base) {
-    logger.warn(`no notify URL for ${label} fallback`);
-    await showServerHint();
-    return;
-  }
+interface Batch {
+  readonly label: "batch update" | "batch import";
+  readonly path: string;
+  readonly body: BatchUpdateRequest | ImportNotesRequest;
+  readonly count: number;
+  readonly sending: FluentMessage;
+  readonly sent: Notice;
+  readonly failed: Notice;
+}
 
-  const progress = new Zotero.ProgressWindow({
-    window: Zotero.getMainWindow(),
-  });
-  progress.changeHeadline((await formatValue(messages.sendingTitleId)) ?? "");
-  progress.show();
+class ListenerAddressError extends Schema.TaggedError<
+  ListenerAddressError,
+  { readonly brand: unique symbol }
+>()("ListenerAddressError", { cause: Schema.Defect() }) {}
 
-  try {
-    const response = await fetch(new URL(path, base), {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
-        [SOURCE_ID_HEADER]: sourceId(),
-      },
-      body: JSON.stringify(body),
-    });
-    if (response.status === 426) {
-      logger.warn("obsidian rejected protocol version", { base });
-      await settleProtocolMismatch(progress);
-      return;
-    }
-    if (response.status === SOURCE_MISMATCH_STATUS) {
-      const refusal: unknown = await response.json().catch(() => undefined);
-      const reason = Schema.is(sourceMismatchResponseSchema)(refusal)
-        ? refusal.reason
-        : undefined;
-      logger.warn("obsidian rejected source id", { base, reason });
-      await settleProgress(
-        progress,
-        reason === "online-library"
-          ? {
-              titleId: "zotlit-source-mismatch-online-title",
-              messageId: "zotlit-source-mismatch-online-message",
-            }
-          : {
-              titleId: "zotlit-source-mismatch-title",
-              messageId: "zotlit-source-mismatch-message",
-            },
+const PROTOCOL_MISMATCH: Notice = {
+  title: { id: "zotlit-protocol-incompatible-title" },
+  message: { id: "zotlit-protocol-incompatible-message" },
+};
+const OTHER_DATABASE: Notice = {
+  title: { id: "zotlit-source-mismatch-title" },
+  message: { id: "zotlit-source-mismatch-message" },
+};
+const ONLINE_LIBRARY: Notice = {
+  title: { id: "zotlit-source-mismatch-online-title" },
+  message: { id: "zotlit-source-mismatch-online-message" },
+};
+
+export const layerObsidianLinks = Layer.effect(
+  ObsidianLinks,
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+    const launcher = yield* Launcher;
+    const dialogs = yield* Dialogs;
+    const l10n = yield* L10n;
+
+    const text = (message: FluentMessage) =>
+      Effect.map(l10n.formatValue(message), (value) => value ?? "");
+
+    const putBatch = (
+      base: string,
+      { label, path, body, count, sent, failed }: Batch,
+    ): Effect.Effect<Notice> =>
+      Effect.gen(function* () {
+        const url = yield* Effect.try({
+          try: () => new URL(path, base),
+          catch: (cause) => ListenerAddressError.make({ cause }),
+        });
+        const json = yield* encodeJson(body);
+        const response = yield* client.execute(
+          HttpClientRequest.put(url).pipe(
+            HttpClientRequest.setHeaders({
+              [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
+              [SOURCE_ID_HEADER]: sourceId(),
+            }),
+            HttpClientRequest.bodyText(json, "application/json"),
+          ),
+        );
+        if (response.status === 426) {
+          yield* Effect.logWarning("obsidian rejected protocol version");
+          return PROTOCOL_MISMATCH;
+        }
+        if (response.status === SOURCE_MISMATCH_STATUS) {
+          const reason = yield* HttpIncomingMessage.schemaBodyJson(
+            sourceMismatchResponseSchema,
+          )(response).pipe(
+            Effect.map((refusal) => refusal.reason),
+            Effect.orElseSucceed(() => undefined),
+          );
+          yield* Effect.logWarning("obsidian rejected source id").pipe(
+            Effect.annotateLogs({ reason }),
+          );
+          return reason === "online-library" ? ONLINE_LIBRARY : OTHER_DATABASE;
+        }
+        if (response.status < 200 || response.status > 299) {
+          yield* Effect.logWarning("failed to send {label}").pipe(
+            Effect.annotateLogs({ status: response.status }),
+          );
+          return failed;
+        }
+        yield* Effect.logInfo("sent {label}").pipe(
+          Effect.annotateLogs({ count }),
+        );
+        return sent;
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.as(
+            Effect.logWarning("failed to send {label}").pipe(
+              Effect.annotateLogs({ ...failureFacts(error) }),
+            ),
+            failed,
+          ),
+        ),
+        Effect.annotateLogs({ base: logText("origin", base), label }),
       );
-      return;
-    }
-    if (!response.ok) {
-      throw new Error(`PUT ${path} failed: ${response.status}`);
-    }
-    logger.info(`sent ${label}`, { base, count });
-    await settleProgress(progress, {
-      titleId: messages.sentTitleId,
-      messageId: messages.sentMessageId,
-      messageArgs: { count },
+
+    const launchOrPut = Effect.fnUntraced(function* (
+      url: string,
+      batch: Batch,
+    ) {
+      const { label, count } = batch;
+      const size = { label, count, length: url.length };
+      if (url.length <= URL_LENGTH_CAP) {
+        yield* Effect.logInfo("opening obsidian ({label} link)").pipe(
+          Effect.annotateLogs(size),
+        );
+        yield* launcher.open(url);
+        return;
+      }
+
+      yield* Effect.logInfo("{label} link over cap, putting listener").pipe(
+        Effect.annotateLogs(size),
+      );
+      const base = notifyUrl();
+      if (base === undefined) {
+        yield* Effect.logWarning("no notify URL for {label} fallback").pipe(
+          Effect.annotateLogs({ label }),
+        );
+        const title = yield* text({
+          id: "zotlit-batch-update-server-needed-title",
+        });
+        const message = yield* text({
+          id: "zotlit-batch-update-server-needed-message",
+        });
+        yield* dialogs.alert(title, message);
+        return;
+      }
+
+      const progress = new Zotero.ProgressWindow({
+        window: Zotero.getMainWindow(),
+      });
+      const sending = yield* text(batch.sending);
+      progress.changeHeadline(sending);
+      progress.show();
+      const notice = yield* putBatch(base, batch);
+      const title = yield* text(notice.title);
+      const message = yield* text(notice.message);
+      progress.changeHeadline(title);
+      progress.addDescription(message);
+      progress.startCloseTimer(8000);
+    }, log);
+
+    return ObsidianLinks.of({
+      open: Effect.fnUntraced(function* (action, item, scope) {
+        const url = buildProtocolUrl(action, item.id, {
+          sourceId: sourceId(),
+          scope,
+          paneType: preferredPaneType(),
+        });
+        yield* Effect.logInfo("opening obsidian").pipe(
+          Effect.annotateLogs({
+            action,
+            itemID: item.id,
+            scope,
+            url: logText("obsidianLink", url),
+          }),
+        );
+        yield* launcher.open(url);
+      }, log),
+      openAttachment: Effect.fnUntraced(function* (item) {
+        const url = buildOpenAttachmentProtocolUrl(item.id, {
+          sourceId: sourceId(),
+          paneType: preferredPaneType(),
+        });
+        yield* Effect.logInfo("opening obsidian (open-attachment)").pipe(
+          Effect.annotateLogs({
+            itemID: item.id,
+            url: logText("obsidianLink", url),
+          }),
+        );
+        yield* launcher.open(url);
+      }, log),
+      explore: Effect.fnUntraced(function* (item, annotation) {
+        const url = buildExploreProtocolUrl(item.id, {
+          sourceId: sourceId(),
+          annotation,
+          paneType: preferredPaneType(),
+        });
+        yield* Effect.logInfo("opening obsidian (explore)").pipe(
+          Effect.annotateLogs({
+            itemID: item.id,
+            annotation: annotation && logText("key", annotation),
+            url: logText("obsidianLink", url),
+          }),
+        );
+        yield* launcher.open(url);
+      }, log),
+      updateAll: Effect.fnUntraced(function* ({ groupID, collectionKey }) {
+        const url = buildUpdateAllProtocolUrl(
+          sourceId(),
+          groupID,
+          collectionKey,
+        );
+        yield* Effect.logInfo("opening obsidian (update-all)").pipe(
+          Effect.annotateLogs({
+            groupID,
+            collectionKey: collectionKey && logText("key", collectionKey),
+            url: logText("obsidianLink", url),
+          }),
+        );
+        yield* launcher.open(url);
+      }, log),
+      importAllNotes: Effect.fnUntraced(function* ({ groupID, collectionKey }) {
+        const url = buildImportAllNotesProtocolUrl(
+          sourceId(),
+          groupID,
+          collectionKey,
+        );
+        yield* Effect.logInfo("opening obsidian (import-all-notes)").pipe(
+          Effect.annotateLogs({
+            groupID,
+            collectionKey: collectionKey && logText("key", collectionKey),
+            url: logText("obsidianLink", url),
+          }),
+        );
+        yield* launcher.open(url);
+      }, log),
+      importNote: Effect.fnUntraced(function* (itemID, mode) {
+        const url = buildImportProtocolUrl(itemID, {
+          sourceId: sourceId(),
+          mode,
+        });
+        yield* Effect.logInfo("opening obsidian (import link)").pipe(
+          Effect.annotateLogs({
+            itemID,
+            mode,
+            url: logText("obsidianLink", url),
+          }),
+        );
+        yield* launcher.open(url);
+      }, log),
+      updateMany: Effect.fnUntraced(function* (items, scope) {
+        const itemIDs = items.map((item) => item.id);
+        const count = itemIDs.length;
+        yield* launchOrPut(
+          buildBatchProtocolUrl(itemIDs, { sourceId: sourceId(), scope }),
+          {
+            label: "batch update",
+            path: "/literature-notes",
+            body: { items: itemIDs, scope },
+            count,
+            sending: { id: "zotlit-batch-update-sending-title" },
+            sent: {
+              title: { id: "zotlit-batch-update-sent-title" },
+              message: {
+                id: "zotlit-batch-update-sent-message",
+                args: { count },
+              },
+            },
+            failed: {
+              title: { id: "zotlit-batch-update-failed-title" },
+              message: { id: "zotlit-batch-update-failed-message" },
+            },
+          },
+        );
+      }),
+      importNotes: Effect.fnUntraced(function* (itemIDs, mode) {
+        const count = itemIDs.length;
+        yield* launchOrPut(
+          buildImportManyProtocolUrl(itemIDs, { sourceId: sourceId(), mode }),
+          {
+            label: "batch import",
+            path: "/zotero-notes",
+            body: { items: [...itemIDs], mode },
+            count,
+            sending: { id: "zotlit-batch-import-sending-title" },
+            sent: {
+              title: { id: "zotlit-batch-import-sent-title" },
+              message: {
+                id: "zotlit-batch-import-sent-message",
+                args: { count },
+              },
+            },
+            failed: {
+              title: { id: "zotlit-batch-import-failed-title" },
+              message: { id: "zotlit-batch-import-failed-message" },
+            },
+          },
+        );
+      }),
     });
-  } catch (error) {
-    logger.warn(`failed to send ${label}`, { base, error });
-    await settleProgress(progress, {
-      titleId: messages.failedTitleId,
-      messageId: messages.failedMessageId,
-    });
-  }
-}
-
-export async function updateManyInObsidian(
-  items: readonly Zotero.Item[],
-  scope?: UpdateScope,
-): Promise<void> {
-  const itemIDs = items.map((item) => item.id);
-  const url = buildBatchProtocolUrl(itemIDs, { sourceId: sourceId(), scope });
-
-  await launchOrPut(url, {
-    label: "batch update",
-    path: "/literature-notes",
-    body: { items: itemIDs, scope } satisfies BatchUpdateRequest,
-    count: itemIDs.length,
-    messages: {
-      sendingTitleId: "zotlit-batch-update-sending-title",
-      sentTitleId: "zotlit-batch-update-sent-title",
-      sentMessageId: "zotlit-batch-update-sent-message",
-      failedTitleId: "zotlit-batch-update-failed-title",
-      failedMessageId: "zotlit-batch-update-failed-message",
-    },
-  });
-}
-
-async function settleProgress<M extends FluentMessageId>(
-  progress: Zotero.ProgressWindow,
-  {
-    titleId,
-    messageId,
-    messageArgs,
-  }: {
-    titleId: FluentMessageId;
-    messageId: M;
-    messageArgs?: FluentMessages[M];
-  },
-): Promise<void> {
-  const [title, message] = await Promise.all([
-    formatValue(titleId),
-    formatValue(messageId, ...([messageArgs] as FluentMessageArgs<M>)),
-  ]);
-  progress.changeHeadline(title ?? "");
-  progress.addDescription(message ?? "");
-  progress.startCloseTimer(8000);
-}
-
-async function settleProtocolMismatch(
-  progress: Zotero.ProgressWindow,
-): Promise<void> {
-  await settleProgress(progress, {
-    titleId: "zotlit-protocol-incompatible-title",
-    messageId: "zotlit-protocol-incompatible-message",
-  });
-}
-
-async function showServerHint(): Promise<void> {
-  const [title, message] = await Promise.all([
-    formatValue("zotlit-batch-update-server-needed-title"),
-    formatValue("zotlit-batch-update-server-needed-message"),
-  ]);
-  Zotero.alert(Zotero.getMainWindow(), title ?? "", message ?? "");
-}
-
-export function importInObsidian(itemID: number, mode: ImportMode): void {
-  const url = buildImportProtocolUrl(itemID, { sourceId: sourceId(), mode });
-  logger.info("opening obsidian (import link)", { itemID, mode, url });
-  launchExternalUrl(url);
-}
-
-export async function importManyInObsidian(
-  itemIDs: readonly number[],
-  mode: ImportMode,
-): Promise<void> {
-  const url = buildImportManyProtocolUrl(itemIDs, {
-    sourceId: sourceId(),
-    mode,
-  });
-
-  await launchOrPut(url, {
-    label: "batch import",
-    path: "/zotero-notes",
-    body: { items: [...itemIDs], mode } satisfies ImportNotesRequest,
-    count: itemIDs.length,
-    messages: {
-      sendingTitleId: "zotlit-batch-import-sending-title",
-      sentTitleId: "zotlit-batch-import-sent-title",
-      sentMessageId: "zotlit-batch-import-sent-message",
-      failedTitleId: "zotlit-batch-import-failed-title",
-      failedMessageId: "zotlit-batch-import-failed-message",
-    },
-  });
-}
-
-export function readerTopLevelItem(
-  reader: _ZoteroTypes.ReaderInstance,
-): Zotero.Item | null {
-  if (reader.itemID === undefined) {
-    logger.debug("reader has no itemID");
-    return null;
-  }
-  const attachment = Zotero.Items.get(reader.itemID);
-  return attachment === false ? null : attachment.topLevelItem;
-}
+  }),
+);

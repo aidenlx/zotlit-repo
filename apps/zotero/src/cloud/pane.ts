@@ -34,9 +34,9 @@ import {
   redrawZoteroFileSync,
 } from "./zotero-port.ts";
 
+import { launchExternalUrl } from "#kit/launcher.ts";
 import { getLogger } from "#kit/log.ts";
 import { l10nArgs, requireMessage } from "#lib/l10n.ts";
-import { launchExternalUrl } from "#lib/launch-url.ts";
 
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
 

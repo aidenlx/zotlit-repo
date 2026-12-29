@@ -1,7 +1,7 @@
 import type { LogRecord } from "#kit/log.ts";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { launchExternalUrl } from "./launch-url.ts";
+import { launchExternalUrl } from "./launcher.ts";
 
 import { replaceLogSink } from "#kit/log.ts";
 

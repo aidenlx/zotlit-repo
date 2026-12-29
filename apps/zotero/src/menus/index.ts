@@ -1,24 +1,28 @@
-import { registerCollectionMenu } from "./collection.ts";
-import { registerItemMenu } from "./item.ts";
-import { registerReaderAnnotationMenu } from "./reader-annotation.ts";
-import { registerReaderPageMenu } from "./reader-page.ts";
+import { Effect, Layer } from "effect";
 
-import { getLogger } from "#kit/log.ts";
+import { withLogCategory } from "@zotlit/shared/logging";
 
-const logger = getLogger(["zotlit", "zotero", "menus"]);
+import { layerCollectionMenu } from "./collection.ts";
+import { layerItemMenu } from "./item.ts";
+import { layerObsidianLinks } from "./obsidian.ts";
+import { layerReaderAnnotationMenu } from "./reader-annotation.ts";
+import { layerReaderPageMenu } from "./reader-page.ts";
 
-export async function registerMenus(
-  pluginID: string,
-): Promise<AsyncDisposable> {
-  logger.info("registering menus", { pluginID });
-  await using stack = new AsyncDisposableStack();
-  stack.use(registerItemMenu(pluginID));
-  stack.use(registerCollectionMenu(pluginID));
-  stack.use(await registerReaderAnnotationMenu(pluginID));
-  stack.use(await registerReaderPageMenu(pluginID));
-  stack.defer(() => {
-    logger.info("menus torn down");
-  });
-  logger.info("menus registered");
-  return stack.move();
-}
+const log = withLogCategory("menus");
+
+export const layerCompanionMenus = Layer.mergeAll(
+  layerItemMenu,
+  layerCollectionMenu,
+  layerReaderAnnotationMenu,
+  layerReaderPageMenu,
+).pipe(
+  Layer.provide(layerObsidianLinks),
+  Layer.tap(() => log(Effect.logInfo("menus registered"))),
+  Layer.provide(
+    Layer.effectDiscard(
+      Effect.acquireRelease(log(Effect.logInfo("registering menus")), () =>
+        log(Effect.logInfo("menus torn down")),
+      ),
+    ),
+  ),
+);
