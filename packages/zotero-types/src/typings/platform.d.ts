@@ -62,6 +62,7 @@ declare const Cc: Record<
 >;
 declare const Components: {
   results: { NS_ERROR_ILLEGAL_VALUE: number };
+  utils: { importGlobalProperties(names: readonly "AbortController"[]): void };
   Constructor(
     contract: string,
     id: object,
