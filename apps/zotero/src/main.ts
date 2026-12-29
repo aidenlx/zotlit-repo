@@ -14,26 +14,25 @@ import { layerDialogs } from "./kit/dialogs.ts";
 import { layerZoteroEnv, ZoteroEnv } from "./kit/env.ts";
 import { layerZoteroHttpPatch } from "./kit/http-patch.ts";
 import { layerCompanionHttpClient } from "./kit/http.ts";
+import type { ColumnRefused } from "./kit/item-tree.ts";
+import { layerItemTree } from "./kit/item-tree.ts";
 import { layerL10n } from "./kit/l10n.ts";
 import { layerLauncher } from "./kit/launcher.ts";
 import { legacy } from "./kit/legacy.ts";
-import { layerLibrary, Library } from "./kit/library.ts";
+import { layerLibrary } from "./kit/library.ts";
 import { getLogger } from "./kit/log.ts";
-import {
-  layerMainWindows,
-  MainWindowHooks,
-  MainWindows,
-} from "./kit/main-windows.ts";
+import { layerMainWindows, MainWindowHooks } from "./kit/main-windows.ts";
 import type { MenuRefused } from "./kit/menus.ts";
 import { layerMenus } from "./kit/menus.ts";
 import { layerZoteroNotifier } from "./kit/notifier.ts";
 import { layerZoteroPrefs } from "./kit/prefs.ts";
+import { layerProgressNotice } from "./kit/progress-notice.ts";
 import { layerReaderKit } from "./kit/reader.ts";
 import { completeSandboxGlobals } from "./kit/sandbox.ts";
 import { layerZoteroWindows } from "./kit/windows.ts";
 import { layerLogging } from "./lib/logger.ts";
 import { layerCompanionMenus } from "./menus/index.ts";
-import { registerNoteStatus } from "./note-status/index.ts";
+import { layerNoteStatus } from "./note-status/index.ts";
 import { layerNotify } from "./notify/index.ts";
 import { layerCompanionPrefs, layerPrefPane } from "./prefs/index.ts";
 import { layerDatabaseStatus } from "./status/index.ts";
@@ -66,14 +65,6 @@ const layerFeatures = (data: PluginData, reason: BootstrapReason) =>
         const run = yield* FiberSet.makeRuntime<HttpClient.HttpClient>();
         yield* legacy(() => registerCloud(run, line, data.version));
       }
-      const library = yield* Library;
-      const noteStatus = yield* legacy(() =>
-        registerNoteStatus(data.id, library),
-      );
-      const mainWindows = yield* MainWindows;
-      yield* mainWindows.each((window) =>
-        Effect.sync(() => noteStatus.attachWindow(window)),
-      );
       yield* Effect.logInfo("startup").pipe(
         Effect.annotateLogs({
           version: logText("version", data.version),
@@ -96,6 +87,8 @@ const layerKit = Layer.mergeAll(
   layerLauncher,
   layerClipboard,
   layerDialogs,
+  layerItemTree,
+  layerProgressNotice,
 ).pipe(
   Layer.provideMerge(
     layerApplicationBlur.pipe(Layer.provideMerge(layerZoteroWindows)),
@@ -108,6 +101,7 @@ const layerCompanion = (
   hooks: MainWindowHooks,
 ) =>
   layerFeatures(data, reason).pipe(
+    Layer.provide(layerNoteStatus),
     Layer.provide(layerDatabaseStatus),
     Layer.provide(
       __CLOUD_LINE__ === null ? Layer.empty : layerDirectUpload(__CLOUD_LINE__),
@@ -126,7 +120,10 @@ const layerCompanion = (
 export class ZotLitZotero {
   readonly #data: PluginData;
   readonly #hooks = new MainWindowHooks();
-  #runtime: ManagedRuntime.ManagedRuntime<never, MenuRefused> | null = null;
+  #runtime: ManagedRuntime.ManagedRuntime<
+    never,
+    ColumnRefused | MenuRefused
+  > | null = null;
 
   constructor(data: PluginData) {
     this.#data = data;

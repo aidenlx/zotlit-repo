@@ -17,17 +17,12 @@ type TypedMenuData<C> = Omit<MenuData<C>, "l10nID" | "menus"> & {
   menus?: TypedMenuData<C>[];
 };
 
-type TypedMenuOptions<T extends ValidTarget> = Omit<
+type CompanionMenu<T extends ValidTarget> = Omit<
   _ZoteroTypes.MenuManager.MenuOptions<T>,
-  "menus"
+  "menus" | "pluginID"
 > & {
   menus: TypedMenuData<ContextOf<T>>[];
 };
-
-type CompanionMenu<T extends ValidTarget> = Omit<
-  TypedMenuOptions<T>,
-  "pluginID"
->;
 
 export class MenuRefused extends Schema.TaggedError<
   MenuRefused,
@@ -47,19 +42,16 @@ export class Menus extends Context.Service<
   }
 >()("zotlit/zotero/Menus") {}
 
-export function registerMenu<T extends ValidTarget>(
-  options: TypedMenuOptions<T>,
-): string | false {
-  return Zotero.MenuManager.registerMenu(options);
-}
-
 export const layerMenus = Layer.succeed(Menus, {
   register: Effect.fnUntraced(function* <T extends ValidTarget>(
     menu: CompanionMenu<T>,
   ) {
     yield* Effect.acquireRelease(
       Effect.gen(function* () {
-        const id = registerMenu({ ...menu, pluginID: ADDON_ID });
+        const id = Zotero.MenuManager.registerMenu({
+          ...menu,
+          pluginID: ADDON_ID,
+        });
         if (id !== false) return id;
         yield* Effect.logError("MenuManager.registerMenu returned false").pipe(
           Effect.annotateLogs({

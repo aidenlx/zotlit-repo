@@ -122,8 +122,8 @@ export default defineConfig({
       rules: { "no-restricted-globals": "off" },
     },
     {
-      // The Companion holds no Effect program: these plain functions decode a response and the build manifest and throw on bad input.
-      files: ["src/note-status/index.ts", "scripts/manifest.ts"],
+      // A build script with no Effect program: it decodes the manifest and throws on bad input.
+      files: ["scripts/manifest.ts"],
       rules: { "effecttsgo/schema-sync": "off" },
     },
     {
