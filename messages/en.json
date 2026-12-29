@@ -1302,7 +1302,7 @@
   "settings_account_storage_full": "Your storage is full. Zotero cannot upload files to ZotLit Cloud. Your files stay in ZotLit Cloud, and Zotero can download them.",
   "settings_account_storage_make_space": "To make space, delete attachments in Zotero, then empty the trash in Zotero. At the next sync, Zotero deletes the same files from ZotLit Cloud.",
   "settings_account_storage_ended": "Your plan ended. Zotero can download your files for one month after the end of the plan. To upload files again, renew your plan.",
-  "settings_account_storage_no_plan": "Zotero file sync comes with a plan. Get a plan to sync your Zotero files with ZotLit Cloud.",
+  "settings_account_storage_no_plan": "With a plan, Zotero can sync your attachment files with ZotLit Cloud. You set up Zotero file sync on your ZotLit account page.",
   "settings_account_storage_unread": "ZotLit could not load how much storage is used.",
   "settings_account_storage_files_action": "Manage files",
   "settings_account_storage_plans_action": "See plans",

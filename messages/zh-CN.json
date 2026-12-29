@@ -2509,7 +2509,7 @@
   "settings_account_storage_full": "您的存储空间已满。Zotero 无法向 ZotLit Cloud 上传文件。您的文件仍保存在 ZotLit Cloud 中，Zotero 可以下载它们。",
   "settings_account_storage_make_space": "要腾出空间，请在 Zotero 中删除附件，然后清空 Zotero 的回收站。下次同步时，Zotero 会从 ZotLit Cloud 删除相同的文件。",
   "settings_account_storage_ended": "您的方案已结束。方案结束后的一个月内，Zotero 仍可下载您的文件。要再次上传文件，请续订方案。",
-  "settings_account_storage_no_plan": "Zotero 文件同步需要订阅方案。订阅方案后，即可用 ZotLit Cloud 同步 Zotero 文件。",
+  "settings_account_storage_no_plan": "订阅方案后，Zotero 可以与 ZotLit Cloud 同步您的附件文件。请在 ZotLit 账户页面设置 Zotero 文件同步。",
   "settings_account_storage_unread": "ZotLit 无法加载存储用量。",
   "settings_account_storage_files_action": "管理文件",
   "settings_account_storage_plans_action": "查看方案",

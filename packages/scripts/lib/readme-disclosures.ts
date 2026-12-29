@@ -7,11 +7,14 @@ const DISCLOSURES = {
   "Account and payment": [
     "needs a ZotLit account",
     "paid plan, ZotLit Cloud Sync",
+    "Zotero file sync",
   ],
   "Network use": [
     "ZotLit Cloud account",
     "PDF text in ZotLit Cloud",
     "This is off until you turn it on",
+    "Zotero file sync with ZotLit Cloud",
+    "Zotero, not ZotLit, then uploads the attachment files",
     "Zotero online library",
     "WebDAV",
     "GitHub",
