@@ -90,18 +90,18 @@ describe("rowMenu", () => {
         if (item.section === "open" || item.section === "clipboard")
           item.click();
     };
-    pick({ open, link, opensPassage: false });
+    pick({ open, link, isWithoutFile: false });
     expect(open.mock.calls).toEqual([[false], ["split"]]);
     expect(copyLink.mock.calls).toEqual([[link]]);
     expect(openPdf).not.toHaveBeenCalled();
-    pick({ open: null, link: null, opensPassage: false });
+    pick({ open: null, link: null, isWithoutFile: false });
     expect(openPdf.mock.calls).toEqual([
       ["ABCD2345", false],
       ["ABCD2345", "split"],
     ]);
     expect(copyLink).toHaveBeenCalledTimes(1);
     open.mockClear();
-    pick({ open, link, opensPassage: true });
+    pick({ open, link, isWithoutFile: true });
     expect(open.mock.calls, "a passage view has no pane to open in").toEqual([
       [false],
     ]);

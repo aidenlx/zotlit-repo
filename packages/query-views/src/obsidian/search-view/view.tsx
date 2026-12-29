@@ -311,7 +311,7 @@ export class SearchView extends ItemView {
           pdf: paper.pdf,
           hit: {
             open: target && ((pane) => readers.open(target, pane)),
-            opensPassage: hit.kind === "page" && hit.isWithoutFile,
+            isWithoutFile: hit.kind === "page" && hit.isWithoutFile,
             link: hitLink(paper, hit),
           },
         });

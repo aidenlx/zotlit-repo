@@ -851,12 +851,14 @@ export const layerKeepOnDevice = (
 
       yield* workspace.onZotLitMenu(
         "zotlit:item-menu",
-        (menu, { indexedKey }) =>
-          addItemEntries(menu, indexedKey, {
-            keep: shape,
-            run: (effect) => bridge.runAndForget(effect),
-            section: MENU_SECTION.open,
-          }),
+        (menu, { indexedKey, isWithoutFile }) =>
+          isWithoutFile
+            ? Effect.void
+            : addItemEntries(menu, indexedKey, {
+                keep: shape,
+                run: (effect) => bridge.runAndForget(effect),
+                section: MENU_SECTION.open,
+              }),
       );
 
       return KeepOnDevice.of(Option.some(shape));
