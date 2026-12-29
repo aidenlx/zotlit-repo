@@ -1344,6 +1344,7 @@
   "settings_webdav_address_credentials": "Enter the user name and password in their own settings, not in the address.",
   "settings_webdav_address_malformed": "Remove the part that starts with ? or # from the address.",
   "settings_webdav_address_zotlit_cloud": "This is the storage of ZotLit Cloud, not a WebDAV server of your own. To open its files, set Attachment file source to ZotLit Cloud.",
+  "settings_webdav_address_zotlit_cloud_not_offered": "This is the storage of ZotLit Cloud. Zotero can still sync your files with it, but ZotLit cannot open them from there on this device. Here, ZotLit can open files from Zotero storage or from your own WebDAV server.",
   "settings_webdav_address_clear_text": "With http://, your password travels unencrypted. Use https:// if your server offers it.",
   "settings_webdav_user_name": "WebDAV user name",
   "settings_webdav_user_desc": "The user name that Zotero uses for your WebDAV server.",
