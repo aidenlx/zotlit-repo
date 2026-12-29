@@ -364,6 +364,7 @@ const makeRepository = Effect.fnUntraced(function* ({
   const events = Stream.fromPubSub(bus);
   const byTag = <T extends AnnotationRepositoryEvent["_tag"]>(tag: T) =>
     filterTag(events, tag);
+  yield* forkEach(byTag("annotations-changed"), () => editors.followZotero);
   const named = <A extends unknown[], B, E>(
     name: string,
     run: (...args: A) => Effect.Effect<B, E>,

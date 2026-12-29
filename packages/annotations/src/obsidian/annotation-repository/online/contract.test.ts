@@ -314,6 +314,8 @@ interface BesideZotero {
     key: string,
     to: { readonly comment: string; readonly color?: string },
   ) => void;
+  readonly commentInZotero: (key: string) => string | null | undefined;
+  readonly readAgain: Effect.Effect<unknown>;
   readonly settled: Effect.Effect<void>;
 }
 
@@ -330,6 +332,8 @@ const besideDesktop = Effect.gen(function* (): Effect.fn.Return<
   return {
     service,
     changeInZotero: (key, to) => zotero.changeInZotero(key, to),
+    commentInZotero: (key) => zotero.at(key)?.comment,
+    readAgain: service.refresh(PDF),
     settled: arrived,
   };
 });
@@ -339,18 +343,38 @@ const besideOnline = Effect.gen(function* (): Effect.fn.Return<
   WriteReadError,
   Scope.Scope
 > {
-  const { service, zotero, disk } = yield* onlineRepository({ sends: true });
+  const { service, zotero, disk, sync } = yield* onlineRepository({
+    sends: true,
+  });
   yield* service.hold([PDF]);
   yield* service.read(PDF);
+  const { library } = zotero;
+  const dataOf = (key: string) => library.items.get(key)!.data;
   return {
     service,
     changeInZotero: (key, { comment, color }) => {
-      zotero.library.updateItem(key, {
+      library.updateItem(key, {
         annotationComment: comment,
         ...(color && { annotationColor: color }),
       });
     },
+    commentInZotero: (key) => String(dataOf(key)["annotationComment"]),
+    readAgain: Effect.suspend(() =>
+      sync(
+        library.version,
+        [...library.items]
+          .filter(([, { data }]) => data["itemType"] === "annotation")
+          .map(
+            ([key, { version, data }]) =>
+              `update itemAnnotations set comment = '${String(data["annotationComment"])}'
+                 where itemID = (select itemID from items where key = '${key}');
+               update items set version = ${version} where key = '${key}';`,
+          )
+          .join("\n"),
+      ),
+    ),
     settled: Effect.gen(function* () {
+      yield* service.saveTyped;
       const isUnsettled = () =>
         disk.records().some((record) => nextStep(record) !== null);
       for (let second = 0; isUnsettled(); second++) {
@@ -401,6 +425,86 @@ describe.each([
     }),
   );
 });
+
+const changedWhileOpen = Effect.fnUntraced(function* (
+  { service, changeInZotero, readAgain }: BesideZotero,
+  comment: string,
+) {
+  const follows = yield* Deferred.make<void>();
+  yield* collect(service.annotationChanged, () =>
+    Effect.flatMap(service.textDraftFor("comment", HIGHLIGHT), (draft) =>
+      draft?.text === comment
+        ? Deferred.succeed(follows, undefined)
+        : Effect.void,
+    ),
+  );
+  changeInZotero(HIGHLIGHT, { comment });
+  yield* readAgain;
+  yield* Deferred.await(follows);
+});
+
+describe.each([
+  ["desktop", besideDesktop],
+  ["online library", besideOnline],
+] as const)("an open comment field of the %s", (_name, open) => {
+  it.effect(
+    "takes a change in Zotero once its words are saved, and the user types on",
+    () =>
+      Effect.gen(function* () {
+        const beside = yield* open;
+        const { service, commentInZotero, settled } = beside;
+        yield* service.editTextField("comment", HIGHLIGHT, "mine");
+        yield* settled;
+        yield* changedWhileOpen(beside, "theirs");
+
+        yield* service.editTextField("comment", HIGHLIGHT, "theirs and mine");
+        yield* settled;
+
+        (yield* expected(service.annotationState(HIGHLIGHT))).toMatchObject({
+          mutation: { kind: "idle" },
+          unsent: null,
+        });
+        expect(commentInZotero(HIGHLIGHT)).toBe("theirs and mine");
+      }),
+  );
+
+  it.effect("keeps its unsent words when Zotero has a change, and asks", () =>
+    Effect.gen(function* () {
+      const { service, changeInZotero, readAgain, settled } = yield* open;
+      const asks = yield* Deferred.make<void>();
+      yield* collect(service.writeConflicts, () =>
+        Deferred.succeed(asks, undefined),
+      );
+      yield* service.editTextField("comment", HIGHLIGHT, "mine");
+      changeInZotero(HIGHLIGHT, { comment: "theirs" });
+      yield* settled;
+      yield* Deferred.await(asks);
+      yield* readAgain;
+
+      (yield* expected(
+        service.textDraftFor("comment", HIGHLIGHT),
+      )).toMatchObject({
+        text: "mine",
+        state: { kind: "conflict", fresh: "theirs" },
+      });
+    }),
+  );
+});
+
+it.effect(
+  "an untouched open field takes a change of Zotero, and gives Undo no step for it",
+  () =>
+    Effect.gen(function* () {
+      const beside = yield* besideDesktop;
+      const { service } = beside;
+      yield* service.openHistory(PDF);
+      yield* service.editTextField("comment", HIGHLIGHT);
+      yield* changedWhileOpen(beside, "theirs");
+      yield* service.closeEditor("comment", HIGHLIGHT);
+
+      (yield* expected(service.canUndo(PDF))).toBe(false);
+    }),
+);
 
 interface WhileReading {
   readonly service: Service;

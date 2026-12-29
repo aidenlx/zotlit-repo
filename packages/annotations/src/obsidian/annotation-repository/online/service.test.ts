@@ -215,7 +215,7 @@ describe("the same field changed on the computer", () => {
   const clash = Effect.gen(function* () {
     const online = yield* open();
     const { service } = online;
-    yield* service.editTextField("comment", NOTE);
+    yield* service.editTextField("comment", NOTE, "my");
     yield* online.sync(6, setComment("computer"));
     yield* service.editTextField("comment", NOTE, "mine");
     const outcome = yield* service.submitTextField("comment", NOTE);
@@ -594,6 +594,13 @@ describe("the same field changed on the computer", () => {
       Effect.gen(function* () {
         const online = yield* clash;
         const { service, shown } = online;
+        yield* answerWith(online, NOTE, (record) =>
+          found(record, {
+            version: 6,
+            fields: { ...syncedFields(record), comment: "computer" },
+            trashed: false,
+          }),
+        );
 
         (yield* expected(service.deleteAnnotation(NOTE))).toMatchObject({
           kind: "conflict",

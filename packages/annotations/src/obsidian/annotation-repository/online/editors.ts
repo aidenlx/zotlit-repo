@@ -34,6 +34,7 @@ import {
   mergeTags,
   noTagChange,
   tagChange,
+  TEXT_FIELDS,
 } from "#obsidian/annotation-repository/write.ts";
 
 type EditsOf = (shown: UnitFields) => readonly UnitEdit[];
@@ -42,7 +43,7 @@ interface Session<V> {
   readonly target: Target;
   annotationKey: string;
   readonly attachmentKey: string;
-  readonly baseline: V;
+  baseline: V;
   value: V;
   stored: V;
   failure: WriteFailure | null;
@@ -361,6 +362,31 @@ export const makeEditors = Effect.fnUntraced(function* (
     return yield* textDraft(field, annotationKey);
   });
 
+  const recordText = Effect.fnUntraced(function* (
+    field: TextField,
+    session: TextSession,
+    shown: AnnotationRecord,
+  ) {
+    if (session.stored === session.baseline) return;
+    const { before, after } = textSessionEdit(field, session, shown);
+    yield* host.recordEdit(before, after, field);
+  });
+
+  const followZotero = Effect.gen(function* () {
+    for (const field of TEXT_FIELDS)
+      for (const { annotationKey } of texts[field].values()) {
+        const shown = yield* host.shown(annotationKey);
+        const session = texts[field].get(annotationKey);
+        if (!shown || !session) continue;
+        const text = shown[field] ?? "";
+        const isChangeOfZotero = text !== session.stored;
+        if (!isChangeOfZotero) continue;
+        yield* recordText(field, session, shown);
+        session.baseline = session.value = session.stored = text;
+        host.changed(annotationKey);
+      }
+  });
+
   const closeText = (field: TextField, annotationKey: string) => {
     const session = texts[field].close(annotationKey);
     if (session) host.closed(session, annotationKey);
@@ -382,10 +408,7 @@ export const makeEditors = Effect.fnUntraced(function* (
       return { kind: "conflict", conflict: question.conflict };
     }
     const shown = yield* host.shown(session.annotationKey);
-    if (shown && session.stored !== session.baseline) {
-      const { before, after } = textSessionEdit(field, session, shown);
-      yield* host.recordEdit(before, after, field);
-    }
+    if (shown) yield* recordText(field, session, shown);
     closeText(field, annotationKey);
     return IDLE;
   });
@@ -554,6 +577,7 @@ export const makeEditors = Effect.fnUntraced(function* (
   });
 
   return {
+    followZotero,
     closeEditor,
     closeTagEditor,
     typeTag,
