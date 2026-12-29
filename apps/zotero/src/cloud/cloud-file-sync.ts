@@ -1,3 +1,4 @@
+import type { LaunchError } from "#kit/launcher.ts";
 import type { Redacted } from "effect";
 import { Effect, FiberHandle, SubscriptionRef } from "effect";
 
@@ -22,14 +23,17 @@ import type { StorageUsage } from "./storage-usage.ts";
 import { readStorageUsage } from "./storage-usage.ts";
 import { ZoteroStorage } from "./zotero-storage.ts";
 
+import { Dialogs } from "#kit/dialogs.ts";
 import { ZoteroEnv } from "#kit/env.ts";
+import { Launcher } from "#kit/launcher.ts";
 import { ZoteroSync } from "#kit/zotero-sync.ts";
 import { requireMessage } from "#lib/l10n.ts";
-import { launchExternalUrl } from "#kit/launcher.ts";
 
 export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
   const cloud = yield* CompanionCloud;
+  const dialogs = yield* Dialogs;
   const env = yield* ZoteroEnv;
+  const launcher = yield* Launcher;
   const storage = yield* ZoteroStorage;
   const sync = yield* ZoteroSync;
   const initial = yield* readFileSyncState;
@@ -57,16 +61,21 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
   const dispatch = (event: FlowEvent) =>
     move((current) => step(current, event));
 
-  const act = <R>(action: string, effect: Effect.Effect<unknown, never, R>) =>
-    effect.pipe(
-      Effect.catchDefect((error) =>
-        Effect.logError("file sync action failed").pipe(
-          Effect.annotateLogs({ action, failure: failureFacts(error) }),
-          Effect.andThen(dispatch({ _tag: "Failed", reason: "failed" })),
-        ),
-      ),
+  const act = <R>(
+    action: string,
+    effect: Effect.Effect<unknown, LaunchError, R>,
+  ) => {
+    const failed = (error: unknown) =>
+      Effect.logError("file sync action failed").pipe(
+        Effect.annotateLogs({ action, failure: failureFacts(error) }),
+        Effect.andThen(dispatch({ _tag: "Failed", reason: "failed" })),
+      );
+    return effect.pipe(
+      Effect.catch(failed),
+      Effect.catchDefect(failed),
       Effect.asVoid,
     );
+  };
 
   const readUsage = Effect.gen(function* () {
     const current = yield* SubscriptionRef.get(flow);
@@ -89,9 +98,7 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
         requireMessage("zotlit-prefs-cloud-other-server-message", { server }),
       ]),
     );
-    return yield* Effect.sync(() =>
-      Services.prompt.confirm(window, title, message),
-    );
+    return yield* dialogs.confirm(window, title, message);
   });
 
   const nameOfThisComputer = Effect.gen(function* () {
@@ -120,7 +127,7 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
     yield* signIn(
       {
         credentialName: yield* nameOfThisComputer,
-        openPage: (page) => Effect.sync(() => launchExternalUrl(page)),
+        openPage: launcher.open,
         keepLogin: Effect.fnUntraced(function* (login) {
           const used = yield* useCloudFileSync(cloud.line, login);
           if (used === "in-use") made = login.password;

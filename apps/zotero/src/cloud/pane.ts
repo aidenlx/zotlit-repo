@@ -1,4 +1,5 @@
 import type { CredentialStore } from "#kit/credential-store.ts";
+import type { LaunchError } from "#kit/launcher.ts";
 import type { PrefsPane } from "#kit/prefs-pane-events.ts";
 import type { ZoteroSync } from "#kit/zotero-sync.ts";
 import type { FluentMessage, FluentMessageArgs } from "#lib/l10n.ts";
@@ -17,11 +18,13 @@ import type { StorageUsage } from "./storage-usage.ts";
 import { usageView } from "./storage-usage.ts";
 import type { ZoteroStorage } from "./zotero-storage.ts";
 
+import { Clipboard } from "#kit/clipboard.ts";
+import { Launcher } from "#kit/launcher.ts";
 import { ZoteroNotifier } from "#kit/notifier.ts";
 import { l10nArgs } from "#lib/l10n.ts";
-import { launchExternalUrl } from "#kit/launcher.ts";
 
 type CloudServices =
+  | Clipboard
   | CompanionCloud
   | CredentialStore
   | ZoteroStorage
@@ -89,6 +92,8 @@ export const attachPane = Effect.fnUntraced(function* ({
   window,
 }: PrefsPane) {
   const ui = paneElements(window.document);
+  const clipboard = yield* Clipboard;
+  const launcher = yield* Launcher;
   const notifier = yield* ZoteroNotifier;
   const fileSync = yield* makeCloudFileSync(window);
   const run = yield* FiberSet.makeRuntime<CloudServices>();
@@ -149,17 +154,14 @@ export const attachPane = Effect.fnUntraced(function* ({
     ui.group.hidden = false;
   });
 
-  const open = (url: string) => Effect.sync(() => launchExternalUrl(url));
   const copy = (input: HTMLInputElement) =>
-    Effect.sync(() =>
-      Zotero.Utilities.Internal.copyTextToClipboard(input.value),
-    );
+    Effect.suspend(() => clipboard.copy(input.value));
 
   const actions: [
     target: Element,
     type: "command" | "showing",
     name: string,
-    action: Effect.Effect<unknown, never, CloudServices>,
+    action: Effect.Effect<unknown, LaunchError, CloudServices>,
   ][] = [
     [ui.use, "command", "use", fileSync.use],
     [ui.cancel, "command", "cancel", fileSync.cancel],
@@ -168,15 +170,20 @@ export const attachPane = Effect.fnUntraced(function* ({
       "command",
       "open",
       Effect.flatMap(SubscriptionRef.get(fileSync.flow), (flow) =>
-        flow._tag === "Code" ? open(flow.page) : Effect.void,
+        flow._tag === "Code" ? launcher.open(flow.page) : Effect.void,
       ),
     ],
-    [ui.pricing, "command", "pricing", open(pricingUrl)],
-    [ui.account, "command", "account", open(`${accountOrigin}/account`)],
+    [ui.pricing, "command", "pricing", launcher.open(pricingUrl)],
+    [
+      ui.account,
+      "command",
+      "account",
+      launcher.open(`${accountOrigin}/account`),
+    ],
     [ui.checked, "command", "account-checked", fileSync.accountChecked],
     [ui.stop, "command", "stop", fileSync.stop],
-    [ui.files, "command", "files", open(filesUrl)],
-    [ui.plans, "command", "plans", open(pricingUrl)],
+    [ui.files, "command", "files", launcher.open(filesUrl)],
+    [ui.plans, "command", "plans", launcher.open(pricingUrl)],
     [
       ui.showPassword,
       "command",
@@ -189,9 +196,9 @@ export const attachPane = Effect.fnUntraced(function* ({
       ui.copyPassword,
       "command",
       "copy-password",
-      Effect.map(fileSync.password, (password) => {
-        if (password) copyPassword(password);
-      }),
+      Effect.flatMap(fileSync.password, (password) =>
+        password ? copyPassword(password) : Effect.void,
+      ),
     ],
     [root, "showing", "refresh", fileSync.refresh],
   ];

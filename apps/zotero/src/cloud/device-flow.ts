@@ -1,4 +1,5 @@
 import type { WebdavLogin } from "#kit/credential-store.ts";
+import type { LaunchError } from "#kit/launcher.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
 import { Clock, Effect, Result } from "effect";
 
@@ -183,7 +184,7 @@ export function refreshedFlow(flow: Flow, state: FileSyncState): Flow {
 
 export interface SignInDeps<R = never> {
   readonly credentialName: string;
-  readonly openPage: (page: AccountPage) => Effect.Effect<void>;
+  readonly openPage: (page: AccountPage) => Effect.Effect<void, LaunchError>;
   /** Runs to its end even when the pane closes: Zotero then holds the login. */
   readonly keepLogin: (login: WebdavLogin) => Effect.Effect<void, never, R>;
 }

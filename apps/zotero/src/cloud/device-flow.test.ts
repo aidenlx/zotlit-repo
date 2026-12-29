@@ -81,7 +81,7 @@ const fetchOf =
       signal: init?.signal as AbortSignal,
     });
 
-function settled<A>(fiber: Fiber.Fiber<A>): Promise<A | undefined> {
+function settled<A, E>(fiber: Fiber.Fiber<A, E>): Promise<A | undefined> {
   return new Promise((resolve, reject) => {
     fiber.addObserver((exit) => {
       if (Exit.isSuccess(exit)) resolve(exit.value);
