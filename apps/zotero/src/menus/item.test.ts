@@ -64,7 +64,6 @@ beforeEach(() => {
         registered = options;
         return "menu-id";
       },
-      unregisterMenu: () => undefined,
     },
     Items: { get: () => [] },
   };

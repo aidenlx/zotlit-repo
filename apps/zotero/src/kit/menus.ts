@@ -1,5 +1,4 @@
 import type { FluentMessageId } from "#types/fluent.ts";
-import type { Scope } from "effect";
 import { Context, Effect, Layer, Schema } from "effect";
 
 import { logText } from "@zotlit/shared/log-text";
@@ -36,9 +35,13 @@ export class MenuRefused extends Schema.TaggedError<
 export class Menus extends Context.Service<
   Menus,
   {
+    /**
+     * Zotero removes the menu and its drawn entries after `shutdown`. An
+     * earlier `MenuManager.unregisterMenu` leaves the drawn entries behind.
+     */
     readonly register: <T extends ValidTarget>(
       menu: CompanionMenu<T>,
-    ) => Effect.Effect<void, MenuRefused, Scope.Scope>;
+    ) => Effect.Effect<void, MenuRefused>;
   }
 >()("zotlit/zotero/Menus") {}
 
@@ -46,23 +49,18 @@ export const layerMenus = Layer.succeed(Menus, {
   register: Effect.fnUntraced(function* <T extends ValidTarget>(
     menu: CompanionMenu<T>,
   ) {
-    yield* Effect.acquireRelease(
-      Effect.gen(function* () {
-        const id = Zotero.MenuManager.registerMenu({
-          ...menu,
-          pluginID: ADDON_ID,
-        });
-        if (id !== false) return id;
-        yield* Effect.logError("MenuManager.registerMenu returned false").pipe(
-          Effect.annotateLogs({
-            menuID: logText("schemaWord", menu.menuID),
-            pluginID: ADDON_ID,
-          }),
-        );
-        return yield* MenuRefused.make({ menuID: menu.menuID });
+    const id = Zotero.MenuManager.registerMenu({
+      ...menu,
+      pluginID: ADDON_ID,
+    });
+    if (id !== false) return;
+    yield* Effect.logError("MenuManager.registerMenu returned false").pipe(
+      Effect.annotateLogs({
+        menuID: logText("schemaWord", menu.menuID),
+        pluginID: ADDON_ID,
       }),
-      (id) => Effect.sync(() => Zotero.MenuManager.unregisterMenu(id)),
     );
+    return yield* MenuRefused.make({ menuID: menu.menuID });
   }),
 });
 

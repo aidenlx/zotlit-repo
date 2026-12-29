@@ -61,7 +61,6 @@ it("names no entry of a ZotLit submenu 'in Obsidian', since the submenu scopes i
         registered.push(...options.menus);
         return "menu-id";
       },
-      unregisterMenu() {},
     },
     Reader: {
       registerEventListener() {},
