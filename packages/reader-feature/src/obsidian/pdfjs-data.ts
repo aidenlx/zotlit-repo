@@ -17,7 +17,7 @@ export function packPdfjsData(
     const location = yield* required.locate;
     const answer = location
       ? yield* Effect.promise(() =>
-          readPdfjsPack(required.open(location.url), pins),
+          readPdfjsPack(required.open(location.path), pins),
         )
       : { ok: false as const, failure: { kind: "pack-absent" as const } };
     if (answer.ok) return answer.data;

@@ -35,7 +35,7 @@ export const readRequiredEntry = Effect.fnUntraced(function* (
   const location = yield* locate;
   if (!location) return yield* Effect.fail({ kind: "pack-absent" } as const);
   const read = yield* Effect.promise(() =>
-    readPackEntry(open(location.url), accepted),
+    readPackEntry(open(location.path), accepted),
   );
   return read.ok ? read : yield* Effect.fail(read.failure);
 });

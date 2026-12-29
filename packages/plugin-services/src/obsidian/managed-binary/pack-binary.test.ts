@@ -272,8 +272,8 @@ describe("a Managed Binary of the Pandoc pack", () => {
         let reads = 0;
         const service = yield* packBinary(TEST_BINARY, {
           ...device,
-          open: (url) => {
-            const range = device.open(url);
+          open: (path) => {
+            const range = device.open(path);
             return (offset, length) => {
               if (offset === 0) reads += 1;
               return range(offset, length);
@@ -306,9 +306,9 @@ describe("a Managed Binary of the Pandoc pack", () => {
         let reads = 0;
         const service = yield* packBinary(TEST_BINARY, {
           ...device,
-          open: (url) => {
+          open: (path) => {
             reads += 1;
-            return device.open(url);
+            return device.open(path);
           },
         });
 

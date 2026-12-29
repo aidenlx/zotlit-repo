@@ -64,7 +64,7 @@ export type VaultSource = Pick<
   | "getAbstractFileByPathInsensitive"
   | "getMarkdownFiles"
 > & {
-  readonly adapter: Pick<DataAdapter, "read" | "getResourcePath">;
+  readonly adapter: Pick<DataAdapter, "read">;
   getConfig(key: "attachmentFolderPath"): string;
 } & ObsidianEventEmitter;
 
@@ -72,7 +72,6 @@ export interface VaultShape {
   read(file: TFile): Effect.Effect<string, VaultError>;
   /** Can reuse contents that Obsidian already holds. */
   cachedRead(file: TFile): Effect.Effect<string, VaultError>;
-  resourcePath(path: string): Effect.Effect<string>;
   /** Reads through the adapter, for a file outside the vault cache. */
   readPath(path: string): Effect.Effect<string, FileNotFound | VaultError>;
   process(
@@ -185,9 +184,6 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
     return call(operation, target, () => write(target));
   };
   return Vault.of({
-    resourcePath: Effect.fn("Vault.resourcePath")((path) =>
-      Effect.sync(() => source.adapter.getResourcePath(path)),
-    ),
     read: Effect.fn("Vault.read")((file) =>
       call("read", file.path, () => source.read(file)),
     ),

@@ -86,9 +86,9 @@ describe("Pandoc Engine", () => {
       const opened: string[] = [];
       const service = yield* packBinary(PANDOC_ENGINE, {
         ...file,
-        open: (url) => {
-          opened.push(url);
-          return file.open(url);
+        open: (path) => {
+          opened.push(path);
+          return file.open(path);
         },
       });
 

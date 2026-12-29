@@ -130,7 +130,7 @@ export const makePackEntry = Effect.fn("PackEntry.make")(function* (
         detail: `This ZotLit build accepts no ${label}`,
       });
     const read = yield* Effect.promise(() =>
-      readPackEntry(platform.open(location.url), accepted),
+      readPackEntry(platform.open(location.path), accepted),
     );
     if (!read.ok)
       return yield* refuse(refusalStatus(read.failure), {

@@ -3,6 +3,7 @@ import { Events } from "obsidian";
 import { vi } from "vitest";
 
 import type { CliCommand, CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
+import { nodeAdapter } from "@zotlit/obsidian-kit/__fixtures__/node-adapter.ts";
 import { Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -78,7 +79,10 @@ export function vaultWindow(download: Download) {
       return text;
     },
     write: async (path: string, text: string) => void files.set(path, text),
-    getResourcePath: (path: string) => `app://test/${path}?1`,
+    ...nodeAdapter((path) => {
+      const file = files.get(path);
+      return file === undefined ? undefined : Buffer.from(file);
+    }),
   };
   const manifests: Record<string, PluginManifest> = {};
   const loadManifest = (id: string, version: string) => {
@@ -166,17 +170,10 @@ export function vaultWindow(download: Download) {
       void storage.set(key, value),
     plugins: appPlugins,
   });
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
-    if (url.startsWith("data:"))
-      return new Response(Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
-    const main = files.get(url.slice("app://test/".length));
-    if (main === undefined) return new Response(null, { status: 404 });
-    const [from, to] = new Headers(init.headers)
-      .get("Range")!
-      .slice("bytes=".length)
-      .split("-")
-      .map(Number);
-    return new Response(Buffer.from(main).subarray(from, to! + 1));
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (!url.startsWith("data:"))
+      throw new Error(`The page asks for no file at ${url}`);
+    return new Response(Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
   });
 
   return {

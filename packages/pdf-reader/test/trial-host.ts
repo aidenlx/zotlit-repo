@@ -17,6 +17,7 @@ import { Plugin } from "obsidian";
 
 import { TEST_PLATFORM } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
+import { pdfDataUrl } from "#test/pdf.ts";
 import { addStyle } from "#test/reader.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
@@ -78,7 +79,7 @@ export function trialApp(): App {
           mtime: 0,
           ctime: 0,
         }),
-        readBinary: async () => NAVIGATION.slice().buffer,
+        getResourcePath: () => pdfDataUrl(NAVIGATION),
       },
       on: () => ({}),
       offref: () => {},

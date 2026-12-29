@@ -63,9 +63,9 @@ const outlinerFixture = Effect.fnUntraced(function* ({
         layerPackDevice({
           required: {
             ...device,
-            open: (url) => {
+            open: (path) => {
               reads.entries++;
-              return device.open(url);
+              return device.open(path);
             },
           },
         }),

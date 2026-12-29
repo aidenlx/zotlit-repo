@@ -16,7 +16,6 @@ import type {
 import {
   isVaultFileError,
   openVaultFile,
-  RANGE_READ_FROM,
   sameVersion,
   WHOLE_READ_LIMIT,
 } from "@zotlit/obsidian-kit/obsidian-vault-file.ts";
@@ -24,13 +23,15 @@ import {
 import { PdfLoadError } from "#/core/engine/error.ts";
 import { storedMd5, storeMd5 } from "#/obsidian/md5s.ts";
 
-const loadError = (error: unknown): unknown =>
-  isVaultFileError(error) &&
-  (error.reason === "unreadable" ||
-    error.reason === "changed" ||
-    error.reason === "too-large")
-    ? PdfLoadError.make({ reason: error.reason, cause: error.cause })
-    : error;
+function loadError(error: unknown): unknown {
+  if (!isVaultFileError(error)) return error;
+  const { reason } = error;
+  return PdfLoadError.make({
+    reason:
+      reason === "changed" || reason === "too-large" ? reason : "unreadable",
+    cause: error,
+  });
+}
 
 function oneAtATime(): <T>(task: () => Promise<T>) => Promise<T> {
   const permits = Semaphore.makeUnsafe(1);
@@ -44,6 +45,9 @@ function oneAtATime(): <T>(task: () => Promise<T>) => Promise<T> {
 }
 
 const HASH_BYTES = 2 ** 20;
+
+/** From this size, a reload that reads the file whole needs the memory of the PDF.js worker of the closed document. */
+const RELEASE_WORKER_FROM = 200 * 1024 * 1024;
 
 async function md5Of(
   size: number,
@@ -101,9 +105,10 @@ function vaultHandle(
   ) => {
     check(signal);
     const bytes = await read().catch((error: unknown) => {
-      if (!isVaultFileError(error)) throw error;
-      if (error.reason === "changed") changed();
-      if (error.disk) warn(error.disk);
+      if (isVaultFileError(error)) {
+        if (error.reason === "changed") changed();
+        if (error.disk) warn(error.disk);
+      }
       throw loadError(error);
     });
     check(signal);
@@ -152,7 +157,7 @@ function vaultHandle(
       ...handle,
       // On iOS each read of the file gives all of it at once, so the MD5 takes the bytes that PDF.js holds.
       readMd5: (signal, readHeld) => storing(md5Of(size, readHeld, signal)),
-      releaseWorkerOnClose: size >= RANGE_READ_FROM,
+      releaseWorkerOnClose: size >= RELEASE_WORKER_FROM,
       read: (signal) => readWhole(signal),
     };
   };
@@ -187,11 +192,7 @@ function vaultHandle(
  * `WHOLE_READ_LIMIT` or more can give fails as `too-large` until the reader
  * asks for that read.
  */
-export function vaultSource(
-  app: App,
-  file: TFile,
-  servesRanges: () => Promise<boolean>,
-): VaultSource {
+export function vaultSource(app: App, file: TFile, probe: string): VaultSource {
   const watchers = new Set<Watcher>();
   const changedOnDisk = () => {
     for (const onChange of watchers) onChange("changed");
@@ -201,7 +202,7 @@ export function vaultSource(
     warned = disk;
     throw PdfLoadError.make({ reason: "too-large" });
   };
-  // Obsidian's readBinary keeps reading even after a reload aborts its caller.
+  // A whole read goes on after a reload aborts its caller.
   const reads = { app, file, runWhole: oneAtATime(), changedOnDisk, warn };
   const watch = (onChange: Watcher) => {
     watchers.add(onChange);
@@ -219,12 +220,11 @@ export function vaultSource(
   };
   const pick: VaultSource["pick"] = async (signal, { large }) => {
     const { path } = file;
-    const opened = await openVaultFile(app, path, {
-      signal,
-      servesRanges,
-    }).catch((error: unknown) => {
-      throw loadError(error);
-    });
+    const opened = await openVaultFile(app, path, { signal, probe }).catch(
+      (error: unknown) => {
+        throw loadError(error);
+      },
+    );
     if (file.path !== path) {
       changedOnDisk();
       throw PdfLoadError.make({ reason: "changed" });
