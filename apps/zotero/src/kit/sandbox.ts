@@ -9,4 +9,6 @@ export function completeSandboxGlobals(): void {
     Components.utils.importGlobalProperties(["AbortController"]);
   if (typeof FormData === "undefined")
     Components.utils.importGlobalProperties(["FormData"]);
+  // Preact 11 schedules each re-render with queueMicrotask, which the scope lacks too.
+  globalThis.queueMicrotask ??= (task) => void Promise.resolve().then(task);
 }

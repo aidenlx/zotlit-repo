@@ -5,12 +5,20 @@
     "moduleResolution": "bundler",
     "noEmit": true,
     "allowJs": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "paths": { "react": ["./node_modules/preact/compat/"] },
     "isolatedDeclarations": false,
     "plugins": [
       {
         "name": "@effect/language-service",
         "effectFn": ["inferred-span"],
-        "allowedUnstableApis": ["effect/http", "effect/testing"]
+        "allowedUnstableApis": [
+          "effect/http",
+          "effect/testing",
+          "effect/reactivity",
+          "@effect/atom-react"
+        ]
       }
     ],
     "lib": [
@@ -23,6 +31,6 @@
     ],
     "types": ["@zotlit/zotero-types/host", "node"]
   },
-  "include": ["./src/**/*.ts", "./src/types/**/*.d.ts"],
+  "include": ["./src/**/*.ts", "./src/**/*.tsx", "./src/types/**/*.d.ts"],
   "exclude": ["./node_modules", "./dist", "./dist-dev"]
 }

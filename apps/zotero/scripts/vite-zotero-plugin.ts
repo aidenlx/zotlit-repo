@@ -33,6 +33,7 @@ async function addWatchTree(
 }
 
 export interface ZoteroBuildEnv {
+  variant: string;
   mode: string;
   isProd: boolean;
   isDev: boolean;
@@ -62,13 +63,17 @@ export function resolveEnv(
 ): ZoteroBuildEnv {
   const isProd = mode === "production";
   const isDev = mode === "development";
+  const variant = process.env.ZOTLIT_PREFS_VARIANT ?? "x";
   return {
+    variant,
     mode,
     isProd,
     isDev,
     cloudLine: parseCloudLine(mode, cloudLine),
-    addonStaging: isProd ? "dist/addon" : "dist-dev/addon",
-    xpiOutDir: isProd ? "dist" : "dist-dev",
+    addonStaging: isProd
+      ? `dist-${variant}/addon`
+      : `dist-dev-${variant}/addon`,
+    xpiOutDir: isProd ? `dist-${variant}` : `dist-dev-${variant}`,
   };
 }
 
@@ -89,7 +94,18 @@ export function zoteroSandboxConfig(
   return {
     configFile: false,
     mode: env.mode,
+    oxc: { jsx: { runtime: "automatic", importSource: "preact" } },
+    resolve: {
+      alias: [
+        { find: "react", replacement: "preact/compat" },
+        {
+          find: /^\.\/variant-a\.ts$/,
+          replacement: resolve(root, `src/proto/variant-${env.variant}.ts`),
+        },
+      ],
+    },
     define: {
+      __PREFS_VARIANT__: JSON.stringify(env.variant),
       __DEV__: JSON.stringify(env.isDev),
       __CLOUD_LINE__: JSON.stringify(env.cloudLine),
       "process.env.NODE_ENV": JSON.stringify(env.mode),
@@ -173,6 +189,33 @@ export function zoteroBuildPlugin({
       const manifest = parseManifest(pkg, updateUrl(pkg.version));
 
       await cp(addonSrcDir, addonDistDir, { recursive: true });
+
+      const protoDir = join(root, "proto");
+      await cp(join(protoDir, env.variant), addonDistDir, { recursive: true });
+      await cp(
+        join(protoDir, "prefs-start.js"),
+        join(addonDistDir, "prefs-start.js"),
+      );
+      if (env.variant === "b") {
+        await build(
+          zoteroSandboxConfig(
+            root,
+            { ...env, addonStaging: `${addonStaging}/content` },
+            {
+              entry: "src/proto/b-page.tsx",
+              iifeName: "__zotlitPage",
+              fileName: "page.js",
+              exports: [],
+            },
+          ),
+        );
+        await cp(
+          join(protoDir, "prefs.css"),
+          join(addonDistDir, "content/prefs.css"),
+        );
+      } else if (env.variant !== "x") {
+        await cp(join(protoDir, "prefs.css"), join(addonDistDir, "prefs.css"));
+      }
 
       const iconDest = join(addonDistDir, iconEntryPath(pkg.zotero.icon));
       await mkdir(dirname(iconDest), { recursive: true });

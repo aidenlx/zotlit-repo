@@ -3047,6 +3047,8 @@
     },
     "prefs_pane_type_description": "Where a literature note or the template data explorer opens in Obsidian. New window is desktop only.",
     "prefs_notify_section": "Obsidian Notifications",
+    "proto_notify_enable": "Enable",
+    "proto_cloud_use": "Use ZotLit Cloud for file sync",
     "prefs_notify_enable": {
       "label": "Enable"
     },

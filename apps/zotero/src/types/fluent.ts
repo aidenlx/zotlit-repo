@@ -123,6 +123,8 @@ export type FluentMessages = {
   "zotlit-prefs-pane-type-window": never;
   "zotlit-prefs-wal-checkpoint": never;
   "zotlit-prefs-wal-checkpoint-description": never;
+  "zotlit-proto-cloud-use": never;
+  "zotlit-proto-notify-enable": never;
   "zotlit-protocol-incompatible-message": never;
   "zotlit-protocol-incompatible-title": never;
   "zotlit-source-mismatch-message": never;

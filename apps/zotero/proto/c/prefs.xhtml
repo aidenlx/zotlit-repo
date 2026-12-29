@@ -1,0 +1,79 @@
+<div
+  xmlns="http://www.w3.org/1999/xhtml"
+  id="zotlit-prefs"
+  class="main-section"
+>
+  <link rel="localization" href="zotlit.ftl" />
+  <section class="zl-section">
+    <h2 data-l10n-id="zotlit-prefs-open-section"></h2>
+    <div class="zl-row">
+      <label
+        for="zotlit-pane-type"
+        data-l10n-id="zotlit-prefs-pane-type"
+      ></label>
+      <select
+        id="zotlit-pane-type"
+        aria-describedby="zotlit-pane-type-note"
+        data-search-strings="zotlit-prefs-pane-type-active,zotlit-prefs-pane-type-tab,zotlit-prefs-pane-type-split,zotlit-prefs-pane-type-window"
+        preference="extensions.zotlit.pane-type"
+      >
+        <option
+          value="active"
+          data-l10n-id="zotlit-prefs-pane-type-active"
+        ></option>
+        <option value="tab" data-l10n-id="zotlit-prefs-pane-type-tab"></option>
+        <option
+          value="split"
+          data-l10n-id="zotlit-prefs-pane-type-split"
+        ></option>
+        <option
+          value="window"
+          data-l10n-id="zotlit-prefs-pane-type-window"
+        ></option>
+      </select>
+    </div>
+    <p
+      id="zotlit-pane-type-note"
+      data-l10n-id="zotlit-prefs-pane-type-description"
+    ></p>
+  </section>
+  <section class="zl-section">
+    <h2 data-l10n-id="zotlit-prefs-notify-section"></h2>
+    <div class="zl-check">
+      <input
+        id="zotlit-notify"
+        type="checkbox"
+        aria-describedby="zotlit-notify-note"
+        preference="extensions.zotlit.notify"
+      />
+      <label
+        for="zotlit-notify"
+        data-l10n-id="zotlit-proto-notify-enable"
+      ></label>
+    </div>
+    <p
+      id="zotlit-notify-note"
+      data-l10n-id="zotlit-prefs-notify-description"
+    ></p>
+    <div class="zl-row">
+      <label
+        for="zotlit-notify-url"
+        data-l10n-id="zotlit-prefs-notify-url"
+      ></label>
+      <input
+        id="zotlit-notify-url"
+        type="text"
+        preference="extensions.zotlit.notify-url"
+      />
+    </div>
+  </section>
+  <section class="zl-section">
+    <h2 data-l10n-id="zotlit-prefs-cloud-section"></h2>
+    <button
+      id="zotlit-cloud-use"
+      type="button"
+      data-l10n-id="zotlit-proto-cloud-use"
+    ></button>
+    <p id="zotlit-cloud-status" role="status"></p>
+  </section>
+</div>

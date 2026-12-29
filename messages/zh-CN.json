@@ -1894,6 +1894,8 @@
     },
     "prefs_pane_type_description": "文献笔记或模板数据浏览器在 Obsidian 中的打开位置。新窗口仅限桌面端。",
     "prefs_notify_section": "Obsidian 通知",
+    "proto_notify_enable": "启用",
+    "proto_cloud_use": "使用 ZotLit Cloud 同步文件",
     "prefs_notify_enable": {
       "label": "启用"
     },

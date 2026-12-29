@@ -43,6 +43,11 @@ export const layerPrefPane = (pluginID: string) =>
         pluginID,
         src: "prefs.xhtml",
         label: label ?? undefined,
+        scripts: ["prefs-start.js"],
+        stylesheets:
+          __PREFS_VARIANT__ === "x" || __PREFS_VARIANT__ === "b"
+            ? []
+            : ["prefs.css"],
       });
     }),
   );

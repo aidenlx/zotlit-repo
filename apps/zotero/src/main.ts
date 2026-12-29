@@ -34,6 +34,7 @@ import { layerCompanionMenus } from "./menus/index.ts";
 import { layerNoteStatus } from "./note-status/index.ts";
 import { layerNotify } from "./notify/index.ts";
 import { layerCompanionPrefs, layerPrefPane } from "./prefs/index.ts";
+import { layerSlicePane } from "./proto/index.ts";
 import { layerDatabaseStatus } from "./status/index.ts";
 import { layerDirectUpload } from "./storage/direct-upload.ts";
 
@@ -103,6 +104,7 @@ const layerCompanion = (
     Layer.provide(layerNotify),
     Layer.provide(layerKit),
     Layer.provide(layerPrefPane(data.id)),
+    Layer.provide(layerSlicePane(data.rootURI)),
     Layer.provide(layerL10n),
     Layer.provide(layerMainWindows(hooks)),
     Layer.provide(layerLogging),

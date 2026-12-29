@@ -1,0 +1,38 @@
+/* PROTOTYPE. The rules of A, B and C. The numbers copy the General pane of Zotero. */
+.zl-section {
+  max-width: 630px;
+}
+.zl-section h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0.5em 0 0.4em;
+}
+.zl-section ~ .zl-section h2 {
+  margin-top: 2em;
+}
+.zl-section p {
+  margin: 4px 0;
+  color: var(--fill-secondary);
+}
+.zl-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 4px;
+}
+.zl-row input[type="text"] {
+  flex: 1;
+  min-width: 0;
+}
+.zl-check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-block: 4px;
+}
+/* Firefox 153 draws its own select. Zotero's menulists are native. */
+.zl-row select {
+  appearance: auto;
+  background-image: none;
+  font-weight: inherit;
+}
