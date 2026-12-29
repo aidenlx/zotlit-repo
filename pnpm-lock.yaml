@@ -2495,6 +2495,9 @@ importers:
       '@tanstack/query-core':
         specifier: 'catalog:'
         version: 5.102.8
+      '@zotlit/cloud-contract':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/cloud-contract/72682b897e7caf347f6700af0d0fafe53360c051.tgz(effect@4.2.0)
       '@zotlit/db':
         specifier: workspace:*
         version: link:../db
