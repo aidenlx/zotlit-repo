@@ -63,7 +63,7 @@ describe("the cloud code in main.js", () => {
     ]);
 
     const cloudCode = [
-      "zotlit-cloud-user-code",
+      "zotlit-pane-sync-code-check",
       "/webdav_credentials",
       "r2.cloudflarestorage.com",
     ];

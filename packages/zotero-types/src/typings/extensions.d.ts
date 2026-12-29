@@ -75,7 +75,21 @@ declare global {
     logins: nsILoginManager;
     obs: nsIObserverService;
     prompt: {
-      confirm(parent: Window | null, title: string, text: string): boolean;
+      readonly BUTTON_POS_0: number;
+      readonly BUTTON_POS_1: number;
+      readonly BUTTON_TITLE_IS_STRING: number;
+      /** The index of the button that the user pressed; 1 for a closed window. */
+      confirmEx(
+        parent: Window | null,
+        title: string,
+        text: string,
+        flags: number,
+        button0: string | null,
+        button1: string | null,
+        button2: string | null,
+        checkLabel: string | null,
+        checkValue: { value?: boolean },
+      ): number;
     };
     dns: nsIDNSService;
     console: {

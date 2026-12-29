@@ -26,7 +26,7 @@ import {
   layerCompanionCloud,
 } from "./cloud-api.ts";
 import type { Flow, FlowEvent } from "./device-flow.ts";
-import { paneView, refreshedFlow, signIn, step } from "./device-flow.ts";
+import { refreshedFlow, signIn, step } from "./device-flow.ts";
 import type { FileSyncState } from "./file-sync.ts";
 
 import { layerCompanionHttpClient } from "#kit/http.ts";
@@ -252,10 +252,6 @@ describe("sign-in deadlines", () => {
           expect(flow.last()).toEqual({
             _tag: "Failed",
             reason: initial ? "offline" : mint ? "mint-unknown" : "expired",
-          });
-          expect(paneView(flow.last())).toMatchObject({
-            idle: !mint,
-            failure: { account: mint, checkAccount: mint },
           });
           expect(await flow.result).toBeUndefined();
           expect(requests).toHaveLength(1);
@@ -511,10 +507,6 @@ describe("signing in with the device flow", () => {
         sent.filter(({ url }) => url.endsWith("/webdav_credentials")),
       ).toHaveLength(1);
       expect(flow.last()).toEqual({ _tag: "Failed", reason: "mint-unknown" });
-      expect(paneView(flow.last())).toMatchObject({
-        idle: false,
-        failure: { account: true, checkAccount: true },
-      });
       const start = { _tag: "Start", otherServer: undefined } as const;
       expect(flow.dispatch(start)._tag).toBe("Failed");
       expect(flow.dispatch({ _tag: "Failed", reason: "failed" })).toEqual({
@@ -674,88 +666,6 @@ describe("the flow", () => {
     expect(
       step({ _tag: "InUse", justMade: true }, { _tag: "Stopped" }),
     ).toEqual({ _tag: "Idle" });
-  });
-});
-
-describe("what the pane shows", () => {
-  const shown = {
-    idle: false,
-    status: undefined,
-    failure: undefined,
-    userCode: undefined,
-    inUse: undefined,
-  };
-
-  it.each<[string, Flow, Partial<ReturnType<typeof paneView>>]>([
-    ["Idle", { _tag: "Idle" }, { idle: true }],
-    ["Confirm", { _tag: "Confirm", server: "https://dav.example.org" }, {}],
-    [
-      "Requesting",
-      { _tag: "Requesting" },
-      { status: "zotlit-prefs-cloud-requesting" },
-    ],
-    [
-      "Code",
-      {
-        _tag: "Code",
-        userCode: "WDJB-MJHT",
-        page: "https://account-beta.zotlit.com/device" as AccountPage,
-      },
-      { userCode: "WDJB-MJHT" },
-    ],
-    ["Minting", { _tag: "Minting" }, { status: "zotlit-prefs-cloud-minting" }],
-    [
-      "Writing",
-      { _tag: "Writing" },
-      { status: "zotlit-prefs-cloud-verifying" },
-    ],
-    [
-      "Verifying",
-      { _tag: "Verifying" },
-      { status: "zotlit-prefs-cloud-verifying" },
-    ],
-    ["InUse", { _tag: "InUse", justMade: true }, { inUse: { justMade: true } }],
-    [
-      "Failed offline",
-      { _tag: "Failed", reason: "offline" },
-      {
-        idle: true,
-        failure: {
-          text: "zotlit-prefs-cloud-failed-offline",
-          pricing: false,
-          account: false,
-          checkAccount: false,
-        },
-      },
-    ],
-    [
-      "Failed plan-required",
-      { _tag: "Failed", reason: "plan-required" },
-      {
-        idle: true,
-        failure: {
-          text: "zotlit-prefs-cloud-failed-plan",
-          pricing: true,
-          account: false,
-          checkAccount: false,
-        },
-      },
-    ],
-    [
-      "Failed not-saved",
-      { _tag: "Failed", reason: "not-saved" },
-      {
-        idle: true,
-        failure: {
-          text: "zotlit-prefs-cloud-failed-not-saved",
-          pricing: false,
-          account: true,
-          checkAccount: false,
-        },
-      },
-    ],
-  ])("%s", (_, flow, view) => {
-    expect(paneView(flow)).toEqual({ ...shown, ...view });
   });
 });
 

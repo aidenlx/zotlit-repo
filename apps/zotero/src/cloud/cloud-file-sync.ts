@@ -92,13 +92,15 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
   });
 
   const confirmReplacing = Effect.fnUntraced(function* (server: string) {
-    const [title, message] = yield* Effect.promise(() =>
+    const [title, message, confirm, cancel] = yield* Effect.promise(() =>
       Promise.all([
-        requireMessage("zotlit-prefs-cloud-other-server-title"),
-        requireMessage("zotlit-prefs-cloud-other-server-message", { server }),
+        requireMessage("zotlit-pane-replace-title"),
+        requireMessage("zotlit-pane-replace-message", { server }),
+        requireMessage("zotlit-pane-replace-confirm"),
+        requireMessage("zotlit-pane-sync-cancel"),
       ]),
     );
-    return yield* dialogs.confirm(window, title, message);
+    return yield* dialogs.confirm(window, { title, message, confirm, cancel });
   });
 
   const nameOfThisComputer = Effect.gen(function* () {
@@ -109,6 +111,19 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
         : requireMessage("zotlit-cloud-credential-name-fallback"),
     );
     return credentialName(text);
+  });
+
+  const confirmStop = Effect.gen(function* () {
+    const name = yield* nameOfThisComputer;
+    const [title, message, confirm, cancel] = yield* Effect.promise(() =>
+      Promise.all([
+        requireMessage("zotlit-pane-stop-title"),
+        requireMessage("zotlit-pane-stop-message", { name }),
+        requireMessage("zotlit-pane-stop-confirm"),
+        requireMessage("zotlit-pane-sync-cancel"),
+      ]),
+    );
+    return yield* dialogs.confirm(window, { title, message, confirm, cancel });
   });
 
   const start = Effect.gen(function* () {
@@ -150,8 +165,12 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
     usage,
     act,
     readUsage,
+    checkStorage: Effect.andThen(
+      SubscriptionRef.set(usage, { _tag: "Reading" }),
+      readUsage,
+    ),
     record: storage.record,
-    madePassword: () => made,
+    nameOfThisComputer,
     password: Effect.gen(function* () {
       if (made) return made;
       const current = yield* storage.record;
@@ -169,6 +188,7 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
       yield* readUsage;
     }),
     stop: Effect.gen(function* () {
+      if (!(yield* confirmStop)) return;
       yield* stopCloudFileSync;
       yield* sync.redrawPane(window);
       made = undefined;

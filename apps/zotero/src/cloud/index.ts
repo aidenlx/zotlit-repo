@@ -4,7 +4,7 @@ import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { LogCategory } from "@zotlit/shared/logging";
 
 import { layerCompanionCloud } from "./cloud-api.ts";
-import { attachPane } from "./pane.ts";
+import { attachCloud } from "./pane.tsx";
 import { layerZoteroStorage } from "./zotero-storage.ts";
 
 import { layerCredentialStore } from "#kit/credential-store.ts";
@@ -18,7 +18,7 @@ export const layerCloud = (line: WorkerLine, clientVersion: string) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const panes = yield* PrefsPaneEvents;
-      yield* panes.each(attachPane);
+      yield* panes.each(attachCloud);
       yield* Effect.logInfo("ZotLit Cloud file sync registered").pipe(
         Effect.annotateLogs({ line }),
       );

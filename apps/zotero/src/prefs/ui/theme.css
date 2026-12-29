@@ -53,8 +53,11 @@
   --text-*: initial;
   --text-sm: 11px;
   --text-base: 13px;
+  --text-md: 15px;
+  --text-xl: 20px;
 
   --font-*: initial;
+  --font-mono: Menlo, Consolas, "DejaVu Sans Mono", monospace;
 
   --radius-*: initial;
   --radius-sm: 6px;
@@ -90,6 +93,11 @@
   & :is(button, input[type="checkbox"], select):focus-visible {
     outline: 2px solid --theme(--color-ring);
     outline-offset: 1px;
+  }
+
+  & summary:focus-visible {
+    outline: 2px solid --theme(--color-ring);
+    outline-offset: -2px;
   }
 
   /* Firefox replaces the native look of an HTML select, and Zotero's menus are native. */
@@ -169,14 +177,6 @@
 }
 
 /* Firefox sizes a bare h2 as a title. */
-:is(.zt-root, #zotlit-cloud) h2 {
+.zt-root h2 {
   font-size: 14px;
-}
-
-#zotlit-cloud {
-  margin-bottom: 32px;
-
-  & h2 {
-    margin: 0 0 8px;
-  }
 }

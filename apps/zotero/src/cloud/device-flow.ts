@@ -1,6 +1,5 @@
 import type { WebdavLogin } from "#kit/credential-store.ts";
 import type { LaunchError } from "#kit/launcher.ts";
-import type { FluentMessageId } from "#types/fluent.ts";
 import { Clock, Effect, Result } from "effect";
 
 import type { AccountPage } from "@zotlit/device-grant/cloud.ts";
@@ -118,56 +117,6 @@ export function step(flow: Flow, event: FlowEvent): Flow {
     case "Stopped":
       return flow._tag === "InUse" ? { _tag: "Idle" } : flow;
   }
-}
-
-const FAILURE_TEXT = {
-  offline: "zotlit-prefs-cloud-failed-offline",
-  denied: "zotlit-prefs-cloud-failed-denied",
-  expired: "zotlit-prefs-cloud-failed-expired",
-  "plan-required": "zotlit-prefs-cloud-failed-plan",
-  "mint-unknown": "zotlit-prefs-cloud-failed-mint-unknown",
-  "not-saved": "zotlit-prefs-cloud-failed-not-saved",
-  failed: "zotlit-prefs-cloud-failed",
-} as const satisfies Record<FailReason, FluentMessageId>;
-
-const BUSY_TEXT: Partial<Record<Flow["_tag"], FluentMessageId>> = {
-  Requesting: "zotlit-prefs-cloud-requesting",
-  Minting: "zotlit-prefs-cloud-minting",
-  Writing: "zotlit-prefs-cloud-verifying",
-  Verifying: "zotlit-prefs-cloud-verifying",
-};
-
-export interface PaneView {
-  readonly idle: boolean;
-  readonly status: FluentMessageId | undefined;
-  readonly failure:
-    | {
-        readonly text: FluentMessageId;
-        readonly pricing: boolean;
-        readonly account: boolean;
-        readonly checkAccount: boolean;
-      }
-    | undefined;
-  readonly userCode: string | undefined;
-  readonly inUse: { readonly justMade: boolean } | undefined;
-}
-
-export function paneView(flow: Flow): PaneView {
-  return {
-    idle: canStart(flow),
-    status: BUSY_TEXT[flow._tag],
-    failure:
-      flow._tag === "Failed"
-        ? {
-            text: FAILURE_TEXT[flow.reason],
-            pricing: flow.reason === "plan-required",
-            account: flow.reason === "not-saved" || needsAccountCheck(flow),
-            checkAccount: needsAccountCheck(flow),
-          }
-        : undefined,
-    userCode: flow._tag === "Code" ? flow.userCode : undefined,
-    inUse: flow._tag === "InUse" ? { justMade: flow.justMade } : undefined,
-  };
 }
 
 export function refreshedFlow(flow: Flow, state: FileSyncState): Flow {

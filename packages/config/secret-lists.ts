@@ -27,7 +27,7 @@ export const secretAdapters = [
   "apps/obsidian/src/obsidian/zotero-reads/online-access.ts",
   "apps/zotero/src/kit/credential-store.ts",
   "apps/zotero/src/cloud/cloud-api.ts",
-  "apps/zotero/src/cloud/password-field.ts",
+  "apps/zotero/src/cloud/phone-values.ts",
 ];
 
 export const envLists = envNames(
