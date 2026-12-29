@@ -1,36 +1,35 @@
+import type { ReaderInstance } from "#kit/reader.ts";
 import { Effect, FiberSet, Layer } from "effect";
 
 import type { NotifyEventInput } from "./send.ts";
 import { NotifySender } from "./send.ts";
 import { currentSelection, notifyEnabled } from "./shared.ts";
 
+import { Library } from "#kit/library.ts";
 import { getLogger } from "#kit/log.ts";
 import { ZoteroNotifier } from "#kit/notifier.ts";
+import { ReaderKit } from "#kit/reader.ts";
 import { ZoteroWindows } from "#kit/windows.ts";
 
 const logger = getLogger(["zotlit", "zotero", "notify", "active-reader"]);
 
 const READER_WINDOW_URL = "chrome://zotero/content/reader.xhtml";
 
-type ReaderWindow = Window & { reader?: _ZoteroTypes.ReaderInstance };
-
-const readerOfMain = (window: Window) =>
-  Zotero.Reader.getByTabID(
-    (window as _ZoteroTypes.MainWindow).Zotero_Tabs.selectedID,
-  );
+type ReaderWindow = Window & { reader?: ReaderInstance };
 
 function activeEvent(
-  reader: _ZoteroTypes.ReaderInstance,
+  library: Library["Service"],
+  reader: ReaderInstance,
 ): NotifyEventInput | undefined {
   const attachmentID = reader.itemID;
   if (typeof attachmentID !== "number") return undefined;
-  const attachment = Zotero.Items.get(attachmentID);
-  if (attachment === false) return undefined;
+  const attachment = library.item(attachmentID);
+  if (attachment === undefined) return undefined;
   const itemID = attachment.parentItemID;
   if (typeof itemID !== "number") return undefined;
   const selected =
     typeof attachment.libraryID === "number"
-      ? currentSelection(reader, attachment.libraryID)
+      ? currentSelection(library, reader, attachment.libraryID)
       : [];
   logger.debug("active reader changed", {
     itemID,
@@ -45,10 +44,16 @@ export const layerActiveReaderNotify = Layer.effectDiscard(
     const { send } = yield* NotifySender;
     const windows = yield* ZoteroWindows;
     const notifier = yield* ZoteroNotifier;
+    const library = yield* Library;
+    const readers = yield* ReaderKit;
     const run = yield* FiberSet.makeRuntime();
+    const readerOfMain = (window: Window) =>
+      readers.byTabID(
+        (window as _ZoteroTypes.MainWindow).Zotero_Tabs.selectedID,
+      );
 
     let lastActiveAttachment: number | null = null;
-    const flush = (reader: _ZoteroTypes.ReaderInstance | undefined) => {
+    const flush = (reader: ReaderInstance | undefined) => {
       if (!notifyEnabled()) return;
       if (!reader) {
         if (lastActiveAttachment === null) return;
@@ -60,7 +65,7 @@ export const layerActiveReaderNotify = Layer.effectDiscard(
       if (reader.itemID === lastActiveAttachment) return;
       if (typeof reader.itemID === "number")
         lastActiveAttachment = reader.itemID;
-      const event = activeEvent(reader);
+      const event = activeEvent(library, reader);
       if (event) run(send(event));
     };
 
@@ -70,7 +75,7 @@ export const layerActiveReaderNotify = Layer.effectDiscard(
       (event, type, ids) => {
         const tabID = ids[0];
         if (type === "tab" && event === "select" && typeof tabID === "string")
-          flush(Zotero.Reader.getByTabID(tabID));
+          flush(readers.byTabID(tabID));
       },
     );
     let started = false;

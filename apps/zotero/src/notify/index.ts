@@ -1,20 +1,11 @@
-import { Effect, FiberSet, Layer } from "effect";
+import { Effect, Layer } from "effect";
 
 import { layerActiveReaderNotify } from "./active-reader.ts";
-import { registerAnnotSelectNotify } from "./annot-select.ts";
+import { layerAnnotSelectNotify } from "./annot-select.ts";
 import { layerWalCheckpoint } from "./freshness.ts";
-import { NotifySender, layerNotifySender } from "./send.ts";
+import { layerNotifySender } from "./send.ts";
 
-import { legacy } from "#kit/legacy.ts";
 import { getLogger } from "#kit/log.ts";
-
-const layerAnnotSelectNotify = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const { send } = yield* NotifySender;
-    const run = yield* FiberSet.makeRuntimePromise();
-    yield* legacy(() => registerAnnotSelectNotify((event) => run(send(event))));
-  }),
-);
 
 const logger = getLogger(["zotlit", "zotero", "notify"]);
 

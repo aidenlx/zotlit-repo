@@ -10,7 +10,9 @@ import { layerActiveReaderNotify } from "./active-reader.ts";
 import type { NotifyEventInput } from "./send.ts";
 import { NotifySender } from "./send.ts";
 
+import { layerLibrary } from "#kit/library.ts";
 import { layerZoteroNotifier } from "#kit/notifier.ts";
+import { layerReaderKit } from "#kit/reader.ts";
 import { layerZoteroWindows } from "#kit/windows.ts";
 
 function registerActiveReaderNotify(
@@ -22,6 +24,8 @@ function registerActiveReaderNotify(
         Layer.mergeAll(
           layerZoteroNotifier,
           layerZoteroWindows,
+          layerLibrary,
+          layerReaderKit,
           Layer.succeed(NotifySender, {
             send: Effect.fnUntraced(function* (event: NotifyEventInput) {
               yield* Effect.promise(() => send(event));

@@ -1,3 +1,4 @@
+import { Effect, Layer } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 (globalThis as { Localization?: unknown }).Localization = class {
@@ -6,13 +7,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
   }
 };
 
-const { registerItemMenu } = await import("./item.ts");
+const { layerItemMenu } = await import("./item.ts");
+const { layerObsidianLinks } = await import("./obsidian.ts");
+const { layerMenuKit } = await import("./__fixtures__/menu-kit.ts");
 
 type LibraryMenuContext = _ZoteroTypes.MenuManager.LibraryMenuContext;
 type MenuData = _ZoteroTypes.MenuManager.MenuData<LibraryMenuContext>;
 type MenuOptions = _ZoteroTypes.MenuManager.MenuOptions<"main/library/item">;
 
-const PLUGIN_ID = "zotlit@aidenlx.site";
 const SUBMENU_ID = "zotlit-menu-submenu";
 
 interface ItemShape {
@@ -66,7 +68,16 @@ beforeEach(() => {
     },
     Items: { get: () => [] },
   };
-  registerItemMenu(PLUGIN_ID)[Symbol.dispose]();
+  Effect.runSync(
+    Effect.scoped(
+      Layer.build(
+        layerItemMenu.pipe(
+          Layer.provide(layerObsidianLinks),
+          Layer.provide(layerMenuKit),
+        ),
+      ),
+    ),
+  );
 });
 
 afterEach(() => {

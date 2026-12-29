@@ -166,7 +166,7 @@ export default defineConfig({
     },
     {
       // The one reader of the Zotero 9 name, after the Zotero 10 test.
-      files: ["src/menus/collection-scope.ts"],
+      files: ["src/kit/menus.ts"],
       rules: {
         "no-restricted-properties": restrictedProperties(collectionTreeRow),
       },

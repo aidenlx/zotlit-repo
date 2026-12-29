@@ -1,54 +1,55 @@
-import { copyObjectKeys } from "./copy-key.ts";
-import { exploreInObsidian, readerTopLevelItem } from "./obsidian.ts";
+import type { Clipboard } from "#kit/clipboard.ts";
+import { Effect, Layer } from "effect";
 
-import { getLogger } from "#kit/log.ts";
+import { withLogCategory } from "@zotlit/shared/logging";
+
+import { commandRunner } from "./command.ts";
+import { copyObjectKeys } from "./copy-key.ts";
+import { ObsidianLinks } from "./obsidian.ts";
+import { readerAttachment } from "./reader-attachment.ts";
+
+import { Library } from "#kit/library.ts";
+import { ReaderKit } from "#kit/reader.ts";
 import { requireMessage } from "#lib/l10n.ts";
 
-const logger = getLogger(["zotlit", "zotero", "menus", "reader-annot"]);
+export const layerReaderAnnotationMenu = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const readers = yield* ReaderKit;
+    const library = yield* Library;
+    const links = yield* ObsidianLinks;
+    const run = yield* commandRunner<Clipboard | Library>();
 
-type AnnotationEvent =
-  _ZoteroTypes.Reader.EventParams<"createAnnotationContextMenu">;
-
-export async function registerReaderAnnotationMenu(
-  pluginID: string,
-): Promise<Disposable> {
-  logger.debug("registering reader-annot menu", { pluginID });
-
-  const exploreLabel = await requireMessage("zotlit-menu-reader-annot-explore");
-  const copyLabel = await requireMessage("zotlit-menu-reader-annot-copy-key");
-
-  const handler = ({ reader, params, append }: AnnotationEvent): void => {
-    append({
-      label: exploreLabel,
-      onCommand: () => {
-        const item = readerTopLevelItem(reader);
-        if (item === null) return;
-        exploreInObsidian(item, params.currentID);
+    yield* Effect.logDebug("registering reader-annot menu");
+    const exploreLabel = yield* Effect.promise(() =>
+      requireMessage("zotlit-menu-reader-annot-explore"),
+    );
+    const copyLabel = yield* Effect.promise(() =>
+      requireMessage("zotlit-menu-reader-annot-copy-key"),
+    );
+    yield* readers.onMenu(
+      "createAnnotationContextMenu",
+      ({ reader, params, append }) => {
+        append({
+          label: exploreLabel,
+          onCommand() {
+            const item = readerAttachment(library, reader)?.topLevelItem;
+            if (item) run(links.explore(item, params.currentID));
+          },
+        });
+        append({
+          label: copyLabel,
+          onCommand() {
+            const item = readerAttachment(library, reader)?.topLevelItem;
+            if (item)
+              run(
+                copyObjectKeys([
+                  { key: params.currentID, libraryID: item.libraryID },
+                ]),
+              );
+          },
+        });
       },
-    });
-    append({
-      label: copyLabel,
-      onCommand: () => {
-        const item = readerTopLevelItem(reader);
-        if (item === null) return;
-        copyObjectKeys([{ key: params.currentID, libraryID: item.libraryID }]);
-      },
-    });
-  };
-
-  Zotero.Reader.registerEventListener(
-    "createAnnotationContextMenu",
-    handler,
-    pluginID,
-  );
-  logger.debug("registered reader-annot menu");
-  return {
-    [Symbol.dispose]() {
-      logger.debug("unregistering reader-annot menu");
-      Zotero.Reader.unregisterEventListener(
-        "createAnnotationContextMenu",
-        handler,
-      );
-    },
-  };
-}
+    );
+    yield* Effect.logDebug("registered reader-annot menu");
+  }).pipe(withLogCategory("menus", "reader-annot")),
+);

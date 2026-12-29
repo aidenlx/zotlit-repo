@@ -10,7 +10,10 @@ vi.hoisted(() => {
   };
 });
 
-import { registerMenus } from "./index.ts";
+import { Effect, Layer, ManagedRuntime } from "effect";
+
+import { layerMenuKit } from "./__fixtures__/menu-kit.ts";
+import { layerCompanionMenus } from "./index.ts";
 
 type MenuData = _ZoteroTypes.MenuManager.MenuData<unknown>;
 
@@ -65,7 +68,10 @@ it("names no entry of a ZotLit submenu 'in Obsidian', since the submenu scopes i
       unregisterEventListener() {},
     },
   });
-  await (await registerMenus("zotlit@aidenlx.site"))[Symbol.asyncDispose]();
+  await using runtime = ManagedRuntime.make(
+    layerCompanionMenus.pipe(Layer.provide(layerMenuKit)),
+  );
+  await runtime.runPromise(Effect.void);
 
   const entries = submenuEntries(registered).flatMap(({ l10nID }) =>
     l10nID === undefined

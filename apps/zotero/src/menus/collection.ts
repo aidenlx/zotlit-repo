@@ -1,76 +1,68 @@
-import type { TypedMenuOptions } from "#lib/l10n.ts";
+import type { LaunchError } from "#kit/launcher.ts";
+import type { LibraryMenuContext } from "#kit/menus.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
+import { Effect, Layer } from "effect";
+
+import { withLogCategory } from "@zotlit/shared/logging";
 
 import type { RowScope } from "./collection-scope.ts";
 import { contextScope } from "./collection-scope.ts";
-import { importAllNotesInObsidian, updateAllInObsidian } from "./obsidian.ts";
+import { commandRunner } from "./command.ts";
+import { ObsidianLinks } from "./obsidian.ts";
 
-import { getLogger } from "#kit/log.ts";
-import { registerMenu } from "#lib/l10n.ts";
-
-const logger = getLogger(["zotlit", "zotero", "menus", "collection"]);
+import { Library } from "#kit/library.ts";
+import { Menus } from "#kit/menus.ts";
 
 const MENU_ID = "zotlit-collection-menu";
 
-const MENU_TARGET = "main/library/collection";
+export const layerCollectionMenu = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const menus = yield* Menus;
+    const library = yield* Library;
+    const links = yield* ObsidianLinks;
+    const run = yield* commandRunner();
 
-type LibraryMenuContext = _ZoteroTypes.MenuManager.LibraryMenuContext;
-
-type CollectionMenuData = TypedMenuOptions<typeof MENU_TARGET>["menus"][number];
-
-function scopedMenuItem(
-  l10nID: FluentMessageId,
-  run: (scope: RowScope) => void,
-): CollectionMenuData {
-  return {
-    menuType: "menuitem",
-    l10nID,
-    onCommand(_event: Event, context: LibraryMenuContext): void {
-      const scope = contextScope(context);
-      if (!scope) return;
-      run(scope);
-    },
-  };
-}
-
-export function registerCollectionMenu(pluginID: string): Disposable {
-  logger.debug("registering collection menu", { pluginID, menuID: MENU_ID });
-  const menuID = registerMenu({
-    menuID: MENU_ID,
-    pluginID,
-    target: MENU_TARGET,
-    menus: [
-      {
-        menuType: "submenu",
-        l10nID: "zotlit-menu-submenu",
-        onShowing(_event: Event, context: LibraryMenuContext): void {
-          context.setVisible(contextScope(context) !== null);
-        },
-        menus: [
-          scopedMenuItem("zotlit-menu-collection-update-all", (scope) => {
-            updateAllInObsidian(scope.groupID, scope.collectionKey);
-          }),
-          scopedMenuItem("zotlit-menu-collection-import-all-notes", (scope) => {
-            importAllNotesInObsidian(scope.groupID, scope.collectionKey);
-          }),
-        ],
+    const scopedMenuItem = (
+      l10nID: FluentMessageId,
+      command: (scope: RowScope) => Effect.Effect<void, LaunchError>,
+    ) => ({
+      menuType: "menuitem" as const,
+      l10nID,
+      onCommand(_event: Event, context: LibraryMenuContext): void {
+        const scope = contextScope(library, context);
+        if (scope) run(command(scope));
       },
-    ],
-  });
-  if (menuID === false) {
-    logger.error("MenuManager.registerMenu returned false", {
-      menuID: MENU_ID,
-      pluginID,
     });
-    throw new Error(
-      "MenuManager.registerMenu failed for zotlit-collection-menu",
+
+    yield* Effect.logDebug("registering collection menu").pipe(
+      Effect.annotateLogs({ menuID: MENU_ID }),
     );
-  }
-  logger.debug("registered collection menu", { menuID });
-  return {
-    [Symbol.dispose]() {
-      logger.debug("unregistering collection menu", { menuID });
-      Zotero.MenuManager.unregisterMenu(menuID);
-    },
-  };
-}
+    yield* Effect.addFinalizer(() =>
+      Effect.logDebug("unregistering collection menu"),
+    );
+    yield* menus.register({
+      menuID: MENU_ID,
+      target: "main/library/collection",
+      menus: [
+        {
+          menuType: "submenu",
+          l10nID: "zotlit-menu-submenu",
+          onShowing(_event, context) {
+            context.setVisible(contextScope(library, context) !== null);
+          },
+          menus: [
+            scopedMenuItem(
+              "zotlit-menu-collection-update-all",
+              links.updateAll,
+            ),
+            scopedMenuItem(
+              "zotlit-menu-collection-import-all-notes",
+              links.importAllNotes,
+            ),
+          ],
+        },
+      ],
+    });
+    yield* Effect.logDebug("registered collection menu");
+  }).pipe(withLogCategory("menus", "collection")),
+);

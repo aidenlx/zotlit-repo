@@ -1,4 +1,6 @@
-import { getLogger } from "#kit/log.ts";
+import { Context, Effect, Layer, Schema } from "effect";
+
+import { getLogger } from "./log.ts";
 
 const logger = getLogger(["zotlit", "zotero", "launch-url"]);
 
@@ -29,3 +31,22 @@ export function launchExternalUrl(url: string): void {
     Ci.nsIExternalProtocolService,
   ).loadURI(io.newURI(url), scriptSecurityManager.getSystemPrincipal());
 }
+
+export class LaunchError extends Schema.TaggedError<
+  LaunchError,
+  { readonly brand: unique symbol }
+>()("LaunchError", { cause: Schema.Defect() }) {}
+
+export class Launcher extends Context.Service<
+  Launcher,
+  { readonly open: (url: string) => Effect.Effect<void, LaunchError> }
+>()("zotlit/zotero/Launcher") {}
+
+export const layerLauncher = Layer.succeed(Launcher, {
+  open: Effect.fn("Launcher.open")((url: string) =>
+    Effect.try({
+      try: () => launchExternalUrl(url),
+      catch: (cause) => LaunchError.make({ cause }),
+    }),
+  ),
+});

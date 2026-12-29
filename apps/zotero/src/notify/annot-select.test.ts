@@ -4,8 +4,38 @@ vi.hoisted(() => {
   (globalThis as { Localization?: unknown }).Localization = class {};
 });
 
-import { registerAnnotSelectNotify } from "./annot-select.ts";
+import { Effect, Layer, ManagedRuntime } from "effect";
+
+import { layerAnnotSelectNotify } from "./annot-select.ts";
 import type { NotifyEventInput } from "./send.ts";
+import { NotifySender } from "./send.ts";
+
+import { layerLibrary } from "#kit/library.ts";
+import { layerZoteroNotifier } from "#kit/notifier.ts";
+import { layerReaderKit } from "#kit/reader.ts";
+
+function registerAnnotSelectNotify(
+  send: (event: NotifyEventInput) => Promise<void>,
+): Disposable {
+  const runtime = ManagedRuntime.make(
+    layerAnnotSelectNotify.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          layerZoteroNotifier,
+          layerLibrary,
+          layerReaderKit,
+          Layer.succeed(NotifySender, {
+            send: Effect.fnUntraced(function* (event: NotifyEventInput) {
+              yield* Effect.promise(() => send(event));
+            }),
+          }),
+        ),
+      ),
+    ),
+  );
+  runtime.runSync(Effect.void);
+  return { [Symbol.dispose]: () => runtime.runSync(runtime.disposeEffect) };
+}
 
 type InternalReader = NonNullable<
   _ZoteroTypes.ReaderInstance["_internalReader"]
@@ -93,4 +123,18 @@ it("hooks a restored reader on its tab load event, which comes with no add or se
       },
     ]);
   });
+});
+
+it("gives an open reader its own _updateState back when the Companion stops", async () => {
+  const open = restoredReader(22);
+  const own = open.instance._internalReader._updateState;
+  readers.push(open.instance);
+  const notify = registerAnnotSelectNotify(send);
+  await vi.waitFor(() =>
+    expect(open.instance._internalReader._updateState).not.toBe(own),
+  );
+
+  notify[Symbol.dispose]();
+
+  expect(open.instance._internalReader._updateState).toBe(own);
 });

@@ -50,26 +50,3 @@ export async function requireMessage<I extends FluentMessageId>(
   }
   return message;
 }
-
-type MenuData<C> = _ZoteroTypes.MenuManager.MenuData<C>;
-type ValidTarget = _ZoteroTypes.MenuManager.ValidTarget;
-type ContextOf<T extends ValidTarget> =
-  _ZoteroTypes.MenuManager.TargetToContextMap[T];
-
-type TypedMenuData<C> = Omit<MenuData<C>, "l10nID" | "menus"> & {
-  l10nID?: FluentMessageId;
-  menus?: TypedMenuData<C>[];
-};
-
-export type TypedMenuOptions<T extends ValidTarget> = Omit<
-  _ZoteroTypes.MenuManager.MenuOptions<T>,
-  "menus"
-> & {
-  menus: TypedMenuData<ContextOf<T>>[];
-};
-
-export function registerMenu<T extends ValidTarget>(
-  options: TypedMenuOptions<T>,
-): string | false {
-  return Zotero.MenuManager.registerMenu(options);
-}
