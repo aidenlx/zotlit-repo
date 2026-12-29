@@ -2,7 +2,6 @@ import type {
   TagDraft,
   TextFieldDraft,
 } from "#core/annotation-repository/write-state.ts";
-import type { WriteConflict } from "#core/annotation-repository/write-state.ts";
 import { DateTime } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -25,7 +24,6 @@ const MONDAY = 1000;
 
 const DESKTOP: MarkFacts = {
   where: "desktop",
-  mutation: { kind: "idle" },
   unsent: null,
   textDrafts: { comment: null, text: null },
   tagDraft: null,
@@ -69,9 +67,6 @@ const comment = (of?: Partial<TextFieldDraft>) => ({
 const lost = {
   state: { kind: "failed", failure: { kind: "not-stored" } },
 } as const;
-const conflict = (of: WriteConflict) =>
-  ({ mutation: { kind: "conflict", conflict: of } }) as const;
-const recolored = conflict({ write: "color", attempted: "red", fresh: "blue" });
 const readOnly = (
   reason: Extract<MarkFacts["capability"], { kind: "read-only" }>["reason"],
 ) => ({ capability: { kind: "read-only", reason } }) as const;
@@ -163,10 +158,7 @@ describe("a mark of the online library", () => {
     ],
     [
       "the same fields changed on both sides",
-      {
-        unsent: asks,
-        ...conflict({ write: "comment", attempted: "a", fresh: "b" }),
-      },
+      { unsent: asks },
       decision({ kind: "change-vs-change", fields: ["comment", "color"] }),
     ],
     [
@@ -274,39 +266,6 @@ describe("a mark of the local Zotero", () => {
       decision({ kind: "change-vs-delete" }),
     ],
     [
-      "two texts and a color changed on both sides",
-      {
-        ...recolored,
-        textDrafts: {
-          comment: typed({ state: { kind: "conflict", fresh: "b" } }),
-          text: typed({ state: { kind: "conflict", fresh: "b" } }),
-        },
-      },
-      decision({
-        kind: "change-vs-change",
-        fields: ["comment", "color", "text"],
-      }),
-    ],
-    [
-      "the range moved on both sides, with its text",
-      conflict({
-        write: "geometry",
-        attempted: {
-          position: { pageIndex: 0, rects: [] },
-          sortIndex: "",
-          text: "mine",
-        },
-        input: "pointer",
-        fresh: { position: { kind: "unknown", raw: {} }, text: "theirs" },
-      }),
-      decision({ kind: "change-vs-change", fields: ["position", "text"] }),
-    ],
-    [
-      "deleted here, changed in Zotero",
-      conflict({ write: "delete", attempted: null, fresh: null }),
-      decision({ kind: "delete-vs-change", fields: [] }),
-    ],
-    [
       "the library needs an approval, and the mark is in Zotero",
       { capability: { kind: "authorization-required" } },
       SAVED,
@@ -382,13 +341,8 @@ describe("a mark with several states shows the first of the order", () => {
   it.each<[string, MarkFacts, MarkState["state"]]>([
     [
       "Not kept before Your decision",
-      { ...DESKTOP, ...recolored, ...held },
+      { ...DESKTOP, unsent: asks, ...held },
       "not-kept",
-    ],
-    [
-      "Your decision before Needs permission",
-      { ...ONLINE, ...recolored, unsent: noAccess },
-      "decision",
     ],
     [
       "Your decision before Locked",

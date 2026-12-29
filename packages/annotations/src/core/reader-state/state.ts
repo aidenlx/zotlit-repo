@@ -2,10 +2,8 @@ import type { MissingPermission } from "#core/annotation-repository/capability.t
 import type {
   TagDraft,
   TextFieldDraft,
-  WriteConflict,
 } from "#core/annotation-repository/write-state.ts";
 import type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
-import type { QuestionField } from "#core/unsent-annotation/model.ts";
 
 import type { SendCondition } from "@zotlit/plugin-services/core/library-source/send-condition.ts";
 
@@ -22,8 +20,6 @@ import type {
   Severity,
   StateName,
 } from "./model.ts";
-
-import { QUESTION_FIELDS } from "#core/unsent-annotation/question.ts";
 
 const SEVERITY = {
   saved: "silent",
@@ -70,7 +66,6 @@ export function markStateOf(facts: MarkFacts): MarkState {
   const { unsent, hidden, lock } = facts;
   const found: (MarkState | null)[] = [
     unsent && unsentState(unsent, facts),
-    mutationState(facts),
     draftState(facts),
     hidden ? stateOf("zotero-unavailable", { kind: "server-changed" }) : null,
     lock && lockState(lock.reason),
@@ -230,37 +225,6 @@ function capabilityState({
         ? stateOf("read-only", { kind: reason })
         : stateOf("zotero-unavailable", { kind: reason });
     }
-  }
-}
-
-function mutationState({ mutation, textDrafts }: MarkFacts): MarkState | null {
-  const asked = Object.entries(textDrafts).flatMap(([field, draft]) =>
-    draft?.state.kind === "conflict" ? [field] : [],
-  );
-  const conflict = mutation.kind === "conflict" ? mutation.conflict : null;
-  if (conflict?.write === "delete")
-    return decision({ kind: "delete-vs-change", fields: [] });
-  const differ: string[] = [...asked, ...(conflict ? fieldsOf(conflict) : [])];
-  if (differ.length > 0)
-    return decision({
-      kind: "change-vs-change",
-      fields: QUESTION_FIELDS.filter((field) => differ.includes(field)),
-    });
-  return null;
-}
-
-function fieldsOf(conflict: WriteConflict): QuestionField[] {
-  switch (conflict.write) {
-    case "delete":
-      return [];
-    case "geometry": {
-      const { attempted, fresh } = conflict;
-      return attempted.text === undefined || attempted.text === fresh.text
-        ? ["position"]
-        : ["position", "text"];
-    }
-    default:
-      return [conflict.write];
   }
 }
 

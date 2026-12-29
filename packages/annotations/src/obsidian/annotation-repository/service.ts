@@ -84,7 +84,6 @@ export type AnnotationRepositoryShape = {
   submitTextField(
     field: TextField,
     annotationKey: string,
-    options?: { automatic?: boolean },
   ): Effect.Effect<MutationState, WriteRunFailed>;
   discardTextDraft(
     field: TextField,
@@ -105,7 +104,6 @@ export type AnnotationRepositoryShape = {
   typeTag(annotationKey: string, text: string): Effect.Effect<void>;
   submitTags(
     annotationKey: string,
-    options?: { automatic?: boolean },
   ): Effect.Effect<MutationState, WriteRunFailed>;
   discardTagDraft(annotationKey: string): Effect.Effect<void>;
   readonly saveTyped: Effect.Effect<void>;
