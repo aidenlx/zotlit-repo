@@ -363,7 +363,7 @@ function noteBoxes(
 const MANAGED_LABEL = lazyClasses(() =>
   cn(
     editorChip(),
-    "zt:inline-block zt:cursor-(--cursor-clickable) zt:px-2 zt:py-0.5 zt:select-none",
+    "zt:inline-block zt:cursor-clickable zt:px-2 zt:py-0.5 zt:select-none",
   ),
 );
 

@@ -537,7 +537,7 @@ function OccurrenceCard({
           )}
           {excerpt.ellipsisBefore && ELLIPSIS}
           {excerpt.before}
-          <mark className="zt:bg-(--text-highlight-bg) zt:text-foreground">
+          <mark className="zt:rounded-xs zt:bg-(--highlight-background) zt:text-foreground">
             {excerpt.token}
           </mark>
           {excerpt.after}

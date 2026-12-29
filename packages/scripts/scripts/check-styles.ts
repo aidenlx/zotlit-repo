@@ -8,6 +8,9 @@ import { RAW_INSET_MESSAGE, rawInset } from "@zotlit/config/raw-inset";
 import { regex } from "@zotlit/config/regex";
 
 import { listsComponent } from "#component-registry";
+import { undefinedVariables } from "#css-variables";
+import { OBSIDIAN_RUNTIME_VERSION } from "#obsidian-runtime";
+import obsidian from "#obsidian-variables" with { type: "json" };
 import { unimportedStylesheets } from "#stylesheet-importers";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -63,6 +66,22 @@ for (const file of tracked.filter((name) => stylesheet.test(name))) {
           `${file}:${css.slice(0, index).split("\n").length} applies "${utility}" with the important modifier, which a user snippet cannot override: outrank the other rule with a zt- class on ZotLit's own element`,
         );
 }
+
+if (obsidian.version !== OBSIDIAN_RUNTIME_VERSION)
+  errors.push(
+    `packages/scripts/lib/obsidian-variables.json lists Obsidian ${obsidian.version}, not ${OBSIDIAN_RUNTIME_VERSION}: run node packages/scripts/scripts/obsidian-variables.ts`,
+  );
+const inObsidian =
+  /^(?:apps\/(?!zotero\/)|packages\/)[^/]+\/src\/(?!.*(?:__fixtures__|\.(?:browser-)?test\.)).*\.(?:css|tsx?)$/;
+for (const { path, line, name } of undefinedVariables(
+  tracked
+    .filter((file) => inObsidian.test(file))
+    .map((path) => ({ path, text: read(path) })),
+  obsidian.variables,
+))
+  errors.push(
+    `${path}:${line} reads ${name}, which neither Obsidian ${obsidian.version} nor ZotLit defines, so the declaration has no effect: read a variable that Obsidian defines, such as --highlight-background for matched text (the obsidian-css skill, "Obsidian's variables", tells how to list them), use the utility of a @theme name, or give a fallback when only a theme defines it`,
+  );
 
 const utilities = {
   text: ["text", "xs"],
