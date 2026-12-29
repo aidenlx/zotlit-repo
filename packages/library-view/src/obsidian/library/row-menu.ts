@@ -121,7 +121,11 @@ export function rowMenu(
   raiseMenu(menu, {
     workspace: deps.workspace,
     event: itemMenu,
-    info: { source: "library-view", indexedKey },
+    info: {
+      source: "library-view",
+      indexedKey,
+      isWithoutFile: hit?.isWithoutFile,
+    },
   });
   return menu;
 }
@@ -131,6 +135,8 @@ declare module "@zotlit/obsidian-kit/menu-events.ts" {
     "zotlit:item-menu": {
       source: "library-view";
       indexedKey: string;
+      /** True for a match in a PDF whose file this device cannot get. */
+      isWithoutFile?: boolean | undefined;
     };
   }
 }

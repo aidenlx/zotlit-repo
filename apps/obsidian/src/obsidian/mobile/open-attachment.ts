@@ -730,18 +730,23 @@ export const layerMobileTargetOpener = Layer.effectContext(
     const leave = (tab: WorkspaceLeaf, origin: WorkspaceLeaf | null) =>
       Effect.uninterruptible(
         Effect.gen(function* () {
-          if (tab.history.backHistory.length > 0) {
-            void tab.history.back();
-            return;
-          }
           const shown = (yield* workspace.activeLeaf) === tab;
-          tab.detach();
+          if (tab.history.backHistory.length > 0) void tab.history.back();
+          else tab.detach();
           if (
-            shown &&
-            origin !== null &&
-            (yield* workspace.leaves).includes(origin)
+            !shown ||
+            origin === null ||
+            origin === tab ||
+            !(yield* workspace.leaves).includes(origin)
           )
-            yield* workspace.setActiveLeaf(origin, { focus: true });
+            return;
+          yield* workspace.setActiveLeaf(origin, { focus: true });
+          // Only a reveal opens the side drawer that the tab closed.
+          yield* Effect.forkIn(
+            Effect.ignore(workspace.revealLeaf(origin)),
+            scope,
+            { startImmediately: true },
+          );
         }),
       );
 
