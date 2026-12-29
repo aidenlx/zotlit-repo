@@ -3,11 +3,14 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { MixedScheduler, Scheduler } from "effect/Scheduler";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { layerZoteroEnv } from "#kit/env.ts";
+import { layerZoteroFiles } from "#kit/files.ts";
 import { layerCompanionHttpClient } from "#kit/http.ts";
 import { layerItemTree } from "#kit/item-tree.ts";
 import { layerLibrary } from "#kit/library.ts";
 import { layerMainWindows, MainWindowHooks } from "#kit/main-windows.ts";
 import { layerMenus } from "#kit/menus.ts";
+import { layerZoteroPrefs } from "#kit/prefs.ts";
 import { layerProgressNotice } from "#kit/progress-notice.ts";
 import { layerZoteroWindows } from "#kit/windows.ts";
 
@@ -73,6 +76,7 @@ afterEach(() => {
 async function startNoteStatus() {
   const { L10n } = await import("#kit/l10n.ts");
   const { layerNoteStatus } = await import("./index.ts");
+  const { layerCompanionPrefs } = await import("#prefs/index.ts");
   const hooks = new MainWindowHooks();
   const runtime = ManagedRuntime.make(
     layerNoteStatus.pipe(
@@ -84,6 +88,9 @@ async function startNoteStatus() {
           layerMainWindows(hooks),
           layerMenus,
           layerProgressNotice,
+          layerZoteroEnv,
+          layerZoteroFiles,
+          layerCompanionPrefs.pipe(Layer.provide(layerZoteroPrefs)),
           layerZoteroWindows,
           Layer.succeed(L10n, {
             formatValue: Effect.fnUntraced(function* ({ id }: FluentMessage) {

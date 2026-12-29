@@ -1,10 +1,9 @@
 import { defineConfig } from "oxlint";
 
-import {
+import baseConfig, {
   baseImports,
   jsPlugin,
   nodeGlobalNames,
-  nonEffectConfig,
 } from "@zotlit/config/oxlint";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
@@ -15,7 +14,7 @@ const zoteroPrefs = {
   object: "Zotero",
   property: "Prefs",
   message:
-    "Use CompanionPrefs or the typed `prefs` wrapper in src/prefs/index.ts, which pass the required global:true flag. Raw Zotero.Prefs targets the wrong extensions.zotero.* branch.",
+    "Use CompanionPrefs of src/prefs/index.ts, which passes the required global:true flag. Raw Zotero.Prefs targets the wrong extensions.zotero.* branch.",
 };
 
 const zoteroDebug = {
@@ -31,6 +30,30 @@ const companionGlobals = {
     { name: "console", message: zoteroDebug.message },
   ],
   checkGlobalObject: true,
+};
+
+const kitServices = {
+  Zotero:
+    "the service of src/kit that wraps the API, such as ZoteroPrefs, Library, MainWindows or Launcher",
+  Services: "ZoteroWindows, Dialogs or CredentialStore of src/kit",
+  ChromeUtils: "a service of src/kit",
+  Components: "Launcher, Clipboard or CredentialStore of src/kit",
+  Cc: "Launcher of src/kit",
+  Ci: "Launcher of src/kit",
+  Cu: "a service of src/kit",
+  PathUtils: "ZoteroFiles of src/kit",
+  IOUtils: "ZoteroFiles of src/kit",
+};
+
+const featureGlobals = {
+  ...companionGlobals,
+  globals: [
+    ...companionGlobals.globals,
+    ...Object.entries(kitServices).map(([name, service]) => ({
+      name,
+      message: `Use ${service}. When none covers the API, add a service in src/kit.`,
+    })),
+  ],
 };
 
 const zoteroHttp = {
@@ -96,7 +119,7 @@ function restrictedProperties(
 }
 
 export default defineConfig({
-  extends: [nonEffectConfig],
+  extends: [baseConfig],
   jsPlugins: [jsPlugin("oxlint-plugin-zotero.ts")],
   rules: {
     "zotlit-zotero/l10n-args-string": "error",
@@ -107,14 +130,19 @@ export default defineConfig({
   },
   overrides: [
     {
-      // Zotero's Firefox 140 ESR ships no Temporal.
+      // Zotero's Firefox 140 ESR ships no Temporal. A Zotero global stays behind a service of src/kit.
       files: ["src/**"],
       rules: {
         "effecttsgo/global-date": "off",
         "effecttsgo/global-date-in-effect": "off",
-        "no-restricted-globals": ["error", companionGlobals],
+        "no-restricted-globals": ["error", featureGlobals],
         "typescript/no-restricted-types": "off",
       },
+    },
+    {
+      // The Zotero kit wraps the Zotero globals, and bootstrap.ts loads main.js with them before the kit exists.
+      files: ["src/kit/**", "src/bootstrap.ts"],
+      rules: { "no-restricted-globals": ["error", companionGlobals] },
     },
     {
       // Tests run in Node, not in Zotero.
@@ -127,7 +155,13 @@ export default defineConfig({
       rules: { "effecttsgo/schema-sync": "off" },
     },
     {
-      files: ["src/kit/prefs.ts", "src/prefs/index.ts"],
+      // A build script with no Effect program: Vite reports the error that it throws.
+      files: ["scripts/inlang-fluent.ts"],
+      rules: { "effecttsgo/extends-native-error": "off" },
+    },
+    {
+      // The one wrapper of Zotero.Prefs: ZoteroPrefs takes the global flag as a parameter.
+      files: ["src/kit/prefs.ts"],
       rules: { "no-restricted-properties": restrictedProperties(zoteroPrefs) },
     },
     {

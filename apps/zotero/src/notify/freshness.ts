@@ -14,7 +14,7 @@ import { ApplicationBlur } from "#kit/application-blur.ts";
 import { ZoteroDB } from "#kit/db.ts";
 import { getLogger } from "#kit/log.ts";
 import { ZoteroNotifier } from "#kit/notifier.ts";
-import { prefs } from "#prefs/index.ts";
+import { CompanionPrefs } from "#prefs/index.ts";
 
 const logger = getLogger(["zotlit", "zotero", "notify", "freshness"]);
 
@@ -62,6 +62,7 @@ export const layerWalCheckpoint = Layer.effect(
   WalCheckpoint,
   Effect.gen(function* () {
     const db = yield* ZoteroDB;
+    const prefs = yield* CompanionPrefs;
     const inactive = yield* db.query("PRAGMA journal_mode").pipe(
       Effect.map((rows) => {
         const mode: unknown = rows[0]?.["journal_mode"];
@@ -87,7 +88,7 @@ export const layerWalCheckpoint = Layer.effect(
     const running = yield* Semaphore.make(1);
 
     const checkpoint = Effect.gen(function* () {
-      if (prefs.get<boolean>(PREF) === false) {
+      if (prefs.read(PREF) === false) {
         logger.debug("wal checkpoint skipped, preference is off", {
           pref: PREF,
         });
@@ -173,7 +174,7 @@ export const layerWalCheckpoint = Layer.effect(
           ? { active: false, reason: inactive, lastRun: null }
           : {
               active: true,
-              automaticEnabled: prefs.get<boolean>(PREF) !== false,
+              automaticEnabled: prefs.read(PREF) !== false,
               lastRun:
                 run === null
                   ? null

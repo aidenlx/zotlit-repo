@@ -14,6 +14,7 @@ export class ZoteroPrefs extends Context.Service<
   {
     /** Without `global`, Zotero reads `extensions.zotero.<key>`. */
     readonly get: (key: string, global: boolean) => Effect.Effect<unknown>;
+    readonly read: (key: string, global: boolean) => unknown;
     readonly set: (
       key: string,
       value: PrefValue,
@@ -26,10 +27,14 @@ export class ZoteroPrefs extends Context.Service<
   }
 >()("zotlit/zotero/ZoteroPrefs") {}
 
+const read = (key: string, global: boolean): unknown =>
+  Zotero.Prefs.get(key, global);
+
 export const layerZoteroPrefs = Layer.succeed(ZoteroPrefs, {
   get: Effect.fnUntraced(function* (key: string, global: boolean) {
-    return yield* Effect.sync(() => Zotero.Prefs.get(key, global));
+    return yield* Effect.sync(() => read(key, global));
   }),
+  read,
   set: Effect.fnUntraced(function* (
     key: string,
     value: PrefValue,
@@ -44,7 +49,7 @@ export const layerZoteroPrefs = Layer.succeed(ZoteroPrefs, {
           Zotero.Prefs.registerObserver(
             key,
             () => {
-              Queue.offerUnsafe(queue, Zotero.Prefs.get(key, global));
+              Queue.offerUnsafe(queue, read(key, global));
             },
             global,
           ),

@@ -1,3 +1,4 @@
+import type { LaunchError } from "#kit/launcher.ts";
 import type { LibraryPane } from "#kit/main-windows.ts";
 import type { WalCheckpointStatus } from "#notify/freshness.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
@@ -11,8 +12,11 @@ import {
   manualOutcomeMessages,
 } from "./model.ts";
 
+import { ZoteroEnv } from "#kit/env.ts";
+import { Launcher } from "#kit/launcher.ts";
 import { getLogger } from "#kit/log.ts";
 import { MainWindows } from "#kit/main-windows.ts";
+import { ProgressNotice } from "#kit/progress-notice.ts";
 import { requireMessage } from "#lib/l10n.ts";
 import { WalCheckpoint } from "#notify/freshness.ts";
 import { CompanionPrefs } from "#prefs/index.ts";
@@ -22,10 +26,11 @@ const logger = getLogger(["zotlit", "zotero", "database-status"]);
 const CONTROL_ID = "zotlit-database-status";
 const SIDENAV_ID = "zotero-view-item-sidenav";
 
-function docsUrl(path: string): string {
-  const prefix = Zotero.locale === "zh-CN" ? "/zh-CN" : "";
-  return `https://zotlit.com${prefix}${path}`;
-}
+const docsUrl = (path: string) =>
+  Effect.map(Effect.service(ZoteroEnv), ({ locale }) => {
+    const prefix = locale === "zh-CN" ? "/zh-CN" : "";
+    return `https://zotlit.com${prefix}${path}`;
+  });
 
 const ICON_APPEARANCE = {
   neutral: { stroke: "", tooltip: "zotlit-database-status" },
@@ -53,15 +58,8 @@ function menuItem(
   return item;
 }
 
-const showWriteOutcome = Effect.fnUntraced(function* (window: Window) {
+const writeOutcome = Effect.gen(function* () {
   const checkpoint = yield* WalCheckpoint;
-  const progress = new Zotero.ProgressWindow({ window });
-  const running = yield* Effect.promise(() =>
-    requireMessage("zotlit-database-write-running-title"),
-  );
-  progress.changeHeadline(running);
-  progress.show();
-
   const outcome = yield* checkpoint.writeNow;
   if (outcome === "unavailable") {
     logger.warn("manual wal checkpoint became unavailable");
@@ -70,23 +68,33 @@ const showWriteOutcome = Effect.fnUntraced(function* (window: Window) {
     outcome === "unavailable" ? "failed" : outcome,
   );
   const failed = outcome === "failed" || outcome === "unavailable";
+  const debugLogsUrl = yield* docsUrl("/docs/how-to/collect-debug-logs");
   const [title, message] = yield* Effect.promise(() =>
     Promise.all([
       requireMessage(copy.title),
-      requireMessage(
-        copy.message,
-        failed
-          ? { debugLogsUrl: docsUrl("/docs/how-to/collect-debug-logs") }
-          : undefined,
-      ),
+      requireMessage(copy.message, failed ? { debugLogsUrl } : undefined),
     ]),
   );
-  progress.changeHeadline(title);
-  progress.addDescription(message);
-  progress.startCloseTimer(8000);
+  return { title, message };
 });
 
-type Run = (effect: Effect.Effect<void, never, WalCheckpoint>) => unknown;
+const showWriteOutcome = Effect.fnUntraced(function* (window: Window) {
+  const progress = yield* ProgressNotice;
+  const running = yield* Effect.promise(() =>
+    requireMessage("zotlit-database-write-running-title"),
+  );
+  yield* progress.during(running, writeOutcome, window);
+});
+
+const openGuide = Effect.gen(function* () {
+  const launcher = yield* Launcher;
+  const url = yield* docsUrl("/docs/how-to/fix-stale-data");
+  yield* launcher.open(url);
+});
+
+type MenuServices = Launcher | ProgressNotice | WalCheckpoint | ZoteroEnv;
+
+type Run = (effect: Effect.Effect<void, LaunchError, MenuServices>) => unknown;
 
 type MenuButton = HTMLElement & { open: boolean };
 
@@ -119,9 +127,9 @@ const openMenu = Effect.fnUntraced(function* (
     run(showWriteOutcome(window));
   });
   const guide = menuItem(document, guideLabel);
-  guide.addEventListener("command", () =>
-    Zotero.launchURL(docsUrl("/docs/how-to/fix-stale-data")),
-  );
+  guide.addEventListener("command", () => {
+    run(openGuide);
+  });
 
   popup.replaceChildren(
     menuItem(document, state, true),
@@ -221,15 +229,14 @@ export const layerDatabaseStatus = Layer.effectDiscard(
   Effect.gen(function* () {
     const mainWindows = yield* MainWindows;
     const checkpoint = yield* WalCheckpoint;
-    const runFork = yield* FiberSet.makeRuntime<WalCheckpoint>();
+    const runFork = yield* FiberSet.makeRuntime<MenuServices>();
+    const logFailure = (error: unknown) =>
+      Effect.sync(() => logger.error("database status menu failed", { error }));
     const run: Run = (effect) =>
       runFork(
         effect.pipe(
-          Effect.catchDefect((error) =>
-            Effect.sync(() =>
-              logger.error("database status menu failed", { error }),
-            ),
-          ),
+          Effect.catch(({ cause }) => logFailure(cause)),
+          Effect.catchDefect(logFailure),
         ),
       );
     yield* Effect.addFinalizer(() =>

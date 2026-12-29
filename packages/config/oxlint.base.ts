@@ -720,9 +720,7 @@ const baseConfig = defineConfig({
           "plugin-messages",
           "config",
         ].map((name) => `**/packages/${name}/**`),
-        ...["zotero", "resources", "reader"].map(
-          (name) => `**/apps/${name}/**`,
-        ),
+        ...["resources", "reader"].map((name) => `**/apps/${name}/**`),
       ],
       rules: {
         "zotlit-errors/no-effect-die": "off",

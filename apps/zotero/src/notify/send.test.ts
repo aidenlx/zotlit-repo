@@ -28,15 +28,11 @@ beforeEach(async () => {
         if (key === "extensions.zotlit.notify-url") return url;
       },
     },
-    Profile: { dir: "/profile" },
-    DataDirectory: {
-      get dir() {
-        return readDataDir();
-      },
+    File: {
+      pathToFileURI: (path: string) =>
+        `file://${path === "/data" ? readDataDir() : path}`,
     },
-    File: { pathToFileURI: (path: string) => `file://${path}` },
   });
-  await import("#prefs/index.ts");
   const { replaceLogSink } = await import("#kit/log.ts");
   replaceLogSink((record) => void records.push(record));
 });
@@ -50,8 +46,27 @@ async function senderFactory() {
   const { Effect, Layer, ManagedRuntime } = await import("effect");
   const { NotifySender, layerNotifySender } = await import("./send.ts");
   const { layerCompanionHttpClient } = await import("#kit/http.ts");
+  const { ZoteroEnv } = await import("#kit/env.ts");
+  const { layerZoteroFiles } = await import("#kit/files.ts");
+  const { layerZoteroPrefs } = await import("#kit/prefs.ts");
+  const { layerCompanionPrefs } = await import("#prefs/index.ts");
+  const env = Layer.succeed(ZoteroEnv, {
+    profileDir: "/profile",
+    dataDir: "/data",
+    locale: "en-US",
+    hostName: Effect.succeed("host"),
+  });
   const runtime = ManagedRuntime.make(
-    layerNotifySender.pipe(Layer.provide(layerCompanionHttpClient)),
+    layerNotifySender.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          env,
+          layerZoteroFiles,
+          layerCompanionPrefs.pipe(Layer.provide(layerZoteroPrefs)),
+          layerCompanionHttpClient,
+        ),
+      ),
+    ),
   );
   const { send } = await runtime.runPromise(Effect.service(NotifySender));
   return () => (event: Parameters<typeof send>[0]) =>

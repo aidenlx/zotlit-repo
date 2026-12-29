@@ -12,8 +12,10 @@ import { NotifySender } from "./send.ts";
 
 import { layerLibrary } from "#kit/library.ts";
 import { layerZoteroNotifier } from "#kit/notifier.ts";
+import { layerZoteroPrefs } from "#kit/prefs.ts";
 import { layerReaderKit } from "#kit/reader.ts";
 import { layerZoteroWindows } from "#kit/windows.ts";
+import { layerCompanionPrefs } from "#prefs/index.ts";
 
 function registerActiveReaderNotify(
   send: (event: NotifyEventInput) => Promise<void>,
@@ -26,6 +28,7 @@ function registerActiveReaderNotify(
           layerZoteroWindows,
           layerLibrary,
           layerReaderKit,
+          layerCompanionPrefs.pipe(Layer.provide(layerZoteroPrefs)),
           Layer.succeed(NotifySender, {
             send: Effect.fnUntraced(function* (event: NotifyEventInput) {
               yield* Effect.promise(() => send(event));

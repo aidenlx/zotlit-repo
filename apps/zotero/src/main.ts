@@ -11,6 +11,7 @@ import { layerClipboard } from "./kit/clipboard.ts";
 import { layerZoteroDB } from "./kit/db.ts";
 import { layerDialogs } from "./kit/dialogs.ts";
 import { layerZoteroEnv, ZoteroEnv } from "./kit/env.ts";
+import { layerZoteroFiles, ZoteroFiles } from "./kit/files.ts";
 import { layerZoteroHttpPatch } from "./kit/http-patch.ts";
 import { layerCompanionHttpClient } from "./kit/http.ts";
 import type { ColumnRefused } from "./kit/item-tree.ts";
@@ -44,20 +45,9 @@ export interface PluginData {
 
 const logger = getLogger(["zotlit", "zotero"]);
 
-const devReadyFile = (version: string, profileDir: string) =>
-  Effect.acquireRelease(
-    Effect.promise(async () => {
-      const path = PathUtils.join(profileDir, DEV_READY_FILE_NAME);
-      await Zotero.File.putContentsAsync(path, version);
-      return path;
-    }),
-    (path) => Effect.promise(() => Zotero.File.removeIfExists(path)),
-  );
-
 const layerFeatures = (data: PluginData, reason: BootstrapReason) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
-      const env = yield* ZoteroEnv;
       yield* Effect.logInfo("startup").pipe(
         Effect.annotateLogs({
           version: logText("version", data.version),
@@ -65,13 +55,18 @@ const layerFeatures = (data: PluginData, reason: BootstrapReason) =>
           reason: BOOTSTRAP_REASONS[reason],
         }),
       );
-      if (__DEV__) yield* devReadyFile(data.version, env.profileDir);
+      if (__DEV__) {
+        const { profileDir } = yield* ZoteroEnv;
+        const files = yield* ZoteroFiles;
+        yield* files.temporary(profileDir, DEV_READY_FILE_NAME, data.version);
+      }
     }),
   );
 
 const layerKit = Layer.mergeAll(
   layerZoteroNotifier,
   layerZoteroDB,
+  layerZoteroFiles,
   layerCompanionHttpClient,
   layerZoteroHttpPatch,
   layerMenus,

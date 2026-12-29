@@ -8,6 +8,7 @@ import { Library } from "#kit/library.ts";
 import { getLogger } from "#kit/log.ts";
 import { ZoteroNotifier } from "#kit/notifier.ts";
 import { ReaderKit } from "#kit/reader.ts";
+import { CompanionPrefs } from "#prefs/index.ts";
 
 const logger = getLogger(["zotlit", "zotero", "notify", "annot-select"]);
 
@@ -17,6 +18,7 @@ export const layerAnnotSelectNotify = Layer.effectDiscard(
     const notifier = yield* ZoteroNotifier;
     const library = yield* Library;
     const readers = yield* ReaderKit;
+    const prefs = yield* CompanionPrefs;
     const run = yield* FiberSet.makeRuntime();
     const hook = yield* FiberMap.makeRuntime<never, ReaderInstance>();
     const hooked = new WeakMap<ReaderInstance, InternalReader>();
@@ -31,7 +33,7 @@ export const layerAnnotSelectNotify = Layer.effectDiscard(
 
       let lastSig = currentSelection(library, reader, libraryID).join(",");
       const flush = () => {
-        if (!notifyEnabled()) return;
+        if (!notifyEnabled(prefs)) return;
         const selected = currentSelection(library, reader, libraryID);
         const sig = selected.join(",");
         if (sig === lastSig) return;

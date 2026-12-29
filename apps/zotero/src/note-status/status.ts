@@ -16,7 +16,8 @@ import { withLogCategory } from "@zotlit/shared/logging";
 
 import { ItemTree } from "#kit/item-tree.ts";
 import { notifyUrl } from "#notify/shared.ts";
-import { sourceId } from "#notify/source.ts";
+import { sourceReader } from "#notify/source.ts";
+import { CompanionPrefs } from "#prefs/index.ts";
 
 const REQUEST_TIMEOUT = "10 seconds";
 const STALE_AFTER_MS = 5000;
@@ -49,6 +50,8 @@ export const layerNoteStatusState = Layer.effect(
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
     const itemTree = yield* ItemTree;
+    const prefs = yield* CompanionPrefs;
+    const readSource = yield* sourceReader;
     const notedKeys = yield* Ref.make<ReadonlySet<string>>(new Set());
     const lastRequest = yield* Ref.make(Number.NEGATIVE_INFINITY);
 
@@ -58,7 +61,7 @@ export const layerNoteStatusState = Layer.effect(
           HttpClientRequest.get(new URL("/literature-notes", base)).pipe(
             HttpClientRequest.setHeaders({
               [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
-              [SOURCE_ID_HEADER]: sourceId(),
+              [SOURCE_ID_HEADER]: readSource().sourceId,
             }),
           ),
         catch: (cause) => RefreshFailed.make({ reason: "failed", cause }),
@@ -79,7 +82,7 @@ export const layerNoteStatusState = Layer.effect(
     });
 
     const refresh = Effect.gen(function* () {
-      const base = notifyUrl();
+      const base = notifyUrl(prefs);
       if (base === undefined) {
         yield* Effect.logDebug("no notify URL configured");
         return yield* RefreshFailed.make({ reason: "failed" });
