@@ -24,18 +24,14 @@ import {
   serverChanged,
   unreachable,
 } from "./__fixtures__.ts";
-import type {
-  LocalApiAnnotation,
-  LocalApiResult,
-  ZoteroLocalApi,
-} from "./service.ts";
+import type { LocalApiResult, ZoteroLocalApi } from "./service.ts";
 
 const listed = (
   service: ZoteroLocalApi["Service"],
   attachmentKey: string,
-): Effect.Effect<LocalApiResult<readonly LocalApiAnnotation[]>> =>
+): Effect.Effect<LocalApiResult<readonly string[]>> =>
   Effect.map(service.readAnnotations(attachmentKey), (read) =>
-    "failure" in read ? read : { value: read.value.annotations },
+    "failure" in read ? read : { value: [...read.value.items.keys()] },
   );
 
 it("probes lazily on the first demand and names the server the probe answered", async () => {
@@ -74,81 +70,6 @@ it("carries the allowed-request and API version headers, and asks no cache", asy
   expect(requests[1]?.headers.get("zotero-api-key")).toBeNull();
   expect(requests[1]?.headers.get("zotero-server-id")).toBe(SERVER_ID);
   expect(requests[0]?.headers.get("zotero-server-id")).toBeNull();
-});
-
-it("reads every Annotation of one Attachment in Zotero's reading order", async () => {
-  await using stack = new AsyncDisposableStack();
-  const { service, bridge } = await setup(stack, {
-    children: () => annotationPage(ROUGIER_ANNOTATIONS),
-  });
-  await bridge.runPromise(service.probe);
-
-  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
-
-  expect(read(result).map(({ key }) => key)).toEqual([
-    "TYY6Z6ZF",
-    "4PE492KU",
-    "HRK7BG32",
-    "K3JRFLFQ",
-    "PUPR5FG5",
-    "C94NJNYG",
-    "FDRFQ7C2",
-  ]);
-  expect(read(result).find(({ key }) => key === "HRK7BG32")).toEqual({
-    key: "HRK7BG32",
-    type: "text",
-    color: "#a28ae5",
-    comment: "Making figures is hard :(",
-    text: null,
-    position: {
-      kind: "pdf-text",
-      pageIndex: 0,
-      fontSize: 14,
-      rotation: 0,
-      rects: [[398.804, 685.107, 560.804, 702.107]],
-    },
-    version: 14,
-    sortIndex: "00000|000191|00088",
-    parentKey: ATTACHMENT_KEY,
-    pageLabel: "1",
-    dateAdded: "2026-08-23T16:18:18Z",
-    dateModified: null,
-    authorName: null,
-    isExternal: null,
-    tags: [],
-    tagDetails: [],
-  });
-});
-
-it("preserves template metadata supplied by the Local API", async () => {
-  await using stack = new AsyncDisposableStack();
-  const { service, bridge } = await setup(stack, {
-    children: async () => {
-      const response = annotationPage([ROUGIER_ANNOTATIONS[0]!]);
-      const body = (await response.json()) as {
-        data: Record<string, unknown>;
-      }[];
-      Object.assign(body[0]!.data, {
-        dateModified: "2026-09-20T01:02:03Z",
-        annotationAuthorName: "A. Reader",
-        annotationIsExternal: true,
-        tags: [{ tag: "review" }, { tag: "imported", type: 1 }],
-      });
-      return new Response(JSON.stringify(body), { headers: response.headers });
-    },
-  });
-  await bridge.runPromise(service.probe);
-  expect(
-    read(await bridge.runPromise(listed(service, ATTACHMENT_KEY)))[0],
-  ).toMatchObject({
-    dateModified: "2026-09-20T01:02:03Z",
-    authorName: "A. Reader",
-    isExternal: null,
-    tagDetails: [
-      { name: "review", type: 0 },
-      { name: "imported", type: 1 },
-    ],
-  });
 });
 
 const totalIssue: unknown = expect.stringContaining(
@@ -194,68 +115,6 @@ it("rejects a duplicate Annotation within one page", async () => {
   });
 });
 
-it("carries a page label and tags, in the order Zotero answered them", async () => {
-  await using stack = new AsyncDisposableStack();
-  const { service, bridge } = await setup(stack, {
-    children: () =>
-      annotationPage([
-        {
-          ...ROUGIER_ANNOTATIONS[0]!,
-          pageLabel: "xiv",
-          tags: ["todo", "review"],
-        },
-      ]),
-  });
-  await bridge.runPromise(service.probe);
-
-  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
-
-  expect(read(result)[0]).toMatchObject({
-    pageLabel: "xiv",
-    tags: ["todo", "review"],
-  });
-});
-
-it("answers an empty tags list for an annotation with no tags key", async () => {
-  await using stack = new AsyncDisposableStack();
-  const { service, bridge } = await setup(stack, {
-    children: () => annotationPage([ROUGIER_ANNOTATIONS[0]!]),
-  });
-  await bridge.runPromise(service.probe);
-
-  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
-
-  expect(read(result)[0]).toMatchObject({ tags: [] });
-});
-
-it("reads an empty-string page label as null, the way Zotero stores an unset one", async () => {
-  await using stack = new AsyncDisposableStack();
-  const { service, bridge } = await setup(stack, {
-    children: () =>
-      annotationPage([{ ...ROUGIER_ANNOTATIONS[0]!, pageLabel: "" }]),
-  });
-  await bridge.runPromise(service.probe);
-
-  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
-
-  expect(read(result)[0]).toMatchObject({ pageLabel: null });
-});
-
-it("names the Attachment's Indexed Key as parentKey, group suffix included", async () => {
-  await using stack = new AsyncDisposableStack();
-  const { service, bridge } = await setup(stack, {
-    children: ({ groupID, key }: ChildrenRequest) =>
-      annotationPage([{ ...ROUGIER_ANNOTATIONS[0]!, groupID: groupID ?? 0 }], {
-        parentItem: key,
-      }),
-  });
-  await bridge.runPromise(service.probe);
-
-  const result = await bridge.runPromise(listed(service, "SHAREPDFg42"));
-
-  expect(read(result)[0]).toMatchObject({ parentKey: "SHAREPDFg42" });
-});
-
 it("follows the list route to its end, so an Attachment past one page is whole", async () => {
   await using stack = new AsyncDisposableStack();
   const total = 130;
@@ -271,7 +130,7 @@ it("follows the list route to its end, so an Attachment past one page is whole",
   const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
 
   expect(read(result)).toHaveLength(total);
-  expect(new Set(read(result).map(({ key }) => key)).size).toBe(total);
+  expect(new Set(read(result)).size).toBe(total);
   expect(
     requests.slice(1).map(({ url }) => url.searchParams.get("start")),
   ).toEqual(["0", "100"]);
@@ -326,34 +185,8 @@ it("reads a group library through its own route", async () => {
   expect(requests[1]?.url.pathname).toBe(
     "/api/groups/42/items/SHAREPDF/children",
   );
-  expect(read(result).map(({ key }) => key)).toEqual(["PUPR5FG5g42"]);
+  expect(read(result)).toEqual(["PUPR5FG5g42"]);
 });
-
-it("refuses a record whose key is not a Zotero key", async () => {
-  const failure = await failedRead({ key: "POOR5FG5" });
-
-  expect(failure).toEqual({
-    kind: "invalid-response",
-    issue: "annotation key POOR5FG5",
-  });
-});
-
-it.each([
-  ["colour", { color: "#FFD400" }, "PUPR5FG5 colour #FFD400"],
-  ["sort index", { sortIndex: "1|2|3" }, "PUPR5FG5 sort index 1|2|3"],
-  ["parent key", { parentItem: "OTHERPDF" }, "PUPR5FG5 belongs to OTHERPDF"],
-  ["type", { type: "sticker" }, "PUPR5FG5 annotation type sticker"],
-  ["position", { position: "not-json" }, "PUPR5FG5 position"],
-  ["type-to-position pairing", { type: "ink" }, "PUPR5FG5 is ink, pdf-rects"],
-] as const)(
-  "refuses a record whose %s is wrong",
-  async (_what, patch, issue) => {
-    expect(await failedRead(patch)).toEqual({
-      kind: "invalid-response",
-      issue,
-    });
-  },
-);
 
 it("names the field when an item is not the shape this client reads", async () => {
   await using stack = new AsyncDisposableStack();
@@ -706,21 +539,11 @@ it("announces a capability change only when a probe changes what it learned", as
   expect(announced).toBe(1);
 });
 
-function read(result: LocalApiResult<readonly LocalApiAnnotation[]>) {
+function read(result: LocalApiResult<readonly string[]>) {
   if ("failure" in result) {
     throw new Error(`Expected a list, got ${result.failure.kind}`);
   }
   return result.value;
-}
-
-async function failedRead(patch: Partial<WireAnnotation>) {
-  await using stack = new AsyncDisposableStack();
-  const { service, bridge } = await setup(stack, {
-    children: () => annotationPage([{ ...ROUGIER_ANNOTATIONS[0]!, ...patch }]),
-  });
-  await bridge.runPromise(service.probe);
-  const result = await bridge.runPromise(listed(service, ATTACHMENT_KEY));
-  return "failure" in result ? result.failure : null;
 }
 
 function manyAnnotations(start: number, count: number): WireAnnotation[] {

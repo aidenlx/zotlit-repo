@@ -25,7 +25,6 @@ import type {
 } from "@zotlit/db";
 import { tagTypeToName } from "@zotlit/db/domain";
 import type {
-  LocalApiAnnotation,
   LocalApiFailure,
   LocalApiSource,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
@@ -200,48 +199,6 @@ function templateTags(tags: readonly AnnotationTag[] | undefined) {
   return tags?.map(({ name, type }) => ({ name, type: tagTypeToName(type) }));
 }
 
-function fromLocalApi({
-  key,
-  type,
-  color,
-  comment,
-  text,
-  parentKey,
-  pageLabel,
-  sortIndex,
-  tags,
-  position,
-  version,
-  dateAdded,
-  dateModified,
-  authorName,
-  isExternal,
-  tagDetails,
-}: LocalApiAnnotation): AnnotationRecord {
-  return {
-    key,
-    type,
-    color,
-    comment,
-    text,
-    parentKey,
-    pageLabel,
-    sortIndex,
-    tags,
-    tagDetails,
-    position,
-    version,
-    lock: null,
-    templateMetadata: {
-      dateAdded,
-      dateModified: dateModified ?? null,
-      authorName: authorName ?? null,
-      isExternal: isExternal ?? null,
-      tags: templateTags(tagDetails),
-    },
-  };
-}
-
 function databaseAnnotationSource(
   attachmentKey: string,
   libraries: readonly Library[],
@@ -328,7 +285,6 @@ const blockedFailure = Effect.fnUntraced(function* (
 export {
   sameText,
   templateTags,
-  fromLocalApi,
   databaseAnnotationSource,
   toRecord,
   blockedFailure,
