@@ -34,7 +34,7 @@ const explorerTreeChevronIcon = lazyClasses(() =>
 );
 const explorerTreeRow = lazyClasses(() =>
   cn(
-    "zt:group/row zt:rounded-sm zt:flex zt:min-w-0 zt:items-start zt:gap-x-1 zt:px-1 zt:py-1 zt:data-line:h-7 zt:data-line:items-center zt:data-line:py-0 zt:hover:bg-muted zt:focus-within:bg-muted zt:data-[state=matched]:bg-(--text-highlight-bg) zt:data-selected:bg-muted zt:data-selected:shadow-focus-inset zt:data-open:bg-accent",
+    "zt:group/row zt:rounded-sm zt:flex zt:min-w-0 zt:items-start zt:gap-x-1 zt:px-1 zt:py-1 zt:data-line:h-7 zt:data-line:items-center zt:data-line:py-0 zt:hover:bg-muted zt:focus-within:bg-muted zt:data-[state=matched]:bg-(--highlight-background) zt:data-selected:bg-muted zt:data-selected:shadow-focus-inset zt:data-open:bg-accent",
   ),
 );
 const explorerTreeContents = lazyClasses(() =>
@@ -75,7 +75,7 @@ const explorerTreeNull = lazyClasses(() =>
 const explorerTreeString = lazyClasses(() => cn("zt:text-green"));
 const explorerTreeLongToggle = lazyClasses(() =>
   cn(
-    "zt:rounded-xs zt:ms-0.5 zt:cursor-pointer zt:px-1 zt:text-muted-foreground zt:underline zt:decoration-dotted zt:underline-offset-2 zt:select-none zt:hover:bg-muted zt:hover:text-foreground zt:focus-visible:shadow-(--input-box-shadow-focus)",
+    "zt:rounded-xs zt:ms-0.5 zt:cursor-pointer zt:px-1 zt:text-muted-foreground zt:underline zt:decoration-dotted zt:underline-offset-2 zt:select-none zt:hover:bg-muted zt:hover:text-foreground zt:focus-visible:shadow-focus",
   ),
 );
 
@@ -193,7 +193,7 @@ function SectionHeader({
         className={cn(
           iconButton(),
           // oxlint-disable-next-line zotlit-css/native-control-layout -- the header is a clickable-icon that also holds the section's name, which takes the muted color of a tree heading.
-          "zt:[--icon-size:var(--icon-xs)] zt:text-muted-foreground zt:focus-visible:shadow-(--input-box-shadow-focus)",
+          "zt:[--icon-size:var(--icon-xs)] zt:text-muted-foreground",
         )}
       >
         <span
@@ -379,7 +379,7 @@ function Chevron({
       data-part="chevron"
       className={cn(
         iconButton(),
-        "zt:w-6 zt:shrink-0 zt:[--icon-size:var(--icon-xs)] zt:focus-visible:shadow-(--input-box-shadow-focus)",
+        "zt:w-6 zt:shrink-0 zt:[--icon-size:var(--icon-xs)]",
       )}
     >
       <span data-part="chevron-icon" className={explorerTreeChevronIcon()}>
@@ -441,10 +441,7 @@ function ClusterButton({
         );
       })}
       data-part="action"
-      className={cn(
-        iconButton(),
-        "zt:[--icon-size:var(--icon-xs)] zt:focus-visible:shadow-(--input-box-shadow-focus)",
-      )}
+      className={cn(iconButton(), "zt:[--icon-size:var(--icon-xs)]")}
     >
       <Icon name={icon} />
     </span>

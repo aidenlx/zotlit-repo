@@ -444,7 +444,7 @@ export function NameFolderPane({
             <details data-part="details" className="zt:group/details">
               <summary
                 data-part="summary"
-                className="zt:flex zt:cursor-(--cursor-clickable) zt:items-center zt:gap-2 zt:font-medium"
+                className="zt:flex zt:cursor-clickable zt:items-center zt:gap-2 zt:font-medium"
               >
                 <span
                   aria-hidden
