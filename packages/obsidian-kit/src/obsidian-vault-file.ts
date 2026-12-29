@@ -260,16 +260,19 @@ async function readUpTo(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   limit: number,
 ): Promise<Uint8Array> {
-  const bytes = new Uint8Array(limit);
+  let bytes: Uint8Array | undefined;
   let filled = 0;
   while (filled < limit) {
     const { value, done } = await unlessStalled(() => reader.read());
     if (done) break;
+    // iOS gives the full file as one chunk.
+    if (filled === 0 && value.length === limit) return value;
+    bytes ??= new Uint8Array(limit);
     const taken = value.subarray(0, limit - filled);
     bytes.set(taken, filled);
     filled += taken.length;
   }
-  return bytes.subarray(0, filled);
+  return bytes?.subarray(0, filled) ?? new Uint8Array();
 }
 
 async function askLocalServer<T>(
@@ -365,8 +368,7 @@ const rangeServers = new WeakMap<DataAdapter, Promise<boolean>>();
  * Whether the app's local server gives one range of a file, asked once for all
  * reads. Two overlapping ranges of `probe` must agree, so a server that answers
  * 206 but sends the file from its first byte gives none. A server that ignores
- * `Range` answers 200, as Obsidian on iOS does. A check that fails counts as
- * none for the reads that wait for it, and the next read asks again.
+ * `Range` answers 200, as Obsidian on iOS does.
  */
 function servesRanges(adapter: DataAdapter, probe: string): Promise<boolean> {
   const known = rangeServers.get(adapter);
