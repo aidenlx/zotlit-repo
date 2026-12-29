@@ -1,6 +1,7 @@
+import { execFile } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { inspect } from "node:util";
+import { inspect, promisify } from "node:util";
 import type { TestProject } from "vitest/node";
 
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
@@ -19,6 +20,13 @@ declare module "vitest" {
   }
 }
 
+const buildCompanionForCloudStandIn = (cwd: string) =>
+  promisify(execFile)(
+    "pnpm",
+    ["exec", "turbo", "run", "@zotlit/zotero#build:dev"],
+    { cwd, env: { ...process.env, ZOTLIT_CLOUD_LINE: "development" } },
+  );
+
 export default async function setup(project: TestProject) {
   const root = await getWorkspaceRoot(import.meta.dirname);
   const directory = e2eResultsDir();
@@ -30,6 +38,7 @@ export default async function setup(project: TestProject) {
   }
   console.log("Paired Run: checking Zotero launch and Local API readiness");
   try {
+    await buildCompanionForCloudStandIn(root);
     const environment = await openPairedEnvironment(root, {
       install: PACK_PLUGINS,
     });
