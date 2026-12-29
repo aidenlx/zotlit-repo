@@ -45,7 +45,7 @@ import {
 import { copyHelp } from "#obsidian/annot-view/card-verbs.ts";
 import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 
-const NOTICE_DURATION = Duration.seconds(10);
+const NOTICE_DURATION_MS = 10_000;
 const SHOWN_TEXT_LENGTH = 200;
 const POPUP_CLOSES_WITHIN = Duration.millis(500);
 
@@ -60,14 +60,6 @@ export function capabilityNoticeMessage(
       ? {}
       : { actions: [{ label: action, run: runAction }] }),
   };
-}
-
-export function noticeDuration({
-  sticky,
-  durationMs,
-}: CapabilityNotice): number {
-  if (sticky) return 0;
-  return durationMs ?? Duration.toMillis(NOTICE_DURATION);
 }
 
 export type PopupQuestion = "shown" | "after-comment" | null;
@@ -125,7 +117,7 @@ export function layerCapabilityNotices(
           capabilityNoticeMessage(notice, () => {
             run(action);
           }),
-          { duration: noticeDuration(notice) },
+          { duration: notice.durationMs ?? NOTICE_DURATION_MS },
         );
       });
       let question: NoticeHandle | null = null;
@@ -139,8 +131,6 @@ export function layerCapabilityNotices(
       const openEditingSettings = Effect.sync(() =>
         ports.openEditingSettings(),
       );
-      const showProblem = (notice: CapabilityNotice | null) =>
-        notice ? show(notice, openEditingSettings) : Effect.void;
 
       const authorizeLocally: Effect.Effect<void> = Effect.gen(function* () {
         const authorizeResult = yield* api.authorize;
@@ -343,14 +333,12 @@ export function layerCapabilityNotices(
           yield* followClosedEdit(annotationKey);
         }),
       );
-      yield* forkEach(api.writeRefusals, ({ failure, library }) =>
-        showProblem(ledger.writeRefused(failure, library)),
-      );
-      yield* forkEach(api.serverChanges, (serverID) =>
-        showProblem(ledger.serverChanged(serverID)),
-      );
-      yield* forkEach(api.writeRefusalsRetired, () => {
-        ledger.writeRefusalsRetired();
+      yield* forkEach(api.serverChanges, (serverID) => {
+        const notice = ledger.serverChanged(serverID);
+        return notice ? show(notice, openEditingSettings) : Effect.void;
+      });
+      yield* forkEach(library.editAccessRequests, () => {
+        run(allowEditing);
       });
 
       return CapabilityNotices.of({

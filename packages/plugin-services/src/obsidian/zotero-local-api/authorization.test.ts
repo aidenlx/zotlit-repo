@@ -15,7 +15,6 @@ import {
   localApiDisabled,
   rateLimited,
   rootOk,
-  serverChanged,
   unreachable,
   writeAccepted,
   SERVER_ID,
@@ -494,8 +493,6 @@ it("announces a swapped Zotero database from the probe that adopts it", async ()
   let serverID = SERVER_ID;
   const { service, bridge } = await setup(stack, {
     root: () => rootOk({ "Zotero-Server-ID": serverID }),
-    authorize: () => authorized({ remember: true }),
-    write: () => serverChanged(OTHER_SERVER_ID),
   });
   const changes: string[] = [];
   stack.defer(
@@ -505,17 +502,8 @@ it("announces a swapped Zotero database from the probe that adopts it", async ()
   await bridge.runPromise(service.probe);
   expect(changes).toEqual([]);
 
-  await bridge.runPromise(service.authorize);
   serverID = OTHER_SERVER_ID;
-  const announced = new Promise<string>((resolve) => {
-    const off = bridge.subscribe(service.serverChanges, (id) => {
-      off();
-      resolve(id);
-    });
-  });
-  await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
-
-  expect(await announced).toBe(OTHER_SERVER_ID);
+  await bridge.runPromise(service.probe);
   await bridge.runPromise(service.probe);
   expect(changes).toEqual([OTHER_SERVER_ID]);
 });

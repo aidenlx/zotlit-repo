@@ -18,10 +18,7 @@ import type {
 } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
-import type {
-  LocalApiFailure,
-  LocalApiResult,
-} from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import type { LocalApiResult } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import type { EditingCapability } from "./capability.ts";
@@ -93,9 +90,7 @@ function seam(
         attachmentKey: string;
         unsent?: UnsentStatus;
       }>(),
-      writeRefusals: testEvent<{ failure: LocalApiFailure; library: string }>(),
       serverChanges: testEvent<string>(),
-      writeRefusalsRetired: testEvent<void>(),
     };
     const notifier = testNotifier();
     const context = yield* Layer.build(
@@ -128,6 +123,7 @@ function seam(
                   Effect.sync(() => {
                     ran.push(`open ${annotationKey}`);
                   }),
+                editAccessRequests: Stream.never,
                 discard: () => Effect.void,
                 left: Effect.succeed(null),
               }),
@@ -152,9 +148,7 @@ function seam(
             Layer.mock(ZoteroLocalApi, {
               authorize:
                 options.authorize ?? Effect.succeed({ value: undefined }),
-              writeRefusals: events.writeRefusals.stream,
               serverChanges: events.serverChanges.stream,
-              writeRefusalsRetired: events.writeRefusalsRetired.stream,
             }),
           ),
         ),

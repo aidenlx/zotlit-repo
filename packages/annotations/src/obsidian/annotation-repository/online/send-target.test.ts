@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Stream } from "effect";
+import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -31,15 +31,10 @@ describe("the Zotero of this computer", () => {
       Effect.gen(function* () {
         const zotero = yield* memoryZotero;
         zotero.app.knowsKey = false;
-        const notices: unknown[] = [];
-        yield* Stream.runForEach(zotero.api.writeRefusals, (refusal) =>
-          Effect.sync(() => notices.push(refusal)),
-        ).pipe(Effect.forkScoped({ startImmediately: true }));
         const { create, refused } = yield* openSender(zotero);
         yield* create(aMark());
         const status = yield* refused;
         expect(status).toMatchObject({ refusal: { kind: "no-write-access" } });
-        expect(notices).toEqual([]);
         const asked = zotero.requests.map(({ url }) => url.pathname);
         expect(asked).not.toContain("/api/local/authorize");
       }),

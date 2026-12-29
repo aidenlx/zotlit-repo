@@ -43,6 +43,7 @@ async function open() {
             UnsentLibrary.of({
               changes: Stream.never,
               open: () => Effect.void,
+              editAccessRequests: Stream.never,
               discard: () => Effect.void,
               left: Effect.succeed(null),
             }),
@@ -65,9 +66,7 @@ async function open() {
               asked.count += 1;
               return { failure: { kind: "not-remembered" } } as const;
             }),
-            writeRefusals: Stream.never,
             serverChanges: Stream.never,
-            writeRefusalsRetired: Stream.never,
           }),
         ),
       ),

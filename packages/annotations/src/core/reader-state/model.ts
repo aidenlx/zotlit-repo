@@ -23,7 +23,7 @@ export interface LibraryFacts {
 }
 
 export interface MarkFacts
-  extends LibraryFacts, Readonly<Omit<AnnotationState, "gone">> {
+  extends LibraryFacts, Readonly<Omit<AnnotationState, "gone" | "mutation">> {
   readonly lock: AnnotationLock | null;
 }
 

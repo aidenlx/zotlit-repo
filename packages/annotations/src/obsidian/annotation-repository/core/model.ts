@@ -144,11 +144,6 @@ export type AnnotationRepositoryEvent =
       _tag: "annotations-changed";
       attachmentKey: string;
     }
-  | {
-      _tag: "excerpt-pixels-changed";
-      record: AnnotationRecord;
-      source: AnnotationSource;
-    }
   | { _tag: "capability-changed" }
   | {
       _tag: "annotation-changed";

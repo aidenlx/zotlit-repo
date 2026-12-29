@@ -4,7 +4,15 @@ import type {
   UnsentAnnotation,
 } from "#core/unsent-annotation/model.ts";
 import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
-import { Array as Arr, Effect, Equal, Layer, Option, Stream } from "effect";
+import {
+  Array as Arr,
+  Effect,
+  Equal,
+  Layer,
+  Option,
+  PubSub,
+  Stream,
+} from "effect";
 import type { App } from "obsidian";
 
 import { itemToTemplateBaseData } from "@zotlit/db/domain";
@@ -49,7 +57,6 @@ export interface PresentZotero {
   readonly target: Effect.Effect<Option.Option<Target | null>>;
   readonly targetChanges: Stream.Stream<unknown>;
   readonly hasLeftGroup: (groupID: number) => Effect.Effect<boolean>;
-  readonly allowEditing: Effect.Effect<void>;
 }
 
 interface Unsent {
@@ -129,6 +136,7 @@ export const layerUnsentLibrary = (
       const { reads } = yield* ZoteroReads;
       const opener = yield* TargetOpener;
       const { revealAnnotation } = yield* AnnotationViewReveal;
+      const editAccessRequests = yield* PubSub.unbounded<void>();
 
       const papersOn = (attachmentKeys: readonly string[]) =>
         reads.AttachmentSources({ attachmentKeys, username: null }).pipe(
@@ -210,7 +218,7 @@ export const layerUnsentLibrary = (
             },
             app,
           );
-          if (connects) yield* zotero.allowEditing;
+          if (connects) yield* PubSub.publish(editAccessRequests, undefined);
           if (!discards) return false;
           const shown = fieldsOf(record);
           yield* unsent.change(
@@ -379,6 +387,7 @@ export const layerUnsentLibrary = (
           (now, condition) => ({ ...now, condition }),
         ),
         open,
+        editAccessRequests: Stream.fromPubSub(editAccessRequests),
         discard,
         left: Effect.map(present, ({ target, summary }) => {
           if (summary === null) return null;

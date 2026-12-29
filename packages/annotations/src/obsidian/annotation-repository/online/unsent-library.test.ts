@@ -5,18 +5,24 @@ import type {
   OpenTarget,
 } from "#obsidian/attachment-open/open-target.ts";
 import { it } from "@effect/vitest";
-import { Effect, Layer, PubSub, Queue, Stream } from "effect";
+import { Effect, Fiber, Layer, PubSub, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { App, ConfirmationModal } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { answerConfirmation } from "@zotlit/obsidian-kit/__fixtures__/confirm.ts";
+import {
+  noticeContentOf,
+  testNotifier,
+} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { EditAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import type { UnsentLibraryState } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
+import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import { presentOnlineZotero } from "./edit-access.ts";
 import { presentLocalZotero } from "./local-access.ts";
@@ -38,6 +44,9 @@ import {
 } from "#__fixtures__/online-annotations.ts";
 import { accessPrompt } from "#obsidian/annot-view/card-conflict.ts";
 import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
+import { onlineAccessNotice } from "#obsidian/annotation-repository/capability-notices.ts";
+import { layerCapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
+import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 
 const KNOWN: EditAccess = {
@@ -56,15 +65,10 @@ const libraryOf = (
   access: EditAccess,
   {
     opened = [],
-    asked = [],
     revealAnnotation = null,
-    present = presentOnlineZotero({
-      access: Effect.succeed(access),
-      askAccess: () => Effect.sync(() => void asked.push("askAccess")),
-    }),
+    present = presentOnlineZotero({ access: Effect.succeed(access) }),
   }: {
     readonly present?: PresentZotero;
-    readonly asked?: string[];
     readonly opened?: OpenTarget[];
     readonly revealAnnotation?: AnnotationViewReveal["Service"]["revealAnnotation"];
   } = {},
@@ -465,8 +469,13 @@ it.effect("offers to connect again where the key lost My Library", () =>
     yield* online.onlineLibrary.checkAccess;
     yield* online.sync(6, removePdf);
     const access = yield* online.onlineLibrary.access;
-    const asked: string[] = [];
-    const { open, changes } = yield* libraryOf(online, access, { asked });
+    const { open, changes, editAccessRequests } = yield* libraryOf(
+      online,
+      access,
+    );
+    const asked = yield* Stream.runHead(editAccessRequests).pipe(
+      Effect.forkChild({ startImmediately: true }),
+    );
     const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
     const { unsent } = yield* online.service.annotationState(
       target.annotationKey,
@@ -475,8 +484,54 @@ it.effect("offers to connect again where the key lost My Library", () =>
     using question = answerConfirmation("beside");
     yield* open(target);
     expect(question.opened).toHaveBeenCalledOnce();
-    expect(asked).toEqual(["askAccess"]);
+    yield* Fiber.join(asked);
     expect(online.disk.records()).toHaveLength(1);
+  }),
+);
+
+it.effect("tells the answer to the access that the question asks for", () =>
+  Effect.gen(function* () {
+    const { online, ...target } = yield* noPermission;
+    yield* online.sync(6, removePdf);
+    const access = yield* online.onlineLibrary.access;
+    const library = yield* libraryOf(online, access);
+    const answer = { kind: "known", access: READ_ONLY } as const;
+    const notifier = testNotifier();
+    yield* Layer.build(
+      layerCapabilityNotices({
+        openEditingSettings: () => {},
+        cardShown: () => false,
+        online: {
+          followAccess: Effect.void,
+          askAccess: (answered) => answered(answer),
+          view: Effect.succeed({
+            status: {
+              kind: "running",
+              fromAccount: true,
+              sync: {} as WebSyncStatus,
+              account: "ada",
+              serverSchemaVersion: null,
+            },
+          }),
+        },
+      }).pipe(
+        Layer.provide([
+          notifier.layer,
+          Layer.succeed(UnsentLibrary, library),
+          Layer.succeed(AnnotationRepository, online.service),
+          Layer.mock(ZoteroLocalApi, {
+            serverChanges: Stream.never,
+          }),
+        ]),
+      ),
+    );
+    using _question = answerConfirmation("beside");
+    yield* library.open(target);
+    yield* TestClock.adjust("1 second");
+    const titles = notifier.notices.map(
+      ({ messages }) => noticeContentOf(messages[0]).title,
+    );
+    expect(titles).toContain(onlineAccessNotice(answer).title);
   }),
 );
 
@@ -537,7 +592,7 @@ const localOf = Effect.fnUntraced(function* (
         }))) as ZoteroReads["Service"]["reads"]["DatabaseIdentity"],
     }),
   };
-  const present = presentLocalZotero({ authorize: Effect.never }, zoteroReads);
+  const present = presentLocalZotero(zoteroReads);
   const library = yield* libraryOf(online, KNOWN, { present });
   return {
     ...library,

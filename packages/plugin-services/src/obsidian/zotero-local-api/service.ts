@@ -1,6 +1,5 @@
 import type {
   LocalAnnotations,
-  LocalApiFailure,
   LocalApiResult,
   LocalItem,
   LocalWrite,
@@ -84,10 +83,6 @@ export class ZoteroLocalApi extends Context.Service<
     ): Effect.Effect<LocalApiResult<LocalAnnotations>>;
     readonly changes: Stream.Stream<void>;
     readonly capabilityChanges: Stream.Stream<void>;
-    readonly writeRefusals: Stream.Stream<{
-      readonly failure: LocalApiFailure;
-      readonly library: string;
-    }>;
     readonly serverChanges: Stream.Stream<string>;
     readonly writeRefusalsRetired: Stream.Stream<void>;
   }
@@ -121,9 +116,6 @@ export function layerZoteroLocalApi(options: {
         changes: byTag("changed").pipe(Stream.as(undefined)),
         capabilityChanges: byTag("capability-changed").pipe(
           Stream.as(undefined),
-        ),
-        writeRefusals: byTag("write-refused").pipe(
-          Stream.map(({ failure, library }) => ({ failure, library })),
         ),
         serverChanges: byTag("server-changed").pipe(
           Stream.map(({ serverID }) => serverID),

@@ -178,11 +178,10 @@ export type AnnotationWriteRequest =
       kind: "submit-field";
       key: string;
       field: TextField;
-      automatic?: boolean;
       text?: string;
     }
   | { kind: "close-field"; key: string; field: TextField }
-  | { kind: "submit-tags"; key: string; automatic?: boolean }
+  | { kind: "submit-tags"; key: string }
   | { kind: "retry"; key: string; field?: TextField }
   | { kind: "keep-both"; key: string }
   | { kind: "color"; keys: readonly string[]; color: string }
@@ -206,9 +205,7 @@ export const annotationWriteCommand = Atom.keepAlive(
                 request.text,
               );
             return [
-              yield* repository.submitTextField(request.field, request.key, {
-                automatic: request.automatic,
-              }),
+              yield* repository.submitTextField(request.field, request.key),
             ];
           case "close-field": {
             const { field, key } = request;
@@ -217,11 +214,7 @@ export const annotationWriteCommand = Atom.keepAlive(
             return [];
           }
           case "submit-tags":
-            return [
-              yield* repository.submitTags(request.key, {
-                automatic: request.automatic,
-              }),
-            ];
+            return [yield* repository.submitTags(request.key)];
           case "retry":
             return [
               yield* request.field

@@ -28,8 +28,7 @@ import { zoteroOrg } from "./zotero-org.ts";
 import { openUnsentStore } from "#core/unsent-annotation/store.ts";
 
 export const layerOnlineAnnotations = (
-  source: OnlineLibrary &
-    Pick<LibrarySource["Service"], "askAccess" | "userReturns">,
+  source: OnlineLibrary & Pick<LibrarySource["Service"], "userReturns">,
   app: App,
 ) =>
   Layer.unwrap(
@@ -67,7 +66,7 @@ export const layerLocalAnnotations = (app: App) =>
           access: localEditAccess(api, rows),
           rows,
           sendTarget,
-          present: presentLocalZotero(api, reads),
+          present: presentLocalZotero(reads),
         },
         app,
       );

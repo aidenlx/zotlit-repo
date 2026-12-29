@@ -127,16 +127,12 @@ export interface AnnotActions {
   onCloseEditors(): void;
   onOpenField(annot: AnnotationRecord, field: TextField): boolean;
   onEditField(annot: AnnotationRecord, field: TextField, text: string): void;
-  onSaveField(
-    annot: AnnotationRecord,
-    field: TextField,
-    save: { text: string; automatic?: boolean },
-  ): void;
+  onSaveField(annot: AnnotationRecord, field: TextField, text: string): void;
   onDiscardDraft(annot: AnnotationRecord, field: TextField): void;
   onOpenTags(annot: AnnotationRecord): boolean;
   onEditTags(annot: AnnotationRecord, names: readonly string[]): void;
   onTypeTag(annot: AnnotationRecord, text: string): void;
-  onSaveTags(annot: AnnotationRecord, options?: { automatic?: boolean }): void;
+  onSaveTags(annot: AnnotationRecord): void;
   onDiscardTags(annot: AnnotationRecord): void;
   libraryTagNames(annot: AnnotationRecord): Promise<readonly string[]>;
   onDeleteSelection(): CardBlock | null;
@@ -300,12 +296,8 @@ export function createAnnotActions(deps: AnnotActionDeps): AnnotActions {
       text,
     });
   };
-  const onSaveField: AnnotActions["onSaveField"] = (
-    annot,
-    field,
-    { text, automatic = false },
-  ) =>
-    sendWrite({ kind: "submit-field", key: annot.key, field, text, automatic });
+  const onSaveField: AnnotActions["onSaveField"] = (annot, field, text) =>
+    sendWrite({ kind: "submit-field", key: annot.key, field, text });
   const onDiscardDraft = (annot: AnnotationRecord, field: TextField): void =>
     deps.registry.set(annotationDraftCommand, {
       kind: "discard-field",
@@ -336,10 +328,8 @@ export function createAnnotActions(deps: AnnotActionDeps): AnnotActions {
       key: annot.key,
       text,
     });
-  const onSaveTags: AnnotActions["onSaveTags"] = (
-    annot,
-    { automatic = false } = {},
-  ) => sendWrite({ kind: "submit-tags", key: annot.key, automatic });
+  const onSaveTags = (annot: AnnotationRecord): void =>
+    sendWrite({ kind: "submit-tags", key: annot.key });
   const onDiscardTags = (annot: AnnotationRecord): void =>
     deps.registry.set(annotationDraftCommand, {
       kind: "discard-tags",

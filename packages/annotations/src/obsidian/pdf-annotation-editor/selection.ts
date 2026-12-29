@@ -1080,9 +1080,7 @@ export class MarkSelection implements Disposable {
   }
 
   #submitTags(annotationKey: string): void {
-    this.#write(
-      this.#deps.annotations.submitTags(annotationKey, { automatic: true }),
-    );
+    this.#write(this.#deps.annotations.submitTags(annotationKey));
   }
 
   #commentSlot(

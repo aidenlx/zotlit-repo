@@ -15,7 +15,7 @@ const VALUE_OF: Record<QuestionField, (fields: UnitFields) => UnitValue> = {
   text: (fields) => markOf(fields).text,
 };
 
-export const QUESTION_FIELDS = Object.keys(VALUE_OF) as QuestionField[];
+const QUESTION_FIELDS = Object.keys(VALUE_OF) as QuestionField[];
 
 const differing = (ours: UnitFields, theirs: UnitFields): QuestionField[] =>
   QUESTION_FIELDS.filter(

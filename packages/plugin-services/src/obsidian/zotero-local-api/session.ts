@@ -118,17 +118,11 @@ export interface WriteAuthorizationState {
 export type LocalApiEvent =
   | { readonly _tag: "changed" }
   | { readonly _tag: "capability-changed" }
-  | {
-      readonly _tag: "write-refused";
-      readonly failure: LocalApiFailure;
-      readonly library: string;
-    }
   | { readonly _tag: "server-changed"; readonly serverID: string }
   | { readonly _tag: "write-refusals-retired" };
 
 export interface AuthorizedSendOptions {
   expectedServerID?: string;
-  silent?: boolean;
 }
 
 export interface LocalApiSessionDeps {
@@ -563,17 +557,15 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
   const writeRefused = Effect.fnUntraced(function* (
     failure: LocalApiFailure,
     library: string,
-    silent: boolean = false,
   ) {
-    if (!silent) yield* publish({ _tag: "write-refused", failure, library });
     if (
       failure.kind === "incompatible-zotero" ||
       failure.kind === "server-changed"
     ) {
       const probing = yield* startProbe(`a write met ${failure.kind}`, {
-        silent,
+        silent: true,
       });
-      if (silent) yield* Deferred.await(probing);
+      yield* Deferred.await(probing);
     }
     if (failure.kind === "unauthorized") {
       yield* Effect.logDebug(
@@ -689,7 +681,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
         Effect.annotateLogs({ attachmentKey, reason: reply.failure.kind }),
       );
       if (reply.failure.kind === "server-changed") {
-        yield* writeRefused(reply.failure, "users/0", true);
+        yield* writeRefused(reply.failure, "users/0");
       } else {
         yield* report(reply);
       }
@@ -716,7 +708,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
         params,
         payload: { version: item.version, lastRead },
       },
-      { expectedServerID: serverID, silent: true },
+      { expectedServerID: serverID },
     );
     yield* Effect.logTrace("Read write-back outcome").pipe(
       Effect.annotateLogs({
@@ -772,7 +764,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
         options.expectedServerID === undefined ||
         (yield* heldServerID) === serverID
       ) {
-        yield* writeRefused(reply.failure, library, options.silent);
+        yield* writeRefused(reply.failure, library);
       }
       return reply;
     }
