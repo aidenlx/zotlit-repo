@@ -22,7 +22,7 @@ export const FOCUS = lazyClasses(() =>
   ),
 );
 
-const MARK = lazyClasses(() =>
+export const MARK = lazyClasses(() =>
   cn(
     "zt:rounded-xs zt:bg-(--highlight-background) zt:px-px zt:text-inherit",
     // oxlint-disable-next-line shadcn/no-arbitrary-values -- Mark and MarkText are the system colors of a match under forced colors, which no theme token names.

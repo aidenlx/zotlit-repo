@@ -113,6 +113,18 @@ function HitText({ hit }: { hit: Hit }) {
           {hit.isGarbled && (
             <span className={NOTICE()}>{m.search_view_hit_page_garbled()}</span>
           )}
+          {hit.isWithoutFile && (
+            <span
+              className={cn(
+                NOTICE(),
+                "zt:mt-0.5 zt:flex zt:items-center zt:gap-1",
+              )}
+              data-search-without-file=""
+            >
+              <Icon name="monitor" size={14} className="zt:shrink-0" />
+              {m.search_view_hit_page_without_file()}
+            </span>
+          )}
         </>
       );
     case "abstract":

@@ -99,7 +99,7 @@ export const queryViews = defineFeature({
     };
     registerSearchView(plugin, {
       registry: deps.registry,
-      opener: deps.opener,
+      opener: read(TargetOpener),
       navigation: read(LiteratureNoteNavigation),
       paperMenu: (paper) => bridge.runSync(menus.menu(paper, menuHost)),
       openSetting: deps.openSetting,

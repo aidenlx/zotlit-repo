@@ -55,6 +55,7 @@ import {
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import {
+  Modal,
   resetMockPlatform,
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
@@ -128,6 +129,7 @@ import {
   refusalNotice,
 } from "./open-attachment.ts";
 import type { OpenState } from "./open-progress.ts";
+import { PassageDialog } from "./passage-view.ts";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type PdfReader = NonNullable<ReturnType<ReaderApi["readerOf"]>>;
@@ -825,6 +827,10 @@ function standOf(stand: Stand) {
                       }),
                     },
               )) as LibrarySource["Service"]["reads"]["AttachmentFile"],
+            AttachmentsWithoutFile: (({ attachmentKeys }) =>
+              Effect.succeed(
+                stand.replicaFile === null ? attachmentKeys : [],
+              )) as LibrarySource["Service"]["reads"]["AttachmentsWithoutFile"],
             SourceIdentity: (() =>
               Effect.succeed({
                 kind: "web-api",
@@ -1169,6 +1175,102 @@ it.effect(
           source: { md5: MD5 },
           options: { subpath: "#page=2&exact=analytical+engine&prefix=The+" },
         },
+      ]);
+    }),
+);
+
+const HIT = {
+  kind: "page",
+  attachmentKey: "ABCD2345",
+  anchor: {
+    exact: "analytical engine",
+    prefix: "The ",
+    suffix: " weaves",
+    hint: { kind: "pdf", pageIndex: 1 },
+  },
+  passage: {
+    text: "The analytical engine weaves algebraical patterns",
+    ranges: [
+      [4, 14],
+      [15, 21],
+    ],
+    page: "p. 694",
+  },
+} as const satisfies OpenTarget;
+
+const HIT_LINK =
+  "[p. 694 · analytical engine weaves algebraical…](zotero://open-pdf/library/items/ABCD2345?page=2&exact=analytical+engine&prefix=The+&suffix=+weaves)";
+
+const passagesShown = () =>
+  Modal.instances.flatMap((dialog) =>
+    dialog instanceof PassageDialog && dialog.isOpen ? [dialog] : [],
+  );
+
+it.effect(
+  "shows the stored passage of a search hit when the library names no file for its PDF, with no request and no tab, and opens the PDF of a hit that has one",
+  () =>
+    Effect.gen(function* () {
+      Modal.instances.length = 0;
+      servePdf();
+      const written = vi
+        .spyOn(navigator.clipboard, "writeText")
+        .mockResolvedValue();
+      const missing = yield* openWith(HIT, { replicaFile: null });
+      const [shown] = passagesShown();
+      shown?.copyLink();
+      expect({
+        outcome: missing.outcome,
+        requests: missing.locates.length + missing.zotero.length,
+        opened: missing.opened.length,
+        titles: missing.titles,
+        view: shown?.view,
+        copied: written.mock.calls,
+      }).toEqual({
+        outcome: { kind: "passage" },
+        requests: 0,
+        opened: 0,
+        titles: [],
+        view: {
+          title: "Notes on the Analytical Engine",
+          passage: HIT.passage,
+          missingFrom: null,
+          link: HIT_LINK,
+        },
+        copied: [[HIT_LINK]],
+      });
+      const held = yield* openWith(HIT);
+      expect([
+        held.outcome,
+        held.opened.length,
+        passagesShown().length,
+      ]).toEqual([{ kind: "reader" }, 1, 1]);
+    }),
+);
+
+it.effect(
+  "shows the passage, with the reason, when ZotLit Cloud then has no file for a hit that the library names a file for, and closes the tab first",
+  () =>
+    Effect.gen(function* () {
+      Modal.instances.length = 0;
+      const { outcome, titles } = yield* openWith(HIT, {
+        locate: answering("not-in-source"),
+      });
+      expect({
+        outcome,
+        titles,
+        shown: passagesShown().map(({ view }) => [
+          view.passage,
+          view.missingFrom,
+        ]),
+      }).toEqual({
+        outcome: REFUSED_IN_ITS_TAB,
+        titles: [],
+        shown: [[HIT.passage, "zotlit-cloud"]],
+      });
+      const offline = yield* openWith(HIT, { locate: answering("offline") });
+      expect([offline.titles, passagesShown().length]).toEqual([
+        [refusalTitle({ kind: "offline", source: "zotlit-cloud" })],
+        1,
       ]);
     }),
 );

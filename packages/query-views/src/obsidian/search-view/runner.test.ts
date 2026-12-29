@@ -51,7 +51,12 @@ function heldQueries() {
 
 async function setup({
   pageSource = "none",
-}: { readonly pageSource?: PageSource } = {}) {
+  withoutFile = [],
+}: {
+  readonly pageSource?: PageSource;
+  readonly withoutFile?: readonly string[];
+} = {}) {
+  const fileAsks: (readonly string[])[] = [];
   const queries = heldQueries();
   const context = await Effect.runPromise(
     Layer.build(
@@ -63,13 +68,23 @@ async function setup({
   );
   const registry = makeViewRegistry(context, { idleTTL: 0 });
   const tasks = makeViewRunner(registry);
-  const runner = makeSearchRunner(registry, tasks, () => pageSource);
+  const runner = makeSearchRunner(registry, tasks, {
+    pageSource: () => pageSource,
+    files: {
+      withoutFile: (keys) =>
+        Effect.sync(() => {
+          fileAsks.push(keys);
+          return new Set(withoutFile.filter((key) => keys.includes(key)));
+        }),
+    },
+  });
   const states: SearchViewState[] = [];
   const unsubscribe = registry.subscribe(runner.state, (state) =>
     states.push(state),
   );
   return {
     queries,
+    fileAsks,
     runner,
     tasks,
     states,
@@ -546,6 +561,23 @@ describe("the page texts of the papers below the screen", () => {
       expect(texts(h.state())).toEqual(["first", "second", null]),
     );
     expect(h.queries.reads).toHaveLength(2);
+  });
+
+  it("marks the hits of a PDF whose file only a computer has as they arrive, with one ask for all the papers of the answer", async () => {
+    await using h = await setup({ withoutFile: ["PDFP2"] });
+    await answeredPages(h);
+    const marks = () =>
+      shownOf(h.state())?.papers.map(
+        ({ hits: [hit] }) => hit?.kind === "page" && hit.isWithoutFile,
+      );
+    expect(marks()).toEqual([false, true, false]);
+    h.runner.readPageTexts(["P2"]);
+    (await h.queries.nth(1)).answer(answered([pages("P2", "second")]));
+    await vi.waitFor(() =>
+      expect(texts(h.state())).toEqual(["first", "second", null]),
+    );
+    expect(marks(), "after its text came").toEqual([false, true, false]);
+    expect(h.fileAsks).toEqual([["PDFP1", "PDFP2", "PDFP3"]]);
   });
 
   it("keeps the rows as they are when the read finds no text, so that the view does not ask again", async () => {

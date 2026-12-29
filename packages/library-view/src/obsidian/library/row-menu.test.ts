@@ -90,16 +90,22 @@ describe("rowMenu", () => {
         if (item.section === "open" || item.section === "clipboard")
           item.click();
     };
-    pick({ open, link });
+    pick({ open, link, opensPassage: false });
     expect(open.mock.calls).toEqual([[false], ["split"]]);
     expect(copyLink.mock.calls).toEqual([[link]]);
     expect(openPdf).not.toHaveBeenCalled();
-    pick({ open: null, link: null });
+    pick({ open: null, link: null, opensPassage: false });
     expect(openPdf.mock.calls).toEqual([
       ["ABCD2345", false],
       ["ABCD2345", "split"],
     ]);
     expect(copyLink).toHaveBeenCalledTimes(1);
+    open.mockClear();
+    pick({ open, link, opensPassage: true });
+    expect(open.mock.calls, "a passage view has no pane to open in").toEqual([
+      [false],
+    ]);
+    expect(copyLink).toHaveBeenCalledTimes(2);
   });
 
   it("opens or creates a note only when the host can provide it", () => {

@@ -93,12 +93,20 @@ async function setup() {
     const papers = await run(papersRequest(ask, { pdfPages }));
     const asked = answerHitsRequest(papers);
     const annotations = asked && (await run(asked));
-    return readAnswer(ask, papers, { annotations, pdfPages });
+    return readAnswer(ask, papers, {
+      annotations,
+      pdfPages,
+      withoutFile: new Set(),
+    });
   };
   const more = async (request: QueryViewRequest) => {
     const read = await run(request);
     const asked = answerHitsRequest(read);
-    return { result: read, annotations: asked && (await run(asked)) };
+    return {
+      result: read,
+      annotations: asked && (await run(asked)),
+      withoutFile: new Set<string>(),
+    };
   };
   return {
     values: (request: SearchValuesRequest) =>
@@ -197,6 +205,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               attachmentKey: "PDF2LIVE",
               anchor,
               isGarbled: false,
+              isWithoutFile: false,
             },
           ],
         },

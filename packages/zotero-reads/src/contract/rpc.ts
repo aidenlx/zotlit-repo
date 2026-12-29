@@ -1011,6 +1011,12 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.NullOr(AttachmentFileSchema),
     error: ReadError,
   }),
+  /** Of these attachments, the ones that the library has and that Zotero never synced a file for. */
+  Rpc.make("AttachmentsWithoutFile", {
+    payload: { attachmentKeys: Schema.Array(Schema.String), ...snapshot },
+    success: Schema.Array(Schema.String),
+    error: ReadError,
+  }),
   Rpc.make("AttachmentsByKeys", {
     payload: {
       libraryID: Schema.Int,

@@ -298,6 +298,10 @@ export const attachmentSources = (
               stubService<Item>("Item", {
                 itemID: 7,
                 key: "PRNT2345",
+                fields: {
+                  itemType: "journalArticle",
+                  title: "Notes on the <i>Analytical Engine</i>",
+                },
               }),
             ],
           }),

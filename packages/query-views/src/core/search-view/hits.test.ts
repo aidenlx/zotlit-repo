@@ -16,6 +16,7 @@ const PAGE = {
   attachmentKey: "RGRPDF24",
   anchor: wholePage(6),
   isGarbled: false,
+  isWithoutFile: false,
 } satisfies Hit;
 const ANNOTATION = {
   kind: "annotation",

@@ -36,7 +36,15 @@ export function rowMenu(
   const { actions } = deps;
   const menu = new Menu();
   const openPlace = hit?.open;
-  if (openPlace) {
+  if (openPlace && hit.opensPassage) {
+    menu.addItem((item) =>
+      item
+        .setSection(SECTION.open)
+        .setTitle(m.search_view_menu_show_passage())
+        .setIcon("text-quote")
+        .onClick(() => openPlace(false)),
+    );
+  } else if (openPlace) {
     menu.addItem((item) =>
       item
         .setSection(SECTION.open)

@@ -10,6 +10,7 @@ import {
 
 import {
   getAttachmentFile,
+  getAttachmentsWithoutFile,
   getAttachmentPathPage,
   getAttachmentByKey,
   getAttachmentsByKey,
@@ -189,6 +190,23 @@ describe("getAttachmentFile", () => {
     ).toEqual([null, null, null, null, null, null, null]);
     synced(101, MD5, -1);
     expect(getAttachmentFile(db, USER_LIBRARY_ID, "ATTA1")).toBeNull();
+  });
+
+  it("lists, in one read, the attachments of the library that no sync gave a file, and not a missing, trashed or other-library one, or one with only an md5 or an mtime", () => {
+    synced(101, MD5, 1700000000000);
+    synced(102, null, 1700000000000);
+    synced(201, MD5, null);
+    expect(
+      getAttachmentsWithoutFile(db, USER_LIBRARY_ID, [
+        "ATTA1",
+        "ATTA2",
+        "ATTB1",
+        "URLATTCH",
+        "TRASHED",
+        "ATTOTHER",
+        "MISSING",
+      ]),
+    ).toEqual(["URLATTCH"]);
   });
 
   it("reads the stored size on a copy that keeps sizes, and null where it has no size", () => {

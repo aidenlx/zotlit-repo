@@ -6,6 +6,7 @@ import type { PaneType } from "obsidian";
 
 import { parseAnnotationSubpath } from "@zotlit/db";
 import { formatAnnotationSubpath } from "@zotlit/db/domain";
+import type { Ranges } from "@zotlit/plugin-kernel/match-snippet.ts";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 import { wholePage } from "@zotlit/shared/anchor";
 import {
@@ -21,6 +22,14 @@ import {
   pdfPageOpenUri,
 } from "@zotlit/zotero-types/uri";
 
+/** What a device shows in place of a PDF that it cannot get. */
+export interface PassageText {
+  readonly text: string;
+  readonly ranges: Ranges;
+  /** Localized display text, such as "p. 12", not the raw page label. */
+  readonly page: string;
+}
+
 export type OpenTarget =
   | { readonly kind: "attachment"; readonly attachmentKey: string }
   | {
@@ -35,10 +44,14 @@ export type OpenTarget =
       readonly attachmentKey: string;
       /** An empty `exact` means the whole page. */
       readonly anchor: DurableAnchor<PdfLocator>;
+      readonly passage?: PassageText;
     };
+
+export type PageTarget = Extract<OpenTarget, { readonly kind: "page" }>;
 
 export type OpenOutcome =
   | { kind: "reader" }
+  | { kind: "passage" }
   | { kind: "zotero"; url: string }
   | { kind: "file-missing" }
   | { kind: "unknown" }
@@ -64,6 +77,10 @@ export class TargetOpener extends Context.Service<
       url: string,
       pane: PaneType | boolean,
     ): Effect.Effect<Effect.Effect<OpenOutcome> | null>;
+    /** Of these PDFs, the ones that the library names no synced file for, so that this device cannot get them. Empty on the desktop and when the read fails. */
+    withoutFile(
+      attachmentKeys: readonly string[],
+    ): Effect.Effect<ReadonlySet<string>>;
   }
 >()("zotlit/attachment-open/TargetOpener") {}
 
@@ -143,9 +160,7 @@ export function passageOrPageUri(
     : zoteroUri({ kind: "page", attachmentKey, anchor: wholePage(page - 1) });
 }
 
-export function parsePassageUri(
-  url: string,
-): Extract<OpenTarget, { kind: "page" }> | null {
+export function parsePassageUri(url: string): PageTarget | null {
   const link = parsePdfOpenUri(url);
   const anchor = link && parseAnchorSubpath(link.params);
   return (
