@@ -21,7 +21,7 @@ export class ZoteroHttpPatch extends Context.Service<
 >()("zotlit/zotero/ZoteroHttpPatch") {}
 
 export const layerZoteroHttpPatch = Layer.succeed(ZoteroHttpPatch, {
-  intercept: (decide) =>
+  intercept: Effect.fn("ZoteroHttpPatch.intercept")((decide: Intercept) =>
     Effect.acquireRelease(
       Effect.sync(() =>
         around(Zotero.HTTP, {
@@ -35,4 +35,5 @@ export const layerZoteroHttpPatch = Layer.succeed(ZoteroHttpPatch, {
       ),
       (remove) => Effect.sync(remove),
     ),
+  ),
 });
