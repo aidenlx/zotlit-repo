@@ -152,6 +152,7 @@ export async function startAuth(
   const ended = new Map<string, number>();
   const familiesEnded = new Map<string, number>();
   const familyOfRow = new Map<string, string>();
+  const successorOfRow = new Map<string, string>();
   const issues = new WeakMap<Request, FamilyIssue>();
   const issueOf = (request: Request | undefined): FamilyIssue => {
     const issue = (request && issues.get(request)) ?? {
@@ -231,6 +232,35 @@ export async function startAuth(
         },
       ],
     });
+  const reopenUnused = async (
+    ctx: Parameters<Parameters<typeof createAuthMiddleware>[0]>[0],
+    { id }: PresentedRefresh,
+  ) => {
+    const successorId = successorOfRow.get(id);
+    if (successorId === undefined) return false;
+    const { adapter } = ctx.context;
+    const successor = await adapter.findOne<PresentedRefresh>({
+      model: "oauthRefreshToken",
+      where: [{ field: "id", value: successorId }],
+    });
+    if (
+      successor === null ||
+      Option.isSome(Option.fromNullishOr(successor.revoked))
+    )
+      return false;
+    await adapter.update({
+      model: "oauthRefreshToken",
+      where: [{ field: "id", value: id }],
+      update: {
+        rotationReplayExpiresAt: DateTime.toDateUtc(
+          DateTime.add(DateTime.nowUnsafe(), {
+            seconds: REFRESH_REUSE_SECONDS,
+          }),
+        ),
+      },
+    });
+    return true;
+  };
   const auth = betterAuth({
     appName: "ZotLit",
     baseURL: accountOrigin,
@@ -263,6 +293,7 @@ export async function startAuth(
           if (row === null) return;
           issue.family = familyOfRow.get(row.id) ?? row.id;
           issue.presented = row.id;
+          if (await reopenUnused(ctx, row)) return;
           if (isReuse(row, Temporal.Now.instant().epochMilliseconds))
             await endReused(row);
           return;
@@ -304,6 +335,7 @@ export async function startAuth(
           });
         }
         familyOfRow.set(row.id, family);
+        if (presented !== undefined) successorOfRow.set(presented, row.id);
       }),
     },
     plugins: [

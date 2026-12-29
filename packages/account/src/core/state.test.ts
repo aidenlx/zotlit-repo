@@ -729,7 +729,7 @@ describe("the account row replays the paths of the Tokens model", () => {
     expect(shown[1]?.buttons).not.toContain("checkAgain");
   });
 
-  it("Tokens-design: a lost refresh answer shows the connection line and keeps the row Signed in, and the resend after the window ends the vault with the neutral text", () => {
+  it("Tokens-neg-resendWindow: a lost refresh answer shows the connection line and keeps the row Signed in, and a resend that the cloud refuses ends the vault with the neutral text", () => {
     const { expected, shown } = replayedRows(
       [
         {

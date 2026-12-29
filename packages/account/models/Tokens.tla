@@ -11,15 +11,20 @@
    The cloud, as @zotlit/cloud-contract and @zotlit/cloud-testing give it:
    - a refresh retires the refresh token that it used and issues a new one
      of the same family: the sign-in of one vault;
-   - a resend of the retired token within REFRESH_REUSE_SECONDS (10 s) gets
-     the same answer again;
-   - a later resend is a reuse: it gets invalid_grant and ends the family
-     of that token, so only the sign-in of that vault (zotlit-cloud#134);
+   - a resend of the retired token gets the same new refresh token again
+     while nobody used that new token, however long the gap is
+     (zotlit-cloud#345), and within REFRESH_REUSE_SECONDS (10 s) in any case;
+   - any other resend is a reuse: it gets invalid_grant and ends the family
+     of that token, so only the sign-in of that vault (zotlit-cloud#134).
+     Only this vault holds its tokens here, so the new token of a lost
+     answer is always unused;
    - the account read can answer 401, 426, 429, or 503 (ServiceUnavailable)
      with Retry-After.
    When a refresh gets no answer, the plugin keeps its tokens and the
    unsettled mark, and sends the same refresh token again at the next read
    that the account host answers; the answer of the cloud settles it.
+   Obsidian can also end while a refresh is in flight: no code runs, so the
+   vault keeps the old token with no mark, and the next start sends it.
    Leaves out: under WipeScope "pair" the api also refuses the access tokens
    that vault B had; here vault B keeps its access token until it expires
    and learns of the end at its next refresh. OtherVaultKept is checked when
@@ -27,7 +32,9 @@
 EXTENDS Integers, TLC
 
 CONSTANTS
-  Window,         \* TRUE: REFRESH_REUSE_SECONDS 10 s | FALSE: 0 (negative control)
+  Resend,         \* "unused": design: a resend gets the answer again while the new token was never used
+                  \* "window": control, the cloud before zotlit-cloud#345: only within 10 s of the rotation
+                  \* "never": control: no resend gets the answer again
   WipeScope,      \* "family": a reuse ends only the sign-in of the reused token's vault (zotlit-cloud#134)
                   \* "pair": history, the cloud before zotlit-cloud#134: a reuse ends each sign-in of (client, user)
   Single401Drops, \* TRUE: one 401 drops the session (negative control)
@@ -39,7 +46,7 @@ CONSTANTS
                   \* "causes": control (the text names reset, change, delete)
   WithB,          \* TRUE: vault B reads and expires (FALSE only for the chart)
   WithCred,       \* TRUE: a reset, change or delete can end the vaults (FALSE only for the chart)
-  WithRestart,    \* TRUE: Obsidian can start again (FALSE only for the chart)
+  WithRestart,    \* TRUE: Obsidian can end, also during a refresh, and start again (FALSE only for the chart)
   FaultSet,       \* "all" | "answers" (429, 426, 503 only) | "network" (loss, hang, lost answers, a stray 401)
   Faults,         \* network loss, lost answers, 503, 429, 426, transient 401
   Unsent,         \* "known": design: a refresh that never left sets no mark
@@ -58,7 +65,7 @@ VARIABLES
                                                   \* net: "up" | "down" | "offline" (down, and navigator.onLine is false)
   famA, lag, phase, accA, preA,                   \* vault A on the cloud; phase: "open" in the 10 s after a rotation, else "closed"
   row, notice, warning, waitOn, shownAt, pc, forced, unsettled, fresh,  \* plugin A
-  reached,                                         \* a refresh of these tokens may have reached the cloud, with no answer seen
+  reached,                                         \* the plugin saw a refresh of these tokens end with no answer, and it may have reached the cloud
   refused,                                         \* the cloud answered invalid_grant to these tokens
   restarted,                                       \* Obsidian started again (one time)
   famB, accB, preB, rowB                           \* vault B
@@ -70,7 +77,7 @@ vB   == <<famB, accB, preB, rowB>>
 vars == <<env, srvA, plA, vB>>
 
 SignedInRows == {"loading", "read", "warn"}
-replay == Window /\ phase = "open"
+replay == Resend = "unused" \/ (Resend = "window" /\ phase = "open")
 reuse == famA = "live" /\ lag = 1 /\ ~replay
 late == IF phase = "open" THEN "early" ELSE "reuse"
 
@@ -131,6 +138,17 @@ Restart ==
   /\ warning' = "none" /\ waitOn' = FALSE /\ shownAt' = FALSE
   /\ unsettled' = (unsettled /\ MarkStored)
   /\ UNCHANGED <<env, famA, lag, phase, preA, notice, fresh, reached, refused, vB>>
+
+\* Obsidian ends after the cloud rotated the token and before the plugin stored
+\* the new one: a kill, a crash or a page that the system ends
+KilledDuringRefresh ==
+  /\ WithRestart /\ ~restarted /\ pc = "refresh" /\ net = "up" /\ ~hang /\ famA = "live" /\ ~reuse
+  /\ restarted' = TRUE
+  /\ lag' = 1 /\ phase' = IF lag = 1 THEN phase ELSE "open"
+  /\ accA' = "expired" /\ row' = "loading" /\ forced' = FALSE
+  /\ warning' = "none" /\ waitOn' = FALSE /\ shownAt' = FALSE
+  /\ unsettled' = (unsettled /\ MarkStored)
+  /\ UNCHANGED <<env, famA, preA, notice, pc, fresh, reached, refused, vB>>
 
 \* ---------- the account read (GET /v1/account) of the api ----------
 MeAnswered(second) ==
@@ -218,7 +236,7 @@ TokenAnswerLost ==
   /\ reached' = TRUE
   /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, cred, cause, why, accA, preA, notice, fresh, refused, restarted, accB, preB, rowB>>
 
-\* 10 s pass after the rotation: the cloud no longer answers a resend again
+\* 10 s pass after the rotation
 WindowEnds ==
   /\ phase = "open" /\ phase' = "closed"
   /\ UNCHANGED <<env, famA, lag, accA, preA, plA, vB>>
@@ -281,7 +299,7 @@ YouSignOut ==         \* the revocation and the sign-out page are left out
   /\ DropA("none") /\ UNCHANGED <<env, famA, lag, phase, preA, fresh, refused, restarted, vB>>
 
 Next ==
-  \/ YouCheckAgain \/ YouSignInAgain \/ Restart \/ FirstRead \/ SecondRead \/ ReadWithoutTokens \/ NoAnswer \/ RefreshNotSent
+  \/ YouCheckAgain \/ YouSignInAgain \/ Restart \/ KilledDuringRefresh \/ FirstRead \/ SecondRead \/ ReadWithoutTokens \/ NoAnswer \/ RefreshNotSent
   \/ TokenAnswered \/ TokenAnswerLost \/ WindowEnds
   \/ NetworkFails \/ NetworkIsBack \/ ServerHangs \/ ServerAnswersAgain
   \/ ApiUnavailable \/ ApiAvailableAgain \/ OneStray401 \/ RetryTimePasses
@@ -303,6 +321,8 @@ EndedTextTrue == notice = "ended" => why \in (IF EndedText = "causes" THEN {"cre
 OtherVaultKept == wipeB # "reuse"
 \* a resend that reaches the cloud within 10 s of the rotation gets the answer again
 ResendInWindowKept == wipeA # "early"
+\* a vault that nobody signed out stays signed in, after lost answers and kills at any time
+StaysSignedIn == wipeA \notin {"reuse", "early"} /\ (~cred => notice # "ended")
 \* after its own answer, vault A shows "signed in" only when the cloud lets it in
 AUsable == (accA = "valid" /\ ~AccRefused) \/ famA = "live"
 SignedInAfterOwnAnswer == (fresh /\ pc = "idle" /\ (row = "read" \/ warning = "other")) => AUsable

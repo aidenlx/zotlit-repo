@@ -965,7 +965,7 @@ describe("the sign-ins that the cloud stand-in ends", () => {
   );
 });
 
-describe("a refresh token that the cloud stand-in finds sent again after its reuse window", () => {
+describe("a refresh token that the cloud stand-in finds sent again after its new token was used", () => {
   const vaultsWithSuccessor = Effect.gen(function* () {
     const cloud = yield* cloudStandIn;
     yield* Effect.promise(() => cloud.createAccount(ADA));
@@ -976,7 +976,11 @@ describe("a refresh token that the cloud stand-in finds sent again after its reu
       refresh_token: here.refreshToken,
       resource: audienceOf(cloud),
     };
-    const { body } = yield* tokenRequest(cloud, refresh);
+    const used = yield* tokenRequest(cloud, refresh);
+    const { body } = yield* tokenRequest(cloud, {
+      ...refresh,
+      refresh_token: String(used.body.refresh_token),
+    });
     const successor = String(body.access_token);
     const before = [
       yield* meAnswer(cloud, successor),
@@ -1031,7 +1035,7 @@ describe("a refresh token that the cloud stand-in finds sent again after its reu
   };
 
   it.effect(
-    "Tokens-design: answers invalid_grant after the reuse window of the cloud and ends only the sign-in of that vault: the api refuses its access tokens, and the other vault of the account reads and refreshes",
+    "answers invalid_grant after the reuse window of the cloud and ends only the sign-in of that vault: the api refuses its access tokens, and the other vault of the account reads and refreshes",
     () =>
       Effect.gen(function* () {
         const vaults = yield* vaultsWithSuccessor;
@@ -1167,7 +1171,7 @@ describe("the account host that the cloud stand-in closes at the next token requ
   );
 
   it.effect(
-    "closes after the account server rotated the refresh token: a resend within the window gets the same new refresh token, and one after it gets invalid_grant",
+    "Tokens-neg-resendWindow: closes after the account server rotated the refresh token, and a resend gets the same new refresh token, also after the reuse window",
     () =>
       Effect.gen(function* () {
         const { cloud, refresh, lost, closed } = yield* lostRefresh("answer");
@@ -1178,8 +1182,11 @@ describe("the account host that the cloud stand-in closes at the next token requ
 
         assert.deepStrictEqual([lost, closed], ["no answer", "no answer"]);
         assert.strictEqual(inWindow.status, 200);
-        assert.strictEqual(late.status, 400);
-        assert.strictEqual(late.body.error, "invalid_grant");
+        assert.strictEqual(late.status, 200);
+        assert.strictEqual(
+          late.body.refresh_token,
+          inWindow.body.refresh_token,
+        );
       }),
   );
 });
