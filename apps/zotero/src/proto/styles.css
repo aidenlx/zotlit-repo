@@ -46,7 +46,7 @@
   }
 }
 
-/* Firefox 153 draws an HTML select itself in unlayered rules (global-shared.css).
+/* Firefox 140 and 153 draw an HTML select themselves in an unlayered rule of global-shared.css.
    Zotero's own menus are native, so this gives the native one back. */
 .zt-select {
   appearance: auto;
@@ -59,7 +59,7 @@
   font-weight: inherit;
 }
 
-/* Firefox gives a bare h2 13px and a checkbox 3px of margin, unlayered. These copy Zotero's panes. */
+/* text-and-typography.css sizes a bare h2 and global-shared.css adds a margin to a checkbox, unlayered. These copy Zotero's panes. */
 .zt-heading {
   font-size: 14px;
 }
