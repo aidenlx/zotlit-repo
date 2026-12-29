@@ -243,6 +243,7 @@ export async function setup(
       catch: unavailable,
     }),
     events: Stream.fromPubSub(dbBus),
+    reads: reads.reads,
   });
 
   const {

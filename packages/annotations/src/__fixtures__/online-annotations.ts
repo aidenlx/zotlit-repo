@@ -35,7 +35,10 @@ import type { GroupLibrary } from "./annotation-repository.ts";
 import { statusOf, wordOf } from "#core/unsent-annotation/delivery.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { OnlineLibrary } from "#obsidian/annotation-repository/online/edit-access.ts";
-import { onlineEditAccess } from "#obsidian/annotation-repository/online/edit-access.ts";
+import {
+  onlineEditAccess,
+  presentOnlineZotero,
+} from "#obsidian/annotation-repository/online/edit-access.ts";
 import type { RowSource } from "#obsidian/annotation-repository/online/lists.ts";
 import { replicaRows } from "#obsidian/annotation-repository/online/replica-rows.ts";
 import { layerUnsentSender, UnsentSender } from "#obsidian/annotation-repository/online/sender.ts";
@@ -288,7 +291,12 @@ export const onlineRepository = Effect.fnUntraced(function* (
       Layer.unwrap(
         Effect.map(
           options.rows ? Effect.succeed(options.rows) : replicaRows,
-          (rows) => layerOnlineAnnotationRepository({ access: repositoryAccess, rows }),
+          (rows) =>
+            layerOnlineAnnotationRepository({
+              access: repositoryAccess,
+              rows,
+              present: presentOnlineZotero(onlineLibrary),
+            }),
         ),
       ).pipe(
       Layer.provideMerge(

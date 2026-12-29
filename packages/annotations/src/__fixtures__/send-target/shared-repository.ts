@@ -8,7 +8,10 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { layerZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import {
+  layerZoteroReads,
+  ZoteroReads,
+} from "@zotlit/zotero-reads/client/service.ts";
 import type { FileReadsConfig } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerLocalItemSearch } from "@zotlit/zotero-reads/desktop/local-search.ts";
 import { snapshotRevision } from "@zotlit/zotero-reads/desktop/snapshot-revision.ts";
@@ -16,7 +19,10 @@ import { layerSource } from "@zotlit/zotero-reads/desktop/source.ts";
 import { makeInProcessClient } from "@zotlit/zotero-reads/worker/in-process.ts";
 
 import { deviceDisk } from "#__fixtures__/device-disk.ts";
-import { localEditAccess } from "#obsidian/annotation-repository/online/local-access.ts";
+import {
+  localEditAccess,
+  presentLocalZotero,
+} from "#obsidian/annotation-repository/online/local-access.ts";
 import { localRows } from "#obsidian/annotation-repository/online/local-rows.ts";
 import { localZotero } from "#obsidian/annotation-repository/online/local-zotero.ts";
 import { layerUnsentSender } from "#obsidian/annotation-repository/online/sender.ts";
@@ -39,7 +45,9 @@ export const sharedRepository = (
       const rows = yield* localRows;
       const access = localEditAccess(api, rows);
       const zotero = yield* localZotero(api, Stream.never);
-      return layerOnlineAnnotationRepository({ access, rows }).pipe(
+      const reads = yield* ZoteroReads;
+      const present = presentLocalZotero(reads);
+      return layerOnlineAnnotationRepository({ access, rows, present }).pipe(
         Layer.provide(layerUnsentSender(zotero)),
         Layer.provide(layerUnsentAnnotations(disk.open)),
       );
