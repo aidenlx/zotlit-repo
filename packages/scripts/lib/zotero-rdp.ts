@@ -68,6 +68,11 @@ class Rdp {
   }
 
   next(match: (p: Packet) => boolean, timeoutMs: number): Promise<Packet> {
+    if (this.#socket.destroyed) {
+      return Promise.reject(
+        new Error("the RDP connection to Zotero is closed"),
+      );
+    }
     const { promise, resolve, reject } = Promise.withResolvers<Packet>();
     const waiter: Waiter = {
       match,
