@@ -15,7 +15,6 @@ import { cooldownFailureOf } from "#__fixtures__/annotation-repository/capabilit
 
 const ATTACHMENT = "ABCD2345";
 const OTHER_ATTACHMENT = "WXYZ6789";
-const LIBRARY = "users/0";
 
 const WRITABLE = { kind: "writable" } as const;
 const CLOSED = { kind: "read-only", reason: "zotero-unavailable" } as const;
@@ -39,14 +38,6 @@ function copyOf(capability: EditingCapability, now: DateTime.Utc) {
   return { label, detail };
 }
 
-function readOnlyLines(
-  reason: Extract<EditingCapability, { kind: "read-only" }>["reason"],
-  now: DateTime.Utc,
-): string[] {
-  const { label, detail } = copyOf({ kind: "read-only", reason }, now);
-  return detail === null ? [label] : [label, detail];
-}
-
 function everyAttachmentIs(
   ledger: CapabilityNoticeLedger,
   capability: EditingCapability,
@@ -59,7 +50,7 @@ function everyAttachmentIs(
 it("gives a remembered grant a brief success notice", () => {
   const notice = allowEditingNotice({ value: undefined }, clock().instant);
 
-  expect(notice).toMatchObject({ sticky: false, action: null });
+  expect(notice).toMatchObject({ action: null });
   expect(notice?.durationMs).toBe(3000);
 });
 
@@ -86,7 +77,6 @@ describe("a blocked keyboard gesture", () => {
     expect(first).toEqual({
       title: label,
       lines: [detail],
-      sticky: false,
       action: anyOf(String),
     });
 
@@ -130,75 +120,20 @@ it("offers no settings for a group that lets this user edit nothing", () => {
   ).toMatchObject({ action: null });
 });
 
-describe("a write Zotero refused", () => {
-  it("rolls back with one sticky notice for the requests ZotLit should not send", () => {
-    const time = clock();
-    const ledger = new CapabilityNoticeLedger(time.read);
-
-    const invalid = ledger.writeRefused(
-      { kind: "invalid-response", issue: "400 Invalid JSON" },
-      LIBRARY,
-    );
-    const unsupported = ledger.writeRefused(
-      { kind: "incompatible-zotero" },
-      LIBRARY,
-    );
-
-    expect(invalid).toMatchObject({ sticky: true });
-    expect(unsupported).toMatchObject({ sticky: true });
-    expect(invalid).not.toHaveProperty("durationMs");
-    expect(unsupported).not.toHaveProperty("durationMs");
-    expect(invalid?.lines).toEqual(
-      readOnlyLines("invalid-response", time.instant),
-    );
-    expect(unsupported?.lines).toEqual(
-      readOnlyLines("incompatible-zotero", time.instant),
-    );
-    expect(invalid?.title).toBe(unsupported?.title);
-  });
-
-  it("says a read-only library once while that refusal stands, per library", () => {
-    const ledger = new CapabilityNoticeLedger(clock().read);
-    const refusal = { kind: "library-read-only" } as const;
-
-    expect(ledger.writeRefused(refusal, LIBRARY)).not.toBeNull();
-    expect(ledger.writeRefused(refusal, LIBRARY)).toBeNull();
-    expect(ledger.writeRefused(refusal, "groups/4711")).not.toBeNull();
-    expect(ledger.writeRefused(refusal, "groups/4711")).toBeNull();
-
-    ledger.writeRefusalsRetired();
-    expect(ledger.writeRefused(refusal, LIBRARY)).not.toBeNull();
-    expect(ledger.writeRefused(refusal, "groups/4711")).not.toBeNull();
-  });
-
-  it("leaves the refusals the write path answers itself alone", () => {
-    const ledger = new CapabilityNoticeLedger(clock().read);
-    const answered = [
-      { kind: "unauthorized" },
-      { kind: "denied" },
-      { kind: "not-confirmed" },
-      { kind: "conflict" },
-      { kind: "unreachable" },
-      { kind: "local-api-disabled" },
-      { kind: "unknown-outcome" },
-      { kind: "server-changed" },
-      cooldownFailureOf(60),
-    ] as const;
-
-    expect(
-      answered.map((failure) => ledger.writeRefused(failure, LIBRARY)),
-    ).toEqual(answered.map(() => null));
-  });
-});
-
 describe("a Zotero database swapped under the port", () => {
   it("says one notice per database, whatever found the change", () => {
     const time = clock();
     const ledger = new CapabilityNoticeLedger(time.read);
 
     const first = ledger.serverChanged("A1B2C3D4E5F6");
-    expect(first?.lines).toEqual(readOnlyLines("server-changed", time.instant));
-    expect(first).toMatchObject({ sticky: false });
+    const { label, detail } = copyOf(
+      { kind: "read-only", reason: "server-changed" },
+      time.instant,
+    );
+    expect(first).toMatchObject({
+      title: label,
+      lines: [anyOf(String), detail],
+    });
 
     expect(ledger.serverChanged("A1B2C3D4E5F6")).toBeNull();
     expect(ledger.serverChanged("A1B2C3D4E5F6")).toBeNull();

@@ -7,7 +7,6 @@ import type { LockReason } from "./lock.ts";
 
 export type WriteFailure =
   | LocalApiFailure
-  | { kind: "db-source" }
   | { kind: "unknown-annotation" }
   | { kind: "position-too-large" }
   | { kind: "not-stored" }

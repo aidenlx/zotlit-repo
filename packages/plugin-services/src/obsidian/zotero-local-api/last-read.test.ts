@@ -75,15 +75,12 @@ it.each([keyRejected, unreachable])(
     );
     await using _owned = disposable;
     await bridge.runPromise(service.probe);
-    const refused = vi.fn();
     const changed = vi.fn();
-    bridge.subscribe(service.writeRefusals, refused);
     bridge.subscribe(service.serverChanges, changed);
     await bridge.runPromise(
       service.writeLastRead(ATTACHMENT_KEY, SERVER_ID, NOW),
     );
     await bridge.runPromise(service.probe);
-    expect(refused).not.toHaveBeenCalled();
     expect(changed).not.toHaveBeenCalled();
     expect(credentials.record?.key).toBe(
       write === keyRejected ? undefined : "remembered-key",
@@ -174,7 +171,6 @@ it("silently adopts a source discovered by a rejected background write", async (
   await bridge.runPromise(service.probe);
   const notice = vi.fn();
   bridge.subscribe(service.serverChanges, notice);
-  bridge.subscribe(service.writeRefusals, notice);
   await bridge.runPromise(
     service.writeLastRead(ATTACHMENT_KEY, SERVER_ID, NOW),
   );

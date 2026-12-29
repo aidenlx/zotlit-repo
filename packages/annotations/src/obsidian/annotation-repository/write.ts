@@ -225,8 +225,6 @@ export function writeFailureReason(
   now: CopyInstant,
 ): string {
   switch (failure.kind) {
-    case "db-source":
-      return m.annot_view_write_reason_db_source();
     case "unknown-annotation":
       return m.annot_view_write_reason_unknown_annotation();
     case "position-too-large":

@@ -252,47 +252,6 @@ export function readAnnotationPage(
   return { value: annotations };
 }
 
-export function readCreateResult(
-  { created }: LocalWritten,
-  expected: {
-    parentKey: string;
-    type: ResolvedAnnotationTypeName;
-    standing?: LocalApiAnnotation;
-  },
-): LocalApiResult<LocalApiAnnotation> {
-  if (created === null)
-    return { failure: invalid("create answered no object") };
-  const { successful, success, unchanged, failed } = created;
-  const [refused] = Object.values(failed);
-  if (refused) {
-    return {
-      failure:
-        refused.code === 412
-          ? { kind: "conflict" }
-          : invalid(`create refused: ${refused.code} ${refused.message}`),
-    };
-  }
-  if (expected.standing && unchanged["0"] !== undefined)
-    return { value: expected.standing };
-
-  const key = success["0"];
-  const item = successful["0"];
-  if (key === undefined || item === undefined) {
-    return { failure: invalid("create answered no object") };
-  }
-  if (!isItemKey(key) || item.key !== key || item.data.key !== key) {
-    return { failure: invalid(`create answered key ${item.key}`) };
-  }
-  const annotation = readAnnotationItem(item, expected.parentKey);
-  if ("failure" in annotation) return annotation;
-  if (annotation.value.type !== expected.type) {
-    return {
-      failure: invalid(`create answered ${annotation.value.type}`),
-    };
-  }
-  return annotation;
-}
-
 export function libraryParams({
   groupID,
 }: {

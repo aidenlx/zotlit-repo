@@ -4,10 +4,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SettledAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import { editingGiven } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type { AccessPrompt } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
-import type {
-  LocalApiFailure,
-  LocalApiResult,
-} from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import type { LocalApiResult } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { EditingCapability } from "./capability.ts";
@@ -29,7 +26,6 @@ import {
 export interface CapabilityNotice {
   title: string;
   lines: readonly string[];
-  sticky: boolean;
   durationMs?: number;
   action: string | null;
 }
@@ -117,7 +113,6 @@ export function decisionNotice({
         ? m.notice_unsent_decision_papers()
         : m.notice_unsent_decision_detail({ count }),
     ],
-    sticky: false,
     action: m.notice_write_conflict_show(),
   };
 }
@@ -176,7 +171,7 @@ function decisionText(
 }
 
 function plainNotice(title: string): CapabilityNotice {
-  return { title, lines: [], sticky: false, action: null };
+  return { title, lines: [], action: null };
 }
 
 function capabilityNotice(
@@ -197,7 +192,6 @@ export class CapabilityNoticeLedger {
   readonly #now;
   readonly #episodes = new Map<string, Set<string>>();
   #serverSpoken: string | null = null;
-  readonly #readOnlyLibraries = new Set<string>();
   readonly #conflictsSpoken = new Set<string>();
 
   constructor(now: () => DateTime.Utc) {
@@ -219,7 +213,15 @@ export class CapabilityNoticeLedger {
   serverChanged(serverID: string): CapabilityNotice | null {
     if (this.#serverSpoken === serverID) return null;
     this.#serverSpoken = serverID;
-    return this.#rolledBack("server-changed", false);
+    const notice = capabilityNotice(
+      { kind: "read-only", reason: "server-changed" },
+      this.#now(),
+    );
+    return {
+      ...notice,
+      lines: [m.notice_server_changed_unsent(), ...notice.lines],
+      action: m.notice_capability_open_settings(),
+    };
   }
 
   conflictOffScreen(annotationKey: string): boolean {
@@ -230,10 +232,6 @@ export class CapabilityNoticeLedger {
 
   conflictResolved(annotationKey: string): void {
     this.#conflictsSpoken.delete(annotationKey);
-  }
-
-  writeRefusalsRetired(): void {
-    this.#readOnlyLibraries.clear();
   }
 
   blockedGesture(
@@ -256,41 +254,6 @@ export class CapabilityNoticeLedger {
     return {
       ...capabilityNotice(capability, this.#now()),
       action: blockedGestureAction(capability),
-    };
-  }
-
-  writeRefused(
-    failure: LocalApiFailure,
-    library: string,
-  ): CapabilityNotice | null {
-    switch (failure.kind) {
-      case "invalid-response":
-        return this.#rolledBack("invalid-response", true);
-      case "incompatible-zotero":
-        return this.#rolledBack("incompatible-zotero", true);
-      case "library-read-only": {
-        if (this.#readOnlyLibraries.has(library)) return null;
-        this.#readOnlyLibraries.add(library);
-        return this.#rolledBack("library-read-only", false);
-      }
-      default:
-        return null;
-    }
-  }
-
-  #rolledBack(
-    reason: Extract<EditingCapability, { kind: "read-only" }>["reason"],
-    sticky: boolean,
-  ): CapabilityNotice {
-    const { label, detail } = editingCapabilityCopy(
-      { kind: "read-only", reason },
-      this.#now(),
-    );
-    return {
-      title: m.notice_write_not_saved(),
-      lines: detail === null ? [label] : [label, detail],
-      sticky,
-      action: m.notice_capability_open_settings(),
     };
   }
 }

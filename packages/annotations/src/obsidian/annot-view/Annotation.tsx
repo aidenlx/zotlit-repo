@@ -330,7 +330,7 @@ function fieldDraftActions(
   { field, text }: { field: TextField; text: string },
 ): TextDraftActions {
   return {
-    save: () => actions.onSaveField(annot, field, { text }),
+    save: () => actions.onSaveField(annot, field, text),
     allowEditing: () => actions.onAllowEditing(),
     discard: () => actions.onDiscardDraft(annot, field),
     applyAgain: () => actions.onApplyAgain(annot, field),
@@ -418,7 +418,7 @@ function useTagSession(annot: AnnotationRecord) {
   const target = useEditingTarget(annot.key, "tags");
   const editing = useAnnotStore((s) => isEditing(s, annot.key, "tags"));
   const draft = useAnnotStore((s) => s.tagDrafts.get(annot.key) ?? null);
-  const save = (): void => actions.onSaveTags(annot, { automatic: true });
+  const save = (): void => actions.onSaveTags(annot);
   return {
     draft,
     open: editing,
@@ -663,12 +663,12 @@ function FieldEditor({
   const hasQuestion = draft?.state.kind === "conflict";
   const saveOnLeave = (next: Node | null): void => {
     if (closing.current) return;
-    actions.onSaveField(annot, field, { text: editorText(), automatic: true });
+    actions.onSaveField(annot, field, editorText());
     if (hasQuestion && !closesOnRelease(next)) close();
   };
   const store = (): void => {
     if (!sheet.current) return;
-    actions.onSaveField(annot, field, { text: sheet.current.text() });
+    actions.onSaveField(annot, field, sheet.current.text());
     if (hasQuestion) close();
   };
   const askIfLeft = useEffectEvent(() => {

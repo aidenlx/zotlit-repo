@@ -1,3 +1,6 @@
+// The level abbreviations and the message loop follow dahlia/logtape `packages/logtape/src/formatter.ts` (@logtape/logtape 2.0.7).
+// Original implementation © 2024–2025 Hong Minhee, MIT License.
+
 export const LOG_LEVELS = [
   "trace",
   "debug",

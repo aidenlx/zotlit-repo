@@ -1,4 +1,7 @@
-import type { FileSyncSourceId } from "#core/attachment-file/file-sync.ts";
+import type {
+  FileSyncSource,
+  FileSyncSourceId,
+} from "#core/attachment-file/file-sync.ts";
 import type { WebDavSetting } from "#core/attachment-file/webdav.ts";
 import type {
   SettingsKey,
@@ -250,7 +253,7 @@ export function fileSyncItems(
             });
           },
         },
-        ...webDavItems(ctx, () => {
+        ...webDavItems(ctx, offered, () => {
           const read = resolveFileSource(
             "my-library",
             ctx.tab.sync(choice),
@@ -302,26 +305,38 @@ export const webDavControl = {
     }),
 };
 
-export function webDavAddressWarning(entered: string): string | null {
+const WEBDAV_ADDRESS_WARNINGS = {
+  "clear-text": () => m.settings_webdav_address_clear_text(),
+  "not-absolute": () => m.settings_webdav_address_not_absolute(),
+  credentials: () => m.settings_webdav_address_credentials(),
+  malformed: () => m.settings_webdav_address_malformed(),
+  "use-zotlit-cloud": () => m.settings_webdav_address_zotlit_cloud(),
+  "zotlit-cloud-not-offered": () =>
+    m.settings_webdav_address_zotlit_cloud_not_offered(),
+};
+
+export function webDavAddressWarning(
+  entered: string,
+  offered: readonly { readonly id: FileSyncSourceId }[],
+): keyof typeof WEBDAV_ADDRESS_WARNINGS | null {
   const address = webDavAddressOf(entered);
   switch (address.kind) {
     case "root":
-      return address.clearText ? m.settings_webdav_address_clear_text() : null;
+      return address.clearText ? "clear-text" : null;
     case "empty":
       return null;
-    case "not-absolute":
-      return m.settings_webdav_address_not_absolute();
-    case "credentials":
-      return m.settings_webdav_address_credentials();
-    case "malformed":
-      return m.settings_webdav_address_malformed();
     case "zotlit-cloud-storage":
-      return m.settings_webdav_address_zotlit_cloud();
+      return offered.some(({ id }) => id === "zotlit-cloud")
+        ? "use-zotlit-cloud"
+        : "zotlit-cloud-not-offered";
+    default:
+      return address.kind;
   }
 }
 
 function webDavItems(
   ctx: SettingTabContext,
+  offered: readonly FileSyncSource[],
   shown: () => boolean,
 ): SettingGroupItem<SettingsKey>[] {
   const account = ctx.tab.sync(webDavAccount);
@@ -338,7 +353,9 @@ function webDavItems(
         const desc = createFragment();
         desc.append(m.settings_webdav_address_desc(), createEl("br"), warning);
         const paint = (value: string) => {
-          warning.textContent = webDavAddressWarning(value) ?? "";
+          const kind = webDavAddressWarning(value, offered);
+          warning.textContent =
+            kind === null ? "" : WEBDAV_ADDRESS_WARNINGS[kind]();
         };
         const current = ctx.tab.sync(webdav.entered("address"));
         paint(current);
