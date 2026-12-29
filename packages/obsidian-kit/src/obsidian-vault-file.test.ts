@@ -1,6 +1,7 @@
 import type { App, DataAdapter } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { nodeAdapter } from "#__fixtures__/node-adapter.ts";
@@ -174,6 +175,22 @@ describe("the one check of the local server", () => {
     expect(first.readRange).toBeUndefined();
     expect(await first.readWhole(signal)).toEqual(FILE);
     expect((await open()).readRange).toBeDefined();
+  });
+
+  it("logs a failed check one time, with its cause, for all PDFs that wait for it", async () => {
+    using logs = captureLogRecords();
+    const { app } = mobile(() => new Response(null, { status: 500 }));
+    const open = (path: string) =>
+      openVaultFile(app, path, { signal, probe: PROBE });
+
+    await Promise.all([open("a.pdf"), open("b.pdf")]);
+
+    expect(logs.records).toMatchObject([
+      {
+        level: "warning",
+        properties: { probe: PROBE, error: { reason: "failed" } },
+      },
+    ]);
   });
 
   it("finds ranges when the server sends the rest of the file after the range, as on Android, reads only the bytes it asks for, and cancels the rest", async () => {
