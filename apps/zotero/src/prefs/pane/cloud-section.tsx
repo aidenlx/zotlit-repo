@@ -141,6 +141,8 @@ function Storage({ storage, act }: { storage: StorageView; act: Act }) {
           />
           <p
             id={USED}
+            // Lets the search of Zotero's settings find "storage", which this line does not say.
+            data-search-strings="zotlit-pane-sync-replaces"
             className="zt:text-muted-foreground zt:tabular-nums"
             {...fluent(storage.text)}
           />
