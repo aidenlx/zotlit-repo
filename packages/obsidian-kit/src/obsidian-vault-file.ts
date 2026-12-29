@@ -272,39 +272,60 @@ async function readUpTo(
   return bytes.subarray(0, filled);
 }
 
+async function askLocalServer<T>(
+  { adapter, path }: ServedFile,
+  take: (
+    response: Response,
+    readUpTo: (limit: number) => Promise<Uint8Array>,
+  ) => Promise<T>,
+  { range, signal }: { readonly range?: Range; readonly signal?: AbortSignal },
+): Promise<T> {
+  const response = await unlessStalled((stalled) =>
+    fetch(adapter.getResourcePath(path), {
+      ...(range && {
+        headers: {
+          Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
+        },
+      }),
+      cache: "no-store",
+      signal: signal ? AbortSignal.any([signal, stalled]) : stalled,
+    }),
+  );
+  const reader = response.body?.getReader();
+  try {
+    checkStatus(response, path);
+    return await take(response, async (limit) =>
+      reader ? readUpTo(reader, limit) : new Uint8Array(),
+    );
+  } finally {
+    // The Android server sends the file on to its end, past the range asked for.
+    await reader?.cancel().catch(() => undefined);
+  }
+}
+
 /** A turn starts only when the page thread is free, so reads that follow each other share one. `run` awaits each read before the next. */
 function localServerTurn<T>(
-  { adapter, path }: ServedFile,
+  file: ServedFile,
   run: (read: ReadInTurn) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const read: ReadInTurn = async (request) => {
-    const { offset, length, expectedTotal } = request;
-    const response = await unlessStalled((stalled) =>
-      fetch(adapter.getResourcePath(path), {
-        headers: { Range: `bytes=${offset}-${offset + length - 1}` },
-        cache: "no-store",
-        signal: signal ? AbortSignal.any([signal, stalled]) : stalled,
-      }),
+  const read: ReadInTurn = (request) =>
+    askLocalServer(
+      file,
+      async (response, readUpTo) => {
+        const { length, expectedTotal } = request;
+        const { status } = response;
+        const total = totalOf(response, request);
+        if (
+          total === null ||
+          (expectedTotal !== undefined && total !== expectedTotal)
+        )
+          return { status, total, bytes: null };
+        const bytes = await readUpTo(length);
+        return { status, total, bytes: bytes.length === length ? bytes : null };
+      },
+      { range: request, signal },
     );
-    const reader = response.body?.getReader();
-    try {
-      checkStatus(response, path);
-      const { status } = response;
-      const total = totalOf(response, request);
-      if (
-        !reader ||
-        total === null ||
-        (expectedTotal !== undefined && total !== expectedTotal)
-      )
-        return { status, total, bytes: null };
-      const bytes = await readUpTo(reader, length);
-      return { status, total, bytes: bytes.length === length ? bytes : null };
-    } finally {
-      // The Android server sends the file on to its end, past the range asked for.
-      await reader?.cancel().catch(() => undefined);
-    }
-  };
   return navigator.locks.request(LOCK_OF_ALL_PLUGINS, { signal }, () =>
     run(read),
   );
@@ -328,15 +349,14 @@ async function localServerRead(
 }
 
 /** Reads the file with one request. Obsidian's `readBinary` sends a file below 5 MB over the native bridge, which is about 10 times as slow on iOS. */
-async function localServerWhole({
-  adapter,
-  path,
-}: ServedFile): Promise<Uint8Array> {
-  const response = await fetch(adapter.getResourcePath(path), {
-    cache: "no-store",
+function localServerWhole(
+  file: ServedFile,
+  size: number,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  return askLocalServer(file, (_response, readUpTo) => readUpTo(size), {
+    signal,
   });
-  checkStatus(response, path);
-  return new Uint8Array(await response.arrayBuffer());
 }
 
 const rangeServers = new WeakMap<DataAdapter, Promise<boolean>>();
@@ -345,7 +365,8 @@ const rangeServers = new WeakMap<DataAdapter, Promise<boolean>>();
  * Whether the app's local server gives one range of a file, asked once for all
  * reads. Two overlapping ranges of `probe` must agree, so a server that answers
  * 206 but sends the file from its first byte gives none. A server that ignores
- * `Range` answers 200, as Obsidian on iOS does.
+ * `Range` answers 200, as Obsidian on iOS does. A check that fails counts as
+ * none for the reads that wait for it, and the next read asks again.
  */
 function servesRanges(adapter: DataAdapter, probe: string): Promise<boolean> {
   const known = rangeServers.get(adapter);
@@ -362,9 +383,11 @@ function servesRanges(adapter: DataAdapter, probe: string): Promise<boolean> {
     return (
       tail.bytes?.every((byte, index) => byte === bytes[half + index]) ?? false
     );
+  }).catch(() => {
+    rangeServers.delete(adapter);
+    return false;
   });
   rangeServers.set(adapter, asked);
-  asked.catch(() => rangeServers.delete(adapter));
   return asked;
 }
 
@@ -406,7 +429,9 @@ function pinned(
       if (!allowLarge) refuseLarge(disk);
       check(disk);
       const bytes = await (held?.() ??
-        (ranged ? read(0, size, signal) : localServerWhole({ adapter, path })));
+        (ranged
+          ? read(0, size, signal)
+          : localServerWhole({ adapter, path }, size, signal)));
       check(await onDisk(adapter, path, signal));
       if (bytes.byteLength !== size)
         throw VaultFileError.make({ reason: "unreadable" });
@@ -468,7 +493,10 @@ export function vaultFileRanges(
       return localServerRead({ adapter, path }, { offset, length });
     whole ??= onDisk(adapter, path).then((disk) => {
       refuseLarge(disk);
-      return localServerWhole({ adapter, path });
+      return localServerWhole({ adapter, path }, disk.size);
+    });
+    whole.catch(() => {
+      whole = undefined;
     });
     return (await whole).slice(offset, offset + length);
   };

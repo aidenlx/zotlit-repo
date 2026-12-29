@@ -226,6 +226,8 @@ describe("a server that sends nothing", () => {
   it("fails the read after 30 s, and ends the request", async () => {
     let ended = 0;
     const { app } = mobile(ranges);
+    const read = vaultFileRanges(app, PACK);
+    await read(0, 16);
     vi.stubGlobal(
       "fetch",
       (_url: string, init: RequestInit) =>
@@ -242,7 +244,7 @@ describe("a server that sends nothing", () => {
         }),
     );
     let outcome: unknown = "pending";
-    void vaultFileRanges(app, PACK)(0, 16).then(
+    void read(0, 16).then(
       (bytes) => {
         outcome = bytes;
       },
