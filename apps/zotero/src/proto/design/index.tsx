@@ -9,15 +9,8 @@ import { CloudSection } from "./cloud.tsx";
 import { DatabaseSection } from "./database.tsx";
 import { confirmReplace, confirmStop } from "./dialogs.ts";
 import { ObsidianSection } from "./obsidian.tsx";
-import { LayoutContext } from "./parts.tsx";
 import type { SceneChoice } from "./scenes.ts";
-import {
-  CLOUD_SCENES,
-  DATABASE_SCENES,
-  LAYOUTS,
-  LIVE,
-  sceneChoice,
-} from "./scenes.ts";
+import { CLOUD_SCENES, DATABASE_SCENES, LIVE, sceneChoice } from "./scenes.ts";
 
 import { CompanionPrefs } from "#prefs/index.ts";
 
@@ -55,7 +48,6 @@ function DevSwitch({
       Design state: {part("cloud", CLOUD_SCENES)}
       {part("database", DATABASE_SCENES)}
       {part("live", LIVE)}
-      {part("layout", LAYOUTS)}
     </div>
   );
 }
@@ -66,7 +58,7 @@ function Pane({ api }: { api: DesignApi }) {
   const go = (next: Partial<SceneChoice>) =>
     api.setScene({ ...api.scene(), ...next });
   return (
-    <LayoutContext.Provider value={scene.layout}>
+    <>
       <ObsidianSection
         live={LIVE[scene.live]}
         onLive={(on) => go({ live: on ? "on" : "off" })}
@@ -93,7 +85,7 @@ function Pane({ api }: { api: DesignApi }) {
         onUpdate={() => go({ database: "updated" })}
       />
       {api.showSwitch && <DevSwitch scene={scene} set={api.setScene} />}
-    </LayoutContext.Provider>
+    </>
   );
 }
 
@@ -106,8 +98,8 @@ export const attachDesign = Effect.fnUntraced(function* ({
   const api: DesignApi = {
     window,
     scene: () => sceneChoice(prefs.read(SCENE)),
-    setScene: ({ cloud, database, live, layout }) =>
-      void run(prefs.set(SCENE, `${cloud} ${database} ${live} ${layout}`)),
+    setScene: ({ cloud, database, live }) =>
+      void run(prefs.set(SCENE, `${cloud} ${database} ${live}`)),
     onScene: (listener) => {
       const fiber = run(
         Stream.runForEach(prefs.changes(SCENE), () => Effect.sync(listener)),

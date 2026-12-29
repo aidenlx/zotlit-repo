@@ -3,13 +3,7 @@ import type { FailReason } from "#cloud/device-flow.ts";
 import type { StorageUsage } from "#cloud/storage-usage.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
 import type { ComponentChildren } from "preact";
-import {
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { storageUsageWords } from "@zotlit/shared/storage-usage";
 
@@ -22,7 +16,6 @@ import {
   facts,
   focusRing,
   Group,
-  LayoutContext,
   Live,
   Meter,
   muted,
@@ -502,9 +495,7 @@ function PhoneSetup({ justMade }: { justMade: boolean }) {
           <span {...t("zotlit-pane-phone")} />
         </Row>
       </summary>
-      <ol
-        class={`zt:flex zt:flex-col zt:gap-3 zt:pt-1 ${useContext(LayoutContext) === "card" ? "zt:px-3 zt:pb-3" : ""}`}
-      >
+      <ol class="zt:flex zt:flex-col zt:gap-3 zt:px-3 zt:pt-1 zt:pb-3">
         <Step number={1}>
           <p {...t("zotlit-pane-phone-path")} />
         </Step>

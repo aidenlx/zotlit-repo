@@ -75,27 +75,23 @@ export const DATABASE_SCENES = {
 export type CloudSceneName = keyof typeof CLOUD_SCENES;
 export type DatabaseSceneName = keyof typeof DATABASE_SCENES;
 
-/** The two layouts that were compared for the status. */
-export const LAYOUTS = { card: true, flat: true } as const;
 export const LIVE = { off: false, on: true } as const;
 
 export interface SceneChoice {
   readonly cloud: CloudSceneName;
   readonly database: DatabaseSceneName;
   readonly live: keyof typeof LIVE;
-  readonly layout: keyof typeof LAYOUTS;
 }
 
 const has = <T extends object>(table: T, name: unknown): name is keyof T =>
   typeof name === "string" && Object.hasOwn(table, name);
 
 export function sceneChoice(pref: unknown): SceneChoice {
-  const [cloud, database, live, layout] = String(pref).split(" ");
+  const [cloud, database, live] = String(pref).split(" ");
   return {
     cloud: has(CLOUD_SCENES, cloud) ? cloud : "signed-out",
     database: has(DATABASE_SCENES, database) ? database : "updated",
     live: has(LIVE, live) ? live : "off",
-    layout: has(LAYOUTS, layout) ? layout : "card",
   };
 }
 

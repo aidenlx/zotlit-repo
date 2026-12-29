@@ -2,8 +2,6 @@
 import type { FluentMessageArgs } from "#lib/l10n.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
 import type { ComponentChildren } from "preact";
-import { createContext } from "preact";
-import { useContext } from "preact/hooks";
 
 import type { IconName } from "./icons.tsx";
 import { Icon } from "./icons.tsx";
@@ -18,9 +16,6 @@ export function t<I extends FluentMessageId>(
     "data-l10n-args": args && JSON.stringify(args),
   };
 }
-
-export type Layout = "card" | "flat";
-export const LayoutContext = createContext<Layout>("card");
 
 export const muted = "zt:text-muted-foreground";
 /** Zotero 11 paints no ring on a native button or checkbox, so this gives them the one that its menus have. */
@@ -55,13 +50,7 @@ export function Section({
 /** The rows of a section. */
 export function Group({ children }: { children: ComponentChildren }) {
   return (
-    <div
-      class={
-        useContext(LayoutContext) === "card"
-          ? "zt:divide-y zt:divide-border zt:overflow-clip zt:rounded-md zt:border zt:border-border zt:bg-card"
-          : "zt:flex zt:flex-col zt:gap-4"
-      }
-    >
+    <div class="zt:divide-y zt:divide-border zt:overflow-clip zt:rounded-md zt:border zt:border-border zt:bg-card">
       {children}
     </div>
   );
@@ -89,10 +78,9 @@ export function Row({
   below?: ComponentChildren;
   dense?: boolean;
 }) {
-  const card = useContext(LayoutContext) === "card";
   return (
     <div
-      class={`zt:grid zt:grid-cols-[20px_minmax(0,1fr)_auto] zt:gap-x-2.5 ${card ? `zt:px-3 ${dense ? "" : "zt:py-2.5"} ${TINTS[tint]}` : ""}`}
+      class={`zt:grid zt:grid-cols-[20px_minmax(0,1fr)_auto] zt:gap-x-2.5 zt:px-3 ${dense ? "" : "zt:py-2.5"} ${TINTS[tint]}`}
     >
       <div class="zt:col-start-1 zt:flex zt:h-6 zt:items-center zt:justify-center">
         {lead}
