@@ -72,12 +72,14 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
   () => {
     registerPairedRun();
 
+    const restoreFixture = () =>
+      restorePairedFixture({ prepareAuthorization: false });
+
     beforeAll(async () => {
+      await restoreFixture();
       await obRun(vaultId!, ({ page }) => page.activateMainWindow());
-    });
-    afterAll(async () => {
-      await restorePairedFixture({ prepareAuthorization: false });
     }, 60_000);
+    afterAll(restoreFixture, 60_000);
 
     it("opens a paper, a PDF page and an annotation of Zotero in Obsidian from their context menus, and leaves Zotero its item menu once it is off", async () => {
       await using stack = new AsyncDisposableStack();
