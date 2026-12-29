@@ -43,7 +43,7 @@ jobs:
     outputs:
       digest: ${{ steps.pack.outputs.digest }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -64,6 +64,7 @@ jobs:
         run: node packages/search-tokenizer/scripts/tokenizer-build.ts
       - name: Pack the Cloud Replica Build
         id: pack
+        shell: bash
         run: |
           node --import ./packages/config/sql-register.ts apps/cloud-replica/scripts/pack.ts --out "$RUNNER_TEMP/cloud-replica" | tee -a "$GITHUB_STEP_SUMMARY"
           file=$(ls "$RUNNER_TEMP"/cloud-replica/cloud-replica-*.tar.gz)
@@ -71,7 +72,7 @@ jobs:
           echo "digest=${digest%.tar.gz}" >> "$GITHUB_OUTPUT"
       - name: The build digest, the same build, the check of the consumer and the packed script in workerd
         run: pnpm --filter @zotlit/cloud-replica exec vitest run scripts/
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cloud-replica-build
           path: ${{ runner.temp }}/cloud-replica/
@@ -123,13 +124,13 @@ jobs:
           fi
           asset="cloud-replica-$DIGEST.tar.gz"
           if [ "$(ls "$BUILD")" != "$asset" ]; then
-            echo "::error::The artifact cloud-replica-build holds $(ls "$BUILD" | xargs), and the store takes only $asset."
+            echo "::error::The artifact cloud-replica-build holds $(cd "$BUILD" && echo *), and the store takes only $asset."
             exit 1
           fi
           mkdir "$RUNNER_TEMP/unpacked"
           tar -xzf "$BUILD/$asset" -C "$RUNNER_TEMP/unpacked"
           cd "$RUNNER_TEMP/unpacked"
-          if [ "$(ls | sort | xargs)" != "$( (awk '{ print $2 }' SHA256SUMS; echo SHA256SUMS) | sort | xargs)" ]; then
+          if [ "$(printf '%s\n' * | sort | xargs)" != "$( (awk '{ print $2 }' SHA256SUMS; echo SHA256SUMS) | sort | xargs)" ]; then
             echo "::error::The build holds other files than its SHA256SUMS lists."
             exit 1
           fi
