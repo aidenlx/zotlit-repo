@@ -426,6 +426,8 @@ pnpm fixture zotero
 
 A Paired Zotero session can change the generated database. Close Paired Zotero with `pnpm fixture stop` and run `pnpm fixture` to reset the complete Fixture to the Fixture Spec.
 
+For a Zotero with an empty library and no Fixture, run `pnpm zotero-profile open <name>`. Before you start an upgraded Zotero on a profile of your own, `pnpm zotero-profile prepare <profile-dir>` keeps its start page and upgrade banner away.
+
 ## Regenerate the pristine Zotero template
 
 Before regeneration, align these version declarations with the target Zotero release:
