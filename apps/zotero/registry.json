@@ -58,7 +58,7 @@
       "name": "status-icon",
       "type": "registry:ui",
       "title": "StatusIcon",
-      "description": "Use for the state of a thing outside a StatusRow; tones ok, idle, warning and error, each with its own shape and color.",
+      "description": "Use for the state of a thing outside a StatusRow; tones ok, busy, idle, warning and error, each with its own shape and color.",
       "files": [
         { "path": "src/prefs/ui/status-icon.tsx", "type": "registry:ui" }
       ]
@@ -76,6 +76,54 @@
       "title": "Meter",
       "description": "Use for an amount that has a limit, such as storage; its tone follows the state of the row.",
       "files": [{ "path": "src/prefs/ui/meter.tsx", "type": "registry:ui" }]
+    },
+    {
+      "name": "progress-steps",
+      "type": "registry:ui",
+      "title": "ProgressSteps",
+      "description": "Use for a setup of a few steps that runs by itself, in the place of a meter; the title of its row names the step.",
+      "files": [
+        { "path": "src/prefs/ui/progress-steps.tsx", "type": "registry:ui" }
+      ]
+    },
+    {
+      "name": "fact-list",
+      "type": "registry:ui",
+      "title": "FactList",
+      "description": "Use for what a state means for the user, one short line each, with an icon that tells its kind.",
+      "files": [{ "path": "src/prefs/ui/fact-list.tsx", "type": "registry:ui" }]
+    },
+    {
+      "name": "disclosure-row",
+      "type": "registry:ui",
+      "title": "DisclosureRow",
+      "description": "Use for steps or details that most visits do not need; a row of a card that opens.",
+      "files": [
+        { "path": "src/prefs/ui/disclosure-row.tsx", "type": "registry:ui" }
+      ]
+    },
+    {
+      "name": "numbered-steps",
+      "type": "registry:ui",
+      "title": "NumberedSteps and NumberedStep",
+      "description": "Use for what the user does in order, such as the setup of a phone.",
+      "files": [
+        { "path": "src/prefs/ui/numbered-steps.tsx", "type": "registry:ui" }
+      ]
+    },
+    {
+      "name": "copy-list",
+      "type": "registry:ui",
+      "title": "CopyList and CopyItem",
+      "description": "Use for values that the user takes to another device; each is text to read, with a button that copies it. Text that the other device adds is grey and stays out of the copy.",
+      "files": [{ "path": "src/prefs/ui/copy-list.tsx", "type": "registry:ui" }]
+    },
+    {
+      "name": "route",
+      "type": "registry:ui",
+      "title": "Route",
+      "description": "Use for a picture of where files go: two or three places with an arrow between them.",
+      "files": [{ "path": "src/prefs/ui/route.tsx", "type": "registry:ui" }]
     }
   ]
 }

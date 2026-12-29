@@ -3,10 +3,11 @@ import { cva } from "class-variance-authority";
 import type { IconName } from "./icon.tsx";
 import { Icon } from "./icon.tsx";
 
-export type StatusTone = "ok" | "idle" | "warning" | "error";
+export type StatusTone = "ok" | "busy" | "idle" | "warning" | "error";
 
 const ICONS = {
   ok: "success",
+  busy: "sync",
   idle: "clock",
   warning: "warning",
   error: "error",
@@ -16,6 +17,7 @@ const color = cva("", {
   variants: {
     tone: {
       ok: "zt:text-success",
+      busy: "zt:text-muted-foreground zt:motion-safe:animate-spin",
       idle: "zt:text-muted-foreground",
       warning: "zt:text-warning",
       error: "zt:text-destructive",

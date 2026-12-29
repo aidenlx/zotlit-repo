@@ -9,6 +9,7 @@ import { render } from "preact";
 import type { DatabaseActions } from "./database-section.tsx";
 import { DatabaseSection } from "./database-section.tsx";
 import { databaseView } from "./model.ts";
+import { mountOf } from "./mount.ts";
 
 import "#prefs/ui/theme.css";
 import type { ObsidianActions } from "./obsidian-section.tsx";
@@ -27,12 +28,6 @@ const LIVE_UPDATES = "extensions.zotlit.notify" as const;
 const ADDRESS = "extensions.zotlit.notify-url" as const;
 const OPEN_IN = "extensions.zotlit.pane-type" as const;
 const AUTOMATIC = "extensions.zotlit.wal-checkpoint";
-
-function mountOf({ root }: PrefsPane, id: string): Element {
-  const element = root.ownerDocument.getElementById(id);
-  if (!element) throw new Error(`the ZotLit pane has no #${id}`);
-  return element;
-}
 
 export const attachSettings = Effect.fnUntraced(function* (pane: PrefsPane) {
   const obsidian = mountOf(pane, "zotlit-pane-obsidian");

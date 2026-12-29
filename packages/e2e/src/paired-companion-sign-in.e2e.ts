@@ -25,7 +25,7 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
   () => {
     registerPairedRun();
 
-    it("signs in to ZotLit Cloud with a code from the settings of Zotero, and gives Zotero a file store that it can sync with", async () => {
+    it("signs in to ZotLit Cloud with a code from the settings of Zotero, gives Zotero a file store that it can sync with, and puts the file sync settings back when the user stops", async () => {
       const { rdp } = authorizationFixture!;
       await using stack = new AsyncDisposableStack();
       const browser = stack.use(
@@ -48,25 +48,21 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
         ]),
       )`);
       const before = await fileSync();
-      stack.defer(async () => {
-        await rdp.json(`(() => {
-        const settings = Services.wm.getMostRecentWindow("zotero:pref");
-        settings?.document.getElementById("zotlit-cloud-stop")?.doCommand();
-        return true;
-      })()`);
-        await expect.poll(fileSync).toEqual(before);
-        await rdp.json(
+      stack.defer(() =>
+        rdp.json(
           `(Services.wm.getMostRecentWindow("zotero:pref")?.close(), true)`,
-        );
-      });
+        ),
+      );
+      const clickButton = async (message: `zotlit-${string}`) =>
+        zoteroClick(vaultId!, {
+          role: "button",
+          name: await companionLabel(rdp, message),
+        });
 
       await zoteroClick(vaultId!, { role: "menu", name: "Edit" });
       await zoteroClick(vaultId!, { role: "menuitem", name: "Settings" });
       await zoteroClick(vaultId!, { role: "option", name: "ZotLit" });
-      await zoteroClick(vaultId!, {
-        role: "button",
-        name: await companionLabel(rdp, "zotlit-prefs-cloud-use"),
-      });
+      await clickButton("zotlit-pane-sync-setup");
 
       await expect.poll(browser.opened, { timeout: 10_000 }).toHaveLength(1);
       const page = new URL((await browser.opened())[0]!);
@@ -85,7 +81,18 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
         url: host,
         verified: true,
       });
-      await zoteroSees(vaultId!, { any: true, sel: "#zotlit-cloud-files" });
+
+      await zoteroClick(vaultId!, {
+        any: true,
+        sel: "#zotlit-pane-cloud summary",
+      });
+      await clickButton("zotlit-pane-sync-stop");
+      await clickButton("zotlit-pane-stop-confirm");
+      await expect.poll(fileSync, { timeout: 10_000 }).toEqual(before);
+      await zoteroSees(vaultId!, {
+        role: "button",
+        name: await companionLabel(rdp, "zotlit-pane-sync-setup"),
+      });
     }, 120_000);
   },
 );

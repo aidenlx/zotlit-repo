@@ -1,8 +1,4 @@
-import type { FluentMessage } from "#lib/l10n.ts";
 import { Effect } from "effect";
-
-import type { StorageUsageWords } from "@zotlit/shared/storage-usage";
-import { storageUsageWords } from "@zotlit/shared/storage-usage";
 
 import { CompanionCloud } from "./cloud-api.ts";
 import { readPassword } from "./file-sync.ts";
@@ -31,66 +27,3 @@ export const readStorageUsage = Effect.gen(function* () {
     password,
   });
 });
-
-export interface UsageView {
-  readonly line: FluentMessage;
-  readonly action: "files" | "plans";
-  readonly note:
-    | {
-        readonly text: FluentMessage;
-        readonly strong: boolean;
-        readonly makeSpace: boolean;
-      }
-    | undefined;
-}
-
-const ONLY_LINE = {
-  Reading: "zotlit-prefs-cloud-usage-reading",
-  NoPlan: "zotlit-prefs-cloud-failed-plan",
-  Failed: "zotlit-prefs-cloud-usage-failed",
-} as const;
-
-function roomNote({ room, left }: StorageUsageWords): UsageView["note"] {
-  switch (room) {
-    case "space":
-      return undefined;
-    case "near":
-      return {
-        text: { id: "zotlit-prefs-cloud-storage-near", args: { left } },
-        strong: false,
-        makeSpace: true,
-      };
-    case "full":
-      return {
-        text: { id: "zotlit-prefs-cloud-storage-full" },
-        strong: true,
-        makeSpace: true,
-      };
-  }
-}
-
-export function usageView(usage: StorageUsage): UsageView {
-  if (!("usedBytes" in usage)) {
-    return {
-      line: { id: ONLY_LINE[usage._tag] },
-      action: usage._tag === "NoPlan" ? "plans" : "files",
-      note: undefined,
-    };
-  }
-  const words = storageUsageWords(usage.usedBytes, usage.quotaBytes);
-  return {
-    line: {
-      id: "zotlit-prefs-cloud-usage",
-      args: { used: words.used, limit: words.limit },
-    },
-    action: "files",
-    note:
-      usage._tag === "Locked"
-        ? {
-            text: { id: "zotlit-prefs-cloud-storage-locked" },
-            strong: false,
-            makeSpace: false,
-          }
-        : roomNote(words),
-  };
-}

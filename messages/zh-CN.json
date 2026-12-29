@@ -2046,67 +2046,78 @@
     "database_write_in_use_message": "请稍候片刻，然后重试。",
     "database_write_failed_title": "无法将更改写入数据库文件",
     "database_write_failed_message": "请收集 <a href=\"{debugLogsUrl}\" tooltiptext=\"{debugLogsUrl}\">Zotero 调试日志</a>，然后报告此问题。",
-    "prefs_cloud_section": "Zotero 文件同步",
-    "prefs_cloud_description": "Zotero 把“我的文库”中的文件保存在 ZotLit Cloud，手机上的 Zotero 也能打开这些文件。Zotero 与您的 zotero.org 账户同步文库时，会同时同步文件。",
-    "prefs_cloud_use": {
-      "label": "使用 ZotLit Cloud 同步文件"
+    "pane_sync_section": "ZotLit Cloud 文件同步",
+    "pane_sync_library": "我的文库",
+    "pane_sync_library_note": "附件",
+    "pane_sync_cloud": "ZotLit Cloud",
+    "pane_sync_phone": "您的手机",
+    "pane_sync_phone_note": "Zotero 或 Obsidian",
+    "pane_sync_needs": "需要 ZotLit 订阅方案和 zotero.org 账户",
+    "pane_sync_replaces": "取代 Zotero 云存储或您的 WebDAV 服务器来保存这些文件",
+    "pane_sync_groups": "群组文库不受影响",
+    "pane_sync_setup": "设置文件同步…",
+    "pane_sync_plans": "查看方案",
+    "pane_sync_connecting": "正在连接 ZotLit Cloud…",
+    "pane_sync_code_intro": "请在浏览器中登录并允许访问",
+    "pane_sync_code_check": "仅当页面显示此登录码时才允许",
+    "pane_sync_code_open": "重新打开页面",
+    "pane_sync_cancel": "取消",
+    "pane_sync_finishing": "正在设置 Zotero…",
+    "pane_sync_verifying": "正在检查连接…",
+    "pane_sync_on": "已为“我的文库”开启",
+    "pane_sync_usage": "已用 {used}，共 {limit}",
+    "pane_sync_usage_reading": "正在查看存储用量…",
+    "pane_sync_usage_failed": "无法查看存储用量",
+    "pane_sync_files": "查看文件",
+    "pane_sync_near_title": "存储空间即将用完",
+    "pane_sync_near": "超过 {left} 的文件无法上传",
+    "pane_sync_full_title": "存储空间已满",
+    "pane_sync_no_upload": "新文件无法上传",
+    "pane_sync_full_stay": "ZotLit Cloud 中的文件仍可使用",
+    "pane_sync_free_space": "腾出空间：删除附件 → 清空回收站 → 同步",
+    "pane_sync_locked_title": "方案已结束",
+    "pane_sync_locked_download": "方案结束后一个月内仍可下载",
+    "pane_sync_locked_delete": "此后，ZotLit Cloud 会删除您的文件",
+    "pane_sync_no_plan_title": "没有有效的方案",
+    "pane_sync_no_plan": "文件不会同步。",
+    "pane_sync_new_code": "获取新的登录码",
+    "pane_sync_unchanged": "您的文件同步设置没有改变。",
+    "pane_sync_failed_offline": "无法连接 ZotLit Cloud",
+    "pane_sync_failed_offline_fix": "请检查网络连接。",
+    "pane_sync_failed_denied": "您在浏览器中拒绝了访问",
+    "pane_sync_failed_expired": "登录码已过期",
+    "pane_sync_failed_plan": "需要 ZotLit 订阅方案",
+    "pane_sync_failed_unknown": "ZotLit Cloud 未确认设置是否完成",
+    "pane_sync_failed_unknown_fix": "如果账户页面的“Zotero apps that sync files”下列有“{name}”，请将其移除。",
+    "pane_sync_failed_not_saved": "Zotero 无法保存密码",
+    "pane_sync_failed_not_saved_fix": "请在账户页面上，从“Zotero apps that sync files”中移除“{name}”。",
+    "pane_sync_failed": "无法设置文件同步",
+    "pane_sync_account": "打开账户页面",
+    "pane_sync_checked": "已检查，重试",
+    "pane_phone": "在手机上设置 Zotero",
+    "pane_phone_path": "Zotero → Settings → Account → File Syncing → WebDAV",
+    "pane_phone_url": "URL",
+    "pane_phone_username": "用户名",
+    "pane_phone_password": "密码",
+    "pane_phone_copy_url": {
+      "title": "复制 URL"
     },
-    "prefs_cloud_other_server_title": "替换您的 WebDAV 服务器？",
-    "prefs_cloud_other_server_message": "Zotero 目前与 {server} 同步文件，ZotLit Cloud 将取代它。要改回 {server}，请选择“停止使用 ZotLit Cloud 同步文件”。",
-    "prefs_cloud_requesting": "正在连接 ZotLit Cloud…",
-    "prefs_cloud_code_intro": "请在浏览器中登录 ZotLit Cloud，并确认页面显示的是这个登录码：",
-    "prefs_cloud_open_page": {
-      "label": "再次打开登录页面"
+    "pane_phone_copy_username": {
+      "title": "复制用户名"
     },
-    "prefs_cloud_cancel": {
-      "label": "取消"
+    "pane_phone_copy_password": {
+      "title": "复制密码"
     },
-    "prefs_cloud_minting": "正在为 Zotero 生成密码…",
-    "prefs_cloud_verifying": "正在用“验证服务器”检查连接…",
-    "prefs_cloud_failed_offline": "无法连接 ZotLit Cloud。请检查网络连接，然后重试。",
-    "prefs_cloud_failed_denied": "登录已在浏览器中被拒绝。要登录，请重试。",
-    "prefs_cloud_failed_expired": "登录码已过期。请重试以获取新的登录码。",
-    "prefs_cloud_failed_plan": "Zotero 文件同步需要订阅方案。订阅方案后，即可用 ZotLit Cloud 同步您的文件。",
-    "prefs_cloud_failed": "无法设置 ZotLit Cloud 文件同步。请重试。",
-    "prefs_cloud_failed_mint_unknown": "Zotero 未能完成设置，您的文件同步设置没有改变。请在 ZotLit 账户页面的“Zotero apps that sync files”中查看，如有此 Zotero，请将其移除。然后选择“我已检查账户”，再重试。",
-    "prefs_cloud_failed_not_saved": "ZotLit Cloud 已为此 Zotero 创建连接，但 Zotero 无法保存其密码，因此您的文件同步设置没有改变。该连接列在您 ZotLit 账户页面的“Zotero apps that sync files”下。请在那里移除它，然后重试。",
-    "prefs_cloud_account_checked": {
-      "label": "我已检查账户"
-    },
-    "prefs_cloud_account": {
-      "label": "打开账户页面"
-    },
-    "prefs_cloud_pricing": {
-      "label": "查看方案"
-    },
-    "prefs_cloud_in_use": "Zotero 正在与 ZotLit Cloud 同步“我的文库”中的文件。",
-    "prefs_cloud_usage_reading": "正在查看存储用量…",
-    "prefs_cloud_usage": "已用 {used}，共 {limit}",
-    "prefs_cloud_usage_failed": "ZotLit 无法加载存储用量。",
-    "prefs_cloud_storage_near": "仅剩 {left} 可用空间。Zotero 无法上传大于此大小的文件。",
-    "prefs_cloud_storage_full": "您的存储空间已满。Zotero 无法向 ZotLit Cloud 上传文件。您的文件仍保存在 ZotLit Cloud 中，Zotero 可以下载它们。",
-    "prefs_cloud_storage_make_space": "要腾出空间，请在 Zotero 中删除附件，然后清空 Zotero 的回收站。下次同步时，Zotero 会从 ZotLit Cloud 删除相同的文件。",
-    "prefs_cloud_storage_locked": "您的方案已结束。方案结束后的一个月内，Zotero 仍可下载您的文件。要再次上传文件，请续订方案。",
-    "prefs_cloud_files": {
-      "label": "管理文件"
-    },
-    "prefs_cloud_phone_title": "手机上的 Zotero",
-    "prefs_cloud_phone_steps": "在手机上的 Zotero 中，打开“设置”→“账户”。在“文件同步”下选择 WebDAV，填入以下信息，然后选择“验证服务器”。",
-    "prefs_cloud_url": "URL",
-    "prefs_cloud_username": "用户名",
-    "prefs_cloud_password": "密码",
-    "prefs_cloud_copy": {
-      "label": "复制"
-    },
-    "prefs_cloud_show_password": {
-      "label": "显示密码"
-    },
-    "prefs_cloud_url_note": "请保留 URL 前面的“{scheme}”。Zotero 会自动加上 /zotero/。",
-    "prefs_cloud_limit": "手机上的 Zotero 只能上传不超过 100 MB 的文件。要添加更大的文件（不超过 200 MB），请使用装有 ZotLit 插件的桌面版 Zotero。",
-    "prefs_cloud_stop": {
-      "label": "停止使用 ZotLit Cloud 同步文件"
-    },
-    "prefs_cloud_stop_note": "此 Zotero 仍保留在您 ZotLit 账户页面的“Zotero apps that sync files”中，请在那里移除它。在此之前，使用它的手机仍会继续同步文件。",
+    "pane_phone_copied": "已复制",
+    "pane_phone_verify": "点按 Verify Server",
+    "pane_phone_limit": "超过 100 MB 的文件：请在此电脑上添加（不超过 200 MB）。",
+    "pane_sync_stop": "停止使用 ZotLit Cloud…",
+    "pane_stop_title": "停止与 ZotLit Cloud 同步文件？",
+    "pane_stop_message": "Zotero 将恢复之前的文件同步设置。ZotLit Cloud 中的文件会继续保留。\n\n手机仍会继续同步。如需一并停止，请在您的 ZotLit 账户页面上，从“Zotero apps that sync files”中移除“{name}”。",
+    "pane_stop_confirm": "停止使用 ZotLit Cloud",
+    "pane_replace_title": "改用 ZotLit Cloud 代替您的 WebDAV 服务器？",
+    "pane_replace_message": "{server} 上的文件会继续保留。\n\n以后要改回，请在此设置中选择“停止使用 ZotLit Cloud…”。",
+    "pane_replace_confirm": "使用 ZotLit Cloud",
     "cloud_credential_name": "{host} 上的 Zotero",
     "cloud_credential_name_fallback": "这台电脑上的 Zotero",
     "cloud_upload_address_refused": "Zotero 无法将此文件上传到 ZotLit Cloud。请稍后再同步。"

@@ -1,6 +1,11 @@
 import { cva } from "class-variance-authority";
 
+import { cn } from "./cn.ts";
 import type { StatusTone } from "./status-icon.tsx";
+
+export type MeterTone = Exclude<StatusTone, "busy">;
+
+const track = cn("zt:h-1.5 zt:overflow-clip zt:rounded-full zt:bg-meter-track");
 
 const fill = cva("zt:h-full zt:w-(--zt-fill) zt:rounded-full", {
   variants: {
@@ -21,7 +26,7 @@ export function Meter({
 }: {
   value: number;
   max: number;
-  tone: StatusTone;
+  tone: MeterTone;
   labelledBy: string;
 }) {
   return (
@@ -31,7 +36,7 @@ export function Meter({
       aria-valuemax={max}
       aria-valuenow={value}
       aria-labelledby={labelledBy}
-      className="zt:h-1.5 zt:overflow-clip zt:rounded-full zt:bg-meter-track"
+      className={track}
     >
       <div
         className={fill({ tone })}
@@ -39,4 +44,9 @@ export function Meter({
       />
     </div>
   );
+}
+
+/** Hidden from screen readers: put text that tells the state beside it. */
+export function EmptyMeter() {
+  return <div aria-hidden="true" className={track} />;
 }

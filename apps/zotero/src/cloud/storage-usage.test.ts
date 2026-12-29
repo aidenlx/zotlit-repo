@@ -13,7 +13,7 @@ import { ZOTLIT_DAV_NAMESPACE } from "@zotlit/cloud-contract/lines";
 import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 
 import { decodeStorageUsage, layerCompanionCloud } from "./cloud-api.ts";
-import { readStorageUsage, usageView } from "./storage-usage.ts";
+import { readStorageUsage } from "./storage-usage.ts";
 import { ZoteroStorage } from "./zotero-storage.ts";
 
 import { layerCompanionHttpClient } from "#kit/http.ts";
@@ -50,99 +50,52 @@ const quotaAnswer = (used: number, available = Math.max(QUOTA - used, 0)) =>
     `<D:quota-used-bytes>${used}</D:quota-used-bytes><D:quota-available-bytes>${available}</D:quota-available-bytes><Z:quota-bytes xmlns:Z="${ZOTLIT_DAV_NAMESPACE}">${QUOTA}</Z:quota-bytes>`,
   );
 
-const usedLine = (used: string) => ({
-  id: "zotlit-prefs-cloud-usage",
-  args: { used, limit: "25 GB" },
-});
-const makeSpace = { strong: false, makeSpace: true };
-
-describe("the storage use line", () => {
+describe("the storage use", () => {
   it.each([
     {
       answer: "207 with space left",
       status: 207,
       body: quotaAnswer(2400),
-      line: usedLine("2.4 kB"),
-      note: undefined,
-    },
-    {
-      answer: "207 at 90 percent",
-      status: 207,
-      body: quotaAnswer(22_500_000_000),
-      line: usedLine("22.5 GB"),
-      note: {
-        text: {
-          id: "zotlit-prefs-cloud-storage-near",
-          args: { left: "2.5 GB" },
-        },
-        ...makeSpace,
-      },
+      usage: { _tag: "Open", usedBytes: 2400, quotaBytes: QUOTA },
     },
     {
       answer: "207 over the quota",
       status: 207,
       body: quotaAnswer(25_400_000_000),
-      line: usedLine("25.4 GB"),
-      note: {
-        text: { id: "zotlit-prefs-cloud-storage-full" },
-        strong: true,
-        makeSpace: true,
-      },
+      usage: { _tag: "Open", usedBytes: 25_400_000_000, quotaBytes: QUOTA },
     },
     {
       answer: "207 in the month after the plan ended",
       status: 207,
       body: quotaAnswer(2400, 0),
-      line: usedLine("2.4 kB"),
-      note: {
-        text: { id: "zotlit-prefs-cloud-storage-locked" },
-        strong: false,
-        makeSpace: false,
-      },
+      usage: { _tag: "Locked", usedBytes: 2400, quotaBytes: QUOTA },
     },
     {
       answer: "207 without the quota properties",
       status: 207,
       body: multistatus(""),
-      line: { id: "zotlit-prefs-cloud-usage-failed" },
-      note: undefined,
+      usage: { _tag: "Failed" },
     },
     {
       answer: "403 of an account with no plan",
       status: 403,
       body: "",
-      line: { id: "zotlit-prefs-cloud-failed-plan" },
-      action: "plans",
-      note: undefined,
+      usage: { _tag: "NoPlan" },
     },
     {
       answer: "401 of a refused login",
       status: 401,
       body: "",
-      line: { id: "zotlit-prefs-cloud-usage-failed" },
-      note: undefined,
+      usage: { _tag: "Failed" },
     },
     {
       answer: "502 of a Worker that is down",
       status: 502,
       body: "<html>Bad gateway</html>",
-      line: { id: "zotlit-prefs-cloud-usage-failed" },
-      note: undefined,
+      usage: { _tag: "Failed" },
     },
-  ] as const)("shows the $answer", ({ status, body, line, note, ...rest }) => {
-    expect(usageView(decodeStorageUsage(status, body))).toEqual({
-      line,
-      action: "action" in rest ? rest.action : "files",
-      note,
-    });
-  });
-
-  it("shows a placeholder line until the answer comes", () => {
-    expect(usageView({ _tag: "Reading" })).toEqual({
-      line: { id: "zotlit-prefs-cloud-usage-reading" },
-      action: "files",
-      note: undefined,
-    });
+  ])("reads the $answer", ({ status, body, usage }) => {
+    expect(decodeStorageUsage(status, body)).toEqual(usage);
   });
 
   it("takes a full account in the month after its plan for full, as the account site does", () => {
@@ -282,11 +235,9 @@ describe("readStorageUsage", () => {
       expect({
         answer: await pending,
         aborted: request?.aborted,
-        line: usageView(await pending).line,
       }).toEqual({
         answer: { _tag: "Failed" },
         aborted: true,
-        line: { id: "zotlit-prefs-cloud-usage-failed" },
       });
 
       const later = await read(

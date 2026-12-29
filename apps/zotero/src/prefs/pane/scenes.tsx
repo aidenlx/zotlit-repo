@@ -1,12 +1,20 @@
+import type { Flow } from "#cloud/device-flow.ts";
+import type { StorageUsage } from "#cloud/storage-usage.ts";
 import type { WalCheckpointStatus } from "#notify/freshness.ts";
+import { Redacted } from "effect";
 import type { VNode } from "preact";
 import { render } from "preact";
 
+import type { AccountPage } from "@zotlit/device-grant/cloud.ts";
+
+import { CloudSection } from "./cloud-section.tsx";
 import { DatabaseSection } from "./database-section.tsx";
 import { databaseView } from "./model.ts";
 import type { ObsidianSettings } from "./obsidian-section.tsx";
 import { ObsidianSection } from "./obsidian-section.tsx";
 
+import { cloudView } from "#cloud/pane-view.ts";
+import { phoneValues } from "#cloud/phone-values.ts";
 import { Button } from "#prefs/ui/button.tsx";
 import { Card } from "#prefs/ui/card.tsx";
 import { Meter } from "#prefs/ui/meter.tsx";
@@ -47,6 +55,29 @@ const running = (
   automaticEnabled = true,
 ) => database({ active: true, automaticEnabled, lastRun });
 
+const GB = 1_000_000_000;
+const quotaBytes = 10 * GB;
+
+const cloud = (flow: Flow, usage: StorageUsage = { _tag: "Reading" }) => (
+  <CloudSection
+    view={cloudView(flow, usage, "Zotero on ada-mac")}
+    phoneValues={phoneValues({
+      address: { scheme: "https", url: "storage.zotlit.com" },
+      username: "wd_7f3k9q2m",
+      password: Redacted.make("example-password-for-shots"),
+    })}
+    actions={{ act: ignore, copy: ignore, showPassword: ignore }}
+  />
+);
+const inUse = (usage: StorageUsage) =>
+  cloud({ _tag: "InUse", justMade: false }, usage);
+const failed = (reason: Extract<Flow, { _tag: "Failed" }>["reason"]) =>
+  cloud({ _tag: "Failed", reason });
+const justMade = cloud(
+  { _tag: "InUse", justMade: true },
+  { _tag: "Open", usedBytes: 0, quotaBytes },
+);
+
 const kit = (rows: readonly VNode[]) => (
   <Section id="zotlit-scene" title={{ id: "zotlit-prefs-pane-label" }}>
     <Card>{rows}</Card>
@@ -77,6 +108,35 @@ const SCENES: Readonly<Record<string, VNode>> = {
     reason: "probe-failed",
     lastRun: null,
   }),
+  "cloud.signed-out": cloud({ _tag: "Idle" }),
+  "cloud.connecting": cloud({ _tag: "Requesting" }),
+  "cloud.code": cloud({
+    _tag: "Code",
+    userCode: "BDWP-HQPK",
+    page: "https://account.zotlit.com/device" as AccountPage,
+  }),
+  "cloud.finishing": cloud({ _tag: "Minting" }),
+  "cloud.verifying": cloud({ _tag: "Verifying" }),
+  "cloud.just-made": justMade,
+  "cloud.phone-copied": justMade,
+  "cloud.in-use": inUse({ _tag: "Open", usedBytes: 2.4 * GB, quotaBytes }),
+  "cloud.usage-reading": inUse({ _tag: "Reading" }),
+  "cloud.usage-failed": inUse({ _tag: "Failed" }),
+  "cloud.near-full": inUse({ _tag: "Open", usedBytes: 9.9 * GB, quotaBytes }),
+  "cloud.full": inUse({ _tag: "Open", usedBytes: quotaBytes, quotaBytes }),
+  "cloud.plan-ended": inUse({
+    _tag: "Locked",
+    usedBytes: 2.4 * GB,
+    quotaBytes,
+  }),
+  "cloud.no-plan": inUse({ _tag: "NoPlan" }),
+  "cloud.failed-offline": failed("offline"),
+  "cloud.failed-denied": failed("denied"),
+  "cloud.failed-expired": failed("expired"),
+  "cloud.failed-plan": failed("plan-required"),
+  "cloud.failed-unknown": failed("mint-unknown"),
+  "cloud.failed-not-saved": failed("not-saved"),
+  "cloud.failed": failed("failed"),
   "kit.buttons": kit(
     (["default", "cta", "warning", "destructive"] as const).map((variant) => (
       <Row
@@ -113,7 +173,10 @@ export function show(name: string, pane: Element): void {
   const scene = SCENES[name];
   if (!scene) throw new Error(`no scene ${name}`);
   const mount = pane.ownerDocument.getElementById("zotlit-pane-obsidian")!;
-  for (const section of pane.querySelectorAll("groupbox, .zt-root"))
+  for (const section of pane.querySelectorAll(".zt-root"))
     if (section !== mount) section.remove();
+  render(null, mount);
   render(scene, mount);
+  if (name === "cloud.phone-copied")
+    mount.querySelector<HTMLElement>("dd button")?.click();
 }

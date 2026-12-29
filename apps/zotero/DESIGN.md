@@ -52,6 +52,7 @@ A state has a tone, and the tone has a shape, a colour and a row:
 | Tone      | Use it when                                          | Icon             | Row       |
 | --------- | ---------------------------------------------------- | ---------------- | --------- |
 | `ok`      | It works                                             | tick, green      | plain     |
+| `busy`    | ZotLit or Zotero works on it, or waits for the user  | arrows, grey     | plain     |
 | `idle`    | Nothing happened yet, and nothing is wrong           | clock, grey      | plain     |
 | `warning` | It works in part, or the user turned a safeguard off | triangle, gold   | gold tint |
 | `error`   | It does not work until the user acts                 | exclamation, red | red tint  |
@@ -67,7 +68,9 @@ A state has a tone, and the tone has a shape, a colour and a row:
 
 Zotero's interface font. `text-base` (13px) is the text of the pane, and
 `text-sm` (11px) is for a caption. A section heading is 14px, the size of the
-headings of Zotero's own panes. `font-semibold` marks a heading and the title
+headings of Zotero's own panes. Text that the user compares or types on another
+device is `font-mono`: `text-xl` for a sign-in code and `text-md` for a value.
+`font-semibold` marks a heading and the title
 of a state; all other text is regular.
 
 ## Layout
@@ -97,7 +100,8 @@ for a meter.
 
 ## Motion
 
-None. Zotero's settings do not move.
+Only the arrows of the `busy` tone turn, and only while the system allows
+motion. The title of the row tells the same in words.
 
 ## Components
 
@@ -108,7 +112,7 @@ The variants of `Button` have the names that they have in Obsidian. The more a
 click costs, the louder its button:
 
 - `default`: every action that needs no emphasis. The native button.
-- `cta`: the one main action of a state, such as "Use ZotLit Cloud". A card
+- `cta`: the one main action of a state, such as "Set up file sync…". A card
   has one at most, and most have none.
 - `warning`: an action that stops something the user relies on and can start
   again. Red text on a light red ground.
