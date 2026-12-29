@@ -1,5 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Queue, Redacted, Stream, SubscriptionRef } from "effect";
+import {
+  Effect,
+  PubSub,
+  Queue,
+  Redacted,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
@@ -32,12 +39,14 @@ const setup = Effect.fn("setup")(function* (
   );
   const active = yield* SubscriptionRef.make(options.active ?? true);
   const synced = yield* SubscriptionRef.make(0);
+  const online = yield* PubSub.unbounded<void>();
   const signals = yield* Queue.unbounded<StreamSignal>();
   yield* Stream.runForEach(
     libraryStream({
       key: SubscriptionRef.changes(key),
       active: SubscriptionRef.changes(active),
       synced: SubscriptionRef.changes(synced),
+      networkReturns: Stream.fromPubSub(online),
       committed: Effect.succeed(options.committed ?? []),
     }),
     (signal) => Queue.offer(signals, signal),
@@ -69,6 +78,7 @@ const setup = Effect.fn("setup")(function* (
     key,
     active,
     synced,
+    networkReturns: PubSub.publish(online, undefined),
     subscribe,
     next: (signal: StreamSignal) =>
       Effect.map(Queue.take(signals), (taken) => expect(taken).toBe(signal)),
@@ -328,6 +338,7 @@ describe("libraryStream", () => {
             key: SubscriptionRef.changes(key),
             active: SubscriptionRef.changes(active),
             synced: SubscriptionRef.changes(synced),
+            networkReturns: Stream.never,
             committed: Effect.succeed([]),
           }),
           (signal) =>
@@ -348,6 +359,54 @@ describe("libraryStream", () => {
         expect(connections).toBeGreaterThan(1);
         expect(connections).toBeLessThanOrEqual(12);
         expect(syncs).toBe(reason === "invalidKey" ? connections : 0);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "connects again as soon as the network returns, but not before the retry of the server",
+    () =>
+      Effect.gen(function* () {
+        const stream = yield* setup();
+        let socket = yield* stream.server.nextSocket;
+        for (const seconds of [10, 20, 40, 80]) {
+          socket.close(1006);
+          yield* sleepArmed(`${seconds} seconds`);
+          yield* TestClock.adjust(`${seconds} seconds`);
+          socket = yield* stream.server.nextSocket;
+        }
+        socket.close(1006);
+        yield* sleepArmed("160 seconds");
+        yield* TestClock.adjust("3 seconds");
+        yield* stream.networkReturns;
+        yield* stream.opened(5);
+        yield* TestClock.adjust("7 seconds");
+        yield* stream.opened(6);
+        (yield* stream.server.nextSocket).close(1006);
+        yield* sleepArmed("320 seconds");
+        yield* TestClock.adjust("30 seconds");
+        yield* stream.networkReturns;
+        yield* stream.opened(7);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    { reason: "rate limit", code: 4429, seconds: 60 },
+    { reason: "refusal", code: 4400, seconds: 20 },
+  ])(
+    "keeps the wait after a $reason when the network returns",
+    ({ code, seconds }) =>
+      Effect.gen(function* () {
+        const stream = yield* setup();
+        (yield* stream.server.nextSocket).close(1006);
+        yield* sleepArmed("10 seconds");
+        yield* TestClock.adjust("10 seconds");
+        (yield* stream.server.nextSocket).close(code);
+        yield* sleepArmed(`${seconds} seconds`);
+        yield* TestClock.adjust(`${seconds - 1} seconds`);
+        yield* stream.networkReturns;
+        yield* stream.opened(2);
+        yield* TestClock.adjust("1 second");
+        yield* stream.opened(3);
       }).pipe(Effect.scoped),
   );
 

@@ -4,6 +4,7 @@ import type { Socket } from "effect/socket";
 
 import type { RetryDelay } from "@zotlit/shared/retry-delay";
 import { retryDelayMs, sleepForRetry } from "@zotlit/shared/retry-delay";
+import { makeWake } from "@zotlit/shared/wait";
 import type {
   InvalidStreamEvent,
   StreamCloseReason,
@@ -33,6 +34,7 @@ export interface LibraryStreamPorts {
   readonly key: Stream.Stream<Redacted.Redacted<string> | null>;
   readonly active: Stream.Stream<boolean>;
   readonly synced: Stream.Stream<number>;
+  readonly networkReturns: Stream.Stream<unknown>;
   readonly committed: Effect.Effect<readonly LibraryVersion[]>;
 }
 
@@ -122,6 +124,8 @@ const session = (key: Redacted.Redacted<string>, ports: LibraryStreamPorts) =>
       const waitFor = <A>(stream: Stream.Stream<A>, holds: (a: A) => boolean) =>
         Effect.asVoid(Stream.runHead(Stream.filter(stream, (a) => holds(a))));
 
+      const untilNetworkReturns = makeWake(ports.networkReturns);
+
       yield* emit("unsubscribed");
       for (;;) {
         const error = yield* connection;
@@ -150,7 +154,12 @@ const session = (key: Redacted.Redacted<string>, ports: LibraryStreamPorts) =>
             (count) => seen._tag === "None" || count > seen.value,
           );
         }
-        yield* sleepForRetry(delayAfter(reason, retryMs, failures));
+        const wait = sleepForRetry(delayAfter(reason, retryMs, failures));
+        yield* reason === "dropped"
+          ? Effect.all([sleepForRetry(retryMs), untilNetworkReturns(wait)], {
+              concurrency: "unbounded",
+            })
+          : wait;
         yield* waitFor(ports.active, (on) => on);
       }
     }),

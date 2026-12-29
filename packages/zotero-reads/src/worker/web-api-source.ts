@@ -99,6 +99,7 @@ export interface WebApiSourceOptions {
   readonly betweenSlices?: Effect.Effect<void>;
   readonly observer?: ReplicaObserver;
   readonly syncOnOpen?: boolean;
+  readonly networkReturns?: Stream.Stream<unknown>;
 }
 
 interface RunningSync {
@@ -414,6 +415,7 @@ export function layerWebApiSource(
             apiKey: settings.apiKey,
             baseUrl: settings.baseUrl,
             pauses: yield* pausesOf(settings, settings.apiKey),
+            networkReturns: options.networkReturns,
             onWait: (until) => {
               rateWaitUntil = until;
             },

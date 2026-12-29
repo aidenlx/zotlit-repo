@@ -21,6 +21,7 @@ on:
       - "packages/plugin-services/src/obsidian/library-source/sync-run.ts"
       - "packages/scripts/lib/models.ts"
       - "packages/scripts/scripts/models.ts"
+      - "packages/shared/src/wait.ts"
       - ".github/workflows/models.yml"
 
 permissions:
@@ -52,7 +53,8 @@ jobs:
               -e packages/plugin-services/src/obsidian/library-source/library-stream.ts \
               -e packages/plugin-services/src/obsidian/library-source/activity.ts \
               -e packages/plugin-services/src/obsidian/library-source/service.ts \
-              -e packages/plugin-services/src/obsidian/library-source/sync-run.ts |
+              -e packages/plugin-services/src/obsidian/library-source/sync-run.ts \
+              -e packages/shared/src/wait.ts |
             while read -r file; do
               echo "::warning file=$file::verify-sync-schedule-models covers this file. The models read no code: check SyncSchedule and LibraryStream against this change, then move the sync commit of the skill."
             done || true

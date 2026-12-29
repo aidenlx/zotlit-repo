@@ -684,29 +684,31 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
       }),
   );
 
-  it.effect("sends the texts soon after the network returns", () =>
-    Effect.gen(function* () {
-      const cloud = yield* makeCloud;
-      const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
-      cloud.nextRefusals["check"] = [refusal("offline")];
-      yield* computer.turnOn;
-      yield* computer.until("Failed");
-
-      yield* TestClock.adjust("3 seconds");
-      yield* networkReturns;
-      yield* TestClock.adjust("1 second");
-
-      assert.deepStrictEqual(uploadsOf(cloud), ["upload PDF1"]);
-    }),
-  );
-
-  it.effect(
-    "sends the texts soon after the person renews the plan and comes back to Obsidian",
-    () =>
+  it.effect.each(["offline", "unavailable"] as const)(
+    "sends the texts soon after the network returns when the last try was %s",
+    (problem) =>
       Effect.gen(function* () {
         const cloud = yield* makeCloud;
         const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
-        cloud.nextRefusals["check"] = [refusal("no-plan")];
+        cloud.nextRefusals["check"] = [refusal(problem)];
+        yield* computer.turnOn;
+        yield* computer.until("Failed");
+
+        yield* TestClock.adjust("3 seconds");
+        yield* networkReturns;
+        yield* TestClock.adjust("1 second");
+
+        assert.deepStrictEqual(uploadsOf(cloud), ["upload PDF1"]);
+      }),
+  );
+
+  it.effect.each(["no-plan", "no-zotero", "library-too-large"] as const)(
+    "sends the texts soon after the person removes the cause of %s and comes back to Obsidian",
+    (problem) =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloud;
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        cloud.nextRefusals["check"] = [refusal(problem)];
         yield* computer.turnOn;
         yield* computer.until("Failed");
 

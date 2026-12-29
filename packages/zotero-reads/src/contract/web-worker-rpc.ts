@@ -115,6 +115,8 @@ export class ReplicaRequests extends RpcGroup.make(
     success: Schema.NullOr(WebSyncProgressSchema),
     stream: true,
   }),
+  // The Workers of Chromium get no `online` event, so the host tells them.
+  Rpc.make("NetworkReturned"),
   Rpc.make("StopSync", {
     payload: { syncId: Schema.Int },
     success: Schema.Boolean,

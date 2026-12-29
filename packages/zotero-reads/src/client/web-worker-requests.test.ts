@@ -1,6 +1,7 @@
 import type { QueryJobRunner } from "#worker/handlers.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { readFileSync } from "node:fs";
 import { describe, expect } from "vitest";
 
@@ -108,6 +109,30 @@ describe("the Web Worker client", () => {
         });
       }).pipe(Effect.scoped),
     30_000,
+  );
+
+  it.effect(
+    "sends a failed request again when the host says that the network returned",
+    () =>
+      Effect.gen(function* () {
+        const api = seededApi(SEED, { userID: 42, username: "reader" });
+        const reads = yield* startReads(api);
+        yield* reads.Refresh();
+        const isKeyCheck = (request: { readonly path: string }) =>
+          request.path === "/keys/current";
+        const sent = api.api.requests.filter(isKeyCheck).length;
+        api.api.inject({ match: isKeyCheck, answer: { status: 502 } });
+        const refreshing = yield* Effect.forkChild(reads.Refresh(), {
+          startImmediately: true,
+        });
+        while (refreshing.pollUnsafe() === undefined) {
+          yield* reads.NetworkReturned();
+          yield* TestClock.withLive(Effect.sleep("20 millis"));
+        }
+        yield* Fiber.join(refreshing);
+        expect(api.api.requests.filter(isKeyCheck)).toHaveLength(sent + 2);
+      }).pipe(Effect.scoped),
+    20_000,
   );
 
   it.effect(

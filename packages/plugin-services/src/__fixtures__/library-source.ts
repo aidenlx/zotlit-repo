@@ -295,6 +295,7 @@ export const setup = Effect.fn("setup")(function* (
       : platformDefaults,
   );
   const focus = yield* SubscriptionRef.make(true);
+  const online = yield* PubSub.unbounded<void>();
   let answer: WebStart["kind"] = options.start ?? "ready";
   const behaviour: Behaviour = {
     refresh: Effect.void,
@@ -469,6 +470,7 @@ export const setup = Effect.fn("setup")(function* (
             ),
           ),
         SyncProgress: () => Stream.fromPubSub(progress),
+        NetworkReturned: () => call("NetworkReturned"),
         StopSync: ({ syncId }: { readonly syncId: number }) =>
           Effect.andThen(
             call(`StopSync:${syncId}`),
@@ -538,6 +540,7 @@ export const setup = Effect.fn("setup")(function* (
         options.systemLanguage ?? Effect.succeed(options.system ?? "en-US"),
       focused: SubscriptionRef.changes(focus),
       input: options.idle ? Stream.never : Stream.tick("1 minute"),
+      networkReturns: Stream.fromPubSub(online),
       ...(options.webSocket && { webSocket: options.webSocket }),
       secrets: { getSecret: (id) => secrets.get(id) ?? null },
       ...(options.onlineAccess && { onlineAccess: options.onlineAccess }),
@@ -641,6 +644,7 @@ export const setup = Effect.fn("setup")(function* (
     setAnswer: (next: WebStart["kind"]) => {
       answer = next;
     },
+    networkReturns: PubSub.publish(online, undefined),
     setFocus: (on: boolean) => SubscriptionRef.set(focus, on),
   };
 });

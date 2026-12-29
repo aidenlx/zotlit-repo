@@ -1,5 +1,7 @@
 import { Duration, Effect, Exit, Stream, SubscriptionRef } from "effect";
 
+import { makeWake } from "@zotlit/shared/wait";
+
 export const RECOVERY_DELAY = Duration.minutes(5);
 export const LONGEST_RECOVERY_DELAY = Duration.minutes(60);
 export const NO_STREAM_INTERVAL = Duration.minutes(60);
@@ -10,6 +12,7 @@ export interface ScheduleInputs<RS> {
   readonly active: Stream.Stream<boolean>;
   readonly stream: Stream.Stream<StreamSignal, never, RS>;
   readonly synced: Stream.Stream<number>;
+  readonly networkReturns: Stream.Stream<unknown>;
 }
 
 interface Plan {
@@ -29,7 +32,7 @@ const recoveryDelay = (failures: number) =>
 export const runSyncSchedule = Effect.fn("LibrarySource.runSyncSchedule")(
   function* <E, R, RS>(
     sync: (onJoin: Effect.Effect<void>) => Effect.Effect<void, E, R>,
-    { active, stream, synced }: ScheduleInputs<RS>,
+    { active, stream, synced, networkReturns }: ScheduleInputs<RS>,
   ) {
     const plan = yield* SubscriptionRef.make<Plan>({
       due: false,
@@ -70,20 +73,23 @@ export const runSyncSchedule = Effect.fn("LibrarySource.runSyncSchedule")(
     yield* Stream.runForEach(Stream.drop(synced, 1), () =>
       change({ failures: 0 }),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
+    const untilNetworkReturns = makeWake(networkReturns);
     yield* Effect.forever(
       Effect.gen(function* () {
         yield* until((now) => now.failures > 0);
         const { failures } = yield* SubscriptionRef.get(plan);
-        const failuresAtFire = yield* until((now) => now.failures === 0).pipe(
-          Effect.as(null),
-          Effect.timeoutOrElse({
-            duration: recoveryDelay(failures),
-            orElse: () =>
-              SubscriptionRef.modify(plan, (before) => [
-                before.failures,
-                { ...before, due: true },
-              ]),
-          }),
+        const failuresAtFire = yield* Effect.raceFirst(
+          Effect.as(
+            until((now) => now.failures === 0),
+            null,
+          ),
+          Effect.andThen(
+            untilNetworkReturns(Effect.sleep(recoveryDelay(failures))),
+            SubscriptionRef.modify(plan, (before) => [
+              before.failures,
+              { ...before, due: true },
+            ]),
+          ),
         );
         if (failuresAtFire !== null)
           yield* until((now) => now.failures !== failuresAtFire);

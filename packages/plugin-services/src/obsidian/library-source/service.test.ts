@@ -63,6 +63,7 @@ import {
   THIRD_KEY,
   fileReads,
   layerFileSource,
+  offline,
   refreshesOf,
   replicaOf,
   serviceOf,
@@ -764,6 +765,44 @@ it.effect(
 );
 
 it.effect(
+  "tells the Worker, the stream and the recovery sync that the network returned",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* memoryStreamServer;
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        urlOverride: false,
+        webSocket: server.open,
+      });
+      yield* serviceOf(built);
+      const worker = built.workers[0]!;
+      const socket = yield* server.nextSocket;
+      yield* subscribeStream(socket, KEY);
+      built.behaviour.refresh = offline;
+      socket.receive(
+        streamFrame("topicUpdated", { topic: "/users/42", version: 8 }),
+      );
+      yield* sleepArmed("5 minutes");
+      socket.close(1006);
+      yield* settle;
+      yield* TestClock.adjust("10 seconds");
+      (yield* server.nextSocket).close(1006);
+      yield* sleepArmed("20 seconds");
+      yield* TestClock.adjust("10 seconds");
+      expect(refreshesOf(worker)).toBe(2);
+      yield* built.networkReturns;
+      yield* until(
+        Effect.sync(() => {
+          expect(refreshesOf(worker)).toBe(3);
+          expect(server.sockets).toHaveLength(3);
+          expect(worker.calls).toContain("NetworkReturned");
+        }),
+      );
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "starts a sync when the stream refuses the key, and connects again 10 seconds after that sync succeeds",
   () =>
     Effect.gen(function* () {
@@ -845,6 +884,7 @@ it.effect(
           systemLanguage: Effect.succeed("en-US"),
           focused: counted,
           input: Stream.tick("1 minute"),
+          networkReturns: Stream.never,
           secrets: { getSecret: () => KEY },
           reload: Effect.void,
           removeStoredReplica: () => Effect.void,
@@ -1712,6 +1752,7 @@ it.effect(
           systemLanguage: Effect.succeed("en-US"),
           focused: Stream.never,
           input: Stream.never,
+          networkReturns: Stream.never,
           secrets: { getSecret: () => KEY },
           reload: Effect.void,
           removeStoredReplica: () => Effect.void,

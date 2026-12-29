@@ -1,4 +1,3 @@
-import type { Stream } from "effect";
 import {
   Clock,
   Duration,
@@ -9,6 +8,7 @@ import {
   Result,
   Schema,
   Semaphore,
+  Stream,
 } from "effect";
 import {
   FetchHttpClient,
@@ -27,6 +27,7 @@ import {
   retryDelayMs,
   sleepForRetry,
 } from "@zotlit/shared/retry-delay";
+import { makeWake } from "@zotlit/shared/wait";
 import { makeClient, WEB_API_ORIGIN, ZoteroWebApi } from "@zotlit/zotero-api";
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
 
@@ -89,6 +90,7 @@ export interface WebApiClientOptions {
   readonly baseUrl?: string;
   readonly onWait?: (untilMillis: number) => void;
   readonly pauses?: RequestPauses;
+  readonly networkReturns?: Stream.Stream<unknown>;
 }
 
 const answerOf = <const Endpoint extends WebApiEndpointName>(
@@ -231,6 +233,7 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
   baseUrl = WEB_API_ORIGIN,
   onWait,
   pauses,
+  networkReturns = Stream.empty,
 }: WebApiClientOptions) {
   const api = yield* connect({ apiKey, baseUrl });
   const permits = yield* Semaphore.make(MAX_CONCURRENT_REQUESTS);
@@ -299,6 +302,7 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
     const route = logText("route", path);
     let throttledAttempts = 0;
     let transientAttempts = 0;
+    const untilNetworkReturns = makeWake(networkReturns);
     const retryTransient = Effect.fnUntraced(function* (status: number | null) {
       transientAttempts += 1;
       if (transientAttempts >= MAX_TRANSIENT_ATTEMPTS) return false;
@@ -306,7 +310,7 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
       yield* Effect.logDebug(
         "A request to the Zotero Web API failed; it runs again",
       ).pipe(Effect.annotateLogs({ route, status, seconds: delay / 1000 }));
-      yield* sleepForRetry(delay);
+      yield* untilNetworkReturns(sleepForRetry(delay));
       return true;
     });
     for (;;) {
