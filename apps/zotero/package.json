@@ -19,6 +19,7 @@
   "dependencies": {
     "@zotlit/cloud-contract": "catalog:",
     "@zotlit/db": "workspace:*",
+    "@zotlit/device-grant": "workspace:*",
     "@zotlit/protocol": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",

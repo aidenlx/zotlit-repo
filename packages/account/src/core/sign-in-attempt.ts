@@ -288,7 +288,10 @@ export const makeSignInAttempt = Effect.fnUntraced(function* ({
     });
     if (step._tag === "End")
       return yield* apply(
-        AccountEvent.AttemptEnded({ attempt: id, notice: step.notice }),
+        AccountEvent.AttemptEnded({
+          attempt: id,
+          notice: step.notice === "denied" ? "failed" : step.notice,
+        }),
       );
     const kept = yield* finishSignIn(id, config, step.tokens);
     if (kept === "signed-in") yield* signedIn;

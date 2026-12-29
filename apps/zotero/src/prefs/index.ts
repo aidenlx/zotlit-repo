@@ -1,11 +1,10 @@
+import type { PrefValue } from "#kit/prefs.ts";
 import type { PluginPrefKey } from "#types/prefs.ts";
 import type { Stream } from "effect";
 import { Context, Effect, Layer } from "effect";
 
 import { L10n } from "#kit/l10n.ts";
 import { ZoteroPrefs } from "#kit/prefs.ts";
-
-type PrefValue = boolean | string | number;
 
 export const prefs = {
   get<T extends PrefValue = PrefValue>(k: PluginPrefKey): T | undefined {
@@ -27,22 +26,11 @@ export const prefs = {
   },
 };
 
-export type ZoteroStoragePrefKey =
-  `sync.storage.${"enabled" | "protocol" | "scheme" | "url" | "username" | "verified"}`;
-
-export const zoteroStoragePrefs = {
-  get(k: ZoteroStoragePrefKey): unknown {
-    return Zotero.Prefs.get(k);
-  },
-  set(k: ZoteroStoragePrefKey, v: PrefValue): void {
-    Zotero.Prefs.set(k, v);
-  },
-};
-
 export class CompanionPrefs extends Context.Service<
   CompanionPrefs,
   {
     readonly get: (key: PluginPrefKey) => Effect.Effect<unknown>;
+    readonly set: (key: PluginPrefKey, value: PrefValue) => Effect.Effect<void>;
     readonly changes: (key: PluginPrefKey) => Stream.Stream<unknown>;
   }
 >()("zotlit/zotero/CompanionPrefs") {}
@@ -54,6 +42,9 @@ export const layerCompanionPrefs = Layer.effect(
     return CompanionPrefs.of({
       get: Effect.fnUntraced(function* (key: PluginPrefKey) {
         return yield* prefs.get(key, true);
+      }),
+      set: Effect.fnUntraced(function* (key: PluginPrefKey, value: PrefValue) {
+        yield* prefs.set(key, value, true);
       }),
       changes: (key) => prefs.changes(key, true),
     });

@@ -1,9 +1,8 @@
-import { Effect, FiberSet, Layer, ManagedRuntime } from "effect";
-import type { HttpClient } from "effect/http";
+import { Effect, Layer, ManagedRuntime } from "effect";
 
 import { logText } from "@zotlit/shared/log-text";
 
-import { registerCloud } from "./cloud/index.ts";
+import { layerCloud } from "./cloud/index.ts";
 import { ADDON_ID, DEV_READY_FILE_NAME } from "./constant.ts";
 import { layerApplicationBlur } from "./kit/application-blur.ts";
 import type { BootstrapReason } from "./kit/bootstrap-reasons.ts";
@@ -18,7 +17,6 @@ import type { ColumnRefused } from "./kit/item-tree.ts";
 import { layerItemTree } from "./kit/item-tree.ts";
 import { layerL10n } from "./kit/l10n.ts";
 import { layerLauncher } from "./kit/launcher.ts";
-import { legacy } from "./kit/legacy.ts";
 import { layerLibrary } from "./kit/library.ts";
 import { getLogger } from "./kit/log.ts";
 import { layerMainWindows, MainWindowHooks } from "./kit/main-windows.ts";
@@ -60,11 +58,6 @@ const layerFeatures = (data: PluginData, reason: BootstrapReason) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const env = yield* ZoteroEnv;
-      if (__CLOUD_LINE__ !== null) {
-        const line = __CLOUD_LINE__;
-        const run = yield* FiberSet.makeRuntime<HttpClient.HttpClient>();
-        yield* legacy(() => registerCloud(run, line, data.version));
-      }
       yield* Effect.logInfo("startup").pipe(
         Effect.annotateLogs({
           version: logText("version", data.version),
@@ -104,7 +97,12 @@ const layerCompanion = (
     Layer.provide(layerNoteStatus),
     Layer.provide(layerDatabaseStatus),
     Layer.provide(
-      __CLOUD_LINE__ === null ? Layer.empty : layerDirectUpload(__CLOUD_LINE__),
+      __CLOUD_LINE__ === null
+        ? Layer.empty
+        : Layer.merge(
+            layerDirectUpload(__CLOUD_LINE__),
+            layerCloud(__CLOUD_LINE__, data.version),
+          ),
     ),
     Layer.provide(layerCompanionMenus),
     Layer.provide(layerNotify),

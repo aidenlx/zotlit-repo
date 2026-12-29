@@ -51,13 +51,13 @@ describe("the next step of a code poll after its answer", () => {
       step: PollStep.End({ notice: "codeExpired" }),
     },
     {
-      name: "ends as failed after access_denied",
+      name: "ends as denied after access_denied",
       failure: TokenRequestFailed.make({
         reason: "status",
         status: 400,
         deviceAnswer: "denied",
       }),
-      step: PollStep.End({ notice: "failed" }),
+      step: PollStep.End({ notice: "denied" }),
     },
     {
       name: "waits until the time of a refusal that is later than the interval",

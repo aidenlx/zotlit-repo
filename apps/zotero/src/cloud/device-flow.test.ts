@@ -1,6 +1,7 @@
+import type { WebdavLogin } from "#kit/credential-store.ts";
 import type { LogRecord } from "#kit/log.ts";
 import type { Fiber } from "effect";
-import { Cause, Clock, Duration, Effect, Exit, Redacted } from "effect";
+import { Cause, Effect, Exit, Layer, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { MixedScheduler, Scheduler } from "effect/Scheduler";
 import { createServer } from "node:http";
@@ -16,21 +17,20 @@ import {
   vi,
 } from "vitest";
 
+import type { AccountPage } from "@zotlit/device-grant/cloud.ts";
 import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 
 import {
   credentialName,
-  decodeDeviceCode,
   decodeMint,
-  decodeTokenPoll,
+  layerCompanionCloud,
 } from "./cloud-api.ts";
-import type { Flow, FlowEvent, SignInDeps } from "./device-flow.ts";
-import { paneView, refreshedFlow, signInAndMint, step } from "./device-flow.ts";
+import type { Flow, FlowEvent } from "./device-flow.ts";
+import { paneView, refreshedFlow, signIn, step } from "./device-flow.ts";
 import type { FileSyncState } from "./file-sync.ts";
-import type { SignInPage } from "./sign-in-page.ts";
 
 import { layerCompanionHttpClient } from "#kit/http.ts";
-import { replaceLogSink } from "#kit/log.ts";
+import { layerZoteroLog, replaceLogSink } from "#kit/log.ts";
 
 const DEVICE_CODE = "dc-91b0-secret";
 const ACCESS_TOKEN = "at-77aa-secret";
@@ -97,7 +97,9 @@ interface Sent {
   body: string;
 }
 
-type Answer = { status: number; body: unknown } | "network-error";
+type Answer =
+  | { status: number; body: unknown; headers?: Record<string, string> }
+  | "network-error";
 
 function server(
   tokenAnswers: Answer[],
@@ -111,7 +113,7 @@ function server(
       headers: init.headers,
       body: init.body,
     });
-    const answer = url.endsWith("/device/code")
+    const answer: Answer = url.endsWith("/device/code")
       ? { status: 200, body: code }
       : url.endsWith("/oauth2/token")
         ? (tokenAnswers.shift() ?? oauthError("authorization_pending"))
@@ -119,7 +121,10 @@ function server(
     if (answer === "network-error") {
       throw new TypeError("NetworkError when attempting to fetch resource.");
     }
-    return new Response(JSON.stringify(answer.body), { status: answer.status });
+    return new Response(JSON.stringify(answer.body), {
+      status: answer.status,
+      headers: answer.headers,
+    });
   };
   return { sent, fetchFn };
 }
@@ -132,40 +137,49 @@ function run(
   let flow: Flow = { _tag: "Requesting" };
   const flows: Flow[] = [];
   const sleeps: number[] = [];
+  let login: WebdavLogin | undefined;
+  let endedAt: number;
   const opened: string[] = [];
   const virtual = !realTimers && !vi.isFakeTimers();
   if (virtual) vi.useFakeTimers();
-  const deps: SignInDeps = {
-    line: "beta",
-    clientVersion: "2.3.0",
-    credentialName: "Zotero on lab-mac",
-    openPage: (url) => opened.push(url),
-  };
   const dispatch = (event: FlowEvent) => {
     flow = step(flow, event);
     flows.push(flow);
     return flow;
   };
-  const live = Clock.Clock.defaultValue();
-  let signIn: Fiber.Fiber<unknown> | undefined;
-  const clock: Clock.Clock = Object.assign(Object.create(live) as Clock.Clock, {
-    sleep: (duration: Duration.Duration) =>
-      Effect.withFiber((fiber) => {
-        if (fiber === signIn) sleeps.push(Duration.toMillis(duration));
-        return live.sleep(duration);
-      }),
-  });
+  endedAt = Date.now();
+  const timedFetch: Fetch = async (url, init) => {
+    if (url.endsWith("/oauth2/token")) sleeps.push(Date.now() - endedAt);
+    const end = () => {
+      endedAt = Date.now();
+    };
+    init.signal.addEventListener("abort", end);
+    return fetchFn(url, init).finally(end);
+  };
   const fiber = Effect.runFork(
-    signInAndMint(deps, dispatch).pipe(
-      Effect.provide(layerCompanionHttpClient),
-      Effect.provideService(FetchHttpClient.Fetch, fetchOf(fetchFn)),
-      Effect.provideService(Clock.Clock, clock),
+    signIn(
+      {
+        credentialName: "Zotero on lab-mac",
+        openPage: (url) => Effect.sync(() => opened.push(url)),
+        keepLogin: (kept) =>
+          Effect.sync(() => {
+            login = kept;
+          }),
+      },
+      (event) => Effect.sync(() => dispatch(event)),
+    ).pipe(
+      Effect.provide(
+        layerCompanionCloud("beta", "2.3.0").pipe(
+          Layer.provide(layerCompanionHttpClient),
+        ),
+      ),
+      Effect.provide(logging),
+      Effect.provideService(FetchHttpClient.Fetch, fetchOf(timedFetch)),
       Effect.provideService(Scheduler, new MixedScheduler("sync")),
     ),
   );
-  signIn = fiber;
   controller.signal.addEventListener("abort", () => fiber.interruptUnsafe());
-  const done = settled(fiber);
+  const done = settled(fiber).then(() => login);
   const result = virtual
     ? (async () => {
         let over = false;
@@ -182,6 +196,7 @@ function run(
 
 const logs: LogRecord[] = [];
 let capture: Disposable;
+const logging = Effect.runSync(Effect.scoped(Layer.build(layerZoteroLog)));
 beforeAll(() => {
   capture = replaceLogSink((record) => logs.push(record));
 });
@@ -360,7 +375,7 @@ describe("signing in with the device flow", () => {
   it("keeps polling through a 5xx and a network failure, and doubles the interval after each", async () => {
     const { fetchFn } = server(
       [
-        { status: 503, body: undefined },
+        { status: 502, body: undefined },
         "network-error",
         oauthError("authorization_pending"),
         { status: 200, body: tokenAnswer },
@@ -372,7 +387,27 @@ describe("signing in with the device flow", () => {
     const login = await flow.result;
 
     expect(login?.username).toBe("wd_8f2k");
-    expect(flow.sleeps).toEqual([5000, 10000, 20000, 20000]);
+    expect(flow.sleeps).toEqual([5000, 10000, 20000, 5000]);
+  });
+
+  it("waits after a 429 as long as ZotLit Cloud asks, then polls again and signs in", async () => {
+    const { fetchFn } = server(
+      [
+        {
+          status: 429,
+          body: { message: "Too many requests" },
+          headers: { "retry-after": "20" },
+        },
+        { status: 200, body: tokenAnswer },
+      ],
+      { status: 201, body: credential },
+    );
+    const flow = run(fetchFn);
+
+    const login = await flow.result;
+
+    expect(login?.username).toBe("wd_8f2k");
+    expect(flow.sleeps).toEqual([5000, 20_000]);
   });
 
   it("keeps an interval of 90 s from ZotLit Cloud after a 5xx", async () => {
@@ -535,7 +570,7 @@ describe("signing in with the device flow", () => {
 describe("the sign-in page", () => {
   const minted = { status: 201, body: credential };
 
-  it("opens verification_uri when the answer has no verification_uri_complete", async () => {
+  it("opens verification_uri with the code when the answer has no verification_uri_complete", async () => {
     const { verification_uri_complete: _, ...plain } = codeAnswer;
     const { fetchFn } = server(
       [{ status: 200, body: tokenAnswer }],
@@ -546,7 +581,9 @@ describe("the sign-in page", () => {
 
     await flow.result;
 
-    expect(flow.opened).toEqual(["https://account-beta.zotlit.com/device"]);
+    expect(flow.opened).toEqual([
+      "https://account-beta.zotlit.com/device?user_code=WDJB-MJHT",
+    ]);
   });
 
   it.each([
@@ -607,9 +644,7 @@ describe("the flow", () => {
   const code: Flow = {
     _tag: "Code",
     userCode: "WDJB-MJHT",
-    page: "https://account-beta.zotlit.com/device" as SignInPage,
-    expiresAt: 900_000,
-    intervalMs: 5000,
+    page: "https://account-beta.zotlit.com/device" as AccountPage,
   };
 
   it("asks first when Zotero syncs with another WebDAV server", () => {
@@ -630,10 +665,7 @@ describe("the flow", () => {
   it("returns to Idle on Cancel from the code and goes on to InUse after the write and Verify Server", () => {
     expect(step(code, { _tag: "Cancel" })).toEqual({ _tag: "Idle" });
     const steps: FlowEvent[] = [
-      {
-        _tag: "Polled",
-        answer: { _tag: "Approved", accessToken: Redacted.make(ACCESS_TOKEN) },
-      },
+      { _tag: "Approved" },
       { _tag: "Minted" },
       { _tag: "Written" },
       { _tag: "Verified" },
@@ -667,9 +699,7 @@ describe("what the pane shows", () => {
       {
         _tag: "Code",
         userCode: "WDJB-MJHT",
-        page: "https://account-beta.zotlit.com/device" as SignInPage,
-        expiresAt: 900_000,
-        intervalMs: 5000,
+        page: "https://account-beta.zotlit.com/device" as AccountPage,
       },
       { userCode: "WDJB-MJHT" },
     ],
@@ -767,26 +797,37 @@ describe("the flow after Zotero's file sync settings change", () => {
 });
 
 describe("decoding the answers of ZotLit Cloud", () => {
-  it("reads a device code and takes 5 s when no interval is given", () => {
-    expect(decodeDeviceCode("beta", 200, codeAnswer)).toMatchObject({
-      _tag: "Issued",
-      code: { userCode: "WDJB-MJHT", intervalMs: 5000, expiresInMs: 900_000 },
+  it("reads a device code and takes 5 s when no interval is given", async () => {
+    const { fetchFn } = server([{ status: 200, body: tokenAnswer }], {
+      status: 201,
+      body: credential,
     });
-    expect(
-      decodeDeviceCode("beta", 200, { ...codeAnswer, interval: 0 }),
-    ).toMatchObject({ _tag: "Issued", code: { intervalMs: 5000 } });
-    expect(decodeDeviceCode("beta", 200, { user_code: "X" })).toEqual({
-      _tag: "Failed",
-      reason: "failed",
+    const flow = run(fetchFn);
+    await flow.result;
+    expect(flow.flows[0]).toMatchObject({
+      _tag: "Code",
+      userCode: "WDJB-MJHT",
     });
+    expect(flow.sleeps).toEqual([5000]);
+
+    const broken = run(
+      server([], { status: 201, body: credential }, { user_code: "X" }).fetchFn,
+    );
+    await broken.result;
+    expect(broken.last()).toEqual({ _tag: "Failed", reason: "failed" });
   });
 
-  it("reads a token answer with no refresh token and no id token", () => {
-    expect(decodeTokenPoll(200, tokenAnswer)._tag).toBe("Approved");
-    expect(decodeTokenPoll(400, { error: "invalid_grant" })).toEqual({
-      _tag: "Failed",
-      reason: "failed",
-    });
+  it("reads a token answer with no refresh token and no id token", async () => {
+    const minted = { status: 201, body: credential };
+    const approved = run(
+      server([{ status: 200, body: tokenAnswer }], minted).fetchFn,
+    );
+    await approved.result;
+    expect(approved.flows).toContainEqual({ _tag: "Minting" });
+
+    const refused = run(server([oauthError("invalid_grant")], minted).fetchFn);
+    await refused.result;
+    expect(refused.last()).toEqual({ _tag: "Failed", reason: "failed" });
   });
 
   it("reads the credential and flags an uncertain connection if its password is missing", () => {

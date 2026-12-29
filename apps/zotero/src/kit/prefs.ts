@@ -7,11 +7,18 @@ export interface PaneOptions {
   readonly label?: string;
 }
 
+export type PrefValue = boolean | string | number;
+
 export class ZoteroPrefs extends Context.Service<
   ZoteroPrefs,
   {
     /** Without `global`, Zotero reads `extensions.zotero.<key>`. */
     readonly get: (key: string, global: boolean) => Effect.Effect<unknown>;
+    readonly set: (
+      key: string,
+      value: PrefValue,
+      global: boolean,
+    ) => Effect.Effect<void>;
     readonly changes: (key: string, global: boolean) => Stream.Stream<unknown>;
     readonly pane: (
       options: PaneOptions,
@@ -22,6 +29,13 @@ export class ZoteroPrefs extends Context.Service<
 export const layerZoteroPrefs = Layer.succeed(ZoteroPrefs, {
   get: Effect.fnUntraced(function* (key: string, global: boolean) {
     return yield* Effect.sync(() => Zotero.Prefs.get(key, global));
+  }),
+  set: Effect.fnUntraced(function* (
+    key: string,
+    value: PrefValue,
+    global: boolean,
+  ) {
+    yield* Effect.sync(() => Zotero.Prefs.set(key, value, global));
   }),
   changes: (key, global) =>
     Stream.callback<unknown>((queue) =>

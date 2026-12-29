@@ -906,6 +906,9 @@ importers:
       '@zotlit/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@zotlit/device-grant':
+        specifier: workspace:*
+        version: link:../../packages/device-grant
       '@zotlit/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
