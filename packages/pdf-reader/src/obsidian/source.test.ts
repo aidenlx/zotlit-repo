@@ -86,6 +86,10 @@ function vault(file: { path: string }, adapter: object) {
 
 function desktop(reconciled: string[]) {
   return {
+    stat: async (path: string) => ({
+      ...(await vaultFile(path)).stat,
+      type: "file",
+    }),
     fsPromises: { open },
     getFullPath: (path: string) => join(folder, path),
     reconcileInternalFile: async (path: string) => {
@@ -105,10 +109,7 @@ describe("vaultSource on desktop", () => {
   it("hashes each version of a file once, and knows its MD5 at the next open", async () => {
     const path = join(folder, "book.pdf");
     await writeFile(path, LONG);
-    const { app, file } = vault(await vaultFile(), {
-      ...desktop([]),
-      stat: async () => ({ ...(await vaultFile()).stat, type: "file" }),
-    });
+    const { app, file } = vault(await vaultFile(), desktop([]));
     const open = () => rangedOf(vaultSource(app, file, noRanges));
     const first = await open();
     expect(first.md5).toBeUndefined();
@@ -126,20 +127,14 @@ describe("vaultSource on desktop", () => {
   it("gives the MD5 of a file above the limit of a whole read", async () => {
     await truncate(join(folder, "book.pdf"), WHOLE_READ_LIMIT + 1);
     const known = await vaultFile();
-    const { app, file } = vault(known, {
-      ...desktop([]),
-      stat: async () => ({ ...known.stat, type: "file" }),
-    });
+    const { app, file } = vault(known, desktop([]));
     const picked = await rangedOf(vaultSource(app, file, noRanges));
     expect(await picked.readMd5(signal, noBytes)).toMatch(/^[0-9a-f]{32}$/);
   });
 
   it("pins desktop ranges and PDF.js copies to the file that opened", async () => {
     const known = await vaultFile();
-    const { app, file } = vault(known, {
-      ...desktop([]),
-      stat: async () => ({ ...known.stat, type: "file" }),
-    });
+    const { app, file } = vault(known, desktop([]));
     const source = vaultSource(app, file, noRanges);
     const picked = await rangedOf(source);
     const copy = vi.fn(async () => BYTES);
@@ -158,8 +153,7 @@ describe("vaultSource on desktop", () => {
   it("reads each range of the file on disk, and only that range", async () => {
     const reconciled: string[] = [];
     const { app, file } = vault(await vaultFile(), desktop(reconciled));
-    const source = vaultSource(app, file, noRanges);
-    if (source.kind !== "ranged") throw new Error("expected a ranged source");
+    const source = await rangedOf(vaultSource(app, file, noRanges));
 
     expect(source.size).toBe(BYTES.length);
     expect(await source.read(0, 1024, signal)).toEqual(BYTES.slice(0, 1024));
@@ -169,12 +163,11 @@ describe("vaultSource on desktop", () => {
     expect(reconciled).toEqual([]);
   });
 
-  it("refuses a read as changed when the file on disk is not the one Obsidian knows, and asks Obsidian to stat it again", async () => {
+  it("refuses a read as changed when the file on disk is not the one that opened, and asks Obsidian to stat it again", async () => {
     const reconciled: string[] = [];
     const known = await vaultFile();
     const { app, file } = vault(known, desktop(reconciled));
-    const source = vaultSource(app, file, noRanges);
-    if (source.kind !== "ranged") throw new Error("expected a ranged source");
+    const source = await rangedOf(vaultSource(app, file, noRanges));
     const later = (known.stat.mtime + 60_000) / 1000;
     await utimes(join(folder, "book.pdf"), later, later);
 
@@ -183,17 +176,13 @@ describe("vaultSource on desktop", () => {
     });
     expect(reconciled).toEqual(["book.pdf"]);
 
-    Object.assign(known, await vaultFile());
-    expect(await source.read(0, 1024, signal)).toEqual(BYTES.slice(0, 1024));
+    const again = await rangedOf(vaultSource(app, file, noRanges));
+    expect(await again.read(0, 1024, signal)).toEqual(BYTES.slice(0, 1024));
   });
 
   it("refuses a read as changed when the file is shorter than the range", async () => {
-    const reconciled: string[] = [];
-    const known = await vaultFile();
-    const { app, file } = vault(known, desktop(reconciled));
-    const source = vaultSource(app, file, noRanges);
-    if (source.kind !== "ranged") throw new Error("expected a ranged source");
-    known.stat.size = BYTES.length + 100;
+    const { app, file } = vault(await vaultFile(), desktop([]));
+    const source = await rangedOf(vaultSource(app, file, noRanges));
 
     await expect(
       source.read(BYTES.length - 50, 150, signal),
@@ -202,8 +191,7 @@ describe("vaultSource on desktop", () => {
 
   it("fails a read with the file system's error, not as changed, when the file can no longer be opened", async () => {
     const { app, file } = vault(await vaultFile(), desktop([]));
-    const source = vaultSource(app, file, noRanges);
-    if (source.kind !== "ranged") throw new Error("expected a ranged source");
+    const source = await rangedOf(vaultSource(app, file, noRanges));
     await rm(join(folder, "book.pdf"));
 
     const failure: unknown = await source.read(0, 1024, signal).then(
@@ -380,7 +368,6 @@ describe("whole reads on Obsidian Mobile", () => {
     async (cached) => {
       const { app, file, disk, readBinary } = await mobileVault(cached);
       const source = vaultSource(app, file, noRanges);
-      if (source.kind === "ranged") throw new Error("expected a mobile source");
       const sources: WholeDocumentSource[] = [source];
       if (cached < WHOLE_READ_LIMIT) {
         const picked = await source.pick(signal, { large: false });
@@ -407,7 +394,6 @@ describe("whole reads on Obsidian Mobile", () => {
       const source = vaultSource(app, file, noRanges);
       const reload = vi.fn();
       source.watch(reload);
-      if (source.kind === "ranged") throw new Error("expected a mobile source");
       const picked = await source.pick(signal, { large: false });
       if (picked.kind === "ranged") throw new Error("expected a whole source");
       for (const whole of [source, picked]) {
@@ -478,7 +464,6 @@ describe("whole reads on Obsidian Mobile", () => {
       stat: async () => stat,
     });
     const source = vaultSource(app, file, noRanges);
-    if (source.kind === "ranged") throw new Error("expected a mobile source");
     await expect(source.read(signal)).rejects.toThrow();
     await expect(source.pick(signal, { large: true })).rejects.toThrow();
     expect(readBinary).not.toHaveBeenCalled();

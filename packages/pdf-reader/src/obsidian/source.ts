@@ -1,5 +1,9 @@
 import type { DocumentBytes, ReleasingSource } from "#/core/engine/engine.ts";
-import type { DocumentSource, RangedDocumentSource } from "#/core/index.ts";
+import type {
+  DocumentSource,
+  RangedDocumentSource,
+  WholeDocumentSource,
+} from "#/core/index.ts";
 import type { FileVersion } from "#/obsidian/md5s.ts";
 import type { NodeVaultAdapter } from "#/obsidian/private.ts";
 import { md5 } from "@noble/hashes/legacy.js";
@@ -83,7 +87,7 @@ async function md5Of(
 
 type Watcher = (reason?: "changed") => void;
 
-type VaultSource = DocumentSource &
+type VaultSource = WholeDocumentSource &
   Pick<DocumentBytes, "copyWhole"> & {
     watch(onChange: Watcher): () => void;
     pick(
@@ -346,43 +350,10 @@ export function vaultSource(
     const handle = vaultHandle(reads, disk, large ? warned : undefined);
     return ranged ? handle.ranged() : handle.whole();
   };
-  let direct:
-    | { disk: FileVersion; handle: ReturnType<typeof vaultHandle> }
-    | undefined;
-  const directHandle = (disk: FileVersion) => {
-    if (!direct || !sameVersion(direct.disk, disk))
-      direct = { disk, handle: vaultHandle(reads, disk) };
-    return direct.handle;
-  };
-  const source = {
+  return {
     watch,
     pick,
     copyWhole: async () => null,
-  };
-  if (hasNode(adapter))
-    return {
-      ...source,
-      kind: "ranged",
-      get key() {
-        return file.path;
-      },
-      get name() {
-        return file.name;
-      },
-      get size() {
-        return file.stat.size;
-      },
-      read: (offset, length, signal) => {
-        const disk = {
-          path: file.path,
-          size: file.stat.size,
-          mtime: file.stat.mtime,
-        };
-        return directHandle(disk).ranged().read(offset, length, signal);
-      },
-    };
-  return {
-    ...source,
     get key() {
       return file.path;
     },
@@ -390,8 +361,10 @@ export function vaultSource(
       return file.name;
     },
     read: async (signal) => {
-      const disk = await onDisk(adapter, file.path, signal);
-      return directHandle(disk).whole().read(signal);
+      const picked = await pick(signal, { large: false });
+      return picked.kind === "ranged"
+        ? picked.read(0, picked.size, signal)
+        : picked.read(signal);
     },
   };
 }
