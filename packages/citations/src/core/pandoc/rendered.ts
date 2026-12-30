@@ -1,16 +1,15 @@
+import type {
+  Blocks,
+  CitationMode as AstCitationMode,
+  Inline,
+  Inlines,
+} from "#worker/citation-engine/ast.ts";
 import { Effect } from "effect";
 
 import {
   logServices,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
-
-import type {
-  Blocks,
-  CitationMode as AstCitationMode,
-  Inline,
-  Inlines,
-} from "./ast.ts";
 
 export interface BibliographyEntry {
   readonly id: string;

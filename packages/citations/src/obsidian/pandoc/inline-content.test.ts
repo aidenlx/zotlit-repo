@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { Attr, Inline, Inlines } from "#core/pandoc/ast.ts";
+import type { Attr, Inline, Inlines } from "#worker/citation-engine/ast.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const logRecords: { level: string; message: string; fields: unknown }[] = [];

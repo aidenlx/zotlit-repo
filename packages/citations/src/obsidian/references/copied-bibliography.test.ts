@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { Attr, Inline, Inlines } from "#core/pandoc/ast.ts";
+import type { Attr, Inline, Inlines } from "#worker/citation-engine/ast.ts";
 import { describe, expect, it } from "vitest";
 
 import type { CopiedBibliographyEntry } from "./copied-bibliography.ts";

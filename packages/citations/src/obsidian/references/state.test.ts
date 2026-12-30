@@ -1,9 +1,9 @@
-import type { Inlines } from "#core/pandoc/ast.ts";
 import type {
   Citation,
   CitationOccurrence,
   ReferenceSource,
 } from "#obsidian/citation-index/service.ts";
+import type { Inlines } from "#worker/citation-engine/ast.ts";
 import { describe, expect, it } from "vitest";
 
 import type { ReferenceEntry } from "./entries.ts";

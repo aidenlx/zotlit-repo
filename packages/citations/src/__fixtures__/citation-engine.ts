@@ -17,7 +17,7 @@ export const CITEPROC_PATH = createRequire(import.meta.url).resolve(
 );
 
 export function spawnWithHandlers(
-  handlers: typeof layerCitationEngineHandlers,
+  handlers: ReturnType<typeof layerCitationEngineHandlers>,
 ): Worker {
   const { port1, port2 } = new MessageChannel();
   const running = RpcServer.layer(CitationEngineRpc, {
@@ -43,7 +43,7 @@ export function spawnWithHandlers(
 }
 
 export const spawnInProcess = () =>
-  spawnWithHandlers(layerCitationEngineHandlers);
+  spawnWithHandlers(layerCitationEngineHandlers());
 
 export const citeprocModule = Effect.promise(async () =>
   Uint8Array.from(await readFile(CITEPROC_PATH)),

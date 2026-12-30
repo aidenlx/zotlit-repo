@@ -1,4 +1,4 @@
-import type { Block } from "#core/pandoc/ast.ts";
+import type { Block } from "#worker/citation-engine/ast.ts";
 import { readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
 

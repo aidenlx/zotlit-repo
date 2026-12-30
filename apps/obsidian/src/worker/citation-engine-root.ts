@@ -6,7 +6,7 @@ import { layerCitationEngineHandlers } from "@zotlit/citations/worker/citation-e
 import { CitationEngineRpc } from "@zotlit/citations/worker/citation-engine/rpc.ts";
 
 RpcServer.layer(CitationEngineRpc, { disableTracing: true }).pipe(
-  Layer.provide(layerCitationEngineHandlers),
+  Layer.provide(layerCitationEngineHandlers()),
   Layer.provide(
     RpcServer.layerProtocolWorkerRunner.pipe(
       Layer.provide(BrowserWorkerRunner.layer),

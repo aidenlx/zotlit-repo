@@ -1,10 +1,10 @@
-import type { Pandoc } from "#core/pandoc/ast.ts";
 import type {
   PandocConvertResult,
   PandocOptions,
   PandocRuntime,
   VirtualFiles,
 } from "#core/pandoc/runtime.ts";
+import type { Pandoc } from "#worker/citation-engine/ast.ts";
 import { Effect, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { getFrontMatterInfo } from "obsidian";

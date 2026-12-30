@@ -1,4 +1,3 @@
-import type { Inlines } from "#core/pandoc/ast.ts";
 import type { BibliographyEntry } from "#core/pandoc/rendered.ts";
 import type { CitationPopoverBlock } from "#obsidian/citation-popover/blocks.ts";
 import type { WorkHoverRequest } from "#obsidian/citation-popover/service.ts";
@@ -9,6 +8,7 @@ import type {
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import type { NoteProfileFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { RenderedReference } from "#obsidian/references/entries.ts";
+import type { Inlines } from "#worker/citation-engine/ast.ts";
 import {
   Cause,
   Context,

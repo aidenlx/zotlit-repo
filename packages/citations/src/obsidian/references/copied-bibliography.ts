@@ -1,4 +1,4 @@
-import type { Inlines } from "#core/pandoc/ast.ts";
+import type { Inlines } from "#worker/citation-engine/ast.ts";
 
 import {
   DISPLAY_CLASSES,

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import type { OracleCase } from "#__fixtures__/oracle/cases.ts";
-import type { Pandoc } from "#core/pandoc/ast.ts";
 import type { VirtualFiles } from "#core/pandoc/runtime.ts";
+import type { Pandoc } from "#worker/citation-engine/ast.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";

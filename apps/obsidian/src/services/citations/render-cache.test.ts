@@ -14,7 +14,6 @@ import { describe, expect } from "vitest";
 
 import { bibliographyRenderFixture } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
 import type { BibliographyRenderFixtureOptions } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
-import type { Inlines } from "@zotlit/citations/core/pandoc/ast.ts";
 import type {
   BibliographyEntry,
   RenderedCitation,
@@ -33,6 +32,7 @@ import {
   missingStyleChanges,
 } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import type { CitationRenderOutcome } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
+import type { Inlines } from "@zotlit/citations/worker/citation-engine/ast.ts";
 import { CitationEngineError } from "@zotlit/citations/worker/citation-engine/rpc.ts";
 import type { CslItemData } from "@zotlit/db";
 import { profileRuntimeOf } from "@zotlit/notes/__fixtures__/profile.ts";

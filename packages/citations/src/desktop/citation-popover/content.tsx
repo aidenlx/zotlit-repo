@@ -1,4 +1,3 @@
-import type { Inlines } from "#core/pandoc/ast.ts";
 import type {
   AmbiguousCitationBlock,
   CitationEntryBlock,
@@ -6,6 +5,7 @@ import type {
   UnresolvedCitationBlock,
 } from "#obsidian/citation-popover/blocks.ts";
 import type { NoteProfileFailure } from "#obsidian/pandoc/document-presentation.ts";
+import type { Inlines } from "#worker/citation-engine/ast.ts";
 import type { IconName } from "obsidian";
 import type { MouseEvent, ReactNode } from "react";
 

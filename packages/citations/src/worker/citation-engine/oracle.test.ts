@@ -1,7 +1,7 @@
-import type { Pandoc } from "#core/pandoc/ast.ts";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 
+import type { Pandoc } from "./ast.ts";
 import { loadCiteproc } from "./citeproc.ts";
 
 import { CITEPROC_PATH } from "#__fixtures__/citation-engine.ts";

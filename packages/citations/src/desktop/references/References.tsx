@@ -1,4 +1,3 @@
-import type { Inlines } from "#core/pandoc/ast.ts";
 import type { ReferenceSource } from "#obsidian/citation-index/service.ts";
 import type { DocumentPresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { ReferenceEntry } from "#obsidian/references/entries.ts";
@@ -7,6 +6,7 @@ import type {
   ReferencesCopyBlock,
   ReferencesState,
 } from "#obsidian/references/state.ts";
+import type { Inlines } from "#worker/citation-engine/ast.ts";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { IconName } from "obsidian";
 import type { MouseEvent, ReactNode } from "react";

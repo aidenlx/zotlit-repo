@@ -1,4 +1,4 @@
-import type { Inlines } from "#core/pandoc/ast.ts";
+import type { Inlines } from "#worker/citation-engine/ast.ts";
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -13,7 +13,7 @@ import {
   spawnInProcess,
   spawnWithHandlers,
 } from "#__fixtures__/citation-engine.ts";
-import { CitationEngineRpc } from "#worker/citation-engine/rpc.ts";
+import { layerCitationEngineHandlers } from "#worker/citation-engine/handlers.ts";
 
 const ANN = { family: "Zeta", given: "Ann" };
 const BOB = { family: "Adams", given: "Bob" };
@@ -348,11 +348,11 @@ describe("the worker of the citation engine", () => {
   it.effect.each(['{"blocks":', '{"blocks":[{"t":"Div"}]}'])(
     "ends after the invalid answer %s, and the next call gets a new one",
     Effect.fnUntraced(function* (answer) {
-      const invalid = () => Effect.succeed(answer);
-      const handlers = CitationEngineRpc.toLayer({
-        RenderBibliography: invalid,
-        RenderCitations: invalid,
-      });
+      const invalid = () => ({ kind: "answer", json: answer }) as const;
+      const handlers = layerCitationEngineHandlers(async () => ({
+        bibliography: invalid,
+        citations: invalid,
+      }));
       let started = 0;
       const engine = yield* makeInProcessCitationEngine({
         spawn: () =>

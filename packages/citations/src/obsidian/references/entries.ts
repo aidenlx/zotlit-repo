@@ -1,4 +1,3 @@
-import type { Inlines } from "#core/pandoc/ast.ts";
 import type { AmbiguousCandidate } from "#obsidian/citation-index/ambiguity.ts";
 import type {
   Citation,
@@ -6,6 +5,7 @@ import type {
   DocumentCitationError,
   ReferenceSource,
 } from "#obsidian/citation-index/service.ts";
+import type { Inlines } from "#worker/citation-engine/ast.ts";
 
 export interface RenderedReference {
   marker: Inlines | undefined;
