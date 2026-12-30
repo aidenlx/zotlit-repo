@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
 import type { PinnedFile } from "@zotlit/config/pinned-file";
-import { pinnedFile } from "@zotlit/config/pinned-file";
+import { copyPinnedFiles } from "@zotlit/config/pinned-file";
 import { formatAnnotationSubpath, USER_LIBRARY_ID } from "@zotlit/db/domain";
 import type { FrontmatterField } from "@zotlit/templates/constants";
 import {
@@ -331,15 +331,6 @@ const HOT_RELOAD: readonly PinnedFile[] = [
     sha256: "23e5b301a8ae0c06d620300be95451ca283570be9ee7a03d32ca76a27c3bc3f0",
   },
 ];
-
-async function copyPinnedFiles(
-  files: readonly PinnedFile[],
-  folder: string,
-): Promise<void> {
-  await mkdir(folder, { recursive: true });
-  for (const file of files)
-    await cp(await pinnedFile(file), join(folder, basename(file.url)));
-}
 
 function attachmentDatabasePath(
   attachment: FixtureAttachment,

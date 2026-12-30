@@ -50,8 +50,7 @@ trap 'rm -rf "$work"' EXIT
 unzip -q "$archive" -d "$work"
 sqlite=$work/$(basename "$sqlite_url" .zip)
 (cd "$sqlite" && CCACHE=none ./configure --with-emsdk="$emsdk" >/dev/null && make sqlite3.c >/dev/null)
-mkdir "$work/headers"
-"$node" -e "import('$package/scripts/sqlite-headers.ts').then(({ unpackSqliteHeaders }) => unpackSqliteHeaders('$work/headers'))"
+"$node" -e "import('$package/scripts/sqlite-headers.ts').then(({ copySqliteHeaders }) => copySqliteHeaders('$work/headers'))"
 cmp "$work/headers/sqlite3.h" "$sqlite/sqlite3.h"
 cmp "$work/headers/sqlite3ext.h" "$sqlite/src/sqlite3ext.h"
 export CARGO_TARGET_DIR=$work/target

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -9,7 +9,7 @@ export interface PinnedFile {
   readonly sha256: string;
 }
 
-const RETRY_DELAYS_MS = [1_000, 4_000];
+const RETRY_DELAYS_MS = [1_000, 5_000, 15_000];
 
 export interface CacheHost {
   readonly env?: NodeJS.ProcessEnv;
@@ -62,6 +62,15 @@ export async function pinnedFile(
   await writeFile(temporary, bytes);
   await rename(temporary, path);
   return path;
+}
+
+export async function copyPinnedFiles(
+  files: readonly PinnedFile[],
+  folder: string,
+): Promise<void> {
+  await mkdir(folder, { recursive: true });
+  for (const file of files)
+    await copyFile(await pinnedFile(file), join(folder, basename(file.url)));
 }
 
 const sha256Of = (bytes: Uint8Array): string =>

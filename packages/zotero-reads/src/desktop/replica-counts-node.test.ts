@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, vi } from "vitest";
 
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
-import { unpackSqliteHeaders } from "@zotlit/search-tokenizer/sqlite-headers.ts";
+import { copySqliteHeaders } from "@zotlit/search-tokenizer/sqlite-headers.ts";
 
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
 
@@ -31,7 +31,7 @@ beforeAll(async () => {
   const source = fileURLToPath(
     new URL("../__fixtures__/sqlite-counts.c", import.meta.url),
   );
-  await unpackSqliteHeaders(root);
+  await copySqliteHeaders(root);
   execFileSync(process.env.CC ?? "cc", [
     "-shared",
     "-fPIC",

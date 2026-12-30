@@ -20,7 +20,7 @@ import {
   linuxFailures,
   windowsFailures,
 } from "./requirements.ts";
-import { unpackSqliteHeaders } from "./sqlite-headers.ts";
+import { copySqliteHeaders } from "./sqlite-headers.ts";
 
 type Target =
   | "aarch64-apple-darwin"
@@ -379,8 +379,7 @@ const name = `search-tokenizer.${extension}`;
 const work = mkdtempSync(join(tmpdir(), "search-tokenizer-"));
 try {
   const headers = join(work, "sqlite");
-  mkdirSync(headers);
-  await unpackSqliteHeaders(headers);
+  await copySqliteHeaders(headers);
   if (target.endsWith("linux-gnu"))
     buildLinux(target as LinuxTarget, headers, out);
   else {

@@ -5,10 +5,16 @@
       "url": "https://www.sqlite.org/2026/sqlite-src-3540100.zip",
       "sha256": "387e7f6cad4797b17848c07d453dc6606917bb356a6cfe5a3abafd38c240c71b"
     },
-    "amalgamation": {
-      "url": "https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz",
-      "sha256": "926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e"
-    }
+    "headers": [
+      {
+        "url": "https://raw.githubusercontent.com/nodejs/node/00d716d323b25665bef891772d7e57e1841c702a/deps/sqlite/sqlite3.h",
+        "sha256": "d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/nodejs/node/00d716d323b25665bef891772d7e57e1841c702a/deps/sqlite/sqlite3ext.h",
+        "sha256": "48963abfefb41ac329ef9d706acb5eadba952a99a748285c9ded6b5e0942721b"
+      }
+    ]
   },
   "emsdk": {
     "repository": "https://github.com/emscripten-core/emsdk.git",
