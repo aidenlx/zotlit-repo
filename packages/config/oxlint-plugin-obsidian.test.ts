@@ -62,7 +62,7 @@ tester.run("no-restricted-globals", rule("no-restricted-globals"), {
       errors: [
         {
           message:
-            "Unexpected use of 'fetch'. For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/device-grant/transport.ts`. It uses fetch with CORS. For other Obsidian requests, use `layerRequestUrlHttpClient` from `@zotlit/obsidian-kit/http-client.ts`. It sends them through Obsidian's `requestUrl`.",
+            "Unexpected use of 'fetch'. For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/device-grant/transport.ts`. It uses fetch with CORS. For other Obsidian requests, use `layerRequestUrlHttpClient` from `@zotlit/obsidian-kit/http-client.ts`. It sends them through Obsidian's `requestUrl`. In a Worker, use `layerPortHttpClient` from `@zotlit/plugin-kernel/worker/http-port.ts`. It sends them through the window.",
         },
       ],
     },
