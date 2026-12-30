@@ -5,6 +5,7 @@
     "generate:schema": {
       "dependsOn": [
         "transit",
+        "generate:unicode",
         "@zotlit/filter-expression#generate:parser",
         "@zotlit/zotero-compat#generate:client-data",
         "@zotlit/zotero-types#generate:csl",
@@ -18,6 +19,11 @@
         "$TURBO_ROOT$/oxfmt.config.ts"
       ],
       "outputs": ["generated/**"],
+      "outputLogs": "errors-only"
+    },
+    "generate:unicode": {
+      "inputs": ["scripts/write-unicode.mjs", "$TURBO_ROOT$/oxfmt.config.ts"],
+      "outputs": ["src/regexp-unicode.json"],
       "outputLogs": "errors-only"
     },
     "test": {
