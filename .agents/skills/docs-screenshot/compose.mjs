@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import sharp from "sharp";
+
+const WALLPAPER = "zotlit-home/assets/macos-tahoe-light-wallpaper.webp";
 
 const USAGE = `usage: node .agents/skills/docs-screenshot/compose.mjs <out.webp|out.png> <capture.png | layout.json>
 
@@ -11,7 +13,7 @@ A capture.png becomes one window layer, centred with a margin.
 A layout.json composes any number of layers:
 
   {
-    "wallpaper": "bg.png",               // default: wallpaper.webp beside this script
+    "wallpaper": "bg.png",               // default: ${WALLPAPER}
     "canvas": { "width": 3460, "height": 2176 },
                                          // default: the layers' bounding box plus "margin"
     "margin": 0.072,                     // share of the bounding-box width, per side
@@ -48,6 +50,8 @@ const layout =
     : { layers: [{ src: input }], base: process.cwd() };
 const from = (path) => resolve(layout.base, path);
 
+const wallpaper = layout.wallpaper ? from(layout.wallpaper) : defaultWallpaper();
+
 const layers = await Promise.all(layout.layers.map((spec) => renderLayer(spec)));
 
 let { canvas } = layout;
@@ -64,7 +68,7 @@ if (!canvas) {
   canvas = { width: maxX - minX + margin * 2, height: maxY - minY + margin * 2 };
 }
 
-const composed = sharp(layout.wallpaper ? from(layout.wallpaper) : join(import.meta.dirname, "wallpaper.webp"))
+const composed = sharp(wallpaper)
   .resize(canvas.width, canvas.height, { fit: "cover" })
   .composite(
     layers.flatMap((l) => [
@@ -95,6 +99,27 @@ if (extname(out) === ".webp") {
 } else {
   await composed.toFile(out);
   console.log(`${out}: ${canvas.width}x${canvas.height}`);
+}
+
+function defaultWallpaper() {
+  const git = (arg) =>
+    execFileSync("git", ["rev-parse", "--path-format=absolute", arg], {
+      cwd: import.meta.dirname,
+      encoding: "utf8",
+    }).trim();
+  const checkout = git("--show-toplevel");
+  const primary = dirname(git("--git-common-dir"));
+  const file = WALLPAPER.slice("zotlit-home/".length);
+  const paths = [
+    ...(process.env.ZOTLIT_HOME ? [resolve(process.env.ZOTLIT_HOME, file)] : []),
+    ...new Set([checkout, primary].map((root) => join(dirname(root), WALLPAPER))),
+  ];
+  const found = paths.find((path) => existsSync(path));
+  if (found) return found;
+  console.error(`The default wallpaper ${WALLPAPER} is absent. Looked for:
+${paths.map((path) => `  ${path}`).join("\n")}
+Update the zotlit-home checkout beside zotlit-repo, set ZOTLIT_HOME to a checkout, or set "wallpaper" in a layout file.`);
+  process.exit(1);
 }
 
 async function renderLayer({

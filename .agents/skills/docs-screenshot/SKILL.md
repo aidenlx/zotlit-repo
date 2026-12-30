@@ -34,4 +34,4 @@ A docs image is a **composition**: one or more captures, each a layer framed as 
 
 ## Wallpaper
 
-`wallpaper.webp` is the macOS Tahoe Light wallpaper, cropped to 16:10 at 3840×2400. It is the default backdrop for every image, so the docs images stay consistent. Set `"wallpaper"` in a layout file to use a different image for one composition.
+`zotlit-home/assets/macos-tahoe-light-wallpaper.webp`, relative to the workspace folder, is the macOS Tahoe Light wallpaper, cropped to 16:10 at 3840×2400. It is Apple's image, so it stays in the private ZotLit Home. `compose.mjs` finds it there, or in the checkout that `ZOTLIT_HOME` names. It is the default backdrop for every image, so the docs images stay consistent. Set `"wallpaper"` in a layout file to use a different image for one composition.
