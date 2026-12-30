@@ -95,10 +95,19 @@ describe("the handshake between a client and ZotLit Reader", () => {
 
   const { major, minor } = READER_API;
 
+  it("accepts a client built with an older minor", () => {
+    const workspace = new Events();
+    const api = readerApi();
+    answerConnect(workspace, api);
+
+    const answers = clientBuiltWith(workspace, { major, minor: minor - 1 });
+
+    expect(answers).toEqual([{ kind: "accept", api }]);
+  });
+
   it.each([
     ["a newer major", { major: major + 1, minor: 0 }, "reader"],
     ["a newer minor", { major, minor: minor + 1 }, "reader"],
-    ["an older minor", { major, minor: minor - 1 }, "client"],
     [
       "an older major with a higher minor",
       { major: major - 1, minor: minor + 1 },

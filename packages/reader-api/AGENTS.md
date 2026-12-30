@@ -22,6 +22,7 @@ Each type declares the members that a client reads today, in the shape that `@zo
 
 ## Versioning
 
-- ZotLit and ZotLit Reader connect only when both are built with the same `READER_API`. `answerConnect` makes this one check. Its refusal names the plugin that the user updates.
-- A client calls each member of `ReaderApi` directly. A connected Reader has all of them.
-- Raise `READER_API` in `src/connect.ts` with a change of a contract that a release has, and release ZotLit and ZotLit Reader together.
+- A client and a Reader connect when they have the same major of `READER_API` and the client's minor is not higher than the Reader's. `answerConnect` makes this one check. Its refusal names the plugin that the user updates.
+- Raise the minor in `src/connect.ts` for an addition that a client can use: a new member or a new optional field. Raise the major for each other change of a contract that a release has.
+- In one major, the Reader keeps the behavior of each member that an older minor has.
+- A client calls each member of its own minor directly. A connected Reader has all of them.
