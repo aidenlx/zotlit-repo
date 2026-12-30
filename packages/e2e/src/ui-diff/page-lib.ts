@@ -42,11 +42,11 @@ export const PAGE_LIB =
       addRoot(el, "overlay");
     }
     for (const el of document.querySelectorAll(".notice")) addRoot(el, "overlay");
-    for (const el of document.querySelectorAll(".zt-root")) {
-      if (el.parentElement && el.parentElement.closest(".zt-root")) continue;
+    for (const el of document.querySelectorAll(".zt-root, .zpr-root")) {
+      if (el.parentElement && el.parentElement.closest(".zt-root, .zpr-root")) continue;
       if ([...seen].some((s) => s.contains(el))) continue;
       if (!isVisible(el) && el.getClientRects().length === 0) continue;
-      addRoot(el, "zt-root");
+      addRoot(el, el.matches(".zt-root") ? "zt-root" : "zpr-root");
     }
     return { styles, roots, app: { body: [...document.body.classList].sort().join(" "), activeLeaf: (document.querySelector(".workspace-leaf.mod-active .workspace-leaf-content") || document.body).getAttribute("data-type") || "" } };
   }

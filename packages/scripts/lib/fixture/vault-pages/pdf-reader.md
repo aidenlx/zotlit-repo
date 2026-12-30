@@ -32,7 +32,7 @@ Open [[chrome.pdf]].
 | In the display menu, turn off **Show page labels**, type `3` and press Enter. | The page box is a number box with `of 3`, and the reader goes to page 3. |
 | Select **Zoom out** until it turns off, then **Zoom in** until it turns off. | Zoom stops at 10% and at 1000%. |
 | In the display menu, select **Fit width**, **Fit height**, **Two-page (odd)**, **Two-page (even)** and **Single page**. | The pages fit the width, then the height, then show two by two, starting with page 1 and then with page 2, then one by one. |
-| Select **Adapt to theme** in the display menu. | The menu item has a check mark. Open the PDF in another tab: the item is still checked. |
+| In the light theme, select **Adapt to theme** in the display menu. | The menu item has a check mark. Open the PDF in another tab: the item is still checked. |
 
 ## Sidebar
 
@@ -111,5 +111,5 @@ Open [[navigation.pdf]].
 | Open [[standard-fonts.pdf]]. | Each of the 14 lines shows in its own standard font. |
 | Open [[jbig2.pdf]] and [[jpx.pdf]]. | A black square, and a mid-grey square. |
 | Open [[password.pdf]]. | The reader asks for a password. `wrong` shows "Wrong password. Try again.". `zotlit` opens the empty page. **Cancel** shows that the PDF stays closed. |
-| Open [[pdf-reader-theme.pdf]], turn on **Adapt to theme** in the display menu, then switch Obsidian to the dark theme. | The toolbar and the area around the page use the dark theme colors. The page turns dark with light text, and the red picture keeps its color. [[pdf-reader-theme]] has every theme case. |
+| In the light theme, open [[pdf-reader-theme.pdf]], turn on **Adapt to theme** in the display menu, then switch Obsidian to the dark theme. | The toolbar and the area around the page use the dark theme colors. The page turns dark with light text, and the red picture keeps its color. [[pdf-reader-theme]] has every theme case. |
 | Turn the setting off and open `excerpt-rendering.pdf` from the file explorer. Turn the setting on and open it again in a new tab. | The first tab is Obsidian's own PDF view and the second is the ZotLit PDF reader. Both show the same pages with the same text. |

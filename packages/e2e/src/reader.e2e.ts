@@ -3017,7 +3017,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
-    it("keeps Adapt to theme for the next reader, and paints the pages again for each theme change, also in a background tab (E-13, R-4)", async () => {
+    it("follows the theme until the user chooses, keeps Adapt to theme for the next reader, and paints the pages again for each theme change, also in a background tab (E-13, R-4)", async () => {
       const themed = await obRun(
         vaultId,
         async ({ app, page }, { path }) => {
@@ -3045,7 +3045,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           app.saveLocalStorage(`${page.reader.viewType}:themed`, null);
           const theme = app.vault.getConfig("theme");
           cleanup.defer(() => app.changeTheme(theme));
-          app.changeTheme("moonstone");
+          app.changeTheme("obsidian");
           const file = app.vault.getFileByPath(path)!;
           const open = async () => {
             const known = new Set(page.reader.views());
@@ -3064,7 +3064,18 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             inverted: reader.root.hasAttribute("data-zpr-inverted"),
           });
           const first = await open();
-          const plain = read(first.reader);
+          const unchosenDark = read(first.reader);
+          app.changeTheme("moonstone");
+          await page.until(
+            "the light theme",
+            () => !first.reader.root.hasAttribute("data-zpr-inverted"),
+          );
+          await first.reader.settled();
+          const unchosenLight = {
+            ...read(first.reader),
+            kept:
+              app.loadLocalStorage(`${page.reader.viewType}:themed`) !== null,
+          };
           first.reader.set({ themed: true });
           await first.reader.settled();
           const light = read(first.reader);
@@ -3101,7 +3112,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           await page.until("page 1 painted again in front", () => painted > 0);
           await first.reader.settled();
           return {
-            plain,
+            unchosenDark,
+            unchosenLight,
             light,
             dark,
             next: nextRead,
@@ -3114,7 +3126,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         { timeoutMs: 30_000 },
       );
       expect(themed).toEqual({
-        plain: { themed: false, inverted: false },
+        unchosenDark: { themed: true, inverted: true },
+        unchosenLight: { themed: false, inverted: false, kept: false },
         light: { themed: true, inverted: false },
         dark: { themed: true, inverted: true },
         next: { themed: true, inverted: true },

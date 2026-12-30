@@ -1,3 +1,7 @@
+.zpr-root[data-zpr-kind="view"] {
+  box-shadow: 0 0 0 100vmax var(--zpr-surface-desk);
+}
+
 .zpr-root .pdfViewer .page {
   --page-border: calc(4px * var(--scale-factor)) solid transparent;
   --page-margin: 0 auto;
@@ -8,7 +12,7 @@
 
 .zpr-root .pdfViewer .canvasWrapper {
   box-shadow: var(--zpr-shadow);
-  background-color: var(--zpr-page-background);
+  background-color: var(--zpr-surface-paper);
 }
 
 .zpr-root .pdfViewer.removePageBorders .page + .page {
@@ -142,10 +146,6 @@
   .textWidgetAnnotation
   :is(input, textarea) {
   filter: invert(100%) hue-rotate(180deg);
-}
-
-.zpr-root[data-zpr-inverted] {
-  --zpr-popup-background: var(--background-secondary-alt, var(--zpr-surface));
 }
 
 .zpr-root .annotationLayer > section.hasPopup:not(.textAnnotation) {

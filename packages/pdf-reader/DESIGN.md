@@ -159,16 +159,26 @@ The first part that uses Base UI adds the package.
   `--interactive-*`. A class holds no color value.
 - The chrome has four surfaces, in this order from back to front: **desk**
   (the ground behind the pages), **paper**, **bar** (the rail and the bottom
-  bar) and **pop** (what opens over them). All four come from the theme's own
-  background, so a tinted theme keeps its tint. In a dark theme each surface
-  is lighter than the one behind it.
-- The faintest text has a contrast of at least 4.5:1 with its surface.
+  bar) and **pop** (what opens over them). The classes are `zpr:bg-desk`,
+  `zpr:bg-paper`, `zpr:bg-bar` and `zpr:bg-pop`.
+- Each surface has one source, a background variable of the theme, so a
+  tinted theme keeps its tint. A light theme shows the source as it is. A dark
+  theme shows it one step darker or lighter, so that each surface is lighter
+  than the one behind it, also when the background is pure black. A theme that
+  gives a `--pdf-*` source its own color moves that surface, and can change
+  the order.
+- Text that carries information has a contrast of at least 4.5:1 with its
+  surface. The faintest role for such text is `--text-muted`, for example for
+  the page number of an outline row. `--text-faint` is for a mark that carries
+  none, such as a separator or a placeholder that repeats a label. When a
+  theme's own muted text is below 4.5:1, the reader keeps the theme's color.
 - A color of the user's data, such as a highlight, is a runtime value. It
   arrives as a custom property, and a class reads it.
 
-**Held by:** review today. The four surfaces are planned with
-`feat(pdf-reader): derive the four surfaces of the chrome from the theme`,
-and the lint with `build(pdf-reader): refuse a raw color in a reader class`.
+**Held by:** the `--zpr-surface-*` tokens of `src/core/styles/index.css` for
+the four surfaces and their order. The reader has no token for `--text-faint`,
+so a class cannot name it. Review holds the rest. The lint is planned with
+`build(pdf-reader): refuse a raw color in a reader class`.
 
 ## Layout
 

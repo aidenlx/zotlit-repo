@@ -182,7 +182,7 @@ export function Toolbar(props: {
   return (
     <div
       data-zpr-part="toolbar"
-      className="zpr:flex zpr:min-h-(--zpr-toolbar-height) zpr:shrink-0 zpr:flex-wrap zpr:items-center zpr:gap-1 zpr:border-b zpr:border-border zpr:bg-background zpr:px-2 zpr:text-sm zpr:text-foreground"
+      className="zpr:flex zpr:min-h-(--zpr-toolbar-height) zpr:shrink-0 zpr:flex-wrap zpr:items-center zpr:gap-1 zpr:border-b zpr:border-border zpr:bg-bar zpr:px-2 zpr:text-sm zpr:text-foreground"
     >
       {full && <SidebarControls />}
       {props.start}

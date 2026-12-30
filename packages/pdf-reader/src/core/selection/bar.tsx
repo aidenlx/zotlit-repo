@@ -40,7 +40,7 @@ function SelectionBar(props: {
   const { host, actions } = props;
   const [copied, setCopied] = useState(false);
   return (
-    <div className="zpr:flex zpr:rounded-md zpr:border zpr:border-border zpr:bg-popup zpr:shadow-md">
+    <div className="zpr:flex zpr:rounded-md zpr:border zpr:border-border zpr:bg-pop zpr:shadow-md">
       <BarButton
         host={host}
         icon={copied ? "lucide-check" : "lucide-copy"}

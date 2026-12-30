@@ -39,7 +39,7 @@ const STATUS =
 export const LOADING_SHOWN_AFTER_MS = 150;
 
 const STATUS_CARD =
-  "zpr:pointer-events-auto zpr:flex zpr:flex-col zpr:items-center zpr:gap-2 zpr:rounded-md zpr:bg-popup zpr:p-4 zpr:text-center zpr:text-sm zpr:text-foreground zpr:shadow-md";
+  "zpr:pointer-events-auto zpr:flex zpr:flex-col zpr:items-center zpr:gap-2 zpr:rounded-md zpr:bg-pop zpr:p-4 zpr:text-center zpr:text-sm zpr:text-foreground zpr:shadow-md";
 
 interface StatusCard {
   readonly element: HTMLElement;
