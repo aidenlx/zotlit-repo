@@ -33,6 +33,18 @@ describe("cloneFile of the Native Addon", () => {
     });
   });
 
+  it("names an errno that libuv has no name for", async () => {
+    const errno = constants.errno.EDEADLK;
+    const { cloneFile } = loadedWith(() =>
+      Promise.reject(
+        Object.assign(new Error("Resource deadlock avoided"), { errno }),
+      ),
+    );
+    await expect(cloneFile("/a.pdf", "/b.pdf")).rejects.toMatchObject({
+      code: "EDEADLK",
+    });
+  });
+
   it("refuses a path with a null byte as Node does, and creates no file", async () => {
     const created: string[] = [];
     const { cloneFile } = loadedWith(async (_source, target) => {

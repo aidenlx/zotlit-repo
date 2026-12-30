@@ -1,3 +1,4 @@
+import { constants } from "node:os";
 import { getSystemErrorName } from "node:util";
 
 export interface NativeAddonExports {
@@ -6,6 +7,18 @@ export interface NativeAddonExports {
 
 interface AddonFailure extends Error {
   readonly errno: number;
+}
+
+const ERRNO_NAMES = new Map(
+  Object.entries(constants.errno).map(([name, errno]) => [errno, name]),
+);
+
+/** libuv names only the errors of its own list; `EDEADLK` of an iCloud placeholder is not on it. */
+function errnoName(errno: number): string {
+  const name = getSystemErrorName(-errno);
+  return name.startsWith("Unknown system error")
+    ? (ERRNO_NAMES.get(errno) ?? name)
+    : name;
 }
 
 function fileSystemError(
@@ -17,7 +30,7 @@ function fileSystemError(
   },
 ): NodeJS.ErrnoException {
   const { errno, message } = cause;
-  const code = getSystemErrorName(-errno);
+  const code = errnoName(errno);
   const { syscall, path, dest } = call;
   return Object.assign(
     new Error(`${code}: ${message}, ${syscall} '${path}' -> '${dest}'`, {
