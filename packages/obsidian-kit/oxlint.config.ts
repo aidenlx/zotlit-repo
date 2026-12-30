@@ -54,8 +54,12 @@ export default defineConfig({
       },
     },
     {
-      // The base popovers render nothing; each subclass marks its own root.
-      files: ["src/hover-popover.ts", "src/singleton-hover-popover.ts"],
+      // The base popovers render nothing; each subclass or caller marks its own root.
+      files: [
+        "src/hover-popover.ts",
+        "src/singleton-hover-popover.ts",
+        "src/pinned-hover-popover.ts",
+      ],
       rules: { "zotlit-css/ui-root": "off" },
     },
     {

@@ -1,6 +1,6 @@
+import type { PageKey, PopoverPlacement } from "#pinned-hover-popover.ts";
 import { cva } from "class-variance-authority";
-import type { App, HoverParent, Modifier } from "obsidian";
-import { PopoverState, Scope } from "obsidian";
+import type { HoverParent } from "obsidian";
 import type { HTMLAttributes, Ref, RefObject } from "react";
 import {
   Fragment,
@@ -14,30 +14,25 @@ import {
 import { createPortal } from "react-dom";
 
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-import { composing } from "@zotlit/ui/ime.ts";
+import { besidePlace } from "@zotlit/ui/beside-place.ts";
 
-import { BackStep } from "./back-step.ts";
 import { Sheet } from "./sheet.tsx";
 import { surface } from "./surface.tsx";
 
 import { useObsidianApp } from "#app-context.ts";
-import { HoverPopover } from "#hover-popover.ts";
-import { observeResize } from "#observe-resize.ts";
+import { PinnedHoverPopover } from "#pinned-hover-popover.ts";
 import { Platform } from "#platform.ts";
 import { cn } from "#utils.ts";
 
 import "./pinned-popover.css";
+
+export type { PageKey } from "#pinned-hover-popover.ts";
 
 export interface PinnedPopoverHandle {
   show(): void;
   hide(): void;
   toggle(): void;
   contains(node: Node): boolean;
-}
-
-export interface PageKey {
-  readonly modifiers: Modifier[];
-  readonly key: string;
 }
 
 export interface PinnedPopoverProps extends Omit<
@@ -70,167 +65,51 @@ const popover = cva("", {
 
 export const PINNED_POPOVER_BODY = "zt-pinned-popover-body";
 
-const OBSIDIAN_FLOATING =
-  ".menu, .suggestion-container, .popover:not(.zt-pinned-popover)";
-
-interface PinnedHoverPopoverOptions {
-  app: App;
-  parent: HoverParent;
-  anchor: HTMLElement;
-  body: HTMLElement;
-  inset: HTMLElement | null;
-  beside: HTMLElement | null;
-  within: HTMLElement | null;
-  onEscape: () => boolean;
-  initialFocus: boolean;
-  pageKeys: readonly PageKey[];
-  holds: (element: Element) => boolean;
-  onHidden: () => void;
-}
-
-class PinnedHoverPopover extends HoverPopover {
-  readonly #options: PinnedHoverPopoverOptions;
-  readonly #scope: Scope;
-
-  constructor(options: PinnedHoverPopoverOptions) {
-    super(options.parent, options.anchor, 0);
-    this.#options = options;
-    this.#scope = new Scope(options.app.scope);
-    this.setIsFocused(true);
-    this.hoverEl.addClasses(["zt-root", "zt-pinned-popover"]);
-    this.hoverEl.tabIndex = -1;
-    this.hoverEl.append(options.body);
-  }
-
-  override onload(): void {
-    const { app, anchor, holds, body } = this.#options;
-    const leave = () => {
-      if (!this.#options.onEscape()) this.hide();
-    };
-    if (Platform.isMobile) {
-      const back = new BackStep(app, leave);
-      // PopoverSuggest.open() pushes a scope. Open it before the scope of the popover, so that the popover gets the keys first.
-      back.open();
-      this.register(() => back.close());
-    }
-    this.#scope.register([], "Escape", (event) => {
-      if (composing(event)) return;
-      leave();
-      return false;
-    });
-    for (const { modifiers, key } of this.#options.pageKeys)
-      this.#scope.register(modifiers, key, () => true);
-    app.keymap.pushScope(this.#scope);
-    this.register(() => app.keymap.popScope(this.#scope));
-    const { inset, beside } = this.#options;
-    const resize = observeResize(
-      anchor,
-      [body, inset, beside].filter((box) => box !== null),
-      () => this.position(),
-    );
-    if (beside) {
-      this.registerDomEvent(this.hoverEl.doc, "scroll", () => this.position(), {
-        capture: true,
-      });
-    }
-    this.register(() => resize[Symbol.dispose]());
-    this.registerDomEvent(
-      this.hoverEl.doc,
-      "pointerdown",
-      ({ target }) => {
-        if (!(target instanceof Element)) return;
-        if (anchor.contains(target) || holds(target)) return;
-        if (target.closest(OBSIDIAN_FLOATING)) return;
-        const held = this.hoverEl.contains(this.hoverEl.doc.activeElement);
-        this.hide();
-        if (!held) return;
-        const { doc, win } = this.hoverEl;
-        // oxlint-disable-next-line zotlit-obsidian/no-timer-yield -- gives focus back once, after the press that hid the popover; not a loop.
-        win.setTimeout(() => {
-          const active = doc.activeElement;
-          if (!active || active === doc.body)
-            anchor.focus({ preventScroll: true });
-        });
-      },
-      { capture: true },
-    );
-    if (this.#options.initialFocus) this.hoverEl.focus({ preventScroll: true });
-  }
-
-  override position(): void {
-    super.position();
-    if (this.#options.beside) {
-      this.#placeBeside(this.#options.beside);
-      return;
-    }
-    const box = this.#options.inset;
-    if (!box) return;
-    const rect = box.getBoundingClientRect();
-    const gap = gapOf(box);
-    const { style } = this.hoverEl;
-    style.top = `${rect.top + gap}px`;
-    style.height = `${Math.max(rect.height - 2 * gap, 0)}px`;
-    style.maxWidth = `${Math.max(rect.width - 2 * gap, 0)}px`;
-    style.left = `${rect.right - gap - this.hoverEl.offsetWidth}px`;
-  }
-
-  #placeBeside(box: HTMLElement): void {
-    const rect = box.getBoundingClientRect();
-    const row = this.#options.anchor.getBoundingClientRect();
-    const bounds = this.#options.within?.getBoundingClientRect() ?? {
-      left: 0,
-      right: box.win.innerWidth,
-    };
-    const { style } = this.hoverEl;
-    style.setProperty("--zt-pinned-max-height", `${rect.height}px`);
-    const { left, top } = besidePlace({
-      box: rect,
-      rowTop: row.top,
-      bounds,
-      gap: gapOf(box),
-      width: this.hoverEl.offsetWidth,
-      height: this.hoverEl.offsetHeight,
-    });
-    style.left = `${left}px`;
-    style.top = `${top}px`;
-  }
-
-  contains(node: Node): boolean {
-    return this.hoverEl.contains(node);
-  }
-
-  override hide(): void {
-    if (this.state === PopoverState.Hidden) return;
-    const { anchor, onHidden } = this.#options;
-    const held = this.hoverEl.contains(this.hoverEl.doc.activeElement);
-    super.hide();
-    if (held) anchor.focus({ preventScroll: true });
-    onHidden();
-  }
-}
-
-export function besidePlace({
-  box,
-  rowTop,
-  bounds,
-  gap,
-  width,
-  height,
-}: {
-  readonly box: Pick<DOMRect, "left" | "right" | "top" | "bottom" | "height">;
-  readonly rowTop: number;
-  readonly bounds: { readonly left: number; readonly right: number };
-  readonly gap: number;
-  readonly width: number;
-  readonly height: number;
-}): { readonly left: number; readonly top: number } {
-  const shown = Math.min(height, box.height);
-  const leftRoom = box.left - bounds.left;
-  const rightRoom = bounds.right - box.right;
-  const left = leftRoom >= rightRoom ? box.left - gap - width : box.right + gap;
+function fillRightEdgeOf(box: HTMLElement): PopoverPlacement {
   return {
-    left: Math.max(bounds.left, Math.min(left, bounds.right - width)),
-    top: Math.max(box.top, Math.min(rowTop, box.bottom - shown)),
+    resizeTargets: [box],
+    place: (hoverEl) => {
+      const rect = box.getBoundingClientRect();
+      const gap = gapOf(box);
+      const { style } = hoverEl;
+      style.top = `${rect.top + gap}px`;
+      style.height = `${Math.max(rect.height - 2 * gap, 0)}px`;
+      style.maxWidth = `${Math.max(rect.width - 2 * gap, 0)}px`;
+      style.left = `${rect.right - gap - hoverEl.offsetWidth}px`;
+    },
+  };
+}
+
+function besideBox({
+  box,
+  row,
+  within,
+}: {
+  readonly box: HTMLElement;
+  readonly row: HTMLElement;
+  readonly within: HTMLElement | null;
+}): PopoverPlacement {
+  return {
+    resizeTargets: [box],
+    followsScroll: true,
+    place: (hoverEl) => {
+      const rect = box.getBoundingClientRect();
+      const { style } = hoverEl;
+      style.setProperty("--zt-pinned-max-height", `${rect.height}px`);
+      const { left, top } = besidePlace({
+        box: rect,
+        rowTop: row.getBoundingClientRect().top,
+        bounds: within?.getBoundingClientRect() ?? {
+          left: 0,
+          right: box.win.innerWidth,
+        },
+        gap: gapOf(box),
+        width: hoverEl.offsetWidth,
+        height: hoverEl.offsetHeight,
+      });
+      style.left = `${left}px`;
+      style.top = `${top}px`;
+    },
   };
 }
 
@@ -256,8 +135,6 @@ class PopoverNode {
     );
   }
 }
-
-const NO_PAGE_KEYS: readonly PageKey[] = [];
 
 const EnclosingPopover = createContext<PopoverNode | null>(null);
 
@@ -371,7 +248,7 @@ function AnchoredPopover({
   within,
   onEscape,
   initialFocus = true,
-  pageKeys = NO_PAGE_KEYS,
+  pageKeys,
   onOpenChange,
   variant,
   ref,
@@ -412,10 +289,18 @@ function AnchoredPopover({
         parent,
         anchor: anchor.current,
         body,
-        inset: inset?.current ?? null,
-        beside: beside?.current ?? null,
-        within: within?.current ?? null,
-        onEscape: () => escape.current?.() ?? false,
+        classes: ["zt-root", "zt-pinned-popover"],
+        placement: beside?.current
+          ? besideBox({
+              box: beside.current,
+              row: anchor.current,
+              within: within?.current ?? null,
+            })
+          : inset?.current
+            ? fillRightEdgeOf(inset.current)
+            : undefined,
+        onCloseRequest: (reason) =>
+          reason !== "outside" && (escape.current?.() ?? false),
         initialFocus,
         pageKeys,
         holds: (element) => node.contains(element),

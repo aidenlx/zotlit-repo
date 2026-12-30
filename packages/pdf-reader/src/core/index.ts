@@ -16,7 +16,13 @@ export type {
 } from "#/core/engine/engine.ts";
 export { PdfLoadError } from "#/core/engine/error.ts";
 export type { PdfLoadFailure } from "#/core/engine/error.ts";
-export type { MenuItem, ReaderHost, ReaderLogRecord } from "#/core/host.ts";
+export type {
+  MenuItem,
+  PopoverHandle,
+  PopoverRequest,
+  ReaderHost,
+  ReaderLogRecord,
+} from "#/core/host.ts";
 export type { AttachContext } from "#/core/extensions/host.ts";
 export { mountExtensible, mountReader } from "#/core/reader.ts";
 export type { ExtensibleReader, LiveExtensions } from "#/core/reader.ts";

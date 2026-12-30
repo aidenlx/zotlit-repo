@@ -1,6 +1,7 @@
 import type { MenuItem, ReaderHost } from "#/core/index.ts";
 
 import { englishT } from "#/core/index.ts";
+import { plainPopover } from "#test/popover.ts";
 
 export interface TestHost extends ReaderHost {
   readonly menus: (readonly MenuItem[])[];
@@ -29,6 +30,7 @@ export function testHost(name = "document.pdf"): TestHost {
     menu: (_at, items) => {
       host.menus.push(items);
     },
+    popover: plainPopover,
     copy: async (text) => {
       host.copied.push(text);
     },

@@ -1,15 +1,13 @@
 import type { ReaderLayer } from "#/obsidian/layer.ts";
 import type { App } from "obsidian";
 import { TExternalFile, TFile } from "obsidian";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ShownPdf } from "@zotlit/reader-api";
 
 import { obsidianHost } from "#/obsidian/host.ts";
 import { TEST_PLATFORM } from "#test/data.ts";
-
-vi.mock("obsidian", () => import("#test/obsidian.ts"));
 
 function hostOf(pdf: ShownPdf, address: string | null = null) {
   const generateMarkdownLink = (
