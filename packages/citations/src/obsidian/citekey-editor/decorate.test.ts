@@ -128,6 +128,19 @@ describe("citationRanges", () => {
     ).toEqual(["-@doe2024"]);
   });
 
+  it("reads a citation with code in its prefix, and none whose key is in code", () => {
+    const text = "[`grep` in @a] and `[@b]`";
+    const code = [
+      { start: 1, end: 7 },
+      { start: 19, end: 25 },
+    ];
+    expect(
+      citationRanges(text, (span) =>
+        code.some(({ start, end }) => start < span.end && end > span.start),
+      ).map((citation) => citation.source),
+    ).toEqual(["[`grep` in @a]"]);
+  });
+
   it("reads no citation inside a wikilink or an embed", () => {
     expect(
       citationRanges("[[@a]], ![[@b]], and [@c]", never).map(

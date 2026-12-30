@@ -431,7 +431,9 @@ export function scanNote(text: string): NoteScanRecord {
     start: location(starts, from),
     end: location(starts, to),
   });
+  // `body` hides what holds no citation. `unshown` hides what a formatted citation leaves out of its prefix and its suffix.
   const body: { from: number; to: number }[] = [];
+  const unshown: { from: number; to: number }[] = [];
   const tree = noteParser(text).parse(text);
   tree.iterate({
     enter({ name, from, to }) {
@@ -454,6 +456,7 @@ export function scanNote(text: string): NoteScanRecord {
           });
         }
         mask(body, from, to);
+        if (name !== "InlineCode") mask(unshown, from, to);
         return false;
       }
     },
@@ -466,6 +469,7 @@ export function scanNote(text: string): NoteScanRecord {
     comments.push({ from, to });
     record.ranges.push({ kind: "comment", from, to });
     mask(body, from, to);
+    mask(unshown, from, to);
     from = commentText.indexOf("%%", to);
   }
   let commentIndex = 0;
@@ -509,6 +513,7 @@ export function scanNote(text: string): NoteScanRecord {
         ].includes(name)
       ) {
         mask(body, from, to);
+        if (name !== "InlineCode" && name !== "Math") mask(unshown, from, to);
         return false;
       }
       if (name === "WikiLink") {
@@ -544,6 +549,7 @@ export function scanNote(text: string): NoteScanRecord {
           }
         }
         mask(body, from, to);
+        mask(unshown, from, to);
         return false;
       }
       if (name === "Link" || name === "Image" || name === "Autolink") {
@@ -617,7 +623,10 @@ export function scanNote(text: string): NoteScanRecord {
     else if (visible[at] === "$")
       record.ranges.push({ kind: "text-dollar", from: at, to: at + 1 });
   }
-  for (const citation of scanPandocCitations(visible)) {
+  for (const citation of scanPandocCitations(
+    visible,
+    maskedText(text, unshown),
+  )) {
     record.citations.push({
       ...citation,
       keys: citation.items.map(({ citationKey, start, end }) => ({
