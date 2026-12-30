@@ -1,5 +1,6 @@
 import { join } from "node:path";
 
+import type { PinnedFile } from "@zotlit/config/pinned-file";
 import { USER_LIBRARY_ID } from "@zotlit/db/domain";
 import { CONTRACT_VERSION } from "@zotlit/shared/template-contract";
 
@@ -2386,15 +2387,15 @@ export const ANNOTATIONS: readonly FixtureAnnotation[] = [
   ...DEMO_ANNOTATIONS,
 ];
 
-export interface FixtureStyle {
-  file: string;
+export interface FixtureStyle extends PinnedFile {
   id: string;
   title: string;
 }
 
 export const INSTALLED_STYLES: readonly FixtureStyle[] = [
   {
-    file: "chinese-gb7714-1987-numeric.csl",
+    url: "https://raw.githubusercontent.com/citation-style-language/styles/94625fb845987ddf2c9d2b0b83f3f024a4a65f0a/chinese-gb7714-1987-numeric.csl",
+    sha256: "1842a6a67a4d5184892a13c39d8e0e824769e1c8bdd88910bca83c5f0dce9df1",
     id: "http://www.zotero.org/styles/chinese-gb7714-1987-numeric",
     title: "China National Standard GB/T 7714-1987 (numeric, 中文)",
   },

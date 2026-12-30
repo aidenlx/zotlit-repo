@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,11 +45,15 @@ async function installedTokenizer(
   const packageDir = await mkdtemp(join(tmpdir(), "zotlit-search-tokenizer-"));
   const folder = join(packageDir, "libraries");
   await mkdir(folder, { recursive: true });
-  await mkdir(join(packageDir, "sqlite"), { recursive: true });
   await writeFile(join(packageDir, "NOTICE"), UNICODE_NOTICE);
-  await writeFile(
-    join(packageDir, "sqlite", "provenance.json"),
-    JSON.stringify({ version: "3.54.1" }),
+  await copyFile(
+    fileURLToPath(
+      new URL(
+        "toolchain.json",
+        import.meta.resolve("@zotlit/search-tokenizer/package.json"),
+      ),
+    ),
+    join(packageDir, "toolchain.json"),
   );
   for (const [file, bytes] of Object.entries(libraries))
     await writeFile(join(folder, file), bytes);

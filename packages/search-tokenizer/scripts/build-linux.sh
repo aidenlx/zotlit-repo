@@ -14,7 +14,7 @@ cd /src
 RUSTFLAGS="-C force-unwind-tables=no" cargo build --locked --release --target "$target" --features extension-runtime
 library=/out/search-tokenizer.so
 gcc -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables \
-  -I/src/sqlite /src/c/extension.c "$CARGO_TARGET_DIR/$target/release/libzotlit_search_tokenizer.a" \
+  -I/sqlite /src/c/extension.c "$CARGO_TARGET_DIR/$target/release/libzotlit_search_tokenizer.a" \
   -shared -Wl,--gc-sections,--exclude-libs,ALL,-z,defs,-s -lgcc_s -o "$library"
 exports=$(nm -D --defined-only "$library" | awk '{print $3}')
 if [ "$exports" != sqlite3_zotlit_init ]; then

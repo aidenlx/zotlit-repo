@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, vi } from "vitest";
 
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
+import { unpackSqliteHeaders } from "@zotlit/search-tokenizer/sqlite-headers.ts";
 
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
 
@@ -25,19 +26,17 @@ const extension = join(
   root,
   `countprobe.${process.platform === "darwin" ? "dylib" : "so"}`,
 );
-beforeAll(() => {
+beforeAll(async () => {
   if (WINDOWS) return;
   const source = fileURLToPath(
     new URL("../__fixtures__/sqlite-counts.c", import.meta.url),
   );
-  const headers = fileURLToPath(
-    new URL("../../../search-tokenizer/sqlite", import.meta.url),
-  );
+  await unpackSqliteHeaders(root);
   execFileSync(process.env.CC ?? "cc", [
     "-shared",
     "-fPIC",
     "-I",
-    headers,
+    root,
     source,
     "-o",
     extension,

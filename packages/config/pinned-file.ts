@@ -1,0 +1,84 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+export interface PinnedFile {
+  readonly url: string;
+  readonly sha256: string;
+}
+
+const RETRY_DELAYS_MS = [1_000, 4_000];
+
+export interface CacheHost {
+  readonly env?: NodeJS.ProcessEnv;
+  readonly home?: string;
+  readonly platform?: NodeJS.Platform;
+}
+
+export function zotlitCache({
+  env = process.env,
+  home = homedir(),
+  platform = process.platform,
+}: CacheHost = {}): string {
+  const cacheRoot =
+    platform === "win32"
+      ? env.LOCALAPPDATA || join(home, "AppData", "Local")
+      : platform === "darwin"
+        ? join(home, "Library", "Caches")
+        : env.XDG_CACHE_HOME || join(home, ".cache");
+  return join(cacheRoot, "zotlit");
+}
+
+export async function pinnedFile(
+  { url, sha256 }: PinnedFile,
+  {
+    cache = join(zotlitCache(), "pinned-files"),
+    retryDelaysMs = RETRY_DELAYS_MS,
+  }: {
+    readonly cache?: string;
+    readonly retryDelaysMs?: readonly number[];
+  } = {},
+): Promise<string> {
+  const path = join(cache, sha256, basename(new URL(url).pathname));
+  const kept = await readFile(path).catch(() => undefined);
+  if (kept !== undefined && sha256Of(kept) === sha256) return path;
+
+  const bytes = await download(url, retryDelaysMs).catch((error: unknown) => {
+    throw new Error(
+      `Cannot download ${url}, and ${path} does not hold it. Connect to the network and run the command again.`,
+      { cause: error },
+    );
+  });
+  const actual = sha256Of(bytes);
+  if (actual !== sha256)
+    throw new Error(
+      `${url} has the SHA-256 ${actual}, and its pin is ${sha256}.`,
+    );
+
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.${randomUUID()}`;
+  await writeFile(temporary, bytes);
+  await rename(temporary, path);
+  return path;
+}
+
+const sha256Of = (bytes: Uint8Array): string =>
+  createHash("sha256").update(bytes).digest("hex");
+
+async function download(
+  url: string,
+  [delayMs, ...laterDelaysMs]: readonly number[],
+): Promise<Uint8Array> {
+  try {
+    const response = await fetch(url);
+    if (!response.ok)
+      throw new Error(`HTTP ${response.status} ${response.statusText}`);
+    return new Uint8Array(await response.arrayBuffer());
+  } catch (error) {
+    if (delayMs === undefined) throw error;
+    await sleep(delayMs);
+    return download(url, laterDelaysMs);
+  }
+}

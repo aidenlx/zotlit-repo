@@ -213,7 +213,7 @@ jobs:
           path: |
             ~/.cargo/registry
             packages/search-tokenizer/dist/toolchain
-          key: engine-toolchain-${{ hashFiles('packages/search-tokenizer/toolchain.json', 'packages/search-tokenizer/sqlite/provenance.json', 'packages/search-tokenizer/Cargo.lock') }}
+          key: engine-toolchain-${{ hashFiles('packages/search-tokenizer/toolchain.json', 'packages/search-tokenizer/Cargo.lock') }}
       - name: Build
         run: bash scripts/build-engine.sh dist/first dist/toolchain
       - name: Build again

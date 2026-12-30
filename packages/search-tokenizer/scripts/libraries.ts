@@ -8,8 +8,10 @@ import {
   renameSync,
   rmSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+
+import type { CacheHost } from "@zotlit/config/pinned-file";
+import { zotlitCache } from "@zotlit/config/pinned-file";
 
 import { REPOSITORY_ROOT, treeDigest } from "./source-digest.ts";
 
@@ -72,23 +74,8 @@ export interface BuildPlaces {
   readonly copies: string;
 }
 
-export function copiesDirectory({
-  env = process.env,
-  home = homedir(),
-  platform = process.platform,
-}: {
-  env?: NodeJS.ProcessEnv;
-  home?: string;
-  platform?: NodeJS.Platform;
-} = {}): string {
-  const cacheRoot =
-    platform === "win32"
-      ? env.LOCALAPPDATA || join(home, "AppData", "Local")
-      : platform === "darwin"
-        ? join(home, "Library", "Caches")
-        : env.XDG_CACHE_HOME || join(home, ".cache");
-  return join(cacheRoot, "zotlit", "tokenizer-builds");
-}
+export const copiesDirectory = (host?: CacheHost): string =>
+  join(zotlitCache(host), "tokenizer-builds");
 
 export const PLACES: BuildPlaces = {
   folder: LIBRARIES_DIR,

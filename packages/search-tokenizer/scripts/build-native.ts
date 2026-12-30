@@ -20,6 +20,7 @@ import {
   linuxFailures,
   windowsFailures,
 } from "./requirements.ts";
+import { unpackSqliteHeaders } from "./sqlite-headers.ts";
 
 type Target =
   | "aarch64-apple-darwin"
@@ -46,7 +47,12 @@ type ElectronFacts = {
   win32: Record<"arm64" | "x64", { imports: string[] }>;
 };
 
-type Build = { target: Target; work: string; library: string };
+type Build = {
+  target: Target;
+  work: string;
+  headers: string;
+  library: string;
+};
 
 const TARGETS: readonly Target[] = [
   "aarch64-apple-darwin",
@@ -137,7 +143,7 @@ function buildDarwin(build: Build): void {
       "-dynamiclib",
       "-fno-unwind-tables",
       "-fno-asynchronous-unwind-tables",
-      "-Isqlite",
+      `-I${build.headers}`,
       "c/extension.c",
       archive,
       `-Wl,-dead_strip,-exported_symbol,_${ENTRY},-install_name,${basename(build.library)}`,
@@ -244,7 +250,7 @@ function buildWindows(build: Build): void {
       "-Gw",
       "-Brepro",
       "-LD",
-      `-I${join(packageRoot, "sqlite")}`,
+      `-I${build.headers}`,
       join(packageRoot, "c", "extension.c"),
       archive,
       "-link",
@@ -290,7 +296,7 @@ function buildWindows(build: Build): void {
   );
 }
 
-function buildLinux(target: LinuxTarget, out: string): void {
+function buildLinux(target: LinuxTarget, headers: string, out: string): void {
   const report = mkdtempSync(join(tmpdir(), "search-tokenizer-report-"));
   const registry = join(
     process.env.CARGO_HOME ?? join(homedir(), ".cargo"),
@@ -304,6 +310,8 @@ function buildLinux(target: LinuxTarget, out: string): void {
     target.startsWith("aarch64") ? "linux/arm64" : "linux/amd64",
     "--volume",
     `${packageRoot}:/src:ro`,
+    "--volume",
+    `${headers}:/sqlite:ro`,
     "--volume",
     `${out}:/out`,
     "--volume",
@@ -368,17 +376,21 @@ const extension = target.endsWith("darwin")
     ? "dll"
     : "so";
 const name = `search-tokenizer.${extension}`;
-if (target.endsWith("linux-gnu")) buildLinux(target as LinuxTarget, out);
-else {
-  const work = mkdtempSync(join(tmpdir(), "search-tokenizer-"));
-  try {
-    const build = { target, work, library: join(work, name) };
+const work = mkdtempSync(join(tmpdir(), "search-tokenizer-"));
+try {
+  const headers = join(work, "sqlite");
+  mkdirSync(headers);
+  await unpackSqliteHeaders(headers);
+  if (target.endsWith("linux-gnu"))
+    buildLinux(target as LinuxTarget, headers, out);
+  else {
+    const build = { target, work, headers, library: join(work, name) };
     if (target.endsWith("darwin")) buildDarwin(build);
     else buildWindows(build);
     copyFileSync(build.library, join(out, name));
-  } finally {
-    rmSync(work, { recursive: true, force: true });
   }
+} finally {
+  rmSync(work, { recursive: true, force: true });
 }
 const bytes = readFileSync(join(out, name));
 console.log(
