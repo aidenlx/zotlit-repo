@@ -93,6 +93,8 @@ const isSent = (pdf: PdfWithText): pdf is SentPdf => pdf.library !== null;
 const nameOf = ({ library: { type, id }, key, md5 }: SentPdf) =>
   `${type} ${id} ${key} ${md5}`;
 
+type Outcome = CloudTextRefused | LibraryCopyStatus | null;
+
 const OFF: PdfTextSyncState = { _tag: "Off", because: null };
 
 const layerNoSync = Layer.succeed(
@@ -260,29 +262,28 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
         });
       });
 
-      const outcomeOfRound = round.pipe(
-        Effect.as(null),
-        Effect.catch((error) =>
-          error._tag === "CloudTextRefused"
-            ? Effect.succeed(error)
-            : Effect.logWarning("The text of the PDFs could not be sent").pipe(
-                Effect.annotateLogs({ problem: error.message, error }),
-                Effect.as(CloudTextRefused.make({ problem: "failed" })),
-              ),
-        ),
-        Effect.flatMap(
-          (
-            refused,
-          ): Effect.Effect<CloudTextRefused | LibraryCopyStatus | null> => {
+      const outcomeOfRound = (beforeNewCopy: Effect.Effect<void>) =>
+        round.pipe(
+          Effect.as(null),
+          Effect.catch((error) =>
+            error._tag === "CloudTextRefused"
+              ? Effect.succeed(error)
+              : Effect.logWarning(
+                  "The text of the PDFs could not be sent",
+                ).pipe(
+                  Effect.annotateLogs({ problem: error.message, error }),
+                  Effect.as(CloudTextRefused.make({ problem: "failed" })),
+                ),
+          ),
+          Effect.flatMap((refused): Effect.Effect<Outcome> => {
             if (refused?.problem === "busy") return Effect.succeed("syncing");
             if (refused?.problem === "not-in-copy")
-              return cloud.copyLibrary.pipe(
+              return Effect.andThen(beforeNewCopy, cloud.copyLibrary).pipe(
                 Effect.catch((error) => Effect.succeed(error)),
               );
             return Effect.succeed(refused);
-          },
-        ),
-      );
+          }),
+        );
 
       const waitForCopy = Effect.fnUntraced(
         function* (status: LibraryCopyStatus, backOff: Effect.Effect<void>) {
@@ -293,10 +294,16 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
                   wait: waits.remoteJob,
                 })
               : status;
-          if (ended !== "ready") yield* backOff;
+          if (ended === "ready") return true;
+          yield* backOff;
+          return false;
         },
         (waiting, _status, backOff) =>
-          waiting.pipe(Effect.catch((refused) => waitAfter(refused, backOff))),
+          waiting.pipe(
+            Effect.catch((refused) =>
+              Effect.as(waitAfter(refused, backOff), false),
+            ),
+          ),
       );
 
       let recheckAt = 0;
@@ -329,8 +336,11 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
         yield* scheduleRecheck;
         yield* show({ _tag: "Waiting", for: "answer" });
         let backOff = yield* makeNextGap(waits.remoteRetry);
+        let copyWasReady = false;
         for (;;) {
-          const outcome = yield* outcomeOfRound;
+          const outcome: Outcome = yield* outcomeOfRound(
+            copyWasReady ? backOff : Effect.void,
+          );
           if (outcome === null) {
             backOff = yield* makeNextGap(waits.remoteRetry);
             yield* nextRound;
@@ -338,7 +348,7 @@ const layerSyncWith = (cloud: CloudPdfTextCalls) =>
           }
           if (typeof outcome === "string") {
             yield* show({ _tag: "Waiting", for: "library" });
-            yield* waitForCopy(outcome, backOff);
+            copyWasReady = yield* waitForCopy(outcome, backOff);
             continue;
           }
           const { problem } = outcome;
