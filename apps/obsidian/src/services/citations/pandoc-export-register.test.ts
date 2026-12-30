@@ -47,7 +47,7 @@ import { PandocFilter } from "@zotlit/citations/desktop/pandoc/filter-source.ts"
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import type {
-  CitationEngine,
+  ExportEngine,
   PreparedDocument,
   RenderRequest,
 } from "@zotlit/citations/obsidian/pandoc/engine.ts";
@@ -265,7 +265,7 @@ function openVault({
             },
           ).pipe(
             Effect.map(() =>
-              stubService<CitationEngine>("CitationEngine", {
+              stubService<ExportEngine>("ExportEngine", {
                 prepareDocument: async () => prepared,
                 renderPrepared: async (request) => {
                   rendered.push(request);
@@ -624,7 +624,7 @@ describe("the Export note with citations command", () => {
             ...PANDOC_ENGINE,
             createEngine: () =>
               Promise.resolve(
-                stubService<CitationEngine>("CitationEngine", {
+                stubService<ExportEngine>("ExportEngine", {
                   prepareDocument: async () => prepared,
                   renderPrepared: async () => new Uint8Array(),
                   [Symbol.asyncDispose]: async () => {},

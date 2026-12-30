@@ -1,5 +1,9 @@
+import type {
+  BibliographyEntry,
+  RenderedCitation,
+} from "#core/pandoc/rendered.ts";
 import type { Effect } from "effect";
-import { Context, Schema, Stream } from "effect";
+import { Context, Stream } from "effect";
 
 import type { CslItemData } from "@zotlit/db";
 import type { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
@@ -9,15 +13,6 @@ import type {
 } from "@zotlit/plugin-services/core/query-client/service.ts";
 
 import type { EffectivePresentation } from "./document-presentation.ts";
-import type { BibliographyEntry, RenderedCitation } from "./engine.ts";
-
-export class BibliographyRenderError extends Schema.TaggedError<
-  BibliographyRenderError,
-  { readonly brand: unique symbol }
->()("BibliographyRenderError", {
-  message: Schema.String,
-  cause: Schema.Defect(),
-}) {}
 
 export type RenderReadError = HeldReadFailed | AbortError;
 

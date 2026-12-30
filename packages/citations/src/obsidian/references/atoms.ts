@@ -128,7 +128,6 @@ export const openIndexedKeyCommand = Atom.keepAlive(
     { concurrent: true },
   ),
 );
-export const engineHintDismissedAtom = Atom.keepAlive(Atom.make(false));
 
 export const openReferenceLinkCommand = viewRuntime.fn(
   (target: { readonly linkpath: string; readonly sourcePath: string }) =>

@@ -18,7 +18,7 @@ import {
 } from "./scripts/floor-targets.ts";
 import {
   attachmentStoreRoot,
-  citationParseRoot,
+  citationRoot,
   floorPieceRoot,
   webWorkerRoot,
 } from "./scripts/web-worker.ts";
@@ -63,11 +63,13 @@ export default defineConfig(({ mode }) => {
       embeddedWorker(webWorkerRoot(mode, undefined)),
       embeddedWorker(floorPieceRoot(mode)),
       embeddedWorker(
-        citationParseRoot(
+        citationRoot("citation-parse", {
           mode,
-          { define, resolve: resolveConfig, scopes: pluginCode },
-          undefined,
-        ),
+          define,
+          resolve: resolveConfig,
+          pack: undefined,
+          scopes: pluginCode,
+        }),
       ),
       embeddedWorker(attachmentStoreRoot(mode, undefined)),
       languagePacks({

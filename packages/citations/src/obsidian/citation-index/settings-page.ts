@@ -168,10 +168,10 @@ export function citationsPageItems(
             validate: citationLocaleError,
           },
         },
-        ...(Platform.isMobile ? [] : [pandocEngineDefinition(ctx)]),
       ],
     },
     ...ctx.slot(citationsPageSlots.citationText),
+    ...(Platform.isMobile ? [] : [exportGroup(ctx)]),
     ...ctx.slot(citationsPageSlots.nativePandoc),
   ];
 }
@@ -196,6 +196,17 @@ function hoverGroup(
       },
       requireModPage(ctx),
     ],
+  };
+}
+
+function exportGroup(
+  ctx: SettingTabContext,
+): SettingDefinitionGroup<SettingsKey> {
+  return {
+    type: "group",
+    id: "settings_citation_export",
+    heading: m.settings_citation_export_heading(),
+    items: [pandocEngineDefinition(ctx)],
   };
 }
 

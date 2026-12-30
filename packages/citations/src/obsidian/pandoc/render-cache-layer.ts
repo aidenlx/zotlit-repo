@@ -2,18 +2,12 @@ import type {
   CslStyleRequest,
   ResolvedCslStyle,
 } from "#core/pandoc/csl-style.ts";
-import type {
-  BibliographyRenderEvent,
-  BibliographyRenderState,
-  ReadOptions,
-  RenderPresentation,
-} from "#obsidian/pandoc/render-cache.ts";
+import type { FormatRequest } from "#obsidian/citation-engine/engine.ts";
 import type { QueryFunction } from "@tanstack/query-core";
 import { hashKey } from "@tanstack/query-core";
 import {
   Cause,
   Effect,
-  FileSystem,
   Fiber,
   Layer,
   Option,
@@ -27,35 +21,28 @@ import type { CslItemData } from "@zotlit/db";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { InstalledStyleCache } from "./styles.ts";
-
-import { styleHasEntryMarkers } from "#core/pandoc/csl-style.ts";
+import { CitationStyles } from "./citation-styles.ts";
 import {
   effectivePresentation,
   vaultPresentation,
-} from "#obsidian/pandoc/document-presentation.ts";
-import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
-import {
-  BibliographyRender,
-  BibliographyRenderError,
-} from "#obsidian/pandoc/render-cache.ts";
-import {
-  engineRefusal,
-  engineUsable,
-  PandocEngine,
-} from "#obsidian/pandoc/service.ts";
+} from "./document-presentation.ts";
+import { ProfileStyles } from "./profile-styles.ts";
+import type {
+  BibliographyRenderEvent,
+  BibliographyRenderState,
+  ReadOptions,
+  RenderPresentation,
+} from "./render-cache.ts";
+import { BibliographyRender } from "./render-cache.ts";
+
+import { styleHasEntryMarkers } from "#core/pandoc/csl-style.ts";
+import { CitationEngine } from "#obsidian/citation-engine/service.ts";
 
 const BIBLIOGRAPHY_RENDER = "bibliography-render";
 
-const renderError = (cause: unknown) =>
-  BibliographyRenderError.make({
-    message: Error.isError(cause) ? cause.message : String(cause),
-    cause,
-  });
 const CITATION_RENDER = "citation-render";
 
 type RenderStyle = Exclude<ResolvedCslStyle, { kind: "failed" }>;
@@ -64,18 +51,13 @@ export const layerBibliographyRender = Layer.effect(
   BibliographyRender,
   Effect.gen(function* () {
     const reads = yield* ZoteroReads;
-    const engine = yield* PandocEngine;
-    const pref = yield* ZoteroPref;
+    const engine = yield* CitationEngine;
+    const styles = yield* CitationStyles;
     const settings = yield* PluginSettings;
     const profile = yield* ProfileStyles;
     const queries = yield* QueryClients;
     const scope = yield* Scope.Scope;
     const { runPromise } = yield* scopedBridge;
-    const borrowEngine = Effect.suspend(() => engine.getEngine).pipe(
-      Effect.tapError((error) => engine.showProblem(error.status)),
-    );
-    const styles = new InstalledStyleCache();
-    const fileSystem = yield* FileSystem.FileSystem;
     let closed = false;
     const current = yield* settings.current;
     const state = yield* SubscriptionRef.make<BibliographyRenderState>({
@@ -118,27 +100,7 @@ export const layerBibliographyRender = Layer.effect(
     yield* listen(reads.events, (event) =>
       event._tag === "changed" ? invalidate() : Effect.void,
     );
-    const initialStatus = yield* engine.current;
-    const initialUsable = engineUsable(initialStatus);
-    yield* listen(
-      engine.changes.pipe(
-        Stream.map((status) => engineUsable(status)),
-        Stream.changes,
-        Stream.dropWhile((usable) => usable === initialUsable),
-      ),
-      () => invalidate(),
-    );
-    let previousPref = yield* pref.current;
-    yield* listen(
-      pref.changes,
-      Effect.fn("BibliographyRender.preferencesChanged")(function* (next) {
-        const changed =
-          next.prefs !== previousPref.prefs ||
-          next.dataDirOverride !== previousPref.dataDirOverride;
-        previousPref = next;
-        if (changed) yield* invalidate();
-      }),
-    );
+    yield* listen(styles.changes, () => invalidate());
     yield* listen(
       settings.changes,
       Effect.fn("BibliographyRender.applySettings")(function* (saved) {
@@ -191,18 +153,9 @@ export const layerBibliographyRender = Layer.effect(
 
     const prepare = Effect.fn("BibliographyRender.prepare")(
       function* (presentation: RenderPresentation | undefined) {
-        const current = yield* engine.current;
-        const refusal = engineRefusal(current);
-        if (refusal) {
-          yield* engine.showProblem(refusal);
-          return { reason: "engine-absent" } as const;
-        }
         const selected = (yield* SubscriptionRef.get(state)).vaultPresentation;
         const request = effectivePresentation(presentation ?? {}, selected);
-        const dataDir = (yield* pref.current).dataDir;
-        const style = yield* styles
-          .resolve(dataDir, request)
-          .pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+        const style = yield* styles.resolve(request);
         if (style.kind !== "failed") return { request, style };
         yield* Effect.logDebug(
           "Cannot resolve the requested citation style",
@@ -227,22 +180,18 @@ export const layerBibliographyRender = Layer.effect(
     const runBibliography = Effect.fn("BibliographyRender.runBibliography")(
       function* (items: readonly CslItemData[], style: RenderStyle) {
         if (items.length === 0) return { entries: [], hasEntryMarkers: false };
-        const presentation = enginePresentation(style);
-        const active = yield* borrowEngine;
-        if (!active) return { entries: [], hasEntryMarkers: false };
-        const entries = yield* Effect.tryPromise({
-          try: () => active.renderBibliography({ items, ...presentation }),
-          catch: renderError,
+        const entries = yield* engine.bibliography({
+          items,
+          ...engineStyle(style),
         });
         const hasEntryMarkers =
-          styleHasEntryMarkers(presentation.styleXml) ||
+          (style.kind === "installed" && styleHasEntryMarkers(style.xml)) ||
           entries.some((entry) => entry.marker !== undefined);
         yield* Effect.logDebug("Bibliography rendered").pipe(
           Effect.annotateLogs({ count: entries.length, hasEntryMarkers }),
         );
         return { entries, hasEntryMarkers };
       },
-      Effect.scoped,
       Effect.tapError((error) =>
         Effect.logWarning("Cannot format the bibliography").pipe(
           Effect.annotateLogs({ error }),
@@ -256,23 +205,16 @@ export const layerBibliographyRender = Layer.effect(
         style: RenderStyle,
       ) {
         if (citations.length === 0) return [];
-        const active = yield* borrowEngine;
-        if (!active) return [];
-        const rendered = yield* Effect.tryPromise({
-          try: () =>
-            active.renderCitations({
-              citations,
-              items,
-              ...enginePresentation(style),
-            }),
-          catch: renderError,
+        const rendered = yield* engine.citations({
+          citations,
+          items,
+          ...engineStyle(style),
         });
         yield* Effect.logDebug("Citations rendered").pipe(
           Effect.annotateLogs({ count: rendered.length }),
         );
         return rendered;
       },
-      Effect.scoped,
       Effect.tapError((error) =>
         Effect.logWarning("Cannot format the citations").pipe(
           Effect.annotateLogs({ error }),
@@ -359,13 +301,12 @@ export const layerBibliographyRender = Layer.effect(
   }).pipe(withLogCategory("pandoc", "render-cache")),
 );
 
-function enginePresentation(style: RenderStyle): {
-  styleXml?: string;
-  locale?: string;
-} {
+export function engineStyle(
+  style: RenderStyle,
+): Pick<FormatRequest, "style" | "locale"> {
   return style.kind === "installed"
-    ? { styleXml: style.xml }
-    : { locale: style.locale };
+    ? { style: { kind: "xml", xml: style.xml } }
+    : { style: { kind: "default" }, locale: style.locale };
 }
 
 function renderKey({

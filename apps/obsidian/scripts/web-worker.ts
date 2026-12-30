@@ -139,31 +139,33 @@ export function attachmentStoreRoot(
   };
 }
 
-export function citationParseRoot(
-  mode: string,
-  base: Pick<UserConfig, "define" | "resolve"> & {
+export function citationRoot(
+  name: "citation-parse" | "citation-engine",
+  {
+    mode,
+    pack,
+    scopes,
+    ...base
+  }: Pick<UserConfig, "define" | "resolve"> & {
+    readonly mode: string;
+    readonly pack: ScriptPack | undefined;
     readonly scopes: readonly string[];
   },
-  pack: ScriptPack | undefined,
 ): EmbeddedWorkerOptions {
   const isProd = mode === "production";
   return {
-    id: "virtual:citation-parse-worker",
+    id: `virtual:${name}-worker`,
     entry: fileURLToPath(
-      new URL("../src/worker/citation-parse-root.ts", import.meta.url),
+      new URL(`../src/worker/${name}-root.ts`, import.meta.url),
     ),
     runtime: RUNTIMES.webWorker,
     form: "script",
     ...(pack && { pack }),
     floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: NO_FILLS },
     config: {
+      ...base,
       mode,
-      define: base.define,
-      resolve: base.resolve,
-      plugins: [
-        effectEntry("worker", { scopes: base.scopes }),
-        effectEntryCheck("worker"),
-      ],
+      plugins: [effectEntry("worker", { scopes }), effectEntryCheck("worker")],
       minify: isProd,
       sourcemap: isProd ? false : "inline",
       target: MOBILE_FLOOR_TARGETS,

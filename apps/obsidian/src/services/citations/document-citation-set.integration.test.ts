@@ -1,10 +1,9 @@
 import { it } from "@effect/vitest";
 import { Effect, Stream } from "effect";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { CachedMetadata, TFile } from "obsidian";
 import { describe, expect } from "vitest";
 
+import { openCitationEngine } from "@zotlit/citations/__fixtures__/citation-engine.ts";
 import {
   annotationRows,
   annotationUri,
@@ -27,6 +26,7 @@ import { citationTextFixture } from "@zotlit/citations/__fixtures__/citation-tex
 import type { CitationTextFixture as CitationText } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { OpenDocumentsStub } from "@zotlit/citations/__fixtures__/citation-text/open-documents.ts";
 import { renderFailure } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
+import type { CitationEngineApi } from "@zotlit/citations/obsidian/citation-engine/engine.ts";
 import { citationOutcome } from "@zotlit/citations/obsidian/citation-index/outcome.ts";
 import type {
   Citation,
@@ -40,8 +40,6 @@ import type {
   DocumentCitations,
   FormattedOccurrence,
 } from "@zotlit/citations/obsidian/citation-text/present.ts";
-import { createCitationEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
-import type { CitationEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
 import {
   inlineText,
   noteContent,
@@ -49,12 +47,9 @@ import {
 import { buildReferenceEntries } from "@zotlit/citations/obsidian/references/entries.ts";
 import type { ReferenceEntry } from "@zotlit/citations/obsidian/references/entries.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
-import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-
-const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
 
 const NUMERIC_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
@@ -239,7 +234,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
             settings: { "citation.annotation-citations": true },
           },
         );
-        await using engine = await openEngine();
+        await using engine = await openCitationEngine();
         await using text = openText(harness, engine, NUMERIC_STYLE);
 
         const set = await harness.index.bridge.runPromise(
@@ -290,7 +285,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
           settings: { "citation.annotation-citations": true },
         },
       );
-      await using engine = await openEngine();
+      await using engine = await openCitationEngine();
       await using text = openText(harness, engine, NUMERIC_STYLE);
       await harness.index.bridge.runPromise(
         harness.index.getDocumentCitationSet(harness.draft),
@@ -318,7 +313,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
             settings: { "citation.annotation-citations": true },
           },
         );
-        await using engine = await openEngine();
+        await using engine = await openCitationEngine();
         await using text = openText(harness, engine, IBID_STYLE);
         await harness.index.bridge.runPromise(
           harness.index.getDocumentCitationSet(harness.draft),
@@ -337,7 +332,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
         { "draft.md": "[[ Doe 2024 ]] then @roe2025" },
         { settings: { "citation.wikilink-citations": true } },
       );
-      await using engine = await openEngine();
+      await using engine = await openCitationEngine();
       await using text = openText(harness, engine, NUMERIC_STYLE);
 
       const set = await harness.index.bridge.runPromise(
@@ -358,7 +353,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
         { "draft.md": "[[Doe 2024]] then @roe2025." },
         { settings: { "citation.wikilink-citations": true } },
       );
-      await using engine = await openEngine();
+      await using engine = await openCitationEngine();
       await using text = openText(harness, engine, NUMERIC_STYLE);
       await harness.index.bridge.runPromise(
         harness.index.getDocumentCitationSet(harness.draft),
@@ -392,7 +387,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
             link("Doe 2024", fragmentlessOffset),
           ],
         } satisfies CachedMetadata);
-        await using engine = await openEngine();
+        await using engine = await openCitationEngine();
         await using text = openText(harness, engine, NUMERIC_STYLE);
 
         const includedSet = await index.bridge.runPromise(
@@ -469,7 +464,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
           "draft.md": body,
         });
         const { draft, index } = harness;
-        await using engine = await openEngine();
+        await using engine = await openCitationEngine();
         await using text = openText(harness, engine, NOTE_STYLE);
 
         const set = await index.bridge.runPromise(
@@ -514,7 +509,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
           ],
         },
       );
-      await using engine = await openEngine();
+      await using engine = await openCitationEngine();
       await using text = openText(harness, engine, {
         xml: AUTHOR_STYLE,
         observeInput: (citations) => inputs.push(...citations),
@@ -541,7 +536,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
         await using harness = await makeHarness({
           "draft.md": body,
         });
-        await using engine = await openEngine();
+        await using engine = await openCitationEngine();
         await using text = openText(harness, engine, NUMERIC_STYLE);
         await harness.index.bridge.runPromise(
           harness.index.getDocumentCitationSet(harness.draft),
@@ -561,7 +556,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
           "draft.md": body,
         });
         const { draft, index } = harness;
-        await using engine = await openEngine();
+        await using engine = await openCitationEngine();
         await using text = openText(harness, engine, NUMERIC_STYLE);
 
         const set = await index.bridge.runPromise(
@@ -591,7 +586,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
           link("folder2/Draft", body.indexOf("[[folder2")),
         ],
       } satisfies CachedMetadata);
-      await using engine = await openEngine();
+      await using engine = await openCitationEngine();
       await using text = openText(harness, engine, AUTHOR_STYLE);
 
       const { formatted } = await readText(text, harness.draft);
@@ -624,7 +619,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
           link("Archive/Ess2", body.indexOf("[[Archive")),
         ],
       } satisfies CachedMetadata);
-      await using engine = await openEngine();
+      await using engine = await openCitationEngine();
       await using text = openText(harness, engine, NUMERIC_STYLE);
 
       const { formatted } = await readText(text, harness.draft);
@@ -672,7 +667,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
         harness.metadataCache.fileCache.set("draft.md", {
           links: [link("Roe 2025", body.indexOf("[["))],
         } satisfies CachedMetadata);
-        await using engine = await openEngine();
+        await using engine = await openCitationEngine();
         await using text = openText(harness, engine, AUTHOR_STYLE);
 
         const set = await harness.index.bridge.runPromise(
@@ -701,13 +696,14 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
 
 function openText(
   { host, index, lookup, noteIndex, queryClient }: CitationIndexHarness,
-  engine: CitationEngine,
+  engine: CitationEngineApi<never>,
   style:
     | string
     | { xml: string; observeInput: (citations: readonly string[]) => void },
 ): CitationText {
-  const { xml: styleXml, observeInput } =
+  const { xml, observeInput } =
     typeof style === "string" ? { xml: style, observeInput: undefined } : style;
+  const request = { style: { kind: "xml", xml } } as const;
   return citationTextFixture({
     openDocuments: new OpenDocumentsStub(),
     profile: profileReader(),
@@ -721,41 +717,30 @@ function openText(
         missingStyle: null,
       }),
       readCitations: (citations, items) =>
-        Effect.tryPromise({
-          try: async () => {
-            observeInput?.(citations);
-            return engine.renderCitations({ citations, items, styleXml });
-          },
-          catch: renderFailure,
-        }),
+        Effect.suspend(() => {
+          observeInput?.(citations);
+          return engine.citations({ citations, items, ...request });
+        }).pipe(Effect.mapError((error) => renderFailure(error))),
       readBibliography: (items) =>
-        Effect.tryPromise({
-          try: async () => {
-            const entries = await engine.renderBibliography({
-              items,
-              styleXml,
-            });
-            return {
+        engine.bibliography({ items, ...request }).pipe(
+          Effect.mapBoth({
+            onSuccess: (entries) => ({
               entries,
               hasEntryMarkers: entries.some(
                 ({ marker }) => marker !== undefined,
               ),
-            };
-          },
-          catch: renderFailure,
-        }),
+            }),
+            onFailure: (error) => renderFailure(error),
+          }),
+        ),
       events: Stream.empty,
     },
     queryClient,
   });
 }
 
-async function openEngine(): Promise<CitationEngine> {
-  return createCitationEngine(new Blob([await readFile(WASM_PATH)]));
-}
-
 async function sidebarEntries(
-  engine: CitationEngine,
+  engine: CitationEngineApi<never>,
   citations: readonly Citation[],
   styleXml: string = NUMERIC_STYLE,
 ): Promise<ReferenceEntry[]> {
@@ -764,10 +749,9 @@ async function sidebarEntries(
     const source = indexedKey ? sources.get(indexedKey) : undefined;
     return source ? [source.csl] : [];
   });
-  const bibliography = await engine.renderBibliography({
-    items,
-    styleXml,
-  });
+  const bibliography = await Effect.runPromise(
+    engine.bibliography({ items, style: { kind: "xml", xml: styleXml } }),
+  );
   return buildReferenceEntries(
     citations.map((c) => ({
       ...c,

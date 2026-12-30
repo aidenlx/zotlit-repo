@@ -1,5 +1,6 @@
-import { Effect, FileSystem, Layer } from "effect";
+import { Duration, Effect, FileSystem, Layer } from "effect";
 import { HttpClient } from "effect/http";
+import citationEngineWorker from "virtual:citation-engine-worker";
 import pandocFilter from "virtual:pandoc-filter";
 import pdfOutlineWorker from "virtual:pdf-outline-worker";
 
@@ -8,6 +9,10 @@ import {
   layerPandocFilter,
   PandocFilter,
 } from "@zotlit/citations/desktop/pandoc/filter-source.ts";
+import {
+  CitationEngine,
+  layerCitationEngine,
+} from "@zotlit/citations/obsidian/citation-engine/service.ts";
 import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
@@ -45,6 +50,13 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
       "PdfOutliner",
       { provides: [PdfOutliner], requires: [ResourcePackPlatform] },
       layerPdfOutliner(pdfOutlineWorker),
+    ),
+    serviceGroup(
+      "CitationEngine",
+      { provides: [CitationEngine], requires: [ResourcePackPlatform] },
+      layerCitationEngine(citationEngineWorker, {
+        idleTimeToLive: Duration.infinity,
+      }),
     ),
     serviceGroup(
       "PandocFilter",

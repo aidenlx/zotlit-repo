@@ -10,8 +10,6 @@ import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
-import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
-import type { PandocEngineStatus } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -50,8 +48,6 @@ interface PreviewHostDeps extends TemplateDataDeps {
     readonly invalidated: Stream.Stream<void>;
     readonly "style-missing": Stream.Stream<never>;
   };
-  pandocEngine: { status: PandocEngineStatus };
-  openCitationEngineSettings: () => void;
 }
 import { Option, Queue, Stream } from "effect";
 import { buildSettings } from "@zotlit/notes/__fixtures__/settings.ts";
@@ -64,7 +60,7 @@ import { createClient } from "@zotlit/db/__fixtures__/client";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { snapshotRevision } from "@zotlit/zotero-reads/desktop/snapshot-revision.ts";
 import { exportItemSnapshot } from "@zotlit/zotero-reads/worker/snapshot/export.ts";
-import type { RenderedCitation } from "@zotlit/citations/obsidian/pandoc/engine.ts";
+import type { RenderedCitation } from "@zotlit/citations/core/pandoc/rendered.ts";
 
 import { buildTemplate } from "@zotlit/notes/__fixtures__/template.ts";
 import { createObsidianHost, PluginStub } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
@@ -245,8 +241,6 @@ export async function createRenderFixture(options: { existing?: string; javascri
       ),
     },
     bibliographyRender: { changed: Stream.empty, settled: Stream.empty, invalidated: Stream.empty, "style-missing": Stream.empty, renderCitations, readCitations, readBibliography: async (..._args: Parameters<PreviewHostDeps["bibliographyRender"]["readBibliography"]>) => null, vaultPresentation: { styleId: null, locale: null } },
-    pandocEngine: { status: ((): PandocEngineStatus => ({ kind: "pack-absent" }))() },
-    openCitationEngineSettings: vi.fn<() => void>(),
   } satisfies PreviewHostDeps;
   const cancelled: number[] = [];
   const cancels = Effect.runSync(Queue.unbounded<void>());
@@ -272,7 +266,6 @@ export async function createRenderFixture(options: { existing?: string; javascri
     Layer.mock(Profile, { resolveProfile: (selector) => Effect.suspend(() => deps.profile.resolveProfile(selector)), getBuiltInSource: Effect.suspend(() => deps.profile.getBuiltInSource), changes: Stream.unwrap(Effect.suspend(() => Effect.map(deps.profile.profiles, (profiles) => profilesReady({ profiles }).changes)).pipe(cannotFail("the fixture gives its Profiles"))) }),
     Layer.mock(CitationParse, { parse: (request) => Effect.suspend(() => deps.citationParse.parse(request)) }),
     Layer.mock(CitationLookup, { read: (request) => Effect.promise(() => deps.citationLookup.read(request)) }),
-    Layer.mock(PandocEngine, { current: Effect.sync(() => deps.pandocEngine.status) }),
     Layer.mock(BibliographyRender, {
       state: Effect.sync(() => ({ missingStyle: null, vaultPresentation: deps.bibliographyRender.vaultPresentation })),
       events: Stream.unwrap(Effect.sync(() => Stream.map(deps.bibliographyRender.invalidated, () => ({ _tag: "invalidated" as const })))),

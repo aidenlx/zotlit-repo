@@ -31,6 +31,10 @@ export default defineConfig(
           packageRoot,
           "__mocks__/worker-script.ts",
         ),
+        "virtual:citation-engine-worker": resolve(
+          packageRoot,
+          "__mocks__/worker-script.ts",
+        ),
         "virtual:pandoc-filter": resolve(
           packageRoot,
           "__mocks__/pandoc-filter.ts",

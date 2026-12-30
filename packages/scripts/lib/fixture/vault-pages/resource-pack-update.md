@@ -44,7 +44,6 @@ console.log(names, app.loadLocalStorage("zotlit-chinese-segmenter-declined"), ap
 | Run the first block, then the second. | The second block prints `["chinese-segmenter", "pandoc-engine"]`, `true`, `true`, `null`. |
 | Restart ZotLit. Run the second block. | It prints `["NotFoundError"]`, `null`, `null`, `true`: the folder and both records are gone, and the vault records the cleanup. |
 | Uninstall ZotLit Resource Pack and ZotLit Pandoc Pack, and run the first block. Restart ZotLit, install ZotLit Resource Pack from the notice, then run the second block. | It prints `["NotFoundError"]`, `null`, `null`, `true`: the cleanup runs when ZotLit starts its features. Until the install, nothing is removed. |
-| Open the page `resource-pack-session.md` with the **References** Sidebar, then install ZotLit Pandoc Pack from the banner. | Before the install, the Sidebar shows the plain list and the banner **Format these references**. After it, the reference is formatted. |
 | Run the first block without its last line, and restart ZotLit. Run the second block. | It prints `["chinese-segmenter", "pandoc-engine"]`, `true`, `true`, `true`: the cleanup ran one time for this vault and does not run again. |
 | Run the first block with one more line before the last one, `await store.getDirectoryHandle("other", { create: true });`, and restart ZotLit. Run the second block. | It prints `["other"]`, `null`, `null`, `true`: the two binary folders are gone, and the folder stays with what ZotLit did not put there. |
 
@@ -52,7 +51,7 @@ After the cases, remove the folder with
 `await (await navigator.storage.getDirectory()).removeEntry("zotlit", { recursive: true })`.
 
 The desktop check `pnpm e2e --project=desktop src/query-cli.e2e.ts -t 'first start after the update'`
-runs the first, second and fifth rows. The unit suite
+runs the first, second and fourth rows. The unit suite
 `packages/plugin-services/src/obsidian/managed-binary/old-store-cleanup.test.ts`
 covers the cleanup rows, and a device that refuses the removal: the next
 start removes the folder.

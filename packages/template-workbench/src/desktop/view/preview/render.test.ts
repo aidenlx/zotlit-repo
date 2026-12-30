@@ -538,7 +538,7 @@ Body render <%= (globalThis.${BODY_RENDERS} = (globalThis.${BODY_RENDERS} ?? 0) 
     }
   });
 
-  it("ignores citations in code and comments, and suggests the Pandoc engine while it is unavailable", async () => {
+  it("ignores citations in code and comments", async () => {
     await using fixture = await createRenderFixture();
     const source = PROFILE_SOURCE.replace(
       "Personal space.",
@@ -549,38 +549,6 @@ Body render <%= (globalThis.${BODY_RENDERS} = (globalThis.${BODY_RENDERS} ?? 0) 
       snapshot: fixture.snapshot,
     });
     expect(fixture.renderCitations).not.toHaveBeenCalled();
-    fixture.renderCitations.mockResolvedValue({
-      kind: "unavailable",
-      reason: "engine-absent",
-    });
-    const rendered = () =>
-      renderPreviewProfile(fixture.deps, {
-        source: `${source}\n[@figures2014]`,
-        snapshot: fixture.snapshot,
-        annotation: annotationSamples(fixture.snapshot, null).example,
-      });
-    const absent = await rendered();
-    expect(absent.creationBody).toContain("[@figures2014]");
-    expect(absent.diagnostics).toEqual([]);
-    expect(absent.previewHints).toEqual(
-      (["note", "annotation"] as const).map((part) => ({
-        part,
-        message: matching(expect.any(String)),
-        opensEngineSettings: true,
-      })),
-    );
-    fixture.deps.pandocEngine.status = { kind: "pack-outdated" };
-    expect((await rendered()).previewHints).toEqual(
-      (["note", "annotation"] as const).map((part) => ({
-        part,
-        message: matching(expect.any(String)),
-        opensEngineSettings: true,
-      })),
-    );
-    fixture.deps.pandocEngine.status = null;
-    const unread = await rendered();
-    expect(unread.previewHints).toEqual([]);
-    expect(unread.diagnostics).toEqual([]);
   });
 });
 

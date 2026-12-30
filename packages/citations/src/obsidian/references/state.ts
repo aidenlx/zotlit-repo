@@ -4,7 +4,6 @@ import type {
   DocumentCitationError,
 } from "#obsidian/citation-index/service.ts";
 import type { DocumentPresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
-import type { PandocEngineStatus } from "#obsidian/pandoc/service.ts";
 
 import type { ReferenceEntry } from "./entries.ts";
 import { buildReferenceEntries } from "./entries.ts";
@@ -53,8 +52,6 @@ export interface ReferencesState {
   content: ReferencesContent;
   entries: readonly ReferenceEntry[];
   listMode: ReferencesListMode;
-  engine: PandocEngineStatus;
-  engineHintDismissed: boolean;
   formattingFailed: boolean;
   documentPresentationError: DocumentPresentationFailure | null;
   citekeyResolution: CitationKeyResolution;

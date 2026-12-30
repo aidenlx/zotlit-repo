@@ -4,7 +4,6 @@ import { notes } from "@zotlit/notes/desktop/feature.ts";
 import { literatureNoteSlots } from "@zotlit/notes/obsidian/profile/main-page-rows.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";
-import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
@@ -81,7 +80,7 @@ export const templateWorkbench = extendFeature(obsidianTemplateWorkbench, {
     workbenchActionContext: workbenchActionsOf(ctx).context,
   }),
   onload: (ctx) => {
-    const { plugin, app, manifest, bridge, read } = ctx;
+    const { plugin, app, bridge, read } = ctx;
     const { profile: defaultProfile } = ctx.handlesOf(notes);
     const registry = read(ViewRegistry);
     const itemLookup = bindItemLookup(bridge, read(ItemLookup));
@@ -93,13 +92,7 @@ export const templateWorkbench = extendFeature(obsidianTemplateWorkbench, {
       defaultProfile,
       itemLookup,
       settings,
-      previewRender: {
-        app,
-        registry,
-        openCitationEngineSettings: () => {
-          revealSetting(app, manifest.id, "settings_citation_engine");
-        },
-      },
+      previewRender: { app, registry },
     };
     registerTemplateWorkbenchView(plugin, deps);
     registerTemplateDataExplorer(plugin, {

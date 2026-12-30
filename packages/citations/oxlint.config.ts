@@ -13,6 +13,7 @@ import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const SERVICES = [
   "src/*/annotation-popover/**",
+  "src/*/citation-engine/**",
   "src/*/citation-index/**",
   "src/*/citation-parse/**",
   "src/*/citation-popover/**",
@@ -33,7 +34,9 @@ export default defineConfig({
   rules: pluginCodeRules(runtimeImports),
   overrides: [
     // the parse answer and the library scopes are plain data, compared or sent as JSON text; the parse runs inside Effect.try
+    // the citation module takes the items and gives its document as JSON text that it makes itself
     jsonWireText([
+      "src/obsidian/citation-engine/engine.ts",
       "src/obsidian/citation-index/lookup-service.ts",
       "src/worker/citation-parse/handlers.ts",
     ]),
@@ -51,8 +54,11 @@ export default defineConfig({
       services: SERVICES,
     }),
     {
-      // This adapter owns the effect/rpc Worker creation, shutdown and log transport.
-      files: ["src/core/citation-parse/worker-host.ts"],
+      // Each adapter owns the effect/rpc Worker creation and shutdown.
+      files: [
+        "src/core/citation-parse/worker-host.ts",
+        "src/obsidian/citation-engine/worker-host.ts",
+      ],
       rules: { "zotlit-services/worker-rpc": "off" },
     },
     {

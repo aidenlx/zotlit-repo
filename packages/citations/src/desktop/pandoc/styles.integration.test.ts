@@ -1,28 +1,22 @@
-import type {
-  CslStyleRequest,
-  ResolvedCslStyle,
-} from "#core/pandoc/csl-style.ts";
+import type { CslStyleRequest } from "#core/pandoc/csl-style.ts";
+import type { CitationEngineError } from "#worker/citation-engine/rpc.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
 import { Effect } from "effect";
 
 import "#__fixtures__/dom-parser.ts";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 
 import type { CslItemData } from "@zotlit/db";
-import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 
 import { resolveInstalledStyle as resolveStyleEffect } from "./styles.ts";
 
-import { createCitationEngine } from "#obsidian/pandoc/engine.ts";
+import { openCitationEngine } from "#__fixtures__/citation-engine.ts";
 import { inlineText } from "#obsidian/pandoc/inline-content.tsx";
-
-const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
-
-const TIMEOUT = 60_000;
+import { engineStyle } from "#obsidian/pandoc/render-cache-layer.ts";
 
 const PARENT = "http://www.zotero.org/styles/journal";
 const DEPENDENT = "http://www.zotero.org/styles/journal-german";
@@ -78,7 +72,6 @@ describe("Resolved CSL Style", () => {
         const entry = yield* library.entryFor({ styleId: PARENT });
         expect(entry).toBe("journal March");
       }),
-    TIMEOUT,
   );
 
   effectIt.effect(
@@ -92,7 +85,6 @@ describe("Resolved CSL Style", () => {
         const entry = yield* library.entryFor({ styleId: DEPENDENT });
         expect(entry).toBe("journal März");
       }),
-    TIMEOUT,
   );
 
   effectIt.effect(
@@ -109,12 +101,13 @@ describe("Resolved CSL Style", () => {
         });
         expect(entry).toContain("und Bob Smith");
       }),
-    TIMEOUT,
   );
 });
 
 interface StyleLibrary extends AsyncDisposable {
-  entryFor(request: CslStyleRequest): Effect.Effect<string>;
+  entryFor(
+    request: CslStyleRequest,
+  ): Effect.Effect<string, CitationEngineError>;
 }
 
 async function installStyles(): Promise<StyleLibrary> {
@@ -128,9 +121,7 @@ async function installStyles(): Promise<StyleLibrary> {
   await writeFile(join(styles, "hidden", "journal.csl"), PARENT_STYLE);
   await writeFile(join(styles, "journal-german.csl"), DEPENDENT_STYLE);
 
-  const engine = stack.use(
-    await createCitationEngine(new Blob([await readFile(WASM_PATH)])),
-  );
+  const engine = stack.use(await openCitationEngine());
   const held = stack.move();
   return {
     entryFor: (request) =>
@@ -138,24 +129,13 @@ async function installStyles(): Promise<StyleLibrary> {
         const style = yield* resolveStyleEffect(dataDir, request).pipe(
           Effect.provide(NodeFileSystem.layer),
         );
-        const [entry] = yield* Effect.promise(() =>
-          engine.renderBibliography({
-            items: [ITEM],
-            ...requested(style),
-          }),
-        );
+        if (style.kind === "failed") return `No style: ${style.reason}`;
+        const [entry] = yield* engine.bibliography({
+          items: [ITEM],
+          ...engineStyle(style),
+        });
         return entry ? inlineText(entry.content) : "";
       }),
     [Symbol.asyncDispose]: () => held[Symbol.asyncDispose](),
   };
-}
-
-function requested(style: ResolvedCslStyle): {
-  styleXml?: string;
-  locale?: string;
-} {
-  expect(style.kind).not.toBe("failed");
-  return style.kind === "installed"
-    ? { styleXml: style.xml }
-    : { locale: style.kind === "default" ? style.locale : undefined };
 }

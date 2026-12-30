@@ -7,12 +7,12 @@ Use this page in the Fixture Vault (`docs/fixture.md` → **Use the Fixture
 Vault**), opened with `obsidian-vault.ts open`. That builds and installs the
 ZotLit Pandoc Pack, a plugin for desktop only, and leaves it turned off, the
 state the pack works in. The **Pandoc engine** row is in **Settings → ZotLit →
-Citations**, under **Formatting**.
+Citations**, under **Export**.
 
 Choice models are estimated in [@Hensher2011].
 
 The row reads the pack each time it is shown: close and open the Citations page
-after each change of the pack. A render or an export reads the pack when it
+after each change of the pack. An export reads the pack when it
 first asks for the engine. To change the pack file, edit
 `.obsidian/plugins/zotlit-pandoc/main.js` in the vault folder; to restore
 it, run the build and open the vault again. To remove the pack, uninstall it
@@ -20,7 +20,7 @@ in **Settings → Community plugins**. Run commands A and B of the page
 `resource-pack-search-tokenizer.md` from `apps/pandoc-pack`, which has
 `@zotlit/resource-pack`, with the path of the Pandoc Pack file as `<pack>`.
 The page `resource-pack-session.md` has the cases in which Obsidian installs,
-updates or uninstalls the pack while it runs, and the notice.
+updates or uninstalls the pack while it runs.
 
 ## The row
 
@@ -42,24 +42,26 @@ updates or uninstalls the pack while it runs, and the notice.
 | Action | Expected result |
 | --- | --- |
 | With the pack installed, turn the network off. Open this page and run **ZotLit: Export note with citations**. Choose **HTML** and select **Export**. | The completion notice names `resource-pack-pandoc-engine.html` and the style. The file is next to this page and holds the formatted citation of Hensher 2011. Nothing is downloaded. |
-| With no pack, run **ZotLit: Export note with citations**. | No dialog opens. The notice "The built-in export needs ZotLit Pandoc Pack." says that ZotLit Pandoc Pack is not installed. Its button **Install** installs the pack, and the next export runs. |
+| With no pack, run **ZotLit: Export note with citations**. | No dialog opens. The notice "Only the built-in export needs ZotLit Pandoc Pack." says that ZotLit Pandoc Pack is not installed. Its button **Install** installs the pack, and the next export runs. |
 | With a pack that is too old, too new or damaged, and not yet read in this session, run the export and select **Export**. | The dialog opens. After **Export**, the notice names ZotLit Pandoc Pack and gives the sentence of that state, the same as on the row. A second run gives the notice with no dialog. |
 | With a pack that is too new, select **Open in Community plugins** in that notice. | Obsidian opens the page of ZotLit (`obsidian://show-plugin?id=zotlit`), the plugin to update. For the other states the button installs the pack. |
 
-## References and the Template Workbench preview
+## Citations and references
+
+ZotLit formats citations and references with the citation module of the ZotLit
+Resource Pack, so they do not depend on the Pandoc Pack.
 
 | Action | Expected result |
 | --- | --- |
-| With the pack installed, open the **References** Sidebar on this page. | The list holds the formatted reference of Hensher 2011. No banner shows. |
-| With no pack, open the **References** Sidebar on this page. | The list is the plain list. The banner **Format these references** asks you to install ZotLit Pandoc Pack. Its button **Install** installs the pack, and the list is formatted. |
-| Close the banner with its close button. Open another note, then this page again. | The banner stays closed until Obsidian restarts. |
-| With a pack that is too old, too new or damaged, read the page in reading view, then look at the **References** Sidebar. | The warning banner **The Pandoc engine is unavailable** gives the sentence of that state. **Open settings** shows the **Pandoc engine** row. |
-| With no pack, open a Literature Note template in the Template Workbench with a citation in its preview. | The citation stays as written. The hint asks you to install ZotLit Pandoc Pack. **Open settings** shows the **Pandoc engine** row. |
+| With no pack, open this page in Live Preview and in reading view. | The citation shows as (Hensher, Rose, and Greene 2011) in both views. |
+| Open the **References** Sidebar on this page. | The list holds the formatted reference of Hensher 2011. No banner shows. |
+| Change **Citation and references style** on the Citations page. | The citation and the reference change to the style. |
+| Open a Literature Note template in the Template Workbench with a citation in its preview. | The preview shows the formatted citation. |
 
 The desktop checks: `pnpm e2e --project=desktop src/walkthrough.e2e.ts -t 'exports a draft as HTML'`
 exports without the pack, then after its install, and
-`pnpm e2e --project=desktop src/walkthrough.e2e.ts -t 'Pandoc pack'` covers
-the preview hint with no pack and the preview after the pack comes back. The unit suite
+`pnpm e2e --project=desktop src/walkthrough.e2e.ts -t 'without the Pandoc pack'`
+formats a draft without the pack. The unit suite
 `apps/obsidian/src/services/citations/pandoc-export-register.test.ts` covers the
 export notice. Each refusal of the pack is in ZotLit's
 log under `pandoc` → `engine`, with its reason.

@@ -12,7 +12,6 @@ import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup
 import { CitationText } from "@zotlit/citations/obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "@zotlit/citations/obsidian/citekey-editor/service.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
-import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
@@ -50,7 +49,6 @@ export const layerUnreadViewServices = Layer.mergeAll(
     sessionAdded: Stream.empty,
   }),
   Layer.mock(CitationParse, {}),
-  Layer.mock(PandocEngine, {}),
   Layer.mock(BibliographyRender, {}),
   Layer.mock(CitekeyEditor, {}),
   Layer.mock(CitationText, {}),

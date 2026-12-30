@@ -2,7 +2,6 @@ import type { Context, Scope } from "effect";
 import { Cause, Duration, Effect, Layer, RcRef, Schema } from "effect";
 
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
@@ -51,11 +50,7 @@ export function layerPackBinary<
 >(
   tag: Context.Service<Id, PackBinaryApi<Engine>>,
   binary: PackBinary<Engine>,
-): Layer.Layer<
-  Id,
-  never,
-  DeviceStorage | Notifier | PluginHost | ResourcePackPlatform
-> {
+): Layer.Layer<Id, never, Notifier | PluginHost | ResourcePackPlatform> {
   return Layer.effect(tag, makePackBinary(binary));
 }
 

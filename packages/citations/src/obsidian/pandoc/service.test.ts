@@ -27,7 +27,7 @@ const device = Effect.fnUntraced(function* (binary: Uint8Array<ArrayBuffer>) {
 
 describe("Pandoc Engine", () => {
   it.effect(
-    "formats a reference with the binary of the pack",
+    "reads a document with the binary of the pack",
     () =>
       Effect.gen(function* () {
         const file = yield* Effect.promise(() => readFile(WASM_PATH));
@@ -35,21 +35,11 @@ describe("Pandoc Engine", () => {
         const service = yield* packBinary(PANDOC_ENGINE, deviceResult);
 
         const engine = (yield* service.getEngine)!;
-        const entries = yield* Effect.promise(() =>
-          engine.renderBibliography({
-            items: [
-              {
-                id: "rivers2020",
-                type: "book",
-                title: "Rivers of the world",
-                author: [{ family: "Lee", given: "Ann" }],
-                issued: { "date-parts": [[2020]] },
-              },
-            ],
-          }),
+        const document = yield* Effect.promise(() =>
+          engine.prepareDocument({ markdown: "Cited [@rivers2020]." }),
         );
 
-        expect(entries.map(({ id }) => id)).toEqual(["rivers2020"]);
+        expect(document.citedIds).toEqual(["rivers2020"]);
         const current = yield* service.current;
         expect(current).toEqual({
           kind: "ready",

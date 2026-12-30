@@ -72,13 +72,6 @@ export interface TemplateRenderResult extends RenderIdentity {
   readonly partial: string | null;
   readonly annotationRanges: readonly RenderedRange[];
   readonly diagnostics: readonly RenderDiagnostic[];
-  readonly previewHints?: readonly PreviewHint[];
-}
-
-export interface PreviewHint {
-  readonly part: "annotation" | "note";
-  readonly message: string;
-  readonly opensEngineSettings: boolean;
 }
 
 export interface RenderedRange {

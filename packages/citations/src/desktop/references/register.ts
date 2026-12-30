@@ -27,9 +27,6 @@ export function registerReferencesView(
   const viewDeps: ReferencesViewDeps = {
     registry: deps.registry,
     app: deps.app,
-    openSettings: () => {
-      revealSetting(plugin.app, plugin.manifest.id, "settings_citation_engine");
-    },
     openStyleSettings: () => {
       revealSetting(
         plugin.app,

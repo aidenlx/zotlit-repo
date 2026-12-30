@@ -1,9 +1,7 @@
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
-import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import type { PackEntryPin, PackPins } from "@zotlit/resource-pack/pins.ts";
@@ -46,7 +44,6 @@ export function packBinary<Engine extends Disposable | AsyncDisposable>(
       Layer.provide([
         layerPackDevice({ pandoc }),
         notifier.layer,
-        layerDeviceStorageFrom(new MemoryDeviceStorage()),
         testPluginHost({ manifest: { id: "zotlit" } }).layer,
       ]),
     ),

@@ -39,17 +39,11 @@ it.each([
   [true, false],
   [false, true],
 ])(
-  "on a mobile device %s, offers the Pandoc engine row %s, as ZotLit Pandoc Pack is for desktop only",
+  "on a mobile device %s, offers the export settings %s, as ZotLit Pandoc Pack is for desktop only",
   (isMobile, offered) => {
     setMockPlatform({ isMobile });
-    const references = citationsPageItems(pageContext()).find(
-      ({ id }) => id === "settings_citation_references",
-    );
-    const ids =
-      references && "items" in references
-        ? (references.items ?? []).map(({ id }) => id)
-        : [];
-    expect(ids).toContain("settings_citation_locale");
-    expect(ids.includes("settings_citation_engine")).toBe(offered);
+    const ids = citationsPageItems(pageContext()).map(({ id }) => id);
+    expect(ids).toContain("settings_citation_references");
+    expect(ids.includes("settings_citation_export")).toBe(offered);
   },
 );

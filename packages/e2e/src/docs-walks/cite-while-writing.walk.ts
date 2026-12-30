@@ -7,19 +7,17 @@ import type {
 } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { DocsWalk } from "./docs-walk.ts";
 import { closeWelcome, openDocsWalk, watchNotices } from "./docs-walk.ts";
 
-import { obRun, obRunUntil } from "#obsidian-cli.ts";
+import { obRun } from "#obsidian-cli.ts";
 import { PACK_PLUGINS } from "#resource-pack.ts";
 import { isObsidianReachable } from "#vault-script.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const reachable = await isObsidianReachable(root);
-const m = await import("@zotlit/plugin-messages/messages.ts");
 
 const SLUG = "cite-while-writing";
 
@@ -87,114 +85,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
     await walk?.[Symbol.asyncDispose]();
   });
 
-  it("step 1: in Settings, ZotLit, Citations, the Pandoc engine is ready from the Pandoc pack", async () => {
-    const row = await walk.record("step-1", () =>
-      obRun(
-        walk.vaultId,
-        async ({ app, page }, { citationsName, engineName }) => {
-          const pointer = page.scratch.docsWalkPointer;
-          app.vault.setConfig("settingsPopoutWindow", false);
-          app.setting.open();
-          app.setting.openTabById("zotlit");
-          const named = (name: string) =>
-            [
-              ...app.setting.modalEl.querySelectorAll<HTMLElement>(
-                ".setting-item",
-              ),
-            ].find(
-              (s) =>
-                s.querySelector(".setting-item-name")?.textContent === name,
-            );
-          const citations = await page.until(
-            "Citations row",
-            () => named(citationsName),
-            5000,
-          );
-          citations.scrollIntoView({
-            block: "center",
-            behavior: pointer ? "smooth" : "instant",
-          });
-          await new Promise((r) => setTimeout(r, pointer ? 700 : 0));
-          await new Promise((r) => requestAnimationFrame(r));
-          await pointer?.point(citations, { inset: 60 });
-          page.press(citations, "Citations");
-          const row = await page.until(
-            "engine row",
-            () => named(engineName),
-            5000,
-          );
-          row.scrollIntoView({ block: "center", behavior: "instant" });
-          await page.stands(row, "engine row");
-          const rest = async () => {
-            const b = row.getBoundingClientRect();
-            await pointer?.park(b.right - 40, b.bottom + 30);
-          };
-          await rest();
-          await pointer?.look(named(engineName) ?? row);
-          return {
-            buttons: [...row.querySelectorAll("button")].map(
-              (b) => b.textContent,
-            ),
-          };
-        },
-        {
-          citationsName: m.settings_page_citations(),
-          engineName: m.settings_citation_engine_name(),
-        },
-      ),
-    );
-    const version = await obRunUntil(
-      walk.vaultId,
-      async ({ zotlit }) => {
-        const h = zotlit.services.pandocEngine;
-        const s = await h.runPromise(h.binary.check);
-        return s.kind === "ready" ? s.version : null;
-      },
-      undefined,
-      { what: "the engine ready", ready: (v) => v !== null },
-    );
-    const desc = await obRunUntil(
-      walk.vaultId,
-      ({ app }, { engineName }) => {
-        const row = [
-          ...app.setting.modalEl.querySelectorAll<HTMLElement>(".setting-item"),
-        ].find(
-          (s) =>
-            s.querySelector(".setting-item-name")?.textContent === engineName,
-        );
-        return (
-          row?.querySelector(".setting-item-description")?.textContent ?? ""
-        );
-      },
-      { engineName: m.settings_citation_engine_name() },
-      {
-        what: "the ready status",
-        ready: (d) =>
-          d.includes(
-            m.settings_resource_pack_status_ready({
-              pack: PACKS.pandoc.name,
-              version: version!,
-            }),
-          ),
-      },
-    );
-    console.log("[walk] engine", JSON.stringify({ row, version }));
-    expect(desc).toContain(
-      m.settings_resource_pack_status_ready({
-        pack: PACKS.pandoc.name,
-        version: version!,
-      }),
-    );
-    expect(desc).toContain(m.settings_citation_engine_desc());
-    expect(row.buttons).toEqual([m.settings_resource_pack_open()]);
-    await walk.capture("step-1");
-    await walk.compose("step-1");
-    await obRun(walk.vaultId, ({ app }) => {
-      app.setting.close();
-    });
-  }, 600000);
-
-  it("step 2: in your draft, type [@sandve; a list of matching papers under the cursor", async () => {
+  it("step 1: in your draft, type [@sandve; a list of matching papers under the cursor", async () => {
     await obRun(
       walk.vaultId,
       ({ app }, { draftPath, before, typed, sentence }) => {
@@ -222,7 +113,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
       },
       STEP,
     );
-    const shown = await walk.record("step-2", () =>
+    const shown = await walk.record("step-1", () =>
       obRun(
         walk.vaultId,
         async ({ app, page }, { draftPath, search, title }) => {
@@ -292,12 +183,12 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
     expect(flat(first)).toContain("Sandve et al. (2013)");
     expect(shown.below).toBe(true);
     expect(shown.near).toBe(true);
-    await walk.capture("step-2");
-    await walk.compose("step-2");
+    await walk.capture("step-1");
+    await walk.compose("step-1");
   });
 
-  it("step 3: press Enter; [@sandve2013] in your draft", async () => {
-    const inserted = await walk.record("step-3", () =>
+  it("step 2: press Enter; [@sandve2013] in your draft", async () => {
+    const inserted = await walk.record("step-2", () =>
       obRun(
         walk.vaultId,
         async ({ app, page }, { draftPath, citekey, sentence }) => {
@@ -338,12 +229,12 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
       ),
     );
     expect(inserted?.trimEnd()).toBe(`${SENTENCE}[@${PAPER.citekey}]`);
-    await walk.capture("step-3");
-    await walk.compose("step-3");
+    await walk.capture("step-2");
+    await walk.compose("step-2");
   });
 
-  it("step 4: before the bracket, type , p. 2 and move the cursor away; (Sandve et al. 2013, 2)", async () => {
-    const shown = await walk.record("step-4", () =>
+  it("step 3: before the bracket, type , p. 2 and move the cursor away; (Sandve et al. 2013, 2)", async () => {
+    const shown = await walk.record("step-3", () =>
       obRun(
         walk.vaultId,
         async ({ app, page }, { draftPath, citekey, sentence }) => {
@@ -414,12 +305,12 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
     );
     expect(shown.line?.trimEnd()).toBe(`${SENTENCE}[@${PAPER.citekey}, p. 2]`);
     expect(shown.cites).toContain("(Sandve et al. 2013, 2)");
-    await walk.capture("step-4");
-    await walk.compose("step-4");
+    await walk.capture("step-3");
+    await walk.compose("step-3");
   });
 
-  it("step 5: point at the citation; the paper's full reference", async () => {
-    const popover = await walk.record("step-5", () =>
+  it("step 4: point at the citation; the paper's full reference", async () => {
+    const popover = await walk.record("step-4", () =>
       obRun(
         walk.vaultId,
         async ({ app, page }, { draftPath }) => {
@@ -474,12 +365,12 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
     expect(flat(popover)).toContain(PAPER.title);
     expect(flat(popover)).toContain("Sandve, Geir Kjetil");
     expect(flat(popover)).toContain("PLOS Computational Biology");
-    await walk.capture("step-5");
-    await walk.compose("step-5");
+    await walk.capture("step-4");
+    await walk.compose("step-4");
   });
 
-  it("step 6: open the PDF beside the draft and drag a highlight's page label, such as p. 2, into the draft; a quote block with the passage, its citation and page, and your comment", async () => {
-    const text = await walk.record("step-6", () =>
+  it("step 5: open the PDF beside the draft and drag a highlight's page label, such as p. 2, into the draft; a quote block with the passage, its citation and page, and your comment", async () => {
+    const text = await walk.record("step-5", () =>
       obRun(
         walk.vaultId,
         async (
@@ -649,7 +540,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
     expect(text.doc.indexOf(PAPER.passage)).toBeLessThan(
       text.doc.indexOf(BEFORE),
     );
-    await walk.capture("step-6");
-    await walk.compose("step-6");
+    await walk.capture("step-5");
+    await walk.compose("step-5");
   });
 });

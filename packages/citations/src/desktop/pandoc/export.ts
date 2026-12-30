@@ -1,9 +1,6 @@
 import type { ParseError } from "#core/citation-parse/client.ts";
 import type { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
-import type {
-  CitationEngine,
-  DocumentFormat,
-} from "#obsidian/pandoc/engine.ts";
+import type { ExportEngine, DocumentFormat } from "#obsidian/pandoc/engine.ts";
 import type {
   ResolveDocument,
   ResolvePorts,
@@ -49,7 +46,7 @@ export interface ExportPorts {
   fetchBibliography: (
     refs: readonly BibliographyItemRef[],
   ) => Effect.Effect<BibliographyResult>;
-  engine: Pick<CitationEngine, "prepareDocument" | "renderPrepared">;
+  engine: Pick<ExportEngine, "prepareDocument" | "renderPrepared">;
   filterSource: string;
 }
 

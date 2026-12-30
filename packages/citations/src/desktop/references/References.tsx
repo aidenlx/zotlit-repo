@@ -1,14 +1,13 @@
-import type { Inlines } from "#core/pandoc/ast.ts";
 import type { ReferenceSource } from "#obsidian/citation-index/service.ts";
 import type { DocumentPresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
-import type { PandocEngineStatus } from "#obsidian/pandoc/service.ts";
 import type { ReferenceEntry } from "#obsidian/references/entries.ts";
 import type {
   ReferencesContent,
   ReferencesCopyBlock,
   ReferencesState,
 } from "#obsidian/references/state.ts";
-import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
+import type { Inlines } from "#worker/citation-engine/ast.ts";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { IconName } from "obsidian";
 import type { MouseEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -20,22 +19,16 @@ import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { packPrompt } from "@zotlit/plugin-services/obsidian/managed-binary/pack-prompt.ts";
 
 import { useReferenceActions } from "./actions.ts";
 import { useReferencesModel } from "./model.ts";
 
 import { AmbiguousCandidates } from "#obsidian/citation-index/ambiguous-candidates.tsx";
 import {
-  installPandocPackCommand,
-  pandocPackInstallAtom,
-} from "#obsidian/pandoc/atoms.ts";
-import {
   noteProfileFailureText,
   profileSwitchPath,
 } from "#obsidian/pandoc/document-presentation.ts";
 import { InlineContent } from "#obsidian/pandoc/inline-content.tsx";
-import { engineUsable } from "#obsidian/pandoc/service.ts";
 import { referencesSelectionAtom } from "#obsidian/references/atoms.ts";
 
 export function References() {
@@ -45,8 +38,6 @@ export function References() {
   const {
     entries,
     listMode,
-    engine,
-    engineHintDismissed,
     formattingFailed,
     documentPresentationError,
     content,
@@ -64,12 +55,8 @@ export function References() {
         className="zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:overflow-y-auto"
         data-references-scroll
       >
-        <EngineSurface status={engine} hintDismissed={engineHintDismissed} />
-        {documentPresentationError !== null && engineUsable(engine) && (
-          <Banner
-            tone="warning"
-            title={documentPresentationTitle(documentPresentationError)}
-          >
+        {documentPresentationError !== null && (
+          <Banner title={documentPresentationTitle(documentPresentationError)}>
             {documentPresentationBody(documentPresentationError)}
             {recovery && (
               <Button
@@ -81,8 +68,8 @@ export function References() {
             )}
           </Banner>
         )}
-        {formattingFailed && engineUsable(engine) && (
-          <Banner tone="warning" title={m.references_format_failed_title()}>
+        {formattingFailed && (
+          <Banner title={m.references_format_failed_title()}>
             {m.references_format_failed_body()}
           </Banner>
         )}
@@ -637,108 +624,17 @@ function EntryAction({
   );
 }
 
-function EngineSurface({
-  status,
-  hintDismissed,
-}: {
-  status: PandocEngineStatus;
-  hintDismissed: boolean;
-}) {
-  const actions = useReferenceActions();
-  const installing = useAtomValue(pandocPackInstallAtom) === "installing";
-  const install = useAtomSet(installPandocPackCommand);
-
-  if (status === null) return null;
-  switch (status.kind) {
-    case "ready":
-      return null;
-    case "pack-absent":
-      if (hintDismissed) return null;
-      if (installing)
-        return (
-          <Banner title={m.references_engine_hint_title()}>
-            {packPrompt(status, "installing").text}
-          </Banner>
-        );
-      return (
-        <Banner
-          title={m.references_engine_hint_title()}
-          action={
-            <Button variant="cta" onClick={() => install()}>
-              {m.settings_resource_pack_install()}
-            </Button>
-          }
-          onDismiss={actions.onDismissEngineHint}
-        >
-          {m.references_engine_hint_body()}
-        </Banner>
-      );
-    case "pack-outdated":
-    case "plugin-outdated":
-    case "pack-damaged":
-    case "failed":
-      return (
-        <Banner
-          tone="warning"
-          title={m.references_engine_failed_title()}
-          action={
-            <Button variant="cta" onClick={actions.onOpenEngineSettings}>
-              {m.references_engine_open_settings()}
-            </Button>
-          }
-        >
-          {packPrompt(status, "idle").text}
-        </Banner>
-      );
-  }
-}
-
-function Banner({
-  tone = "normal",
-  title,
-  action,
-  onDismiss,
-  children,
-}: {
-  tone?: "normal" | "warning";
-  title: string;
-  action?: ReactNode;
-  onDismiss?: () => void;
-  children: ReactNode;
-}) {
+function Banner({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Notice
       variant="callout"
       tone="warning"
       announce="none"
-      className="zt:relative zt:shrink-0"
+      className="zt:shrink-0"
       data-references-banner
     >
-      <div className="zt:flex zt:flex-col zt:gap-2">
-        <div>
-          <div
-            className={cn(
-              "zt:font-medium",
-              onDismiss && "zt:pe-6",
-              tone === "warning" && "zt:text-warning",
-            )}
-          >
-            {title}
-          </div>
-          {children}
-        </div>
-        {action != null && action !== false && action !== "" && (
-          <div className="zt:flex zt:justify-end">{action}</div>
-        )}
-      </div>
-      {onDismiss && (
-        <IconButton
-          className={cn("zt:absolute zt:end-2 zt:top-2", compactIconButton())}
-          icon="x"
-          onClick={onDismiss}
-          {...tooltipAttrs(m.references_engine_hint_dismiss())}
-        />
-      )}
+      <div className="zt:font-medium zt:text-warning">{title}</div>
+      {children}
     </Notice>
   );
 }

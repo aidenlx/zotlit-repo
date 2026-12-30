@@ -1,4 +1,9 @@
-import type { Blocks, Inline, Inlines, QuoteType } from "#core/pandoc/ast.ts";
+import type {
+  Blocks,
+  Inline,
+  Inlines,
+  QuoteType,
+} from "#worker/citation-engine/ast.ts";
 import { Effect } from "effect";
 import type { ReactNode } from "react";
 import { createElement, isValidElement } from "react";

@@ -2,7 +2,7 @@
   "name": "@zotlit/resources",
   "version": "2.3.0-beta.0",
   "private": true,
-  "description": "Data files for ZotLit: the search component for item search, the SQLite engine and the outline model. ZotLit reads them when the pack is installed.",
+  "description": "Data files for ZotLit: the citation module, the search component for item search, the SQLite engine and the outline model. ZotLit reads them when the pack is installed.",
   "license": "AGPL-3.0-or-later",
   "author": "AidenLx",
   "type": "module",
@@ -18,6 +18,7 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/yargs": "catalog:",
+    "@zotlit/citeproc": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/pdf-outline": "workspace:*",
@@ -30,7 +31,7 @@
     "yargs": "catalog:"
   },
   "authorUrl": "https://github.com/aidenlx",
-  "mainBytes": 3907786,
+  "mainBytes": 12417945,
   "obsidian": {
     "id": "zotlit-resources",
     "name": "ZotLit Resource Pack",
@@ -41,6 +42,10 @@
     }
   },
   "packEntries": {
+    "citeproc": {
+      "version": "3.15-zotlit.2",
+      "sha256": "724c32ef940fd5d5beba483f6de47d6b2bccd31270622e57ae9f742b15a4691e"
+    },
     "pdf-outline-runtime": {
       "version": "1.0.0",
       "sha256": "1a5e20eb681d867bed0413e29df5420b6d56e6f702029a43dc27980996b758c5"

@@ -109,12 +109,7 @@ export function createTemplateWorkbenchHost(
   app: App,
   ports: Pick<WorkbenchHost, "render" | "matchData" | "insertTarget"> & {
     readonly run: WorkbenchRunner;
-  } & Partial<
-      Pick<
-        WorkbenchHost,
-        "markdown" | "partials" | "openCitationEngineSettings" | "fieldsAction"
-      >
-    > & {
+  } & Partial<Pick<WorkbenchHost, "markdown" | "partials" | "fieldsAction">> & {
       hoverParent?: HoverParent;
       extractPartial?: ExtractPartial;
     },

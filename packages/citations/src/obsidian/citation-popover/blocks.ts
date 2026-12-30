@@ -1,4 +1,3 @@
-import type { Inlines } from "#core/pandoc/ast.ts";
 import type {
   AmbiguousCandidate,
   AmbiguousCandidatesOf,
@@ -6,6 +5,7 @@ import type {
 import type { ReferenceSource } from "#obsidian/citation-index/sources.ts";
 import type { HoveredWork } from "#obsidian/citekey-navigation/index.ts";
 import type { ReferenceEntry } from "#obsidian/references/entries.ts";
+import type { Inlines } from "#worker/citation-engine/ast.ts";
 
 export interface CitationEntryBlock {
   kind: "entry";

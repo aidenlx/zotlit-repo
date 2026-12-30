@@ -630,7 +630,7 @@ A References Sidebar entry for an unresolved or ambiguous Citation Key, a missin
 _Avoid_: broken reference, missing reference (names only one cause)
 
 **References Sidebar** _(Obsidian)_:
-The active-document view of each distinct Literature Note Citation and its occurrences, cited Item, and Zotero-Openable Attachments. Its engine-rendered form follows the Citation and References Style's bibliography order and Entry Markers. Its minimal form follows first-occurrence order and Reference Numbers when the Pandoc Engine or selected style is unavailable; a rendering failure also shows its error instead of retaining stale formatted entries.
+The active-document view of each distinct Literature Note Citation and its occurrences, cited Item, and Zotero-Openable Attachments. Its engine-rendered form follows the Citation and References Style's bibliography order and Entry Markers. Its minimal form follows first-occurrence order and Reference Numbers when the selected style is unavailable; a rendering failure also shows its error instead of retaining stale formatted entries.
 _Avoid_: bibliography sidebar, reference list pane
 
 **Copied Bibliography** _(Obsidian)_:
@@ -669,7 +669,7 @@ Obsidian's own graph view, global or local, opened with ZotLit's preset: only ci
 _Avoid_: ZotLit graph view (implies a view type), citation map, graph preset (names the mechanism)
 
 **Citation and References Style**:
-The Zotero-installed CSL style used for both Document Citation Text and rendered entries in the References Sidebar. A vault selection supplies the default, and a document's `zotlit-csl` property can select its own installed style by CSL ID. Zotero owns style installation; choosing Default uses the Pandoc Engine's embedded style. An unavailable selected style leaves in-text sources visible and the sidebar minimal, shows a settings warning, and raises one notice per plugin lifecycle with an action that opens the Citations settings.
+The Zotero-installed CSL style used for both Document Citation Text and rendered entries in the References Sidebar. A vault selection supplies the default, and a document's `zotlit-csl` property can select its own installed style by CSL ID. Zotero owns style installation; choosing Default uses the default style of Pandoc, which the Citation Engine holds. An unavailable selected style leaves in-text sources visible and the sidebar minimal, shows a settings warning, and raises one notice per plugin lifecycle with an action that opens the Citations settings.
 _Avoid_: citation style (conflicts with the `cite` Template's format), references style (omits in-text Citations), CSL file (names the file, not the selection)
 
 **Resolved CSL Style**:
@@ -688,12 +688,16 @@ _Avoid_: citation language (names only one effect), ZotLit language
 The combination of Citation and References Style and Citation Locale shared by Document Citation Text, the References Sidebar, the Citation Popover, the Copied Bibliography, and the initial built-in export choices. A source-less Citation Popover uses the vault selections; for documents, vault selections supply defaults that `zotlit-csl` and `lang` can override, and an invalid document override leaves citation source visible, shows the minimal References Sidebar with a note-scoped error, and keeps bibliography copy unavailable instead of silently falling back.
 _Avoid_: citation format (omits references and locale), render settings
 
+**Citation Engine**:
+The formatter of citations and reference lists: the citation module, a Managed Binary of the ZotLit Resource Pack that holds only the citation formatter of Pandoc, in one worker of its own. For each request, its answer equals the answer of the official Pandoc release that the module comes from.
+_Avoid_: Pandoc Engine (runs the export), citeproc (the name of the module's Pack Entry)
+
 **Pandoc Engine**:
-The Managed Binary that formats references and runs the built-in export: the Pandoc WASM binary, pinned to one upstream version and its SHA-256. The engine's absence is a normal mode, and each state of the Resource Pack and a failed start name themselves so one fallback surface guides the user out.
+The Managed Binary that runs the built-in export: the Pandoc WASM binary, pinned to one upstream version and its SHA-256. The engine's absence is a normal mode, and each state of the Pandoc Pack and a failed start name themselves so one fallback surface guides the user out.
 _Avoid_: Pandoc install (Pandoc CLI is a separate, user-owned install), bundled Pandoc (ZotLit's own bundle never holds the binary; the Resource Pack does)
 
 **Managed Binary**:
-A binary that ZotLit depends on and that ships in the Resource Pack, outside ZotLit's own bundle: a WebAssembly module or a native library, in one Pack Entry, pinned to one version and its SHA-256. Each ZotLit build states the one SHA-256 that it accepts for each Managed Binary, taken at build time from the pins of the pack, and uses only bytes with that hash: the Pandoc Engine is pinned to its upstream release, the Search Tokenizer and the SQLite engine to the Tokenizer Build of the tree. For other bytes, the version that the entry records selects the state: pack too old, pack too new, or pack damaged when the version is the accepted one. Its absence is a normal mode, and its states (pack absent, pack too old, pack too new, pack damaged, ready, failed to start) each name themselves. The Pandoc Engine, the Search Tokenizer and the SQLite engine of the online library Worker are its instances.
+A binary that ZotLit depends on and that ships in the Resource Pack, outside ZotLit's own bundle: a WebAssembly module or a native library, in one Pack Entry, pinned to one version and its SHA-256. Each ZotLit build states the one SHA-256 that it accepts for each Managed Binary, taken at build time from the pins of the pack, and uses only bytes with that hash: the Pandoc Engine is pinned to its upstream release, the citation module to a release of ZotLit's fork of Pandoc, the Search Tokenizer and the SQLite engine to the Tokenizer Build of the tree. For other bytes, the version that the entry records selects the state: pack too old, pack too new, or pack damaged when the version is the accepted one. Its absence is a normal mode, and its states (pack absent, pack too old, pack too new, pack damaged, ready, failed to start) each name themselves. The Pandoc Engine, the citation module, the Search Tokenizer and the SQLite engine of the online library Worker are its instances.
 _Avoid_: dependency download (ZotLit downloads no binary), plugin asset (schemas ship on the Resource Release instead)
 
 **Resource Pack**:
@@ -754,7 +758,7 @@ The editor surface that In-text Citation Rendering and Citekey Navigation share 
 _Avoid_: citekey click, citation click, Citation Key Links (the retired feature it replaces)
 
 **Citekey Widget** _(Obsidian)_:
-The Live Preview decoration that replaces a whole literal Pandoc Citation — a Citation Cluster or a bare author-in-text key — with its Document Citation Text. The source stays visible while the Pandoc Engine cannot supply formatted text and whenever the selection touches that citation; the document's other citations keep their formatted text. Source mode always shows the source.
+The Live Preview decoration that replaces a whole literal Pandoc Citation — a Citation Cluster or a bare author-in-text key — with its Document Citation Text. The source stays visible while the Citation Engine cannot supply formatted text and whenever the selection touches that citation; the document's other citations keep their formatted text. Source mode always shows the source.
 _Avoid_: citation preview, inline render (names the effect, not the decoration)
 
 **Rendered Citation**:
@@ -766,7 +770,7 @@ The default-on presentation choice that shows every recognized Citation as a Ren
 _Avoid_: citation rendering (ambiguous with reference rendering), citation display (does not say formatted or native), editor rendering (also applies to reading mode)
 
 **Document Citation Text**:
-The complete formatted text the Pandoc Engine produces for the Document Citation Set. It is produced for the whole document at once because a numbering style counts across the complete set and a position-dependent style renders each Citation Occurrence by its place in the document, so two occurrences of one source can read differently and each in-text surface shows the text of its own occurrence; a surface that cannot tell which occurrence it shows falls back to the source's first-occurrence text. Every in-text surface changes from its native source presentation only after that complete result is ready. A Citation the engine cannot format stays entirely in its source presentation.
+The complete formatted text the Citation Engine produces for the Document Citation Set. It is produced for the whole document at once because a numbering style counts across the complete set and a position-dependent style renders each Citation Occurrence by its place in the document, so two occurrences of one source can read differently and each in-text surface shows the text of its own occurrence; a surface that cannot tell which occurrence it shows falls back to the source's first-occurrence text. Every in-text surface changes from its native source presentation only after that complete result is ready. A Citation the engine cannot format stays entirely in its source presentation.
 _Avoid_: citation cache (names the Citation Index's persistence, not this), rendered bibliography (the References Sidebar's whole-list render)
 
 **Held Read**:
@@ -794,7 +798,7 @@ The hover popover of a Durable Annotation Link in Live Preview, Source mode, or 
 _Avoid_: annotation hover card, annotation preview (a page preview shows a note)
 
 **Citekey Reading Rendering** _(Obsidian)_:
-The reading-mode surface of In-text Citation Rendering for literal Pandoc citations: a Markdown post-processor replaces each complete Citation the source writes — a Citation Cluster or a bare author-in-text key — with its formatted text. When any item in one Citation is unresolved, or the Pandoc Engine cannot supply its formatted text, that whole Citation stays unchanged. Code, math, and links are left alone; a Literature Note wikilink is the Wikilink Reading Rendering's surface, not this one's.
+The reading-mode surface of In-text Citation Rendering for literal Pandoc citations: a Markdown post-processor replaces each complete Citation the source writes — a Citation Cluster or a bare author-in-text key — with its formatted text. When any item in one Citation is unresolved, or the Citation Engine cannot supply its formatted text, that whole Citation stays unchanged. Code, math, and links are left alone; a Literature Note wikilink is the Wikilink Reading Rendering's surface, not this one's.
 _Avoid_: reading-mode widget (a widget is the Live Preview decoration), citation preview
 
 **Wikilink Editor Treatment** _(Obsidian)_:
@@ -802,7 +806,7 @@ The Live Preview surface of In-text Citation Rendering for Wikilink Citations: a
 _Avoid_: wikilink styling (the retired marks-only scope), wikilink conceal
 
 **Wikilink Reading Rendering** _(Obsidian)_:
-The reading-mode surface of In-text Citation Rendering for Wikilink Citations: a Literature Note wikilink's display text becomes its Rendered Citation while the link's target stays Obsidian's and click follows Open Citations as Links; hover follows the Hover Action — native under Off and Page Preview, the Citation Popover otherwise. When the Pandoc Engine cannot supply formatted text, the native link stays visible.
+The reading-mode surface of In-text Citation Rendering for Wikilink Citations: a Literature Note wikilink's display text becomes its Rendered Citation while the link's target stays Obsidian's and click follows Open Citations as Links; hover follows the Hover Action — native under Off and Page Preview, the Citation Popover otherwise. When the Citation Engine cannot supply formatted text, the native link stays visible.
 _Avoid_: reading-mode wikilink widget (a widget is the Live Preview decoration)
 
 ### Index and identity

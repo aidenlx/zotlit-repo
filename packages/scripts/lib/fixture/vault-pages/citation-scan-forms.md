@@ -5,7 +5,7 @@ title: Citation scan — forms and links
 
 Walk the Pandoc and wikilink cases. Use the `all` Scope Case. Turn on
 Pandoc Citations, Wikilink Citations, Annotation Citations, and Show Formatted
-Citations. Install the Pandoc Engine. Compare Live Preview with Reading view.
+Citations. Compare Live Preview with Reading view.
 
 For each case, check References here. Open the cited Literature Note to check
 Cited By, then return here and hover the citation. CitationText should keep the

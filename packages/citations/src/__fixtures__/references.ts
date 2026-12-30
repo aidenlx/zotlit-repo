@@ -35,7 +35,6 @@ import type {
   BibliographyRenderOutcome,
   BibliographyRenderEvent,
 } from "#obsidian/pandoc/render-cache.ts";
-import { PandocEngine } from "#obsidian/pandoc/service.ts";
 import { profileReader } from "./profiles.ts";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
 
@@ -131,9 +130,6 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
                   settled: Promise.resolve(heldCitations),
                 },
           ),
-      }),
-      Layer.mock(PandocEngine, {
-        changes: Stream.make({ kind: "ready", version: "test" }),
       }),
       Layer.mock(BibliographyRender, {
         state: Effect.succeed({

@@ -245,7 +245,7 @@ export function citationPopoverFixture(
                     ? bibliographyRender.render(items, presentation)
                     : Promise.resolve({
                         kind: "unavailable",
-                        reason: "engine-absent",
+                        reason: "failed",
                       } as const),
                 ).pipe(
                   Effect.map((value) => value as BibliographyRenderOutcome),

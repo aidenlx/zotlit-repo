@@ -16,7 +16,7 @@ import type {
   CitationOccurrence,
 } from "#obsidian/citation-index/service.ts";
 import type { OpenDocuments } from "#core/citation-text/open-documents.ts";
-import type { RenderedCitation } from "#obsidian/pandoc/engine.ts";
+import type { RenderedCitation } from "#core/pandoc/rendered.ts";
 import { inlineText } from "#obsidian/pandoc/inline-content.tsx";
 import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";

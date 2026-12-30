@@ -1,4 +1,4 @@
-import type { PreviewHint, RenderDiagnostic } from "#core/render/index.ts";
+import type { RenderDiagnostic } from "#core/render/index.ts";
 import { Effect } from "effect";
 import type { RpcClientError } from "effect/rpc";
 
@@ -8,8 +8,6 @@ import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service
 import type { PresentedCitation } from "@zotlit/citations/obsidian/citation-text/present.ts";
 import { holdsNote } from "@zotlit/citations/obsidian/pandoc/inline-content.tsx";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
-import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
-import type { PandocEngineStatus } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { isChildItemFields, itemToCsl } from "@zotlit/db";
 import type { CslItemData } from "@zotlit/db";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -54,7 +52,6 @@ export const renderDraftCitations = Effect.fn(
   {
     citations: readonly PreviewCitation[];
     diagnostics: RenderDiagnostic[];
-    hint?: Omit<PreviewHint, "part">;
   },
   | ParseError
   | DbUnavailable
@@ -185,11 +182,8 @@ export const renderDraftCitations = Effect.fn(
     [...items.values()],
     presentation,
   );
-  if (outcome.kind === "unavailable" && outcome.reason === "engine-absent") {
-    const current = yield* (yield* PandocEngine).current;
-    const hint = engineHint(current);
-    return { citations: [], diagnostics: [], ...(hint ? { hint } : {}) };
-  }
+  if (outcome.kind === "unavailable" && outcome.reason === "engine-absent")
+    return { citations: [], diagnostics: [] };
   const formatted =
     outcome.kind === "held"
       ? yield* bibliographyRender
@@ -232,28 +226,6 @@ export const renderDraftCitations = Effect.fn(
     diagnostics: [],
   };
 });
-function engineHint(
-  status: PandocEngineStatus,
-): Omit<PreviewHint, "part"> | null {
-  if (status === null) return null;
-  switch (status.kind) {
-    case "pack-absent":
-      return {
-        message: m.profile_preview_citation_engine_absent(),
-        opensEngineSettings: true,
-      };
-    case "pack-outdated":
-    case "plugin-outdated":
-    case "pack-damaged":
-    case "failed":
-      return {
-        message: m.references_engine_failed_title(),
-        opensEngineSettings: true,
-      };
-    case "ready":
-      return null;
-  }
-}
 function namedSource(citation: DraftCitation): string {
   let source = citation.source;
   for (let index = citation.keys.length - 1; index >= 0; index--) {

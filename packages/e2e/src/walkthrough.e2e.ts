@@ -23,9 +23,7 @@ import type {
 import { parseJson } from "./parse-json.ts";
 import {
   PACK_PLUGINS,
-  packSize,
   pressPackNotice,
-  pressSettingRowAction,
   standInPackInstall,
   uninstallPack,
 } from "./resource-pack.ts";
@@ -2514,182 +2512,77 @@ Annotation.`,
     ).toEqual(expected);
   });
 
-  it("points a preview that stands without the Pandoc engine to the Pandoc pack", async () => {
-    const m = await import("@zotlit/plugin-messages/messages.ts");
+  it("formats the citations and the references of a draft without the Pandoc pack, and follows the style that the note selects", async () => {
+    const path = "Cite without Pandoc.md";
     await using cleanup = new AsyncDisposableStack();
-    const popout = await obRun(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-        return app.vault.getConfig("settingsPopoutWindow");
-      },
-      undefined,
-    );
-    const engineIs = (kind: string) =>
-      obRunUntil(
-        vaultId,
-        async ({ zotlit }) => {
-          const { pandocEngine } = zotlit.services;
-          return (await pandocEngine.runPromise(pandocEngine.binary.current))
-            ?.kind;
-        },
-        undefined,
-        { ready: (value) => value === kind, what: `the engine to be ${kind}` },
-      );
     cleanup.use(await standInPackInstall(vaultId, "pandoc"));
+    await uninstallPack(vaultId, "pandoc");
     cleanup.defer(() =>
       obRun(
         vaultId,
-        async ({ app: host }, { previous }) => {
-          const app = host as WalkthroughApp;
-          app.setting.close();
-          app.vault.setConfig("settingsPopoutWindow", previous);
-        },
-        { previous: popout },
+        ({ app }, { path }) => app.vault.delete(app.vault.getFileByPath(path)!),
+        { path },
       ),
     );
-    await uninstallPack(vaultId, "pandoc");
-    await engineIs("pack-absent");
-
     await obRun(
       vaultId,
-      async ({ app: host }) => {
+      async ({ app: host, page }, { path }) => {
         const app = host as WalkthroughApp;
-        const file = await app.vault.create(
-          "Engine hint.md",
-          "---\nzotero-key: DMRGRART\n---\n# Engine hint",
+        await page.activateMainWindow();
+        app.workspace.setActiveLeaf(
+          app.workspace.getMostRecentLeaf(app.workspace.rootSplit)!,
+          { focus: true },
         );
         const leaf = app.workspace.getLeaf("tab");
-        await leaf.openFile(file);
-        app.workspace.setActiveLeaf(leaf, { focus: true });
-      },
-      undefined,
-    );
-    await obRunUntil(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-        return (
-          app.metadataCache.getFileCache(
-            app.vault.getFileByPath("Engine hint.md")!,
-          )?.frontmatter?.["zotero-key"] === "DMRGRART"
+        await leaf.openFile(
+          await app.vault.create(path, "\nFigures [@rougier2014, p. 1].\n"),
         );
+        app.commands.executeCommandById("zotlit:open-references-view");
       },
-      undefined,
-      { what: "the Engine hint note frontmatter zotero-key to be DMRGRART" },
+      { path },
     );
-    await obRun(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-        app.commands.executeCommandById("zotlit:open-template-workbench");
-      },
-      undefined,
-    );
-    await withWorkbenchSurfaces(
-      vaultId,
+    const formatted = (citation: string, reference: string) =>
       obRunUntil(
         vaultId,
-        async ({ page }) => {
-          const tab = Array.from(
-            page
-              .leavesOfType("zotlit-template-workbench")[0]!
-              .view.contentEl.querySelectorAll<HTMLElement>('[role="tab"]'),
-          ).find((candidate) => candidate.textContent === "Annotation");
-          if (tab) page.press(tab, "Annotation");
-          return !!tab;
+        ({ page }, { path }) => {
+          const draft = page
+            .leavesOfType("markdown")
+            .find(({ view }) => view.file?.path === path)!;
+          const [references] = page.leavesOfType("zotlit-references");
+          const textsOf = (root: HTMLElement, selector: string) =>
+            [...root.querySelectorAll(selector)].map(
+              ({ textContent }) => textContent,
+            );
+          return {
+            citations: textsOf(draft.view.contentEl, ".zt-citation"),
+            references: textsOf(references!.view.containerEl, "li"),
+          };
         },
-        undefined,
-        { what: "the Annotation tab to render in the Workbench" },
-      ),
+        { path },
+        {
+          what: `the citation ${citation} and the reference ${reference}`,
+          ready: ({ citations, references }) =>
+            citations[0] === citation &&
+            references.some((entry) => entry.includes(reference)),
+        },
+      );
+    await formatted(
+      "(Rougier et al. 2014, 1)",
+      "Rougier, Nicolas P., Michael Droettboom, and Philip E. Bourne. 2014.",
     );
 
-    await obRunUntil(
+    await obRun(
       vaultId,
-      async ({ page }) =>
-        Array.from(
-          page
-            .previewPanel(
-              page.leavesOfType("zotlit-template-workbench")[0]?.view,
-            )
-            ?.querySelectorAll<HTMLElement>("button") ?? [],
-        ).some((candidate) => candidate.textContent === "Open settings"),
-      undefined,
-      { what: "the preview to offer the Pandoc engine settings" },
+      ({ app }, { path, style }) =>
+        app.fileManager.processFrontMatter(
+          app.vault.getFileByPath(path)!,
+          (properties: Record<string, unknown>) => {
+            properties["zotlit-csl"] = style;
+          },
+        ),
+      { path, style: "http://www.zotero.org/styles/ieee" },
     );
-
-    const settings = await obRun(
-      vaultId,
-      async ({ app: host, page }) => {
-        const app = host as WalkthroughApp;
-        app.vault.setConfig("settingsPopoutWindow", false);
-        const button = Array.from(
-          page
-            .previewPanel(
-              page.leavesOfType("zotlit-template-workbench")[0]!.view,
-            )!
-            .querySelectorAll<HTMLElement>("button"),
-        ).find((candidate) => candidate.textContent === "Open settings");
-        page.press(button, "Open settings");
-        const tab = app.setting.activeTab;
-        return tab?.id ?? null;
-      },
-      undefined,
-    );
-    expect(settings).toBe("zotlit");
-    await obRunUntil(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-        const row = Array.from(
-          app.setting.containerEl.querySelectorAll<HTMLElement>(
-            ".setting-item",
-          ),
-        ).find(
-          (candidate) =>
-            candidate.querySelector<HTMLElement>(".setting-item-name")
-              ?.textContent === "Pandoc engine",
-        );
-        return row?.querySelector("[role=status]")?.textContent ?? "";
-      },
-      undefined,
-      {
-        what: "the Open settings button to reveal the Pandoc engine row, with no pack installed",
-        ready: (text) =>
-          text ===
-          `${m.settings_resource_pack_status_absent({ pack: PACKS.pandoc.name, size: packSize("pandoc") })} ${m.settings_citation_engine_fallback()}`,
-      },
-    );
-    expect(
-      await obRun(
-        vaultId,
-        ({ page }) =>
-          page
-            .settingRow("Pandoc engine")
-            ?.querySelector("a")
-            ?.getAttribute("href") ?? null,
-      ),
-    ).toBe("https://github.com/jgm/pandoc");
-    await pressSettingRowAction(vaultId, {
-      rowName: "Pandoc engine",
-      actionLabel: m.settings_resource_pack_install(),
-    });
-    await engineIs("ready");
-    await obRun(vaultId, ({ app }) => app.setting.close());
-    await obRunUntil(
-      vaultId,
-      async ({ page }, { hint }) => {
-        const text =
-          page.previewPanel(
-            page.leavesOfType("zotlit-template-workbench")[0]?.view,
-          )?.textContent ?? "";
-        return (
-          text.includes("Scientific visualization") && !text.includes(hint)
-        );
-      },
-      { hint: m.profile_preview_citation_engine_absent() },
-      { what: "the installed pack to take the suggestion off the preview" },
-    );
+    await formatted("[1, p. 1]", "N. P. Rougier, M. Droettboom");
   });
 
   it("keeps a switched note's subfolder under the target Profile's folder", async () => {

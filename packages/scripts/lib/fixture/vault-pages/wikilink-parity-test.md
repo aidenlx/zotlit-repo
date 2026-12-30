@@ -15,7 +15,7 @@ citekey cluster does, so neither side carries literal parentheses around the cit
 that renders `((Doe 2020))` on one side is a defect, not a fixture typo.
 
 **Settings for a full pass**: Pandoc Citations on, Wikilink Citations on, Show Formatted
-Citations on, and the Pandoc Engine installed.
+Citations on.
 
 ## Single citation
 
@@ -112,17 +112,9 @@ citations switch together after one complete document render. Force a pending st
 watch every case above:
 
 1. Change the References Style and watch every citation re-render.
-2. Restart the Pandoc Engine and watch the same.
-3. Edit one of these items in Zotero and watch its citations follow.
+2. Edit one of these items in Zotero and watch its citations follow.
 
 At each step, every wikilink stays a native wikilink until the new generation is complete.
-
-## No-engine fallback
-
-Uninstall or disable the Pandoc Engine and reload. Both syntaxes stay as Markdown source:
-
-- Wikilink: [[literatures/wittNebulinRegulatesThin2006#cite:locator=4]]
-- Citekey: [@wittNebulinRegulatesThin2006, p. 4]
 
 ## Interaction carries over from the editor treatment
 

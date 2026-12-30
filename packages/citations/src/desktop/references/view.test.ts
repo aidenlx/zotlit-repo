@@ -1,11 +1,11 @@
 import type { ReferencesHost } from "#__fixtures__/references.ts";
-import type { Inline, Inlines } from "#core/pandoc/ast.ts";
 import type {
   CitationKeyResolution,
   DocumentCitationSet,
 } from "#obsidian/citation-index/service.ts";
 import type { BibliographyRenderOutcome } from "#obsidian/pandoc/render-cache.ts";
 import type { BibliographyRenderResult } from "#obsidian/pandoc/render-cache.ts";
+import type { Inline, Inlines } from "#worker/citation-engine/ast.ts";
 import type { TFile } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

@@ -1,6 +1,6 @@
 # ZotLit Pandoc Pack
 
-The Pandoc engine of [ZotLit](https://github.com/aidenlx/zotlit), in one plugin. ZotLit reads it on desktop for the built-in export and for formatted citations and references.
+The Pandoc engine of [ZotLit](https://github.com/aidenlx/zotlit), in one plugin. ZotLit reads it on desktop for the built-in export.
 
 Install the pack and ZotLit finds it. You do not need to turn it on. ZotLit uses Pandoc only on desktop, so the pack installs on desktop only.
 
