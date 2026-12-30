@@ -60,6 +60,9 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 /**
  * Instantiate the Pandoc binary against a fresh in-memory filesystem.
  *
+ * Virtual files arrive as bytes rather than Blobs, which keeps `convert`
+ * synchronous, and media extraction is left out.
+ *
  * @param wasmBinary the verified `pandoc.wasm` binary.
  */
 export async function createPandocRuntime(
