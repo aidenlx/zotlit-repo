@@ -691,6 +691,7 @@ function List<Row extends ChooserRow>({
   const { query, active, activeOptionId, optionId, publishRows } =
     useChooserSession();
   const shown = useLevelShown();
+  const inSheet = useInSheet();
   const { sections, rows, empty } = useMemo(
     () =>
       chooserLayout(groups, query ? prepareFuzzySearch(query) : null, query),
@@ -777,7 +778,10 @@ function List<Row extends ChooserRow>({
               <div
                 role="presentation"
                 data-chooser-scroll=""
-                className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:p-(--menu-padding)"
+                className={cn(
+                  "zt:flex-1 zt:overflow-y-auto zt:p-(--menu-padding)",
+                  inSheet ? "zt:min-h-33" : "zt:min-h-0",
+                )}
               >
                 {drawSections(scrolled)}
               </div>
