@@ -243,5 +243,6 @@ export function interactiveCreation(app: App): InteractiveCreationPorts {
     createProfile: (options) =>
       createProfileDialog({ app, installedStyles }, options),
     importProfile: (options) => importProfileDialog(app, options),
+    recoveryApp: app,
   };
 }

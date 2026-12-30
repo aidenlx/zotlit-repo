@@ -8,19 +8,12 @@ import type { PaperMenuItem } from "@zotlit/query-views/obsidian/search-view/pap
 import type { ItemActions } from "./item-actions.ts";
 import { rowMenu } from "./row-menu.ts";
 
-const noteAction = ({
-  noted,
-  canCreate,
-}: {
-  noted: boolean;
-  canCreate: boolean;
-}) => {
+const noteAction = (noted: boolean) => {
   const openNote = vi.fn();
   rowMenu(
     {
       actions: stubService<ItemActions>("ItemActions", { openNote }),
       literatureNotes: {
-        canCreate,
         find: () => (noted ? { path: "Papers/Doe.md", basename: "Doe" } : null),
       },
       workspace: stubService<Pick<Workspace, "trigger">>("Workspace", {
@@ -43,7 +36,7 @@ const raisedEvents = () => {
   rowMenu(
     {
       actions: stubService<ItemActions>("ItemActions", {}),
-      literatureNotes: { canCreate: true, find: () => null },
+      literatureNotes: { find: () => null },
       workspace: stubService<Pick<Workspace, "trigger">>("Workspace", {
         trigger: (name: string, menu: Menu, info: unknown) => {
           raised.push({ name, sections: [...menu.sections], info });
@@ -76,10 +69,11 @@ describe("rowMenu", () => {
         {
           actions: stubService<ItemActions>("ItemActions", {
             openPdf,
+            openNote: () => {},
             copyLink,
             copyCitationKey: () => {},
           }),
-          literatureNotes: { canCreate: false, find: () => null },
+          literatureNotes: { find: () => null },
           workspace: stubService<Pick<Workspace, "trigger">>("Workspace", {
             trigger: () => {},
           }),
@@ -108,15 +102,10 @@ describe("rowMenu", () => {
     expect(copyLink).toHaveBeenCalledTimes(2);
   });
 
-  it("opens or creates a note only when the host can provide it", () => {
-    expect(noteAction({ noted: false, canCreate: false })).toEqual([]);
-    expect(noteAction({ noted: false, canCreate: true })).toEqual([
-      ["ABCD2345", false],
-    ]);
-    for (const canCreate of [true, false]) {
-      expect(noteAction({ noted: true, canCreate })).toEqual([
-        ["ABCD2345", false],
-      ]);
-    }
-  });
+  it.each([true, false])(
+    "opens the note of a paper, or a new one (noted: %s)",
+    (noted) => {
+      expect(noteAction(noted)).toEqual([["ABCD2345", false]]);
+    },
+  );
 });

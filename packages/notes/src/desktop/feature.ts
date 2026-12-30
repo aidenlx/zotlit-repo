@@ -42,7 +42,6 @@ import type { NoteCitationServices } from "./note-feature/citations-handle.ts";
 import { bindNoteCitations } from "./note-feature/citations-handle.ts";
 import type { NoteFeatureHandle } from "./note-feature/handle.ts";
 import { bindNoteFeature } from "./note-feature/handle.ts";
-import { layerNoteFeatureNotices } from "./note-feature/notices.ts";
 import { layerAnnotationNoteActions } from "./note-feature/view-actions.ts";
 import { bindBatchImport } from "./note-import/batch-import-handle.ts";
 import type { BatchImportServices } from "./note-import/batch-import.ts";
@@ -68,14 +67,10 @@ import {
   TemplateMigrationPrompt,
 } from "./template/migration.ts";
 
-import { ItemMatchQuery } from "#core/profile-selection/item-matches.ts";
 import { notes as obsidianNotes } from "#obsidian/feature.ts";
 import { layerCitekeyNoteActions } from "#obsidian/note-feature/citekey-actions.ts";
 import { bindNoteCreation } from "#obsidian/note-feature/creation-handle.ts";
-import {
-  layerNoteFeature,
-  NoteFeature,
-} from "#obsidian/note-feature/service.ts";
+import { NoteFeature } from "#obsidian/note-feature/service.ts";
 import { batchUpdateNotices } from "#obsidian/note-feature/update-single.ts";
 import { literatureNoteSlots } from "#obsidian/profile/main-page-rows.ts";
 import { layerProfile, Profile } from "#obsidian/profile/service.ts";
@@ -168,23 +163,6 @@ export const notes = extendFeature(obsidianNotes, {
       layerNoteImporter,
     ),
     serviceGroup(
-      "NoteFeature",
-      {
-        provides: [NoteFeature],
-        requires: [
-          AttachmentImport,
-          ExcerptPreparation,
-          ItemMatchQuery,
-          NoteIndex,
-          Profile,
-          Template,
-          ZoteroPref,
-          ZoteroReads,
-        ],
-      },
-      layerNoteFeature,
-    ),
-    serviceGroup(
       "TemplateDataReads",
       {
         provides: [TemplateDataReads],
@@ -248,7 +226,6 @@ export const notes = extendFeature(obsidianNotes, {
     ),
   ],
   registrations: [
-    registration("NoteFeatureNotices", layerNoteFeatureNotices),
     registration(
       "NoteImportCommands",
       Layer.unwrap(

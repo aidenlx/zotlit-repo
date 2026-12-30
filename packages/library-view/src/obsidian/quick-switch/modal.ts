@@ -7,10 +7,8 @@ import { ItemSearchModal } from "@zotlit/plugin-services/obsidian/item-lookup/se
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 
 import type { QuickSwitchDeps } from "./register.ts";
-import type { MissingNote } from "./result-actions.ts";
 import {
   ACTION_KEYS,
-  missingNoteOf,
   PANE_KEY,
   resultActionOf,
   resultEffect,
@@ -29,11 +27,11 @@ const GLYPHS: Record<Modifier, () => string> = {
 const enterCommand = (modifiers: readonly Modifier[]) =>
   `${modifiers.map((modifier) => GLYPHS[modifier]()).join("")}↵`;
 
-function resultInstructions(missing: MissingNote): Instruction[] {
+function resultInstructions(): Instruction[] {
   return ACTION_KEYS.flatMap(({ modifiers, purpose }) => {
     const action = {
       command: enterCommand(modifiers),
-      purpose: purpose(missing),
+      purpose: purpose(),
     };
     if (modifiers.length > 0) return [action];
     return [
@@ -55,7 +53,7 @@ export class QuickSwitchModal extends ItemSearchModal {
     this.setPlaceholder(m.modal_literature_search_placeholder());
     this.setInstructions([
       { command: "↑↓", purpose: m.instruction_navigate() },
-      ...resultInstructions(missingNoteOf(deps.navigation)),
+      ...resultInstructions(),
       { command: "esc", purpose: m.instruction_dismiss() },
     ]);
     for (const { modifiers, opensInPane } of ACTION_KEYS) {

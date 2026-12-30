@@ -2,18 +2,17 @@ import { expect, it } from "@effect/vitest";
 import type { Context } from "effect";
 import { Effect, Layer, Option, Stream } from "effect";
 // @vitest-environment happy-dom
-import type { TFile } from "obsidian";
 
-import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
-import type { Item } from "@zotlit/db";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import type { ExcerptPreparationReads } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import type { Annotation } from "@zotlit/db";
 import { emptyStates } from "@zotlit/library-view/obsidian/library/empty-state.ts";
 import { LibraryViewHost } from "@zotlit/library-view/obsidian/library/host-port.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
-import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { OnlineLibraryStatus } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import {
   formatSyncTime,
@@ -21,15 +20,12 @@ import {
 } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import { syncActionOf } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
-import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
+import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { KeepOnDevice } from "./keep-on-device.ts";
 import { MobileOpens } from "./open-attachment.ts";
 import { makeOpens } from "./open-progress.ts";
 import { mobileStandIns } from "./stand-ins.ts";
-
-import { layerUnreadViewServices } from "#services/__fixtures__/view-atoms.ts";
 
 const layerOf = <I, R = Notifier>(
   tag: Context.Key<I, unknown>,
@@ -201,81 +197,39 @@ it.effect(
 );
 
 it.effect(
-  "opens an existing note and tells the user that creation needs the desktop app",
-  () => {
-    const notifier = testNotifier();
-    return Effect.gen(function* () {
-      const actions = yield* CitekeyNoteActions;
-      const note = stubService<TFile>("TFile", { path: "Note.md" });
-      expect(actions.pickExisting([note])).toBe(note);
-      const createResult = yield* actions.create(stubService<Item>("Item", {}));
-      expect(createResult).toBeNull();
-      expect(notifier.notices).toHaveLength(1);
-    }).pipe(
-      Effect.provide(
-        layerOf(CitekeyNoteActions).pipe(Layer.provide(notifier.layer)),
-      ),
-    );
-  },
-);
-
-it.effect(
-  "opens an Item's existing Literature Note and offers no note creation",
-  () => {
-    const workspace = new MemoryWorkspace();
-    return Effect.gen(function* () {
-      const navigation = yield* LiteratureNoteNavigation;
-      expect(Option.isNone(navigation.create)).toBe(true);
-      yield* navigation.open(
-        { path: "Papers/Lovelace 2020.md", basename: "Lovelace 2020" },
-        "tab",
+  "names the image of an image annotation as unavailable in a new note, with its link to Zotero",
+  () =>
+    Effect.gen(function* () {
+      const excerpts = yield* (yield* ExcerptPreparation).forNote({
+        reads: stubService<ExcerptPreparationReads>("reads", {}),
+        notePath: "Papers/Lovelace.md",
+        settings: stubService<Settings>("Settings", {}),
+      });
+      const link = excerpts.annotationImageLink(
+        stubService<Annotation>("Annotation", {
+          type: 3,
+          key: "FDRFQ7C2",
+          indexedKey: "FDRFQ7C2",
+          parentKey: "RGRPDF24",
+          groupID: null,
+          pageLabel: "3",
+        }),
       );
-      expect(workspace.opened).toMatchObject([
-        { linktext: "Papers/Lovelace 2020.md", sourcePath: "", newLeaf: "tab" },
-      ]);
+      yield* excerpts.prepare;
+      expect(link?.()).toContain(
+        annotationOpenUri({
+          attachmentKey: "RGRPDF24",
+          annotationKey: "FDRFQ7C2",
+          groupID: null,
+          pageLabel: "3",
+        }),
+      );
+      expect(excerpts.summary()).toMatchObject({ unavailable: 1 });
     }).pipe(
       Effect.provide(
-        layerOf<LiteratureNoteNavigation, never>(LiteratureNoteNavigation).pipe(
-          Layer.provide(layerWorkspaceFrom(workspace)),
+        layerOf<ExcerptPreparation, never>(ExcerptPreparation).pipe(
+          Layer.provide(layerHost()),
         ),
       ),
-    );
-  },
-);
-
-it.effect(
-  "opens the Literature Note of an Item key, and tells the user that creation needs the desktop app where the Item has none",
-  () => {
-    const workspace = new MemoryWorkspace();
-    const notifier = testNotifier();
-    const note = stubService<TFile>("TFile", { path: "Papers/Lovelace.md" });
-    return Effect.gen(function* () {
-      const navigation = yield* LiteratureNoteNavigation;
-      yield* navigation.openItem("ABCD2345", "tab");
-      expect(workspace.opened).toMatchObject([
-        { linktext: "Papers/Lovelace.md", sourcePath: "", newLeaf: "tab" },
-      ]);
-      expect(notifier.notices).toEqual([]);
-      yield* navigation.openItem("WXYZ2345", "tab");
-      expect(workspace.opened).toHaveLength(1);
-      expect(notifier.notices).toHaveLength(1);
-    }).pipe(
-      Effect.provide(
-        layerOf<LiteratureNoteNavigation, never>(LiteratureNoteNavigation).pipe(
-          Layer.provideMerge(
-            Layer.mergeAll(
-              layerUnreadViewServices,
-              layerHost({ workspace }),
-              notifier.layer,
-              Layer.mock(NoteIndex, {
-                whenIndexed: Effect.void,
-                getNotesByItemKey: (key) =>
-                  Effect.succeed(key === "ABCD2345" ? [note] : []),
-              }),
-            ),
-          ),
-        ),
-      ),
-    );
-  },
+    ),
 );

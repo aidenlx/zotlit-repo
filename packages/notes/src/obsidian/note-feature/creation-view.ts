@@ -42,6 +42,7 @@ export interface InteractiveCreationPorts {
   >;
   readonly createProfile: CreateProfileDialog;
   readonly importProfile: ImportProfileDialog | undefined;
+  readonly recoveryApp: App | undefined;
 }
 
 export interface InteractiveCreationOptions extends CreationProfileSources {
@@ -119,7 +120,7 @@ export const createThroughSelection = Effect.fn("createThroughSelection")(
     if (!selection.shouldAsk && selection.source === "bound") {
       const file = yield* createWithNotice(
         noteFeature.createNote(item, { profile: selection.selector }),
-        { app: ports.app },
+        { app: ports.recoveryApp },
       );
       const created: InteractiveCreation | null = file && { file };
       return created;
@@ -149,7 +150,7 @@ export const createThroughSelection = Effect.fn("createThroughSelection")(
         return yield* createPrepared(
           preview.create(),
           { label: preview.label, reason: selection.reason },
-          ports.app,
+          ports.recoveryApp,
         );
       }
       problem = unavailableSelection(selection);
@@ -192,14 +193,14 @@ export const createThroughSelection = Effect.fn("createThroughSelection")(
       return yield* createPrepared(
         preview.create,
         { label: profile.label },
-        ports.app,
+        ports.recoveryApp,
       );
     }
     const chosen = previews.find(({ selector }) => selector === choice.id)!;
     return yield* createPrepared(
       chosen.create(),
       { label: chosen.label },
-      ports.app,
+      ports.recoveryApp,
     );
   },
 );
@@ -218,7 +219,7 @@ export const createNoteInteractively = Effect.fn("createNoteInteractively")(
 const createPrepared = Effect.fnUntraced(function* <E, R>(
   create: Effect.Effect<CreateNoteResult, E, R>,
   under: CreatedUnder,
-  app: App,
+  app: App | undefined,
 ) {
   const file = yield* createWithNotice(create, {
     app,

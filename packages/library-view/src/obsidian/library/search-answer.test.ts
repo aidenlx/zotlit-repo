@@ -253,7 +253,6 @@ async function openLibraryView(
           on: () => () => {},
           propertyNames: () => [],
           find: () => null,
-          canCreate: false,
         },
       ),
     }),

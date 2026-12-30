@@ -182,6 +182,7 @@ const PORTS = {
   installedStyles: Effect.succeed([]),
   createProfile: () => Effect.undefined,
   importProfile: () => Effect.undefined,
+  recoveryApp: undefined,
 };
 
 it.effect(

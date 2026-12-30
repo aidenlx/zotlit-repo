@@ -1,4 +1,4 @@
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 
 import type { InteractiveCreationPorts } from "@zotlit/notes/obsidian/note-feature/creation-view.ts";
 import { createNoteInteractively } from "@zotlit/notes/obsidian/note-feature/creation-view.ts";
@@ -27,10 +27,8 @@ export const layerLiteratureNoteNavigation = (
               }),
             ),
         ),
-        create: Option.some(
-          Effect.fn("LiteratureNoteNavigation.create")((item) =>
-            createNoteInteractively(creation, item),
-          ),
+        create: Effect.fn("LiteratureNoteNavigation.create")((item) =>
+          createNoteInteractively(creation, item),
         ),
       }),
     ),

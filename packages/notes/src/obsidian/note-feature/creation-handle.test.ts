@@ -36,6 +36,7 @@ function handleOver(planCreations: NoteFeature["Service"]["planCreations"]) {
       installedStyles: Effect.succeed([]),
       createProfile: vi.fn(),
       importProfile: vi.fn(),
+      recoveryApp: undefined,
     },
   );
   return { runtime, handle };
