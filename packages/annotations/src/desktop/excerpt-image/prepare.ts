@@ -1,23 +1,23 @@
 import type {
+  ExcerptMarkdownLink,
+  MaterializedExcerpt,
+} from "#obsidian/excerpt-image/note-excerpts.ts";
+import type {
   CardExcerptOptions,
   NoteExcerptOptions,
-  PreparedCardExcerpt,
   PreparedExcerpts,
 } from "#obsidian/excerpt-image/preparation.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/service.ts";
 import type { FileSystem } from "effect";
 import { Effect, Layer } from "effect";
 import { dirname } from "node:path";
-import type { TFile } from "obsidian";
 
-import type { Annotation, TemplateLink } from "@zotlit/db";
 import {
   annotationHasCacheImage,
   parseAnnotationPosition,
 } from "@zotlit/db/domain";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import type { AttachmentPathContext } from "@zotlit/db/path";
-import { markdownLinker } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import type { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import type { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import type { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
@@ -28,11 +28,9 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
-import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
-import { createExcerptLink, summarizeExcerpts } from "./helper.ts";
 import { excerptAssetIdentity } from "./key.ts";
-import type { MaterializedExcerpt, PublicationGate } from "./materialize.ts";
+import type { PublicationGate } from "./materialize.ts";
 import {
   excerptAssetIdentities,
   isOwnedExcerptAssetPath,
@@ -43,6 +41,11 @@ import {
 import { replaceExcerpts } from "./replace.ts";
 
 import { excerptAssetIdentityOf } from "#obsidian/excerpt-image/contract.ts";
+import {
+  cardExcerpt,
+  excerptMarkdownLink,
+  noteExcerpts,
+} from "#obsidian/excerpt-image/note-excerpts.ts";
 import { ExcerptPreparation } from "#obsidian/excerpt-image/preparation.ts";
 import {
   NO_REFERENCED_EXCERPTS,
@@ -78,13 +81,10 @@ export const layerExcerptPreparation = Layer.effect(
   Effect.gen(function* () {
     const context = yield* Effect.context<ExcerptPreparationServices>();
     const gate = yield* makePublicationGate;
-    const link = yield* markdownLinker;
-    const markdownLinkFrom =
-      (notePath: string) => (file: TFile, subpath?: string, alias?: string) =>
-        link(file, notePath, { subpath, alias });
+    const markdownLinkFrom = yield* excerptMarkdownLink;
     return ExcerptPreparation.of({
       forNote: Effect.fn("ExcerptPreparation.forNote")(function* (options) {
-        return noteExcerpts(
+        return imagesOfNote(
           {
             gate,
             markdownLink: markdownLinkFrom(options.notePath),
@@ -95,7 +95,7 @@ export const layerExcerptPreparation = Layer.effect(
         );
       }, Effect.provideContext(context)),
       forCard: Effect.fn("ExcerptPreparation.forCard")((options) =>
-        cardExcerpt(gate, markdownLinkFrom(options.notePath), options).pipe(
+        imageOfCard(gate, markdownLinkFrom(options.notePath), options).pipe(
           Effect.provideContext(context),
         ),
       ),
@@ -103,18 +103,10 @@ export const layerExcerptPreparation = Layer.effect(
   }),
 );
 
-interface Candidate {
-  annotation: Annotation;
-  result: MaterializedExcerpt;
-  sourceLink: string;
-  used: boolean;
-  helper: TemplateLink;
-}
-
-function noteExcerpts(
+function imagesOfNote(
   deps: {
     gate: PublicationGate;
-    markdownLink: Parameters<typeof createExcerptLink>[0];
+    markdownLink: ExcerptMarkdownLink;
     paths: AttachmentPathContext;
   },
   { reads, notePath, settings, previousNote, outcomes }: NoteExcerptOptions,
@@ -122,7 +114,7 @@ function noteExcerpts(
     effect: Effect.Effect<A, E, ExcerptPreparationServices>,
   ) => Effect.Effect<A, E>,
 ): PreparedExcerpts {
-  const candidates = new Map<string, Candidate>();
+  const { candidates, ...excerpts } = noteExcerpts(deps.markdownLink);
   const prepare = Effect.gen(function* () {
     const keysByLibrary = Map.groupBy(
       candidates.values(),
@@ -246,32 +238,12 @@ function noteExcerpts(
         ),
       );
   }).pipe(Effect.scoped, provide);
-  return {
-    annotationImageLink(annotation) {
-      if (!annotationHasCacheImage(annotation.type)) return null;
-      const prior = candidates.get(annotation.indexedKey);
-      if (prior) return prior.helper;
-      const candidate: Candidate = {
-        annotation,
-        result: { kind: "unavailable", reason: "source" },
-        sourceLink: `[Zotero](${annotationOpenUri({ attachmentKey: annotation.parentKey, annotationKey: annotation.key, groupID: annotation.groupID, pageLabel: annotation.pageLabel })})`,
-        used: false,
-        helper: () => "",
-      };
-      candidate.helper = createExcerptLink(deps.markdownLink, candidate);
-      candidates.set(annotation.indexedKey, candidate);
-      return candidate.helper;
-    },
-    prepare,
-    summary() {
-      return summarizeExcerpts(candidates.values());
-    },
-  };
+  return { ...excerpts, prepare };
 }
 
-const cardExcerpt = Effect.fnUntraced(function* (
+const imageOfCard = Effect.fnUntraced(function* (
   gate: PublicationGate,
-  markdownLink: Parameters<typeof createExcerptLink>[0],
+  markdownLink: ExcerptMarkdownLink,
   options: CardExcerptOptions,
 ) {
   const { annotation, request, settings } = options;
@@ -300,12 +272,9 @@ const cardExcerpt = Effect.fnUntraced(function* (
         });
     }).pipe(skipLogged("Captured excerpt preparation failed", annotation.key));
   }
-  const state = { used: false, result, sourceLink: options.sourceLink };
-  const prepared: PreparedCardExcerpt = {
-    helper: image ? createExcerptLink(markdownLink, state) : null,
-    summary() {
-      return summarizeExcerpts([state]);
-    },
-  };
-  return prepared;
+  return cardExcerpt(markdownLink, {
+    result,
+    sourceLink: options.sourceLink,
+    image,
+  });
 });
