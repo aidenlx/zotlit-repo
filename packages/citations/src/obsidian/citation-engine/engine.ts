@@ -1,14 +1,12 @@
-import type { Pandoc } from "#core/pandoc/ast.ts";
 import type {
   BibliographyEntry,
   RenderedCitation,
 } from "#core/pandoc/rendered.ts";
 import type { Duration, Scope } from "effect";
-import { Effect, RcRef, Semaphore } from "effect";
+import { Effect, RcRef, Schema, Semaphore } from "effect";
 import type { RpcClientError } from "effect/rpc";
 
 import type { CslItemData } from "@zotlit/db";
-import { decodeJson } from "@zotlit/shared/json";
 
 import type {
   CitationWorkerClient,
@@ -16,6 +14,7 @@ import type {
 } from "./worker-host.ts";
 import { startCitationWorker } from "./worker-host.ts";
 
+import { BlocksSchema } from "#core/pandoc/ast-schema.ts";
 import {
   bibliographyEntries,
   renderedCitations,
@@ -53,6 +52,10 @@ export interface CitationEngineOptions<E> extends Pick<
   readonly module: Effect.Effect<Uint8Array<ArrayBuffer>, E>;
   readonly idleTimeToLive: Duration.Input;
 }
+
+const decodeAnswer = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ blocks: BlocksSchema })),
+);
 
 const textsOf = ({ items, style, locale }: FormatRequest) => ({
   items: JSON.stringify(items),
@@ -93,7 +96,7 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
     RcRef.get(workers).pipe(
       Effect.flatMap((worker) =>
         call(worker).pipe(
-          Effect.flatMap((json) => decodeJson(json)),
+          Effect.flatMap((json) => decodeAnswer(json)),
           Effect.catchTag(["RpcClientError", "SchemaError"], (error) =>
             CitationEngineError.make({
               kind: "crashed",
@@ -107,7 +110,7 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
       ),
       Effect.scoped,
       queue.withPermits(1),
-      Effect.map((document) => (document as Pandoc).blocks),
+      Effect.map(({ blocks }) => blocks),
     );
   return {
     bibliography: (request) =>

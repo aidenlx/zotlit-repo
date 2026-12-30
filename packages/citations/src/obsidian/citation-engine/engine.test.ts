@@ -345,10 +345,10 @@ describe("the worker of the citation engine", () => {
     }),
   );
 
-  it.effect(
-    "ends after an answer that is not JSON, and the next call gets a new one",
-    Effect.fnUntraced(function* () {
-      const invalid = () => Effect.succeed('{"blocks":');
+  it.effect.each(['{"blocks":', '{"blocks":[{"t":"Div"}]}'])(
+    "ends after the invalid answer %s, and the next call gets a new one",
+    Effect.fnUntraced(function* (answer) {
+      const invalid = () => Effect.succeed(answer);
       const handlers = CitationEngineRpc.toLayer({
         RenderBibliography: invalid,
         RenderCitations: invalid,
