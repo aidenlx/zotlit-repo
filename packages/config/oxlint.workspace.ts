@@ -5,7 +5,6 @@ import { testRules } from "./oxlint-test-rules.ts";
 import baseConfig, {
   baseImports,
   fileSystemAdapterPath,
-  jsPlugin,
   nodeAllowed,
   scriptImports,
   vitestDefineConfigPath,
@@ -18,12 +17,7 @@ export default defineConfig({
   ignorePatterns: REPO_IGNORE_PATTERNS,
   overrides: [
     {
-      files: [
-        "packages/config/**",
-        "packages/e2e/**",
-        "packages/scripts/**",
-        "packages/ui/**",
-      ],
+      files: ["packages/config/**", "packages/e2e/**", "packages/scripts/**"],
       rules: {
         // these packages hold no Effect program: their errors are thrown and caught as plain exceptions
         "effecttsgo/any-unknown-in-error-context": "off",
@@ -42,25 +36,6 @@ export default defineConfig({
         "typescript/no-unsafe-call": "off",
         "typescript/no-unsafe-return": "off",
         "typescript/no-unsafe-argument": "off",
-      },
-    },
-    {
-      // The shared UI components carry plugin classes and render into Obsidian.
-      files: ["packages/ui/src/**/*.{ts,tsx}"],
-      jsPlugins: [
-        jsPlugin("oxlint-plugin-obsidian-css"),
-        jsPlugin("oxlint-plugin-popout-windows"),
-        jsPlugin("oxlint-plugin-design"),
-        jsPlugin("oxlint-plugin-menu-sections"),
-      ],
-      rules: {
-        "zotlit-css/no-ancestor-has-variant": "error",
-        "zotlit-css/no-open-has-argument": "error",
-        "zotlit-css/no-raw-inset": "error",
-        "zotlit-obsidian/no-cross-window-instanceof": "error",
-        "zotlit-obsidian/no-html-popover": "error",
-        "zotlit-design/tooltip-attrs": "error",
-        "zotlit-design/container-name": "error",
       },
     },
     {
