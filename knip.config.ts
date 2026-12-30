@@ -131,6 +131,7 @@ const config = {
         "src/**/*.browser-test.ts",
         "test/host.ts",
         "build/*.ts",
+        "scripts/*.ts",
         // build/build-css.ts reads these from disk.
         "src/core/styles/*.css",
         "src/obsidian/*.css",

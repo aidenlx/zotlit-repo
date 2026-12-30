@@ -29,7 +29,7 @@ description = "Open the plugins that CI built for a pull request (mise run try <
 run = "node packages/scripts/scripts/try.ts"
 
 [tasks.models]
-description = "Run the TLA+ models of the repository with pstack's statechart tool and compare each verdict with the MANIFEST.md of its folder; name models to run only those"
+description = "Run the TLA+ models of the repository with pstack's statechart tool and compare each verdict with the MANIFEST.md of its folder; name models, or one folder with --folder, to run only those"
 run = "node packages/scripts/scripts/models.ts check"
 
 [tasks.test]
