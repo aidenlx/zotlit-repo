@@ -1,7 +1,7 @@
 import type { PdfJsTextItem } from "#text-items.ts";
 import { expect, it } from "vitest";
 
-import { furnitureItemsByPage, furnitureItemsInBlocks } from "#text-items.ts";
+import { pageEndsInBlocks } from "#text-items.ts";
 
 const item = (
   str: string,
@@ -16,6 +16,9 @@ const item = (
   hasEOL: false,
   ...facts,
 });
+
+const pagesOf = (pages: readonly (readonly PdfJsTextItem[])[]) =>
+  pages.map(async (items) => ({ items, view: [0, 0, 612, 792], rotate: 0 }));
 
 const BODIES = ["Water is wet.", "Stones are hard.", "Sand is dry."];
 
@@ -64,34 +67,102 @@ it.for([
     ],
     furniture: [0, 1],
   },
-])("finds $what", ({ itemsWith, furniture }) => {
-  const pages = BODIES.map((body, page) => ({
-    items: itemsWith(body, page),
-    view: [0, 0, 612, 792],
-    rotate: 0,
-  }));
-  expect(furnitureItemsByPage(pages)).toEqual(
-    BODIES.map(() => new Set(furniture)),
+])("leaves out $what", async ({ itemsWith, furniture }) => {
+  const ends = await Promise.all(
+    pageEndsInBlocks(pagesOf(BODIES.map(itemsWith))),
   );
+  const asPrinted = { before: new Set(furniture), after: new Set(furniture) };
+  expect(ends).toEqual([[asPrinted], [asPrinted]]);
+});
+
+const line = (
+  text: string,
+  { x = 72, y, size = 10 }: { x?: number; y: number; size?: number },
+): PdfJsTextItem =>
+  item(text, [x, y], {
+    transform: [size, 0, 0, size, x, y],
+    height: size,
+    hasEOL: true,
+  });
+
+const NOTE = "1 A note.";
+const NEXT_PAGE = [line("sea is deep.", { y: 700 })];
+
+it.for([
+  {
+    what: "past a note and a caption",
+    page: [
+      line("Water runs to the", { y: 700 }),
+      line(NOTE, { y: 40, size: 8 }),
+    ],
+    nextPage: [line("Fig. 1 A map.", { y: 720, size: 8 }), ...NEXT_PAGE],
+    past: { before: new Set([1]), after: new Set([0]) },
+  },
+  {
+    what: "past a note, after a line with a larger sign",
+    page: [
+      line("Water runs to", { y: 700 }),
+      item("∑", [72, 680], { height: 14 }),
+      line("the rivers and to the", { x: 90, y: 680 }),
+      line(NOTE, { y: 40, size: 8 }),
+    ],
+    nextPage: NEXT_PAGE,
+    past: { before: new Set([3]), after: new Set<number>() },
+  },
+  {
+    what: "past a note on a page that starts with a caption",
+    page: [
+      line("Fig. 1 A map.", { y: 720, size: 8 }),
+      line("Water runs to the", { y: 700 }),
+      line(NOTE, { y: 40, size: 8 }),
+    ],
+    nextPage: NEXT_PAGE,
+    past: { before: new Set([2]), after: new Set<number>() },
+  },
+  {
+    what: "past a note in the column beside a caption of the size of the body",
+    page: [
+      line("Fig. 1 A map.", { y: 100 }),
+      line("Water runs to the", { x: 320, y: 700 }),
+      line(NOTE, { x: 320, y: 40, size: 8 }),
+    ],
+    nextPage: NEXT_PAGE,
+    past: { before: new Set([2]), after: new Set<number>() },
+  },
+  {
+    what: "only as printed after a caption with lines of 10 and 10.02 points",
+    page: [
+      line("Fig. 1 A map of the", { y: 700 }),
+      line("rivers that run to the", { y: 688, size: 10.02 }),
+      line(NOTE, { y: 40, size: 8 }),
+    ],
+    nextPage: NEXT_PAGE,
+    past: null,
+  },
+])("reads a page end $what", async ({ page, nextPage, past }) => {
+  const [readings] = await Promise.all(
+    pageEndsInBlocks(pagesOf([page, nextPage])),
+  );
+  const asPrinted = { before: new Set(), after: new Set() };
+  expect(readings).toEqual(past === null ? [asPrinted] : [past, asPrinted]);
 });
 
 it("finds the head of a chapter that has its first pages in the block before", async () => {
   const pageCount = 26;
   const chapterStart = 22;
-  const pages = Array.from({ length: pageCount }, async (_, page) => ({
-    items: [
+  const pages = pagesOf(
+    Array.from({ length: pageCount }, (_, page) => [
       item(
         page < chapterStart ? `Opening ${"i".repeat(page)}` : "Rivers",
         [72, 750],
         { hasEOL: true },
       ),
-      item(`Text ${"a".repeat(page)}`, [72, 700]),
-    ],
-    view: [0, 0, 612, 792],
-    rotate: 0,
-  }));
-  const furniture = await Promise.all(furnitureItemsInBlocks(pages));
-  expect(furniture.slice(chapterStart)).toEqual(
-    Array.from({ length: pageCount - chapterStart }, () => new Set([0])),
+      item(`Text ${"a".repeat(page)}.`, [72, 700]),
+    ]),
+  );
+  const ends = await Promise.all(pageEndsInBlocks(pages));
+  const asPrinted = { before: new Set([0]), after: new Set([0]) };
+  expect(ends.slice(chapterStart)).toEqual(
+    Array.from({ length: pageCount - 1 - chapterStart }, () => [asPrinted]),
   );
 });

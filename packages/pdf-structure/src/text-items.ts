@@ -1,12 +1,13 @@
 import type { Rect } from "#chars.ts";
 
-import type { PrintedPage } from "@zotlit/db/pdf-text/furniture";
 import {
   furnitureLinesByPage,
   NEAR_PAGES,
 } from "@zotlit/db/pdf-text/furniture";
+import { seamBetween } from "@zotlit/db/pdf-text/page-seam";
 
-import { rectOf } from "#record/source.ts";
+import { median } from "#printed-lines.ts";
+import { rectOf, tenth } from "#record/source.ts";
 
 export interface PdfJsTextItem {
   readonly str: string;
@@ -29,6 +30,7 @@ interface ReadingPlace {
 }
 
 interface PlacedItem extends ReadingPlace {
+  readonly length: number;
   readonly box: Rect;
   readonly fontSize: number;
   readonly rotation: number;
@@ -54,7 +56,7 @@ function readingPlace({ dir, transform }: PdfJsTextItem): ReadingPlace {
 }
 
 function placedItem(item: PdfJsTextItem): PlacedItem {
-  const { dir, transform, width, height } = item;
+  const { str, dir, transform, width, height } = item;
   const [a, b, , , x, y] = transform as Matrix;
   const isVertical = dir === "ttb";
   const [left, bottom, right, top] = isVertical
@@ -69,6 +71,7 @@ function placedItem(item: PdfJsTextItem): PlacedItem {
   const [x2, y2] = corner(right, top);
   return {
     ...readingPlace(item),
+    length: str.length,
     box: [
       Math.min(x1, x2),
       Math.min(y1, y2),
@@ -104,8 +107,51 @@ function isSameLine(item: PlacedItem, next: PlacedItem): boolean {
 interface ItemLine {
   readonly start: number;
   readonly end: number;
-  readonly placed: readonly PlacedItem[];
+  readonly text: string;
+  readonly box: Rect;
+  readonly fontSize: number;
+  readonly rotation: number;
 }
+
+/** A file can draw the digits of a page number from right to left, each as its own item. */
+const textInReadingOrder = (items: readonly PdfJsTextItem[]): string =>
+  items
+    .map((item) => ({ str: item.str, at: readingPlace(item).alongLine }))
+    .toSorted((a, b) => a.at - b.at)
+    .map(({ str }) => str)
+    .join("");
+
+const medianCharacterSize = (placed: readonly PlacedItem[]): number =>
+  tenth(
+    median(
+      placed.flatMap(({ fontSize, length }) =>
+        Array.from({ length }, () => fontSize),
+      ),
+    ),
+  );
+
+const itemLine = (
+  items: readonly PdfJsTextItem[],
+  {
+    start,
+    end,
+    placed,
+  }: Pick<ItemLine, "start" | "end"> & {
+    readonly placed: readonly PlacedItem[];
+  },
+): ItemLine => ({
+  start,
+  end,
+  text: textInReadingOrder(items.slice(start, end)),
+  box: [
+    Math.min(...placed.map(({ box }) => box[0])),
+    Math.min(...placed.map(({ box }) => box[1])),
+    Math.max(...placed.map(({ box }) => box[2])),
+    Math.max(...placed.map(({ box }) => box[3])),
+  ],
+  fontSize: medianCharacterSize(placed),
+  rotation: placed[0]!.rotation,
+});
 
 function linesOfItems(items: readonly PdfJsTextItem[]): ItemLine[] {
   const lines: ItemLine[] = [];
@@ -113,7 +159,7 @@ function linesOfItems(items: readonly PdfJsTextItem[]): ItemLine[] {
   let placed: PlacedItem[] = [];
   const endLine = (end: number) => {
     if (placed.length === 0) return;
-    lines.push({ start, end, placed });
+    lines.push(itemLine(items, { start, end, placed }));
     start = end;
     placed = [];
   };
@@ -130,57 +176,90 @@ function linesOfItems(items: readonly PdfJsTextItem[]): ItemLine[] {
   return lines;
 }
 
-/** A file can draw the digits of a page number from right to left, each as its own item. */
-const textInReadingOrder = (items: readonly PdfJsTextItem[]): string =>
-  items
-    .map((item) => ({ str: item.str, at: readingPlace(item).alongLine }))
-    .toSorted((a, b) => a.at - b.at)
-    .map(({ str }) => str)
-    .join("");
+interface BodyLine extends ItemLine {
+  readonly place: number;
+  readonly endsParagraph: boolean;
+}
 
-const printedPage = (
-  { items, view, rotate }: PageOfItems,
-  lines: readonly ItemLine[],
-): PrintedPage => ({
-  status: "read",
-  view: rectOf(view),
-  rotate,
-  lines: lines.map(({ start, end, placed }) => ({
-    text: textInReadingOrder(items.slice(start, end)),
-    box: [
-      Math.min(...placed.map(({ box }) => box[0])),
-      Math.min(...placed.map(({ box }) => box[1])),
-      Math.max(...placed.map(({ box }) => box[2])),
-      Math.max(...placed.map(({ box }) => box[3])),
-    ],
-    fontSize: Math.max(...placed.map(({ fontSize }) => fontSize)),
-    rotation: placed[0]!.rotation,
-  })),
-});
+interface PageText {
+  readonly furniture: readonly ItemLine[];
+  readonly body: readonly BodyLine[];
+}
 
-export function furnitureItemsByPage(
-  pages: readonly PageOfItems[],
-): Set<number>[] {
+const isInNextColumn = (line: ItemLine, next: ItemLine): boolean =>
+  next.box[1] > line.box[1];
+
+const changesSizeOrColumn = (
+  line: ItemLine,
+  next: ItemLine | undefined,
+): boolean =>
+  next === undefined ||
+  next.fontSize !== line.fontSize ||
+  isInNextColumn(line, next);
+
+function textByPage(pages: readonly PageOfItems[]): PageText[] {
   const linesOfPages = pages.map(({ items }) => linesOfItems(items));
   const furniture = furnitureLinesByPage(
-    pages.map((page, at) => printedPage(page, linesOfPages[at]!)),
+    pages.map(({ view, rotate }, page) => ({
+      status: "read",
+      view: rectOf(view),
+      rotate,
+      lines: linesOfPages[page]!,
+    })),
   );
-  return furniture.map(
-    (places, page) =>
-      new Set(
-        places.flatMap((place) => {
-          const { start, end } = linesOfPages[page]![place]!;
-          return Array.from({ length: end - start }, (_, at) => start + at);
-        }),
-      ),
+  return linesOfPages.map((lines, page) => {
+    const placed = lines.map((line, place) => ({ ...line, place }));
+    const isFurniture = ({ place }: { readonly place: number }) =>
+      furniture[page]!.includes(place);
+    const body = placed.filter((line) => !isFurniture(line));
+    return {
+      furniture: placed.filter(isFurniture),
+      body: body.map((line, at) => ({
+        ...line,
+        endsParagraph: changesSizeOrColumn(line, body[at + 1]),
+      })),
+    };
+  });
+}
+
+export interface PageEndReading {
+  readonly before: Set<number>;
+  readonly after: Set<number>;
+}
+
+const itemsOf = (lines: readonly ItemLine[]): Set<number> =>
+  new Set(
+    lines.flatMap(({ start, end }) =>
+      Array.from({ length: end - start }, (_, at) => start + at),
+    ),
   );
+
+function pageEndReadings(page: PageText, nextPage: PageText): PageEndReading[] {
+  const readingPast = (
+    passedBefore: readonly ItemLine[],
+    passedAfter: readonly ItemLine[],
+  ): PageEndReading => ({
+    before: itemsOf([...page.furniture, ...passedBefore]),
+    after: itemsOf([...nextPage.furniture, ...passedAfter]),
+  });
+  const asPrinted = readingPast([], []);
+  const seam = seamBetween(page.body, nextPage.body);
+  if (seam === null) return [asPrinted];
+  const passedBefore = page.body.filter(({ place }) => place > seam.runsOnAt);
+  const passedAfter = nextPage.body.filter(
+    ({ place }) => place < seam.runsInAt,
+  );
+  return passedBefore.length + passedAfter.length === 0
+    ? [asPrinted]
+    : [readingPast(passedBefore, passedAfter), asPrinted];
 }
 
 const BLOCK_PAGES = 24;
 
-export function furnitureItemsInBlocks(
+/** One answer for each page that has a next one. */
+export function pageEndsInBlocks(
   pages: readonly Promise<PageOfItems>[],
-): Promise<Set<number>>[] {
+): Promise<PageEndReading[]>[] {
   const blocks = Array.from(
     { length: Math.ceil(pages.length / BLOCK_PAGES) },
     async (_, block) => {
@@ -189,11 +268,14 @@ export function furnitureItemsInBlocks(
       const near = await Promise.all(
         pages.slice(from, start + BLOCK_PAGES + NEAR_PAGES),
       );
-      return furnitureItemsByPage(near).slice(start - from);
+      return textByPage(near).slice(start - from);
     },
   );
-  return pages.map(async (_, page) => {
-    const block = await blocks[Math.floor(page / BLOCK_PAGES)]!;
-    return block[page % BLOCK_PAGES]!;
-  });
+  const textOf = async (page: number): Promise<PageText> =>
+    (await blocks[Math.floor(page / BLOCK_PAGES)]!)[page % BLOCK_PAGES]!;
+  return pages
+    .slice(1)
+    .map(async (_, page) =>
+      pageEndReadings(...(await Promise.all([textOf(page), textOf(page + 1)]))),
+    );
 }

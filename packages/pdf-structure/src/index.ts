@@ -49,7 +49,7 @@ export type {
   PdfRectsPosition,
 } from "#sort-index.ts";
 export { computeSortIndex } from "#sort-index.ts";
-export { furnitureItemsInBlocks } from "#text-items.ts";
+export { pageEndsInBlocks } from "#text-items.ts";
 export type {
   LayerPoint,
   PagePoint,
