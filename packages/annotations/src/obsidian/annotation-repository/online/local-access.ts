@@ -1,13 +1,16 @@
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
-import { DateTime, Effect, Option, Stream, SubscriptionRef } from "effect";
+import { DateTime, Effect, Stream, SubscriptionRef } from "effect";
 
-import type { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import type {
+  LocalApiState,
+  ZoteroLocalApi,
+} from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { LocalRows } from "./local-rows.ts";
 import type { AttachmentAccess } from "./service.ts";
-import type { PresentZotero } from "./unsent-library.ts";
+import type { PresentZotero, LocalZoteroState } from "./unsent-library.ts";
 
 import { editingCapabilityOf } from "#obsidian/annotation-repository/capability.ts";
 
@@ -68,17 +71,29 @@ export const localEditAccess = (
   };
 };
 
+const localZoteroOf = (now: LocalApiState): LocalZoteroState => {
+  if (now.kind === "available")
+    return { kind: "open", serverID: now.source.serverID };
+  return now.kind === "unavailable" && now.failure.kind === "unreachable"
+    ? { kind: "closed" }
+    : { kind: "not-known" };
+};
+
 export const presentLocalZotero = (
   { reads, events }: Pick<ZoteroReads["Service"], "reads" | "events">,
-  api: Pick<ZoteroLocalApi["Service"], "state" | "changes">,
+  api: Pick<
+    ZoteroLocalApi["Service"],
+    "state" | "changes" | "capabilityChanges"
+  >,
 ): PresentZotero => ({
   source: "file",
   target: Effect.option(
     Effect.map(reads.DatabaseIdentity({}), ({ serverID }) => serverID),
   ),
-  openServerID: Effect.map(api.state, (now) =>
-    now.kind === "available" ? Option.some(now.source.serverID) : Option.none(),
+  localZotero: Effect.map(api.state, (now) => localZoteroOf(now)),
+  changes: Stream.mergeAll(
+    [changed({ events }), api.changes, api.capabilityChanges],
+    { concurrency: "unbounded" },
   ),
-  changes: Stream.merge(changed({ events }), api.changes),
   hasLeftGroup: () => Effect.succeed(false),
 });
