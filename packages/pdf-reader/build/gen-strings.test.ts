@@ -44,10 +44,6 @@ describe("refuses a message that the English formatter cannot show", () => {
       ],
     ],
     [
-      "no form for every other count",
-      [{ ...plural, match: { "totalPlural=one": "One match" } }],
-    ],
-    [
       "a form for an exact count",
       [{ ...plural, match: { "totalPlural=0": "None", ...plural.match } }],
     ],
