@@ -17,6 +17,7 @@ interface InAppBrowser {
   ) => ListenerHandle | PromiseLike<ListenerHandle>;
 }
 
+/** No `disableRedirects`: on iOS it opens a new URLSession, and so a new connection, for each request. */
 export interface NativeHttpRequest {
   readonly url: string;
   readonly method: string;

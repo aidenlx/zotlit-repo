@@ -92,7 +92,7 @@ describe("layerPhoneHttpClient", () => {
   });
 
   it.effect(
-    "turns redirects off for no request, also when a caller does",
+    "sends no disableRedirects, also for a caller with its own redirect",
     () => {
       const request = answering({});
       return Effect.gen(function* () {
@@ -102,10 +102,9 @@ describe("layerPhoneHttpClient", () => {
             redirect: "manual",
           }),
         );
-        expect(request).toHaveBeenCalledTimes(2);
-        expect(request).not.toHaveBeenCalledWith(
-          expect.objectContaining({ disableRedirects: true }),
-        );
+        expect(
+          request.mock.calls.map(([sent]) => "disableRedirects" in sent),
+        ).toEqual([false, false]);
       }).pipe(Effect.provide(phone(request)));
     },
   );

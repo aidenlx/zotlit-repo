@@ -52,8 +52,7 @@ const isRefusedHead = (error: HttpClientError.HttpClientError) =>
 /**
  * Uses the HTTP stack of the phone, which has no CORS restrictions. It has no
  * cancel: an interruption ends the wait, and the time limit ends a silent transfer.
- * It follows each redirect, as `requestUrl` does, and reads no `redirect` of a
- * caller: with redirects off, iOS opens a connection for each request.
+ * It follows each redirect, as `requestUrl` does, and reads no `redirect` of a caller.
  */
 function capacitorHttpClient(native: NativeHttp): HttpClient.HttpClient {
   return HttpClient.make(
