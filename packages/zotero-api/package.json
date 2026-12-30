@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The Effect HttpApi contract of every Zotero HTTP call that ZotLit makes: the Zotero Web API, the Local API of the Zotero client and the JSON-RPC endpoint of Better BibTeX; and the typed contract of the Zotero streaming API",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "exports": {

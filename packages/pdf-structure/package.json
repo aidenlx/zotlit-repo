@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Pinned port of Zotero's PDF text structure, with the Sort Index and Page Label it computes",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "imports": {

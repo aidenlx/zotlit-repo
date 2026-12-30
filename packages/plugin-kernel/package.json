@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The host-free base of the ZotLit Obsidian plugins: the Effect entry points, logging, bridges and stream helpers, and pure utilities",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {
     "#*": "./src/*"

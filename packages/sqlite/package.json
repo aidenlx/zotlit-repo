@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "A small synchronous SQLite client: a sql tag, one database class, and its drivers for node:sqlite and for the object API of sqlite-wasm on opfs-sahpool, memory or a VFS of the caller",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "imports": {

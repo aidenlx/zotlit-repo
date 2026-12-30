@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "ZoteroReads, the RPC between a ZotLit plugin and the Web Worker that owns the Zotero database: its contract, the Worker's handlers, the renderer's client, and the desktop host's database source",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {
     "#*": "./src/*"

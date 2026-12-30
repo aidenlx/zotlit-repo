@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The values that the Zotero client computes from a record (ISBN, date, note title, access and item dates), with the vendored client data and the record of their compatibility",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "imports": {

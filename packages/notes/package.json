@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The notes of the ZotLit Obsidian plugins: Literature Notes and their creation, update and import, Literature Note Profiles and Profile selection, the Templates and their data, and batch runs",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {
     "#*": "./src/*"

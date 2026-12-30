@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The Resource Pack container: its format, the writer the pack build runs, and the reader every host loads",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "imports": {

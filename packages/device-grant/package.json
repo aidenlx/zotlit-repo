@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The OAuth device grant of ZotLit Cloud that the Obsidian plugin and the Zotero Companion share: the device code and token requests, the poll rules, the refusals and the request transport",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "exports": {

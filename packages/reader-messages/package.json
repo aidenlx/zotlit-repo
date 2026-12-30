@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The ZotLit Reader's typed Message facade and its Language Packs, generated from the Reader's subset of messages/*.json",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "exports": {
     "./language-pack-options": "./scripts/language-pack-options.ts",

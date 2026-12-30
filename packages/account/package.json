@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The account feature of the ZotLit Obsidian plugin: the sign-in to ZotLit Cloud, the account state with its plan, the authorized api client and the Account settings page",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "imports": {

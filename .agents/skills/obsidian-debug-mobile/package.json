@@ -1,6 +1,7 @@
 {
   "name": "@zotlit/obsidian-debug-mobile",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "dependencies": {
     "@zotlit/plugin-services": "workspace:*",
     "@zotlit/scripts": "workspace:*",

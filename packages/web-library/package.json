@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The read-only sync engine that keeps a Web Library Replica current from the Zotero Web API, and a fake Zotero Web API for tests",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "imports": {

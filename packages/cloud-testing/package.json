@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Loopback test servers for ZotLit Cloud using in-memory Better Auth and a local implementation of the published Effect API",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "exports": {

@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The desktop-only helpers of the ZotLit plugins, which need Node or Electron: file URLs, reflink copies, temp sweeps, content hashes, the Electron dialogs, and the Zotero loopback client over Node HTTP",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {
     "#*": "./src/*"

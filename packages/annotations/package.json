@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The reading and annotating feature of the ZotLit Obsidian plugins: the Annotation Repository, the surfaces in the ZotLit PDF Reader, Excerpt Images, the Annotation View's cards, Reader Sessions and Open Targets",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {
     "#*": "./src/*"

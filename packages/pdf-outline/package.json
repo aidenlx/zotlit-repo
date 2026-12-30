@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Generates the outline of a PDF that has no bookmarks, from its page-structure record and a small model",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "imports": {

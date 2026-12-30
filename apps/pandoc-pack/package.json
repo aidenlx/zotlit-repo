@@ -3,6 +3,7 @@
   "version": "1.0.0-beta.1",
   "private": true,
   "description": "The Pandoc engine for ZotLit: the built-in export and formatted citations and references. ZotLit reads it when the pack is installed.",
+  "license": "AGPL-3.0-or-later",
   "author": "AidenLx",
   "type": "module",
   "exports": {

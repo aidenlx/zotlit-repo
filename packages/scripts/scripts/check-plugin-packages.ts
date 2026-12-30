@@ -38,7 +38,11 @@ const libraryViewImporters = new Set([
   // The journeys drive the Library View in a host.
   "packages/e2e",
 ]);
-for (const { dir: workspace, dependencies } of packages) {
+for (const { dir: workspace, license, dependencies } of packages) {
+  if (!license)
+    errors.push(
+      `${workspace}/package.json has no license field. Add the license that NOTICE gives the package, which is "AGPL-3.0-or-later" unless NOTICE names another.`,
+    );
   for (const config of globSync(`${workspace}/tsconfig*.json`, { cwd: root })) {
     const { include = [], files = [] } = readConfig(join(root, config)) as {
       include?: string[];

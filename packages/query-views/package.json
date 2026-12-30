@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "ZotLit Query in Obsidian: the Item Query adapter and the zotlit:query CLI, the Query Views of Query Files and Query Blocks, the sidebar Annotation View, the Annotation Suggester and the PDF view's note button",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {
     "#*": "./src/*"
