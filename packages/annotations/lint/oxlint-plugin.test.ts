@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -19,7 +19,7 @@ const tester = new RuleTester({
 
 const filename = join(
   import.meta.dirname,
-  "../src/obsidian/pdf-annotation-editor/example.tsx",
+  "../src/obsidian/pdf-annotation-editor/render.tsx",
 );
 const jsx = [{ messageId: "jsx" }];
 
@@ -35,11 +35,11 @@ tester.run("vanilla-dom", vanillaDom, {
   ].map((code) => ({ code, filename, errors: jsx })),
 });
 
-it("refuses a component of a .tsx module in a marks file, and passes its plain functions", async () => {
+it("refuses Preact in a file that draws into a page, and passes it in the other files of the editor", async () => {
   const { default: config } = (await import(
     join(import.meta.dirname, "../oxlint.config.ts")
   )) as { default: OxlintConfig };
-  const marks = config.overrides?.find(
+  const pageLayers = config.overrides?.find(
     ({ rules }) => rules?.["zotlit-annotations/vanilla-dom"] !== undefined,
   );
   const dir = mkdtempSync(join(tmpdir(), "zotlit-vanilla-dom-"));
@@ -48,14 +48,18 @@ it("refuses a component of a .tsx module in a marks file, and passes its plain f
       join(dir, "oxlint.json"),
       JSON.stringify({
         categories: { correctness: "off" },
-        rules: {
-          "no-restricted-imports": marks?.rules?.["no-restricted-imports"],
-        },
+        jsPlugins: [join(import.meta.dirname, "oxlint-plugin.ts")],
+        overrides: [pageLayers],
       }),
     );
+    const editor = "src/obsidian/pdf-annotation-editor";
+    mkdirSync(join(dir, editor), { recursive: true });
     const cases = {
-      "component.ts": 'export { MarkPopupVerbs } from "./mark-popup.tsx";',
-      "plain.ts": 'export { colorDot, markPopupRow } from "./mark-popup.tsx";',
+      [`${editor}/render.ts`]: 'export { render } from "preact";',
+      [`${editor}/render.tsx`]: "export const mark = <path />;",
+      [`${editor}/surface.ts`]: 'export { Panel } from "./tool-panel.tsx";',
+      [`${editor}/tool-panel.tsx`]:
+        'import { render } from "preact";\nexport const show = (el: Element) => render(<p />, el);',
     };
     for (const [name, code] of Object.entries(cases))
       writeFileSync(join(dir, name), code);
@@ -81,12 +85,19 @@ it("refuses a component of a .tsx module in a marks file, and passes its plain f
       output = (error as { stdout: string }).stdout;
     }
     const { diagnostics } = JSON.parse(output) as {
-      diagnostics: readonly { filename: string; help?: string }[];
+      diagnostics: readonly {
+        filename: string;
+        message: string;
+        help?: string;
+      }[];
     };
-    expect(diagnostics.map(({ filename }) => filename)).toEqual([
-      "component.ts",
+    expect(diagnostics.map(({ filename }) => filename).toSorted()).toEqual([
+      `${editor}/render.ts`,
+      `${editor}/render.tsx`,
+      `${editor}/surface.ts`,
     ]);
-    expect(diagnostics[0]?.help).toContain("vanilla DOM");
+    for (const { message, help } of diagnostics)
+      expect(`${message} ${help}`).toContain("vanilla DOM");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

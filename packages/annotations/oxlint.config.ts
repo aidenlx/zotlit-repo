@@ -46,13 +46,18 @@ const preactModules = {
   allowTypeImports: true,
   message: VANILLA_DOM,
 };
-// A .tsx module holds components. colorDot (a cva class builder) and the row builders of the Mark Popup are plain functions in one.
+
 const componentModules = {
   group: ["**/*.tsx"],
   allowTypeImports: true,
-  allowImportNames: ["colorDot", "createPopupRow", "markPopupRow"],
   message: VANILLA_DOM,
 };
+
+// The files that add or change DOM inside the element of a PDF.js page (`page.div`, `view.div` or another name), `surface.ts`, which measures that DOM, and the modules that only they import and that make what they draw there.
+const PAGE_LAYERS = [
+  "src/obsidian/pdf-annotation-editor/{render,surface,binding,text-draft}.{ts,tsx}",
+  "src/core/pdf-annotation-editor/rect-union-outline.{ts,tsx}",
+];
 
 const NOT_TESTS = [
   "src/**/*.test.ts",
@@ -142,15 +147,7 @@ export default defineConfig({
       restrictImports(featureImports, { allow: [readerModules] }),
     ),
     {
-      // The Mark Popup (mark-popup*, its host and create-popup.tsx) is the one Preact root of the reader; creation.ts and selection.ts make its create and selected variants.
-      files: ["src/*/pdf-annotation-editor/**"],
-      excludeFiles: [
-        ...NOT_TESTS,
-        "src/obsidian/pdf-annotation-editor/mark-popup*",
-        "src/obsidian/pdf-annotation-editor/create-popup.tsx",
-        "src/obsidian/pdf-annotation-editor/creation.ts",
-        "src/obsidian/pdf-annotation-editor/selection.ts",
-      ],
+      files: PAGE_LAYERS,
       rules: {
         "no-restricted-imports": [
           "error",
