@@ -59,7 +59,6 @@ import {
 import { QueryFileText } from "@zotlit/query-views/obsidian/query-view/query-file-text.ts";
 import {
   LOADING_TEXT,
-  noteCellState,
   ReaderLink,
   ZoteroNoteLink,
 } from "@zotlit/query-views/obsidian/query-view/table-layout.tsx";
@@ -563,9 +562,9 @@ function CardTitle({
 function CardBody({ card }: { card: ReadingCard }) {
   const key = useCardState((s) => s.key);
   const notes = card.literatureNotes;
-  const note = useSyncExternalStore(
+  const hasNote = useSyncExternalStore(
     (listener) => notes.on("changed", listener),
-    () => (key === null ? "no-note" : noteCellState(notes, key)),
+    () => key !== null && notes.find(key) !== null,
   );
   const item = useCardState((s) => s.item);
   const loading = useCardState((s) => s.loading);
@@ -606,6 +605,10 @@ function CardBody({ card }: { card: ReadingCard }) {
   const { items, host, readers } = card;
   const { openInSidebar } = host;
   const pinned = Platform.isMobile;
+  const note = hasNote
+    ? { icon: "notebook-pen" as const, label: m.library_view_menu_open_note() }
+    : { icon: "file-plus" as const, label: m.library_view_menu_write_note() };
+  const openNote = () => items.openNote(key, false);
   const actions = (
     <>
       <div
@@ -617,16 +620,22 @@ function CardBody({ card }: { card: ReadingCard }) {
         {item?.pdf && (
           <OpenPdfButton files={card.onDevice} itemKey={key} items={items} />
         )}
-        {note !== "no-note" && (
+        {Platform.isPhone && item?.pdf ? (
+          <IconButton
+            icon={note.icon}
+            className={TOUCH_TARGET_CLASS()}
+            {...tooltipAttrs(note.label)}
+            data-library-card-action="note"
+            onClick={openNote}
+          />
+        ) : (
           <Button
             {...(!item?.pdf && { variant: "cta" as const })}
-            icon={note === "note" ? "notebook-pen" : "file-plus"}
+            icon={note.icon}
             data-library-card-action="note"
-            onClick={() => items.openNote(key, false)}
+            onClick={openNote}
           >
-            {note === "note"
-              ? m.library_view_menu_open_note()
-              : m.library_view_menu_write_note()}
+            {note.label}
           </Button>
         )}
         <IconButton

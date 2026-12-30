@@ -127,6 +127,7 @@ function creationHarness(selection: CreationProfileSelection) {
     installedStyles: Effect.succeed([]),
     createProfile: vi.fn(),
     importProfile: vi.fn(),
+    recoveryApp: stubService<App>("App", {}),
     app: stubService<App>("App", {}),
   };
   const feature = {
@@ -401,6 +402,7 @@ it.effect.each(["update"] as const)(
         installedStyles: Effect.succeed([]),
         createProfile: vi.fn(),
         importProfile: vi.fn(),
+        recoveryApp: stubService<App>("App", {}),
         app: stubService<App>("App", {}),
       };
       const workspace = new MemoryWorkspace({ layoutReady: true });

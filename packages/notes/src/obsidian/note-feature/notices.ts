@@ -5,7 +5,7 @@ import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { eventPayloads, NoteFeature } from "#obsidian/note-feature/service.ts";
+import { eventPayloads, NoteFeature } from "./service.ts";
 
 export const layerNoteFeatureNotices: Layer.Layer<
   never,

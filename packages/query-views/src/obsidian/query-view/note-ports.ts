@@ -1,4 +1,4 @@
-import type { Effect, Option } from "effect";
+import type { Effect } from "effect";
 import { Context } from "effect";
 import type { PaneType, TFile } from "obsidian";
 
@@ -26,11 +26,9 @@ export class LiteratureNoteNavigation extends Context.Service<
       NoteCreationFailure | OpenLinkFailed | RevealLeafFailed,
       ViewServices
     >;
-    readonly create: Option.Option<
-      (
-        item: Item,
-      ) => Effect.Effect<TFile | null, NoteCreationFailure, ViewServices>
-    >;
+    readonly create: (
+      item: Item,
+    ) => Effect.Effect<TFile | null, NoteCreationFailure, ViewServices>;
   }
 >()("zotlit/query-views/LiteratureNoteNavigation") {}
 

@@ -117,9 +117,7 @@ function makeModal(app?: App): QuickSwitchModal {
     stubService<QuickSwitchDeps>("QuickSwitchDeps", {
       ...searchDeps(app),
       navigation: {
-        open: vi.fn(),
         openItem: vi.fn(),
-        create: Option.some(vi.fn()),
       },
     }),
   );
@@ -176,8 +174,6 @@ const reachedOn = (reached: { resolve: () => void }) =>
 
 async function disklessLibraryEnv(
   options: {
-    creates?: boolean;
-    notes?: Record<string, TFile[]>;
     openItem?: QuickSwitchDeps["navigation"]["openItem"];
   } = {},
 ) {
@@ -222,8 +218,7 @@ async function disklessLibraryEnv(
         }),
         Layer.mock(NoteIndex, {
           whenIndexed: Effect.void,
-          getNotesByItemKey: (key) =>
-            Effect.succeed(options.notes?.[key] ?? []),
+          getNotesByItemKey: () => Effect.succeed([]),
         }),
         Layer.mock(ShowInLibrary, {
           show: (key) =>
@@ -239,21 +234,13 @@ async function disklessLibraryEnv(
   const openItem = vi.fn<QuickSwitchDeps["navigation"]["openItem"]>(
     options.openItem ?? (() => reachedOn(reached)),
   );
-  const open = vi.fn<QuickSwitchDeps["navigation"]["open"]>(() =>
-    reachedOn(reached),
-  );
   const { modal, pressEnter } = openOnKeymap(
     (app) =>
       new QuickSwitchModal(
         stubService<QuickSwitchDeps>("QuickSwitchDeps", {
           ...searchDeps(app),
           registry: host.registry,
-          navigation: {
-            open,
-            openItem,
-            create:
-              (options.creates ?? true) ? Option.some(vi.fn()) : Option.none(),
-          },
+          navigation: { openItem },
           opener: {
             open: (target, pane) =>
               Effect.sync(() => {
@@ -273,7 +260,6 @@ async function disklessLibraryEnv(
     pressEnter,
     reached: reached.promise,
     opened,
-    open,
     openItem,
     shown,
     notifier,
@@ -319,36 +305,6 @@ describe("QuickSwitchModal Show in Library chord", () => {
     expect(env.shown).toEqual([PAPER]);
     expect(env.openItem).not.toHaveBeenCalled();
     expect(env.opened).toEqual([]);
-  });
-});
-
-describe("QuickSwitchModal on a host that cannot create notes", () => {
-  it("opens the Literature Note that it found for the paper", async () => {
-    onPlatform(false);
-    const env = await disklessLibraryEnv({
-      creates: false,
-      notes: { [PAPER]: [NOTE] },
-    });
-
-    env.modal.onChooseSuggestion(searchHit(PAPER), new MouseEvent("click"));
-    await env.reached;
-
-    expect(env.open).toHaveBeenCalledExactlyOnceWith(NOTE, false);
-    expect(env.openItem).not.toHaveBeenCalled();
-    expect(env.shown).toEqual([]);
-  });
-
-  it("shows a paper with no Literature Note in the Library View", async () => {
-    onPlatform(false);
-    const env = await disklessLibraryEnv({ creates: false });
-
-    env.modal.onChooseSuggestion(searchHit(PAPER), new MouseEvent("click"));
-    await env.reached;
-
-    expect(env.shown).toEqual([PAPER]);
-    expect(env.open).not.toHaveBeenCalled();
-    expect(env.openItem).not.toHaveBeenCalled();
-    expect(env.notifier.notices).toEqual([]);
   });
 });
 
@@ -483,6 +439,7 @@ describe("QuickSwitchModal Profile creation", () => {
       installedStyles: Effect.succeed([]),
       createProfile: vi.fn(),
       importProfile: vi.fn(),
+      recoveryApp: app,
     };
     const navigation = Effect.runSync(
       Layer.build(

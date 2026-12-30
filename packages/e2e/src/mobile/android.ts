@@ -323,6 +323,69 @@ export async function tapElement(
   return { x, y };
 }
 
+export const runCommand = (id: string): Promise<boolean> =>
+  waitForDevice(
+    () =>
+      inObsidian(({ app }, { id }) => app.commands.executeCommandById(id), {
+        id,
+      }),
+    { ready: (ran) => ran, what: `the command ${id} to run` },
+  );
+
+const placeOf = (selector: string, text: string) =>
+  inObsidian(
+    ({ all }, { selector, text }) => {
+      const target = all(selector).find(
+        (candidate) =>
+          candidate.offsetParent !== null &&
+          candidate.textContent.includes(text),
+      );
+      if (!target) throw new Error(`No ${selector} shows ${text}`);
+      const box = target.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      return {
+        x: Math.round(x * devicePixelRatio),
+        y: Math.round(y * devicePixelRatio),
+        onTop: target.contains(target.ownerDocument.elementFromPoint(x, y)),
+      };
+    },
+    { selector, text },
+  );
+
+/** The quick switcher of Obsidian 1.16 rests below the screen before it slides in, so its place counts only on the screen. */
+export async function tap(selector: string, text: string): Promise<void> {
+  let last = "";
+  const { x, y } = await waitForDevice(() => placeOf(selector, text), {
+    ready: ({ x, y, onTop }) => {
+      const before = last;
+      last = `${x} ${y}`;
+      return onTop && last === before;
+    },
+    what: `${selector} with ${text} to rest on the screen`,
+  });
+  await adb(["shell", "input", "tap", String(x), String(y)]);
+}
+
+/** Obsidian 1.16 shows a notice over the page, where `elementFromPoint` does not see it and it takes each tap. */
+export const closeNotices = (): Promise<number> =>
+  waitForDevice(
+    () =>
+      inObsidian(({ all }) => {
+        const shown = all(".notice");
+        for (const notice of shown) notice.click();
+        return shown.length;
+      }, undefined),
+    { ready: (shown) => shown === 0, what: "the notices to close" },
+  );
+
+/** `getActiveFile` keeps the last file while a view with no file is open. */
+export const activeFile = (): Promise<string | null> =>
+  inObsidian(({ app }) => {
+    const file = app.workspace.getMostRecentLeaf()?.view.getState()["file"];
+    return typeof file === "string" ? file : null;
+  }, undefined);
+
 export async function inChrome<A, R>(
   callback: (context: { document: Document }, args: A) => R | Promise<R>,
   args: A,

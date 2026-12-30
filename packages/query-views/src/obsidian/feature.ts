@@ -6,6 +6,7 @@ import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-
 import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import { citationsPageSlots } from "@zotlit/citations/obsidian/citation-index/settings-page.ts";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
+import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
@@ -23,7 +24,11 @@ import { QueryService } from "./item-query/service.ts";
 import { registerQueryBlock } from "./query-view/block.ts";
 import { QueryCardFocus } from "./query-view/card-focus.ts";
 import { whenNear } from "./query-view/note-host.ts";
-import { LiteratureNoteNavigation } from "./query-view/note-ports.ts";
+import { layerNoteReplacedKeys } from "./query-view/note-port-layers.ts";
+import {
+  LiteratureNoteNavigation,
+  NoteReplacedKeys,
+} from "./query-view/note-ports.ts";
 import { QueryFiles } from "./query-view/query-files.ts";
 import {
   queryFileFileMenu,
@@ -79,6 +84,11 @@ export const queryViews = defineFeature({
       "ItemMatchQuery",
       { provides: [ItemMatchQuery], requires: [QueryService] },
       layerItemMatchQuery,
+    ),
+    serviceGroup(
+      "NoteReplacedKeys",
+      { provides: [NoteReplacedKeys], requires: [NoteFeature] },
+      layerNoteReplacedKeys,
     ),
   ],
   settingTab: {

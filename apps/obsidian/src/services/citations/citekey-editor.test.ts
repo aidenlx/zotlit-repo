@@ -132,6 +132,7 @@ const openEditor = Effect.fnUntraced(function* ({
           installedStyles: Effect.succeed([]),
           createProfile: stubService("CreateProfile", {}),
           importProfile: stubService("ImportProfile", {}),
+          recoveryApp: undefined,
         }),
       ),
       Layer.provide(

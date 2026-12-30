@@ -22,7 +22,6 @@ import { PdfAnnotationEditor } from "@zotlit/annotations/obsidian/pdf-annotation
 import { ZotlitPdfReader } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
 import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import { interactiveCreation } from "@zotlit/notes/desktop/profile/dialogs.ts";
-import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
@@ -70,14 +69,8 @@ import {
   QueryService,
 } from "#obsidian/item-query/service.ts";
 import { QueryFileView } from "#obsidian/query-view/file-view.ts";
-import {
-  layerLiteratureNoteNavigation,
-  layerNoteReplacedKeys,
-} from "#obsidian/query-view/note-port-layers.ts";
-import {
-  LiteratureNoteNavigation,
-  NoteReplacedKeys,
-} from "#obsidian/query-view/note-ports.ts";
+import { layerLiteratureNoteNavigation } from "#obsidian/query-view/note-port-layers.ts";
+import { LiteratureNoteNavigation } from "#obsidian/query-view/note-ports.ts";
 
 export const queryViews = extendFeature(obsidianQueryViews, {
   services: [
@@ -145,11 +138,6 @@ export const queryViews = extendFeature(obsidianQueryViews, {
           layerLiteratureNoteNavigation(interactiveCreation(host.app)),
         ),
       ),
-    ),
-    serviceGroup(
-      "NoteReplacedKeys",
-      { provides: [NoteReplacedKeys], requires: [NoteFeature] },
-      layerNoteReplacedKeys,
     ),
     serviceGroup(
       "AnnotationViewLink",

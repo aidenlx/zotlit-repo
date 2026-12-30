@@ -1,4 +1,5 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
+import type { MaterializedExcerpt } from "#obsidian/excerpt-image/note-excerpts.ts";
 import type {
   ExcerptOutcome,
   ExcerptRequest,
@@ -34,7 +35,6 @@ import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/va
 import type { ConnectHandlers } from "@zotlit/reader-api";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import type { MaterializedExcerpt } from "./materialize.ts";
 import {
   excerptAssetIdentities,
   isOwnedExcerptAssetPath,

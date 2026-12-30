@@ -243,6 +243,7 @@ export function renderProfileChoice(
   el: HTMLElement,
 ): void {
   el.classList.add(cn("zt:flex"), cn("zt:flex-col"), cn("zt:gap-0.5"));
+  el.setAttribute("data-profile-selector", choice.id);
   const label = el.createDiv({
     text: choice.label,
     cls: cn("zt:flex zt:flex-wrap zt:items-center zt:gap-x-2 zt:gap-y-1"),

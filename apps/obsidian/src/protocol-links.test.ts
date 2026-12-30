@@ -320,10 +320,12 @@ function linksOf(deps: LinkDeps) {
 }
 
 function depsOf(setup: Setup): LinkDeps {
+  const app = appStub();
   return stubService<LinkDeps>("LinkDeps", {
     noteImportView,
     bridge: stubService<LinkDeps["bridge"]>("EffectBridge", {}),
-    app: appStub(),
+    app,
+    recoveryApp: app,
     ...setup.deps,
   });
 }

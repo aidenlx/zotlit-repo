@@ -4,10 +4,11 @@ import { systemError } from "effect/PlatformError";
 
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import { AnnotationViewReveal } from "@zotlit/annotations/obsidian/annot-view/view-reveal.ts";
+import { layerExcerptsWithoutFiles } from "@zotlit/annotations/obsidian/excerpt-image/note-excerpts.ts";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
 import { AnnotationPopover } from "@zotlit/citations/obsidian/annotation-popover/service.ts";
 import { CitationPopover } from "@zotlit/citations/obsidian/citation-popover/service.ts";
-import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
 import {
   LibraryViewHost,
   onlineRecovery,
@@ -28,7 +29,6 @@ import {
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";
 import { layerPhoneHttpClient } from "@zotlit/obsidian-kit/http-client-phone.ts";
-import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -37,10 +37,10 @@ import {
   layerZoteroHttp,
   ZoteroHttp,
 } from "@zotlit/plugin-kernel/zotero-http.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { SearchComponent } from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import { layerLibrarySourceSearchComponent } from "@zotlit/plugin-services/obsidian/library-source/search-component.ts";
 import { librarySync } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
@@ -48,10 +48,6 @@ import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/t
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { serviceGroup } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
-import {
-  LiteratureNoteNavigation,
-  NoteReplacedKeys,
-} from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { sha256Hex } from "@zotlit/zotero-reads/worker/snapshot/sha256.ts";
 
@@ -77,6 +73,8 @@ const prefSnapshot: ZoteroPrefSnapshot = {
   baseAttachmentPath: null,
   httpPort: null,
 };
+
+const noApprovedFolders = { state: "ready" as const, value: [] };
 
 export const mobileStandIns = [
   serviceGroup(
@@ -180,6 +178,50 @@ export const mobileStandIns = [
     ),
   ),
   serviceGroup(
+    "ExcerptPreparation",
+    { provides: [ExcerptPreparation] },
+    layerExcerptsWithoutFiles,
+  ),
+  serviceGroup(
+    "AttachmentImport",
+    { provides: [AttachmentImport] },
+    Layer.succeed(
+      AttachmentImport,
+      AttachmentImport.of({
+        outcome: Effect.succeed(noApprovedFolders),
+        changes: held(noApprovedFolders),
+        wait: Effect.succeed(noApprovedFolders.value),
+        rootsChanges: Stream.never,
+        approveFolder: Effect.fn("AttachmentImport.approveFolder")(() =>
+          Effect.succeed(null),
+        ),
+        revokeFolder: Effect.fn("AttachmentImport.revokeFolder")(
+          () => Effect.void,
+        ),
+        skipped: Stream.never,
+        prepare: Effect.fn("AttachmentImport.prepare")(() =>
+          Effect.succeed({
+            decide: (path, origin) => ({
+              approved: false,
+              path,
+              origin,
+              reason: "no-trusted-root",
+            }),
+            resolveLink: () => () => "",
+            flush: Effect.succeed({
+              copied: 0,
+              skipped: 0,
+              missing: 0,
+              blocked: 0,
+              refused: 0,
+            }),
+            discard: Effect.void,
+          }),
+        ),
+      }),
+    ),
+  ),
+  serviceGroup(
     "AnnotationNoteActions",
     { provides: [AnnotationNoteActions], requires: [Template, ZoteroReads] },
     Layer.effect(
@@ -196,46 +238,6 @@ export const mobileStandIns = [
           ),
         }),
       ),
-    ),
-  ),
-  serviceGroup(
-    "LiteratureNoteNavigation",
-    { provides: [LiteratureNoteNavigation] },
-    Layer.effect(
-      LiteratureNoteNavigation,
-      Effect.map(Workspace, (workspace) =>
-        LiteratureNoteNavigation.of({
-          open: Effect.fn("LiteratureNoteNavigation.open")((note, newLeaf) =>
-            workspace.openLinkText(note.path, "", { newLeaf }),
-          ),
-          openItem: Effect.fn("LiteratureNoteNavigation.openItem")(
-            function* (indexedKey, newLeaf) {
-              const index = yield* NoteIndex;
-              yield* index.whenIndexed;
-              const [note] = yield* index.getNotesByItemKey(indexedKey);
-              if (note)
-                yield* workspace.openLinkText(note.path, "", { newLeaf });
-              else
-                yield* Notifier.use((notifier) =>
-                  notifier.show(m.notice_note_creation_desktop_only()),
-                );
-            },
-          ),
-          create: Option.none(),
-        }),
-      ),
-    ),
-  ),
-  serviceGroup(
-    "NoteReplacedKeys",
-    { provides: [NoteReplacedKeys] },
-    Layer.succeed(
-      NoteReplacedKeys,
-      NoteReplacedKeys.of({
-        replacedKeys: Effect.fn("NoteReplacedKeys.replacedKeys")(() =>
-          Effect.succeed(new Set<string>()),
-        ),
-      }),
     ),
   ),
   serviceGroup(
@@ -277,23 +279,6 @@ export const mobileStandIns = [
       AnnotationPopover.of({
         show: Effect.fn("AnnotationPopover.show")(() => Effect.void),
       }),
-    ),
-  ),
-  serviceGroup(
-    "CitekeyNoteActions",
-    { provides: [CitekeyNoteActions] },
-    Layer.effect(
-      CitekeyNoteActions,
-      Effect.map(Notifier, (notifier) =>
-        CitekeyNoteActions.of({
-          pickExisting: (notes) => notes[0],
-          create: Effect.fn("CitekeyNoteActions.create")(() =>
-            notifier
-              .show(m.notice_note_creation_desktop_only())
-              .pipe(Effect.as(null)),
-          ),
-        }),
-      ),
     ),
   ),
   serviceGroup(

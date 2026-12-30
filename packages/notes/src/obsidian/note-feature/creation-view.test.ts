@@ -14,6 +14,7 @@ import {
   objectContaining,
   stringContaining,
 } from "@zotlit/shared/__fixtures__/matchers";
+import { MissingTemplateError } from "@zotlit/templates/facade";
 
 import type { PlannedCreationProfile } from "./creation-planning.ts";
 import type {
@@ -82,20 +83,23 @@ function creation(
       popScope: vi.fn(),
     }),
   });
+  const notifier = testNotifier();
   return {
     app,
     feature,
+    notifier,
     ports: {
       app,
       installedStyles: Effect.succeed([]),
       createProfile: vi.fn(),
       importProfile: vi.fn(),
+      recoveryApp: app,
       ...ports,
     } satisfies InteractiveCreationPorts,
     layer: Layer.mergeAll(
       unimplementedProfileDialogServices,
       Layer.mock(NoteFeature, feature),
-      testNotifier().layer,
+      notifier.layer,
     ),
   };
 }
@@ -452,3 +456,28 @@ function noteAt(path: string): TFile {
   file.path = path;
   return file;
 }
+
+it.effect.each([true, false])(
+  "offers the action of a failure notice only where a desktop view answers it (desktop: %s)",
+  (desktop) =>
+    Effect.gen(function* () {
+      const harness = creation(
+        {
+          selector: BOOKS,
+          source: "match",
+          shouldAsk: false,
+          reason: MATCH_REASON,
+        },
+        [
+          booksPreview({
+            create: () => Effect.fail(new MissingTemplateError("venue-line")),
+          }),
+        ],
+        desktop ? {} : { recoveryApp: undefined },
+      );
+      yield* run(harness);
+      const shown = harness.notifier.notices.at(-1)?.messages.at(-1);
+      const actions = typeof shown === "object" ? shown.actions : undefined;
+      expect(actions?.length ?? 0).toBe(desktop ? 1 : 0);
+    }).pipe(Effect.scoped),
+);

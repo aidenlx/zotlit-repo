@@ -1,4 +1,5 @@
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
+import type { MaterializedExcerpt } from "#obsidian/excerpt-image/note-excerpts.ts";
 import type { ReferencedExcerpts } from "#obsidian/excerpt-image/references.ts";
 import type { ExcerptOutcome } from "#obsidian/excerpt-image/service.ts";
 import {
@@ -110,15 +111,6 @@ export const makePublicationGate = Effect.gen(function* () {
     );
   return gate;
 });
-
-export type MaterializedExcerpt =
-  | {
-      kind: "saved";
-      path: string;
-      outcome: Extract<ExcerptOutcome, { kind: "available" }>;
-    }
-  | { kind: "retained"; path: string }
-  | { kind: "unavailable"; reason: "disabled" | "source" | "write" };
 
 export const retainExcerpt = Effect.fnUntraced(function* (options: {
   annotationKey: string;

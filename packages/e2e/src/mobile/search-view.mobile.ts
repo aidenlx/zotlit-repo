@@ -14,10 +14,12 @@ import type { FakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/serve
 import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
 
 import {
+  activeFile,
   adb,
   inObsidian,
   openMenu,
   reverse,
+  runCommand,
   savedLogcat,
   screencap,
   screenshot,
@@ -58,7 +60,6 @@ const BARE = {
 };
 const NOTE_PATH = `${NOTED.title}.md`;
 const SEARCH_VIEW = "zotlit-search";
-const LIBRARY_VIEW = "zotlit-library";
 const SETUP_MARKER = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
 
 const capture = (name: string) =>
@@ -120,15 +121,6 @@ function libraryOf(api: FakeZoteroApi) {
     dateModified: added,
   });
 }
-
-const runCommand = (id: string) =>
-  waitForDevice(
-    () =>
-      inObsidian(({ app }, { id }) => app.commands.executeCommandById(id), {
-        id,
-      }),
-    { ready: (ran) => ran, what: `the command ${id} to run` },
-  );
 
 /** Obsidian 1.16 slides a sidebar in as a native view, and its page reports the final place from the start. Only the screen shows the slide. */
 async function openSearchView() {
@@ -295,27 +287,6 @@ const fieldText = () =>
   inObsidian(
     ({ all }) => all("[data-search-field]")[0]?.textContent.trim() ?? null,
     undefined,
-  );
-
-const shownNote = () =>
-  inObsidian(
-    ({ app }) => app.workspace.getActiveFile()?.path ?? null,
-    undefined,
-  );
-
-const libraryCard = () =>
-  inObsidian(
-    ({ app }, { type }) =>
-      app.workspace
-        .getLeavesOfType(type)
-        .map((leaf) => leaf.view.containerEl)
-        .flatMap((view) =>
-          Array.from(
-            view.querySelectorAll<HTMLElement>("[data-library-card-title]"),
-            (title) => title.textContent.trim(),
-          ),
-        )[0] ?? null,
-    { type: LIBRARY_VIEW },
   );
 
 const PAGE_WORDS = "random seed";
@@ -512,7 +483,7 @@ describe("The Search View on Android", () => {
     await zotero?.close();
   });
 
-  it("says that the library downloads while the first download runs, finds the paper of a word of an annotation comment and the paper of a word of an abstract from keys typed on the phone, starts the open of the annotation from a tap on its hit, opens the note of a paper from a tap on its title, shows a paper with no note in the Library View, and opens the menu of a paper from a long press", async ({
+  it("says that the library downloads while the first download runs, finds the paper of a word of an annotation comment and the paper of a word of an abstract from keys typed on the phone, starts the open of the annotation from a tap on its hit, opens the note of a paper from a tap on its title, creates the note of a paper with none, and opens the menu of a paper from a long press", async ({
     onTestFailed,
     onTestFinished,
   }) => {
@@ -636,21 +607,17 @@ describe("The Search View on Android", () => {
 
     await openSearchView();
     await tapOn(`[data-search-paper="${NOTED.item}"] [data-search-title]`);
-    expect(
-      await waitForDevice(shownNote, {
-        ready: (path) => path === NOTE_PATH,
-        what: "a tap on the title of a paper with a literature note to open the note",
-      }),
-    ).toBe(NOTE_PATH);
+    await waitForDevice(activeFile, {
+      ready: (path) => path === NOTE_PATH,
+      what: "a tap on the title of a paper with a literature note to open the note",
+    });
 
     await openSearchView();
     await tapOn(`[data-search-paper="${BARE.item}"] [data-search-title]`);
-    expect(
-      await waitForDevice(libraryCard, {
-        ready: (title) => title === BARE.title,
-        what: "a tap on the title of a paper with no literature note to show it in the Library View",
-      }),
-    ).toBe(BARE.title);
+    await waitForDevice(activeFile, {
+      ready: (path) => path === `literatures/${BARE.title}.md`,
+      what: "a tap on the title of a paper with no literature note to create and open the note",
+    });
     await capture("no-note");
 
     await openSearchView();

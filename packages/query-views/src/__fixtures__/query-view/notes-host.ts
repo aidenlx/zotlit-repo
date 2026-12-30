@@ -1,4 +1,4 @@
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import type { TFile } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -49,7 +49,6 @@ export interface NotesHostDeps {
     "replacedKeys" | "createNoteInteractively"
   >;
   getFile: (path: string) => TFile | null;
-  canCreate?: boolean;
   openNote?: LiteratureNoteNavigation["Service"]["open"];
 }
 
@@ -133,6 +132,7 @@ export async function makeNotesHost(deps: NotesHostDeps) {
     installedStyles: Effect.succeed([]),
     createProfile: () => Effect.undefined,
     importProfile: () => Effect.undefined,
+    recoveryApp: undefined,
   });
   const runtime = buildRuntime(
     Layer.mergeAll(navigation, layerNoteReplacedKeys).pipe(
@@ -157,10 +157,7 @@ export async function makeNotesHost(deps: NotesHostDeps) {
     navigation: LiteratureNoteNavigation.of({
       open: ("openNote" in deps && deps.openNote) || desktopNavigation.open,
       openItem: desktopNavigation.openItem,
-      create:
-        "canCreate" in deps && deps.canCreate === false
-          ? Option.none()
-          : desktopNavigation.create,
+      create: desktopNavigation.create,
     }),
   });
   stack.defer(notes.on("changed", () => {}));

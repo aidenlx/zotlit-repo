@@ -109,7 +109,6 @@ export class FrontmatterWriteFailed extends Schema.TaggedError<
 }) {}
 
 export interface LiteratureNotes {
-  readonly canCreate: boolean;
   find(itemKey: string): LiteratureNoteLink | null;
   on(
     event: "changed" | "frontmatter-changed",
@@ -265,15 +264,13 @@ export function literatureNotes(deps: LiteratureNotesDeps): LiteratureNotes {
   const createNote = Effect.fn("QueryView.createNote")(function* (
     itemKey: string,
   ) {
-    if (Option.isNone(navigation.create)) return null;
     const { reads } = yield* ZoteroReads;
     const item = (yield* reads.ItemsByIndexedKeys({
       indexedKeys: [itemKey],
     })).get(itemKey);
-    return item ? yield* navigation.create.value(item) : null;
+    return item ? yield* navigation.create(item) : null;
   });
   return {
-    canCreate: Option.isSome(navigation.create),
     find: (itemKey) => firstNote(itemKey) ?? null,
     on: (event, listener) => {
       const off = registry.subscribe(revisions[event], listener);

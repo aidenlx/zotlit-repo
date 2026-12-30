@@ -41,6 +41,7 @@ it.effect(
           installedStyles: Effect.succeed([]),
           createProfile: () => Effect.undefined,
           importProfile: () => Effect.undefined,
+          recoveryApp: undefined,
         }).pipe(
           Layer.provideMerge(
             Layer.mergeAll(
