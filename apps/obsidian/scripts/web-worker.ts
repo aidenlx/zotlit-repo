@@ -35,12 +35,6 @@ export const FLOOR_FILL: EmbeddedWorkerOptions["fill"] = {
   scriptUrlGlobal: FLOOR_PIECE_URL_GLOBAL,
 };
 
-const NOTICES = {
-  fallbacks: fileURLToPath(
-    new URL("../../../licences/manifest.json", import.meta.url),
-  ),
-};
-
 const WASM_GLUE = [/[\\/]@sqlite\.org[\\/]sqlite-wasm[\\/]dist[\\/]/];
 
 // The glue code of the dependency reads its own URL, which a bundled Worker lacks.
@@ -80,7 +74,6 @@ export function webWorkerRoot(
     runtime: RUNTIMES.webWorker,
     form: "script",
     ...(pack && { pack }),
-    notices: NOTICES,
     fill: FLOOR_FILL,
     floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: ZOTLIT_FLOOR },
     config: {
@@ -107,7 +100,6 @@ export function floorPieceRoot(mode: string): EmbeddedWorkerOptions {
     },
     runtime: RUNTIMES.webWorker,
     form: "deflated",
-    notices: NOTICES,
     config: webConfig(mode),
   };
 }

@@ -29,10 +29,17 @@ export const HOST_MODULES = [
  * @param {object} options
  * @param {string} options.entry the module whose default export is the plugin class.
  * @param {string} options.styles the bundle package's stylesheet.
+ * @param {string} options.notices the licence notices of the bundled packages. Obsidian installs only main.js, manifest.json and styles.css, so they go into main.js as a comment, after the minifier, which drops comments.
  * @param {string} options.outDir the folder Obsidian loads the plugin from.
  * @param {Record<string, string>} [options.alias] module names to resolve to a file.
  */
-export async function buildPlugin({ entry, styles, outDir, alias = {} }) {
+export async function buildPlugin({
+  entry,
+  styles,
+  notices,
+  outDir,
+  alias = {},
+}) {
   const result = await build({
     configFile: false,
     envDir: false,
@@ -63,7 +70,14 @@ export async function buildPlugin({ entry, styles, outDir, alias = {} }) {
   if (main?.type !== "chunk" || others.length > 0) {
     throw new Error("The build must produce one file, main.js.");
   }
-  await writeFile(join(outDir, "main.js"), asciiOnly(main.code));
+  const notice = (await readFile(notices, "utf8"))
+    .replaceAll("*/", "*\\/")
+    .replaceAll("©", "(c)")
+    .replaceAll(/[“”]/g, '"');
+  await writeFile(
+    join(outDir, "main.js"),
+    asciiOnly(`/*\n${notice}*/\n${main.code}`),
+  );
   await copyFile(styles, join(outDir, "styles.css"));
 }
 
@@ -173,9 +187,11 @@ if (process.argv[1] === import.meta.filename) {
       "package.json must list one dependency: the plugin's bundle package.",
     );
   }
+  const { resolve } = createRequire(manifestPath);
   await buildPlugin({
     entry: join(root, "src/main.ts"),
-    styles: createRequire(manifestPath).resolve(`${bundle}/styles.css`),
+    styles: resolve(`${bundle}/styles.css`),
+    notices: resolve(`${bundle}/THIRD-PARTY-NOTICES.txt`),
     outDir: root,
   });
 }

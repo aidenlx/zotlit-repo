@@ -3,8 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import type { LicenceFallback } from "./worker-notices.ts";
-import { bundledNotice } from "./worker-notices.ts";
+import type { LicenceFallback } from "./bundled-notices.ts";
+import {
+  bundledNotice,
+  bundledPackages,
+  missingNotices,
+  noticeComment,
+} from "./bundled-notices.ts";
 
 async function workspace(
   packages: Record<
@@ -39,19 +44,23 @@ async function workspace(
     manifest,
     JSON.stringify(fallbacks.map(({ text: _text, ...entry }) => entry)),
   );
-  return { moduleIds, manifest };
+  return { packages: await bundledPackages(moduleIds), manifest };
 }
 
 describe("bundledNotice", () => {
   it("lists two versions of one package and stops on the one with no licence", async () => {
-    const { moduleIds, manifest } = await workspace({
+    const { packages, manifest } = await workspace({
       "node_modules/alpha": {
         version: "1.0.0",
         files: { LICENSE: "alpha one" },
       },
       "node_modules/beta/node_modules/alpha": { version: "2.0.0" },
     });
-    const { notice, failures } = await bundledNotice(moduleIds, [], manifest);
+    const { notice, failures } = await bundledNotice("main.js", {
+      packages,
+      comments: [],
+      manifest,
+    });
     expect(notice).toContain("alpha 1.0.0 (MIT)\n\nalpha one");
     expect(failures).toEqual([
       expect.stringContaining(
@@ -61,7 +70,7 @@ describe("bundledNotice", () => {
   });
 
   it("includes every licence file and the NOTICE file of a package", async () => {
-    const { moduleIds, manifest } = await workspace({
+    const { packages, manifest } = await workspace({
       "node_modules/@scope/dual": {
         version: "3.0.0",
         files: {
@@ -72,7 +81,11 @@ describe("bundledNotice", () => {
         },
       },
     });
-    const { notice, failures } = await bundledNotice(moduleIds, [], manifest);
+    const { notice, failures } = await bundledNotice("main.js", {
+      packages,
+      comments: [],
+      manifest,
+    });
     expect(failures).toEqual([]);
     expect(notice).toContain("apache text\n\nmit text\n\nnotice text");
     expect(notice).not.toContain("readme");
@@ -82,10 +95,14 @@ describe("bundledNotice", () => {
     ["only a notice file", { "NOTICE.md": "notice text" }],
     ["a script named like a licence", { "license-checker.js": "code" }],
   ])("stops on a package with %s", async (_what, files) => {
-    const { moduleIds, manifest } = await workspace({
+    const { packages, manifest } = await workspace({
       "node_modules/gamma": { version: "1.0.0", files },
     });
-    const { failures } = await bundledNotice(moduleIds, [], manifest);
+    const { failures } = await bundledNotice("main.js", {
+      packages,
+      comments: [],
+      manifest,
+    });
     expect(failures).toEqual([
       expect.stringContaining(
         "bundles gamma 1.0.0, which ships no licence file",
@@ -94,7 +111,7 @@ describe("bundledNotice", () => {
   });
 
   it("reads licence documents that are files and skips a directory named like one", async () => {
-    const { moduleIds, manifest } = await workspace({
+    const { packages, manifest } = await workspace({
       "node_modules/delta": {
         version: "1.0.0",
         files: {
@@ -105,13 +122,17 @@ describe("bundledNotice", () => {
         dirs: ["licenses"],
       },
     });
-    const { notice, failures } = await bundledNotice(moduleIds, [], manifest);
+    const { notice, failures } = await bundledNotice("main.js", {
+      packages,
+      comments: [],
+      manifest,
+    });
     expect(failures).toEqual([]);
     expect(notice).toContain("copying text\n\nlicence text\n\nnotice text");
   });
 
   it("finds the fallback of each bundled version of a package", async () => {
-    const { moduleIds, manifest } = await workspace(
+    const { packages, manifest } = await workspace(
       {
         "node_modules/epsilon": { version: "1.0.0" },
         "node_modules/zeta/node_modules/epsilon": { version: "2.0.0" },
@@ -124,7 +145,11 @@ describe("bundledNotice", () => {
         text: `epsilon licence ${version}`,
       })),
     );
-    const { notice, failures } = await bundledNotice(moduleIds, [], manifest);
+    const { notice, failures } = await bundledNotice("main.js", {
+      packages,
+      comments: [],
+      manifest,
+    });
     expect(failures).toEqual([]);
     expect(notice).toContain("epsilon licence 1.0.0");
     expect(notice).toContain("epsilon licence 2.0.0");
@@ -138,7 +163,7 @@ describe("bundledNotice", () => {
       source: "upstream tag",
       text: `vendored ${pkg}`,
     });
-    const { moduleIds, manifest } = await workspace(
+    const { packages, manifest } = await workspace(
       {
         "node_modules/own": {
           version: "1.0.0",
@@ -153,7 +178,11 @@ describe("bundledNotice", () => {
         fallback("moved", "1.0.0"),
       ],
     );
-    const { notice, failures } = await bundledNotice(moduleIds, [], manifest);
+    const { notice, failures } = await bundledNotice("main.js", {
+      packages,
+      comments: [],
+      manifest,
+    });
     expect(notice).toContain("own text");
     expect(notice).not.toContain("vendored own");
     expect(notice).toContain("vendored bare");
@@ -165,10 +194,11 @@ describe("bundledNotice", () => {
   });
 
   it("carries the legal comments of the bundled code", async () => {
-    const { moduleIds, manifest } = await workspace({});
-    const { notice } = await bundledNotice(
-      moduleIds,
-      [
+    const { packages, manifest } = await workspace({});
+    const { notice } = await bundledNotice("main.js", {
+      packages,
+      manifest,
+      comments: [
         {
           type: "Block",
           value: " @preserve\n** glue licence\n",
@@ -178,11 +208,31 @@ describe("bundledNotice", () => {
         { type: "Block", value: "! kept */ inside", start: 2, end: 3 },
         { type: "Line", value: " a plain comment", start: 4, end: 5 },
       ],
-      manifest,
-    );
+    });
     expect(notice).toContain("The bundled code carries these notices:");
     expect(notice).toContain("@preserve\n** glue licence");
-    expect(notice).toContain("! kept *\\/ inside");
+    expect(noticeComment(notice)).toContain("! kept *\\/ inside");
     expect(notice).not.toContain("a plain comment");
+  });
+});
+
+describe("missingNotices", () => {
+  it("names each package whose notice the shipped file lost, by its version", async () => {
+    const { packages, manifest } = await workspace({
+      "node_modules/alpha": { version: "1.0.0", files: { LICENSE: "text" } },
+      "node_modules/beta": { version: "1.0.0", files: { LICENSE: "text" } },
+    });
+    const { notice } = await bundledNotice("main.js", {
+      packages,
+      comments: [],
+      manifest,
+    });
+    const missing = (text: string) =>
+      missingNotices("main.js", { packages, text });
+    expect(missing(`${noticeComment(notice)}code();`)).toEqual([]);
+    expect(missing(notice.replace("beta 1.0.0", "beta 1.0.1"))).toEqual([
+      "main.js bundles beta 1.0.0 and does not hold its licence notice",
+    ]);
+    expect(missing("code();")).toHaveLength(2);
   });
 });

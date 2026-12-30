@@ -31,13 +31,13 @@ async function workerModule(
   {
     fixture = "scheduler-worker.ts",
     runtime = RUNTIMES.desktopWorker,
-    notices,
+    licenceManifest,
     fill,
     pack,
   }: {
     fixture?: string;
     runtime?: Runtime;
-    notices?: EmbeddedWorkerOptions["notices"];
+    licenceManifest?: string;
     fill?: EmbeddedWorkerOptions["fill"];
     pack?: EmbeddedWorkerOptions["pack"];
   } = {},
@@ -47,7 +47,7 @@ async function workerModule(
     entry: resolve(import.meta.dirname, "__fixtures__", fixture),
     runtime,
     form,
-    notices,
+    licenceManifest,
     fill,
     pack,
     config: {
@@ -58,8 +58,11 @@ async function workerModule(
       target: "es2025",
     },
   });
-  const load = plugin.load as (this: unknown, id: string) => Promise<string>;
-  return load.call(
+  const load = plugin.load as (
+    this: unknown,
+    id: string,
+  ) => Promise<{ code: string }>;
+  const { code } = await load.call(
     {
       addWatchFile: () => {},
       error: (message: string) => {
@@ -68,6 +71,7 @@ async function workerModule(
     },
     `\0${ID}`,
   );
+  return code;
 }
 
 const exportedValue = (module: string): unknown =>
@@ -200,7 +204,7 @@ describe("embeddedWorker", () => {
       workerModule(false, "deflated", {
         fixture: "unlicensed-package-worker.ts",
         runtime: RUNTIMES.webWorker,
-        notices: { fallbacks: await emptyManifest() },
+        licenceManifest: await emptyManifest(),
       }),
     ).rejects.toThrow(
       /worker\.js bundles @sqlite\.org\/sqlite-wasm \S+, which ships no licence file/,

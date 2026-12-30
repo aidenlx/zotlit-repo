@@ -14,8 +14,8 @@ async function builtPiece(): Promise<string> {
   const load = embeddedWorker(options).load as (
     this: unknown,
     id: string,
-  ) => Promise<string>;
-  const module = await load.call(
+  ) => Promise<{ code: string }>;
+  const { code: module } = await load.call(
     {
       addWatchFile: () => {},
       error: (message: string) => {

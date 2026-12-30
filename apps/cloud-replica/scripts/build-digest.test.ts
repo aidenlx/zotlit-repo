@@ -125,7 +125,7 @@ test("the build digest changes with each input of the build, and with no other f
     ["the root NOTICE", join(copy.tree, "NOTICE"), appended],
     [
       "the header of the licences",
-      join(copy.tree, "packages/scripts/lib/shell/worker-notices.ts"),
+      join(copy.tree, "packages/scripts/lib/shell/bundled-notices.ts"),
       (text: string) =>
         text.replace(
           "This file bundles these packages under their own licences:",

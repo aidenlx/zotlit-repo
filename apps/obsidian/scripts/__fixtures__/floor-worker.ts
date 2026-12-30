@@ -303,9 +303,9 @@ export async function builtRoot(
   const load = embeddedWorker(options).load as (
     this: unknown,
     id: string,
-  ) => Promise<string>;
+  ) => Promise<{ code: string }>;
   const moduleIds: string[] = [];
-  const module = await load.call(
+  const { code: module } = await load.call(
     {
       addWatchFile: (id: string) => moduleIds.push(id),
       error: (message: string) => {

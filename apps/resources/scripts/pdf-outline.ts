@@ -5,8 +5,10 @@ import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import type { PackSource } from "@zotlit/resource-pack/writer.ts";
 import { pinOf } from "@zotlit/scripts/shell/pack-build";
 
+export const PDF_OUTLINE_RUNTIME = "pdf-outline-runtime";
+
 const FILES = {
-  "pdf-outline-runtime": "pageline.wasm",
+  [PDF_OUTLINE_RUNTIME]: "pageline.wasm",
   "pdf-outline-net": "net.bin",
   "pdf-outline-tree": "tree.bin",
 };

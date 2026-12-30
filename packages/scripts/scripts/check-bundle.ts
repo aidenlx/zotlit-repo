@@ -24,7 +24,7 @@ import {
 } from "#bundle-gate";
 import { installedPack, readsBack } from "#pack-gate";
 import { getWorkspaceRoot } from "#package-roots";
-import { cloudLineOf, RELEASE_LINES } from "#release/lines";
+import { cloudLineOf, PRODUCTS, RELEASE_LINES } from "#release/lines";
 import { BUILT_ROOTS, PUBLISHED_PLUGINS } from "#shell/plugins";
 import { pinsOf, readZotLitPackEntries } from "#shell/zotlit-pack-entries";
 
@@ -58,7 +58,10 @@ async function build(
   cloudLine: string | null,
   bundles: readonly Bundle[],
 ): Promise<void> {
-  const apps = new Set(bundles.map(({ plugin }) => plugin.app));
+  const apps = new Set([
+    ...bundles.map(({ plugin }) => plugin.app),
+    PRODUCTS.zotero.app,
+  ]);
   await $({
     cwd: workspaceRoot,
     stdio: "inherit",
