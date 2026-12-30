@@ -44,6 +44,7 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
       changes: Stream.never,
       open: () => Effect.void,
       editAccessRequests: Stream.never,
+      otherDataOpen: Stream.never,
       discard: () => Effect.void,
       left: Effect.succeed({ count: 0, remove: Effect.void }),
     }),

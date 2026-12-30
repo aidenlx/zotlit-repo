@@ -67,7 +67,7 @@ it("writes the exact read instant with the attachment object version and source 
 });
 
 it.each([keyRejected, unreachable])(
-  "keeps a rejected read write silent",
+  "forgets the key when Zotero rejects it in a read write, and keeps it when Zotero is closed",
   async (write) => {
     const { service, bridge, credentials, disposable } = await localApiClient(
       { item: () => attachment(), write: () => write() },
@@ -75,13 +75,9 @@ it.each([keyRejected, unreachable])(
     );
     await using _owned = disposable;
     await bridge.runPromise(service.probe);
-    const changed = vi.fn();
-    bridge.subscribe(service.serverChanges, changed);
     await bridge.runPromise(
       service.writeLastRead(ATTACHMENT_KEY, SERVER_ID, NOW),
     );
-    await bridge.runPromise(service.probe);
-    expect(changed).not.toHaveBeenCalled();
     expect(credentials.record?.key).toBe(
       write === keyRejected ? undefined : "remembered-key",
     );
@@ -154,7 +150,7 @@ it("does not write after a source change while reading the attachment", async ()
   expect(requests.filter(({ method }) => method === "PATCH")).toEqual([]);
 });
 
-it("silently adopts a source discovered by a rejected background write", async () => {
+it("adopts a source discovered by a rejected background write", async () => {
   let serverID = SERVER_ID;
   const { service, bridge, disposable } = await localApiClient(
     {
@@ -169,8 +165,6 @@ it("silently adopts a source discovered by a rejected background write", async (
   );
   await using _owned = disposable;
   await bridge.runPromise(service.probe);
-  const notice = vi.fn();
-  bridge.subscribe(service.serverChanges, notice);
   await bridge.runPromise(
     service.writeLastRead(ATTACHMENT_KEY, SERVER_ID, NOW),
   );
@@ -178,7 +172,6 @@ it("silently adopts a source discovered by a rejected background write", async (
     kind: "available",
     source: { serverID: "BBBBBBBBBBBB" },
   });
-  expect(notice).not.toHaveBeenCalled();
 });
 
 it("skips a remembered key removed since the probe before any data request", async () => {

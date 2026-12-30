@@ -34,7 +34,8 @@ export const presentOnlineZotero = ({
   target: Effect.map(access, (now) =>
     now.kind === "known" ? Option.some(now.access.userID) : Option.none(),
   ),
-  targetChanges: Stream.empty,
+  openServerID: Effect.succeedNone,
+  changes: Stream.empty,
   hasLeftGroup: (groupID) =>
     Effect.map(
       access,

@@ -44,6 +44,7 @@ async function open() {
               changes: Stream.never,
               open: () => Effect.void,
               editAccessRequests: Stream.never,
+              otherDataOpen: Stream.never,
               discard: () => Effect.void,
               left: Effect.succeed(null),
             }),
@@ -66,7 +67,6 @@ async function open() {
               asked.count += 1;
               return { failure: { kind: "not-remembered" } } as const;
             }),
-            serverChanges: Stream.never,
           }),
         ),
       ),

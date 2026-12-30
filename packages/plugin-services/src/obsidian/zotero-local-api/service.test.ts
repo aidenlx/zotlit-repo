@@ -462,7 +462,6 @@ it("probes the new port when the resolved paths move while a probe is running, a
       seen.push(bridge.runSync(service.state)),
     ),
   );
-  stack.defer(bridge.subscribe(service.serverChanges, (id) => seen.push(id)));
 
   const probing = bridge.runPromise(service.probe);
   await reached.promise;

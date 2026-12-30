@@ -14,7 +14,6 @@ import {
   localApiClient,
   localApiDisabled,
   rateLimited,
-  rootOk,
   unreachable,
   writeAccepted,
   SERVER_ID,
@@ -26,8 +25,6 @@ const ITEM_PATCH: LocalWrite = {
   params: { libraryType: "users", libraryID: 0, itemKey: "PUPR5FG5" },
   payload: { version: 11 },
 };
-
-const OTHER_SERVER_ID = "Zzzz11119999";
 
 it("asks Zotero under the one Client Name, and only when a gesture asks", async () => {
   await using stack = new AsyncDisposableStack();
@@ -486,26 +483,6 @@ it("lets the next Capability Probe retire a read-only library, and says so", asy
 
   await bridge.runPromise(service.probe);
   expect(retired).toHaveBeenCalledOnce();
-});
-
-it("announces a swapped Zotero database from the probe that adopts it", async () => {
-  await using stack = new AsyncDisposableStack();
-  let serverID = SERVER_ID;
-  const { service, bridge } = await setup(stack, {
-    root: () => rootOk({ "Zotero-Server-ID": serverID }),
-  });
-  const changes: string[] = [];
-  stack.defer(
-    bridge.subscribe(service.serverChanges, (id) => changes.push(id)),
-  );
-
-  await bridge.runPromise(service.probe);
-  expect(changes).toEqual([]);
-
-  serverID = OTHER_SERVER_ID;
-  await bridge.runPromise(service.probe);
-  await bridge.runPromise(service.probe);
-  expect(changes).toEqual([OTHER_SERVER_ID]);
 });
 
 it("invalidates the record keyless when Zotero rejects the key", async () => {

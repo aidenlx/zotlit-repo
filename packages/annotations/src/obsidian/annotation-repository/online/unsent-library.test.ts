@@ -527,9 +527,7 @@ it.effect("tells the answer to the access that the question asks for", () =>
           notifier.layer,
           Layer.succeed(UnsentLibrary, library),
           Layer.succeed(AnnotationRepository, online.service),
-          Layer.mock(ZoteroLocalApi, {
-            serverChanges: Stream.never,
-          }),
+          Layer.mock(ZoteroLocalApi, {}),
         ]),
       ),
     );
@@ -600,7 +598,10 @@ const localOf = Effect.fnUntraced(function* (
         }))) as ZoteroReads["Service"]["reads"]["DatabaseIdentity"],
     }),
   };
-  const present = presentLocalZotero(zoteroReads);
+  const present = presentLocalZotero(zoteroReads, {
+    state: Effect.succeed({ kind: "probing" }),
+    changes: Stream.never,
+  });
   const library = yield* libraryOf(online, KNOWN, { present });
   return {
     ...library,
@@ -712,21 +713,24 @@ const besideZotero = Effect.fnUntraced(function* (
   );
   let hasFolder = true;
   const events = yield* PubSub.unbounded<ZoteroReadsEvent>();
-  const present = presentLocalZotero({
-    events: Stream.fromPubSub(events),
-    reads: stubService<ZoteroReads["Service"]["reads"]>("ZoteroReadsApi", {
-      DatabaseIdentity: (() =>
-        Effect.suspend(() =>
-          hasFolder
-            ? Effect.succeed({
-                userID: null,
-                localUserKey: null,
-                serverID: FIRST,
-              })
-            : Effect.fail(DbUnavailable.make({ message: "No data folder" })),
-        )) as ZoteroReads["Service"]["reads"]["DatabaseIdentity"],
-    }),
-  });
+  const present = presentLocalZotero(
+    {
+      events: Stream.fromPubSub(events),
+      reads: stubService<ZoteroReads["Service"]["reads"]>("ZoteroReadsApi", {
+        DatabaseIdentity: (() =>
+          Effect.suspend(() =>
+            hasFolder
+              ? Effect.succeed({
+                  userID: null,
+                  localUserKey: null,
+                  serverID: FIRST,
+                })
+              : Effect.fail(DbUnavailable.make({ message: "No data folder" })),
+          )) as ZoteroReads["Service"]["reads"]["DatabaseIdentity"],
+      }),
+    },
+    api,
+  );
   const library = yield* libraryOf(online, KNOWN, { present });
   const notifier = testNotifier();
   yield* Layer.build(
