@@ -236,6 +236,7 @@ const repoLayer = defineConfig({
         "zotlit-owners/file-menu": "error",
         "zotlit-owners/library-log-sink": "error",
         "zotlit-owners/cloud-contract-client": "error",
+        "zotlit-owners/wasi-shim": "error",
       },
     },
     {
