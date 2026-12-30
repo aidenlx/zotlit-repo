@@ -128,7 +128,9 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
     serviceGroup(
       "CitationEngine",
       { provides: [CitationEngine], requires: [ResourcePackPlatform] },
-      layerCitationEngine(citationEngineWorker, { idleTimeToLive: "1 minute" }),
+      layerCitationEngine(citationEngineWorker, {
+        idleTimeToLive: "30 seconds",
+      }),
     ),
     serviceGroup(
       "CitationStyles",
