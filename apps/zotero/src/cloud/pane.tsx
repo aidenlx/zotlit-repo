@@ -39,7 +39,6 @@ export const attachCloud = Effect.fnUntraced(function* (pane: PrefsPane) {
   const fileSync = yield* makeCloudFileSync(window);
   const run = yield* FiberSet.makeRuntime<CloudServices>();
   const { accountOrigin, filesUrl, pricingUrl } = lineOrigins(fileSync.line);
-  const computer = yield* SubscriptionRef.make("");
   const password = yield* SubscriptionRef.make<
     Redacted.Redacted<string> | undefined
   >(undefined);
@@ -58,6 +57,7 @@ export const attachCloud = Effect.fnUntraced(function* (pane: PrefsPane) {
     "retry-after-check": Effect.andThen(fileSync.accountChecked, fileSync.use),
     "set-up": fileSync.use,
     stop: fileSync.stop,
+    "turn-on": fileSync.turnOn,
   };
   const actions: CloudActions = {
     act: (action) => {
@@ -80,10 +80,9 @@ export const attachCloud = Effect.fnUntraced(function* (pane: PrefsPane) {
     const shown = yield* SubscriptionRef.get(password);
     const flow = yield* SubscriptionRef.get(fileSync.flow);
     const usage = yield* SubscriptionRef.get(fileSync.usage);
-    const name = yield* SubscriptionRef.get(computer);
     render(
       <CloudSection
-        view={cloudView(flow, usage, name)}
+        view={cloudView(flow, usage)}
         phoneValues={
           record
             ? phoneValues({
@@ -116,10 +115,6 @@ export const attachCloud = Effect.fnUntraced(function* (pane: PrefsPane) {
   yield* notifier.observe(["sync"], "zotlit-cloud-usage", (event) => {
     if (event === "finish") run(fileSync.readUsage);
   });
-  yield* fileSync.nameOfThisComputer.pipe(
-    Effect.flatMap((name) => SubscriptionRef.set(computer, name)),
-    Effect.forkScoped,
-  );
   yield* SubscriptionRef.changes(fileSync.flow).pipe(
     Stream.filter((flow) => flow._tag !== "InUse"),
     Stream.runForEach(() => SubscriptionRef.set(password, undefined)),
@@ -129,7 +124,6 @@ export const attachCloud = Effect.fnUntraced(function* (pane: PrefsPane) {
     [
       SubscriptionRef.changes(fileSync.flow),
       SubscriptionRef.changes(fileSync.usage),
-      SubscriptionRef.changes(computer),
       SubscriptionRef.changes(password),
     ],
     { concurrency: "unbounded" },

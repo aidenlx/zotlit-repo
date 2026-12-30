@@ -14,13 +14,14 @@ import { ZoteroSync } from "#kit/zotero-sync.ts";
 export type StorageAddress = Pick<ZoteroFileSync, "scheme" | "url">;
 
 export type FileSyncState =
-  | { readonly _tag: "AccountCheck" }
+  | { readonly _tag: "AccountCheck"; readonly credentialName: string }
   | { readonly _tag: "Off" }
   | { readonly _tag: "OtherServer"; readonly server: string }
   | {
       readonly _tag: "InUse";
       readonly record: FileSyncRecord;
       readonly address: StorageAddress;
+      readonly enabled: boolean;
     };
 
 export function storageAddress(origin: string): StorageAddress {
@@ -54,7 +55,12 @@ export function fileSyncState(
   current: ZoteroFileSync,
 ): FileSyncState {
   if (record && isOurs(record, current)) {
-    return { _tag: "InUse", record, address: lineAddress(record.line) };
+    return {
+      _tag: "InUse",
+      record,
+      address: lineAddress(record.line),
+      enabled: current.enabled,
+    };
   }
   if (current.enabled && current.protocol === "webdav" && current.url !== "") {
     return { _tag: "OtherServer", server: addressText(current) };
@@ -64,8 +70,9 @@ export function fileSyncState(
 
 export const readFileSyncState = Effect.gen(function* () {
   const storage = yield* ZoteroStorage;
-  if (yield* storage.accountCheckPending)
-    return { _tag: "AccountCheck" } satisfies FileSyncState;
+  const credentialName = yield* storage.nameToCheck;
+  if (credentialName !== undefined)
+    return { _tag: "AccountCheck", credentialName } satisfies FileSyncState;
   const record = yield* storage.record;
   const settings = yield* storage.settings;
   return fileSyncState(record, settings);
@@ -96,6 +103,7 @@ const writeSettings = Effect.fnUntraced(function* (
 export const useCloudFileSync = Effect.fnUntraced(function* (
   line: WorkerLine,
   login: WebdavLogin,
+  credentialName: string,
 ) {
   const storage = yield* ZoteroStorage;
   const credentials = yield* CredentialStore;
@@ -114,7 +122,12 @@ export const useCloudFileSync = Effect.fnUntraced(function* (
   if (!saved) return "password-not-saved";
   if (earlier && earlier.username !== login.username)
     yield* credentials.remove(earlier.username);
-  yield* storage.saveRecord({ line, username: login.username, prior });
+  yield* storage.saveRecord({
+    line,
+    credentialName,
+    username: login.username,
+    prior,
+  });
   yield* writeSettings(current, {
     enabled: true,
     protocol: "webdav",
@@ -126,6 +139,12 @@ export const useCloudFileSync = Effect.fnUntraced(function* (
   );
   return "in-use";
 }, Effect.uninterruptible);
+
+export const turnOnFileSync = Effect.gen(function* () {
+  const storage = yield* ZoteroStorage;
+  const current = yield* storage.settings;
+  yield* writeSettings(current, { ...current, enabled: true });
+}).pipe(Effect.uninterruptible);
 
 export const stopCloudFileSync = Effect.gen(function* () {
   const storage = yield* ZoteroStorage;

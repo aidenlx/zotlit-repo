@@ -110,6 +110,7 @@ describe("the storage use", () => {
 describe("readStorageUsage", () => {
   const record: FileSyncRecord = {
     line: "development",
+    credentialName: "Zotero on lab-mac",
     username: "wd_8f2k",
     prior: {
       enabled: true,

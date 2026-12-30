@@ -5,7 +5,7 @@ import type { StatusTone } from "#prefs/ui/status-icon.tsx";
 
 import { storageUsageWords } from "@zotlit/shared/storage-usage";
 
-import type { FailReason, Flow } from "./device-flow.ts";
+import type { Failure, Flow } from "./device-flow.ts";
 import type { StorageUsage } from "./storage-usage.ts";
 
 export type CloudAction =
@@ -17,7 +17,8 @@ export type CloudAction =
   | "plans"
   | "retry-after-check"
   | "set-up"
-  | "stop";
+  | "stop"
+  | "turn-on";
 
 export interface ActionView {
   readonly action: CloudAction;
@@ -78,12 +79,9 @@ const TRY_AGAIN: ActionView = {
   label: { id: "zotlit-pane-try-again" },
 };
 
-function failureView(
-  reason: FailReason,
-  nameOnAccountPage: string,
-): StatusView {
+function failureView(failure: Failure): StatusView {
   const tone = "error";
-  switch (reason) {
+  switch (failure.reason) {
     case "offline":
       return {
         tone,
@@ -119,7 +117,7 @@ function failureView(
         title: { id: "zotlit-pane-sync-failed-unknown" },
         note: {
           id: "zotlit-pane-sync-failed-unknown-fix",
-          args: { name: nameOnAccountPage },
+          args: { name: failure.credentialName },
         },
         fileSyncUnchanged: true,
         below: [
@@ -136,7 +134,7 @@ function failureView(
         title: { id: "zotlit-pane-sync-failed-not-saved" },
         note: {
           id: "zotlit-pane-sync-failed-not-saved-fix",
-          args: { name: nameOnAccountPage },
+          args: { name: failure.credentialName },
         },
         fileSyncUnchanged: true,
         below: [ACCOUNT, TRY_AGAIN],
@@ -160,6 +158,12 @@ const NO_UPLOAD: Fact = {
 const FREE_SPACE: Fact = {
   icon: "trash",
   text: { id: "zotlit-pane-sync-free-space" },
+};
+
+const TURNED_OFF: StatusView = {
+  tone: "warning",
+  title: { id: "zotlit-pane-sync-off" },
+  trail: [{ action: "turn-on", label: { id: "zotlit-pane-sync-turn-on" } }],
 };
 
 const ROOM = {
@@ -250,11 +254,7 @@ function usageView(usage: StorageUsage): StatusView {
   }
 }
 
-export function cloudView(
-  flow: Flow,
-  usage: StorageUsage,
-  nameOnAccountPage: string,
-): CloudView {
+export function cloudView(flow: Flow, usage: StorageUsage): CloudView {
   switch (flow._tag) {
     case "Idle":
     case "Confirm":
@@ -308,14 +308,16 @@ export function cloudView(
     case "Failed":
       return {
         _tag: "SettingUp",
-        status: failureView(flow.reason, nameOnAccountPage),
+        status: failureView(flow),
       };
-    case "InUse":
+    case "InUse": {
+      const withoutPlan = usage._tag === "NoPlan" || usage._tag === "Locked";
       return {
         _tag: "InUse",
-        status: usageView(usage),
+        status: flow.enabled || withoutPlan ? usageView(usage) : TURNED_OFF,
         phoneSetup:
           usage._tag === "NoPlan" ? "none" : flow.justMade ? "open" : "closed",
       };
+    }
   }
 }

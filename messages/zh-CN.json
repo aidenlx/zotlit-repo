@@ -2065,6 +2065,8 @@
     "pane_sync_finishing": "正在设置 Zotero…",
     "pane_sync_verifying": "正在检查连接…",
     "pane_sync_on": "已为“我的文库”开启",
+    "pane_sync_off": "已为“我的文库”关闭",
+    "pane_sync_turn_on": "开启",
     "pane_sync_usage": "已用 {used}，共 {limit}",
     "pane_sync_usage_reading": "正在查看存储用量…",
     "pane_sync_usage_failed": "无法查看存储用量",

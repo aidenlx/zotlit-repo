@@ -27,6 +27,7 @@ export type ZoteroFileSync = typeof ZoteroFileSync.Type;
 
 export const FileSyncRecord = Schema.Struct({
   line: Schema.Literals(["production", "beta", "development"]),
+  credentialName: Schema.String,
   username: Schema.String,
   prior: ZoteroFileSync,
 });
@@ -60,8 +61,8 @@ export class ZoteroStorage extends Context.Service<
     readonly saveRecord: (
       record: FileSyncRecord | undefined,
     ) => Effect.Effect<void>;
-    readonly accountCheckPending: Effect.Effect<boolean>;
-    readonly setAccountCheckPending: (value: boolean) => Effect.Effect<void>;
+    readonly nameToCheck: Effect.Effect<string | undefined>;
+    readonly saveNameToCheck: (name: string | undefined) => Effect.Effect<void>;
   }
 >()("zotlit/zotero/ZoteroStorage") {}
 
@@ -97,12 +98,11 @@ export const layerZoteroStorage = Layer.effect(
       saveRecord: Effect.fnUntraced(function* (record) {
         yield* own.set(RECORD_PREF, record ? encodeRecord(record) : "");
       }),
-      accountCheckPending: Effect.map(
-        own.get(ACCOUNT_CHECK_PREF),
-        (value) => value === true,
+      nameToCheck: Effect.map(own.get(ACCOUNT_CHECK_PREF), (name) =>
+        typeof name === "string" && name !== "" ? name : undefined,
       ),
-      setAccountCheckPending: Effect.fnUntraced(function* (value) {
-        yield* own.set(ACCOUNT_CHECK_PREF, value);
+      saveNameToCheck: Effect.fnUntraced(function* (name) {
+        yield* own.set(ACCOUNT_CHECK_PREF, name ?? "");
       }),
     });
   }),
