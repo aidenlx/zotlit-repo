@@ -85,7 +85,7 @@ export function exportResults(view: QueryView): void {
   );
 }
 
-function CountText({ view }: { view: QueryView }) {
+export function CountText({ view }: { view: QueryView }) {
   const phase = useQueryViewState(view, phaseOf);
   const results = useQueryViewState(view, resultsOf);
   const text = resultCountText(phase, results);
@@ -173,6 +173,63 @@ function ShowAll({
   );
 }
 
+export function ResultsPanel({
+  view,
+  find,
+  close,
+}: {
+  view: QueryView;
+  find: FieldBar;
+  close: () => void;
+}) {
+  const limited = useQueryViewState(
+    view,
+    (s) => shownView(s)?.limit !== undefined,
+  );
+  return (
+    <>
+      {view.can.limit && <LimitField view={view} close={close} />}
+      <PopoverActions>
+        {view.can.limit && (
+          <ShowAll view={view} limited={limited} close={close} />
+        )}
+        {view.can.search && (
+          <PopoverAction
+            icon="text-search"
+            data-query-find-open=""
+            onClick={() => {
+              close();
+              find.show();
+            }}
+          >
+            {m.query_view_find()}
+          </PopoverAction>
+        )}
+        <PopoverAction
+          icon="copy"
+          data-query-copy=""
+          onClick={() => {
+            close();
+            void copyResults(view);
+          }}
+        >
+          {m.query_view_copy()}
+        </PopoverAction>
+        <PopoverAction
+          icon="file-down"
+          data-query-export=""
+          onClick={() => {
+            close();
+            exportResults(view);
+          }}
+        >
+          {m.query_view_export_csv()}
+        </PopoverAction>
+      </PopoverActions>
+    </>
+  );
+}
+
 export function ResultsMenu({
   view,
   find,
@@ -221,52 +278,7 @@ export function ResultsMenu({
         variant="chooser-menu"
         className="zt:flex zt:max-h-[min(--spacing(120),calc(100vh_-_--spacing(2)))] zt:max-w-80 zt:min-w-60 zt:flex-col"
       >
-        {open && (
-          <>
-            {view.can.limit && <LimitField view={view} close={close} />}
-            <PopoverActions>
-              {view.can.limit && (
-                <ShowAll
-                  view={view}
-                  limited={current.limit !== undefined}
-                  close={close}
-                />
-              )}
-              {view.can.search && (
-                <PopoverAction
-                  icon="text-search"
-                  data-query-find-open=""
-                  onClick={() => {
-                    close();
-                    find.show();
-                  }}
-                >
-                  {m.query_view_find()}
-                </PopoverAction>
-              )}
-              <PopoverAction
-                icon="copy"
-                data-query-copy=""
-                onClick={() => {
-                  close();
-                  void copyResults(view);
-                }}
-              >
-                {m.query_view_copy()}
-              </PopoverAction>
-              <PopoverAction
-                icon="file-down"
-                data-query-export=""
-                onClick={() => {
-                  close();
-                  exportResults(view);
-                }}
-              >
-                {m.query_view_export_csv()}
-              </PopoverAction>
-            </PopoverActions>
-          </>
-        )}
+        {open && <ResultsPanel view={view} find={find} close={close} />}
       </PinnedPopover>
     </>
   );

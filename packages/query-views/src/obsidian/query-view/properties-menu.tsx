@@ -91,19 +91,27 @@ export function typedPropertyActions(options: {
   return actions;
 }
 
-export function PropertiesMenu({ view }: { view: QueryView }) {
-  const current = useQueryViewState(view, shownView);
-  const { literatureNotes } = view.tableDeps;
-  const names = useVaultPropertyNames(literatureNotes);
+export function useViewOrder(view: QueryView): {
+  readonly properties: ViewProperties;
+  readonly order: readonly string[];
+  readonly setOrder: (next: readonly string[]) => void;
+} | null {
+  const names = useVaultPropertyNames(view.tableDeps.literatureNotes);
   const properties = useViewProperties(view, names);
-  if (!current || !properties) return null;
-  const order = properties.visible.map((entry) => entry.path);
-  const setOrder = (next: readonly string[]) =>
-    view.document.editView({ order: properties.orderOf(next) });
-  const dataset = current.from ?? "annotations";
+  if (!properties) return null;
+  return {
+    properties,
+    order: properties.visible.map((entry) => entry.path),
+    setOrder: (next) =>
+      view.document.editView({ order: properties.orderOf(next) }),
+  };
+}
 
+export function PropertiesMenu({ view }: { view: QueryView }) {
+  const shown = useViewOrder(view);
+  if (!shown) return null;
   return (
-    <Chooser value={order} onValueChange={setOrder}>
+    <Chooser value={shown.order} onValueChange={shown.setOrder}>
       <Chooser.Trigger
         variant="toolbar"
         aria-label={m.query_view_properties()}
@@ -115,45 +123,62 @@ export function PropertiesMenu({ view }: { view: QueryView }) {
         className="zt:[max-height:min(--spacing(120),calc(100vh_-_--spacing(2)))] zt:min-w-60"
         data-query-properties-popup=""
       >
-        <Chooser.Input
-          placeholder={m.query_view_properties_search()}
-          clearLabel={m.query_view_clear_search()}
-        />
-        <PropertyList
-          properties={properties}
-          order={order}
-          setOrder={setOrder}
-          iconOf={(entry) =>
-            propertyIcon(dataset, entry, (name) =>
-              literatureNotes.propertyType(name),
-            )
-          }
-          pages={view.can.propertyPages}
-          vaults={DATASETS[dataset].literatureNotes}
-        />
+        <PropertiesPanel view={view} />
         <Chooser.Page>
-          {(page) => {
-            if (page === NEW_FORMULA_PAGE)
-              return <NewFormulaPage view={view} />;
-            const entry = properties.kept(page);
-            if (!entry) return <Chooser.PageGone />;
-            const shown = order.includes(page);
-            return (
-              <PropertyPage
-                view={view}
-                entry={entry}
-                shown={shown}
-                onShownChange={(show) =>
-                  view.document.editView({
-                    order: properties.withShown(page, show),
-                  })
-                }
-              />
-            );
-          }}
+          {(page) => <PropertiesPage view={view} page={page} />}
         </Chooser.Page>
       </Chooser.Popup>
     </Chooser>
+  );
+}
+
+export function PropertiesPanel({ view }: { view: QueryView }) {
+  const { literatureNotes } = view.tableDeps;
+  const dataset = useQueryViewState(view, shownView)?.from ?? "annotations";
+  const shown = useViewOrder(view);
+  if (!shown) return null;
+  return (
+    <>
+      <Chooser.Input
+        placeholder={m.query_view_properties_search()}
+        clearLabel={m.query_view_clear_search()}
+      />
+      <PropertyList
+        {...shown}
+        iconOf={(entry) =>
+          propertyIcon(dataset, entry, (name) =>
+            literatureNotes.propertyType(name),
+          )
+        }
+        pages={view.can.propertyPages}
+        vaults={DATASETS[dataset].literatureNotes}
+      />
+    </>
+  );
+}
+
+export function PropertiesPage({
+  view,
+  page,
+}: {
+  view: QueryView;
+  page: string;
+}) {
+  const shown = useViewOrder(view);
+  if (page === NEW_FORMULA_PAGE) return <NewFormulaPage view={view} />;
+  const entry = shown?.properties.kept(page);
+  if (!shown || !entry) return <Chooser.PageGone />;
+  return (
+    <PropertyPage
+      view={view}
+      entry={entry}
+      shown={shown.order.includes(page)}
+      onShownChange={(show) =>
+        view.document.editView({
+          order: shown.properties.withShown(page, show),
+        })
+      }
+    />
   );
 }
 
@@ -174,10 +199,10 @@ function PropertyList({
 }) {
   const query = useChooserQuery().trim();
   const { scope, activeValue } = useChooserScope();
-  const { page, openPage } = useChooserPage();
+  const { shown: listed, openPage } = useChooserPage();
   const [dragging, setDragging] = useState<string | null>(null);
   const [moves, resort] = useReducer((count: number) => count + 1, 0);
-  const sortKey = `${moves}:${page === null}:${query}`;
+  const sortKey = `${moves}:${listed}:${query}`;
   const sortOf = (key: string) => ({
     key,
     paths: listedProperties(properties, query).map((entry) => entry.path),
@@ -204,9 +229,9 @@ function PropertyList({
       (seen.has(label) ? shared : seen).add(label);
     return shared;
   }, [properties]);
-  const keys = useRef({ order, setOrder, page });
+  const keys = useRef({ order, setOrder, listed });
   useLayoutEffect(() => {
-    keys.current = { order, setOrder, page };
+    keys.current = { order, setOrder, listed };
   });
   const groups = useMemo<ChooserGroup<ChooserRow>[]>(() => {
     const items = rows.map((entry): ChooserItemRow => ({
@@ -242,7 +267,7 @@ function PropertyList({
 
   useLayoutEffect(() => {
     const move = (step: number) => (event: KeyboardEvent) => {
-      if (composing(event) || keys.current.page !== null) return;
+      if (composing(event) || !keys.current.listed) return;
       const path = activeValue();
       const { order: now, setOrder: save } = keys.current;
       const at = path === null ? -1 : now.indexOf(path);

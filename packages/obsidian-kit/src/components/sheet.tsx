@@ -1,6 +1,12 @@
 import type { IconButtonProps } from "#components/obsidian/icon-button.tsx";
 import { Scope } from "obsidian";
-import type { Ref, ReactNode, PointerEvent as ReactPointerEvent } from "react";
+import type {
+  Dispatch,
+  Ref,
+  ReactNode,
+  PointerEvent as ReactPointerEvent,
+  SetStateAction,
+} from "react";
 import {
   createContext,
   memo,
@@ -43,6 +49,7 @@ export interface SheetProps extends Partial<SheetHeaderProps> {
   onDetent: (next: Detent) => void;
   /** Dims the app behind the sheet. A tap on the dimmed part closes the sheet. */
   modal?: boolean;
+  label?: string;
   /** Takes Back and Escape before the sheet closes, and returns `true` when it used them. */
   onEscape?: () => boolean;
   ref?: Ref<HTMLDivElement>;
@@ -51,6 +58,7 @@ export interface SheetProps extends Partial<SheetHeaderProps> {
 
 const SheetContext = createContext<{
   readonly headerSlot: HTMLElement | null;
+  readonly setHeading: Dispatch<SetStateAction<string | null>>;
 } | null>(null);
 
 export function useInSheet(): boolean {
@@ -58,7 +66,14 @@ export function useInSheet(): boolean {
 }
 
 export function SheetHeader({ title, back, actions }: SheetHeaderProps) {
-  const slot = useContext(SheetContext)?.headerSlot;
+  const sheet = useContext(SheetContext);
+  const slot = sheet?.headerSlot;
+  const setHeading = sheet?.setHeading;
+  useLayoutEffect(() => {
+    setHeading?.(title);
+    // The header of the next page can mount before this one unmounts.
+    return () => setHeading?.((now) => (now === title ? null : now));
+  }, [setHeading, title]);
   if (!slot) return null;
   return createPortal(
     <div className="zt:grid zt:grid-cols-[1fr_auto_1fr] zt:items-center zt:px-(--page-side-padding) zt:py-(--size-4-1)">
@@ -142,6 +157,7 @@ export function Sheet({
   detent,
   onDetent,
   modal = false,
+  label,
   title,
   back,
   actions,
@@ -161,7 +177,8 @@ export function Sheet({
     [ref],
   );
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
-  const context = useMemo(() => ({ headerSlot }), [headerSlot]);
+  const [heading, setHeading] = useState<string | null>(null);
+  const context = useMemo(() => ({ headerSlot, setHeading }), [headerSlot]);
   const closing = detent === "closed";
   const [present, setPresent] = useState(!closing);
   if (!closing && !present) setPresent(true);
@@ -247,7 +264,7 @@ export function Sheet({
         tabIndex={-1}
         role="dialog"
         aria-modal={modal || undefined}
-        aria-label={title}
+        aria-label={heading ?? label}
         data-detent={detent}
         data-mobile=""
         className={cn(

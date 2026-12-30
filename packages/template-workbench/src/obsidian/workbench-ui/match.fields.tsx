@@ -18,7 +18,11 @@ import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import { useContainerName } from "./host.tsx";
 import { ChipInput } from "./match.chips.tsx";
-import type { MatchConditionKind, MatchVocabulary } from "./match.draft.ts";
+import type {
+  ConditionGroup,
+  MatchConditionKind,
+  MatchVocabulary,
+} from "./match.draft.ts";
 import { MatchInput } from "./match.input.tsx";
 import { MatchSelect } from "./match.rows.tsx";
 
@@ -400,6 +404,8 @@ function kindLabel({ kind, tagLists }: FilterField): string {
     ? kind.slice("custom:".length)
     : KIND_LABELS[kind as NamedFilterFieldKind]();
 }
+
+export type FilterDraft = ConditionGroup<FilterRow>;
 
 export function filterVocabulary(
   dataset: FilterDataset,
