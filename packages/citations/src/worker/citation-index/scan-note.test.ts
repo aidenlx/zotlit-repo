@@ -328,7 +328,22 @@ const conformance: {
   {
     name: "raw HTML block",
     text: `<div>\n${hidden}\n</div>\n\n[[After]]`,
-    record: { wikilinks: [afterLink(4, 0, 126)] },
+    record: {
+      citations: [
+        { start: 6, end: 10, keys: [{ citekey: "k", start: 7, end: 9 }] },
+      ],
+      citekeys: [
+        {
+          kind: "citekey",
+          raw: "k",
+          position: {
+            start: { line: 1, col: 1, offset: 7 },
+            end: { line: 1, col: 3, offset: 9 },
+          },
+        },
+      ],
+      wikilinks: [afterLink(4, 0, 126)],
+    },
   },
   {
     name: "HTML comment block",
@@ -557,7 +572,25 @@ const conformance: {
     text: `- item\n\n      ${hidden}\n\n[[After]]`,
     record: { wikilinks: [afterLink(4, 0, 127)] },
   },
-  { name: "unclosed fence", text: `\`\`\`\n${hidden}`, record: {} },
+  {
+    name: "unclosed fence",
+    text: `\`\`\`\n${hidden}`,
+    record: {
+      citations: [
+        { start: 4, end: 8, keys: [{ citekey: "k", start: 5, end: 7 }] },
+      ],
+      citekeys: [
+        {
+          kind: "citekey",
+          raw: "k",
+          position: {
+            start: { line: 1, col: 1, offset: 5 },
+            end: { line: 1, col: 3, offset: 7 },
+          },
+        },
+      ],
+    },
+  },
   {
     name: "inline code",
     text: `\`${hidden}\` [[After]]`,
@@ -850,9 +883,9 @@ it.each([
     ["see <https://example.org/a>, ", null],
   ],
   ["@k [see $x$]", [null, "see $x$"]],
-  ["[see %%my note%% @k]", [`see ${" ".repeat(11)} `, null]],
+  ["[see %%my note%% @k]", ["see ", null]],
   ["[see [[@other]] @k]", ["see [[@other|@other]] ", null]],
-  ["[see [[Note|shown]] @k, p. 3]", ["see [[Note|shown]] ", ", p. 3"]],
+  ["[see [[Note|shown]] @k, p. 3]", ["see [[Note|shown]] ", null]],
   [
     "[see [[a/Note#One#Two]] @k]",
     ["see [[a/Note#One#Two|a/Note > One > Two]] ", null],
@@ -871,7 +904,7 @@ it.each([
     ['see <span class="mark" data-highlight="red">red</span> ', null],
   ],
   ["[a == b == @k]", ["a == b == ", null]],
-  ["[see %%==my note==%% @k]", [`see ${" ".repeat(15)} `, null]],
+  ["[see %%==my note==%% @k]", ["see ", null]],
   [
     "@k [see ==a== [[Note]]]",
     [null, 'see <span class="mark">a</span> [[Note|Note]]'],

@@ -417,7 +417,7 @@ describe("CitationText", () => {
         },
       };
       const h = await makeHarness({
-        body: "$5 [@alpha] x$",
+        body: "$5 [@alpha] x$6",
         documentCitationSet: {
           occurrences: [occurrence],
           citations: [{ ...citation("alpha"), occurrences: [occurrence] }],
@@ -758,7 +758,7 @@ describe("CitationText over wikilink Citations", () => {
       await readText(service);
 
       expect(citationRequests).toEqual([
-        { citations: [`[@${LIT_KEY}, {p. 5}]`, `[@${ALPHA_KEY}, p. 6]`] },
+        { citations: [`[@${LIT_KEY}, {p. 5}]`, `[@${ALPHA_KEY}, {page 6}]`] },
       ]);
       await dispose();
     }),

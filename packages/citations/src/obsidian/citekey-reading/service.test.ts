@@ -411,7 +411,7 @@ describe("CitekeyReading", () => {
       h.process(el, h.ctx);
 
       expect(h.renders.in(el)).toEqual([
-        rendered(`«[see @${ALPHA_KEY}, p. 3]»`).content,
+        rendered(`«[see @${ALPHA_KEY}, {page 3}]»`).content,
       ]);
       expect(el.querySelector(`span.${themeHook.citation}`)).not.toBeNull();
     }),
@@ -435,7 +435,7 @@ describe("CitekeyReading", () => {
         h.changeFile("note.md");
         yield* formatted;
         expect(h.renders.in(el)).toEqual([
-          rendered(`«[*see* @${ALPHA_KEY}, p. 3]»`).content,
+          rendered(`«[*see* @${ALPHA_KEY}, {page 3}]»`).content,
         ]);
         expect(emphasis.isConnected).toBe(false);
       }),

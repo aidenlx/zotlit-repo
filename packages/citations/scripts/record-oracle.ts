@@ -14,9 +14,7 @@ import {
   oracleTexts,
   readOracle,
 } from "#__fixtures__/oracle/cases.ts";
-
-const MARKDOWN_READER =
-  "markdown+wikilinks_title_after_pipe-blank_before_blockquote-pandoc_title_block-yaml_metadata_block-simple_tables-multiline_tables";
+import { MARKDOWN_READER } from "#worker/reader.ts";
 
 const oracle = readOracle();
 const pandoc = await createPandocRuntime(

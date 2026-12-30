@@ -801,7 +801,7 @@ describe(
         const result = yield* exportParsed(
           {
             document: { sourcePath: SOURCE, links: [] },
-            markdown: "$5 [@zeta2020] x$",
+            markdown: "$5 [@zeta2020] x$6",
             format: "html",
           },
           {
@@ -819,7 +819,7 @@ describe(
         );
         expect(html).toContain('data-cites="zeta2020"');
         expect(html).toContain("$5");
-        expect(html).toContain("x$");
+        expect(html).toContain("x$6");
       }),
     );
 

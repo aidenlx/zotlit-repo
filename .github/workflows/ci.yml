@@ -24,6 +24,7 @@ jobs:
           filter: blob:none
       - uses: ./.github/actions/setup-workspace
       - run: mise run lint
+      - run: node packages/scripts/citation-parity/run.mjs
 
   tokenizer:
     name: Tokenizer Build

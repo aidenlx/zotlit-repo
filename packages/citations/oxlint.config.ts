@@ -33,6 +33,14 @@ export default defineConfig({
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(runtimeImports),
   overrides: [
+    {
+      // The port uses the upstream captures and cannot import the host regex helpers.
+      files: ["src/worker/citation-reader/{parser,latex}.ts"],
+      rules: {
+        "zotlit-regex/capture-group": "off",
+        "zotlit-regex/dynamic-pattern": "off",
+      },
+    },
     // the parse answer and the library scopes are plain data, compared or sent as JSON text; the parse runs inside Effect.try
     // the citation module takes the items and gives its document as JSON text that it makes itself
     jsonWireText([

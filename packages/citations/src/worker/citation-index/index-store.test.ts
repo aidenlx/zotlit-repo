@@ -222,7 +222,7 @@ it.effect.each([
   },
   {
     edit: "text typed between two citations",
-    typed: SHIFTED.replace("@roe2025 ", "@roe2025 typed "),
+    typed: SHIFTED.replace("Then ", "Then typed "),
   },
   {
     edit: "a line break replaced by a space above an occurrence",

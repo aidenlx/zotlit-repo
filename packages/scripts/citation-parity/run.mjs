@@ -1,0 +1,94 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { parseSync, Visitor } from "oxc-parser";
+
+import { load } from "./load.mjs";
+const { scanCitations } = load("#worker/citation-reader/groups.ts");
+const { readerOptions } = load("#worker/reader-options.ts");
+import { compare } from "./compare.mjs";
+import { generated } from "./generate.mjs";
+import { pandoc } from "./pandoc-inlines.mjs";
+export const BROKEN = [
+  ["footnote", "[see [^1] @K]"],
+  ["html", "[see <u>x</u> @K]"],
+  ["tag", "[see #tag @K]"],
+  ["key inside markup", "[see *a @K*]"],
+  ["semicolon inside markup", "[see ==a; b== @K]"],
+  ["locator after a suppressed author", "-@K [p. 3]"],
+  ["math", "[see $x$ @K]"],
+  ["semicolon in a highlight of a suffix", "[@K, ==a; b==]"],
+].map(([name, note]) => ({ cls: "broken", name, note }));
+const inputs = new Map();
+function add(name, note) {
+  if (typeof note === "string" && note.includes("@"))
+    inputs.set(note, { name, note });
+}
+for (const path of execFileSync("git", ["ls-files", "-z"], {
+  encoding: "utf8",
+}).split("\0")) {
+  if (
+    /\.(?:[cm]?[jt]sx?|ya?ml)$/.test(path) &&
+    path !== "packages/citations/src/worker/reader.ts" &&
+    /markdown[+-][^"\s]*wikilinks_title_after_pipe/.test(
+      readFileSync(path, "utf8"),
+    )
+  )
+    throw new Error(`Duplicate Markdown reader in ${path}`);
+  if (path.endsWith(".md") && /fixture|corpus|vault|docs-walks/.test(path))
+    add(path, readFileSync(path, "utf8"));
+  if (
+    !/^(packages\/(citations|templates|notes|plugin-kernel|query-views|annotations|e2e|scripts)|apps\/obsidian)\/.*(\.test\.tsx?|__fixtures__.*\.ts|__mocks__.*\.ts|walk\.ts|e2e\.ts|fixture.*\.ts)$/.test(
+      path,
+    )
+  )
+    continue;
+  const source = readFileSync(path, "utf8");
+  if (!source.includes("@")) continue;
+  new Visitor({
+    Literal(node) {
+      if (
+        !source.slice(Math.max(0, node.start - 8), node.start).includes("from ")
+      )
+        add(path, node.value);
+    },
+    TemplateLiteral(node) {
+      add(path, node.quasis.map((q) => q.value.cooked).join("X"));
+    },
+  }).visit(parseSync(path, source).program);
+}
+for (const { name, note } of [
+  ...BROKEN,
+  ...generated({ perClass: 300, seed: 20261230 }),
+])
+  add(name, note);
+for (const note of [
+  "@smith. Text",
+  "https://medium.com/@user/x",
+  "% [@title]\n",
+  "---\ntitle: [@y]\n---",
+  "a       b\n-----   -----\n[@a     @b]\n",
+  "-----   -----\n[@a     @b]\n-----   -----",
+  " +-----+-----+\n | [@a | @b] |\n +-----+-----+",
+])
+  add("extensions", note);
+const scan = (texts) =>
+  texts.map((text) =>
+    scanCitations(text, readerOptions).map((g) => ({
+      ...g,
+      items: g.items.map((i) => ({
+        ...i,
+        prefix: { inlines: i.prefix.map(pandoc) },
+        suffix: { inlines: i.suffix.map(pandoc) },
+      })),
+    })),
+  );
+const results = await compare({ input: "mapped", scan }, [...inputs.values()]);
+const wrong = results.filter((r) => r.diffs.length);
+console.log(wrong.length, "differences in", results.length, "inputs");
+for (const r of wrong.slice(0, 30))
+  console.log(
+    r.name,
+    JSON.stringify(r.note).slice(0, 150),
+    JSON.stringify(r.diffs).slice(0, 300),
+  );
+if (wrong.length > 0) process.exitCode = 1;

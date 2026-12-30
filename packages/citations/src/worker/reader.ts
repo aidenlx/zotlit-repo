@@ -1,0 +1,2 @@
+export const MARKDOWN_READER =
+  "markdown+wikilinks_title_after_pipe+mark-blank_before_blockquote-pandoc_title_block-yaml_metadata_block-simple_tables-multiline_tables-example_lists+autolink_bare_uris";

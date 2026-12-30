@@ -1,3 +1,4 @@
+import type { Inline } from "#worker/citation-reader/ast.ts";
 import type { BlockContext, Line } from "@lezer/markdown";
 import { InlineContext, parser } from "@lezer/markdown";
 import { decodeHTMLStrict } from "entities/decode";
@@ -8,11 +9,14 @@ import {
   linktextTitle,
   markdownLinktext,
 } from "@zotlit/plugin-kernel/worker/linktext.ts";
-import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
 import type { ScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
 
 import type { AnnotationLink } from "./annotation-link.ts";
 import { classifyAnnotationLink } from "./annotation-link.ts";
+
+import { scanCitations } from "#worker/citation-reader/groups.ts";
+import { parseLocator } from "#worker/citation-reader/locator.ts";
+import { readerOptions } from "#worker/reader-options.ts";
 
 export interface SourceLocation {
   line: number;
@@ -77,8 +81,8 @@ const codeRuns = new WeakMap<
 >();
 const mathClosers = new WeakMap<InlineContext, number[]>();
 const referenceLabelOpeners = new WeakMap<InlineContext, number>();
-const exhaustedHighlights = new WeakSet<InlineContext>();
 
+const exhaustedHighlights = new WeakSet<InlineContext>();
 const markdown = parser.configure({
   remove: ["Emphasis", "HardBreak", "Entity"],
   defineNodes: [
@@ -429,7 +433,7 @@ export function scanNote(text: string): NoteScanRecord {
   });
   const hiddenFromKeys: { from: number; to: number }[] = [];
   const hiddenFromAffixes: { from: number; to: number }[] = [];
-  const affixRewrites: AffixRewrite[] = [];
+
   const tree = noteParser(text).parse(text);
   tree.iterate({
     enter({ name, from, to }) {
@@ -452,7 +456,7 @@ export function scanNote(text: string): NoteScanRecord {
           });
         }
         mask(hiddenFromKeys, from, to);
-        if (name !== "InlineCode") mask(hiddenFromAffixes, from, to);
+        if (name === "Frontmatter") mask(hiddenFromAffixes, from, to);
         return false;
       }
     },
@@ -477,15 +481,14 @@ export function scanNote(text: string): NoteScanRecord {
         node.parent?.name === "Link" &&
         node.parent.getChild("URL") &&
         name !== "Image" &&
-        name !== "WikiLink" &&
-        name !== "Highlight"
+        name !== "WikiLink"
       )
         return false;
       while (comments[commentIndex] && comments[commentIndex]!.to <= from)
         commentIndex++;
       const comment = comments[commentIndex];
       if (
-        ["WikiLink", "Link", "Image", "Autolink", "Highlight"].includes(name) &&
+        ["WikiLink", "Link", "Image", "Autolink"].includes(name) &&
         comment &&
         comment.from <= from &&
         comment.to > from
@@ -511,7 +514,12 @@ export function scanNote(text: string): NoteScanRecord {
         ].includes(name)
       ) {
         mask(hiddenFromKeys, from, to);
-        if (name !== "InlineCode" && name !== "Math")
+        if (
+          name === "Math" &&
+          text.startsWith("$$", from) &&
+          (text.slice(from, to).includes("\n") ||
+            !text.slice(from + 2, to).includes("$$"))
+        )
           mask(hiddenFromAffixes, from, to);
         return false;
       }
@@ -549,29 +557,7 @@ export function scanNote(text: string): NoteScanRecord {
           }
         }
         mask(hiddenFromKeys, from, to);
-        if (!embedded) {
-          const pipe = content.indexOf("|");
-          const title =
-            pipe < 0 ? linktextTitle(target) : content.slice(pipe + 1).trim();
-          affixRewrites.push({ from, to, text: `[[${target}|${title}]]` });
-        }
         return false;
-      }
-      if (name === "Highlight") {
-        const content = text.slice(from + 2, to - 2);
-        if (content === "" || content !== content.trim()) return;
-        const { color, length } = highlightColor(text, from + 2);
-        // What Pandoc's `mark` extension, off in the Citation Engine, makes of `==text==`.
-        const attribute = color && ` data-highlight="${color}"`;
-        affixRewrites.push(
-          {
-            from,
-            to: from + 2 + length,
-            text: `<span class="mark"${attribute}>`,
-          },
-          { from: to - 2, to, text: "</span>" },
-        );
-        return;
       }
       if (name === "Link" || name === "Image" || name === "Autolink") {
         const url = node.getChild("URL");
@@ -640,9 +626,35 @@ export function scanNote(text: string): NoteScanRecord {
     else if (visible[at] === "$")
       record.ranges.push({ kind: "text-dollar", from: at, to: at + 1 });
   }
-  for (const citation of scanPandocCitations(visible, {
-    affixOf: affixReader(maskedText(text, hiddenFromAffixes), affixRewrites),
-  })) {
+  for (const group of scanCitations(
+    maskedText(text, hiddenFromAffixes),
+    readerOptions,
+  )) {
+    const items = group.items.map((item) => {
+      const suppressAuthor = item.mode === "suppress-author";
+      const prefix = item.prefix.map(markdownInline).join("");
+      const suffix = (
+        item.locator ? parseLocator(item.suffix).rest : item.suffix
+      )
+        .map(markdownInline)
+        .join("");
+      return {
+        citationKey: item.id,
+        mode: item.mode,
+        suppressAuthor,
+        start: item.start - Number(suppressAuthor),
+        end: item.end,
+        prefix: prefix ? `${prefix} ` : null,
+        suffix: suffix || null,
+        locator: item.locator,
+      };
+    });
+    const citation = {
+      start: group.start,
+      end: group.end,
+      mode: items[0]!.mode,
+      items,
+    };
     record.citations.push({
       ...citation,
       keys: citation.items.map(({ citationKey, start, end }) => ({
@@ -661,33 +673,84 @@ export function scanNote(text: string): NoteScanRecord {
   return record;
 }
 
-interface AffixRewrite {
-  readonly from: number;
-  readonly to: number;
-  readonly text: string;
-}
-
-function affixReader(
-  text: string,
-  rewrites: AffixRewrite[],
-): (from: number, to: number) => string {
-  rewrites.sort((a, b) => a.from - b.from);
-  const starts = rewrites.map(({ from }) => from);
-  return (from, to) => {
-    let affix = "";
-    let at = from;
-    for (
-      let index = location(starts, from).line;
-      index < rewrites.length && rewrites[index]!.to <= to;
-      index++
-    ) {
-      const rewrite = rewrites[index]!;
-      if (rewrite.from < at) continue;
-      affix += text.slice(at, rewrite.from) + rewrite.text;
-      at = rewrite.to;
+function markdownInline(x: Inline): string {
+  switch (x.t) {
+    default:
+      break;
+    case "Str":
+    case "RawInline":
+      return x.c;
+    case "Space":
+      return " ";
+    case "SoftBreak":
+      return "\n";
+    case "LineBreak":
+      return "  \n";
+    case "Math":
+      return `$${x.c}$`;
+    case "Code": {
+      const ticks = "`".repeat(
+        1 + Math.max(0, ...Array.from(x.c.matchAll(/`+/g), (m) => m[0].length)),
+      );
+      return ticks + x.c + ticks;
     }
-    return affix + text.slice(at, to);
-  };
+    case "Cite":
+      return x.raw;
+    case "Note":
+      return `^[${x.c
+        .flatMap((b) => b.inlines ?? [])
+        .map(markdownInline)
+        .join("")}]`;
+    case "NoteRef":
+    case "TextCite":
+    case "Ref":
+      throw new Error("Unresolved citation affix");
+  }
+  const inner = x.c.map(markdownInline).join("");
+  switch (x.t) {
+    case "Link":
+    case "Image": {
+      const image = x.t === "Image" ? "!" : "";
+      if (x.wiki) {
+        const target = x.url.replace(/\\$/, "").trim();
+        const title = inner === x.url ? linktextTitle(target) : inner.trim();
+        return `${image}[[${target}${
+          image && inner === x.url ? "" : `|${  title}`
+        }]]`;
+      }
+      return inner === x.url || x.url === `mailto:${inner}`
+        ? `<${inner}>`
+        : `${image}[${inner}](${x.url})`;
+    }
+    case "Mark": {
+      const { color, length } = inner
+        ? highlightColor(inner, 0)
+        : { color: "", length: 0 };
+      return `<span class="mark"${
+        color ? ` data-highlight="${  color  }"` : ""
+      }>${inner.slice(length)}</span>`;
+    }
+    case "SingleQuoted":
+      return `‘${inner}’`;
+    case "DoubleQuoted":
+      return `“${inner}”`;
+    case "Underline":
+      return `<u>${inner}</u>`;
+    case "SmallCaps":
+      return `<span class="smallcaps">${inner}</span>`;
+    case "Span":
+      return `<span>${inner}</span>`;
+    default: {
+      const mark = {
+        Emph: "*",
+        Strong: "**",
+        Strikeout: "~~",
+        Subscript: "~",
+        Superscript: "^",
+      }[x.t];
+      return mark + inner + mark;
+    }
+  }
 }
 
 const HIGHLIGHT_COLORS: Readonly<Record<string, string>> = {
