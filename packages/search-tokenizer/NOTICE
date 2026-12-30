@@ -47,8 +47,7 @@ SPDX-License-Identifier: Unicode-3.0
 The table of Chinese character variants in the Search Tokenizer libraries and
 in the SQLite Engine is generated from the dictionaries TSCharacters,
 STCharacters, TWVariants and HKVariants of OpenCC
-(https://github.com/BYVoid/OpenCC), at commit
-553a89715de7a5dabcd5706b8987179e7fe82eec.
+(https://github.com/BYVoid/OpenCC).
 
 Copyright BYVoid and the OpenCC contributors
 Licensed under the Apache License, Version 2.0. A copy of the License is

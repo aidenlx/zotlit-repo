@@ -1,5 +1,5 @@
 import { regex } from "@zotlit/config/regex";
-import { dictionary } from "@zotlit/shared/__fixtures__/opencc";
+import { dictionary } from "@zotlit/search-tokenizer/opencc.ts";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 
 import type { CorpusPdf, Sample, Truth } from "./anchor-corpus-truth.ts";
@@ -278,12 +278,10 @@ export const onLaterPage = (
 });
 
 /** Simplified to Traditional Chinese by the longest phrase, as OpenCC does. `foldVariants` does not read the phrases. */
-export async function traditionalConverter(): Promise<
-  (text: string) => string
-> {
+export function traditionalConverter(): (text: string) => string {
   const forms = new Map([
-    ...(await dictionary("STCharacters")),
-    ...(await dictionary("STPhrases")),
+    ...dictionary("STCharacters"),
+    ...dictionary("STPhrases"),
   ]);
   const longest = Math.max(...forms.keys().map(({ length }) => length));
   return (text) => {

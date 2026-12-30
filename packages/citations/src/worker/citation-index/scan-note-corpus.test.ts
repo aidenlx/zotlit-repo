@@ -1,10 +1,9 @@
-// Source: quartz-community/remark-obsidian at a80395a3d80f351e67a0afdb63b51a604e010c8e,
-// test/parity/corpus.ts and test/parity/goldens/obsidian.json (compute.links).
-import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
 import type { NoteScanRecord } from "./scan-note.ts";
 import { scanNote } from "./scan-note.ts";
+
+import { obsidianParityCases } from "#__fixtures__/citation-index/obsidian-parity.ts";
 
 const labelPrecedence =
   "Retain Lezer's nested-label and inline-token precedence; matching Obsidian requires replacing the link/reference parser.";
@@ -27,7 +26,16 @@ type LinkFact = readonly [
 
 const deliberateDifferences: Record<
   string,
-  { reason: string; links: LinkFact[]; recordOnly?: true }
+  {
+    reason: string;
+    links?: LinkFact[];
+    record?: Pick<NoteScanRecord, "citekeys"> & {
+      citations: Pick<
+        NoteScanRecord["citations"][number],
+        "start" | "end" | "keys"
+      >[];
+    };
+  }
 > = {
   "probe/autolink-trail/wikilink": {
     reason: bareUrls,
@@ -166,29 +174,29 @@ const deliberateDifferences: Record<
   "probe/autolink/email-escaped": {
     reason:
       "The shared Pandoc grammar reads the unescaped @bar.example.com in prose; the renderer has no citation concept.",
-    links: [],
-    recordOnly: true,
+    record: {
+      citations: [
+        {
+          start: 6,
+          end: 22,
+          keys: [{ citekey: "bar.example.com", start: 6, end: 22 }],
+        },
+      ],
+      citekeys: [
+        {
+          kind: "citekey",
+          raw: "bar.example.com",
+          position: {
+            start: { line: 0, col: 6, offset: 6 },
+            end: { line: 0, col: 22, offset: 22 },
+          },
+        },
+      ],
+    },
   },
 };
 
-const cases = readFileSync(
-  new URL(
-    "../../__fixtures__/citation-index/scan-note-corpus.jsonl",
-    import.meta.url,
-  ),
-  "utf8",
-)
-  .trimEnd()
-  .split("\n")
-  .map(
-    (line) =>
-      JSON.parse(line) as {
-        id: string;
-        text: string;
-        record: Partial<NoteScanRecord>;
-        links: NoteScanRecord["links"];
-      },
-  );
+const cases = obsidianParityCases();
 
 function position(text: string, from: number, to: number) {
   const location = (offset: number) => {
@@ -217,67 +225,30 @@ const empty: Omit<NoteScanRecord, "ranges"> = {
   malformedAnnotationCitations: [],
 };
 
-const normalizedWikilinks: Record<string, NoteScanRecord["wikilinks"]> = {
-  "fuzz/embed/26": [
-    {
+const plainWikilinks = (
+  text: string,
+  links: NoteScanRecord["links"],
+): NoteScanRecord["wikilinks"] =>
+  links
+    .filter(
+      ({ kind, embedded, target, position: { start, end } }) =>
+        kind === "wikilink" &&
+        !embedded &&
+        target !== "" &&
+        !target.includes("#") &&
+        !text.slice(start.offset, end.offset).includes("|"),
+    )
+    .map(({ target, position }) => ({
       kind: "wikilink",
-      raw: "target",
-      position: {
-        start: {
-          line: 0,
-          col: 24,
-          offset: 24,
-        },
-        end: {
-          line: 0,
-          col: 35,
-          offset: 35,
-        },
-      },
-    },
-  ],
-  "token/wikilink/escaped-close": [
-    {
-      kind: "wikilink",
-      raw: "target",
-      position: {
-        start: {
-          line: 0,
-          col: 0,
-          offset: 0,
-        },
-        end: {
-          line: 0,
-          col: 11,
-          offset: 11,
-        },
-      },
-    },
-  ],
-  "token/embed/both-escaped": [
-    {
-      kind: "wikilink",
-      raw: "target",
-      position: {
-        start: {
-          line: 0,
-          col: 2,
-          offset: 2,
-        },
-        end: {
-          line: 0,
-          col: 13,
-          offset: 13,
-        },
-      },
-    },
-  ],
-};
+      raw: target,
+      position,
+    }));
 
-it.each(cases)("$id", ({ id, text, record, links }) => {
+it.each(cases)("$id", ({ id, text, links }) => {
   const difference = deliberateDifferences[id];
-  const expectedLinks = difference ? linkFacts(text, difference.links) : links;
-  const normalized = normalizedWikilinks[id];
+  const expectedLinks = difference?.links
+    ? linkFacts(text, difference.links)
+    : links;
   const { ranges: _ranges, ...occurrences } = scanNote(text);
   expect(
     {
@@ -291,26 +262,23 @@ it.each(cases)("$id", ({ id, text, record, links }) => {
     difference?.reason,
   ).toEqual({
     ...empty,
-    ...record,
-    ...(normalized ? { wikilinks: normalized } : {}),
+    ...difference?.record,
+    wikilinks: plainWikilinks(text, expectedLinks),
     links: expectedLinks,
   });
 });
 
 it("compares every corpus case and accounts for deliberate differences", () => {
-  const ids = new Set(cases.map(({ id }) => id));
-  expect(ids.size).toBe(2612);
-  for (const id of Object.keys(deliberateDifferences))
-    expect(ids.has(id), id).toBe(true);
-  const differences = Object.keys(deliberateDifferences).length;
-  expect(cases.length - differences).toBe(2566);
+  expect(cases.length).toBe(3448);
   const byId = new Map(cases.map((row) => [row.id, row]));
-  for (const [id, difference] of Object.entries(deliberateDifferences).filter(
-    ([, difference]) => !difference.recordOnly,
+  for (const id of Object.keys(deliberateDifferences))
+    expect(byId.has(id), id).toBe(true);
+  for (const [id, { links }] of Object.entries(deliberateDifferences).filter(
+    ([, difference]) => difference.links,
   )) {
     const row = byId.get(id)!;
     expect(
-      linkFacts(row.text, difference.links),
+      linkFacts(row.text, links!),
       `stale deliberate difference: ${id}`,
     ).not.toEqual(row.links);
   }

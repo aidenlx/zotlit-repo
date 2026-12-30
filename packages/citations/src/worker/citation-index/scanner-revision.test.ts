@@ -9,6 +9,7 @@ import { CITATION_FRAGMENT_FIXTURES } from "@zotlit/plugin-kernel/__fixtures__/c
 import type { CitekeyStore, StoredRecord } from "./store.ts";
 import { SCANNER_REVISION } from "./store.ts";
 
+import { obsidianParityCases } from "#__fixtures__/citation-index/obsidian-parity.ts";
 import { makeInProcessClient } from "#core/citation-parse/in-process.ts";
 
 interface ScannerEntry {
@@ -30,11 +31,8 @@ const notes: [note: string, texts: string[]][] = [
       [readFileSync(new URL(name, corpus), "utf8")],
     ]),
   [
-    "scan-note-corpus.jsonl",
-    readFileSync(new URL("scan-note-corpus.jsonl", fixtures), "utf8")
-      .trimEnd()
-      .split("\n")
-      .map((line) => (JSON.parse(line) as { text: string }).text),
+    "@zotlit/remark-obsidian-parity",
+    obsidianParityCases().map(({ text }) => text),
   ],
   [
     "citation-fragments.ts",

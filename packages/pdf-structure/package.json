@@ -33,6 +33,7 @@
     "@zotlit/item-query": "workspace:*",
     "@zotlit/pdfjs": "catalog:",
     "@zotlit/scripts": "workspace:*",
+    "@zotlit/search-tokenizer": "workspace:*",
     "oxlint": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:",

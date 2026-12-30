@@ -47,6 +47,10 @@ export const GENERATED_ARTIFACTS: readonly (readonly GeneratedArtifact[])[] = [
       paths: ["packages/item-query/src/regexp-unicode.json"],
     },
     {
+      task: "@zotlit/search-tokenizer#generate:chinese-variants",
+      paths: ["packages/search-tokenizer/src/chinese-variants.json"],
+    },
+    {
       task: "@zotlit/template-workbench#generate:eta",
       paths: [
         "packages/template-workbench/src/core/language/eta-parser.ts",

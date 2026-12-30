@@ -46,5 +46,11 @@
     "note": "citation-fragments.ts",
     "input": "6c7069b035fa160244a1b1422b72f61840d6a597c7572cb4855c2bc08684be74",
     "record": "5ed8733ec5d48c172d0a0e7d251ecc088d1a09ee4a5a07dd32bc47cc5e883a58"
+  },
+  {
+    "scannerRevision": 1,
+    "note": "@zotlit/remark-obsidian-parity",
+    "input": "1137714391e9c23d93bba25724fb3eab47f0546ff823c6e0a645681a7ee7d2f8",
+    "record": "3def99eedd72af87d572f31c7f1348b36999358b08b717f2127e9b0500d1d32a"
   }
 ]

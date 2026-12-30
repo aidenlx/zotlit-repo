@@ -215,9 +215,15 @@ catalogs:
     '@zotlit/cloud-contract':
       specifier: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz
       version: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz
+    '@zotlit/opencc-data':
+      specifier: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
+      version: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
     '@zotlit/pdfjs':
       specifier: https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz
       version: https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz
+    '@zotlit/remark-obsidian-parity':
+      specifier: https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
+      version: https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
     '@zotlit/zotero-data':
       specifier: https://packages.zotlit.com/zotero-data/a55265facb3d8e48d0db89ffeae5e7c8457bf8b2.tgz
       version: https://packages.zotlit.com/zotero-data/a55265facb3d8e48d0db89ffeae5e7c8457bf8b2.tgz
@@ -1364,6 +1370,9 @@ importers:
       '@zotlit/pandoc-pack':
         specifier: workspace:*
         version: link:../../apps/pandoc-pack
+      '@zotlit/remark-obsidian-parity':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
       fake-indexeddb:
         specifier: 6.2.5
         version: 6.2.5
@@ -2444,6 +2453,9 @@ importers:
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts
+      '@zotlit/search-tokenizer':
+        specifier: workspace:*
+        version: link:../search-tokenizer
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -3125,6 +3137,9 @@ importers:
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
+      '@zotlit/opencc-data':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../resource-pack
@@ -6698,9 +6713,17 @@ packages:
     peerDependencies:
       effect: ^4.2.0
 
+  '@zotlit/opencc-data@https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz':
+    resolution: {integrity: sha512-6xv2wKs2MXATv+E2CmR4I5g9hv/cn6XI8mPJd9jIolWJxDDCaoZ/KEUjHk65q1EBc7wFHq3tPUEWXXMSYLXYUg==, tarball: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz}
+    version: 0.0.0-g553a89715de7
+
   '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz':
     resolution: {integrity: sha512-x1meMwuZ82/2hKVq06kFXef4LcVLGuRzdxyc0K1t7133y46HBvhpFM9+Qz4Oo+VgrPQrgThGqMmuJ8LsU3061w==, tarball: https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz}
     version: 6.5.438-zotlit.22
+
+  '@zotlit/remark-obsidian-parity@https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz':
+    resolution: {integrity: sha512-Wz0CnLUcX3zbjabGJXPBJmg2mlVp2rDeC9ceVjhDcmDWv82ywtlHPus98kuAY5PG8Hu/+niKM1xYECd3IU4jwA==, tarball: https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz}
+    version: 0.0.0-ga80395a3d80f
 
   '@zotlit/zotero-data@https://packages.zotlit.com/zotero-data/a55265facb3d8e48d0db89ffeae5e7c8457bf8b2.tgz':
     resolution: {integrity: sha512-716bpUPOFm8ynMzxgwEiVZRs+AcrE+jkJ3/y1e8GhOB7mRzEAtdhH6AOe0dSAu2WdgIXux67rTNcqtuFNpkIkQ==, tarball: https://packages.zotlit.com/zotero-data/a55265facb3d8e48d0db89ffeae5e7c8457bf8b2.tgz}
@@ -12949,7 +12972,11 @@ snapshots:
     dependencies:
       effect: 4.2.0
 
+  '@zotlit/opencc-data@https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz': {}
+
   '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz': {}
+
+  '@zotlit/remark-obsidian-parity@https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz': {}
 
   '@zotlit/zotero-data@https://packages.zotlit.com/zotero-data/a55265facb3d8e48d0db89ffeae5e7c8457bf8b2.tgz': {}
 
