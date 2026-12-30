@@ -64,10 +64,7 @@ export const SEARCH_VIEW_ICON = "text-search";
 interface SearchViewDeps {
   readonly registry: ViewRegistryHandle;
   readonly opener: Pick<TargetOpener["Service"], "open" | "withoutFile">;
-  readonly navigation: Pick<
-    LiteratureNoteNavigation["Service"],
-    "open" | "openItem" | "create"
-  >;
+  readonly navigation: Pick<LiteratureNoteNavigation["Service"], "openItem">;
   readonly paperMenu: (paper: PaperMenuItem) => Menu;
   readonly openSetting: (row: string) => void;
   readonly pdfs: PdfSearch;
