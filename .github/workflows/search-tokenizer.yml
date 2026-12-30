@@ -106,6 +106,9 @@ jobs:
           sudo apt-get install --yes --no-install-recommends xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1
       - name: Load into Electron
         run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum ' || '' }}node scripts/check-electron.ts --arch ${{ matrix.arch }} dist/first/search-tokenizer.*
+      - name: Load the Native Addon into Electron
+        if: runner.os == 'macOS'
+        run: node scripts/check-electron.ts --arch ${{ matrix.arch }} dist/first/native.node
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
@@ -175,11 +178,14 @@ jobs:
               cp "$library" "libraries/$(basename "$artifact").${library##*.}"
             done
           done
+          for arch in arm64 x64; do
+            cp "built/search-tokenizer-darwin-$arch/native.node" "libraries/native-darwin-$arch.node"
+          done
           cp built-engine/sqlite3.wasm libraries/sqlite-engine.wasm
           files=(libraries/*)
-          test "${#files[@]}" -eq 7
+          test "${#files[@]}" -eq 9
           cd libraries
-          sha256sum search-tokenizer-* sqlite-engine.wasm | tee SHA256SUMS
+          sha256sum search-tokenizer-* native-* sqlite-engine.wasm | tee SHA256SUMS
           echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > RUN
           git rev-parse HEAD > REVISION
           node ../packages/search-tokenizer/scripts/source-digest.ts > SOURCE_DIGEST

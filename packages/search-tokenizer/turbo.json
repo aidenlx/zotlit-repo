@@ -24,7 +24,8 @@
         "$TURBO_ROOT$/packages/search-tokenizer/scripts/build-linux.sh",
         "$TURBO_ROOT$/packages/search-tokenizer/scripts/build-engine.sh",
         "$TURBO_ROOT$/packages/search-tokenizer/scripts/strip-wasm.ts",
-        "$TURBO_ROOT$/.github/workflows/search-tokenizer.yml"
+        "$TURBO_ROOT$/.github/workflows/search-tokenizer.yml",
+        "$TURBO_ROOT$/packages/native/c/**"
       ]
     },
     "test": {

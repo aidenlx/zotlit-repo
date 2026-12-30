@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 export const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
 
-export const SOURCE_FILES: readonly string[] = [
+export const SEARCH_TOKENIZER_FILES: readonly string[] = [
   ...[
     "Cargo.toml",
     "Cargo.lock",
@@ -23,6 +23,11 @@ export const SOURCE_FILES: readonly string[] = [
     "scripts/strip-wasm.ts",
   ].map((path) => `packages/search-tokenizer/${path}`),
   ".github/workflows/search-tokenizer.yml",
+];
+
+export const SOURCE_FILES: readonly string[] = [
+  ...SEARCH_TOKENIZER_FILES,
+  "packages/native/c",
 ];
 
 const git = (root: string, args: readonly string[], input?: string) =>
@@ -93,7 +98,7 @@ if (import.meta.main) {
   const { hideBin } = await import("yargs/helpers");
   await yargs(hideBin(process.argv))
     .usage(
-      "source-digest: print the SHA-256 digest of the source files that determine the Search Tokenizer libraries and the SQLite Engine",
+      "source-digest: print the SHA-256 digest of the source files that determine the Search Tokenizer libraries, the SQLite Engine and the ZotLit Native Addon",
     )
     .command(
       "$0",

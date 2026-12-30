@@ -16,6 +16,27 @@
       }
     ]
   },
+  "nodeApi": {
+    "version": "1.9.0",
+    "headers": [
+      {
+        "url": "https://raw.githubusercontent.com/nodejs/node-api-headers/8d0ef96a771d67f79b5436604d8c697ea70b618e/include/js_native_api.h",
+        "sha256": "0953395662ea63697cd7a77a9320d94aa2829f9c9569abf3a74272b7a2923ce8"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/nodejs/node-api-headers/8d0ef96a771d67f79b5436604d8c697ea70b618e/include/js_native_api_types.h",
+        "sha256": "e785c16a9ce200e801242275cfd59090b029b5dae309a1a258f48d1570bf35ab"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/nodejs/node-api-headers/8d0ef96a771d67f79b5436604d8c697ea70b618e/include/node_api.h",
+        "sha256": "2d4560831e525b47b060ec8a0864ab73993df9e20215ce9f0fe7b24cd31af32a"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/nodejs/node-api-headers/8d0ef96a771d67f79b5436604d8c697ea70b618e/include/node_api_types.h",
+        "sha256": "a25356630d3058f0a0c8937d9f297e9471e037fda58c2696d8a505c2bd99cb00"
+      }
+    ]
+  },
   "emsdk": {
     "repository": "https://github.com/emscripten-core/emsdk.git",
     "commit": "a7c808831a666cc903fedb906c171a718cd97341",

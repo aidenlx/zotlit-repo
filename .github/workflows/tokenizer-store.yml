@@ -44,7 +44,7 @@ jobs:
             echo "::error::The source digest of the Tokenizer Build job is not 64 hex characters."
             exit 1
           fi
-          binaries=(search-tokenizer-darwin-arm64.dylib search-tokenizer-darwin-x64.dylib search-tokenizer-linux-arm64.so search-tokenizer-linux-x64.so search-tokenizer-win32-arm64.dll search-tokenizer-win32-x64.dll sqlite-engine.wasm)
+          binaries=(search-tokenizer-darwin-arm64.dylib search-tokenizer-darwin-x64.dylib search-tokenizer-linux-arm64.so search-tokenizer-linux-x64.so search-tokenizer-win32-arm64.dll search-tokenizer-win32-x64.dll sqlite-engine.wasm native-darwin-arm64.node native-darwin-x64.node)
           files=(RUN REVISION SHA256SUMS SOURCE_DIGEST "${binaries[@]}")
           cd tokenizer-build
           if [ "$(find . -mindepth 1 -maxdepth 1 -printf '%P\n' | sort | xargs)" != "$(printf '%s\n' "${files[@]}" | sort | xargs)" ]; then

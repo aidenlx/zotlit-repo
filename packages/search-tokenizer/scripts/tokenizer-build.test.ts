@@ -282,7 +282,9 @@ describe("the Tokenizer Build of a tree", () => {
   it("accepts a local build for a digest that the store lacks, marks it local, and gives way to the store's build", async () => {
     const library = join(root, "search-tokenizer.dylib");
     writeFileSync(library, "built here");
-    const placed = await placeLocalBuild(ONE, library, {
+    const addon = join(root, "native.node");
+    writeFileSync(addon, "addon built here");
+    const placed = await placeLocalBuild(ONE, [library, addon], {
       store,
       places,
       target: HOST,
@@ -292,10 +294,14 @@ describe("the Tokenizer Build of a tree", () => {
       build: {
         digest: ONE,
         local: true,
-        sha256: { [HOST!.file]: sha256(encode("built here")) },
+        sha256: {
+          [HOST!.file]: sha256(encode("built here")),
+          "native-darwin-arm64.node": sha256(encode("addon built here")),
+        },
       },
     });
     expect(folderFile(HOST!.file)).toBe("built here");
+    expect(folderFile("native-darwin-arm64.node")).toBe("addon built here");
     expect(await getTokenizerBuild(ONE, store, places)).toMatchObject({
       ok: true,
       from: "folder",
@@ -322,7 +328,7 @@ describe("the Tokenizer Build of a tree", () => {
     store.assets.set(ONE, asset(ONE));
     const library = join(root, "search-tokenizer.dylib");
     writeFileSync(library, "built here");
-    const placed = await placeLocalBuild(ONE, library, {
+    const placed = await placeLocalBuild(ONE, [library], {
       store,
       places,
       target: HOST,
