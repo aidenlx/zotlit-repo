@@ -19,21 +19,8 @@ export default defineConfig({
       rules: { "no-restricted-imports": ["error", scriptImports] },
     },
     {
-      files: ["oracle/extract.mjs"],
-      rules: {
-        // the oracle drives the untyped pdf.js internals of a Zotero checkout outside this repository
-        "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-assignment": "off",
-        "typescript/no-unsafe-call": "off",
-        "typescript/no-unsafe-return": "off",
-        "typescript/no-unsafe-argument": "off",
-      },
-    },
-    {
       files: ["src/**"],
       rules: { "zotlit-logging/effect-logging-only": "error" },
     },
   ],
-  // The pinned port is upstream code, copied verbatim.
-  ignorePatterns: ["src/vendor/*.js"],
 });

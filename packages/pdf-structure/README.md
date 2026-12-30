@@ -6,14 +6,15 @@ Obsidian carries the Sort Index and Page Label Zotero's own reader would write.
 Only Zotero's reader computes those two values; the backend stores whatever the
 Local API receives. The Sort Index's middle field is an **index** into the
 page's Structured Characters, so it depends on Zotero's own glyph extraction,
-dedupe and line grouping — which is why this package carries a copy of the
-upstream modules rather than an equivalent of its own.
+dedupe and line grouping — which is why this package runs the upstream modules
+rather than an equivalent of its own. They come from the package
+`@zotlit/zotero-pdf-structure`, built from pinned commits of `zotero/pdf.js` and
+`zotero/reader`.
 
 ## What is inside
 
 | Module                  | What it owns                                                                                                                                                                                                                                                                |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/vendor/`           | The pinned port: `structure.js`, `page-label.js`, `util.js` from `zotero/pdf.js`, and `native-text-selection-map.js` from `zotero/reader`, copied verbatim under a provenance header.                                                                                       |
 | `src/chars.ts`          | The character shapes the port consumes and produces, and `structureChars`, the line grouping over one page.                                                                                                                                                                 |
 | `src/sort-index.ts`     | The reader's `getSortIndex`, its rectangle choice, and the `PPPPP\|OOOOOO\|TTTTT` format.                                                                                                                                                                                   |
 | `src/text-selection.ts` | The reader's text selection: a DOM selection mapped onto Structured Characters (by its text, else by the gesture's ends), the line rectangles and text a highlight or an underline stores, and a stored range with one end dragged to a point or stepped from the keyboard. |
@@ -24,7 +25,7 @@ upstream modules rather than an equivalent of its own.
 | `src/record/`           | The page-structure record: its extractor over a pdf.js document, exported as `@zotlit/pdf-structure/record`. The record type and the codec of its stored form are in `@zotlit/db/pdf-record`.                                                                               |
 | `src/anchor/`           | The PDF Anchor Resolver: the text of a link, with the text around it, to its place in the open file, and the sentence of that place.                                                                                                                                        |
 | `scripts/`              | `extract-record`, which writes the records of PDF files from Node.js, and `anchor-corpus`, which checks the resolver on real PDFs.                                                                                                                                          |
-| `oracle/`               | The golden oracle: Zotero's own modules, run from a local checkout in Node.                                                                                                                                                                                                 |
+| `oracle/`               | The golden oracle: what Zotero's own modules read from a PDF, through `@zotlit/zotero-pdf-structure/oracle`.                                                                                                                                                                |
 
 ## Using it
 
@@ -190,8 +191,8 @@ outside of the plugin reads the JSON files of the command, not this form.
 
 ## Parity
 
-`src/parity.test.ts` runs Zotero's pinned modules in Node over the Fixture PDFs
-and compares the Page Labels and the text ranges, then reproduces the Sort
-Index strings Zotero itself wrote into the Fixture. It needs
-a Zotero checkout; it skips with an explanation when there is none. See
-[`AGENTS.md`](./AGENTS.md).
+`src/parity.test.ts` runs Zotero's pinned modules over the Fixture PDFs and
+compares the Structured Characters, the Page Labels and the text ranges, then
+reproduces the Sort Index strings Zotero itself wrote into the Fixture. The
+oracle has its own copy of the modules in the package, so a `pnpm patch` of the
+port that changes a result fails the test.

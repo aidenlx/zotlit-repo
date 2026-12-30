@@ -1,10 +1,8 @@
-import type { Rect, StructuredPage, ZoteroChar } from "#chars.ts";
+import type { Rect, ZoteroChar } from "#chars.ts";
+import type { Oracle } from "#oracle/ask-zotero.ts";
 import type { PdfPosition } from "#sort-index.ts";
 import type { RangeEnd, RangeStep } from "#text-selection.ts";
-import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { promisify } from "node:util";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -13,12 +11,11 @@ import {
   ATTACHMENTS,
   PARITY_PDFS,
 } from "@zotlit/scripts/fixture/spec";
-import {
-  getPackageRoot,
-  getWorkspaceRoot,
-} from "@zotlit/scripts/package-roots";
+import type { SelectionPages } from "@zotlit/zotero-pdf-structure/oracle";
+import * as zotero from "@zotlit/zotero-pdf-structure/oracle";
 
 import { structureChars } from "#chars.ts";
+import { askZotero } from "#oracle/ask-zotero.ts";
 import { PdfTextStructure } from "#session.ts";
 import { computeSortIndex } from "#sort-index.ts";
 import {
@@ -28,115 +25,16 @@ import {
   textRange,
 } from "#text-selection.ts";
 
-const run = promisify(execFile);
-
-const packageRoot = getPackageRoot(import.meta.filename);
-
-const PINNED_COMMITS = {
-  ".": "22f08d1ceddc8bad5718b3bc6eee9d3ae5dccc2c",
-  reader: "132bb787937a540a09513415fd507654eb0e88f9",
-  "reader/pdfjs/pdf.js": "f57fc80d1c07e4cdc50a767ae0b500b5272123b4",
-} as const;
-
-const git = (repository: string, ...args: string[]) =>
-  run("git", ["-C", repository, ...args])
-    .then(({ stdout }) => stdout.trim())
-    .catch(() => null);
-
-async function defaultCheckout(): Promise<string> {
-  const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
-  const commonDir = await git(
-    workspaceRoot,
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-common-dir",
-  );
-  return join(
-    commonDir ? dirname(commonDir) : workspaceRoot,
-    "..",
-    "zotero-10",
-  );
-}
-
-const checkout =
-  process.env.ZOTLIT_ZOTERO_CHECKOUT ?? (await defaultCheckout());
-
-async function findCheckoutProblem(): Promise<string | null> {
-  for (const [path, commit] of Object.entries(PINNED_COMMITS)) {
-    const repository = join(checkout, path);
-    const head = await git(repository, "rev-parse", "HEAD");
-    if (head !== commit) {
-      return `${repository} is at ${head ?? "no readable revision"}, not the pinned ${commit}`;
-    }
-    const dirty = await git(repository, "status", "--porcelain");
-    if (dirty) {
-      return `${repository} sits at the pinned ${commit} with uncommitted changes on top`;
-    }
-  }
-  return null;
-}
-
-const checkoutProblem = await findCheckoutProblem();
-
-const skip = checkoutProblem !== null;
-
-describe("the golden oracle", () => {
-  it("is a Zotero checkout pinned to the commits the port came from", (context) => {
-    if (checkoutProblem) {
-      context.skip(
-        `${checkoutProblem}. Set ZOTLIT_ZOTERO_CHECKOUT to a zotero/zotero ` +
-          "checkout whose submodules are initialised and pinned to the " +
-          "commits PINNED_COMMITS names.",
-      );
-    }
-    expect(checkoutProblem).toBeNull();
-  });
-});
-
-interface OracleItem {
-  readonly chars: readonly ZoteroChar[];
-}
-
-interface OraclePage {
-  readonly viewBox: Rect;
-  readonly items: readonly OracleItem[];
-  readonly structured: readonly string[];
-}
-
-interface Oracle {
-  readonly numPages: number;
-  readonly catalogPageLabels: readonly string[] | null;
-  readonly pageLabels: readonly string[];
-  readonly pages: readonly OraclePage[];
-}
-
 const oracles = new Map<string, Promise<Oracle>>();
 
-function askZotero(asset: string): Promise<Oracle> {
-  const pending =
-    oracles.get(asset) ??
-    run(
-      process.execPath,
-      [
-        "--import",
-        join(packageRoot, "oracle/register.mjs"),
-        join(packageRoot, "oracle/extract.mjs"),
-        join(ASSET_DIR, asset),
-      ],
-      {
-        env: { ...process.env, ZOTLIT_ZOTERO_CHECKOUT: checkout },
-        maxBuffer: 512 * 1024 * 1024,
-      },
-    ).then(({ stdout }) => JSON.parse(stdout) as Oracle);
+function oracleOf(asset: string): Promise<Oracle> {
+  const pending = oracles.get(asset) ?? askZotero(join(ASSET_DIR, asset));
   oracles.set(asset, pending);
   return pending;
 }
 
-function zoteroChars(items: readonly OracleItem[]): ZoteroChar[] {
-  return items
-    .flatMap((item) => item.chars)
-    .map((char) => ({ ...char, rect: [...char.rect] }));
-}
+const zoteroChars = (chars: readonly zotero.ZoteroChar[]): ZoteroChar[] =>
+  chars.map((char) => ({ ...char, clipped: false }));
 
 const PDFS = [
   "rougier-2014/rougier-2014.pdf",
@@ -145,17 +43,35 @@ const PDFS = [
   ...PARITY_PDFS.map(({ asset }) => asset),
 ];
 
-describe.skipIf(skip)("Structured Characters and Page Labels", () => {
+describe("Structured Characters and Page Labels", () => {
+  it.each(PDFS)(
+    "match Zotero's Structured Characters on %s",
+    async (asset) => {
+      const { pages } = await oracleOf(asset);
+      for (const [pageIndex, page] of pages.entries()) {
+        const { chars } = structureChars(
+          pageIndex,
+          page.viewBox,
+          zoteroChars(page.chars),
+        );
+        expect(chars).toEqual(
+          page.structured.map((char) => ({ ...char, clipped: false })),
+        );
+      }
+    },
+    180_000,
+  );
+
   it.each(PDFS)(
     "match Zotero's Page Labels on %s",
     async (asset) => {
-      const oracle = await askZotero(asset);
+      const oracle = await oracleOf(asset);
       const structure = new PdfTextStructure({
         numPages: oracle.numPages,
         getViewBox: (pageIndex) =>
           Promise.resolve(oracle.pages[pageIndex]!.viewBox),
         getChars: (pageIndex) =>
-          Promise.resolve(zoteroChars(oracle.pages[pageIndex]!.items)),
+          Promise.resolve(zoteroChars(oracle.pages[pageIndex]!.chars)),
         getCatalogPageLabels: () => Promise.resolve(oracle.catalogPageLabels),
       });
 
@@ -165,7 +81,7 @@ describe.skipIf(skip)("Structured Characters and Page Labels", () => {
   );
 });
 
-describe.skipIf(skip)("the Sort Index", () => {
+describe("the Sort Index", () => {
   it("reproduces every Sort Index Zotero wrote into the Fixture", async () => {
     const attachment = ATTACHMENTS.find(({ key }) => key === "RGRPDF24")!;
     type RecordedPdfAnnotation = (typeof ANNOTATIONS)[number] & {
@@ -176,14 +92,14 @@ describe.skipIf(skip)("the Sort Index", () => {
         annotation.parentItemID === attachment.itemID &&
         "pageIndex" in annotation.position,
     );
-    const oracle = await askZotero(attachment.sourceAsset!);
+    const oracle = await oracleOf(attachment.sourceAsset!);
 
     const computed = recorded.map(({ key, position }) => {
       const page = oracle.pages[position.pageIndex]!;
       const structured = structureChars(
         position.pageIndex,
         page.viewBox,
-        zoteroChars(page.items),
+        zoteroChars(page.chars),
       );
       return `${key} ${computeSortIndex(structured, position)}`;
     });
@@ -195,15 +111,15 @@ describe.skipIf(skip)("the Sort Index", () => {
   }, 180_000);
 });
 
-describe.skipIf(skip)("the parity PDFs the Fixture declares", () => {
+describe("the parity PDFs the Fixture declares", () => {
   it.each(PARITY_PDFS)(
     "exercise the branches $branches",
     async ({ asset }) => {
-      const [page] = (await askZotero(asset)).pages;
+      const [page] = (await oracleOf(asset)).pages;
       const chars = structureChars(
         0,
         page!.viewBox,
-        zoteroChars(page!.items),
+        zoteroChars(page!.chars),
       ).chars;
 
       const branches = new Set<string>();
@@ -237,51 +153,7 @@ const withTextLayer = () =>
       ),
   );
 
-interface TextOffset {
-  readonly pageIndex: number;
-  readonly offset: number;
-}
-
-interface ZoteroSelection {
-  extractRange(options: {
-    chars: readonly unknown[];
-    pageIndex: number;
-    anchor: number;
-    head: number;
-  }): { position: { rects: Rect[] }; text: string } | null;
-  extractRangeByRects(options: {
-    chars: readonly unknown[];
-    pageIndex: number;
-    rects: readonly Rect[];
-  }): { from: number; to: number } | null;
-  getSelectionRanges(
-    pdfPages: Record<number, StructuredPage>,
-    anchor: TextOffset,
-    head: TextOffset,
-  ): (ZoteroRange & { readonly sortIndex: string })[];
-  getSelectionRangesByPosition(
-    pdfPages: Record<number, StructuredPage>,
-    position: PdfPosition,
-  ): ZoteroRange[];
-  getReversedSelectionRanges(ranges: ZoteroRange[]): ZoteroRange[];
-  getModifiedSelectionRanges(
-    pdfPages: Record<number, StructuredPage>,
-    ranges: ZoteroRange[],
-    head: { pageIndex: number; rects: Rect[] } | RangeStep,
-  ): ZoteroRange[];
-}
-
-interface ZoteroRange {
-  anchorOffset: number;
-  headOffset: number;
-  anchor?: boolean;
-  head?: boolean;
-  collapsed?: boolean;
-  position: { pageIndex: number; rects: Rect[] };
-  text: string;
-}
-
-describe.skipIf(skip)("text ranges", () => {
+describe("text ranges", () => {
   const pairs = (charCount: number) =>
     Array.from({ length: 40 }, (_, i) => [
       (i * 37) % (charCount + 1),
@@ -291,10 +163,7 @@ describe.skipIf(skip)("text ranges", () => {
   it.each(withTextLayer())(
     "match Zotero's ranges on %s",
     async (asset) => {
-      const zotero = (await import(
-        /* @vite-ignore */ join(checkout, "reader/src/pdf/selection.js")
-      )) as ZoteroSelection;
-      const oracle = await askZotero(asset);
+      const oracle = await oracleOf(asset);
       const got: string[] = [];
       const want: string[] = [];
 
@@ -302,7 +171,7 @@ describe.skipIf(skip)("text ranges", () => {
         const { chars } = structureChars(
           pageIndex,
           page.viewBox,
-          zoteroChars(page.items),
+          zoteroChars(page.chars),
         );
         if (chars.length === 0) continue;
         for (const [anchor, head] of pairs(chars.length)) {
@@ -358,7 +227,7 @@ const printedLines = (...lines: string[]): ZoteroChar[] =>
     }),
   );
 
-describe.skipIf(skip)("the text of wrapped lines", () => {
+describe("the text of wrapped lines", () => {
   it.each([
     {
       language: "Chinese",
@@ -375,9 +244,6 @@ describe.skipIf(skip)("the text of wrapped lines", () => {
   ])(
     "has Zotero's rectangles, and its space only where $language has one",
     async ({ lines, theirText, ourText }) => {
-      const zotero = (await import(
-        /* @vite-ignore */ join(checkout, "reader/src/pdf/selection.js")
-      )) as ZoteroSelection;
       const { chars } = structureChars(
         0,
         [0, 0, 612, 792],
@@ -397,16 +263,13 @@ describe.skipIf(skip)("the text of wrapped lines", () => {
   );
 });
 
-describe.skipIf(skip)("the annotation of a selection between two ends", () => {
+describe("the annotation of a selection between two ends", () => {
   it.each(withTextLayer())(
     "has Zotero's text, rectangles and Sort Index on %s",
     async (asset) => {
-      const zotero = (await import(
-        /* @vite-ignore */ join(checkout, "reader/src/pdf/selection.js")
-      )) as ZoteroSelection;
-      const oracle = await askZotero(asset);
+      const oracle = await oracleOf(asset);
       const pages = oracle.pages.map((page, pageIndex) =>
-        structureChars(pageIndex, page.viewBox, zoteroChars(page.items)),
+        structureChars(pageIndex, page.viewBox, zoteroChars(page.chars)),
       );
       const round = (rects: readonly Rect[] | undefined) =>
         rects?.map((rect) => rect.map((value) => +value.toFixed(3))) ?? null;
@@ -470,16 +333,13 @@ describe.skipIf(skip)("the annotation of a selection between two ends", () => {
   );
 });
 
-describe.skipIf(skip)("dragged range ends", () => {
+describe("dragged range ends", () => {
   it.each(withTextLayer())(
     "match Zotero's pointer path on %s",
     async (asset) => {
-      const zotero = (await import(
-        /* @vite-ignore */ join(checkout, "reader/src/pdf/selection.js")
-      )) as ZoteroSelection;
-      const oracle = await askZotero(asset);
+      const oracle = await oracleOf(asset);
       const pages = oracle.pages.map((page, pageIndex) =>
-        structureChars(pageIndex, page.viewBox, zoteroChars(page.items)),
+        structureChars(pageIndex, page.viewBox, zoteroChars(page.chars)),
       );
       const byIndex = new Map(pages.map((page) => [page.pageIndex, page]));
       const round = (rects: readonly Rect[]) =>
@@ -516,7 +376,7 @@ describe.skipIf(skip)("dragged range ends", () => {
               const x = x1 + (x2 - x1) * dx;
               const y = y1 + (y2 - y1) * dy;
               for (const end of ["start", "end"] as RangeEnd[]) {
-                const expected = zoteroDrag(zotero, {
+                const expected = zoteroDrag({
                   pages: Object.fromEntries(
                     [pageIndex, pageIndex + 1].flatMap((index) => {
                       const page = byIndex.get(index);
@@ -557,16 +417,13 @@ describe.skipIf(skip)("dragged range ends", () => {
   );
 });
 
-describe.skipIf(skip)("stepped range ends", () => {
+describe("stepped range ends", () => {
   it.each(withTextLayer())(
     "match Zotero's key path on %s",
     async (asset) => {
-      const zotero = (await import(
-        /* @vite-ignore */ join(checkout, "reader/src/pdf/selection.js")
-      )) as ZoteroSelection;
-      const oracle = await askZotero(asset);
+      const oracle = await oracleOf(asset);
       const pages = oracle.pages.map((page, pageIndex) =>
-        structureChars(pageIndex, page.viewBox, zoteroChars(page.items)),
+        structureChars(pageIndex, page.viewBox, zoteroChars(page.chars)),
       );
       const byIndex = new Map(pages.map((page) => [page.pageIndex, page]));
       const round = (rects: readonly Rect[]) =>
@@ -591,7 +448,7 @@ describe.skipIf(skip)("stepped range ends", () => {
           };
           for (const end of ["start", "end"] as RangeEnd[]) {
             for (const step of ["left", "right", "up", "down"] as const) {
-              const expected = zoteroDrag(zotero, {
+              const expected = zoteroDrag({
                 pages: Object.fromEntries(
                   [pageIndex - 1, pageIndex, pageIndex + 1].flatMap((index) => {
                     const page = byIndex.get(index);
@@ -636,20 +493,17 @@ describe.skipIf(skip)("stepped range ends", () => {
   );
 });
 
-function zoteroDrag(
-  zotero: ZoteroSelection,
-  {
-    pages,
-    position,
-    end,
-    head,
-  }: {
-    pages: Record<number, StructuredPage>;
-    position: { pageIndex: number; rects: Rect[] };
-    end: RangeEnd;
-    head: { pageIndex: number; rects: Rect[] } | RangeStep;
-  },
-): { rects: Rect[]; nextPageRects: Rect[]; text: string } | null {
+function zoteroDrag({
+  pages,
+  position,
+  end,
+  head,
+}: {
+  pages: SelectionPages;
+  position: { pageIndex: number; rects: Rect[] };
+  end: RangeEnd;
+  head: { pageIndex: number; rects: Rect[] } | RangeStep;
+}): { rects: Rect[]; nextPageRects: Rect[]; text: string } | null {
   let ranges = zotero.getSelectionRangesByPosition(pages, position);
   if (ranges.length === 0) return null;
   if (end === "start") ranges = zotero.getReversedSelectionRanges(ranges);
@@ -684,39 +538,3 @@ function zoteroDrag(
     text: second ? `${first.text} ${second.text}` : first.text,
   };
 }
-
-describe("the vendored port", () => {
-  const marker = "// === verbatim upstream copy starts here ===\n";
-  const upstreamPaths = {
-    "native-text-selection-map.js":
-      "reader/src/pdf/native-text-selection-map.mjs",
-    "structure.js": "reader/pdfjs/pdf.js/src/core/module/structure.js",
-    "page-label.js": "reader/pdfjs/pdf.js/src/core/module/page-label.js",
-    "util.js": "reader/pdfjs/pdf.js/src/core/module/util.js",
-  } as const;
-  const files = Object.entries(upstreamPaths);
-  const omittedUpstream =
-    /\/\/ https:\/\/stackoverflow\.com\/a\/25456134\nexport function basicDeepEqual[^]*?\n\}\n\n/u;
-
-  async function vendored(file: string) {
-    const text = await readFile(join(packageRoot, "src/vendor", file), "utf8");
-    const [header = "", ...body] = text.split(marker);
-    return { header, body: body.join(marker) };
-  }
-
-  it.each(files)(
-    "names the pinned commits in the header of %s",
-    async (file) => {
-      const { header } = await vendored(file);
-      expect([...new Set(header.match(/\b[0-9a-f]{40}\b/gu))]).toEqual(
-        Object.values(PINNED_COMMITS),
-      );
-    },
-  );
-
-  it.skipIf(skip).each(files)("carries %s verbatim", async (file, path) => {
-    const { body } = await vendored(file);
-    const upstream = await readFile(join(checkout, path), "utf8");
-    expect(body).toBe(upstream.replace(omittedUpstream, ""));
-  });
-});

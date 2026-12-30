@@ -24,7 +24,6 @@ const config = {
     },
   },
   ignoreExportsUsedInFile: true,
-  ignore: ["packages/pdf-structure/src/vendor/**"],
   ignoreIssues: {
     // It has the exports of @effect/vitest.
     "packages/plugin-kernel/src/effect-vitest.ts": ["exports"],

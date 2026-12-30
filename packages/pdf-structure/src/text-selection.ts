@@ -9,14 +9,14 @@ import type { Rect, StructuredChar, StructuredPage } from "#chars.ts";
 import type { PdfRectsPosition } from "#sort-index.ts";
 
 import { lineJoin } from "@zotlit/shared/text-norm";
-
-import { POSITION_DECIMALS } from "#sort-index.ts";
 import {
   alignTextUnits,
   buildReaderUnitMap,
   getNormalizedUnits,
   selectionTextMatches,
-} from "#vendor/native-text-selection-map.js";
+} from "@zotlit/zotero-pdf-structure/port";
+
+import { POSITION_DECIMALS } from "#sort-index.ts";
 
 export interface TextRange {
   readonly rects: Rect[];
