@@ -213,7 +213,12 @@ describe("buildResourcePack", () => {
     });
     const plain = await writePack({
       entries: [
-        { name: "sqlite-engine", bytes: binary, sha256: sha256(binary) },
+        {
+          name: "sqlite-engine",
+          bytes: binary,
+          sha256: sha256(binary),
+          upstreamVersion: PACK_VERSION,
+        },
       ],
     });
 

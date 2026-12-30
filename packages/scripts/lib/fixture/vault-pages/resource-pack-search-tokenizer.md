@@ -53,7 +53,7 @@ the vault as `<pack>`:
 # A: an entry with other bytes than the accepted binary, at the version of the last argument
 node -e "Promise.all([import('@zotlit/resource-pack/writer.ts'),import('@zotlit/resource-pack/sha256.ts')]).then(async([w,h])=>{const bytes=new TextEncoder().encode('not wasm');require('fs').writeFileSync(process.argv[1],await w.writePack({entries:[{name:process.argv[2],bytes,sha256:await h.sha256Hex(bytes),upstreamVersion:process.argv[3]}]}))})" <pack> <entry> <version>
 # B: a pack with one entry, named another-entry
-node -e "Promise.all([import('@zotlit/resource-pack/writer.ts'),import('@zotlit/resource-pack/sha256.ts')]).then(async([w,h])=>{const bytes=new TextEncoder().encode('not wasm');require('fs').writeFileSync(process.argv[1],await w.writePack({entries:[{name:process.argv[2],bytes,sha256:await h.sha256Hex(bytes)}]}))})" <pack> another-entry
+node -e "Promise.all([import('@zotlit/resource-pack/writer.ts'),import('@zotlit/resource-pack/sha256.ts')]).then(async([w,h])=>{const bytes=new TextEncoder().encode('not wasm');require('fs').writeFileSync(process.argv[1],await w.writePack({entries:[{name:process.argv[2],bytes,sha256:await h.sha256Hex(bytes),upstreamVersion:'1.0.0'}]}))})" <pack> another-entry
 ```
 
 The unit suite

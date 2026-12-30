@@ -82,14 +82,10 @@ function unaccepted(
   detail: string,
 ): PackFailure {
   const version = entry.upstreamVersion;
-  if (
-    version === accepted.version ||
-    (version !== undefined && !VERSION.test(version))
-  ) {
+  if (version === accepted.version || !VERSION.test(version)) {
     return { kind: "entry-damaged", name: entry.name, detail };
   }
-  const older =
-    version === undefined || compareVersions(version, accepted.version) < 0;
+  const older = compareVersions(version, accepted.version) < 0;
   return {
     kind: older ? "entry-older" : "entry-newer",
     name: entry.name,

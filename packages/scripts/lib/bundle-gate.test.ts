@@ -102,7 +102,14 @@ describe("checkBundle", () => {
     const bytes = new TextEncoder().encode("\0asm alpha");
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const main = await writePack({
-      entries: [{ name: "alpha", bytes: new Uint8Array(bytes), sha256 }],
+      entries: [
+        {
+          name: "alpha",
+          bytes: new Uint8Array(bytes),
+          sha256,
+          upstreamVersion: "1.0.0",
+        },
+      ],
     });
     const dir = await app(
       "container",

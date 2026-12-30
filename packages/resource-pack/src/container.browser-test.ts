@@ -106,22 +106,6 @@ export const cases: readonly ContainerCase[] = [
     expected: { tail: true, sourceMapLine: false, alpha: "same", beta: "same" },
   },
   {
-    name: "reads an entry that records no version when its bytes have the accepted hash",
-    run: async () =>
-      outcome(
-        bytesRange(
-          await writePack({
-            entries: [
-              { name: "alpha", bytes: ALPHA, sha256: await sha256Hex(ALPHA) },
-            ],
-          }),
-        ),
-        await alphaAccepted(),
-        ALPHA,
-      ),
-    expected: "same",
-  },
-  {
     name: "refuses bytes without the accepted hash as too old, too new or damaged by the entry's version",
     run: async () => {
       const read = bytesRange(await fixturePack());
@@ -135,17 +119,6 @@ export const cases: readonly ContainerCase[] = [
           await accepted("beta", ALPHA, "3.54.1-build10"),
           BETA,
         ),
-        noVersion: await outcome(
-          bytesRange(
-            await writePack({
-              entries: [
-                { name: "alpha", bytes: ALPHA, sha256: await sha256Hex(ALPHA) },
-              ],
-            }),
-          ),
-          await other("2.4.0"),
-          ALPHA,
-        ),
       };
     },
     expected: {
@@ -153,7 +126,6 @@ export const cases: readonly ContainerCase[] = [
       newerAccepted: "entry-older",
       olderAccepted: "entry-newer",
       newerBuildAccepted: "entry-older",
-      noVersion: "entry-older",
     },
   },
   {
@@ -297,7 +269,14 @@ export const cases: readonly ContainerCase[] = [
     name: "refuses bytes that differ from the pin",
     run: () =>
       writePack({
-        entries: [{ name: "alpha", bytes: ALPHA, sha256: "0".repeat(64) }],
+        entries: [
+          {
+            name: "alpha",
+            bytes: ALPHA,
+            sha256: "0".repeat(64),
+            upstreamVersion: "2.4.0",
+          },
+        ],
       }).then(
         () => "written",
         (error: unknown) => (error instanceof Error ? error.message : "thrown"),
