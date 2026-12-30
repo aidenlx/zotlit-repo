@@ -23,7 +23,7 @@ Read [the Obsidian kit guide](../../../packages/obsidian-kit/AGENTS.md) → Styl
 2. **A modal whose body can outgrow the window** → `frameDialog`, `dialogFooter` and `footerButton` from `@zotlit/obsidian-kit/dialog-frame.ts`. For a React body, render the footer's buttons with `createPortal(…, footer)` from the same root, so that one tree owns both regions.
 3. **A tooltip** → follow [Tooltips](../../../apps/obsidian/policies/tooltips.md).
 4. **A Bases-style menu, page or form** → [the Bases toolbar menu reference](../../../apps/obsidian/docs/bases-toolbar-menu.md).
-5. **A drag, a swipe, a level of navigation, a header button or a toolbar in a view on a phone** → [the phone UI reference](../../../apps/obsidian/docs/phone-ui.md). Obsidian's drawer swipe and pull-down take a drag from any element that lacks `data-ignore-swipe`.
+5. **A drag in a view on a phone** → `data-ignore-swipe` on the handle: Obsidian takes any other drag for its drawer and command palette.
 
 ## Scoped preflight (`.zt-root`)
 
