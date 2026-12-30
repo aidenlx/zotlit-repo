@@ -1,4 +1,3 @@
-// Reads the citation groups out of a Pandoc JSON document, in document order.
 const MODE = {
   NormalCitation: "normal",
   SuppressAuthor: "suppress-author",
@@ -67,11 +66,9 @@ export function canon(inlines, rich = true) {
       case "RawInline":
         if (rich) out += `<raw>${c[1]}</raw>`;
         break;
-      // A Wikilink: ZotLit writes its own title, so only the target counts.
       case "Link":
       case "Image":
         if (c[0][1].includes("wikilink")) out += `[[${c[2][0]}]]`;
-        // The identifier of a heading is no part of a citation.
         else if (rich) {
           out += `<${t} ${c[2][0].replace(/^#.*/u, "#")}>`;
           go(c[1]);
@@ -90,7 +87,6 @@ export function canon(inlines, rich = true) {
         const at = out.length;
         if (rich) wrap(mark ? "mark" : "span", c[1]);
         else go(c[1]);
-        // ZotLit shows the colour emoji that opens a highlight as the colour of the highlight.
         if (mark && rich)
           out =
             out.slice(0, at) +

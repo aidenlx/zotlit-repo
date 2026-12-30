@@ -1,4 +1,3 @@
-// Compares the groups of a candidate with those of Pandoc.
 import { isDeepStrictEqual } from "node:util";
 
 import { canon, squash } from "./ast.mjs";
@@ -23,7 +22,6 @@ export async function compare(candidate, all) {
       : diff(t, got[i], { source: mapped[i].text, wanted });
     results.push({ ...all[i], truth: t, diffs });
   }
-  // The locator of the truth, and that of the candidate: its own, or the one that Pandoc reads from its suffix.
   const read1 = await locators(wanted.map((w) => w.truth.suffix));
   const read2 = await locators(wanted.map((w) => w.got.suffix?.inlines ?? []));
   wanted.forEach((w, i) => {

@@ -67,7 +67,6 @@ class Resolver {
       ...(block.blocks && { blocks: this.#blocks(block.blocks) }),
     }));
   }
-  /** Resolves the inlines, and adds their groups. */
   #inlines(xs: Inline[]): Inline[] {
     const out: Inline[] = [];
     for (const x of xs) this.#inline(x, out);
@@ -79,7 +78,6 @@ class Resolver {
     const at = groups.length;
     const fresh = !seen.has(start);
     seen.add(start);
-    // A group comes before the groups inside its own prefixes and suffixes.
     if (fresh) groups.push(null!);
 
     const done = items.map((item) => {

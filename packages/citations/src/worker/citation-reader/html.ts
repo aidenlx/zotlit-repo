@@ -86,7 +86,7 @@ export function readTag(s: string, at: number, strict = true): Tag | null {
   )
     return null;
   let attrs = NONE;
-  let state = 0; // 0 before a name, 1 before `=`
+  let state = 0;
   let last = "";
   for (;;) {
     if (i >= n)
@@ -257,7 +257,6 @@ const BY: Record<string, Set<string>> = {
   tfoot: set("thead colgroup"),
   tbody: set("tbody tfoot thead colgroup"),
 };
-/** Whether an opening tag `x` ends an open element `t`. */
 function closes(x: string, t: string): boolean {
   if (t === "body" || t === "html") return false;
   if (

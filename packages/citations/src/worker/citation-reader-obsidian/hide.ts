@@ -2,7 +2,6 @@ import type { Source } from "#worker/citation-reader/source.ts";
 
 import { dynamicRegExp } from "@zotlit/config/regex";
 
-// What Obsidian hides from a note before the ported reader sees it. No file of the port imports this one.
 import { Chunk, rootOffset } from "#worker/citation-reader/source.ts";
 
 /** What a rule reads at one place: the text up to `end`. Hidden text is cut out; other text stays, and no rule looks inside it. */
@@ -11,7 +10,6 @@ export interface Token {
   readonly hidden: boolean;
 }
 
-/** One piece of Obsidian syntax. */
 export interface Rule {
   readonly name: string;
   /** The characters that can start it. */
@@ -36,7 +34,6 @@ export interface Visible {
 /** Reads from left to right. The first rule that opens wins, and takes its text whole; at one place, the order of `rules` decides. */
 export function hide(note: Source, rules: readonly Rule[]): Visible {
   const { s } = note;
-  // The reader needs the three line breaks that end each source.
   const last = s.length - 3;
   const opener = dynamicRegExp(
     "Match the opening characters of installed rules",

@@ -15,7 +15,6 @@ class Tex {
   c(k = this.i): number {
     return k < this.s.length ? this.s.charCodeAt(k) : -1;
   }
-  /** One token: moves after it. */
   token(): boolean {
     const c = this.c();
     if (c < 0) return false;
@@ -40,7 +39,6 @@ class Tex {
       this.i += p > 0xffff ? 2 : 1;
     }
   }
-  /** The letters of a control sequence, and the blanks that belong to it. */
   name(): string {
     const from = this.i;
     for (;;) {
@@ -176,7 +174,6 @@ class Tex {
     return true;
   }
   environment(): string | null {
-    // After `\begin`.
     if (!this.braced()) return null;
     const name = this.s.slice(
       this.s.lastIndexOf("{", this.i - 1) + 1,
@@ -230,7 +227,6 @@ class Tex {
     while (this.rawopt());
     return this.braced();
   }
-  /** One inline: a command at a backslash. */
   command(): boolean {
     const d = this.s.codePointAt(this.i + 1) ?? -1;
     if (!isLetter(d)) {

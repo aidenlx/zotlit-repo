@@ -1,6 +1,5 @@
 import { dynamicRegExp } from "@zotlit/config/regex";
 
-// The Obsidian syntax that ZotLit supports. A rule for more syntax goes into `RULES`; the port stays as it is.
 import type { Rule, Token } from "./hide.ts";
 import { containerEnd, lineEnd, opensLine } from "./lines.ts";
 
@@ -23,7 +22,6 @@ export const escape: Rule = {
   read: (_, at) => shown(at + 2),
 };
 
-/** Code is not hidden: the port reads it. The rule only keeps the other rules out of it. */
 export const code: Rule = {
   name: "code",
   opens: "`~",
@@ -92,7 +90,6 @@ export const displayMath: Rule = {
   },
 };
 
-/** `%%` to the next `%%` that is not in code, or to the end of the note. */
 export const comment: Rule = {
   name: "comment",
   opens: "%",

@@ -132,10 +132,6 @@ export class Parser {
     return find(this.st.notes, ref);
   }
 
-  /**
-   * Remembers where a parser of a bracket failed. Without this, brackets that stay open take exponential time, as they do in Pandoc.
-   * The place of the last word can matter only when it is in another text, so those cases run again.
-   */
   readonly #successes = new WeakMap<
     Source,
     Map<
@@ -200,7 +196,6 @@ export class Parser {
     return got;
   }
 
-  /** Above zero in a prefix or a suffix: only there does the text itself count. */
   #keep = 0;
   document(): Block[] {
     this.#keep++;
@@ -211,8 +206,6 @@ export class Parser {
   #add(out: Inline[], x: Inline): void {
     if (this.#keep > 0 || !isText(x)) push(out, x);
   }
-
-  // ---- positions and state
 
   #attempt<T>(f: () => T | false | null): T | false | null {
     const { i, st, strSrc, strAt } = this;
@@ -286,8 +279,6 @@ export class Parser {
   #sub(from: number, to: number): Source {
     return new Chunk(this.src).slice(from, to).done(this.src.depth + 1);
   }
-
-  // ---- small parsers
 
   #code_(i = this.i): number {
     return i < this.n ? this.s.charCodeAt(i) : -1;
@@ -439,9 +430,6 @@ export class Parser {
     }) as boolean;
   }
 
-  // ---- attributes
-
-  /** The classes of an attribute list, or null. */
   attributes(): Attr | null {
     if (this.#code_() !== LC) return null;
     return this.#attempt(() => {
@@ -562,8 +550,6 @@ export class Parser {
     this.i += m[0].length;
     return true;
   }
-
-  // ---- inlines
 
   inlines(): Inline[] {
     const out: Inline[] = [];
@@ -897,7 +883,6 @@ export class Parser {
         if (this.inline(xs)) continue;
         if (this.#code_() !== c) break;
       }
-      // A run of two inside: strong text, when no single closer follows.
       if (this.#code_() !== c || this.#code_(this.i + 1) !== c) break;
       this.i += 2;
       if (this.#ender(c, 1)) {
@@ -1060,8 +1045,6 @@ export class Parser {
     return true;
   }
 
-  // ---- quotes and dashes
-
   #smart(out: Inline[], c: number): boolean {
     if (c === DQ) {
       if (this.st.quote !== 2 && this.#notAfterString() && this.#quoteOpens()) {
@@ -1129,8 +1112,6 @@ export class Parser {
       return true;
     }) as boolean;
   }
-
-  // ---- links, spans and notes
 
   #noteMarker(): string | null {
     if (this.#code_() !== LB || this.#code_(this.i + 1) !== 94) return null;
@@ -1279,7 +1260,6 @@ export class Parser {
     return true;
   }
 
-  /** The label of a link: its text as inlines, and where it is. */
   #reference(): { from: number; to: number } | null {
     if (this.#looks(() => this.#noteMarker())) return null;
     const from = this.i;
@@ -1314,7 +1294,7 @@ export class Parser {
       );
     }) as boolean;
   }
-  // oxlint-disable-next-line max-params -- Pass the input and the parser options separately.
+  // oxlint-disable-next-line max-params -- Takes the output, the label span, its inlines and the image flag.
   #linkAfter(
     out: Inline[],
     label: { from: number; to: number },
@@ -1372,7 +1352,6 @@ export class Parser {
     return { t: "Ref", image, key, label: xs, fallback, ...(attr && { attr }) };
   }
 
-  /** `(url "title")`: gives the url. */
   #source(): { url: string; title: string } | null {
     if (this.#code_() !== LP) return null;
     return this.#once(3, () => this.#target_());
@@ -1454,8 +1433,6 @@ export class Parser {
     }
     return url.split(/\s+/).filter(Boolean).join(" ");
   }
-
-  // ---- HTML
 
   #htmlTag(test: (tag: Tag) => boolean): Tag | null {
     if (this.#code_() !== LT) return null;
@@ -1613,8 +1590,6 @@ export class Parser {
     this.i += m[0].length;
     return true;
   }
-
-  // ---- citations
 
   /** citeKey True, with the offset of the `@`. */
   #citeKey(): { suppress: boolean; key: string; at: number } | null {
@@ -1869,8 +1844,6 @@ export class Parser {
     return hasSpace && some ? [{ t: "Space" }, ...rest] : rest;
   }
 
-  // ---- blocks
-
   blocks(): Block[] {
     const out: Block[] = [];
     while (this.i < this.n) {
@@ -2009,7 +1982,6 @@ export class Parser {
   }
 
   #header(): Block | null {
-    // Setext: the next line is a run of `=` or `-`.
     const end = this.s.indexOf("\n", this.i);
     if (end >= 0) {
       const u = this.s.charCodeAt(end + 1);
@@ -2142,7 +2114,6 @@ export class Parser {
       if (!this.#blankline()) return false;
       const lines: string[] = [];
       for (;;) {
-        // The closer: at least as many marks, then a blank line.
         let k = 0;
         while (k < 4 && this.#code_(this.i + k) === SP) k++;
         if (k < 4 && this.#code_(this.i + k) === c) {
@@ -2234,8 +2205,6 @@ export class Parser {
     }) as Block | null;
   }
 
-  // ---- lists
-
   #bulletListStart(): boolean {
     return this.#attempt(() => {
       if (this.#code_() === NL) this.i++;
@@ -2255,7 +2224,6 @@ export class Parser {
     if (this.#code_(this.i + k) !== SP) this.i += k;
     return true;
   }
-  /** A marker of an ordered list, as `style delimiter`, or null. `like` asks for the same kind. */
   #orderedListStart(
     like: string | null,
   ): { kind: string; start: number } | null {
@@ -2448,7 +2416,6 @@ export class Parser {
   }
 
   #definitionList(): Block | null {
-    // The line after the term, or the one after a blank line, starts with `:` or `~`.
     const end = this.s.indexOf("\n", this.i);
     if (end < 0) return null;
     let k = end + 1;
@@ -2484,8 +2451,6 @@ export class Parser {
       return blocks.length === 0 ? null : { t: "DefinitionList", blocks };
     }) as Block | null;
   }
-
-  // ---- definitions
 
   #noteBlock(): boolean {
     return this.#attempt(() => {
@@ -2625,8 +2590,6 @@ export class Parser {
     }) as boolean;
   }
 
-  // ---- divs, HTML and TeX
-
   #divHtml(): Block | null {
     return this.#attempt(() => {
       if (this.#htmlTag((t) => t.kind === "open" && t.name === "div") === null)
@@ -2762,7 +2725,6 @@ export class Parser {
 
   #rawTeXBlock(): boolean {
     let some = false;
-    // Blocks of ConTeXt, or blocks of LaTeX, but no mix of both.
     const one = rawConTeXt(this.s, this.i) >= 0 ? rawConTeXt : rawLaTeXBlock;
     for (;;) {
       const end = one(this.s, this.i);
@@ -2825,12 +2787,9 @@ export class Parser {
     }) as Block | null;
   }
 
-  // ---- tables
-
   #pipeSrc: Source | null = null;
   #pipeFrom = 0;
   #pipeAt = 0;
-  /** The next `|` of the text, or -1. A search to the end of the note for each line would be quadratic. */
   #nextPipe(from: number): number {
     if (
       this.#pipeSrc !== this.src ||

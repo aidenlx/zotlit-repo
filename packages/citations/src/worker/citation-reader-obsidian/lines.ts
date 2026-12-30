@@ -1,5 +1,4 @@
 import { dynamicRegExp } from "@zotlit/config/regex";
-// Lines and the containers that hold them, as Obsidian's reader sees them.
 
 const MARKERS = /^(?: *(?:>|(?:[-*+]|\d{1,9}[.)]) (?:\[.\] )?))* */;
 const ITEM = /^ *(?:[-*+]|\d{1,9}[.)])(?: +|$)/;
@@ -22,7 +21,6 @@ export function opensLine(text: string, at: number): boolean {
   const from = lineStart(text, at);
   return MARKERS.exec(text.slice(from, at))![0].length === at - from;
 }
-/** The line without its quote markers. */
 const unquoted = (raw: string, count: number) => {
   let line = raw;
   let quotes = count;
@@ -33,7 +31,6 @@ const quotesOf = (line: string) =>
   /^(?: *>)*/.exec(line)![0].replaceAll(" ", "").length;
 const indentOf = (line: string) => line.length - line.trimStart().length;
 
-/** The column of the item that holds the line at `from`, or 0. */
 function itemColumn(text: string, from: number, quotes: number): number {
   const own = unquoted(text.slice(from, lineEnd(text, from)), quotes);
   let indent = indentOf(own);

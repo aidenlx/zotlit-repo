@@ -1,4 +1,3 @@
-// A grammar of notes with bracketed citations among inline Markdown. Same seed, same notes.
 function random(seed) {
   let a = seed >>> 0;
   return () => {
@@ -54,7 +53,6 @@ const LOC = [
   "p. *3*",
 ];
 
-// Each class: the fragments that it puts into prefixes, suffixes and the text around.
 const F = {
   plain: (r) => r.word(),
   emphasis: (r) =>
@@ -297,7 +295,6 @@ function maker(seed, cls) {
                 "\n+ x",
               ])
             : r.word(),
-    // The content of a construct: a word, sometimes a nested piece or a citation.
     in: () => {
       if (r.depth > 2) return r.word();
       r.depth++;

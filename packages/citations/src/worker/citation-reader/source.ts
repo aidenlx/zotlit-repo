@@ -10,7 +10,6 @@ export interface Source {
   readonly depth: number;
   readonly line: number;
   readonly col: number;
-  /** Where the parsers of brackets failed, in this state of the parser. */
   failed?: {
     readonly at: Set<number>;
 
@@ -40,7 +39,6 @@ export class Chunk {
   constructor(parent: Source) {
     this.parent = parent;
   }
-  /** Adds the characters [from, to) of the parent. */
   slice(from: number, to: number): this {
     const { parent } = this;
     let i = parent.at.length - 1;

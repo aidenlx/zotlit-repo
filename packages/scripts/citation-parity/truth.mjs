@@ -95,7 +95,6 @@ export async function truth(texts, reader = READER) {
 function distinct(groups, placed) {
   const seen = new Set();
   return groups.filter((g) => {
-    // When no group of the text could be placed, one with the same text and parts counts as the same one.
     const at =
       g.items[0].at ??
       (placed === false ? JSON.stringify([g.raw, g.items]) : null);
