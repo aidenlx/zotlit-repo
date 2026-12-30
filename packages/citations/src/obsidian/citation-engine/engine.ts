@@ -3,8 +3,8 @@ import type {
   RenderedCitation,
 } from "#core/pandoc/rendered.ts";
 import type { Pandoc } from "#worker/citation-engine/ast.ts";
-import type { Duration, Scope } from "effect";
-import { Effect, RcRef, Semaphore } from "effect";
+import type { Scope } from "effect";
+import { Duration, Effect, RcRef, Semaphore } from "effect";
 import type { RpcClientError } from "effect/rpc";
 
 import type { CslItemData } from "@zotlit/db";
@@ -53,6 +53,8 @@ export interface CitationEngineOptions<E> extends Pick<
   readonly idleTimeToLive: Duration.Input;
 }
 
+const CALL_LIMIT = Duration.seconds(10);
+
 const textsOf = ({ items, style, locale }: FormatRequest) => ({
   items: JSON.stringify(items),
   style: style.kind === "xml" ? style.xml : undefined,
@@ -92,6 +94,14 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
     RcRef.get(workers).pipe(
       Effect.flatMap((worker) =>
         call(worker).pipe(
+          Effect.timeoutOrElse({
+            duration: CALL_LIMIT,
+            orElse: () =>
+              CitationEngineError.make({
+                kind: "crashed",
+                message: `The citation engine gave no answer in ${Duration.format(CALL_LIMIT)}`,
+              }),
+          }),
           Effect.catchTag("RpcClientError", (error) =>
             CitationEngineError.make({
               kind: "crashed",
