@@ -1,0 +1,22 @@
+@zotlit/zotero-data holds files of three Zotero repositories, unchanged and at
+their upstream paths. package.json names the commits.
+
+zotero/
+
+  Zotero (https://github.com/zotero/zotero)
+    Copyright (C) 2018 Corporation for Digital Scholarship, Vienna, Virginia,
+    USA
+    GNU Affero General Public License, version 3: zotero/COPYING
+
+utilities/
+
+  Zotero Utilities (https://github.com/zotero/utilities)
+    Copyright (C) 2018-2021 Corporation for Digital Scholarship, Vienna,
+    Virginia, USA
+    GNU Affero General Public License, version 3: utilities/COPYING
+
+zotero-schema/
+
+  Zotero Schema (https://github.com/zotero/zotero-schema)
+    This repository has no licence file. Zotero ships its schema.json under the
+    licence of Zotero: zotero/COPYING

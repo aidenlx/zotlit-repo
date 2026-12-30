@@ -24,6 +24,7 @@ export interface Upstream {
 export interface UpstreamPackage {
   readonly description: string;
   readonly upstreamByFolder: Readonly<Record<string, Upstream>>;
+  readonly dataFolders: readonly string[];
   readonly pathByImportPrefix: Readonly<Record<string, string>>;
   readonly entries: readonly string[];
   readonly upstreamPathByPackedFile: Readonly<Record<string, string>>;
@@ -54,6 +55,8 @@ export async function packUpstreamPackage(
       ),
     );
     await mkdir(stage);
+    for (const folder of recipe.dataFolders)
+      await cp(join(tree, folder), join(stage, folder), { recursive: true });
     for (const entry of recipe.entries) {
       await bundleEntry(entry, { recipe, tree, stage });
       await cp(join(tree, `${entry}.d.ts`), join(stage, `${entry}.d.ts`));
@@ -93,6 +96,7 @@ async function fetchUpstream(
   );
   await git("fetch", "--depth=1", "--filter=blob:none", "origin", commit);
   await git("checkout", "--quiet", commit);
+  await rm(join(dir, ".git"), { recursive: true });
 }
 
 async function bundleEntry(
@@ -163,6 +167,9 @@ function manifestOf(name: string, recipe: UpstreamPackage) {
           `./${entry}`,
           { types: `./${entry}.d.ts`, default: `./${entry}.js` },
         ]),
+      ),
+      ...Object.fromEntries(
+        recipe.dataFolders.map((folder) => [`./${folder}/*`, `./${folder}/*`]),
       ),
       "./package.json": "./package.json",
     },
