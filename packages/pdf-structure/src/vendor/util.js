@@ -1,5 +1,5 @@
 // Pinned port of the geometry helpers the two modules above share, copied
-// verbatim.
+// verbatim without `basicDeepEqual`.
 //
 // Source: zotero/pdf.js `src/core/module/util.js`, pinned at
 //   zotero/zotero  22f08d1ceddc8bad5718b3bc6eee9d3ae5dccc2c
@@ -11,8 +11,9 @@
 // reader's AGPL does not reach this file and Apache-2.0 into
 // AGPL-3.0-or-later is permitted.
 //
-// Every byte after the marker is upstream. Refresh the whole body from a newer
-// checkout when the golden parity test fails; never hand-edit it.
+// Every byte after the marker is upstream. When the golden parity test fails,
+// refresh the whole body from a newer checkout and drop `basicDeepEqual`; make
+// no other edit.
 //
 // @see https://github.com/zotero/pdf.js/blob/f57fc80d1c07e4cdc50a767ae0b500b5272123b4/src/core/module/util.js
 //
@@ -68,30 +69,6 @@ export function getClosestDistance(rectA, rectB) {
   // If rectangles overlap in any dimension, the distance in that dimension is 0
   // The closest distance is the maximum of the horizontal and vertical distances
   return Math.max(horizontalDistance, verticalDistance);
-}
-
-// https://stackoverflow.com/a/25456134
-export function basicDeepEqual(x, y) {
-  if (x === y) {
-    return true;
-  }
-  else if ((typeof x === 'object' && x != null) && (typeof y === 'object' && y !== null)) {
-    if (Object.keys(x).length !== Object.keys(y).length) {
-      return false;
-    }
-    for (let prop in x) {
-      if (y.hasOwnProperty(prop)) {
-        if (!basicDeepEqual(x[prop], y[prop])) {
-          return false;
-        }
-      }
-      else {
-        return false;
-      }
-    }
-    return true;
-  }
-  return false;
 }
 
 export function getSortIndex(pageIndex, offset, top) {

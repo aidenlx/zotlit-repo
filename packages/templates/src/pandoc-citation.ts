@@ -1,3 +1,6 @@
+// The citation key follows jgm/pandoc `src/Text/Pandoc/Parsing/Citations.hs` (Pandoc 3.10.1).
+// Original implementation © 2006-2024 John MacFarlane, GPL-2.0-or-later. See NOTICE.
+
 import { regex } from "@zotlit/config/regex";
 
 import { assertCitationItems } from "./citation-items.ts";

@@ -1,3 +1,6 @@
+// Adapted from json-e/json-e `js/src/index.js` (json-e 4.8.4).
+// Original implementation by Mozilla and its contributors, Mozilla Public License 2.0. See NOTICE.
+
 import { SyntaxError as JsonESyntaxError } from "#json-e/error";
 import { Parser } from "#json-e/parser";
 import Tokenizer from "#json-e/tokenizer";

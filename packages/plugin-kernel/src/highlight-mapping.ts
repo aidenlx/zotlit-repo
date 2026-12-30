@@ -35,6 +35,8 @@ export const highlightMappingsSchema = partialRecord(
 );
 export type HighlightMappings = typeof highlightMappingsSchema.Type;
 
+// Copied from valibot 1.5.0, which adapted it from slevithan/emoji-regex-xs.
+// © Fabian Hiller, © 2024 Steven Levithan, MIT License. See NOTICE.
 const EMOJI =
   /^(?:[\u{1F1E6}-\u{1F1FF}]{2}|\u{1F3F4}[\u{E0061}-\u{E007A}]{2}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{1,3}\u{E007F}|(?:\p{Emoji}\u{FE0F}\u{20E3}?|\p{Emoji_Modifier_Base}\p{Emoji_Modifier}?|(?![\p{Emoji_Modifier_Base}\u{1F1E6}-\u{1F1FF}])\p{Emoji_Presentation})(?:\u{200D}(?:\p{Emoji}\u{FE0F}\u{20E3}?|\p{Emoji_Modifier_Base}\p{Emoji_Modifier}?|(?![\p{Emoji_Modifier_Base}\u{1F1E6}-\u{1F1FF}])\p{Emoji_Presentation}))*)+$/u;
 
