@@ -60,6 +60,7 @@
     "#slot-run": "./lib/slot-run.ts",
     "#fixture": "./lib/fixture/build.ts",
     "#fixture/*": "./lib/fixture/*.ts",
+    "#notice": "./lib/notice.ts",
     "#obsidian-manifest": "./lib/obsidian-manifest.ts",
     "#obsidian-runtime": "./lib/obsidian-runtime.ts",
     "#obsidian-variables": "./lib/obsidian-variables.json",

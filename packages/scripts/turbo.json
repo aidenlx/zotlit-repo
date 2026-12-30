@@ -30,6 +30,7 @@
         "!lib/message-usage.ts",
         "!lib/models.ts",
         "!lib/mutate.ts",
+        "!lib/notice.ts",
         "!lib/snapshot-size.ts",
         "!lib/test-*.ts"
       ]
