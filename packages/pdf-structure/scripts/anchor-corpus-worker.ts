@@ -570,7 +570,7 @@ async function run(job: CorpusJob): Promise<CorpusResult> {
     },
   ];
   if (job.group === "ZH") {
-    const traditional = await traditionalConverter();
+    const traditional = traditionalConverter();
     const simplified = once(parts).filter(
       ({ anchor }) => traditional(anchor.exact) !== anchor.exact,
     );

@@ -11,6 +11,7 @@
   "exports": {
     "./chinese-variants.json": "./src/chinese-variants.json",
     "./letters.json": "./src/letters.json",
+    "./opencc.ts": "./scripts/opencc.ts",
     "./libraries.ts": "./scripts/libraries.ts",
     "./pack-pins.ts": "./scripts/pack-pins.ts",
     "./smoke.ts": "./scripts/smoke.ts",
@@ -23,6 +24,7 @@
   },
   "scripts": {
     "lint": "oxlint",
+    "generate:chinese-variants": "node scripts/generate-chinese-variants.ts",
     "libraries": "node scripts/tokenizer-build.ts",
     "build:native": "node scripts/build-native.ts",
     "build:engine": "bash scripts/build-engine.sh",
@@ -36,6 +38,7 @@
     "@types/node": "catalog:",
     "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
+    "@zotlit/opencc-data": "catalog:",
     "@zotlit/resource-pack": "workspace:*",
     "jsonc-parser": "catalog:",
     "oxlint": "catalog:",

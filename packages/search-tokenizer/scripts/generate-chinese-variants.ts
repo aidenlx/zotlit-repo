@@ -2,7 +2,7 @@
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { dictionary, OPENCC_COMMIT } from "@zotlit/shared/__fixtures__/opencc";
+import { dictionary } from "./opencc.ts";
 
 const keepsTextLength = (character: string) => character.length === 1;
 
@@ -13,12 +13,12 @@ const join = (one: string, other: string) => {
   for (const member of group) groupOf.set(member, group);
 };
 
-const simplified = await dictionary("TSCharacters");
+const simplified = dictionary("TSCharacters");
 for (const entries of [
   simplified,
-  await dictionary("STCharacters"),
-  await dictionary("TWVariants"),
-  await dictionary("HKVariants"),
+  dictionary("STCharacters"),
+  dictionary("TWVariants"),
+  dictionary("HKVariants"),
 ])
   for (const [character, forms] of entries)
     for (const form of forms) join(character, form);
@@ -38,11 +38,7 @@ const groups = [...new Set(groupOf.values())]
   .map((group) => group.join(""))
   .toSorted();
 
-const out = resolve(
-  import.meta.dirname,
-  "../../search-tokenizer/src/chinese-variants.json",
-);
-await writeFile(out, `${JSON.stringify(groups, null, 2)}\n`);
-console.log(
-  `${groups.length} groups of characters from OpenCC ${OPENCC_COMMIT}`,
+await writeFile(
+  resolve(import.meta.dirname, "../src/chinese-variants.json"),
+  `${JSON.stringify(groups, null, 2)}\n`,
 );

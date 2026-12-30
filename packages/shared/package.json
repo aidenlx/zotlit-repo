@@ -21,7 +21,6 @@
   "sideEffects": false,
   "exports": {
     "./__fixtures__/matchers": "./src/__fixtures__/matchers.ts",
-    "./__fixtures__/opencc": "./src/__fixtures__/opencc.ts",
     "./anchor": "./src/anchor.ts",
     "./anchor-link": "./src/anchor-link.ts",
     "./passage": "./src/passage.ts",

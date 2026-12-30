@@ -60,6 +60,7 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/pandoc-pack": "workspace:*",
+    "@zotlit/remark-obsidian-parity": "catalog:",
     "fake-indexeddb": "6.2.5",
     "fflate": "catalog:",
     "happy-dom": "catalog:",

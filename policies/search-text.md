@@ -27,7 +27,7 @@ NFKD makes ″ two primes, so it folds to `''`, and ´ a space and a combining m
 
 ## Chinese variants
 
-`packages/shared/scripts/generate-variants.ts` makes the table from OpenCC. It joins the Simplified, Traditional, Taiwan and Hong Kong forms of a character. The table reads characters, not words, so one form can have two words of the other script: 头髮 and 发現 share 发, and `后` finds both 後 and 后. A search of two characters or more seldom meets this. Japanese kanji that are in a group fold too, so `机` finds 機. A kanji that no group has, such as 気, 込 or 峠, and kana and Korean keep their form.
+`generate:chinese-variants` of `@zotlit/search-tokenizer` makes the table from OpenCC. It joins the Simplified, Traditional, Taiwan and Hong Kong forms of a character. The table reads characters, not words, so one form can have two words of the other script: 头髮 and 发現 share 发, and `后` finds both 後 and 后. A search of two characters or more seldom meets this. Japanese kanji that are in a group fold too, so `机` finds 機. A kanji that no group has, such as 気, 込 or 峠, and kana and Korean keep their form.
 
 The first character of a group can be a rare form (里 folds to 哩). Compare the folded text, and never show it.
 

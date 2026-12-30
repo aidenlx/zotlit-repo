@@ -1,5 +1,4 @@
-// Adapted payloads from quartz-community/remark-obsidian, with each case ID below.
-// Source: https://github.com/quartz-community/remark-obsidian/blob/a80395a3d80f351e67a0afdb63b51a604e010c8e/test/parity/corpus.ts
+// Some payloads are adapted from quartz-community/remark-obsidian (MIT License, Copyright (c) 2026 Quartz Community).
 import { expect, it } from "vitest";
 
 import type { NoteScanRecord } from "./scan-note.ts";

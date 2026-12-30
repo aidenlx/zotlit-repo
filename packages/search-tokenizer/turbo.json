@@ -2,6 +2,11 @@
   "$schema": "https://turborepo.dev/schema.json",
   "extends": ["//"],
   "tasks": {
+    "generate:chinese-variants": {
+      "inputs": ["scripts/generate-chinese-variants.ts", "scripts/opencc.ts"],
+      "outputs": ["src/chinese-variants.json"],
+      "outputLogs": "errors-only"
+    },
     "libraries": {
       "cache": false,
       "inputs": [
