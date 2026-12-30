@@ -826,6 +826,28 @@ describe("the sync of PDF text to ZotLit Cloud", () => {
   );
 
   it.effect(
+    "waits longer each time before it asks for a new copy when ZotLit Cloud refuses a PDF as not in a copy that is ready, and sends the texts after that ends",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* makeCloud;
+        cloud.copyTakes = "1 second";
+        cloud.nextRefusals["check"] = Array.from({ length: 1000 }, () =>
+          refusal("not-in-copy"),
+        );
+        const computer = yield* makeComputer(cloud, [pdfOf("PDF1")]);
+        yield* computer.turnOn;
+        yield* computer.until("Waiting", "library");
+
+        yield* TestClock.adjust("10 minutes");
+        assert.isAtMost(countOf(cloud, "copyLibrary"), 6);
+
+        cloud.nextRefusals["check"] = [];
+        yield* TestClock.adjust("6 minutes");
+        assert.deepStrictEqual(uploadsOf(cloud), ["upload PDF1"]);
+      }),
+  );
+
+  it.effect(
     "waits 15 seconds after it could not read the state of the copy, then goes on",
     () =>
       Effect.gen(function* () {
