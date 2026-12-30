@@ -1,0 +1,73 @@
+import * as BrowserWorkerRunner from "@effect/platform-browser/BrowserWorkerRunner";
+import { Duration, Effect, Exit, Fiber, Layer, Scope } from "effect";
+import { RpcServer } from "effect/rpc";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+
+import type {
+  CitationEngineApi,
+  CitationEngineOptions,
+} from "#obsidian/citation-engine/engine.ts";
+import { makeCitationEngine } from "#obsidian/citation-engine/engine.ts";
+import { layerCitationEngineHandlers } from "#worker/citation-engine/handlers.ts";
+import { CitationEngineRpc } from "#worker/citation-engine/rpc.ts";
+
+export const CITEPROC_PATH = createRequire(import.meta.url).resolve(
+  "@zotlit/citeproc/module.wasm",
+);
+
+const layerWorker = RpcServer.layer(CitationEngineRpc, {
+  disableTracing: true,
+}).pipe(
+  Layer.provide(layerCitationEngineHandlers),
+  Layer.provide(RpcServer.layerProtocolWorkerRunner),
+);
+
+export function spawnInProcess(): Worker {
+  const { port1, port2 } = new MessageChannel();
+  const running = layerWorker.pipe(
+    Layer.provide(BrowserWorkerRunner.layerMessagePort(port1)),
+    Layer.launch,
+    Effect.runFork,
+  );
+  const worker: Pick<
+    Worker,
+    "postMessage" | "addEventListener" | "removeEventListener" | "terminate"
+  > = Object.assign(port2, {
+    terminate: () => {
+      Effect.runFork(Fiber.interrupt(running));
+      port1.close();
+      port2.close();
+    },
+  });
+  return worker as Worker;
+}
+
+export const citeprocModule = Effect.promise(async () =>
+  Uint8Array.from(await readFile(CITEPROC_PATH)),
+);
+
+export const makeInProcessCitationEngine = (
+  options: Partial<CitationEngineOptions<never>> = {},
+) =>
+  makeCitationEngine({
+    workerSource: Effect.succeed(""),
+    module: citeprocModule,
+    idleTimeToLive: Duration.infinity,
+    spawn: spawnInProcess,
+    ...options,
+  });
+
+export async function openCitationEngine(): Promise<
+  CitationEngineApi<never> & AsyncDisposable
+> {
+  const scope = Scope.makeUnsafe();
+  const engine = await Effect.runPromise(
+    makeInProcessCitationEngine().pipe(Scope.provide(scope)),
+  );
+  return {
+    ...engine,
+    [Symbol.asyncDispose]: () =>
+      Effect.runPromise(Scope.close(scope, Exit.void)),
+  };
+}

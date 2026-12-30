@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+import type { OracleCase } from "#__fixtures__/oracle/cases.ts";
+import type { Pandoc } from "#core/pandoc/ast.ts";
+import type { VirtualFiles } from "#core/pandoc/runtime.ts";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { brotliCompressSync, constants } from "node:zlib";
+
+import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
+
+import {
+  ORACLE_PATH,
+  oracleTexts,
+  readOracle,
+} from "#__fixtures__/oracle/cases.ts";
+
+const MARKDOWN_READER =
+  "markdown+wikilinks_title_after_pipe-blank_before_blockquote-pandoc_title_block-yaml_metadata_block-simple_tables-multiline_tables";
+
+Object.assign(globalThis, { __PLUGIN_ID__: "zotlit" });
+const { createPandocRuntime } = await import("#core/pandoc/runtime.ts");
+
+const oracle = readOracle();
+const pandoc = await createPandocRuntime(
+  new Uint8Array(readFileSync(join(await pandocRelease(), "pandoc.wasm"))),
+);
+
+function officialBlocks(oracleCase: OracleCase): OracleCase["blocks"] {
+  const { markdown, items, style, locale } = oracleTexts(oracle, oracleCase);
+  const lang = locale === undefined ? {} : { lang: locale };
+  const files: VirtualFiles = {
+    "bibliography.json": items,
+    ...(style !== undefined && { "style.csl": style }),
+  };
+  const { stdout, stderr } = pandoc.convert(
+    {
+      to: "json",
+      standalone: false,
+      filters: ["citeproc"],
+      ...(style !== undefined && { csl: "style.csl" }),
+      ...(markdown === undefined
+        ? { from: "csljson", metadata: lang }
+        : {
+            from: MARKDOWN_READER,
+            bibliography: ["bibliography.json"],
+            metadata: { "suppress-bibliography": true, ...lang },
+          }),
+    },
+    markdown ?? items,
+    files,
+  );
+  return stderr ? null : (JSON.parse(stdout) as Pandoc).blocks;
+}
+
+const recorded = oracle.cases.map((oracleCase) => ({
+  ...oracleCase,
+  blocks: officialBlocks(oracleCase),
+}));
+const text = JSON.stringify({ ...oracle, cases: recorded });
+writeFileSync(
+  ORACLE_PATH,
+  brotliCompressSync(text, {
+    params: {
+      [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
+      [constants.BROTLI_PARAM_LGWIN]: constants.BROTLI_MAX_WINDOW_BITS,
+      [constants.BROTLI_PARAM_SIZE_HINT]: Buffer.byteLength(text),
+    },
+  }),
+);
+const changed = recorded.filter(
+  ({ blocks }, place) =>
+    JSON.stringify(blocks) !== JSON.stringify(oracle.cases[place]!.blocks),
+);
+process.stdout.write(
+  [
+    `Recorded ${recorded.length} cases. The answers of ${changed.length} changed.`,
+    ...changed.map(({ name }) => name),
+    "",
+  ].join("\n"),
+);

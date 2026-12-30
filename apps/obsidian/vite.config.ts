@@ -44,7 +44,7 @@ import { nodeHttpModules } from "./scripts/node-http-modules.ts";
 import { benchmarkBundle } from "./scripts/replica-benchmark/bundle.ts";
 import {
   attachmentStoreRoot,
-  citationParseRoot,
+  citationRoot,
   floorPieceRoot,
   webWorkerRoot,
 } from "./scripts/web-worker.ts";
@@ -85,6 +85,14 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
     webApiUrlOverride: process.env.ZOTLIT_PHONE_FIXTURE_URL === "true",
     cloudLine: process.env.ZOTLIT_CLOUD_LINE,
   });
+
+  const citationRoots = {
+    mode,
+    define,
+    resolve: resolveConfig,
+    pack,
+    scopes: pluginCode,
+  };
 
   return {
     resolve: resolveConfig,
@@ -141,13 +149,8 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
       embeddedWorker(pdfOutlineRoot(mode, pack)),
       embeddedWorker(webWorkerRoot(mode, pack)),
       embeddedWorker(floorPieceRoot(mode)),
-      embeddedWorker(
-        citationParseRoot(
-          mode,
-          { define, resolve: resolveConfig, scopes: pluginCode },
-          pack,
-        ),
-      ),
+      embeddedWorker(citationRoot("citation-parse", citationRoots)),
+      embeddedWorker(citationRoot("citation-engine", citationRoots)),
       embeddedWorker(attachmentStoreRoot(mode, pack)),
       packedFile({ id: "virtual:pandoc-filter", file: PANDOC_FILTER, pack }),
       languagePacks({ plugin: "zotlit", dir: MESSAGES_DIRECTORY, pack }),
