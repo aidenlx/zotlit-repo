@@ -1,61 +1,21 @@
 #!/usr/bin/env node
 
-import getPort from "get-port";
-import type { ChildProcess } from "node:child_process";
-import { access, mkdir } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
 import { getWorkspaceRoot } from "#package-roots";
 import {
   DEFAULT_ZOTERO_VERSION,
-  getZoteroBinary,
-  installCompanionProxy,
   PAIRED_ZOTERO_ENV,
-  resolveZoteroApp,
   ZOTERO_APP_ENV,
 } from "#paired-zotero";
-import {
-  createZoteroProfile,
-  launchZotero,
-  prepareZoteroProfile,
-  ZOTERO_BASELINE_PREFS,
-} from "#zotero-profile";
-import { openRdpSession } from "#zotero-rdp";
-
-const START_TIMEOUT_MS = 120_000;
-const START_POLL_MS = 500;
+import { prepareZoteroProfile, ZOTERO_BASELINE_PREFS } from "#zotero-profile";
+import { startZotero } from "#zotero-start";
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const profilesDir = join(workspaceRoot, ".scratch", "zotero-profiles");
-
-async function waitForLibrary(zotero: ChildProcess, port: number) {
-  const deadline = performance.now() + START_TIMEOUT_MS;
-  let last: unknown;
-  while (performance.now() < deadline) {
-    if (zotero.exitCode !== null || zotero.signalCode !== null) {
-      throw new Error(
-        `Zotero stopped at start (${zotero.exitCode ?? zotero.signalCode}).`,
-      );
-    }
-    try {
-      using session = await openRdpSession(port);
-      const { result } = await session.evaluateAsync(
-        "Zotero.uiReadyPromise.then(() => true)",
-      );
-      if (result === "true") return;
-      last = result;
-    } catch (error) {
-      last = error;
-    }
-    await delay(START_POLL_MS);
-  }
-  throw new Error(
-    `Zotero showed no library within ${START_TIMEOUT_MS / 1000} seconds: ${String(last)}`,
-  );
-}
 
 await yargs(hideBin(process.argv))
   .scriptName("pnpm zotero-profile")
@@ -75,32 +35,15 @@ await yargs(hideBin(process.argv))
           type: "string",
         }),
     async ({ name, addon }) => {
-      const root = join(profilesDir, name);
-      const profileDir = join(root, "profile");
-      const dataDir = join(root, "data");
-      await mkdir(dataDir, { recursive: true });
-      createZoteroProfile(profileDir);
-      if (addon !== undefined) {
-        await installCompanionProxy(profileDir, resolve(addon));
-      }
-      const debuggerPort = await getPort({ host: "127.0.0.1" });
-      const zotero = launchZotero({
-        binaryPath: getZoteroBinary(await resolveZoteroApp()),
-        profileDir,
-        dataDir,
-        debuggerPort,
-        detached: true,
-      });
+      const { zotero, ...started } = await startZotero(
+        join(profilesDir, name),
+        {
+          addonDir: addon,
+          detached: true,
+        },
+      );
       zotero.unref();
-      const { pid } = zotero;
-      if (pid === undefined) throw new Error("Zotero did not start.");
-      try {
-        await waitForLibrary(zotero, debuggerPort);
-      } catch (error) {
-        zotero.kill();
-        throw error;
-      }
-      console.log(JSON.stringify({ pid, debuggerPort, profileDir, dataDir }));
+      console.log(JSON.stringify({ pid: zotero.pid, ...started }));
     },
   )
   .command(

@@ -110,6 +110,11 @@ export interface ZoteroLaunch {
    * @default false
    */
   devtools?: boolean;
+  /**
+   * Draw the windows in memory and show none.
+   * @default false
+   */
+  headless?: boolean;
   /** @default false */
   detached?: boolean;
   /** @default "ignore" */
@@ -122,6 +127,7 @@ export function launchZotero({
   dataDir,
   debuggerPort,
   devtools = false,
+  headless = false,
   detached = false,
   stdio = "ignore",
 }: ZoteroLaunch): ChildProcess {
@@ -151,6 +157,7 @@ export function launchZotero({
     env: {
       ...process.env,
       MOZ_NO_REMOTE: "1",
+      ...(headless && { MOZ_HEADLESS: "1" }),
       XPCOM_DEBUG_BREAK: "stack",
       NS_TRACE_MALLOC_DISABLE_STACKS: "1",
     },

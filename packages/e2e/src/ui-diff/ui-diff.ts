@@ -4,39 +4,37 @@ import type { Argv } from "yargs";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
-import {
-  acquireDesktopSlotOrExit,
-  EXIT_ADMISSION_BLOCKED,
-  SILENCE_LIMIT_MS,
-} from "@zotlit/scripts/desktop-slot";
+import { EXIT_ADMISSION_BLOCKED } from "@zotlit/scripts/desktop-slot";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import type { BundleInfo } from "./bundles.ts";
 import {
-  BUILD_STEPS,
   buildBundle,
   copyBundle,
   readBundle,
   resolveWorktree,
   StepError,
 } from "./bundles.ts";
-import type { Theme } from "./capture.ts";
-import { captureScenes, THEMES } from "./capture.ts";
+import { THEMES } from "./capture-folder.ts";
 import type { DiffOptions } from "./diff.ts";
 import { DIFF_DEFAULTS, diffCaptures } from "./diff.ts";
 import { serveInstance } from "./explore.ts";
-import type { FixtureIdentity } from "./fixture.ts";
-import { buildUiFixture, readFixture } from "./fixture.ts";
+import { buildUiFixture } from "./fixture.ts";
 import { startInstance } from "./instance.ts";
+import { obsidianTarget, requireFixture } from "./obsidian-target.ts";
 import {
   CLOCK,
   DIRS,
   EXIT,
+  OBSIDIAN_DIRS,
   OFFLINE_ZOTERO_PORT,
   OUT_ROOT,
   WINDOW,
 } from "./paths.ts";
 import { SCENES } from "./scenes.ts";
+import type { CaptureOptions, Target } from "./target.ts";
+import { zoteroTarget } from "./zotero-target.ts";
+
+const TARGETS = { obsidian: obsidianTarget, zotero: zoteroTarget } as const;
 
 const repo = await getWorkspaceRoot(import.meta.dirname);
 const logFile = join(
@@ -46,62 +44,64 @@ const logFile = join(
 const say = (message: string): void => console.error(message);
 const io = { log: logFile, say };
 
-function sceneList(): string {
-  return SCENES.map((group) =>
-    [
-      `${group.id}: ${group.title}`,
-      ...group.steps.map((step, i) => `  ${i + 1}. ${step}`),
-      ...Object.entries(group.captures).map(
-        ([name, what]) => `  - ${group.id}.${name}: ${what}`,
-      ),
-    ].join("\n"),
-  ).join("\n\n");
-}
+const buildStepLines = ({ buildSteps }: Target) =>
+  buildSteps.map((step) => `    ${step}`);
 
 const reference = [
-  "Compares the plugin UI of two builds. Each side runs in a separate desktop",
-  "Obsidian (launchInstance of packages/e2e/src/startup-instance.ts, own HOME,",
-  "user data and CDP port) on a copy of one shared Fixture vault, and captures",
-  `every scene in ${THEMES.join(" and ")}: a ${WINDOW.width}x${WINDOW.height} screenshot at DPR 1 and the`,
-  "computed styles of each element under .zt-root and of each overlay, keyed",
-  "by a class-free DOM path, so a class rename alone shows no difference.",
+  "Compares the UI of two builds, scene by scene, in light and dark. A capture",
+  "of a scene is a screenshot and the computed styles of each element, keyed by",
+  "a class-free DOM path, so a class rename alone shows no difference.",
   "",
   "Common use, from the repo root:",
   "  pnpm ui-diff <base>          base = a git ref or a worktree path; the",
   "                               head is this worktree",
   "  pnpm ui-diff <base> <head>",
-  "It builds both sides (a base equal to the head is built once), builds the",
-  "Fixture, takes the Desktop Slot, captures base and head, and prints the diff.",
+  "It builds both sides (a base equal to the head is built once), captures base",
+  "and head, and prints the diff.",
   "A ref is checked out once to .scratch/ui-diff/worktrees/<sha> with",
   "pnpm install; remove it with git worktree remove <path>.",
   "",
-  "Build steps, run in each worktree (they also copy the bundles into that",
-  "worktree's Development Vault):",
-  ...BUILD_STEPS.map((step) => `  ${step}`),
+  "--target obsidian (default): the plugin UI",
+  "  Each side runs in a separate desktop Obsidian (launchInstance of",
+  "  packages/e2e/src/startup-instance.ts, own HOME, user data and CDP port) on",
+  "  a copy of one shared Fixture vault. It takes the Desktop Slot. A capture is",
+  `  ${WINDOW.width}x${WINDOW.height} at DPR 1, with the elements under .zt-root and each overlay.`,
+  `  Clock: every page and Worker runs on a clock that starts at ${CLOCK}`,
+  "  when the window loads, in time zone UTC, and the vault files carry a time",
+  "  one hour before it, so relative dates are the same on any day.",
+  `  The plugin meets no Zotero: the Fixture points it at port ${OFFLINE_ZOTERO_PORT}, where`,
+  "  the tool listens and closes each connection.",
+  "  Screenshots hide the text cursor and the wavy underline of editor problems,",
+  "  whose pixels vary between captures; the computed styles still hold the",
+  "  underline.",
+  "  Build steps, run in each worktree (they also copy the bundles into that",
+  "  worktree's Development Vault):",
+  ...buildStepLines(obsidianTarget),
   "",
-  `Clock: every page and Worker runs on a clock that starts at ${CLOCK} when`,
-  "the window loads, in time zone UTC, and the vault files carry a time one",
-  "hour before it, so relative dates are the same on any day.",
-  `The plugin meets no Zotero: the Fixture points it at port ${OFFLINE_ZOTERO_PORT}, where the`,
-  "tool listens and closes each connection.",
+  "--target zotero: the ZotLit settings pane in Zotero",
+  "  Each side runs in a separate headless Zotero on an empty profile and shows",
+  "  no window. Each scene of apps/zotero/src/prefs/pane/scenes.tsx is drawn with",
+  "  fixed values in the settings window. The scenes come from the source of each",
+  "  side, so a new scene shows as only in B. ZOTLIT_PAIRED_ZOTERO=10 and",
+  "  ZOTERO_APP choose the version of Zotero.",
+  "  Build steps, run in each worktree:",
+  ...buildStepLines(zoteroTarget),
   "",
   "Diff: a pixel differs when a channel differs by more than --px; a scene",
   "differs on its pixels when more than --floor pixels differ, the level",
   "below which two captures of one build differ from GPU dithering. Style,",
-  "text, attribute and layout-box changes always count. Screenshots hide the",
-  "text cursor and the wavy underline of editor problems, whose pixels vary",
-  "between captures; the computed styles still hold the underline.",
+  "text, attribute and layout-box changes always count.",
   "",
-  `Output: ${OUT_ROOT}`,
+  `Output: ${OUT_ROOT} (its zotero folder for --target zotero)`,
   "  bundles/<label>, fixture/, captures/<name>, diffs/<a>__<b>/report.txt",
   "  and a mask PNG per differing scene, logs/<time>.log",
   "",
   "Exit codes:",
   `  ${EXIT.same} no difference, ${EXIT.differ} the captures differ, ${EXIT.usage} usage error,`,
-  `  ${EXIT.incomparable} not comparable (other Obsidian, Fixture, clock, or a scene not captured),`,
-  `  ${EXIT.failed} a step failed (its log path is printed), ${EXIT_ADMISSION_BLOCKED} blocked at Desktop Slot admission`,
+  `  ${EXIT.incomparable} not comparable (other app version, Fixture, clock, or a scene not captured),`,
+  `  ${EXIT.failed} a step failed (its log path is printed), ${EXIT_ADMISSION_BLOCKED} blocked at Desktop Slot or Memory Gate admission`,
   "",
-  "Scene groups (ui-diff scenes prints their steps):",
+  "Scene groups of the plugin UI (ui-diff scenes prints their steps):",
   ...SCENES.map((group) => `  ${group.id}: ${group.title}`),
 ].join("\n");
 
@@ -133,8 +133,11 @@ const diffOptions = <T>(y: Argv<T>) =>
     })
     .option("floor", {
       type: "number",
-      default: DIFF_DEFAULTS.floor,
-      describe: "differing pixels a scene may have and still count as equal",
+      describe: `differing pixels a scene may have and still count as equal; default ${Object.entries(
+        TARGETS,
+      )
+        .map(([name, { floor }]) => `${floor} for ${name}`)
+        .join(", ")}`,
     })
     .option("force", {
       type: "boolean",
@@ -155,64 +158,34 @@ const captureOptions = <T>(y: Argv<T>) =>
       describe: "capture one theme; replaces only its scenes in the output",
     });
 
-const groupsOf = (value: string | undefined) =>
-  value?.split(",").filter(Boolean);
-const themesOf = (value: string | undefined): readonly Theme[] | undefined =>
-  value ? [value as Theme] : undefined;
+const targetOf = (argv: { target: keyof typeof TARGETS }): Target =>
+  TARGETS[argv.target];
 
-async function fixture(reuse: boolean): Promise<FixtureIdentity> {
-  const found = reuse ? await readFixture() : undefined;
-  if (found) return found;
-  say("build the Fixture");
-  return buildUiFixture();
+const outDir = ({ dirs }: Target, name: string) =>
+  isAbsolute(name) ? name : join(dirs.captures, name);
+
+function capture(
+  target: Target,
+  { out: name, ...options }: Omit<CaptureOptions, "say">,
+): Promise<string[]> {
+  const out = outDir(target, name);
+  say(`capture ${options.bundle.label} -> ${out}`);
+  return target.capture({ out, say, ...options });
 }
 
-async function requireFixture(): Promise<FixtureIdentity> {
-  const found = await readFixture();
-  if (!found) throw new Error("no Fixture yet: run ui-diff fixture first");
-  return found;
-}
-
-async function captureOne({
-  bundle,
-  out,
-  identity,
-  pick,
-}: {
-  bundle: BundleInfo;
-  out: string;
-  identity: FixtureIdentity;
-  pick?: { groups?: readonly string[]; themes?: readonly Theme[] };
-}): Promise<string[]> {
-  say(`capture ${bundle.label} -> ${out}`);
-  await using run = await startInstance({
-    bundleDir: join(DIRS.bundles, bundle.label),
-    name: `capture-${bundle.label}`,
-    log: (message) => say(`  [instance] ${message}`),
-  });
-  const failures = await captureScenes(run, {
-    out,
-    bundle,
-    fixture: identity,
-    say,
-    ...pick,
-  });
-  return failures;
-}
-
-function holdSlot(command: string) {
-  return acquireDesktopSlotOrExit({
-    cwd: repo,
-    command,
-    silenceMs: SILENCE_LIMIT_MS.e2e,
-  });
-}
-
-const outDir = (name: string) =>
-  isAbsolute(name) ? name : join(DIRS.captures, name);
-
-function printDiff(lines: readonly string[]): void {
+async function printDiff(
+  target: Target,
+  { a, b }: { a: string; b: string },
+  argv: Omit<DiffOptions, "floor"> & { floor?: number },
+): Promise<void> {
+  const { scene, all, geometry, max, px, floor = target.floor, force } = argv;
+  const { lines, exitCode } = await diffCaptures(
+    target.dirs.diffs,
+    { a: outDir(target, a), b: outDir(target, b) },
+    { scene, all, geometry, max, px, floor, force },
+  );
   console.log(lines.join("\n"));
+  process.exitCode = exitCode;
 }
 
 function failCaptures(failures: readonly string[]): never {
@@ -220,11 +193,6 @@ function failCaptures(failures: readonly string[]): never {
     `FAILED: ${failures.length} captures not reached:\n  ${failures.join("\n  ")}`,
   );
   process.exit(EXIT.failed);
-}
-
-function diffArgs(argv: DiffOptions): DiffOptions {
-  const { scene, all, geometry, max, px, floor, force } = argv;
-  return { scene, all, geometry, max, px, floor, force };
 }
 
 function report(error: unknown): void {
@@ -250,8 +218,14 @@ async function main(): Promise<void> {
   await yargs(hideBin(process.argv))
     .scriptName("ui-diff")
     .usage(
-      "$0 <base> [head]: compare the plugin UI of two builds, scene by scene, in light and dark",
+      "$0 <base> [head]: compare the UI of two builds, scene by scene, in light and dark",
     )
+    .option("target", {
+      choices: ["obsidian", "zotero"] as const,
+      default: "obsidian" as const,
+      describe:
+        "obsidian: the plugin UI; zotero: the ZotLit settings pane in Zotero",
+    })
     .command(
       "$0 <base> [head]",
       "build both sides, capture both, print the diff",
@@ -282,35 +256,32 @@ async function main(): Promise<void> {
         const head = argv.head
           ? await resolveWorktree(argv.head, repo, io)
           : await realpath(repo);
-        const build = { build: argv.build, log: logFile, say };
-        const headBundle = await buildBundle("head", head, build);
-        if (base === head) await copyBundle("head", "base");
-        else await buildBundle("base", base, build);
-        const baseBundle = await readBundle("base");
-        const identity = await fixture(argv.reuseFixture);
+        const target = targetOf(argv);
+        const build = { ...io, build: argv.build };
+        const headBundle = await buildBundle(
+          target,
+          { label: "head", worktree: head },
+          build,
+        );
+        const baseBundle =
+          base === head
+            ? await copyBundle(target, "head", "base")
+            : await buildBundle(
+                target,
+                { label: "base", worktree: base },
+                build,
+              );
+        await target.prepare({ reuse: argv.reuseFixture, say });
         {
-          using _slot = await holdSlot("ui-diff");
-          const failures = [
-            ...(await captureOne({
-              bundle: baseBundle,
-              out: outDir("base"),
-              identity,
-            })),
-            ...(await captureOne({
-              bundle: headBundle,
-              out: outDir("head"),
-              identity,
-            })),
-          ];
+          using _admission = await target.admit("ui-diff");
+          const failures: string[] = [];
+          for (const bundle of [baseBundle, headBundle])
+            failures.push(
+              ...(await capture(target, { bundle, out: bundle.label })),
+            );
           if (failures.length > 0) failCaptures(failures);
         }
-        const result = await diffCaptures(
-          outDir("base"),
-          outDir("head"),
-          diffArgs(argv),
-        );
-        printDiff(result.lines);
-        process.exitCode = result.exitCode;
+        await printDiff(target, { a: "base", b: "head" }, argv);
       }),
     )
     .command(
@@ -331,11 +302,11 @@ async function main(): Promise<void> {
           }),
       guarded(async (argv) => {
         const worktree = await resolveWorktree(argv.worktree, repo, io);
-        const info = await buildBundle(argv.label, worktree, {
-          build: argv.build,
-          log: logFile,
-          say,
-        });
+        const info = await buildBundle(
+          targetOf(argv),
+          { label: argv.label, worktree },
+          { ...io, build: argv.build },
+        );
         console.log(
           `bundle ${info.label}: ${info.head.slice(0, 9)}${info.dirty ? "+dirty" : ""} from ${info.worktree}`,
         );
@@ -368,18 +339,17 @@ async function main(): Promise<void> {
             describe: "a name under captures/, or an absolute path",
           }),
       guarded(async (argv) => {
-        const identity = await requireFixture();
-        const bundle = await readBundle(argv.bundle);
-        const out = outDir(argv.out);
-        using _slot = await holdSlot("ui-diff capture");
-        const failures = await captureOne({
+        const target = targetOf(argv);
+        const bundle = await readBundle(target, argv.bundle);
+        using _admission = await target.admit("ui-diff capture");
+        const failures = await capture(target, {
           bundle,
-          out,
-          identity,
-          pick: { groups: groupsOf(argv.group), themes: themesOf(argv.theme) },
+          out: argv.out,
+          groups: argv.group?.split(",").filter(Boolean),
+          themes: argv.theme ? [argv.theme] : undefined,
         });
         if (failures.length > 0) failCaptures(failures);
-        console.log(`captured ${bundle.label} to ${out}`);
+        console.log(`captured ${bundle.label} to ${outDir(target, argv.out)}`);
       }),
     )
     .command(
@@ -390,20 +360,14 @@ async function main(): Promise<void> {
           .positional("a", { type: "string", demandOption: true })
           .positional("b", { type: "string", demandOption: true }),
       guarded(async (argv) => {
-        const result = await diffCaptures(
-          outDir(argv.a),
-          outDir(argv.b),
-          diffArgs(argv),
-        );
-        printDiff(result.lines);
-        process.exitCode = result.exitCode;
+        await printDiff(targetOf(argv), argv, argv);
       }),
     )
     .command(
       "scenes",
       "print each scene group with its steps and captures",
       (y) => y,
-      () => console.log(sceneList()),
+      (argv) => console.log(targetOf(argv).sceneList()),
     )
     .command(
       "explore <bundle>",
@@ -411,9 +375,9 @@ async function main(): Promise<void> {
       (y) => y.positional("bundle", { type: "string", demandOption: true }),
       guarded(async (argv) => {
         await requireFixture();
-        using _slot = await holdSlot("ui-diff explore");
+        using _slot = await obsidianTarget.admit("ui-diff explore");
         await using run = await startInstance({
-          bundleDir: join(DIRS.bundles, argv.bundle),
+          bundleDir: join(OBSIDIAN_DIRS.bundles, argv.bundle),
           name: `explore-${argv.bundle}`,
           log: (message) => say(`[instance] ${message}`),
         });

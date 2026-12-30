@@ -130,7 +130,9 @@ colour, so its button text names the action.
 ## Do's and Don'ts
 
 - Do add a token to `@src/prefs/ui/theme.css` when a value repeats.
-- Do give each new state a scene in `@src/prefs/pane/scenes.tsx`, and look at
-  its shots (`@scripts/pane-shots.ts`) in light and dark, in English and
-  Chinese.
+- Do give each new state a scene in `@src/prefs/pane/scenes.tsx`.
+- Do run `pnpm ui-diff origin/next --target zotero` after a change of the pane.
+  It draws each scene in light and dark, in English and Chinese, from both
+  builds, and names each element whose look changed. Look at the captures of
+  the scenes that it names.
 - Do check a change on Zotero 9, 10 and 11: their style sheets differ.

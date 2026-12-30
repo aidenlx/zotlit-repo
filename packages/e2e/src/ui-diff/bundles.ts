@@ -11,21 +11,8 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 
-import { DIRS, PLUGIN_IDS } from "./paths.ts";
-
-export const BUILD_STEPS = [
-  "pnpm --filter @zotlit/obsidian build:dev",
-  "pnpm exec turbo run build:dev --filter=@zotlit/reader",
-  "pnpm --filter @zotlit/resources build:dev",
-  "pnpm exec turbo run build:dev --filter=@zotlit/reader-pack",
-] as const;
-
-const APP_OF: Record<(typeof PLUGIN_IDS)[number], string> = {
-  zotlit: "obsidian",
-  "zotlit-reader": "reader",
-  "zotlit-resources": "resources",
-  "zotlit-reader-pack": "reader-pack",
-};
+import { DIRS } from "./paths.ts";
+import type { Target } from "./target.ts";
 
 export class StepError extends Error {
   readonly log: string;
@@ -76,10 +63,15 @@ const isDirectory = (path: string) =>
     () => false,
   );
 
+export interface Io {
+  log: string;
+  say: (message: string) => void;
+}
+
 export async function resolveWorktree(
   spec: string,
   repo: string,
-  { log, say }: { log: string; say: (message: string) => void },
+  { log, say }: Io,
 ): Promise<string> {
   if (await isDirectory(spec)) return realpath(spec);
   const sha = await run(
@@ -98,56 +90,47 @@ export async function resolveWorktree(
 }
 
 export async function buildBundle(
-  label: string,
-  worktree: string,
-  options: { build: boolean; log: string; say: (message: string) => void },
+  { dirs, buildSteps, copyBuild }: Target,
+  { label, worktree }: Pick<BundleInfo, "label" | "worktree">,
+  { build, ...io }: Io & { build: boolean },
 ): Promise<BundleInfo> {
-  if (options.build)
-    for (const step of BUILD_STEPS) {
-      options.say(`build ${label}: ${step}`);
-      await run(step, worktree, options.log);
+  if (build)
+    for (const step of buildSteps) {
+      io.say(`build ${label}: ${step}`);
+      await run(step, worktree, io.log);
     }
-  const out = join(DIRS.bundles, label);
+  const out = join(dirs.bundles, label);
   await rm(out, { recursive: true, force: true });
-  for (const id of PLUGIN_IDS) {
-    const source = join(worktree, "apps", APP_OF[id], "dist-dev");
-    await cp(source, join(out, id), {
-      recursive: true,
-      filter: (path) => !path.endsWith(".map"),
-    });
-    const main = join(out, id, "main.js");
-    const code = await readFile(main, "utf8");
-    await writeFile(
-      main,
-      code.replace(/\n?\/\/# sourceMappingURL=\S+\s*$/, "\n"),
-    );
-  }
+  await copyBuild(worktree, out, io);
   const info: BundleInfo = {
     label,
     worktree,
-    head: await run("git rev-parse HEAD", worktree, options.log),
-    dirty: (await run("git status --porcelain", worktree, options.log)) !== "",
+    head: await run("git rev-parse HEAD", worktree, io.log),
+    dirty: (await run("git status --porcelain", worktree, io.log)) !== "",
     builtAt: Temporal.Now.instant().toString(),
   };
   await writeFile(join(out, "bundle.json"), JSON.stringify(info, null, 2));
   return info;
 }
 
-export async function copyBundle(from: string, to: string): Promise<void> {
-  const target = join(DIRS.bundles, to);
+export async function copyBundle(
+  { dirs }: Target,
+  from: string,
+  to: string,
+): Promise<BundleInfo> {
+  const target = join(dirs.bundles, to);
   await rm(target, { recursive: true, force: true });
-  await cp(join(DIRS.bundles, from), target, { recursive: true });
-  const info = JSON.parse(
-    await readFile(join(target, "bundle.json"), "utf8"),
-  ) as BundleInfo;
-  await writeFile(
-    join(target, "bundle.json"),
-    JSON.stringify({ ...info, label: to }, null, 2),
-  );
+  await cp(join(dirs.bundles, from), target, { recursive: true });
+  const info = { ...(await readBundle({ dirs }, to)), label: to };
+  await writeFile(join(target, "bundle.json"), JSON.stringify(info, null, 2));
+  return info;
 }
 
-export async function readBundle(label: string): Promise<BundleInfo> {
+export async function readBundle(
+  { dirs }: Pick<Target, "dirs">,
+  label: string,
+): Promise<BundleInfo> {
   return JSON.parse(
-    await readFile(join(DIRS.bundles, label, "bundle.json"), "utf8"),
+    await readFile(join(dirs.bundles, label, "bundle.json"), "utf8"),
   ) as BundleInfo;
 }
