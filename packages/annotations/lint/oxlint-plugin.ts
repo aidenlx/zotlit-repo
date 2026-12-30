@@ -10,14 +10,14 @@ interface JsxNode {
 const JSX = /^JSX/u;
 
 export const VANILLA_DOM =
-  "The Annotation Marks and the Creation Toolbar are vanilla DOM: PDF.js reset() removes the page layers on each zoom and page recycle, so a Preact tree there flickers or leaks its root. Patch the DOM, or give the Mark Popup a variant through MarkPopupHost (mark-popup-host.ts), which owns the one Preact root of the reader.";
+  "The files that draw into the page layers of PDF.js use vanilla DOM: PDF.js reset() removes the page layers on each zoom and page recycle, so a Preact tree there flickers or leaks its root. Patch the DOM here. Put a panel, a card or a list in a module of its own: ZotLit may have one Preact root in each content node that the reader gives it.";
 
 export const vanillaDom: Rule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Forbid JSX in the files of the Annotation Marks and the Creation Toolbar, which are vanilla DOM.",
+        "Forbid JSX in the files that draw into the page layers of PDF.js, which use vanilla DOM.",
     },
     messages: { jsx: VANILLA_DOM },
     schema: [],
