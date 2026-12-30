@@ -24,7 +24,6 @@ import {
 import { References } from "./References.tsx";
 
 import {
-  engineHintDismissedAtom,
   openIndexedKeyCommand,
   openReferenceLinkCommand,
   revealReferenceOccurrenceCommand,
@@ -36,7 +35,6 @@ export const REFERENCES_VIEW_TYPE = "zotlit-references";
 export interface ReferencesViewDeps {
   registry: ViewRegistryHandle;
   app: App;
-  openSettings: () => void;
   openStyleSettings: () => void;
   writeClipboard: typeof writeClipboardRichText;
 }
@@ -92,9 +90,7 @@ export class ReferencesView extends ItemView {
             occurrence,
           ),
         }),
-      onOpenEngineSettings: this.#deps.openSettings,
       onChangeStyle: this.#deps.openStyleSettings,
-      onDismissEngineHint: () => registry.set(engineHintDismissedAtom, true),
       getCopySnapshot: () => registry.get(this.model.snapshot),
       writeClipboard: this.#deps.writeClipboard,
       reportCopy: (outcome) => {

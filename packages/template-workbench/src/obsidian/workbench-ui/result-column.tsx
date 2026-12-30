@@ -173,7 +173,7 @@ export function ResultBody({
   onRun,
   busy,
 }: ResultBodyProps) {
-  const { markdown: Markdown, openCitationEngineSettings } = useWorkbenchHost();
+  const { markdown: Markdown } = useWorkbenchHost();
   const showAnnotation = mode === "annotation";
   const showNote = mode === "note";
   const showCitation = mode === "citation";
@@ -187,9 +187,6 @@ export function ResultBody({
       staleReason,
       showManaged,
     });
-  const hint = (showAnnotation ? annotationResult : result)?.previewHints?.find(
-    ({ part }) => part === (showAnnotation ? "annotation" : showNote && "note"),
-  );
   const pending = (
     <p data-part="pending" className="zt:text-sm zt:text-muted-foreground">
       {m.workbench_result_pending()}
@@ -287,34 +284,6 @@ export function ResultBody({
                         : m.workbench_preview_retained()}{" "}
                       {previewProblem ? null : showProblem(null)}
                     </p>
-                  )}
-                </div>
-              </Notice>
-            )}
-            {hint && !failed && (
-              <Notice
-                variant="callout"
-                tone="info"
-                size="xs"
-                className="zt:min-w-0"
-                data-part="behind"
-              >
-                <div className="zt:flex zt:min-w-0 zt:flex-wrap zt:items-center zt:gap-x-3 zt:gap-y-1">
-                  <span
-                    data-part="behind-text"
-                    className={resultColumnBehindText()}
-                  >
-                    {hint.message}
-                  </span>
-                  {hint.opensEngineSettings && openCitationEngineSettings && (
-                    <button
-                      type="button"
-                      onClick={() => openCitationEngineSettings()}
-                      data-part="run"
-                      className={resultColumnRun()}
-                    >
-                      {m.workbench_preview_open_settings()}
-                    </button>
                   )}
                 </div>
               </Notice>

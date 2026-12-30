@@ -15,24 +15,25 @@ import { describe, expect } from "vitest";
 import { bibliographyRenderFixture } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
 import type { BibliographyRenderFixtureOptions } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
 import type { Inlines } from "@zotlit/citations/core/pandoc/ast.ts";
-import { layerBibliographyRender } from "@zotlit/citations/desktop/pandoc/render-cache-layer.ts";
 import type {
   BibliographyEntry,
-  BibliographyRequest,
-  CitationEngine,
-  CitationRequest,
-  PrepareRequest,
-  PreparedDocument,
   RenderedCitation,
-  RenderRequest,
-} from "@zotlit/citations/obsidian/pandoc/engine.ts";
+} from "@zotlit/citations/core/pandoc/rendered.ts";
+import { layerInstalledCitationStyles } from "@zotlit/citations/desktop/pandoc/citation-styles-layer.ts";
+import type {
+  CitationEngineApi,
+  CitationsRequest,
+  FormatRequest,
+} from "@zotlit/citations/obsidian/citation-engine/engine.ts";
+import { CitationEngine } from "@zotlit/citations/obsidian/citation-engine/service.ts";
+import { layerBibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache-layer.ts";
 import {
   BibliographyRender,
   renderInvalidated,
   missingStyleChanges,
 } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import type { CitationRenderOutcome } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
-import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
+import { CitationEngineError } from "@zotlit/citations/worker/citation-engine/rpc.ts";
 import type { CslItemData } from "@zotlit/db";
 import { profileRuntimeOf } from "@zotlit/notes/__fixtures__/profile.ts";
 import { createTemplateHost } from "@zotlit/notes/__fixtures__/template.ts";
@@ -41,25 +42,20 @@ import {
   layerProfileStyles,
 } from "@zotlit/notes/obsidian/profile/profile-styles.ts";
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
-import {
-  noticeContentOf,
-  testNotifier,
-} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { readyChanges } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
-import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
-import type { PackBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
-import { PackEntryRefused } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
-import { packPrompt } from "@zotlit/plugin-services/obsidian/managed-binary/pack-prompt.ts";
-import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
-import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+import {
+  anyOf,
+  notStringMatching,
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { buildSeededSettings } from "#obsidian/settings/__fixtures__.ts";
@@ -76,12 +72,10 @@ it.effect.each(["Profile", "preference override"] as const)(
       const dependencies = yield* profile.runtime.contextEffect;
       const context = yield* Layer.build(
         layerBibliographyRender.pipe(
-          Layer.provide(layerProfileStyles),
+          Layer.provide([layerProfileStyles, layerInstalledCitationStyles]),
           Layer.provide(Layer.succeedContext(dependencies)),
           Layer.provide(Layer.succeed(ZoteroPref, pref)),
           Layer.provide(layerQueryClients),
-          Layer.provide(testNotifier().layer),
-          Layer.provide(testPluginHost({ manifest: { id: "zotlit" } }).layer),
           Layer.provide(NodeFileSystem.layer),
           Layer.provide(
             Layer.succeed(
@@ -93,11 +87,8 @@ it.effect.each(["Profile", "preference override"] as const)(
           ),
           Layer.provide(
             Layer.succeed(
-              PandocEngine,
-              stubService<PandocEngine["Service"]>("PandocEngine", {
-                current: Effect.succeed({ kind: "pack-absent" }),
-                changes: Stream.never,
-              }),
+              CitationEngine,
+              stubService<CitationEngine["Service"]>("CitationEngine", {}),
             ),
           ),
         ),
@@ -210,90 +201,6 @@ it.effect("a late native subscriber sees the unavailable selected style", () =>
         missingStyle: APA,
       },
     ]);
-  }),
-);
-
-it.effect(
-  "shows no notice until a render finds no engine, then names the Pandoc pack once",
-  () =>
-    Effect.gen(function* () {
-      const h = yield* harnessOf();
-      h.pandocEngine.setStatus({ kind: "pack-absent" });
-      expect(h.cache.notices).toEqual([]);
-
-      yield* Effect.promise(() =>
-        h.cache.bridge.runPromise(h.cache.render([item("alpha")])),
-      );
-      yield* Effect.promise(() =>
-        h.cache.bridge.runPromise(
-          h.cache.renderCitations(["[@alpha]"], [item("alpha")]),
-        ),
-      );
-
-      expect(h.cache.notices).toHaveLength(1);
-      expect(h.cache.storage.loadLocalStorage(PACKS.pandoc.noticeKey)).toEqual([
-        "pack-absent",
-      ]);
-    }),
-);
-
-it.effect(
-  "names the plugin to update when the first read of the pack gives a render no engine",
-  () =>
-    Effect.gen(function* () {
-      const h = yield* harnessOf();
-      h.pandocEngine.setStatus(null);
-      h.pandocEngine.refuseFirstRead({ kind: "pack-outdated" });
-
-      yield* Effect.promise(() =>
-        h.cache.bridge.runPromise(h.cache.render([item("alpha")])),
-      );
-
-      expect(h.cache.notices).toHaveLength(1);
-    }),
-);
-
-it.effect(
-  "names the plugin by the status the refused borrow carries, where the pack changes after that read",
-  () =>
-    Effect.gen(function* () {
-      const h = yield* harnessOf();
-      h.pandocEngine.setStatus(null);
-      h.pandocEngine.refuseFirstRead(
-        { kind: "pack-outdated" },
-        { kind: "pack-damaged" },
-      );
-
-      yield* Effect.promise(() =>
-        h.cache.bridge.runPromise(h.cache.render([item("alpha")])),
-      );
-
-      expect(
-        h.cache.notices.map(
-          ({ messages }) => noticeContentOf(messages[0]).lines,
-        ),
-      ).toEqual([[packPrompt({ kind: "pack-outdated" }, "idle").text]]);
-    }),
-);
-
-it.effect("released reads retain the engine-absent outcome", () =>
-  Effect.gen(function* () {
-    const h = yield* harnessOf();
-    h.pandocEngine.setStatus({ kind: "pack-absent" });
-    yield* Effect.promise(() => h.cache.runtime.dispose());
-    yield* Effect.promise(() =>
-      expect(
-        h.cache.bridge.runPromise(h.cache.render([item("alpha")])),
-      ).resolves.toEqual({
-        kind: "unavailable",
-        reason: "engine-absent",
-      }),
-    );
-    yield* Effect.promise(() =>
-      expect(
-        h.cache.bridge.runPromise(h.cache.readBibliography([item("alpha")])),
-      ).resolves.toBeNull(),
-    );
   }),
 );
 
@@ -439,15 +346,27 @@ function item(id: string): CslItemData {
   return { id, type: "article-journal" };
 }
 
-class EngineStub implements CitationEngine {
-  readonly requests: BibliographyRequest[] = [];
-  readonly citationRequests: CitationRequest[] = [];
+class EngineStub {
+  readonly requests: FormatRequest[] = [];
+  readonly citationRequests: CitationsRequest[] = [];
+  readonly api: CitationEngineApi<never> = {
+    bibliography: (request) =>
+      Effect.tryPromise({
+        try: () => this.renderBibliography(request),
+        catch: refused,
+      }),
+    citations: (request) =>
+      Effect.tryPromise({
+        try: () => this.renderCitations(request),
+        catch: refused,
+      }),
+  };
   fails = false;
   gate: PromiseWithResolvers<void> | null = null;
   stamp: () => string = () => "";
 
   renderBibliography(
-    request: BibliographyRequest,
+    request: FormatRequest,
   ): Promise<readonly BibliographyEntry[]> {
     this.requests.push(request);
     if (this.fails) return Promise.reject(new Error("no"));
@@ -464,7 +383,7 @@ class EngineStub implements CitationEngine {
   }
 
   renderCitations(
-    request: CitationRequest,
+    request: CitationsRequest,
   ): Promise<readonly RenderedCitation[]> {
     this.citationRequests.push(request);
     if (this.fails) return Promise.reject(new Error("no"));
@@ -475,19 +394,13 @@ class EngineStub implements CitationEngine {
       })),
     );
   }
-
-  prepareDocument(_request: PrepareRequest): Promise<PreparedDocument> {
-    throw new Error("not used");
-  }
-
-  renderPrepared(_request: RenderRequest): Promise<Uint8Array> {
-    throw new Error("not used");
-  }
-
-  [Symbol.asyncDispose](): Promise<void> {
-    return Promise.resolve();
-  }
 }
+
+const refused = (error: unknown) =>
+  CitationEngineError.make({
+    kind: "refused",
+    message: error instanceof Error ? error.message : String(error),
+  });
 
 function inlines(text: string): Inlines {
   return [{ t: "Str", c: text }];
@@ -495,51 +408,6 @@ function inlines(text: string): Inlines {
 
 function citationValue(outcome: CitationRenderOutcome) {
   return outcome.kind === "held" ? outcome.record.value : null;
-}
-
-class PandocEngineStub {
-  readonly engine = new EngineStub();
-  #status: PackBinaryStatus | null = { kind: "ready", version: "3.10" };
-  readonly #events = testEvent<void>();
-  readonly binary = stubService<PackBinaryApi<CitationEngine>>("PandocEngine", {
-    current: Effect.sync(() => this.#status),
-    getEngine: Effect.suspend(() => {
-      const refusal = this.#refusal;
-      if (!refusal) return Effect.promise(() => Promise.resolve(this.engine));
-      this.setStatus(this.#afterRefusal ?? refusal);
-      return Effect.fail(
-        PackEntryRefused.make({
-          label: "Pandoc engine",
-          status: refusal,
-        }),
-      );
-    }),
-    changes: Stream.suspend(() =>
-      this.#events.stream.pipe(
-        Stream.map(() => this.#status),
-        Stream.prepend([this.#status]),
-        Stream.filter((status) => status !== null),
-      ),
-    ),
-  });
-  readonly runSync = Effect.runSync;
-  readonly runPromise = Effect.runPromise;
-
-  #refusal: PackEntryRefused["status"] | null = null;
-  #afterRefusal: PackBinaryStatus | null = null;
-
-  refuseFirstRead(
-    refusal: PackEntryRefused["status"],
-    after: PackBinaryStatus | null = null,
-  ): void {
-    this.#refusal = refusal;
-    this.#afterRefusal = after;
-  }
-
-  setStatus(status: PackBinaryStatus | null): void {
-    this.#status = status;
-    this.#events.emit();
-  }
 }
 
 class DatabaseStub {
@@ -568,7 +436,6 @@ class ZoteroPrefStub {
 interface Harness extends AsyncDisposable {
   cache: Awaited<ReturnType<typeof bibliographyRenderFixture>>;
   engine: EngineStub;
-  pandocEngine: PandocEngineStub;
   db: DatabaseStub;
   zoteroPref: ZoteroPrefStub;
   settings: SettingsFixture;
@@ -596,7 +463,7 @@ async function openHarness(
 ): Promise<Harness> {
   await using stack = new AsyncDisposableStack();
   const db = new DatabaseStub();
-  const pandocEngine = new PandocEngineStub();
+  const engine = new EngineStub();
   const zoteroPref = new ZoteroPrefStub(dataDir);
   const settings = stack.use(
     await buildSeededSettings({
@@ -614,7 +481,7 @@ async function openHarness(
           changes: profile?.changes ?? readyChanges(profileChanged.stream),
         },
         db,
-        pandocEngine,
+        engine: engine.api,
         zoteroPref,
         settings,
       },
@@ -635,8 +502,7 @@ async function openHarness(
   const held = stack.move();
   return {
     cache,
-    engine: pandocEngine.engine,
-    pandocEngine,
+    engine,
     db,
     zoteroPref,
     settings,
@@ -882,46 +748,6 @@ describe("BibliographyRenderCache", () => {
 
         expect(invalidations).toHaveLength(1);
       }),
-  );
-
-  it.effect("drops every render when the engine goes and when it comes", () =>
-    Effect.gen(function* () {
-      const harness = yield* harnessOf();
-      const { cache, engine, pandocEngine, invalidations } = harness;
-      const items = [item("alpha")];
-
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
-      pandocEngine.setStatus({ kind: "pack-damaged" });
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
-      expect(invalidations).toHaveLength(1);
-      expect(engine.requests).toHaveLength(1);
-
-      pandocEngine.setStatus({ kind: "ready", version: "3.11" });
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
-      expect(invalidations).toHaveLength(2);
-      expect(engine.requests).toHaveLength(2);
-    }),
-  );
-
-  it.effect("formats nothing while no engine is installed", () =>
-    Effect.gen(function* () {
-      const harness = yield* harnessOf({
-        "citation.references-style": APA,
-      });
-      const { cache, engine, pandocEngine, missingStyles } = harness;
-      pandocEngine.setStatus({ kind: "pack-absent" });
-
-      yield* Effect.promise(() =>
-        expect(
-          cache.bridge.runPromise(cache.render([item("alpha")])),
-        ).resolves.toEqual({
-          kind: "unavailable",
-          reason: "engine-absent",
-        }),
-      );
-      expect(engine.requests).toHaveLength(0);
-      expect(missingStyles).toEqual([]);
-    }),
   );
 
   it.effect("formats nothing for a document that cites nothing", () =>
@@ -1306,7 +1132,9 @@ describe("BibliographyRenderCache", () => {
           ),
         );
 
-        expect(engine.requests[0]?.styleXml).toBeUndefined();
+        expect(engine.requests[0]).toMatchObject({
+          style: { kind: "default" },
+        });
       }),
   );
 
@@ -1326,9 +1154,10 @@ describe("BibliographyRenderCache", () => {
       yield* Effect.promise(() => installed.pointAt(IEEE));
       yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
 
-      expect(engine.requests).toHaveLength(2);
-      expect(engine.requests[0]?.styleXml).toContain(`<id>${APA}</id>`);
-      expect(engine.requests[1]?.styleXml).toContain(`<id>${IEEE}</id>`);
+      expect(engine.requests).toMatchObject([
+        { style: { xml: stringContaining(`<id>${APA}</id>`) } },
+        { style: { xml: stringContaining(`<id>${IEEE}</id>`) } },
+      ]);
     }),
   );
 
@@ -1350,10 +1179,10 @@ describe("BibliographyRenderCache", () => {
       );
       yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
 
-      expect(engine.requests).toHaveLength(2);
-      expect(engine.requests[1]?.styleXml).toContain(
-        "<title>Edited in Zotero</title>",
-      );
+      expect(engine.requests).toMatchObject([
+        { style: { xml: stringContaining("<title>Selected</title>") } },
+        { style: { xml: stringContaining("<title>Edited in Zotero</title>") } },
+      ]);
     }),
   );
 
@@ -1377,9 +1206,10 @@ describe("BibliographyRenderCache", () => {
         cache.bridge.runPromise(cache.render(items, { locale: "de-DE" })),
       );
 
-      expect(engine.requests).toHaveLength(2);
-      expect(engine.requests[0]?.styleXml).not.toContain("default-locale");
-      expect(engine.requests[1]?.styleXml).toContain('default-locale="de-DE"');
+      expect(engine.requests).toMatchObject([
+        { style: { xml: notStringMatching("default-locale") } },
+        { style: { xml: stringContaining('default-locale="de-DE"') } },
+      ]);
     }),
   );
 
@@ -1476,24 +1306,6 @@ describe("BibliographyRenderCache citations", () => {
         reason: "style-missing",
       });
       expect(engine.citationRequests).toHaveLength(1);
-    }),
-  );
-
-  it.effect("formats nothing while no engine is installed", () =>
-    Effect.gen(function* () {
-      const harness = yield* harnessOf();
-      const { cache, engine, pandocEngine } = harness;
-      pandocEngine.setStatus({ kind: "pack-absent" });
-
-      yield* Effect.promise(() =>
-        expect(
-          cache.bridge.runPromise(cache.renderCitations(["[@alpha]"], items)),
-        ).resolves.toEqual({
-          kind: "unavailable",
-          reason: "engine-absent",
-        }),
-      );
-      expect(engine.citationRequests).toHaveLength(0);
     }),
   );
 

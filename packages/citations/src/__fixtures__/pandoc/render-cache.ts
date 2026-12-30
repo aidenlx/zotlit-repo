@@ -2,9 +2,6 @@ import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Context, Effect, Layer, Schema, Stream } from "effect";
 
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
-import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -15,18 +12,15 @@ import {
   layerQueryClients,
 } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { BinaryHandle } from "@zotlit/plugin-services/obsidian/managed-binary/handle.ts";
-import { packDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { makePackRepair } from "@zotlit/plugin-services/obsidian/managed-binary/pack-repair.ts";
-import type { PackBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import type { CitationEngine } from "#obsidian/pandoc/engine.ts";
+import { layerInstalledCitationStyles } from "#desktop/pandoc/citation-styles-layer.ts";
+import type { CitationEngineApi } from "#obsidian/citation-engine/engine.ts";
+import { CitationEngine } from "#obsidian/citation-engine/service.ts";
 import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 import type { RenderReadError } from "#obsidian/pandoc/render-cache.ts";
-import { layerBibliographyRender } from "#desktop/pandoc/render-cache-layer.ts";
-import { PandocEngine } from "#obsidian/pandoc/service.ts";
+import { layerBibliographyRender } from "#obsidian/pandoc/render-cache-layer.ts";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
 
 export function renderFailure(error: unknown): RenderReadError {
@@ -42,7 +36,7 @@ export interface BibliographyRenderFixtureOptions {
   profile: Pick<ProfileStyles["Service"], "changes"> &
     Partial<Pick<ProfileStyles["Service"], "vaultStyleId">>;
   db: Pick<ZoteroReads["Service"], "events">;
-  pandocEngine: Pick<BinaryHandle<PackBinaryApi<CitationEngine>>, "binary">;
+  engine: CitationEngineApi<never>;
   zoteroPref: {
     readonly dataDir: string;
     readonly moves: Stream.Stream<void>;
@@ -83,9 +77,8 @@ export async function bibliographyRenderFixture(
         }),
       )
     : layerQueryClients;
-  const notifier = testNotifier();
-  const storage = new MemoryDeviceStorage();
   const layer = layerBibliographyRender.pipe(
+    Layer.provide(layerInstalledCitationStyles),
     Layer.provide(
       Layer.mergeAll(
         queryLayer,
@@ -103,34 +96,14 @@ export async function bibliographyRenderFixture(
             events: options.db.events,
           }),
         ),
-        Layer.effect(
-          PandocEngine,
-          Effect.map(
-            makePackRepair(
-              packDevice(null).install,
-              options.pandocEngine.binary.changes,
-            ),
-            (repair) =>
-              stubService<PandocEngine["Service"]>("PandocEngine", {
-                current: options.pandocEngine.binary.current,
-                getEngine: options.pandocEngine.binary.getEngine,
-                changes: options.pandocEngine.binary.changes,
-                showProblem: repair.showProblem,
-              }),
-          ),
-        ).pipe(
-          Layer.provide([
-            notifier.layer,
-            layerDeviceStorageFrom(storage),
-            testPluginHost({ manifest: { id: "zotlit" } }).layer,
-          ]),
-        ),
+        Layer.succeed(CitationEngine, CitationEngine.of(options.engine)),
         Layer.succeed(
           ZoteroPref,
           stubService<ZoteroPref["Service"]>("ZoteroPref", {
             current: Effect.sync(prefSnapshot),
             changes: options.zoteroPref.moves.pipe(
               Stream.map(() => ({ ...prefSnapshot(), prefs: new Map() })),
+              Stream.prepend([prefSnapshot()]),
             ),
           }),
         ),
@@ -155,8 +128,6 @@ export async function bibliographyRenderFixture(
   return Object.assign(cache, {
     runtime,
     bridge: effectBridge(runtime),
-    notices: notifier.notices,
-    storage,
     [Symbol.asyncDispose]: () => owned.disposeAsync(),
   });
 }

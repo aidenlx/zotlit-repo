@@ -503,10 +503,6 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     this.#host = createTemplateWorkbenchHost(this.app, {
       run: this.#runner.run,
       render,
-      ...(deps.previewRender && {
-        openCitationEngineSettings:
-          deps.previewRender.openCitationEngineSettings,
-      }),
       markdown: (props) => <WorkbenchMarkdown {...props} view={this} />,
       matchData: createMatchData(this.#runner.provide),
       insertTarget: () => this.insertTarget,

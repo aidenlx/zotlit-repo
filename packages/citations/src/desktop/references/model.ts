@@ -36,18 +36,13 @@ import {
   documentCitationErrorsEqual,
 } from "#obsidian/citation-index/service.ts";
 import { entrySerialsAtom } from "#obsidian/citation-text/atoms.ts";
-import {
-  bibliographyRevisionsAtom,
-  pandocEngineAtom,
-} from "#obsidian/pandoc/atoms.ts";
+import { bibliographyRevisionsAtom } from "#obsidian/pandoc/atoms.ts";
 import {
   documentCitationPresentation,
   samePresentation,
 } from "#obsidian/pandoc/document-presentation.ts";
 import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
-import { engineUsable } from "#obsidian/pandoc/service.ts";
 import {
-  engineHintDismissedAtom,
   noteMetadataRevisionAtom,
   referencesSelectionAtom,
 } from "#obsidian/references/atoms.ts";
@@ -166,12 +161,11 @@ export function makeReferencesModel() {
     const current = get(document);
     get(revision);
     get(zoteroRevisionAtom);
-    const engine = get(pandocEngineAtom);
     const previous = get.self<AsyncResult.AsyncResult<ReferencesRender>>().pipe(
       Option.flatMap((result) => AsyncResult.value(result)),
       Option.getOrElse(() => EMPTY_RENDER),
     );
-    return loadReferences(current, previous, engineUsable(engine));
+    return loadReferences(current, previous);
   });
   const state = Atom.make((get): ReferencesState => {
     const result = get(loaded);
@@ -181,7 +175,6 @@ export function makeReferencesModel() {
     );
     const selection = get(referencesSelectionAtom);
     const current = get(document);
-    const engine = get(pandocEngineAtom);
     const status = get(citationLookupStateAtom).status;
     const path = render.document?.path ?? null;
     const formatting = AsyncResult.isFailure(result)
@@ -217,8 +210,6 @@ export function makeReferencesModel() {
               hasEntryMarkers: render.entryMarkers,
               entrySerials: path ? get(entrySerialsAtom(path)) : false,
             },
-      engine,
-      engineHintDismissed: get(engineHintDismissedAtom),
       formattingFailed:
         AsyncResult.isFailure(result) || render.formattingFailed,
       documentPresentationError: render.documentPresentationError,
@@ -324,7 +315,6 @@ function sameDocument(
 function loadReferences(
   document: ReferencesDocument | null,
   previous: ReferencesRender,
-  installed: boolean,
 ) {
   const citations = document?.set?.citations ?? [];
   const errors = document?.set?.errors ?? [];
@@ -350,7 +340,7 @@ function loadReferences(
       bibliography: { entries: rendered, complete: false },
       errors,
     }),
-    formatting: installed ? "pending" : "unavailable",
+    formatting: "pending",
   };
   const read = Effect.gen(function* () {
     if (!document?.set)

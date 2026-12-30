@@ -87,7 +87,6 @@ import { renderDraftCitations } from "#obsidian/view/preview/citations.ts";
 export interface PreviewRenderDeps {
   readonly app: App;
   readonly registry: ViewRegistryHandle;
-  readonly openCitationEngineSettings: () => void;
 }
 
 interface RenderEnvironment {
@@ -684,14 +683,6 @@ const renderPreviewProfileEffect = Effect.fn(
       ...noteCitations.diagnostics,
       ...annotationCitations.diagnostics,
     );
-    const previewHints = [
-      ...(noteCitations.hint
-        ? [{ ...noteCitations.hint, part: "note" as const }]
-        : []),
-      ...(annotationCitations.hint
-        ? [{ ...annotationCitations.hint, part: "annotation" as const }]
-        : []),
-    ];
     return {
       ...identity,
       sourcePath,
@@ -715,7 +706,6 @@ const renderPreviewProfileEffect = Effect.fn(
       partial: null,
       annotationRanges,
       diagnostics,
-      previewHints,
     };
   }).pipe(
     Effect.catchCause((cause) =>

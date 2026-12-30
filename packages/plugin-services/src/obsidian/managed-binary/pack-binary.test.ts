@@ -389,18 +389,17 @@ describe("a Managed Binary of the Pandoc pack", () => {
       const notifier = testNotifier();
       const service = yield* packBinary(TEST_BINARY, device, notifier);
       const hidden = () => notifier.notices.map((notice) => notice.hidden);
-      yield* service.showProblem({ kind: "pack-absent" });
       yield* service.showNotice({ kind: "pack-absent" }, "Export");
       yield* service.install;
       yield* service.check;
-      expect(hidden()).toEqual([false, false, false]);
+      expect(hidden()).toEqual([false, false]);
 
       const packResult = yield* pack({ "test-binary": BINARY });
       device.put(packResult);
       device.announce();
       yield* nextStatus(service, "ready");
 
-      expect(hidden()).toEqual([true, true, true]);
+      expect(hidden()).toEqual([true, true]);
     }).pipe(Effect.scoped),
   );
 

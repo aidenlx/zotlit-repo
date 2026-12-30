@@ -10,11 +10,10 @@ export const PACKS = {
   pandoc: {
     id: "zotlit-pandoc",
     name: "ZotLit Pandoc Pack",
-    noticeKey: "zotlit-pandoc-pack-notices",
   },
 } as const satisfies Record<
   string,
-  { readonly id: string; readonly name: string; readonly noticeKey?: string }
+  { readonly id: string; readonly name: string }
 >;
 
 export type PackName = keyof typeof PACKS;

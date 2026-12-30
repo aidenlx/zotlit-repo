@@ -39,10 +39,8 @@ export interface ReferenceActions {
   onOpenInZotero: (source: ReferenceSource) => void;
   onShowInLibrary: (source: ReferenceSource) => void;
   onOpenAttachment: (source: ReferenceSource, event: MouseEvent) => void;
-  onOpenEngineSettings: () => void;
   onChangeStyle: () => void;
   onSwitchProfile: (path: string) => void;
-  onDismissEngineHint: () => void;
   onCopyBibliography: (target: ReferencesCopyTarget) => Promise<void>;
 }
 
@@ -57,9 +55,7 @@ export interface ReferenceActionDeps {
     sourcePath: string,
     occurrence: CitationOccurrence,
   ) => void;
-  onOpenEngineSettings: () => void;
   onChangeStyle: () => void;
-  onDismissEngineHint: () => void;
   getCopySnapshot: () => CopyBibliographySnapshot | null;
   writeClipboard: (
     content: CopiedBibliography,
@@ -108,10 +104,8 @@ export function createReferenceActions(
         event,
       });
     },
-    onOpenEngineSettings: deps.onOpenEngineSettings,
     onChangeStyle: deps.onChangeStyle,
     onSwitchProfile: (path) => requestProfileSwitch(deps.app, path),
-    onDismissEngineHint: deps.onDismissEngineHint,
     async onCopyBibliography(target) {
       deps.reportCopy(await copyBibliography(deps, target));
     },

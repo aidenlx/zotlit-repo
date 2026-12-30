@@ -10,8 +10,8 @@ import type {
   PackBinaryStatus,
 } from "@zotlit/resource-pack/status.ts";
 
-import type { CitationEngine } from "./engine.ts";
-import { createCitationEngine } from "./engine.ts";
+import type { ExportEngine } from "./engine.ts";
+import { createExportEngine } from "./engine.ts";
 
 export type PandocEngineStatus = PackBinaryStatus | null;
 
@@ -20,25 +20,16 @@ export const engineRefusal = (
 ): PackBinaryRefusal | null =>
   status === null || status.kind === "ready" ? null : status;
 
-export const engineUsable = (status: PandocEngineStatus): boolean =>
-  engineRefusal(status) === null;
-
-export const PANDOC_ENGINE: PackBinary<CitationEngine> = {
+export const PANDOC_ENGINE: PackBinary<ExportEngine> = {
   id: "pandoc-engine",
   label: "Pandoc engine",
   logCategory: ["pandoc", "engine"],
-  createEngine: createCitationEngine,
+  createEngine: createExportEngine,
 };
 
 export class PandocEngine extends Context.Service<
   PandocEngine,
-  PackBinaryApi<CitationEngine>
+  PackBinaryApi<ExportEngine>
 >()("zotlit/pandoc/PandocEngine") {}
-
-declare module "@zotlit/obsidian-kit/view-atoms.ts" {
-  interface ViewServiceRegistry {
-    PandocEngine: PandocEngine;
-  }
-}
 
 export const layerPandocEngine = layerPackBinary(PandocEngine, PANDOC_ENGINE);

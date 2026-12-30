@@ -86,7 +86,6 @@ export {
 } from "./result.ts";
 export type {
   TemplateRenderResult,
-  PreviewHint,
   RenderDiagnostic,
   RenderedProperty,
   RenderedRange,

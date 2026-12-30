@@ -2,12 +2,12 @@ import type {
   CitationTextFixture as CitationText,
   CitationTextFixtureDeps as CitationTextDeps,
 } from "#__fixtures__/citation-text.ts";
+import type { RenderedCitation } from "#core/pandoc/rendered.ts";
 import type {
   Citation,
   CitationOccurrence,
   DocumentCitationSet,
 } from "#obsidian/citation-index/service.ts";
-import type { RenderedCitation } from "#obsidian/pandoc/engine.ts";
 import type { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 import type { IndexAnswer } from "#worker/citation-index/index-store.ts";
 import { it } from "@effect/vitest";

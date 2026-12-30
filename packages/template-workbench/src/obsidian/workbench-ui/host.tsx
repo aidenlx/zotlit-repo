@@ -140,7 +140,6 @@ export interface WorkbenchHost {
   inputSuggestions?(
     request: WorkbenchInputSuggestionsRequest,
   ): WorkbenchDialogHandle;
-  openCitationEngineSettings?: () => void;
   copy(text: string): Effect.Effect<void, WorkbenchClipboardError>;
   readonly communityUrl: string;
   readonly docsUrl: string;

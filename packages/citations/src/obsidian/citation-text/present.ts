@@ -1,9 +1,9 @@
+import type { RenderedCitation } from "#core/pandoc/rendered.ts";
 import type { CitedWork } from "#obsidian/citekey-navigation/index.ts";
 import type {
   ProfilePresentationFailure,
   ProfilesLoadFailure,
 } from "#obsidian/pandoc/document-presentation.ts";
-import type { RenderedCitation } from "#obsidian/pandoc/engine.ts";
 
 import type { SectionRange } from "@zotlit/obsidian-kit/reading-view.ts";
 import type { CitationSource } from "@zotlit/plugin-kernel/citation-source.ts";

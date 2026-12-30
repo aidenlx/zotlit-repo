@@ -51,9 +51,9 @@ import { documentPresentationTitle, documentPresentationBody, documentProfileRec
 import { firstText } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { citationTextFixture } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { CitationText } from "@zotlit/citations/obsidian/citation-text/service.ts";
-import type { PackBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
-import { createCitationEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
-import type { CitationEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
+import { openCitationEngine } from "@zotlit/citations/__fixtures__/citation-engine.ts";
+import { createExportEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
+import type { ExportEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { bibliographyRenderFixture } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
 import { FILTER_SOURCE } from "@zotlit/citations/core/pandoc/filter/__fixtures__.ts";
@@ -155,18 +155,6 @@ const SECOND_CITED_WORK: CitedWork = {
 };
 
 const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
-
-function pandocEngineHandle(engine: CitationEngine) {
-  return {
-    binary: stubService<PackBinaryApi<CitationEngine>>("PandocEngine", {
-      current: Effect.succeed({ kind: "ready", version: "test" }),
-      changes: Stream.empty,
-      getEngine: Effect.succeed(engine),
-    }),
-    runSync: Effect.runSync,
-    runPromise: Effect.runPromise,
-  };
-}
 
 export interface CitationVaultOptions {
   styles: Record<string, string>;
@@ -277,8 +265,9 @@ export async function openCitationVault({
   };
   writeProperties();
 
-  const engine = stack.use(
-    await createCitationEngine(new Blob([await readFile(WASM_PATH)])),
+  const engine = stack.use(await openCitationEngine());
+  const exportEngine = stack.use(
+    await createExportEngine(new Blob([await readFile(WASM_PATH)])),
   );
   const cache = stack.use(
     await bibliographyRenderFixture({
@@ -289,7 +278,7 @@ export async function openCitationVault({
         vaultStyleId: defaultProfileStyle,
       },
       db: harness.db,
-      pandocEngine: pandocEngineHandle(engine),
+      engine,
       zoteroPref: { dataDir, moves: Stream.empty },
       settings,
       queryClient: harness.queryClient,
@@ -317,7 +306,6 @@ export async function openCitationVault({
 
   harness.workspace.open(harness.draft);
   const profile = profileReader(profileSettings, harness.metadataCache);
-  const pandocEngine = pandocEngineHandle(engine);
   const viewRuntime = buildRuntime(
     Layer.mergeAll(
       layerUnreadViewServices,
@@ -333,10 +321,6 @@ export async function openCitationVault({
         BibliographyRender,
         cache.runtime.runSync(BibliographyRender),
       ),
-      Layer.mock(PandocEngine, {
-        current: pandocEngine.binary.current,
-        changes: pandocEngine.binary.changes,
-      }),
       Layer.mock(ProfileStyles, {
         outcome: Effect.sync(() => profile.outcome),
         profileOf: (file) => Effect.sync(() => profile.profileOf(file)),
@@ -421,7 +405,7 @@ export async function openCitationVault({
 
   const exportDeps = exportAdapter({
     dataDir,
-    engine,
+    engine: exportEngine,
     harness,
     settings,
     profileSettings,
@@ -535,7 +519,7 @@ function exportAdapter({
 }: {
   notifier: Notifier["Service"];
   dataDir: string;
-  engine: Awaited<ReturnType<typeof createCitationEngine>>;
+  engine: ExportEngine;
   harness: CitationIndexHarness;
   settings: SettingsFixture;
   profileSettings: () => Settings;
@@ -587,7 +571,14 @@ function exportAdapter({
             Effect.sync(() => harness.metadataCache.getFirstLinkpathDest(linkpath, sourcePath)),
         }),
       ),
-      Context.add(PandocEngine, pandocEngineHandle(engine).binary),
+      Context.add(
+        PandocEngine,
+        stubService<PandocEngine["Service"]>("PandocEngine", {
+          current: Effect.succeed({ kind: "ready", version: "test" }),
+          changes: Stream.empty,
+          getEngine: Effect.succeed(engine),
+        }),
+      ),
       Context.add(PandocFilter, { source: Effect.succeed(FILTER_SOURCE) }),
       Context.add(PluginSettings, settings),
       Context.add(ZoteroHttp, fakeFetchClient(answerZotero)),

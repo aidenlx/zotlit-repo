@@ -75,8 +75,8 @@ vi.mock("obsidian", async (importOriginal) => {
   };
 });
 
+import type { RenderedCitation } from "#core/pandoc/rendered.ts";
 import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
-import type { RenderedCitation } from "#obsidian/pandoc/engine.ts";
 import { editorInfoField, editorLivePreviewField } from "obsidian";
 
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";

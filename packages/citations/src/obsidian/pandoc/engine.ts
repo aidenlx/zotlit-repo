@@ -1,10 +1,4 @@
-import type {
-  Blocks,
-  CitationMode as AstCitationMode,
-  Inline,
-  Inlines,
-  Pandoc,
-} from "#core/pandoc/ast.ts";
+import type { Pandoc } from "#core/pandoc/ast.ts";
 import type {
   PandocConvertResult,
   PandocOptions,
@@ -25,44 +19,9 @@ import { bibliographyHeadingFilter } from "#core/pandoc/bibliography-heading.ts"
 import { defaultLocaleOf } from "#core/pandoc/csl-style.ts";
 import { createPandocRuntime } from "#core/pandoc/runtime.ts";
 
-interface SupersedableRequest {
-  supersedes?: string;
-}
-
-export interface BibliographyRequest extends SupersedableRequest {
-  items: readonly CslItemData[];
-  styleXml?: string;
-  locale?: string;
-}
-
-export interface BibliographyEntry {
-  readonly id: string;
-  readonly marker: Inlines | undefined;
-  readonly content: Inlines;
-}
-
-export type CitationMode = "normal" | "author-in-text" | "suppress-author";
-
-export interface CitedWork {
-  readonly id: string;
-  readonly mode: CitationMode;
-}
-
-export interface RenderedCitation {
-  readonly content: Inlines;
-  readonly citations: readonly CitedWork[];
-}
-
-export interface CitationRequest extends SupersedableRequest {
-  citations: readonly string[];
-  items: readonly CslItemData[];
-  styleXml?: string;
-  locale?: string;
-}
-
 export type DocumentFormat = "docx" | "html";
 
-export interface PrepareRequest extends SupersedableRequest {
+export interface PrepareRequest {
   markdown: string;
   luaFilters?: readonly string[];
   files?: VirtualFiles;
@@ -73,7 +32,7 @@ export interface PreparedDocument {
   withCitedIds(canonical: ReadonlyMap<string, string>): PreparedDocument;
 }
 
-export interface RenderRequest extends SupersedableRequest {
+export interface RenderRequest {
   document: PreparedDocument;
   format: DocumentFormat;
   bibliography: readonly CslItemData[];
@@ -81,26 +40,15 @@ export interface RenderRequest extends SupersedableRequest {
   locale?: string;
 }
 
-export interface CitationEngine extends AsyncDisposable {
-  renderBibliography(
-    request: BibliographyRequest,
-  ): Promise<readonly BibliographyEntry[]>;
-  renderCitations(
-    request: CitationRequest,
-  ): Promise<readonly RenderedCitation[]>;
+export interface ExportEngine extends AsyncDisposable {
   prepareDocument(request: PrepareRequest): Promise<PreparedDocument>;
   renderPrepared(request: RenderRequest): Promise<Uint8Array>;
 }
 
-export class CitationEngineError extends Schema.TaggedError<
-  CitationEngineError,
+export class ExportEngineError extends Schema.TaggedError<
+  ExportEngineError,
   { readonly brand: unique symbol }
->()("CitationEngineError", { message: Schema.String }) {}
-
-export class CitationRequestSupersededError extends Schema.TaggedError<
-  CitationRequestSupersededError,
-  { readonly brand: unique symbol }
->()("CitationRequestSupersededError", { message: Schema.String }) {}
+>()("ExportEngineError", { message: Schema.String }) {}
 
 const MARKDOWN_READER =
   "markdown+wikilinks_title_after_pipe-blank_before_blockquote-pandoc_title_block-yaml_metadata_block-simple_tables-multiline_tables";
@@ -109,110 +57,30 @@ const STYLE_FILE = "style.csl";
 const BIBLIOGRAPHY_FILE = "bibliography.json";
 const PROPERTIES_FILE = "document-properties.yaml";
 
-export async function createCitationEngine(
+export async function createExportEngine(
   wasmBinary: Blob | Uint8Array<ArrayBuffer>,
-  { onConvertStart = () => {} }: { readonly onConvertStart?: () => void } = {},
-): Promise<CitationEngine> {
-  return new PandocCitationEngine(
-    await createPandocRuntime(wasmBinary),
-    onConvertStart,
-  );
+): Promise<ExportEngine> {
+  return new PandocExportEngine(await createPandocRuntime(wasmBinary));
 }
 
-interface ConversionRequest extends SupersedableRequest {
+interface ConversionRequest {
   options: PandocOptions;
   stdin: string;
   files: VirtualFiles;
 }
 
-class PandocCitationEngine implements CitationEngine {
+class PandocExportEngine implements ExportEngine {
   #runtime: PandocRuntime | undefined;
   #queue: Promise<unknown> = Promise.resolve();
-  readonly #claims = new Map<string, object>();
-  readonly #onConvertStart: () => void;
 
-  constructor(runtime: PandocRuntime, onConvertStart: () => void) {
+  constructor(runtime: PandocRuntime) {
     this.#runtime = runtime;
-    this.#onConvertStart = onConvertStart;
-  }
-
-  async renderBibliography(
-    request: BibliographyRequest,
-  ): Promise<readonly BibliographyEntry[]> {
-    return extractBibliography(
-      parseAst(await this.#formatBibliography(request)),
-    );
-  }
-
-  async renderCitations(
-    request: CitationRequest,
-  ): Promise<readonly RenderedCitation[]> {
-    if (request.citations.length === 0) return [];
-    return extractCitations(
-      parseAst(await this.#formatCitations(request)),
-      request.citations.length,
-    );
-  }
-
-  async #formatBibliography({
-    items,
-    styleXml,
-    locale,
-    supersedes,
-  }: BibliographyRequest): Promise<string> {
-    const style = styleInput(styleXml);
-    const { stdout } = await this.#convert({
-      options: {
-        from: "csljson",
-        to: "json",
-        standalone: false,
-        filters: ["citeproc"],
-        ...(locale === undefined ? {} : { metadata: { lang: locale } }),
-        ...style.options,
-      },
-      stdin: JSON.stringify(items),
-      files: style.files,
-      supersedes,
-    });
-    return stdout;
-  }
-
-  async #formatCitations({
-    citations,
-    items,
-    styleXml,
-    locale,
-    supersedes,
-  }: CitationRequest): Promise<string> {
-    const style = styleInput(styleXml);
-    const { stdout } = await this.#convert({
-      options: {
-        from: MARKDOWN_READER,
-        to: "json",
-        standalone: false,
-        filters: ["citeproc"],
-        bibliography: [BIBLIOGRAPHY_FILE],
-        metadata: {
-          "suppress-bibliography": true,
-          ...(locale === undefined ? {} : { lang: locale }),
-        },
-        ...style.options,
-      },
-      stdin: citations.join("\n\n"),
-      files: {
-        [BIBLIOGRAPHY_FILE]: JSON.stringify(items),
-        ...style.files,
-      },
-      supersedes,
-    });
-    return stdout;
   }
 
   async prepareDocument({
     markdown,
     luaFilters = [],
     files = {},
-    supersedes,
   }: PrepareRequest): Promise<PreparedDocument> {
     const filterFiles = Object.fromEntries(
       luaFilters.map((source, index) => [`filter-${index}.lua`, source]),
@@ -231,7 +99,6 @@ class PandocCitationEngine implements CitationEngine {
       },
       stdin: markdown.slice(properties.contentStart),
       files: { ...files, ...filterFiles, ...metadataFiles },
-      supersedes,
     });
     return new PandocPreparedDocument(JSON.parse(stdout) as Pandoc);
   }
@@ -242,7 +109,6 @@ class PandocCitationEngine implements CitationEngine {
     bibliography,
     styleXml,
     locale,
-    supersedes,
   }: RenderRequest): Promise<Uint8Array> {
     const outputName = `output.${format}`;
     const style = styleInput(styleXml);
@@ -273,10 +139,9 @@ class PandocCitationEngine implements CitationEngine {
         [BIBLIOGRAPHY_FILE]: JSON.stringify(bibliography),
         ...style.files,
       },
-      supersedes,
     });
     if (!outputFile) {
-      throw CitationEngineError.make({
+      throw ExportEngineError.make({
         message: `Pandoc wrote no ${format} output`,
       });
     }
@@ -292,44 +157,15 @@ class PandocCitationEngine implements CitationEngine {
     options,
     stdin,
     files,
-    supersedes,
   }: ConversionRequest): Promise<PandocConvertResult> {
-    const claim = {};
-    if (supersedes !== undefined) {
-      if (this.#claims.has(supersedes)) {
-        Effect.runSyncWith(logServices)(
-          Effect.logTrace("Pandoc request superseded").pipe(
-            Effect.annotateLogs({ slot: supersedes }),
-            withLogCategory("pandoc"),
-          ),
-        );
-      }
-      this.#claims.set(supersedes, claim);
-    }
-
     const result = this.#queue.then(() => {
-      if (supersedes !== undefined) {
-        if (this.#claims.get(supersedes) !== claim) {
-          Effect.runSyncWith(logServices)(
-            Effect.logTrace("Pandoc request dropped").pipe(
-              Effect.annotateLogs({ slot: supersedes }),
-              withLogCategory("pandoc"),
-            ),
-          );
-          throw CitationRequestSupersededError.make({
-            message: "A newer request superseded this one",
-          });
-        }
-        this.#claims.delete(supersedes);
-      }
-      this.#onConvertStart();
       const runtime = this.#runtime;
       if (!runtime)
-        throw CitationEngineError.make({ message: "The engine is disposed" });
+        throw ExportEngineError.make({ message: "The engine is disposed" });
 
       const converted = runtime.convert(options, stdin, files);
       if (converted.stderr)
-        throw CitationEngineError.make({ message: converted.stderr.trim() });
+        throw ExportEngineError.make({ message: converted.stderr.trim() });
       Effect.runSyncWith(logServices)(
         Effect.logDebug("Pandoc conversion finished").pipe(
           Effect.annotateLogs({
@@ -374,7 +210,7 @@ class PandocPreparedDocument implements PreparedDocument {
 
 function documentJson(document: PreparedDocument): string {
   if (!(document instanceof PandocPreparedDocument)) {
-    throw CitationEngineError.make({
+    throw ExportEngineError.make({
       message: "The document was prepared by no engine",
     });
   }
@@ -448,113 +284,4 @@ function styleInput(styleXml: string | undefined): {
   return styleXml === undefined
     ? { options: {}, files: {} }
     : { options: { csl: STYLE_FILE }, files: { [STYLE_FILE]: styleXml } };
-}
-
-const ENTRY_ID_PREFIX = "ref-";
-
-const LEFT_MARGIN_CLASS = "csl-left-margin";
-
-function parseAst(stdout: string): Blocks {
-  return (JSON.parse(stdout) as Pandoc).blocks;
-}
-
-const CITATION_MODES = {
-  NormalCitation: "normal",
-  AuthorInText: "author-in-text",
-  SuppressAuthor: "suppress-author",
-} as const satisfies Record<AstCitationMode["t"], CitationMode>;
-
-function extractCitations(
-  blocks: Blocks,
-  expected: number,
-): RenderedCitation[] {
-  const paragraphs = blocks.flatMap((block) =>
-    block.t === "Para" || block.t === "Plain" ? [block.c] : [],
-  );
-  if (paragraphs.length !== expected) {
-    throw CitationEngineError.make({
-      message: `Pandoc formatted ${paragraphs.length} of ${expected} citations`,
-    });
-  }
-  return paragraphs.map((content) => ({
-    content,
-    citations: collectCitations(content, []),
-  }));
-}
-
-function collectCitations(inlines: Inlines, into: CitedWork[]): CitedWork[] {
-  for (const inline of inlines) {
-    if (inline.t === "Cite") {
-      for (const { citationId, citationMode } of inline.c[0]) {
-        into.push({ id: citationId, mode: CITATION_MODES[citationMode.t] });
-      }
-    }
-    collectCitations(nestedInlines(inline), into);
-  }
-  return into;
-}
-
-function nestedInlines(inline: Inline): Inlines {
-  switch (inline.t) {
-    case "Emph":
-    case "Underline":
-    case "Strong":
-    case "Strikeout":
-    case "Superscript":
-    case "Subscript":
-    case "SmallCaps":
-      return inline.c;
-    case "Quoted":
-    case "Cite":
-    case "Link":
-    case "Image":
-    case "Span":
-      return inline.c[1];
-    case "Note":
-      return blockInlines(inline.c);
-    default:
-      return [];
-  }
-}
-
-function extractBibliography(blocks: Blocks): BibliographyEntry[] {
-  return blocks.flatMap((block) => {
-    if (block.t !== "Div") return [];
-    const [[id], nested] = block.c;
-    if (!id.startsWith(ENTRY_ID_PREFIX)) return extractBibliography(nested);
-    return {
-      id: id.slice(ENTRY_ID_PREFIX.length),
-      ...splitEntry(blockInlines(nested)),
-    };
-  });
-}
-
-function splitEntry(
-  inlines: Inlines,
-): Pick<BibliographyEntry, "marker" | "content"> {
-  const [first, ...rest] = inlines;
-  if (first?.t !== "Span" || !first.c[0][1].includes(LEFT_MARGIN_CLASS)) {
-    return { marker: undefined, content: inlines };
-  }
-  const marker = dropTrailingSpace(first.c[1]);
-  return { marker: marker.length > 0 ? marker : undefined, content: rest };
-}
-
-function dropTrailingSpace(inlines: Inlines): Inlines {
-  return inlines.at(-1)?.t === "Space" ? inlines.slice(0, -1) : inlines;
-}
-
-function blockInlines(blocks: Blocks): Inlines {
-  return blocks.flatMap((block) => {
-    if (block.t === "Para" || block.t === "Plain") return block.c;
-    Effect.runSyncWith(logServices)(
-      Effect.logDebug("Dropped a block the engine cannot unwrap").pipe(
-        Effect.annotateLogs({
-          block: block.t,
-        }),
-        withLogCategory("pandoc"),
-      ),
-    );
-    return [];
-  });
 }

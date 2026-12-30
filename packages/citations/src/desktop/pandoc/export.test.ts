@@ -29,7 +29,7 @@ import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 import { FILTER_SOURCE } from "#core/pandoc/filter/__fixtures__.ts";
 import { PANDOC_RESOLVE_MAP_FILENAME } from "#core/pandoc/filter/index.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
-import { createCitationEngine } from "#obsidian/pandoc/engine.ts";
+import { createExportEngine } from "#obsidian/pandoc/engine.ts";
 
 const SOURCE = "Notes/Paper.md";
 
@@ -604,7 +604,7 @@ function docxParagraphs(
 
 const realEngine = Effect.acquireDisposable(
   Effect.promise(async () =>
-    createCitationEngine(new Blob([await readFile(WASM_PATH)])),
+    createExportEngine(new Blob([await readFile(WASM_PATH)])),
   ),
 );
 

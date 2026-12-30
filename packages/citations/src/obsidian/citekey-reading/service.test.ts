@@ -1,3 +1,4 @@
+import type { RenderedCitation } from "#core/pandoc/rendered.ts";
 // @vitest-environment happy-dom
 import type {
   Citation,
@@ -5,7 +6,6 @@ import type {
 } from "#obsidian/citation-index/service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
-import type { RenderedCitation } from "#obsidian/pandoc/engine.ts";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import type {

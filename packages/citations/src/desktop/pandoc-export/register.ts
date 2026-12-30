@@ -2,7 +2,7 @@ import type { CslStyleRequest } from "#core/pandoc/csl-style.ts";
 import type { BibliographyItemRef } from "#desktop/pandoc/bibliography.ts";
 import type { ExportPorts } from "#desktop/pandoc/export.ts";
 import type { DocumentPresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
-import type { CitationEngine } from "#obsidian/pandoc/engine.ts";
+import type { ExportEngine } from "#obsidian/pandoc/engine.ts";
 import type { Context } from "effect";
 import { Cause, Effect, FileSystem, Option, Schema } from "effect";
 import { basename, join } from "node:path";
@@ -389,7 +389,7 @@ function documentProblem(
 
 function exportPorts(
   metadata: MetadataCache["Service"],
-  engine: CitationEngine,
+  engine: ExportEngine,
   pref: {
     filterSource: string;
     dataDir: string;
