@@ -1,10 +1,10 @@
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { describe, expect } from "vitest";
 
+import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 import {
   acceptedPins,
   packBinary,
@@ -14,10 +14,7 @@ import {
 
 import { PANDOC_ENGINE } from "./service.ts";
 
-const WASM_PATH = join(
-  dirname(createRequire(import.meta.url).resolve("pandoc-wasm")),
-  "pandoc.wasm",
-);
+const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
 
 const NOT_WASM = new Uint8Array(new TextEncoder().encode("not wasm"));
 

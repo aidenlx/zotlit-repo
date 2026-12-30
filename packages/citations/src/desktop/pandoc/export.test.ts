@@ -7,13 +7,13 @@ import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { unzipSync } from "fflate";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { LinkCache } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 import type { CslItemData } from "@zotlit/db";
+import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -555,10 +555,7 @@ describe("exportCitedDocument", () => {
   );
 });
 
-const WASM_PATH = join(
-  dirname(createRequire(import.meta.url).resolve("pandoc-wasm")),
-  "pandoc.wasm",
-);
+const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
 
 const DEMO_MARKDOWN = `Plain [[Zeta 2020]] and fragment [[Adams 2018#cite:locator=33]].
 
@@ -1054,7 +1051,7 @@ describe(
         expect(text).toContain("Literal Zeta (2020) too.");
         expect(text).toContain("Ordinary Some Note stays a link.");
         expect(text).toContain("Zeta, Ann. 2020. A Study of Nothing.");
-        expect(text).toContain("Adams, Bob. 2018. Beta and Beyond.");
+        expect(text).toContain("Adams, Bob. 2018. Beta and beyond.");
       }),
     );
 

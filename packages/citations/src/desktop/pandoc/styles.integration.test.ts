@@ -8,22 +8,19 @@ import { Effect } from "effect";
 
 import "#__fixtures__/dom-parser.ts";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { describe, expect } from "vitest";
 
 import type { CslItemData } from "@zotlit/db";
+import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 
 import { resolveInstalledStyle as resolveStyleEffect } from "./styles.ts";
 
 import { createCitationEngine } from "#obsidian/pandoc/engine.ts";
 import { inlineText } from "#obsidian/pandoc/inline-content.tsx";
 
-const WASM_PATH = join(
-  dirname(createRequire(import.meta.url).resolve("pandoc-wasm")),
-  "pandoc.wasm",
-);
+const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
 
 const TIMEOUT = 60_000;
 

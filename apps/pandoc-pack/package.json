@@ -7,7 +7,8 @@
   "author": "AidenLx",
   "type": "module",
   "exports": {
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./pandoc-release.ts": "./scripts/pandoc-release.ts"
   },
   "scripts": {
     "build": "node scripts/build.ts",
@@ -21,14 +22,14 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/scripts": "workspace:*",
+    "fflate": "catalog:",
     "oxlint": "catalog:",
-    "pandoc-wasm": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:",
     "yargs": "catalog:"
   },
   "authorUrl": "https://github.com/aidenlx",
-  "mainBytes": 21722623,
+  "mainBytes": 25254519,
   "obsidian": {
     "id": "zotlit-pandoc",
     "name": "ZotLit Pandoc Pack",
@@ -40,8 +41,8 @@
   },
   "packEntries": {
     "pandoc-engine": {
-      "version": "3.10",
-      "sha256": "b47c9de52b5b45f103c2dac6fea52591aeafe3dd6cafed13331b67575233a2ff"
+      "version": "3.15",
+      "sha256": "9b21b471b5d6b6e8f9bc874f306218c6716a517a75b8945c34b1e8cf221d9ec6"
     }
   }
 }

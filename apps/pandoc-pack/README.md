@@ -10,7 +10,7 @@ The other data files of ZotLit are in the [ZotLit Resource Pack](https://github.
 
 The pack redistributes the Pandoc engine under its own licence. The licence text is in `main.js`.
 
-- Pandoc engine: [Pandoc](https://github.com/jgm/pandoc) 3.10, GPL-2.0-or-later, as built for WebAssembly by [pandoc-wasm](https://github.com/pandoc/pandoc-wasm). The source code of this version is at <https://github.com/jgm/pandoc/tree/3.10>.
+- Pandoc engine: [Pandoc](https://github.com/jgm/pandoc) 3.15, GPL-2.0-or-later: the WebAssembly build of its official release. The source code of this version is at <https://github.com/jgm/pandoc/tree/3.15>.
 
 ZotLit and the plugin class of this pack are licensed under AGPL-3.0-or-later; see `LICENSE` and `NOTICE`.
 

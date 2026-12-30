@@ -1,8 +1,7 @@
 import { it } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { CachedMetadata, TFile } from "obsidian";
 import { describe, expect } from "vitest";
 
@@ -50,14 +49,12 @@ import {
 import { buildReferenceEntries } from "@zotlit/citations/obsidian/references/entries.ts";
 import type { ReferenceEntry } from "@zotlit/citations/obsidian/references/entries.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
+import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 
-const WASM_PATH = join(
-  dirname(createRequire(import.meta.url).resolve("pandoc-wasm")),
-  "pandoc.wasm",
-);
+const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
 
 const NUMERIC_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">

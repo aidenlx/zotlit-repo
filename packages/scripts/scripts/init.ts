@@ -26,6 +26,13 @@ if (tokenizerBuild.exitCode !== 0)
     "warning: this worktree has no Tokenizer Build, so the tests that read the Search Tokenizer libraries fail until it does. Each task that reads them asks for it again.",
   );
 
+const pandocRelease =
+  await $`node apps/pandoc-pack/scripts/pandoc-release.ts`.nothrow();
+if (pandocRelease.exitCode !== 0)
+  console.warn(
+    "warning: this worktree has no Pandoc release, so the Pandoc Pack build and the tests of the Pandoc Engine download it when they run.",
+  );
+
 const obsidianRuntime = OBSIDIAN_RUNTIME_VERSION;
 const asarDirs: Record<string, string[]> = {
   darwin: [
