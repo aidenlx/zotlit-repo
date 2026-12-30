@@ -7,7 +7,7 @@ export interface PackSource {
   readonly name: string;
   readonly bytes: Uint8Array<ArrayBuffer>;
   readonly sha256: string;
-  readonly upstreamVersion?: string;
+  readonly upstreamVersion: string;
 }
 
 export interface PackOptions {
@@ -81,7 +81,7 @@ export async function writePack(
       offset,
       length: text.length,
       sha256,
-      ...(upstreamVersion === undefined ? {} : { upstreamVersion }),
+      upstreamVersion,
     });
     lines.push(text, encoder.encode("\n"));
     offset += text.length + 1;

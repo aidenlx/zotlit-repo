@@ -44,7 +44,7 @@ async function decodeEntry(text: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await new Response(raw).arrayBuffer());
 }
 
-const VERSION = /^(?:0|[1-9]\d*)(?:[.-](?:[a-z]+|[a-z]*(?:0|[1-9]\d*)))*$/;
+const VERSION = /^(?:0|[1-9]\d*)(?:[.-](?:[a-z]+|0|[1-9]\d*))*$/;
 
 const NUMBER = /^\d+$/;
 
@@ -58,7 +58,7 @@ function compareParts(a: readonly string[], b: readonly string[]): number {
           ? NUMBER.test(left)
             ? -1
             : 1
-          : left.localeCompare(right, "en", { numeric: true });
+          : left.localeCompare(right, "en");
     if (order !== 0) return order;
   }
   return a.length - b.length;
@@ -82,14 +82,10 @@ function unaccepted(
   detail: string,
 ): PackFailure {
   const version = entry.upstreamVersion;
-  if (
-    version === accepted.version ||
-    (version !== undefined && !VERSION.test(version))
-  ) {
+  if (version === accepted.version || !VERSION.test(version)) {
     return { kind: "entry-damaged", name: entry.name, detail };
   }
-  const older =
-    version === undefined || compareVersions(version, accepted.version) < 0;
+  const older = compareVersions(version, accepted.version) < 0;
   return {
     kind: older ? "entry-older" : "entry-newer",
     name: entry.name,

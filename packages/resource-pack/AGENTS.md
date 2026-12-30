@@ -6,7 +6,7 @@ The package has no dependency (`dependencies` in its `package.json` is absent), 
 
 ## Files
 
-- `src/format.ts` — the container: `PACK_COMPAT` (the compatibility integer), the index line (`PACK_INDEX_BYTES` bytes on line 1, a comment that holds JSON: `compat`, and each entry's `name`, `offset`, `length`, the `sha256` of its content as a pin states it, and optional `upstreamVersion`), and `PackFailure`. Each offset counts bytes from the start of the file, because Obsidian appends text at the end of `main.js` on install.
+- `src/format.ts` — the container: `PACK_COMPAT` (the compatibility integer), the index line (`PACK_INDEX_BYTES` bytes on line 1, a comment that holds JSON: `compat`, and each entry's `name`, `offset`, `length`, the `sha256` of its content as a pin states it, and `upstreamVersion`), and `PackFailure`. Each offset counts bytes from the start of the file, because Obsidian appends text at the end of `main.js` on install.
 - `src/reader.ts` — reads pinned entries through a `ReadRange` that the host gives: in Obsidian, `vaultFileRanges` of `@zotlit/obsidian-kit/obsidian-vault-file.ts`. A rejection whose `reason` is `missing` means that the pack is absent. A Worker has no such port, so the page reads with `readPackText` and the Worker decodes with `decodePackText`.
 - `src/file-group.ts` — `encodeFileGroup` and `decodeFileGroup`: one entry that holds many named files, for files too many to have an index entry each.
 - `src/obsidian/install.ts` — `applyObsidianInstall`: the text changes Obsidian 1.15.1 makes to a downloaded `main.js`.

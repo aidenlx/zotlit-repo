@@ -10,7 +10,7 @@ export interface PackIndexEntry {
   readonly offset: number;
   readonly length: number;
   readonly sha256: string;
-  readonly upstreamVersion?: string;
+  readonly upstreamVersion: string;
 }
 
 export interface PackIndex {
@@ -34,7 +34,7 @@ export type PackFailure =
   | {
       readonly kind: "entry-older" | "entry-newer";
       readonly name: string;
-      readonly version: string | undefined;
+      readonly version: string;
       readonly accepted: string;
     }
   | {
@@ -69,7 +69,7 @@ function isIndexEntry(value: unknown): value is PackIndexEntry {
     Number.isSafeInteger(offset) &&
     Number.isSafeInteger(length) &&
     typeof sha256 === "string" &&
-    (upstreamVersion === undefined || typeof upstreamVersion === "string")
+    typeof upstreamVersion === "string"
   );
 }
 
