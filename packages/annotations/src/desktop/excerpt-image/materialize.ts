@@ -23,7 +23,6 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { excerptAssetKey } from "./key.ts";
 import { usableExcerptPng } from "./png.ts";
@@ -37,6 +36,7 @@ import { usableExcerptWebpPixels } from "#core/excerpt-image/webp-pixels.ts";
 import {
   excerptAssetIdentity,
   excerptSourceIdentities,
+  isLegacyExcerptAssetPath,
 } from "#obsidian/excerpt-image/contract.ts";
 import { isExcerptOf } from "#obsidian/excerpt-image/references.ts";
 
@@ -132,10 +132,8 @@ export const retainExcerpt = Effect.fnUntraced(function* (options: {
     const local = relative(root, full);
     if (isAbsolute(local) || local === ".." || local.startsWith(`..${sep}`))
       continue;
-    const name = basename(path);
     const owned = isExcerptOf({ annotationKey, identities }, previous, path);
-    const legacy = name === `${parseIndexedKey(annotationKey)?.key}.png`;
-    if (!owned && !legacy) continue;
+    if (!owned && !isLegacyExcerptAssetPath(path, annotationKey)) continue;
     const verified = yield* Effect.gen(function* () {
       const actualPath = yield* fs.realPath(full);
       const actualRoot = yield* fs.realPath(root);

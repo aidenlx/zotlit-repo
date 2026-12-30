@@ -55,6 +55,13 @@ export function isOwnedExcerptAssetPath(
   return identity !== null && identities.includes(identity);
 }
 
+export function isLegacyExcerptAssetPath(
+  path: string,
+  annotationIndexedKey: string,
+): boolean {
+  return basename(path) === `${parseIndexedKey(annotationIndexedKey)?.key}.png`;
+}
+
 export function excerptFingerprint(annotation: AnnotationRecord): string {
   const p = annotation.position;
   if (annotation.type === "ink" && p.kind === "pdf-ink")

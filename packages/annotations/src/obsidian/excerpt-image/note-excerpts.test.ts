@@ -32,15 +32,17 @@ const imageAnnotation = (key: string) =>
   });
 
 it.effect(
-  "keeps the excerpt image of the note that is in the vault, and names the one that is not as unavailable",
+  "keeps the excerpt images of the note that are in the vault, also one of ZotLit 2.1, and names the one that is not as unavailable",
   () => {
     const inVault = `Images/${desktopImage("FDRFQ7C2")}`;
     const notInVault = `Images/${desktopImage("MISSNG22")}`;
     const vault = new MemoryVault();
+    const fromZotLit21 = "Images/LEGACY22.png";
     vault.add(inVault);
+    vault.add(fromZotLit21);
     const previousNote = vault.add(
       "Paper.md",
-      `![[${inVault}]]\n\n![[${notInVault}]]\n`,
+      `![[${inVault}]]\n\n![[${notInVault}]]\n\n![[${fromZotLit21}]]\n`,
     );
     return Effect.gen(function* () {
       const excerpts = yield* (yield* ExcerptPreparation).forNote({
@@ -49,20 +51,21 @@ it.effect(
         settings: defaults,
         previousNote,
       });
-      const links = ["FDRFQ7C2", "MISSNG22"].map((key) =>
+      const links = ["FDRFQ7C2", "MISSNG22", "LEGACY22"].map((key) =>
         excerpts.annotationImageLink(imageAnnotation(key))!,
       );
       yield* excerpts.prepare;
 
-      const [kept, missing] = links.map((link) => link());
+      const [kept, missing, legacy] = links.map((link) => link());
       expect(kept).toContain(inVault);
+      expect(legacy).toContain(fromZotLit21);
       expect(missing).not.toContain("zotlit-excerpt-");
       expect(missing).toContain(
         "zotero://open/groups/7/items/RGRPDF24?annotation=MISSNG22",
       );
       expect(excerpts.summary()).toMatchObject({
         unavailable: 1,
-        notRefreshed: 1,
+        notRefreshed: 2,
       });
     }).pipe(
       Effect.provide(

@@ -18,7 +18,10 @@ import { syntheticFile } from "@zotlit/plugin-services/obsidian/attachment-impor
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
-import { excerptAssetIdentity } from "#obsidian/excerpt-image/contract.ts";
+import {
+  excerptAssetIdentity,
+  isLegacyExcerptAssetPath,
+} from "#obsidian/excerpt-image/contract.ts";
 import { ExcerptPreparation } from "#obsidian/excerpt-image/preparation.ts";
 import {
   isExcerptOf,
@@ -110,9 +113,9 @@ const keepPreviousExcerpts = Effect.fnUntraced(function* (
       annotationKey: indexedKey,
       identities: [excerptAssetIdentity(attachmentKey, indexedKey)],
     };
-    const path = previous.paths.find((path) =>
-      isExcerptOf(annotation, previous, path),
-    );
+    const path =
+      previous.paths.find((path) => isExcerptOf(annotation, previous, path)) ??
+      previous.paths.find((path) => isLegacyExcerptAssetPath(path, indexedKey));
     if (path) candidate.result = { kind: "retained", path };
   }
 });
