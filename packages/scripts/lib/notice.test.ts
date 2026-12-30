@@ -19,6 +19,7 @@ describe("noticeErrors", () => {
     [" * Ported from owner/other `src/a.ts`.", "owner/other"],
     ["// Adapted from https://github.com/owner/other/blob/a.ts", "owner/other"],
     ["// The function is adapted from Xpdf https://xpdf.test", "Xpdf"],
+    ["// Adapted from `turndown` 7.", "turndown"],
     ["// The parser is adapted from citeproc-js 1.4.61.", "citeproc-js"],
     ["// The reader is copyright ©\n// Some Corporation.", "Some Corporation"],
   ])("reports the source that NOTICE omits in %s", (text, name) => {

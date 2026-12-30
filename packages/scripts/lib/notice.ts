@@ -31,7 +31,7 @@ const COPYRIGHT_MARK =
 const HOLDER_END = /[,.](?: |$)| and | \(| <| (?:MIT|BSD|ISC|Apache)\b.*$/u;
 const SPDX = /(?<=SPDX-License-Identifier: *)[\w.+-]+/u;
 const PORTED = /(?<=\b(?:adapted|ported) from ).*/iu;
-const PROJECT_START = /^(?:the )?(?:https:\/\/github\.com\/)?/iu;
+const PROJECT_START = /^(?:the )?`?(?:https:\/\/github\.com\/)?/iu;
 const REPOSITORY = /^[\w.-]+\/[\w.-]*\w/u;
 const PROJECT_END = /[`,;(]| https?:| v?\d|\.(?: |$)/u;
 
@@ -78,7 +78,7 @@ export function noticeErrors(
         named = true;
         if (OWN_HOLDER.test(name)) continue;
         attributions += 1;
-        if (!noticeText.includes(oneLine(name)))
+        if (name === "" || !noticeText.includes(oneLine(name)))
           errors.push(
             `${path} credits "${name}", and NOTICE does not. Add an entry with the project, its version, its copyright line and its license: ${line.trim()}`,
           );
