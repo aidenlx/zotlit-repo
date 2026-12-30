@@ -12,7 +12,7 @@ import type {
   AttachmentSource,
   ResolveLinkOptions,
   SourceOrigin,
-} from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+} from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { getPackageRoot } from "@zotlit/scripts/package-roots";
 import { inlineCitation, TemplateEngine } from "@zotlit/templates";
 import defaultCitation from "@zotlit/templates/defaults/citation.liquid?raw";

@@ -1,3 +1,7 @@
+import type {
+  AttachmentImport,
+  SourceOrigin,
+} from "#obsidian/attachment-import/tag.ts";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import {
@@ -21,8 +25,6 @@ import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/n
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import { attachmentImportFixture } from "./__fixtures__.ts";
-import type { AttachmentImport } from "./service.ts";
-import type { SourceOrigin } from "./source.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 

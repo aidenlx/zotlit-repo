@@ -1,3 +1,4 @@
+import type { SourceOrigin } from "#obsidian/attachment-import/tag.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
 import { Effect, FileSystem, Layer } from "effect";
@@ -7,7 +8,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { attachmentImportFixture } from "./__fixtures__.ts";
-import type { SourceOrigin } from "./source.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 

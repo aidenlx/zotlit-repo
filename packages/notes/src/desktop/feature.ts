@@ -1,8 +1,8 @@
 import { Effect, FileSystem, Layer } from "effect";
 
-import { ExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
 import { profileRevision } from "@zotlit/obsidian-desktop/profile-revision.ts";
@@ -11,7 +11,7 @@ import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";

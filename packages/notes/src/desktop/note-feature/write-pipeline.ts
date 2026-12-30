@@ -17,16 +17,14 @@ import {
 import type { TFile } from "obsidian";
 import { getFrontMatterInfo } from "obsidian";
 
+import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
+import { outcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
+import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import {
   nonEmptySummary,
   ExcerptPreparation,
-} from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
-import type {
-  ExcerptSummary,
-  PreparedExcerpts,
-} from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
-import { outcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
-import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
+} from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import type { PreparedExcerpts } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { buildNoteContextFromSource } from "@zotlit/db";
 import type { Item, NoteSource, NoteTemplateContext } from "@zotlit/db";
 import { processLiveText } from "@zotlit/obsidian-kit/effect-live-text.ts";
@@ -57,8 +55,8 @@ import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
-import type { AttachmentImportBatch } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
+import type { AttachmentImportBatch } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import {
   itemKeyFromFrontmatter,

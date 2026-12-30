@@ -12,8 +12,8 @@ import {
 } from "effect";
 import type { TFile } from "obsidian";
 
-import { collectExcerptSummary } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
-import type { ExcerptSummary } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
+import { collectExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import type { Item } from "@zotlit/db";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";

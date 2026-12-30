@@ -3,7 +3,7 @@ import type { LiteratureNoteProfile } from "#obsidian/profile/service.ts";
 import type { ResolvedLiteratureNoteTemplate } from "#obsidian/template/service.ts";
 import type { TFile } from "obsidian";
 
-import type { ExcerptSummary } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type { Item, NoteTemplateContext } from "@zotlit/db";
 import type {

@@ -7,14 +7,14 @@ import { Context, Effect, Layer, Schema, Semaphore } from "effect";
 import type { TFile } from "obsidian";
 import { normalizePath, stringifyYaml } from "obsidian";
 
-import { ExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
-import type {
-  ExcerptPrepareError,
-  ExcerptSummary,
-  PreparedExcerpts,
-} from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import { outcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import type {
+  ExcerptPrepareError,
+  PreparedExcerpts,
+} from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import type {
   AnnotationSources,
   Attachment,
@@ -45,11 +45,11 @@ import type {
 } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import type {
   AttachmentFlushError,
   AttachmentImportBatch,
-} from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+} from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";

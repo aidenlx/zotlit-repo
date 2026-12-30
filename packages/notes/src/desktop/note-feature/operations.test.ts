@@ -38,7 +38,7 @@ import {
   makePublicationGate,
   materializeExcerpt,
 } from "@zotlit/annotations/desktop/excerpt-image/materialize.ts";
-import type { ExcerptSummary } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type {
   ExcerptOutcome,
@@ -66,11 +66,11 @@ import {
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { AttachmentCopyError } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+import { AttachmentCopyError } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import type {
   AttachmentSource,
   SourceOrigin,
-} from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+} from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {

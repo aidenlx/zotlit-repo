@@ -45,7 +45,7 @@ export interface CodeMirrorElement extends HTMLElement {
 
 export type PreparationService =
   import("@zotlit/plugin-kernel/effect.ts").Context.Service.Shape<
-    typeof import("@zotlit/annotations/desktop/excerpt-image/prepare.ts").ExcerptPreparation
+    typeof import("@zotlit/annotations/obsidian/excerpt-image/preparation.ts").ExcerptPreparation
   >;
 export interface PreparationTrial {
   preparation: PreparationService;

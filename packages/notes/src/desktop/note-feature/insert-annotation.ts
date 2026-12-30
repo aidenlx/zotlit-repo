@@ -1,11 +1,11 @@
 import { Effect } from "effect";
 
-import { ExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
-import type { ExcerptSummary } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import type {
   AnnotationRecord,
   AnnotationSource,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import {
   annotationAttachmentFrom,
   excerptInputs,

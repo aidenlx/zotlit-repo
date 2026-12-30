@@ -13,10 +13,10 @@ import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 
 import { attachmentImportFixture } from "./__fixtures__.ts";
 import { approvedFoldersPage } from "./approved-folders.ts";
-import { AttachmentImport } from "./service.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
+import { AttachmentImport } from "#obsidian/attachment-import/tag.ts";
 
 const folderList = Effect.fnUntraced(function* (
   service: AttachmentImport["Service"],

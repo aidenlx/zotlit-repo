@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
-import { ExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { Profile } from "#obsidian/profile/service.ts";
