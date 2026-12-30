@@ -24,13 +24,19 @@ export default class {
 `;
 
 describe("buildPlugin", () => {
-  it("loads each Node built-in at its first use, with its interop", async () => {
+  it("starts with the licence notices, and loads each Node built-in at its first use, with its interop", async () => {
     const entry = join(scratch, "entry.ts");
     const styles = join(scratch, "styles.css");
+    const notices = join(scratch, "notices.txt");
     await writeFile(entry, ENTRY);
     await writeFile(styles, "");
-    await buildPlugin({ entry, styles, outDir: scratch });
+    await writeFile(notices, "alpha 1.0.0 (MIT)\n\nCopyright © /* Alpha */\n");
+    await buildPlugin({ entry, styles, notices, outDir: scratch });
     const code = await readFile(join(scratch, "main.js"), "utf8");
+
+    expect(code).toMatch(
+      /^\/\*\nalpha 1\.0\.0 \(MIT\)\n\nCopyright \(c\) \/\* Alpha \*\\\/\n\*\/\n/,
+    );
 
     const loaded: string[] = [];
     const nodeRequire = createRequire(import.meta.url);

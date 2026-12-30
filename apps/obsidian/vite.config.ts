@@ -163,6 +163,7 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
         workspaceRoot,
         plugin: publishedPlugin,
         stageResources,
+        stylesheet: resolve(import.meta.dirname, "src/zt-main.css"),
         isDev,
         isProd,
         outDir: resolve(import.meta.dirname, outDir),

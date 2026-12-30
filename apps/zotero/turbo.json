@@ -6,7 +6,10 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/project.inlang/settings.json",
-        "$TURBO_ROOT$/messages/**"
+        "$TURBO_ROOT$/messages/**",
+        "$TURBO_ROOT$/licences/**",
+        "$TURBO_ROOT$/LICENSE",
+        "$TURBO_ROOT$/NOTICE"
       ],
       "env": ["$TURBO_EXTENDS$", "ZOTLIT_CLOUD_LINE"]
     },
@@ -14,7 +17,10 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/project.inlang/settings.json",
-        "$TURBO_ROOT$/messages/**"
+        "$TURBO_ROOT$/messages/**",
+        "$TURBO_ROOT$/licences/**",
+        "$TURBO_ROOT$/LICENSE",
+        "$TURBO_ROOT$/NOTICE"
       ],
       "env": ["$TURBO_EXTENDS$", "ZOTLIT_CLOUD_LINE"]
     },

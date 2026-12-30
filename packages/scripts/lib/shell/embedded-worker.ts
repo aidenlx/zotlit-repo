@@ -11,11 +11,17 @@ import { sqlPlugin } from "@zotlit/config/sql-module";
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
 
+import {
+  bundledNotice,
+  bundledPackages,
+  isLegalComment,
+  missingNotices,
+  noticeComment,
+} from "./bundled-notices.ts";
 import type { FloorApiGate } from "./floor-apis.ts";
 import { floorApis } from "./floor-apis.ts";
 import { aboveFloorSyntax } from "./floor-syntax.ts";
 import { checkLoads } from "./worker-loads.ts";
-import { bundledNotice, isLegalComment } from "./worker-notices.ts";
 
 import { checkFreeGlobals, checkRequires } from "#bundle-gate";
 import { PLATFORM_MODULES } from "#runtime-table";
@@ -29,7 +35,8 @@ export interface EmbeddedWorkerOptions {
   form?: "string" | "deflated" | "script";
   /** With `form: "script"`, the build writes `<name>.js` and its pin `<name>.json` to `dir`, at `version`. */
   pack?: ScriptPack;
-  notices?: { readonly fallbacks: string };
+  /** The licence manifest that a test gives in place of `licences/manifest.json`. */
+  licenceManifest?: string;
   /** Runs `entry` once `startAfterFill` of `start` has filled the scope from the script at `scriptUrlGlobal`. A root without it reads no global and no static that its runtime lacks. */
   fill?: { readonly start: string; readonly scriptUrlGlobal: string };
   floorApis?: FloorApiGate;
@@ -205,7 +212,7 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
             output: {
               codeSplitting: false,
               strictExecutionOrder: true,
-              comments: { legal: Boolean(options.notices), annotation: false },
+              comments: { legal: true, annotation: false },
             },
           },
         },
@@ -216,13 +223,16 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
         .find((item) => item.type === "chunk");
       if (!chunk) this.error(`The worker build of ${root} emitted no chunk`);
       const { program, comments } = parseSync("worker.js", chunk.code);
-      const notice = options.notices
-        ? await bundledNotice(
-            chunk.moduleIds,
-            comments,
-            options.notices.fallbacks,
-          )
-        : { notice: "", failures: [] };
+      const packages = await bundledPackages(chunk.moduleIds);
+      const notice = await bundledNotice("worker.js", {
+        packages,
+        comments,
+        manifest: options.licenceManifest,
+      });
+      let code = chunk.code;
+      for (const comment of comments.filter(isLegalComment).toReversed())
+        code = code.slice(0, comment.start) + code.slice(comment.end);
+      const scoped = `${noticeComment(notice.notice)}(() => {${code}\n})();\n`;
       const failures = [
         ...(options.runtime.modules.length > 0
           ? checkRequires("worker.js", chunk.code, options.runtime).failures
@@ -235,7 +245,9 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
           : []),
         ...checkLoads(program, { runtime: options.runtime, ...options.fill }),
         ...aboveFloorSyntax(program),
-        ...notice.failures,
+        ...(notice.failures.length > 0
+          ? notice.failures
+          : missingNotices("worker.js", { packages, text: scoped })),
       ];
       if (failures.length > 0) {
         this.error(
@@ -246,10 +258,6 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
         if (!moduleId.startsWith("\0") && !moduleId.endsWith(GENERATED_ENTRY))
           this.addWatchFile(moduleId);
       }
-      let code = chunk.code;
-      for (const comment of comments.filter(isLegalComment).toReversed())
-        code = code.slice(0, comment.start) + code.slice(comment.end);
-      const scoped = `${notice.notice}(() => {${code}\n})();\n`;
       if (options.form === "script") return scriptModule(options, scoped);
       if (options.form !== "deflated")
         return `export default ${JSON.stringify(scoped)};`;

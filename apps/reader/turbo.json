@@ -9,7 +9,13 @@
         "@zotlit/reader-messages#generate:language-packs",
         "@zotlit/pdf-reader#generate"
       ],
-      "env": ["$TURBO_EXTENDS$", "MIN_APP_VERSION"]
+      "env": ["$TURBO_EXTENDS$", "MIN_APP_VERSION"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/licences/**",
+        "$TURBO_ROOT$/LICENSE",
+        "$TURBO_ROOT$/NOTICE"
+      ]
     },
     "build:dev": {
       "dependsOn": [

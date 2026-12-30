@@ -6,7 +6,11 @@ import { parseSync } from "vite";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
-import { bundledNotice } from "@zotlit/scripts/worker-notices";
+import {
+  bundledNotice,
+  bundledPackages,
+  noticeComment,
+} from "@zotlit/scripts/bundled-notices";
 import {
   checkBuild as checkTokenizerBuild,
   LIBRARIES_DIR,
@@ -102,11 +106,10 @@ export async function pack(
       `src/index.ts exports ${bundle.exports.join(", ")}, and the manifest names the Durable Object class ${DURABLE_OBJECT_CLASS}. Export it, or change DURABLE_OBJECT_CLASS in scripts/pack.ts.`,
     );
   const code = String(bundle.modules[bundle.mainModule]!.contents);
-  const { notice, failures } = await bundledNotice(
-    bundle.sourcePaths,
-    parseSync(bundle.mainModule, code).comments,
-    join(REPOSITORY, "licences/manifest.json"),
-  );
+  const { notice, failures } = await bundledNotice(bundle.mainModule, {
+    packages: await bundledPackages(bundle.sourcePaths),
+    comments: parseSync(bundle.mainModule, code).comments,
+  });
   if (failures.length > 0) throw new Error(failures.join("\n"));
   const modules = new Map(
     Object.entries(bundle.modules).map(([name, { type, contents }]) => [
@@ -115,7 +118,7 @@ export async function pack(
         type,
         bytes:
           name === bundle.mainModule
-            ? encoder.encode(notice + code)
+            ? encoder.encode(noticeComment(notice) + code)
             : typeof contents === "string"
               ? encoder.encode(contents)
               : contents,

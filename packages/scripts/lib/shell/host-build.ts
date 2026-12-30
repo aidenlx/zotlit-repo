@@ -1,13 +1,22 @@
+import { compile } from "@tailwindcss/node";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { inc, prerelease } from "semver";
-import type { Plugin } from "vite";
+import type { Plugin, Rolldown } from "vite";
+import { parseSync } from "vite";
 
 import {
   decodeAppPackage,
   writeBundlePackage,
   writeShellEntry,
 } from "./bundle-package.ts";
+import type { BundledPackage } from "./bundled-notices.ts";
+import {
+  bundledNotice,
+  bundledPackages,
+  missingNotices,
+  NOTICES_FILE,
+} from "./bundled-notices.ts";
 import type { PublishedPlugin } from "./plugins.ts";
 import { BUNDLE_PACKAGE_DIR } from "./plugins.ts";
 import { buildPlugin as copyContainer } from "./templates/scripts/build-container.mjs";
@@ -40,7 +49,11 @@ interface HostBuild {
 }
 
 async function buildFromBundlePackage(
-  host: HostBuild & { readonly bundleDir: string; readonly outDir: string },
+  host: HostBuild & {
+    readonly bundleDir: string;
+    readonly outDir: string;
+    readonly packages: readonly BundledPackage[];
+  },
   packageJson: {
     version: string;
     description: string;
@@ -48,7 +61,7 @@ async function buildFromBundlePackage(
     obsidian: { name: string };
   },
 ): Promise<void> {
-  const { plugin, workspaceRoot, bundleDir, outDir } = host;
+  const { plugin, workspaceRoot, bundleDir, outDir, packages } = host;
   await writeBundlePackage({
     plugin,
     app: packageJson,
@@ -56,14 +69,50 @@ async function buildFromBundlePackage(
     workspaceRoot,
   });
   await host.stageResources?.(join(bundleDir, "resources"));
+  const bundle = await readFile(join(bundleDir, "main.js"), "utf8");
+  const { notice, failures } = await bundledNotice("main.js", {
+    packages,
+    comments: parseSync("main.js", bundle).comments,
+  });
+  if (failures.length > 0) throw new Error(failures.join("\n"));
+  await writeFile(join(bundleDir, NOTICES_FILE), notice);
   const entry = await writeShellEntry(join(outDir, "shell"), plugin);
   await buildPlugin({
     entry,
     styles: join(bundleDir, "styles.css"),
+    notices: join(bundleDir, NOTICES_FILE),
     outDir,
     alias: { [plugin.bundlePackage]: join(bundleDir, "main.js") },
   });
+  const missing = missingNotices("main.js", {
+    packages,
+    text: await readFile(join(outDir, "main.js"), "utf8"),
+  });
+  if (missing.length > 0) throw new Error(missing.join("\n"));
 }
+
+/** The files that Tailwind compiles into `stylesheet`. It inlines each `@import` itself, so the module list of a bundle does not hold them. */
+async function stylesheetFiles(stylesheet: string): Promise<string[]> {
+  const files: string[] = [];
+  await compile(await readFile(stylesheet, "utf8"), {
+    base: dirname(stylesheet),
+    from: stylesheet,
+    onDependency: (file) => files.push(file),
+  });
+  return files;
+}
+
+/** The third-party packages in the code of `outputs` and in its Tailwind `stylesheet`. */
+export const packagesOfBuild = async (
+  outputs: readonly (Rolldown.OutputChunk | Rolldown.OutputAsset)[],
+  stylesheet: string,
+): Promise<BundledPackage[]> =>
+  bundledPackages([
+    ...outputs.flatMap((output) =>
+      output.type === "chunk" ? output.moduleIds : [],
+    ),
+    ...(await stylesheetFiles(stylesheet)),
+  ]);
 
 export async function buildContainerFromBundlePackage(
   host: HostBuild & { readonly main: Uint8Array },
@@ -90,6 +139,8 @@ export function obsidianBuildPlugin({
 }: HostBuild & {
   isDev: boolean;
   isProd: boolean;
+  /** The Tailwind entry that styles.css comes from. */
+  stylesheet: string;
   outDir: string;
   bundleDir: string;
 }): Plugin {
@@ -100,12 +151,21 @@ export function obsidianBuildPlugin({
     buildStart() {
       this.addWatchFile(packageJsonPath);
     },
-    async writeBundle() {
+    async writeBundle(_options, bundle) {
       const packageJson: unknown = JSON.parse(
         await readFile(packageJsonPath, "utf-8"),
       );
       if (isProd)
-        await buildFromBundlePackage(host, decodeAppPackage(packageJson));
+        await buildFromBundlePackage(
+          {
+            ...host,
+            packages: await packagesOfBuild(
+              Object.values(bundle),
+              host.stylesheet,
+            ),
+          },
+          decodeAppPackage(packageJson),
+        );
 
       const manifestJson = parseManifest(packageJson);
       if (isDev) manifestJson.version = deriveDevVersion(manifestJson.version);

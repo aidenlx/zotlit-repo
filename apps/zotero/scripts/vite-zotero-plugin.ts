@@ -3,8 +3,17 @@ import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { glob } from "tinyglobby";
-import type { InlineConfig, LibraryFormats, Plugin } from "vite";
-import { build } from "vite";
+import type { InlineConfig, LibraryFormats, Plugin, Rolldown } from "vite";
+import { build, parseSync } from "vite";
+
+import {
+  bundledNotice,
+  missingNotices,
+  NOTICES_FILE,
+} from "@zotlit/scripts/bundled-notices";
+import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { packagesOfBuild } from "@zotlit/scripts/shell/host-build";
+import { LEGAL_FILES } from "@zotlit/scripts/shell/legal-files";
 
 import { iconEntryPath, parseManifest } from "./manifest.ts";
 import { updateUrl } from "./release-constants.ts";
@@ -131,12 +140,15 @@ export interface ZoteroBuildPluginOpts {
   root: string;
   env: ZoteroBuildEnv;
   bootstrapBundle: ZoteroIifeBundleOpts;
+  /** The Tailwind entry that the stylesheet comes from. */
+  stylesheet: string;
 }
 
 export function zoteroBuildPlugin({
   root,
   env,
   bootstrapBundle,
+  stylesheet,
 }: ZoteroBuildPluginOpts): Plugin {
   const { addonStaging, xpiOutDir, isProd } = env;
   const pkgPath = join(root, "package.json");
@@ -145,6 +157,7 @@ export function zoteroBuildPlugin({
   const addonDistDir = join(root, addonStaging);
   const bootstrapEntryPath = resolve(root, bootstrapBundle.entry);
   const xpiAbsoluteOutDir = join(root, xpiOutDir);
+  let bootstrapOutput: Rolldown.RolldownOutput["output"][number][] = [];
 
   return {
     name: "zotero-build",
@@ -162,14 +175,13 @@ export function zoteroBuildPlugin({
         zoteroSandboxConfig(root, env, bootstrapBundle),
       )) as BuildOutput;
       const outputs = Array.isArray(result) ? result : [result];
-      for (const { output } of outputs) {
-        for (const chunk of output) {
-          if (chunk.type !== "chunk") continue;
-          for (const id of chunk.moduleIds) this.addWatchFile(id);
-        }
+      bootstrapOutput = outputs.flatMap(({ output }) => output);
+      for (const chunk of bootstrapOutput) {
+        if (chunk.type !== "chunk") continue;
+        for (const id of chunk.moduleIds) this.addWatchFile(id);
       }
     },
-    async writeBundle() {
+    async writeBundle(_options, bundle) {
       const pkg = await readPkg(pkgPath);
 
       const manifest = parseManifest(pkg, updateUrl(pkg.version));
@@ -185,6 +197,28 @@ export function zoteroBuildPlugin({
         `${JSON.stringify(manifest, null, 2)}\n`,
       );
 
+      const packages = await packagesOfBuild(
+        [...bootstrapOutput, ...Object.values(bundle)],
+        join(root, stylesheet),
+      );
+      const comments = await Promise.all(
+        [bootstrapBundle.fileName, ...Object.keys(bundle)]
+          .filter((file) => file.endsWith(".js"))
+          .map(async (file) => {
+            const code = await readFile(join(addonDistDir, file), "utf8");
+            return parseSync(file, code).comments;
+          }),
+      );
+      const { notice, failures } = await bundledNotice("The add-on", {
+        packages,
+        comments: comments.flat(),
+      });
+      if (failures.length > 0) throw new Error(failures.join("\n"));
+      await writeFile(join(addonDistDir, NOTICES_FILE), notice);
+      const workspaceRoot = await getWorkspaceRoot(root);
+      for (const file of LEGAL_FILES)
+        await cp(join(workspaceRoot, file), join(addonDistDir, file));
+
       if (isProd || !this.meta.watchMode) {
         const xpiName = isProd
           ? `zotlit-zotero-${pkg.version}.xpi`
@@ -194,6 +228,17 @@ export function zoteroBuildPlugin({
         const zip = new AdmZip();
         zip.addLocalFolder(addonDistDir);
         zip.writeZip(xpiPath);
+        const xpi = new AdmZip(xpiPath);
+        const missing = [
+          ...LEGAL_FILES.filter((file) => !xpi.getEntry(file)).map(
+            (file) => `${xpiName} does not hold ${file}`,
+          ),
+          ...missingNotices(xpiName, {
+            packages,
+            text: xpi.getEntry(NOTICES_FILE)?.getData().toString("utf8") ?? "",
+          }),
+        ];
+        if (missing.length > 0) throw new Error(missing.join("\n"));
         console.log(`Wrote ${xpiName}`);
       }
     },

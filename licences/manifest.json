@@ -4,5 +4,17 @@
     "version": "3.54.1-build1",
     "file": "sqlite-wasm-LICENSE.md",
     "source": "https://github.com/sqlite/sqlite-wasm, LICENSE.md of release 3.54.1-build1"
+  },
+  {
+    "package": "json-e",
+    "version": "4.8.4",
+    "file": "json-e-LICENSE.txt",
+    "source": "https://github.com/json-e/json-e, LICENSE of tag v4.8.4"
+  },
+  {
+    "package": "monkey-around",
+    "version": "3.0.0",
+    "file": "monkey-around-LICENSE.txt",
+    "source": "The ISC text for the license and author fields of its package.json; https://github.com/pjeby/monkey-around has no licence file"
   }
 ]

@@ -83,6 +83,7 @@ export function createZoteroViteConfig({ mode }: ConfigEnv) {
         root: packageRoot,
         env,
         bootstrapBundle,
+        stylesheet: "src/prefs/ui/theme.css",
       }),
     ],
   };

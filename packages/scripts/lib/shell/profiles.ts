@@ -3,6 +3,7 @@ import type { PackReport } from "#pack-gate";
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 
+import { NOTICES_FILE } from "./bundled-notices.ts";
 import { LEGAL_FILES } from "./legal-files.ts";
 
 import { checkPack } from "#pack-gate";
@@ -61,6 +62,7 @@ export function bundledPlugin({
       exports: {
         ".": { types: "./main.d.ts", default: "./main.js" },
         "./styles.css": "./styles.css",
+        [`./${NOTICES_FILE}`]: `./${NOTICES_FILE}`,
         "./package.json": "./package.json",
       },
       files: [
@@ -69,6 +71,7 @@ export function bundledPlugin({
         "styles.css",
         ...(resources ? ["resources"] : []),
         ...LEGAL_FILES,
+        NOTICES_FILE,
       ],
       sideEffects: true,
     },
@@ -78,13 +81,15 @@ export function bundledPlugin({
       app,
     }) => `- \`main.js\`: the plugin as one ES module. It holds ${name}'s code and its
   third-party code. It imports only the modules Obsidian provides at runtime.
-- \`styles.css\`: the plugin's stylesheet.${
-      resources
-        ? `
+- \`styles.css\`: the plugin's stylesheet.
+- \`${NOTICES_FILE}\`: the licence notices of the third-party code. The
+  build writes them into the plugin's \`main.js\`.${
+    resources
+      ? `
 - \`resources/\`: the ${resources}, which
   the Resource Release \`res-${version}\` of the publish repository holds.`
-        : ""
-    }
+      : ""
+  }
 
 Obsidian does not load this package. The publish repository builds the
 plugin's \`main.js\` and \`styles.css\` from it with \`scripts/build.mjs\`. The
