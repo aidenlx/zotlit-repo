@@ -156,12 +156,7 @@ const repoLayer = defineConfig({
       },
     },
     {
-      // the key module reads keyCode, which and isComposing for the IME keyCode 229 check, and its tests build those events
-      files: [
-        "**/ui/src/ime.ts",
-        "**/ui/src/ime.test.ts",
-        "**/src/core/find/find.browser-test.ts",
-      ],
+      files: ["**/src/core/find/find.browser-test.ts"],
       rules: {
         "zotlit-keyboard/no-key-event-property": "off",
         "typescript/no-deprecated": "off",

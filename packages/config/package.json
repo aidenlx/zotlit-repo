@@ -53,6 +53,7 @@
     "./sql-register": "./sql-register.ts",
     "./oxlint-effect-code": "./oxlint-effect-code.ts",
     "./oxlint-plugin-code": "./oxlint-plugin-code.ts",
+    "./oxlint-ast": "./oxlint-ast.ts",
     "./oxlint-configs": "./oxlint-configs.ts",
     "./lint-ignores": "./lint-ignores.ts",
     "./pinned-file": "./pinned-file.ts",

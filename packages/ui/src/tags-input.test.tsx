@@ -164,7 +164,7 @@ it("preserves the blur event's inherited preventDefault after dispatch", () => {
     },
   });
 
-  act(() => input().dispatchEvent(native));
+  act(() => void input().dispatchEvent(native));
 
   expect(delivered?.nativeEvent).toBe(native);
   expect(native.defaultPrevented).toBe(false);
@@ -192,7 +192,7 @@ it("preserves an own native preventDefault when the blur handler throws", () => 
 
   window.addEventListener("error", onError);
   try {
-    act(() => input().dispatchEvent(native));
+    act(() => void input().dispatchEvent(native));
   } catch (error) {
     errors.push(error);
   } finally {
