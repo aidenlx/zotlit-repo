@@ -26,7 +26,6 @@
     "dist/lib/secret-rules.d.ts",
     "dist/lib/test-gates.d.ts",
     "dist/lib/ts-program.d.ts",
-    "dist/lib/vendor-upstream.d.ts",
     "dist/lib/zotlit-check.d.ts"
   ],
   "type": "module",
@@ -110,8 +109,6 @@
     "#try-build": "./lib/try-build.ts",
     "#upstream-package": "./lib/upstream-package.ts",
     "#upstream-packages": "./upstream-packages.ts",
-    "#vendor-sources": "./vendor-sources.ts",
-    "#vendor-upstream": "./lib/vendor-upstream.ts",
     "#agent-guide-policy": "./lib/agent-guide-policy.ts",
     "#research-text-rule": "./lib/research-text-rule.ts",
     "#zotlit-check": "./lib/zotlit-check.ts",
@@ -181,8 +178,7 @@
       "zotlit-check": "./dist/scripts/zotlit-check.js",
       "zotlit-commit-tree": "./dist/scripts/commit-tree.js",
       "zotlit-design-warnings": "./dist/scripts/design-warnings.js",
-      "zotlit-prepare": "./dist/scripts/prepare.js",
-      "zotlit-vendor-upstream": "./dist/scripts/vendor-upstream.js"
+      "zotlit-prepare": "./dist/scripts/prepare.js"
     },
     "imports": {
       "#ai-attribution": {
@@ -200,10 +196,6 @@
       "#prepare": {
         "types": "./dist/lib/prepare.d.ts",
         "default": "./dist/lib/prepare.js"
-      },
-      "#vendor-upstream": {
-        "types": "./dist/lib/vendor-upstream.d.ts",
-        "default": "./dist/lib/vendor-upstream.js"
       },
       "#zotlit-check": {
         "types": "./dist/lib/zotlit-check.d.ts",
@@ -255,10 +247,6 @@
       "./test-gates": {
         "types": "./dist/lib/test-gates.d.ts",
         "default": "./dist/lib/test-gates.js"
-      },
-      "./vendor-upstream": {
-        "types": "./dist/lib/vendor-upstream.d.ts",
-        "default": "./dist/lib/vendor-upstream.js"
       },
       "./zotlit-check": {
         "types": "./dist/lib/zotlit-check.d.ts",

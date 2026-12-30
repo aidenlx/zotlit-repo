@@ -44,11 +44,6 @@ function scheduled(tasks: readonly string[]): Set<string> {
 
 const GENERATOR = /^(?:generate(?::.+)?|cf-typegen)$/;
 
-const SCRIPT_ONLY: Record<string, string> = {
-  "@zotlit/zotero-types#generate:fixture":
-    "a package script with no turbo task: it downloads Zotero client sources",
-};
-
 function ignoredPaths(paths: readonly string[]): Set<string> {
   const { stdout } = spawnSync("git", ["check-ignore", "--stdin"], {
     cwd: root,
@@ -103,7 +98,6 @@ function listGenerators(): Generator[] {
       .map((task) => `${name}#${task.name}`),
   );
   return candidates
-    .filter((candidate) => !(candidate in SCRIPT_ONLY))
     .flatMap((candidate) =>
       (
         plan([candidate]).tasks as (Plan["tasks"][number] & {

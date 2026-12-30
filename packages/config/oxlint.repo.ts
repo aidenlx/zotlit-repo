@@ -96,12 +96,6 @@ const envReadExceptions = [
     key: "name",
     reason: "A walk step names its WALK_SECRET_<NAME> variable at runtime.",
   },
-  {
-    file: "packages/scripts/lib/vendor-upstream.ts",
-    key: "checkoutVariable(name)",
-    reason:
-      "The checkout folder variable of a vendored source is its name in upper case with the _DIR suffix.",
-  },
 ];
 
 const envDeclared = envDeclaredOverride(envReadExceptions);

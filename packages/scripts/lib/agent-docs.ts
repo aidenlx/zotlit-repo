@@ -473,11 +473,11 @@ export function checkNoSubmodules(entries: readonly IndexEntry[]): string[] {
   return entries.flatMap(({ mode, path }) => {
     if (path === ".gitmodules")
       return [
-        ".gitmodules: the repository has no submodules. Vendor upstream files with the vendor-upstream script of @zotlit/scripts.",
+        ".gitmodules: the repository has no submodules. Take upstream files from a package of packages/scripts/upstream-packages.ts in ZotLit Repo.",
       ];
     if (mode === "160000")
       return [
-        `${path} is a submodule: vendor its files with the vendor-upstream script of @zotlit/scripts instead.`,
+        `${path} is a submodule: take its files from a package of packages/scripts/upstream-packages.ts in ZotLit Repo instead.`,
       ];
     return [];
   });

@@ -16,9 +16,8 @@ export const REPO_IGNORE_PATTERNS = [
   ".claude/**",
   // Probes and drafts, which git ignores.
   ".scratch/**",
-  // Generated Fixture Vaults and the prebuilt plugin that they install.
+  // Generated Fixture Vaults.
   "tests/fixture-vault-*/**",
-  "packages/scripts/lib/fixture/vault-plugins/**",
   // Lint test input that breaks the Effect rules on purpose.
   "packages/config/__fixtures__/effect-lint/**",
 ];
@@ -30,8 +29,6 @@ export const PACKAGE_IGNORE_PATTERNS = {
   // Generated from messages/*.json.
   "packages/plugin-messages": ["generated/**"],
   "packages/reader-messages": ["generated/**"],
-  // Upstream Zotero files, copied as written (provenance.json).
-  "packages/zotero-compat": ["zotero-client/**"],
 } as const satisfies Record<string, readonly string[]>;
 
 export const IGNORE_PATTERNS_FROM_ROOT: readonly string[] = [

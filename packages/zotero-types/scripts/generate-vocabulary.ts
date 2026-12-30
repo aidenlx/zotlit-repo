@@ -1,5 +1,7 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+
+import schema from "@zotlit/zotero-data/zotero-schema/schema.json" with { type: "json" };
 
 import { dateFieldsOf } from "#date-fields.ts";
 
@@ -19,10 +21,6 @@ interface ZoteroSchemaItemType {
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const outputFile = join(packageRoot, "src", "vocabulary.ts");
-
-const schema = JSON.parse(
-  await readFile(join(packageRoot, "zotero-schema", "schema.json"), "utf8"),
-) as ZoteroSchema;
 
 await writeFile(outputFile, render(schema));
 

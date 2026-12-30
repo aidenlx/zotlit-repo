@@ -1,12 +1,14 @@
 import type { Item } from "#queries/items.ts";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import type { SQLInputValue } from "node:sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
+import cslByItemType from "@zotlit/zotero-data/utilities/test/data/citeProcJSExport.json" with { type: "json" };
+import zoteroSchema from "@zotlit/zotero-data/zotero-schema/schema.json" with { type: "json" };
 import { ZOTERO_DATE_FIELDS } from "@zotlit/zotero-types";
-import fixture from "@zotlit/zotero-types/fixtures/item-to-csl.json" with { type: "json" };
-import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
 
 import { itemToCsl } from "./zt-csl-item.ts";
 
@@ -28,21 +30,19 @@ interface NativeItem {
   [field: string]: unknown;
 }
 
-interface ItemToCslFixture {
-  zoteroVersion: string;
-  schemaVersion: number;
-  cases: Readonly<
-    Record<string, { item: NativeItem; csl: Readonly<Record<string, unknown>> }>
-  >;
-}
-
 interface SchemaItemType {
   itemType: string;
   fields: readonly { field: string; baseField?: string }[];
   creatorTypes: readonly { creatorType: string; primary?: boolean }[];
 }
 
-const corpus: ItemToCslFixture = fixture;
+const require = createRequire(import.meta.url);
+const itemByItemType = JSON.parse(
+  readFileSync(
+    require.resolve("@zotlit/zotero-data/zotero/test/tests/data/allTypesAndFields.js"),
+    "utf8",
+  ),
+) as Readonly<Record<string, NativeItem>>;
 const schemaItemTypes: readonly SchemaItemType[] = zoteroSchema.itemTypes;
 
 const USER = {
@@ -53,17 +53,14 @@ const USER = {
 
 const SEED_TIMESTAMP = "2024-01-15 10:00:00";
 
-describe(`itemToCsl: Zotero ${corpus.zoteroVersion} corpus`, () => {
-  it("pins the fixture to the Zotero schema the mapper generates from", () => {
-    expect(corpus.schemaVersion).toBe(zoteroSchema.version);
-  });
-
+describe("itemToCsl: the test data of Zotero", () => {
   it("covers every regular item type of the pinned schema", () => {
     const regular = schemaItemTypes
       .map(({ itemType }) => itemType)
       .filter((itemType) => !isChildItemType(itemType));
 
-    expect(Object.keys(corpus.cases).toSorted()).toEqual(regular.toSorted());
+    expect(Object.keys(itemByItemType).toSorted()).toEqual(regular.toSorted());
+    expect(Object.keys(cslByItemType).toSorted()).toEqual(regular.toSorted());
   });
 
   it("matches Zotero's CSL-JSON for every regular item type", () => {
@@ -78,9 +75,9 @@ describe(`itemToCsl: Zotero ${corpus.zoteroVersion} corpus`, () => {
         item,
       ]),
     );
-    expect(hydrated.size).toBe(Object.keys(corpus.cases).length);
+    expect(hydrated.size).toBe(Object.keys(itemByItemType).length);
 
-    for (const [itemType, { csl }] of Object.entries(corpus.cases)) {
+    for (const [itemType, csl] of Object.entries(cslByItemType)) {
       const item = hydrated.get(itemType);
       expect.soft(item, itemType).toBeDefined();
       if (!item) continue;
@@ -161,8 +158,8 @@ function seedCorpus(sqlite: DatabaseSync): void {
   const itemCreators: Row[] = [];
   const itemData: Row[] = [];
 
-  for (const [index, [itemType, { item }]] of Object.entries(
-    corpus.cases,
+  for (const [index, [itemType, item]] of Object.entries(
+    itemByItemType,
   ).entries()) {
     const id = index + 1;
     itemTypes.push({ itemTypeID: id, typeName: itemType });

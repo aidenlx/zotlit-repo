@@ -505,10 +505,8 @@ function writeConsumer(
   );
   writeFileSync(join(consumer, "pnpm-workspace.yaml"), "packages: []\n");
   writeFileSync(join(consumer, ".gitignore"), "node_modules\n");
-  mkdirSync(join(consumer, "packages/scripts"), { recursive: true });
   mkdirSync(join(consumer, "src"), { recursive: true });
   for (const [path, content] of Object.entries({
-    "packages/scripts/vendor-sources.ts": "export const SOURCES = {};\n",
     "message.txt": "feat: test the packed bins\n",
     "attribution.txt":
       "feat: test\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n",
@@ -536,7 +534,6 @@ function runBins(consumer: string, scratch: string): void {
       "zotlit-commit-tree",
       "zotlit-design-warnings",
       "zotlit-prepare",
-      "zotlit-vendor-upstream",
     ],
     "the check must run each bin of @zotlit/scripts",
   );
@@ -599,13 +596,6 @@ function runBins(consumer: string, scratch: string): void {
     fail("bin zotlit-prepare did not run effect-tsgo patch");
   if (!prepareLog.includes("lefthook install"))
     fail("bin zotlit-prepare did not run lefthook install");
-  const vendor = mustRun(
-    "bin zotlit-vendor-upstream",
-    bin("zotlit-vendor-upstream"),
-    { args: ["--check"], cwd: consumer },
-  );
-  if (!vendor.stdout.includes("Each vendored copy agrees"))
-    fail(`bin zotlit-vendor-upstream printed: ${vendor.stdout}`);
   const found = run(bin("zotlit-check"), [], { cwd: consumer });
   if (found.status !== 1 || !found.stderr.includes("[secret-sink]"))
     fail(

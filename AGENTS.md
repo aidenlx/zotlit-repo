@@ -15,7 +15,7 @@ ZotLit integrates Obsidian and Zotero. Start in the workspace that owns the beha
 
 Run `mise run init` after cloning. Use Mise’s Node and pnpm, and `pnpm exec` for workspace binaries. Shared dependency versions and install settings belong in `pnpm-workspace.yaml`.
 
-To refresh a vendored Zotero schema, use `node packages/scripts/scripts/vendor-upstream.ts <source> [ref]` so its provenance changes with the files. For code of another repository, add a package to `packages/scripts/upstream-packages.ts` instead of a copy: `node packages/scripts/scripts/pack-upstream.ts --help`. For CDP browser automation, read the [agent-browser guide](docs/agents/agent-browser.md) and run `agent-browser skills get core` for the installed version.
+For code or data of another repository, add a package to `packages/scripts/upstream-packages.ts` instead of a copy: `node packages/scripts/scripts/pack-upstream.ts --help`. For CDP browser automation, read the [agent-browser guide](docs/agents/agent-browser.md) and run `agent-browser skills get core` for the installed version.
 
 ## Commands
 

@@ -39,7 +39,7 @@ import { sql } from "@zotlit/sqlite";
 import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 import type { ItemData as WebApiItemData } from "@zotlit/zotero-api";
 import { Md5 } from "@zotlit/zotero-api/object";
-import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
+import zoteroSchema from "@zotlit/zotero-data/zotero-schema/schema.json" with { type: "json" };
 
 import type {
   FakeRequest,
@@ -1065,7 +1065,7 @@ describe("downloadReplica", () => {
   );
 
   it.effect(
-    "sends the version of the vendored Zotero schema with each request",
+    "sends the version of the pinned Zotero schema with each request",
     () =>
       Effect.scoped(
         Effect.gen(function* () {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import schema from "@zotlit/zotero-types/schema.json" with { type: "json" };
+import schema from "@zotlit/zotero-data/zotero-schema/schema.json" with { type: "json" };
 
 import { dateFieldsOf } from "./date-fields.ts";
 import { ZOTERO_DATE_FIELDS } from "./fields.ts";
@@ -30,7 +30,7 @@ describe("the date fields", () => {
     ).toEqual(["date", "decided"]);
   });
 
-  it("are the date fields of the vendored schema", () => {
+  it("are the date fields of the pinned schema", () => {
     expect(ZOTERO_DATE_FIELDS).toEqual(dateFieldsOf(schema));
     expect(ZOTERO_DATE_FIELDS).toEqual([
       "date",

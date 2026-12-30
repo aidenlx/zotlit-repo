@@ -6,7 +6,6 @@
       "inputs": [
         "scripts/generate-fields.ts",
         "src/date-fields.ts",
-        "zotero-schema/schema.json",
         "oxlint.config.ts",
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/oxfmt.config.ts"
@@ -17,7 +16,6 @@
     "generate:item-types": {
       "inputs": [
         "scripts/generate-item-types.ts",
-        "zotero-schema/schema.json",
         "oxlint.config.ts",
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/oxfmt.config.ts"
@@ -28,7 +26,6 @@
     "generate:field-labels": {
       "inputs": [
         "scripts/generate-field-labels.ts",
-        "zotero-schema/schema.json",
         "oxlint.config.ts",
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/oxfmt.config.ts"
@@ -39,7 +36,6 @@
     "generate:csl": {
       "inputs": [
         "scripts/generate-csl.ts",
-        "zotero-schema/schema.json",
         "oxlint.config.ts",
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/oxfmt.config.ts"
@@ -51,7 +47,6 @@
       "inputs": [
         "scripts/generate-vocabulary.ts",
         "src/date-fields.ts",
-        "zotero-schema/schema.json",
         "$TURBO_ROOT$/oxfmt.config.ts"
       ],
       "outputs": ["src/vocabulary.ts"],

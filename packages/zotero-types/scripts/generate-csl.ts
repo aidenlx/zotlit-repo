@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import schema from "@zotlit/zotero-types/schema.json" with { type: "json" };
+import schema from "@zotlit/zotero-data/zotero-schema/schema.json" with { type: "json" };
 
 interface ZoteroCslSchema {
   readonly version: number;
