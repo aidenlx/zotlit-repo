@@ -1,0 +1,8 @@
+.popover.hover-popover.zpr-popover {
+  outline: none;
+}
+
+/* Obsidian gives each popover the width of a page preview. */
+.popover.hover-popover.zpr-popover > * {
+  width: auto;
+}

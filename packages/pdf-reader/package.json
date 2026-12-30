@@ -20,6 +20,7 @@
     "./pack/*": "./src/generated/pack/*",
     "./pack-entries": "./src/pack-entries.ts",
     "./test/pdfjs-data": "./test/pdfjs-data.ts",
+    "./test/popover": "./test/popover.ts",
     "./test/vite": "./test/vite.ts"
   },
   "scripts": {
