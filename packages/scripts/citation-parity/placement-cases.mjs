@@ -1,0 +1,252 @@
+// The notes of the placement corpus: each inline kind in each container, with a citation at each position around it.
+// A written citation stands between ⟦ and ⟧ here; `written` gives its range in the note.
+const W = "wittNebulinRegulatesThin2006";
+const P = "wallgren-petterssonDistalMyopathyCaused2007";
+
+const site = "https://ex.org/a";
+const channel = "https://medium.com/@user/post";
+
+/** `tight` puts no space beside the element, `after` is text at the end of the note, `prefix: false` keeps the element out of a citation. */
+const kinds = {
+  plain: "word",
+  "cjk-tight": { text: "参见", tight: true },
+  emoji: "👩‍👩‍👧 😀",
+  "link-text-at": `[text @ work](${site})`,
+  "link-text-handle": `[@smith post](${site})`,
+  "link-text-citekey": { text: `[@${W}](${site})`, prefix: false },
+  "link-text-citation": {
+    text: `[see [@${W}, p. 9]](${site})`,
+    prefix: false,
+  },
+  "link-href-equal": `[${channel}](${channel})`,
+  "link-mail-equal": "[ann@example.org](mailto:ann@example.org)",
+  "link-mail-text": "[Ann](mailto:ann@example.org)",
+  "link-file-at": "[text](<Note @x.md>)",
+  "link-reference-at": { text: "[text @ x][r]", after: `[r]: ${site}` },
+  "autolink-url": "<https://ex.org/@me>",
+  "autolink-mail": "<you@example.org>",
+  "url-bare": `${channel}`,
+  "url-bare-plain": "https://ex.org/a_b",
+  "url-bare-accent": "https://www.youtube.com/@rené",
+  "url-bare-cjk": "https://www.youtube.com/@日本語チャンネル",
+  "url-bare-punctuation": "(https://x.com/@a_b).",
+  "url-bare-www": "www.example.org/@me",
+  "mail-bare": "me@example.org",
+  wikilink: "[[Note name]]",
+  "wikilink-alias": "[[Note name|my alias]]",
+  "wikilink-at": "[[@smith 2020]]",
+  "wikilink-alias-at": "[[Note name|a @ b]]",
+  "wikilink-heading": "[[Note name#Head]]",
+  "wikilink-alias-citekey": `[[Note name|@${W}]]`,
+  "embed-image": { text: "![[none.png]]", prefix: false },
+  "embed-note": { text: "![[none]]", prefix: false },
+  image: { text: "![a @x](none.png)", prefix: false },
+  code: "`word`",
+  "code-at": "`a @key b`",
+  "code-citekey": `\`@${W}\``,
+  "code-citation": `\`[@${W}, p. 102]\``,
+  "code-escape": `\`\\@${W}\``,
+  "code-backtick": "``a`b``",
+  "code-backtick-at": "``a ` @b``",
+  highlight: "==word==",
+  "highlight-color": "==🔴 word==",
+  strikethrough: "~~word~~",
+  emphasis: "*word*",
+  strong: "**word**",
+  "emphasis-underscore": "_word_",
+  "emphasis-triple": "***word***",
+  "emphasis-nested": "*a **b** c*",
+  "emphasis-citation": { text: `**see ⟦[@${W}, p. 109]⟧**`, prefix: false },
+  "highlight-citation": { text: `==see ⟦[@${W}, p. 109]⟧ x==`, prefix: false },
+  "strikethrough-citation": { text: `~~⟦@${W} [p. 109]⟧~~`, prefix: false },
+  math: "$x < y$",
+  "math-at": "$a@b$",
+  "math-citation": `$[@${W}]$`,
+  "math-display-inline": "$$y@z$$",
+  "html-br": { text: "one<br>two", tight: false },
+  "html-br-tight": { text: "<br>", tight: true },
+  "html-br-end": { text: "one<br>", tight: true },
+  "html-span": "<span>word</span>",
+  "html-span-at": '<span title="@x">wo@rd</span>',
+  "html-span-citation": {
+    text: `<span>see ⟦[@${W}, p. 109]⟧</span>`,
+    prefix: false,
+  },
+  "html-underline": "<u>word</u>",
+  "html-comment": "a <!-- @x -->",
+  "escape-at": `\\@${W}`,
+  "escape-brackets": "\\[x\\]",
+  "escape-citation": { text: `\\[⟦@${W}⟧, p. 102\\]`, prefix: false },
+  "escape-mixed": "a \\_ b \\< c \\* d",
+  "entity-at": `&amp; &#64;x`,
+  "quotes-straight": "\"word\" it's 'x' -- a --- b ...",
+  "quotes-curly": "“引用”——完…",
+  "footnote-reference": {
+    text: "word[^1]",
+    after: "[^1]: Only text qnote.",
+    prefix: false,
+  },
+  "footnote-reference-citation": {
+    text: "word[^1]",
+    after: `[^1]: Note ⟦[@${P}, p. 108]⟧ qnote.`,
+    prefix: false,
+  },
+  "footnote-inline": { text: "word^[only text]", prefix: false },
+  "footnote-inline-citation": {
+    text: `word^[inner ⟦[@${P}, p. 109]⟧ x]`,
+    prefix: false,
+  },
+  tag: "#tag",
+  "tag-nested": "#a/b",
+  "break-spaces": "one  \ntwo",
+  "break-backslash": "one\\\ntwo",
+  "break-soft": "one\ntwo",
+  "break-soft-start": { text: "one\n", tight: true },
+  "comment-text": "%% hid %%",
+  "comment-escape": { text: `%% \\@${W} %%`, prefix: false },
+  "comment-at": { text: "%% @x %%", prefix: false },
+  "comment-citation": { text: `%% ⟦[@${P}, p. 109]⟧ %%`, prefix: false },
+  "citation-split": { text: `⟦[see @${P},\np. 109]⟧`, prefix: false },
+  "citation-split-textual": { text: `⟦@${P}\n[p. 109]⟧`, prefix: false },
+  "citation-split-group": {
+    text: `⟦[@${P}, p. 109;\nalso @${W}, p. 110]⟧`,
+    prefix: false,
+  },
+  "citation-textual": { text: `⟦@${P} [p. 109]⟧`, prefix: false },
+  "citation-key": { text: `⟦@${P}⟧ said`, prefix: false },
+  "citation-suppressed": { text: `⟦[-@${P}, p. 109]⟧`, prefix: false },
+  "citation-braces": { text: `⟦@{${P}} [p. 109]⟧`, prefix: false },
+  "citation-group": {
+    text: `⟦[see @${P}, p. 109; also @${W}]⟧`,
+    prefix: false,
+  },
+  "citation-suffix-markup": {
+    text: `⟦[see *also* @${P}, p. 109, **not** \`x\`]⟧`,
+    prefix: false,
+  },
+  "citation-suffix-smart": {
+    text: `⟦["quoted" it's @${P}, pp. 109--110 ...]⟧`,
+    prefix: false,
+  },
+  "citation-suffix-link": {
+    text: `⟦[see [[Note name|al]] and [x](${site}) @${P}, p. 109]⟧`,
+    prefix: false,
+  },
+  "citation-prefix-math": {
+    text: `⟦[where $x$ in @${P}, p. 109]⟧`,
+    prefix: false,
+  },
+};
+
+/** `one` holds one line; `indent` starts each later line of an element that has several. */
+const containers = {
+  paragraph: { wrap: (body) => body, indent: "" },
+  "list-item": {
+    wrap: (body, item) => `- first ${item} item\n- ${body}\n- last item`,
+    indent: "  ",
+  },
+  "nested-list": {
+    wrap: (body) => `1. outer\n    - ${body}\n2. last item`,
+    indent: "      ",
+  },
+  "table-cell": {
+    wrap: (body) => `| A | B |\n|---|---|\n| x | ${body} |`,
+    one: true,
+    pipe: "\\|",
+  },
+  "callout-title": { wrap: (body) => `> [!note] ${body}\n> plain`, one: true },
+  "callout-body": {
+    wrap: (body) => `> [!note] Title\n> ${body}`,
+    indent: "> ",
+  },
+  "callout-table": {
+    wrap: (body) =>
+      `> [!note] Title\n> | A | B |\n> |---|---|\n> | x | ${body} |`,
+    one: true,
+    pipe: "\\|",
+  },
+  blockquote: { wrap: (body) => `> ${body}`, indent: "> " },
+  "footnote-definition": {
+    wrap: (body, _, position) =>
+      `Ref[^${position}].\n\n[^${position}]: ${body}`,
+    indent: "    ",
+    notes: false,
+  },
+  heading: { wrap: (body) => `## ${body}`, one: true },
+};
+
+const cite = (n) => `⟦[@${W}, p. ${n}]⟧`;
+
+const positions = {
+  before: (x, s) => `${cite(101)}${s}${x} qbefore.`,
+  after: (x, s) => `${x}${s}${cite(102)} qafter.`,
+  textual: (x, s) => `qtextual ${x}${s}⟦@${W} [p. 103]⟧ says.`,
+  between: (x, s) => `qbetween ${x}${s}${cite(104)}${s}${x}`,
+  around: (x, s) => `qaround ${cite(105)}${s}${x}${s}${cite(106)}`,
+  prefix: (x, s) => `qprefix ⟦[see${s}${x}${s}@${W}, p. 107]⟧ says.`,
+  equal: (x, s) => `${x}${s}${cite(102)} qequal.`,
+};
+
+/** The note, and the range of each written citation in it. */
+function strip(text) {
+  const written = [];
+  let note = "";
+  for (const part of text.split(/(⟦[^⟧]*⟧)/)) {
+    const source = part.startsWith("⟦") ? part.slice(1, -1) : null;
+    if (source !== null)
+      written.push({ start: note.length, end: note.length + source.length });
+    note += source ?? part;
+  }
+  return { note, written };
+}
+
+/** Each note as `{ kind, container, note, written: [{ start, end }] }`. */
+export function placementCases() {
+  const found = [];
+  for (const [kind, entry] of Object.entries(kinds)) {
+    const {
+      text,
+      tight = false,
+      after,
+      prefix = true,
+    } = typeof entry === "string" ? { text: entry } : entry;
+    for (const [
+      container,
+      { wrap, indent, one, pipe, notes },
+    ] of Object.entries(containers)) {
+      if (one && text.includes("\n")) continue;
+      if (notes === false && kind.startsWith("footnote-")) continue;
+      const blocks = Object.entries(positions)
+        .filter(([position]) => prefix || position !== "prefix")
+        .map(([position, write]) => {
+          const item = text.replaceAll(/[⟦⟧]/g, "").includes("\n")
+            ? "plain"
+            : text;
+          const body = write(text, tight ? "" : " ")
+            .replaceAll("\n", `\n${indent}`)
+            .replaceAll("|", pipe ?? "|");
+          return wrap(body, item, position);
+        });
+      found.push({
+        kind,
+        container,
+        ...strip(
+          `Start.\n\n${blocks.join("\n\nNext.\n\n")}\n\nLast line.\n${after ? `\n${after}\n` : ""}`,
+        ),
+      });
+    }
+  }
+  return found;
+}
+
+/** The note with the word `ZZ<index>ZZ` in place of each citation of `cited`, an index into `written`. */
+export function withLabels({ note, written }, cited) {
+  let text = "";
+  let at = 0;
+  for (const index of cited) {
+    const { start, end } = written[index];
+    text += `${note.slice(at, start)}ZZ${index}ZZ`;
+    at = end;
+  }
+  return text + note.slice(at);
+}
