@@ -1,6 +1,6 @@
 import { cva } from "class-variance-authority";
 import type { App, HoverParent, Modifier } from "obsidian";
-import { PopoverState, PopoverSuggest, Scope } from "obsidian";
+import { PopoverState, Scope } from "obsidian";
 import type { HTMLAttributes, Ref, RefObject } from "react";
 import {
   Fragment,
@@ -16,6 +16,8 @@ import { createPortal } from "react-dom";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { composing } from "@zotlit/ui/ime.ts";
 
+import { BackStep } from "./back-step.ts";
+import { Sheet } from "./sheet.tsx";
 import { surface } from "./surface.tsx";
 
 import { useObsidianApp } from "#app-context.ts";
@@ -84,28 +86,6 @@ interface PinnedHoverPopoverOptions {
   pageKeys: readonly PageKey[];
   holds: (element: Element) => boolean;
   onHidden: () => void;
-}
-
-/** A step of Back on Android. Of the popovers of the public API, only an open suggest is one, so this suggest is open and shows nothing. */
-class BackStep extends PopoverSuggest<never> {
-  readonly #onBack: () => void;
-
-  constructor(app: App, onBack: () => void) {
-    super(app);
-    this.#onBack = onBack;
-  }
-
-  override open(): void {
-    super.open();
-    this.suggestEl.remove();
-  }
-
-  override onHistoryBack(): void {
-    this.#onBack();
-  }
-
-  renderSuggestion(): void {}
-  selectSuggestion(): void {}
 }
 
 class PinnedHoverPopover extends HoverPopover {
@@ -215,6 +195,10 @@ class PinnedHoverPopover extends HoverPopover {
     style.top = `${top}px`;
   }
 
+  contains(node: Node): boolean {
+    return this.hoverEl.contains(node);
+  }
+
   override hide(): void {
     if (this.state === PopoverState.Hidden) return;
     const { anchor, onHidden } = this.#options;
@@ -256,13 +240,18 @@ function gapOf(box: HTMLElement): number {
   );
 }
 
+interface LivePopover {
+  contains(node: Node): boolean;
+  hide(): void;
+}
+
 class PopoverNode {
   readonly children = new Set<PopoverNode>();
-  live: PinnedHoverPopover | null = null;
+  live: LivePopover | null = null;
 
   contains(node: Node): boolean {
     return (
-      this.live?.hoverEl.contains(node) === true ||
+      this.live?.contains(node) === true ||
       [...this.children].some((child) => child.contains(node))
     );
   }
@@ -272,7 +261,108 @@ const NO_PAGE_KEYS: readonly PageKey[] = [];
 
 const EnclosingPopover = createContext<PopoverNode | null>(null);
 
-export function PinnedPopover({
+const SHEET_DETENTS = ["closed", "full"] as const;
+
+export function PinnedPopover(props: PinnedPopoverProps) {
+  return Platform.isPhone ? (
+    <SheetPopover {...props} />
+  ) : (
+    <AnchoredPopover {...props} />
+  );
+}
+
+/** The node of a popover in the tree of popovers. It hides with its component. */
+function usePopoverNode(): PopoverNode {
+  const enclosing = useContext(EnclosingPopover);
+  const [node] = useState(() => new PopoverNode());
+  useLayoutEffect(() => {
+    enclosing?.children.add(node);
+    return () => {
+      enclosing?.children.delete(node);
+      node.live?.hide();
+    };
+  }, [enclosing, node]);
+  return node;
+}
+
+/** On a phone the popover is a sheet, which has no place beside its anchor. */
+function SheetPopover({
+  anchor,
+  handle,
+  inset: _inset,
+  beside: _beside,
+  within: _within,
+  onEscape,
+  initialFocus: _initialFocus,
+  pageKeys: _pageKeys,
+  onOpenChange,
+  variant,
+  ref,
+  children,
+  className,
+  ...rest
+}: PinnedPopoverProps) {
+  const node = usePopoverNode();
+  const sheet = useRef<HTMLDivElement>(null);
+  const [{ open, round }, setShown] = useState({ open: false, round: 0 });
+  const notify = useRef(onOpenChange);
+  useLayoutEffect(() => {
+    notify.current = onOpenChange;
+  });
+
+  useImperativeHandle(handle, () => {
+    const hide = () => {
+      if (!node.live) return;
+      node.live = null;
+      const el = sheet.current;
+      if (el?.contains(el.doc.activeElement))
+        anchor.current?.focus({ preventScroll: true });
+      setShown((last) => ({ ...last, open: false }));
+      notify.current?.(false);
+    };
+    const show = () => {
+      if (node.live || !anchor.current) return;
+      node.live = {
+        contains: (target) => sheet.current?.contains(target) === true,
+        hide,
+      };
+      setShown((last) => ({ open: true, round: last.round + 1 }));
+      notify.current?.(true);
+    };
+    return {
+      show,
+      hide,
+      toggle: () => (node.live ? hide() : show()),
+      contains: (target) => node.contains(target),
+    };
+  }, [anchor, node]);
+
+  return (
+    <EnclosingPopover.Provider value={node}>
+      <Sheet
+        key={round}
+        ref={sheet}
+        detents={SHEET_DETENTS}
+        detent={open ? "full" : "closed"}
+        onDetent={(next) => {
+          if (next === "closed") node.live?.hide();
+        }}
+        modal
+        onEscape={onEscape}
+      >
+        <div
+          ref={ref}
+          {...rest}
+          className={cn(popover({ variant }), className, "zt-sheet-popover")}
+        >
+          {children}
+        </div>
+      </Sheet>
+    </EnclosingPopover.Provider>
+  );
+}
+
+function AnchoredPopover({
   anchor,
   handle,
   inset,
@@ -289,8 +379,7 @@ export function PinnedPopover({
   ...rest
 }: PinnedPopoverProps) {
   const app = useObsidianApp();
-  const enclosing = useContext(EnclosingPopover);
-  const [node] = useState(() => new PopoverNode());
+  const node = usePopoverNode();
   const [parent] = useState<HoverParent>(() => ({ hoverPopover: null }));
   const [body] = useState(() => {
     const box = document.createElement("div");
@@ -310,14 +399,6 @@ export function PinnedPopover({
     escape.current = onEscape;
   });
 
-  useLayoutEffect(() => {
-    enclosing?.children.add(node);
-    return () => {
-      enclosing?.children.delete(node);
-      node.live?.hide();
-    };
-  }, [enclosing, node]);
-
   useImperativeHandle(handle, () => {
     const show = () => {
       if (node.live || !anchor.current) return;
@@ -325,7 +406,7 @@ export function PinnedPopover({
       setMounted((last) =>
         last?.doc === doc ? last : { doc, round: (last?.round ?? 0) + 1 },
       );
-      node.live = new PinnedHoverPopover({
+      const live = new PinnedHoverPopover({
         app,
         parent,
         anchor: anchor.current,
@@ -342,8 +423,9 @@ export function PinnedPopover({
           notify.current?.(false);
         },
       });
+      node.live = live;
       notify.current?.(true);
-      node.live.showNow();
+      live.showNow();
     };
     const hide = () => node.live?.hide();
     return {

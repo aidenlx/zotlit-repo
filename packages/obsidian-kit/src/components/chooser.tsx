@@ -45,6 +45,7 @@ import {
 import { Field } from "./field.tsx";
 import type { PinnedPopoverHandle } from "./pinned-popover.tsx";
 import { PinnedPopover } from "./pinned-popover.tsx";
+import { SheetButton, SheetHeader, useInSheet } from "./sheet.tsx";
 import { surface } from "./surface.tsx";
 import { toolbarButtonLook } from "./toolbar-look.ts";
 
@@ -53,6 +54,7 @@ import { iconButton } from "#components/obsidian/icon-button.tsx";
 import { Icon } from "#components/obsidian/icon.tsx";
 import { SearchInput } from "#components/obsidian/search-input.tsx";
 import { registerKeymap } from "#disposables.ts";
+import { Platform } from "#platform.ts";
 import { cn, lazyClasses, tooltipAttrs } from "#utils.ts";
 import "./chooser.css";
 
@@ -71,6 +73,7 @@ interface ChooserState {
   start: ChooserStart;
   setStart: (start: ChooserStart) => void;
   sessionPageRef: RefObject<((page: string) => void) | null>;
+  leavePageRef: RefObject<(() => boolean) | null>;
   pagesOnly: boolean;
 }
 
@@ -183,6 +186,15 @@ function runActivation(
   else if (activation.kind === "select") emit(activation.values);
 }
 
+/** The field that takes the focus as `box` opens. On a phone it is none, because the keyboard would cover half of the sheet. */
+function openingField(
+  box: HTMLElement | null,
+  selector: string,
+): HTMLElement | null {
+  if (Platform.isPhone) return null;
+  return box?.querySelector<HTMLElement>(selector) ?? null;
+}
+
 function pageSizeOf(list: HTMLElement | null): number {
   const box = list?.querySelector<HTMLElement>("[data-chooser-scroll]") ?? list;
   const row = box?.querySelector<HTMLElement>('[role="option"]');
@@ -216,6 +228,7 @@ export function Chooser({
   const handleRef = useRef<PinnedPopoverHandle | null>(null);
   const close = useCallback(() => handleRef.current?.hide(), []);
   const sessionPageRef = useRef<((page: string) => void) | null>(null);
+  const leavePageRef = useRef<(() => boolean) | null>(null);
 
   const state = useMemo<ChooserState>(
     () => ({
@@ -233,6 +246,7 @@ export function Chooser({
       start,
       setStart,
       sessionPageRef,
+      leavePageRef,
       pagesOnly,
     }),
     [value, onValueChange, open, setOpen, popupId, close, start, pagesOnly],
@@ -252,6 +266,7 @@ function ChooserSession({ children }: { children: ReactNode }) {
     listRef,
     start,
     sessionPageRef,
+    leavePageRef,
     pagesOnly,
   } = useChooser();
   const [query, setQueryState] = useState(start.query);
@@ -402,13 +417,23 @@ function ChooserSession({ children }: { children: ReactNode }) {
     };
   }, [sessionPageRef, openPage]);
 
+  useLayoutEffect(() => {
+    leavePageRef.current = () => {
+      if (latest.current.page === null) return false;
+      back();
+      return true;
+    };
+    return () => {
+      leavePageRef.current = null;
+    };
+  }, [leavePageRef, back]);
+
   const onPage = useRef(page !== null);
   useLayoutEffect(() => {
     const was = onPage.current;
     onPage.current = page !== null;
     if (!was || page !== null) return;
-    const popup = popupRef.current;
-    (popup?.querySelector<HTMLElement>("input") ?? listRef.current)?.focus();
+    (openingField(popupRef.current, "input") ?? listRef.current)?.focus();
   }, [page, popupRef, listRef]);
 
   const session = useMemo<ChooserSessionState>(
@@ -535,8 +560,16 @@ function Popup({
   children,
   ...rest
 }: ChooserPopupProps) {
-  const { popupId, popupRef, triggerRef, handleRef, setOpen, open, listRef } =
-    useChooser();
+  const {
+    popupId,
+    popupRef,
+    triggerRef,
+    handleRef,
+    setOpen,
+    open,
+    listRef,
+    leavePageRef,
+  } = useChooser();
   useImperativeHandle(
     handle,
     () => ({
@@ -552,8 +585,7 @@ function Popup({
     const popup = popupRef.current;
     if (!open || !popup) return;
     if (popup.contains(popup.doc.activeElement)) return;
-    const field = popup.querySelector<HTMLElement>("input");
-    (field ?? listRef.current)?.focus();
+    (openingField(popup, "input") ?? listRef.current)?.focus();
   }, [open, popupRef, listRef]);
 
   return (
@@ -562,6 +594,7 @@ function Popup({
       anchor={anchor ?? triggerRef}
       handle={handleRef}
       onOpenChange={setOpen}
+      onEscape={() => leavePageRef.current?.() ?? false}
       id={popupId}
       {...rest}
       onKeyDown={(event) => {
@@ -775,7 +808,7 @@ function useRowSlot(rowKey: string) {
 
 const rowBox = (disabled: boolean, className?: string) =>
   cn(
-    "zt:flex zt:cursor-clickable zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-sm",
+    "zt:flex zt:cursor-clickable zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-sm zt:in-[.zt-sheet]:min-h-(--touch-size-m) zt:in-[.zt-sheet]:text-base",
     disabled ? "zt:text-muted-foreground" : "zt:hover:bg-muted",
     "zt:data-highlighted:bg-muted",
     className,
@@ -907,7 +940,8 @@ function PageBody({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const page = ref.current;
-    const field = page?.querySelector<HTMLElement>(
+    const field = openingField(
+      page,
       "input:not([type=checkbox]):not([type=range]), textarea, select",
     );
     (field ?? page)?.focus();
@@ -988,6 +1022,21 @@ function PageHeader({
 }: ChooserPageHeaderProps) {
   const { close, pagesOnly } = useChooser();
   const { back, depth } = useChooserSession();
+  if (useInSheet())
+    return (
+      <SheetHeader
+        title={title}
+        back={
+          pagesOnly && depth <= 1 ? undefined : { label: backLabel, run: back }
+        }
+        actions={
+          <>
+            {actions}
+            <SheetButton icon="x" label={closeLabel} onClick={close} />
+          </>
+        }
+      />
+    );
   return (
     <div
       data-chooser-page-header=""

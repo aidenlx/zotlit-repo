@@ -90,7 +90,8 @@ docks, and the menu surface for popovers and menus (`PinnedPopover` with
 `variant="menu"`). A box separates with a hairline border or the
 `shadow-outline` ring (`-hover`, `-error` for its states). Keyboard focus has
 one ring: `shadow-focus`, or `shadow-focus-inset` on a row that touches its
-neighbours. A dialog is Obsidian's own `Modal`.
+neighbours. A dialog is Obsidian's own `Modal`. On a phone, each popover is a
+`Sheet` with the look of Obsidian's own menu sheet.
 
 ## Shapes
 
@@ -116,7 +117,8 @@ record. Each animation runs under `motion-safe:`.
 - `Button` for a labelled action, `IconButton` for an icon-only action with a
   tooltip, `Icon` for each glyph.
 - `Dropdown` for a short fixed list, `Select` for a long or searchable list,
-  `Chooser` for a popup list with pages.
+  `Chooser` for a popup list with pages. On a phone, a popover and a `Chooser`
+  open in a `Sheet`.
 - `Toggle`, `Slider` and `SearchInput` wrap Obsidian's controls. A
   bare native `input`, `textarea` or checkbox takes Obsidian's own style.
 - `TagsInput` in `packages/ui` is headless: the feature that uses it draws it.

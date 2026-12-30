@@ -4,13 +4,15 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { ReactNode } from "react";
 import { createElement as h } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 
 import type { ChooserRow } from "./chooser-logic.ts";
 import { chooserRowKey } from "./chooser-logic.ts";
 import { Chooser } from "./chooser.tsx";
 
 import { editorApp } from "#__fixtures__/editor-app.ts";
+import { pressTop } from "#__fixtures__/keymap.ts";
+import { resetMockPlatform, setMockPlatform } from "#__mocks__/obsidian.ts";
 import { AppContext } from "#app-context.ts";
 
 vi.mock("obsidian", async (importOriginal) => ({
@@ -174,6 +176,27 @@ it("selects an item and runs an action through distinct options", async () => {
   expect(item.id).toBeTruthy();
   expect(clear.id).toBeTruthy();
   expect(item.id).not.toBe(clear.id);
+});
+
+it("on a phone, opens a sheet that takes no keyboard, whose list hears the arrows before the sheet, and which a tap on the backdrop closes", async () => {
+  setMockPlatform({ isPhone: true });
+  onTestFinished(resetMockPlatform);
+  const app = editorApp();
+  const { button, popup, field, highlighted } = mount(app);
+  await act(() => button.click());
+  expect(document.activeElement).not.toBe(field());
+  expect(popup()!.contains(document.activeElement)).toBe(true);
+  await act(() => {
+    pressTop(app, { key: "ArrowDown" }, popup()!);
+  });
+  expect(highlighted()).toBe("method");
+
+  await act(() =>
+    document.querySelector<HTMLElement>(".suggestion-bg")!.click(),
+  );
+  await vi.waitFor(() => expect(popup()).toBeNull());
+  expect(app.scopes).toHaveLength(0);
+  expect(document.activeElement).toBe(button);
 });
 
 function pressKey(scope: unknown, key: string): unknown {

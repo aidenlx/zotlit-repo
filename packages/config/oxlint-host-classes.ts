@@ -18,6 +18,11 @@ export const obsidianHostClasses = [
   "hover-popover",
   "graph-color-button-container",
   "interactive-child",
+  "menu",
+  "mod-sheet",
+  "menu-grabber",
+  "suggestion-bg",
+  "is-closing",
 ];
 
 export function isObsidianClass(name: string): boolean {
