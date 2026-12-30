@@ -1,10 +1,10 @@
 import type { Rect, StructuredChar } from "#chars.ts";
+
 import type {
   PageLabelDocument,
   StructuredCharsProvider,
-} from "#vendor/page-label.js";
-
-import { getPageLabels } from "#vendor/page-label.js";
+} from "@zotlit/zotero-pdf-structure/port";
+import { getPageLabels } from "@zotlit/zotero-pdf-structure/port";
 
 export interface PageLabelSource {
   readonly numPages: number;

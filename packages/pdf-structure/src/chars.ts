@@ -1,30 +1,15 @@
-import { getStructuredChars } from "#vendor/structure.js";
+import type * as Port from "@zotlit/zotero-pdf-structure/port";
+import { getStructuredChars } from "@zotlit/zotero-pdf-structure/port";
 
-export type Rect = readonly [number, number, number, number];
+export type Rect = Port.Rect;
 
-export interface ZoteroChar {
-  c: string;
-  u: string;
-  rect: Rect;
-  fontSize: number;
-  fontName: string;
-  rotation: number;
-  baseline: number;
+export interface ZoteroChar extends Port.ZoteroChar {
   clipped: boolean;
 }
 
 type TextChar = Omit<ZoteroChar, "rect"> & { readonly rect: readonly number[] };
 
-export interface StructuredChar extends ZoteroChar {
-  offset: number;
-  inlineRect: Rect;
-  pageIndex?: number;
-  spaceAfter?: boolean;
-  wordBreakAfter?: boolean;
-  lineBreakAfter?: boolean;
-  paragraphBreakAfter?: boolean;
-  ignorable?: boolean;
-}
+export type StructuredChar = ZoteroChar & Port.StructuredChar;
 
 export interface StructuredPage<Char extends ZoteroChar = ZoteroChar> {
   readonly pageIndex: number;
@@ -49,8 +34,7 @@ export function structureChars<Char extends ZoteroChar>(
   viewBox: Rect,
   zoteroChars: readonly Char[],
 ): StructuredPage<Char> {
-  // The port puts its fields on the objects that it gets, so the other fields stay.
-  const chars = getStructuredChars(zoteroChars) as (StructuredChar & Char)[];
+  const chars = getStructuredChars(zoteroChars);
   for (const char of chars) char.pageIndex = pageIndex;
   return { pageIndex, viewBox, chars };
 }

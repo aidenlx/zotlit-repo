@@ -69,7 +69,7 @@ describe("bundledNotice", () => {
     ]);
   });
 
-  it("includes every licence file and the NOTICE file of a package", async () => {
+  it("prints each licence and NOTICE file, and a text that packages share once", async () => {
     const { packages, manifest } = await workspace({
       "node_modules/@scope/dual": {
         version: "3.0.0",
@@ -80,6 +80,10 @@ describe("bundledNotice", () => {
           "README.md": "readme",
         },
       },
+      "node_modules/single": {
+        version: "1.0.0",
+        files: { LICENSE: "apache text\n" },
+      },
     });
     const { notice, failures } = await bundledNotice("main.js", {
       packages,
@@ -87,7 +91,11 @@ describe("bundledNotice", () => {
       manifest,
     });
     expect(failures).toEqual([]);
-    expect(notice).toContain("apache text\n\nmit text\n\nnotice text");
+    const dual = "@scope/dual 3.0.0 (MIT)";
+    expect(notice).toContain(`${dual}\nsingle 1.0.0 (MIT)\n\napache text`);
+    expect(notice).toContain(`${dual}\n\nmit text`);
+    expect(notice).toContain(`${dual}\n\nnotice text`);
+    expect(notice.match(/apache text/g)).toHaveLength(1);
     expect(notice).not.toContain("readme");
   });
 
@@ -128,7 +136,8 @@ describe("bundledNotice", () => {
       manifest,
     });
     expect(failures).toEqual([]);
-    expect(notice).toContain("copying text\n\nlicence text\n\nnotice text");
+    for (const text of ["copying text", "licence text", "notice text"])
+      expect(notice).toContain(`delta 1.0.0 (MIT)\n\n${text}`);
   });
 
   it("finds the fallback of each bundled version of a package", async () => {

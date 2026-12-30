@@ -23,7 +23,8 @@
   },
   "dependencies": {
     "@zotlit/db": "workspace:*",
-    "@zotlit/shared": "workspace:*"
+    "@zotlit/shared": "workspace:*",
+    "@zotlit/zotero-pdf-structure": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

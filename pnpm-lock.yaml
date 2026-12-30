@@ -218,6 +218,9 @@ catalogs:
     '@zotlit/pdfjs':
       specifier: https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz
       version: https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz
+    '@zotlit/zotero-pdf-structure':
+      specifier: https://packages.zotlit.com/zotero-pdf-structure/458710b29e8ae68d6aed19bb0fd9b6ee73ff1b98.tgz
+      version: https://packages.zotlit.com/zotero-pdf-structure/458710b29e8ae68d6aed19bb0fd9b6ee73ff1b98.tgz
     ajv:
       specifier: ^8.20.0
       version: 8.20.0
@@ -2393,6 +2396,9 @@ importers:
       '@zotlit/shared':
         specifier: workspace:*
         version: link:../shared
+      '@zotlit/zotero-pdf-structure':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/zotero-pdf-structure/458710b29e8ae68d6aed19bb0fd9b6ee73ff1b98.tgz
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -6657,6 +6663,10 @@ packages:
   '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz':
     resolution: {integrity: sha512-x1meMwuZ82/2hKVq06kFXef4LcVLGuRzdxyc0K1t7133y46HBvhpFM9+Qz4Oo+VgrPQrgThGqMmuJ8LsU3061w==, tarball: https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz}
     version: 6.5.438-zotlit.22
+
+  '@zotlit/zotero-pdf-structure@https://packages.zotlit.com/zotero-pdf-structure/458710b29e8ae68d6aed19bb0fd9b6ee73ff1b98.tgz':
+    resolution: {integrity: sha512-08YbZA+yBsPBdLX5diT8GiInLBo/U/eVvYMrO27tosoKwsHbz5GFeOcQZc7NR29m+03EAB6yCz+Cz7zeBn4Zow==, tarball: https://packages.zotlit.com/zotero-pdf-structure/458710b29e8ae68d6aed19bb0fd9b6ee73ff1b98.tgz}
+    version: 0.0.0-g132bb787937a.gf57fc80d1c07
 
   accepts@2.0.0:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
@@ -12898,6 +12908,8 @@ snapshots:
       effect: 4.2.0
 
   '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz': {}
+
+  '@zotlit/zotero-pdf-structure@https://packages.zotlit.com/zotero-pdf-structure/458710b29e8ae68d6aed19bb0fd9b6ee73ff1b98.tgz': {}
 
   accepts@2.0.0:
     dependencies:

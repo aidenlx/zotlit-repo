@@ -111,7 +111,6 @@ const shippedCode = {
   excludeFiles: [
     ...testSupportFiles,
     "**/packages/{config,e2e}/**",
-    "**/src/vendor/**",
     "**/src/generated/**",
   ],
 };
@@ -137,8 +136,8 @@ const repoLayer = defineConfig({
   overrides: [
     ...(envDeclared === undefined ? [] : [envDeclared]),
     {
-      // vendored and generated sources stay byte-identical to their upstream or generator output
-      files: ["packages/pdf-structure/src/vendor/**", "**/src/generated/**"],
+      // generated sources stay byte-identical to their generator output
+      files: ["**/src/generated/**"],
       rules: {
         "typescript/strict-boolean-expressions": "off",
         "typescript/no-unsafe-member-access": "off",

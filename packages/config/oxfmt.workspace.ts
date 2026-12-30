@@ -17,7 +17,6 @@ export default defineConfig({
     // The scanner corpus is input that the scanner revision test hashes as written.
     "packages/citations/src/__fixtures__/citation-index/scanner-revision-corpus/**",
     // Upstream files, copied as written.
-    "packages/pdf-structure/src/vendor/*.js",
     "packages/zotero-types/zotero-schema/**",
     "packages/zotero-compat/zotero-client/**",
     "packages/notes/src/core/template-preview/samples/generated/*.json",
