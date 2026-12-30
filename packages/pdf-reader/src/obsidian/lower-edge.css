@@ -1,0 +1,9 @@
+/* lower-edge.ts reads the variables of covered-bottom.css from the size of this box. */
+.zpr-lower-edge {
+  position: fixed;
+  bottom: 0;
+  width: var(--zotlit-keyboard-height);
+  height: var(--zotlit-window-covered-bottom);
+  visibility: hidden;
+  pointer-events: none;
+}

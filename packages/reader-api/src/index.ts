@@ -425,6 +425,217 @@ export interface ReaderTextSelection extends Observable<TextSelectionState> {
   hideBar(): () => void;
 }
 
+/**
+ * What an extension draws in the reader. The reader makes `container` in the
+ * document that it is in, and the extension draws inside it. The reader calls
+ * the returned function before it removes the container. When the view moves to
+ * another window, the reader does that first, then calls `mount` again with a
+ * container in the new document.
+ */
+export interface ContentNode {
+  /** The reader mounts a node in one place at a time. */
+  mount(container: HTMLElement): () => void;
+}
+
+/** `icon` is the name of an icon of Obsidian. */
+export interface ReaderAction {
+  readonly id: string;
+  readonly icon: string;
+  readonly name: string;
+  /** Why the action is not available now. Null when it is. */
+  readonly blocked: string | null;
+  /** `from` is the control that the user pressed, such as to open a menu beside it. */
+  run(from: HTMLElement): void | Promise<void>;
+}
+
+/** The reader shows `pressed` as it is given: the extension answers `press` with a `replace`. */
+export interface ReaderTool {
+  readonly id: string;
+  readonly icon: string;
+  readonly name: string;
+  /** Why the tool is not available now. Null when it is. */
+  readonly blocked: string | null;
+  /** The CSS color that the tool marks with. Null for a tool with no color. */
+  readonly color: string | null;
+  readonly pressed: boolean;
+  /** The body of the tool's panel, such as its colors and sizes. */
+  readonly options: ContentNode | null;
+  press(on: boolean): void | Promise<void>;
+}
+
+/** The reader shows `value` as it is given: the extension answers `set` with a `replace`. */
+export interface DisplaySetting {
+  readonly id: string;
+  readonly name: string;
+  readonly value: boolean;
+  set(value: boolean): void | Promise<void>;
+}
+
+export interface ReaderColor {
+  /** A CSS color. */
+  readonly value: string;
+  readonly name: string;
+}
+
+export interface MessageAction {
+  readonly name: string;
+  run(): void | Promise<void>;
+}
+
+export interface ReaderMessage {
+  readonly text: string;
+  readonly action: MessageAction | null;
+}
+
+export interface SelectionAction {
+  readonly id: string;
+  readonly icon: string;
+  readonly name: string;
+  /** Why the action is not available now. Null when it is. */
+  readonly blocked: string | null;
+  /** The key that runs the action while words are selected, as in `KeyboardEvent.key`. */
+  readonly key: string | null;
+  run(words: SelectedText): void | Promise<void>;
+}
+
+/** The marks that the selected words can get. */
+export interface ReadyMarks {
+  readonly kind: "ready";
+  /** In the order of the keys 1 to 8. */
+  readonly colors: readonly ReaderColor[];
+  readonly recent: readonly ReaderColor[];
+  /** The color of the next mark. */
+  readonly color: ReaderColor;
+  /** The last mark that `mark` made, while its color can still change. */
+  readonly made: {
+    readonly color: ReaderColor;
+    recolor(color: ReaderColor): void | Promise<void>;
+  } | null;
+  mark(words: SelectedText, color: ReaderColor): void | Promise<void>;
+  /** Marks the words and lets the user write a comment. */
+  comment(words: SelectedText): void | Promise<void>;
+}
+
+/** The reader shows `reason` in place of the colors. The user can still copy the words. */
+export interface BlockedMarks {
+  readonly kind: "blocked";
+  readonly reason: ReaderMessage;
+}
+
+export interface SelectionActions {
+  readonly marks: ReadyMarks | BlockedMarks;
+  readonly actions: readonly SelectionAction[];
+}
+
+/** `rects` are in PDF user space. */
+export interface PageRects {
+  readonly pageIndex: number;
+  readonly rects: readonly PdfRect[];
+}
+
+/** The reader shows one card at a time. A later card closes the one before. */
+export interface ReaderCard {
+  /** The accessible name of the card. */
+  readonly name: string;
+  /** What the card is about, on each of its pages. When empty, the card stands at the edge of the reader. */
+  readonly target: readonly PageRects[];
+  readonly body: ContentNode | ReaderMessage;
+  /** Runs after the reader closed the card, such as for Escape or for another card. */
+  closed(): void | Promise<void>;
+}
+
+/** What the reader marks in the picture of a page, in a CSS color. */
+export interface ThumbnailMark extends PageRects {
+  readonly color: string;
+}
+
+export interface SidebarTab {
+  readonly id: string;
+  readonly icon: string;
+  readonly name: string;
+  /** The letter that opens the tab. */
+  readonly key: string | null;
+  readonly content: ContentNode;
+  readonly thumbnailMarks: readonly ThumbnailMark[];
+}
+
+/** One line for all that needs the user now. */
+export interface NeedLine {
+  /**
+   * An id for each thing that needs the user. After the user closes the line,
+   * it comes back when an id is there that was not there at the close.
+   */
+  readonly needs: readonly string[];
+  readonly text: string;
+  readonly action: MessageAction;
+}
+
+export interface SearchQuery {
+  readonly text: string;
+  readonly caseSensitive: boolean;
+  readonly entireWord: boolean;
+  readonly matchDiacritics: boolean;
+}
+
+export interface SearchRow {
+  readonly id: string;
+  /** What the row is, for a screen reader, such as "Comment". */
+  readonly label: string;
+  readonly text: string;
+  /** Where the words of the query are in `text`. */
+  readonly matches: readonly (readonly [start: number, end: number])[];
+  readonly color: ReaderColor | null;
+  /** The place that the row opens. */
+  readonly target: PageRects;
+}
+
+export interface SearchProvider {
+  readonly id: string;
+  /** The heading of its results. */
+  readonly name: string;
+  /**
+   * The reader aborts `signal` and drops the answer when the query changes, the
+   * document closes or the provider is replaced. After a `replace`, it asks again.
+   */
+  search(
+    query: SearchQuery,
+    signal: AbortSignal,
+  ): Promise<readonly SearchRow[]>;
+}
+
+/**
+ * What an extension adds to the reader, by the name that `PdfReader.contribute`
+ * takes. The extension gives data and content nodes, and the reader draws the
+ * controls. Each text is in the user's language, and an `id` is unique in its
+ * extension.
+ */
+export interface ReaderContributions {
+  readonly tools: readonly ReaderTool[];
+  readonly commands: readonly ReaderAction[];
+  readonly "view-actions": readonly ReaderAction[];
+  readonly "display-settings": readonly DisplaySetting[];
+  readonly selection: SelectionActions;
+  readonly card: ReaderCard;
+  readonly "sidebar-tab": SidebarTab;
+  readonly need: NeedLine;
+  readonly search: SearchProvider;
+}
+
+export interface ContributeOptions {
+  /** The kinds of view that the contribution appears in. `["view"]` when absent. */
+  readonly kinds?: readonly SurfaceKind[];
+}
+
+/**
+ * The hold of an extension on what it contributed. Its dispose takes the
+ * contribution back. After that, and after the reader took the contribution
+ * away, `replace` does nothing.
+ */
+export interface Contribution<T> extends Disposable {
+  /** Gives the whole value again. A `ContentNode` that is in the new value too stays mounted. */
+  replace(value: T): void;
+}
+
 export interface PdfReader {
   readonly kind: SurfaceKind;
   readonly root: HTMLElement;
@@ -443,6 +654,16 @@ export interface PdfReader {
    * back. With no open document, the call does nothing.
    */
   offerOutline(outline: readonly OfferedOutlineItem[] | null): void;
+  /**
+   * Adds to what the reader draws. When a callback of an extension throws, or
+   * returns a promise that rejects, the reader reports the error and removes
+   * everything that the extension added.
+   */
+  contribute<K extends keyof ReaderContributions>(
+    kind: K,
+    value: ReaderContributions[K],
+    options?: ContributeOptions,
+  ): Contribution<ReaderContributions[K]>;
   slot(name: ReaderSlot): HTMLElement;
   focus(): void;
   on(event: "ready", listener: ReaderEvents["ready"]): () => void;

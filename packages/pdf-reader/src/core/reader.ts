@@ -40,7 +40,9 @@ import {
 } from "#/core/annotations/annotations.ts";
 import { DocumentLifetime } from "#/core/document/lifetime.ts";
 import { renderPage } from "#/core/engine/render.ts";
+import { Contributions } from "#/core/extensions/contributions.ts";
 import { Emitter } from "#/core/extensions/events.ts";
+import { Fence } from "#/core/extensions/fence.ts";
 import { ExtensionHost } from "#/core/extensions/host.ts";
 import { FindSession } from "#/core/find/find.ts";
 import { bindZoomInput } from "#/core/input/zoom.ts";
@@ -136,6 +138,12 @@ class Reader<H> {
   readonly #emitter: Emitter;
   readonly #root: HTMLElement;
   readonly #chrome: ChromeElements & Disposable;
+  readonly #contributions: Contributions;
+  readonly #ownFence = new Fence({
+    extension: null,
+    report: (error, where) => this.#host.report(error, where),
+    onFailure: () => {},
+  });
   readonly #extensions: ExtensionHost<H>;
   readonly #mountSubpath: Subpath | null;
   readonly #stopWatch: () => void;
@@ -220,10 +228,18 @@ class Reader<H> {
     });
     this.#bindInput();
     this.#selection = this.#host.ownTextSelection ? this.#ownSelection() : null;
+    this.#contributions = new Contributions({
+      kind: options.kind,
+      atoms: this.#atoms,
+      documentScope: () => this.#lifetime.current?.scope ?? null,
+    });
     this.handle = this.#makeHandle();
-    this.#extensions = new ExtensionHost(this.#host, this.handle, (id) =>
-      this.#pages.dropLayer(id),
-    );
+    this.#extensions = new ExtensionHost({
+      host: this.#host,
+      reader: this.handle,
+      contributions: this.#contributions,
+      dropLayer: (id) => this.#pages.dropLayer(id),
+    });
     this.live = {
       add: (extension, context) => this.#extensions.add(extension, context),
       remove: (extension) => this.#extensions.remove(extension),
@@ -936,6 +952,7 @@ class Reader<H> {
   #windowMigrated(): void {
     if (this.#disposed) return;
     this.#observeResize();
+    this.#contributions.windowMigrated();
     this.#reload();
     const window = this.#root.ownerDocument.defaultView;
     if (window) this.#emitter.emit("window-migrated", { window });
@@ -945,6 +962,8 @@ class Reader<H> {
     if (this.#disposed) return;
     this.#keepLatest();
     this.#extensions[Symbol.dispose]();
+    this.#ownFence.end();
+    this.#contributions[Symbol.dispose]();
     this.#disposed = true;
     this.#press?.abort();
     this.#stopWatch();
@@ -974,6 +993,7 @@ class Reader<H> {
         endOn: (pageIndex) => selection.endOn(pageIndex),
         hideBar: () => selection.hideBar(),
       },
+      contributed: this.#atoms.contributed,
       whenReady: () => this.#lifetime.whenReady(),
       settled: () => this.#lifetime.settled(),
       pageAt: (pageIndex) =>
@@ -988,6 +1008,7 @@ class Reader<H> {
         if (!this.#lifetime.current) return;
         this.#atoms.setOutline({ offered: outline && offeredNodes(outline) });
       },
+      contribute: this.#contributions.by(this.#ownFence),
       set: (intent) => this.#set(intent),
       command: (command) => this.#command(command),
       redraw: (pageIndex) => this.#redraw(pageIndex),

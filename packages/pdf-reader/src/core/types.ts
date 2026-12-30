@@ -1,5 +1,12 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
 import type { PdfEngine, WatchedSource } from "#/core/engine/engine.ts";
+import type {
+  ContributeOptions,
+  Contributed,
+  Contribution,
+  ContributionKind,
+  ReaderContributions,
+} from "#/core/extensions/contribution.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type { PlaceLink } from "#/core/subpath/quoted.ts";
@@ -199,6 +206,8 @@ export interface PdfReader extends Disposable {
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
   readonly textSelection: ReaderTextSelection | null;
+  /** What the extensions and the reader itself contributed to this reader. */
+  readonly contributed: Observable<Contributed>;
   whenReady(): Promise<ReaderDocument | null>;
   settled(): Promise<void>;
   pageAt(pageIndex: number): ReaderPage | null;
@@ -206,6 +215,11 @@ export interface PdfReader extends Disposable {
   whenRendered(pageIndex: number): Promise<ReaderPage | null>;
   navigate(target: NavigationTarget): Promise<NavigateOutcome>;
   offerOutline(outline: readonly OfferedOutlineItem[] | null): void;
+  contribute<K extends ContributionKind>(
+    kind: K,
+    value: ReaderContributions[K],
+    options?: ContributeOptions,
+  ): Contribution<ReaderContributions[K]>;
   set(intent: ReaderIntent): void;
   command(command: ReaderCommand): boolean;
   redraw(pageIndex?: number): Promise<void>;

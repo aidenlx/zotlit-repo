@@ -75,7 +75,6 @@ export class PinnedHoverPopover extends HoverPopover {
     const { app, body, placement, pageKeys = [], initialFocus } = this.#options;
     if (Platform.isMobile) {
       const back = new BackStep(app, () => this.#requestClose("back"));
-      // PopoverSuggest.open() pushes a scope. Open it before the scope of the popover, so that the popover gets the keys first.
       back.open();
       this.register(() => back.close());
     }

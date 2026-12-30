@@ -84,12 +84,34 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
   return new Uint8Array(await response.arrayBuffer());
 }
 
+/** Safari keeps the height of the window when the keyboard opens, and makes only its visual viewport shorter. */
+const lowerEdge: ReaderHost["lowerEdge"] = {
+  get: () => {
+    const { height, scale } = visualViewport!;
+    const keyboard = Math.max(0, Math.round(innerHeight - height * scale));
+    return { covered: keyboard, keyboard };
+  },
+  subscribe: (listener) => {
+    let last = lowerEdge.get();
+    const changed = () => {
+      const previous = last;
+      last = lowerEdge.get();
+      if (last.keyboard !== previous.keyboard) listener(last, previous);
+    };
+    visualViewport!.addEventListener("resize", changed);
+    return () => visualViewport!.removeEventListener("resize", changed);
+  },
+};
+
 function pageHost(
   name: string,
   { copied, menus }: Pick<PageContext, "copied" | "menus">,
 ): ReaderHost {
   const stored = new Map<string, unknown>();
   return {
+    platform: { phone: screen.width < 600, touchScreen: true },
+    lowerEdge,
+    holdBack: () => () => undefined,
     t: englishT,
     dateTime: (iso) => iso,
     icon: (element, icon) => {

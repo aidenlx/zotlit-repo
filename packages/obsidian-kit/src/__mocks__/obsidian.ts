@@ -9,6 +9,7 @@ import type {
   Events as ObsidianEvents,
   HoverParent,
   HoverPopover as ObsidianHoverPopover,
+  Scope as ObsidianScope,
   IconName,
   WorkspaceLeaf as ObsidianWorkspaceLeaf,
   Instruction,
@@ -818,11 +819,35 @@ export abstract class EditorSuggest<T> {
   abstract selectSuggestion(value: T, evt: MouseEvent | KeyboardEvent): void;
 }
 
-export abstract class PopoverSuggest<T> {
-  readonly suggestEl = document.createElement("div");
+const openSuggests: PopoverSuggest<never>[] = [];
 
-  open(): void {}
-  close(): void {}
+/** Presses Back on Android. Obsidian gives it to what opened last. */
+export function pressBack(): void {
+  openSuggests.at(-1)?.onHistoryBack();
+}
+
+export abstract class PopoverSuggest<T> {
+  readonly app: App;
+  readonly scope = new Scope();
+  readonly suggestEl = document.createElement("div");
+  readonly #keyScope = mockOf<ObsidianScope>(this.scope);
+
+  constructor(app: App) {
+    this.app = app;
+  }
+
+  /** Obsidian's own takes the arrow keys, Enter and Escape while it is open. */
+  open(): void {
+    this.app.keymap.pushScope(this.#keyScope);
+    openSuggests.push(this);
+  }
+
+  close(): void {
+    this.app.keymap.popScope(this.#keyScope);
+    const index = openSuggests.indexOf(this);
+    if (index !== -1) openSuggests.splice(index, 1);
+  }
+
   onHistoryBack(): void {}
 
   abstract renderSuggestion(value: T, el: HTMLElement): void;

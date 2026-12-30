@@ -27,6 +27,7 @@ const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
 export const TRIAL_PLATFORM: ReaderPlatform = {
   ...TEST_PLATFORM,
   isMobile: false,
+  isPhone: false,
   isDesktopApp: true,
 };
 

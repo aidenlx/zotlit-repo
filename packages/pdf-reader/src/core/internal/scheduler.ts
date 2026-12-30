@@ -114,10 +114,13 @@ export function joinIn<A, E>(
 export function settleIn<A>(
   scope: Scope.Scope,
   effect: Effect.Effect<A>,
-  options: { readonly interrupted: A },
+  options: { readonly interrupted: A; readonly signal?: AbortSignal },
 ): Promise<A> {
-  const { interrupted } = options;
+  const { interrupted, signal } = options;
   return Effect.runPromiseWith(readerServices)(
-    answerInterrupt(Fiber.join(forkIn(scope, effect)), () => interrupted),
+    answerInterrupt(
+      Fiber.join(forkIn(scope, effect, { signal })),
+      () => interrupted,
+    ),
   );
 }

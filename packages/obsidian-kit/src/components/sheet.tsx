@@ -140,7 +140,6 @@ function SheetHold({
 }) {
   const app = useObsidianApp();
   useLayoutEffect(() => {
-    // PopoverSuggest.open() pushes a scope, so it opens first.
     const back = new BackStep(app, () => leave.current());
     back.open();
     const scope = new Scope(app.scope);
