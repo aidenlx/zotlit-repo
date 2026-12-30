@@ -4,10 +4,7 @@ import { HttpClient, HttpClientError } from "effect/http";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
 
-import {
-  fakeFetchClient,
-  layerFakeFetch,
-} from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
+import { fakeFetchClient } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { RATE_LIMIT_DELAYS_SECONDS } from "@zotlit/web-library";
 import {
@@ -80,7 +77,8 @@ function standOf(
     if (init?.redirect === "manual") return response;
     return api.handle(new Request(location, { ...init, redirect: "manual" }));
   };
-  const make = makeZoteroStorage.pipe(Effect.provide(layerFakeFetch(fetch)));
+  const http = fakeFetchClient(fetch);
+  const make = makeZoteroStorage({ webApi: http, files: http });
   const access = { apiKey: Redacted.make(KEY), baseUrl: api.baseUrl };
   const sent = () =>
     api.requests.map(({ host, method, path, key }) => ({
@@ -723,26 +721,20 @@ it.effect(
     Effect.gen(function* () {
       using logs = captureLogRecords();
       const stand = standOf([{ key: "PDF2STOR" }]);
-      const api = fakeFetchClient((input, init) =>
+      const files = HttpClient.make((request) =>
+        Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.InvalidUrlError({
+              request,
+              description: `cannot send ${request.url}`,
+            }),
+          }),
+        ),
+      );
+      const webApi = fakeFetchClient((input, init) =>
         stand.api.handle(new Request(input, init)),
       );
-      const http = HttpClient.make((request) =>
-        request.url.startsWith(FAKE_FILE_HOST)
-          ? Effect.fail(
-              new HttpClientError.HttpClientError({
-                reason: new HttpClientError.InvalidUrlError({
-                  request,
-                  description: `cannot send ${request.url}`,
-                }),
-              }),
-            )
-          : api.execute(request),
-      );
-      const storage = yield* Effect.provideService(
-        makeZoteroStorage,
-        HttpClient.HttpClient,
-        http,
-      );
+      const storage = yield* makeZoteroStorage({ webApi, files });
       const exit = yield* Effect.exit(
         storage.locate(stand.access, attachment("PDF2STOR")),
       );

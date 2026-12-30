@@ -61,6 +61,11 @@ export type ZoteroStorageReason = Extract<
   }
 >;
 
+export interface ZoteroStorageTransport {
+  readonly webApi: HttpClient.HttpClient;
+  readonly files: HttpClient.HttpClient;
+}
+
 export interface ZoteroStorage {
   /**
    * The whole source of the attachment's file in Zotero storage, or why
@@ -133,10 +138,11 @@ type Located =
  * and a 503 with Retry-After pause the source: while the pause holds, it
  * answers `rate-limited` with no request, as an open does not wait minutes.
  */
-export const makeZoteroStorage = Effect.gen(function* () {
-  const http = yield* HttpClient.HttpClient;
+export const makeZoteroStorage = Effect.fnUntraced(function* (
+  transport: ZoteroStorageTransport,
+) {
   const files = HttpClient.transformResponse(
-    http,
+    transport.files,
     Effect.provideService(FetchHttpClient.RequestInit, { redirect: "follow" }),
   );
   const pausedUntil = yield* Ref.make(0);
@@ -170,7 +176,7 @@ export const makeZoteroStorage = Effect.gen(function* () {
         ),
     }).pipe(
       Effect.map(({ webApi: api }) => api),
-      Effect.provideService(HttpClient.HttpClient, http),
+      Effect.provideService(HttpClient.HttpClient, transport.webApi),
     );
 
   const addressOf = Effect.fnUntraced(function* (

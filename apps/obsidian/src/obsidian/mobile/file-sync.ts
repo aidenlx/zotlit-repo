@@ -9,6 +9,8 @@ import {
 import type { AccountFiles } from "@zotlit/account/core/files.ts";
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
+import { SILENCE_LIMIT_MS } from "@zotlit/obsidian-kit/http-client-phone.ts";
+import { transportError } from "@zotlit/obsidian-kit/http-client.ts";
 import type {
   AttachmentRef,
   FileSyncSource,
@@ -168,16 +170,32 @@ export const webDavSource = (
   }),
 });
 
+/**
+ * Zotero labels the address of a file as JSON, and it is not JSON:
+ * `CapacitorHttp` on iOS then drops the body. `fetch` reads it, with no time
+ * limit of its own on Android.
+ */
+const fileAddressClient = (fetchHttp: HttpClient.HttpClient) =>
+  HttpClient.transform(fetchHttp, (answer, request) =>
+    Effect.timeoutOrElse(answer, {
+      duration: SILENCE_LIMIT_MS,
+      orElse: () => Effect.fail(transportError(request, "no answer")),
+    }),
+  );
+
 export const mobileFileSources = Effect.gen(function* () {
   const cloud = yield* CloudFiles;
   const plan = yield* AccountPlan;
   const http = yield* HttpClient.HttpClient;
-  const cloudHttp = yield* Effect.map(
+  const fetchHttp = yield* Effect.map(
     Layer.build(layerFileHttpClient),
     Context.get(HttpClient.HttpClient),
   );
   const library = yield* LibrarySource;
-  const storage = yield* makeZoteroStorage;
+  const storage = yield* makeZoteroStorage({
+    webApi: fileAddressClient(fetchHttp),
+    files: http,
+  });
   const zotero = zoteroStorageSource(library, storage);
   const account = yield* WebDavAccount;
   const webdav = webDavSource(library, account, makeWebDav(http));
@@ -186,7 +204,7 @@ export const mobileFileSources = Effect.gen(function* () {
     onSome: (files) => [
       zotero,
       webdav,
-      zotlitCloudSource(files, plan, cloudHttp),
+      zotlitCloudSource(files, plan, fetchHttp),
     ],
   });
 });

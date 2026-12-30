@@ -1,7 +1,7 @@
 // Read-only. It prints sizes, statuses and whether the md5 matches: no key, no
 // address, no file name, no item key.
 import { Effect, Redacted, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { createHash } from "node:crypto";
 
 import { makeZoteroStorage } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
@@ -69,8 +69,8 @@ const program = Effect.gen(function* () {
   const lines = [
     `PDFs with an md5: ${pdfs.length}; in Zotero storage: ${stored.length}`,
   ];
-
-  const storage = yield* makeZoteroStorage;
+  const http = yield* HttpClient.HttpClient;
+  const storage = yield* makeZoteroStorage({ webApi: http, files: http });
   const access = { apiKey: Redacted.make(key), baseUrl: WEB_API_ORIGIN };
   const locate = Effect.fnUntraced(function* (item: Attachment) {
     const md5 = yield* Schema.decodeEffect(Md5)(item.data.md5 ?? "");

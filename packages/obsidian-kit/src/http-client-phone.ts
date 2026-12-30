@@ -17,7 +17,7 @@ import { requestUrlHttpClient, transportError } from "./http-client.ts";
 import type { AppPage, NativeHttp, NativeHttpAnswer } from "./platform.ts";
 import { Platform } from "./platform.ts";
 
-const SILENCE_LIMIT_MS = 60_000;
+export const SILENCE_LIMIT_MS = 60_000;
 
 /**
  * The plugin parses each JSON answer, so its text is written again: the values
