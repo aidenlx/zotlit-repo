@@ -1,6 +1,7 @@
 import type { FindState, PdfEngine, PdfReader } from "#/core/index.ts";
 
 import { testHost } from "#test/host.ts";
+import { bytesSource, linesPdf } from "#test/pdf.ts";
 import {
   fixtureSource,
   installStyles,
@@ -52,10 +53,15 @@ export interface FindReport {
     readonly highlights: number;
   };
   readonly otherScript: FindState["result"];
-  readonly overPageEnd: {
-    readonly result: FindState["result"];
-    readonly selected: Readonly<Record<string, string>>;
-  };
+  readonly overPageEnd: SelectedMatch;
+  readonly pastNotes: Readonly<
+    Record<"sentence" | "note" | "caption", SelectedMatch>
+  >;
+}
+
+interface SelectedMatch {
+  readonly result: FindState["result"];
+  readonly selected: Readonly<Record<string, string>>;
 }
 
 function settledFind(reader: PdfReader): Promise<FindState> {
@@ -104,7 +110,7 @@ async function chromeFind(
 ): Promise<
   Omit<
     FindReport,
-    "capped" | "hash" | "reloaded" | "otherScript" | "overPageEnd"
+    "capped" | "hash" | "reloaded" | "otherScript" | "overPageEnd" | "pastNotes"
   >
 > {
   const host = testHost("chrome.pdf");
@@ -324,9 +330,7 @@ const selectedTextByPage = (reader: PdfReader): Record<string, string> =>
     ).filter(([, text]) => text !== ""),
   );
 
-async function findOverPageEnd(
-  engine: PdfEngine,
-): Promise<FindReport["overPageEnd"]> {
+async function findOverPageEnd(engine: PdfEngine): Promise<SelectedMatch> {
   using mounted = mountFixture(engine, {
     source: fixtureSource("sandve-2013/sandve-2013.pdf"),
   });
@@ -345,6 +349,48 @@ async function findOverPageEnd(
   return { result, selected: selectedTextByPage(reader) };
 }
 
+async function findPastNotes(
+  engine: PdfEngine,
+): Promise<FindReport["pastNotes"]> {
+  const line = (text: string) => ({ text, size: 11 });
+  const small = (text: string) => ({ text, size: 8 });
+  using mounted = mountFixture(engine, {
+    source: bytesSource(
+      "past-notes.pdf",
+      linesPdf([
+        [
+          line("The river is brown in the spring, when the snow melts."),
+          line("Its slow current carries the fine sand past the old"),
+          small("1 The gauge stood dry for eleven days."),
+        ],
+        [
+          small("Fig. 2 The weight of the sand on each day."),
+          line("stone bridge and drops it in the bay below the town."),
+          line("The boats wait there until the water is high again."),
+        ],
+      ]),
+    ),
+  });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  reader.set({ find: { open: true } });
+  const find = async (query: string, pages: number): Promise<SelectedMatch> => {
+    const { result } = await search(reader, query);
+    if (result !== null)
+      await until(
+        "the match on each of its pages",
+        () => Object.keys(selectedTextByPage(reader)).length === pages,
+      );
+    return { result, selected: selectedTextByPage(reader) };
+  };
+  return {
+    sentence: await find("sand past the old stone bridge", 2),
+    note: await find("gauge stood dry", 1),
+    caption: await find("weight of the sand", 1),
+  };
+}
+
 export async function run(): Promise<FindReport> {
   installStyles();
   using engine = testEngine();
@@ -355,5 +401,6 @@ export async function run(): Promise<FindReport> {
     reloaded: await reloadedFind(engine),
     otherScript: await otherScriptFind(engine),
     overPageEnd: await findOverPageEnd(engine),
+    pastNotes: await findPastNotes(engine),
   };
 }

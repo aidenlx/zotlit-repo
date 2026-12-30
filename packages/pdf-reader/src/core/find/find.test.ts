@@ -88,6 +88,15 @@ it.skipIf(!testElectron)(
         3: "is a large difference between observing",
       },
     });
+    const one = { current: 1, total: 1, capped: false };
+    expect(report.pastNotes).toEqual({
+      sentence: {
+        result: one,
+        selected: { 1: "sand past the old", 2: "stone bridge" },
+      },
+      note: { result: one, selected: { 1: "gauge stood dry" } },
+      caption: { result: one, selected: { 2: "weight of the sand" } },
+    });
   },
   150_000,
 );
