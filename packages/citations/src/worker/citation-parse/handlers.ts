@@ -14,7 +14,11 @@ import {
   deleteCitekeyStore,
   openRebuiltCitekeyStore,
 } from "#worker/citation-index/rebuilt-store.ts";
-import { scanNote } from "#worker/citation-index/scan-note.ts";
+import {
+  scanNote,
+  scanElement,
+  scanForRendering,
+} from "#worker/citation-index/scan-note.ts";
 
 const scanIndex = (request: IndexRequest) =>
   Effect.try({
@@ -41,6 +45,11 @@ export const layerParseHandlers = (
         return made;
       });
       return CitationParseRpc.of({
+        ParseElements: ({ texts }) =>
+          Effect.try({
+            try: () => JSON.stringify(texts.map(scanElement)),
+            catch: (error) => ParseError.make({ message: String(error) }),
+          }),
         ParseWritten: ({ texts }) =>
           Effect.try({
             try: () => JSON.stringify(texts.map(readWrittenCitation)),
@@ -52,7 +61,7 @@ export const layerParseHandlers = (
               JSON.stringify({
                 path,
                 generation,
-                record: scanNote(text),
+                record: scanForRendering(text),
               }),
             catch: (error) => ParseError.make({ message: String(error) }),
           }),

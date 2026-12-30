@@ -4,7 +4,10 @@ import type {
   IndexRequest,
   RestoredPath,
 } from "#worker/citation-index/index-store.ts";
-import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
+import type {
+  ElementCitation,
+  NoteScanRecord,
+} from "#worker/citation-index/scan-note.ts";
 import type {
   AnchoredRecord,
   CitationDocumentRecord,
@@ -98,10 +101,15 @@ export interface IndexClient {
 }
 
 export interface CitationParseClient extends ParseClient, IndexClient {
+  parseElements(
+    texts: readonly string[],
+  ): Effect.Effect<ElementCitation[][], ParseError>;
   parseWritten(
     texts: readonly string[],
   ): Effect.Effect<readonly CitationGroup[], ParseError>;
 }
+export const decodeElements = (json: string) =>
+  JSON.parse(json) as ElementCitation[][];
 export const decodeWritten = (json: string) =>
   JSON.parse(json) as readonly CitationGroup[];
 

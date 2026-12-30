@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { citationElement } from "@zotlit/citations/obsidian/citation-text/present.ts";
 import {
   replaceCitations,
-  placeCitations,
+  renderedSection,
 } from "@zotlit/citations/obsidian/citekey-reading/render.ts";
 import { renderCitationRuns } from "@zotlit/citations/obsidian/wikilink-reading/render.ts";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
@@ -215,20 +215,11 @@ export function presentCitations(
   markdown: string,
 ): void {
   const literal = formatted.filter(({ links }) => links.length === 0);
-  let next = 0;
-  const citations = placeCitations(target, literal, { markdown });
-  const matches = citations.map(({ source }) => {
-    const index = literal.findIndex(
-      (entry, index) => index >= next && entry.source === source,
-    );
-    if (index < 0) return null;
-    next = index + 1;
-    return literal[index]!;
-  });
-  replaceCitations(citations, (_, index) => {
-    const value = matches[index];
-    return value ? citationElement(target.ownerDocument, value) : null;
-  });
+  const byStart = new Map(literal.map((value) => [value.start, value]));
+  const citations = renderedSection(target, markdown).place(literal);
+  replaceCitations(citations, ({ start }) =>
+    citationElement(target.ownerDocument, byStart.get(start)!),
+  );
   const anchors = [
     ...target.querySelectorAll<HTMLAnchorElement>("a.internal-link"),
   ].filter((anchor) => !anchor.hasAttribute("aria-label"));

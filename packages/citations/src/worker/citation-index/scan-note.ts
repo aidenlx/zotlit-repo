@@ -47,7 +47,6 @@ export interface AnnotationOccurrence extends AnnotationLink {
 }
 
 export interface NoteScanRecord {
-  footnoteCitationIndices?: number[];
   ranges: (
     | {
         kind: "comment" | "text-dollar" | "front-matter" | "math";
@@ -70,6 +69,8 @@ export interface NoteScanRecord {
   }[];
   citations: (ScannedPandocCitation & {
     pandoc: ReturnType<typeof pandocCitation>[];
+    inFootnote?: true;
+    marker?: number;
     display?: string | null;
     keys: { citekey: string; start: number; end: number }[];
   })[];
@@ -420,6 +421,12 @@ const MARKDOWN_ESCAPE_OR_REFERENCE = regex(
 );
 
 export function scanNote(text: string): NoteScanRecord {
+  return readNote(text, false);
+}
+export function scanForRendering(text: string): NoteScanRecord {
+  return readNote(text, true);
+}
+function readNote(text: string, placement: boolean): NoteScanRecord {
   const record: NoteScanRecord = {
     ranges: [],
     links: [],
@@ -441,11 +448,15 @@ export function scanNote(text: string): NoteScanRecord {
   });
   const hiddenFromKeys: { from: number; to: number }[] = [];
   const { source, hidden } = hide(noteSource(text), RULES);
+  const notes: { from: number; to: number }[] = [];
+  const autoLinks = new Set<number>();
   const html: { from: number; to: number }[] = [];
 
   const tree = noteParser(text).parse(text);
   tree.iterate({
     enter({ name, from, to }) {
+      if (name === "InlineFootnote" || name === "FootnoteDefinition")
+        notes.push({ from, to });
       if (
         ["FencedCode", "CodeBlock", "InlineCode", "Frontmatter"].includes(name)
       ) {
@@ -594,6 +605,10 @@ export function scanNote(text: string): NoteScanRecord {
           name === "Autolink"
             ? text.slice(url.from, url.to)
             : text.slice(from + (name === "Image" ? 2 : 1), marks[1]!.from);
+        if (placement && name === "Autolink") {
+          for (let i = url.from; i < url.to; i++)
+            if (text[i] === "@") autoLinks.add(i);
+        }
         const classified = classifyAnnotationLink(
           destination,
           name === "Autolink"
@@ -620,6 +635,13 @@ export function scanNote(text: string): NoteScanRecord {
     },
   });
   const visible = maskedText(text, hiddenFromKeys);
+  const markers = new Map<number, number>();
+  let nextNoteMarker = 0;
+  if (placement) {
+    const body = maskedText(visible, notes);
+    for (let at = text.indexOf("@"); at >= 0; at = text.indexOf("@", at + 1))
+      if (body[at] === "@" || autoLinks.has(at)) markers.set(at, markers.size);
+  }
   for (let at = 0; at < visible.length; at++) {
     if (visible[at] === "\\") at++;
     else if (visible[at] === "$")
@@ -653,9 +675,13 @@ export function scanNote(text: string): NoteScanRecord {
       mode: items[0]!.mode,
       items,
     };
-    if (group.inFootnote)
-      (record.footnoteCitationIndices ??= []).push(record.citations.length);
+    const marker = group.inFootnote
+      ? nextNoteMarker
+      : markers.get(group.items[0]!.start);
+    if (group.inFootnote) nextNoteMarker += group.items.length;
     record.citations.push({
+      ...(placement && marker !== undefined && { marker }),
+      ...(group.inFootnote && { inFootnote: true as const }),
       ...citation,
       pandoc: group.items.map(pandocCitation),
       display: html.some((r) => r.from <= group.start && r.to > group.start)
@@ -935,4 +961,34 @@ function location(starts: readonly number[], offset: number): SourceLocation {
     else low = mid;
   }
   return { line: low, col: offset - starts[low]!, offset };
+}
+
+export interface ElementCitation {
+  start: number;
+  source: string;
+  display: string;
+  marker: number;
+  keys: NoteScanRecord["citations"][number]["keys"];
+}
+
+export function scanElement(text: string): ElementCitation[] {
+  const record = scanForRendering(text);
+  return record.citations.flatMap(
+    ({ start, end, display, keys, inFootnote, marker }) => {
+      if (display == null || inFootnote) return [];
+      return [
+        {
+          start,
+          source: text.slice(start, end),
+          display,
+          marker: marker ?? -1,
+          keys: keys.map((key) => ({
+            ...key,
+            start: key.start - start,
+            end: key.end - start,
+          })),
+        },
+      ];
+    },
+  );
 }

@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
-import { scanNote } from "#worker/citation-index/scan-note.ts";
+import { scanElement, scanNote } from "#worker/citation-index/scan-note.ts";
 function sectionCitations(root: HTMLElement, text = root.textContent ?? "") {
-  return placeGroups(root, { markdown: text }, scanNote(text).citations);
+  return renderedSection(root, text).place(scanElement(text));
 }
 
 import { describe, expect, it } from "vitest";
 
 import { lookupForWorks } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
-import { replaceCitations, sectionCitations as placeGroups } from "./render.ts";
+import { replaceCitations, renderedSection } from "./render.ts";
 
 import { rendered } from "#__fixtures__/citation-text.ts";
 import {
@@ -217,4 +217,15 @@ it("places repeated keys at their source occurrences after an escape", () => {
     [root.firstElementChild!.firstChild, 10, 14],
     [root.lastElementChild!.firstChild, 6, 10],
   ]);
+});
+
+it("counts an automatic URL and an escaped marker before a real citation", () => {
+  const el = section(
+    '<p><a class="external-link" href="https://medium.com/@user/x">https://medium.com/@user/x</a> Escaped @key then @key</p>',
+  );
+  const [citation] = sectionCitations(
+    el,
+    "https://medium.com/@user/x Escaped \\@key then @key",
+  );
+  expect(citation?.from.offset).toBe(" Escaped @key then ".length);
 });

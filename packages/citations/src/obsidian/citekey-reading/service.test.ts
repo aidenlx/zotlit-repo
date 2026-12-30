@@ -42,7 +42,7 @@ import {
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
-import { sectionCitations } from "./render.ts";
+import { renderedSection } from "./render.ts";
 import { layerCitekeyReading } from "./service.ts";
 
 import { groupLabel } from "#__fixtures__/citation-groups.ts";
@@ -60,13 +60,14 @@ import { renderFailure } from "#__fixtures__/pandoc/render-cache.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 import { settingsFeed } from "#__fixtures__/settings.ts";
 import { defaults } from "#__fixtures__/settings.ts";
+import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
-import { scanNote } from "#worker/citation-index/scan-note.ts";
+import { scanElement, scanNote } from "#worker/citation-index/scan-note.ts";
 
 interface ReadingFakes {
   workspace: MemoryWorkspace;
@@ -98,6 +99,7 @@ const openReading = Effect.fnUntraced(function* ({
         Layer.mergeAll(
           host.layer,
           Layer.mock(CitationParse, {
+            parseElements: inProcessParseClient.parseElements,
             parse: (request) =>
               Effect.succeed({ ...request, record: scanNote(request.text) }),
           }),
@@ -510,6 +512,85 @@ describe("CitekeyReading", () => {
     );
   }
 
+  for (const [name, html] of [
+    [
+      "callout",
+      '<div class="callout">First [@alpha] then [@alpha, p. 2]</div>',
+    ],
+    [
+      "cell",
+      "<table><tr><td>First [@alpha] then [@alpha, p. 2]</td></tr></table>",
+    ],
+    ["embed", "<p>First [@alpha] then [@alpha, p. 2]</p>"],
+  ] as const) {
+    it.effect(
+      `uses the ${name}'s own order when the later citation occurs earlier in prose`,
+      () =>
+        Effect.gen(function* () {
+          const h = yield* makeHarness({
+            body: "Earlier [@alpha, p. 2].\n\nFirst [@alpha] then [@alpha, p. 2]",
+          });
+          const el = section(html);
+          if (name === "embed")
+            section(
+              '<div class="internal-embed"></div>',
+            ).firstElementChild!.append(el);
+          yield* h.process(el, h.sectionCtx(null));
+          expect(h.renders.in(el)).toHaveLength(2);
+        }),
+    );
+  }
+  it.effect("keeps the bracketed form of a callout after a bare key", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({
+        body: "Then @alpha says.\n\n> [!note] Callout [@alpha]",
+        renderText: (_, i) => String(i),
+      });
+      const el = section('<div class="callout">Callout [@alpha]</div>');
+      yield* h.process(el, h.sectionCtx(null));
+      expect(h.renders.in(el)).toEqual([rendered("1").content]);
+    }),
+  );
+  it.effect(
+    "places a definition independently of an escape in earlier body code",
+    () =>
+      Effect.gen(function* () {
+        const body =
+          "Write `\\@alpha` and [@alpha]. Foot[^1].\n\n[^1]: Then @alpha.";
+        const h = yield* makeHarness({ body, renderText: (_, i) => String(i) });
+        const el = section(
+          '<section class="footnotes"><ol><li>Then @alpha.</li></ol></section>',
+        );
+        yield* h.process(el, h.sectionCtx(null));
+        expect(h.renders.in(el)).toEqual([rendered("1").content]);
+      }),
+  );
+  it.effect("places the PDF body and its appended footnotes separately", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({
+        body: "First [@alpha]. Foot[^1] then [@alpha, p. 2].\n\n[^1]: Again [@alpha].",
+      });
+      const el = section(
+        '<p>First [@alpha]. Foot<sup class="footnote-ref">1</sup> then [@alpha, p. 2].</p><section class="footnotes"><ol><li>Again [@alpha].</li></ol></section>',
+      );
+      yield* h.process(el, h.sectionCtx(null));
+      expect(h.renders.in(el.querySelector("p")!)).toHaveLength(2);
+      expect(h.renders.in(el.querySelector("li")!)).toHaveLength(1);
+    }),
+  );
+  for (const [name, source, html] of [
+    ["code", "`\\@alpha`", "<code>\\@alpha</code>"],
+    ["comment", "%% \\@alpha %%", ""],
+  ] as const)
+    it.effect(`ignores an escape in ${name} before the real key`, () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ body: `${source} then @alpha` });
+        const el = section(`<p>${html} then @alpha</p>`);
+        yield* h.process(el, h.ctx);
+        expect(h.renders.in(el)).toHaveLength(1);
+      }),
+    );
+
   it.effect("puts the engine's formatted citation in the source's place", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
@@ -682,11 +763,9 @@ describe("CitekeyReading", () => {
       expect(h.renders.in(el)).toEqual([]);
       const source = "Blah [see @alpha, p. 3] blah.";
       expect(
-        sectionCitations(
-          el,
-          { markdown: source },
-          scanNote(source).citations,
-        ).map((found) => found.source),
+        renderedSection(el, source)
+          .place(scanElement(source))
+          .map((found) => found.source),
       ).toEqual(["[see @alpha, p. 3]"]);
     }),
   );
@@ -829,11 +908,9 @@ describe("CitekeyReading refresh", () => {
 
         const source = "[@alpha]";
         expect(
-          sectionCitations(
-            el,
-            { markdown: source },
-            scanNote(source).citations,
-          ).map((found) => found.source),
+          renderedSection(el, source)
+            .place(scanElement(source))
+            .map((found) => found.source),
         ).toEqual(["[@alpha]"]);
 
         h.startFormatting();

@@ -44,7 +44,7 @@ import { formatPandocCitation } from "@zotlit/templates/pandoc-citation";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { DocumentCitations, FormattedOccurrence } from "./present.ts";
-import { citationKey, presentedCitationEqual } from "./present.ts";
+import { citationKey, presentedCitationEqual, readingKey } from "./present.ts";
 
 import { mapsEqual } from "#core/citation-text/maps-equal.ts";
 import { namedCitations } from "#core/pandoc/citations.ts";
@@ -427,6 +427,23 @@ export const layerCitationText = (open?: OpenDocuments) =>
             else occurrences.push(occurrence);
           });
         }
+        const reading = new Map<
+          string,
+          { source: string; ordinal: number }[]
+        >();
+        const ordinals = new Map<number, number>();
+        for (const occurrences of formatted.values())
+          occurrences.forEach(({ start }, i) => ordinals.set(start, i));
+        for (const group of scanned) {
+          if (group.display == null) continue;
+          const source = body.slice(group.start, group.end);
+          const ordinal = ordinals.get(group.start);
+          if (ordinal === undefined) continue;
+          const key = readingKey(group.display, group.inFootnote === true);
+          const entries = reading.get(key) ?? [];
+          entries.push({ source, ordinal });
+          reading.set(key, entries);
+        }
         anchorsOf.set(file.path, anchors);
         yield* log("debug", "Document citations read", {
           path: file.path,
@@ -444,6 +461,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
             ? {}
             : { presentationFailure: failure }),
           formatted,
+          reading,
           entrySerials,
           summaries: new Map(
             [...works].map(([indexedKey, { summary }]) => [

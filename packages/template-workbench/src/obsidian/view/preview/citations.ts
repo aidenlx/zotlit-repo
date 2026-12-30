@@ -32,12 +32,16 @@ import type {
 import type { SnapshotExpired } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 export interface PreviewCitation extends PresentedCitation, CitationSource {
+  marker?: number;
+  inFootnote?: true;
   display: string | null;
   source: string;
   start: number;
   links: readonly { target: string; citation: WikilinkCitation }[];
 }
 interface DraftCitation extends CitationSource {
+  marker?: number;
+  inFootnote?: true;
   display: string | null;
   pandoc: CitationGroup | null;
   start: number;
@@ -110,7 +114,9 @@ export const renderDraftCitations = Effect.fn(
     ),
   });
   const placed: DraftCitation[] = scanned.map(
-    ({ start, end, keys, pandoc, display }) => ({
+    ({ start, end, keys, pandoc, display, inFootnote, marker }) => ({
+      ...(inFootnote && { inFootnote }),
+      ...(marker !== undefined && { marker }),
       display: display ?? null,
       pandoc,
       start,
@@ -236,6 +242,10 @@ export const renderDraftCitations = Effect.fn(
     citations: formatted.map((text, index) => ({
       source: complete[index]!.source,
       keys: complete[index]!.keys,
+      ...(complete[index]!.inFootnote && { inFootnote: true as const }),
+      ...(complete[index]!.marker !== undefined && {
+        marker: complete[index]!.marker,
+      }),
       display: complete[index]!.display,
       start: complete[index]!.start,
       links: complete[index]!.links,

@@ -422,6 +422,22 @@ frontmatter: []
     expect(fixture.vault.contents.get("notes/paper.md")).toBe(SAVED_NOTE);
   });
 
+  it("places citations after an inline footnote in the draft body", async () => {
+    await using fixture = await createRenderFixture({});
+    const markdown =
+      "First [@figures2014]. Foot^[note [@figures2014, p. 3]] then [@figures2014].";
+    const result = await renderPreviewProfile(fixture.deps, {
+      source: PROFILE_SOURCE.replace("Personal space.", markdown),
+      snapshot: fixture.snapshot,
+    });
+    const el = document.createElement("div");
+    el.innerHTML =
+      '<p>First [@figures2014]. Foot<sup class="footnote-ref">1</sup> then [@figures2014].</p><section class="footnotes"><ol><li>note [@figures2014, p. 3]</li></ol></section>';
+    presentCitations(el, result.citations, result.creationBody!);
+    expect(el.querySelector("p")!.children).toHaveLength(3);
+    expect(el.querySelector("li")!.children).toHaveLength(1);
+  });
+
   it("leaves the escaped key in a draft and places both real citations", async () => {
     await using fixture = await createRenderFixture({});
     const markdown = "\\@figures2014 then @figures2014 and @figures2014";

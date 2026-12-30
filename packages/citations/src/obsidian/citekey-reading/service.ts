@@ -8,7 +8,7 @@ import type {
   CitationNavigation,
   HoverPreferences,
 } from "#obsidian/citekey-navigation/index.ts";
-import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
+import type { ElementCitation } from "#worker/citation-index/scan-note.ts";
 import { Effect, Layer } from "effect";
 import type { MarkdownPostProcessorContext } from "obsidian";
 import { MarkdownRenderChild, setTooltip } from "obsidian";
@@ -42,7 +42,7 @@ import { heldResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts
 import type { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
 import type { SectionCitation } from "./render.ts";
-import { replaceCitations, sectionCitations } from "./render.ts";
+import { replaceCitations, renderedSection } from "./render.ts";
 
 import { citationSettings } from "#core/citation-index/settings.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
@@ -59,6 +59,7 @@ import {
   literalKeyStateOf,
   presentedCitationEqual,
   sectionCoordinates,
+  readingKey,
 } from "#obsidian/citation-text/present.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
@@ -86,7 +87,7 @@ interface PlacedCitation {
 }
 
 interface HeldSection {
-  footnotes: boolean;
+  rebuilt: boolean;
   citations: readonly SectionCitation[];
   lookup: CitationLookupObservation;
   placed: PlacedCitation[];
@@ -247,7 +248,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
       ctx: MarkdownPostProcessorContext,
       {
         citations,
-        footnotes,
+        rebuilt,
         lookup,
         placed,
         text,
@@ -269,9 +270,26 @@ export const layerCitekeyReading = Layer.effectDiscard(
         citekeyState(heldResolution(answer, citekey));
       const stateOf =
         text === null ? snapshotState : literalKeyStateOf(text.value);
-      const coordinates = footnotes
-        ? citations.map(({ start }) => ({ kind: "offset" as const, start }))
-        : sectionCoordinates(citations, sectionRange(ctx, el));
+      const coordinates = sectionCoordinates(
+        citations,
+        rebuilt ? null : sectionRange(ctx, el),
+      );
+      const counts = new Map<string, number>();
+      const resolved = citations.map((citation, index) => {
+        if (!rebuilt) return citation;
+        const key = readingKey(citation.display, citation.footnote);
+        const ordinal = counts.get(key) ?? 0;
+        counts.set(key, ordinal + 1);
+        const choices = text?.value.reading?.get(key);
+        const match = choices?.[ordinal] ?? choices?.[0];
+        if (!match) return citation;
+        const occurrence = text?.value.formatted.get(match.source)?.[
+          match.ordinal
+        ];
+        if (occurrence)
+          coordinates[index] = { kind: "offset", start: occurrence.start };
+        return { ...citation, source: match.source };
+      });
       const place = (
         citation: SectionCitation,
         index: number,
@@ -280,7 +298,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
         const content = showFormatted
           ? text === null
             ? null
-            : citationContent(citation, text.value, coordinates[index])
+            : citationContent(resolved[index]!, text.value, coordinates[index])
           : null;
         const previous = placed[index];
         const shown =
@@ -292,7 +310,9 @@ export const layerCitekeyReading = Layer.effectDiscard(
         const states = citationKeyStates(citation, stateOf);
         const works = text === null ? [] : citedWorks(citation, text.value);
         const at =
-          content === null ? undefined : { citation, at: coordinates[index] };
+          content === null
+            ? undefined
+            : { citation: resolved[index]!, at: coordinates[index] };
         if (
           previous !== undefined &&
           shownEqual(previous.shown, shown) &&
@@ -342,10 +362,27 @@ export const layerCitekeyReading = Layer.effectDiscard(
     };
 
     const parser = yield* CitationParse;
-    let generation = 0;
-    let last:
-      | { text: string; pending: Promise<NoteScanRecord | null> }
-      | undefined;
+    const pending = new Map<
+      string,
+      ReturnType<typeof Promise.withResolvers<ElementCitation[]>>
+    >();
+    const parseElement = (text: string) => {
+      const known = pending.get(text);
+      if (known) return known.promise;
+      const request = Promise.withResolvers<ElementCitation[]>();
+      pending.set(text, request);
+      if (pending.size === 1)
+        queueMicrotask(() => {
+          const batch = [...pending];
+          pending.clear();
+          const finish = (groups: ElementCitation[][]) =>
+            batch.forEach(([, entry], i) => entry.resolve(groups[i] ?? []));
+          void bridge
+            .runPromise(parser.parseElements(batch.map(([source]) => source)))
+            .then(finish, () => finish([]));
+        });
+      return request.promise;
+    };
     const process = async (
       el: HTMLElement,
       ctx: MarkdownPostProcessorContext,
@@ -363,53 +400,31 @@ export const layerCitekeyReading = Layer.effectDiscard(
       };
       ctx.addChild(child);
       const info = ctx.getSectionInfo(el);
-      const footnotes =
-        (el.closest(".footnotes") ?? el.querySelector(".footnotes")) !== null;
-      const range = info && !footnotes ? sectionRange(ctx, el) : null;
-      const view = info
-        ? null
-        : markdownViewOf(run(workspace.markdownViews), el);
-      const text =
-        info?.text ??
-        (view?.file?.path === ctx.sourcePath && view.getMode() === "source"
-          ? view.editor.getValue()
-          : await bridge.runPromise(
-              vault.cachedRead(file).pipe(Effect.orElseSucceed(() => "")),
-            ));
-      if (discarded || !text.includes("@")) return;
-      if (last?.text !== text) {
-        const pending = bridge.runPromise(
-          parser
-            .parse({ path: ctx.sourcePath, generation: ++generation, text })
-            .pipe(
-              Effect.map((reply) => reply.record),
-              Effect.orElseSucceed(() => null),
-            ),
-        );
-        last = { text, pending };
-      }
-      const record = await last.pending;
-      if (discarded || !record || !active) return;
-      const citations = sectionCitations(
-        el,
-        {
-          markdown: text,
-          from: range?.from,
-          footnoteCitationIndices: footnotes
-            ? (record.footnoteCitationIndices ?? [])
-            : undefined,
-        },
-        range
-          ? record.citations.filter(
-              (group) => group.start >= range.from && group.end <= range.to,
-            )
-          : record.citations,
-      );
+      const range =
+        info &&
+        !el.closest(".footnotes") &&
+        !el.querySelector(":scope > .footnotes")
+          ? sectionRange(ctx, el)
+          : null;
+      const source =
+        info && range && range.to > range.from
+          ? info.text.slice(range.from, range.to)
+          : undefined;
+      const section = renderedSection(el, source);
+      if (!section.markdown.includes("@")) return;
+      const groups = await parseElement(section.markdown);
+      if (discarded || !active) return;
+      const citations = section.place(groups);
       if (citations.length === 0) return;
       let rewrite: Effect.Effect<void> = Effect.void;
       const lookup = run(citationLookup.observe(() => run(rewrite)));
       child.onunload = () => lookup[Symbol.dispose]();
-      const held: HeldSection = { citations, footnotes, lookup, placed: [] };
+      const held: HeldSection = {
+        citations,
+        rebuilt: source === undefined,
+        lookup,
+        placed: [],
+      };
       rewrite = Effect.gen(function* () {
         if (active !== true) return;
         const text = yield* citationText.peek(ctx.sourcePath);

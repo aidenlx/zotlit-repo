@@ -10,6 +10,7 @@ import type {
   ParseReply,
 } from "./client.ts";
 import {
+  decodeElements,
   decodeWritten,
   decodeParseReply,
   ParseFailed,
@@ -195,6 +196,15 @@ export const connectParseWorker = Effect.fnUntraced(function* (
   const decodeRecords = Schema.decodeEffect(RecordsReply);
   return {
     died: Deferred.await(death),
+    parseElements: (texts) =>
+      guard(
+        client.ParseElements({ texts }).pipe(
+          Effect.mapError((error) => failed(error)),
+          Effect.flatMap((json) =>
+            Effect.try({ try: () => decodeElements(json), catch: failed }),
+          ),
+        ),
+      ),
     parseWritten: (texts) =>
       guard(
         client.ParseWritten({ texts }).pipe(

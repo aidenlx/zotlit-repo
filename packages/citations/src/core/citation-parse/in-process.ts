@@ -14,6 +14,7 @@ import type {
   ParseReply,
 } from "./client.ts";
 import {
+  decodeElements,
   decodeWritten,
   decodeParseReply,
   ParseFailed,
@@ -46,8 +47,17 @@ export const makeInProcessClient = Effect.fnUntraced(function* (
 
 export const inProcessParseClient: Pick<
   CitationParseClient,
-  "parse" | "parseWritten"
+  "parse" | "parseWritten" | "parseElements"
 > = {
+  parseElements: (texts) =>
+    Effect.flatMap(makeInProcessClient(), (client) =>
+      client.ParseElements({ texts }).pipe(
+        Effect.mapBoth({
+          onSuccess: (json) => decodeElements(json),
+          onFailure: (error) => ParseFailed.make({ message: String(error) }),
+        }),
+      ),
+    ).pipe(Effect.scoped),
   parseWritten: (texts) =>
     Effect.flatMap(makeInProcessClient(), (client) =>
       client.ParseWritten({ texts }).pipe(
@@ -115,6 +125,7 @@ export const makeLocalParseClient = Effect.fnUntraced(function* (
       Effect.ensuring(Effect.sync(() => scanFailures.delete(request))),
     );
   return {
+    parseElements: inProcessParseClient.parseElements,
     parseWritten: inProcessParseClient.parseWritten,
     parse: (request, isCurrent) => parser.parse(request, isCurrent),
     states: Stream.make({ state: "live" }),

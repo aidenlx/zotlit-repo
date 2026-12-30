@@ -58,7 +58,21 @@ export interface ShownCitation {
   at?: CitationCoordinate;
 }
 
+export function readingKey(display: string, footnote: boolean) {
+  return (
+    (footnote ? "note:" : "body:") +
+    display
+      .replaceAll(/\s/g, "")
+      .replaceAll(/[“”]/g, '"')
+      .replaceAll(/[‘’]/g, "'")
+      .replaceAll("–", "--")
+      .replaceAll("—", "---")
+      .replaceAll("…", "...")
+  );
+}
+
 export interface DocumentCitations {
+  reading?: ReadonlyMap<string, readonly { source: string; ordinal: number }[]>;
   lookup: CitationLookupAnswer;
   presentationFailure?: ProfilePresentationFailure | ProfilesLoadFailure;
   formatted: ReadonlyMap<string, readonly FormattedOccurrence[]>;

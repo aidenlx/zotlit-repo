@@ -1,5 +1,5 @@
 import type { HeldCitation } from "#obsidian/citation-text/present.ts";
-import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
+import type { ElementCitation } from "#worker/citation-index/scan-note.ts";
 interface TextPoint {
   node: Text;
   offset: number;
@@ -7,12 +7,14 @@ interface TextPoint {
 
 export interface SectionCitation extends HeldCitation {
   start: number;
+  display: string;
+  footnote: boolean;
   from: TextPoint;
   to: TextPoint;
 }
 
 const excluded =
-  "pre, mjx-container, .frontmatter, .metadata-container, .footnote-ref, img";
+  "pre, mjx-container, .frontmatter, .metadata-container, .footnote-ref, .footnote-backref, img";
 const blocks = "p, li, td, th, blockquote, div, h1, h2, h3, h4, h5, h6";
 
 function normalize(text: string) {
@@ -25,52 +27,49 @@ function normalize(text: string) {
     .replaceAll("…", "...");
 }
 
-interface SectionSource {
-  markdown: string;
-  from?: number | undefined;
-  footnoteCitationIndices?: readonly number[] | undefined;
+function delimiters(el: Element): [string, string] {
+  switch (el.tagName) {
+    case "EM":
+      return ["*", "*"];
+    case "STRONG":
+      return ["**", "**"];
+    case "DEL":
+      return ["~~", "~~"];
+    case "MARK":
+      return ["==", "=="];
+    case "CODE":
+      return ["`", "`"];
+    case "A":
+      return ["[", `](${el.getAttribute("href") ?? ""})`];
+    default:
+      return el.matches(blocks) ? ["\n\n", "\n\n"] : ["", ""];
+  }
 }
 
-export function sectionCitations(
-  root: HTMLElement,
-  { markdown, from, footnoteCitationIndices }: SectionSource,
-  groups: NoteScanRecord["citations"],
-): SectionCitation[] {
-  const ordered = footnoteCitationIndices
-    ? footnoteCitationIndices.map((index) => groups[index]!)
-    : groups.toSorted((a, b) => a.start - b.start);
-  return placeCitations(
-    root,
-    ordered.map((group) => ({
-      start: group.start,
-      source: markdown.slice(group.start, group.end),
-      display: group.display,
-      keys: group.keys.map((key) => ({
-        ...key,
-        start: key.start - group.start,
-        end: key.end - group.start,
-      })),
-    })),
-    { markdown, from },
-  );
-}
-export function placeCitations(
-  root: HTMLElement,
-  groups: readonly (HeldCitation & {
-    start: number;
-    display: string | null | undefined;
-  })[],
-  { markdown, from: start = 0 }: SectionSource,
-): SectionCitation[] {
-  if (root.closest(excluded) || groups.length === 0) return [];
+type Placement = Pick<ElementCitation, "start" | "source" | "keys"> & {
+  display?: string | null;
+  marker?: number;
+  inFootnote?: boolean;
+};
+
+export function renderedSection(root: HTMLElement, source?: string) {
   const points: TextPoint[] = [];
+  const body: number[] = [];
+  const notes: number[] = [];
   let text = "";
-  function visit(node: Node) {
+  const rebuilt = source === undefined;
+  function append(s: string) {
+    text += s;
+    points.length = text.length;
+  }
+  function visit(node: Node, footnote: boolean, protectedText: boolean) {
     if (node.nodeType === Node.TEXT_NODE) {
       const part = node as Text;
       for (let offset = 0; offset < part.length; offset++) {
         const ch = part.data[offset]!;
-        const chars = /[\s“”‘’–—…]/.test(ch) ? normalize(ch) : ch;
+        if (ch === "@" && !protectedText)
+          (footnote ? notes : body).push(text.length);
+        const chars = !rebuilt && /[\s“”‘’–—…]/.test(ch) ? normalize(ch) : ch;
         text += chars;
         for (let i = 0; i < chars.length; i++)
           points.push({ node: part, offset });
@@ -80,56 +79,82 @@ export function placeCitations(
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const el = node as Element;
     if (
-      el.matches(`${excluded}, .math`) ||
+      el.matches(excluded) ||
       (el !== root && el.matches(".internal-embed"))
     ) {
-      text += el.matches(".math") ? "\uFFFC" : "\0";
-      points.length++;
+      append(rebuilt ? "\n\n" : "\0");
       return;
     }
-    const block = el.matches(blocks);
-    if (block) {
-      text += "\0";
-      points.length++;
+    if (el.matches(".math")) {
+      append(rebuilt ? "$x$" : "\uFFFC");
+      return;
     }
-    for (const child of el.childNodes) visit(child);
-    if (block) {
-      text += "\0";
-      points.length++;
-    }
+    const [open, close] = rebuilt
+      ? delimiters(el)
+      : el.matches(blocks)
+        ? ["\0", "\0"]
+        : ["", ""];
+    append(open);
+    const note = footnote || el.matches(".footnotes");
+    const autoLink =
+      el.matches("a.external-link") &&
+      (el.getAttribute("href") === el.textContent ||
+        el.getAttribute("href") === `mailto:${el.textContent}`);
+    const protect = protectedText || (!autoLink && el.matches("a,code"));
+    for (const child of el.childNodes) visit(child, note, protect);
+    append(close);
   }
-  visit(root);
-  let at = 0;
-  let sourceAt = start;
-  const found: SectionCitation[] = [];
-  for (const group of groups) {
-    if (group.display == null) continue;
-    const target = normalize(group.display);
-    const before = markdown.slice(sourceAt, group.start);
-    sourceAt = group.start + group.source.length;
-    let escaped = before.split(`\\${group.source}`).length - 1;
-    let index = text.indexOf(target, at);
-    while (index >= 0) {
-      if (!points[index]?.node.parentElement?.closest("a,code")) {
-        if (escaped === 0) break;
-        escaped--;
+  if (!root.closest(excluded)) visit(root, false, false);
+  return {
+    markdown: source ?? text,
+    place(groups: readonly Placement[]): SectionCitation[] {
+      const found: SectionCitation[] = [];
+      for (const group of groups) {
+        if (group.display == null) continue;
+        let start = group.start;
+        let end = start + group.source.length;
+        if (!rebuilt) {
+          const anchor = (group.inFootnote ? notes : body)[group.marker ?? -1];
+          if (anchor === undefined) continue;
+          const target = normalize(group.display);
+          const key = group.keys[0]!;
+          const prefix = target.indexOf(
+            group.source[
+              key.start + (group.source[key.start] === "-" ? 2 : 1)
+            ] === "{"
+              ? `@{${key.citekey}}`
+              : `@${key.citekey}`,
+          );
+          if (prefix < 0) continue;
+          start = anchor - prefix;
+          end = start + target.length;
+          if (text.slice(start, end) !== target) continue;
+        }
+        const from = points[start],
+          last = points[end - 1];
+        if (!from || !last || from.node.parentElement?.closest("a,code"))
+          continue;
+        found.push({
+          source: group.source,
+          display: group.display,
+          keys: group.keys,
+          start: group.start,
+          footnote: from.node.parentElement?.closest(".footnotes") != null,
+          from,
+          to: { node: last.node, offset: last.offset + 1 },
+        });
       }
-      index = text.indexOf(target, index + 1);
-    }
-    if (index < 0) continue;
-    const from = points[index];
-    const last = points[index + target.length - 1];
-    if (!from || !last) continue;
-    at = index + target.length;
-    found.push({
-      start: group.start,
-      source: group.source,
-      from,
-      to: { node: last.node, offset: last.offset + 1 },
-      keys: group.keys,
-    });
-  }
-  return found;
+      return found.sort((a, b) =>
+        a.from.node === b.from.node
+          ? a.from.offset - b.from.offset
+          : (a.from.node.compareDocumentPosition(b.from.node) &
+                Node.DOCUMENT_POSITION_FOLLOWING) !==
+              0
+            ? -1
+            : 1,
+      );
+    },
+  };
 }
 
 export type FormatCitation = (
