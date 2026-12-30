@@ -1,5 +1,5 @@
 import type { Context, Scope } from "effect";
-import { Cause, Duration, Effect, Layer, RcRef, Schema } from "effect";
+import { Cause, Effect, Layer, RcRef, Schema } from "effect";
 
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -31,12 +31,15 @@ export interface PackBinary<Engine extends AsyncDisposable | Disposable> {
   readonly id: string;
   readonly label: string;
   readonly logCategory: readonly [string, ...string[]];
-  readonly createEngine: (binary: Uint8Array<ArrayBuffer>) => Promise<Engine>;
+  readonly companions?: readonly string[];
+  readonly createEngine: (
+    binary: Uint8Array<ArrayBuffer>,
+    ...companions: Uint8Array<ArrayBuffer>[]
+  ) => Promise<Engine>;
 }
 
 export interface PackBinaryApi<Engine extends Disposable | AsyncDisposable>
   extends PackStatusApi, PackRepair {
-  /** The shared engine, or null when the plugin unloads. */
   readonly getEngine: Effect.Effect<
     Engine | null,
     PackEntryRefused,
@@ -56,15 +59,21 @@ export function layerPackBinary<
 
 const makePackBinary = Effect.fn("PackBinary.make")(function* <
   Engine extends Disposable | AsyncDisposable,
->({ id, label, logCategory, createEngine }: PackBinary<Engine>) {
+>({
+  id,
+  label,
+  logCategory,
+  companions = [],
+  createEngine,
+}: PackBinary<Engine>) {
   const logError = (message: string, error: unknown) =>
     Effect.logError(message).pipe(
       Effect.annotateLogs({ binary: id, error }),
       withLogCategory(...logCategory),
     );
-  const startEngine = ({ bytes }: ReadyPackEntry) =>
+  const startEngine = ({ bytes, companions: others }: ReadyPackEntry) =>
     Effect.tryPromise({
-      try: () => createEngine(bytes),
+      try: () => createEngine(bytes, ...others),
       catch: (cause) => ({ detail: messageOf(cause), cause }),
     }).pipe(
       Effect.tapError(({ cause }) =>
@@ -93,10 +102,10 @@ const makePackBinary = Effect.fn("PackBinary.make")(function* <
         ),
       ),
     ),
-    idleTimeToLive: Duration.infinity,
   });
   const entry: PackEntry = yield* makePackEntry({
     name: id,
+    companions,
     label,
     logCategory,
     onPackChange: RcRef.invalidate(sharedEngine),

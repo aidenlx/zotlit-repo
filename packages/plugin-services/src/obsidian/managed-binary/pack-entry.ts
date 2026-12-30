@@ -12,7 +12,7 @@ import {
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
-import { readPackEntry } from "@zotlit/resource-pack/reader.ts";
+import { readPackEntries } from "@zotlit/resource-pack/reader.ts";
 import { refusalStatus } from "@zotlit/resource-pack/status.ts";
 import type {
   PackBinaryRefusal,
@@ -59,12 +59,14 @@ export interface PackStartFailure {
 
 export interface ReadyPackEntry {
   readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly companions: readonly Uint8Array<ArrayBuffer>[];
   readonly sha256: string;
   readonly version: string;
 }
 
 export interface PackEntrySpec {
   readonly name: string;
+  readonly companions?: readonly string[];
   readonly label: string;
   readonly logCategory: readonly [string, ...string[]];
   readonly onPackChange: Effect.Effect<void>;
@@ -90,7 +92,7 @@ export interface PackEntry extends PackStatusApi {
 export const makePackEntry = Effect.fn("PackEntry.make")(function* (
   spec: PackEntrySpec,
 ) {
-  const { name, label } = spec;
+  const { name, label, companions = [] } = spec;
   const platform = (yield* ResourcePackPlatform).pandoc;
   const scope = yield* Scope.Scope;
   const turn = yield* Semaphore.make(1);
@@ -123,22 +125,28 @@ export const makePackEntry = Effect.fn("PackEntry.make")(function* (
   const attempt = Effect.gen(function* () {
     const location = yield* platform.locate;
     if (!location) return yield* refuse({ kind: "pack-absent" });
-    const accepted = platform.pin(name);
-    if (!accepted)
+    const names = [name, ...companions];
+    const accepted = names
+      .map((entry) => platform.pin(entry))
+      .filter((pin) => pin !== null);
+    if (accepted.length < names.length)
       return yield* refuse({
         kind: "failed",
         detail: `This ZotLit build accepts no ${label}`,
       });
     const read = yield* Effect.promise(() =>
-      readPackEntry(platform.open(location.path), accepted),
+      readPackEntries(platform.open(location.path), accepted),
     );
     if (!read.ok)
       return yield* refuse(refusalStatus(read.failure), {
         failure: read.failure,
         location,
       });
-    const { bytes, sha256 } = read;
-    const entry: ReadyPackEntry = { bytes, sha256, version: location.version };
+    const entry: ReadyPackEntry = {
+      ...read.entries.get(name)!,
+      companions: companions.map((other) => read.entries.get(other)!.bytes),
+      version: location.version,
+    };
     return entry;
   });
 
