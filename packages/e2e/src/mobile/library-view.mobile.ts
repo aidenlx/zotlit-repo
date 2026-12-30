@@ -547,6 +547,14 @@ const listBesideLeaf = () =>
     { type: LIBRARY_VIEW },
   );
 
+const cardBesideList = () =>
+  inObsidian(() => {
+    const [list, card] = ["[data-library-search-row]", "[data-library-card]"]
+      .map((selector) => document.querySelector(selector))
+      .map((el) => el?.getBoundingClientRect());
+    return !!list && !!card && card.width > 0 && card.left >= list.right;
+  }, undefined);
+
 const scopeShown = () =>
   inObsidian(
     () =>
@@ -651,7 +659,7 @@ describe("The Library View and the quick switcher on Android", () => {
     await zotero?.close();
   });
 
-  it("opens the Library View with the keyboard closed and the list across the full width, chooses a subcollection and then one of 120 tags in the sheet of the scope chip, which closes on each choice, shows a tapped paper in a sheet at half height and a second paper tapped above it, shows the details in full from a drag up and closes them from a drag down and from Back, shows the card of a long title with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more at three screen sizes, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one, and after Obsidian stops with data.json cut and starts again lists the paper that matches the search left in the box, never says 0 matches for it and writes data.json whole again", async ({
+  it("opens the Library View with the keyboard closed and the list across the full width, chooses a subcollection and then one of 120 tags in the sheet of the scope chip, which closes on each choice, shows a tapped paper in a sheet at half height and a second paper tapped above it, shows the details in full from a drag up and closes them from a drag down and from Back, shows the card of a long title with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more at three screen sizes, lays the details beside the list on a phone on its side and in the sheet again upright, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one, and after Obsidian stops with data.json cut and starts again lists the paper that matches the search left in the box, never says 0 matches for it and writes data.json whole again", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -859,6 +867,19 @@ describe("The Library View and the quick switcher on Android", () => {
           await capture(`long-title-${width}-${look}`);
         }
       }
+      await adb([
+        "shell",
+        "wm",
+        "size",
+        `${Math.round(667 * density)}x${Math.round(375 * density)}`,
+      ]);
+      await waitForDevice(cardBesideList, {
+        ready: (beside) => beside,
+        what: "the details to lie beside the list on a phone on its side",
+      });
+      expect((await sheet()).detent, "a phone on its side").toBeNull();
+      await cardActionsInView("on a phone on its side");
+      await capture("on-its-side");
     } finally {
       await adb(["shell", "wm", "size", "reset"]);
       await waitForDevice(
@@ -874,6 +895,7 @@ describe("The Library View and the quick switcher on Android", () => {
         theme,
       });
     }
+    await sheetAt("half", 0.5, "the details to return to their sheet upright");
 
     await traceOpens();
     await closeCard();
