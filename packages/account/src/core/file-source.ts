@@ -49,7 +49,7 @@ export const layerFileHttpClient = Layer.effect(
 const failed = (reason: SourceReadFailed["reason"], message: string) =>
   Effect.fail(SourceReadFailed.make({ reason, message }));
 
-const RENEW = "renew";
+const RENEW = "renew" as const;
 
 const STALL_AFTER = Duration.seconds(30);
 
@@ -297,7 +297,14 @@ export const openCloudFile = Effect.fnUntraced(function* (
         parts.delete(key);
         return Effect.gen(function* () {
           const address = yield* fresh;
-          const bytes = yield* fetchRange(address, part);
+          // R2 refuses an expired address with no CORS headers, so the fetch
+          // of an app fails as it does with no network.
+          const bytes = yield* fetchRange(address, part).pipe(
+            Effect.catchIf(
+              ({ reason }) => reason === "offline",
+              () => Effect.succeed(RENEW),
+            ),
+          );
           if (bytes !== RENEW) return bytes;
           const renewed = yield* renew(address);
           const again = yield* fetchRange(renewed, part);
