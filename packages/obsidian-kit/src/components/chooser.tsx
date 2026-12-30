@@ -594,7 +594,7 @@ function Popup({
       anchor={anchor ?? triggerRef}
       handle={handleRef}
       onOpenChange={setOpen}
-      onEscape={() => leavePageRef.current?.() ?? false}
+      onEscape={() => Platform.isPhone && leavePageRef.current?.() === true}
       id={popupId}
       {...rest}
       onKeyDown={(event) => {
