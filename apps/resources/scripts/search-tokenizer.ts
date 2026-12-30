@@ -42,9 +42,9 @@ export async function searchTokenizerEntries(
     });
   }
   const licence = await readFile(join(packageDir, "NOTICE"), "utf8");
-  const sqlite = JSON.parse(
-    await readFile(join(packageDir, "sqlite", "provenance.json"), "utf8"),
-  ) as { readonly version: string };
+  const { sqlite } = JSON.parse(
+    await readFile(join(packageDir, "toolchain.json"), "utf8"),
+  ) as { readonly sqlite: { readonly version: string } };
   const engine = sources.find(({ name }) => name === SQLITE_ENGINE.name);
   return {
     sources,

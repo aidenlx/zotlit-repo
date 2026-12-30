@@ -343,9 +343,10 @@ packages/scripts/lib/fixture/pristine-styles.json.gz. Every build lays them down
 under zotero-data/styles, so the Citation and References Style picker lists them
 from the moment the Fixture exists, Paired Zotero running or not.
 
-Beside them the build copies the Spec's INSTALLED_STYLES from
-packages/scripts/lib/fixture/assets/styles — the styles a user installs in
-Zotero. Add one by placing the .csl file there and declaring it in spec.ts.
+Beside them the build puts the Spec's INSTALLED_STYLES, the styles a user
+installs in Zotero. Add one in spec.ts with its URL at a commit of
+citation-style-language/styles and its SHA-256. A build downloads such a pinned
+file once and keeps it in the cache folder of the user.
 
 Regenerate it after a Zotero schema bump:
 

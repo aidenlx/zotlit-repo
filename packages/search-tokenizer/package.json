@@ -5,6 +5,9 @@
   "description": "The Search Tokenizer: the Rust source and C shim of the SQLite full-text tokenizer, the builds of its desktop libraries and of the SQLite Engine, and the Tokenizer Build of a tree",
   "license": "AGPL-3.0-or-later",
   "type": "module",
+  "imports": {
+    "#toolchain": "./toolchain.json"
+  },
   "exports": {
     "./chinese-variants.json": "./src/chinese-variants.json",
     "./letters.json": "./src/letters.json",
@@ -12,6 +15,7 @@
     "./pack-pins.ts": "./scripts/pack-pins.ts",
     "./smoke.ts": "./scripts/smoke.ts",
     "./source-digest.ts": "./scripts/source-digest.ts",
+    "./sqlite-headers.ts": "./scripts/sqlite-headers.ts",
     "./tokenizer-build.ts": "./scripts/tokenizer-build.ts",
     "./libraries/*": "./libraries/*",
     "./unspaced.json": "./src/unspaced.json",

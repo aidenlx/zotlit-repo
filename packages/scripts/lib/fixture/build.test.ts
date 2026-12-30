@@ -8,7 +8,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -977,8 +977,9 @@ describe("the generated Obsidian vault", () => {
     const names = await readdir(stylesDir);
 
     for (const style of INSTALLED_STYLES) {
-      expect(names).toContain(style.file);
-      const xml = await readFile(join(stylesDir, style.file), "utf-8");
+      const file = basename(style.url);
+      expect(names).toContain(file);
+      const xml = await readFile(join(stylesDir, file), "utf-8");
       expect(xml).toContain(`<id>${style.id}</id>`);
       expect(xml).toContain(`<title>${style.title}</title>`);
     }

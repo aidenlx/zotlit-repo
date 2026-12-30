@@ -10,14 +10,14 @@ mkdir -p "$1" "$2"
 out=$(cd "$1" && pwd)
 cache=$(cd "$2" && pwd)
 pin() { "$node" -p "require('$package/$1').$2"; }
-sqlite_url=$(pin sqlite/provenance.json url)
+sqlite_url=$(pin toolchain.json sqlite.source.url)
 emsdk_commit=$(pin toolchain.json emsdk.commit)
 emsdk_version=$(pin toolchain.json emsdk.version)
 archive=$cache/$(basename "$sqlite_url")
 if [ ! -f "$archive" ]; then
   curl --fail --silent --show-error --location --output "$archive" "$sqlite_url"
 fi
-echo "$(pin sqlite/provenance.json sha256)  $archive" | sha256sum --check --quiet
+echo "$(pin toolchain.json sqlite.source.sha256)  $archive" | sha256sum --check --quiet
 emsdk=$cache/emsdk-$emsdk_commit
 archives() {
   local pinned
@@ -50,8 +50,9 @@ trap 'rm -rf "$work"' EXIT
 unzip -q "$archive" -d "$work"
 sqlite=$work/$(basename "$sqlite_url" .zip)
 (cd "$sqlite" && CCACHE=none ./configure --with-emsdk="$emsdk" >/dev/null && make sqlite3.c >/dev/null)
-cmp "$package/sqlite/sqlite3.h" "$sqlite/sqlite3.h"
-cmp "$package/sqlite/sqlite3ext.h" "$sqlite/src/sqlite3ext.h"
+"$node" -e "import('$package/scripts/sqlite-headers.ts').then(({ copySqliteHeaders }) => copySqliteHeaders('$work/headers'))"
+cmp "$work/headers/sqlite3.h" "$sqlite/sqlite3.h"
+cmp "$work/headers/sqlite3ext.h" "$sqlite/src/sqlite3ext.h"
 export CARGO_TARGET_DIR=$work/target
 (cd "$package" &&
   rustup target add wasm32-unknown-emscripten &&

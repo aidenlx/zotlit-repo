@@ -6,6 +6,8 @@ import type { SQLInputValue } from "node:sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
+import type { PinnedFile } from "@zotlit/config/pinned-file";
+import { copyPinnedFiles } from "@zotlit/config/pinned-file";
 import { formatAnnotationSubpath, USER_LIBRARY_ID } from "@zotlit/db/domain";
 import type { FrontmatterField } from "@zotlit/templates/constants";
 import {
@@ -271,7 +273,7 @@ export async function buildFixture(
   await mkdir(layout.dataDir, { recursive: true });
   await writeDatabase(layout, data, options);
   await writePristineStyles(layout.dataDir);
-  await writeInstalledStyles(layout);
+  await copyPinnedFiles(INSTALLED_STYLES, join(layout.dataDir, "styles"));
   const demo = holdsDemoPapers(vaultCase.id);
   await writeAttachmentFiles(layout, data.attachments, demo);
   await writeAnnotationCacheFiles(layout, data.annotations);
@@ -317,7 +319,18 @@ const ATTACHMENT_LINK_MODES = {
 const VAULT_PAGES_DIR = join(import.meta.dirname, "vault-pages");
 const DEMO_PAGES_DIR = join(import.meta.dirname, "demo-pages");
 const GRAPH_PAGES_DIR = join(import.meta.dirname, "graph-pages");
-const VAULT_PLUGINS_DIR = join(import.meta.dirname, "vault-plugins");
+const HOT_RELOAD_RELEASE =
+  "https://github.com/pjeby/hot-reload/releases/download/0.2.1";
+const HOT_RELOAD: readonly PinnedFile[] = [
+  {
+    url: `${HOT_RELOAD_RELEASE}/main.js`,
+    sha256: "89f96d6840f622a7664ca0b640a5694372b7ae0bcf832fc6dca032fe6c2bdcf9",
+  },
+  {
+    url: `${HOT_RELOAD_RELEASE}/manifest.json`,
+    sha256: "23e5b301a8ae0c06d620300be95451ca283570be9ee7a03d32ca76a27c3bc3f0",
+  },
+];
 
 function attachmentDatabasePath(
   attachment: FixtureAttachment,
@@ -425,17 +438,6 @@ async function writeAnnotationCacheFiles(
     );
     await mkdir(dirname(destination), { recursive: true });
     await cp(join(ASSET_DIR, annotation.cacheImageAsset), destination);
-  }
-}
-
-async function writeInstalledStyles(layout: FixtureLayout): Promise<void> {
-  const stylesDir = join(layout.dataDir, "styles");
-  await mkdir(stylesDir, { recursive: true });
-  for (const style of INSTALLED_STYLES) {
-    await cp(
-      join(ASSET_DIR, "styles", style.file),
-      join(stylesDir, style.file),
-    );
   }
 }
 
@@ -1178,11 +1180,7 @@ async function writeVaultConfig(
       types: VAULT_PROPERTY_TYPES,
     });
   }
-  await cp(
-    join(VAULT_PLUGINS_DIR, "hot-reload"),
-    join(configDir, "plugins", "hot-reload"),
-    { recursive: true },
-  );
+  await copyPinnedFiles(HOT_RELOAD, join(configDir, "plugins", "hot-reload"));
 
   for (const { id, bundleDir } of [
     ...(options.plugins ?? []),
