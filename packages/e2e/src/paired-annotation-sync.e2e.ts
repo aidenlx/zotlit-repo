@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { obRun } from "./obsidian-cli.ts";
+import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import {
   annotationKeys,
   rdp,
@@ -156,7 +156,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           .toBe(true);
       }, 120000);
 
-      it("shows an edit made in Zotero at once, or on return to Obsidian when ZotLit receives no updates", async () => {
+      it("shows an edit made in Zotero at once, or on return to Obsidian when ZotLit receives no updates, and asks which comment to keep when the user leaves the field", async () => {
         const commentInZotero = (comment: string) =>
           rdp.json(`(async () => {
             const item = Zotero.Items.getByLibraryAndKey(
@@ -202,6 +202,42 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         await commentInZotero("Edited while ZotLit receives no updates");
         await walk.raiseMainWindow(vaultId!);
         await cardShows("Edited while ZotLit receives no updates");
+
+        await walk.click(vaultId!, {
+          within: card(),
+          role: "textbox",
+          name: m.annot_view_card_comment_label(),
+        });
+        await commentInZotero("Changed in Zotero");
+        await walk.press(vaultId!, "Mod+a");
+        await walk.type(vaultId!, "Typed in Obsidian");
+        await obRunUntil(
+          vaultId!,
+          ({ zotlit }, { key }) => {
+            const { annotationRepository, bridge } = zotlit.services;
+            return bridge.runSync(
+              annotationRepository.textDraftFor("comment", key),
+            )?.state.kind;
+          },
+          { key: createdKey },
+          {
+            ready: (kind) => kind === "conflict",
+            what: "the two comments to conflict while the user is in the field",
+          },
+        );
+        await walk.click(vaultId!, {
+          sel: '.page[data-page-number="1"] .textLayer span',
+          text: "Ten Simple Rules for Better Figures",
+          any: true,
+        });
+        await walk.click(vaultId!, {
+          within: card(),
+          role: "button",
+          name: m.annot_view_conflict_use_comment(),
+        });
+        await expect
+          .poll(() => zoteroAnnotation(createdKey), { timeout: 20_000 })
+          .toMatchObject({ annotationComment: "Typed in Obsidian" });
       }, 120000);
 
       it("lets the user turn on editing from the settings, and keeps the permission over a reload", async () => {
