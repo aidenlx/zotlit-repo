@@ -68,10 +68,12 @@ import {
   SECOND_ITEM,
   setWebApiUrl,
   shortenSyncInterval,
+  startHttpProxy,
   startOnlineLibraryApi,
   REPLICA_ROOTS,
   replicaFolderFiles,
   setOnlineLibraryRoot,
+  typeInRow,
 } from "./online-library.ts";
 import type { SearchAnswer } from "./query-search.ts";
 import {
@@ -534,7 +536,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             for (const key of Object.keys(localStorage))
               if (
                 key.startsWith(`${app.appId}-zotlit-`) &&
-                /library-source|online-library|zotero-web-api/.test(key)
+                /library-source|online-library|proxy|zotero-web-api/.test(key)
               )
                 localStorage.removeItem(key);
             app.saveLocalStorage(urlKey, null);
@@ -1484,6 +1486,43 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         upToDate,
         "the status after Sync now in the Library View",
       );
+    }, 240_000);
+
+    it("syncs through the proxy that the user typed, and past it when the user turns the proxy off", async () => {
+      await ensureOnline("main");
+      await using proxy = await startHttpProxy();
+      const syncWith = async (title: string) => {
+        await edit(api.main, targetItem.key, { title });
+        await openZoteroPage();
+        await syncNow();
+        await searchUntil(
+          title,
+          (keys) => keys.includes(targetItem.key),
+          `the sync to bring in the title "${title}"`,
+        );
+      };
+      const pickProxy = async (value: string) => {
+        await openProfilesSettings(vaultId, "settings_page_advanced");
+        await pickRowOption(vaultId, {
+          name: m.settings_proxy_mode_name(),
+          value,
+        });
+      };
+
+      await pickProxy("custom");
+      await typeInRow(vaultId, {
+        name: m.settings_proxy_address_name(),
+        text: proxy.address,
+      });
+      await syncWith(`${targetItem.title}, synced through the proxy`);
+      expect(proxy.urls).toContainEqual(stringMatching(/\/items\?/));
+      expect(proxy.urls.every((url) => url.startsWith(api.url))).toBe(true);
+
+      await pickProxy("none");
+      const before = proxy.urls.length;
+      await syncWith(`${targetItem.title}, synced past the proxy`);
+      expect(proxy.urls).toHaveLength(before);
+      await pickProxy("system");
     }, 240_000);
 
     it("syncs on the schedule while Obsidian has focus and waits while it has none", async () => {
