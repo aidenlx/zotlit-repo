@@ -11,8 +11,7 @@ control off or formatting unavailable, each case keeps its native Markdown sourc
 Pandoc source derived from each link is written in `inline code` beside each case. Inline code
 is masked out of the Citation Index, so the examples never register as citations themselves.
 
-**Settings for a full pass**: Wikilink Citations on, Show Formatted Citations on, and the
-Pandoc Engine installed. The "Gating" section below tells you what to switch off for the
+**Settings for a full pass**: Wikilink Citations on, and Show Formatted Citations on. The "Gating" section below tells you what to switch off for the
 second pass.
 
 ## Fragment-less Literature Note wikilink

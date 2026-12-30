@@ -11,7 +11,7 @@ no step needs a restart of Obsidian.
 Choice models are estimated in [@Hensher2011].
 
 ZotLit starts no feature without ZotLit Resource Pack, and ZotLit Reader none
-without ZotLit Reader Pack. The Pandoc Pack is optional, and only the references and the export need it.
+without ZotLit Reader Pack. The Pandoc Pack is optional, and only the export needs it.
 
 | Pack | Plugin folder in `.obsidian/plugins/` | Build folder |
 | --- | --- | --- |
@@ -76,36 +76,18 @@ A reload of Obsidian removes this change.
 
 ## ZotLit Pandoc Pack
 
-Keep the **References** Sidebar open on this page, and the **Pandoc engine**
-row on **Settings → ZotLit → Citations**.
+Keep the **Pandoc engine** row on **Settings → ZotLit → Citations** open.
 
 | Action | Expected result |
 | --- | --- |
-| With the pack installed, read the row and the Sidebar. | The row says **Ready, from ZotLit Pandoc Pack** and the version. The Sidebar holds the formatted reference of Hensher 2011, with no banner. |
-| Uninstall ZotLit Pandoc Pack in **Settings → Community plugins**. Open the Citations page again. | The row says ZotLit Pandoc Pack is not installed, and has the button **Install**. The Sidebar shows the plain list and the banner **Format these references**. ZotLit goes on. |
-| Run the console change of the first section, then select **Install**. | The row says **Ready** again. The banner goes and the reference is formatted. |
-| With the row open, change `"compat":1` on line 1 of the pack file to `"compat":2`, and run the first console lines. | The open row changes to "too new", and asks you to update ZotLit. Its button opens the page of ZotLit. The Sidebar shows the warning banner **The Pandoc engine is unavailable** with the same sentence. |
+| With the pack installed, read the row. | The row says **Ready, from ZotLit Pandoc Pack** and the version. |
+| Uninstall ZotLit Pandoc Pack in **Settings → Community plugins**. Open the Citations page again. | The row says ZotLit Pandoc Pack is not installed, and has the button **Install**. ZotLit goes on. |
+| Run the console change of the first section, then select **Install**. | The row says **Ready** again. |
+| With the row open, change `"compat":1` on line 1 of the pack file to `"compat":2`, and run the first console lines. | The open row changes to "too new", and asks you to update ZotLit. Its button opens the page of ZotLit. |
 | Change the value to `"compat":0` and run the first console lines. | The open row changes to "too old", with the button **Update**. |
 | Restore `"compat":1`, change one letter in the long line after the index of the pack file, and run the first console lines. | The row says that ZotLit Pandoc Pack is damaged, with the button **Install again**. |
 | Restore the pack file (run the build and the first console lines). Run **ZotLit: Export note with citations** as HTML. | The row says **Ready**. The export completes: the engine started from the restored pack. |
 | Edit the pack file to `"compat":2` and do not run the console lines. | The open row keeps its status. Close and open the settings page: the row then shows "too new". |
-
-## The notice of ZotLit Pandoc Pack
-
-The notice **Check ZotLit Pandoc Pack** has the sentence and the button of the
-row. It stays until you close it. It shows one time for each state of the
-pack, when a render of citations or references needs the engine: this page in
-reading view, the **References** Sidebar, a Template Workbench preview. To
-start the cases again in a vault that showed them, run
-`app.saveLocalStorage("zotlit-pandoc-pack-notices", null)` in the console.
-
-| Action | Expected result |
-| --- | --- |
-| Clear the record. Uninstall ZotLit Pandoc Pack. Open this page with the **References** Sidebar. | One notice says that ZotLit Pandoc Pack is not installed, with the button **Install**. |
-| Close the notice. Open another note with citations, and restart Obsidian. Open this page again. | No second notice for this state, in this session or the next one. |
-| Start Obsidian with no Pandoc Pack and with no note open. | No notice. |
-| With no Pandoc Pack, run **ZotLit: Export note with citations**. | The export shows its own notice each time. It adds no second notice. |
-| Make the pack "too new" (`"compat":2` on line 1 of its file, then the first console lines) and open the **References** Sidebar. Then make it "too old" (`"compat":0`), then damaged. | One new notice for each state, with the sentence and the button of the row. |
 
 The desktop check `pnpm e2e --project=desktop src/query-cli.e2e.ts -t 'starts no feature'`
 runs the uninstall, the version of another pack, the failed install, the

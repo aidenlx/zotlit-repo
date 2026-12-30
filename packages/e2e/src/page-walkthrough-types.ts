@@ -15,6 +15,7 @@ import type { PageApp } from "./page-host.ts";
 export interface WalkthroughViews {
   markdown: MarkdownView;
   "zotlit-cited-by": import("@zotlit/citations/obsidian/cited-by/view.tsx").CitedByView;
+  "zotlit-references": import("@zotlit/citations/desktop/references/view.tsx").ReferencesView;
   "zotlit-template-workbench": import("@zotlit/template-workbench/desktop/view/view.tsx").TemplateWorkbenchView;
   "zotlit-template-data-explorer": import("@zotlit/template-workbench/desktop/data-explorer/view.tsx").TemplateDataExplorerView;
 }
