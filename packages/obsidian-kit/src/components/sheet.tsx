@@ -4,8 +4,8 @@ import type { Ref, ReactNode, PointerEvent as ReactPointerEvent } from "react";
 import {
   createContext,
   memo,
+  useCallback,
   useContext,
-  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -150,8 +150,16 @@ export function Sheet({
   children,
 }: SheetProps) {
   const app = useObsidianApp();
-  const sheet = useRef<HTMLDivElement>(null);
-  useImperativeHandle(ref, () => sheet.current!);
+  const sheet = useRef<HTMLDivElement | null>(null);
+  // An imperative handle would fill `ref` after `SheetHold` moves the focus.
+  const attach = useCallback(
+    (node: HTMLDivElement | null) => {
+      sheet.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const context = useMemo(() => ({ headerSlot }), [headerSlot]);
   const closing = detent === "closed";
@@ -238,7 +246,7 @@ export function Sheet({
         />
       )}
       <div
-        ref={sheet}
+        ref={attach}
         tabIndex={-1}
         role="dialog"
         aria-modal={modal || undefined}
