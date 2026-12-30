@@ -13,6 +13,7 @@ import { deleteItem, liveItem, saveItem } from "./zotero.ts";
 
 import {
   answeredBy,
+  questionUpdatedByRow,
   departed,
   isSendable,
   saveRequest,
@@ -472,7 +473,9 @@ export const EVENTS = {
   completeDownload: (world) => {
     if (!world.download) return null;
     const next = { ...world, replica: world.download, download: null };
-    return next.record ? put(next, next.record) : next;
+    return next.record
+      ? put(next, questionUpdatedByRow(next.record, rowOf(next)))
+      : next;
   },
   rebuildReplica: (world) => ({
     ...world,

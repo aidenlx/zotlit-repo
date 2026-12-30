@@ -23,6 +23,7 @@ import type { UnsentSender } from "./sender.ts";
 import { drawnRecord } from "./units.ts";
 import type { UnsentAnnotations } from "./unsent-annotations.ts";
 
+import { questionUpdatedByRow } from "#core/unsent-annotation/answers.ts";
 import { isTurnedDown, wordOf } from "#core/unsent-annotation/delivery.ts";
 import { asksAboutDelete, shownFields } from "#core/unsent-annotation/model.ts";
 
@@ -121,6 +122,22 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
     };
   };
 
+  const updateQuestions = Effect.fnUntraced(
+    function* (target: Target, { byKey, libraryVersion }: Rows) {
+      for (const record of yield* unsent.records) {
+        const row = byKey.get(record.key)?.copy;
+        if (record.target !== target || !row) continue;
+        yield* unsent.change(
+          { target, key: record.key, replicaVersion: libraryVersion },
+          (held) => held && questionUpdatedByRow(held, row),
+        );
+      }
+    },
+    Effect.catch((error) =>
+      Effect.logWarning("A question keeps the former values of Zotero", error),
+    ),
+  );
+
   const load = Effect.fnUntraced(function* (attachmentKey: string) {
     const present = yield* source.rowsOf(attachmentKey);
     const last = loaded.get(attachmentKey);
@@ -134,8 +151,10 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
       lastTarget = rows.target;
       deps.targetChanged();
     }
-    if (rows.target !== null)
+    if (rows.target !== null) {
+      yield* updateQuestions(rows.target, rows);
       yield* unsent.retire(rows.target, attachmentKey, rows.libraryVersion);
+    }
     return rows;
   });
 
