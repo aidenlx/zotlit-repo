@@ -17,8 +17,8 @@ import {
   CONTRACT_VERSION,
   templateSlotsForRoot,
 } from "@zotlit/shared/template-contract";
+import zoteroSchema from "@zotlit/zotero-data/zotero-schema/schema.json" with { type: "json" };
 import { FIELD_ALIASES } from "@zotlit/zotero-types";
-import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
 
 import { ZT_FIELD_ALIASES } from "../src/lib/context/zt-field-aliases.ts";
 import { CHILD_ITEM_TYPES } from "../src/lib/item-types.ts";

@@ -44,6 +44,7 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/search-tokenizer": "workspace:*",
+    "@zotlit/zotero-data": "catalog:",
     "ajv": "catalog:",
     "cross-env": "catalog:",
     "obsidian": "catalog:",

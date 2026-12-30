@@ -40,6 +40,7 @@
     "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/sqlite": "workspace:*",
+    "@zotlit/zotero-data": "catalog:",
     "oxlint": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:",

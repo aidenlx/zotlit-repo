@@ -225,11 +225,6 @@ if (release) {
 async function localSteps(): Promise<void> {
   await gateStep("Generated artifacts", () => checkGenerated(generatedRun));
 
-  await gateStep(
-    "Vendored sources",
-    () => sh`node packages/scripts/scripts/vendor-upstream.ts --check`,
-  );
-
   await gateStep("Lint", () => sh`pnpm lint`);
 
   await gateStep(

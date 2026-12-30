@@ -13,11 +13,6 @@
       }
     ]
   },
-  "include": [
-    "./lib/**/*.ts",
-    "./scripts/**/*.ts",
-    "./upstream-packages.ts",
-    "./vendor-sources.ts"
-  ],
+  "include": ["./lib/**/*.ts", "./scripts/**/*.ts", "./upstream-packages.ts"],
   "exclude": ["./node_modules"]
 }

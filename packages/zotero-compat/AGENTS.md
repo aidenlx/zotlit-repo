@@ -11,4 +11,4 @@ The functions that reproduce a value that the Zotero client computes from a reco
 
 ## Update to a new Zotero version
 
-Run `pnpm --filter @zotlit/zotero-compat update-client <ref>`. It vendors the client files at the new commit, regenerates the tables, runs the tests of this package and of `@zotlit/db`, and prints each port to compare and what to do with a case that fails.
+Run `pnpm --filter @zotlit/zotero-compat compare-client <ref>`. It prints each port to compare with its client places, and the steps of the update.

@@ -8,17 +8,14 @@ export default defineConfig({
     ...baseConfig.ignorePatterns,
     // Probes and drafts, which git ignores.
     ".scratch/**",
-    // Generated Fixture Vaults and the prebuilt plugin that they install.
+    // Generated Fixture Vaults.
     "tests/fixture-vault-*/**",
-    "packages/scripts/lib/fixture/vault-plugins/**",
     // Fixture Vault notes are test input that e2e cases read as written.
     "packages/scripts/lib/fixture/vault-pages/**",
     "packages/scripts/lib/fixture/graph-pages/**",
     // The scanner corpus is input that the scanner revision test hashes as written.
     "packages/citations/src/__fixtures__/citation-index/scanner-revision-corpus/**",
-    // Upstream files, copied as written.
-    "packages/zotero-types/zotero-schema/**",
-    "packages/zotero-compat/zotero-client/**",
+    // generate:sample-items of @zotlit/scripts writes these files.
     "packages/notes/src/core/template-preview/samples/generated/*.json",
   ],
 });

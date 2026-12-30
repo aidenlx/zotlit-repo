@@ -27,7 +27,6 @@
     "./lib/secret-rules.ts",
     "./lib/test-gates.ts",
     "./lib/ts-program.ts",
-    "./lib/vendor-upstream.ts",
     "./lib/workspace-files.ts",
     "./lib/zotlit-check.ts",
     "./scripts/ai-attribution.ts",
@@ -35,7 +34,6 @@
     "./scripts/design-warnings.ts",
     "./scripts/mutation-command.ts",
     "./scripts/prepare.ts",
-    "./scripts/vendor-upstream.ts",
     "./scripts/zotlit-check.ts",
     "./lib/paraglide-vite.ts"
   ]

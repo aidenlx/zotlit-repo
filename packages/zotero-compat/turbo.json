@@ -4,8 +4,9 @@
   "tasks": {
     "generate:client-data": {
       "inputs": [
+        "scripts/client-commit.ts",
         "scripts/generate-client-data.ts",
-        "zotero-client/**",
+        "scripts/properties-value.ts",
         "$TURBO_ROOT$/oxfmt.config.ts"
       ],
       "outputs": ["src/isbn-ranges.ts", "src/date-formats.ts"],

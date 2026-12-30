@@ -7,7 +7,6 @@ describe("the gate halves", () => {
     expect(gateSteps("local")).toEqual([
       "Format",
       "Generated artifacts",
-      "Vendored sources",
       "Lint",
       "Shared packages",
       "Snapshot size",

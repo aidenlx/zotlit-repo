@@ -12,7 +12,7 @@ import runtimeContract from "@zotlit/db/contract/ir.runtime.json" with { type: "
 import noteSchema from "@zotlit/db/contract/note.schema.json";
 import { planItemFilter, queryItemFrom } from "@zotlit/item-query";
 import { anyOf, arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
-import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
+import zoteroSchema from "@zotlit/zotero-data/zotero-schema/schema.json" with { type: "json" };
 
 import { MARKER_KEYS } from "./allowlist.ts";
 import { exportItemSnapshot } from "./export.ts";
