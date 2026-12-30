@@ -2,7 +2,10 @@ import { expect, it } from "vitest";
 
 import type { SendableAnnotation } from "./answers.ts";
 import { answeredBy, departed, isSendable } from "./answers.ts";
-import { edited, erased, opened, undeleted } from "./gestures.ts";
+import type { Edit } from "./edits.ts";
+import { editsOf } from "./edits.ts";
+import type { UnitEdit } from "./gestures.ts";
+import { answered, edited, erased, opened, undeleted } from "./gestures.ts";
 import { markUnit } from "./mark.ts";
 import type {
   AnnotationIdentity,
@@ -141,3 +144,81 @@ it.each(["failed", "forbidden"] as const)(
     expect(answeredBy(lost, { step: "read", answer: { kind } })).toBe(lost);
   },
 );
+
+const placed = (text: string, position: string) =>
+  markUnit({ position, sortIndex: "", pageLabel: "1", text });
+const onPage = opened(
+  IDENTITY,
+  copy(5, { mark: placed("quote", "here"), "tag:old": "0" }),
+);
+const withEdits = (...edits: readonly UnitEdit[]) =>
+  edits.reduce(
+    (record, edit) => edited(record, edit, inReplica(null))!,
+    onPage,
+  );
+
+it.each<[string, UnsentAnnotation, readonly Edit[]]>([
+  [
+    "a new annotation as a whole, with what the user wrote",
+    created(
+      { ...IDENTITY, key: newAnnotationKey(() => 0, null) },
+      { ...FIELDS, comment: "mine", "tag:new": "0" },
+    ),
+    [
+      { kind: "whole-annotation" },
+      { kind: "comment", to: "mine" },
+      { kind: "tags-added", names: ["new"] },
+    ],
+  ],
+  [
+    "each changed field, and tags by what the user did",
+    withEdits(
+      { unit: "color", from: "red", to: "blue" },
+      { unit: "tag:old", from: "0", to: null },
+      { unit: "tag:new", from: null, to: "0" },
+      { unit: "comment", from: "old", to: null },
+    ),
+    [
+      { kind: "comment", to: null },
+      { kind: "tags-added", names: ["new"] },
+      { kind: "tags-removed", names: ["old"] },
+      { kind: "color", to: "blue" },
+    ],
+  ],
+  [
+    "the text alone after an edit of the text",
+    withEdits({
+      unit: "mark",
+      from: placed("quote", "here"),
+      to: placed("quoted", "here"),
+    }),
+    [{ kind: "text", to: "quoted" }],
+  ],
+  [
+    "the place alone after a move",
+    withEdits({
+      unit: "mark",
+      from: placed("quote", "here"),
+      to: placed("quote", "there"),
+    }),
+    [{ kind: "position" }],
+  ],
+  [
+    "a delete, and not the edits before it",
+    erased(comment(mark, "old", "mine"), null),
+    [{ kind: "deleted" }],
+  ],
+  [
+    "a restore from the trash",
+    answered(
+      answeredBy(comment(mark, "old", "mine"), {
+        step: "read",
+        answer: { kind: "item", item: { ...copy(6), trashed: true } },
+      }),
+      "mine",
+    ),
+    [{ kind: "restored" }, { kind: "comment", to: "mine" }],
+  ],
+])("names %s", (_name, record, edits) => {
+  expect(editsOf(record)).toEqual(edits);
+});

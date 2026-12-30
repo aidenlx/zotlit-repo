@@ -1528,6 +1528,23 @@
     }
   ],
   "modal_unsent_discard_content": "These changes are not in Zotero. You cannot get them back after this.",
+  "modal_unsent_discard_edit": [
+    {
+      "declarations": ["input kind", "input value"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=comment": "Comment: {value}",
+        "kind=tags-added": "Tags added: {value}",
+        "kind=tags-removed": "Tags removed: {value}",
+        "kind=color": "Color: {value}",
+        "kind=text": "Quoted text: {value}",
+        "kind=position": "Position changed",
+        "kind=whole-annotation": "The whole annotation",
+        "kind=restored": "Annotation restored",
+        "kind=*": "Annotation deleted"
+      }
+    }
+  ],
   "settings_failed_unsent_discard": "Could not discard the changes",
   "settings_online_status_downloading": "Downloading items and collections: {done} of {total}…",
   "settings_online_status_downloaded": "Downloading items and collections: {done} so far…",

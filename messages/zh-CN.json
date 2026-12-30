@@ -2735,6 +2735,23 @@
     }
   ],
   "modal_unsent_discard_content": "这些更改不在 Zotero 中，此操作后无法恢复。",
+  "modal_unsent_discard_edit": [
+    {
+      "declarations": ["input kind", "input value"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=comment": "评论：{value}",
+        "kind=tags-added": "添加的标签：{value}",
+        "kind=tags-removed": "移除的标签：{value}",
+        "kind=color": "颜色：{value}",
+        "kind=text": "原文：{value}",
+        "kind=position": "位置已更改",
+        "kind=whole-annotation": "整条标注",
+        "kind=restored": "已恢复标注",
+        "kind=*": "已删除标注"
+      }
+    }
+  ],
   "settings_failed_unsent_discard": "无法放弃更改",
   "settings_online_status_downloading": "正在下载条目和分类：{done} / {total}…",
   "settings_online_status_downloaded": "正在下载条目和分类：已下载 {done} 个…",

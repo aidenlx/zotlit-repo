@@ -1,4 +1,5 @@
 import type { SenderState } from "#core/unsent-annotation/delivery.ts";
+import type { Edit } from "#core/unsent-annotation/edits.ts";
 import type {
   Target,
   UnsentAnnotation,
@@ -15,14 +16,18 @@ import {
 } from "effect";
 import type { App } from "obsidian";
 
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { itemToTemplateBaseData } from "@zotlit/db/domain";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { LibrarySourceKind } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
   AnnotationToOpen,
   PaperToDecide,
+  SendCondition,
   UnsentElsewhere,
   UnsentSummary,
 } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
@@ -39,6 +44,7 @@ import {
   statusOf,
   wordOf,
 } from "#core/unsent-annotation/delivery.ts";
+import { editsOf } from "#core/unsent-annotation/edits.ts";
 import { markOf } from "#core/unsent-annotation/mark.ts";
 import { shownFields } from "#core/unsent-annotation/model.ts";
 import { isZoteroOrg } from "#core/unsent-annotation/stored-form.ts";
@@ -53,10 +59,15 @@ import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 
+export type LocalZoteroState =
+  | { readonly kind: "open"; readonly serverID: string }
+  | { readonly kind: "closed" }
+  | { readonly kind: "not-known" };
+
 export interface PresentZotero {
   readonly source: LibrarySourceKind;
   readonly target: Effect.Effect<Option.Option<Target | null>>;
-  readonly openServerID: Effect.Effect<Option.Option<string>>;
+  readonly localZotero: Effect.Effect<LocalZoteroState>;
   readonly changes: Stream.Stream<unknown>;
   readonly hasLeftGroup: (groupID: number) => Effect.Effect<boolean>;
 }
@@ -82,6 +93,12 @@ const NOT_KNOWN = {
   stuck: [] as readonly Unsent[],
 };
 
+const conditionBeside = (
+  localZotero: LocalZoteroState,
+  ofSender: SendCondition,
+): SendCondition =>
+  localZotero.kind === "closed" ? { kind: "offline" } : ofSender;
+
 const countOf = ({ waiting, notAllowed, decisions }: UnsentSummary) =>
   waiting + notAllowed + decisions;
 
@@ -96,21 +113,43 @@ function reasonToDiscard({ record, status }: Unsent): string | null {
 }
 
 const LABEL_LENGTH = 80;
+const QUOTE_LENGTH = 60;
+
+const shortened = (text: string, length: number) =>
+  text.length > length ? `${text.slice(0, length).trimEnd()}…` : text;
+
+function valueOf(edit: Edit): string {
+  if ("names" in edit) return edit.names.join(", ");
+  if (!("to" in edit)) return "";
+  if (edit.to === null) return m.annot_view_conflict_no_value();
+  return edit.kind === "color"
+    ? annotationColorLabel(edit.to)
+    : markupToPlainText(edit.to);
+}
+
+const editText = (edit: Edit) =>
+  m.modal_unsent_discard_edit({
+    kind: edit.kind,
+    value: shortened(valueOf(edit), LABEL_LENGTH),
+  });
 
 /** The annotation of a delete that Zotero does not take is still there. */
 const fieldsOf = (record: UnsentAnnotation) =>
   shownFields(record, { row: null, turnedDown: true });
 
-const nameOf = (record: UnsentAnnotation) => {
+const quoteOf = (record: UnsentAnnotation) =>
+  markupToPlainText(markOf(fieldsOf(record) ?? {}).text);
+
+const typeAndPageOf = (record: UnsentAnnotation) => {
   const { pageLabel } = markOf(fieldsOf(record) ?? {});
-  return (
-    copiedText(wordsOf(record)) ||
-    [
-      m.workbench_annotation_type({ type: record.type }),
-      ...(pageLabel ? [m.workbench_annotation_page({ page: pageLabel })] : []),
-    ].join(" · ")
-  );
+  return [
+    m.workbench_annotation_type({ type: record.type }),
+    ...(pageLabel ? [m.workbench_annotation_page({ page: pageLabel })] : []),
+  ].join(" · ");
 };
+
+const nameOf = (record: UnsentAnnotation) =>
+  copiedText(wordsOf(record)) || typeAndPageOf(record);
 
 const wordsOf = (record: UnsentAnnotation) => {
   const fields = fieldsOf(record) ?? {};
@@ -338,8 +377,18 @@ export const layerUnsentLibrary = (
         const content = createFragment();
         content.createEl("p", { text: m.modal_unsent_discard_content() });
         const names = content.createEl("ul");
-        for (const record of records)
-          names.createEl("li", { text: nameOf(record).slice(0, LABEL_LENGTH) });
+        for (const record of records) {
+          const line = names.createEl("li", {
+            text: editsOf(record).map(editText).join(" · "),
+          });
+          line.createDiv({
+            cls: cn("zt:text-muted-foreground"),
+            text: shortened(
+              quoteOf(record) || typeAndPageOf(record),
+              QUOTE_LENGTH,
+            ),
+          });
+        }
         const discards = yield* awaitConfirm(
           {
             title: m.modal_unsent_discard_title({ count: records.length }),
@@ -364,13 +413,14 @@ export const layerUnsentLibrary = (
         ],
         { concurrency: "unbounded" },
       ).pipe(
-        Stream.mapEffect(() => present),
+        Stream.mapEffect(() => Effect.zip(present, zotero.localZotero)),
         // The sender changes at each key, and the papers need a read.
         Stream.changes,
         Stream.mapEffect(
-          Effect.fnUntraced(function* (now) {
+          Effect.fnUntraced(function* ([now, localZotero]) {
             const { summary, elsewhere, stuck } = now;
             return {
+              localZotero,
               source: zotero.source,
               summary,
               elsewhere,
@@ -386,12 +436,12 @@ export const layerUnsentLibrary = (
       );
 
       const openData = Effect.gen(function* () {
-        const serverID = yield* zotero.openServerID;
+        const localZotero = yield* zotero.localZotero;
         const { target, summary } = yield* present;
-        if (Option.isNone(serverID) || summary === null) return null;
-        const isAwaitingOther =
-          serverID.value !== target && countOf(summary) > 0;
-        return { serverID: serverID.value, isAwaitingOther };
+        if (localZotero.kind !== "open" || summary === null) return null;
+        const { serverID } = localZotero;
+        const isAwaitingOther = serverID !== target && countOf(summary) > 0;
+        return { serverID, isAwaitingOther };
       });
       const otherDataOpen = Stream.merge(
         Stream.succeed(undefined),
@@ -408,7 +458,10 @@ export const layerUnsentLibrary = (
         changes: Stream.zipLatestWith(
           summaries,
           sender.condition,
-          (now, condition) => ({ ...now, condition }),
+          ({ localZotero, ...now }, condition) => ({
+            ...now,
+            condition: conditionBeside(localZotero, condition),
+          }),
         ),
         open,
         editAccessRequests: Stream.fromPubSub(editAccessRequests),

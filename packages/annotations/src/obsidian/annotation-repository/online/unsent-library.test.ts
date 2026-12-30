@@ -604,6 +604,7 @@ const localOf = Effect.fnUntraced(function* (
   const present = presentLocalZotero(zoteroReads, {
     state: Effect.succeed({ kind: "probing" }),
     changes: Stream.never,
+    capabilityChanges: Stream.never,
   });
   const library = yield* libraryOf(online, KNOWN, { present });
   return {
