@@ -16,6 +16,7 @@ export const mobileHost = defineHost<typeof mobileFeatures, never>({
     pages: ["citations", "zotero", "advanced"],
   },
   fileMenu: [
+    "note-feature",
     "annotation-history",
     "indexed-key",
     "keep-on-device",

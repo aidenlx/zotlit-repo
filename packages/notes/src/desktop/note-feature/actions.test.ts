@@ -28,6 +28,7 @@ it("offers Profile switching only for the active Literature Note and opens its c
     }),
     noteActions: stubService<NoteDeps["noteActions"]>("NoteActions", {
       switchProfile,
+      updateNote: vi.fn(async () => {}),
     }),
     importChildNotes: vi.fn(),
   };

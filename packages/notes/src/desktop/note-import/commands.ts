@@ -18,7 +18,7 @@ import type { BatchImportPorts, BatchImportServices } from "./batch-import.ts";
 import { runBatchImportAll, runChildImportByKey } from "./batch-import.ts";
 import type { NoteImportView } from "./view.ts";
 
-import { withLiteratureNote } from "#desktop/note-feature/actions.ts";
+import { withLiteratureNote } from "#obsidian/note-feature/update-actions.ts";
 
 type ImportCommandServices = BatchImportServices | Notifier;
 
