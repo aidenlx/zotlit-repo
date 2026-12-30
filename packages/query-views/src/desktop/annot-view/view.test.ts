@@ -462,6 +462,48 @@ it("takes out the card of a new annotation that the query leaves out once the da
   expect(shownCards(view)).toEqual([OLD]);
 });
 
+it("takes out the card of a new annotation that the query leaves out when the database held the annotation before the list did", async () => {
+  const { view, until, zoteroChanged, annotations, database } =
+    await openWithCards([OLD]);
+  database.holds = [OLD, NEW];
+  database.leavesOut = [NEW];
+  await zoteroChanged();
+
+  annotations.lists[PDF] = listOf(PDF, [NEW, OLD]);
+  annotations.emit("annotations-changed", PDF);
+  await until((s) => s.annotations?.length === 2);
+
+  await until((s) => s.annotations?.length === 1);
+  expect(shownCards(view)).toEqual([OLD]);
+});
+
+it("takes out the card of a new annotation that the query leaves out when the list learns only after two database changes that Zotero stored it", async () => {
+  const { view, until, zoteroChanged, annotations, database } =
+    await openWithCards([OLD]);
+  const stored = listOf(PDF, [NEW, OLD]);
+  const listRun = Promise.withResolvers<void>();
+  database.afterRun = listRun.resolve;
+  annotations.lists[PDF] = {
+    ...stored,
+    annotations: stored.annotations.map((annotation) =>
+      annotation.key === NEW ? { ...annotation, version: null } : annotation,
+    ),
+  };
+  annotations.emit("annotations-changed", PDF);
+  await listRun.promise;
+  await view.read;
+  database.holds = [OLD, NEW];
+  database.leavesOut = [NEW];
+  await zoteroChanged();
+  await zoteroChanged();
+
+  annotations.lists[PDF] = stored;
+  annotations.emit("annotations-changed", PDF);
+
+  await until((s) => s.annotations?.length === 1);
+  expect(shownCards(view)).toEqual([OLD]);
+});
+
 async function openWithUnsaved(field: "comment" | "tags") {
   const opened = await openWithNewCard();
   const { until, zoteroChanged, annotations, database } = opened;
