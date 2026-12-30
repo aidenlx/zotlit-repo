@@ -164,14 +164,22 @@ The first part that uses Base UI adds the package.
 - Each surface has one source, a background variable of the theme, so a
   tinted theme keeps its tint. A light theme shows the source as it is. A dark
   theme shows it one step darker or lighter, so that each surface is lighter
-  than the one behind it, also when the background is pure black. A theme that
+  than the one behind it, also when the background is pure black. The steps
+  are `--zpr-step-paper`, `--zpr-step-bar` and `--zpr-step-pop`. A theme that
   gives a `--pdf-*` source its own color moves that surface, and can change
   the order.
-- Text that carries information has a contrast of at least 4.5:1 with its
-  surface. The faintest role for such text is `--text-muted`, for example for
-  the page number of an outline row. `--text-faint` is for a mark that carries
-  none, such as a separator or a placeholder that repeats a label. When a
-  theme's own muted text is below 4.5:1, the reader keeps the theme's color.
+- `--text-muted` is the faintest role for text that carries information, for
+  example for the page number of an outline row. `--text-faint` is for a mark
+  that carries none, such as a separator or a placeholder that repeats a
+  label.
+- What is measured: each informative text of the chrome on each of the four
+  surfaces, in the default theme, light and dark. Normal and muted text have a
+  contrast of at least 4.5:1 on all four. The error text (`--text-error`) has
+  it on the desk, the paper and the bar of the dark theme. It has 4.3:1 on the
+  pop, and 4.2:1 in the light theme, where the surface is the theme's own.
+- A theme can break this: its text can be below 4.5:1 on its own background,
+  and the steps of light take a little more. The reader keeps the theme's
+  color.
 - A color of the user's data, such as a highlight, is a runtime value. It
   arrives as a custom property, and a class reads it.
 

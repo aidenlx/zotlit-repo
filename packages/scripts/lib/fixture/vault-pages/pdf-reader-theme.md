@@ -22,12 +22,13 @@ display menu of the reader toolbar and in **More options** of the reader view.
 | Open the sidebar and look at the page thumbnail in the dark theme. | The thumbnail shows the same dark page as the view. |
 | Change back to the light theme. | The page is light again, with its first colours. |
 | With **Adapt to theme** on, open another tab in front of the PDF, change the theme, then go back to the PDF tab. | The PDF shows the colours of the new theme at once, with no scroll. |
-| In the dark theme, turn **Adapt to theme** off. | The page is white with its first colours, as in the light theme. |
+| In the dark theme, turn **Adapt to theme** off. | The page is white with its first colours, as in the light theme. It is still white after you reload Obsidian and open the PDF again. |
 | With **Adapt to theme** on, close the PDF and open it again. | **Adapt to theme** is still on, and the page opens in the colours of the theme. |
 | In the light theme, with **Adapt to theme** on, turn on a CSS snippet with `body { --pdf-page-background: #f4ecd8; }`. | The page turns sepia. The "H" stays black and the rectangle stays dark blue. |
 
-The desktop check, `pnpm e2e --project=desktop src/reader.e2e.ts -t R-4`,
-covers the theme before the first choice, the option off and on, the change to the dark theme and back, the
+The desktop check, `pnpm e2e --project=desktop src/reader.e2e.ts -t E-13`,
+covers the theme before the first choice, the option off and on, the
+option kept off in the dark theme after a reload, the change to the dark theme and back, the
 background tab, and the option kept for the next reader, on `chrome.pdf` in
 ZotLit Reader alone. The colours in the table stay manual.
 `persist.test.ts` in `packages/pdf-reader/src/core/persist/` checks that the

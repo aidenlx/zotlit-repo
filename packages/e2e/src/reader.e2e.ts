@@ -1627,9 +1627,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             await up;
             return page.until("the stored width", () => {
               const stored = (
-                app.loadLocalStorage(`${page.reader.viewType}:sidebar`) as {
-                  width?: number;
-                } | null
+                page.reader.stored("sidebar") as { width?: number } | undefined
               )?.width;
               return stored !== undefined &&
                 stored !== width &&
@@ -1803,9 +1801,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           page.press(await option("matchDiacritics"), "Match diacritics");
           const diacritics = await settle("cafe with diacritics", 1);
 
-          const saved = app.loadLocalStorage(
-            `${page.reader.viewType}:find-options`,
-          );
+          const saved = page.reader.stored("find-options");
 
           await keys.key("Escape");
           const closed = await page.until(
@@ -2701,9 +2697,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           };
           const storedPosition = () =>
             (
-              app.loadLocalStorage(`${page.reader.viewType}:positions`) as
+              page.reader.stored("positions") as
                 | { readonly pageIndex: number; readonly top: number }[]
-                | null
+                | undefined
             )?.[0];
           const placeOf = (reader: NonNullable<typeof first.reader>) =>
             reader.position()?.place ?? null;
@@ -3073,8 +3069,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           await first.reader.settled();
           const unchosenLight = {
             ...read(first.reader),
-            kept:
-              app.loadLocalStorage(`${page.reader.viewType}:themed`) !== null,
+            kept: page.reader.stored("themed") !== undefined,
           };
           first.reader.set({ themed: true });
           await first.reader.settled();
@@ -3118,8 +3113,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             dark,
             next: nextRead,
             back: read(first.reader),
-            kept:
-              app.loadLocalStorage(`${page.reader.viewType}:themed`) === true,
+            kept: page.reader.stored("themed") === true,
           };
         },
         { path: "attachments/pdf-reader/chrome.pdf" },
@@ -3134,6 +3128,54 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         back: { themed: true, inverted: false },
         kept: true,
       });
+    });
+
+    it("keeps Adapt to theme off in a dark theme after a reload (E-13)", async () => {
+      await using cleanup = new AsyncDisposableStack();
+      const before = await obRun(vaultId, ({ app, page }) => {
+        const key = `${page.reader.viewType}:themed`;
+        const value = JSON.stringify(app.loadLocalStorage(key));
+        app.saveLocalStorage(key, null);
+        return { key, value, theme: app.vault.getConfig("theme") };
+      });
+      cleanup.defer(async () => {
+        await obRun(
+          vaultId,
+          ({ app }, { key, value, theme }) => {
+            app.saveLocalStorage(key, JSON.parse(value));
+            app.changeTheme(theme);
+          },
+          before,
+        );
+      });
+      const openInDark = (turnOff: boolean) =>
+        obRun(
+          vaultId,
+          async ({ app, page }, { path, turnOff }) => {
+            await using cleanup = new AsyncDisposableStack();
+            app.changeTheme("obsidian");
+            const file = app.vault.getFileByPath(path)!;
+            const view = await page.reader.openNew(cleanup, file, {
+              pane: "tab",
+            });
+            const reader = await page.until("the reader", () => view.reader);
+            await reader.whenReady();
+            await reader.settled();
+            if (turnOff) reader.set({ themed: false });
+            await reader.settled();
+            return {
+              dark: document.body.hasClass("theme-dark"),
+              themed: reader.state.get().themed,
+              inverted: reader.root.hasAttribute("data-zpr-inverted"),
+            };
+          },
+          { path: CHROME_PDF, turnOff },
+          { timeoutMs: 30_000 },
+        );
+      const off = { dark: true, themed: false, inverted: false };
+      expect(await openInDark(true)).toEqual(off);
+      await reloadWindow(vaultId);
+      expect(await openInDark(false)).toEqual(off);
     });
 
     it("asks for the password of a locked PDF and opens it with that password (E-14)", async () => {

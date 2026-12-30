@@ -18,6 +18,8 @@ import {
   wikilinkAlias,
 } from "@zotlit/shared/passage-label";
 
+import { hostStorage } from "#/obsidian/storage.ts";
+
 const SECTIONS: Readonly<Record<NonNullable<MenuItem["section"]>, string>> = {
   copy: "clipboard",
   link: "clipboard",
@@ -114,7 +116,6 @@ export function obsidianHost(
   const { pdf } = target;
   const vaultFile =
     "file" in pdf && !(pdf.file instanceof TExternalFile) ? pdf.file : null;
-  const prefix = `${layer.viewType}:`;
   const host: ReaderHost = {
     t: layer.t,
     dateTime: layer.dateTime,
@@ -142,10 +143,7 @@ export function obsidianHost(
     openExternal: (url) => {
       target.element.win.open(url);
     },
-    storage: {
-      get: (key) => app.loadLocalStorage(prefix + key) as unknown,
-      set: (key, value) => app.saveLocalStorage(prefix + key, value),
-    },
+    storage: hostStorage(app, `${layer.viewType}:`),
     report: layer.report,
     log: layer.log,
     watchTheme: (onChange) => {

@@ -1,7 +1,3 @@
-.zpr-root[data-zpr-kind="view"] {
-  box-shadow: 0 0 0 100vmax var(--zpr-surface-desk);
-}
-
 .zpr-root .pdfViewer .page {
   --page-border: calc(4px * var(--scale-factor)) solid transparent;
   --page-margin: 0 auto;

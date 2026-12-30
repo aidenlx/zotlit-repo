@@ -1,17 +1,10 @@
 import { expect, it } from "vitest";
 
 import { readThemed, writeThemed } from "#/core/persist/settings.ts";
+import { testStorage } from "#test/storage.ts";
 
 it("adapts the page to a dark theme until the user chooses, and keeps the choice in both themes", () => {
-  const values = new Map<string, unknown>();
-  const host = {
-    storage: {
-      get: (key: string) => values.get(key),
-      set: (key: string, value: unknown) => {
-        values.set(key, value);
-      },
-    },
-  };
+  const host = { storage: testStorage() };
   const themed = () => ({
     dark: readThemed(host, true),
     light: readThemed(host, false),

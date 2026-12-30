@@ -90,7 +90,7 @@ export function renderChrome(
                   data-zpr-part="scroller"
                   tabIndex={-1}
                   style={{ position: "absolute" }}
-                  className="zpr:absolute zpr:inset-0 zpr:overflow-auto zpr:[scrollbar-gutter:stable] zpr:bg-desk zpr:outline-none"
+                  className="zpr:absolute zpr:inset-0 zpr:overflow-auto zpr:pb-(--zpr-bottom-room,0px) zpr:[scrollbar-gutter:stable] zpr:bg-desk zpr:outline-none"
                   ref={(element) => {
                     if (element) found.scroller = element;
                   }}

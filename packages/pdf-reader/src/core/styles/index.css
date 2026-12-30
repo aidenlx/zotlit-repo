@@ -104,6 +104,9 @@
   }
 
   .theme-dark .zpr-root {
+    --zpr-step-paper: 1%;
+    --zpr-step-bar: 3%;
+    --zpr-step-pop: 5%;
     --zpr-surface-desk: color-mix(
       in srgb,
       var(--pdf-background, var(--background-primary)),
@@ -112,13 +115,17 @@
     --zpr-surface-paper: color-mix(
       in srgb,
       var(--pdf-page-background, var(--background-primary)),
-      #fff 2%
+      #fff var(--zpr-step-paper)
     );
     --zpr-surface-bar: color-mix(
       in srgb,
       var(--pdf-sidebar-background, var(--background-primary)),
-      #fff 6%
+      #fff var(--zpr-step-bar)
     );
-    --zpr-surface-pop: color-mix(in srgb, var(--background-primary), #fff 10%);
+    --zpr-surface-pop: color-mix(
+      in srgb,
+      var(--background-primary),
+      #fff var(--zpr-step-pop)
+    );
   }
 }
