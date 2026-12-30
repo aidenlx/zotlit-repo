@@ -392,6 +392,7 @@ describe("libraryStream", () => {
   it.effect.each([
     { reason: "rate limit", code: 4429, seconds: 60 },
     { reason: "refusal", code: 4400, seconds: 20 },
+    { reason: "refused key", code: 4403, seconds: 20 },
   ])(
     "keeps the wait after a $reason when the network returns",
     ({ code, seconds }) =>
@@ -401,6 +402,8 @@ describe("libraryStream", () => {
         yield* sleepArmed("10 seconds");
         yield* TestClock.adjust("10 seconds");
         (yield* stream.server.nextSocket).close(code);
+        yield* stream.opened(2);
+        yield* SubscriptionRef.set(stream.synced, 1);
         yield* sleepArmed(`${seconds} seconds`);
         yield* TestClock.adjust(`${seconds - 1} seconds`);
         yield* stream.networkReturns;

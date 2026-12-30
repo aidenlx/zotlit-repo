@@ -1426,7 +1426,7 @@ it("offers a mark for the text that was selected when the group of its PDF can b
   await vi.waitFor(() => expect(createPopup()).not.toBeNull());
 });
 
-it("takes the tools of an open PDF away once its group is read-only, and gives them back with no tool on", async () => {
+it("takes the tools of an open PDF away once its group is read-only, and gives them back with no tool on and the undo history kept", async () => {
   const { annotations, editor, reader, view } = await onlineReader(
     { key: "RGRPDF24", owner: "zotlit-attachment" },
     { kind: "writable" },
@@ -1437,6 +1437,7 @@ it("takes the tools of an open PDF away once its group is read-only, and gives t
   annotations.setCapability(GROUP_READ_ONLY);
   expect(reader.toolbarEl.childElementCount).toBe(0);
   expect(view.containerEl.dataset.ztArmed).toBeUndefined();
+  expect(annotations.histories).toEqual(new Map([["RGRPDF24", 1]]));
 
   annotations.setCapability({ kind: "writable" });
   expect(highlightTool(reader)!.getAttribute("aria-pressed")).toBe("false");

@@ -172,7 +172,7 @@ export const onlineRepository = Effect.fnUntraced(function* (
     readonly capabilityOf?: (attachmentKey: string) => EditingCapability;
     readonly rows?: RowSource;
     readonly sends?: boolean;
-    readonly knownAccess?: OnlineAccess;
+    readonly knownAccess?: OnlineAccess | null;
     readonly key?: KeyDescription["access"];
     readonly zotero?: ReturnType<typeof zoteroServer>;
   } = {},
@@ -229,13 +229,16 @@ export const onlineRepository = Effect.fnUntraced(function* (
     access: OnlineAccess,
   ): Extract<AccessAnswer["access"], { kind: "known" }> => ({ kind: "known", access });
   const told = yield* SubscriptionRef.make<AccessAnswer>({
-    access: known(
-      options.knownAccess ?? {
-        userID: USER_ID,
-        library: { access: "edit", notes: true },
-        groups: { [GROUP_ID]: "edit" },
-      },
-    ),
+    access:
+      options.knownAccess === null
+        ? { kind: "unknown" }
+        : known(
+            options.knownAccess ?? {
+              userID: USER_ID,
+              library: { access: "edit", notes: true },
+              groups: { [GROUP_ID]: "edit" },
+            },
+          ),
     serial: 0,
     era: 0,
   });
