@@ -73,18 +73,16 @@ class Resolver {
     return out;
   }
   #group(items: CiteItem[], start: number, end: number): CiteItem[] {
-    const { groups } = this;
-    const seen = this.#seen;
-    const at = groups.length;
-    const fresh = !seen.has(start);
-    seen.add(start);
-    if (fresh) groups.push(null!);
-
-    const done = items.map((item) => {
+    const done: GroupItem[] = [];
+    if (!this.#seen.has(start)) {
+      this.#seen.add(start);
+      this.groups.push({ start, end, items: done });
+    }
+    for (const item of items) {
       const prefix = trim(this.#inlines(item.prefix));
       const all = this.#inlines(item.suffix);
       const suffix = all[0]?.t === "Space" ? [all[0], ...trim(all)] : trim(all);
-      return {
+      done.push({
         id: item.id,
         noteNum: this.#number ?? item.noteNum,
         mode: item.mode,
@@ -93,9 +91,8 @@ class Resolver {
         prefix,
         suffix,
         locator: parseLocator(suffix).locator,
-      };
-    });
-    if (fresh) groups[at] = { start, end, items: done };
+      });
+    }
     return done.map((i) => ({ ...i, at: i.start }));
   }
   #inline(x: Inline, out: Inline[]): void {

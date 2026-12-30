@@ -2,7 +2,11 @@ import type { Source } from "#worker/citation-reader/source.ts";
 
 import { dynamicRegExp } from "@zotlit/config/regex";
 
-import { Chunk, rootOffset } from "#worker/citation-reader/source.ts";
+import {
+  Chunk,
+  NOTE_TRAILING_BREAKS,
+  rootOffset,
+} from "#worker/citation-reader/source.ts";
 
 /** What a rule reads at one place: the text up to `end`. Hidden text is cut out; other text stays, and no rule looks inside it. */
 export interface Token {
@@ -34,7 +38,7 @@ export interface Visible {
 /** Reads from left to right. The first rule that opens wins, and takes its text whole; at one place, the order of `rules` decides. */
 export function hide(note: Source, rules: readonly Rule[]): Visible {
   const { s } = note;
-  const last = s.length - 3;
+  const last = s.length - NOTE_TRAILING_BREAKS;
   const opener = dynamicRegExp(
     "Match the opening characters of installed rules",
     `[${rules

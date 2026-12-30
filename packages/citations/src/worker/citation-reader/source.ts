@@ -10,14 +10,6 @@ export interface Source {
   readonly depth: number;
   readonly line: number;
   readonly col: number;
-  failed?: {
-    readonly at: Set<number>;
-
-    readonly html: string | null;
-    readonly divs: number;
-    readonly inList: boolean;
-    readonly breaks: boolean;
-  };
 }
 
 export function rootOffset(src: Source, i: number): number {
@@ -77,7 +69,9 @@ export class Chunk {
   }
 }
 
-/** The whole note: no `\r`, tabs as spaces (Pandoc's tabFilter), and three line breaks at the end. */
+export const NOTE_TRAILING_BREAKS = 3;
+
+/** The whole note: no `\r`, tabs as spaces (Pandoc's tabFilter), and padding at the end. */
 export function noteSource(text: string, tabStop = 4): Source {
   let s = text;
   const at = [0];
@@ -105,9 +99,13 @@ export function noteSource(text: string, tabStop = 4): Source {
     s += text.slice(copied);
   }
   let breaks = 0;
-  while (breaks < 3 && s.charCodeAt(s.length - 1 - breaks) === 10) breaks++;
+  while (
+    breaks < NOTE_TRAILING_BREAKS &&
+    s.charCodeAt(s.length - 1 - breaks) === 10
+  )
+    breaks++;
   return {
-    s: s + "\n".repeat(3 - breaks),
+    s: s + "\n".repeat(NOTE_TRAILING_BREAKS - breaks),
     at,
     root,
     depth: 0,

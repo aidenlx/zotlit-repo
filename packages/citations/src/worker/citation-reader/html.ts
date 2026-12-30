@@ -86,7 +86,7 @@ export function readTag(s: string, at: number, strict = true): Tag | null {
   )
     return null;
   let attrs = NONE;
-  let state = 0;
+  let state: "beforeAttribute" | "afterName" = "beforeAttribute";
   let last = "";
   for (;;) {
     if (i >= n)
@@ -111,7 +111,7 @@ export function readTag(s: string, at: number, strict = true): Tag | null {
         };
       }
       i++;
-      state = 0;
+      state = "beforeAttribute";
       continue;
     }
     if (c === 62)
@@ -120,15 +120,15 @@ export function readTag(s: string, at: number, strict = true): Tag | null {
       i++;
       if (s.charCodeAt(i) === 62)
         return { kind: "open", name, attrs, end: i + 1 };
-      state = 0;
+      state = "beforeAttribute";
       continue;
     }
-    if (c === 61 && state === 1) {
+    if (c === 61 && state === "afterName") {
       i++;
       while (i < n && white(s.charCodeAt(i))) i++;
       if (i >= n) continue;
       c = s.charCodeAt(i);
-      state = 0;
+      state = "beforeAttribute";
       if (c === 62 || (xml && c === 63)) continue;
       let value: string;
       if (c === 34 || c === 39) {
@@ -167,7 +167,7 @@ export function readTag(s: string, at: number, strict = true): Tag | null {
     if (strict && !xml && !shut && !isName(last)) return null;
     if (attrs === NONE) attrs = new Map();
     if (!attrs.has(last)) attrs.set(last, "");
-    state = 1;
+    state = "afterName";
   }
 }
 

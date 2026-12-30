@@ -62,6 +62,29 @@ interface State {
   readonly notes: Def<Block[]> | null;
 }
 
+interface BracketMemo {
+  failures?: Pick<State, "html" | "divs" | "inList" | "breaks"> & {
+    at: Set<number>;
+  };
+  successes?: Map<
+    number,
+    {
+      value: unknown;
+      before: number;
+      after: number;
+      end: number;
+      strSrc: Source | null;
+      strAt: number;
+    }
+  >;
+}
+
+interface PipeSearch {
+  source: Source;
+  from: number;
+  at: number;
+}
+
 const find = <T>(d: Def<T> | null, key: string): T | undefined => {
   for (let entry = d; entry; entry = entry.next)
     if (entry.key === key) return entry.value;
@@ -132,44 +155,34 @@ export class Parser {
     return find(this.st.notes, ref);
   }
 
-  readonly #successes = new WeakMap<
-    Source,
-    Map<
-      number,
-      {
-        value: unknown;
-        before: number;
-        after: number;
-        end: number;
-        strSrc: Source | null;
-        strAt: number;
-      }
-    >
-  >();
-  #once<T>(kind: number, f: () => T | null): T | null {
+  readonly #brackets = new WeakMap<Source, BracketMemo>();
+  #memoizedBracket<T>(kind: number, f: () => T | null): T | null {
     const { src, st, strSrc } = this;
     if (strSrc !== null && strSrc !== src && strSrc.depth >= src.depth)
       return f();
-    let memo = src.failed;
+    let memo = this.#brackets.get(src);
+    if (!memo) {
+      memo = {};
+      this.#brackets.set(src, memo);
+    }
+    let failures = memo.failures;
     if (
-      !memo ||
-      memo.html !== st.html ||
-      memo.divs !== st.divs ||
-      memo.inList !== st.inList ||
-      memo.breaks !== st.breaks
+      !failures ||
+      failures.html !== st.html ||
+      failures.divs !== st.divs ||
+      failures.inList !== st.inList ||
+      failures.breaks !== st.breaks
     )
-      src.failed = memo = {
+      memo.failures = failures = {
         at: new Set(),
-
         html: st.html,
         divs: st.divs,
         inList: st.inList,
         breaks: st.breaks,
       };
     const key = this.i * 32 + kind * 8 + (st.links ? 4 : 0) + st.quote;
-    if (memo.at.has(key)) return null;
-    let entries = this.#successes.get(src);
-    const saved = entries?.get(key);
+    if (failures.at.has(key)) return null;
+    const saved = memo.successes?.get(key);
     if (saved && kind !== 1 && saved.before === st.noteNum) {
       this.#set({ noteNum: saved.after });
       this.i = saved.end;
@@ -178,13 +191,10 @@ export class Parser {
       return saved.value as T;
     }
     const got = f();
-    if (got === null) memo.at.add(key);
+    if (got === null) failures.at.add(key);
     else if (kind !== 1) {
-      if (!entries) {
-        entries = new Map();
-        this.#successes.set(src, entries);
-      }
-      entries.set(key, {
+      memo.successes ??= new Map();
+      memo.successes.set(key, {
         value: got,
         before: st.noteNum,
         after: this.st.noteNum,
@@ -196,15 +206,15 @@ export class Parser {
     return got;
   }
 
-  #keep = 0;
+  #retainTextDepth = 0;
   document(): Block[] {
-    this.#keep++;
+    this.#retainTextDepth++;
     const result = this.blocks();
-    this.#keep--;
+    this.#retainTextDepth--;
     return result;
   }
   #add(out: Inline[], x: Inline): void {
-    if (this.#keep > 0 || !isText(x)) push(out, x);
+    if (this.#retainTextDepth > 0 || !isText(x)) push(out, x);
   }
 
   #attempt<T>(f: () => T | false | null): T | false | null {
@@ -653,7 +663,8 @@ export class Parser {
     const from = this.i;
     this.#skipSpaces();
     const hard = this.i - from > 1 && this.#endline(null);
-    if (this.#keep > 0) push(out, { t: hard ? "LineBreak" : "Space" });
+    if (this.#retainTextDepth > 0)
+      push(out, { t: hard ? "LineBreak" : "Space" });
     return true;
   }
 
@@ -987,7 +998,7 @@ export class Parser {
     if (i === from) return false;
     this.i = i;
     this.#updateLastStr();
-    if (this.#keep > 0) push(out, STR(s.slice(from, i)));
+    if (this.#retainTextDepth > 0) push(out, STR(s.slice(from, i)));
     if (
       this.#code_() === SP &&
       s.charCodeAt(i - 1) === 46 &&
@@ -1138,7 +1149,7 @@ export class Parser {
   #balanced(): boolean {
     return (
       this.#code_() === LB &&
-      this.#once(2, () => this.#balancedText() || null) === true
+      this.#memoizedBracket(2, () => this.#balancedText() || null) === true
     );
   }
   #balancedText(): boolean {
@@ -1187,7 +1198,7 @@ export class Parser {
       /[@^]/.test(sub.s) ? st.noteNum : 0,
       st.inNote,
       st.breaks,
-      this.#keep > 0,
+      this.#retainTextDepth > 0,
     ].join(":");
     const saved = this.#labels.get(key);
     if (saved) {
@@ -1354,7 +1365,7 @@ export class Parser {
 
   #source(): { url: string; title: string } | null {
     if (this.#code_() !== LP) return null;
-    return this.#once(3, () => this.#target_());
+    return this.#memoizedBracket(3, () => this.#target_());
   }
   #target_(): { url: string; title: string } | null {
     return this.#attempt(() => {
@@ -1714,17 +1725,17 @@ export class Parser {
 
   #deferredLabel(from: number, to: number) {
     const { src, st } = this;
-    const keep = this.#keep;
+    const retainTextDepth = this.#retainTextDepth;
     return () => {
       const parser = new Parser(src, this.ext);
       parser.st = st;
-      parser.#keep = keep;
+      parser.#retainTextDepth = retainTextDepth;
       return parser.#content(from, to);
     };
   }
 
   #bareloc(first: CiteItem): CiteItem[] | null {
-    return this.#once(1, () => this.#locatorCite(first));
+    return this.#memoizedBracket(1, () => this.#locatorCite(first));
   }
   #locatorCite(first: CiteItem): CiteItem[] | null {
     return this.#attempt(() => {
@@ -1754,7 +1765,7 @@ export class Parser {
 
   #normalCite(): CiteItem[] | null {
     if (this.#code_() !== LB) return null;
-    return this.#once(0, () => this.#bracketCite());
+    return this.#memoizedBracket(0, () => this.#bracketCite());
   }
   #bracketCite(): CiteItem[] | null {
     return this.#attempt(() => {
@@ -1787,9 +1798,9 @@ export class Parser {
   }
 
   #citation(): CiteItem | null {
-    this.#keep++;
+    this.#retainTextDepth++;
     const item = this.#citationParts();
-    this.#keep--;
+    this.#retainTextDepth--;
     return item;
   }
   #citationParts(): CiteItem | null {
@@ -1827,9 +1838,9 @@ export class Parser {
   }
 
   #suffix(): Inline[] | null {
-    this.#keep++;
+    this.#retainTextDepth++;
     const xs = this.#suffixParts();
-    this.#keep--;
+    this.#retainTextDepth--;
     return xs;
   }
   #suffixParts(): Inline[] | null {
@@ -1864,7 +1875,7 @@ export class Parser {
         this.s = src.s;
         this.n = src.s.length;
         this.st = st;
-        this.#keep = this.#nesting = 0;
+        this.#retainTextDepth = this.#nesting = 0;
         this.strSrc = null;
         const next = this.s.indexOf("\n\n", i);
         this.i = next < 0 ? this.n : next + 2;
@@ -1917,7 +1928,7 @@ export class Parser {
       if (table) return table;
     }
     if (indented && this.#codeBlockIndented())
-      return this.#keep > 0
+      return this.#retainTextDepth > 0
         ? {
             t: "CodeBlock",
             text: this.s
@@ -2050,7 +2061,7 @@ export class Parser {
       t: "Header",
       level,
       inlines: trim(xs),
-      ...(this.#keep > 0 && {
+      ...(this.#retainTextDepth > 0 && {
         attr: [
           raw
             .trim()
@@ -2121,7 +2132,7 @@ export class Parser {
           while (this.#code_(j) === c) j++;
           if (j - this.i - k >= size && this.#blankAt(j) >= 0) {
             this.#codeBlock =
-              this.#keep === 0
+              this.#retainTextDepth === 0
                 ? CODE
                 : raw
                   ? { t: "RawBlock", format, text: lines.join("\n") }
@@ -2134,7 +2145,8 @@ export class Parser {
         this.#gobbleAtMost(indent);
         const line = this.#line();
         if (line === null) return false;
-        if (this.#keep > 0) lines.push(this.s.slice(line.from, line.to));
+        if (this.#retainTextDepth > 0)
+          lines.push(this.s.slice(line.from, line.to));
       }
     }) as boolean;
   }
@@ -2503,12 +2515,12 @@ export class Parser {
       }
       chunk.text("\n\n", this.i - 1);
       this.#blanklines();
-      this.#keep++;
+      this.#retainTextDepth++;
       this.#set({ inNote: true });
       const blocks = this.within(chunk.done(this.src.depth, 1, col), true, () =>
         this.blocks(),
       );
-      this.#keep--;
+      this.#retainTextDepth--;
       this.#set({
         inNote: false,
         notes: { key: ref, value: blocks, next: this.st.notes },
@@ -2706,7 +2718,7 @@ export class Parser {
       }
     const close = this.i;
     this.#attempt(() => (this.#gobbleAtMost(indent), this.#htmlTag(closer)));
-    if (this.#keep > 0) {
+    if (this.#retainTextDepth > 0) {
       blocks.unshift({
         t: "RawBlock",
         format: "html",
@@ -2787,20 +2799,19 @@ export class Parser {
     }) as Block | null;
   }
 
-  #pipeSrc: Source | null = null;
-  #pipeFrom = 0;
-  #pipeAt = 0;
+  #pipeSearch?: PipeSearch;
   #nextPipe(from: number): number {
+    const cached = this.#pipeSearch;
     if (
-      this.#pipeSrc !== this.src ||
-      from < this.#pipeFrom ||
-      (this.#pipeAt >= 0 && this.#pipeAt < from)
-    ) {
-      this.#pipeSrc = this.src;
-      this.#pipeFrom = from;
-      this.#pipeAt = this.s.indexOf("|", from);
-    }
-    return this.#pipeAt;
+      cached &&
+      cached.source === this.src &&
+      cached.from <= from &&
+      (cached.at < 0 || cached.at >= from)
+    )
+      return cached.at;
+    const at = this.s.indexOf("|", from);
+    this.#pipeSearch = { source: this.src, from, at };
+    return at;
   }
   #mayStartTable(): boolean {
     const { s, n } = this;
