@@ -24,9 +24,9 @@ import {
 } from "#worker/attachment-file/source.ts";
 
 /**
- * The most bytes that one request for a part of a ZIP asks for. Obsidian's
- * requestUrl holds a whole answer in memory, about five times over on
- * Android, and ends the app above 32 MiB on a Pixel 7a; a request costs about
+ * The most bytes that one request for a part of a ZIP asks for. A phone
+ * holds a whole answer in memory, about five times over on Android, and
+ * `requestUrl` ended the app above 32 MiB on a Pixel 7a; a request costs about
  * 0.5 s before its first byte on both phones. 4 MiB keeps one answer at an
  * eighth of that limit and spends that wait on twice the bytes of 2 MiB.
  */
@@ -193,8 +193,7 @@ const basicOf = ({ user, password }: WebDavAccess) =>
 
 /**
  * Why a request got no answer, told by its kind alone: its request names the
- * address. Obsidian's requestUrl rejects with the platform's own error and no
- * code, so a certificate that the device does not trust is no answer too.
+ * address. A certificate that the device does not trust is no answer too.
  */
 const unreached = (
   error: HttpClientError.HttpClientError,

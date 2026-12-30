@@ -12,7 +12,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 // @vitest-environment happy-dom
 import { createHash } from "node:crypto";
@@ -32,7 +32,6 @@ import type {
 import { afterEach, vi } from "vitest";
 
 import { AccountApiFailed } from "@zotlit/account/core/api.ts";
-import { layerFileHttpClient } from "@zotlit/account/core/file-source.ts";
 import type { FileLocation } from "@zotlit/account/core/files.ts";
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
@@ -73,6 +72,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { MemoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import {
+  DAV_ORIGIN,
   davStand,
   propXml,
 } from "@zotlit/plugin-services/core/attachment-file/__fixtures__/webdav-stand.ts";
@@ -115,11 +115,7 @@ import {
   serveR2,
   storageSource,
 } from "./__fixtures__/file-sources.ts";
-import {
-  mobileFileSources,
-  ZoteroStorageNetwork,
-  WebDavNetwork,
-} from "./file-sync.ts";
+import { mobileFileSources } from "./file-sync.ts";
 import type { MobileOpensShape, OpenRefusal } from "./open-attachment.ts";
 import {
   EVICT_AFTER_OPEN,
@@ -295,7 +291,11 @@ const ZOTERO_KEY = "k3yOfTheSandboxReader012";
 
 const cloudChosen = () => deviceWith([[FILE_SYNC_SOURCE_KEY, "zotlit-cloud"]]);
 
-function zoteroStand(offline = false) {
+function zoteroStand(
+  offline = false,
+  webdav: ReturnType<typeof davStand>["send"] = davStand().send,
+  webApi?: () => Promise<Response>,
+) {
   const api = new FakeZoteroApi({
     userID: 7654321,
     username: "Sandbox Reader",
@@ -325,10 +325,12 @@ function zoteroStand(offline = false) {
   }: RequestUrlParam): Promise<RequestUrlResponse> => {
     if (offline) return Promise.reject(new TypeError("Failed to fetch"));
     const response = await api.handle(new Request(url, { method, headers }));
+    const body = await response.arrayBuffer();
     return {
       status: response.status,
       headers: Object.fromEntries(response.headers),
-      arrayBuffer: await response.arrayBuffer(),
+      // iOS drops a body that is labelled as JSON and is not JSON.
+      arrayBuffer: url.endsWith("/file/view/url") ? new ArrayBuffer(0) : body,
       json: undefined,
       text: "",
     };
@@ -337,14 +339,17 @@ function zoteroStand(offline = false) {
     api,
     access: { apiKey: Redacted.make(ZOTERO_KEY), baseUrl: api.baseUrl },
     network: Layer.mergeAll(
-      Layer.succeed(ZoteroStorageNetwork, {
-        files: requestUrlHttpClient(send),
-      }),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        requestUrlHttpClient((request) =>
+          request.url.startsWith(DAV_ORIGIN) ? webdav(request) : send(request),
+        ),
+      ),
       Layer.succeed(FetchHttpClient.Fetch, async (input, init) => {
         if (offline) return Promise.reject(new TypeError("Failed to fetch"));
         const request = new Request(input, init);
         return request.url.startsWith(api.baseUrl)
-          ? api.handle(request)
+          ? (webApi?.() ?? api.handle(request))
           : globalThis.fetch(input, init);
       }),
     ),
@@ -379,6 +384,7 @@ interface Stand {
     readonly size: number | null;
   } | null;
   readonly zoteroOffline?: boolean;
+  readonly webApi?: () => Promise<Response>;
   readonly whilePending?: () => Promise<void>;
   readonly readerResolvesPendingTabs?: boolean;
   readonly readerFails?: boolean;
@@ -777,17 +783,12 @@ function standOf(stand: Stand) {
       ...sources.filter(({ id }) => !extra.some((other) => other.id === id)),
       ...extra,
     ]),
-  ).pipe(
-    Layer.provide(layerFileHttpClient),
-    Layer.provide(webDavAccountOf(stand.secrets)),
-    Layer.provide(
-      Layer.succeed(
-        WebDavNetwork,
-        requestUrlHttpClient(stand.webdav?.send ?? davStand().send),
-      ),
-    ),
+  ).pipe(Layer.provide(webDavAccountOf(stand.secrets)));
+  const zotero = zoteroStand(
+    stand.zoteroOffline,
+    stand.webdav?.send,
+    stand.webApi,
   );
-  const zotero = zoteroStand(stand.zoteroOffline);
   const layer = layerMobileTargetOpener.pipe(
     Layer.provide(fileSync),
     Layer.provide([
@@ -1546,6 +1547,29 @@ it.effect(
       ).toEqual([
         [[refusalTitle({ kind: "signed-out" })], 0, { kind: "failed" }],
         [[refusalTitle({ kind: "no-api-key" })], 0, { kind: "failed" }],
+      ]);
+    }),
+);
+
+it.effect(
+  "tells that Zotero storage is out of reach when Zotero does not answer the request for the file address for 60 seconds",
+  () =>
+    Effect.gen(function* () {
+      const asked = yield* Deferred.make<void>();
+      const open = yield* Effect.forkChild(
+        openWith(ANNOTATION, {
+          device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+          webApi: () => {
+            Deferred.doneUnsafe(asked, Effect.void);
+            return new Promise(() => {});
+          },
+        }),
+      );
+      yield* Deferred.await(asked);
+      yield* TestClock.adjust("60 seconds");
+      const { titles } = yield* Fiber.join(open);
+      expect(titles).toEqual([
+        refusalTitle({ kind: "offline", source: "zotero-storage" }),
       ]);
     }),
 );

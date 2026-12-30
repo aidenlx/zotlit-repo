@@ -405,6 +405,20 @@ describe("the way of a request", () => {
     ).toBe("node /items");
   });
 
+  it("ends at the server that a redirect names, through the way of that server", async () => {
+    await using proxy = await echo();
+    await using first = await serve((_request, response) => {
+      response.writeHead(302, { location: REMOTE }).end();
+    });
+
+    expect(
+      await textOf(`${first.origin}/items`, {
+        proxy: { origin: proxy.origin },
+        system: "DIRECT",
+      }),
+    ).toBe(`node ${REMOTE}`);
+  });
+
   it("goes straight to a server on this computer with a typed proxy", async () => {
     await using server = await echo();
 

@@ -26,8 +26,8 @@ import {
 
 /**
  * The largest file that a whole source downloads (decision 5 of the
- * attachment-loading plan): Obsidian's `requestUrl` ends the app above
- * 32 MiB on a Pixel 7a. A source learns the size before the download.
+ * attachment-loading plan): `requestUrl` ended the app above 32 MiB on a
+ * Pixel 7a. A source learns the size before the download.
  */
 export const WHOLE_FILE_LIMIT = 20 * 1024 * 1024;
 
@@ -61,11 +61,8 @@ export type ZoteroStorageReason = Extract<
   }
 >;
 
-/**
- * How the source reaches the file host: `files` reads its signed address,
- * which sends no CORS headers, and carries no key.
- */
 export interface ZoteroStorageTransport {
+  readonly webApi: HttpClient.HttpClient;
   readonly files: HttpClient.HttpClient;
 }
 
@@ -144,7 +141,7 @@ type Located =
 export const makeZoteroStorage = Effect.fnUntraced(function* (
   transport: ZoteroStorageTransport,
 ) {
-  const http = yield* HttpClient.HttpClient;
+  const { files } = transport;
   const pausedUntil = yield* Ref.make(0);
   const pauseFor = (delay: RetryDelay) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -176,7 +173,7 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         ),
     }).pipe(
       Effect.map(({ webApi: api }) => api),
-      Effect.provideService(HttpClient.HttpClient, http),
+      Effect.provideService(HttpClient.HttpClient, transport.webApi),
     );
 
   const addressOf = Effect.fnUntraced(function* (
@@ -255,14 +252,12 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
   const sizeAt = Effect.fnUntraced(function* (
     url: FileAddress,
   ): Effect.fn.Return<number | null | "offline", SourceReadFailed> {
-    const sent = yield* transport.files
-      .execute(HttpClientRequest.head(url))
-      .pipe(
-        Effect.mapError((error) =>
-          failureWithoutAddress(error, "The size request"),
-        ),
-        Effect.result,
-      );
+    const sent = yield* files.execute(HttpClientRequest.head(url)).pipe(
+      Effect.mapError((error) =>
+        failureWithoutAddress(error, "The size request"),
+      ),
+      Effect.result,
+    );
     if (sent._tag === "Failure") {
       if (sent.failure === "offline") return "offline";
       return yield* sent.failure;
@@ -308,7 +303,7 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
           reason: { kind: "over-size-limit", size, limit: WHOLE_FILE_LIMIT },
         };
       const get = (url: FileAddress) =>
-        transport.files
+        files
           .execute(HttpClientRequest.get(url))
           .pipe(
             Effect.mapError(

@@ -27,7 +27,7 @@ import {
 } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";
-import { layerRequestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
+import { layerPhoneHttpClient } from "@zotlit/obsidian-kit/http-client-phone.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -121,7 +121,7 @@ export const mobileStandIns = [
   serviceGroup(
     "HttpClient",
     { provides: [HttpClient.HttpClient] },
-    layerRequestUrlHttpClient,
+    layerPhoneHttpClient,
   ),
   serviceGroup(
     "ZoteroHttp",

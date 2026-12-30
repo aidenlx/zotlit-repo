@@ -3,7 +3,6 @@ import { Context, Effect, Layer, Option, PubSub, Queue, Schema, Stream } from "e
 import { TestClock } from "effect/testing";
 import type { App } from "obsidian";
 import type { AccountApiFailed } from "@zotlit/account/core/api.ts";
-import { layerFileHttpClient } from "@zotlit/account/core/file-source.ts";
 import type { FileLocation } from "@zotlit/account/core/files.ts";
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import type { AnnotationSources, Attachment, AttachmentFile, Item } from "@zotlit/db";
@@ -12,6 +11,7 @@ import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-work
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
+import { layerPhoneHttpClient } from "@zotlit/obsidian-kit/http-client-phone.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
@@ -150,7 +150,7 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
             ...(stand.sources ?? []),
           ]),
         ).pipe(
-          Layer.provide(layerFileHttpClient),
+          Layer.provide(layerPhoneHttpClient),
           Layer.provide(
             layerWebDavAccount.pipe(
               Layer.provide(

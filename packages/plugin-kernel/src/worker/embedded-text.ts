@@ -1,6 +1,6 @@
 type FromBase64 = (base64: string) => Uint8Array<ArrayBuffer>;
 
-function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
+export function bytesOfBase64(base64: string): Uint8Array<ArrayBuffer> {
   const fromBase64 = Reflect.get(Uint8Array, "fromBase64") as
     | FromBase64
     | undefined;
@@ -13,7 +13,7 @@ function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
 
 export function inflateEmbedded(base64: string): Promise<Blob> {
   return new Response(
-    new Blob([bytesOf(base64)])
+    new Blob([bytesOfBase64(base64)])
       .stream()
       .pipeThrough(new DecompressionStream("deflate-raw")),
   ).blob();

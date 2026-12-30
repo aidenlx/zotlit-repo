@@ -1,4 +1,4 @@
-import { Effect, Layer, Option } from "effect";
+import { Effect, Option } from "effect";
 import type { HttpClientRequest } from "effect/http";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
@@ -9,9 +9,7 @@ import {
   webResponse,
 } from "@zotlit/plugin-kernel/worker/web-response.ts";
 
-export type RequestUrl = (
-  request: RequestUrlParam,
-) => Promise<RequestUrlResponse>;
+type RequestUrl = (request: RequestUrlParam) => Promise<RequestUrlResponse>;
 
 /**
  * Uses Obsidian's request stack, which has no CORS restrictions. Obsidian's
@@ -47,9 +45,6 @@ export function requestUrlHttpClient(
   );
 }
 
-export const layerRequestUrlHttpClient: Layer.Layer<HttpClient.HttpClient> =
-  Layer.sync(HttpClient.HttpClient, () => requestUrlHttpClient());
-
 function requestBody(
   request: HttpClientRequest.HttpClientRequest,
 ): Effect.Effect<
@@ -79,7 +74,7 @@ function requestBody(
   );
 }
 
-function transportError(
+export function transportError(
   request: HttpClientRequest.HttpClientRequest,
   cause: unknown,
 ): HttpClientError.HttpClientError {
