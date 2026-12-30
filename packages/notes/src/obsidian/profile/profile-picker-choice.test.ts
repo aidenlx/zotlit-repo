@@ -1,4 +1,4 @@
-import type { ProfilePreview } from "#desktop/note-feature/index.ts";
+import type { ProfilePreview } from "#obsidian/note-feature/types.ts";
 import { expect, it } from "vitest";
 
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";

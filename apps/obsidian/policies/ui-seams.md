@@ -19,7 +19,7 @@ Reach for the lowest rung that fits:
    answers a typed value, a dismissal included (`awaitConfirm`,
    `packages/obsidian-kit/src/confirm.ts`). Work that a dialog's callbacks started stops with
    `UserCancelled` (`packages/plugin-kernel/src/user-cancel.ts`) when the user closes the dialog
-   (`runDialog`, `@zotlit/notes/desktop/profile/dialogs.ts`); unload stops it as an
+   (`runDialog`, `@zotlit/notes/obsidian/profile/dialogs.ts`); unload stops it as an
    interrupt (`unload.md`).
 
 Tests observe the core: returns, events, and decision answers. Only a test of

@@ -1,4 +1,4 @@
-import type { ProfileDialogServices } from "#desktop/profile/dialogs.ts";
+import type { ProfileDialogServices } from "#obsidian/profile/dialogs.ts";
 import type { Context } from "effect";
 import type { TFile } from "obsidian";
 

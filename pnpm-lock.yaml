@@ -2095,9 +2095,6 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(redis@6.3.0)
-      '@zotlit/db':
-        specifier: workspace:*
-        version: link:../db
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel

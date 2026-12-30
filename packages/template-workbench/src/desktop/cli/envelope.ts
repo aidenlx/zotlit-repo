@@ -9,9 +9,9 @@ import {
   InertTemplateError,
 } from "@zotlit/notes/core/template/errors.ts";
 import type { EngineFaultSpan } from "@zotlit/notes/core/template/errors.ts";
-import type { TemplateDataLoadResult } from "@zotlit/notes/desktop/template/data.ts";
 import type { ResolvedLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import type { ProfileDiagnostic } from "@zotlit/notes/obsidian/profile/service.ts";
+import type { TemplateDataLoadResult } from "@zotlit/notes/obsidian/template/data.ts";
 import type {
   CompileError,
   TemplateFileStatus,

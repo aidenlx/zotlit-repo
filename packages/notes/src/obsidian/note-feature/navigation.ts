@@ -1,4 +1,4 @@
-import type { ProfileDialogServices } from "#desktop/profile/dialogs.ts";
+import type { ProfileDialogServices } from "#obsidian/profile/dialogs.ts";
 import type { ProfileOperationError } from "#obsidian/profile/service.ts";
 import type { TemplateFailure } from "#obsidian/template/service.ts";
 import { Effect } from "effect";
@@ -11,8 +11,10 @@ import type {
   OpenLinkFailed,
   RevealLeafFailed,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
+import type { ProtocolAction } from "@zotlit/protocol";
 import { readActionItem } from "@zotlit/zotero-reads/client/read-item.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
@@ -21,11 +23,10 @@ import type {
   SnapshotExpired,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { CompanionLinkOptions } from "./companion-view.ts";
 import type { InteractiveCreationPorts } from "./creation-view.ts";
 import { createNoteInteractively } from "./creation-view.ts";
-import type { CompanionNoteTarget } from "./operations.ts";
 import { NoteFeature } from "./service.ts";
+import type { CompanionNoteTarget, UpdateScope } from "./types.ts";
 import {
   resolveLiteratureNoteWithWarning,
   updateWithNotice,
@@ -40,6 +41,13 @@ export type LiteratureNoteOutcome =
   | { readonly outcome: "item-not-found" }
   | { readonly outcome: "created"; readonly file: TFile }
   | { readonly outcome: "not-created" };
+
+export interface CompanionLinkOptions {
+  action: ProtocolAction;
+  profile?: ProfileSelector;
+  scope?: UpdateScope;
+  paneType?: PaneType;
+}
 
 type LiteratureNoteOptions =
   | ({ readonly source: "companion" } & CompanionLinkOptions)

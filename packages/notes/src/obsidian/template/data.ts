@@ -1,6 +1,5 @@
 import type { CitationExampleId } from "#core/template-preview/citation-examples.ts";
 import type { ExcerptImageContext } from "#core/template/inert-resolvers.ts";
-import type { Template } from "#obsidian/template/service.ts";
 import { Effect, Schema, Stream } from "effect";
 
 import {
@@ -41,12 +40,13 @@ import {
   buildObsidianInertNoteResolvers,
   findExistingLitNote,
 } from "./inert-resolver-host.ts";
+import type { Template } from "./service.ts";
+import { syncTemplate } from "./sync-template.ts";
 
 import { citationExampleData } from "#core/template-preview/citation-examples.ts";
 import { CITATION_TEMPLATE_NAME } from "#core/template/defaults.ts";
 import { InertTemplateError } from "#core/template/errors.ts";
-import { itemFacets } from "#desktop/note-feature/context.ts";
-import { syncTemplate } from "#obsidian/template/sync-template.ts";
+import { itemFacets } from "#obsidian/note-feature/context.ts";
 
 export type CitationSelector =
   | { readonly key: string }

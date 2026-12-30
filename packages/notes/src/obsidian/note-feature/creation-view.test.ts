@@ -9,8 +9,6 @@ import type { Item } from "@zotlit/db";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 // @vitest-environment happy-dom
 import {
   objectContaining,
@@ -23,8 +21,8 @@ import type {
   InteractiveCreationPorts,
 } from "./creation-view.ts";
 import { createThroughSelection } from "./creation-view.ts";
-import type { CreationProfileSelection } from "./operations.ts";
 import { NoteFeature } from "./service.ts";
+import type { CreationProfileSelection } from "./types.ts";
 
 import { interruptedWithin } from "#__fixtures__/note-feature/interrupt.ts";
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
@@ -89,6 +87,7 @@ function creation(
     feature,
     ports: {
       app,
+      installedStyles: Effect.succeed([]),
       createProfile: vi.fn(),
       importProfile: vi.fn(),
       ...ports,
@@ -97,13 +96,6 @@ function creation(
       unimplementedProfileDialogServices,
       Layer.mock(NoteFeature, feature),
       testNotifier().layer,
-      Layer.mock(ZoteroPref, {
-        current: Effect.succeed(
-          stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-            dataDir: "",
-          }),
-        ),
-      }),
     ),
   };
 }

@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import type { TFile } from "obsidian";
 
-import type { UpdateResult } from "@zotlit/notes/desktop/note-feature/operations.ts";
 import { plainNoteError } from "@zotlit/notes/obsidian/note-feature/errors.ts";
+import type { UpdateResult } from "@zotlit/notes/obsidian/note-feature/types.ts";
 
 import type { OriginatingNoteUpdateOutcome } from "./feedback.ts";
 import { OriginatingNoteUpdateError } from "./feedback.ts";

@@ -11,10 +11,10 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
-import { NoteFeature } from "#desktop/note-feature/service.ts";
+import { NoteFeature } from "#obsidian/note-feature/service.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 import { Template } from "#obsidian/template/service.ts";
-import type { ProfileDialogServices } from "#desktop/profile/dialogs.ts";
+import type { ProfileDialogServices } from "#obsidian/profile/dialogs.ts";
 
 export const unimplementedProfileDialogServices = Layer.mergeAll(
   Layer.mock(Profile)({}),

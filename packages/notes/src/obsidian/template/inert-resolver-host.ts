@@ -5,9 +5,9 @@ import { normalizePath } from "obsidian";
 import type { NoteResolvers } from "@zotlit/db";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import type { AttachmentPathContext } from "@zotlit/db/path";
-import { fileUrlLink } from "@zotlit/obsidian-desktop/markdown-link.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { fileUrlLink } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
 
 import { attachmentFileLink } from "./annotation-render.ts";
 

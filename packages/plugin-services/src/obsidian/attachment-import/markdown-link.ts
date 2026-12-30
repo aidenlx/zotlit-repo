@@ -1,14 +1,33 @@
-import { pathToFileURL } from "node:url";
 import { TFile } from "obsidian";
 
 import type { TemplateLink } from "@zotlit/db";
+
+const WINDOWS_ROOT = /^(?:[A-Za-z]:[\\/]|\\\\)/;
+/** What Node's `pathToFileURL` escapes and the URL parser keeps, drops or reads as syntax. */
+const LEFT_BY_URL_PARSER = /[%\\\n\r\t?#[\]^|~]/g;
+
+function fileUrl(absPath: string): string {
+  const slashed = WINDOWS_ROOT.test(absPath)
+    ? absPath.replaceAll("\\", "/")
+    : absPath;
+  const path = slashed
+    .replaceAll(/\/+/g, "/")
+    .replace(/^\//, "")
+    .replaceAll(
+      LEFT_BY_URL_PARSER,
+      (char) =>
+        `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`,
+    );
+  const root = absPath.startsWith("\\\\") ? "file://" : "file:///";
+  return new URL(`${root}${path}`).href;
+}
 
 export function fileUrlLink(
   absPath: string,
   defaultAlias: string,
   defaultSubpath = "",
 ): TemplateLink {
-  const href = pathToFileURL(absPath).href;
+  const href = fileUrl(absPath);
   return (alias = defaultAlias, subpath = defaultSubpath) =>
     `[${alias}](${href}${subpath})`;
 }

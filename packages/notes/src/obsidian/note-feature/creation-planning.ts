@@ -1,5 +1,4 @@
 import type { ItemMatchQuery } from "#core/profile-selection/item-matches.ts";
-import type { ComposeNoteDeps } from "#obsidian/note-feature/compose.ts";
 import type { MatchSelection } from "#obsidian/profile-selection/index.ts";
 import type { ResolvedProfile } from "#obsidian/profile/bindings.ts";
 import { DateTime, Effect, Schema, Stream } from "effect";
@@ -24,8 +23,21 @@ import {
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
+import type { ComposeNoteDeps } from "./compose.ts";
+import { applyComposedFrontmatter } from "./compose.ts";
 import { templateFacets } from "./context.ts";
 import { composeWarn } from "./diagnostics.ts";
+import { ItemNotFound } from "./errors.ts";
+import {
+  renderDocumentFilename,
+  resolveNotePath,
+  resolveRenderedNotePath,
+} from "./note-path.ts";
+import {
+  readItem,
+  relocationSource,
+  resolveProfileDocument,
+} from "./note-reads.ts";
 import type {
   CompanionNoteTarget,
   CreateNoteInternalOptions,
@@ -45,18 +57,6 @@ import type { CreateNoteError } from "./write-pipeline.ts";
 
 import { prepareManagedFrontmatter } from "#core/note-feature/frontmatter.ts";
 import { classifyStream } from "#obsidian/batch/batch-run.ts";
-import { applyComposedFrontmatter } from "#obsidian/note-feature/compose.ts";
-import { ItemNotFound } from "#obsidian/note-feature/errors.ts";
-import {
-  renderDocumentFilename,
-  resolveNotePath,
-  resolveRenderedNotePath,
-} from "#obsidian/note-feature/note-path.ts";
-import {
-  readItem,
-  relocationSource,
-  resolveProfileDocument,
-} from "#obsidian/note-feature/note-reads.ts";
 import { selectProfilesByMatch } from "#obsidian/profile-selection/index.ts";
 import { relocatedNotePath } from "#obsidian/profile/relocation.ts";
 import { Profile } from "#obsidian/profile/service.ts";

@@ -4,7 +4,7 @@ import type {
 } from "#__fixtures__/data-explorer.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { TemplateDataLoadResult } from "@zotlit/notes/desktop/template/data.ts";
+import type { TemplateDataLoadResult } from "@zotlit/notes/obsidian/template/data.ts";
 
 import {
   EMPTY_EXPLORER_SESSION,

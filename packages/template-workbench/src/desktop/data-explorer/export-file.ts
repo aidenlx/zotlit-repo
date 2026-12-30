@@ -1,7 +1,7 @@
 import type { TemplateRoot } from "#obsidian/workbench-ui/index.tsx";
 import { Effect } from "effect";
 
-import type { TemplateDataLoadResult } from "@zotlit/notes/desktop/template/data.ts";
+import type { TemplateDataLoadResult } from "@zotlit/notes/obsidian/template/data.ts";
 import {
   downloadFile,
   exportTimestamp,

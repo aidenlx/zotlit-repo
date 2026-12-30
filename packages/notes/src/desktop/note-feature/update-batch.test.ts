@@ -7,6 +7,16 @@ import type {
 import type { BatchManifest } from "#desktop/batch/modal/types.ts";
 import type { NoteImportView } from "#desktop/note-import/view.ts";
 import type { BatchRunControls } from "#obsidian/batch/batch-run.ts";
+import type {
+  PlannedCreation,
+  PlannedCreationProfile,
+} from "#obsidian/note-feature/creation-planning.ts";
+import type {
+  CreateNoteOptions,
+  CreateNoteResult,
+  CreationProfileSelection,
+  UpdateResult,
+} from "#obsidian/note-feature/types.ts";
 import type { ProfileReader } from "#obsidian/profile/service.ts";
 import { it } from "@effect/vitest";
 import {
@@ -77,17 +87,6 @@ import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type {
-  PlannedCreation,
-  PlannedCreationProfile,
-} from "./creation-planning.ts";
-import type {
-  CreateNoteOptions,
-  CreateNoteResult,
-  CreationProfileSelection,
-  UpdateResult,
-} from "./operations.ts";
-import { layerNoteFeature, NoteFeature } from "./service.ts";
-import type {
   BatchUpdateOptions,
   BatchUpdatePorts,
   BatchUpdateResult,
@@ -100,7 +99,6 @@ import {
   runBatchUpdate as runBatchUpdateEffect,
   runBatchUpdateAll as runBatchUpdateAllEffect,
 } from "./update-batch.ts";
-import { batchUpdateNotices } from "./update-single.ts";
 
 import { noteFeatureServices } from "#__fixtures__/note-feature/note-feature.ts";
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
@@ -108,6 +106,11 @@ import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { InertTemplateError } from "#core/template/errors.ts";
 import { NoteWriteAborted } from "#obsidian/note-feature/errors.ts";
+import {
+  layerNoteFeature,
+  NoteFeature,
+} from "#obsidian/note-feature/service.ts";
+import { batchUpdateNotices } from "#obsidian/note-feature/update-single.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 
 const openedModals: BatchModalOptions[] = [];

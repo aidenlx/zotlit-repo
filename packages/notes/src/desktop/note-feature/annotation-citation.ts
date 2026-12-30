@@ -2,8 +2,8 @@ import { Effect } from "effect";
 
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 
-import { buildAnnotationResolvers } from "#desktop/template/annotation-render.ts";
 import { renderAnnotationCitationWith } from "#obsidian/note-feature/annotation-citation.ts";
+import { buildAnnotationResolvers } from "#obsidian/template/annotation-render.ts";
 
 export const renderAnnotationCitation = Effect.fn(
   "NoteFeature.renderAnnotationCitation",

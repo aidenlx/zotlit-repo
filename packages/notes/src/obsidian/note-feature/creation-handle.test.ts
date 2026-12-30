@@ -7,8 +7,6 @@ import type { Item } from "@zotlit/db";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 
 import type { NoteCreationServices } from "./creation-handle.ts";
 import { bindNoteCreation } from "./creation-handle.ts";
@@ -28,13 +26,6 @@ function handleOver(planCreations: NoteFeature["Service"]["planCreations"]) {
         createNote: () => Effect.succeed({ outcome: "created", file: FILE }),
       }),
       testNotifier().layer,
-      Layer.mock(ZoteroPref, {
-        current: Effect.succeed(
-          stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-            dataDir: "",
-          }),
-        ),
-      }),
     ),
   );
   const handle = bindNoteCreation(
@@ -42,6 +33,7 @@ function handleOver(planCreations: NoteFeature["Service"]["planCreations"]) {
     runtime.runSync(Effect.context<NoteCreationServices>()),
     {
       app: stubService<App>("App", {}),
+      installedStyles: Effect.succeed([]),
       createProfile: vi.fn(),
       importProfile: vi.fn(),
     },

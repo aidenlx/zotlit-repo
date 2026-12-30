@@ -23,18 +23,18 @@ import {
   applyComposedFrontmatter,
   composeLiteratureNote,
   prepareLiteratureNote,
-} from "@zotlit/notes/desktop/note-feature/index.ts";
-import { annotationCitation as renderAnnotationCitation } from "@zotlit/notes/desktop/template/annotation-render.ts";
-import type { TemplateDataError } from "@zotlit/notes/desktop/template/data.ts";
-import {
-  readTemplateData,
-  readCitationData,
-  withSettings,
-} from "@zotlit/notes/desktop/template/data.ts";
+} from "@zotlit/notes/obsidian/note-feature/compose.ts";
 import { bindProfile } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import type { ProfileOperationError } from "@zotlit/notes/obsidian/profile/service.ts";
 import { bindUnvalidatedDraftProfile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
+import { annotationCitation as renderAnnotationCitation } from "@zotlit/notes/obsidian/template/annotation-render.ts";
+import type { TemplateDataError } from "@zotlit/notes/obsidian/template/data.ts";
+import {
+  readTemplateData,
+  readCitationData,
+  withSettings,
+} from "@zotlit/notes/obsidian/template/data.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import type {
   TemplateFailure,

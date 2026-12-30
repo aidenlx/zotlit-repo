@@ -9,7 +9,10 @@ import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { profilePreviewChoice, renderProfileChoice } from "./profile-picker.ts";
+import {
+  profilePreviewChoice,
+  renderProfileChoice,
+} from "#obsidian/profile/profile-picker.ts";
 
 export interface ProfileDeletionConsent {
   target: ProfileSelector;

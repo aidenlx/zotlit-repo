@@ -14,11 +14,11 @@ import { createContext, useContext } from "react";
 import type { AnnotationPlainText } from "@zotlit/db";
 import { DEFAULT_CITATION_VARIANT } from "@zotlit/db";
 import { TemplateDataReads } from "@zotlit/notes/desktop/template/data-reads.ts";
+import { javascriptTemplatesEnabledAtom } from "@zotlit/notes/obsidian/template/atoms.ts";
 import type {
   TemplateDataError,
   TemplateDataLoadResult,
-} from "@zotlit/notes/desktop/template/data.ts";
-import { javascriptTemplatesEnabledAtom } from "@zotlit/notes/obsidian/template/atoms.ts";
+} from "@zotlit/notes/obsidian/template/data.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { indexedKeyForClipboard } from "@zotlit/plugin-services/obsidian/indexed-key/actions.ts";

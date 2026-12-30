@@ -13,20 +13,20 @@ import type {
   TemplateFilenameItemData,
 } from "@zotlit/db";
 import type { AttachmentPathContext } from "@zotlit/db/path";
-import { syntheticFile } from "@zotlit/obsidian-desktop/markdown-link.ts";
 import type { MarkdownLinker } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
+import { syntheticFile } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
 import type { AttachmentImportBatch } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { joinNotePath } from "@zotlit/templates";
 
 import { baseNoteName } from "#core/note-feature/filename.ts";
-import { buildAnnotationResolvers } from "#desktop/template/annotation-render.ts";
 import { childNoteLink } from "#obsidian/note-import/child-note-link.ts";
 import { getProfileBinding } from "#obsidian/profile/bindings.ts";
+import { buildAnnotationResolvers } from "#obsidian/template/annotation-render.ts";
 import { Template } from "#obsidian/template/service.ts";
 
 const logged = withLogCategory("note-feature");

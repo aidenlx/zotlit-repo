@@ -3,7 +3,7 @@ import type { App, Plugin, View, WorkspaceLeaf } from "obsidian";
 import { FileView, setIcon, setTooltip } from "obsidian";
 
 import type { ReaderSession } from "@zotlit/annotations/core/reader-session/session.ts";
-import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
+import type { InteractiveCreationPorts } from "@zotlit/notes/obsidian/note-feature/creation-view.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";

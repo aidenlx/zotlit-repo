@@ -5,8 +5,8 @@ import { Keymap, MarkdownView, TFile } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeItem } from "@zotlit/db/item-fixture";
-import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
-import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
+import type { InteractiveCreationPorts } from "@zotlit/notes/obsidian/note-feature/creation-view.ts";
+import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
 import { DEFAULT_LITERATURE_NOTE_PROFILE } from "@zotlit/notes/obsidian/profile/settings.ts";
 import {
   keymapApp,
@@ -29,11 +29,9 @@ import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import type { CapturedLogRecord } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import { layerLiteratureNoteNavigation } from "@zotlit/query-views/desktop/query-view/note-ports.ts";
+import { layerLiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-port-layers.ts";
 import { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 import {
   inProcessReadsService,
@@ -476,19 +474,13 @@ describe("QuickSwitchModal Profile creation", () => {
             reads: itemReader,
             snapshot: Effect.succeed(itemReader),
           }),
-          Layer.mock(ZoteroPref, {
-            current: Effect.succeed(
-              stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-                dataDir: "",
-              }),
-            ),
-          }),
         ),
       }),
     );
     cleanup.defer(host.registry.mount(libraryItemCommand));
     const creation: InteractiveCreationPorts = {
       app,
+      installedStyles: Effect.succeed([]),
       createProfile: vi.fn(),
       importProfile: vi.fn(),
     };

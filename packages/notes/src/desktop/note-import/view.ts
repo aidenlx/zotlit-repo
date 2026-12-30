@@ -1,9 +1,7 @@
-import type {
-  BatchProfilePickerDeps,
-  BatchProfilePickerOptions,
-} from "#desktop/batch/batch-profile-choice.ts";
+import type { BatchProfilePickerOptions } from "#desktop/batch/batch-profile-choice.ts";
 import type { BatchModalOptions } from "#desktop/batch/modal/index.ts";
-import type { ProfileDialogServices } from "#desktop/profile/dialogs.ts";
+import type { InteractiveCreationPorts } from "#obsidian/note-feature/creation-view.ts";
+import type { ProfileDialogServices } from "#obsidian/profile/dialogs.ts";
 import type { Effect } from "effect";
 import type { App } from "obsidian";
 
@@ -24,7 +22,7 @@ export interface NoteImportView {
 
 export function createNoteImportView(
   app: App,
-  profilePicker: Omit<BatchProfilePickerDeps, "app">,
+  profilePicker: Omit<InteractiveCreationPorts, "app">,
 ): NoteImportView {
   return {
     openBatchModal: (options) => new BatchModal(app, options).open(),

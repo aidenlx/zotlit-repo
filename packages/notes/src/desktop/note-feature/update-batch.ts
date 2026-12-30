@@ -5,14 +5,26 @@ import type {
   FlatTask,
 } from "#desktop/batch/modal/index.ts";
 import type { NoteImportView } from "#desktop/note-import/view.ts";
-import type { ProfileDialogServices } from "#desktop/profile/dialogs.ts";
 import type { BatchProfileCount } from "#obsidian/batch/batch-profile-summary.ts";
 import type {
   BatchClassifyControls,
   BatchRunControls,
   RunOutcome,
 } from "#obsidian/batch/batch-run.ts";
+import type {
+  PlannedCreation,
+  PlannedCreationProfile,
+} from "#obsidian/note-feature/creation-planning.ts";
+import type {
+  CreateNoteDiagnostic,
+  CreateNoteResult,
+  NoteOperationDiagnostic,
+  UpdateScope,
+  CreationProfileSelection,
+} from "#obsidian/note-feature/types.ts";
+import type { BatchUpdateNotices } from "#obsidian/note-feature/update-single.ts";
 import type { ResolvedProfile } from "#obsidian/profile/bindings.ts";
+import type { ProfileDialogServices } from "#obsidian/profile/dialogs.ts";
 import type { LiteratureNoteProfile } from "#obsidian/profile/service.ts";
 import { Effect, Option, Predicate, Schema } from "effect";
 import type { TFile } from "obsidian";
@@ -46,30 +58,6 @@ import type { ItemDisplayRef } from "@zotlit/zotero-reads/client/display-ref.ts"
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
-import type {
-  PlannedCreation,
-  PlannedCreationProfile,
-} from "./creation-planning.ts";
-import type {
-  CreateNoteDiagnostic,
-  CreateNoteResult,
-  NoteOperationDiagnostic,
-  UpdateScope,
-  CreationProfileSelection,
-} from "./operations.ts";
-import {
-  describeSelectionProblem,
-  describeSelectionSource,
-} from "./selection-copy.ts";
-import { collectExcerptReports, NoteFeature } from "./service.ts";
-import type { BatchUpdateNotices } from "./update-single.ts";
-import {
-  createNoteNotice,
-  duplicateLiteratureNoteWarning,
-  noteOperationDiagnosticNotice,
-  updateWithNotice,
-} from "./update-single.ts";
-
 import { isInertTemplateError } from "#core/template/errors.ts";
 import {
   batchGroupKey,
@@ -85,6 +73,20 @@ import {
   executeBatchRun,
   modalRunner,
 } from "#obsidian/batch/batch-run.ts";
+import {
+  describeSelectionProblem,
+  describeSelectionSource,
+} from "#obsidian/note-feature/selection-copy.ts";
+import {
+  collectExcerptReports,
+  NoteFeature,
+} from "#obsidian/note-feature/service.ts";
+import {
+  createNoteNotice,
+  duplicateLiteratureNoteWarning,
+  noteOperationDiagnosticNotice,
+  updateWithNotice,
+} from "#obsidian/note-feature/update-single.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 
 const logged = withLogCategory("batch-update");

@@ -1,11 +1,4 @@
-import type { ProfileNoteDraft } from "#desktop/note-feature/service.ts";
-import type { ResolvedProfile } from "#obsidian/profile/bindings.ts";
-import type {
-  LiteratureNoteProfile,
-  ProfileBindings,
-  ProfileCreateOptions,
-  PreparedProfileCreation,
-} from "#obsidian/profile/service.ts";
+import type { ProfileNoteDraft } from "#obsidian/note-feature/service.ts";
 import { Effect } from "effect";
 import type { App } from "obsidian";
 import { DropdownComponent, Modal, TextComponent } from "obsidian";
@@ -31,12 +24,18 @@ import {
 import { isUserStop } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { previewPanel } from "./preview-panel.ts";
-
+import type { ResolvedProfile } from "./bindings.ts";
 import {
   profileDraftStatus,
   profileInheritance,
-} from "#obsidian/profile/draft-presentation.ts";
+} from "./draft-presentation.ts";
+import { previewPanel } from "./preview-panel.ts";
+import type {
+  LiteratureNoteProfile,
+  ProfileBindings,
+  ProfileCreateOptions,
+  PreparedProfileCreation,
+} from "./service.ts";
 
 export interface ProfileCreationData {
   note: NoteTemplateContext;

@@ -7,8 +7,8 @@ import { isAbsolute } from "node:path";
 import type { CliFlag } from "obsidian";
 
 import { renderDiagnostic } from "@zotlit/item-query";
-import type { TemplateDataServices } from "@zotlit/notes/desktop/template/data.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
+import type { TemplateDataServices } from "@zotlit/notes/obsidian/template/data.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {

@@ -2,8 +2,8 @@ import type { ExcerptSummary } from "#obsidian/excerpt-image/contract.ts";
 import type { TFile } from "obsidian";
 
 import type { TemplateLink } from "@zotlit/db";
-import { syntheticFile } from "@zotlit/obsidian-desktop/markdown-link.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { syntheticFile } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
 
 import type { MaterializedExcerpt } from "./materialize.ts";
 

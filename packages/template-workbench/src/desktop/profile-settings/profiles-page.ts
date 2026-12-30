@@ -6,15 +6,15 @@ import type {
 } from "obsidian";
 import { Menu } from "obsidian";
 
-import { installedStyles } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
-import type { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { openProfileDeletion } from "@zotlit/notes/desktop/profile/delete-profile-modal.ts";
 import type { ProfileDeletionConsent } from "@zotlit/notes/desktop/profile/delete-profile-modal.ts";
 import {
-  addProfileDestination,
   importProfileDialog,
   shareProfile,
 } from "@zotlit/notes/desktop/profile/dialogs.ts";
+import { installedStyles } from "@zotlit/notes/desktop/profile/installed-styles.ts";
+import type { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
+import { addProfileDestination } from "@zotlit/notes/obsidian/profile/dialogs.ts";
 import type { SettingsControlKey } from "@zotlit/notes/obsidian/profile/main-page-rows.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";

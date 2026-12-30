@@ -1,7 +1,3 @@
-import type {
-  ComposeFrontmatterInput,
-  ComposeNoteDeps,
-} from "#obsidian/note-feature/compose.ts";
 import type { ResolvedProfile } from "#obsidian/profile/bindings.ts";
 import type { ResolvedLiteratureNoteTemplate } from "#obsidian/template/service.ts";
 import {
@@ -70,6 +66,8 @@ import { replaceManagedRegion } from "@zotlit/templates/obsidian";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
+import type { ComposeFrontmatterInput, ComposeNoteDeps } from "./compose.ts";
+import { applyComposedFrontmatter, composeLiteratureNote } from "./compose.ts";
 import type { NoteResolverServices } from "./context.ts";
 import { buildNoteResolvers, itemFacets } from "./context.ts";
 import {
@@ -86,6 +84,17 @@ import {
   refusedUpdateProfileConflict,
   refusedUpdateTemplateConversion,
 } from "./diagnostics.ts";
+import {
+  ItemNotFound,
+  NoteWriteAborted,
+  ProfileSwitchRollbackFailed,
+} from "./errors.ts";
+import { resolveNotePath } from "./note-path.ts";
+import {
+  readItem,
+  relocationSource,
+  resolveProfileDocument,
+} from "./note-reads.ts";
 import type {
   CreateNoteInternalOptions,
   CreateNoteResult,
@@ -99,21 +108,6 @@ import type {
 import { prepareManagedFrontmatter } from "#core/note-feature/frontmatter.ts";
 import { literatureNoteKeyOf } from "#core/note-identity.ts";
 import { InertTemplateError } from "#core/template/errors.ts";
-import {
-  applyComposedFrontmatter,
-  composeLiteratureNote,
-} from "#obsidian/note-feature/compose.ts";
-import {
-  ItemNotFound,
-  NoteWriteAborted,
-  ProfileSwitchRollbackFailed,
-} from "#obsidian/note-feature/errors.ts";
-import { resolveNotePath } from "#obsidian/note-feature/note-path.ts";
-import {
-  readItem,
-  relocationSource,
-  resolveProfileDocument,
-} from "#obsidian/note-feature/note-reads.ts";
 import { noteProfileSelector } from "#obsidian/profile/bindings.ts";
 import { relocatedNotePath } from "#obsidian/profile/relocation.ts";
 import { Profile } from "#obsidian/profile/service.ts";

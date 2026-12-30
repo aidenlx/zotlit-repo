@@ -3,7 +3,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   CreationProfileSource,
   CreationSelectionProblem,
-} from "./operations.ts";
+} from "./types.ts";
 
 export function describeSelectionSource(
   source: CreationProfileSource,

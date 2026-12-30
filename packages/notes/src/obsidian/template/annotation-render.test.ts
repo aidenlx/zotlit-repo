@@ -1,4 +1,3 @@
-import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Attachment } from "@zotlit/db";
@@ -41,7 +40,7 @@ function makeAttachment(overrides: Partial<Attachment>): Attachment {
 }
 
 const ctx = { dataDir: "/data", baseAttachmentPath: "/base" };
-const PAPER = pathToFileURL("/data/storage/ATCH2345/paper.pdf").href;
+const PAPER = "file:///data/storage/ATCH2345/paper.pdf";
 
 describe("attachmentFileLink", () => {
   it("anchors an annotation link to its page and to the annotation itself", () => {

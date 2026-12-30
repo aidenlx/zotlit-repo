@@ -1,7 +1,7 @@
 import type {
   CreationProfileSelection,
   ProfilePreview,
-} from "#desktop/note-feature/index.ts";
+} from "#obsidian/note-feature/types.ts";
 import type { App } from "obsidian";
 import { Scope, SuggestModal, prepareSimpleSearch } from "obsidian";
 
@@ -83,7 +83,10 @@ export function profilePickerChoices(
 
 export function openLiteratureNoteProfile(
   app: App,
-  options: ProfilePickerOptions & { previews: readonly ProfilePreview[] },
+  options: ProfilePickerOptions & {
+    previews: readonly ProfilePreview[];
+    canImport: boolean;
+  },
   resolve: (pick: ProfilePick | undefined) => void,
 ): { close(): void } {
   const modal = new LiteratureNoteProfileModal(app, {
@@ -97,6 +100,7 @@ export function openLiteratureNoteProfile(
 class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
   readonly #choices: LiteratureNoteProfileChoice[];
   readonly #resolve: (pick: ProfilePick | undefined) => void;
+  readonly #canImport: boolean;
   #settled = false;
   #importKeys: FocusScope | null = null;
 
@@ -104,6 +108,7 @@ class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
     app: App,
     options: ProfilePickerOptions & {
       previews: readonly ProfilePreview[];
+      canImport: boolean;
       resolve: (pick: ProfilePick | undefined) => void;
     },
   ) {
@@ -121,6 +126,7 @@ class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
         }),
       );
     this.#resolve = options.resolve;
+    this.#canImport = options.canImport;
     this.setPlaceholder(
       (options.candidates?.length ?? 0) > 0
         ? m.modal_profile_overlap_placeholder()
@@ -149,6 +155,7 @@ class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
         text: choice.label,
         cls: cn("suggestion-content zt:min-w-0"),
       });
+      if (!this.#canImport) return;
       const button = el.createDiv("suggestion-aux").createEl("button", {
         text: m.profile_import_from_text_file(),
       });

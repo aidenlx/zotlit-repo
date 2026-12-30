@@ -18,8 +18,8 @@ import { HeldReadFailed } from "@zotlit/plugin-services/core/query-client/servic
 import { DEFAULT_PROFILE_SOURCE } from "#core/render/index.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { SubscriptionRuntime } from "@zotlit/plugin-kernel/effect-stream.ts";
-import type { TemplateDataDeps } from "@zotlit/notes/desktop/template/data.ts";
-import type { findExistingLitNote } from "@zotlit/notes/desktop/template/inert-resolver-host.ts";
+import type { TemplateDataDeps } from "@zotlit/notes/obsidian/template/data.ts";
+import type { findExistingLitNote } from "@zotlit/notes/obsidian/template/inert-resolver-host.ts";
 import type { ParseClient } from "@zotlit/citations/core/citation-parse/client.ts";
 import type { CitationLookupRequest, CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import type { EffectivePresentation } from "@zotlit/citations/obsidian/pandoc/document-presentation.ts";
