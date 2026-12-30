@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -35,6 +36,53 @@ const PICKS = [
   { item: "LNARTC22", title: "Moraine plant survey", profile: SEMINAR },
 ];
 
+const FIGURE = {
+  item: "LNFGRE22",
+  pdf: "LNFGPD22",
+  annotation: "LNFGAN22",
+  title: "Dune vegetation survey",
+  newTitle: "Dune vegetation survey, revised",
+};
+const FIGURES = { id: "fIgUrEsPrOf3", name: "Figures" };
+const DESKTOP_IMAGE = {
+  path: `zotlit-excerpt-${createHash("sha256")
+    .update(JSON.stringify(["zotero", "user", FIGURE.pdf, FIGURE.annotation]))
+    .digest("hex")}-${"a".repeat(64)}.png`,
+  base64:
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+};
+const OWN_WORDS = "My own words below the block.";
+
+const figuresDocument = `---
+id: ${FIGURES.id}
+name: ${FIGURES.name}
+version: 1.0.0
+contract: 2
+filename: "{{ zt.title }}"
+---
+{% managed %}Figures of {{ zt.title }}
+{% for annot in zt.annotations %}{{ annot | img_link | embed }}
+{% endfor %}{% endmanaged %}
+--- zotlit:annotation ---
+{{ zt.text }}
+`;
+
+const desktopNote = `---
+title: ${FIGURE.title}
+zotero-key: ${FIGURE.item}
+zotlit-profile: ${FIGURES.name} (${FIGURES.id})
+---
+# My heading
+
+%%zt-managed%%
+Figures of ${FIGURE.title}
+![[${DESKTOP_IMAGE.path}]]
+
+%%/zt-managed%%
+
+${OWN_WORDS}
+`;
+
 const profileDocument = ({ id, name }: { id: string; name: string }) => `---
 id: ${id}
 name: ${name}
@@ -54,7 +102,7 @@ const capture = (name: string) =>
 
 function libraryOf(api: FakeZoteroApi) {
   const added = "2026-12-01T10:00:00Z";
-  for (const { item, title } of [FIRST, ...PICKS])
+  for (const { item, title } of [FIRST, ...PICKS, FIGURE])
     api.user.putItem({
       key: item,
       itemType: "journalArticle",
@@ -69,6 +117,40 @@ function libraryOf(api: FakeZoteroApi) {
       dateAdded: added,
       dateModified: added,
     });
+  api.user.putItem({
+    key: FIGURE.pdf,
+    itemType: "attachment",
+    parentItem: FIGURE.item,
+    linkMode: "imported_file",
+    title: "Full Text PDF",
+    contentType: "application/pdf",
+    charset: "",
+    filename: "Dune 2021.pdf",
+    md5: null,
+    mtime: null,
+    tags: [],
+    relations: {},
+    dateAdded: added,
+    dateModified: added,
+  });
+  api.user.putItem({
+    key: FIGURE.annotation,
+    itemType: "annotation",
+    parentItem: FIGURE.pdf,
+    annotationType: "image",
+    annotationComment: "",
+    annotationColor: "#ffd400",
+    annotationPageLabel: "2",
+    annotationSortIndex: "00001|000120|00200",
+    annotationPosition: JSON.stringify({
+      pageIndex: 1,
+      rects: [[100, 200, 300, 400]],
+    }),
+    tags: [],
+    relations: {},
+    dateAdded: added,
+    dateModified: added,
+  });
 }
 
 const noteOf = (title: string) => `literatures/${title}.md`;
@@ -157,7 +239,7 @@ async function restartZotLit() {
     () =>
       inObsidian(({ all }) => all("[data-query-papers-row]").length, undefined),
     {
-      ready: (rows) => rows === PICKS.length + 1,
+      ready: (rows) => rows === PICKS.length + 2,
       what: "the Library View to list the papers of the online library",
       timeoutMs: 180_000,
     },
@@ -183,11 +265,15 @@ const opened = (title: string) =>
     },
   );
 
+const readNote = (path: string) =>
+  inObsidian(({ app }, { path }) => app.vault.adapter.read(path), { path });
+
 describe("Literature notes on Android", () => {
   let zotero: FakeZoteroServer;
+  let api: FakeZoteroApi;
 
   beforeAll(async () => {
-    const api = new FakeZoteroApi(ZOTERO);
+    api = new FakeZoteroApi(ZOTERO);
     api.addKey(ZOTERO_KEY, READ_ALL_ACCESS);
     libraryOf(api);
     zotero = await startFakeZoteroServer(api);
@@ -269,4 +355,69 @@ describe("Literature notes on Android", () => {
       ),
     });
   }, 600_000);
+
+  it("updates a note that desktop wrote after its title changes in Zotero, and keeps the excerpt image of desktop and the words of the user", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(() => capture("update-failure"));
+    const path = noteOf(FIGURE.title);
+    await inObsidian(
+      async ({ app }, { path, note, profile, image }) => {
+        await app.vault.create("templates/zotlit-profile.figures.md", profile);
+        await app.vault.createBinary(
+          image.path,
+          Uint8Array.from(atob(image.base64), (byte) => byte.charCodeAt(0))
+            .buffer,
+        );
+        await app.vault.create(path, note);
+      },
+      {
+        path,
+        note: desktopNote,
+        profile: figuresDocument,
+        image: DESKTOP_IMAGE,
+      },
+    );
+    await restartZotLit();
+    api.user.updateItem(FIGURE.item, { title: FIGURE.newTitle });
+    await runCommand("zotlit:sync-online-library");
+    await waitForDevice(
+      () =>
+        inObsidian(
+          ({ all }, { item }) =>
+            all(`[data-query-papers-row="${item}"]`).map(
+              (row) => row.textContent,
+            ),
+          { item: FIGURE.item },
+        ),
+      {
+        ready: (rows) => rows.some((row) => row.includes(FIGURE.newTitle)),
+        what: "the Library View to show the new title",
+        timeoutMs: 60_000,
+      },
+    );
+
+    await inObsidian(
+      ({ app }, { path }) => app.workspace.openLinkText(path, ""),
+      { path },
+    );
+    await opened(FIGURE.title);
+    await closeNotices();
+    await runCommand("zotlit:update-note");
+
+    const updated = await waitForDevice(() => readNote(path), {
+      ready: (text) => text.includes(`Figures of ${FIGURE.newTitle}`),
+      what: "the update to write the new title in the managed block",
+    });
+    await capture("updated");
+    expect(updated).toContain(`title: ${FIGURE.newTitle}\n`);
+    expect(updated).toContain(`![[${DESKTOP_IMAGE.path}]]`);
+    expect(updated).toContain("# My heading\n");
+    expect(updated).toContain(OWN_WORDS);
+    expect(
+      await inObsidian(({ app }, { path }) => app.vault.adapter.exists(path), {
+        path: DESKTOP_IMAGE.path,
+      }),
+    ).toBe(true);
+  }, 300_000);
 });
