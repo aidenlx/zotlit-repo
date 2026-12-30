@@ -168,11 +168,97 @@ export function languagePacks(options: {
   };
 }
 
-export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
-  const resolvedId = `\0${options.id}`;
+export async function buildWorkerScript(
+  options: EmbeddedWorkerOptions,
+): Promise<{ readonly text: string; readonly moduleIds: readonly string[] }> {
   const { minify, sourcemap, target, ...shared } = options.config;
   const entry = entryOf(options);
   const root = typeof options.entry === "string" ? options.entry : options.id;
+  const result = await build({
+    ...shared,
+    plugins: [
+      ...entry.plugins,
+      sqlPlugin(),
+      ...(shared.plugins ?? []),
+      ...(options.floorApis ? [floorApis(options.floorApis)] : []),
+    ],
+    resolve: {
+      ...shared.resolve,
+      conditions: [...options.runtime.conditions],
+    },
+    configFile: false,
+    logLevel: "warn",
+    build: {
+      write: false,
+      reportCompressedSize: false,
+      emptyOutDir: false,
+      copyPublicDir: false,
+      minify,
+      sourcemap,
+      target,
+      lib: {
+        entry: entry.id,
+        formats: ["cjs"],
+        fileName: () => "worker.js",
+      },
+      rolldownOptions: {
+        external: [
+          ...Object.entries(PLATFORM_MODULES)
+            .filter(([, capability]) => capability !== "node")
+            .map(([name]) => name),
+          ...options.runtime.modules,
+          ...builtinModules.flatMap((name) => [name, `node:${name}`]),
+        ],
+        output: {
+          codeSplitting: false,
+          strictExecutionOrder: true,
+          comments: { legal: true, annotation: false },
+        },
+      },
+    },
+  });
+  const outputs = Array.isArray(result) ? result : [result];
+  const chunk = outputs
+    .flatMap((output) => ("output" in output ? output.output : []))
+    .find((item) => item.type === "chunk");
+  if (!chunk) throw new Error(`The worker build of ${root} emitted no chunk`);
+  const { program, comments } = parseSync("worker.js", chunk.code);
+  const packages = await bundledPackages(chunk.moduleIds);
+  const notice = await bundledNotice("worker.js", {
+    packages,
+    comments,
+    manifest: options.licenceManifest,
+  });
+  let code = chunk.code;
+  for (const comment of comments.filter(isLegalComment).toReversed())
+    code = code.slice(0, comment.start) + code.slice(comment.end);
+  const scoped = `${noticeComment(notice.notice)}(() => {${code}\n})();\n`;
+  const failures = [
+    ...(options.runtime.modules.length > 0
+      ? checkRequires("worker.js", chunk.code, options.runtime).failures
+      : []),
+    ...(typeof options.entry === "string" && !options.fill
+      ? checkFreeGlobals("worker.js", chunk.code, options.runtime).map(
+          (failure) =>
+            `${failure}; give the root \`fill\` in its EmbeddedWorkerOptions, which starts it after the floor fill, or write the code without this API`,
+        )
+      : []),
+    ...checkLoads(program, { runtime: options.runtime, ...options.fill }),
+    ...aboveFloorSyntax(program),
+    ...(notice.failures.length > 0
+      ? notice.failures
+      : missingNotices("worker.js", { packages, text: scoped })),
+  ];
+  if (failures.length > 0) {
+    throw new Error(
+      `The worker bundle of ${root} breaks its runtime:\n${failures.join("\n")}`,
+    );
+  }
+  return { text: scoped, moduleIds: chunk.moduleIds };
+}
+
+export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
+  const resolvedId = `\0${options.id}`;
   return {
     name: "embedded-worker",
     resolveId(id) {
@@ -180,98 +266,19 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
     },
     async load(id) {
       if (id !== resolvedId) return null;
-      const result = await build({
-        ...shared,
-        plugins: [
-          ...entry.plugins,
-          sqlPlugin(),
-          ...(shared.plugins ?? []),
-          ...(options.floorApis ? [floorApis(options.floorApis)] : []),
-        ],
-        resolve: {
-          ...shared.resolve,
-          conditions: [...options.runtime.conditions],
-        },
-        configFile: false,
-        logLevel: "warn",
-        build: {
-          write: false,
-          reportCompressedSize: false,
-          emptyOutDir: false,
-          copyPublicDir: false,
-          minify,
-          sourcemap,
-          target,
-          lib: {
-            entry: entry.id,
-            formats: ["cjs"],
-            fileName: () => "worker.js",
-          },
-          rolldownOptions: {
-            external: [
-              ...Object.entries(PLATFORM_MODULES)
-                .filter(([, capability]) => capability !== "node")
-                .map(([name]) => name),
-              ...options.runtime.modules,
-              ...builtinModules.flatMap((name) => [name, `node:${name}`]),
-            ],
-            output: {
-              codeSplitting: false,
-              strictExecutionOrder: true,
-              comments: { legal: true, annotation: false },
-            },
-          },
-        },
-      });
-      const outputs = Array.isArray(result) ? result : [result];
-      const chunk = outputs
-        .flatMap((output) => ("output" in output ? output.output : []))
-        .find((item) => item.type === "chunk");
-      if (!chunk) this.error(`The worker build of ${root} emitted no chunk`);
-      const { program, comments } = parseSync("worker.js", chunk.code);
-      const packages = await bundledPackages(chunk.moduleIds);
-      const notice = await bundledNotice("worker.js", {
-        packages,
-        comments,
-        manifest: options.licenceManifest,
-      });
-      let code = chunk.code;
-      for (const comment of comments.filter(isLegalComment).toReversed())
-        code = code.slice(0, comment.start) + code.slice(comment.end);
-      const scoped = `${noticeComment(notice.notice)}(() => {${code}\n})();\n`;
-      const failures = [
-        ...(options.runtime.modules.length > 0
-          ? checkRequires("worker.js", chunk.code, options.runtime).failures
-          : []),
-        ...(typeof options.entry === "string" && !options.fill
-          ? checkFreeGlobals("worker.js", chunk.code, options.runtime).map(
-              (failure) =>
-                `${failure}; give the root \`fill\` in its EmbeddedWorkerOptions, which starts it after the floor fill, or write the code without this API`,
-            )
-          : []),
-        ...checkLoads(program, { runtime: options.runtime, ...options.fill }),
-        ...aboveFloorSyntax(program),
-        ...(notice.failures.length > 0
-          ? notice.failures
-          : missingNotices("worker.js", { packages, text: scoped })),
-      ];
-      if (failures.length > 0) {
-        this.error(
-          `The worker bundle of ${root} breaks its runtime:\n${failures.join("\n")}`,
-        );
-      }
-      for (const moduleId of chunk.moduleIds) {
+      const { text, moduleIds } = await buildWorkerScript(options);
+      for (const moduleId of moduleIds) {
         if (!moduleId.startsWith("\0") && !moduleId.endsWith(GENERATED_ENTRY))
           this.addWatchFile(moduleId);
       }
       const meta = {
-        [EMBEDDED_MODULE_IDS]: options.pack ? [] : chunk.moduleIds,
+        [EMBEDDED_MODULE_IDS]: options.pack ? [] : moduleIds,
       };
       if (options.form === "script")
-        return { code: await scriptModule(options, scoped), meta };
+        return { code: await scriptModule(options, text), meta };
       if (options.form !== "deflated")
-        return { code: `export default ${JSON.stringify(scoped)};`, meta };
-      const deflated = deflateRawSync(scoped, {
+        return { code: `export default ${JSON.stringify(text)};`, meta };
+      const deflated = deflateRawSync(text, {
         level: constants.Z_BEST_COMPRESSION,
         memLevel: 6,
       }).toString("base64");
