@@ -693,7 +693,7 @@ The formatter of citations and reference lists: the citation module, a Managed B
 _Avoid_: Pandoc Engine (runs the export), citeproc (the name of the module's Pack Entry)
 
 **Pandoc Engine**:
-The Managed Binary that runs the built-in export: the Pandoc WASM binary, pinned to one upstream version and its SHA-256. The engine's absence is a normal mode, and each state of the Pandoc Pack and a failed start name themselves so one fallback surface guides the user out.
+The Managed Binary that runs the built-in export: the Pandoc WASM binary, pinned to one upstream version and its SHA-256, in a worker that lives as long as the export. The engine's absence is a normal mode, and each state of the Pandoc Pack and a failed start name themselves so one fallback surface guides the user out.
 _Avoid_: Pandoc install (Pandoc CLI is a separate, user-owned install), bundled Pandoc (ZotLit's own bundle never holds the binary; the Resource Pack does)
 
 **Managed Binary**:

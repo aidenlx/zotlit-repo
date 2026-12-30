@@ -1,9 +1,4 @@
-import type {
-  PandocConvertResult,
-  PandocOptions,
-  PandocRuntime,
-  VirtualFiles,
-} from "#core/pandoc/runtime.ts";
+import type { PandocWorker } from "#core/pandoc/worker-host.ts";
 import type { Pandoc } from "#worker/citation-engine/ast.ts";
 import { Effect, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -11,20 +6,34 @@ import { getFrontMatterInfo } from "obsidian";
 
 import type { CslItemData } from "@zotlit/db";
 import {
+  CITE_FILTER_FILE,
+  RESOLVE_MAP_FILE,
+} from "@zotlit/pandoc-pack/worker/protocol.ts";
+import type {
+  Conversion,
+  ConversionResult,
+  PandocOptions,
+  VirtualFiles,
+} from "@zotlit/pandoc-pack/worker/protocol.ts";
+import {
   logServices,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import { bibliographyHeadingFilter } from "#core/pandoc/bibliography-heading.ts";
 import { defaultLocaleOf } from "#core/pandoc/csl-style.ts";
-import { createPandocRuntime } from "#core/pandoc/runtime.ts";
 
 export type DocumentFormat = "docx" | "html";
 
+export interface ResolveMap {
+  citations: Readonly<Record<string, string>>;
+  selectedLiterals?: Readonly<Record<string, string>>;
+  literalMarker?: string;
+}
+
 export interface PrepareRequest {
   markdown: string;
-  luaFilters?: readonly string[];
-  files?: VirtualFiles;
+  resolveMap: ResolveMap;
 }
 
 export interface PreparedDocument {
@@ -40,7 +49,7 @@ export interface RenderRequest {
   locale?: string;
 }
 
-export interface ExportEngine extends AsyncDisposable {
+export interface ExportEngine extends Disposable {
   prepareDocument(request: PrepareRequest): Promise<PreparedDocument>;
   renderPrepared(request: RenderRequest): Promise<Uint8Array>;
 }
@@ -57,34 +66,17 @@ const STYLE_FILE = "style.csl";
 const BIBLIOGRAPHY_FILE = "bibliography.json";
 const PROPERTIES_FILE = "document-properties.yaml";
 
-export async function createExportEngine(
-  wasmBinary: Blob | Uint8Array<ArrayBuffer>,
-): Promise<ExportEngine> {
-  return new PandocExportEngine(await createPandocRuntime(wasmBinary));
-}
+export class PandocExportEngine implements ExportEngine {
+  readonly #pandoc: PandocWorker;
 
-interface ConversionRequest {
-  options: PandocOptions;
-  stdin: string;
-  files: VirtualFiles;
-}
-
-class PandocExportEngine implements ExportEngine {
-  #runtime: PandocRuntime | undefined;
-  #queue: Promise<unknown> = Promise.resolve();
-
-  constructor(runtime: PandocRuntime) {
-    this.#runtime = runtime;
+  constructor(pandoc: PandocWorker) {
+    this.#pandoc = pandoc;
   }
 
   async prepareDocument({
     markdown,
-    luaFilters = [],
-    files = {},
+    resolveMap,
   }: PrepareRequest): Promise<PreparedDocument> {
-    const filterFiles = Object.fromEntries(
-      luaFilters.map((source, index) => [`filter-${index}.lua`, source]),
-    );
     const properties = getFrontMatterInfo(markdown);
     const metadataFiles: Record<string, string> = properties.exists
       ? { [PROPERTIES_FILE]: properties.frontmatter }
@@ -95,10 +87,13 @@ class PandocExportEngine implements ExportEngine {
         "metadata-files": Object.keys(metadataFiles),
         to: "json",
         standalone: false,
-        filters: Object.keys(filterFiles),
+        filters: [CITE_FILTER_FILE],
       },
       stdin: markdown.slice(properties.contentStart),
-      files: { ...files, ...filterFiles, ...metadataFiles },
+      files: {
+        [RESOLVE_MAP_FILE]: JSON.stringify(resolveMap),
+        ...metadataFiles,
+      },
     });
     return new PandocPreparedDocument(JSON.parse(stdout) as Pandoc);
   }
@@ -148,36 +143,21 @@ class PandocExportEngine implements ExportEngine {
     return outputFile;
   }
 
-  async [Symbol.asyncDispose](): Promise<void> {
-    this.#runtime = undefined;
-    await this.#queue;
+  [Symbol.dispose](): void {
+    this.#pandoc[Symbol.dispose]();
   }
 
-  #convert({
-    options,
-    stdin,
-    files,
-  }: ConversionRequest): Promise<PandocConvertResult> {
-    const result = this.#queue.then(() => {
-      const runtime = this.#runtime;
-      if (!runtime)
-        throw ExportEngineError.make({ message: "The engine is disposed" });
-
-      const converted = runtime.convert(options, stdin, files);
-      if (converted.stderr)
-        throw ExportEngineError.make({ message: converted.stderr.trim() });
-      Effect.runSyncWith(logServices)(
-        Effect.logDebug("Pandoc conversion finished").pipe(
-          Effect.annotateLogs({
-            messages: converted.messages,
-          }),
-          withLogCategory("pandoc"),
-        ),
-      );
-      return converted;
-    });
-    this.#queue = result.catch(() => undefined);
-    return result;
+  async #convert(conversion: Conversion): Promise<ConversionResult> {
+    const converted = await this.#pandoc.convert(conversion);
+    if (converted.stderr)
+      throw ExportEngineError.make({ message: converted.stderr.trim() });
+    Effect.runSyncWith(logServices)(
+      Effect.logDebug("Pandoc conversion finished").pipe(
+        Effect.annotateLogs({ messages: converted.warningsJson }),
+        withLogCategory("pandoc"),
+      ),
+    );
+    return converted;
   }
 }
 

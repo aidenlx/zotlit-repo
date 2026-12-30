@@ -115,10 +115,11 @@ startAfterFill(() => import(${JSON.stringify(entry)}));`,
   };
 }
 
-/** The text of `file` as a `PackScript` at `id`: inline, or with `pack` the Pack Entry that holds it. */
+/** What `textOf` makes of the text of `file` as a `PackScript` at `id`: inline, or with `pack` the Pack Entry that holds it. */
 export function packedFile(options: {
   readonly id: string;
   readonly file: string;
+  readonly textOf: (source: string) => string;
   readonly pack: ScriptPack | undefined;
 }): Plugin {
   const resolvedId = `\0${options.id}`;
@@ -130,7 +131,10 @@ export function packedFile(options: {
     async load(id) {
       if (id !== resolvedId) return null;
       this.addWatchFile(options.file);
-      return scriptModule(options, await readFile(options.file, "utf8"));
+      return scriptModule(
+        options,
+        options.textOf(await readFile(options.file, "utf8")),
+      );
     },
   };
 }

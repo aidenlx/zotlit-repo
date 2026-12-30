@@ -1,10 +1,7 @@
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 
-import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 import {
   acceptedPins,
   packBinary,
@@ -14,12 +11,22 @@ import {
 
 import { PANDOC_ENGINE } from "./service.ts";
 
-const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
+import {
+  readPandocBinary,
+  spawnPandocInProcess,
+} from "#__fixtures__/pandoc/export-engine.ts";
+
+vi.stubGlobal("Worker", function () {
+  return spawnPandocInProcess();
+});
 
 const NOT_WASM = new Uint8Array(new TextEncoder().encode("not wasm"));
 
 const device = Effect.fnUntraced(function* (binary: Uint8Array<ArrayBuffer>) {
-  const entries = { [PANDOC_ENGINE.id]: binary };
+  const entries = {
+    [PANDOC_ENGINE.id]: binary,
+    "pandoc-export-worker": new Uint8Array(),
+  };
   const packFileResult = yield* Effect.promise(() => packFile(entries));
   const acceptedPinsResult = yield* Effect.promise(() => acceptedPins(entries));
   return packDevice(packFileResult, "1.2.0", acceptedPinsResult);
@@ -30,13 +37,16 @@ describe("Pandoc Engine", () => {
     "reads a document with the binary of the pack",
     () =>
       Effect.gen(function* () {
-        const file = yield* Effect.promise(() => readFile(WASM_PATH));
-        const deviceResult = yield* device(new Uint8Array(file));
+        const binary = yield* Effect.promise(() => readPandocBinary());
+        const deviceResult = yield* device(binary);
         const service = yield* packBinary(PANDOC_ENGINE, deviceResult);
 
         const engine = (yield* service.getEngine)!;
         const document = yield* Effect.promise(() =>
-          engine.prepareDocument({ markdown: "Cited [@rivers2020]." }),
+          engine.prepareDocument({
+            markdown: "Cited [@rivers2020].",
+            resolveMap: { citations: {} },
+          }),
         );
 
         expect(document.citedIds).toEqual(["rivers2020"]);

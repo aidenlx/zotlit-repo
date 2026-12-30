@@ -52,14 +52,11 @@ import { firstText } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { citationTextFixture } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { CitationText } from "@zotlit/citations/obsidian/citation-text/service.ts";
 import { openCitationEngine } from "@zotlit/citations/__fixtures__/citation-engine.ts";
-import { createExportEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
+import { openExportEngine } from "@zotlit/citations/__fixtures__/pandoc/export-engine.ts";
 import type { ExportEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { bibliographyRenderFixture } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
-import { FILTER_SOURCE } from "@zotlit/citations/core/pandoc/filter/__fixtures__.ts";
-import { PandocFilter } from "@zotlit/citations/desktop/pandoc/filter-source.ts";
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
-import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ProfileFixtureSettings as Settings } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ResolvedLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/bindings.ts";
@@ -153,8 +150,6 @@ const SECOND_CITED_WORK: CitedWork = {
     issued: { "date-parts": [[2021]] },
   },
 };
-
-const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
 
 export interface CitationVaultOptions {
   styles: Record<string, string>;
@@ -266,9 +261,7 @@ export async function openCitationVault({
   writeProperties();
 
   const engine = stack.use(await openCitationEngine());
-  const exportEngine = stack.use(
-    await createExportEngine(new Blob([await readFile(WASM_PATH)])),
-  );
+  const exportEngine = stack.use(await openExportEngine());
   const cache = stack.use(
     await bibliographyRenderFixture({
       profile: {
@@ -579,7 +572,6 @@ function exportAdapter({
           getEngine: Effect.succeed(engine),
         }),
       ),
-      Context.add(PandocFilter, { source: Effect.succeed(FILTER_SOURCE) }),
       Context.add(PluginSettings, settings),
       Context.add(ZoteroHttp, fakeFetchClient(answerZotero)),
     ),

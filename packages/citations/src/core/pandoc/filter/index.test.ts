@@ -1,34 +1,29 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  pandocCliFilter,
-  pandocDefaults,
-  pandocSandboxFilter,
-  PANDOC_FILTER_FILENAME,
-  PANDOC_RESOLVE_MAP_FILENAME,
-} from "./index.ts";
+import { RESOLVE_MAP_FILE } from "@zotlit/pandoc-pack/worker/protocol.ts";
 
-import { FILTER_SOURCE } from "#core/pandoc/filter/__fixtures__.ts";
+import { pandocDefaults, PANDOC_FILTER_FILENAME } from "./index.ts";
+
+import {
+  CLI_FILTER,
+  SANDBOX_FILTER,
+} from "#core/pandoc/filter/__fixtures__.ts";
 
 describe("bundled Pandoc integration files", () => {
   it("gives each filter variant only its own resolution path", () => {
-    const cli = pandocCliFilter(FILTER_SOURCE);
-    const sandbox = pandocSandboxFilter(FILTER_SOURCE);
-    expect(cli).toContain('pandoc.pipe("obsidian"');
-    expect(cli).not.toContain(PANDOC_RESOLVE_MAP_FILENAME);
+    expect(CLI_FILTER).toContain('pandoc.pipe("obsidian"');
+    expect(CLI_FILTER).not.toContain(RESOLVE_MAP_FILE);
 
-    expect(sandbox).toContain(PANDOC_RESOLVE_MAP_FILENAME);
-    expect(sandbox).not.toContain("pandoc.pipe");
+    expect(SANDBOX_FILTER).toContain(RESOLVE_MAP_FILE);
+    expect(SANDBOX_FILTER).not.toContain("pandoc.pipe");
   });
 
   it("resolves an installed CSL style from the CLI variant alone", () => {
-    const cli = pandocCliFilter(FILTER_SOURCE);
-    const sandbox = pandocSandboxFilter(FILTER_SOURCE);
-    expect(cli).toContain('"zotlit:csl"');
-    expect(cli).toContain('meta["zotlit-csl"]');
+    expect(CLI_FILTER).toContain('"zotlit:csl"');
+    expect(CLI_FILTER).toContain('meta["zotlit-csl"]');
 
-    expect(sandbox).not.toContain('"zotlit:csl"');
-    expect(sandbox).not.toContain('meta["zotlit-csl"]');
+    expect(SANDBOX_FILTER).not.toContain('"zotlit:csl"');
+    expect(SANDBOX_FILTER).not.toContain('meta["zotlit-csl"]');
   });
 
   it("locates the filter by co-location, ahead of citeproc", () => {

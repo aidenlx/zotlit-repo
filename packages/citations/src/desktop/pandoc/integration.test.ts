@@ -9,9 +9,8 @@ import {
   PANDOC_FILES_COMMAND,
 } from "./integration.ts";
 
-import { FILTER_SOURCE } from "#core/pandoc/filter/__fixtures__.ts";
+import { CLI_FILTER } from "#core/pandoc/filter/__fixtures__.ts";
 import {
-  pandocCliFilter,
   pandocDefaults,
   PANDOC_DEFAULTS_FILENAME,
   PANDOC_FILTER_FILENAME,
@@ -22,7 +21,7 @@ const PLUGIN_VERSION = "2.0.1-test";
 describe("Pandoc integration CLI", () => {
   const handlers = createPandocIntegrationHandlers(
     PLUGIN_VERSION,
-    Effect.succeed(FILTER_SOURCE),
+    Effect.succeed(CLI_FILTER),
   );
 
   it.effect(
@@ -35,7 +34,7 @@ describe("Pandoc integration CLI", () => {
           command: PANDOC_FILES_COMMAND,
           pluginVersion: PLUGIN_VERSION,
           files: {
-            [PANDOC_FILTER_FILENAME]: pandocCliFilter(FILTER_SOURCE),
+            [PANDOC_FILTER_FILENAME]: CLI_FILTER,
             [PANDOC_DEFAULTS_FILENAME]: pandocDefaults,
           },
         });

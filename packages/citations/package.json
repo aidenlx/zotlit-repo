@@ -22,7 +22,6 @@
     "test:lua-filter": "vitest run --project pandoc"
   },
   "dependencies": {
-    "@bjorn3/browser_wasi_shim": "^0.4.2",
     "@codemirror/language": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
@@ -34,6 +33,7 @@
     "@zotlit/db": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
+    "@zotlit/pandoc-pack": "workspace:*",
     "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/plugin-messages": "workspace:*",
     "@zotlit/plugin-services": "workspace:*",
@@ -61,7 +61,6 @@
     "@zotlit/citeproc": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
-    "@zotlit/pandoc-pack": "workspace:*",
     "@zotlit/remark-obsidian-parity": "catalog:",
     "fake-indexeddb": "6.2.5",
     "fflate": "catalog:",

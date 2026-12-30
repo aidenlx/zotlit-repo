@@ -5,7 +5,6 @@ import type { RequiredPackDamaged } from "@zotlit/plugin-services/obsidian/manag
 import { requiredEntry } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
 
-/** The text of `zotlit-cite.lua`, the Lua filter of ZotLit. */
 export class PandocFilter extends Context.Service<
   PandocFilter,
   { readonly source: Effect.Effect<string, RequiredPackDamaged> }

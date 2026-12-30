@@ -8,6 +8,7 @@
   "type": "module",
   "exports": {
     "./package.json": "./package.json",
+    "./worker/*": "./src/worker/*",
     "./pandoc-release.ts": "./scripts/pandoc-release.ts"
   },
   "scripts": {
@@ -15,6 +16,9 @@
     "build:dev": "node scripts/build.ts --mode development",
     "lint": "oxlint",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@bjorn3/browser_wasi_shim": "^0.4.2"
   },
   "devDependencies": {
     "@types/node": "catalog:",
@@ -43,6 +47,10 @@
     "pandoc-engine": {
       "version": "3.15",
       "sha256": "9b21b471b5d6b6e8f9bc874f306218c6716a517a75b8945c34b1e8cf221d9ec6"
+    },
+    "pandoc-export-worker": {
+      "version": "1.0.0",
+      "sha256": "924e420b19c9e2d13cbbf828c62e9b1eb3912595b1130b46aca4d4b8c24efdac"
     }
   }
 }

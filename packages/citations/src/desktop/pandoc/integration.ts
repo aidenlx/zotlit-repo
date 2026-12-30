@@ -13,7 +13,6 @@ import { encodePrettyJson } from "@zotlit/shared/json";
 
 import { CONTRACT_VERSION } from "#core/pandoc/contract.ts";
 import {
-  pandocCliFilter,
   pandocDefaults,
   PANDOC_DEFAULTS_FILENAME,
   PANDOC_FILTER_FILENAME,
@@ -33,7 +32,7 @@ export function pandocIntegrationFiles(
   filterSource: string,
 ): Record<string, string> {
   return {
-    [PANDOC_FILTER_FILENAME]: pandocCliFilter(filterSource),
+    [PANDOC_FILTER_FILENAME]: filterSource,
     [PANDOC_DEFAULTS_FILENAME]: pandocDefaults,
   };
 }

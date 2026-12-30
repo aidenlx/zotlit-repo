@@ -9,39 +9,11 @@ import {
   PreopenDirectory,
   WASI,
 } from "@bjorn3/browser_wasi_shim";
-import { Effect } from "effect";
 
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
-
-export interface PandocLogMessage {
-  type: string;
-  verbosity: string;
-  pretty: string;
-}
-
-export type VirtualFiles = Readonly<Record<string, string | Uint8Array>>;
-
-export interface PandocOptions {
-  "output-file"?: string;
-  [option: string]: unknown;
-}
-
-export interface PandocConvertResult {
-  stdout: string;
-  stderr: string;
-  messages: PandocLogMessage[];
-  outputFile?: Uint8Array;
-}
+import type { Conversion, ConversionResult } from "./protocol.ts";
 
 export interface PandocRuntime {
-  convert(
-    options: PandocOptions,
-    stdin: string | null,
-    files: VirtualFiles,
-  ): PandocConvertResult;
+  convert(conversion: Conversion): ConversionResult;
 }
 
 type PandocExports = {
@@ -57,16 +29,9 @@ const RTS_ARGS = ["pandoc.wasm", "+RTS", "-H64m", "-RTS"];
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
-/**
- * Instantiate the Pandoc binary against a fresh in-memory filesystem.
- *
- * Virtual files arrive as bytes rather than Blobs, which keeps `convert`
- * synchronous, and media extraction is left out.
- *
- * @param wasmBinary the verified `pandoc.wasm` binary.
- */
 export async function createPandocRuntime(
-  wasmBinary: Blob | Uint8Array<ArrayBuffer>,
+  wasmBinary: Uint8Array<ArrayBuffer>,
+  onOutputLine: (line: string) => void,
 ): Promise<PandocRuntime> {
   const fileSystem = new Map<string, Inode>();
   const wasi = new WASI(
@@ -74,22 +39,8 @@ export async function createPandocRuntime(
     [],
     [
       new OpenFile(new WasiFile(new Uint8Array(), { readonly: true })),
-      ConsoleStdout.lineBuffered((line) =>
-        Effect.runSyncWith(logServices)(
-          Effect.logDebug("Pandoc stdout").pipe(
-            Effect.annotateLogs({ line }),
-            withLogCategory("pandoc"),
-          ),
-        ),
-      ),
-      ConsoleStdout.lineBuffered((line) =>
-        Effect.runSyncWith(logServices)(
-          Effect.logDebug("Pandoc stderr").pipe(
-            Effect.annotateLogs({ line }),
-            withLogCategory("pandoc"),
-          ),
-        ),
-      ),
+      ConsoleStdout.lineBuffered(onOutputLine),
+      ConsoleStdout.lineBuffered(onOutputLine),
       new PreopenDirectory("/", fileSystem),
     ],
     { debug: false },
@@ -107,7 +58,7 @@ export async function createPandocRuntime(
   initHaskellRuntime(exports);
 
   return {
-    convert(options, stdin, files) {
+    convert({ options, stdin, files }) {
       const optionsBytes = encoder.encode(JSON.stringify(options));
       const optionsPtr = writeBytes(exports, optionsBytes);
 
@@ -117,7 +68,7 @@ export async function createPandocRuntime(
       fileSystem.clear();
       fileSystem.set(
         "stdin",
-        new WasiFile(encoder.encode(stdin ?? ""), { readonly: true }),
+        new WasiFile(encoder.encode(stdin), { readonly: true }),
       );
       fileSystem.set("stdout", stdout);
       fileSystem.set("stderr", stderr);
@@ -138,7 +89,7 @@ export async function createPandocRuntime(
       return {
         stdout: decoder.decode(stdout.data),
         stderr: decoder.decode(stderr.data),
-        messages: parseMessages(decoder.decode(warnings.data)),
+        warningsJson: decoder.decode(warnings.data),
         outputFile:
           output instanceof WasiFile && output.data.length > 0
             ? output.data
@@ -176,19 +127,4 @@ function writeCString(exports: PandocExports, text: string): number {
   memory.set(bytes, ptr);
   memory[ptr + bytes.length] = 0;
   return ptr;
-}
-
-function parseMessages(raw: string): PandocLogMessage[] {
-  if (raw === "") return [];
-  try {
-    return JSON.parse(raw) as PandocLogMessage[];
-  } catch (error) {
-    Effect.runSyncWith(logServices)(
-      Effect.logWarning("Pandoc wrote an unreadable log").pipe(
-        Effect.annotateLogs({ raw, error }),
-        withLogCategory("pandoc"),
-      ),
-    );
-    return [];
-  }
 }

@@ -1,14 +1,10 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { CslItemData } from "@zotlit/db";
-import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 
 import type { ExportEngine, PrepareRequest, RenderRequest } from "./engine.ts";
-import { createExportEngine } from "./engine.ts";
 
-const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
+import { openExportEngine } from "#__fixtures__/pandoc/export-engine.ts";
 
 const TIMEOUT = 60_000;
 
@@ -19,27 +15,6 @@ const ZETA: CslItemData = {
   author: [{ family: "Zeta", given: "Ann" }],
   issued: { "date-parts": [[2020]] },
 };
-const RESOLVE_FILTER = `
-local citations = nil
-
-function Link(link)
-  if citations == nil then
-    local file = io.open("resolve-map.json", "r")
-    citations = pandoc.json.decode(file:read("a")).citations
-    file:close()
-  end
-  local linkpath = link.target:gsub("%%(%x%x)", function(hex)
-    return string.char(tonumber(hex, 16))
-  end)
-  local key = citations[linkpath]
-  if key == nil then return nil end
-  return pandoc.Cite(
-    { pandoc.Str("[@" .. key .. "]") },
-    { pandoc.Citation(key, "NormalCitation") }
-  )
-end
-`;
-
 const LOCALE_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
   <info>
@@ -51,28 +26,24 @@ const LOCALE_STYLE = `<?xml version="1.0" encoding="utf-8"?>
   <bibliography><layout><text term="editor" form="long"/></layout></bibliography>
 </style>`;
 
-const RESOLVE_MAP = JSON.stringify({ citations: { "Zeta 2020": ZETA.id } });
+const RESOLVE_MAP = { citations: { "Zeta 2020": ZETA.id } };
+const NO_NOTES = { citations: {} };
 const DOCUMENT = "Cited here [[Zeta 2020]].\n\n# References\n";
 
-describe("createExportEngine", { timeout: TIMEOUT }, () => {
+describe("the export engine", { timeout: TIMEOUT }, () => {
   let engine: ExportEngine;
 
   beforeAll(async () => {
-    engine = await createExportEngine(new Blob([await readFile(WASM_PATH)]));
-    return () => engine[Symbol.asyncDispose]();
+    engine = await openExportEngine();
+    return () => engine[Symbol.dispose]();
   });
 
   async function renderDocument({
     markdown,
-    luaFilters,
-    files,
+    resolveMap,
     ...render
   }: Omit<RenderRequest, "document"> & PrepareRequest) {
-    const document = await engine.prepareDocument({
-      markdown,
-      luaFilters,
-      files,
-    });
+    const document = await engine.prepareDocument({ markdown, resolveMap });
     return await engine.renderPrepared({ ...render, document });
   }
 
@@ -89,8 +60,7 @@ describe("createExportEngine", { timeout: TIMEOUT }, () => {
       bibliography: [ZETA],
       styleXml: LOCALE_STYLE,
       locale,
-      luaFilters: [RESOLVE_FILTER],
-      files: { "resolve-map.json": RESOLVE_MAP },
+      resolveMap: RESOLVE_MAP,
     });
     return new TextDecoder().decode(html);
   }
@@ -99,6 +69,7 @@ describe("createExportEngine", { timeout: TIMEOUT }, () => {
     const document = await engine.prepareDocument({
       markdown:
         '---\nnocite: "[@uncited2019]"\n---\n\nCited [@zeta2020] and [@adams2018].\n',
+      resolveMap: NO_NOTES,
     });
 
     expect(document.citedIds).toEqual(["zeta2020", "adams2018", "uncited2019"]);
@@ -108,6 +79,7 @@ describe("createExportEngine", { timeout: TIMEOUT }, () => {
     const document = await engine.prepareDocument({
       markdown:
         "Code `@zeta2020`, escaped \\@adams2018, and an email a@b.com.\n",
+      resolveMap: NO_NOTES,
     });
 
     expect(document.citedIds).toEqual([]);
@@ -116,6 +88,7 @@ describe("createExportEngine", { timeout: TIMEOUT }, () => {
   it("rewrites the ids a prepared document spells", async () => {
     const document = await engine.prepareDocument({
       markdown: "Cited [@zeta2020; @adams2018].\n",
+      resolveMap: NO_NOTES,
     });
 
     const renamed = document.withCitedIds(new Map([["zeta2020", ZETA.id]]));
@@ -128,8 +101,7 @@ describe("createExportEngine", { timeout: TIMEOUT }, () => {
       markdown: DOCUMENT,
       format: "docx",
       bibliography: [ZETA],
-      luaFilters: [RESOLVE_FILTER],
-      files: { "resolve-map.json": RESOLVE_MAP },
+      resolveMap: RESOLVE_MAP,
     });
 
     expect(docx.slice(0, 4)).toEqual(new Uint8Array([0x50, 0x4b, 0x03, 0x04]));
@@ -166,12 +138,7 @@ describe("createExportEngine", { timeout: TIMEOUT }, () => {
     const resolved = async (key: string) => {
       const document = await engine.prepareDocument({
         markdown: DOCUMENT,
-        luaFilters: [RESOLVE_FILTER],
-        files: {
-          "resolve-map.json": JSON.stringify({
-            citations: { "Zeta 2020": key },
-          }),
-        },
+        resolveMap: { citations: { "Zeta 2020": key } },
       });
       return document.citedIds;
     };
@@ -179,5 +146,16 @@ describe("createExportEngine", { timeout: TIMEOUT }, () => {
     await expect(
       Promise.all([resolved("first"), resolved("second")]),
     ).resolves.toEqual([["first"], ["second"]]);
+  });
+
+  it("fails a conversion that waits when the engine is disposed", async () => {
+    const closing = await openExportEngine();
+    const waiting = closing.prepareDocument({
+      markdown: DOCUMENT,
+      resolveMap: RESOLVE_MAP,
+    });
+    closing[Symbol.dispose]();
+
+    await expect(waiting).rejects.toThrow("The Pandoc worker ended");
   });
 });
