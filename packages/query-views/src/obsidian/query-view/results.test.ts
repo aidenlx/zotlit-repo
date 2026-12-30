@@ -14,7 +14,6 @@ import {
   firstRowsText,
   formulaIssuesFrom,
   formulaIssuesOf,
-  resultCause,
 } from "./results.ts";
 
 import { engineReply, formulaReplies } from "#worker/item-query/render.ts";
@@ -50,42 +49,6 @@ describe("firstRowsText", () => {
       anyOf(String),
     );
   });
-});
-
-describe("resultCause", () => {
-  it.each([
-    {
-      fromList: true,
-      sameRequest: false,
-      listChangedWhileRunning: false,
-      expected: "list-change",
-    },
-    {
-      fromList: false,
-      sameRequest: true,
-      listChangedWhileRunning: true,
-      expected: "list-change",
-    },
-    {
-      fromList: false,
-      sameRequest: true,
-      listChangedWhileRunning: false,
-      expected: "rerun",
-    },
-    {
-      fromList: false,
-      sameRequest: false,
-      listChangedWhileRunning: true,
-      expected: "new-request",
-    },
-  ] as const)(
-    "answers $fromList/$sameRequest/$listChangedWhileRunning as $expected",
-    ({ fromList, sameRequest, listChangedWhileRunning, expected }) => {
-      expect(
-        resultCause({ fromList, sameRequest, listChangedWhileRunning }),
-      ).toBe(expected);
-    },
-  );
 });
 
 describe("formulaIssuesFrom", () => {

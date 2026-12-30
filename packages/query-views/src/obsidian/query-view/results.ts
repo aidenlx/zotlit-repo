@@ -202,21 +202,6 @@ export function failedSnapshot(
   };
 }
 
-export type ResultCause = "list-change" | "rerun" | "new-request";
-
-export function resultCause(options: {
-  readonly fromList: boolean;
-  readonly sameRequest: boolean;
-  readonly listChangedWhileRunning: boolean;
-}): ResultCause {
-  if (
-    options.fromList ||
-    (options.sameRequest && options.listChangedWhileRunning)
-  )
-    return "list-change";
-  return options.sameRequest ? "rerun" : "new-request";
-}
-
 export function resultCountText(
   phase: "waiting" | "idle" | "loading" | "ready" | "failed",
   results: Pick<ResultSnapshot, "count" | "matched" | "truncated"> | null,

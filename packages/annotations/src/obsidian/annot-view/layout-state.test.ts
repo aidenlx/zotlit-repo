@@ -262,20 +262,6 @@ it("tells the host once a list it shows gains or loses an Annotation", async () 
   expect(onListChanged).toHaveBeenCalledTimes(2);
 });
 
-it("keeps a new Annotation on screen when the run its list change asked for has not read it yet", async () => {
-  const { layout, repo } = await openLayout({ showNewRecords: true });
-  repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [ALPHA, DELTA] };
-  repo.emit("annotations-changed", "PDFAAAAA");
-  await layout.read;
-  expect(annotationKeys(layout)).toEqual([ALPHA.key, DELTA.key, BETA.key]);
-
-  expect(layout.keepsBack([ALPHA.key, BETA.key], "list-change")).toBe(true);
-
-  expect(
-    layout.keepsBack([ALPHA.key, DELTA.key, BETA.key], "list-change"),
-  ).toBe(false);
-});
-
 it("shows a card for an Annotation that Zotero does not have yet when the view opens after it was made", async () => {
   const { layout, repo } = await openLayout({ showNewRecords: true });
   const unsent = { ...DELTA, version: null };
@@ -398,47 +384,7 @@ it("keeps a card in a searched list while its editor is open and its words no lo
   expect(cards()).toEqual([]);
 });
 
-it("keeps waiting for a new Annotation through a rerun of the same request that no list change asked for", async () => {
-  const { layout, repo } = await openLayout({ showNewRecords: true });
-  repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [ALPHA, DELTA] };
-  repo.emit("annotations-changed", "PDFAAAAA");
-  await layout.read;
-
-  expect(layout.keepsBack([ALPHA.key, BETA.key], "rerun")).toBe(false);
-
-  expect(layout.keepsBack([ALPHA.key, BETA.key], "list-change")).toBe(true);
-});
-
-it("waits no more for a new Annotation once a new request shows without it", async () => {
-  const { layout, repo } = await openLayout({ showNewRecords: true });
-  repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [ALPHA, DELTA] };
-  repo.emit("annotations-changed", "PDFAAAAA");
-  await layout.read;
-
-  expect(layout.keepsBack([ALPHA.key, BETA.key], "new-request")).toBe(false);
-
-  repo.lists.PDFAAAAA = {
-    ...LISTS.PDFAAAAA!,
-    annotations: [ALPHA, DELTA, { ...ALPHA, key: "EPSILON1" }],
-  };
-  repo.emit("annotations-changed", "PDFAAAAA");
-  await layout.read;
-  expect(
-    layout.keepsBack([ALPHA.key, "EPSILON1", BETA.key], "list-change"),
-  ).toBe(false);
-});
-
-it("waits no more for a new Annotation the repository no longer holds", async () => {
-  const { layout, repo } = await openLayout({ showNewRecords: true });
-  repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [ALPHA, DELTA] };
-  repo.emit("annotations-changed", "PDFAAAAA");
-  await layout.read;
-  repo.lists.PDFAAAAA = LISTS.PDFAAAAA!;
-
-  expect(layout.keepsBack([ALPHA.key, BETA.key], "list-change")).toBe(false);
-});
-
-it("keeps the PDF's selection of a new Annotation while a rerun has not read it yet", async () => {
+it("keeps the PDF's selection of a new Annotation while the rows of the query do not name it yet", async () => {
   const { layout, repo } = await openLayout({ showNewRecords: true });
   const select = vi.fn();
   const session = new ReaderSessionHost({
@@ -454,7 +400,6 @@ it("keeps the PDF's selection of a new Annotation while a rerun has not read it 
   layout.readerSelectionChanged(session);
   expect(layout.store.getState().cardSelection.selected).toEqual([DELTA.key]);
 
-  expect(layout.keepsBack([ALPHA.key, BETA.key], "rerun")).toBe(false);
   await layout.showRows([
     { annotationKey: ALPHA.key, attachmentKey: "PDFAAAAA" },
     { annotationKey: BETA.key, attachmentKey: "PDFBBBBB" },
