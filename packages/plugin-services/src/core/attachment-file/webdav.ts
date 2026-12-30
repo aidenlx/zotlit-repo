@@ -7,7 +7,7 @@ import { md5 } from "@noble/hashes/legacy.js";
 import { Effect, Fiber, Redacted, Result, Schema } from "effect";
 import { Base64, Hex } from "effect/encoding";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { storageOrigins } from "@zotlit/cloud-contract/lines";
 import { regex } from "@zotlit/config/regex";
@@ -374,12 +374,9 @@ export function makeWebDav(
   rangeBytes: number = WEBDAV_RANGE_BYTES,
 ): WebDav {
   const send = (request: HttpClientRequest.HttpClientRequest) =>
-    files.execute(request).pipe(
-      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-      Effect.provideService(FetchHttpClient.RequestInit, {
-        redirect: "follow",
-      }),
-    );
+    files
+      .execute(request)
+      .pipe(Effect.provideService(HttpClient.TracerDisabledWhen, () => true));
 
   const ask = (
     method: "GET" | "HEAD",

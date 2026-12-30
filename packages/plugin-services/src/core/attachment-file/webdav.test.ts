@@ -6,7 +6,6 @@ import { deflateRawSync } from "node:zlib";
 
 import { storageOrigins } from "@zotlit/cloud-contract/lines";
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
-import { fakeFetchClient } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import type { DavStandOptions } from "./__fixtures__/webdav-stand.ts";
@@ -723,16 +722,3 @@ describe("makeWebDav", () => {
       }),
   );
 });
-
-it.effect("lets the user's server send each request to another address", () =>
-  Effect.gen(function* () {
-    const redirects: (RequestRedirect | undefined)[] = [];
-    const http = fakeFetchClient((_url, init) => {
-      redirects.push(init?.redirect);
-      return Promise.resolve(new Response(null, { status: 404 }));
-    });
-    const { access } = standWith([{ bytes: PDF }]);
-    yield* makeWebDav(http).locate(access, attachment(PDF));
-    expect(redirects).toEqual(["follow", "follow"]);
-  }),
-);

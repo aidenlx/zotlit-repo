@@ -141,10 +141,7 @@ type Located =
 export const makeZoteroStorage = Effect.fnUntraced(function* (
   transport: ZoteroStorageTransport,
 ) {
-  const files = HttpClient.transformResponse(
-    transport.files,
-    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "follow" }),
-  );
+  const { files } = transport;
   const pausedUntil = yield* Ref.make(0);
   const pauseFor = (delay: RetryDelay) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>

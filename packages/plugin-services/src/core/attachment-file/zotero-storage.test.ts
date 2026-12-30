@@ -67,7 +67,7 @@ function standOf(
   const redirects: string[] = [];
   /** As a page's fetch treats a redirect: it throws for `error`, hands it over for `manual`, and follows it otherwise. */
   const fetch: typeof globalThis.fetch = async (input, init) => {
-    redirects.push(String(init?.redirect));
+    if (init?.redirect !== undefined) redirects.push(init.redirect);
     if (options.offline) throw new TypeError("Failed to fetch");
     const response = await api.handle(new Request(input, init));
     const location = response.headers.get("location");
@@ -143,7 +143,7 @@ it.effect(
         located: [ADDRESS, HEAD],
         sent: [ADDRESS, HEAD, GET],
         bytes: PDF,
-        redirects: ["manual", "follow", "follow"],
+        redirects: ["manual"],
         fileHeaders: [[], []],
       });
     }),

@@ -165,10 +165,12 @@ export const layerNodeHttpClient = (
         );
         return yield* unpacked(response);
       });
-      return HttpClient.makeWith(
-        (request: Effect.Effect<HttpClientRequest.HttpClientRequest>) =>
-          Effect.flatMap(request, (ready) => send(ready)),
-        (request) => Effect.succeed(request),
+      return HttpClient.followRedirects(
+        HttpClient.makeWith(
+          (request: Effect.Effect<HttpClientRequest.HttpClientRequest>) =>
+            Effect.flatMap(request, (ready) => send(ready)),
+          (request) => Effect.succeed(request),
+        ),
       );
     }),
   );
