@@ -4,6 +4,10 @@
   initial-value: 0px;
 }
 
+body {
+  --zt-sheet-half: 50vh;
+}
+
 .menu.mod-sheet.zt-sheet {
   --zt-sheet-full: calc(
     100vh - var(--safe-area-inset-top) - var(--view-header-height)
@@ -18,12 +22,14 @@
   /* The menu ground lets the text of a sheet below show through. */
   background-color: var(--background-secondary);
   outline: none;
-  transform: translateY(calc(var(--zt-sheet-below) + var(--zt-sheet-drag)));
+  transform: translateY(
+    calc(var(--zt-sheet-below) + var(--zt-sheet-drag, 0px))
+  );
   will-change: transform;
 }
 
 .menu.mod-sheet.zt-sheet[data-detent="half"] {
-  --zt-sheet-below: calc(var(--zt-sheet-full) - 50vh);
+  --zt-sheet-below: calc(var(--zt-sheet-full) - var(--zt-sheet-half));
 }
 
 .menu.mod-sheet.zt-sheet[data-detent="closed"] {

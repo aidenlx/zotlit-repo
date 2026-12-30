@@ -47,12 +47,12 @@ export function settle({
         ? detent
         : best,
     );
-  const start = heightOf(from);
+  const released = heightOf(from) - dy;
   if (Math.abs(velocity) > FLICK_PX_PER_MS) {
     const ahead = detents.filter((detent) =>
-      velocity > 0 ? heightOf(detent) < start : heightOf(detent) > start,
+      velocity > 0 ? heightOf(detent) < released : heightOf(detent) > released,
     );
-    return nearest(ahead.length > 0 ? ahead : detents, start);
+    return nearest(ahead.length > 0 ? ahead : detents, released);
   }
-  return nearest(detents, start - dy);
+  return nearest(detents, released);
 }

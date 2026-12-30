@@ -17,6 +17,9 @@ export function editorApp(
       ),
     }),
     workspace: stubService<App["workspace"]>("Workspace", {
+      get containerEl() {
+        return document.body;
+      },
       trigger: () => {},
     }),
     hotkeyManager: stubService<App["hotkeyManager"]>("HotkeyManager", {
