@@ -7,7 +7,7 @@ Use this page in the Fixture Vault (`docs/fixture.md` → **Use the Fixture
 Vault**), opened with `obsidian-vault.ts open`. That builds and installs the
 ZotLit Pandoc Pack, a plugin for desktop only, and leaves it turned off, the
 state the pack works in. The **Pandoc engine** row is in **Settings → ZotLit →
-Citations**, under **Formatting**.
+Citations**, under **Export**.
 
 Choice models are estimated in [@Hensher2011].
 
@@ -42,7 +42,7 @@ updates or uninstalls the pack while it runs.
 | Action | Expected result |
 | --- | --- |
 | With the pack installed, turn the network off. Open this page and run **ZotLit: Export note with citations**. Choose **HTML** and select **Export**. | The completion notice names `resource-pack-pandoc-engine.html` and the style. The file is next to this page and holds the formatted citation of Hensher 2011. Nothing is downloaded. |
-| With no pack, run **ZotLit: Export note with citations**. | No dialog opens. The notice "The built-in export needs ZotLit Pandoc Pack." says that ZotLit Pandoc Pack is not installed. Its button **Install** installs the pack, and the next export runs. |
+| With no pack, run **ZotLit: Export note with citations**. | No dialog opens. The notice "Only the built-in export needs ZotLit Pandoc Pack." says that ZotLit Pandoc Pack is not installed. Its button **Install** installs the pack, and the next export runs. |
 | With a pack that is too old, too new or damaged, and not yet read in this session, run the export and select **Export**. | The dialog opens. After **Export**, the notice names ZotLit Pandoc Pack and gives the sentence of that state, the same as on the row. A second run gives the notice with no dialog. |
 | With a pack that is too new, select **Open in Community plugins** in that notice. | Obsidian opens the page of ZotLit (`obsidian://show-plugin?id=zotlit`), the plugin to update. For the other states the button installs the pack. |
 
