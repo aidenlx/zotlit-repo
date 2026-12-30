@@ -402,6 +402,32 @@ it.effect("asks about a delete with what the local Zotero has now", () =>
 );
 
 it.effect(
+  "keeps both texts once when Zotero changes the comment again during the question",
+  () =>
+    Effect.gen(function* () {
+      const { service, arrived, asks, zotero } = yield* openDesktop();
+      yield* service.patchComment(MARK, "mine");
+      zotero.changeInZotero(MARK, { comment: "theirs" });
+      (yield* expected(asks)).toBe("question");
+
+      zotero.changeInZotero(MARK, { comment: "theirs and more" });
+      yield* service.refresh(PDF);
+      (yield* expected(service.mutationFor(MARK))).toEqual({
+        kind: "conflict",
+        conflict: {
+          write: "comment",
+          attempted: "mine",
+          fresh: "theirs and more",
+        },
+      });
+
+      yield* service.keepBothComments(MARK);
+      yield* arrived;
+      expect(zotero.at(MARK)?.comment).toBe("mine\n\ntheirs and more");
+    }),
+);
+
+it.effect(
   "tells that a picture changed after the user recolors a drawing and moves an area",
   () =>
     Effect.gen(function* () {

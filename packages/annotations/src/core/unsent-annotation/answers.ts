@@ -8,8 +8,10 @@ import type {
 } from "./model.ts";
 import {
   copyOf,
+  hasQuestion,
   inTrash,
   mapChanges,
+  newestCopy,
   READY,
   unitsOf,
   valueOf,
@@ -110,6 +112,15 @@ export function answeredBy(
     case "offline":
       return record;
   }
+}
+
+export function questionUpdatedByRow(
+  record: UnsentAnnotation,
+  row: ServerCopy | null,
+): UnsentAnnotation {
+  const item = newestCopy(record, row);
+  if (!hasQuestion(record) || !item || item === copyOf(record)) return record;
+  return answeredBy(record, { step: "read", answer: { kind: "item", item } });
 }
 
 const sentFields = ({ delivery }: UnsentAnnotation): UnitFields =>

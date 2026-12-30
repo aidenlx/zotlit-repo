@@ -21,7 +21,7 @@
 
 | Left out | Checked by |
 | --- | --- |
-| More than one field, tags, the trash of zotero.org, a restore in Zotero from its trash, a replica that is behind, a refusal of one annotation, a delete at a question other than "Deleted in Zotero" | `every-order.test.ts` |
+| More than one field, tags, the trash of zotero.org, a restore in Zotero from its trash, a replica that is behind, a newer row of the replica during an open question, a refusal of one annotation, a delete at a question other than "Deleted in Zotero" | `every-order.test.ts` |
 | A new annotation whose words the user erased before the field closed | `pdf-annotation-editor/creation.test.ts` |
 | A tag half typed when the app ends, a text that is too long for Zotero | `online/service.test.ts` |
 | The waits, the count of requests, the notices, a new key, a late 403 | `delivery.test.ts` |
