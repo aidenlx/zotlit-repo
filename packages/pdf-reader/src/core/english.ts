@@ -6,7 +6,6 @@ import { englishStrings } from "#/generated/strings.ts";
 
 const PLACEHOLDER = regex("\\{(?<name>\\w+)}", "g");
 
-/** The English text of a reader message, for a host with no language packs. */
 export const englishT: ReaderHost["t"] = (key, vars = {}) => {
   const text = englishStrings[key];
   const form =
