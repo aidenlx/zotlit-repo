@@ -1,33 +1,28 @@
 export type Detent = "closed" | "half" | "full";
 
-/** The detents that a sheet allows, such as `["closed", "full"]`. */
 export type SheetDetents = readonly [Detent, ...Detent[]];
 
 export type SheetHeights = Readonly<Record<Exclude<Detent, "closed">, number>>;
 
 export interface DragSample {
-  /** In ms. */
-  readonly at: number;
-  /** The way from the start of the drag, in px. Down is positive. */
+  readonly atMs: number;
   readonly dy: number;
 }
 
-/** In px per ms. */
-const FLICK_VELOCITY = 0.5;
+const FLICK_PX_PER_MS = 0.5;
 const VELOCITY_WINDOW_MS = 100;
 
-/** The velocity at the end of a drag, in px per ms. A finger that rests before it lifts has none. */
 export function releaseVelocity(
   samples: readonly DragSample[],
   release: DragSample,
 ): number {
   const first = samples.find(
-    ({ at }) => at >= release.at - VELOCITY_WINDOW_MS && at < release.at,
+    ({ atMs }) =>
+      atMs >= release.atMs - VELOCITY_WINDOW_MS && atMs < release.atMs,
   );
-  return first ? (release.dy - first.dy) / (release.at - first.at) : 0;
+  return first ? (release.dy - first.dy) / (release.atMs - first.atMs) : 0;
 }
 
-/** The detent that a sheet takes when a drag ends: the next one in the direction of a flick, else the nearest. */
 export function settle({
   detents,
   heights,
@@ -50,7 +45,7 @@ export function settle({
         : best,
     );
   const start = heightOf(from);
-  if (Math.abs(velocity) > FLICK_VELOCITY) {
+  if (Math.abs(velocity) > FLICK_PX_PER_MS) {
     const ahead = detents.filter((detent) =>
       velocity > 0 ? heightOf(detent) < start : heightOf(detent) > start,
     );

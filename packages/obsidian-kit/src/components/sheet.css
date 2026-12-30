@@ -3,19 +3,21 @@
     100vh - var(--safe-area-inset-top) - var(--view-header-height)
   );
   --zt-sheet-below: 0px;
-  --menu-padding: var(--size-4-2) var(--page-side-padding);
+  --menu-padding: var(--size-4-2) 0;
   /* The backdrop of a sheet over this one has the same layer and comes later in
      the page. */
   z-index: var(--layer-modal);
   height: var(--zt-sheet-full);
   max-height: none;
+  /* The menu ground lets the text of a sheet below show through. */
+  background-color: var(--background-secondary);
   outline: none;
   transform: translateY(
     calc(var(--zt-sheet-below) + var(--zt-sheet-drag, 0px))
   );
 }
 
-.zt-sheet[data-detent="half"] {
+.menu.mod-sheet.zt-sheet[data-detent="half"] {
   --zt-sheet-below: calc(var(--zt-sheet-full) - 50vh);
 }
 
@@ -65,7 +67,6 @@
   }
 }
 
-/* The sheet draws the surface, so a popover in it gives up its own box. */
 .zt-sheet .zt-sheet-popover {
   flex: 1;
   width: auto;
@@ -73,6 +74,7 @@
   max-width: none;
   min-height: 0;
   max-height: none;
+  padding-inline: var(--page-side-padding);
   background: none;
   border: 0;
   border-radius: 0;

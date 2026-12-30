@@ -186,7 +186,7 @@ function runActivation(
   else if (activation.kind === "select") emit(activation.values);
 }
 
-/** The field that takes the focus as `box` opens. On a phone it is none, because the keyboard would cover half of the sheet. */
+/** None on a phone, where focus in a field opens the keyboard over the sheet. */
 function openingField(
   box: HTMLElement | null,
   selector: string,

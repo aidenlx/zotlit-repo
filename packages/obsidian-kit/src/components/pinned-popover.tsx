@@ -264,14 +264,18 @@ const EnclosingPopover = createContext<PopoverNode | null>(null);
 const SHEET_DETENTS = ["closed", "full"] as const;
 
 export function PinnedPopover(props: PinnedPopoverProps) {
-  return Platform.isPhone ? (
-    <SheetPopover {...props} />
-  ) : (
-    <AnchoredPopover {...props} />
-  );
+  if (!Platform.isPhone) return <AnchoredPopover {...props} />;
+  const {
+    inset: _inset,
+    beside: _beside,
+    within: _within,
+    initialFocus: _initialFocus,
+    pageKeys: _pageKeys,
+    ...sheet
+  } = props;
+  return <SheetPopover {...sheet} />;
 }
 
-/** The node of a popover in the tree of popovers. It hides with its component. */
 function usePopoverNode(): PopoverNode {
   const enclosing = useContext(EnclosingPopover);
   const [node] = useState(() => new PopoverNode());
@@ -285,23 +289,20 @@ function usePopoverNode(): PopoverNode {
   return node;
 }
 
-/** On a phone the popover is a sheet, which has no place beside its anchor. */
 function SheetPopover({
   anchor,
   handle,
-  inset: _inset,
-  beside: _beside,
-  within: _within,
   onEscape,
-  initialFocus: _initialFocus,
-  pageKeys: _pageKeys,
   onOpenChange,
   variant,
   ref,
   children,
   className,
   ...rest
-}: PinnedPopoverProps) {
+}: Omit<
+  PinnedPopoverProps,
+  "inset" | "beside" | "within" | "initialFocus" | "pageKeys"
+>) {
   const node = usePopoverNode();
   const sheet = useRef<HTMLDivElement>(null);
   const [{ open, round }, setShown] = useState({ open: false, round: 0 });

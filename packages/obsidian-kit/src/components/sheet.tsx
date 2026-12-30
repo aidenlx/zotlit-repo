@@ -7,6 +7,7 @@ import {
   useContext,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -48,16 +49,16 @@ export interface SheetProps extends Partial<SheetHeaderProps> {
   children: ReactNode;
 }
 
-/** `undefined` outside a sheet, and `null` until the header of the sheet is in the page. */
-const HeaderSlot = createContext<HTMLElement | null | undefined>(undefined);
+const SheetContext = createContext<{
+  readonly headerSlot: HTMLElement | null;
+} | null>(null);
 
 export function useInSheet(): boolean {
-  return useContext(HeaderSlot) !== undefined;
+  return useContext(SheetContext) !== null;
 }
 
-/** The header row of the sheet around it. */
 export function SheetHeader({ title, back, actions }: SheetHeaderProps) {
-  const slot = useContext(HeaderSlot);
+  const slot = useContext(SheetContext)?.headerSlot;
   if (!slot) return null;
   return createPortal(
     <div className="zt:grid zt:grid-cols-[1fr_auto_1fr] zt:items-center zt:px-(--page-side-padding) zt:py-(--size-4-1)">
@@ -85,7 +86,6 @@ export function SheetHeader({ title, back, actions }: SheetHeaderProps) {
   );
 }
 
-/** A button of the header row, at the size of a finger. */
 export function SheetButton({
   label,
   className,
@@ -108,7 +108,7 @@ const Held = memo(
   (_, next) => next.closing,
 );
 
-/** Takes the keys and Back as it mounts. It stands before the content, so that a scope of the content goes above the scope of the sheet, and a field of the content gets the focus last. */
+/** Stands before the content, so that a scope of the content goes above the scope of the sheet, and a field of the content gets the focus last. */
 function SheetHold({
   sheet,
   leave,
@@ -152,7 +152,8 @@ export function Sheet({
   const app = useObsidianApp();
   const sheet = useRef<HTMLDivElement>(null);
   useImperativeHandle(ref, () => sheet.current!);
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  const context = useMemo(() => ({ headerSlot }), [headerSlot]);
   const closing = detent === "closed";
   const [present, setPresent] = useState(!closing);
   if (!closing && !present) setPresent(true);
@@ -169,7 +170,7 @@ export function Sheet({
   useLayoutEffect(() => {
     if (!closing || !present) return;
     let gone = false;
-    const motions = sheet.current?.getAnimations?.() ?? [];
+    const motions = sheet.current?.getAnimations() ?? [];
     void Promise.allSettled(motions.map(({ finished }) => finished)).then(
       () => {
         if (!gone) setPresent(false);
@@ -192,7 +193,7 @@ export function Sheet({
     const highest = Math.max(...detents.map(heightOf));
     const controller = new AbortController();
     drag.current = controller;
-    const samples: DragSample[] = [{ at: performance.now(), dy: 0 }];
+    const samples: DragSample[] = [{ atMs: performance.now(), dy: 0 }];
     pointerDrag({
       app,
       press: event.nativeEvent,
@@ -201,7 +202,7 @@ export function Sheet({
       cursor: "is-grabbing",
       controller,
       move: (dy) => {
-        samples.push({ at: performance.now(), dy });
+        samples.push({ atMs: performance.now(), dy });
         el.dataset.dragging = "";
         el.style.setProperty(
           "--zt-sheet-drag",
@@ -210,7 +211,7 @@ export function Sheet({
       },
       drop: (dy) => {
         const velocity = releaseVelocity(samples, {
-          at: performance.now(),
+          atMs: performance.now(),
           dy,
         });
         const next = settle({ detents, heights, from: detent, dy, velocity });
@@ -239,7 +240,7 @@ export function Sheet({
       <div
         ref={sheet}
         tabIndex={-1}
-        role={title === undefined ? undefined : "dialog"}
+        role="dialog"
         aria-modal={modal || undefined}
         aria-label={title}
         data-detent={detent}
@@ -256,17 +257,17 @@ export function Sheet({
           onPointerDown={startDrag}
         >
           <div className="menu-grabber" />
-          <div ref={setSlot} className="zt:empty:h-(--size-4-4)" />
+          <div ref={setHeaderSlot} className="zt:empty:h-(--size-4-4)" />
         </div>
         <div className="zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:overflow-y-auto zt:pb-[calc(var(--zotlit-window-covered-bottom)+var(--zt-sheet-below))]">
-          <HeaderSlot value={slot}>
+          <SheetContext value={context}>
             <Held closing={closing}>
               {title !== undefined && (
                 <SheetHeader title={title} back={back} actions={actions} />
               )}
               {children}
             </Held>
-          </HeaderSlot>
+          </SheetContext>
         </div>
       </div>
     </>,

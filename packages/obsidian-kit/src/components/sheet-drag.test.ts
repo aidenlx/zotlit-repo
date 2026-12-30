@@ -42,10 +42,10 @@ it("closes a sheet that starts at half when half is not a detent of it", () => {
 
 it("reads no velocity from a finger that rests before it lifts", () => {
   const samples = [
-    { at: 0, dy: 0 },
-    { at: 50, dy: 100 },
-    { at: 100, dy: 200 },
+    { atMs: 0, dy: 0 },
+    { atMs: 50, dy: 100 },
+    { atMs: 100, dy: 200 },
   ];
-  expect(releaseVelocity(samples, { at: 120, dy: 200 })).toBeGreaterThan(1);
-  expect(releaseVelocity(samples, { at: 400, dy: 200 })).toBe(0);
+  expect(releaseVelocity(samples, { atMs: 120, dy: 200 })).toBeGreaterThan(1);
+  expect(releaseVelocity(samples, { atMs: 400, dy: 200 })).toBe(0);
 });
