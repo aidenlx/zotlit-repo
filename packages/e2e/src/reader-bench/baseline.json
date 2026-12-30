@@ -1,0 +1,2117 @@
+[
+  {
+    "device": "pixel",
+    "model": "Pixel 7a",
+    "os": "17",
+    "webView": "159.0.8154.107",
+    "cells": {
+      "takeover/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "takeover": {
+            "value": 50,
+            "band": 20,
+            "budget": 50
+          }
+        }
+      },
+      "scroll/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "scrollGapDown": {
+            "value": 20.2,
+            "band": 5.73,
+            "budget": 18.3
+          },
+          "scrollGapP95Down": {
+            "value": 46.15,
+            "band": 9.4,
+            "budget": 45.5
+          },
+          "scrollGapMaxDown": {
+            "value": 59.25,
+            "band": 31.65,
+            "budget": 57.8
+          },
+          "emptyAreaDown": {
+            "value": 84.19,
+            "band": 9.53,
+            "budget": 84.19
+          },
+          "softAreaDown": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesDown": {
+            "value": 93.88,
+            "band": 6.69,
+            "budget": 93.62
+          },
+          "blankFramesDown": {
+            "value": 69.91,
+            "band": 15.43,
+            "budget": 68.24
+          },
+          "scrollGapUp": {
+            "value": 11.2,
+            "band": 2,
+            "budget": 11.1
+          },
+          "scrollGapP95Up": {
+            "value": 29.4,
+            "band": 11,
+            "budget": 27.15
+          },
+          "scrollGapMaxUp": {
+            "value": 85.35,
+            "band": 43.05,
+            "budget": 69.85
+          },
+          "emptyAreaUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "softAreaUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "blankFramesUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          }
+        }
+      },
+      "scroll/text/300": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "scrollGapDown": {
+            "value": 19.7,
+            "band": 6.23,
+            "budget": 19.7
+          },
+          "scrollGapP95Down": {
+            "value": 44.8,
+            "band": 27.25,
+            "budget": 44.8
+          },
+          "scrollGapMaxDown": {
+            "value": 57,
+            "band": 84.1,
+            "budget": 57
+          },
+          "emptyAreaDown": {
+            "value": 81.92,
+            "band": 9.21,
+            "budget": 81.92
+          },
+          "softAreaDown": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesDown": {
+            "value": 92.16,
+            "band": 6.17,
+            "budget": 92.16
+          },
+          "blankFramesDown": {
+            "value": 68.34,
+            "band": 15.1,
+            "budget": 68.34
+          },
+          "scrollGapUp": {
+            "value": 11.1,
+            "band": 2,
+            "budget": 11.1
+          },
+          "scrollGapP95Up": {
+            "value": 29.95,
+            "band": 7.25,
+            "budget": 29.95
+          },
+          "scrollGapMaxUp": {
+            "value": 72.6,
+            "band": 27.75,
+            "budget": 72.6
+          },
+          "emptyAreaUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "softAreaUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesUp": {
+            "value": 0,
+            "band": 3.17,
+            "budget": 0
+          },
+          "blankFramesUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          }
+        }
+      },
+      "open/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "openMs": {
+            "value": 394.1,
+            "band": 112.7,
+            "budget": 386.1
+          }
+        }
+      },
+      "memory/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "canvasOpen": {
+            "value": 31.71,
+            "band": 1,
+            "budget": 31.71
+          },
+          "canvasZoomed": {
+            "value": 32.91,
+            "band": 1,
+            "budget": 32.91
+          },
+          "pageOpen": {
+            "value": 267.85,
+            "band": 25,
+            "budget": 267.85
+          },
+          "pageZoomed": {
+            "value": 470.26,
+            "band": 142.76,
+            "budget": 470.26
+          },
+          "pageRested": {
+            "value": 248.3,
+            "band": 25,
+            "budget": 248.3
+          },
+          "pagePeak": {
+            "value": 502.93,
+            "band": 118.85,
+            "budget": 502.93
+          },
+          "helperOpen": {
+            "value": 248.63,
+            "band": 15,
+            "budget": 248.63
+          },
+          "helperZoomed": {
+            "value": 438.98,
+            "band": 40,
+            "budget": 438.98
+          },
+          "helperRested": {
+            "value": 359.36,
+            "band": 44.74,
+            "budget": 359.36
+          },
+          "helperPeak": {
+            "value": 531.46,
+            "band": 60,
+            "budget": 531.46
+          }
+        }
+      },
+      "pinch/text/0": {
+        "measured": "2026-12-31",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "framesOut": {
+            "value": 50,
+            "band": 11,
+            "budget": 53
+          },
+          "gapP95Out": {
+            "value": 19.9,
+            "band": 4.7,
+            "budget": 19.8
+          },
+          "gapP99Out": {
+            "value": 33.4,
+            "band": 18.4,
+            "budget": 33.1
+          },
+          "gapMaxOut": {
+            "value": 33.4,
+            "band": 18.4,
+            "budget": 33.1
+          },
+          "hitchOut": {
+            "value": 187.33,
+            "band": 41.9,
+            "budget": 186.5
+          },
+          "firstStepOut": {
+            "value": 33.2,
+            "band": 19.4,
+            "budget": 33.1
+          },
+          "drawnOut": {
+            "value": 589.4,
+            "band": 79.4,
+            "budget": 589.4
+          },
+          "afterMaxOut": {
+            "value": 69.9,
+            "band": 15.7,
+            "budget": 67.3
+          },
+          "drawsOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsOut": {
+            "value": 1.06,
+            "band": 0.2,
+            "budget": 1.06
+          },
+          "emptyFramesOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftOut": {
+            "value": 4.39,
+            "band": 17.03,
+            "budget": 4.39
+          },
+          "jumpOut": {
+            "value": 1.32,
+            "band": 1.7,
+            "budget": 0.81
+          },
+          "framesIn": {
+            "value": 53,
+            "band": 9,
+            "budget": 53
+          },
+          "gapP95In": {
+            "value": 19.9,
+            "band": 7,
+            "budget": 19.7
+          },
+          "gapP99In": {
+            "value": 31.2,
+            "band": 24.5,
+            "budget": 31.2
+          },
+          "gapMaxIn": {
+            "value": 31.2,
+            "band": 24.5,
+            "budget": 31.2
+          },
+          "hitchIn": {
+            "value": 174.16,
+            "band": 73.4,
+            "budget": 174.16
+          },
+          "firstStepIn": {
+            "value": 30.1,
+            "band": 24.5,
+            "budget": 30.1
+          },
+          "drawnIn": {
+            "value": 594.3,
+            "band": 37.2,
+            "budget": 583
+          },
+          "afterMaxIn": {
+            "value": 54.4,
+            "band": 23,
+            "budget": 54.4
+          },
+          "drawsIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsIn": {
+            "value": 1.06,
+            "band": 0.26,
+            "budget": 1.06
+          },
+          "emptyFramesIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftIn": {
+            "value": 4.53,
+            "band": 7.54,
+            "budget": 3.79
+          },
+          "jumpIn": {
+            "value": 0.41,
+            "band": 1.23,
+            "budget": 0.41
+          }
+        }
+      },
+      "pinch/text/300": {
+        "measured": "2026-12-31",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "framesOut": {
+            "value": 10,
+            "band": 6,
+            "budget": 10
+          },
+          "gapP95Out": {
+            "value": 133.2,
+            "band": 94.4,
+            "budget": 133.2
+          },
+          "gapP99Out": {
+            "value": 133.2,
+            "band": 94.4,
+            "budget": 133.2
+          },
+          "gapMaxOut": {
+            "value": 133.2,
+            "band": 94.4,
+            "budget": 133.2
+          },
+          "hitchOut": {
+            "value": 784.84,
+            "band": 66.33,
+            "budget": 784.84
+          },
+          "firstStepOut": {
+            "value": 36.5,
+            "band": 22.5,
+            "budget": 36.5
+          },
+          "drawnOut": {
+            "value": 616.8,
+            "band": 130.7,
+            "budget": 573.1
+          },
+          "afterMaxOut": {
+            "value": 70.5,
+            "band": 22.5,
+            "budget": 70.5
+          },
+          "drawsOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsOut": {
+            "value": 1.2,
+            "band": 0.2,
+            "budget": 1.2
+          },
+          "emptyFramesOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftOut": {
+            "value": 3.94,
+            "band": 20.89,
+            "budget": 3.94
+          },
+          "jumpOut": {
+            "value": 1.53,
+            "band": 1.42,
+            "budget": 1.02
+          },
+          "framesIn": {
+            "value": 13,
+            "band": 7,
+            "budget": 13
+          },
+          "gapP95In": {
+            "value": 101.7,
+            "band": 33.2,
+            "budget": 101.7
+          },
+          "gapP99In": {
+            "value": 101.7,
+            "band": 33.2,
+            "budget": 101.7
+          },
+          "gapMaxIn": {
+            "value": 101.7,
+            "band": 33.2,
+            "budget": 101.7
+          },
+          "hitchIn": {
+            "value": 751.27,
+            "band": 92.4,
+            "budget": 751.27
+          },
+          "firstStepIn": {
+            "value": 45.4,
+            "band": 29.7,
+            "budget": 39.4
+          },
+          "drawnIn": {
+            "value": 611.7,
+            "band": 85.9,
+            "budget": 597
+          },
+          "afterMaxIn": {
+            "value": 108.6,
+            "band": 52.7,
+            "budget": 107.8
+          },
+          "drawsIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsIn": {
+            "value": 1.17,
+            "band": 0.2,
+            "budget": 1.17
+          },
+          "emptyFramesIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftIn": {
+            "value": 7.81,
+            "band": 15.08,
+            "budget": 6.74
+          },
+          "jumpIn": {
+            "value": 1.63,
+            "band": 9.56,
+            "budget": 1.06
+          }
+        }
+      }
+    }
+  },
+  {
+    "device": "ipad",
+    "model": "iPad13,18",
+    "os": "27.3",
+    "webView": "27.3",
+    "cells": {
+      "takeover/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "takeover": {
+            "value": 50,
+            "band": 33.33,
+            "budget": 50
+          }
+        }
+      },
+      "open/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "openMs": {
+            "value": 160,
+            "band": 34,
+            "budget": 160
+          }
+        }
+      },
+      "memory/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "canvasOpen": {
+            "value": 112.71,
+            "band": 1,
+            "budget": 112.71
+          },
+          "canvasZoomed": {
+            "value": 117.56,
+            "band": 20,
+            "budget": 117.56
+          },
+          "pageOpen": {
+            "value": 376.36,
+            "band": 25,
+            "budget": 376.36
+          },
+          "pageZoomed": {
+            "value": 542.71,
+            "band": 40,
+            "budget": 542.71
+          },
+          "pageRested": {
+            "value": 400.14,
+            "band": 38.47,
+            "budget": 400.14
+          },
+          "pagePeak": {
+            "value": 1405.06,
+            "band": 438.47,
+            "budget": 1405.06
+          },
+          "helperOpen": {
+            "value": 16.6,
+            "band": 15,
+            "budget": 16.6
+          },
+          "helperZoomed": {
+            "value": 30.1,
+            "band": 40,
+            "budget": 30.1
+          },
+          "helperRested": {
+            "value": 12.83,
+            "band": 25,
+            "budget": 12.83
+          },
+          "helperPeak": {
+            "value": 258.66,
+            "band": 60,
+            "budget": 258.66
+          },
+          "gpuRestarts": {
+            "value": 2,
+            "band": 2,
+            "budget": 2
+          }
+        }
+      },
+      "pinch/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "framesOut": {
+            "value": 11,
+            "band": 5,
+            "budget": 11
+          },
+          "gapP95Out": {
+            "value": 98,
+            "band": 22,
+            "budget": 98
+          },
+          "gapP99Out": {
+            "value": 98,
+            "band": 22,
+            "budget": 98
+          },
+          "gapMaxOut": {
+            "value": 98,
+            "band": 22,
+            "budget": 98
+          },
+          "hitchOut": {
+            "value": 721.74,
+            "band": 30.48,
+            "budget": 718.34
+          },
+          "firstStepOut": {
+            "value": 53,
+            "band": 29,
+            "budget": 47
+          },
+          "drawnOut": {
+            "value": 605,
+            "band": 164,
+            "budget": 605
+          },
+          "afterMaxOut": {
+            "value": 130,
+            "band": 138,
+            "budget": 130
+          },
+          "drawsOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsOut": {
+            "value": 1.06,
+            "band": 0.2,
+            "budget": 1.06
+          },
+          "emptyFramesOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftOut": {
+            "value": 51.54,
+            "band": 22.87,
+            "budget": 45.98
+          },
+          "jumpOut": {
+            "value": 1.58,
+            "band": 8.54,
+            "budget": 1.58
+          },
+          "framesIn": {
+            "value": 7,
+            "band": 3,
+            "budget": 8
+          },
+          "gapP95In": {
+            "value": 235,
+            "band": 131,
+            "budget": 205
+          },
+          "gapP99In": {
+            "value": 235,
+            "band": 131,
+            "budget": 205
+          },
+          "gapMaxIn": {
+            "value": 235,
+            "band": 131,
+            "budget": 205
+          },
+          "hitchIn": {
+            "value": 796.68,
+            "band": 107.44,
+            "budget": 761.21
+          },
+          "firstStepIn": {
+            "value": 41,
+            "band": 22,
+            "budget": 39
+          },
+          "drawnIn": {
+            "value": 528,
+            "band": 124,
+            "budget": 528
+          },
+          "afterMaxIn": {
+            "value": 146,
+            "band": 99,
+            "budget": 145
+          },
+          "drawsIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsIn": {
+            "value": 1.03,
+            "band": 0.2,
+            "budget": 1.03
+          },
+          "emptyFramesIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftIn": {
+            "value": 21.78,
+            "band": 8.46,
+            "budget": 18.48
+          },
+          "jumpIn": {
+            "value": 8.33,
+            "band": 32.15,
+            "budget": 1.96
+          }
+        }
+      },
+      "scroll/text/0": {
+        "measured": "2026-12-31",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "scrollGapDown": {
+            "value": 17,
+            "band": 61,
+            "budget": 17
+          },
+          "scrollGapP95Down": {
+            "value": 85,
+            "band": 141,
+            "budget": 85
+          },
+          "scrollGapMaxDown": {
+            "value": 240.5,
+            "band": 236.5,
+            "budget": 240.5
+          },
+          "emptyAreaDown": {
+            "value": 0.49,
+            "band": 22.4,
+            "budget": 0.49
+          },
+          "softAreaDown": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesDown": {
+            "value": 0.94,
+            "band": 27.31,
+            "budget": 0.94
+          },
+          "blankFramesDown": {
+            "value": 0,
+            "band": 18.18,
+            "budget": 0
+          },
+          "scrollGapUp": {
+            "value": 17,
+            "band": 2,
+            "budget": 17
+          },
+          "scrollGapP95Up": {
+            "value": 50,
+            "band": 100.5,
+            "budget": 50
+          },
+          "scrollGapMaxUp": {
+            "value": 73,
+            "band": 433.5,
+            "budget": 73
+          },
+          "emptyAreaUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "softAreaUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "blankFramesUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          }
+        }
+      }
+    }
+  },
+  {
+    "device": "iphone",
+    "model": "iPhone12,8",
+    "os": "27.3.1",
+    "webView": "27.3.1",
+    "cells": {
+      "takeover/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "takeover": {
+            "value": 0,
+            "band": 20,
+            "budget": 0
+          }
+        }
+      },
+      "memory/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "canvasOpen": {
+            "value": 15.24,
+            "band": 1,
+            "budget": 15.24
+          },
+          "canvasZoomed": {
+            "value": 15.66,
+            "band": 1,
+            "budget": 15.66
+          },
+          "pageOpen": {
+            "value": 313.39,
+            "band": 25,
+            "budget": 313.39
+          },
+          "pageZoomed": {
+            "value": 412.92,
+            "band": 40,
+            "budget": 412.92
+          },
+          "pageRested": {
+            "value": 360.14,
+            "band": 25,
+            "budget": 360.14
+          },
+          "pagePeak": {
+            "value": 469.5,
+            "band": 60,
+            "budget": 469.5
+          },
+          "helperOpen": {
+            "value": 18.35,
+            "band": 15,
+            "budget": 18.35
+          },
+          "helperZoomed": {
+            "value": 24.71,
+            "band": 40,
+            "budget": 24.71
+          },
+          "helperRested": {
+            "value": 14.91,
+            "band": 25,
+            "budget": 14.91
+          },
+          "helperPeak": {
+            "value": 39.05,
+            "band": 64.7,
+            "budget": 39.05
+          },
+          "gpuRestarts": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          }
+        }
+      },
+      "open/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "openMs": {
+            "value": 227,
+            "band": 41,
+            "budget": 223
+          }
+        }
+      },
+      "pinch/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "framesOut": {
+            "value": 38,
+            "band": 2,
+            "budget": 38
+          },
+          "gapP95Out": {
+            "value": 20,
+            "band": 17,
+            "budget": 20
+          },
+          "gapP99Out": {
+            "value": 57,
+            "band": 20,
+            "budget": 57
+          },
+          "gapMaxOut": {
+            "value": 57,
+            "band": 20,
+            "budget": 57
+          },
+          "hitchOut": {
+            "value": 75.32,
+            "band": 14.46,
+            "budget": 75.32
+          },
+          "firstStepOut": {
+            "value": 57,
+            "band": 20,
+            "budget": 57
+          },
+          "drawnOut": {
+            "value": 612,
+            "band": 47,
+            "budget": 602
+          },
+          "afterMaxOut": {
+            "value": 93,
+            "band": 39,
+            "budget": 88
+          },
+          "drawsOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsOut": {
+            "value": 1.06,
+            "band": 0.2,
+            "budget": 1.06
+          },
+          "emptyFramesOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftOut": {
+            "value": 58.27,
+            "band": 10.69,
+            "budget": 56
+          },
+          "jumpOut": {
+            "value": 2.77,
+            "band": 0.59,
+            "budget": 2.77
+          },
+          "framesIn": {
+            "value": 34,
+            "band": 2,
+            "budget": 35
+          },
+          "gapP95In": {
+            "value": 42,
+            "band": 10,
+            "budget": 42
+          },
+          "gapP99In": {
+            "value": 52,
+            "band": 10,
+            "budget": 52
+          },
+          "gapMaxIn": {
+            "value": 52,
+            "band": 10,
+            "budget": 52
+          },
+          "hitchIn": {
+            "value": 137.63,
+            "band": 24.57,
+            "budget": 136.46
+          },
+          "firstStepIn": {
+            "value": 52,
+            "band": 10,
+            "budget": 52
+          },
+          "drawnIn": {
+            "value": 737,
+            "band": 64,
+            "budget": 737
+          },
+          "afterMaxIn": {
+            "value": 146,
+            "band": 11,
+            "budget": 140
+          },
+          "drawsIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsIn": {
+            "value": 1.06,
+            "band": 0.2,
+            "budget": 1.06
+          },
+          "emptyFramesIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftIn": {
+            "value": 24.67,
+            "band": 2.53,
+            "budget": 24.21
+          },
+          "jumpIn": {
+            "value": 0.72,
+            "band": 0.5,
+            "budget": 0.72
+          }
+        }
+      },
+      "pinch/vector/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "framesOut": {
+            "value": 39,
+            "band": 2,
+            "budget": 39
+          },
+          "gapP95Out": {
+            "value": 19,
+            "band": 6,
+            "budget": 19
+          },
+          "gapP99Out": {
+            "value": 27,
+            "band": 30,
+            "budget": 27
+          },
+          "gapMaxOut": {
+            "value": 27,
+            "band": 30,
+            "budget": 27
+          },
+          "hitchOut": {
+            "value": 18.46,
+            "band": 67.09,
+            "budget": 18.46
+          },
+          "firstStepOut": {
+            "value": 27,
+            "band": 3,
+            "budget": 27
+          },
+          "drawnOut": {
+            "value": 764,
+            "band": 44,
+            "budget": 764
+          },
+          "afterMaxOut": {
+            "value": 130,
+            "band": 23,
+            "budget": 130
+          },
+          "drawsOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsOut": {
+            "value": 1.03,
+            "band": 0.2,
+            "budget": 1.03
+          },
+          "emptyFramesOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftOut": {
+            "value": 68.25,
+            "band": 4.3,
+            "budget": 68.25
+          },
+          "jumpOut": {
+            "value": 2.77,
+            "band": 1.22,
+            "budget": 2.77
+          },
+          "framesIn": {
+            "value": 36,
+            "band": 2,
+            "budget": 36
+          },
+          "gapP95In": {
+            "value": 30,
+            "band": 20,
+            "budget": 30
+          },
+          "gapP99In": {
+            "value": 50,
+            "band": 7,
+            "budget": 50
+          },
+          "gapMaxIn": {
+            "value": 50,
+            "band": 7,
+            "budget": 50
+          },
+          "hitchIn": {
+            "value": 103.47,
+            "band": 58.97,
+            "budget": 103.47
+          },
+          "firstStepIn": {
+            "value": 25,
+            "band": 4,
+            "budget": 25
+          },
+          "drawnIn": {
+            "value": 753,
+            "band": 20,
+            "budget": 753
+          },
+          "afterMaxIn": {
+            "value": 83,
+            "band": 5,
+            "budget": 83
+          },
+          "drawsIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsIn": {
+            "value": 1.06,
+            "band": 0.2,
+            "budget": 1.06
+          },
+          "emptyFramesIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftIn": {
+            "value": 24.89,
+            "band": 1.66,
+            "budget": 24.89
+          },
+          "jumpIn": {
+            "value": 0.72,
+            "band": 0.99,
+            "budget": 0.72
+          }
+        }
+      },
+      "pinch/scan/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "framesOut": {
+            "value": 39,
+            "band": 2,
+            "budget": 39
+          },
+          "gapP95Out": {
+            "value": 20,
+            "band": 2,
+            "budget": 20
+          },
+          "gapP99Out": {
+            "value": 31,
+            "band": 34,
+            "budget": 31
+          },
+          "gapMaxOut": {
+            "value": 31,
+            "band": 34,
+            "budget": 31
+          },
+          "hitchOut": {
+            "value": 28.21,
+            "band": 52.31,
+            "budget": 28.21
+          },
+          "firstStepOut": {
+            "value": 31,
+            "band": 3,
+            "budget": 31
+          },
+          "drawnOut": {
+            "value": 576,
+            "band": 66,
+            "budget": 576
+          },
+          "afterMaxOut": {
+            "value": 105,
+            "band": 25,
+            "budget": 105
+          },
+          "drawsOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsOut": {
+            "value": 1.06,
+            "band": 0.2,
+            "budget": 1.06
+          },
+          "emptyFramesOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftOut": {
+            "value": 69.55,
+            "band": 8.35,
+            "budget": 69.55
+          },
+          "jumpOut": {
+            "value": 2.18,
+            "band": 0.59,
+            "budget": 2.18
+          },
+          "framesIn": {
+            "value": 35,
+            "band": 3,
+            "budget": 35
+          },
+          "gapP95In": {
+            "value": 36,
+            "band": 8,
+            "budget": 36
+          },
+          "gapP99In": {
+            "value": 47,
+            "band": 15,
+            "budget": 47
+          },
+          "gapMaxIn": {
+            "value": 47,
+            "band": 15,
+            "budget": 47
+          },
+          "hitchIn": {
+            "value": 131.36,
+            "band": 35.95,
+            "budget": 131.36
+          },
+          "firstStepIn": {
+            "value": 32,
+            "band": 9,
+            "budget": 32
+          },
+          "drawnIn": {
+            "value": 591,
+            "band": 23,
+            "budget": 591
+          },
+          "afterMaxIn": {
+            "value": 100,
+            "band": 5,
+            "budget": 100
+          },
+          "drawsIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsIn": {
+            "value": 1.06,
+            "band": 0.2,
+            "budget": 1.06
+          },
+          "emptyFramesIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftIn": {
+            "value": 24.53,
+            "band": 2.39,
+            "budget": 24.53
+          },
+          "jumpIn": {
+            "value": 0.72,
+            "band": 0.5,
+            "budget": 0.72
+          }
+        }
+      },
+      "pinch/long/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "framesOut": {
+            "value": 19,
+            "band": 4,
+            "budget": 19
+          },
+          "gapP95Out": {
+            "value": 94,
+            "band": 62,
+            "budget": 94
+          },
+          "gapP99Out": {
+            "value": 96,
+            "band": 18,
+            "budget": 96
+          },
+          "gapMaxOut": {
+            "value": 96,
+            "band": 18,
+            "budget": 96
+          },
+          "hitchOut": {
+            "value": 506.93,
+            "band": 50.94,
+            "budget": 506.93
+          },
+          "firstStepOut": {
+            "value": 96,
+            "band": 18,
+            "budget": 96
+          },
+          "drawnOut": {
+            "value": 609,
+            "band": 60,
+            "budget": 609
+          },
+          "afterMaxOut": {
+            "value": 122,
+            "band": 21,
+            "budget": 122
+          },
+          "drawsOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsOut": {
+            "value": 1.07,
+            "band": 0.2,
+            "budget": 1.07
+          },
+          "emptyFramesOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftOut": {
+            "value": 46.03,
+            "band": 8.99,
+            "budget": 46.03
+          },
+          "jumpOut": {
+            "value": 2.18,
+            "band": 2.22,
+            "budget": 2.18
+          },
+          "framesIn": {
+            "value": 20,
+            "band": 3,
+            "budget": 20
+          },
+          "gapP95In": {
+            "value": 72,
+            "band": 25,
+            "budget": 72
+          },
+          "gapP99In": {
+            "value": 93,
+            "band": 24,
+            "budget": 93
+          },
+          "gapMaxIn": {
+            "value": 93,
+            "band": 24,
+            "budget": 93
+          },
+          "hitchIn": {
+            "value": 520.9,
+            "band": 61.69,
+            "budget": 520.9
+          },
+          "firstStepIn": {
+            "value": 93,
+            "band": 24,
+            "budget": 93
+          },
+          "drawnIn": {
+            "value": 736,
+            "band": 49,
+            "budget": 736
+          },
+          "afterMaxIn": {
+            "value": 138,
+            "band": 11,
+            "budget": 138
+          },
+          "drawsIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsIn": {
+            "value": 1.07,
+            "band": 0.2,
+            "budget": 1.07
+          },
+          "emptyFramesIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftIn": {
+            "value": 21.57,
+            "band": 9.92,
+            "budget": 21.57
+          },
+          "jumpIn": {
+            "value": 0.73,
+            "band": 1.09,
+            "budget": 0.73
+          }
+        }
+      },
+      "scroll/text/0": {
+        "measured": "2026-12-31",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "scrollGapDown": {
+            "value": 21,
+            "band": 39,
+            "budget": 17
+          },
+          "scrollGapP95Down": {
+            "value": 156.5,
+            "band": 104.5,
+            "budget": 121
+          },
+          "scrollGapMaxDown": {
+            "value": 309.5,
+            "band": 178,
+            "budget": 257.5
+          },
+          "emptyAreaDown": {
+            "value": 9.82,
+            "band": 14.05,
+            "budget": 7.3
+          },
+          "softAreaDown": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesDown": {
+            "value": 12.3,
+            "band": 20.69,
+            "budget": 8.94
+          },
+          "blankFramesDown": {
+            "value": 6.83,
+            "band": 8.09,
+            "budget": 4.56
+          },
+          "scrollGapUp": {
+            "value": 19,
+            "band": 16.5,
+            "budget": 18.5
+          },
+          "scrollGapP95Up": {
+            "value": 224.5,
+            "band": 149.5,
+            "budget": 197
+          },
+          "scrollGapMaxUp": {
+            "value": 417.5,
+            "band": 275.5,
+            "budget": 322
+          },
+          "emptyAreaUp": {
+            "value": 9.51,
+            "band": 10.06,
+            "budget": 8.74
+          },
+          "softAreaUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesUp": {
+            "value": 14.2,
+            "band": 13.67,
+            "budget": 12.44
+          },
+          "blankFramesUp": {
+            "value": 4.6,
+            "band": 6.37,
+            "budget": 4.14
+          }
+        }
+      },
+      "scroll/scan/0": {
+        "measured": "2026-12-31",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "scrollGapDown": {
+            "value": 17,
+            "band": 2,
+            "budget": 17
+          },
+          "scrollGapP95Down": {
+            "value": 35.5,
+            "band": 29,
+            "budget": 35.5
+          },
+          "scrollGapMaxDown": {
+            "value": 77.5,
+            "band": 26,
+            "budget": 77.5
+          },
+          "emptyAreaDown": {
+            "value": 20.87,
+            "band": 10.24,
+            "budget": 20.87
+          },
+          "softAreaDown": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesDown": {
+            "value": 23.58,
+            "band": 11.15,
+            "budget": 23.58
+          },
+          "blankFramesDown": {
+            "value": 16.25,
+            "band": 7.74,
+            "budget": 16.25
+          },
+          "scrollGapUp": {
+            "value": 17,
+            "band": 2,
+            "budget": 17
+          },
+          "scrollGapP95Up": {
+            "value": 18,
+            "band": 5,
+            "budget": 18
+          },
+          "scrollGapMaxUp": {
+            "value": 75,
+            "band": 41.5,
+            "budget": 75
+          },
+          "emptyAreaUp": {
+            "value": 0.03,
+            "band": 2,
+            "budget": 0.03
+          },
+          "softAreaUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesUp": {
+            "value": 0.43,
+            "band": 4.27,
+            "budget": 0.43
+          },
+          "blankFramesUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          }
+        }
+      },
+      "scroll/long/0": {
+        "measured": "2026-12-31",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "scrollGapDown": {
+            "value": 73.75,
+            "band": 56.5,
+            "budget": 73.75
+          },
+          "scrollGapP95Down": {
+            "value": 247,
+            "band": 99.5,
+            "budget": 247
+          },
+          "scrollGapMaxDown": {
+            "value": 390.5,
+            "band": 180.5,
+            "budget": 390.5
+          },
+          "emptyAreaDown": {
+            "value": 47.06,
+            "band": 36.03,
+            "budget": 47.06
+          },
+          "softAreaDown": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesDown": {
+            "value": 61.03,
+            "band": 41.65,
+            "budget": 61.03
+          },
+          "blankFramesDown": {
+            "value": 34.51,
+            "band": 28.19,
+            "budget": 34.51
+          },
+          "scrollGapUp": {
+            "value": 78.25,
+            "band": 65,
+            "budget": 78.25
+          },
+          "scrollGapP95Up": {
+            "value": 285.5,
+            "band": 112,
+            "budget": 285.5
+          },
+          "scrollGapMaxUp": {
+            "value": 519.5,
+            "band": 345,
+            "budget": 519.5
+          },
+          "emptyAreaUp": {
+            "value": 19.17,
+            "band": 11.33,
+            "budget": 19.17
+          },
+          "softAreaUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesUp": {
+            "value": 26.09,
+            "band": 12.32,
+            "budget": 26.09
+          },
+          "blankFramesUp": {
+            "value": 11.63,
+            "band": 8.89,
+            "budget": 11.63
+          }
+        }
+      },
+      "open/long/0": {
+        "measured": "2026-12-31",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "openMs": {
+            "value": 309,
+            "band": 51,
+            "budget": 309
+          }
+        }
+      },
+      "pinch/text/300": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "framesOut": {
+            "value": 36,
+            "band": 4,
+            "budget": 36
+          },
+          "gapP95Out": {
+            "value": 22,
+            "band": 15,
+            "budget": 22
+          },
+          "gapP99Out": {
+            "value": 70,
+            "band": 18,
+            "budget": 70
+          },
+          "gapMaxOut": {
+            "value": 70,
+            "band": 18,
+            "budget": 70
+          },
+          "hitchOut": {
+            "value": 96.45,
+            "band": 75.95,
+            "budget": 96.45
+          },
+          "firstStepOut": {
+            "value": 70,
+            "band": 18,
+            "budget": 70
+          },
+          "drawnOut": {
+            "value": 594,
+            "band": 92,
+            "budget": 594
+          },
+          "afterMaxOut": {
+            "value": 117,
+            "band": 25,
+            "budget": 117
+          },
+          "drawsOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsOut": {
+            "value": 1.06,
+            "band": 0.2,
+            "budget": 1.06
+          },
+          "emptyFramesOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftOut": {
+            "value": 56.24,
+            "band": 17.55,
+            "budget": 56.24
+          },
+          "jumpOut": {
+            "value": 2.18,
+            "band": 0.72,
+            "budget": 2.18
+          },
+          "framesIn": {
+            "value": 34,
+            "band": 2,
+            "budget": 34
+          },
+          "gapP95In": {
+            "value": 38,
+            "band": 11,
+            "budget": 38
+          },
+          "gapP99In": {
+            "value": 64,
+            "band": 13,
+            "budget": 64
+          },
+          "gapMaxIn": {
+            "value": 64,
+            "band": 13,
+            "budget": 64
+          },
+          "hitchIn": {
+            "value": 148.86,
+            "band": 20.73,
+            "budget": 148.86
+          },
+          "firstStepIn": {
+            "value": 64,
+            "band": 13,
+            "budget": 64
+          },
+          "drawnIn": {
+            "value": 746,
+            "band": 40,
+            "budget": 746
+          },
+          "afterMaxIn": {
+            "value": 157,
+            "band": 17,
+            "budget": 157
+          },
+          "drawsIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsIn": {
+            "value": 1.06,
+            "band": 0.2,
+            "budget": 1.06
+          },
+          "emptyFramesIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftIn": {
+            "value": 23.51,
+            "band": 2.18,
+            "budget": 23.51
+          },
+          "jumpIn": {
+            "value": 0.72,
+            "band": 0.5,
+            "budget": 0.72
+          }
+        }
+      }
+    }
+  },
+  {
+    "device": "desktop",
+    "model": "Mac18,5",
+    "os": "27.2.1",
+    "webView": "156.0.8078.100",
+    "cells": {
+      "pinch/text/0": {
+        "measured": "2026-12-31",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "framesOut": {
+            "value": 36,
+            "band": 1,
+            "budget": 37
+          },
+          "gapP95Out": {
+            "value": 19.4,
+            "band": 2.8,
+            "budget": 19.2
+          },
+          "gapP99Out": {
+            "value": 19.8,
+            "band": 6.2,
+            "budget": 19.5
+          },
+          "gapMaxOut": {
+            "value": 19.8,
+            "band": 6.2,
+            "budget": 19.5
+          },
+          "hitchOut": {
+            "value": 11.47,
+            "band": 19.07,
+            "budget": 9.74
+          },
+          "firstStepOut": {
+            "value": 19.5,
+            "band": 7.9,
+            "budget": 19.3
+          },
+          "drawnOut": {
+            "value": 483.4,
+            "band": 42.2,
+            "budget": 472.6
+          },
+          "afterMaxOut": {
+            "value": 39.4,
+            "band": 31.4,
+            "budget": 35.1
+          },
+          "drawsOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsOut": {
+            "value": 1.05,
+            "band": 0.2,
+            "budget": 1.05
+          },
+          "emptyFramesOut": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftOut": {
+            "value": 12.53,
+            "band": 3.98,
+            "budget": 12.53
+          },
+          "jumpOut": {
+            "value": 2.25,
+            "band": 1.78,
+            "budget": 2.25
+          },
+          "framesIn": {
+            "value": 37,
+            "band": 1,
+            "budget": 37
+          },
+          "gapP95In": {
+            "value": 19.2,
+            "band": 2,
+            "budget": 19
+          },
+          "gapP99In": {
+            "value": 19.7,
+            "band": 3.8,
+            "budget": 19.7
+          },
+          "gapMaxIn": {
+            "value": 19.7,
+            "band": 3.8,
+            "budget": 19.7
+          },
+          "hitchIn": {
+            "value": 11.9,
+            "band": 16.1,
+            "budget": 11.9
+          },
+          "firstStepIn": {
+            "value": 18.7,
+            "band": 10.6,
+            "budget": 18.7
+          },
+          "drawnIn": {
+            "value": 444,
+            "band": 36.3,
+            "budget": 444
+          },
+          "afterMaxIn": {
+            "value": 25.1,
+            "band": 20.9,
+            "budget": 25.1
+          },
+          "drawsIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "layoutsIn": {
+            "value": 1.03,
+            "band": 0.2,
+            "budget": 1.03
+          },
+          "emptyFramesIn": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          },
+          "driftIn": {
+            "value": 4.75,
+            "band": 2.06,
+            "budget": 4.75
+          },
+          "jumpIn": {
+            "value": 2.49,
+            "band": 0.99,
+            "budget": 2.49
+          }
+        }
+      },
+      "scroll/text/0": {
+        "measured": "2026-12-31",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "scrollGapDown": {
+            "value": 16.7,
+            "band": 2,
+            "budget": 16.7
+          },
+          "scrollGapP95Down": {
+            "value": 25.55,
+            "band": 5,
+            "budget": 25.55
+          },
+          "scrollGapMaxDown": {
+            "value": 38,
+            "band": 29.8,
+            "budget": 35.3
+          },
+          "emptyAreaDown": {
+            "value": 2.38,
+            "band": 2,
+            "budget": 2.38
+          },
+          "softAreaDown": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesDown": {
+            "value": 4.28,
+            "band": 2,
+            "budget": 4.28
+          },
+          "blankFramesDown": {
+            "value": 1.35,
+            "band": 2.19,
+            "budget": 1.35
+          },
+          "scrollGapUp": {
+            "value": 16.7,
+            "band": 2,
+            "budget": 16.7
+          },
+          "scrollGapP95Up": {
+            "value": 25.5,
+            "band": 5,
+            "budget": 25.5
+          },
+          "scrollGapMaxUp": {
+            "value": 34.1,
+            "band": 17.75,
+            "budget": 34.1
+          },
+          "emptyAreaUp": {
+            "value": 0.15,
+            "band": 2,
+            "budget": 0.15
+          },
+          "softAreaUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          },
+          "missingFramesUp": {
+            "value": 1.36,
+            "band": 2,
+            "budget": 1.36
+          },
+          "blankFramesUp": {
+            "value": 0,
+            "band": 2,
+            "budget": 0
+          }
+        }
+      },
+      "open/text/0": {
+        "measured": "2026-12-31",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "openMs": {
+            "value": 35.9,
+            "band": 25,
+            "budget": 35.9
+          }
+        }
+      },
+      "memory/text/0": {
+        "measured": "2026-12-30",
+        "commit": "26f0a0ce0",
+        "metrics": {
+          "canvasOpen": {
+            "value": 75.92,
+            "band": 1,
+            "budget": 75.92
+          },
+          "canvasZoomed": {
+            "value": 55.06,
+            "band": 37.96,
+            "budget": 55.06
+          },
+          "pageOpen": {
+            "value": 480.21,
+            "band": 25,
+            "budget": 480.21
+          },
+          "pageZoomed": {
+            "value": 535.68,
+            "band": 177.58,
+            "budget": 535.68
+          },
+          "pageRested": {
+            "value": 492.69,
+            "band": 166.87,
+            "budget": 492.69
+          },
+          "pagePeak": {
+            "value": 670.11,
+            "band": 170.96,
+            "budget": 670.11
+          },
+          "helperOpen": {
+            "value": 126.64,
+            "band": 15,
+            "budget": 126.64
+          },
+          "helperZoomed": {
+            "value": 133.68,
+            "band": 53.75,
+            "budget": 133.68
+          },
+          "helperRested": {
+            "value": 132.44,
+            "band": 54.15,
+            "budget": 132.44
+          },
+          "helperPeak": {
+            "value": 149.19,
+            "band": 60,
+            "budget": 149.19
+          },
+          "gpuRestarts": {
+            "value": 0,
+            "band": 0,
+            "budget": 0
+          }
+        }
+      }
+    }
+  }
+]
