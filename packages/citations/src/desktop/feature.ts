@@ -9,7 +9,6 @@ import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
@@ -33,10 +32,8 @@ import { registerPandocExport } from "./pandoc-export/register.ts";
 import { layerInstalledCitationStyles } from "./pandoc/citation-styles-layer.ts";
 import { pandocIntegrationDefinition } from "./pandoc/integration-settings-row.ts";
 import { layerPandocResolve } from "./pandoc/register.ts";
-import { registerReferencesView } from "./references/register.ts";
 
 import { AnnotationPopover } from "#obsidian/annotation-popover/service.ts";
-import { CitationEngine } from "#obsidian/citation-engine/service.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
 import { citationsPageSlots } from "#obsidian/citation-index/settings-page.ts";
@@ -46,7 +43,6 @@ import { registerCitedByView } from "#obsidian/cited-by/register.ts";
 import { citations as obsidianCitations } from "#obsidian/feature.ts";
 import { CitationStyles } from "#obsidian/pandoc/citation-styles.ts";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
-import { layerBibliographyRender } from "#obsidian/pandoc/render-cache-layer.ts";
 import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 
 export const citations = extendFeature(obsidianCitations, {
@@ -58,20 +54,6 @@ export const citations = extendFeature(obsidianCitations, {
         requires: [FileSystem.FileSystem, LibrarySource, ZoteroPref],
       },
       layerInstalledCitationStyles,
-    ),
-    serviceGroup(
-      "BibliographyRender",
-      {
-        provides: [BibliographyRender],
-        requires: [
-          CitationEngine,
-          CitationStyles,
-          ProfileStyles,
-          QueryClients,
-          ZoteroReads,
-        ],
-      },
-      layerBibliographyRender,
     ),
     serviceGroup(
       "CitationPopover",
@@ -119,9 +101,7 @@ export const citations = extendFeature(obsidianCitations, {
     annotationPopover: read(AnnotationPopover),
   }),
   onload: ({ plugin, app, bridge, read }) => {
-    const registry = read(ViewRegistry);
-    registerReferencesView(plugin, { app, registry });
-    registerCitedByView(plugin, { app, registry });
+    registerCitedByView(plugin, { app, registry: read(ViewRegistry) });
     const workspace = read(Workspace);
     registerPandocExport(plugin, {
       app,

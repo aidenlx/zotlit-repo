@@ -431,7 +431,8 @@ export function scanNote(text: string): NoteScanRecord {
     start: location(starts, from),
     end: location(starts, to),
   });
-  const body: { from: number; to: number }[] = [];
+  const hiddenFromKeys: { from: number; to: number }[] = [];
+  const hiddenFromAffixes: { from: number; to: number }[] = [];
   const tree = noteParser(text).parse(text);
   tree.iterate({
     enter({ name, from, to }) {
@@ -453,19 +454,23 @@ export function scanNote(text: string): NoteScanRecord {
                 : text.slice(lineStart, from).replaceAll(/[^>\t ]/g, " "),
           });
         }
-        mask(body, from, to);
+        mask(hiddenFromKeys, from, to);
+        if (name !== "InlineCode") mask(hiddenFromAffixes, from, to);
         return false;
       }
     },
   });
-  const commentText = text.includes("%%") ? maskedText(text, body) : text;
+  const commentText = text.includes("%%")
+    ? maskedText(text, hiddenFromKeys)
+    : text;
   const comments: { from: number; to: number }[] = [];
   for (let from = commentText.indexOf("%%"); from >= 0;) {
     const close = commentText.indexOf("%%", from + 2);
     const to = close < 0 ? text.length : close + 2;
     comments.push({ from, to });
     record.ranges.push({ kind: "comment", from, to });
-    mask(body, from, to);
+    mask(hiddenFromKeys, from, to);
+    mask(hiddenFromAffixes, from, to);
     from = commentText.indexOf("%%", to);
   }
   let commentIndex = 0;
@@ -488,7 +493,7 @@ export function scanNote(text: string): NoteScanRecord {
         comment.from <= from &&
         comment.to > from
       ) {
-        mask(body, from, to);
+        mask(hiddenFromKeys, from, to);
         return false;
       }
       if (
@@ -508,7 +513,9 @@ export function scanNote(text: string): NoteScanRecord {
           "FootnoteMark",
         ].includes(name)
       ) {
-        mask(body, from, to);
+        mask(hiddenFromKeys, from, to);
+        if (name !== "InlineCode" && name !== "Math")
+          mask(hiddenFromAffixes, from, to);
         return false;
       }
       if (name === "WikiLink") {
@@ -543,7 +550,8 @@ export function scanNote(text: string): NoteScanRecord {
             else record.malformedWikilinks.push({ occurrence });
           }
         }
-        mask(body, from, to);
+        mask(hiddenFromKeys, from, to);
+        mask(hiddenFromAffixes, from, to);
         return false;
       }
       if (name === "Link" || name === "Image" || name === "Autolink") {
@@ -606,18 +614,20 @@ export function scanNote(text: string): NoteScanRecord {
             position: position(from, to),
           });
         }
-        mask(body, from, to);
+        mask(hiddenFromKeys, from, to);
         return name === "Link" ? undefined : false;
       }
     },
   });
-  const visible = maskedText(text, body);
+  const visible = maskedText(text, hiddenFromKeys);
   for (let at = 0; at < visible.length; at++) {
     if (visible[at] === "\\") at++;
     else if (visible[at] === "$")
       record.ranges.push({ kind: "text-dollar", from: at, to: at + 1 });
   }
-  for (const citation of scanPandocCitations(visible)) {
+  for (const citation of scanPandocCitations(visible, {
+    affixText: maskedText(text, hiddenFromAffixes),
+  })) {
     record.citations.push({
       ...citation,
       keys: citation.items.map(({ citationKey, start, end }) => ({

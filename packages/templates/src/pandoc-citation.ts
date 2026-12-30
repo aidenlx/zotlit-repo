@@ -372,9 +372,12 @@ function authorLocatorSource(locator: PandocLocator | null): string {
   return locator === null ? "" : `{${locator.label} ${locator.value}}`;
 }
 
-export function scanPandocCitations(source: string): ScannedPandocCitation[] {
+export function scanPandocCitations(
+  source: string,
+  { affixText = source }: { affixText?: string } = {},
+): ScannedPandocCitation[] {
   const keys = scanCitationKeys(source);
-  const citations = scanNormalCitations(source, keys);
+  const citations = scanNormalCitations({ source, affixText }, keys);
   const claimedKeyStarts = new Set(
     citations.flatMap((citation) => citation.items.map((item) => item.start)),
   );
@@ -382,7 +385,7 @@ export function scanPandocCitations(source: string): ScannedPandocCitation[] {
     if (claimedKeyStarts.has(key.start)) continue;
     const citation = key.suppressAuthor
       ? standaloneCitation(key, "suppress-author")
-      : (readAuthorInTextCitation(source, key, {
+      : (readAuthorInTextCitation({ source, affixText }, key, {
           keys,
           keyIndex: keyIndex + 1,
           claimedKeyStarts,
@@ -391,6 +394,11 @@ export function scanPandocCitations(source: string): ScannedPandocCitation[] {
     for (const item of citation.items) claimedKeyStarts.add(item.start);
   }
   return citations.sort((a, b) => a.start - b.start);
+}
+
+interface ScannedText {
+  readonly source: string;
+  readonly affixText: string;
 }
 
 interface ScannedKey extends PandocTextSpan {
@@ -450,9 +458,10 @@ function scanCitationKeys(source: string): ScannedKey[] {
 }
 
 function scanNormalCitations(
-  source: string,
+  text: ScannedText,
   keys: readonly ScannedKey[],
 ): ScannedPandocCitation[] {
+  const { source } = text;
   const citations: ScannedPandocCitation[] = [];
   const authorInTextOpens = new Set<number>();
   for (const key of keys) {
@@ -478,7 +487,7 @@ function scanNormalCitations(
     ) {
       keyIndex += 1;
     }
-    const items = parseKeyedSegments(source, {
+    const items = parseKeyedSegments(text, {
       contentStart: bounds.contentStart,
       contentEnd: bounds.contentEnd,
       separators: bounds.separators,
@@ -517,7 +526,7 @@ function standaloneCitation(
 }
 
 function readAuthorInTextCitation(
-  source: string,
+  text: ScannedText,
   firstKey: ScannedKey,
   {
     keys,
@@ -529,6 +538,7 @@ function readAuthorInTextCitation(
     claimedKeyStarts: ReadonlySet<number>;
   },
 ): ScannedPandocCitation | null {
+  const { source } = text;
   let open = firstKey.end;
   while (source[open] === " " || source[open] === "\t") open += 1;
   if (open === firstKey.end || source[open] !== "[") return null;
@@ -564,7 +574,7 @@ function readAuthorInTextCitation(
       : firstKeyedSegment === 0
         ? bounds.contentStart
         : segmentBounds[firstKeyedSegment - 1]!.to;
-  const firstTrailing = parseTrailing(source, {
+  const firstTrailing = parseTrailing(text, {
     from: bounds.contentStart,
     to: firstTrailingEnd,
     authorInText: true,
@@ -585,7 +595,7 @@ function readAuthorInTextCitation(
   const later =
     firstKeyedSegment < 0
       ? []
-      : parseKeyedSegments(source, {
+      : parseKeyedSegments(text, {
           contentStart: laterContentStart,
           contentEnd: bounds.contentEnd,
           separators: laterSeparators,
@@ -679,7 +689,7 @@ function segmentRanges({
 }
 
 function parseKeyedSegments(
-  source: string,
+  text: ScannedText,
   {
     contentStart,
     contentEnd,
@@ -707,11 +717,11 @@ function parseKeyedSegments(
       key = candidate;
     }
     if (key === undefined) return null;
-    let prefix = source.slice(from, key.start);
+    let prefix = text.affixText.slice(from, key.start);
     if (position > 0 && (prefix[0] === " " || prefix[0] === "\t")) {
       prefix = prefix.slice(1);
     }
-    const trailing = parseTrailing(source, {
+    const trailing = parseTrailing(text, {
       from: key.end,
       to,
       authorInText: false,
@@ -754,7 +764,7 @@ function sourceItem(
 }
 
 function parseTrailing(
-  source: string,
+  { source, affixText }: ScannedText,
   {
     from,
     to,
@@ -770,22 +780,21 @@ function parseTrailing(
       ? from + 2
       : -1;
   if (locatorOpen < 0) {
-    return { locator: null, suffix: raw === "" ? null : raw };
+    return { locator: null, suffix: affixText.slice(from, to) || null };
   }
   const locatorEnd = readBalanced(source, locatorOpen, {
     rejectWhitespace: false,
   });
   if (locatorEnd === null || locatorEnd > to) return null;
-  const locatorBody = source.slice(locatorOpen + 1, locatorEnd - 1);
+  const locatorBody = affixText.slice(locatorOpen + 1, locatorEnd - 1);
   const split = locatorBody.indexOf(" ");
   if (split <= 0 || split === locatorBody.length - 1) return null;
-  const suffix = source.slice(locatorEnd, to);
   return {
     locator: {
       label: locatorBody.slice(0, split),
       value: locatorBody.slice(split + 1),
     },
-    suffix: suffix === "" ? null : suffix,
+    suffix: affixText.slice(locatorEnd, to) || null,
   };
 }
 

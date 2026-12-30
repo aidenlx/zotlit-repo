@@ -75,6 +75,7 @@ import {
 
 interface PlacedCitation {
   element: HTMLElement;
+  renderedNodes: readonly ChildNode[];
   shown: PresentedCitation | string;
   states: readonly CitationKeyState[];
   navigation: CitationNavigation;
@@ -173,12 +174,14 @@ export const layerCitekeyReading = Layer.effectDiscard(
       sourcePath: string,
       {
         content,
+        renderedNodes,
         states,
         works,
         at,
         lookup,
       }: {
         content: PresentedCitation | string;
+        renderedNodes: readonly ChildNode[];
         states: readonly CitationKeyState[];
         works: CitationNavigation["works"];
         at: CitationNavigation["shown"];
@@ -190,6 +193,8 @@ export const layerCitekeyReading = Layer.effectDiscard(
         ...citationStateHooks(citationState(states)),
       ];
       const element = citationElement(doc, content, themeClasses);
+      if (typeof content === "string")
+        element.replaceChildren(...renderedNodes);
       const navigation: CitationNavigation = {
         works,
         shown: at,
@@ -253,7 +258,11 @@ export const layerCitekeyReading = Layer.effectDiscard(
       const stateOf =
         text === null ? snapshotState : literalKeyStateOf(text.value);
       const coordinates = sectionCoordinates(citations, sectionRange(ctx, el));
-      const place = (citation: SectionCitation, index: number): HTMLElement => {
+      const place = (
+        citation: SectionCitation,
+        index: number,
+        renderedNodes: readonly ChildNode[],
+      ): HTMLElement => {
         const content = showFormatted
           ? text === null
             ? null
@@ -290,6 +299,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
         }
         const built = buildCitationElement(el.ownerDocument, ctx.sourcePath, {
           content: shown,
+          renderedNodes,
           states,
           works,
           at,
@@ -297,7 +307,13 @@ export const layerCitekeyReading = Layer.effectDiscard(
         });
         if (nextDiagnostic !== undefined)
           setProfileDiagnostic(built.element, nextDiagnostic);
-        placed[index] = { ...built, shown, states, diagnostic: nextDiagnostic };
+        placed[index] = {
+          ...built,
+          renderedNodes,
+          shown,
+          states,
+          diagnostic: nextDiagnostic,
+        };
         return built.element;
       };
       if (placed.length === 0) {
@@ -305,8 +321,8 @@ export const layerCitekeyReading = Layer.effectDiscard(
         return;
       }
       for (const [index, citation] of citations.entries()) {
-        const previous = placed[index]!.element;
-        const next = place(citation, index);
+        const { element: previous, renderedNodes } = placed[index]!;
+        const next = place(citation, index, renderedNodes);
         if (next !== previous) previous.replaceWith(next);
       }
     };

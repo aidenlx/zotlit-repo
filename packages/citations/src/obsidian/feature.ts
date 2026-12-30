@@ -1,4 +1,5 @@
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
+import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { bindManagedBinary } from "@zotlit/plugin-services/obsidian/managed-binary/handle.ts";
@@ -14,6 +15,7 @@ import { advancedPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/a
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { layerAnnotationLinkReading } from "./annotation-popover/reading.ts";
+import { CitationEngine } from "./citation-engine/service.ts";
 import { layerCitationsCli } from "./citation-index/cli/register.ts";
 import {
   CitationLookup,
@@ -37,10 +39,13 @@ import {
   GraphCitations,
   layerGraphCitations,
 } from "./graph-citations/service.ts";
+import { CitationStyles } from "./pandoc/citation-styles.ts";
 import { layerCitationStyleNotice } from "./pandoc/notices.ts";
 import { ProfileStyles } from "./pandoc/profile-styles.ts";
+import { layerBibliographyRender } from "./pandoc/render-cache-layer.ts";
 import { BibliographyRender } from "./pandoc/render-cache.ts";
 import { layerPandocEngine, PandocEngine } from "./pandoc/service.ts";
+import { registerReferencesView } from "./references/register.ts";
 import { layerWikilinkEditor } from "./wikilink-editor/service.ts";
 import { layerWikilinkReading } from "./wikilink-reading/service.ts";
 
@@ -76,6 +81,20 @@ export const citations = defineFeature({
         ],
       },
       layerCitationIndex,
+    ),
+    serviceGroup(
+      "BibliographyRender",
+      {
+        provides: [BibliographyRender],
+        requires: [
+          CitationEngine,
+          CitationStyles,
+          ProfileStyles,
+          QueryClients,
+          ZoteroReads,
+        ],
+      },
+      layerBibliographyRender,
     ),
     serviceGroup(
       "CitationText",
@@ -160,6 +179,7 @@ export const citations = defineFeature({
     };
   },
   onload: ({ plugin, app, bridge, read }) => {
+    registerReferencesView(plugin, { app, registry: read(ViewRegistry) });
     addCitekeyEditorActions(plugin, {
       citekeyEditor: read(CitekeyEditor),
       bridge,

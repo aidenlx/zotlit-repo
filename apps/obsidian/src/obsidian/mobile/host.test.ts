@@ -18,6 +18,8 @@ import { accountOn } from "@zotlit/account/obsidian/feature.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
+import { CitationStyles } from "@zotlit/citations/obsidian/pandoc/citation-styles.ts";
+import { REFERENCES_VIEW_TYPE } from "@zotlit/citations/obsidian/references/view.tsx";
 import { ZOTLIT_MARK_ICON } from "@zotlit/library-view/core/library/icon.ts";
 import { LIBRARY_VIEW_TYPE } from "@zotlit/library-view/obsidian/library/view.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
@@ -204,6 +206,19 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "formats with Pandoc's default style and the chosen language when a synced vault names a Zotero style",
+  () =>
+    Effect.gen(function* () {
+      const styles = yield* CitationStyles;
+      const style = yield* styles.resolve({
+        styleId: "http://www.zotero.org/styles/apa",
+        locale: "zh-CN",
+      });
+      expect(style).toEqual({ kind: "default", locale: "zh-CN" });
+    }).pipe(Effect.provide(layerOf(CitationStyles).pipe(Layer.provide(base)))),
+);
+
 it("runs the features' handles and start-up hooks of the Mobile host on its started graph", async () => {
   await using stack = new AsyncDisposableStack();
   const runtime = buildRuntime(
@@ -287,12 +302,14 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   expect(commands).toContain("open-library-view");
   expect(commands).toContain("note-quick-switcher");
   expect(commands).toContain("open-search-view");
+  expect(commands).toContain("open-references-view");
   expect(ribbons).toEqual([SEARCH_VIEW_ICON, ZOTLIT_MARK_ICON]);
   expect(editorSuggests).toHaveLength(1);
   expect(menus.fileMenu).toHaveLength(mobileHost.fileMenu.length);
   expect(menus.folderMenu).toHaveLength(mobileHost.folderMenu.length);
   expect(blocks).toEqual([QUERY_FILE_EXTENSION]);
   expect(views).toEqual([
+    REFERENCES_VIEW_TYPE,
     QUERY_FILE_VIEW_TYPE,
     SEARCH_VIEW_TYPE,
     LIBRARY_VIEW_TYPE,

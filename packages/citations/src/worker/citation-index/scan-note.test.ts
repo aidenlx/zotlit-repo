@@ -837,3 +837,28 @@ it.each([
 ])("keeps export ranges without citations: %s", (text, ranges) => {
   expect(scanNote(text).ranges).toEqual(ranges);
 });
+
+it.each([
+  ["[where $x; y$ in @k]", ["where $x; y$ in ", null]],
+  ["[`a; b` in @k, `c`]", ["`a; b` in ", ", `c`"]],
+  [
+    "[see [the paper](https://example.org/a) and @k]",
+    ["see [the paper](https://example.org/a) and ", null],
+  ],
+  [
+    "[see <https://example.org/a>, @k]",
+    ["see <https://example.org/a>, ", null],
+  ],
+  ["@k [see $x$]", [null, "see $x$"]],
+  ["[see %%my note%% @k]", [`see ${" ".repeat(11)} `, null]],
+  ["[see [[@other]] @k]", [`see ${" ".repeat(10)} `, null]],
+])(
+  "keeps the Markdown around the key of a citation: %s",
+  (text, [prefix, suffix]) => {
+    const { citations } = scanNote(text);
+    expect(
+      citations.map(({ items }) => items.map((item) => item.citationKey)),
+    ).toEqual([["k"]]);
+    expect(citations[0]!.items[0]).toMatchObject({ prefix, suffix });
+  },
+);

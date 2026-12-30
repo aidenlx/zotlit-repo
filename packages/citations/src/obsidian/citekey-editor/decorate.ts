@@ -76,7 +76,7 @@ export function citationRanges(
   for (const { start, end, items } of scanPandocCitations(
     maskWikilinks(text),
   )) {
-    if (isExcluded({ start, end })) continue;
+    if (items.some(isExcluded)) continue;
     found.push({
       start,
       end,

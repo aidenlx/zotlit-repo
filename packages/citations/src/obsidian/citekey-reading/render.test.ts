@@ -1,9 +1,22 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 
+import { lookupForWorks } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
+
 import { replaceCitations, sectionCitations } from "./render.ts";
 
-import { citationElement } from "#obsidian/citation-text/present.ts";
+import { rendered } from "#__fixtures__/citation-text.ts";
+import {
+  citationContent,
+  citationElement,
+} from "#obsidian/citation-text/present.ts";
+
+const unread = {
+  lookup: lookupForWorks(new Map()),
+  entrySerials: false,
+  summaries: new Map<string, string>(),
+  literalWorks: new Map<string, string>(),
+};
 
 function section(html: string): HTMLElement {
   const root = document.createElement("div");
@@ -36,6 +49,48 @@ describe("sectionCitations", () => {
       '<p><a class="internal-link" href="#">@doe2024</a> and @doe2024</p>',
     );
     expect(sectionCitations(root)).toHaveLength(1);
+  });
+
+  it.each<[markdown: string, html: string, fits?: boolean]>([
+    ["[*see* @a, p. 1]", "[<em>see</em> @a, p. 1]"],
+    ["[see @a, **not** @b]", "[see @a, <strong>not</strong> @b]", false],
+    ["[***see*** @a]", "[<strong><em>see</em></strong> @a]"],
+    ["[where $x < y$ in @a]", '[where <span class="math">x</span> in @a]'],
+    ["[`grep` in @a]", "[<code>grep</code> in @a]"],
+    [
+      "[see [the *paper*](https://example.org/a) and @a]",
+      '[see <a class="external-link">the <em>paper</em></a> and @a]',
+    ],
+    ["@a [see *also* p. 3]", "@a [see <em>also</em> p. 3]"],
+    ["[*see* @a]", "[<em>cf.</em> @a]", false],
+    ["[*see* the @a]", "[<em>see</em> @a]", false],
+  ])("matches %s with its rendered nodes %s", (markdown, html, fits = true) => {
+    const [citation] = sectionCitations(section(`<p>Blah ${html}.</p>`));
+    const formatted = new Map([
+      [markdown, [{ start: 0, text: rendered(markdown), serials: [] }]],
+    ]);
+    expect(
+      citation && citationContent(citation, { ...unread, formatted })?.text,
+    ).toEqual(fits ? rendered(markdown) : undefined);
+  });
+
+  it("leaves a note link and a footnote reference outside a citation", () => {
+    const root = section(
+      '<p>[see <a class="internal-link">Note</a> @a] and [@b<sup class="footnote-ref">1</sup>]</p>',
+    );
+    expect(sectionCitations(root).map(({ source }) => source)).toEqual([
+      "@a",
+      "@b",
+    ]);
+  });
+
+  it("reads the citations of nested elements in the order of the note", () => {
+    const root = section("<p><em>[@a]</em> and [@b] and <em>@c</em></p>");
+    expect(sectionCitations(root).map(({ source }) => source)).toEqual([
+      "[@a]",
+      "[@b]",
+      "@c",
+    ]);
   });
 
   it("keeps each key at its offset within the citation's own source", () => {
@@ -75,6 +130,22 @@ describe("replaceCitations", () => {
     expect(replacement.previousSibling?.nodeType).toBe(Node.TEXT_NODE);
     expect(replacement.nextSibling?.nodeType).toBe(Node.TEXT_NODE);
     expect(root.querySelector("p")!.children).toHaveLength(1);
+  });
+
+  it("replaces a citation with markup and gives its nodes", () => {
+    const root = section("<p>One [<em>see</em> @a] two.</p>");
+    const emphasis = root.querySelector("em");
+    const replacement = citationElement(document, "");
+    replaceCitations(
+      sectionCitations(root),
+      (_citation, _index, renderedNodes) => {
+        replacement.append(...renderedNodes);
+        return replacement;
+      },
+    );
+    expect([...root.querySelector("p")!.children]).toEqual([replacement]);
+    expect(replacement.firstElementChild).toBe(emphasis);
+    expect(sectionCitations(replacement)).toHaveLength(1);
   });
 
   it("leaves a citation the formatter has no answer for", () => {

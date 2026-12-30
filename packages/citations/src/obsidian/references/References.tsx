@@ -17,6 +17,7 @@ import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -187,12 +188,14 @@ function Toolbar() {
             }
           }}
         />
-        <IconButton
-          icon="book-type"
-          data-references-change-style
-          {...tooltipAttrs(m.references_change_style())}
-          onClick={actions.onChangeStyle}
-        />
+        {!Platform.isMobile && (
+          <IconButton
+            icon="book-type"
+            data-references-change-style
+            {...tooltipAttrs(m.references_change_style())}
+            onClick={actions.onChangeStyle}
+          />
+        )}
       </SidebarToolbar.Actions>
     </SidebarToolbar>
   );
@@ -274,7 +277,7 @@ export function copyBlockedReason(reason: ReferencesCopyBlock): string {
 
 const revealOnHover = lazyClasses(() =>
   cn(
-    "zt:opacity-0 zt:transition-opacity zt:delay-0 zt:duration-150 zt:group-focus-within:opacity-100 zt:group-hover:opacity-100 zt:group-hover:delay-100",
+    "zt:opacity-0 zt:transition-opacity zt:delay-0 zt:duration-150 zt:group-focus-within:opacity-100 zt:group-hover:opacity-100 zt:group-hover:delay-100 zt:pointer-coarse:opacity-100",
   ),
 );
 
@@ -324,7 +327,7 @@ function Reference({
         <div className="zt:select-text">
           <ReferenceBody entry={entry} pending={pending} />
         </div>
-        <div className="zt:grid zt:grid-rows-[0fr] zt:transition-[grid-template-rows] zt:delay-0 zt:duration-150 zt:ease-out zt:group-focus-within:grid-rows-[1fr] zt:group-hover:grid-rows-[1fr] zt:group-hover:delay-100">
+        <div className="zt:grid zt:grid-rows-[0fr] zt:transition-[grid-template-rows] zt:delay-0 zt:duration-150 zt:ease-out zt:group-focus-within:grid-rows-[1fr] zt:group-hover:grid-rows-[1fr] zt:group-hover:delay-100 zt:pointer-coarse:grid-rows-[1fr]">
           <div className={cn("zt:overflow-hidden", revealOnHover())}>
             <div className="zt:flex zt:items-center zt:gap-0.5 zt:pt-1">
               <EntryAction

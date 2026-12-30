@@ -46,8 +46,8 @@ import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/ser
 import { readCitationPopover, citationPopoverNoteChanges } from "@zotlit/citations/desktop/citation-popover/layer.tsx";
 import { inlineText } from "@zotlit/citations/obsidian/pandoc/inline-content.tsx";
 import { copiedBibliographyText } from "@zotlit/citations/obsidian/references/copied-bibliography.ts";
-import { holdReferencesModel, makeReferencesModel } from "@zotlit/citations/desktop/references/model.ts";
-import { documentPresentationTitle, documentPresentationBody, documentProfileRecovery } from "@zotlit/citations/desktop/references/References.tsx";
+import { holdReferencesModel, makeReferencesModel } from "@zotlit/citations/obsidian/references/model.ts";
+import { documentPresentationTitle, documentPresentationBody, documentProfileRecovery } from "@zotlit/citations/obsidian/references/References.tsx";
 import { firstText } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { citationTextFixture } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { CitationText } from "@zotlit/citations/obsidian/citation-text/service.ts";

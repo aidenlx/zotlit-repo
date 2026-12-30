@@ -415,6 +415,30 @@ describe("CitekeyReading", () => {
     }),
   );
 
+  it.effect(
+    "formats a citation with markup in its brackets, and shows its nodes until then",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({
+          body: "Blah [*see* @alpha, p. 3] blah.",
+          formats: false,
+        });
+        const el = section("<p>Blah [<em>see</em> @alpha, p. 3] blah.</p>");
+        const emphasis = el.querySelector("em")!;
+        h.process(el, h.ctx);
+        expect(emphasis.closest(`.${themeHook.citation}`)).not.toBeNull();
+
+        h.startFormatting();
+        const formatted = yield* h.settles("note.md");
+        h.changeFile("note.md");
+        yield* formatted;
+        expect(h.renders.in(el)).toEqual([
+          rendered(`«[*see* @${ALPHA_KEY}, p. 3]»`).content,
+        ]);
+        expect(emphasis.isConnected).toBe(false);
+      }),
+  );
+
   const IBID = (source: string, index: number): string =>
     index === 0 ? `«${source}»` : "ibid";
 
