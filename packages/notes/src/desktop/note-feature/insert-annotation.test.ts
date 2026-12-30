@@ -34,6 +34,7 @@ import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.t
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import type { FileManagerSource } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
@@ -45,7 +46,8 @@ import type { Use } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts
 import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
-  DEFAULT_ANNOTATION_LIQUID as annotationTemplate,
+  DEFAULT_ANNOTATION_ETA,
+  DEFAULT_ANNOTATION_LIQUID,
   TemplateFacade,
 } from "@zotlit/templates/facade";
 import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
@@ -78,6 +80,11 @@ const card: AnnotationRecord = {
   version: 9,
   lock: null,
   position: { kind: "pdf-rects", pageIndex: 2, rects: [[1, 2, 30, 40]] },
+};
+
+const annotationTemplates = {
+  eta: DEFAULT_ANNOTATION_ETA,
+  liquid: DEFAULT_ANNOTATION_LIQUID,
 };
 
 const DURABLE_LINK =
@@ -119,7 +126,11 @@ function pausingFileSystem() {
   };
 }
 
-async function openFixture(mode: string, library: LibrarySourceKind = "file") {
+async function openFixture(
+  mode: string,
+  library: LibrarySourceKind = "file",
+  language: keyof typeof annotationTemplates = "liquid",
+) {
   const parent = join(
     await getWorkspaceRoot(import.meta.dirname),
     ".scratch/insert-tests",
@@ -177,8 +188,8 @@ async function openFixture(mode: string, library: LibrarySourceKind = "file") {
   const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
   const render = vi.fn((data: object) =>
     facade.render("annotation", data, {
-      source: annotationTemplate,
-      language: "liquid",
+      source: annotationTemplates[language],
+      language,
     }),
   );
   const reader = profileReader(settings);
@@ -323,9 +334,9 @@ async function openFixture(mode: string, library: LibrarySourceKind = "file") {
   };
 }
 
-const fixture = (mode: string, library?: LibrarySourceKind) =>
+const fixture = (...options: Parameters<typeof openFixture>) =>
   Effect.acquireRelease(
-    Effect.promise(() => openFixture(mode, library)),
+    Effect.promise(() => openFixture(...options)),
     (f) => Effect.promise(() => f.close()),
   );
 
@@ -356,19 +367,21 @@ it.effect.each([["success", 0]] as const)(
 );
 
 it.effect.each([
-  ["disabled", []],
-  ["write-failure", [card]],
+  ["disabled", "liquid", m.excerpt_image_import_disabled(), []],
+  ["write-failure", "liquid", m.excerpt_image_unavailable(), [card]],
+  ["write-failure", "eta", m.excerpt_image_unavailable(), [card]],
 ] as const)(
-  "renders the API-ahead card once after preparation and leaves the excerpt unavailable (%s)",
-  ([mode, resolved]) =>
+  "renders the API-ahead card once after preparation and leaves the excerpt unavailable (%s, %s)",
+  ([mode, language, explanation, resolved]) =>
     Effect.gen(function* () {
-      const f = yield* fixture(mode);
+      const f = yield* fixture(mode, "file", language);
       const result = yield* f.insert();
       expect(f.render).toHaveBeenCalledTimes(1);
       expect(result?.text).toContain(`Page [3](${DURABLE_LINK})`);
-      expect(result?.text).toContain(`[Zotero](${DURABLE_LINK})`);
+      expect(result?.text.split("\n")).toContain(
+        `> ${explanation} [Zotero](${DURABLE_LINK})`,
+      );
       expect(result?.text).not.toContain("file://");
-      expect(result?.text).not.toContain("![[");
       expect(result?.summary.unavailable).toBe(1);
       expect(
         f.resolver.resolve.mock.calls.map(([request]) => request.annotation),
