@@ -20,18 +20,16 @@ use them. TRADEMARKS.md states how you can use them.
 
 =========================================================================
 
-ZotLit's own packages config, scripts and shared are licensed under the MIT
-License, which the LICENSE file of each package holds. A file in them that names
-another licence keeps it. The search folding of the package shared follows
-Zotero, so it is licensed under the GNU Affero General Public License, version 3
-or later.
+Some parts of the source code are licensed under the MIT License instead. The
+LICENSE file beside such a part says so. A file in it that names another licence
+keeps that licence.
 
 =========================================================================
 
 The sections below name the third-party projects whose code or data ZotLit
-ships in the ZotLit plugin, ZotLit Reader, the Zotero Companion, the Resource
-Pack, the Reader Pack and the Pandoc Pack. ZotLit changed the code that it
-adapts.
+ships, and the components that use them. The resource packs are the ZotLit
+Resource Pack, the ZotLit Reader Pack and the ZotLit Pandoc Pack. ZotLit changed
+the code that it adapts.
 
 =========================================================================
 
@@ -45,16 +43,17 @@ GNU Affero General Public License, version 3, the text of which is in LICENSE:
     Zotero Note Editor (https://github.com/zotero/note-editor), commits
     107ab75c32, 20ce6e9505 and 4ff5ba2793
     Zotero Data Server (https://github.com/zotero/dataserver), commit 1b53e6846b
-    Used in: the Zotero data, sync, search and annotation code
+    Used in: the Obsidian plugin, ZotLit Reader, the Zotero Companion and
+    the resource packs
     Copyright (C) Corporation for Digital Scholarship
 
   Zotero Reader (https://github.com/zotero/reader), commits 9375b4f2bb89 to
   df215c60334d
-    Used in: the PDF text selection and the annotation editor
+    Used in: the Obsidian plugin and ZotLit Reader
     Copyright (C) Corporation for Digital Scholarship
 
   citeproc-js (https://github.com/zotero/citeproc-js) 1.4.61
-    Used in: the names in citations and in the search tokenizer
+    Used in: the Obsidian plugin and the resource packs
     Copyright (c) 2009-2019 Frank Bennett
     Licensed under the Common Public Attribution License, version 1 or any later
     version, or the GNU Affero General Public License, version 3 or any later
@@ -66,15 +65,14 @@ GNU General Public License. ZotLit uses this code under version 3, a copy of
 which is available at https://www.gnu.org/licenses/gpl-3.0.html:
 
   Pandoc (https://github.com/jgm/pandoc) 3.10 and 3.10.1
-    Used in: the Pandoc Pack, which holds the engine of 3.10, and the citation
-    syntax of templates
+    Used in: the resource packs (3.10) and the Obsidian plugin (3.10.1)
     Copyright (C) 2006-2024 John MacFarlane
-    Licensed under version 2 or any later version. The Pandoc Pack holds the
-    text of version 2.
+    Licensed under version 2 or any later version. The ZotLit Pandoc Pack
+    contains the text of version 2.
 
   Xpdf (https://www.xpdfreader.com/opensource.html), as Zotero's fork of PDF.js
   contains it
-    Used in: the PDF text structure
+    Used in: the Obsidian plugin and ZotLit Reader
     Copyright 1996-2019 Glyph & Cog, LLC
     Licensed under version 2 or version 3.
 
@@ -85,20 +83,19 @@ http://www.apache.org/licenses/LICENSE-2.0:
 
   Mozilla PDF.js (https://github.com/mozilla/pdf.js) v5.3.31 and v6.5.438, the
   latter as ZotLit's fork (https://github.com/aidenlx/pdf.js-zotlit), and
-  Zotero's fork (https://github.com/zotero/pdf.js) at commit f57fc80d1c07
-    Used in: ZotLit Reader, the Reader Pack, the PDF text structure and the
-    annotation editor
+  Zotero's fork (https://github.com/zotero/pdf.js), commit f57fc80d1c07
+    Used in: the Obsidian plugin, ZotLit Reader and the resource packs
     Copyright Mozilla Foundation
     Copyright 2012 Mozilla Foundation
 
   OpenCC (https://github.com/BYVoid/OpenCC), commit 553a89715de7
-    Used in: the search tokenizer
+    Used in: the Obsidian plugin, ZotLit Reader and the resource packs
     Copyright BYVoid and the OpenCC contributors
 
 =========================================================================
 
-The Reader Pack also holds these parts of the PDF.js build. Its main.js has
-the text of each licence:
+The ZotLit Reader Pack also contains these parts of PDF.js, and the text of the
+licence of each one:
 
   PDFium JBIG2 decoder (BSD 3-Clause License)
     Copyright 2014 The PDFium Authors
@@ -118,63 +115,63 @@ Mozilla Public License, version 2.0, a copy of which is available at
 https://mozilla.org/MPL/2.0/:
 
   json-e (https://github.com/json-e/json-e) 4.8.4
-    Used in: the properties of note templates
+    Used in: the Obsidian plugin
     By Mozilla and its contributors
 
 =========================================================================
 
 MIT License, the text of which follows the list:
 
-  pandoc-wasm (https://github.com/pandoc/pandoc-wasm) 1.1.0, its JavaScript code
-    Used in: the bridge to the Pandoc engine
+  pandoc-wasm (https://github.com/pandoc/pandoc-wasm) 1.1.0
+    Used in: the Obsidian plugin
     Copyright (c) Tweag I/O Limited, Johannes Wilm, and pandoc-wasm contributors.
 
   Deno standard library (https://github.com/denoland/std): async 1.4.0, csv
   1.0.6 and ini 0.225.2
-    Used in: the shared utilities
+    Used in: the Obsidian plugin and the resource packs
     Copyright 2018-2026 the Deno authors.
 
   LogTape (https://github.com/dahlia/logtape) 2.0.7
-    Used in: the log format
+    Used in: the Obsidian plugin and ZotLit Reader
     Copyright 2024–2025 Hong Minhee
 
-  Node.js (https://github.com/nodejs/node), its path module
-    Used in: the vault paths
+  Node.js (https://github.com/nodejs/node)
+    Used in: the Obsidian plugin and ZotLit Reader
     Copyright Joyent, Inc. and other Node contributors.
 
   @hono/node-server (https://github.com/honojs/node-server) 2.0.10
-    Used in: the local server
+    Used in: the Obsidian plugin
     Copyright (c) 2022 - present, Yusuke Wada and Hono contributors
 
   valibot (https://github.com/open-circle/valibot) 1.5.0, with emoji-regex-xs
   (https://github.com/slevithan/emoji-regex-xs) 1.0.0
-    Used in: the highlight settings
+    Used in: the Obsidian plugin
     Copyright (c) Fabian Hiller
     Copyright (c) 2024 Steven Levithan
 
   djb2a (https://github.com/sindresorhus/djb2a)
-    Used in: the protocol between ZotLit and the Zotero Companion
+    Used in: the Obsidian plugin, the Zotero Companion and the resource packs
     Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 
   regexpp (https://github.com/eslint-community/regexpp) 4.12.2
-    Used in: the regular expressions of item queries
+    Used in: the Obsidian plugin and the resource packs
     Copyright (c) 2018 Toru Nagashima
 
   RE2JS (https://github.com/le0pard/re2js) 2.10.0
-    Used in: the regular expressions of item queries
+    Used in: the Obsidian plugin and the resource packs
     Copyright (c) 2023 Oleksii Vasyliev
 
   @codemirror/lang-liquid (https://github.com/codemirror/lang-liquid) 6.3.2
-    Used in: the template editor
+    Used in: the Obsidian plugin
     Copyright (C) 2018-2023 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
   Feather (https://github.com/feathericons/feather)
-    Used in: an icon of the Zotero Companion
+    Used in: the Zotero Companion
     Copyright (c) 2013-2023 Cole Bemis
 
   The Rust standard library (https://github.com/rust-lang/rust), with dlmalloc
   (https://github.com/alexcrichton/dlmalloc-rs) 0.2.14
-    Used in: the outline model and the search tokenizer
+    Used in: the resource packs
     Copyright (c) The Rust Project Contributors
     Copyright (c) 2014 Alex Crichton
 
@@ -203,7 +200,7 @@ which is available at https://creativecommons.org/licenses/by-sa/4.0/:
 
   An answer on Stack Overflow (https://stackoverflow.com/a/25456134), as Zotero's
   fork of PDF.js contains it
-    Used in: the PDF text structure
+    Used in: the Obsidian plugin
     By Paul Roub
 
 =========================================================================
@@ -211,7 +208,7 @@ which is available at https://creativecommons.org/licenses/by-sa/4.0/:
 Unicode License V3, the text of which follows the entry:
 
   Unicode Character Database (https://www.unicode.org/ucd/)
-    Used in: the search tokenizer and the regular expressions of item queries
+    Used in: the Obsidian plugin, ZotLit Reader and the resource packs
 
   UNICODE LICENSE V3
 
@@ -259,7 +256,7 @@ Unicode License V3, the text of which follows the entry:
 Public domain:
 
   SQLite (https://www.sqlite.org/copyright.html) 3.54.1
-    Used in: the SQLite engine of the Resource Pack
+    Used in: the resource packs
 
 =========================================================================
 
