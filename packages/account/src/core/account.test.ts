@@ -1930,6 +1930,23 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
   );
 
   it.effect(
+    "reads on with a new address after the clock of the device is set back and the old address expired",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, source, locates } = yield* sourceOf;
+        const now = yield* Clock.currentTimeMillis;
+
+        yield* TestClock.setTime(now - Duration.toMillis("5 minutes"));
+        cloud.ageFileAddresses(FILE_ADDRESS_SECONDS);
+        yield* TestClock.adjust(Duration.seconds(FILE_ADDRESS_SECONDS));
+        const bytes = yield* source.read(0, 64);
+
+        assert.deepStrictEqual(bytes, PDF.slice(0, 64));
+        assert.strictEqual(locates(), 2);
+      }),
+  );
+
+  it.effect(
     "asks for a new address when R2 answers 404 in the middle of a read, and reads on",
     () =>
       Effect.gen(function* () {

@@ -4157,7 +4157,7 @@ it.effect.each<
       [12, "end"],
     ],
     ["failed", "offline"],
-    ["bytes=0-11", "bytes=11-11", "bytes=11-11"],
+    ["bytes=0-11", "bytes=11-11", "bytes=11-11", "bytes=11-11"],
     ARRIVAL_GAP_MS + 400,
   ],
   [
