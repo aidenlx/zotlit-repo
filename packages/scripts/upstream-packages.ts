@@ -1,6 +1,38 @@
 import type { UpstreamPackage } from "#upstream-package";
 
 export const UPSTREAM_PACKAGES: Readonly<Record<string, UpstreamPackage>> = {
+  "zotero-data": {
+    description:
+      "The schema, client data and test data of Zotero that ZotLit generates code from and tests with",
+    upstreamByFolder: {
+      "zotero-schema": {
+        repository: "zotero/zotero-schema",
+        commit: "d090a8bb9967e135e8c2951002abd13a14275ca8",
+        paths: ["schema.json"],
+      },
+      zotero: {
+        repository: "zotero/zotero",
+        commit: "213b0d7d76bbda3881337b868c05dc114365d8c9",
+        paths: [
+          "COPYING",
+          "app/assets/multilocale.txt",
+          "chrome/content/zotero/xpcom/isbn.js",
+          "chrome/locale/*/zotero/zotero.properties",
+          "resource/schema/dateFormats.json",
+          "test/tests/data/allTypesAndFields.js",
+        ],
+      },
+      utilities: {
+        repository: "zotero/utilities",
+        commit: "4051881d59c6c12d34417d4c226f37218051be90",
+        paths: ["COPYING", "test/data/citeProcJSExport.json"],
+      },
+    },
+    dataFolders: ["zotero-schema", "zotero", "utilities"],
+    pathByImportPrefix: {},
+    entries: [],
+    upstreamPathByPackedFile: {},
+  },
   "zotero-pdf-structure": {
     description:
       "The PDF text structure of Zotero Reader, and Zotero's own reading of a PDF to test it with",
@@ -23,6 +55,7 @@ export const UPSTREAM_PACKAGES: Readonly<Record<string, UpstreamPackage>> = {
         ],
       },
     },
+    dataFolders: [],
     pathByImportPrefix: {
       pdfjs: "pdf.js/src",
       "display-binary_data_factory":

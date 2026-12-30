@@ -22,7 +22,7 @@ const { output } = await yargs(hideBin(process.argv))
 
 To change the code of a package, run pnpm patch @zotlit/<name>@<version> in the repository that installs it. The version comes from the pinned commits. With the version in the command, pnpm refuses the patch after a new pin; without it, pnpm applies the old patch to the new code.
 
-To add a package, add its recipe there, its entries and NOTICE in packages/scripts/upstream/<name>/, and its name in src/package-store/github-oidc.ts of zotlit-admin.`,
+To add a package, add its recipe there, its NOTICE and entries in packages/scripts/upstream/<name>/, and its name in src/package-store/github-oidc.ts of zotlit-admin.`,
   )
   .strict()
   .demandCommand(0, 0)
