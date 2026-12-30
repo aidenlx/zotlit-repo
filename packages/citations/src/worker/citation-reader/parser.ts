@@ -1888,6 +1888,7 @@ export class Parser {
   }
 
   #block(): Block | null {
+    const from = this.i;
     let k = this.i;
     while (this.#code_(k) === SP) k++;
     const c = this.#code_(k);
@@ -1898,7 +1899,7 @@ export class Parser {
         break;
       case BQ:
       case 126:
-        if (this.#codeBlockFenced()) return CODE;
+        if (this.#codeBlockFenced()) return this.#codeBlock;
         break;
     }
     if (c === 42 || c === 43 || c === DASH) {
@@ -1923,8 +1924,22 @@ export class Parser {
       const table = this.#table();
       if (table) return table;
     }
-    if (indented && this.#codeBlockIndented()) return CODE;
-    if (c === BSL && this.#rawTeXBlock()) return { t: "RawBlock" };
+    if (indented && this.#codeBlockIndented())
+      return this.#keep > 0
+        ? {
+            t: "CodeBlock",
+            text: this.s
+              .slice(from, this.i)
+              .replaceAll(/^ {4}/gm, "")
+              .replace(/\n+$/, ""),
+          }
+        : CODE;
+    if (c === BSL && this.#rawTeXBlock())
+      return {
+        t: "RawBlock",
+        format: "tex",
+        text: this.s.slice(from, this.i).trim(),
+      };
     if (c === 124) {
       const lines = this.#lineBlock();
       if (lines) return lines;
@@ -1994,6 +2009,7 @@ export class Parser {
           this.#skipSpaces();
           return (
             this.#headerText(
+              u === 61 ? 1 : 2,
               () => (this.attributes(), this.#blanklines() > 0),
             ) &&
             underline() &&
@@ -2005,12 +2021,14 @@ export class Parser {
     }
     if (this.#code_() !== 35) return null;
     return this.#attempt(() => {
+      const from = this.i;
       while (this.#code_() === 35) this.i++;
+      const level = this.i - from;
       const c = this.#code_();
       if (c === 46 || c === RP || !(c < 0 || isSpaceChar(c))) return null;
       this.#skipSpaces();
       return (
-        this.#headerText(() => {
+        this.#headerText(level, () => {
           while (this.#code_() === 35) this.i++;
           this.#skipSpaces();
           this.attributes();
@@ -2020,7 +2038,7 @@ export class Parser {
     }) as Block | null;
   }
   #headerBlock: Block = EMPTY;
-  #headerText(closing: () => boolean): boolean {
+  #headerText(level: number, closing: () => boolean): boolean {
     const { breaks } = this.st;
     const from = this.i;
     this.#set({ breaks: false });
@@ -2037,7 +2055,22 @@ export class Parser {
           next: this.st.headerKeys,
         },
       });
-    this.#headerBlock = { t: "Header", inlines: trim(xs) };
+    this.#headerBlock = {
+      t: "Header",
+      level,
+      inlines: trim(xs),
+      ...(this.#keep > 0 && {
+        attr: [
+          raw
+            .trim()
+            .toLowerCase()
+            .replaceAll(/[^\p{L}\p{N}_.\s-]/gu, "")
+            .replaceAll(/\s+/g, "-"),
+          [],
+          [],
+        ] as Attr,
+      }),
+    };
     return true;
   }
 
@@ -2056,6 +2089,7 @@ export class Parser {
     }) as boolean;
   }
 
+  #codeBlock: Block = CODE;
   #codeBlockFenced(): boolean {
     return this.#attempt(() => {
       const from = this.i;
@@ -2068,17 +2102,26 @@ export class Parser {
       const size = this.i - start;
       if (size < 3) return false;
       this.#skipSpaces();
-      if (!(this.#code_() === LC && this.#rawAttribute())) {
+      const info = this.i;
+      let attr: Attr = ["", [], []];
+      const raw = this.#code_() === LC && this.#rawAttribute();
+      if (!raw) {
         for (
           let p = this.#point();
           p >= 0 && p !== BQ && p !== LC && p !== RC && !isSpace(p);
           p = this.#point()
         )
           this.i += p > 0xffff ? 2 : 1;
+        const language = this.s.slice(info, this.i);
         this.#skipSpaces();
-        this.attributes();
+        attr = this.attributes() ?? attr;
+        if (language) attr[1].unshift(language);
       }
+      const format = raw
+        ? this.s.slice(info, this.i).split("=")[1]!.slice(0, -1).trim()
+        : "";
       if (!this.#blankline()) return false;
+      const lines: string[] = [];
       for (;;) {
         // The closer: at least as many marks, then a blank line.
         let k = 0;
@@ -2087,13 +2130,21 @@ export class Parser {
           let j = this.i + k;
           while (this.#code_(j) === c) j++;
           if (j - this.i - k >= size && this.#blankAt(j) >= 0) {
+            this.#codeBlock =
+              this.#keep === 0
+                ? CODE
+                : raw
+                  ? { t: "RawBlock", format, text: lines.join("\n") }
+                  : { t: "CodeBlock", attr, text: lines.join("\n") };
             this.i = j;
             this.#blanklines();
             return true;
           }
         }
         this.#gobbleAtMost(indent);
-        if (this.#line() === null) return false;
+        const line = this.#line();
+        if (line === null) return false;
+        if (this.#keep > 0) lines.push(this.s.slice(line.from, line.to));
       }
     }) as boolean;
   }
@@ -2373,7 +2424,8 @@ export class Parser {
     if (first === null) return null;
     const { kind, start } = first as { kind: string; start: number };
     if (this.st.inList && start !== 1) return null;
-    return this.#list("OrderedList", () => this.#orderedListStart(kind));
+    const list = this.#list("OrderedList", () => this.#orderedListStart(kind));
+    return list && { ...list, list: { kind, start } };
   }
 
   #definitionList(): Block | null {
@@ -2405,7 +2457,7 @@ export class Parser {
           this.#blanklines();
           const list = this.#list("Definition", () => this.#defListStart());
           this.#blanklines();
-          return list && [{ t: "Term", inlines: term }, list];
+          return list && [{ t: "Term", inlines: trim(term) }, list];
         });
         if (item === false || item === null) break;
         blocks.push(...item);
@@ -2610,6 +2662,7 @@ export class Parser {
 
   #htmlBlock(): Block | null {
     return this.#attempt(() => {
+      const from = this.i;
       const open = this.#looks(() =>
         this.#htmlTag((t) => t.kind === "open" && isBlockTag(t)),
       );
@@ -2624,7 +2677,11 @@ export class Parser {
         this.#skipSpaces();
         this.#blanklines();
       }
-      return { t: "RawBlock" };
+      return {
+        t: "RawBlock",
+        format: "html",
+        text: this.s.slice(from, this.i).trimEnd(),
+      };
     }) as Block | null;
   }
   /** rawVerbatimBlock, or with `any` strictHtmlBlock: a whole element without its Markdown. */
@@ -2640,6 +2697,7 @@ export class Parser {
     return true;
   }
   #rawHtmlBlocks(): Block | null {
+    const from = this.i;
     const tag = this.#htmlTag((t) => t.kind === "open" && isBlockTag(t))!;
     const selfClosing = this.s.startsWith("/>", tag.end - 2);
     this.#skipSpaces();
@@ -2664,7 +2722,21 @@ export class Parser {
         if (block === false || block === null) break;
         if (block !== EMPTY) blocks.push(block);
       }
+    const close = this.i;
     this.#attempt(() => (this.#gobbleAtMost(indent), this.#htmlTag(closer)));
+    if (this.#keep > 0) {
+      blocks.unshift({
+        t: "RawBlock",
+        format: "html",
+        text: this.s.slice(from, tag.end),
+      });
+      if (this.i > close)
+        blocks.push({
+          t: "RawBlock",
+          format: "html",
+          text: this.s.slice(close, this.i).trim(),
+        });
+    }
     this.#set({ html });
     return { t: "Html", blocks };
   }
@@ -2775,7 +2847,11 @@ export class Parser {
       this.#blanklines();
       caption ??= this.#tableCaption();
       if (caption) blocks.push(caption);
-      return { t: "Table", blocks: [...blocks, ...cells] };
+      return {
+        t: "Table",
+        blocks: [...blocks, ...cells.rows],
+        columns: cells.columns,
+      };
     }) as Block | null;
   }
   #tableCaption(): Block | null {
@@ -2837,7 +2913,7 @@ export class Parser {
       return this.#blankline() ? cells : null;
     }) as { from: number; to: number }[] | null;
   }
-  #pipeTable(): Block[] | null {
+  #pipeTable(): { rows: Block[]; columns: string[] } | null {
     const stop = this.s.indexOf("\n", this.i);
     const pipe = this.#nextPipe(this.i);
     if (pipe < 0 || (stop >= 0 && pipe > stop)) return null;
@@ -2850,18 +2926,27 @@ export class Parser {
         /^ {0,3}(\|?) *:?-+:? *((?:[|+](?! *\n) *:?-+:? *)*)(\|?) *\n/.exec(
           this.s.slice(this.i, this.s.indexOf("\n", this.i) + 1),
         );
-      if (!m || (m[2] === "" && m[1] === "" && m[3] === "")) return null;
+      if (
+        !m ||
+        m[0].startsWith("    ") ||
+        (m[2] === "" && m[1] === "" && m[3] === "")
+      )
+        return null;
       const columns = 1 + [...m[2]!.matchAll(/[|+]/g)].length;
       this.i += m[0].length;
       const rows = [heads];
       for (let row = this.#pipeRow(); row; row = this.#pipeRow())
         rows.push(row);
-      return rows.flatMap((row) =>
-        row
-          .slice(0, columns)
-          .map(({ from, to }) => this.#cell(this.#trimmed(from, to))),
-      );
-    }) as Block[] | null;
+      return {
+        columns: m[0].match(/:?-+:?/g)!,
+        rows: rows.map((row) => ({
+          t: "Row",
+          blocks: row
+            .slice(0, columns)
+            .map(({ from, to }) => this.#cell(this.#trimmed(from, to))),
+        })),
+      };
+    }) as { rows: Block[]; columns: string[] } | null;
   }
 }
 

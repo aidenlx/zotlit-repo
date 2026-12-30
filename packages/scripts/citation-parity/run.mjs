@@ -99,6 +99,23 @@ for (const note of [
   " +-----+-----+\n | [@a | @b] |\n +-----+-----+",
 ])
   add("extensions", note);
+for (const body of [
+  "1. foo\n    2. bar",
+  "- foo\n    - bar",
+  "~~~js\n    hi\n    ~~~",
+  "# Head",
+  "<pre>hi</pre>",
+  "> quote",
+  "A|B\n    -|-\n    1|2",
+  "Term\n    :   definition",
+  "First.\n\n    # Header",
+  "::: red\n    x\n    :::",
+  "First.\n\n        hi",
+  "First.\n\n    - a\n    - b",
+  "<p>text</p>",
+  "\\begin{eq}hi\\end{eq}",
+])
+  add("footnote blocks", `[see [^n] @k]\n\n[^n]: ${body}`);
 const scan = (texts) =>
   texts.map((text) =>
     scanCitations(text, readerOptions).map((g) => ({

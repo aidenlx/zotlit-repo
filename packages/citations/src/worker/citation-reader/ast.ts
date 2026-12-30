@@ -71,6 +71,13 @@ export type Inline =
     };
 
 export interface Block {
+  readonly attr?: Attr;
+  readonly text?: string;
+  readonly format?: string;
+  readonly level?: number;
+  readonly list?: { start: number; kind: string };
+  readonly columns?: string[];
+
   readonly t: string;
   readonly inlines?: Inline[];
   readonly blocks?: Block[];
