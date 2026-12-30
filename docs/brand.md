@@ -1,6 +1,6 @@
 # ZotLit Brand
 
-Visual identity for ZotLit v2, decided 2026-07-16. Assets live in [`assets/logo/`](../assets/logo/).
+Visual identity for ZotLit v2, decided 2026-07-16. Assets live in [`assets/logo/`](../assets/logo/), the package `@zotlit/brand`. The websites install it from `packages.zotlit.com`, so change a logo, the favicon, the wordmark font or the [Journal design](../assets/logo/DESIGN.md) of the websites here.
 
 ## Principles
 
@@ -32,7 +32,7 @@ Two rendering routes:
 - **Outlined SVG lockups** — for contexts we don't control (README, badges, external sites). Glyphs are outlined paths generated with opentype.js from Google Fonts' static SemiBold instance, kerning applied, so they render identically everywhere with no font dependency:
   - [`zotlit-wordmark.svg`](../assets/logo/zotlit-wordmark.svg) — light backgrounds.
   - [`zotlit-wordmark-dark.svg`](../assets/logo/zotlit-wordmark-dark.svg) — dark backgrounds.
-- **Live text** — for UI we control (the docs site): render "ZotLit" as text in Archivo SemiBold, colored with the ink/accent theme tokens so light/dark follows the page theme automatically. Ship a character-subset woff2 (the five `ZotLi` glyphs, ~1 KB — Google Fonts CSS2 `text=` subsetting, or `pyftsubset`) rather than the full family; surrounding UI text stays in the site's body face. The brand depends on Archivo only for the string "ZotLit".
+- **Live text** — for UI we control (the docs site): render "ZotLit" as text in Archivo SemiBold, colored with the ink/accent theme tokens so light/dark follows the page theme automatically. Ship the character subset [`archivo-semibold-zotlit.woff2`](../assets/logo/archivo-semibold-zotlit.woff2) (the five `ZotLi` glyphs, ~1 KB — Google Fonts CSS2 `text=` subsetting, or `pyftsubset`) rather than the full family; surrounding UI text stays in the site's body face. The brand depends on Archivo only for the string "ZotLit".
 
 ### Lockup layout
 

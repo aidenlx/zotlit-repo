@@ -168,6 +168,8 @@
     "//#lint:design": {
       "inputs": [
         "packages/scripts/scripts/design-warnings.ts",
+        "assets/logo/DESIGN.md",
+        "assets/logo/package.json",
         "packages/obsidian-kit/DESIGN.md",
         "packages/obsidian-kit/registry.json",
         "packages/obsidian-kit/package.json",

@@ -5,11 +5,8 @@ import { describe, expect, it } from "vitest";
 import baseConfig from "@zotlit/config/oxlint";
 import { testRules } from "@zotlit/config/oxlint-test-rules";
 
-import {
-  testRuleConfigErrors,
-  testRuleDirectiveError,
-  testRuleEntries,
-} from "./test-policy.ts";
+import { testRuleConfigErrors } from "./oxlint-config.ts";
+import { testRuleDirectiveError, testRuleEntries } from "./test-policy.ts";
 
 const rule = "zotlit-tests/no-source-text";
 const withOverride = (override: OxlintOverride): OxlintConfig => ({
@@ -54,7 +51,7 @@ describe("testRuleConfigErrors", () => {
     ],
   ])("refuses %s", (_, config) => {
     expect(testRuleConfigErrors(config)).toEqual([
-      expect.stringContaining("oxlint-test-rules.ts"),
+      expect.stringContaining("oxlint-test-rules"),
     ]);
   });
 

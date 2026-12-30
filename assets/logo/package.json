@@ -1,14 +1,80 @@
 {
   "name": "@zotlit/brand",
   "version": "0.0.0",
-  "private": true,
-  "license": "AGPL-3.0-or-later",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aidenlx/zotlit-repo.git",
+    "directory": "assets/logo"
+  },
+  "files": [
+    "LICENSE",
+    "OFL.txt",
+    "DESIGN.md",
+    "archivo-semibold-zotlit.woff2",
+    "favicon.ico",
+    "zotlit-logo-512.png",
+    "zotlit-mark-16-dark.svg",
+    "zotlit-mark-16.svg",
+    "zotlit-mark-dark.svg",
+    "zotlit-mark.svg",
+    "zotlit-tile-16.svg",
+    "dist/**/*.js",
+    "dist/cn.d.ts",
+    "dist/design-tokens.css",
+    "dist/logo.d.ts"
+  ],
   "type": "module",
+  "sideEffects": false,
   "exports": {
     "./*.svg": "./*.svg",
+    "./cn": "./cn.ts",
+    "./logo": "./logo.tsx",
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "exports": {
+      "./DESIGN.md": "./DESIGN.md",
+      "./archivo-semibold-zotlit.woff2": "./archivo-semibold-zotlit.woff2",
+      "./cn": {
+        "types": "./dist/cn.d.ts",
+        "default": "./dist/cn.js"
+      },
+      "./design-tokens.css": "./dist/design-tokens.css",
+      "./favicon.ico": "./favicon.ico",
+      "./logo": {
+        "types": "./dist/logo.d.ts",
+        "default": "./dist/logo.js"
+      },
+      "./package.json": "./package.json",
+      "./zotlit-logo-512.png": "./zotlit-logo-512.png",
+      "./zotlit-mark-16-dark.svg": "./zotlit-mark-16-dark.svg",
+      "./zotlit-mark-16.svg": "./zotlit-mark-16.svg",
+      "./zotlit-mark-dark.svg": "./zotlit-mark-dark.svg",
+      "./zotlit-mark.svg": "./zotlit-mark.svg",
+      "./zotlit-tile-16.svg": "./zotlit-tile-16.svg"
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "build:package": "tsrs -p tsconfig.build.json && designmd export --format css-tailwind DESIGN.md > dist/design-tokens.css",
+    "prepack": "tsrs -p tsconfig.build.json && designmd export --format css-tailwind DESIGN.md > dist/design-tokens.css",
+    "lint:design": "designmd lint DESIGN.md | node ../../packages/scripts/scripts/design-warnings.ts"
+  },
+  "dependencies": {
+    "cn": "catalog:"
+  },
+  "devDependencies": {
+    "@google/design.md": "catalog:",
+    "@types/react": "catalog:",
+    "@zotlit/config": "workspace:*",
+    "react": "catalog:",
+    "tsrs": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
+  },
   "zotlit": {
-    "layer": "worker"
+    "layer": "host-free"
   }
 }

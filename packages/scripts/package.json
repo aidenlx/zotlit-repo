@@ -16,6 +16,7 @@
     "dist/lib/ai-attribution.d.ts",
     "dist/lib/commit-tree.d.ts",
     "dist/lib/mutation.d.ts",
+    "dist/lib/oxlint-config.d.ts",
     "dist/lib/package-exports.d.ts",
     "dist/lib/package-roots.d.ts",
     "dist/lib/paraglide-vite.d.ts",
@@ -79,6 +80,7 @@
     "#gate-shards": "./lib/gate-shards.ts",
     "#memory-admission": "./lib/memory-admission.ts",
     "#test-gates": "./lib/test-gates.ts",
+    "#oxlint-config": "./lib/oxlint-config.ts",
     "#test-policy": "./lib/test-policy.ts",
     "#try-section": "./lib/try-section.ts",
     "#site-check": "./lib/site-check.ts",
@@ -174,13 +176,23 @@
   },
   "publishConfig": {
     "bin": {
+      "zotlit-agent-docs": "./dist/scripts/agent-docs.js",
       "zotlit-ai-attribution": "./dist/scripts/ai-attribution.js",
       "zotlit-check": "./dist/scripts/zotlit-check.js",
       "zotlit-commit-tree": "./dist/scripts/commit-tree.js",
       "zotlit-design-warnings": "./dist/scripts/design-warnings.js",
+      "zotlit-oxlint-config": "./dist/scripts/oxlint-config.js",
       "zotlit-prepare": "./dist/scripts/prepare.js"
     },
     "imports": {
+      "#agent-docs": {
+        "types": "./dist/lib/agent-docs.d.ts",
+        "default": "./dist/lib/agent-docs.js"
+      },
+      "#agent-guide-size": {
+        "types": "./dist/lib/agent-guide-size.d.ts",
+        "default": "./dist/lib/agent-guide-size.js"
+      },
       "#ai-attribution": {
         "types": "./dist/lib/ai-attribution.d.ts",
         "default": "./dist/lib/ai-attribution.js"
@@ -188,6 +200,10 @@
       "#commit-tree": {
         "types": "./dist/lib/commit-tree.d.ts",
         "default": "./dist/lib/commit-tree.js"
+      },
+      "#oxlint-config": {
+        "types": "./dist/lib/oxlint-config.d.ts",
+        "default": "./dist/lib/oxlint-config.js"
       },
       "#package-roots": {
         "types": "./dist/lib/package-roots.d.ts",

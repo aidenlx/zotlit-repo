@@ -22,7 +22,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/project.inlang/settings.json",
         "$TURBO_ROOT$/messages/**",
-        "$TURBO_ROOT$/assets/logo/**",
+        "$TURBO_ROOT$/assets/logo/*.svg",
         "$TURBO_ROOT$/licences/**",
         "$TURBO_ROOT$/LICENSE",
         "$TURBO_ROOT$/NOTICE",
@@ -49,7 +49,7 @@
       "outputLogs": "errors-only",
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/assets/logo/**",
+        "$TURBO_ROOT$/assets/logo/*.svg",
         "$TURBO_ROOT$/apps/resources/package.json",
         "$TURBO_ROOT$/apps/pandoc-pack/package.json",
         {
@@ -80,7 +80,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/project.inlang/settings.json",
         "$TURBO_ROOT$/messages/**",
-        "$TURBO_ROOT$/assets/logo/**",
+        "$TURBO_ROOT$/assets/logo/*.svg",
         "$TURBO_ROOT$/apps/resources/package.json",
         "$TURBO_ROOT$/apps/pandoc-pack/package.json",
         {
@@ -121,7 +121,7 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/assets/logo/**",
+        "$TURBO_ROOT$/assets/logo/*.svg",
         "$TURBO_ROOT$/apps/resources/package.json",
         "$TURBO_ROOT$/apps/pandoc-pack/package.json",
         {

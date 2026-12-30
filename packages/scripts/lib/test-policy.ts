@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { OxlintConfig, OxlintOverride } from "oxlint";
+import type { OxlintOverride } from "oxlint";
 
 import {
   loadOxlintConfig,
@@ -11,8 +11,8 @@ import {
 } from "@zotlit/config/oxlint-configs";
 import { testRules } from "@zotlit/config/oxlint-test-rules";
 import { regex } from "@zotlit/config/regex";
-import { layersOf } from "@zotlit/config/restrict-imports";
 
+import { testRule, testRuleConfigErrors } from "./oxlint-config.ts";
 import { pluginPackages } from "./plugin-packages.ts";
 
 const sourceFile = regex("\\.[cm]?[jt]sx?$");
@@ -28,7 +28,6 @@ const directiveReason = regex(
 const directiveSeparator = regex("[\\p{White_Space},]+", "u");
 const ruleName = regex("^@?[a-z][\\w-]*(?:/[\\w-]+)*$", "i");
 const generatedSource = regex("\\.gen\\.ts$");
-const testRule = regex("^zotlit-(?:effect-)?tests/");
 const environmentDirective = regex(
   "^\\s*\\*?\\s*@vitest-environment\\s+(\\S+)",
 );
@@ -106,32 +105,6 @@ export function testRuleEntries(root: string): Map<string, OxlintOverride[]> {
     ]),
     ["apps/zotero", [...testRules.base, ...testRules.effectPlugin]],
   ]);
-}
-
-/** Reports each entry for a test rule that is not an entry of testRules, and each entry of `required` that the config does not have. */
-export function testRuleConfigErrors(
-  config: OxlintConfig,
-  required: readonly OxlintOverride[] = testRules.base,
-): string[] {
-  const layers = layersOf(config);
-  const entries = new Set<unknown>(Object.values(testRules).flat());
-  const overrides = layers.flatMap((layer) => layer.overrides ?? []);
-  const errors = [...layers, ...overrides]
-    .filter((part) => !entries.has(part))
-    .flatMap(({ rules }) => Object.keys(rules ?? {}))
-    .filter((rule) => testRule.test(rule))
-    .map(
-      (rule) =>
-        `${rule} has an entry of its own. Fix the findings; the globs and the severity of a test rule are in packages/config/oxlint-test-rules.ts.`,
-    );
-  const missing = required
-    .filter((entry) => !overrides.includes(entry))
-    .flatMap(({ rules }) => Object.keys(rules ?? {}));
-  if (missing.length > 0)
-    errors.push(
-      `these test rules are missing: ${[...new Set(missing)].join(", ")}. Extend the config of @zotlit/config/oxlint; a plugin package also takes pluginCodeOverrides of @zotlit/config/oxlint-plugin-code, the Companion takes effectPluginOverrides of @zotlit/config/oxlint-effect-code, and the root config takes testRules.journeys.`,
-    );
-  return errors;
 }
 
 /** Reports a disable comment that names a test rule, or that names no rule and so turns off all of them. A generated file can have the second one. */

@@ -19,8 +19,14 @@ import { hideBin } from "yargs/helpers";
 
 import { getWorkspaceRoot } from "#package-roots";
 
-const PACKAGES = ["config", "scripts", "shared"] as const;
-type PackageName = (typeof PACKAGES)[number];
+const FOLDERS = {
+  brand: "assets/logo",
+  config: "packages/config",
+  scripts: "packages/scripts",
+  shared: "packages/shared",
+} as const;
+type PackageName = keyof typeof FOLDERS;
+const PACKAGES = Object.keys(FOLDERS) as PackageName[];
 const DIST_GLOB = "dist/**/*.js";
 const REPOSITORY_URL = "git+https://github.com/aidenlx/zotlit-repo.git";
 const { output } = await yargs(hideBin(process.argv))
@@ -104,7 +110,7 @@ function mustRun(name: string, command: string, options: Options = {}): Result {
 
 const normalize = (path: string) => path.replace(/^\.\//u, "");
 const distPathOf = (source: string) =>
-  `dist/${source.replace(/\.ts$/u, ".js")}`;
+  `dist/${source.replace(/\.tsx?$/u, ".js")}`;
 const declarationOf = (source: string) =>
   distPathOf(source).replace(/\.js$/u, ".d.ts");
 const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
@@ -120,7 +126,8 @@ function entryTargets(target: unknown): string[] {
 }
 
 const SPDX_LICENSE = /(?<=SPDX-License-Identifier:\s*)\S+/u;
-const ASSET = /\.(?:json|wasm)$/u;
+const ASSET = /\.(?:css|ico|json|md|png|svg|wasm|woff2)$/u;
+const LICENCES = new Set(["LICENSE", "OFL.txt"]);
 
 function validateEntries(
   prefix: string,
@@ -135,7 +142,7 @@ function validateEntries(
     const where = `${prefix}["${key}"]`;
     if (typeof target === "string") {
       if (target !== "./package.json" && !ASSET.test(target))
-        fail(`${where} is a string target that is not JSON or WebAssembly`);
+        fail(`${where} is a string target that is not an asset`);
       if (target !== "./package.json" && !shipped.has(normalize(target)))
         fail(`${where} names ${target}, which is not a shipped file`);
       continue;
@@ -153,8 +160,10 @@ function validateEntries(
     if (typeof defaults !== "string") fail(`${where} has no default`);
     if (!defaults.startsWith("./dist/") || !defaults.endsWith(".js"))
       fail(`${where} default must name built JavaScript in dist`);
-    const source = defaults.slice("./dist/".length).replace(/\.js$/u, ".ts");
-    if (!buildFiles.has(source))
+    const source = [...buildFiles].find(
+      (file) => `./${distPathOf(file)}` === defaults,
+    );
+    if (source === undefined)
       fail(`${where} default ${defaults} has no build input`);
     if (
       types !== `./${declarationOf(source)}` ||
@@ -194,13 +203,11 @@ function validatePackage(
   for (const file of shipped) {
     if (file.includes("*")) bad(`files holds glob ${file}`);
     if (file.includes("..")) bad(`files escapes the package: ${file}`);
-    if (file.startsWith("dist/") && file.endsWith(".d.ts")) continue;
+    if (/^dist\/.*\.(?:css|d\.ts)$/u.test(file)) continue;
     if (!isFile(join(pkgDir, file))) bad(`shipped file ${file} is missing`);
-    if (file === "LICENSE") continue;
+    if (LICENCES.has(file)) continue;
     if (!ASSET.test(file))
-      bad(
-        `shipped file ${file} must be a declaration in dist, config or WebAssembly`,
-      );
+      bad(`shipped file ${file} must be a declaration in dist or an asset`);
     if (/(?:__fixtures__|\.test\.|\.spec\.)/u.test(file))
       bad(`files holds a test or fixture: ${file}`);
   }
@@ -212,7 +219,7 @@ function validatePackage(
   if (new Set(buildFiles).size !== buildFiles.length)
     bad("tsconfig.build.json has a duplicate file");
   for (const file of buildFiles)
-    if (!file.endsWith(".ts")) bad(`${file} is not TypeScript`);
+    if (!/\.tsx?$/u.test(file)) bad(`${file} is not TypeScript`);
   const buildSet = new Set(buildFiles);
   const publish = manifest.publishConfig ?? {};
   const publishExports = publish.exports ?? {};
@@ -231,7 +238,11 @@ function validatePackage(
   const declarations = buildFiles
     .map(declarationOf)
     .filter((file) => shipped.has(file));
-  const expected = new Set([...declarations, ...assetSources, "LICENSE"]);
+  const expected = new Set([
+    ...declarations,
+    ...assetSources,
+    ...[...LICENCES].filter((file) => isFile(join(pkgDir, file))),
+  ]);
   const missing = [...expected].filter((file) => !shipped.has(file));
   const extra = [...shipped].filter((file) => !expected.has(file));
   if (missing.length > 0) bad(`files lacks ${missing.join(", ")}`);
@@ -248,7 +259,7 @@ function validatePackage(
   for (const [key, target] of Object.entries(manifest.exports ?? {})) {
     if (typeof target !== "string") continue;
     const source = normalize(target);
-    if (!source.endsWith(".ts") || !buildSet.has(source)) continue;
+    if (!buildSet.has(source)) continue;
     const entry = publishExports[key];
     if (entry === undefined)
       bad(`publishConfig.exports lacks shipped export ${key}`);
@@ -428,7 +439,8 @@ for (const name of ${JSON.stringify(PACKAGES.map((name) => `@zotlit/${name}`))})
   for (const [key, target] of Object.entries(manifest.exports ?? {})) {
     if (key === "./package.json") continue;
     if (typeof target === "string") {
-      JSON.parse(readFileSync(join(dir, target), "utf8"));
+      const bytes = readFileSync(join(dir, target));
+      if (target.endsWith(".json")) JSON.parse(bytes.toString("utf8"));
       continue;
     }
     for (const [condition, path] of Object.entries(target ?? {}))
@@ -477,6 +489,7 @@ function writeConsumer(
       (name) =>
         [name, installedVersion(root, "packages/config", name)] as const,
     ),
+    ["react", installedVersion(root, "assets/logo", "react")] as const,
     ...["tsrs", "vitest", "vite", "@inlang/paraglide-js"].map(
       (name) =>
         [name, installedVersion(root, "packages/scripts", name)] as const,
@@ -493,6 +506,7 @@ function writeConsumer(
         private: true,
         type: "module",
         dependencies: {
+          "@zotlit/brand": spec(tarballs.brand),
           "@zotlit/config": configSpec,
           "@zotlit/scripts": spec(tarballs.scripts),
           "@zotlit/shared": spec(tarballs.shared),
@@ -529,10 +543,12 @@ function runBins(consumer: string, scratch: string): void {
   assert.deepEqual(
     bins,
     [
+      "zotlit-agent-docs",
       "zotlit-ai-attribution",
       "zotlit-check",
       "zotlit-commit-tree",
       "zotlit-design-warnings",
+      "zotlit-oxlint-config",
       "zotlit-prepare",
     ],
     "the check must run each bin of @zotlit/scripts",
@@ -568,6 +584,34 @@ function runBins(consumer: string, scratch: string): void {
   mustRun("bin zotlit-commit-tree", bin("zotlit-commit-tree"), {
     cwd: gitDir,
   });
+  mustRun("bin zotlit-agent-docs", bin("zotlit-agent-docs"), {
+    cwd: consumer,
+  });
+  writeFileSync(
+    join(consumer, "README.md"),
+    "Read the [guide](docs/missing.md).\n",
+  );
+  const broken = run(bin("zotlit-agent-docs"), [], { cwd: consumer });
+  if (broken.status !== 1 || !broken.stderr.includes("docs/missing.md"))
+    fail(
+      `bin zotlit-agent-docs did not report the link: exit ${broken.status}\n${broken.stderr}`,
+    );
+  rmSync(join(consumer, "README.md"));
+  const oxlintConfig = join(consumer, "oxlint.config.ts");
+  writeFileSync(
+    oxlintConfig,
+    'export { default } from "@zotlit/config/oxlint";\n',
+  );
+  mustRun("bin zotlit-oxlint-config", bin("zotlit-oxlint-config"), {
+    cwd: consumer,
+  });
+  writeFileSync(oxlintConfig, "export default {};\n");
+  const bare = run(bin("zotlit-oxlint-config"), [], { cwd: consumer });
+  if (bare.status !== 1 || !bare.stderr.includes("Extend the config"))
+    fail(
+      `bin zotlit-oxlint-config did not report the config: exit ${bare.status}\n${bare.stderr}`,
+    );
+  rmSync(oxlintConfig);
   mustRun("bin zotlit-design-warnings", bin("zotlit-design-warnings"), {
     cwd: consumer,
     input: `${JSON.stringify({ findings: [] })}\n`,
@@ -621,7 +665,7 @@ async function main(): Promise<void> {
     const tarballs = {} as Record<PackageName, string>;
     const versions = {} as Record<PackageName, string>;
     for (const name of PACKAGES) {
-      const folder = `packages/${name}`;
+      const folder = FOLDERS[name];
       const pkgDir = join(root, folder);
       step = `validate ${name} manifest and lists`;
       const manifest = readJson<Manifest>(join(pkgDir, "package.json"));
