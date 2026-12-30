@@ -1,0 +1,20 @@
+@zotlit/pristine-zotero holds what the first run of Zotero writes to an empty
+data directory. package.json names the release and the time of that run.
+
+zotero.sqlite
+
+  The database that Zotero (https://github.com/zotero/zotero) made, with no
+  library data. It holds the Zotero schema and the metadata of the translators
+  that ship with Zotero.
+    Copyright (C) 2018 Corporation for Digital Scholarship, Vienna, Virginia,
+    USA
+    GNU Affero General Public License, version 3:
+    https://www.gnu.org/licenses/agpl-3.0.html
+
+styles/
+
+  The styles of the Citation Style Language that ship with Zotero, unchanged
+  (https://github.com/citation-style-language/styles)
+    Creative Commons Attribution-ShareAlike 3.0:
+    https://creativecommons.org/licenses/by-sa/3.0/
+    Each file names its authors.

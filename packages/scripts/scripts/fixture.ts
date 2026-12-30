@@ -49,11 +49,6 @@ import {
   createNodePairedRunPorts,
   describeLive,
 } from "#fixture/paired-run-node";
-import {
-  harvestPristineTemplate,
-  PRISTINE_STYLES_PATH,
-  PRISTINE_TEMPLATE_PATH,
-} from "#fixture/pristine";
 import { getWorkspaceRoot } from "#package-roots";
 import {
   DEFAULT_ZOTERO_VERSION,
@@ -141,10 +136,6 @@ async function findPluginBundles(
     if (built) bundles.push({ id, bundleDir: devBundleDir });
   }
   return bundles;
-}
-
-function kilobytes(bytes: number): string {
-  return `${Math.round(bytes / 1024).toLocaleString("en-US")} KB`;
 }
 
 function printPaths(): void {
@@ -429,28 +420,6 @@ const cli = withMobileFixtureCommands(
         `Launched the Paired Zotero from ${applicationDir} (pid ${pid})`,
       );
       printPaths();
-    },
-  )
-  .command(
-    "harvest",
-    `re-capture the pristine Zotero database template and CSL styles from a Zotero ${DEFAULT_ZOTERO_VERSION} first run`,
-    () => {},
-    async () => {
-      const report = await harvestPristineTemplate(
-        join(workspaceRoot, ".scratch", "fixture-harvest"),
-      );
-      console.log(`Harvested from ${report.applicationDir}`);
-      console.log(
-        `  userdata ${report.userdata} / compatibility ${report.compatibility}`,
-      );
-      console.log(
-        `  ${kilobytes(report.bytes)} of database, ${kilobytes(report.compressedBytes)} committed`,
-      );
-      console.log(
-        `  ${report.styles} CSL styles, ${kilobytes(report.stylesCompressedBytes)} committed`,
-      );
-      console.log(`Wrote ${PRISTINE_TEMPLATE_PATH}`);
-      console.log(`Wrote ${PRISTINE_STYLES_PATH}`);
     },
   )
   .command(

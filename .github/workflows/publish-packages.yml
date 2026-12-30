@@ -8,6 +8,7 @@ on:
       - packages/config/**
       - packages/scripts/**
       - packages/shared/**
+      - .github/actions/upload-packages/**
       - .github/workflows/publish-packages.yml
   workflow_dispatch:
     inputs:
@@ -81,28 +82,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          name: packages
-          path: packages-tarballs
-      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
-        with:
-          script: |
-            const fs = require("node:fs");
-            const origin = "https://packages.zotlit.com";
-            const token = await core.getIDToken(origin);
-            for (const file of fs.readdirSync("packages-tarballs")) {
-              const body = fs.readFileSync("packages-tarballs/" + file);
-              const url = origin + "/" + file.slice(0, -4) + "/" + context.sha + ".tgz";
-              const result = await fetch(url, {
-                method: "PUT", redirect: "error", body,
-                headers: { Authorization: "Bearer " + token },
-              });
-              if (![201, 412].includes(result.status)) throw Error(url + " HTTP " + result.status);
-              const stored = await fetch(url, { redirect: "error" });
-              if (!stored.ok || !body.equals(Buffer.from(await stored.arrayBuffer())))
-                throw Error("Published bytes differ at " + url);
-              core.info(url);
-            }
+          persist-credentials: false
+          sparse-checkout: .github/actions
+      - uses: ./.github/actions/upload-packages

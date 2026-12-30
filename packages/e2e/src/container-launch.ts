@@ -18,6 +18,7 @@ export interface RunImage {
   tag: string;
   platform: string;
   pnpm: string;
+  zotero: string;
   context: string;
 }
 
@@ -25,7 +26,10 @@ export function docker(args: string[]): string {
   return execFileSync("docker", args, { encoding: "utf8" }).trim();
 }
 
-export function runImage(workspaceRoot: string): RunImage {
+export function runImage(
+  workspaceRoot: string,
+  zotero = pairedZoteroVersion(),
+): RunImage {
   const context = resolve(workspaceRoot, "packages/e2e/container");
   const { packageManager } = JSON.parse(
     readFileSync(resolve(workspaceRoot, "package.json"), "utf8"),
@@ -37,10 +41,10 @@ export function runImage(workspaceRoot: string): RunImage {
     platform,
     pnpm,
     obsidian: OBSIDIAN_VERSION,
-    zotero: pairedZoteroVersion(),
+    zotero,
     betterBibtex: getManagedBetterBibtexLayout().sha256,
   });
-  return { tag, platform, pnpm, context };
+  return { tag, platform, pnpm, zotero, context };
 }
 
 export const REPEAT_OPTION = "--repeat";
@@ -100,7 +104,13 @@ export function worktreeFiles(workspaceRoot: string): string {
     .join("");
 }
 
-export function ensureImage({ tag, platform, pnpm, context }: RunImage): void {
+export function ensureImage({
+  tag,
+  platform,
+  pnpm,
+  zotero,
+  context,
+}: RunImage): void {
   recordImageUse(desktopStateDir(), tag);
   const archive = process.env[IMAGE_ARCHIVE_ENV];
   const hasImage = () => docker(["image", "ls", "--quiet", tag]) !== "";
@@ -126,7 +136,7 @@ export function ensureImage({ tag, platform, pnpm, context }: RunImage): void {
         "--build-arg",
         `OBSIDIAN_VERSION=${OBSIDIAN_VERSION}`,
         "--build-arg",
-        `ZOTERO_VERSION=${pairedZoteroVersion()}`,
+        `ZOTERO_VERSION=${zotero}`,
         "--build-arg",
         `BETTER_BIBTEX_URL=${betterBibtex.downloadUrl}`,
         "--build-arg",
