@@ -140,7 +140,6 @@ import {
   formulaIssuesFrom,
   NO_RESULTS,
   readySnapshot,
-  resultCause,
   shownRows,
 } from "./results.ts";
 import type { LayoutRows } from "./rows.ts";
@@ -395,7 +394,6 @@ interface ViewRun {
   plan: ViewPlan;
   key: string;
   binding: string;
-  listChanges: number;
   pass: QueryRowPass | null;
 }
 
@@ -453,7 +451,6 @@ export class QueryView extends Component implements HistorySurface {
   );
   readonly #listRerun = new DelayedAction(RERUN_DELAY_MS);
   readonly #mount = new DelayedAction(0);
-  #listChanges = 0;
   #el: HTMLElement | null = null;
   constructor(deps: QueryViewDeps, host: QueryViewHost) {
     super();
@@ -627,8 +624,7 @@ export class QueryView extends Component implements HistorySurface {
   }
 
   #listChanged(): void {
-    this.#listChanges += 1;
-    this.#listRerun.schedule(this.#win(), () => this.#refresh(true));
+    this.#listRerun.schedule(this.#win(), () => this.refresh());
   }
 
   #cancelRerun(): void {
@@ -976,10 +972,6 @@ export class QueryView extends Component implements HistorySurface {
     return JSON.stringify([plan.key, this.#host.rowPass?.()?.key ?? null]);
   }
 
-  refresh(): void {
-    this.#refresh(false);
-  }
-
   #wait(start: Promise<void>): void {
     const waiting = {
       open: false,
@@ -996,7 +988,7 @@ export class QueryView extends Component implements HistorySurface {
     });
   }
 
-  #refresh(fromList: boolean): void {
+  refresh(): void {
     const waiting = this.#waiting;
     if (waiting && !waiting.open) {
       waiting.asked = true;
@@ -1004,7 +996,7 @@ export class QueryView extends Component implements HistorySurface {
     }
     this.#waiting = null;
     try {
-      this.#run(fromList);
+      this.#run();
     } finally {
       if (waiting) {
         const { first } = waiting;
@@ -1020,7 +1012,7 @@ export class QueryView extends Component implements HistorySurface {
     this.registry.set(this.#runCommand, Atom.Reset);
   }
 
-  #run(fromList: boolean): void {
+  #run(): void {
     this.#stopRun();
     const state = this.state.getState();
     const { file, problems } = state;
@@ -1045,7 +1037,6 @@ export class QueryView extends Component implements HistorySurface {
       plan,
       key,
       binding,
-      listChanges: this.#listChanges,
       pass: this.#host.rowPass?.() ?? null,
     };
     if (plan.fault) {
@@ -1073,8 +1064,7 @@ export class QueryView extends Component implements HistorySurface {
         key === this.#shownRequest
           ? this.#layout.annotationKeysAwaitingQuery
           : [],
-      land: (outcome, storedKeys) =>
-        this.#land(run, outcome, { storedKeys, fromList }),
+      land: (outcome, storedKeys) => this.#land(run, outcome, storedKeys),
       fail: () =>
         this.#fail(
           run,
@@ -1088,12 +1078,9 @@ export class QueryView extends Component implements HistorySurface {
   async #land(
     run: ViewRun,
     outcome: QueryViewOutcome,
-    {
-      storedKeys,
-      fromList,
-    }: { storedKeys: ReadonlySet<string>; fromList: boolean },
+    storedKeys: ReadonlySet<string>,
   ): Promise<void> {
-    const { view, plan, key, listChanges } = run;
+    const { view, plan, key } = run;
     switch (outcome.kind) {
       case "cancelled":
         return;
@@ -1113,20 +1100,13 @@ export class QueryView extends Component implements HistorySurface {
           const replaced = key !== this.#runRequest;
           if (replaced) return;
         }
-        const named = (result.rows ?? []).map((row) => row.indexedKey);
         const rerun = key === this.#shownRequest;
-        const cause = resultCause({
-          fromList,
-          sameRequest: rerun,
-          listChangedWhileRunning: listChanges !== this.#listChanges,
-        });
-        if (this.#layout.keepsBack(named, cause)) return;
         const rank = this.#host.rank?.() ?? null;
         const rows = ranked(result.rows ?? [], rank);
         const layout = (rows: readonly QueryViewRow[]) =>
           rank === null ? plan.layout(rows) : rankedLayout(rows, view);
         const shown = layout(rows);
-        if (this.#layout.waitsForEditor(shown.rows, cause)) return;
+        if (this.#layout.waitsForEditor(shown.rows, { rerun })) return;
         this.#everyRow = result.overflowed
           ? readEveryRow(plan.request, run.pass).pipe(
               Effect.map((every) =>

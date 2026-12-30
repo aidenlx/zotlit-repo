@@ -176,8 +176,6 @@ export interface AnnotationsLayoutHost {
 
 type Landed = { list: AnnotationList; scope: string | null } | null;
 
-export type RunCause = "list-change" | "rerun" | "new-request";
-
 function recordId(attachmentKey: string, annotationKey: string): string {
   return `${attachmentKey}\n${annotationKey}`;
 }
@@ -226,10 +224,10 @@ export class AnnotationsLayout extends Component {
   #rows: readonly LayoutRow[] = [];
   #hold: Disposable | null = null;
   readonly #listKeys = new Map<string, ReadonlySet<string>>();
-  readonly #listAdded = new Map<string, string>();
   #rerunAfterEditor = false;
   #known: ReadonlySet<string> | null = null;
   #awaitingQuery: ReadonlySet<string> = new Set();
+  #storedKeys: ReadonlySet<string> = new Set();
   readonly #landed = new Map<string, Landed>();
   readonly #reads = new Map<string, Disposable>();
   readonly #holdAttachmentsCommand = makeHoldAttachmentsCommand();
@@ -407,8 +405,10 @@ export class AnnotationsLayout extends Component {
     return [...this.#landed.values()].flatMap(
       (held) =>
         held?.list.annotations.filter(
-          ({ parentKey, key }) =>
-            !known.has(recordId(parentKey, key)) || this.#isEdited(key),
+          ({ parentKey, key, version }) =>
+            version === null ||
+            !known.has(recordId(parentKey, key)) ||
+            this.#isEdited(key),
         ) ?? [],
     );
   }
@@ -432,6 +432,7 @@ export class AnnotationsLayout extends Component {
           .filter(({ key }) => !rerun.storedKeys.has(key))
           .map(({ parentKey, key }) => recordId(parentKey, key)),
     );
+    this.#storedKeys = rerun?.storedKeys ?? new Set();
     this.#rows = rows;
     this.#known = null;
     this.#listKeys.clear();
@@ -476,23 +477,13 @@ export class AnnotationsLayout extends Component {
     return landing;
   }
 
-  keepsBack(rowKeys: Iterable<string>, cause: RunCause): boolean {
-    if (cause === "new-request") {
-      this.#listAdded.clear();
-      return false;
-    }
-    const named = new Set(rowKeys);
-    for (const [key, attachmentKey] of this.#listAdded) {
-      if (named.has(key) || !this.#annotationKeys(attachmentKey)?.has(key))
-        this.#listAdded.delete(key);
-    }
-    return cause === "list-change" && this.#listAdded.size > 0;
-  }
-
-  waitsForEditor(rows: readonly LayoutRow[], cause: RunCause): boolean {
+  waitsForEditor(
+    rows: readonly LayoutRow[],
+    { rerun }: { rerun: boolean },
+  ): boolean {
     const { editing } = this.store.getState();
     this.#rerunAfterEditor =
-      cause !== "new-request" &&
+      rerun &&
       editing !== null &&
       movesCard(editing.annotationKey, this.#rows, rows);
     return this.#rerunAfterEditor;
@@ -629,8 +620,8 @@ export class AnnotationsLayout extends Component {
       else unresolved.push(row.annotationKey);
     }
     this.#known ??= new Set(
-      [...records].flatMap(([id, { version }]) =>
-        version === null ? [] : [id],
+      [...records].flatMap(([id, { key, version }]) =>
+        version === null && !this.#storedKeys.has(key) ? [] : [id],
       ),
     ).difference(this.#awaitingQuery);
     if (this.#host.showNewRecords && this.store.getState().groups === null)
@@ -756,9 +747,6 @@ export class AnnotationsLayout extends Component {
     )
       return;
     this.#listKeys.set(attachmentKey, now);
-    for (const key of now) {
-      if (!before.has(key)) this.#listAdded.set(key, attachmentKey);
-    }
     this.#host.onListChanged?.();
   }
 
