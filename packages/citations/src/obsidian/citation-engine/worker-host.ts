@@ -18,7 +18,6 @@ export type CitationWorkerClient = RpcClient.FromGroup<
 
 export interface CitationWorkerOptions {
   readonly source: BlobPart;
-  /** The bytes move to the worker. */
   readonly module: Uint8Array<ArrayBuffer>;
   readonly spawn?: ((url: string) => Worker) | undefined;
 }

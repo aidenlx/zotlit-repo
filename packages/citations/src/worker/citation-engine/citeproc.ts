@@ -14,7 +14,6 @@ export type CiteprocAnswer =
   | { readonly kind: "answer"; readonly json: string }
   | { readonly kind: "refused"; readonly message: string };
 
-/** A call that throws leaves the memory of the module in an unknown state: discard the module then. */
 export interface Citeproc {
   bibliography(items: string, style: Text, locale: Text): CiteprocAnswer;
   citations(

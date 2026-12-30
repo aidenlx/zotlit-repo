@@ -2526,8 +2526,13 @@ Annotation.`,
     );
     await obRun(
       vaultId,
-      async ({ app: host }, { path }) => {
+      async ({ app: host, page }, { path }) => {
         const app = host as WalkthroughApp;
+        await page.activateMainWindow();
+        app.workspace.setActiveLeaf(
+          app.workspace.getMostRecentLeaf(app.workspace.rootSplit)!,
+          { focus: true },
+        );
         const leaf = app.workspace.getLeaf("tab");
         await leaf.openFile(
           await app.vault.create(path, "\nFigures [@rougier2014, p. 1].\n"),
