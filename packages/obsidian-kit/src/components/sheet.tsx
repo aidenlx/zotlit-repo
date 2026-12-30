@@ -115,10 +115,12 @@ const sidebarOpen = (workspace: HTMLElement) =>
 /** Stands before the content, so that a scope of the content goes above the scope of the sheet, and a field of the content gets the focus last. */
 function SheetHold({
   sheet,
+  modal,
   leave,
   close,
 }: {
   sheet: { readonly current: HTMLElement | null };
+  modal: boolean;
   leave: { readonly current: () => void };
   close: { readonly current: () => void };
 }) {
@@ -143,7 +145,7 @@ function SheetHold({
   useLayoutEffect(() => {
     const { containerEl } = app.workspace;
     let before = sidebarOpen(containerEl);
-    // Obsidian for Android closes a sidebar that opens while a menu or a sheet is open.
+    // The sheet would lie over a sidebar that opens.
     const sidebars = new MutationObserver(() => {
       const now = sidebarOpen(containerEl);
       if (now && !before) close.current();
@@ -152,6 +154,18 @@ function SheetHold({
     sidebars.observe(containerEl, { attributeFilter: ["class"] });
     return () => sidebars.disconnect();
   }, [app, close]);
+  useLayoutEffect(() => {
+    const bar = app.mobileNavbar;
+    if (modal || !bar) return;
+    bar.hide();
+    // Obsidian puts its bar back each time that the keyboard closes.
+    const returned = new MutationObserver(() => bar.hide());
+    returned.observe(app.dom.appContainerEl, { childList: true });
+    return () => {
+      returned.disconnect();
+      bar.show();
+    };
+  }, [app, modal]);
   return null;
 }
 
@@ -251,9 +265,46 @@ export function Sheet({
   };
 
   if (!present) return null;
+  const panel = (
+    <div
+      ref={attach}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal={modal || undefined}
+      aria-label={title ?? label}
+      data-detent={detent}
+      data-mobile=""
+      className={cn(
+        "menu mod-sheet zt-root zt-sheet zt:group/root",
+        closing && "is-closing",
+      )}
+    >
+      {!closing && (
+        <SheetHold sheet={sheet} modal={modal} leave={leave} close={close} />
+      )}
+      <div
+        className="zt:shrink-0 zt:touch-none"
+        data-ignore-swipe="true"
+        onPointerDown={startDrag}
+      >
+        <div className="menu-grabber" />
+        <div ref={setHeaderSlot} className="zt:empty:h-(--size-4-4)" />
+      </div>
+      <div className="zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:overflow-y-auto zt:pb-[calc(var(--zotlit-sheet-covered-bottom)+var(--zt-sheet-below))]">
+        <SheetContext value={context}>
+          <Held closing={closing}>
+            {title !== undefined && (
+              <SheetHeader title={title} back={back} actions={actions} />
+            )}
+            {children}
+          </Held>
+        </SheetContext>
+      </div>
+    </div>
+  );
   return createPortal(
-    <>
-      {modal && (
+    modal ? (
+      <>
         <div
           className={cn(
             "suggestion-bg zt-sheet-backdrop",
@@ -262,41 +313,12 @@ export function Sheet({
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onDetent("closed")}
         />
-      )}
-      <div
-        ref={attach}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal={modal || undefined}
-        aria-label={title ?? label}
-        data-detent={detent}
-        data-mobile=""
-        className={cn(
-          "menu mod-sheet zt-root zt-sheet zt:group/root",
-          closing && "is-closing",
-        )}
-      >
-        {!closing && <SheetHold sheet={sheet} leave={leave} close={close} />}
-        <div
-          className="zt:shrink-0 zt:touch-none"
-          data-ignore-swipe="true"
-          onPointerDown={startDrag}
-        >
-          <div className="menu-grabber" />
-          <div ref={setHeaderSlot} className="zt:empty:h-(--size-4-4)" />
-        </div>
-        <div className="zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:overflow-y-auto zt:pb-[calc(var(--zotlit-sheet-covered-bottom)+var(--zt-sheet-below))]">
-          <SheetContext value={context}>
-            <Held closing={closing}>
-              {title !== undefined && (
-                <SheetHeader title={title} back={back} actions={actions} />
-              )}
-              {children}
-            </Held>
-          </SheetContext>
-        </div>
-      </div>
-    </>,
+        {panel}
+      </>
+    ) : (
+      // Obsidian turns off its native buttons for each menu that is a child of the body.
+      <div className="zt:contents">{panel}</div>
+    ),
     activeDocument.body,
   );
 }

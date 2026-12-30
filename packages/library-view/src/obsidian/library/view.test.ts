@@ -72,8 +72,15 @@ async function openView(
     items?: ItemActions;
   } = {},
 ) {
+  const appContainerEl = document.createElement("div");
+  const navbar = document.createElement("div");
   const app = stubService<App>("App", {
     scope: new Scope(),
+    dom: { appContainerEl },
+    mobileNavbar: {
+      show: () => appContainerEl.append(navbar),
+      hide: () => navbar.remove(),
+    },
     workspace: stubService<App["workspace"]>("Workspace", {
       activeEditor: null,
       containerEl: document.createElement("div"),
@@ -480,12 +487,17 @@ it("on a phone, shows the list alone, and a tap on a paper opens its details in 
   expect(stored() ?? {}).not.toHaveProperty("cardClosed");
 });
 
-it("on a phone, a sidebar that opens closes the details, because Obsidian closes a sidebar that opens beside a sheet", async () => {
+it("on a phone, keeps the bar of Obsidian away while the details are open, and a sidebar that opens closes them", async () => {
   const { view, rows } = await openWithCardClosed("phone");
   rows.click("1:ABCD2345", TAP());
   await vi.waitFor(() => expect(detailsSheet()?.dataset.detent).toBe("half"));
+  const barShown = () => view.app.dom.appContainerEl.childElementCount > 0;
+  expect(barShown()).toBe(false);
+  view.app.mobileNavbar!.show();
+  await vi.waitFor(() => expect(barShown()).toBe(false));
   view.app.workspace.containerEl.addClass("is-secondary-sidedock-open");
   await vi.waitFor(() => expect(detailsSheet()).toBeNull());
+  expect(barShown()).toBe(true);
   rows.click("1:BCDE3456", TAP());
   await vi.waitFor(() => expect(detailsSheet()?.dataset.detent).toBe("half"));
 });
