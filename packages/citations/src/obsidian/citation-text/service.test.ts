@@ -621,6 +621,33 @@ describe("CitationText", () => {
       }),
   );
 
+  it.effect("leaves a citation unformatted when an embed is in it", () =>
+    Effect.promise(async () => {
+      const { service, dispose } = await makeHarness({
+        body: "[see ![[figure.png]] @alpha] and [@alpha]",
+        formatCitations: async (citations) =>
+          citations.map((source) =>
+            source.includes("![[")
+              ? {
+                  content: [
+                    {
+                      t: "Image",
+                      c: [["", ["wikilink"], []], [], ["figure.png", ""]],
+                    },
+                  ],
+                  citations: [],
+                }
+              : rendered(source),
+          ),
+      });
+
+      const { formatted } = await readText(service);
+
+      expect([...formatted.keys()]).toEqual(["[@alpha]"]);
+      await dispose();
+    }),
+  );
+
   it.effect("withholds a generation whose render result is incomplete", () =>
     Effect.promise(async () => {
       const { service, dispose } = await makeHarness({
