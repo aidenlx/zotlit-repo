@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 
+import type { DragSamples } from "./sheet-drag.ts";
 import { releaseVelocity, settle } from "./sheet-drag.ts";
 
 const heights = { half: 450, full: 800 };
@@ -41,11 +42,21 @@ it("closes a sheet that starts at half when half is not a detent of it", () => {
 });
 
 it("reads no velocity from a finger that rests before it lifts", () => {
-  const samples = [
+  const samples: DragSamples = [
     { atMs: 0, dy: 0 },
     { atMs: 50, dy: 100 },
     { atMs: 100, dy: 200 },
   ];
   expect(releaseVelocity(samples, { atMs: 120, dy: 200 })).toBeGreaterThan(1);
   expect(releaseVelocity(samples, { atMs: 400, dy: 200 })).toBe(0);
+});
+
+it("counts the travel of a flick whose samples have a gap where the window starts", () => {
+  const samples: DragSamples = [
+    { atMs: 0, dy: 0 },
+    { atMs: 50, dy: 18 },
+    { atMs: 162, dy: 149 },
+    { atMs: 178, dy: 163 },
+  ];
+  expect(releaseVelocity(samples, { atMs: 193, dy: 162 })).toBeGreaterThan(1);
 });

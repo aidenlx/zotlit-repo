@@ -16,7 +16,7 @@ import { createPortal } from "react-dom";
 import { composing } from "@zotlit/ui/ime.ts";
 
 import { BackStep } from "./back-step.ts";
-import type { Detent, DragSample, SheetDetents } from "./sheet-drag.ts";
+import type { Detent, DragSamples, SheetDetents } from "./sheet-drag.ts";
 import { releaseVelocity, settle } from "./sheet-drag.ts";
 
 import { useObsidianApp } from "#app-context.ts";
@@ -201,7 +201,7 @@ export function Sheet({
     const highest = Math.max(...detents.map(heightOf));
     const controller = new AbortController();
     drag.current = controller;
-    const samples: DragSample[] = [{ atMs: performance.now(), dy: 0 }];
+    const samples: DragSamples = [{ atMs: event.timeStamp, dy: 0 }];
     pointerDrag({
       app,
       press: event.nativeEvent,
@@ -209,19 +209,16 @@ export function Sheet({
       handle: event.currentTarget,
       cursor: "is-grabbing",
       controller,
-      move: (dy) => {
-        samples.push({ atMs: performance.now(), dy });
+      move: (dy, atMs) => {
+        samples.push({ atMs, dy });
         el.dataset.dragging = "";
         el.style.setProperty(
           "--zt-sheet-drag",
           `${Math.max(dy, heightOf(detent) - highest)}px`,
         );
       },
-      drop: (dy) => {
-        const velocity = releaseVelocity(samples, {
-          atMs: performance.now(),
-          dy,
-        });
+      drop: (dy, atMs) => {
+        const velocity = releaseVelocity(samples, { atMs, dy });
         const next = settle({ detents, heights, from: detent, dy, velocity });
         if (next !== detent) onDetent(next);
       },

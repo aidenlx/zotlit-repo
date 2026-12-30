@@ -9,18 +9,21 @@ export interface DragSample {
   readonly dy: number;
 }
 
+export type DragSamples = [DragSample, ...DragSample[]];
+
 const FLICK_PX_PER_MS = 0.5;
 const VELOCITY_WINDOW_MS = 100;
 
 export function releaseVelocity(
-  samples: readonly DragSample[],
+  samples: Readonly<DragSamples>,
   release: DragSample,
 ): number {
-  const first = samples.find(
-    ({ atMs }) =>
-      atMs >= release.atMs - VELOCITY_WINDOW_MS && atMs < release.atMs,
+  const windowStart = release.atMs - VELOCITY_WINDOW_MS;
+  const start =
+    samples.findLast(({ atMs }) => atMs <= windowStart) ?? samples[0];
+  return (
+    (release.dy - start.dy) / (release.atMs - Math.max(start.atMs, windowStart))
   );
-  return first ? (release.dy - first.dy) / (release.atMs - first.atMs) : 0;
 }
 
 export function settle({

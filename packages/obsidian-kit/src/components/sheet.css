@@ -1,3 +1,9 @@
+@property --zt-sheet-drag {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .menu.mod-sheet.zt-sheet {
   --zt-sheet-full: calc(
     100vh - var(--safe-area-inset-top) - var(--view-header-height)
@@ -12,9 +18,8 @@
   /* The menu ground lets the text of a sheet below show through. */
   background-color: var(--background-secondary);
   outline: none;
-  transform: translateY(
-    calc(var(--zt-sheet-below) + var(--zt-sheet-drag, 0px))
-  );
+  transform: translateY(calc(var(--zt-sheet-below) + var(--zt-sheet-drag)));
+  will-change: transform;
 }
 
 .menu.mod-sheet.zt-sheet[data-detent="half"] {

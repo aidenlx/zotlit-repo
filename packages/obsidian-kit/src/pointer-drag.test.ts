@@ -143,3 +143,30 @@ it("follows the pointer along y when the drag says so, and leaves a move along x
   move("pointerup", 160, 260);
   expect(calls).toEqual([["move", -40], ["drop", -40], ["end"]]);
 });
+
+it("gives a move and a drop the time of the pointer, not of the frame that handles it", () => {
+  const times: number[] = [];
+  pointerDrag({
+    app: keymapApp(),
+    press: { pointerId: 1, clientX: 100, clientY: 0 },
+    handle: document.body.createDiv(),
+    cursor: CURSOR,
+    controller: new AbortController(),
+    move: (_, atMs) => times.push(atMs),
+    drop: (_, atMs) => times.push(atMs),
+    end: () => {},
+  });
+  const sendAt = (type: string, clientX: number, timeStamp: number) =>
+    window.dispatchEvent(
+      Object.defineProperty(
+        new PointerEvent(type, { clientX, pointerId: 1 }),
+        "timeStamp",
+        { value: timeStamp },
+      ),
+    );
+  sendAt("pointermove", 110, 16);
+  sendAt("pointermove", 130, 32);
+  runFrames();
+  sendAt("pointerup", 130, 48);
+  expect(times).toEqual([32, 48]);
+});
