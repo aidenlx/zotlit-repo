@@ -12,6 +12,7 @@ import { Effect, Layer } from "effect";
 import type { MarkdownPostProcessorContext } from "obsidian";
 import { MarkdownRenderChild, setTooltip } from "obsidian";
 
+import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import {
   Workspace,
@@ -115,6 +116,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
   Effect.gen(function* () {
     const host = yield* PluginHost;
     const vault = yield* Vault;
+    const metadata = yield* MetadataCache;
     const workspace = yield* Workspace;
     const settings = yield* PluginSettings;
     const citationText = yield* CitationText;
@@ -192,7 +194,13 @@ export const layerCitekeyReading = Layer.effectDiscard(
         themeHook.citationKey,
         ...citationStateHooks(citationState(states)),
       ];
-      const element = citationElement(doc, content, themeClasses);
+      const element = citationElement(doc, content, {
+        themeClasses,
+        links: {
+          isUnresolved: (linkpath) =>
+            run(metadata.firstLinkpathDest(linkpath, sourcePath)) === null,
+        },
+      });
       if (typeof content === "string")
         element.replaceChildren(...renderedNodes);
       const navigation: CitationNavigation = {

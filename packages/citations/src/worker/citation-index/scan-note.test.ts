@@ -851,7 +851,31 @@ it.each([
   ],
   ["@k [see $x$]", [null, "see $x$"]],
   ["[see %%my note%% @k]", [`see ${" ".repeat(11)} `, null]],
-  ["[see [[@other]] @k]", [`see ${" ".repeat(10)} `, null]],
+  ["[see [[@other]] @k]", ["see [[@other|@other]] ", null]],
+  ["[see [[Note|shown]] @k, p. 3]", ["see [[Note|shown]] ", ", p. 3"]],
+  [
+    "[see [[a/Note#One#Two]] @k]",
+    ["see [[a/Note#One#Two|a/Note > One > Two]] ", null],
+  ],
+  ["[see [[Note\\| shown ]] @k]", ["see [[Note|shown]] ", null]],
+  ["[see ![[figure.png]] @k]", ["see ![[figure.png]] ", null]],
+  [
+    "[see ==a [[Note|b]]== @k ==c==]",
+    [
+      'see <span class="mark">a [[Note|b]]</span> ',
+      ' <span class="mark">c</span>',
+    ],
+  ],
+  [
+    "[see ==🔴red== @k]",
+    ['see <span class="mark" data-highlight="red">red</span> ', null],
+  ],
+  ["[a == b == @k]", ["a == b == ", null]],
+  ["[see %%==my note==%% @k]", [`see ${" ".repeat(15)} `, null]],
+  [
+    "@k [see ==a== [[Note]]]",
+    [null, 'see <span class="mark">a</span> [[Note|Note]]'],
+  ],
 ])(
   "keeps the Markdown around the key of a citation: %s",
   (text, [prefix, suffix]) => {

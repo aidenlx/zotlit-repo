@@ -1,26 +1,36 @@
 import type {
+  Attr,
   Blocks,
   Inline,
   Inlines,
   QuoteType,
 } from "#worker/citation-engine/ast.ts";
 import { Effect } from "effect";
-import type { ReactNode } from "react";
+import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { createElement, isValidElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
-import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+import {
+  linktextTitle,
+  markdownLinktext,
+} from "@zotlit/plugin-kernel/worker/linktext.ts";
+
+export interface NoteLinks {
+  isUnresolved: (linkpath: string) => boolean;
+  open?: (linktext: string, event: MouseEvent) => void;
+}
 
 export interface InlineContentProps {
   nodes: Inlines;
   serials?: readonly (number | undefined)[];
-  links?: "render" | "suppress";
+  links?: "render" | "suppress" | NoteLinks;
 }
 
 export function InlineContent(props: InlineContentProps) {
@@ -51,6 +61,10 @@ export function renderInlineContent(
   );
 }
 
+export function hasInlineContent(container: Element): boolean {
+  return roots.has(container);
+}
+
 export function unmountInlineContent(container: Element): void {
   roots.get(container)?.unmount();
   roots.delete(container);
@@ -58,7 +72,7 @@ export function unmountInlineContent(container: Element): void {
 
 interface Context {
   serials: readonly (number | undefined)[] | undefined;
-  links: "render" | "suppress";
+  links: "render" | "suppress" | NoteLinks;
 }
 
 function contextOf({ serials, links = "render" }: InlineContentProps): Context {
@@ -85,6 +99,9 @@ export const DISPLAY_CLASSES = new Set([
   "csl-left-margin",
   "csl-right-inline",
 ]);
+
+const HIGHLIGHT_CLASS = "mark";
+const WIKILINK_CLASS = "wikilink";
 
 const LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
 
@@ -183,7 +200,15 @@ function renderFlow(nodes: Inlines, context: Context): ReactNode[] {
           break;
         }
         case "Span": {
-          const [[, classes], content] = inline.c;
+          const [[, classes, keyValues], content] = inline.c;
+          if (classes.includes(HIGHLIGHT_CLASS)) {
+            add(
+              <Highlight key={key++} color={highlightColor(keyValues)}>
+                {renderFlow(content, context)}
+              </Highlight>,
+            );
+            break;
+          }
           const display = classes.some((name) => DISPLAY_CLASSES.has(name));
           if (display) separate();
           walk(content);
@@ -191,9 +216,27 @@ function renderFlow(nodes: Inlines, context: Context): ReactNode[] {
           break;
         }
         case "Link": {
-          const [, children, [url, title]] = inline.c;
+          const [[, classes], children, [url, title]] = inline.c;
           if (context.links === "suppress") {
             add(plainText(children, context));
+            break;
+          }
+          const wikilink = classes.includes(WIKILINK_CLASS);
+          const linktext = wikilink ? url : markdownLinktext(url);
+          if (context.links !== "render" && linktext !== null) {
+            add(
+              <NoteLink
+                key={key++}
+                linktext={linktext}
+                aliased={
+                  wikilink &&
+                  plainText(children, context) !== linktextTitle(linktext)
+                }
+                links={context.links}
+              >
+                {renderFlow(children, context)}
+              </NoteLink>,
+            );
             break;
           }
           const href = linkHref(url);
@@ -249,11 +292,78 @@ function renderFlow(nodes: Inlines, context: Context): ReactNode[] {
   return flow;
 }
 
-export function holdsNote(nodes: Inlines): boolean {
+function highlightColor(keyValues: Attr[2]): string {
+  return keyValues.find(([key]) => key === "data-highlight")?.[1] ?? "";
+}
+
+function Highlight({
+  color,
+  children,
+}: {
+  color: string;
+  children: ReactNode;
+}) {
+  return (
+    <mark
+      className="zt-citations-highlight"
+      data-highlight={color}
+      style={
+        color === ""
+          ? undefined
+          : ({
+              "--zt-highlight": `var(--highlight-background-${color})`,
+            } as CSSProperties)
+      }
+    >
+      {children}
+    </mark>
+  );
+}
+
+function NoteLink({
+  linktext,
+  aliased,
+  links: { isUnresolved, open },
+  children,
+}: {
+  linktext: string;
+  aliased: boolean;
+  links: NoteLinks;
+  children: ReactNode;
+}) {
+  const [linkpath] = linktext.split("#", 1);
+  const onClick =
+    open &&
+    ((event: MouseEvent) => {
+      if (event.button === 2) return;
+      event.preventDefault();
+      open(linktext, event);
+    });
+  return (
+    <a
+      className={cn(
+        "internal-link",
+        isUnresolved(linkpath!) && "is-unresolved",
+      )}
+      href={linktext}
+      data-href={linktext}
+      target="_blank"
+      rel="noopener nofollow"
+      onClick={onClick}
+      onAuxClick={onClick}
+      {...(aliased
+        ? tooltipAttrs(linktextTitle(linktext), { placement: "top" })
+        : {})}
+    >
+      {children}
+    </a>
+  );
+}
+
+export function holds(nodes: Inlines, type: "Note" | "Image"): boolean {
   return nodes.some((inline) => {
+    if (inline.t === type) return true;
     switch (inline.t) {
-      case "Note":
-        return true;
       case "Emph":
       case "Strong":
       case "Underline":
@@ -261,13 +371,18 @@ export function holdsNote(nodes: Inlines): boolean {
       case "Superscript":
       case "Subscript":
       case "SmallCaps":
-        return holdsNote(inline.c);
+        return holds(inline.c, type);
       case "Quoted":
       case "Cite":
       case "Link":
       case "Image":
       case "Span":
-        return holdsNote(inline.c[1]);
+        return holds(inline.c[1], type);
+      case "Note":
+        return inline.c.some(
+          (block) =>
+            (block.t === "Para" || block.t === "Plain") && holds(block.c, type),
+        );
       default:
         return false;
     }

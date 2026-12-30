@@ -19,6 +19,7 @@ import {
   internalLink,
   section,
 } from "#__fixtures__/wikilink-reading/internal-link.ts";
+import { citationElement } from "#obsidian/citation-text/present.ts";
 
 const renderWikilinkCitations = (
   root: HTMLElement,
@@ -58,6 +59,34 @@ const display = (
 };
 
 describe("renderWikilinkCitations", () => {
+  it("leaves a link in a formatted citation as the citation shows it", () => {
+    const formatted = citationElement(
+      document,
+      {
+        text: {
+          content: [
+            {
+              t: "Link",
+              c: [
+                ["", ["wikilink"], []],
+                [{ t: "Str", c: "literatures/doe" }],
+                ["literatures/doe", ""],
+              ],
+            },
+          ],
+          citations: [],
+        },
+        serials: [],
+      },
+      { links: { isUnresolved: () => false } },
+    );
+    const root = section(internalLink("literatures/doe"));
+    root.append(formatted);
+
+    expect(renderWikilinkCitations(root, citationOf, display)).toBe(1);
+    expect(formatted.querySelector("a.internal-link")).not.toBeNull();
+  });
+
   it("replaces the breadcrumb a Citation Fragment renders as", () => {
     const root = section(
       `<p>${internalLink("literatures/wang2020#cite:locator=7")}</p>`,

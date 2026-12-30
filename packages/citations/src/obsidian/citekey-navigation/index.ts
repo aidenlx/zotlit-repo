@@ -4,6 +4,7 @@ export {
   attachClosedCitationGestures,
   clickWikilinkCitation,
   hoverWikilinkCitation,
+  isInnerLinkEvent,
   markCitationClick,
   type CitationClickAffordance,
   type CitationHover,

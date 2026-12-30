@@ -64,6 +64,27 @@ describe("sectionCitations", () => {
     ["@a [see *also* p. 3]", "@a [see <em>also</em> p. 3]"],
     ["[*see* @a]", "[<em>cf.</em> @a]", false],
     ["[*see* the @a]", "[<em>see</em> @a]", false],
+    [
+      "[see [[a/Note#One]] @a]",
+      '[see <a class="internal-link" data-href="a/Note#One">a/Note &gt; One</a> @a]',
+    ],
+    [
+      "[see [[Note\\| shown ]] @a]",
+      '[see <a class="internal-link" data-href="Note" aria-label="Note">shown</a> @a]',
+    ],
+    [
+      "[see [[Note|other]] @a]",
+      '[see <a class="internal-link" data-href="Note" aria-label="Note">shown</a> @a]',
+      false,
+    ],
+    [
+      "[see [the *note*](My%20Note.md) @a]",
+      '[see <a class="internal-link" data-href="My Note.md">the <em>note</em></a> @a]',
+    ],
+    [
+      "[see ==a *b*== and ==🔴c== @a]",
+      '[see <mark data-highlight="">a <em>b</em></mark> and <mark data-highlight="red">c</mark> @a]',
+    ],
   ])("matches %s with its rendered nodes %s", (markdown, html, fits = true) => {
     const [citation] = sectionCitations(section(`<p>Blah ${html}.</p>`));
     const formatted = new Map([
@@ -74,9 +95,9 @@ describe("sectionCitations", () => {
     ).toEqual(fits ? rendered(markdown) : undefined);
   });
 
-  it("leaves a note link and a footnote reference outside a citation", () => {
+  it("leaves an embed and a footnote reference outside a citation", () => {
     const root = section(
-      '<p>[see <a class="internal-link">Note</a> @a] and [@b<sup class="footnote-ref">1</sup>]</p>',
+      '<p>[see <span class="internal-embed">Note</span> @a] and [@b<sup class="footnote-ref">1</sup>]</p>',
     );
     expect(sectionCitations(root).map(({ source }) => source)).toEqual([
       "@a",

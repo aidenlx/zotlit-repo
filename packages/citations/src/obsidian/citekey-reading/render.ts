@@ -8,7 +8,7 @@ const EXCLUDED_SELECTOR =
 
 const EMPHASIS_SELECTOR = "em, strong, del";
 
-const MARKUP_SELECTOR = `${EMPHASIS_SELECTOR}, code, .math, a.external-link`;
+const MARKUP_SELECTOR = `${EMPHASIS_SELECTOR}, mark, code, .math, a.external-link, a.internal-link`;
 
 const MARKUP = "\uFFFC";
 const BOUNDARY = "\n";
@@ -104,6 +104,15 @@ function markdownOf(node: Node): string {
   if (element.matches(".math")) return String.raw`\$+[^$]+\$+`;
   const text = [...element.childNodes].map(markdownOf).join("");
   if (element.matches("code")) return `\`+ ?${text} ?\`+`;
+  if (element.matches("mark"))
+    return String.raw`==\p{Extended_Pictographic}?${text}==`;
+  if (element.matches("a.internal-link")) {
+    const linktext = RegExp.escape(element.getAttribute("data-href") ?? "");
+    const alias = element.hasAttribute("aria-label")
+      ? String.raw`\\?\|\s*${text}\s*`
+      : "";
+    return String.raw`(?:\[\[\s*${linktext}\s*${alias}\]\]|\[${text}\]\(.*?\))`;
+  }
   if (element.matches("a"))
     return String.raw`(?:\[${text}\]\(.*?\)|<?${text}>?)`;
   return element.matches(EMPHASIS_SELECTOR) ? `[*_~]+${text}[*_~]+` : text;

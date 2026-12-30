@@ -221,11 +221,9 @@ class AnnotationCitationWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
-    const element = citationElement(view.dom.ownerDocument, this.#content, [
-      themeHook.citationKey,
-      LINK_CLASS,
-      CITATION_CLASS,
-    ]);
+    const element = citationElement(view.dom.ownerDocument, this.#content, {
+      themeClasses: [themeHook.citationKey, LINK_CLASS, CITATION_CLASS],
+    });
     const follow = (event: MouseEvent, pane: NavigationPane): void => {
       event.preventDefault();
       window.open(this.#url, typeof pane === "string" ? pane : undefined);

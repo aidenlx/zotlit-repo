@@ -6,7 +6,7 @@ import type { ParseError } from "@zotlit/citations/core/citation-parse/client.ts
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import type { PresentedCitation } from "@zotlit/citations/obsidian/citation-text/present.ts";
-import { holdsNote } from "@zotlit/citations/obsidian/pandoc/inline-content.tsx";
+import { holds } from "@zotlit/citations/obsidian/pandoc/inline-content.tsx";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { isChildItemFields, itemToCsl } from "@zotlit/db";
 import type { CslItemData } from "@zotlit/db";
@@ -203,7 +203,7 @@ export const renderDraftCitations = Effect.fn(
       ],
     };
   const serials = new Map<string, number>();
-  if (formatted.some(({ content }) => holdsNote(content))) {
+  if (formatted.some(({ content }) => holds(content, "Note"))) {
     const bibliography = yield* bibliographyRender
       .readBibliography([...items.values()], { presentation })
       .pipe(Effect.orElseSucceed(() => null));
@@ -217,7 +217,7 @@ export const renderDraftCitations = Effect.fn(
       start: complete[index]!.start,
       links: complete[index]!.links,
       text,
-      serials: holdsNote(text.content)
+      serials: holds(text.content, "Note")
         ? text.citations.map(({ id }) => serials.get(id))
         : [],
     })),

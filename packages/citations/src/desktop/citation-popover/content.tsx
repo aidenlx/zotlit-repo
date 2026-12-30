@@ -5,6 +5,7 @@ import type {
   UnresolvedCitationBlock,
 } from "#obsidian/citation-popover/blocks.ts";
 import type { NoteProfileFailure } from "#obsidian/pandoc/document-presentation.ts";
+import type { NoteLinks } from "#obsidian/pandoc/inline-content.tsx";
 import type { Inlines } from "#worker/citation-engine/ast.ts";
 import type { IconName } from "obsidian";
 import type { MouseEvent, ReactNode } from "react";
@@ -28,6 +29,7 @@ import { InlineContent } from "#obsidian/pandoc/inline-content.tsx";
 export interface CitationPopoverContentProps {
   blocks: readonly CitationPopoverBlock[];
   note?: Inlines;
+  noteLinks?: NoteLinks;
   profileFailure?: NoteProfileFailure;
   actions: CitationPopoverActions;
   pending?: boolean;
@@ -37,6 +39,7 @@ export interface CitationPopoverContentProps {
 export function CitationPopoverContent({
   blocks,
   note,
+  noteLinks,
   profileFailure,
   actions,
   pending = false,
@@ -59,6 +62,7 @@ export function CitationPopoverContent({
       {note !== undefined && note.length > 0 ? (
         <NoteCitation
           note={note}
+          links={noteLinks}
           blocks={blocks}
           actions={actions}
           pending={pending}
@@ -132,11 +136,13 @@ function EntryStack({
 
 function NoteCitation({
   note,
+  links,
   blocks,
   actions,
   pending,
 }: {
   note: Inlines;
+  links: NoteLinks | undefined;
   blocks: readonly CitationPopoverBlock[];
   actions: CitationPopoverActions;
   pending: boolean;
@@ -146,7 +152,7 @@ function NoteCitation({
       <div
         className={cn(entryTextClass(), "zt:text-foreground zt:select-text")}
       >
-        <InlineContent nodes={note} />
+        <InlineContent nodes={note} links={links} />
       </div>
       <div className="zt:flex zt:flex-col zt:gap-1">
         {blocks.map((block, index) => (
