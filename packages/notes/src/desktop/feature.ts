@@ -1,3 +1,5 @@
+import type { NoteCreationServices } from "#obsidian/note-feature/creation-handle.ts";
+import type { TemplateDataServices } from "#obsidian/template/data.ts";
 import { Effect, FileSystem, Layer } from "effect";
 
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
@@ -38,14 +40,9 @@ import {
 } from "./note-feature/actions.ts";
 import type { NoteCitationServices } from "./note-feature/citations-handle.ts";
 import { bindNoteCitations } from "./note-feature/citations-handle.ts";
-import { layerCitekeyNoteActions } from "./note-feature/citekey-actions.ts";
-import type { NoteCreationServices } from "./note-feature/creation-handle.ts";
-import { bindNoteCreation } from "./note-feature/creation-handle.ts";
+import type { NoteFeatureHandle } from "./note-feature/handle.ts";
 import { bindNoteFeature } from "./note-feature/handle.ts";
 import { layerNoteFeatureNotices } from "./note-feature/notices.ts";
-import type { NoteFeatureHandle } from "./note-feature/operations.ts";
-import { layerNoteFeature, NoteFeature } from "./note-feature/service.ts";
-import { batchUpdateNotices } from "./note-feature/update-single.ts";
 import { layerAnnotationNoteActions } from "./note-feature/view-actions.ts";
 import { bindBatchImport } from "./note-import/batch-import-handle.ts";
 import type { BatchImportServices } from "./note-import/batch-import.ts";
@@ -65,8 +62,6 @@ import {
   layerTemplateDataReads,
   TemplateDataReads,
 } from "./template/data-reads.ts";
-import type { TemplateDataServices } from "./template/data.ts";
-import { readMigrationVerificationData } from "./template/migration-data.ts";
 import {
   layerTemplateMigration,
   TemplateMigration,
@@ -75,8 +70,16 @@ import {
 
 import { ItemMatchQuery } from "#core/profile-selection/item-matches.ts";
 import { notes as obsidianNotes } from "#obsidian/feature.ts";
+import { layerCitekeyNoteActions } from "#obsidian/note-feature/citekey-actions.ts";
+import { bindNoteCreation } from "#obsidian/note-feature/creation-handle.ts";
+import {
+  layerNoteFeature,
+  NoteFeature,
+} from "#obsidian/note-feature/service.ts";
+import { batchUpdateNotices } from "#obsidian/note-feature/update-single.ts";
 import { literatureNoteSlots } from "#obsidian/profile/main-page-rows.ts";
 import { layerProfile, Profile } from "#obsidian/profile/service.ts";
+import { readMigrationVerificationData } from "#obsidian/template/migration-data.ts";
 import { Template } from "#obsidian/template/service.ts";
 
 function noteFeatureHandle({

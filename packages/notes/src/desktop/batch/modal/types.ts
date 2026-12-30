@@ -1,9 +1,9 @@
-import type { CreationProfileSource } from "#desktop/note-feature/index.ts";
 import type {
   BatchClassifyControls,
   BatchRunControls,
   BatchRunResult,
 } from "#obsidian/batch/batch-run.ts";
+import type { CreationProfileSource } from "#obsidian/note-feature/types.ts";
 
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 

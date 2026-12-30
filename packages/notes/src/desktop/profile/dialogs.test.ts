@@ -19,11 +19,12 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LiteratureNoteTemplateError } from "@zotlit/templates/facade";
 
-import { addProfileDestination, importProfileDialog } from "./dialogs.ts";
+import { importProfileDialog } from "./dialogs.ts";
 
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
-import { NoteFeature } from "#desktop/note-feature/service.ts";
+import { NoteFeature } from "#obsidian/note-feature/service.ts";
+import { addProfileDestination } from "#obsidian/profile/dialogs.ts";
 import { ProfileDestinationModal } from "#obsidian/profile/profile-destination-modal.ts";
 import { Profile, ProfileOperationError } from "#obsidian/profile/service.ts";
 import { Template } from "#obsidian/template/service.ts";

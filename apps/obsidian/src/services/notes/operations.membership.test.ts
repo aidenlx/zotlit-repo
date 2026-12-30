@@ -24,7 +24,7 @@ import { noteFeatureHandle } from "@zotlit/notes/__fixtures__/note-feature/note-
 import type { NoteFeatureSources } from "@zotlit/notes/__fixtures__/note-feature/note-feature.ts";
 import { profileServiceFixture } from "@zotlit/notes/__fixtures__/profile/service.ts";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
-import type { CreationPlanOptions } from "@zotlit/notes/desktop/note-feature/operations.ts";
+import type { CreationPlanOptions } from "@zotlit/notes/obsidian/note-feature/types.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { testEvents } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";

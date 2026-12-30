@@ -1,5 +1,3 @@
-import { basename } from "node:path";
-
 import {
   buildAnnotationsTemplateData,
   formatAnnotationSubpath,
@@ -19,8 +17,8 @@ import type {
 } from "@zotlit/db";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import type { AttachmentPathContext } from "@zotlit/db/path";
-import { fileUrlLink } from "@zotlit/obsidian-desktop/markdown-link.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
+import { fileUrlLink } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
 import type { AttachmentImportBatch } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 
 import { annotationCiteRefs } from "#obsidian/note-feature/annotation-citation.ts";
@@ -32,7 +30,7 @@ export function attachmentFileLink(
 ): FallibleTemplateLink {
   const abs = attachmentAbsPath(attachment, ctx);
   if (!abs) return () => null;
-  const filename = basename(abs) || "attachment";
+  const filename = abs.split(/[/\\]/).pop() || "attachment";
   return fileUrlLink(
     abs,
     filename,

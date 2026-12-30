@@ -4,17 +4,17 @@ import type {
   HierarchyParent,
   BatchProfileChoice,
 } from "#desktop/batch/modal/index.ts";
-import type {
-  CreationProfileSelection,
-  ProfilePreview,
-} from "#desktop/note-feature/index.ts";
-import type { ProfileDialogServices } from "#desktop/profile/dialogs.ts";
 import type { BatchProfileCount } from "#obsidian/batch/batch-profile-summary.ts";
 import type {
   BatchClassifyControls,
   BatchRunControls,
   RunOutcome,
 } from "#obsidian/batch/batch-run.ts";
+import type {
+  CreationProfileSelection,
+  ProfilePreview,
+} from "#obsidian/note-feature/types.ts";
+import type { ProfileDialogServices } from "#obsidian/profile/dialogs.ts";
 import { Array as Arr, Cause, Effect, Stream } from "effect";
 import type { TFile } from "obsidian";
 
@@ -52,16 +52,16 @@ import {
   withUnavailableLibraries,
 } from "#desktop/batch/batch-scope.ts";
 import { FlatManifest, HierarchyManifest } from "#desktop/batch/modal/index.ts";
-import {
-  collectExcerptReports,
-  NoteFeature,
-} from "#desktop/note-feature/service.ts";
 import { batchProfileSummary } from "#obsidian/batch/batch-profile-summary.ts";
 import {
   classifyStream,
   executeBatchRun,
   modalRunner,
 } from "#obsidian/batch/batch-run.ts";
+import {
+  collectExcerptReports,
+  NoteFeature,
+} from "#obsidian/note-feature/service.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 
 const logged = withLogCategory("batch-import");

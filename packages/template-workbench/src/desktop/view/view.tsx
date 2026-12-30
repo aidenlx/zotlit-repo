@@ -58,9 +58,9 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
 import { bibliographyRevisionAtom } from "@zotlit/citations/obsidian/pandoc/atoms.ts";
-import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
-import { updateNoteToast } from "@zotlit/notes/desktop/note-feature/update-single.ts";
-import type { UpdateNoteError } from "@zotlit/notes/desktop/note-feature/write-pipeline.ts";
+import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
+import { updateNoteToast } from "@zotlit/notes/obsidian/note-feature/update-single.ts";
+import type { UpdateNoteError } from "@zotlit/notes/obsidian/note-feature/write-pipeline.ts";
 import {
   defaultProfilePathAtom,
   profilesAtom,

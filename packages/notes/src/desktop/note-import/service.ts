@@ -69,9 +69,9 @@ import {
 
 import { randomFilenameId } from "#core/note-feature/filename.ts";
 import { stampNoteIdentity } from "#core/note-identity.ts";
-import { renderAnnotationSources } from "#desktop/template/annotation-render.ts";
 import { getProfileBinding } from "#obsidian/profile/bindings.ts";
 import { Profile } from "#obsidian/profile/service.ts";
+import { renderAnnotationSources } from "#obsidian/template/annotation-render.ts";
 import { Template } from "#obsidian/template/service.ts";
 import { syncTemplate } from "#obsidian/template/sync-template.ts";
 

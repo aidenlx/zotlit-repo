@@ -1,6 +1,6 @@
-import type { ProfilePick } from "#desktop/profile/profile-picker.ts";
+import type { InteractiveCreationPorts } from "#obsidian/note-feature/creation-view.ts";
+import type { ProfilePick } from "#obsidian/profile/profile-picker.ts";
 import { Effect } from "effect";
-import { dirname } from "node:path/posix";
 import type { App, TFile } from "obsidian";
 import { ConfirmationModal } from "obsidian";
 
@@ -10,21 +10,20 @@ import { withOutcome, withProgress } from "@zotlit/obsidian-kit/notifier.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { dirname } from "@zotlit/plugin-kernel/vault-path.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   itemKeyFromFrontmatter,
   noteKeyFromFrontmatter,
 } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
-import type { InteractiveCreationPorts } from "./creation-view.ts";
-import { installedStyles, settleProfilePick } from "./creation-view.ts";
-import { NoteFeature } from "./service.ts";
+import { settleProfilePick } from "#obsidian/note-feature/creation-view.ts";
+import { NoteFeature } from "#obsidian/note-feature/service.ts";
 import {
   noteOperationDiagnosticContent,
   renderFailureNotice,
-} from "./update-single.ts";
-
-import { openLiteratureNoteProfile } from "#desktop/profile/profile-picker.ts";
+} from "#obsidian/note-feature/update-single.ts";
+import { openLiteratureNoteProfile } from "#obsidian/profile/profile-picker.ts";
 
 const logged = withLogCategory("note-feature");
 
@@ -49,7 +48,7 @@ export const switchNoteProfileInteractively = Effect.fn(
       noteKeyFromFrontmatter(cache) ??
       undefined;
     let [plan, styles] = yield* Effect.all(
-      [noteFeature.prepareProfileSwitch(file), installedStyles],
+      [noteFeature.prepareProfileSwitch(file), ports.installedStyles],
       { concurrency: "unbounded" },
     );
     const pick = yield* awaitModal<ProfilePick | undefined>((resolve) =>
@@ -60,6 +59,7 @@ export const switchNoteProfileInteractively = Effect.fn(
           preselected: plan.current.selector,
           current: plan.current.selector,
           styles,
+          canImport: ports.importProfile !== undefined,
         },
         resolve,
       ),

@@ -1,24 +1,17 @@
-import type { InteractiveCreationPorts } from "#desktop/note-feature/index.ts";
+import type { InteractiveCreationPorts } from "#obsidian/note-feature/creation-view.ts";
 import type {
   CreationProfileSelection,
   ProfilePreview,
-} from "#desktop/note-feature/index.ts";
-import type { ProfilePick } from "#desktop/profile/profile-picker.ts";
+} from "#obsidian/note-feature/types.ts";
+import type { ProfilePick } from "#obsidian/profile/profile-picker.ts";
 import { Effect } from "effect";
 
 import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 
-import {
-  installedStyles,
-  settleProfilePick,
-} from "#desktop/note-feature/creation-view.ts";
-import { openLiteratureNoteProfile } from "#desktop/profile/profile-picker.ts";
+import { settleProfilePick } from "#obsidian/note-feature/creation-view.ts";
+import { openLiteratureNoteProfile } from "#obsidian/profile/profile-picker.ts";
 
-export type BatchProfilePickerDeps = Pick<
-  InteractiveCreationPorts,
-  "app" | "createProfile" | "importProfile"
->;
 export interface BatchProfilePickerOptions {
   indexedKey?: string;
   selection: CreationProfileSelection;
@@ -27,10 +20,10 @@ export interface BatchProfilePickerOptions {
 }
 
 export const chooseBatchProfile = Effect.fnUntraced(function* (
-  deps: BatchProfilePickerDeps,
+  deps: InteractiveCreationPorts,
   options: BatchProfilePickerOptions,
 ) {
-  const styles = yield* installedStyles;
+  const styles = yield* deps.installedStyles;
   const picker: Parameters<typeof openLiteratureNoteProfile>[1] = {
     preselected: options.selection.selector,
     matchContext: "batch",
@@ -43,6 +36,7 @@ export const chooseBatchProfile = Effect.fnUntraced(function* (
     problem: options.problem,
     previews: options.previews,
     styles,
+    canImport: deps.importProfile !== undefined,
   };
   const pick = yield* awaitModal<ProfilePick | undefined>((resolve) =>
     openLiteratureNoteProfile(deps.app, picker, resolve),

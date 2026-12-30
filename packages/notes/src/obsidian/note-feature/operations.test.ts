@@ -1,6 +1,8 @@
 import type { NoteFeatureSources } from "#__fixtures__/note-feature/note-feature.ts";
 import type { PlanningSources } from "#__fixtures__/note-feature/planning-context.ts";
 import type { ProfileFixtureSettings as Settings } from "#__fixtures__/profile/reader.ts";
+import type { NoteCitations } from "#desktop/note-feature/citations-handle.ts";
+import type { NoteFeatureHandle } from "#desktop/note-feature/handle.ts";
 import type { ResolvedLiteratureNoteProfileBindings } from "#obsidian/profile/bindings.ts";
 import type { ResolvedLiteratureNoteTemplate } from "#obsidian/template/service.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -104,9 +106,9 @@ import {
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { ItemFields } from "@zotlit/zotero-types";
 
-import type { NoteCitations } from "./citations-handle.ts";
-import type { NoteFeatureHandle, UpdateScope } from "./operations.ts";
+import { plainNoteError } from "./errors.ts";
 import { eventPayloads, NoteFeature } from "./service.ts";
+import type { UpdateScope } from "./types.ts";
 import type { NoteFeaturePayloads, WriteNoteUpdateOptions } from "./types.ts";
 
 import { hostAppParts } from "#__fixtures__/host-app.ts";
@@ -114,7 +116,6 @@ import { noteFeatureHandle } from "#__fixtures__/note-feature/note-feature.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults as settingsDefaults } from "#__fixtures__/settings.ts";
 import { InertTemplateError } from "#core/template/errors.ts";
-import { plainNoteError } from "#obsidian/note-feature/errors.ts";
 type TestDeps = Omit<NoteFeatureSources, "profile" | "zoteroReads"> & {
   bridge?: {
     runSync: typeof Effect.runSync;

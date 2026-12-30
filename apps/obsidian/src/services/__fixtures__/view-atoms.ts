@@ -22,7 +22,7 @@ import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matche
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
-import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
+import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PdfAnnotationEditor } from "@zotlit/annotations/obsidian/pdf-annotation-editor/service.ts";

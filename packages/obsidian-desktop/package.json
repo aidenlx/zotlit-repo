@@ -18,7 +18,6 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@zotlit/db": "workspace:*",
     "@zotlit/plugin-kernel": "workspace:*",
     "effect": "catalog:"
   },

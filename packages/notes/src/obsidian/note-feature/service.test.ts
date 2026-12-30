@@ -9,10 +9,9 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
+import { NoteWriteAborted } from "./errors.ts";
 import { makeCreateGate } from "./service.ts";
 import type { CreateNoteResult } from "./types.ts";
-
-import { NoteWriteAborted } from "#obsidian/note-feature/errors.ts";
 
 const ITEM = stubService<Item>("Item", { itemID: 1, indexedKey: "ABCD2345" });
 

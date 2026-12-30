@@ -5,13 +5,13 @@ import { Effect } from "effect";
 import type { NoteTemplateContext } from "@zotlit/db";
 import { serializeTemplateData } from "@zotlit/db/template-data";
 import {
-  withSelectedNote,
-  withSettings,
-} from "@zotlit/notes/desktop/template/data.ts";
-import {
   bindDraftProfile,
   Profile,
 } from "@zotlit/notes/obsidian/profile/service.ts";
+import {
+  withSelectedNote,
+  withSettings,
+} from "@zotlit/notes/obsidian/template/data.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { syncTemplate } from "@zotlit/notes/obsidian/template/sync-template.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";

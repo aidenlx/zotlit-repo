@@ -1,3 +1,4 @@
+import type { UpdateScope } from "#obsidian/note-feature/types.ts";
 import type { ActiveNote } from "#obsidian/note-feature/update-notes-view.ts";
 import type {
   App,
@@ -21,7 +22,6 @@ import {
 } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
 import type { NoteActions } from "./actions-handle.ts";
-import type { UpdateScope } from "./operations.ts";
 
 interface NoteFeatureActionDeps {
   app: App;

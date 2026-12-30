@@ -17,7 +17,7 @@ import { Template, templateFailure } from "#obsidian/template/service.ts";
 import type { TemplateOperations } from "#obsidian/template/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import type { CreationPlanningServices } from "#desktop/note-feature/creation-planning.ts";
+import type { CreationPlanningServices } from "#obsidian/note-feature/creation-planning.ts";
 import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 
 export interface PlanningSources {

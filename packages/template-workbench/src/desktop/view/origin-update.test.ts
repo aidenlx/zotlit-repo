@@ -3,8 +3,8 @@ import { Deferred, Effect, Exit, Fiber } from "effect";
 import type { App, TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
-import type { UpdateResult } from "@zotlit/notes/desktop/note-feature/operations.ts";
 import { NoteWriteAborted } from "@zotlit/notes/obsidian/note-feature/errors.ts";
+import type { UpdateResult } from "@zotlit/notes/obsidian/note-feature/types.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { originatingNoteUpdateNotice } from "./feedback.ts";

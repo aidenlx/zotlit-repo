@@ -1,12 +1,12 @@
 import { Context, Effect, Layer } from "effect";
 import type { CliFlag, CliFlags } from "obsidian";
 
+import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import {
   readCitationData,
   readTemplateData,
   withSelectedNote,
-} from "@zotlit/notes/desktop/template/data.ts";
-import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
+} from "@zotlit/notes/obsidian/template/data.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import type { VersionedCliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";

@@ -9,10 +9,10 @@ import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-work
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
-import { layerLiteratureNoteNavigation } from "./note-ports.ts";
+import { layerLiteratureNoteNavigation } from "./note-port-layers.ts";
+import { LiteratureNoteNavigation } from "./note-ports.ts";
 
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
-import { LiteratureNoteNavigation } from "#obsidian/query-view/note-ports.ts";
 
 it.effect(
   "shows the tab that has the Item's Literature Note open, and opens the note again where the gesture asks for a tab",
@@ -38,6 +38,7 @@ it.effect(
       Effect.provide(
         layerLiteratureNoteNavigation({
           app: stubService<App>("App", {}),
+          installedStyles: Effect.succeed([]),
           createProfile: () => Effect.undefined,
           importProfile: () => Effect.undefined,
         }).pipe(

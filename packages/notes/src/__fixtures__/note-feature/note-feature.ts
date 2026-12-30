@@ -39,10 +39,10 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import type { NoteCitations } from "#desktop/note-feature/citations-handle.ts";
 import type { ItemMatchQuery } from "#core/profile-selection/item-matches.ts";
 import { bindNoteFeature } from "#desktop/note-feature/handle.ts";
-import type { NoteCreation } from "#desktop/note-feature/creation-handle.ts";
-import type { NoteFeatureHandle } from "#desktop/note-feature/operations.ts";
-import { layerNoteFeature, NoteFeature } from "#desktop/note-feature/service.ts";
-import type { NoteFeatureServices } from "#desktop/note-feature/service.ts";
+import type { NoteCreation } from "#obsidian/note-feature/creation-handle.ts";
+import type { NoteFeatureHandle } from "#desktop/note-feature/handle.ts";
+import { layerNoteFeature, NoteFeature } from "#obsidian/note-feature/service.ts";
+import type { NoteFeatureServices } from "#obsidian/note-feature/service.ts";
 
 import { planningContext } from "./planning-context.ts";
 import type { PlanningSources } from "./planning-context.ts";

@@ -9,7 +9,6 @@ import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import { TemplateDataError } from "./data.ts";
 import { layerTemplateMigration, TemplateMigration } from "./migration.ts";
 
 import {
@@ -17,6 +16,7 @@ import {
   templateOf,
   templateOver,
 } from "#__fixtures__/template.ts";
+import { TemplateDataError } from "#obsidian/template/data.ts";
 import { Template } from "#obsidian/template/service.ts";
 
 it.effect(

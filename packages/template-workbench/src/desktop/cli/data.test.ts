@@ -17,17 +17,17 @@ import noteSchema from "@zotlit/db/contract/note.schema.json";
 import { templatesReady } from "@zotlit/notes/__fixtures__/compiled-templates.ts";
 import { defaults as settingsDefaults } from "@zotlit/notes/__fixtures__/settings.ts";
 import { InertTemplateError } from "@zotlit/notes/core/template/errors.ts";
-import {
-  excerptImageContext,
-  readCitationData,
-  readTemplateData,
-} from "@zotlit/notes/desktop/template/data.ts";
-import type { TemplateDataServices } from "@zotlit/notes/desktop/template/data.ts";
 import type {
   NoteProfile,
   ResolvedProfile,
 } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
+import {
+  excerptImageContext,
+  readCitationData,
+  readTemplateData,
+} from "@zotlit/notes/obsidian/template/data.ts";
+import type { TemplateDataServices } from "@zotlit/notes/obsidian/template/data.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import type { CompileError } from "@zotlit/notes/obsidian/template/service.ts";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";

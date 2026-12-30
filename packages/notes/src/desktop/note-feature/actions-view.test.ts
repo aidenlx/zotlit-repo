@@ -34,18 +34,18 @@ import {
   reimportNoteToast,
   updateAll,
 } from "./actions-view.ts";
-import { NoteFeature } from "./service.ts";
 import type { BatchUpdatePorts } from "./update-batch.ts";
-import {
-  batchUpdateNotices,
-  createNoteToast,
-  updateNoteToast,
-} from "./update-single.ts";
 
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 import { InertTemplateError } from "#core/template/errors.ts";
 import { NoteImporter } from "#desktop/note-import/service.ts";
 import { NoteWriteAborted } from "#obsidian/note-feature/errors.ts";
+import { NoteFeature } from "#obsidian/note-feature/service.ts";
+import {
+  batchUpdateNotices,
+  createNoteToast,
+  updateNoteToast,
+} from "#obsidian/note-feature/update-single.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 
 function appStub(): App {

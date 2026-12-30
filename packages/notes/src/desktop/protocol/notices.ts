@@ -15,14 +15,14 @@ import { NoteLinkOutcome } from "./outcome.ts";
 
 import { BatchUpdateRefusedError } from "#desktop/note-feature/update-batch.ts";
 import {
-  noteOperationDiagnosticNotice,
-  renderFailureNotice,
-} from "#desktop/note-feature/update-single.ts";
-import {
   batchImportAllToast,
   batchImportToast,
   importNotices,
 } from "#desktop/note-import/batch-import-notices.ts";
+import {
+  noteOperationDiagnosticNotice,
+  renderFailureNotice,
+} from "#obsidian/note-feature/update-single.ts";
 
 export const showNoteLinkOutcome = Effect.fn("protocol.showNoteLinkOutcome")(
   function* (outcome: NoteLinkOutcome, options: NoticeHost) {

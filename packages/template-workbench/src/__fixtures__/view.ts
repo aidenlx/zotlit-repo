@@ -42,11 +42,11 @@ import type {
   MatchItem,
 } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { NoteWriteAborted } from "@zotlit/notes/obsidian/note-feature/errors.ts";
-import type { NoteFeatureHandle } from "@zotlit/notes/desktop/note-feature/operations.ts";
-import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
+import type { NoteFeatureHandle } from "@zotlit/notes/desktop/note-feature/handle.ts";
+import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { defaults } from "@zotlit/notes/__fixtures__/settings.ts";
-import type { TemplateDataDeps } from "@zotlit/notes/desktop/template/data.ts";
+import type { TemplateDataDeps } from "@zotlit/notes/obsidian/template/data.ts";
 import type { TemplateOperations } from "@zotlit/notes/obsidian/template/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import type { ExplorerViewDeps } from "#desktop/data-explorer/view.tsx";

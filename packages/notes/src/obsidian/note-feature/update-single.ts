@@ -14,18 +14,18 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { FileExists } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { plainNoteError } from "./errors.ts";
+import { NoteFeature } from "./service.ts";
 import type {
   CreateNoteResult,
   NoteOperationDiagnostic,
   UpdateResult,
   UpdateScope,
-} from "./operations.ts";
-import { NoteFeature } from "./service.ts";
+} from "./types.ts";
 import type { UpdateNoteOptions } from "./write-pipeline.ts";
 
 import { EmptyFilenameError } from "#core/note-feature/filename.ts";
 import { isInertTemplateError } from "#core/template/errors.ts";
-import { plainNoteError } from "#obsidian/note-feature/errors.ts";
 import { missingPartialNotice } from "#obsidian/template/workbench-recovery.ts";
 
 export interface UpdateNoteCopy extends ProgressCopy<UpdateResult> {

@@ -10,7 +10,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { BatchListControls, BatchProfileChoice } from "./types.ts";
 
-import { describeSelectionSource } from "#desktop/note-feature/selection-copy.ts";
+import { describeSelectionSource } from "#obsidian/note-feature/selection-copy.ts";
 
 export interface BatchRow {
   label: string;

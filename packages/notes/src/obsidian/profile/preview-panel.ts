@@ -1,4 +1,4 @@
-import type { ProfileNotePreview } from "#desktop/note-feature/index.ts";
+import type { ProfileNotePreview } from "#obsidian/note-feature/types.ts";
 import { stringifyYaml } from "obsidian";
 
 import { heading } from "@zotlit/obsidian-kit/dialog-frame.ts";

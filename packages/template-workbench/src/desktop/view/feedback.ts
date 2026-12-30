@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 import type { App } from "obsidian";
 
-import type { UpdateResult } from "@zotlit/notes/desktop/note-feature/operations.ts";
-import { updateNoteToast } from "@zotlit/notes/desktop/note-feature/update-single.ts";
+import type { UpdateResult } from "@zotlit/notes/obsidian/note-feature/types.ts";
+import { updateNoteToast } from "@zotlit/notes/obsidian/note-feature/update-single.ts";
 import type { PartialUnpackOutcome } from "@zotlit/notes/obsidian/template/service.ts";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notifier.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";

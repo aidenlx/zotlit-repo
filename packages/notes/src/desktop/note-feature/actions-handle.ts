@@ -1,5 +1,8 @@
 import type { NoteImportView } from "#desktop/note-import/view.ts";
+import type { InteractiveCreationPorts } from "#obsidian/note-feature/creation-view.ts";
+import type { UpdateScope } from "#obsidian/note-feature/types.ts";
 import type { ActiveNote } from "#obsidian/note-feature/update-notes-view.ts";
+import type { BatchUpdateNotices } from "#obsidian/note-feature/update-single.ts";
 import type { Context, Effect } from "effect";
 import type { TFile } from "obsidian";
 
@@ -15,10 +18,7 @@ import {
   updateNote,
   updateNotes,
 } from "./actions-view.ts";
-import type { InteractiveCreationPorts } from "./creation-view.ts";
-import type { UpdateScope } from "./operations.ts";
 import type { BatchUpdateOptions } from "./update-batch.ts";
-import type { BatchUpdateNotices } from "./update-single.ts";
 
 import { awaitUpdateNotesChoice } from "#obsidian/note-feature/update-notes-view.ts";
 

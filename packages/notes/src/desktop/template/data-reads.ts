@@ -1,15 +1,15 @@
-import { Context, Effect, Layer } from "effect";
-
-import type { CitationVariant, ContractRoot } from "@zotlit/db";
-
 import type {
   CitationDataLoadResult,
   CitationSelector,
   TemplateDataError,
   TemplateDataLoadResult,
   TemplateDataServices,
-} from "./data.ts";
-import { readCitationData, readTemplateData } from "./data.ts";
+} from "#obsidian/template/data.ts";
+import { Context, Effect, Layer } from "effect";
+
+import type { CitationVariant, ContractRoot } from "@zotlit/db";
+
+import { readCitationData, readTemplateData } from "#obsidian/template/data.ts";
 
 export class TemplateDataReads extends Context.Service<
   TemplateDataReads,
