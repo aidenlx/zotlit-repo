@@ -1,6 +1,6 @@
 import type { Inlines } from "#worker/citation-engine/ast.ts";
 import { describe, expect, it, layer } from "@effect/vitest";
-import { Context, Effect, Layer } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 import type { CslItemData } from "@zotlit/db";
@@ -14,6 +14,7 @@ import {
   spawnWithHandlers,
 } from "#__fixtures__/citation-engine.ts";
 import { layerCitationEngineHandlers } from "#worker/citation-engine/handlers.ts";
+import { CitationEngineRpc } from "#worker/citation-engine/rpc.ts";
 
 const ANN = { family: "Zeta", given: "Ann" };
 const BOB = { family: "Adams", given: "Bob" };
@@ -265,6 +266,16 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
 );
 
 describe("the worker of the citation engine", () => {
+  const logStartAndStop = (log: string[], worker: Worker) => {
+    log.push("start");
+    const terminate = worker.terminate.bind(worker);
+    return Object.assign(worker, {
+      terminate: () => {
+        log.push("stop");
+        terminate();
+      },
+    });
+  };
   const counted = Effect.gen(function* () {
     const log: string[] = [];
     const engine = yield* makeInProcessCitationEngine({
@@ -272,17 +283,7 @@ describe("the worker of the citation engine", () => {
       module: Effect.tap(citeprocModule, () =>
         Effect.sync(() => log.push("read")),
       ),
-      spawn: () => {
-        log.push("start");
-        const worker = spawnInProcess();
-        const terminate = worker.terminate.bind(worker);
-        return Object.assign(worker, {
-          terminate: () => {
-            log.push("stop");
-            terminate();
-          },
-        });
-      },
+      spawn: () => logStartAndStop(log, spawnInProcess()),
     });
     const list = (selected: CitationStyle = DEFAULT) =>
       engine.bibliography({ items: ITEMS, style: selected });
@@ -368,6 +369,40 @@ describe("the worker of the citation engine", () => {
       });
       expect(second).toHaveLength(2);
       expect(started).toBe(2);
+    }),
+  );
+
+  it.effect(
+    "ends at a call that passes the time limit, and the next call gets a new one",
+    Effect.fnUntraced(function* () {
+      const asked = yield* Deferred.make<void>();
+      const never = () =>
+        Effect.andThen(Deferred.succeed(asked, undefined), Effect.never);
+      const silent = CitationEngineRpc.toLayer({
+        RenderBibliography: never,
+        RenderCitations: never,
+      });
+      const log: string[] = [];
+      const engine = yield* makeInProcessCitationEngine({
+        spawn: () =>
+          logStartAndStop(
+            log,
+            log.length === 0 ? spawnWithHandlers(silent) : spawnInProcess(),
+          ),
+      });
+      const list = engine.bibliography({ items: ITEMS, style: DEFAULT });
+      const calls = yield* Effect.all([Effect.flip(list), list], {
+        concurrency: "unbounded",
+      }).pipe(Effect.forkChild);
+      yield* Deferred.await(asked);
+      yield* TestClock.adjust("10 seconds");
+      const [stopped, queued] = yield* Fiber.join(calls);
+      expect(stopped).toMatchObject({
+        _tag: "CitationEngineError",
+        kind: "crashed",
+      });
+      expect(queued).toHaveLength(2);
+      expect(log).toEqual(["start", "stop", "start"]);
     }),
   );
 });
