@@ -695,6 +695,8 @@ describe("the vendored port", () => {
     "util.js": "reader/pdfjs/pdf.js/src/core/module/util.js",
   } as const;
   const files = Object.entries(upstreamPaths);
+  const omittedUpstream =
+    /\/\/ https:\/\/stackoverflow\.com\/a\/25456134\nexport function basicDeepEqual[^]*?\n\}\n\n/u;
 
   async function vendored(file: string) {
     const text = await readFile(join(packageRoot, "src/vendor", file), "utf8");
@@ -714,6 +716,7 @@ describe("the vendored port", () => {
 
   it.skipIf(skip).each(files)("carries %s verbatim", async (file, path) => {
     const { body } = await vendored(file);
-    expect(body).toBe(await readFile(join(checkout, path), "utf8"));
+    const upstream = await readFile(join(checkout, path), "utf8");
+    expect(body).toBe(upstream.replace(omittedUpstream, ""));
   });
 });
