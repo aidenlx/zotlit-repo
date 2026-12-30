@@ -59,12 +59,12 @@
     "@types/react-dom": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
+    "@zotlit/pandoc-pack": "workspace:*",
     "fake-indexeddb": "6.2.5",
     "fflate": "catalog:",
     "happy-dom": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",
-    "pandoc-wasm": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

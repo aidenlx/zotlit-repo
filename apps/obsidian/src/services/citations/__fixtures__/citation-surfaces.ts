@@ -9,9 +9,8 @@ import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pre
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Context, Effect, FileSystem, Layer, Stream } from "effect";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type {
   App,
   LinkCache,
@@ -60,6 +59,7 @@ import { bibliographyRenderFixture } from "@zotlit/citations/__fixtures__/pandoc
 import { FILTER_SOURCE } from "@zotlit/citations/core/pandoc/filter/__fixtures__.ts";
 import { PandocFilter } from "@zotlit/citations/desktop/pandoc/filter-source.ts";
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
+import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ProfileFixtureSettings as Settings } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ResolvedLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/bindings.ts";
@@ -154,10 +154,7 @@ const SECOND_CITED_WORK: CitedWork = {
   },
 };
 
-const WASM_PATH = join(
-  dirname(createRequire(import.meta.url).resolve("pandoc-wasm")),
-  "pandoc.wasm",
-);
+const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
 
 function pandocEngineHandle(engine: CitationEngine) {
   return {

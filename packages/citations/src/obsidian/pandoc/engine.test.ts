@@ -1,10 +1,10 @@
 import type { Inlines } from "#core/pandoc/ast.ts";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { CslItemData } from "@zotlit/db";
+import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 
 import type {
   CitationEngine,
@@ -17,10 +17,7 @@ import {
   createCitationEngine,
 } from "./engine.ts";
 
-const WASM_PATH = join(
-  dirname(createRequire(import.meta.url).resolve("pandoc-wasm")),
-  "pandoc.wasm",
-);
+const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
 
 const TIMEOUT = 60_000;
 
