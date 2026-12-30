@@ -109,6 +109,7 @@
     "#pack-gate": "./lib/pack-gate.ts",
     "#prepare": "./lib/prepare.ts",
     "#try-build": "./lib/try-build.ts",
+    "#pristine-zotero.json": "./upstream/pristine-zotero/zotero.json",
     "#upstream-package": "./lib/upstream-package.ts",
     "#upstream-packages": "./upstream-packages.ts",
     "#agent-guide-policy": "./lib/agent-guide-policy.ts",
@@ -172,7 +173,8 @@
     "./shell/worker-loads": "./lib/shell/worker-loads.ts",
     "./zotlit-check": "./lib/zotlit-check.ts",
     "./mutation": "./lib/mutation.ts",
-    "./paraglide-vite": "./lib/paraglide-vite.ts"
+    "./paraglide-vite": "./lib/paraglide-vite.ts",
+    "./pristine-zotero.json": "./upstream/pristine-zotero/zotero.json"
   },
   "publishConfig": {
     "bin": {

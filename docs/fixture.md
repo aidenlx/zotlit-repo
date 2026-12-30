@@ -427,29 +427,26 @@ A Paired Zotero session can change the generated database. Close Paired Zotero w
 
 For a Zotero with an empty library and no Fixture, run `pnpm zotero-profile open <name>`. Before you start an upgraded Zotero on a profile of your own, `pnpm zotero-profile prepare <profile-dir>` keeps its start page and upgrade banner away.
 
-## Regenerate the pristine Zotero template
+## Raise the Zotero release of the Fixture
 
-Before regeneration, align these version declarations with the target Zotero release:
+The Fixture starts from the package `@zotlit/pristine-zotero`: the database and the citation styles that the first run of one Zotero release makes. Its `package.json` records the release, the schema versions and the time of that run. `pnpm install` downloads it, and later builds and tests need no network.
 
-| Declaration                 | File                                            |
-| --------------------------- | ----------------------------------------------- |
-| `DEFAULT_ZOTERO_VERSION`    | `packages/scripts/lib/fixture/paired-zotero.ts` |
-| `PRISTINE_SCHEMA_VERSIONS`  | `packages/scripts/lib/fixture/pristine.ts`      |
-| `SUPPORTED_SCHEMA_VERSIONS` | `packages/db/src/queries/schema-version.ts`     |
+To raise the release, make two pull requests, because a package is published only from `next`.
 
-Regenerate the template with one command on macOS or Windows:
+1. In the first pull request, set the release in `packages/scripts/upstream/pristine-zotero/zotero.json`, and add its two checksums to `packages/e2e/container/Dockerfile`. After the merge, the workflow **Publish the pristine Zotero data** starts that Zotero in the Run Container image and uploads the package to `https://packages.zotlit.com/pristine-zotero/<commit SHA>.tgz`.
+2. In the second pull request, set that address in the catalog of `pnpm-workspace.yaml`, run `pnpm install`, and change these declarations:
 
-```sh
-pnpm fixture harvest
-```
+   | Declaration                 | File                                            |
+   | --------------------------- | ----------------------------------------------- |
+   | `DEFAULT_ZOTERO_VERSION`    | `packages/scripts/lib/fixture/paired-zotero.ts` |
+   | `PRISTINE_SCHEMA_VERSIONS`  | `packages/scripts/lib/fixture/pristine.ts`      |
+   | `SUPPORTED_SCHEMA_VERSIONS` | `packages/db/src/queries/schema-version.ts`     |
 
-Rebuild and run the generator tests:
+   `pristine.test.ts` fails when the package comes from another release than `DEFAULT_ZOTERO_VERSION`.
 
-```sh
-pnpm fixture && pnpm exec turbo run test --filter=@zotlit/scripts
-```
+If the upload fails, or to harvest the same release again, start the workflow by hand: `gh workflow run publish-pristine-zotero.yml --ref next`. To build the package on this computer, with Docker, run `node packages/e2e/src/harvest-pristine-zotero.ts --output <folder>`.
 
-Commit the regenerated template and style archive with all related version changes.
+Two harvests of one release differ in two random identifiers that Zotero makes and in the recorded time, so the lockfile holds the checksum of the one harvest that the tests use.
 
 ## Create a Stress Build
 

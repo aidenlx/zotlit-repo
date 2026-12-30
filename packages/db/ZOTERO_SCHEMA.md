@@ -75,7 +75,7 @@ There is no down migration. Zotero is upgrade-only.
 ## When `userdata` advances
 
 1. Read the `if (i == N)` blocks of `_migrateUserDataSchema` between the old and the new version.
-2. Make `packages/scripts/lib/fixture/pristine-zotero.sqlite.gz` again from a new profile of that Zotero.
+2. [Raise the Zotero release of the Fixture](../../docs/fixture.md#raise-the-zotero-release-of-the-fixture).
 3. Add each new column of a table to `COLUMNS_AFTER_USERDATA_125` in `packages/db-testing/src/scenario/index.ts`, which makes the oldest layout from the newest one.
 4. Set the new version in `SUPPORTED_SCHEMA_VERSIONS` and, when the Web Library Replica gets the column too, in `src/replica/schema.ts`.
 5. Run `pnpm lint:files packages/db`. It names each statement that does not fit one of the layouts. Then run the tests of the package.

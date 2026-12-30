@@ -348,27 +348,8 @@ installs in Zotero. Add one in spec.ts with its URL at a commit of
 citation-style-language/styles and its SHA-256. A build downloads such a pinned
 file once and keeps it in the cache folder of the user.
 
-Regenerate it after a Zotero schema bump:
-
-1. Raise DEFAULT_ZOTERO_VERSION in packages/scripts/lib/fixture/paired-zotero.ts
-   to the Zotero release the Fixture should target.
-2. Raise PRISTINE_SCHEMA_VERSIONS in packages/scripts/lib/fixture/pristine.ts to
-   the userdata and compatibility versions that release writes, and widen
-   SUPPORTED_SCHEMA_VERSIONS in packages/db/src/queries/schema-version.ts to
-   cover them.
-3. Run:
-
-     pnpm fixture harvest
-
-   It first-runs the managed Zotero on an empty data directory, waits for the
-   database to initialize, quits Zotero, checkpoints and vacuums the result,
-   and rewrites the committed template and style archive. It reports the
-   versions and the style count it captured.
-4. Rebuild and run the generator suite:
-
-     pnpm fixture && pnpm exec turbo run test --filter=@zotlit/scripts
-
-5. Commit the template and the style archive with the version bumps.`;
+To raise the Zotero release, follow docs/fixture.md, "Raise the Zotero release of
+the Fixture".`;
 
 const CHANGING_THE_FIXTURE_SECTION = `CHANGING THE FIXTURE
 

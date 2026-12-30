@@ -1,0 +1,29 @@
+name: Upload packages
+description: Upload each tarball of the artifact "packages" to https://packages.zotlit.com/<name>/<commit SHA>.tgz, and check that the store serves the same bytes. The job needs the permission id-token, and zotlit-admin must name the calling workflow as the uploader of each package.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+      with:
+        name: packages
+        path: packages-tarballs
+    - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+      with:
+        script: |
+          const fs = require("node:fs");
+          const origin = "https://packages.zotlit.com";
+          const token = await core.getIDToken(origin);
+          for (const file of fs.readdirSync("packages-tarballs")) {
+            const body = fs.readFileSync("packages-tarballs/" + file);
+            const url = origin + "/" + file.slice(0, -4) + "/" + context.sha + ".tgz";
+            const result = await fetch(url, {
+              method: "PUT", redirect: "error", body,
+              headers: { Authorization: "Bearer " + token },
+            });
+            if (![201, 412].includes(result.status)) throw Error(url + " HTTP " + result.status);
+            const stored = await fetch(url, { redirect: "error" });
+            if (!stored.ok || !body.equals(Buffer.from(await stored.arrayBuffer())))
+              throw Error("Published bytes differ at " + url);
+            core.info(url);
+          }
