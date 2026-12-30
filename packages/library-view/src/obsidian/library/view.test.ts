@@ -403,16 +403,21 @@ const PAPERS = {
   }),
 } as const;
 
-type Layout = "phone" | "tablet" | "desktop";
+type Layout = "phone" | "phone on its side" | "tablet" | "desktop";
 
 async function openWithCardClosed(layout: Layout, items?: ItemActions) {
   const isMobile = layout !== "desktop";
   setMockPlatform({
     isMobile,
-    isPhone: layout === "phone",
+    isPhone: layout.startsWith("phone"),
     isMacOS: !isMobile,
   });
   cleanup.defer(resetMockPlatform);
+  if (layout === "phone") {
+    const narrow = document.head.appendChild(document.createElement("style"));
+    narrow.textContent = "[data-library-card-resizer] { display: none; }";
+    cleanup.defer(() => narrow.remove());
+  }
   const openPdf = vi.fn();
   const opened = await openView(
     Layer.merge(
@@ -461,7 +466,7 @@ it("on a phone, shows the list alone, and a tap on a paper opens its details in 
   const { view, rows, stored } = await openWithCardClosed("phone");
   expect(
     view.contentEl.querySelector(
-      "[data-library-tree], [data-library-tree-toggle], [data-library-tree-collapse], [data-library-details-toggle], [data-library-card]",
+      "[data-library-tree], [data-library-tree-toggle], [data-library-tree-collapse], [data-library-card]",
     ),
   ).toBeNull();
   rows.click("1:ABCD2345", TAP());
@@ -483,6 +488,32 @@ it("on a phone, a sidebar that opens closes the details, because Obsidian closes
   await vi.waitFor(() => expect(detailsSheet()).toBeNull());
   rows.click("1:BCDE3456", TAP());
   await vi.waitFor(() => expect(detailsSheet()?.dataset.detent).toBe("half"));
+});
+
+it("on a phone on its side, shows the details beside the list and the libraries in the sheet of the scope chip", async () => {
+  const { view, rows, cardShown } =
+    await openWithCardClosed("phone on its side");
+  expect(cardShown()).toBe(false);
+  expect(
+    view.contentEl.querySelector(
+      "[data-library-tree], [data-library-tree-toggle]",
+    ),
+  ).toBeNull();
+  rows.click("1:ABCD2345", TAP());
+  expect(cardShown()).toBe(false);
+  view.contentEl
+    .querySelector<HTMLElement>("[data-library-details-toggle]")!
+    .click();
+  await vi.waitFor(() => expect(cardShown()).toBe(true));
+  rows.click("1:BCDE3456", TAP());
+  expect(view.card.state.key).toBe("1:BCDE3456");
+  expect(detailsSheet()).toBeNull();
+  view.contentEl.querySelector<HTMLElement>("[data-library-scope]")!.click();
+  await vi.waitFor(() =>
+    expect(
+      document.querySelector('[role="dialog"] [data-library-node]'),
+    ).not.toBeNull(),
+  );
 });
 
 it("on a phone, the scope chip opens a sheet with the libraries, and a choice there closes the sheet", async () => {

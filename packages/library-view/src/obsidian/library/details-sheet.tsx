@@ -39,7 +39,10 @@ export class DetailsSheet {
           onDetent={this.#host.moved}
           label={m.library_view_details_title()}
         >
-          <div ref={this.#attach} className="zt:contents" />
+          <div
+            ref={this.#attach}
+            className="zt:@container/card zt:relative zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:[--input-height:var(--touch-size-m)] zt:[--zt-library-card-ground:var(--background-secondary)]"
+          />
         </Sheet>,
       ),
     );

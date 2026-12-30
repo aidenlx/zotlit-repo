@@ -16,7 +16,7 @@
   --icon-color-hover: var(--text-warning);
 }
 
-.zt-library-view {
+[data-library-card] {
   --zt-font-display:
     ui-serif, "Iowan Old Style", "Charter", Georgia, "Noto Serif", "Songti SC",
     "Noto Serif CJK SC", serif;

@@ -139,24 +139,47 @@
   }
 }
 
+/* A phone on its side has no room for the card below the list, so the card takes the place of the tree beside it. */
 @custom-variant library-card-beside {
   @container column (width >= 56rem) {
     @slot;
   }
+  .is-phone [data-library-short] & {
+    @container column (width >= 36rem) {
+      @slot;
+    }
+  }
 }
 @custom-variant library-card-below {
-  @container column (width < 56rem) {
+  @container column (width < 36rem) {
     @slot;
+  }
+  body:not(.is-phone) &,
+  [data-library-column]:not([data-library-short]) & {
+    @container column (width < 56rem) {
+      @slot;
+    }
   }
 }
 @custom-variant library-tree-beside {
-  @container column (width >= 36rem) {
+  @container column (width >= 56rem) {
     @slot;
+  }
+  body:not(.is-phone) &,
+  [data-library-column]:not([data-library-short]) & {
+    @container column (width >= 36rem) {
+      @slot;
+    }
   }
 }
 @custom-variant library-tree-over {
   @container column (width < 36rem) {
     @slot;
+  }
+  .is-phone [data-library-short] & {
+    @container column (width < 56rem) {
+      @slot;
+    }
   }
 }
 
