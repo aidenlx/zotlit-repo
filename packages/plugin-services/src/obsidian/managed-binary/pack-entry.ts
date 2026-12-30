@@ -143,8 +143,9 @@ export const makePackEntry = Effect.fn("PackEntry.make")(function* (
         location,
       });
     const entry: ReadyPackEntry = {
-      ...read.entries.get(name)!,
-      companions: companions.map((other) => read.entries.get(other)!.bytes),
+      bytes: read.entries.get(name)!,
+      companions: companions.map((other) => read.entries.get(other)!),
+      sha256: accepted[0]!.sha256,
       version: location.version,
     };
     return entry;

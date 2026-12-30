@@ -6,11 +6,7 @@ The package has no dependency (`dependencies` in its `package.json` is absent), 
 
 ## Files
 
-- `src/format.ts` — the container: `PACK_COMPAT` (the compatibility integer), the index line (`PACK_INDEX_BYTES` bytes on line 1, a comment that holds JSON: `compat`, and each entry's `name`, `offset`, `length`, the `sha256` of its content as a pin states it, and `upstreamVersion`), and `PackFailure`. Each offset counts bytes from the start of the file, because Obsidian appends text at the end of `main.js` on install.
-- `src/reader.ts` — reads pinned entries through a `ReadRange` that the host gives: in Obsidian, `vaultFileRanges` of `@zotlit/obsidian-kit/obsidian-vault-file.ts`. A rejection whose `reason` is `missing` means that the pack is absent. A Worker has no such port, so the page reads with `readPackText` and the Worker decodes with `decodePackText`.
+- `src/format.ts` — the container: `PACK_COMPAT` (the compatibility integer), the index line (`PACK_INDEX_BYTES` bytes on line 1, a comment that holds JSON: `compat`, and each entry's `name`, `offset`, `length`, the `sha256` of its content as a pin states it, the `textSha256` of its packed text, and `upstreamVersion`), and `PackFailure`. Each offset counts bytes from the start of the file, because Obsidian appends text at the end of `main.js` on install.
+- `src/reader.ts` — reads pinned entries through a `ReadRange` that the host gives: in Obsidian, `vaultFileRanges` of `@zotlit/obsidian-kit/obsidian-vault-file.ts`. A rejection whose `reason` is `missing` means that the pack is absent. An entry is accepted when its `sha256` equals the pin and its packed text hashes to `textSha256`. A Worker has no such port, so the page reads with `readPackTexts`, and the Worker decodes with `entryBytes`, or with `entryContent` as a stream.
 - `src/file-group.ts` — `encodeFileGroup` and `decodeFileGroup`: one entry that holds many named files, for files too many to have an index entry each.
 - `src/obsidian/install.ts` — `applyObsidianInstall`: the text changes Obsidian 1.15.1 makes to a downloaded `main.js`.
-
-## Decoding
-
-The reader decodes base64 through `fetch` of a `data:` URL, the host's own decoder, and gunzips with `DecompressionStream`. `Uint8Array.fromBase64` is a slow polyfill on WebView 124 and absent in its Worker. Keep the reader inside that API floor.

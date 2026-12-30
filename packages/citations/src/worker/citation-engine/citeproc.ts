@@ -27,8 +27,13 @@ export interface Citeproc {
 const NO_TEXT = -1;
 const ANSWER_HEADER_BYTES = 8;
 
-export async function loadCiteproc(module: BufferSource): Promise<Citeproc> {
-  const { instance } = await WebAssembly.instantiate(module, {});
+export async function loadCiteproc(
+  content: ReadableStream<Uint8Array<ArrayBuffer>>,
+): Promise<Citeproc> {
+  const module = await WebAssembly.compileStreaming(
+    new Response(content, { headers: { "Content-Type": "application/wasm" } }),
+  );
+  const instance = await WebAssembly.instantiate(module, {});
   const { memory, malloc, free, renderBibliography, renderCitations } =
     instance.exports as CiteprocExports;
   const encoder = new TextEncoder();

@@ -4,6 +4,7 @@ const ES_LIB = [
   "es2025",
   "es2026.error",
   "es2026.array",
+  "es2026.typedarrays",
   "esnext.disposable",
   "esnext.temporal",
   "esnext.date",

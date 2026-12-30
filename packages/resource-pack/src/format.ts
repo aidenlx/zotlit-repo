@@ -1,6 +1,6 @@
 export const PACK_COMPAT = 1;
 
-export const PACK_INDEX_BYTES = 4096;
+export const PACK_INDEX_BYTES = 8192;
 
 const INDEX_OPEN = "/*zotlit-resource-pack ";
 const INDEX_CLOSE = "*/\n";
@@ -9,7 +9,10 @@ export interface PackIndexEntry {
   readonly name: string;
   readonly offset: number;
   readonly length: number;
+  /** The SHA-256 of the content, as a pin states it. */
   readonly sha256: string;
+  /** The SHA-256 of the packed text: the `length` bytes at `offset`. */
+  readonly textSha256: string;
   readonly upstreamVersion: string;
 }
 
@@ -60,15 +63,14 @@ export function encodeIndex(index: PackIndex): Uint8Array<ArrayBuffer> {
 
 function isIndexEntry(value: unknown): value is PackIndexEntry {
   if (typeof value !== "object" || value === null) return false;
-  const { name, offset, length, sha256, upstreamVersion } = value as Record<
-    string,
-    unknown
-  >;
+  const { name, offset, length, sha256, textSha256, upstreamVersion } =
+    value as Record<string, unknown>;
   return (
     typeof name === "string" &&
     Number.isSafeInteger(offset) &&
     Number.isSafeInteger(length) &&
     typeof sha256 === "string" &&
+    typeof textSha256 === "string" &&
     typeof upstreamVersion === "string"
   );
 }

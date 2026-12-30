@@ -3,7 +3,10 @@ import { Context, Effect, Layer } from "effect";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import type { RequiredPackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
-import { requiredEntry } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
+import {
+  requiredEntry,
+  requiredEntryText,
+} from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
 import type { PackScript } from "@zotlit/resource-pack/script.ts";
 
 import type { CitationEngineApi, CitationEngineOptions } from "./engine.ts";
@@ -22,18 +25,18 @@ export const layerCitationEngine = (
     CitationEngine,
     Effect.gen(function* () {
       const { required } = yield* ResourcePackPlatform;
-      const bytesOf = (source: string | PackScript, label: string) =>
-        Effect.map(
-          requiredEntry(required, {
-            source,
-            label,
-            logCategory: ["citation-engine"],
-          }),
-          ({ bytes }) => bytes,
-        );
+      const worker = requiredEntry(required, {
+        source: workerScript,
+        label: "citation engine worker",
+        logCategory: ["citation-engine"],
+      });
       const engine = yield* makeCitationEngine({
-        workerSource: bytesOf(workerScript, "citation engine worker"),
-        module: bytesOf("citeproc", "citation module"),
+        workerSource: Effect.map(worker, ({ bytes }) => bytes),
+        packedModule: requiredEntryText(required, {
+          name: "citeproc",
+          label: "citation module",
+          logCategory: ["citation-engine"],
+        }),
         idleTimeToLive,
       });
       return CitationEngine.of(engine);

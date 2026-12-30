@@ -164,7 +164,7 @@ async function readHandle(
   handle: NodeFileHandle,
   { offset, length }: Range,
   signal?: AbortSignal,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const bytes = new Uint8Array(length);
   let filled = 0;
   while (filled < length) {
@@ -235,7 +235,7 @@ interface RangeRequest extends Range {
 interface RangeAnswer {
   readonly status: number;
   readonly total: number | null;
-  readonly bytes: Uint8Array | null;
+  readonly bytes: Uint8Array<ArrayBuffer> | null;
 }
 
 type ReadInTurn = (request: RangeRequest) => Promise<RangeAnswer>;
@@ -284,10 +284,10 @@ function totalOf(
 }
 
 async function readUpTo(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
+  reader: ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>>,
   limit: number,
-): Promise<Uint8Array> {
-  let bytes: Uint8Array | undefined;
+): Promise<Uint8Array<ArrayBuffer>> {
+  let bytes: Uint8Array<ArrayBuffer> | undefined;
   let filled = 0;
   while (filled < limit) {
     const { value, done } = await unlessStalled(() => reader.read());
@@ -306,11 +306,11 @@ async function askLocalServer<T>(
   { adapter, path }: ServedFile,
   take: (
     response: Response,
-    readUpTo: (limit: number) => Promise<Uint8Array>,
+    readUpTo: (limit: number) => Promise<Uint8Array<ArrayBuffer>>,
   ) => Promise<T>,
   { range, signal }: { readonly range?: Range; readonly signal?: AbortSignal },
 ): Promise<T> {
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let reader: ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>> | undefined;
   try {
     const response = await unlessStalled((stalled) =>
       fetch(adapter.getResourcePath(path), {
@@ -369,7 +369,7 @@ async function localServerRead(
   file: ServedFile,
   request: RangeRequest,
   signal?: AbortSignal,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const { bytes, status } = await localServerTurn(
     file,
     (read) => read(request),
@@ -387,7 +387,7 @@ function localServerWhole(
   file: ServedFile,
   size: number,
   signal?: AbortSignal,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   return askLocalServer(file, (_response, readUpTo) => readUpTo(size), {
     signal,
   });
@@ -512,7 +512,7 @@ export async function openVaultFile(
 export function vaultFileRanges(
   { vault: { adapter } }: App,
   path: string,
-): (offset: number, length: number) => Promise<Uint8Array> {
+): (offset: number, length: number) => Promise<Uint8Array<ArrayBuffer>> {
   if (hasNode(adapter))
     return async (offset, length) => {
       const handle = await adapter.fsPromises
@@ -528,7 +528,7 @@ export function vaultFileRanges(
         await handle.close();
       }
     };
-  let whole: Promise<Uint8Array> | undefined;
+  let whole: Promise<Uint8Array<ArrayBuffer>> | undefined;
   return async (offset, length) => {
     if (await servesRanges(adapter, path))
       return localServerRead({ adapter, path }, { offset, length });

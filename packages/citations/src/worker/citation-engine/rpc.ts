@@ -30,5 +30,5 @@ export const CitationEngineRpc = RpcGroup.make(
 );
 
 export const CitationEngineInit = Schema.Struct({
-  module: Transferable.Uint8Array,
+  packedModule: Transferable.Uint8Array,
 });

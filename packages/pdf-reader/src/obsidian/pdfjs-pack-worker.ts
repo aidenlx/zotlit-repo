@@ -1,12 +1,12 @@
 import { decodeFileGroup } from "@zotlit/resource-pack/file-group.ts";
 import type { PackFailure } from "@zotlit/resource-pack/format.ts";
-import type { PackText } from "@zotlit/resource-pack/reader.ts";
-import { decodePackText } from "@zotlit/resource-pack/reader.ts";
+import { entryBytes } from "@zotlit/resource-pack/reader.ts";
+
+import { PDFJS_PACK_ENTRIES } from "#/pack-entries.ts";
 
 export interface PackRequest {
-  readonly text: PackText;
-  readonly worker: string;
-  readonly data: string;
+  readonly packedWorker: Uint8Array<ArrayBuffer>;
+  readonly packedData: Uint8Array<ArrayBuffer>;
 }
 
 export type PackAnswer =
@@ -18,24 +18,21 @@ export type PackAnswer =
   | { readonly ok: false; readonly failure: PackFailure };
 
 async function answer({
-  text,
-  worker,
-  data,
+  packedWorker,
+  packedData,
 }: PackRequest): Promise<PackAnswer> {
-  const read = await decodePackText(text);
-  if (!read.ok) return read;
   try {
     return {
       ok: true,
-      worker: read.entries.get(worker)!.bytes,
-      files: decodeFileGroup(read.entries.get(data)!.bytes),
+      worker: await entryBytes(packedWorker),
+      files: decodeFileGroup(await entryBytes(packedData)),
     };
   } catch (error) {
     return {
       ok: false,
       failure: {
         kind: "entry-damaged",
-        name: data,
+        name: PDFJS_PACK_ENTRIES.data,
         detail: error instanceof Error ? error.message : String(error),
       },
     };

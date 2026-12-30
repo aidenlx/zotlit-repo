@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 import { writePack } from "@zotlit/resource-pack/writer.ts";
@@ -50,7 +51,27 @@ describe("checkPack", () => {
       alpha: pin(ALPHA),
     });
     expect(report.failures).toEqual([
-      `Pack Entry "alpha" does not read back as its pin: entry-damaged: The entry hashes to ${sha256(BETA)}, and ZotLit accepts ${sha256(ALPHA)}`,
+      `Pack Entry "alpha" does not read back as its pin: entry-damaged: The entry holds ${sha256(BETA)}, and ZotLit accepts ${sha256(ALPHA)}`,
+    ]);
+  });
+
+  it("fails an entry whose packed text holds other content than its pin", async () => {
+    const built = await writePack({
+      entries: [
+        {
+          name: "alpha",
+          bytes: ALPHA,
+          sha256: sha256(ALPHA),
+          upstreamVersion: "1.0.0",
+        },
+      ],
+      gzip: async () => gzipSync(BETA),
+    });
+    const report = await checkPack(new TextDecoder().decode(built), {
+      alpha: pin(ALPHA),
+    });
+    expect(report.failures).toEqual([
+      'Pack Entry "alpha" holds other content than its pin',
     ]);
   });
 
@@ -84,7 +105,9 @@ describe("checkPack", () => {
       { alpha: pin(ALPHA) },
     );
     expect(report.failures).toEqual([
-      'Pack Entry "alpha" does not read back as its pin: entry-damaged: TypeError',
+      expect.stringMatching(
+        /^Pack Entry "alpha" does not read back as its pin: entry-damaged: The packed text hashes to /,
+      ),
     ]);
   });
 

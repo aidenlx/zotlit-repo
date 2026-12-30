@@ -4,19 +4,18 @@ import type { AcceptedEntry } from "#pins.ts";
 import { PACK_COMPAT, PACK_INDEX_BYTES, parseIndex } from "#format.ts";
 import { sha256Hex } from "#sha256.ts";
 
-/** Reads one range of the pack file. It rejects with an error whose `reason` is `missing` when the file is not there. */
-export type ReadRange = (offset: number, length: number) => Promise<Uint8Array>;
+/** Reads one range of the pack file into a buffer that the caller then owns. It rejects with an error whose `reason` is `missing` when the file is not there. */
+export type ReadRange = (
+  offset: number,
+  length: number,
+) => Promise<Uint8Array<ArrayBuffer>>;
 
 export type PackRead =
-  | {
-      readonly ok: true;
-      readonly bytes: Uint8Array<ArrayBuffer>;
-      readonly sha256: string;
-    }
+  | { readonly ok: true; readonly bytes: Uint8Array<ArrayBuffer> }
   | { readonly ok: false; readonly failure: PackFailure };
 
 export function bytesRange(pack: Uint8Array): ReadRange {
-  return async (offset, length) => pack.subarray(offset, offset + length);
+  return async (offset, length) => pack.slice(offset, offset + length);
 }
 
 const refused = (
@@ -35,13 +34,29 @@ const isMissing = (error: unknown): boolean =>
 const detailOf = (error: unknown): string =>
   error instanceof Error ? error.message || error.name : String(error);
 
-async function decodeEntry(text: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
-  const response = await fetch(
-    `data:application/octet-stream;base64,${new TextDecoder().decode(text)}`,
-  );
-  if (!response.body) throw new Error("The entry decoded to no body");
-  const raw = response.body.pipeThrough(new DecompressionStream("gzip"));
-  return new Uint8Array(await new Response(raw).arrayBuffer());
+const BASE64_PART = 0x40000;
+
+export function entryContent(
+  text: Uint8Array,
+): ReadableStream<Uint8Array<ArrayBuffer>> {
+  const decoder = new TextDecoder();
+  let at = 0;
+  return new ReadableStream<Uint8Array<ArrayBuffer>>(
+    {
+      pull(controller) {
+        if (at >= text.length) return controller.close();
+        const part = text.subarray(at, (at += BASE64_PART));
+        controller.enqueue(Uint8Array.fromBase64(decoder.decode(part)));
+      },
+    },
+    { highWaterMark: 0 },
+  ).pipeThrough(new DecompressionStream("gzip"));
+}
+
+export async function entryBytes(
+  text: Uint8Array,
+): Promise<Uint8Array<ArrayBuffer>> {
+  return new Uint8Array(await new Response(entryContent(text)).arrayBuffer());
 }
 
 const VERSION = /^(?:0|[1-9]\d*)(?:[.-](?:[a-z]+|0|[1-9]\d*))*$/;
@@ -79,11 +94,14 @@ function compareVersions(a: string, b: string): number {
 function unaccepted(
   entry: PackIndexEntry,
   accepted: AcceptedEntry,
-  detail: string,
 ): PackFailure {
   const version = entry.upstreamVersion;
   if (version === accepted.version || !VERSION.test(version)) {
-    return { kind: "entry-damaged", name: entry.name, detail };
+    return {
+      kind: "entry-damaged",
+      name: entry.name,
+      detail: `The entry holds ${entry.sha256}, and ZotLit accepts ${accepted.sha256}`,
+    };
   }
   const older = compareVersions(version, accepted.version) < 0;
   return {
@@ -94,34 +112,19 @@ function unaccepted(
   };
 }
 
-export type PackReads =
+export type PackTexts =
   | {
       readonly ok: true;
-      readonly entries: ReadonlyMap<
-        string,
-        { readonly bytes: Uint8Array<ArrayBuffer>; readonly sha256: string }
-      >;
+      /** Each text is a view of the one buffer of the read. */
+      readonly texts: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
     }
   | { readonly ok: false; readonly failure: PackFailure };
 
-export interface PackText {
-  readonly entries: readonly {
-    readonly accepted: AcceptedEntry;
-    readonly found: PackIndexEntry;
-  }[];
-  readonly bytes: Uint8Array;
-  readonly start: number;
-}
-
-export type PackTextRead =
-  | { readonly ok: true; readonly text: PackText }
-  | { readonly ok: false; readonly failure: PackFailure };
-
-/** Reads the index and then, in one more read, every accepted entry. */
-export async function readPackText(
+/** Reads the index and then, in one more read, the packed text of every accepted entry. */
+export async function readPackTexts(
   read: ReadRange,
   accepted: readonly AcceptedEntry[],
-): Promise<PackTextRead> {
+): Promise<PackTexts> {
   let head: Uint8Array;
   try {
     head = await read(0, PACK_INDEX_BYTES);
@@ -146,59 +149,55 @@ export async function readPackText(
       reader: PACK_COMPAT,
     });
   }
-  const entries: PackText["entries"][number][] = [];
+  const entries: PackIndexEntry[] = [];
   for (const pin of accepted) {
-    const { name } = pin;
+    const { name, sha256 } = pin;
     const found = index.entries.find((candidate) => candidate.name === name);
     if (!found) return refused({ kind: "entry-missing", name });
-    entries.push({ accepted: pin, found });
+    if (found.sha256 !== sha256) return refused(unaccepted(found, pin));
+    entries.push(found);
   }
-  const start = Math.min(...entries.map(({ found }) => found.offset));
-  const end = Math.max(
-    ...entries.map(({ found }) => found.offset + found.length),
-  );
+  const start = Math.min(...entries.map(({ offset }) => offset));
+  const end = Math.max(...entries.map(({ offset, length }) => offset + length));
+  let bytes: Uint8Array<ArrayBuffer>;
   try {
-    const bytes = await read(start, end - start);
-    return { ok: true, text: { entries, bytes, start } };
+    bytes = await read(start, end - start);
   } catch (error) {
     return refused({ kind: "pack-unreadable", detail: detailOf(error) });
   }
+  const texts = new Map<string, Uint8Array<ArrayBuffer>>();
+  for (const { name, offset, length, textSha256 } of entries) {
+    const text = bytes.subarray(offset - start, offset - start + length);
+    const actual = await sha256Hex(text);
+    if (actual !== textSha256) {
+      return refused({
+        kind: "entry-damaged",
+        name,
+        detail: `The packed text hashes to ${actual}, and the index states ${textSha256}`,
+      });
+    }
+    texts.set(name, text);
+  }
+  return { ok: true, texts };
 }
 
-export async function decodePackText(text: PackText): Promise<PackReads> {
-  const entries = new Map<
-    string,
-    { readonly bytes: Uint8Array<ArrayBuffer>; readonly sha256: string }
-  >();
-  for (const { accepted: pin, found: entry } of text.entries) {
-    const at = entry.offset - text.start;
-    let bytes: Uint8Array<ArrayBuffer>;
-    try {
-      bytes = await decodeEntry(text.bytes.subarray(at, at + entry.length));
-    } catch (error) {
-      return refused(unaccepted(entry, pin, detailOf(error)));
+export type PackReads =
+  | {
+      readonly ok: true;
+      readonly entries: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
     }
-    const actual = await sha256Hex(bytes);
-    if (actual !== pin.sha256) {
-      return refused(
-        unaccepted(
-          entry,
-          pin,
-          `The entry hashes to ${actual}, and ZotLit accepts ${pin.sha256}`,
-        ),
-      );
-    }
-    entries.set(pin.name, { bytes, sha256: actual });
-  }
-  return { ok: true, entries };
-}
+  | { readonly ok: false; readonly failure: PackFailure };
 
 export async function readPackEntries(
   read: ReadRange,
   accepted: readonly AcceptedEntry[],
 ): Promise<PackReads> {
-  const result = await readPackText(read, accepted);
-  return result.ok ? decodePackText(result.text) : result;
+  const result = await readPackTexts(read, accepted);
+  if (!result.ok) return result;
+  const entries = new Map<string, Uint8Array<ArrayBuffer>>();
+  for (const [name, text] of result.texts)
+    entries.set(name, await entryBytes(text));
+  return { ok: true, entries };
 }
 
 export async function readPackEntry(
@@ -206,7 +205,7 @@ export async function readPackEntry(
   accepted: AcceptedEntry,
 ): Promise<PackRead> {
   const result = await readPackEntries(read, [accepted]);
-  if (!result.ok) return result;
-  const { bytes, sha256 } = result.entries.get(accepted.name)!;
-  return { ok: true, bytes, sha256 };
+  return result.ok
+    ? { ok: true, bytes: result.entries.get(accepted.name)! }
+    : result;
 }

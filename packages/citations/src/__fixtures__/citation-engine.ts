@@ -3,6 +3,7 @@ import { Duration, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { RpcServer } from "effect/rpc";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { constants, gzipSync } from "node:zlib";
 
 import type {
   CitationEngineApi,
@@ -45,8 +46,12 @@ export function spawnWithHandlers(
 export const spawnInProcess = () =>
   spawnWithHandlers(layerCitationEngineHandlers());
 
-export const citeprocModule = Effect.promise(async () =>
-  Uint8Array.from(await readFile(CITEPROC_PATH)),
+export const packedCiteproc = Effect.promise(async () =>
+  new TextEncoder().encode(
+    gzipSync(await readFile(CITEPROC_PATH), {
+      level: constants.Z_BEST_SPEED,
+    }).toString("base64"),
+  ),
 );
 
 export const makeInProcessCitationEngine = (
@@ -54,7 +59,7 @@ export const makeInProcessCitationEngine = (
 ) =>
   makeCitationEngine({
     workerSource: Effect.succeed(""),
-    module: citeprocModule,
+    packedModule: packedCiteproc,
     idleTimeToLive: Duration.infinity,
     spawn: spawnInProcess,
     ...options,

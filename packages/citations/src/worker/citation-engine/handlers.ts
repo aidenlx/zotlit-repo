@@ -1,6 +1,8 @@
 import { Effect, Schema } from "effect";
 import { RpcWorker } from "effect/rpc";
 
+import { entryContent } from "@zotlit/resource-pack/reader.ts";
+
 import { BlocksSchema } from "./ast-schema.ts";
 import type { Citeproc, CiteprocAnswer } from "./citeproc.ts";
 import { loadCiteproc } from "./citeproc.ts";
@@ -22,9 +24,9 @@ export const layerCitationEngineHandlers = (load = loadCiteproc) =>
     Effect.gen(function* () {
       // The calls report a failed load: a worker that ends here answers none of them.
       const loaded = yield* RpcWorker.initialMessage(CitationEngineInit).pipe(
-        Effect.flatMap(({ module }) =>
+        Effect.flatMap(({ packedModule }) =>
           Effect.tryPromise({
-            try: () => load(module),
+            try: () => load(entryContent(packedModule)),
             catch: (error) => crashed(error),
           }),
         ),
