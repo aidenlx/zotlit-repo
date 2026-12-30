@@ -3,26 +3,27 @@ import { join } from "node:path";
 
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import type { PackSource } from "@zotlit/resource-pack/writer.ts";
-import type { TreeBuild } from "@zotlit/search-tokenizer/libraries.ts";
-import { BINARIES, SQLITE_ENGINE } from "@zotlit/search-tokenizer/libraries.ts";
+import type { Binary, TreeBuild } from "@zotlit/search-tokenizer/libraries.ts";
+import {
+  SQLITE_ENGINE,
+  TOKENIZER_BINARIES,
+} from "@zotlit/search-tokenizer/libraries.ts";
 
 const SOURCE =
   "https://github.com/aidenlx/zotlit-repo/tree/main/packages/search-tokenizer";
 
-export interface SearchTokenizerEntries {
+export interface BinaryEntries {
   readonly sources: readonly PackSource[];
   readonly notice: string;
 }
 
-export async function searchTokenizerEntries(
+export async function binarySources(
+  binaries: readonly Binary[],
   pins: PackPins,
-  {
-    tree,
-    packageDir,
-  }: { readonly tree: TreeBuild; readonly packageDir: string },
-): Promise<SearchTokenizerEntries> {
+  tree: TreeBuild,
+): Promise<PackSource[]> {
   const sources: PackSource[] = [];
-  for (const target of BINARIES) {
+  for (const target of binaries) {
     const pin = pins[target.name];
     const path = tree.find(target.file);
     if (path === null) {
@@ -41,6 +42,17 @@ export async function searchTokenizerEntries(
       upstreamVersion: pin.version,
     });
   }
+  return sources;
+}
+
+export async function searchTokenizerEntries(
+  pins: PackPins,
+  {
+    tree,
+    packageDir,
+  }: { readonly tree: TreeBuild; readonly packageDir: string },
+): Promise<BinaryEntries> {
+  const sources = await binarySources(TOKENIZER_BINARIES, pins, tree);
   const licence = await readFile(join(packageDir, "NOTICE"), "utf8");
   const { sqlite } = JSON.parse(
     await readFile(join(packageDir, "toolchain.json"), "utf8"),
