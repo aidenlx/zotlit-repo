@@ -5,7 +5,7 @@ import type {
   OpenTarget,
 } from "#obsidian/attachment-open/open-target.ts";
 import { it } from "@effect/vitest";
-import { Effect, Fiber, Layer, PubSub, Queue, Stream } from "effect";
+import { Effect, Fiber, Layer, Option, PubSub, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { App, ConfirmationModal } from "obsidian";
 import { expect, vi } from "vitest";
@@ -23,6 +23,7 @@ import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/u
 import type { UnsentLibraryState } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import {
   localApiClient,
+  localApiDisabled,
   rootOk,
   unreachable,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
@@ -50,6 +51,8 @@ import {
   onlineRepository,
   USER_ID,
 } from "#__fixtures__/online-annotations.ts";
+import { markOf, markUnit } from "#core/unsent-annotation/mark.ts";
+import { copyOf } from "#core/unsent-annotation/model.ts";
 import { accessPrompt } from "#obsidian/annot-view/card-conflict.ts";
 import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 import { onlineAccessNotice } from "#obsidian/annotation-repository/capability-notices.ts";
@@ -695,20 +698,21 @@ it.effect(
 
 const FIRST = "FirstZotero1";
 const OTHER = "OtherZotero1";
-type Step = "first data" | "other data" | "closed" | "no folder" | "folder";
+type Step =
+  | "first data"
+  | "other data"
+  | "closed"
+  | "no access"
+  | "no folder"
+  | "folder";
 
 const besideZotero = Effect.fnUntraced(function* (
   records: readonly UnsentAnnotation[],
 ) {
   const online = yield* onlineRepository({ disk: deviceDisk(records) });
-  let open: string | null = null;
+  let answers: () => Response = unreachable;
   const { service: api, bridge } = yield* Effect.acquireRelease(
-    Effect.promise(() =>
-      localApiClient({
-        root: () =>
-          open ? rootOk({ "Zotero-Server-ID": open }) : unreachable(),
-      }),
-    ),
+    Effect.promise(() => localApiClient({ root: () => answers() })),
     ({ disposable }) => Effect.promise(() => disposable[Symbol.asyncDispose]()),
   );
   let hasFolder = true;
@@ -747,12 +751,17 @@ const besideZotero = Effect.fnUntraced(function* (
       ]),
     ),
   );
-  return Effect.fnUntraced(function* (step: Step) {
+  const goes = Effect.fnUntraced(function* (step: Step) {
     if (step === "folder" || step === "no folder") {
       hasFolder = step === "folder";
       yield* PubSub.publish(events, { _tag: "changed" });
     } else {
-      open = { "first data": FIRST, "other data": OTHER, closed: null }[step];
+      answers = {
+        "first data": () => rootOk({ "Zotero-Server-ID": FIRST }),
+        "other data": () => rootOk({ "Zotero-Server-ID": OTHER }),
+        closed: unreachable,
+        "no access": localApiDisabled,
+      }[step];
       yield* Effect.promise(() => bridge.runPromise(api.probe));
     }
     for (let turn = 0; turn < 5; turn++)
@@ -762,6 +771,7 @@ const besideZotero = Effect.fnUntraced(function* (
         noticeContentOf(messages[0]).title === m.capability_server_changed(),
     ).length;
   });
+  return { library, goes };
 });
 
 it.effect.each<{
@@ -802,13 +812,74 @@ it.effect.each<{
 ])("tells that Zotero has other data open: $when", ({ steps, unsent }) =>
   Effect.gen(function* () {
     const record = yield* unsentComment;
-    const goes = yield* besideZotero(
+    const { goes } = yield* besideZotero(
       unsent ? [{ ...record, target: FIRST }] : [],
     );
     const seen: (readonly [Step, number])[] = [];
     for (const [step] of steps) seen.push([step, yield* goes(step)]);
     expect(seen).toEqual(steps);
   }),
+);
+
+it.effect("tells that the changes wait for Zotero while it is closed", () =>
+  Effect.gen(function* () {
+    const record = yield* unsentComment;
+    const { library, goes } = yield* besideZotero([
+      { ...record, target: FIRST },
+    ]);
+    const states = yield* Queue.unbounded<UnsentLibraryState>();
+    yield* Effect.forkScoped(
+      Stream.runForEach(library.changes, (state) => Queue.offer(states, state)),
+    );
+    (yield* expected(Queue.take(states))).toMatchObject({
+      summary: { waiting: 1 },
+      condition: { kind: "ready" },
+    });
+    for (const [step, kind] of [
+      ["closed", "offline"],
+      ["first data", "ready"],
+      ["closed", "offline"],
+      ["no access", "ready"],
+    ] as const) {
+      yield* goes(step);
+      const next = yield* Queue.poll(states);
+      expect(Option.getOrNull(next), step).toMatchObject({
+        condition: { kind },
+      });
+    }
+  }),
+);
+
+it.effect(
+  "names the comment and the tag of the user before a long highlight in the question to discard",
+  () =>
+    Effect.gen(function* () {
+      const { online, annotationKey } = yield* inMyLibrary();
+      online.zotero.network.connected = false;
+      yield* online.service.patchComment(annotationKey, "check this again");
+      yield* online.service.editTags(annotationKey, ["to read"]);
+      yield* online.service.submitTags(annotationKey);
+      const record = online.disk.records()[0]!;
+      const copy = copyOf(record)!;
+      const text = "Rule after rule. ".repeat(20);
+      const mark = markUnit({ ...markOf(copy.fields), text });
+      const { discard } = yield* localOf([
+        {
+          ...record,
+          target: "OtherDatabase",
+          server: { ...copy, fields: { ...copy.fields, mark } },
+        },
+      ]);
+      using question = answerConfirmation(false);
+      let asked: string | null = null;
+      question.opened.mockImplementation(function (this: ConfirmationModal) {
+        asked = this.contentEl.textContent;
+        this.close();
+      });
+      yield* discard("OtherDatabase");
+
+      expect(asked).toMatch(/check this again.*to read.*Rule after rule/);
+    }),
 );
 
 it.effect(
