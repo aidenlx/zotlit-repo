@@ -1,3 +1,6 @@
+// The particle parser is adapted from citeproc-js 1.4.61 (`CSL.parseParticles`).
+// Original implementation © 2009-2019 Frank Bennett, used under AGPL-3.0-or-later. See NOTICE.
+
 import { regex } from "@zotlit/config/regex";
 
 export interface CslPersonName {

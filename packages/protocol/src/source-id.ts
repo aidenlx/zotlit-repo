@@ -13,6 +13,7 @@ export type SourceMismatchResponse = typeof sourceMismatchResponseSchema.Type;
 
 const DJB2A_SEED = 5381;
 
+// Adapted from sindresorhus/djb2a, © Sindre Sorhus, MIT License. See NOTICE.
 export function djb2a(input: string): number {
   let hash = DJB2A_SEED;
   for (let index = 0; index < input.length; index++) {

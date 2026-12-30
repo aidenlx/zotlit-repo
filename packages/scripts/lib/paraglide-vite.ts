@@ -1,3 +1,6 @@
+// The watch and compile steps are adapted from opral/paraglide-js `src/bundler-plugins/unplugin.ts`.
+// Original implementation © 2025 Opral US Inc., MIT License. See NOTICE.
+
 import type { CompilerOptions } from "@inlang/paraglide-js";
 import { compile } from "@inlang/paraglide-js";
 import { createHash } from "node:crypto";

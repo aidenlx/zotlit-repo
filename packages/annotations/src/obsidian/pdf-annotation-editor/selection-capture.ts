@@ -302,6 +302,7 @@ function clip(rect: ClientBox, box: ClientBox): ClientBox | null {
   return empty ? null : clipped;
 }
 
+// Adapted from Mozilla PDF.js `src/shared/util.js` (v5.3.31), © Mozilla Foundation, Apache License 2.0. See NOTICE.
 export function inverseTransform(
   transform: readonly number[],
 ): readonly number[] | null {

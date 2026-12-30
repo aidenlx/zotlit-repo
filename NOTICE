@@ -45,7 +45,8 @@ Derived files include (non-exhaustive):
                                           languageToISO6391 algorithm
   packages/shared/src/search-fold.ts    — normalizeForSearch
                                           (chrome/content/zotero/xpcom/utilities_internal.js)
-  packages/zotero-types/src/typings/    — consumed Zotero host API declarations
+  packages/zotero-types/src/typings/    — consumed Zotero host API declarations. platform.d.ts
+                                          also follows Firefox interfaces, named below
   packages/zotero-types/src/keys.ts     — object key validation
   packages/zotero-types/src/uri.ts      — zotero:// link building
   packages/zotero-types/src/date.ts     — Zotero.Date.isMultipart
@@ -97,7 +98,8 @@ Derived files include (non-exhaustive):
                                           and setField
                                           (chrome/content/zotero/xpcom/utilities/date.js,
                                           chrome/content/zotero/xpcom/data/item.js)
-  packages/db/src/replica/normalize.ts and writer.ts
+  packages/db/src/replica/normalize.ts,
+  packages/db/src/replica/writer.ts
                                         — Zotero.Item.prototype.fromJSON and the item save
                                           (chrome/content/zotero/xpcom/data/item.js,
                                           chrome/content/zotero/xpcom/data/creators.js,
@@ -106,10 +108,99 @@ Derived files include (non-exhaustive):
                                           chrome/content/zotero/xpcom/data/dataObject.js)
   packages/db/src/replica/sync-store.ts — the lastRead synced setting of a group attachment
                                           (chrome/content/zotero/xpcom/attachmentReadObserver.js)
+  packages/db/src/replica/schema.ts,
+  packages/db/src/replica/vocabulary.ts
+                                        — the tables and the vocabulary IDs
+                                          (resource/schema/userdata.sql, resource/schema/system.sql,
+                                          chrome/content/zotero/xpcom/schema.js)
+  packages/web-library/src/api-client.ts,
+  packages/web-library/src/download.ts
+                                        — the order of a sync and its retry steps
+                                          (chrome/content/zotero/xpcom/sync/syncEngine.js,
+                                          chrome/content/zotero/xpcom/sync/syncAPIClient.js)
 
 Each entry names the upstream algorithm that the file derives from. Each entry
 with a source path derives from that path in zotero/zotero at commit 213b0d7d7.
-The source files carry no provenance comments.
+
+These files derive from zotero/zotero at release 9.0.3, unless the line names
+another commit:
+
+  packages/db/src/lib/zt-annot.ts       — annotation types and cached image types
+                                          (chrome/content/zotero/xpcom/annotations.js)
+  packages/db/src/lib/zt-attach.ts      — link modes and the attachment path forms
+                                          (chrome/content/zotero/xpcom/attachments.js,
+                                          chrome/content/zotero/xpcom/data/item.js)
+  packages/db/src/lib/zt-date.ts        — the multipart date patterns
+                                          (zotero/utilities date.js, commit fbc4d6ad1c)
+  packages/db/src/lib/zt-path.ts        — getCacheImagePath and getFilePath
+                                          (chrome/content/zotero/xpcom/annotations.js,
+                                          chrome/content/zotero/xpcom/data/item.js,
+                                          chrome/content/zotero/xpcom/attachments.js)
+  packages/db/src/lib/zt-tag.ts         — tag types
+                                          (chrome/content/zotero/xpcom/data/item.js)
+  packages/annotations/src/core/annotation-repository/lock.ts
+                                        — the edit rule of a group annotation
+                                          (chrome/content/zotero/xpcom/annotations.js)
+  packages/annotations/src/obsidian/annotation-repository/write.ts and
+  packages/plugin-services/src/core/zotero-local-api/wire.ts
+                                        — the field rules of an annotation and of the local API
+                                          (chrome/content/zotero/xpcom/data/item.js,
+                                          chrome/content/zotero/xpcom/server/server_localAPI.js,
+                                          commit 22f08d1ceddc)
+  packages/plugin-services/src/desktop/zotero-pref/prefs-file.ts
+                                        — the default profile rule
+                                          (chrome/content/zotero/xpcom/profile.js)
+  apps/zotero/src/kit/zotero-log.js     — Zotero.log
+                                          (chrome/content/zotero/xpcom/zotero.js)
+  apps/zotero/src/kit/bootstrap-reasons.ts
+                                        — the reasons of a plugin start and stop
+                                          (chrome/content/zotero/xpcom/plugins.js, release 11.0)
+
+These files derive from zotero/reader. The files of packages/pdf-structure follow
+commit 132bb787937a, comment-format.ts and annotation-colors.ts follow commit
+9375b4f2bb89, and the files of pdf-annotation-editor follow commit df215c60334d:
+
+  packages/pdf-structure/src/vendor/native-text-selection-map.js
+                                        — a verbatim copy of
+                                          src/pdf/native-text-selection-map.mjs
+  packages/pdf-structure/src/sort-index.ts
+                                        — the sort index
+                                          (src/pdf/selection.js, src/pdf/lib/utilities.js)
+  packages/pdf-structure/src/text-selection.ts
+                                        — the text selection
+                                          (src/pdf/selection.js, src/pdf/pdf-view.js,
+                                          src/pdf/native-text-selection.js)
+  packages/annotations/src/core/annot-view/comment-format.ts
+                                        — the comment format, walkFormat and walkUnformat
+                                          (src/common/components/common/editor.js)
+  packages/plugin-kernel/src/annotation-colors.ts
+                                        — the annotation colours (src/common/defines.js)
+  packages/annotations/src/obsidian/pdf-annotation-editor/geometry-edit.ts
+                                        — the handles, the resize and the arrow keys of a mark
+                                          (src/pdf/pdf-view.js, src/common/defines.js,
+                                          src/pdf/lib/utilities.js, src/pdf/lib/path.js)
+  packages/annotations/src/obsidian/pdf-annotation-editor/free-text-layout.ts
+                                        — the layout and the box of a text annotation
+                                          (src/pdf/lib/text-annotation.js, src/pdf/lib/render.js,
+                                          src/pdf/lib/utilities.js, src/pdf/page.js)
+  packages/annotations/src/obsidian/pdf-annotation-editor/ink-path.ts
+                                        — the smoothing of an ink path
+                                          (src/pdf/lib/path.js, src/pdf/lib/utilities.js)
+  packages/annotations/src/obsidian/pdf-annotation-editor/render.ts
+                                        — the drawing of the marks
+                                          (src/pdf/page.js, src/pdf/lib/utilities.js,
+                                          src/common/defines.js, src/common/reader.js)
+  packages/annotations/src/obsidian/pdf-annotation-editor/creation.ts,
+  packages/annotations/src/obsidian/pdf-annotation-editor/reader-surface-state.ts,
+  packages/annotations/src/obsidian/pdf-annotation-editor/selection-capture.ts,
+  packages/annotations/src/obsidian/pdf-annotation-editor/text-draft.ts,
+  packages/annotations/src/obsidian/pdf-annotation-editor/tools.ts
+                                        — the creation of a mark and the defaults of the tools
+                                          (src/pdf/pdf-view.js, src/pdf/page.js,
+                                          src/pdf/native-text-selection.js,
+                                          src/common/defines.js, src/common/reader.js)
+
+Most of the source files carry no provenance comments.
 
 This project also contains verbatim copies of three data files of zotero/zotero,
 an extract of its locale files, all pinned in
@@ -128,9 +219,17 @@ from them:
   packages/zotero-compat/src/isbn-ranges.ts, packages/zotero-compat/src/date-formats.ts
                                           — generated by scripts/generate-client-data.ts
 
+These files hold other data of Zotero:
+
+  packages/zotero-types/fixtures/item-to-csl.json
+                                          — test data of zotero/zotero and zotero/utilities. The file
+                                          names each source file and its commit
+  packages/scripts/lib/fixture/pristine-zotero.sqlite.gz
+                                          — the database that Zotero makes at its first start
+
 =========================================================================
 
-This project contains a verbatim copy of three modules from Zotero's fork of
+This project contains a verbatim copy of three modules of Zotero's fork of
 PDF.js, pinned to zotero/pdf.js f57fc80d1c07e4cdc50a767ae0b500b5272123b4
 (zotero/reader 132bb787937a540a09513415fd507654eb0e88f9, zotero/zotero
 22f08d1ceddc8bad5718b3bc6eee9d3ae5dccc2c):
@@ -151,6 +250,26 @@ PDF.js, pinned to zotero/pdf.js f57fc80d1c07e4cdc50a767ae0b500b5272123b4
     Copyright 2012 Mozilla Foundation
 
   Each file repeats this notice and its pinned commits in its header.
+
+  Two functions of these modules come from other sources:
+
+    structure.js, computeWordSpacingThreshold — adapted from Xpdf
+      (https://www.xpdfreader.com/opensource.html), Copyright 1996-2019
+      Glyph & Cog, LLC. Xpdf is licensed under the GNU General Public License,
+      version 2 or version 3. ZotLit uses the function under version 3, a copy
+      of which is available at https://www.gnu.org/licenses/gpl-3.0.html
+
+    util.js, basicDeepEqual — by Paul Roub
+      (https://stackoverflow.com/a/25456134), licensed under the Creative
+      Commons Attribution-ShareAlike 4.0 International License, a copy of which
+      is available at https://creativecommons.org/licenses/by-sa/4.0/
+
+One function follows Mozilla PDF.js, at release v5.3.31, under the same
+Apache License, Version 2.0:
+
+  packages/annotations/src/obsidian/pdf-annotation-editor/selection-capture.ts
+                    — inverseTransform (src/shared/util.js)
+                      Copyright 2012 Mozilla Foundation
 
 =========================================================================
 
@@ -269,15 +388,53 @@ This project contains type definitions adapted from pandoc-types
 
 =========================================================================
 
+This project contains a copy of a test file of Pandoc
+(https://github.com/jgm/pandoc), at release 3.10.1, and code that follows its
+citation syntax:
+
+  packages/templates/src/__fixtures__/pandoc-markdown-citations.md
+                    — a verbatim copy (test/markdown-citations.txt)
+  packages/templates/src/pandoc-citation.ts
+                    — the citation key and the citation group
+                      (src/Text/Pandoc/Parsing/Citations.hs,
+                      src/Text/Pandoc/Readers/Markdown.hs)
+
+  Copyright (C) 2006-2024 John MacFarlane
+  Licensed under the GNU General Public License, version 2 or (at your option)
+  any later version. ZotLit uses them under version 3, a copy of which is
+  available at https://www.gnu.org/licenses/gpl-3.0.html
+
+=========================================================================
+
+This project contains code adapted from citeproc-js
+(https://github.com/zotero/citeproc-js), at version 1.4.61, the version that
+Zotero 9.0.3 contains, as zotero/utilities utilities_item.js calls it:
+
+  packages/db/src/lib/zt-csl-name.ts
+                    — CSL.parseParticles and its patterns
+  packages/search-tokenizer/src/record.rs
+                    — CSL.ROMANESQUE_REGEXP and the order of the parts of a name
+
+  Copyright (c) 2009-2019 Frank Bennett
+  Licensed under the Common Public Attribution License, version 1 or any later
+  version, or the GNU Affero General Public License, version 3 or any later
+  version. ZotLit uses the code under the GNU Affero General Public License.
+
+=========================================================================
+
 This project contains code from the Deno standard library
 (https://github.com/denoland/std), at the version that each line names:
 
-  packages/shared/src/async/debounce.ts, async/debounce.test.ts,
-  async/delay.ts and async/delay.test.ts
+  packages/shared/src/async/debounce.ts,
+  packages/shared/src/async/debounce.test.ts,
+  packages/shared/src/async/delay.ts,
+  packages/shared/src/async/delay.test.ts
                     — ported from @std/async 1.4.0
   packages/shared/src/delimited.ts
                     — the quoting of a cell (@std/csv 1.0.6, csv/stringify.ts)
-  packages/shared/src/ini/ini-map.ts, ini/parse.ts and ini/parse.test.ts
+  packages/shared/src/ini/ini-map.ts,
+  packages/shared/src/ini/parse.ts,
+  packages/shared/src/ini/parse.test.ts
                     — ported from @std/ini 0.225.2
 
   The provenance.json files of async/ and ini/ record the changes. The headers
@@ -336,12 +493,136 @@ This project contains code adapted from LogTape
 
 =========================================================================
 
+This project contains code and data from the projects below. Each one is
+licensed under the MIT License, the text of which follows the list:
+
+  Node.js (https://github.com/nodejs/node), lib/path.js
+    packages/plugin-kernel/src/vault-path.ts — basename, dirname, join and normalize
+    Copyright Joyent, Inc. and other Node contributors.
+
+  @hono/node-server (https://github.com/honojs/node-server) 2.0.10, src/url.ts
+    packages/plugin-services/src/desktop/local-server/node-http-server.ts
+                    — the check of the host and the path of a request
+    Copyright (c) 2022 - present, Yusuke Wada and Hono contributors
+
+  emoji-regex-xs (https://github.com/slevithan/emoji-regex-xs) 1.0.0, as
+  valibot (https://github.com/open-circle/valibot) 1.5.0 contains it
+    packages/plugin-kernel/src/highlight-mapping.ts — the pattern of an emoji
+    Copyright (c) 2025 Steven Levithan
+    Copyright (c) Fabian Hiller
+
+  djb2a (https://github.com/sindresorhus/djb2a)
+    packages/protocol/src/source-id.ts — the function djb2a
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+
+  Paraglide JS (https://github.com/opral/paraglide-js), src/bundler-plugins/unplugin.ts
+  at commit abeba5009e22761518964dcfc1ec8f49d4551f41
+    packages/scripts/lib/paraglide-vite.ts — the watch and the compile of the Vite plugin
+    Copyright (c) 2025 Opral US Inc.
+
+  regexpp (https://github.com/eslint-community/regexpp) 4.12.2
+    packages/item-query/src/regexp-unicode.json — the names of the Unicode properties,
+                      written by packages/item-query/scripts/write-unicode.mjs
+    Copyright (c) 2018 Toru Nagashima
+
+  remark-obsidian (https://github.com/quartz-community/remark-obsidian), test/parity/corpus.ts
+  at commit a80395a3d80f351e67a0afdb63b51a604e010c8e
+    packages/citations/src/__fixtures__/citation-index/scan-note-corpus.jsonl
+    packages/citations/src/__fixtures__/citation-index/scan-note-corpus.LICENSE
+    packages/citations/src/worker/citation-index/scan-note.test.ts
+    Copyright (c) 2026 Quartz Community
+
+  Feather (https://github.com/feathericons/feather), icons/database.svg
+    apps/zotero/src/status/database.svg — with other lines and colours
+    Copyright (c) 2013-2023 Cole Bemis
+
+  fast-glob (https://github.com/oxc-project/fast-glob) 1.1.1 and
+  arrayvec (https://github.com/bluss/arrayvec) 0.7.9
+    packages/scripts/fast-glob-wasm/fast_glob.wasm — compiled in
+    Copyright (c) 2025-present VoidZero Inc. & Contributors
+    Copyright (c) 2024 shulaoda
+    Copyright (c) 2023 Devon Govett
+    Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
+
+  The Rust standard library (https://github.com/rust-lang/rust), and
+  dlmalloc (https://github.com/alexcrichton/dlmalloc-rs) 0.2.14 in it
+    packages/scripts/fast-glob-wasm/fast_glob.wasm — compiled in
+    packages/pdf-outline/model/pageline.wasm — compiled in
+    Copyright (c) The Rust Project Contributors
+    Copyright (c) 2014 Alex Crichton
+
+  RE2JS (https://github.com/le0pard/re2js) 2.10.0
+    patches/re2js@2.10.0.patch — lines of the package
+    Copyright (c) 2023 Oleksii Vasyliev
+
+  @codemirror/lang-liquid (https://github.com/codemirror/lang-liquid) 6.3.2
+    patches/@codemirror__lang-liquid@6.3.2.patch — lines of the package
+    Copyright (C) 2018-2023 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+  @better-auth/oauth-provider (https://github.com/better-auth/better-auth) 1.7.29
+    patches/@better-auth__oauth-provider@1.7.29.patch — lines of the package
+    Copyright (c) 2024 - present, Bereket Engida
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+=========================================================================
+
+The Fixture contains the built plugin Hot Reload 0.2.1
+(https://github.com/pjeby/hot-reload), which contains monkey-around 3.0.0
+(https://github.com/pjeby/monkey-around):
+
+  packages/scripts/lib/fixture/vault-plugins/hot-reload/main.js
+  packages/scripts/lib/fixture/vault-plugins/hot-reload/manifest.json
+
+  Both are licensed under the ISC License:
+
+    Copyright 2023 PJ Eby
+
+    Permission to use, copy, modify, and/or distribute this software for any
+    purpose with or without fee is hereby granted, provided that the above
+    copyright notice and this permission notice appear in all copies.
+
+    THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+    WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+    MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+    ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+    WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+    ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+    OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+=========================================================================
+
 This project contains an unmodified upstream schema copy. Its folder's
 provenance.json records the upstream commit.
 
   packages/zotero-types/zotero-schema/schema.json
     from zotero/zotero-schema — https://github.com/zotero/zotero-schema
     Copyright (C) Corporation for Digital Scholarship
+
+  The scripts of packages/zotero-types/scripts generate these modules from it:
+
+    packages/zotero-types/src/csl.ts
+    packages/zotero-types/src/date-fields.ts
+    packages/zotero-types/src/field-labels.ts
+    packages/zotero-types/src/fields.ts
+    packages/zotero-types/src/item-types.ts
+    packages/zotero-types/src/vocabulary.ts
 
 =========================================================================
 
@@ -361,19 +642,31 @@ The published build of @zotlit/shared does not contain this file.
 
 =========================================================================
 
-This project also contains code derived from Mozilla web-ext:
+This project also contains code derived from these projects, each one licensed
+under the Mozilla Public License, version 2.0 (MPL-2.0):
 
-  apps/zotero/scripts/dev-server/remote-firefox.ts
-  apps/zotero/scripts/dev-server/rdp-client.ts
+  web-ext (https://github.com/mozilla/web-ext), by Mozilla and its contributors
+    apps/zotero/scripts/dev-server/remote-firefox.ts — src/firefox/remote.js
+    apps/zotero/scripts/dev-server/rdp-client.ts — src/firefox/rdp-client.js
 
-  Licensed under the Mozilla Public License 2.0 (MPL-2.0).
-  See SPDX headers in those files for details.
+  json-e (https://github.com/json-e/json-e) 4.8.4, by Mozilla and its contributors
+    packages/templates/src/frontmatter-json-e-parse.ts
+                    — the table of the tokenizer, parse and interpolate (js/src/index.js)
+
+  Firefox (https://github.com/mozilla-firefox/firefox) 140 ESR, by Mozilla and its
+  contributors
+    packages/zotero-types/src/typings/platform.d.ts — the consumed XPIDL interfaces
+
+  This Source Code Form is subject to the terms of the Mozilla Public License,
+  v. 2.0. If a copy of the MPL was not distributed with this file, You can
+  obtain one at https://mozilla.org/MPL/2.0/.
 
 =========================================================================
 
-The main.js of the ZotLit plugin embeds two scripts that run in a Web Worker:
-the online library Worker and the Temporal polyfill. Each starts with the
-licences of the third-party packages that it bundles, generated by the build
+Two scripts run in a Web Worker: the online library Worker, in the Resource Pack
+of the ZotLit plugin, and the Temporal polyfill, in the main.js of the ZotLit
+plugin and of ZotLit Reader. Each starts with the licences of the third-party
+packages that it bundles, generated by the build
 (packages/scripts/lib/shell/worker-notices.ts), with the legal comments of the
 bundled code. A package that ships no licence file takes it from licences/,
 for the version that licences/manifest.json names:
@@ -400,3 +693,62 @@ licensed under the Creative Commons Attribution License and is outside ZotLit's
 AGPL-3.0-or-later license grant. Full provenance and its checksum are in:
 
   packages/scripts/lib/fixture/assets/ioannidis-2005/NOTICE.md
+
+The Fixture also contains copies of three other papers, outside ZotLit's
+AGPL-3.0-or-later license grant. The NOTICE.md of each folder has the full
+provenance:
+
+  packages/scripts/lib/fixture/assets/rougier-2014/
+                    — Ten Simple Rules for Better Figures, by Nicolas P. Rougier,
+                      Michael Droettboom and Philip E. Bourne (CC0 1.0)
+  packages/scripts/lib/fixture/assets/sandve-2013/
+                    — Ten Simple Rules for Reproducible Computational Research, by Geir
+                      Kjetil Sandve, Anton Nekrutenko, James Taylor and Eivind Hovig
+                      (CC BY)
+  packages/scripts/lib/fixture/assets/wilson-2014/
+                    — Best Practices for Scientific Computing, by Greg Wilson and others
+                      (CC BY)
+
+The Fixture also contains styles of the Citation Style Language
+(https://github.com/citation-style-language/styles). They are licensed under the
+Creative Commons Attribution-ShareAlike 3.0 Unported License, a copy of which is
+available at https://creativecommons.org/licenses/by-sa/3.0/. Each style names
+its authors:
+
+  packages/scripts/lib/fixture/assets/styles/chinese-gb7714-1987-numeric.csl
+                    — by heromyth and Zeping Lee
+  packages/scripts/lib/fixture/pristine-styles.json.gz
+                    — the 15 styles that Zotero installs
+
+=========================================================================
+
+This project contains data that its owners give to the public domain:
+
+  packages/zotero-reads/src/__fixtures__/openalex-sample.json
+  packages/search-tokenizer/fixtures/cjk-titles.json
+                    — works of OpenAlex (https://openalex.org), CC0 1.0
+  packages/scripts/lib/shell/mobile-floor-apis.ts
+                    — support data of browsers from MDN browser-compat-data 8.1.14
+                      (https://github.com/mdn/browser-compat-data), CC0 1.0
+  packages/search-tokenizer/sqlite/sqlite3.h
+  packages/search-tokenizer/sqlite/sqlite3ext.h
+                    — headers of SQLite 3.54.1 (https://www.sqlite.org/copyright.html)
+
+=========================================================================
+
+This project contains tables made from the data files of the Unicode Character
+Database. They are under the Unicode License V3, the text of which is in
+packages/search-tokenizer/NOTICE:
+
+  packages/item-query/src/regexp-unicode.json
+  packages/search-tokenizer/src/unspaced.json
+  the Search Tokenizer libraries, made from packages/search-tokenizer/
+
+  Copyright © 1991-2026 Unicode, Inc.
+
+=========================================================================
+
+The Obsidian logo is a trademark of Dynalist Inc. The licence of ZotLit gives no
+right to it:
+
+  apps/zotero/src/note-status/obsidian-logo.svg
