@@ -33,7 +33,7 @@ export interface ShellState {
   readonly sidebar: "closed" | "docked" | "floating";
   /** The list stands beside the paper when there is room. */
   readonly pin: boolean;
-  /** A pinned list is open, or waits for its room. */
+  /** The pinned list of the wide form is open, or went for want of room and comes back with it. */
   readonly kept: boolean;
   /** A mark is chosen in the list, with no card. */
   readonly chosen: boolean;

@@ -83,7 +83,6 @@ const payloadsOf = (
   "need-comes": PLAIN,
   "need-goes": PLAIN,
 });
-const CHANGES_NOTHING = ["TapChosenWords"];
 
 const actionOf = (type: string) =>
   type
@@ -154,8 +153,8 @@ async function walk(name: string): Promise<Walk> {
   for (const { from, action, to } of steps) {
     const at = `${states.get(from)} ${action}`;
     const after = states.get(to)!;
-    if (after === states.get(from)) continue;
     actions.add(action);
+    if (after === states.get(from)) continue;
     model.set(at, (model.get(at) ?? new Set()).add(after));
   }
   const edges = new Map(
@@ -230,19 +229,21 @@ async function walk(name: string): Promise<Walk> {
   };
 }
 
-const taken = new Set<string>();
+const events = new Set(eventsOf([]).map(({ action }) => action));
+const actions = new Set<string>();
 for (const name of CONFIGS) {
-  const { actions, states, steps, difference } = await walk(name);
-  for (const action of actions) taken.add(action);
+  const { actions: walked, states, steps, difference } = await walk(name);
+  for (const action of walked) actions.add(action);
   process.stdout.write(
     `${name}: ${states} states and ${steps} steps are the same${difference === undefined ? "" : `, then a difference ${difference}`}\n`,
   );
   if (difference !== undefined) process.exitCode = 1;
 }
-const still = eventsOf([])
-  .map(({ action }) => action)
-  .filter((action) => !taken.has(action) && !CHANGES_NOTHING.includes(action));
-if (still.length > 0) {
-  process.stdout.write(`no step of the model: ${still.join(", ")}\n`);
+for (const [what, names] of [
+  ["an action with no event of the code", actions.difference(events)],
+  ["an event with no step of the model", events.difference(actions)],
+] as const) {
+  if (names.size === 0) continue;
+  process.stdout.write(`${what}: ${[...names].join(", ")}\n`);
   process.exitCode = 1;
 }

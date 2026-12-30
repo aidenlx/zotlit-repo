@@ -10,15 +10,15 @@
    PassageFound.
    With Faults = {} the model is the design. Each fault is a broken variant.
    ASSUMED: a pane is on a tablet with a trackpad and a keyboard, so it does all
-   that a desktop does, and touch. A window of a tablet that gets narrow is a
-   phone to Obsidian, and a phone that unfolds is a tablet (Sizes = AllSizes).
+   that a desktop does, and touch. Obsidian counts a window of a tablet under
+   600 px as a phone, and an Android phone that unfolds as a tablet, so a size
+   can follow each other size (Sizes = AllSizes). A foldable iPhone stays a phone.
    The skill verify-reader-shell-models tells what the model leaves out. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
   Sizes,   \* what a device can have room for
-  Faults,  \* the broken variants that are on
-  Still    \* the outside facts that do not move in this config
+  Faults   \* the broken variants that are on
 AllFaults == {
   "tap-keeps-the-words",       \* small: a tap on the chosen words shuts their steps and keeps them chosen
   "opening-keeps-the-words",   \* what takes the place of the steps leaves the words chosen
@@ -29,7 +29,27 @@ AllFaults == {
   "answer-ends-away",          \* a late answer hides the bars of Obsidian, also behind another tab
   "sync-at-once",              \* a mark that is deleted in Zotero goes during the writing
   "turn-hides-the-host-bars",  \* a turn with the bars of Obsidian out hides them again
-  "away-is-a-dead-end",        \* phone: with the bars of Obsidian out, nothing brings the bar of the reader back
+  "away-is-a-dead-end",        \* phone: with the bars of Obsidian out, the person can do nothing
+  "no-way-to-the-bar",         \* phone: with the bars of Obsidian out, no button brings the bar of the reader back
+  "arrow-does-not-count",      \* phone: the arrow of Obsidian goes back, and the reader still offers Back
+  "back-hides-the-host-bars",  \* phone: the arrow of Obsidian hides the bar that it is in
+  "used-back-stays",           \* Back stays after it was used
+  "line-forgets-back",         \* phone: the line shows no Back when the target is out of sight
+  "landing-shows-back",        \* a passage from a note gets Back, as a link in the text
+  "landing-pulls-back",        \* a passage is still looked for after the person went elsewhere, and takes them away
+  "link-waits",                \* a link that the person pressed waits for the end of the writing
+  "scroll-ends-the-writing",   \* small: scrolling closes the card in which the person writes
+  "form-loses-undo",           \* another layout keeps the message and loses its Undo
+  "escape-closes-all",         \* wide: one Escape closes all that is open
+  "escape-skips-the-panel",    \* Escape ends the tool while its colors and sizes are open
+  "jump-hides-the-list",       \* wide: a jump closes the list beside the paper
+  "closed-list-waits",         \* wide: a list that the person closed comes back with the room
+  "closed-sheet-waits",        \* small: the same for the sheet
+  "hidden-list-stays-away",    \* wide: a list that went for want of room does not come back with the room
+  "need-is-not-told",          \* the line "needs you" never shows
+  "coming-back-closes",        \* the tab in front again closes what was open
+  "tools-in-the-list",         \* small: the tools are in the list, and not in the bar
+  "search-at-rest-only",       \* phone: no search from the chosen words and from the line of a link
   "card-over-the-sheet",       \* small: a card opens and the list stays under it
   "field-over-card",           \* wide: a touch in the search field shows the results beside a card
   "list-over-others",          \* wide: a floating list opens over a tool, a card, Display or the search
@@ -49,16 +69,13 @@ AllFaults == {
   "closed-list-comes-back",    \* narrow to wide: a pinned list opens although the person closed it
   "pinned-list-floats",        \* wide: a pinned list with no room floats by itself
   "hidden-tab-is-narrow" }     \* behind another tab the width is 0, and that is read as "narrow"
-AllFacts == {"need", "back", "tab", "outside", "size"}
 
 AllSizes == {"phone", "side", "narrow", "tight", "roomy"}
 
 ASSUME Sizes \subseteq AllSizes /\ Sizes \cap {"phone", "roomy"} # {}
 ASSUME Faults \subseteq AllFaults
-ASSUME Still \subseteq AllFacts
 
 Has(f) == f \in Faults
-Moves(f) == f \notin Still
 
 VARIABLE s
 
@@ -79,7 +96,7 @@ TypeOK ==
        passage : {"none", "looking", "told"},                   \* the line of a link to a passage
        sidebar : {"closed", "docked", "floating"},              \* the list of the wide form
        pin     : BOOLEAN,                                       \* the list stands beside the paper when there is room
-       kept    : BOOLEAN,                                       \* a pinned list is open, or waits for its room
+       kept    : BOOLEAN,                                       \* the pinned list of the wide form is open, or went for want of room and comes back with it
        chosen  : BOOLEAN,                                       \* a mark is chosen in the list, with no card
        sel     : BOOLEAN,                                       \* words are chosen
        back    : {"none", "near", "far"},                       \* a link was followed: Back stands beside the target, or not
@@ -124,7 +141,7 @@ Settled(x) == x.writing \/ FormOf(x.size) = x.form
 (* What the reader sees at the edges                                       *)
 (***************************************************************************)
 NeedShown(x) ==
-  /\ x.need /\ x.front
+  /\ x.need /\ x.front /\ ~Has("need-is-not-told")
   /\ IF Has("need-beside-others") THEN Open(x) \subseteq {"toast", "list"} ELSE AtRest(x)
 PagePlaces(x) ==
   If(x.panel = "pages", "field")
@@ -134,7 +151,7 @@ PagePlaces(x) ==
 \* With the arrows of Obsidian in sight the line has no Back.
 BackPlaces(x) ==
   If(x.back = "near", "chip")
-  \cup If(Phone(x) /\ AtRest(x) /\ (x.back = "far" \/ (x.back = "near" /\ Has("line-ignores-the-chip"))), "line")
+  \cup If(Phone(x) /\ AtRest(x) /\ ((x.back = "far" /\ ~Has("line-forgets-back")) \/ (x.back = "near" /\ Has("line-ignores-the-chip"))), "line")
 
 (***************************************************************************)
 (* What closes what                                                        *)
@@ -148,8 +165,8 @@ Together(a, b) ==
 
 \* What stands beside the words goes: the typed words are saved, and the chosen words are let go.
 Close(x) == [x EXCEPT !.surface = "none", !.undo = FALSE, !.writing = FALSE, !.unsaved = FALSE, !.sel = FALSE]
-\* A pinned list that floats for want of room goes on waiting for its room.
-HideList(x) == [x EXCEPT !.sidebar = "closed", !.kept = @ /\ x.sidebar = "floating"]
+\* Only another size hides a list that comes back (Dock). Whatever else closes the list ends the wish for it.
+HideList(x) == [x EXCEPT !.sidebar = "closed", !.kept = @ /\ x.sidebar = "floating" /\ Has("closed-list-waits")]
 Drop(x, out) ==
   LET y == IF x.surface \in out THEN Close(x) ELSE x
       z == IF "list" \in out THEN HideList(y) ELSE y
@@ -160,6 +177,7 @@ Drop(x, out) ==
 \* The small forms: the bar holds one thing. That goes, and the row of the reader is back.
 Leave(x) == [Close(x) EXCEPT !.panel = "none", !.folded = FALSE, !.tool = "off", !.passage = "none",
                              !.bar = IF @ = "away" THEN "full" ELSE @,
+                             !.kept = @ /\ (x.panel # "list" \/ Has("closed-sheet-waits")),
                              !.host = IF x.bar = "away" THEN Phone(x) /\ x.front ELSE @]
 Shut(x, t) == IF Small(x) THEN Leave(x) ELSE Drop(x, {t})
 MakeRoom(x, t) ==
@@ -168,9 +186,11 @@ MakeRoom(x, t) ==
 
 \* What lies over the paper of the wide form, or stands beside its words.
 Over(x) == AtWords \cup {"toast", "display", "pages", "search"} \cup If(x.sidebar = "floating", "list")
-Clear(x) == IF Small(x) THEN Leave(x) ELSE [Drop(x, Over(x)) EXCEPT !.chosen = FALSE]
-\* The paper went to another place, so the way back of a link ends.
-Moved(x) == [x EXCEPT !.back = "none", !.bar = IF @ = "thin" THEN "full" ELSE @]
+Clear(x) == IF Small(x) THEN Leave(x)
+            ELSE [Drop(x, Over(x) \cup If(Has("jump-hides-the-list"), "list")) EXCEPT !.chosen = FALSE]
+\* The paper went to another place, so the way back of a link ends, and a passage is not looked for any more.
+Moved(x) == [x EXCEPT !.back = "none", !.bar = IF @ = "thin" THEN "full" ELSE @,
+                      !.passage = IF @ = "looking" /\ ~Has("landing-pulls-back") THEN "none" ELSE @]
 Jump(x) == Moved(Clear(x))
 \* A finger on the paper takes the chip with Back away.
 Tapped(x) == [x EXCEPT !.back = IF @ = "near" THEN "far" ELSE @]
@@ -200,13 +220,13 @@ ToSmall(x) ==
        [] x.panel # "none" -> [b EXCEPT !.panel = x.panel, !.folded = x.folded]
        [] x.sidebar # "closed" -> [b EXCEPT !.panel = "list"]
        [] x.passage # "none" -> [b EXCEPT !.passage = x.passage]
-       [] x.surface # "none" -> [b EXCEPT !.surface = "said", !.undo = x.undo]
+       [] x.surface # "none" -> [b EXCEPT !.surface = "said", !.undo = x.undo /\ ~Has("form-loses-undo")]
        [] x.chosen -> [b EXCEPT !.surface = "card"]
        [] OTHER -> b
 ToLarge(x) ==
   LET b == [x EXCEPT !.form = "wide", !.bar = "full", !.panel = IF @ = "list" THEN "none" ELSE @]
   IN IF \/ x.panel = "list"
-        \/ Beside(x) /\ (x.kept \/ Has("closed-list-comes-back"))
+        \/ Beside(x) /\ ((x.kept /\ ~Has("hidden-list-stays-away")) \/ Has("closed-list-comes-back"))
      THEN ShowList(b) ELSE b
 \* Only a phone can have the bars of Obsidian out.
 Fit(x) == LET y == [x EXCEPT !.bar = IF @ = "away" /\ ~Phone(x) THEN "full" ELSE @]
@@ -223,7 +243,7 @@ Dock(x, z) ==
   CASE Small(x) -> y
     [] x.sidebar = "docked" -> IF z = "tight" /\ Has("pinned-list-floats") THEN ShowList(y)
                                ELSE [y EXCEPT !.sidebar = "closed"]
-    [] z = "roomy" /\ x.kept -> ShowList(y)
+    [] z = "roomy" /\ x.kept /\ ~Has("hidden-list-stays-away") -> ShowList(y)
     [] OTHER -> y
 \* The small forms are one layout, so they change at once, also during the writing.
 Sized(x, z) ==
@@ -240,8 +260,9 @@ Ladder == <<"strip", "card", "said", "toast", "tool", "display", "pages", "searc
 Skipped == IF Has("escape-skips-the-lines") THEN {"toast", "passage"} ELSE {}
 EscapeOf(x) ==
   LET steps == {i \in 1..10 : Ladder[i] \in Open(x) \ Skipped}
-  IN CASE x.tool = "panel" -> [x EXCEPT !.tool = "on"]
+  IN CASE x.tool = "panel" /\ ~Has("escape-skips-the-panel") -> [x EXCEPT !.tool = "on"]
        [] Small(x) -> IF Open(x) = {} THEN x ELSE Leave(x)
+       [] steps # {} /\ Has("escape-closes-all") -> Drop(x, Open(x))
        [] steps # {} -> Drop(x, {Ladder[CHOOSE i \in steps : \A j \in steps : i <= j]})
        [] OTHER -> [x EXCEPT !.chosen = FALSE]
 
@@ -252,12 +273,17 @@ Here == s.front /\ Settled(s) /\ ~(s.bar = "away" /\ Has("away-is-a-dead-end"))
 \* The row of the bar is there at rest only. The buttons of the wide form are there always, and so are the keys while nobody types.
 Offered == Here /\ (Small(s) => (AtRest(s) /\ s.bar = "full") \/ (~Phone(s) /\ ~Typing(s)))
 
-PressSearch == Offered /\ s' = ShowResults(s)
+PressSearch == \* also from the chosen words, and from the line of a passage that is not there
+  /\ \/ Offered
+     \/ Here /\ (s.surface = "strip" \/ s.passage = "told") /\ ~Has("search-at-rest-only")
+  /\ s' = ShowResults(s)
 OpenDisplay ==
   Offered /\ s' = IF s.panel = "display" THEN Shut(s, "display") ELSE [MakeRoom(s, "display") EXCEPT !.panel = "display"]
 OpenPages == \* a press on the page number
   Here /\ PagePlaces(s) \cap {"line", "card"} # {} /\ s' = [MakeRoom(s, "pages") EXCEPT !.panel = "pages"]
-PressTools == Offered /\ s.tool = "off" /\ s' = [MakeRoom(s, "tool") EXCEPT !.tool = "on"]
+PressTools ==
+  /\ Offered /\ s.tool = "off" /\ (Has("tools-in-the-list") /\ Small(s) => s.panel = "list")
+  /\ s' = [MakeRoom(s, "tool") EXCEPT !.tool = "on"]
 PressToolAgain == Here /\ s.tool # "off" /\ s' = [s EXCEPT !.tool = IF @ = "on" THEN "panel" ELSE "on"]
 OpenList ==
   /\ Offered /\ "list" \notin Things(s)
@@ -265,7 +291,7 @@ OpenList ==
             [] Beside(s) \/ Has("list-over-others") -> ShowList(s)
             [] OTHER -> ShowList(MakeRoom(s, "list"))
 PressObsidian == Phone(s) /\ Offered /\ s' = [s EXCEPT !.bar = "away", !.host = FALSE]
-PressReaderBar == Here /\ s.bar = "away" /\ s' = Leave(s)
+PressReaderBar == Here /\ s.bar = "away" /\ ~Has("no-way-to-the-bar") /\ s' = Leave(s)
 TouchThinLine == Here /\ s.bar = "thin" /\ AtRest(s) /\ s' = [s EXCEPT !.bar = "full"]
 
 \* ----- the paper. With a tool on, a finger on the paper works with the tool.
@@ -286,14 +312,14 @@ ChooseWords ==
   /\ IF s.writing THEN Has("press-while-writing") /\ s' = [s EXCEPT !.sel = TRUE]
      ELSE LET y == IF ~Small(s) /\ Has("words-beside-the-list") THEN Drop(s, Open(s) \ {"list"}) ELSE MakeRoom(s, "strip")
           IN s' = Tapped([y EXCEPT !.surface = "strip", !.sel = TRUE])
-FollowLink == Moves("back") /\ Here /\ s.tool = "off" /\ ~s.writing /\ s' = [Jump(s) EXCEPT !.back = "near"]
+FollowLink == Here /\ s.tool = "off" /\ ~s.writing /\ s' = [Jump(s) EXCEPT !.back = "near"]
 TargetLeaves == s.front /\ s.back = "near" /\ s' = [s EXCEPT !.back = "far"]
 TargetReturns == s.front /\ s.back = "far" /\ s' = [s EXCEPT !.back = "near"]
 \* Reading on closes only what sits in the bar.
 ReadDown ==
   /\ Here /\ Small(s)
   /\ \E touch \in BOOLEAN :
-       s' = CASE s.surface = "said" \/ (s.surface = "card" /\ ~s.writing) \/ s.bar = "away" -> Leave(s)
+       s' = CASE s.surface = "said" \/ (s.surface = "card" /\ (~s.writing \/ Has("scroll-ends-the-writing"))) \/ s.bar = "away" -> Leave(s)
               [] AtRest(s) /\ touch /\ s.form # "side" -> [s EXCEPT !.bar = "thin"]
               [] OTHER -> s
 ReadUp ==
@@ -345,64 +371,78 @@ UnpinList ==
   /\ s' = ShowList([IF Has("unpin-over-others") THEN s ELSE MakeRoom(s, "list") EXCEPT !.pin = FALSE])
 ClosePassage == Here /\ s.passage # "none" /\ s' = Shut(s, "passage")
 
-GoBack == \* the chip, the line, the arrow of Obsidian, Android Back at rest
-  Here /\ s.back # "none" /\ ~Typing(s) /\ (~Phone(s) \/ BackPlaces(s) # {}) /\ s' = Jump(s)
+GoBack == \* the chip, the line, the arrow of Obsidian, Android Back when nothing is open. The arrow leaves its own bar where it is.
+  /\ Here /\ s.back # "none" /\ ~s.writing
+  /\ ~Phone(s) \/ BackPlaces(s) # {} \/ (s.bar = "away" /\ ~Has("arrow-does-not-count"))
+  /\ s' = LET y == IF s.bar = "away" /\ ~Has("back-hides-the-host-bars") THEN Moved(s) ELSE Jump(s)
+          IN IF Has("used-back-stays") THEN [y EXCEPT !.back = s.back] ELSE y
 Escape == Here /\ s' = EscapeOf(s)
 
 (***************************************************************************)
 (* The room, the tab, what comes from outside, and the clock               *)
 (***************************************************************************)
-Resize == Moves("size") /\ \E z \in Sizes \ {s.size} : s' = Sized(s, z)
+Resize == \E z \in Sizes \ {s.size} : s' = Sized(s, z)
 FormFollows == ~Settled(s) /\ s' = Switch(s)
 GoBehind == \* the writing ends as for each press on another part of the window, and the card stays
-  /\ Moves("tab") /\ s.front
+  /\ s.front
   /\ s' = LET y == [s EXCEPT !.front = FALSE, !.host = FALSE, !.writing = FALSE, !.unsaved = FALSE]
           IN IF Has("hidden-tab-is-narrow") THEN Sized(y, "narrow") ELSE y
-ComeBack == ~s.front /\ s' = [s EXCEPT !.front = TRUE, !.host = Phone(s) /\ s.bar # "away"]
+ComeBack ==
+  /\ ~s.front
+  /\ s' = [IF Has("coming-back-closes") THEN [Clear(s) EXCEPT !.bar = s.bar] ELSE s EXCEPT !.front = TRUE, !.host = Phone(s) /\ s.bar # "away"]
 
 \* Nobody pressed these now, so they wait: an answer until nothing is open, a passage that was found until
 \* nobody types, a mark that was deleted in Zotero until the writing in its card ends.
 LateAnswer ==
-  /\ Moves("outside")
   /\ \/ Here /\ AtRest(s)
      \/ Here /\ s.bar # "away" /\ ~s.writing /\ Has("answer-takes-the-place")
      \/ s.bar = "away" /\ Has("answer-ends-away")
   /\ \E at \in Places(s) :
        s' = LET y == Say(s, at, FALSE) IN IF Has("answer-ends-away") THEN [y EXCEPT !.host = Phone(s)] ELSE y
 PassageFound == \* told: the line tells what is not as the link says
-  /\ Moves("outside") /\ Here /\ s.passage = "looking" /\ (~Typing(s) \/ Has("landing-does-not-wait"))
-  /\ \E told \in BOOLEAN : s' = [Jump(s) EXCEPT !.passage = IF told THEN "told" ELSE "none"]
-PassageMissing == Moves("outside") /\ Here /\ s.passage = "looking" /\ s' = [s EXCEPT !.passage = "told"]
+  /\ Here /\ s.passage = "looking" /\ (~Typing(s) \/ Has("landing-does-not-wait"))
+  /\ \E told \in BOOLEAN : s' = [Jump(s) EXCEPT !.passage = IF told THEN "told" ELSE "none",
+                                                 !.back = IF Has("landing-shows-back") THEN "near" ELSE @]
+PassageMissing == Here /\ s.passage = "looking" /\ s' = [s EXCEPT !.passage = "told"]
 MarkGoes ==
-  Moves("outside") /\ s.surface = "card" /\ (~s.writing \/ Has("sync-at-once")) /\ s' = Shut(s, "card")
+  s.surface = "card" /\ (~s.writing \/ Has("sync-at-once")) /\ s' = Shut(s, "card")
 
 \* The person pressed the link, in a note or in another app. So it does not wait: it ends the writing and saves the words.
 LinkArrives ==
-  /\ Moves("outside")
+  /\ ~s.writing \/ ~Has("link-waits")
   /\ s' = [Clear(s) EXCEPT !.passage = "looking", !.unsaved = s.unsaved /\ Has("link-drops-the-words")]
 MessageEnds == s.surface \in {"said", "toast"} /\ ~s.undo /\ s' = Shut(s, s.surface)
-NeedComes == Moves("need") /\ ~s.need /\ s' = [s EXCEPT !.need = TRUE]
+NeedComes == ~s.need /\ s' = [s EXCEPT !.need = TRUE]
 NeedGoes == s.need /\ s' = [s EXCEPT !.need = FALSE] \* done, or put off with its Close
 
-Next ==
+Person ==
   \/ PressSearch \/ OpenDisplay \/ OpenPages \/ PressTools \/ PressToolAgain \/ OpenList
   \/ PressObsidian \/ PressReaderBar \/ TouchThinLine
-  \/ TapPaper \/ TapMark \/ TapChosenWords \/ ChooseWords \/ FollowLink \/ TargetLeaves \/ TargetReturns
-  \/ ReadDown \/ ReadUp
+  \/ TapPaper \/ TapMark \/ TapChosenWords \/ ChooseWords \/ FollowLink \/ ReadDown \/ ReadUp
   \/ PickColor \/ CommentOnWords \/ CopyWords \/ CloseStrip
   \/ StartWriting \/ TypeWords \/ EndWriting \/ CloseCard \/ DeleteMark \/ CloseMessage \/ PressUndo
   \/ CloseTool \/ DrawOnPaper \/ PlaceNote
   \/ ClosePanel \/ UseResult \/ TouchSearchField \/ GoFromList \/ ChooseRow \/ CardFromRow
   \/ CloseList \/ PinList \/ UnpinList \/ ClosePassage \/ GoBack \/ Escape
-  \/ Resize \/ FormFollows \/ GoBehind \/ ComeBack
+Outside ==
+  \/ TargetLeaves \/ TargetReturns \/ Resize \/ FormFollows \/ GoBehind \/ ComeBack
   \/ LateAnswer \/ PassageFound \/ PassageMissing \/ MarkGoes \/ LinkArrives \/ MessageEnds
   \/ NeedComes \/ NeedGoes
+Next == Person \/ Outside
 
 Spec == Init /\ [][Next]_s
 
 (***************************************************************************)
 (* The rules. Each one is a promise to the reader.                         *)
 (***************************************************************************)
+FormStep == s'.size # s.size \/ s'.form # s.form
+\* The open thing that another form keeps before the others.
+Order == <<"card", "search", "display", "pages", "list", "passage", "said", "toast">>
+First(x) ==
+  LET open == {i \in 1..8 : Order[i] \in Open(x)}
+  IN IF Open(x) \cap {"strip", "tool"} # {} \/ open = {} THEN "none"
+     ELSE Order[CHOOSE i \in open : \A j \in open : i <= j]
+
 \* Phone and narrow: the bar holds one thing.
 OneThingInTheBar ==
   Small(s) => Cardinality((Things(s) \ {"results"}) \cup If(s.bar = "away", "away")) <= 1
@@ -429,6 +469,21 @@ EachHasAnExit ==
 RECURSIVE EscapeTimes(_, _)
 EscapeTimes(x, n) == IF n = 0 THEN x ELSE EscapeTimes(EscapeOf(x), n - 1)
 EscapeReachesRest == Here => Open(EscapeTimes(s, 10)) = {}
+EscapeClosesOne == \* principle 14
+  [][~Small(s) /\ Escape => Cardinality((Open(s) \ Open(s')) \ {"results"}) <= 1]_s
+EscapeClosesThePanelFirst == [][s.tool = "panel" /\ Escape => s'.tool = "on"]_s \* principle 41
+
+\* The person can always do something. NoDeadlock cannot tell, because NeedComes and NeedGoes are always possible.
+NoDeadEnd == s.front /\ Settled(s) => ENABLED <<Person>>_s
+\* With the bars of Obsidian out, a button brings the bar of the reader back. Principle 26.
+ReaderBarComesBack == Here /\ s.bar = "away" => ENABLED PressReaderBar
+\* The bar of a small form has the list, the search, the tools, Display and, on a phone, Obsidian. Principle 40.
+FiveThingsInTheBar ==
+  Here /\ Small(s) /\ AtRest(s) /\ s.bar = "full" =>
+    /\ ENABLED OpenList /\ ENABLED PressSearch /\ ENABLED PressTools /\ ENABLED OpenDisplay
+    /\ Phone(s) => ENABLED PressObsidian
+\* The chosen words, and a passage that is not there, are one press from the search.
+SearchFromTheWords == Here /\ (s.surface = "strip" \/ s.passage = "told") => ENABLED PressSearch
 
 \* Words that are chosen have their steps on the screen. Principles 1 and 14.
 ChosenWordsHaveSteps == s.sel => s.surface = "strip"
@@ -440,19 +495,39 @@ OnePageNumber == Cardinality(PagePlaces(s)) <= 1 \* principle 15
 PageNumberStays ==
   s.front /\ (Small(s) => s.bar # "away" /\ Open(s) \subseteq {"tool"}) => PagePlaces(s) # {}
 OneBack == Cardinality(BackPlaces(s)) <= 1 \* principle 9
+\* On a phone the arrows of Obsidian are hidden, so Back is on the screen at rest. Principle 9.
+BackIsInSight == Phone(s) /\ AtRest(s) /\ s.back # "none" => BackPlaces(s) # {}
+\* Back works where the person sees it, and so does the arrow of Obsidian.
+BackCanBePressed ==
+  /\ Here /\ s.back # "none" /\ ~s.writing /\ (~Phone(s) \/ s.bar = "away" \/ BackPlaces(s) # {})
+  => ENABLED GoBack
+BackOnlyAfterALink == [][s.back = "none" /\ s'.back # "none" => FollowLink]_s \* principle 8
+\* Back goes after it was used, and after the person chose another place. Principle 9.
+BackGoesWhenUsed == [][GoBack \/ GoFromList \/ ChooseRow \/ UseResult => s'.back = "none"]_s
+ArrowKeepsItsBar == [][s.bar = "away" /\ GoBack => s'.bar = "away"]_s
 HostBarsComeBack == s.host = (Phone(s) /\ s.front /\ s.bar # "away") \* principle 26
 NeedLineIsQuiet == NeedShown(s) => Open(s) = {} \* principle 19
+NeedIsTold == s.need /\ s.front /\ AtRest(s) => NeedShown(s) \* principle 19
+UndoAfterDelete == \* principle 10
+  [][ /\ DeleteMark => s'.undo
+      /\ FormStep /\ s.undo /\ First(s) \in {"said", "toast"} => s'.undo ]_s
 
-FormStep == Resize \/ FormFollows
 UnaskedStep == LateAnswer \/ PassageFound \/ PassageMissing \/ MarkGoes \/ NeedComes \/ NeedGoes
 
 \* Nothing that the person did not ask for takes the field in which the person writes. A link that the person
 \* pressed can, and TypedWordsAreSaved holds then. Principle 20.
 NothingTakesTheField ==
-  [][(FormStep \/ UnaskedStep) /\ s.writing => s'.writing /\ s'.surface = s.surface]_s
+  [][s.writing /\ (FormStep \/ UnaskedStep) => s'.writing /\ s'.surface = s.surface]_s
 \* The same for the fields of the search and of the page number.
 NothingTakesTheQuery ==
-  [][UnaskedStep /\ Typing(s) /\ ~s.writing => Typing(s') /\ s'.panel = s.panel]_s
+  [][Typing(s) /\ ~s.writing /\ UnaskedStep => Typing(s') /\ s'.panel = s.panel]_s
+ScrollKeepsTheField == [][s.writing /\ (ReadDown \/ ReadUp) => s'.writing]_s \* principle 20
+\* The person pressed the link, so it does not wait for the writing.
+PressedLinkNeverWaits == ENABLED LinkArrives
+\* Who goes to another place is not taken away from there by a passage that is found later.
+GoingEndsTheLanding ==
+  [][s.passage = "looking" /\ (UseResult \/ FollowLink \/ GoFromList \/ ChooseRow \/ GoBack)
+     => s'.passage # "looking"]_s
 \* An answer that comes late closes nothing, and leaves the bars of Obsidian where they are.
 AnswerClosesNothing == [][LateAnswer => Open(s) = {} /\ s'.bar = s.bar]_s
 
@@ -462,22 +537,26 @@ FormKeepsTheWork ==
                   /\ s.tool # "off" => s'.tool # "off" ]_s
 
 \* Another form keeps what is open. The bar has one place, so of several things it keeps the first.
-Order == <<"card", "search", "display", "pages", "list", "passage", "said", "toast">>
-First(x) ==
-  LET open == {i \in 1..8 : Order[i] \in Open(x)}
-  IN IF Open(x) \cap {"strip", "tool"} # {} \/ open = {} THEN "none"
-     ELSE Order[CHOOSE i \in open : \A j \in open : i <= j]
 FormKeepsWhatIsOpen ==
   [][ FormStep => \/ First(s) \in Things(s') \cup {"none"}
                   \/ First(s) = "toast" /\ s'.surface = "said" ]_s
 
-\* Another form opens no list by itself, but the pinned one that waited for its room. Principle 17.
+\* Another form opens no list by itself, but the pinned one that waited for its room. Only another form makes a
+\* list wait: a list that the person closed, or that made room for another thing, stays closed. Principle 17.
 ClosedStaysClosed ==
-  [][ FormStep /\ "list" \notin Things(s) /\ "list" \in Things(s') => s.kept /\ s'.sidebar = "docked" ]_s
+  [][ LET was == "list" \in Things(s)
+          is == "list" \in Things(s')
+      IN /\ FormStep /\ ~was /\ is => s.kept /\ s'.sidebar = "docked"
+         /\ ~FormStep /\ was /\ ~is => ~s'.kept
+         /\ ~s.kept /\ s'.kept => is ]_s
+\* The pinned list comes back with the room, and stays when the paper goes to another place. Principle 17.
+PinnedListReturns == [][FormStep /\ s.kept /\ s'.size = "roomy" /\ s'.form = "wide" => s'.sidebar = "docked"]_s
+DockedListStays ==
+  [][s.sidebar = "docked" /\ (GoFromList \/ ChooseRow \/ UseResult) => s'.sidebar = "docked"]_s
 \* A list floats over the paper only when the person opened it there. Principle 17.
 ListFloatsOnRequest ==
   [][ FormStep /\ s'.sidebar = "floating" => s.sidebar = "floating" \/ s.panel = "list" ]_s
 
 \* Another tab in front changes nothing that is open.
-TabKeepsWhatIsOpen == [][GoBehind => Things(s) = Things(s')]_s
+TabKeepsWhatIsOpen == [][s'.front # s.front => Things(s) = Things(s')]_s
 =============================================================================

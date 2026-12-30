@@ -19,7 +19,6 @@ import {
  */
 export type ShellEvent = ReaderEvent | OutsideEvent;
 
-/** What the person does on the reader. Android Back is `go-back` at rest, and else `escape`. */
 type ReaderEvent =
   | {
       readonly type:
@@ -138,7 +137,7 @@ const close = (state: ShellState): ShellState => ({
 const hideList = (state: ShellState): ShellState => ({
   ...state,
   sidebar: "closed",
-  kept: state.kept && state.sidebar === "floating",
+  kept: false,
 });
 
 function drop(state: ShellState, out: ReadonlySet<Thing | "none">): ShellState {
@@ -162,6 +161,7 @@ const leave = (state: ShellState): ShellState => ({
   tool: "off",
   passage: "none",
   bar: state.bar === "away" ? "full" : state.bar,
+  kept: state.kept && state.panel !== "list",
 });
 
 const shut = (state: ShellState, thing: Thing) =>
@@ -190,6 +190,7 @@ const moved = (state: ShellState): ShellState => ({
   ...state,
   back: "none",
   bar: state.bar === "thin" ? "full" : state.bar,
+  passage: state.passage === "looking" ? "none" : state.passage,
 });
 
 const jump = (state: ShellState) => moved(clear(state));
@@ -344,7 +345,9 @@ function pressed(state: ShellState, event: ReaderEvent): ShellState {
   const hasTool = tool !== "off";
   switch (event.type) {
     case "press-search":
-      return isOffered(state) ? showResults(state) : state;
+      return isOffered(state) || surface === "strip" || state.passage === "told"
+        ? showResults(state)
+        : state;
     case "open-display":
       if (!isOffered(state)) return state;
       return panel === "display"
@@ -469,11 +472,9 @@ function pressed(state: ShellState, event: ReaderEvent): ShellState {
       return state.passage === "none" ? state : shut(state, "passage");
 
     case "go-back":
-      return state.back !== "none" &&
-        !isTyping(state) &&
-        (!isPhone(state) || backPlace(state))
-        ? jump(state)
-        : state;
+      if (state.back === "none" || state.writing) return state;
+      if (state.bar === "away") return moved(state);
+      return !isPhone(state) || backPlace(state) ? jump(state) : state;
     case "escape":
       return escapeOf(state);
   }
