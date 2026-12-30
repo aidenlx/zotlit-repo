@@ -43,7 +43,8 @@ without a worker.
 
 The bytes of `wasm`, `net` and `tree` are the Pack Entries
 `pdf-outline-runtime`, `pdf-outline-net` and `pdf-outline-tree` of the ZotLit
-Resource Pack. The pack takes them from `model/`.
+Resource Pack. `wasm` is `model/pageline.wasm`. `net` and `tree` come from
+`@zotlit/pdf-outline-model`.
 
 The package does not read the bookmarks in the record. The host leaves out a PDF
 that has them.
@@ -61,6 +62,14 @@ that has them.
 
 The weights fit the exact values of the features. A change to a pattern, a
 constant or an operation in the first three modules needs a new training.
+
+`@zotlit/pdf-outline-model` comes from the folder of that name in
+`aidenlx/zotlit-models`, which also holds the record of the training. To ship new
+weights, commit them there with their record and raise the version. The workflow
+there uploads them to
+`https://packages.zotlit.com/pdf-outline-model/<commit SHA>.tgz`. Then change
+the address in the catalog of `pnpm-workspace.yaml`, and the pins of
+`pdf-outline-net` and `pdf-outline-tree` in `apps/resources/package.json`.
 
 ## The runtime
 

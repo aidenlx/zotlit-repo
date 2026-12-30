@@ -11,16 +11,15 @@ GlobalWorkerOptions.workerSrc = import.meta.resolve("@zotlit/pdfjs/worker");
 const fileAt = async (url: string): Promise<Uint8Array<ArrayBuffer>> =>
   new Uint8Array(await readFile(new URL(url)));
 
-const modelFile = (name: string) =>
-  fileAt(import.meta.resolve(`@zotlit/pdf-outline/model/${name}`));
+const moduleFile = (module: string) => fileAt(import.meta.resolve(module));
 
 async function outlineOf(
   data: Uint8Array<ArrayBuffer>,
 ): Promise<GeneratedEntry[]> {
   const model = loadOutlineModel({
-    wasm: await modelFile("pageline.wasm"),
-    net: await modelFile("net.bin"),
-    tree: await modelFile("tree.bin"),
+    wasm: await moduleFile("@zotlit/pdf-outline/model/pageline.wasm"),
+    net: await moduleFile("@zotlit/pdf-outline-model/net.bin"),
+    tree: await moduleFile("@zotlit/pdf-outline-model/tree.bin"),
   });
   const task = getDocument({ data, verbosity: 0 });
   try {

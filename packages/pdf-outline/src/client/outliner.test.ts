@@ -1,23 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { readFile } from "node:fs/promises";
 import { deflateRawSync } from "node:zlib";
 
 import { encodeRecord } from "@zotlit/db/pdf-record";
 
 import { makeOutliner } from "./outliner.ts";
 
+import { MODEL_FILES } from "#__fixtures__/model-files.ts";
 import { taggedRecord } from "#__fixtures__/records.ts";
 import { serveOutlines } from "#worker/serve.ts";
-
-const modelFile = (name: string) =>
-  Effect.promise(
-    async () =>
-      new Uint8Array(
-        await readFile(new URL(`../../model/${name}`, import.meta.url)),
-      ),
-  );
 
 const PARTS = encodeRecord(taggedRecord()).map(
   (part) => new Uint8Array(deflateRawSync(part)),
@@ -35,14 +27,7 @@ const outlinerFixture = Effect.gen(function* () {
   const log: string[] = [];
   const outliner = yield* makeOutliner({
     workerSource: Effect.succeed(new Blob()),
-    modelFiles: Effect.all(
-      {
-        wasm: modelFile("pageline.wasm"),
-        net: modelFile("net.bin"),
-        tree: modelFile("tree.bin"),
-      },
-      { concurrency: 1 },
-    ),
+    modelFiles: Effect.sync(() => structuredClone(MODEL_FILES)),
     spawn: () => {
       log.push("start");
       const { port1, port2 } = new MessageChannel();

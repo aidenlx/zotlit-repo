@@ -22,6 +22,7 @@ allowBuilds:
 
 catalog:
   "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz"
+  "@zotlit/pdf-outline-model": "https://packages.zotlit.com/pdf-outline-model/af794a2e9940d843f2165fa29af8b73b8ed082df.tgz"
   "@zotlit/pdfjs": "https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz"
   "@zotlit/zotero-pdf-structure": "https://packages.zotlit.com/zotero-pdf-structure/458710b29e8ae68d6aed19bb0fd9b6ee73ff1b98.tgz"
   "@stryker-mutator/core": 10.2.0

@@ -30,6 +30,7 @@
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
+    "@zotlit/pdf-outline-model": "catalog:",
     "oxlint": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:"

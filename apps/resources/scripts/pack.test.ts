@@ -74,9 +74,6 @@ async function installedTokenizer(
   };
 }
 
-const pdfOutline = fileURLToPath(
-  new URL(".", import.meta.resolve("@zotlit/pdf-outline/package.json")),
-);
 const MANIFEST_PINS = manifest.packEntries;
 
 const PINS = {
@@ -102,7 +99,6 @@ describe("buildResourcePack", () => {
     await using tokenizer = await installedTokenizer();
     const pack = await buildResourcePack({
       pins: PINS,
-      pdfOutline,
       searchTokenizer: tokenizer.packageDir,
       tree: tokenizer.tree(),
     });
@@ -125,7 +121,6 @@ describe("buildResourcePack", () => {
     await using tokenizer = await installedTokenizer();
     const pack = await buildResourcePack({
       pins: PINS,
-      pdfOutline,
       searchTokenizer: tokenizer.packageDir,
       tree: tokenizer.tree(),
     });
@@ -155,7 +150,6 @@ describe("buildResourcePack", () => {
     const pack = await buildResourcePack({
       zotlit,
       pins: PINS,
-      pdfOutline,
       searchTokenizer: tokenizer.packageDir,
       tree: tokenizer.tree(),
     });
@@ -193,7 +187,6 @@ describe("buildResourcePack", () => {
           ...PINS,
           "pdf-outline-net": { ...PINS["pdf-outline-net"], sha256: stale },
         },
-        pdfOutline,
         searchTokenizer: tokenizer.packageDir,
         tree: tokenizer.tree(),
       }),
@@ -218,7 +211,6 @@ describe("buildResourcePack", () => {
 
     const built = await buildResourcePack({
       pins,
-      pdfOutline,
       searchTokenizer: tokenizer.packageDir,
       tree: tokenizer.tree(),
     });
@@ -286,7 +278,6 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     const pins = pinsOf(tokenizer);
     const pack = await buildResourcePack({
       pins,
-      pdfOutline,
       searchTokenizer: tokenizer.packageDir,
       tree: tokenizer.tree(),
     });
@@ -322,7 +313,6 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     await expect(
       buildResourcePack({
         pins: pinsOf(tokenizer),
-        pdfOutline,
         searchTokenizer: tokenizer.packageDir,
         tree: tokenizer.tree(),
       }),
@@ -338,7 +328,6 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     await expect(
       buildResourcePack({
         pins: pinsOf(tokenizer),
-        pdfOutline,
         searchTokenizer: other.packageDir,
         tree: other.tree(),
       }),
@@ -352,7 +341,6 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     await expect(
       buildResourcePack({
         pins: PINS,
-        pdfOutline,
         searchTokenizer: tokenizer.packageDir,
         tree: tokenizer.tree(),
       }),

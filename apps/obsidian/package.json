@@ -86,6 +86,7 @@
     "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/item-query": "workspace:*",
     "@zotlit/pandoc-pack": "workspace:*",
+    "@zotlit/pdf-outline-model": "catalog:",
     "@zotlit/pdfjs": "catalog:",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/resources": "workspace:*",

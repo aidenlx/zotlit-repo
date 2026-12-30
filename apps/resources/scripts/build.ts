@@ -13,8 +13,10 @@ import { resourcePackContents } from "./pack.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const workspaceRoot = await getWorkspaceRoot(packageRoot);
-const modules = join(packageRoot, "node_modules", "@zotlit");
-const searchTokenizer = join(modules, "search-tokenizer");
+const searchTokenizer = join(
+  packageRoot,
+  "node_modules/@zotlit/search-tokenizer",
+);
 const tree = treeBuild({ directory: join(searchTokenizer, "libraries") });
 
 await buildPack({
@@ -39,7 +41,6 @@ await buildPack({
         join(workspaceRoot, "apps/obsidian"),
         mode,
       ),
-      pdfOutline: join(modules, "pdf-outline"),
       searchTokenizer,
       tree,
     });

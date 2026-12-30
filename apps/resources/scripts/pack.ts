@@ -38,7 +38,6 @@ async function rustNotice(tokenizer: readonly PackSource[]): Promise<string> {
 export interface ResourcePackOptions {
   readonly pins: PackPins;
   readonly zotlit: readonly PackSource[];
-  readonly pdfOutline: string;
   readonly searchTokenizer: string;
   readonly tree: TreeBuild;
 }
@@ -50,7 +49,7 @@ export async function resourcePackContents(
     tree: options.tree,
     packageDir: options.searchTokenizer,
   });
-  const outline = await pdfOutlineEntries(options.pins, options.pdfOutline);
+  const outline = await pdfOutlineEntries(options.pins);
   return {
     notice: [
       PDF_OUTLINE_NOTICE,

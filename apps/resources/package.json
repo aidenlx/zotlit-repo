@@ -21,6 +21,7 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/pdf-outline": "workspace:*",
+    "@zotlit/pdf-outline-model": "catalog:",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/scripts": "workspace:*",
     "@zotlit/search-tokenizer": "workspace:*",
