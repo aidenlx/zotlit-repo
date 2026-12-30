@@ -180,6 +180,48 @@ describe("vaultSource on desktop", () => {
     expect(await again.read(0, 1024, signal)).toEqual(BYTES.slice(0, 1024));
   });
 
+  it("reports no change to the watcher when the load of a read ends before the read finds the change", async () => {
+    const known = await vaultFile();
+    const closing = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<void>();
+    const adapter = desktop([]);
+    const { app, file } = vault(known, {
+      ...adapter,
+      fsPromises: {
+        open: async (path: string, flags: "r") => {
+          const handle = await open(path, flags);
+          const close = handle.close.bind(handle);
+          return Object.assign(handle, {
+            close: async () => {
+              closing.resolve();
+              await closed.promise;
+              await close();
+            },
+          });
+        },
+      },
+    });
+    const source = vaultSource(app, file, PROBE);
+    const reasons: (string | undefined)[] = [];
+    source.watch((reason?: "changed") => reasons.push(reason));
+    const picked = await rangedOf(source);
+    const later = (known.stat.mtime + 60_000) / 1000;
+    await utimes(join(folder, "book.pdf"), later, later);
+    const load = new AbortController();
+
+    const read = picked.read(0, 1024, load.signal);
+    await closing.promise;
+    load.abort();
+    closed.resolve();
+
+    const failure = await read.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(reasons).toEqual([]);
+    expect(failure).toMatchObject({ name: "AbortError" });
+  });
+
   it("refuses a read as changed when the file is shorter than the range", async () => {
     const { app, file } = vault(await vaultFile(), desktop([]));
     const source = await rangedOf(vaultSource(app, file, PROBE));

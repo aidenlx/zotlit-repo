@@ -106,6 +106,7 @@ function vaultHandle(
   ) => {
     check(signal);
     const bytes = await read().catch((error: unknown) => {
+      signal.throwIfAborted();
       if (isVaultFileError(error)) {
         if (error.reason === "changed") changed();
         if (error.disk) warn(error.disk);
