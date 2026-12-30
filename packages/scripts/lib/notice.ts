@@ -12,8 +12,7 @@ const UNSHIPPED_FOLDER =
 const UNSHIPPED_FILE =
   /\.(?:test|bench)\.\w+$|\.d\.[cm]?ts$|(?<!\/(?:LICENSE|NOTICE))\.mdx?$/u;
 
-/** Whether a file is a source of a plugin, a pack or the Zotero Companion that users install. */
-export function ships(path: string): boolean {
+export function isShippedSource(path: string): boolean {
   return (
     /^(?:apps|packages)\//u.test(path) &&
     !UNSHIPPED_PACKAGE.test(path) &&

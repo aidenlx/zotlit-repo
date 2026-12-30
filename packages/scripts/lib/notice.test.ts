@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { noticeErrors, ships } from "./notice.ts";
+import { noticeErrors, isShippedSource } from "./notice.ts";
 
 const NOTICE = `
   Library (https://github.com/owner/library) 1.0.0
@@ -67,6 +67,6 @@ it.each([
   ["packages/a/AGENTS.md", false],
   ["packages/scripts/lib/new.ts", false],
   ["docs/new.ts", false],
-])("ships(%s) is %s", (path, expected) => {
-  expect(ships(path)).toBe(expected);
+])("isShippedSource(%s) is %s", (path, expected) => {
+  expect(isShippedSource(path)).toBe(expected);
 });

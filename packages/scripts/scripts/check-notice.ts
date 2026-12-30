@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { noticeErrors, ships } from "#notice";
+import { noticeErrors, isShippedSource } from "#notice";
 import { getWorkspaceRoot } from "#package-roots";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
@@ -13,7 +13,7 @@ const sources = execFileSync(
   { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 },
 )
   .split("\0")
-  .filter((path) => ships(path) && existsSync(join(root, path)))
+  .filter((path) => isShippedSource(path) && existsSync(join(root, path)))
   .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
 
 const { attributions, errors } = noticeErrors(
