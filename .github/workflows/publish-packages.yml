@@ -2,12 +2,19 @@ name: Publish packages
 
 on:
   push:
-    branches: [next]
+    branches: [next, stable]
     paths:
       - assets/logo/**
+      - messages/**
       - packages/config/**
+      - packages/db/src/contract/generated/ir.json
+      - packages/item-query/generated/query.schema.json
+      - packages/query-views/src/worker/item-query/contract-version.json
       - packages/scripts/**
       - packages/shared/**
+      - project.inlang/settings.json
+      - skills/*/SKILL.md
+      - skills/*/agents/openai.yaml
       - .github/actions/upload-packages/**
       - .github/workflows/publish-packages.yml
   workflow_dispatch:
@@ -34,7 +41,6 @@ concurrency:
 
 jobs:
   pack:
-    if: github.ref == 'refs/heads/next'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -45,6 +51,7 @@ jobs:
       - uses: ./.github/actions/setup-workspace
 
       - name: Verify packed consumers and select artifacts
+        if: github.ref == 'refs/heads/next'
         env:
           SCRIPTS_ONLY: ${{ inputs.scripts-only }}
           SHARED_ONLY: ${{ inputs.shared-only }}
@@ -65,8 +72,12 @@ jobs:
           fi
 
       - name: Pack the packages of upstream code
-        if: ${{ !inputs.scripts-only && !inputs.shared-only }}
+        if: github.ref == 'refs/heads/next' && !inputs.scripts-only && !inputs.shared-only
         run: node packages/scripts/scripts/pack-upstream.ts --output packages-tarballs
+
+      - name: Pack the data of zotlit-site
+        if: ${{ !inputs.scripts-only && !inputs.shared-only }}
+        run: node packages/scripts/scripts/pack-site-data.ts --output packages-tarballs
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push' || inputs.dry-run == false

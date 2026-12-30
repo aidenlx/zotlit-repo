@@ -139,7 +139,7 @@ export async function readProductNames(root: string): Promise<ProductNames> {
 }
 
 const describe = ({ url, manifest: { site, product } }: ManifestRead) =>
-  `${url} (site ${site.branch ?? "detached HEAD"} ${site.commit}, product ${product.branch ?? "detached HEAD"} ${product.commit})`;
+  `${url} (site ${site.branch ?? "detached HEAD"} ${site.commit}, product ${product.commit})`;
 
 export function sourceLines(source: ManifestSource): string[] {
   return source.kind === "pair"

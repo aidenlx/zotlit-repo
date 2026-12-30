@@ -194,7 +194,7 @@ export async function chooseManifestSource(
       },
       pairBranch: undefined,
       notes: [
-        "A promotion into stable has the promotion of zotlit-site as its pair: the check reads beta.zotlit.com, which is site next built with product next.",
+        "A promotion into stable has the promotion of zotlit-site as its pair: the check reads beta.zotlit.com, which is site next built with the @zotlit/site-data that it pins.",
       ],
     };
   }

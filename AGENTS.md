@@ -81,7 +81,7 @@ For what a push to each branch builds or publishes, read [Releasing](CONTRIBUTIN
 
 A PR that changes an interaction has a section "试用", written by the owner: what is new, where to find it, how to try it, and what to expect. The maintainer tries it after the merge; the merge does not wait.
 
-The `site` check compares a product PR with the site in `zotlit-site`. A `zotlit-site` branch with the same name as the PR branch is the pair of the PR. A push to the pair does not start the check. Run the check again after the Preview build of the pair.
+The `site` check compares a product PR with the site in `zotlit-site`. A `zotlit-site` branch with the same name as the PR branch is the pair of the PR. For a pair that reads a name that the PR adds, publish the data of the PR branch first: `node packages/scripts/scripts/pack-site-data.ts --help`. A push to the pair does not start the check. Run the check again after the Preview build of the pair.
 
 A deploy is an action that reaches users: a merge into `stable`, the approval of a plugin release in the environment `release`, or a cloud production deploy. Each is the maintainer's own action. CI updates beta.zotlit.com after a merge into `next`; that is integration, not a deploy.
 
