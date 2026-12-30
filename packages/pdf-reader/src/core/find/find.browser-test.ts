@@ -375,19 +375,19 @@ async function findPastNotes(
   await within("ready", reader.whenReady());
   await within("settled", reader.settled());
   reader.set({ find: { open: true } });
-  const find = async (query: string): Promise<SelectedMatch> => {
+  const find = async (query: string, pages: number): Promise<SelectedMatch> => {
     const { result } = await search(reader, query);
     if (result !== null)
       await until(
-        "the selected match",
-        () => Object.keys(selectedTextByPage(reader)).length > 0,
+        "the match on each of its pages",
+        () => Object.keys(selectedTextByPage(reader)).length === pages,
       );
     return { result, selected: selectedTextByPage(reader) };
   };
   return {
-    sentence: await find("sand past the old stone bridge"),
-    note: await find("gauge stood dry"),
-    caption: await find("weight of the sand"),
+    sentence: await find("sand past the old stone bridge", 2),
+    note: await find("gauge stood dry", 1),
+    caption: await find("weight of the sand", 1),
   };
 }
 
