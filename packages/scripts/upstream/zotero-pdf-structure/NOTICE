@@ -1,0 +1,46 @@
+@zotlit/zotero-pdf-structure is built from Zotero Reader and from Zotero's fork
+of PDF.js. package.json names the commits. The build joins their modules into
+port.js, oracle.js and chunks/, and leaves out unused functions and some of the
+comments.
+
+port.js
+
+  Zotero Reader (https://github.com/zotero/reader)
+    Copyright (C) 2020-2021 Corporation for Digital Scholarship, Vienna,
+    Virginia, USA
+    GNU Affero General Public License, version 3: LICENSE
+
+  Zotero's fork of PDF.js (https://github.com/zotero/pdf.js)
+    Copyright 2012 Mozilla Foundation
+    Apache License, Version 2.0: LICENSE-APACHE
+
+  Xpdf (https://www.xpdfreader.com/opensource.html), adapted in Zotero's fork of
+  PDF.js
+    Copyright 1996-2019 Glyph & Cog, LLC
+    GNU General Public License, version 2 or version 3. This package uses it
+    under version 3: https://www.gnu.org/licenses/gpl-3.0.html
+
+oracle.js and chunks/, which are for tests, hold the code above and also this:
+
+  basicDeepEqual, by Paul Roub (https://stackoverflow.com/a/25456134), in Zotero's
+  fork of PDF.js
+    Creative Commons Attribution-ShareAlike 4.0 International:
+    https://creativecommons.org/licenses/by-sa/4.0/
+
+  The PDF.js build of the PDFium JBIG2 decoder
+    Copyright 2014 The PDFium Authors
+    BSD 3-Clause License: licences/jbig2.txt
+
+  The PDF.js build of OpenJPEG
+    Copyright (c) 2002-2014, Universite catholique de Louvain (UCL), Belgium,
+    and others
+    BSD 2-Clause License: licences/openjpeg.txt, licences/pdfjs-openjpeg.txt
+
+  The PDF.js build of qcms
+    Copyright (C) 2009-2024 Mozilla Corporation
+    Copyright (C) 1998-2007 Marti Maria
+    MIT License: licences/qcms.txt, licences/pdfjs-qcms.txt
+
+  Brotli
+    Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors
+    MIT License: licences/brotli.txt

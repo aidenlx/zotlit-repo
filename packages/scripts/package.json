@@ -108,6 +108,8 @@
     "#pack-gate": "./lib/pack-gate.ts",
     "#prepare": "./lib/prepare.ts",
     "#try-build": "./lib/try-build.ts",
+    "#upstream-package": "./lib/upstream-package.ts",
+    "#upstream-packages": "./upstream-packages.ts",
     "#vendor-sources": "./vendor-sources.ts",
     "#vendor-upstream": "./lib/vendor-upstream.ts",
     "#agent-guide-policy": "./lib/agent-guide-policy.ts",
