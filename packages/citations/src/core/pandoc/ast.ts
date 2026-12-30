@@ -1,3 +1,6 @@
+// The types follow jgm/pandoc-types `src/Text/Pandoc/Definition.hs` (pandoc-types 1.23.1.2).
+// Original definitions © 2006-2023 John MacFarlane, BSD 3-Clause License.
+
 export interface Tag<T extends string> {
   readonly t: T;
 }

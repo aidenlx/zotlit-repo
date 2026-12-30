@@ -1,3 +1,6 @@
+// Adapted from pandoc/pandoc-wasm `src/core.js` (pandoc-wasm 1.1.0).
+// Original implementation © Tweag I/O Limited, Johannes Wilm, and pandoc-wasm contributors, MIT License.
+
 import type { Inode } from "@bjorn3/browser_wasi_shim";
 import {
   ConsoleStdout,
@@ -57,12 +60,7 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 /**
  * Instantiate the Pandoc binary against a fresh in-memory filesystem.
  *
- * Adapted from the official `pandoc-wasm` bridge, narrowed to the conversion
- * path: virtual files arrive as bytes rather than Blobs, which keeps `convert`
- * synchronous, and media extraction is left out.
- *
  * @param wasmBinary the verified `pandoc.wasm` binary.
- * @see https://github.com/pandoc/pandoc-wasm/blob/v1.1.0/src/core.js
  */
 export async function createPandocRuntime(
   wasmBinary: Blob | Uint8Array<ArrayBuffer>,
