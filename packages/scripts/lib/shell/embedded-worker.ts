@@ -35,7 +35,6 @@ export interface EmbeddedWorkerOptions {
   form?: "string" | "deflated" | "script";
   /** With `form: "script"`, the build writes `<name>.js` and its pin `<name>.json` to `dir`, at `version`. */
   pack?: ScriptPack;
-  /** The licence manifest that a test gives in place of `licences/manifest.json`. */
   licenceManifest?: string;
   /** Runs `entry` once `startAfterFill` of `start` has filled the scope from the script at `scriptUrlGlobal`. A root without it reads no global and no static that its runtime lacks. */
   fill?: { readonly start: string; readonly scriptUrlGlobal: string };

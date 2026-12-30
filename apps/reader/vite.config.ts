@@ -152,7 +152,7 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
         packageRoot,
         workspaceRoot,
         plugin: PUBLISHED_PLUGINS.reader,
-        stylesheet: join(
+        tailwindEntry: join(
           workspaceRoot,
           "packages/pdf-reader/src/core/styles/index.css",
         ),

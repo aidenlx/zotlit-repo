@@ -91,27 +91,26 @@ async function buildFromBundlePackage(
   if (missing.length > 0) throw new Error(missing.join("\n"));
 }
 
-/** The files that Tailwind compiles into `stylesheet`. It inlines each `@import` itself, so the module list of a bundle does not hold them. */
-async function stylesheetFiles(stylesheet: string): Promise<string[]> {
+/** The files that Tailwind compiles into the stylesheet of `entry`. It inlines each `@import` itself, so the module list of a bundle does not hold them. */
+async function stylesheetFiles(entry: string): Promise<string[]> {
   const files: string[] = [];
-  await compile(await readFile(stylesheet, "utf8"), {
-    base: dirname(stylesheet),
-    from: stylesheet,
+  await compile(await readFile(entry, "utf8"), {
+    base: dirname(entry),
+    from: entry,
     onDependency: (file) => files.push(file),
   });
   return files;
 }
 
-/** The third-party packages in the code of `outputs` and in its Tailwind `stylesheet`. */
 export const packagesOfBuild = async (
   outputs: readonly (Rolldown.OutputChunk | Rolldown.OutputAsset)[],
-  stylesheet: string,
+  tailwindEntry: string,
 ): Promise<BundledPackage[]> =>
   bundledPackages([
     ...outputs.flatMap((output) =>
       output.type === "chunk" ? output.moduleIds : [],
     ),
-    ...(await stylesheetFiles(stylesheet)),
+    ...(await stylesheetFiles(tailwindEntry)),
   ]);
 
 export async function buildContainerFromBundlePackage(
@@ -139,8 +138,7 @@ export function obsidianBuildPlugin({
 }: HostBuild & {
   isDev: boolean;
   isProd: boolean;
-  /** The Tailwind entry that styles.css comes from. */
-  stylesheet: string;
+  tailwindEntry: string;
   outDir: string;
   bundleDir: string;
 }): Plugin {
@@ -161,7 +159,7 @@ export function obsidianBuildPlugin({
             ...host,
             packages: await packagesOfBuild(
               Object.values(bundle),
-              host.stylesheet,
+              host.tailwindEntry,
             ),
           },
           decodeAppPackage(packageJson),

@@ -140,15 +140,14 @@ export interface ZoteroBuildPluginOpts {
   root: string;
   env: ZoteroBuildEnv;
   bootstrapBundle: ZoteroIifeBundleOpts;
-  /** The Tailwind entry that the stylesheet comes from. */
-  stylesheet: string;
+  tailwindEntry: string;
 }
 
 export function zoteroBuildPlugin({
   root,
   env,
   bootstrapBundle,
-  stylesheet,
+  tailwindEntry,
 }: ZoteroBuildPluginOpts): Plugin {
   const { addonStaging, xpiOutDir, isProd } = env;
   const pkgPath = join(root, "package.json");
@@ -199,7 +198,7 @@ export function zoteroBuildPlugin({
 
       const packages = await packagesOfBuild(
         [...bootstrapOutput, ...Object.values(bundle)],
-        join(root, stylesheet),
+        join(root, tailwindEntry),
       );
       const comments = await Promise.all(
         [bootstrapBundle.fileName, ...Object.keys(bundle)]

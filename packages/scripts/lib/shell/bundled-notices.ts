@@ -36,7 +36,6 @@ function packageDirOf(moduleId: string): string | undefined {
   return `${path.slice(0, at)}/node_modules/${rest.slice(0, depth).join("/")}`;
 }
 
-/** The third-party packages that hold `files`, in the order of their folders. */
 export function bundledPackages(
   files: Iterable<string>,
 ): Promise<BundledPackage[]> {
@@ -66,7 +65,6 @@ export function bundledPackages(
 const headingOf = ({ name, version, license }: BundledPackage) =>
   `${name} ${version} (${license ?? "see below"})`;
 
-/** A failure for each package of `packages` that `text`, the content of the shipped `file`, does not name. */
 export function missingNotices(
   file: string,
   { packages, text }: { packages: readonly BundledPackage[]; text: string },
@@ -116,7 +114,6 @@ async function licenceTexts(
 export const isLegalComment = ({ value }: { value: string }) =>
   value.startsWith("!") || /@license|@preserve/.test(value);
 
-/** The notice of `packages` and of the legal `comments` in the code that holds them. Packages with one text share it. */
 export async function bundledNotice(
   file: string,
   {
