@@ -36,6 +36,7 @@ import { layerZoteroLog, replaceLogSink } from "#kit/log.ts";
 import { ZoteroSync } from "#kit/zotero-sync.ts";
 
 const PASSWORD = "pw-4f9c1e7a-secret";
+const NAME = "Zotero on lab-mac";
 const OURS: WebdavLogin = {
   username: "wd_ours",
   password: Redacted.make(PASSWORD),
@@ -66,7 +67,7 @@ function fakeZotero(
     settings: { ...settings, verified: true },
     logins: { ...logins },
     record: "",
-    pending: false,
+    nameToCheck: undefined as string | undefined,
     writes: [] as UnverifiedFileSync[],
     resets: 0,
     drops: 0,
@@ -88,12 +89,11 @@ function fakeZotero(
         zotero.record = record ? encodeRecord(record) : "";
       }),
     ),
-    accountCheckPending: Effect.sync(() => zotero.pending),
-    setAccountCheckPending: Effect.fn("setAccountCheckPending")(
-      (value: boolean) =>
-        Effect.sync(() => {
-          zotero.pending = value;
-        }),
+    nameToCheck: Effect.sync(() => zotero.nameToCheck),
+    saveNameToCheck: Effect.fn("saveNameToCheck")((name: string | undefined) =>
+      Effect.sync(() => {
+        zotero.nameToCheck = name;
+      }),
     ),
   });
   const credentialStore = Layer.succeed(CredentialStore, {
@@ -130,12 +130,12 @@ function fakeZotero(
     zotero,
     /** Uses ZotLit Cloud, and closes the pane while Zotero saves the password. */
     useAndClose: async (line: "production" | "beta", login: WebdavLogin) => {
-      const change = run(useCloudFileSync(line, login));
+      const change = run(useCloudFileSync(line, login, NAME));
       change.interruptUnsafe();
       await Effect.runPromise(Fiber.await(change));
     },
     use: (line: "production" | "beta", login: WebdavLogin) =>
-      Effect.runPromise(Fiber.join(run(useCloudFileSync(line, login)))),
+      Effect.runPromise(Fiber.join(run(useCloudFileSync(line, login, NAME)))),
     stop: () => Effect.runPromise(Fiber.join(run(stopCloudFileSync))),
     state: () =>
       Effect.runSync(readFileSyncState.pipe(Effect.provide(services))),
@@ -185,6 +185,7 @@ describe("using ZotLit Cloud for file sync", () => {
     expect(zotero.logins).toEqual({ wd_ours: PASSWORD });
     expect(JSON.parse(zotero.record)).toEqual({
       line: "beta",
+      credentialName: NAME,
       username: "wd_ours",
       prior: ZOTERO_STORAGE,
     });
@@ -332,7 +333,7 @@ describe("the file sync state", () => {
     await use("beta", OURS);
     Object.assign(zotero.settings, { enabled: false });
 
-    expect(state()._tag).toBe("InUse");
+    expect(state()).toMatchObject({ _tag: "InUse", enabled: false });
   });
 });
 
@@ -354,14 +355,18 @@ it.each([ZOTERO_STORAGE, OWN_WEBDAV])(
   (settings) => {
     const { zotero, state } = fakeZotero(settings, {});
     const idle = initialFlow(state());
-    zotero.pending = true;
+    zotero.nameToCheck = NAME;
     const reopened = initialFlow(state());
-    expect(reopened).toEqual({ _tag: "Failed", reason: "mint-unknown" });
+    expect(reopened).toEqual({
+      _tag: "Failed",
+      reason: "mint-unknown",
+      credentialName: NAME,
+    });
     expect(refreshedFlow(idle, state())).toEqual(reopened);
     expect(step(reopened, { _tag: "Start", otherServer: undefined })).toBe(
       reopened,
     );
-    zotero.pending = false;
+    zotero.nameToCheck = undefined;
     expect(refreshedFlow(reopened, state())).toEqual(idle);
     expect(zotero.settings).toEqual({ ...settings, verified: true });
   },

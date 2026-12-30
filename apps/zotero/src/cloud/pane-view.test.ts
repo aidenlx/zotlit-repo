@@ -6,7 +6,7 @@ vi.hoisted(() => {
   (globalThis as { Localization?: unknown }).Localization = class {};
 });
 
-import type { Flow } from "./device-flow.ts";
+import type { Failure, Flow } from "./device-flow.ts";
 import type { StatusView } from "./pane-view.ts";
 import { cloudView } from "./pane-view.ts";
 import type { StorageUsage } from "./storage-usage.ts";
@@ -20,17 +20,19 @@ const short = (message?: { id: string }) =>
 const actionsOf = ({ trail = [], below = [] }: StatusView) =>
   [...trail, ...below].map(({ action, label }) => [action, short(label)]);
 
-const failed = (reason: Extract<Flow, { _tag: "Failed" }>["reason"]): Flow => ({
-  _tag: "Failed",
-  reason,
-});
+type FailReason = Failure["reason"];
+
+const failed = (reason: FailReason): Flow =>
+  reason === "mint-unknown" || reason === "not-saved"
+    ? { _tag: "Failed", reason, credentialName: NAME }
+    : { _tag: "Failed", reason };
 
 describe("cloudView during the setup", () => {
   it.each<Flow>([
     { _tag: "Idle" },
     { _tag: "Confirm", server: "https://dav.example.org" },
   ])("offers the setup in $_tag", (flow) => {
-    expect(cloudView(flow, { _tag: "Reading" }, NAME)).toEqual({
+    expect(cloudView(flow, { _tag: "Reading" })).toEqual({
       _tag: "SignedOut",
     });
   });
@@ -59,13 +61,18 @@ describe("cloudView during the setup", () => {
       userCode: "WDJB-MJHT",
       actions: ["open-page", "cancel"],
     },
-    { flow: { _tag: "Minting" }, step: 2, title: "finishing", actions: [] },
+    {
+      flow: { _tag: "Minting", credentialName: NAME },
+      step: 2,
+      title: "finishing",
+      actions: [],
+    },
     { flow: { _tag: "Writing" }, step: 3, title: "verifying", actions: [] },
     { flow: { _tag: "Verifying" }, step: 3, title: "verifying", actions: [] },
   ])(
     "shows step $step for $flow._tag",
     ({ flow, step, title, userCode, actions }) => {
-      const view = cloudView(flow, { _tag: "Reading" }, NAME);
+      const view = cloudView(flow, { _tag: "Reading" });
       if (view._tag !== "SettingUp") throw new Error(view._tag);
       const { status } = view;
       expect([status.tone, status.step, short(status.title)]).toEqual([
@@ -79,7 +86,7 @@ describe("cloudView during the setup", () => {
   );
 
   it.each<{
-    reason: Extract<Flow, { _tag: "Failed" }>["reason"];
+    reason: FailReason;
     title: string;
     note?: unknown;
     unchanged?: true;
@@ -145,7 +152,7 @@ describe("cloudView during the setup", () => {
   ])(
     "gives the way on after $reason",
     ({ reason, title, note, unchanged, actions }) => {
-      const view = cloudView(failed(reason), { _tag: "Reading" }, NAME);
+      const view = cloudView(failed(reason), { _tag: "Reading" });
       if (view._tag !== "SettingUp") throw new Error(view._tag);
       const { status } = view;
       expect([status.tone, short(status.title)]).toEqual(["error", title]);
@@ -171,6 +178,7 @@ describe("cloudView while file sync is on", () => {
     facts?: string[];
     actions: string[];
     phoneSetup?: string;
+    enabled?: boolean;
   }>([
     {
       when: "the storage is not read yet",
@@ -231,6 +239,22 @@ describe("cloudView while file sync is on", () => {
       actions: ["plans"],
       phoneSetup: "none",
     },
+    {
+      when: "file sync is off in Zotero",
+      usage: open(0),
+      status: ["warning", "off"],
+      actions: ["turn-on"],
+      enabled: false,
+    },
+    {
+      when: "file sync is off in Zotero and the plan ended",
+      usage: { _tag: "Locked", usedBytes: 2400, quotaBytes: QUOTA },
+      status: ["error", "locked-title"],
+      meter: "idle",
+      facts: ["no-upload", "locked-download", "locked-delete"],
+      actions: ["plans", "files"],
+      enabled: false,
+    },
   ])(
     "when $when",
     ({
@@ -240,8 +264,12 @@ describe("cloudView while file sync is on", () => {
       facts,
       actions,
       phoneSetup = "closed",
+      enabled = true,
     }) => {
-      const view = cloudView({ _tag: "InUse", justMade: false }, usage, NAME);
+      const view = cloudView(
+        { _tag: "InUse", justMade: false, enabled },
+        usage,
+      );
       if (view._tag !== "InUse") throw new Error(view._tag);
       const { status } = view;
       const used = status.storage?._tag === "Used" ? status.storage : undefined;
@@ -255,7 +283,7 @@ describe("cloudView while file sync is on", () => {
 
   it("opens the phone setup right after the setup of this Zotero", () => {
     expect(
-      cloudView({ _tag: "InUse", justMade: true }, open(0), NAME),
+      cloudView({ _tag: "InUse", justMade: true, enabled: true }, open(0)),
     ).toMatchObject({ phoneSetup: "open" });
   });
 });

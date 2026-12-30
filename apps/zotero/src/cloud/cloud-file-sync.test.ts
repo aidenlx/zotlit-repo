@@ -28,6 +28,7 @@ import { ZoteroSync } from "#kit/zotero-sync.ts";
 
 const RECORD: FileSyncRecord = {
   line: "beta",
+  credentialName: "Zotero on old-mac",
   username: "wd_ours",
   prior: {
     enabled: true,
@@ -45,8 +46,12 @@ const SETTINGS: ZoteroFileSync = {
   username: RECORD.username,
 };
 
-async function pressStop(answer: boolean) {
+async function press(
+  button: "stop" | "turnOn",
+  { answer = true, enabled = true } = {},
+) {
   const questions: Question[] = [];
+  let settings: ZoteroFileSync = { ...SETTINGS, enabled };
   let record: FileSyncRecord | undefined = RECORD;
   const services = Layer.mergeAll(
     Layer.mock(CompanionCloud, { line: "beta" }),
@@ -71,43 +76,56 @@ async function pressStop(answer: boolean) {
       redrawPane: () => Effect.void,
     }),
     Layer.mock(ZoteroStorage, {
-      settings: Effect.succeed(SETTINGS),
-      write: () => Effect.void,
+      settings: Effect.sync(() => settings),
+      write: (next) =>
+        Effect.sync(() => {
+          settings = next;
+        }),
       record: Effect.sync(() => record),
       saveRecord: (next) =>
         Effect.sync(() => {
           record = next;
         }),
-      accountCheckPending: Effect.succeed(false),
+      nameToCheck: Effect.undefined,
     }),
   );
   const flow = await Effect.runPromise(
     Effect.gen(function* () {
       const fileSync = yield* makeCloudFileSync({} as Window);
-      yield* fileSync.stop;
+      yield* fileSync[button];
       return yield* SubscriptionRef.get(fileSync.flow);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
-  return { flow: flow._tag, record, questions };
+  return { flow, record, questions, settings };
 }
 
 it("asks before it stops, with the name to remove from the account page, and keeps file sync on for Cancel", async () => {
-  const { flow, record, questions } = await pressStop(false);
+  const { flow, record, questions } = await press("stop", { answer: false });
 
   expect(questions).toEqual([
     {
       title: "zotlit-pane-stop-title",
-      message: "zotlit-pane-stop-message zotlit-cloud-credential-name lab-mac",
+      message: "zotlit-pane-stop-message Zotero on old-mac",
       confirm: "zotlit-pane-stop-confirm",
       cancel: "zotlit-pane-sync-cancel",
     },
   ]);
-  expect({ flow, record }).toEqual({ flow: "InUse", record: RECORD });
+  expect({ flow: flow._tag, record }).toEqual({
+    flow: "InUse",
+    record: RECORD,
+  });
 });
 
 it("stops file sync after the answer", async () => {
-  expect(await pressStop(true)).toMatchObject({
-    flow: "Idle",
+  expect(await press("stop")).toMatchObject({
+    flow: { _tag: "Idle" },
     record: undefined,
+  });
+});
+
+it("turns file sync on again in Zotero, on the same server, and shows it on", async () => {
+  expect(await press("turnOn", { enabled: false })).toMatchObject({
+    settings: SETTINGS,
+    flow: { _tag: "InUse", enabled: true },
   });
 });

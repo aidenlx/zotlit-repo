@@ -251,7 +251,9 @@ describe("sign-in deadlines", () => {
           await vi.runAllTimersAsync();
           expect(flow.last()).toEqual({
             _tag: "Failed",
-            reason: initial ? "offline" : mint ? "mint-unknown" : "expired",
+            ...(mint
+              ? { reason: "mint-unknown", credentialName: credential.name }
+              : { reason: initial ? "offline" : "expired" }),
           });
           expect(await flow.result).toBeUndefined();
           expect(requests).toHaveLength(1);
@@ -506,13 +508,17 @@ describe("signing in with the device flow", () => {
       expect(
         sent.filter(({ url }) => url.endsWith("/webdav_credentials")),
       ).toHaveLength(1);
-      expect(flow.last()).toEqual({ _tag: "Failed", reason: "mint-unknown" });
-      const start = { _tag: "Start", otherServer: undefined } as const;
-      expect(flow.dispatch(start)._tag).toBe("Failed");
-      expect(flow.dispatch({ _tag: "Failed", reason: "failed" })).toEqual({
+      const unknown = {
         _tag: "Failed",
         reason: "mint-unknown",
-      });
+        credentialName: credential.name,
+      };
+      expect(flow.last()).toEqual(unknown);
+      const start = { _tag: "Start", otherServer: undefined } as const;
+      expect(flow.dispatch(start)._tag).toBe("Failed");
+      expect(flow.dispatch({ _tag: "Failed", reason: "failed" })).toEqual(
+        unknown,
+      );
       expect(flow.dispatch({ _tag: "AccountChecked" })._tag).toBe("Idle");
       expect(flow.dispatch(start)._tag).toBe("Requesting");
     },
@@ -657,14 +663,21 @@ describe("the flow", () => {
   it("returns to Idle on Cancel from the code and goes on to InUse after the write and Verify Server", () => {
     expect(step(code, { _tag: "Cancel" })).toEqual({ _tag: "Idle" });
     const steps: FlowEvent[] = [
-      { _tag: "Approved" },
+      { _tag: "Approved", credentialName: credential.name },
       { _tag: "Minted" },
       { _tag: "Written" },
       { _tag: "Verified" },
     ];
-    expect(steps.reduce(step, code)).toEqual({ _tag: "InUse", justMade: true });
+    expect(steps.reduce(step, code)).toEqual({
+      _tag: "InUse",
+      justMade: true,
+      enabled: true,
+    });
     expect(
-      step({ _tag: "InUse", justMade: true }, { _tag: "Stopped" }),
+      step(
+        { _tag: "InUse", justMade: true, enabled: true },
+        { _tag: "Stopped" },
+      ),
     ).toEqual({ _tag: "Idle" });
   });
 });
@@ -675,6 +688,7 @@ describe("the flow after Zotero's file sync settings change", () => {
     _tag: "InUse",
     record: {
       line: "beta",
+      credentialName: credential.name,
       username: "wd_8f2k",
       prior: {
         enabled: false,
@@ -685,19 +699,32 @@ describe("the flow after Zotero's file sync settings change", () => {
       },
     },
     address: { scheme: "https", url: "storage-beta.zotlit.com" },
+    enabled: true,
   };
   const requesting: Flow = { _tag: "Requesting" };
-  const shownInUse: Flow = { _tag: "InUse", justMade: true };
+  const shownInUse: Flow = {
+    _tag: "InUse",
+    justMade: true,
+    enabled: true,
+  };
 
   it("shows ZotLit Cloud in use once Zotero uses it, and Idle once Zotero stops", () => {
     expect(refreshedFlow({ _tag: "Idle" }, inUse)).toEqual({
       _tag: "InUse",
       justMade: false,
+      enabled: true,
     });
     expect(refreshedFlow({ _tag: "Failed", reason: "offline" }, inUse)).toEqual(
-      { _tag: "InUse", justMade: false },
+      { _tag: "InUse", justMade: false, enabled: true },
     );
     expect(refreshedFlow(shownInUse, off)).toEqual({ _tag: "Idle" });
+  });
+
+  it("shows file sync off after the user turned it off in Zotero", () => {
+    expect(refreshedFlow(shownInUse, { ...inUse, enabled: false })).toEqual({
+      ...shownInUse,
+      enabled: false,
+    });
   });
 
   it("keeps the flow when nothing changed or a sign-in runs", () => {
@@ -733,7 +760,10 @@ describe("decoding the answers of ZotLit Cloud", () => {
       server([{ status: 200, body: tokenAnswer }], minted).fetchFn,
     );
     await approved.result;
-    expect(approved.flows).toContainEqual({ _tag: "Minting" });
+    expect(approved.flows).toContainEqual({
+      _tag: "Minting",
+      credentialName: credential.name,
+    });
 
     const refused = run(server([oauthError("invalid_grant")], minted).fetchFn);
     await refused.result;

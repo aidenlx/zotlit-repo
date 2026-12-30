@@ -3284,6 +3284,8 @@
     "pane_sync_finishing": "Setting up Zotero…",
     "pane_sync_verifying": "Checking the connection…",
     "pane_sync_on": "On for My Library",
+    "pane_sync_off": "Off for My Library",
+    "pane_sync_turn_on": "Turn on",
     "pane_sync_usage": "{used} of {limit} used",
     "pane_sync_usage_reading": "Checking storage…",
     "pane_sync_usage_failed": "Couldn't check storage",

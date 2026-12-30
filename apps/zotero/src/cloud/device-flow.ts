@@ -8,14 +8,20 @@ import { pollDeviceToken } from "@zotlit/device-grant/code-poll.ts";
 import { CompanionCloud } from "./cloud-api.ts";
 import type { FileSyncState } from "./file-sync.ts";
 
-export type FailReason =
+type PlainReason =
   | "offline"
   | "denied"
   | "expired"
   | "plan-required"
-  | "mint-unknown"
-  | "not-saved"
   | "failed";
+
+export type Failure =
+  | { readonly _tag: "Failed"; readonly reason: PlainReason }
+  | {
+      readonly _tag: "Failed";
+      readonly reason: "mint-unknown" | "not-saved";
+      readonly credentialName: string;
+    };
 
 export interface UserCode {
   readonly userCode: string;
@@ -27,11 +33,15 @@ export type Flow =
   | { readonly _tag: "Confirm"; readonly server: string }
   | { readonly _tag: "Requesting" }
   | ({ readonly _tag: "Code" } & UserCode)
-  | { readonly _tag: "Minting" }
+  | { readonly _tag: "Minting"; readonly credentialName: string }
   | { readonly _tag: "Writing" }
   | { readonly _tag: "Verifying" }
-  | { readonly _tag: "InUse"; readonly justMade: boolean }
-  | { readonly _tag: "Failed"; readonly reason: FailReason };
+  | {
+      readonly _tag: "InUse";
+      readonly justMade: boolean;
+      readonly enabled: boolean;
+    }
+  | Failure;
 
 export type MintAnswer =
   | { readonly _tag: "Minted"; readonly login: WebdavLogin }
@@ -47,28 +57,36 @@ export type FlowEvent =
   | { readonly _tag: "Confirmed" }
   | { readonly _tag: "Cancel" }
   | { readonly _tag: "CodeIssued"; readonly code: UserCode }
-  | { readonly _tag: "Approved" }
+  | { readonly _tag: "Approved"; readonly credentialName: string }
   | { readonly _tag: "Minted" }
   | { readonly _tag: "Written" }
   | { readonly _tag: "Verified" }
-  | { readonly _tag: "Failed"; readonly reason: FailReason }
+  | Failure
   | { readonly _tag: "Stopped" };
 
 export function initialFlow(state: FileSyncState): Flow {
   if (state._tag === "AccountCheck")
-    return { _tag: "Failed", reason: "mint-unknown" };
+    return {
+      _tag: "Failed",
+      reason: "mint-unknown",
+      credentialName: state.credentialName,
+    };
   return state._tag === "InUse"
-    ? { _tag: "InUse", justMade: false }
+    ? { _tag: "InUse", justMade: false, enabled: state.enabled }
     : { _tag: "Idle" };
 }
 
-function needsAccountCheck(flow: Flow): boolean {
+function needsAccountCheck(
+  flow: Flow,
+): flow is Extract<Failure, { readonly credentialName: string }> {
   return flow._tag === "Failed" && flow.reason === "mint-unknown";
 }
 
 // The pane can close while the server is creating a credential.
-export function accountCheckPending(flow: Flow): boolean {
-  return flow._tag === "Minting" || needsAccountCheck(flow);
+export function nameToCheck(flow: Flow): string | undefined {
+  return flow._tag === "Minting" || needsAccountCheck(flow)
+    ? flow.credentialName
+    : undefined;
 }
 
 function canStart(flow: Flow): boolean {
@@ -99,21 +117,23 @@ export function step(flow: Flow, event: FlowEvent): Flow {
         ? { _tag: "Code", ...event.code }
         : flow;
     case "Approved":
-      return flow._tag === "Code" ? { _tag: "Minting" } : flow;
+      return flow._tag === "Code"
+        ? { _tag: "Minting", credentialName: event.credentialName }
+        : flow;
     case "Minted":
       return flow._tag === "Minting" ? { _tag: "Writing" } : flow;
     case "Written":
       return flow._tag === "Writing" ? { _tag: "Verifying" } : flow;
     case "Verified":
       return flow._tag === "Verifying"
-        ? { _tag: "InUse", justMade: true }
+        ? { _tag: "InUse", justMade: true, enabled: true }
         : flow;
     case "Failed":
       return flow._tag === "Idle" ||
         flow._tag === "InUse" ||
         needsAccountCheck(flow)
         ? flow
-        : { _tag: "Failed", reason: event.reason };
+        : event;
     case "Stopped":
       return flow._tag === "InUse" ? { _tag: "Idle" } : flow;
   }
@@ -128,6 +148,12 @@ export function refreshedFlow(flow: Flow, state: FileSyncState): Flow {
     (flow._tag === "InUse") !== (state._tag === "InUse")
   )
     return initialFlow(state);
+  if (
+    flow._tag === "InUse" &&
+    state._tag === "InUse" &&
+    flow.enabled !== state.enabled
+  )
+    return { ...flow, enabled: state.enabled };
   return flow;
 }
 
@@ -142,7 +168,7 @@ const END_REASONS = {
   failed: "failed",
   denied: "denied",
   codeExpired: "expired",
-} as const satisfies Record<string, FailReason>;
+} as const satisfies Record<string, PlainReason>;
 
 export const signIn = Effect.fnUntraced(function* <R>(
   { credentialName, openPage, keepLogin }: SignInDeps<R>,
@@ -198,7 +224,7 @@ export const signIn = Effect.fnUntraced(function* <R>(
     return;
   }
 
-  const approved = yield* dispatch({ _tag: "Approved" });
+  const approved = yield* dispatch({ _tag: "Approved", credentialName });
   if (approved._tag !== "Minting") return;
   const minted = yield* cloud.mintCredential(
     { accessToken: polled.tokens, name: credentialName },
@@ -208,10 +234,11 @@ export const signIn = Effect.fnUntraced(function* <R>(
     Effect.annotateLogs({ answer: minted._tag }),
   );
   if (minted._tag !== "Minted") {
-    yield* dispatch({
-      _tag: "Failed",
-      reason: minted._tag === "Unknown" ? "mint-unknown" : minted.reason,
-    });
+    yield* dispatch(
+      minted._tag === "Unknown"
+        ? { _tag: "Failed", reason: "mint-unknown", credentialName }
+        : { _tag: "Failed", reason: minted.reason },
+    );
     return;
   }
   yield* Effect.uninterruptible(

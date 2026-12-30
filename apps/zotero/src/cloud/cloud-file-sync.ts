@@ -7,8 +7,8 @@ import { failureFacts } from "@zotlit/shared/log-text";
 import { CompanionCloud, credentialName } from "./cloud-api.ts";
 import type { Flow, FlowEvent } from "./device-flow.ts";
 import {
-  accountCheckPending,
   initialFlow,
+  nameToCheck,
   refreshedFlow,
   signIn,
   step,
@@ -17,6 +17,7 @@ import {
   readFileSyncState,
   readPassword,
   stopCloudFileSync,
+  turnOnFileSync,
   useCloudFileSync,
 } from "./file-sync.ts";
 import type { StorageUsage } from "./storage-usage.ts";
@@ -48,9 +49,8 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
       flow,
       Effect.fnUntraced(function* (before) {
         const after = next(before);
-        const pending = accountCheckPending(after);
-        if (pending !== accountCheckPending(before))
-          yield* storage.setAccountCheckPending(pending);
+        const name = nameToCheck(after);
+        if (name !== nameToCheck(before)) yield* storage.saveNameToCheck(name);
         if (before._tag === "InUse" && after._tag !== "InUse") {
           yield* FiberHandle.clear(readingUsage);
           yield* SubscriptionRef.set(usage, { _tag: "Reading" });
@@ -113,8 +113,7 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
     return credentialName(text);
   });
 
-  const confirmStop = Effect.gen(function* () {
-    const name = yield* nameOfThisComputer;
+  const confirmStop = Effect.fnUntraced(function* (name: string) {
     const [title, message, confirm, cancel] = yield* Effect.promise(() =>
       Promise.all([
         requireMessage("zotlit-pane-stop-title"),
@@ -139,14 +138,20 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
       current = yield* dispatch({ _tag: confirmed ? "Confirmed" : "Cancel" });
     }
     if (current._tag !== "Requesting") return;
+    const name = yield* nameOfThisComputer;
     yield* signIn(
       {
-        credentialName: yield* nameOfThisComputer,
+        credentialName: name,
         openPage: launcher.open,
         keepLogin: Effect.fnUntraced(function* (login) {
-          const used = yield* useCloudFileSync(cloud.line, login);
+          const used = yield* useCloudFileSync(cloud.line, login, name);
           if (used === "in-use") made = login.password;
-          else yield* dispatch({ _tag: "Failed", reason: "not-saved" });
+          else
+            yield* dispatch({
+              _tag: "Failed",
+              reason: "not-saved",
+              credentialName: name,
+            });
         }),
       },
       dispatch,
@@ -156,6 +161,12 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
     yield* dispatch({ _tag: "Written" });
     yield* sync.verify(window);
     yield* dispatch({ _tag: "Verified" });
+    yield* readUsage;
+  });
+
+  const refresh = Effect.gen(function* () {
+    const state = yield* readFileSyncState;
+    yield* move((current) => refreshedFlow(current, state));
     yield* readUsage;
   });
 
@@ -170,7 +181,6 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
       readUsage,
     ),
     record: storage.record,
-    nameOfThisComputer,
     password: Effect.gen(function* () {
       if (made) return made;
       const current = yield* storage.record;
@@ -182,13 +192,15 @@ export const makeCloudFileSync = Effect.fnUntraced(function* (window: Window) {
       if (current._tag === "Idle") yield* FiberHandle.clear(signingIn);
     }),
     accountChecked: dispatch({ _tag: "AccountChecked" }),
-    refresh: Effect.gen(function* () {
-      const state = yield* readFileSyncState;
-      yield* move((current) => refreshedFlow(current, state));
-      yield* readUsage;
+    refresh,
+    turnOn: Effect.gen(function* () {
+      yield* turnOnFileSync;
+      yield* sync.redrawPane(window);
+      yield* refresh;
     }),
     stop: Effect.gen(function* () {
-      if (!(yield* confirmStop)) return;
+      const record = yield* storage.record;
+      if (!record || !(yield* confirmStop(record.credentialName))) return;
       yield* stopCloudFileSync;
       yield* sync.redrawPane(window);
       made = undefined;

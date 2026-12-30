@@ -1,4 +1,4 @@
-import type { Flow } from "#cloud/device-flow.ts";
+import type { Failure, Flow } from "#cloud/device-flow.ts";
 import type { StorageUsage } from "#cloud/storage-usage.ts";
 import type { WalCheckpointStatus } from "#notify/freshness.ts";
 import { Redacted } from "effect";
@@ -58,9 +58,11 @@ const running = (
 const GB = 1_000_000_000;
 const quotaBytes = 10 * GB;
 
+const NAME = "Zotero on ada-mac";
+
 const cloud = (flow: Flow, usage: StorageUsage = { _tag: "Reading" }) => (
   <CloudSection
-    view={cloudView(flow, usage, "Zotero on ada-mac")}
+    view={cloudView(flow, usage)}
     phoneValues={phoneValues({
       address: { scheme: "https", url: "storage.zotlit.com" },
       username: "wd_7f3k9q2m",
@@ -69,12 +71,13 @@ const cloud = (flow: Flow, usage: StorageUsage = { _tag: "Reading" }) => (
     actions={{ act: ignore, copy: ignore, showPassword: ignore }}
   />
 );
-const inUse = (usage: StorageUsage) =>
-  cloud({ _tag: "InUse", justMade: false }, usage);
-const failed = (reason: Extract<Flow, { _tag: "Failed" }>["reason"]) =>
-  cloud({ _tag: "Failed", reason });
+const inUse = (usage: StorageUsage, enabled = true) =>
+  cloud({ _tag: "InUse", justMade: false, enabled }, usage);
+const failed = (
+  reason: Exclude<Failure, { credentialName: string }>["reason"],
+) => cloud({ _tag: "Failed", reason });
 const justMade = cloud(
-  { _tag: "InUse", justMade: true },
+  { _tag: "InUse", justMade: true, enabled: true },
   { _tag: "Open", usedBytes: 0, quotaBytes },
 );
 
@@ -141,11 +144,12 @@ const SCENES: Readonly<Record<string, VNode>> = {
     userCode: "BDWP-HQPK",
     page: "https://account.zotlit.com/device" as AccountPage,
   }),
-  "cloud.finishing": cloud({ _tag: "Minting" }),
+  "cloud.finishing": cloud({ _tag: "Minting", credentialName: NAME }),
   "cloud.verifying": cloud({ _tag: "Verifying" }),
   "cloud.just-made": justMade,
   "cloud.phone-copied": justMade,
   "cloud.in-use": syncing,
+  "cloud.turned-off": inUse({ _tag: "Open", usedBytes: 0, quotaBytes }, false),
   "cloud.usage-reading": inUse({ _tag: "Reading" }),
   "cloud.usage-failed": inUse({ _tag: "Failed" }),
   "cloud.near-full-files-fit": inUse({
@@ -165,8 +169,16 @@ const SCENES: Readonly<Record<string, VNode>> = {
   "cloud.failed-denied": failed("denied"),
   "cloud.failed-expired": failed("expired"),
   "cloud.failed-plan": failed("plan-required"),
-  "cloud.failed-unknown": failed("mint-unknown"),
-  "cloud.failed-not-saved": failed("not-saved"),
+  "cloud.failed-unknown": cloud({
+    _tag: "Failed",
+    reason: "mint-unknown",
+    credentialName: NAME,
+  }),
+  "cloud.failed-not-saved": cloud({
+    _tag: "Failed",
+    reason: "not-saved",
+    credentialName: NAME,
+  }),
   "cloud.failed": failed("failed"),
   "kit.buttons": buttons,
   "kit.button-focus": buttons,

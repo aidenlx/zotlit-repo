@@ -138,6 +138,7 @@ export type FluentMessages = {
   "zotlit-pane-sync-no-plan": never;
   "zotlit-pane-sync-no-plan-title": never;
   "zotlit-pane-sync-no-upload": never;
+  "zotlit-pane-sync-off": never;
   "zotlit-pane-sync-on": never;
   "zotlit-pane-sync-phone": never;
   "zotlit-pane-sync-phone-note": never;
@@ -146,6 +147,7 @@ export type FluentMessages = {
   "zotlit-pane-sync-section": never;
   "zotlit-pane-sync-setup": never;
   "zotlit-pane-sync-stop": never;
+  "zotlit-pane-sync-turn-on": never;
   "zotlit-pane-sync-unchanged": never;
   "zotlit-pane-sync-usage": { used: string | number; limit: string | number };
   "zotlit-pane-sync-usage-failed": never;
