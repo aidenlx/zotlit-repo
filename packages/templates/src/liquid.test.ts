@@ -81,14 +81,17 @@ describe("bq tag", () => {
 });
 
 describe("embed filter", () => {
-  it("prefixes ! for a present link", () => {
-    const engine = createLiquidEngine();
-    expect(
-      engine.parseAndRenderSync("{{ zt.imgLink | embed }}", {
-        zt: { imgLink: () => "[[img.png]]" },
-      }),
-    ).toBe("![[img.png]]");
-  });
+  it.each(["[[img.png]]", "[img.png](img.png)"])(
+    "prefixes ! for the link %s",
+    (link) => {
+      const engine = createLiquidEngine();
+      expect(
+        engine.parseAndRenderSync("{{ zt.imgLink | embed }}", {
+          zt: { imgLink: () => link },
+        }),
+      ).toBe(`!${link}`);
+    },
+  );
 
   it("collapses to empty for an absent link, no {% if %} guard", () => {
     const engine = createLiquidEngine();

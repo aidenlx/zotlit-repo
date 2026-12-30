@@ -228,9 +228,11 @@ export function createLiquidEngine({
   engine.registerTag("bq", BqTag);
   engine.registerTag("render_annotation", RenderAnnotationTag);
 
-  engine.registerFilter("embed", (link: unknown): string =>
-    typeof link === "string" && link !== "" ? `!${link}` : "",
-  );
+  engine.registerFilter("embed", (rendered: unknown): string => {
+    if (typeof rendered !== "string") return "";
+    const isMarkdownLink = rendered.startsWith("[");
+    return isMarkdownLink ? `!${rendered}` : rendered;
+  });
 
   registerLinkFilter(engine, "file_link", "fileLink");
   registerLinkFilter(engine, "note_link", "noteLink");
