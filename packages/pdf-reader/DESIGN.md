@@ -1,0 +1,277 @@
+---
+version: alpha
+name: ZotLit Reader
+omitted:
+  - section: colors
+    reason: The user's Obsidian theme sets every color. src/core/styles/index.css gives each role to an Obsidian variable.
+  - section: typography
+    reason: Obsidian's interface font and UI scale set the type, mapped in src/core/styles/index.css.
+  - section: rounded
+    reason: The radii are Obsidian's variables, mapped in src/core/styles/index.css.
+  - section: spacing
+    reason: Tailwind's scale equals Obsidian's 4px grid.
+  - section: components
+    reason: The parts are in src/core/chrome, and the shared headless ones in packages/ui.
+---
+
+# ZotLit Reader
+
+This file is the design source of the reader's chrome: all that the reader
+draws around and over the pages of a PDF. The UI of the ZotLit plugin has its
+own source, `packages/obsidian-kit/DESIGN.md`. The two plugins ship separate
+stylesheets with separate class prefixes, `zpr:` here and `zt:` there, so
+they share parts without a class and never a styled component.
+
+Each section ends with what holds its rules. "Planned with" names the pull
+request that adds a check or a module that does not exist yet. Until it
+merges, review holds the rule. The toolbar, the find bar, the sidebar and the
+pop-ups in `src/core/` are older than this file. Write new chrome by these
+rules, and replace old chrome instead of extending it.
+
+## Overview
+
+The paper is what the reader shows. With nothing selected, only a few
+controls stand beside it. The actions on a passage appear after the user
+selects it. The reader looks like a part of Obsidian, works with a finger and
+with a mouse, and does the same things on each.
+
+## Layers
+
+Find the row that describes the new code. A new control is often in more than
+one row: what it opens and closes goes to the shell machine, its arithmetic to
+a pure function, its keys and ARIA to a headless part, and its look to the
+skin.
+
+| Layer          | What it holds                                                                                                                   | Where                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Engine         | PDF.js, the pages, text selection, search, and the zoom gesture                                                                 | `src/core/engine`, `viewer`, `document`, `input`, `selection` and `find`                |
+| Shell machine  | What is open, and what each press, key and outside event does to it: one state record and one transition function for all forms | `src/core/shell/`, with its TLA+ model in `models/`                                     |
+| Headless logic | Pure functions with no DOM and no Preact, such as a place, a progress value or a drag                                           | `src/core/shell/` when only the reader needs it, `packages/ui` when ZotLit needs it too |
+| Headless parts | Structure, ARIA, keys and pointer, with no class and no text                                                                    | `packages/ui`                                                                           |
+| Skin           | Classes, icons and text over a native element or a headless part                                                                | `src/core/chrome/`                                                                      |
+| Host interface | What only the host can do. Today: menus, icons, links and storage. Planned: the list below                                      | `ReaderHost` in `src/core/host.ts`, with the Obsidian side in `src/obsidian/`           |
+| Contract       | What another plugin adds to the reader                                                                                          | `packages/reader-api`                                                                   |
+
+- A view draws the state and sends events. A decision about what closes what
+  belongs to the shell machine, so that each form gets the same answer.
+- The form is a field of the state. A change of form keeps what is open.
+- State lives in the atoms of `src/core/state/`.
+
+**Held by:** `no-restricted-imports` in `oxlint.config.ts` for the imports of
+the core and its state stores; `pnpm lint:program` for the host-free zone;
+`zotlit-reader/zpr-prefix` and `pnpm check:bundle` for the class prefix; the
+Reader build, which refuses a class merger, so join classes with `cx`. The
+machine, its model and the replay of the model against the code are planned
+with `feat(pdf-reader): model the shell as one state machine`.
+
+**Planned members of `ReaderHost`:**
+
+- The pop-over, with
+  `refactor(obsidian-kit): give the pop-over of Obsidian one base for both plugins`.
+- The sheet, with
+  `refactor(ui): share the drag of a sheet between both plugins`.
+- The step of Back and the bars of Obsidian on a phone, with
+  `feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
+
+## Who draws what
+
+**The reader draws the shell:** the rail, the bottom bar, the sidebar, the
+frame and the place of a card or a panel. It also owns the order in which
+Escape and Back close things, the focus, the density and the safe areas.
+
+**An extension gives two kinds of things:**
+
+1. Data that the reader draws: tools, commands, actions on a selection, a
+   line that needs the user, search results, and view actions.
+2. Content nodes: the body of a card, of a sidebar tab or of a tool panel.
+   The extension draws inside the node, and the reader frames it.
+
+Each member of the contract that takes data or a content node follows these
+lifecycle rules:
+
+1. The reader creates the container in its own `ownerDocument`. The extension
+   fills it in `mount(container)`, which returns the function that unmounts
+   it. The reader calls that function before it removes the container.
+2. A registration of data returns the function that removes it. An update
+   replaces the whole value.
+3. While a content node holds the focus, the shell neither moves nor remounts
+   it. A change of form waits until the user ends the input.
+4. When the view moves to another window, the reader unmounts the content
+   first and then mounts it in the new document.
+5. The reader owns the order of Escape. While a text field of an extension
+   has the focus, the field gets the key first.
+6. Each contribution names the kinds of view that it appears in. The default
+   is the tab view only.
+7. When a callback of an extension throws, or returns a promise that rejects,
+   the reader reports the error and removes what that extension added. The
+   reader's own chrome stays.
+
+**Held by:** `src/obsidian/contract.test.ts` for the types of the contract, and
+`ExtensionHost` in `src/core/extensions/host.ts` for the default kind. When a
+callback throws, `ExtensionHost` today reports the error, removes the
+listeners of the extension and disposes its instance. What the extension added
+to the view stays. The removal of it, and the same for a promise that rejects,
+are planned with
+`feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
+Review holds the rest. Each pull request that adds a member to the contract
+extends the Contract probe.
+
+## Choose a control
+
+Take the first that fits:
+
+1. **An element or a surface that Obsidian styles:** a button, an input, a
+   toggle, a dropdown, a search field, a tree, a menu, a pop-over, a dialog,
+   the look of a sheet. Give it layout utilities only (margin, width, flex
+   and grid placement). Its look is Obsidian's.
+2. **Base UI, for behavior that Obsidian lacks:** tabs, a segmented control,
+   and arrow keys that move the focus in a tool bar. The skin draws it. Load
+   it outside the start-up path.
+3. **A part of our own for the rest:** the split handle, the wedge size
+   slider, the progress line, a row of color swatches, the drag of the tool
+   bar to an edge, a row with swipe actions.
+
+- The **wedge size slider** is a part of our own although Obsidian has a
+  slider, because its shape shows which end is thick. The number field beside
+  it is Obsidian's.
+- A bare element inside `.zpr-root` takes Obsidian's look by itself, because
+  Obsidian's stylesheet has no layer and wins over the reader's layered
+  classes. For the same reason a utility has no effect on a property that
+  Obsidian sets on that element, such as the `height` of a button. Set
+  `min-height` for a larger target.
+- `data-zpr-control` takes Obsidian's look off. Set it only on a button whose
+  whole look is ours, such as a color swatch.
+- Some looks of Obsidian need a class, such as `clickable-icon` for an icon
+  button. Only one folder of wrappers may write them, as
+  `packages/obsidian-kit/src/components/obsidian` does for ZotLit. Until that
+  folder exists, the lint below refuses them in each `.tsx` file of the core.
+
+**Held by:** `zotlit-css/no-obsidian-class` for the classes of Obsidian's
+buttons, dropdown, slider and setting rows, and review for the rest. The
+folder of wrappers is planned with
+`feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
+The first part that uses Base UI adds the package.
+
+## Colors
+
+- A class names a role of `src/core/styles/index.css`, and each role reads a
+  semantic variable of Obsidian: `--background-*`, `--text-*`,
+  `--interactive-*`. A class holds no color value.
+- The chrome has four surfaces, in this order from back to front: **desk**
+  (the ground behind the pages), **paper**, **bar** (the rail and the bottom
+  bar) and **pop** (what opens over them). All four come from the theme's own
+  background, so a tinted theme keeps its tint. In a dark theme each surface
+  is lighter than the one behind it.
+- The faintest text has a contrast of at least 4.5:1 with its surface.
+- A color of the user's data, such as a highlight, is a runtime value. It
+  arrives as a custom property, and a class reads it.
+
+**Held by:** review today. The four surfaces are planned with
+`feat(pdf-reader): derive the four surfaces of the chrome from the theme`,
+and the lint with `build(pdf-reader): refuse a raw color in a reader class`.
+
+## Layout
+
+### Form, input kind and touch screen
+
+These are three facts. Read the one that you need, from the root of the
+reader:
+
+| Fact         | Comes from                                             | Decides                                                      | Root attribute   |
+| ------------ | ------------------------------------------------------ | ------------------------------------------------------------ | ---------------- |
+| Form         | The width of the reading area, and the turn of a phone | Which layout stands: one bar, or the rail and the sidebar    | `data-zpr-form`  |
+| Input kind   | The last pointer: a finger or a mouse                  | The density: the size of targets and the space between them  | `data-zpr-input` |
+| Touch screen | The device                                             | Where the progress is: on the foot line, or on the scrollbar | `data-zpr-touch` |
+
+An iPad with a trackpad shows why they differ. The trackpad changes the
+density, and the progress stays on the foot line.
+
+### Targets
+
+A control that a finger presses is at least 44 px in each direction, and one
+for a mouse at least 32 px. The progress line is the one exception: its
+target is 36 px high, because it stands in the reading area.
+
+### What stays in place
+
+- A new state moves no control that is already there. Show it in a place that
+  is kept for it, or in a line of its own.
+- An open card or panel fits in the free area, also with the keyboard open.
+  Its body scrolls, and its Close and its row of actions stay in view.
+- Text that is cut off fades out at the cut, so the user sees that there is
+  more. A press shows the whole text.
+
+### Touch on a phone
+
+- Obsidian on a phone takes a drag for its drawers and its command palette.
+  A node keeps the touch for itself with `data-ignore-swipe="true"`, or with an
+  **inline** `touch-action: none`. The attribute needs a value: an empty one
+  keeps no touch. Obsidian does not read a `touch-action` that a class sets.
+  Mark the handle or the strip that the user drags, and leave the content
+  around it unmarked. The `obsidian-css` skill has the general rule.
+- Room at the lower edge comes from the variables of
+  `packages/obsidian-kit/src/covered-bottom.css`, which are already less the
+  keyboard.
+
+**Held by:** `zotlit-css/no-raw-inset` and `pnpm lint:styles` for the safe
+areas. Review holds the rest. The root attributes are planned with
+`feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
+
+## Reach
+
+- **Nothing depends on hover.** Hover, right click, long press and drag are
+  faster ways. Each has a second way by a plain press on something visible.
+- **Each panel, card and window has a visible Close.** Escape and a press
+  outside are faster ways to the same end.
+
+**Held by:** review, with one look on a touch screen for each pull request
+that adds a control.
+
+## Elevation & Depth
+
+- A floating surface is **Obsidian's own pop-over**, reached through
+  `ReaderHost`. It replaces a pop-over of a library, the HTML `popover`
+  attribute and an absolutely placed box of our own.
+- On a narrow form a panel is a **sheet** with Obsidian's sheet look.
+- A menu is Obsidian's `Menu`, through `ReaderHost.menu`. A dialog is
+  Obsidian's `Modal`, which the host opens.
+
+**Held by:** `zotlit-obsidian/no-html-popover` for the attribute, and review
+for the rest. The pop-over and the sheet are planned members of `ReaderHost`:
+the list under "Layers" names the pull requests.
+
+## Components
+
+A part shows its state as a `data-*` attribute, and the skin reads it, as in
+`zpr:data-pressed:text-accent`. The names are those that Base UI sets, such
+as `data-active` (the current tab), `data-pressed`, `data-open`,
+`data-disabled` and `data-orientation`. A part of our own uses the same name
+for the same state. The attributes that start with `data-zpr-` are for the
+root and for the places of the shell.
+
+**Held by:** review. The list of names as constants is planned with
+`build(ui): hold the headless rule of packages/ui by lint`.
+
+## Text
+
+- **An action has an icon and a label,** such as Search, Delete or Close.
+  **A tool has an icon alone,** such as highlight or underline, because the
+  icon draws the mark that the tool leaves. The name of a tool is its
+  accessible name, and it shows beside the tool on hover and on press.
+- The text of the reader is the `pdf_reader_*` keys of `messages/`, read with
+  `host.t`. A message with a count may have plural variants in its one key.
+
+**Held by:** the type `ReaderStringKey` for the keys, and review for the
+labels. Plural variants are planned with
+`build(pdf-reader): let a reader message have plural variants`.
+
+## Performance
+
+A pinch changes only a transform until the fingers leave. The reader then
+commits the zoom once and draws the pages again.
+
+**Held by:** review. The check for zoom, scroll, render and the cost of marks
+is a benchmark that runs outside CI, planned with
+`test(pdf-reader): measure zoom, scroll and memory with a benchmark outside CI`.
+The pinch itself is planned with
+`feat(pdf-reader): zoom with two fingers by a transform and one commit`.
