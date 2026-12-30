@@ -2797,7 +2797,7 @@
   "modal_online_remove_unsent_action": "一并移除",
   "settings_proxy_heading": "在线文库连接",
   "settings_proxy_mode_name": "代理",
-  "settings_proxy_mode_desc": "ZotLit 在此设备上访问 Zotero 在线文库的方式。ZotLit Cloud 始终使用系统代理。",
+  "settings_proxy_mode_desc": "ZotLit 在此设备上访问 Zotero 在线文库的方式。ZotLit Cloud 和 zotero.org 的文库变更提醒始终使用系统代理。",
   "settings_proxy_mode_system": "系统代理",
   "settings_proxy_mode_none": "不使用代理",
   "settings_proxy_mode_custom": "自定义地址",

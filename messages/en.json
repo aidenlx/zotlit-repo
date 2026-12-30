@@ -1591,7 +1591,7 @@
   "modal_online_remove_unsent_action": "Remove these too",
   "settings_proxy_heading": "Online library connection",
   "settings_proxy_mode_name": "Proxy",
-  "settings_proxy_mode_desc": "How ZotLit reaches your Zotero online library on this device. ZotLit Cloud always uses the system proxy.",
+  "settings_proxy_mode_desc": "How ZotLit reaches your Zotero online library on this device. ZotLit Cloud and the change alerts from zotero.org always use the system proxy.",
   "settings_proxy_mode_system": "System proxy",
   "settings_proxy_mode_none": "No proxy",
   "settings_proxy_mode_custom": "Custom address",
