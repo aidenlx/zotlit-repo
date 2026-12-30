@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { scanNote } from "#worker/citation-index/scan-note.ts";
 function sectionCitations(root: HTMLElement, text = root.textContent ?? "") {
-  return placeGroups(root, text, scanNote(text).citations);
+  return placeGroups(root, { markdown: text }, scanNote(text).citations);
 }
 
 import { describe, expect, it } from "vitest";
@@ -206,4 +206,15 @@ it("leaves an indexed HTML block alone", () => {
   const source = "<div>[@b]</div>";
   expect(scanNote(source).citations).toHaveLength(1);
   expect(sectionCitations(section(source), source)).toEqual([]);
+});
+
+it("places repeated keys at their source occurrences after an escape", () => {
+  const root = section("<p>@key then @key</p><p>Again @key</p>");
+  const citations = sectionCitations(root, "\\@key then @key\n\nAgain @key");
+  expect(
+    citations.map(({ from, to }) => [from.node, from.offset, to.offset]),
+  ).toEqual([
+    [root.firstElementChild!.firstChild, 10, 14],
+    [root.lastElementChild!.firstChild, 6, 10],
+  ]);
 });

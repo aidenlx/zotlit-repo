@@ -422,6 +422,21 @@ frontmatter: []
     expect(fixture.vault.contents.get("notes/paper.md")).toBe(SAVED_NOTE);
   });
 
+  it("leaves the escaped key in a draft and places both real citations", async () => {
+    await using fixture = await createRenderFixture({});
+    const markdown = "\\@figures2014 then @figures2014 and @figures2014";
+    const result = await renderPreviewProfile(fixture.deps, {
+      source: PROFILE_SOURCE.replace("Personal space.", markdown),
+      snapshot: fixture.snapshot,
+    });
+    const element = document.createElement("div");
+    element.textContent = markdown.slice(1);
+    presentCitations(element, result.citations, result.creationBody!);
+    expect(
+      Array.from(element.children, (node) => node.previousSibling?.nodeValue),
+    ).toEqual(["@figures2014 then ", " and "]);
+  });
+
   it("renders an inherited style while keeping the note's style stamp sparse", async () => {
     await using fixture = await createRenderFixture({
       defaultStyle: "author-date",
@@ -500,7 +515,7 @@ frontmatter: []
       expect(result.diagnostics).toEqual([]);
       const element = document.createElement("div");
       element.innerHTML = `<a class="internal-link" data-href="${target}" href="${target}">${target}</a>`;
-      presentCitations(element, result.citations);
+      presentCitations(element, result.citations, `[[${target}]]`);
       expect(result.citations[0]?.text.content).toEqual([
         { t: "Str", c: "[1]" },
       ]);

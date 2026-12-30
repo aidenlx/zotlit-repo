@@ -11,7 +11,7 @@ export interface SectionCitation extends HeldCitation {
 }
 
 const excluded =
-  "pre, mjx-container, .frontmatter, .metadata-container, .internal-embed, .footnote-ref, img";
+  "pre, mjx-container, .frontmatter, .metadata-container, .footnote-ref, img";
 const blocks = "p, li, td, th, blockquote, div, h1, h2, h3, h4, h5, h6";
 
 function normalize(text: string) {
@@ -24,9 +24,14 @@ function normalize(text: string) {
     .replaceAll("…", "...");
 }
 
+interface SectionSource {
+  markdown: string;
+  from?: number | undefined;
+}
+
 export function sectionCitations(
   root: HTMLElement,
-  source: string,
+  { markdown, from }: SectionSource,
   groups: NoteScanRecord["citations"],
 ): SectionCitation[] {
   return placeCitations(
@@ -34,7 +39,8 @@ export function sectionCitations(
     groups
       .toSorted((a, b) => a.start - b.start)
       .map((group) => ({
-        source: source.slice(group.start, group.end),
+        start: group.start,
+        source: markdown.slice(group.start, group.end),
         display: group.display,
         keys: group.keys.map((key) => ({
           ...key,
@@ -42,11 +48,16 @@ export function sectionCitations(
           end: key.end - group.start,
         })),
       })),
+    { markdown, from },
   );
 }
 export function placeCitations(
   root: HTMLElement,
-  groups: readonly (HeldCitation & { display: string | null | undefined })[],
+  groups: readonly (HeldCitation & {
+    start: number;
+    display: string | null | undefined;
+  })[],
+  { markdown, from: start = 0 }: SectionSource,
 ): SectionCitation[] {
   if (root.closest(excluded) || groups.length === 0) return [];
   const points: TextPoint[] = [];
@@ -65,7 +76,10 @@ export function placeCitations(
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const el = node as Element;
-    if (el.matches(`${excluded}, .math`)) {
+    if (
+      el.matches(`${excluded}, .math`) ||
+      (el !== root && el.matches(".internal-embed"))
+    ) {
       text += el.matches(".math") ? "\uFFFC" : "\0";
       points.length++;
       return;
@@ -83,13 +97,22 @@ export function placeCitations(
   }
   visit(root);
   let at = 0;
+  let sourceAt = start;
   const found: SectionCitation[] = [];
   for (const group of groups) {
     if (group.display == null) continue;
     const target = normalize(group.display);
+    const before = markdown.slice(sourceAt, group.start);
+    sourceAt = group.start + group.source.length;
+    let escaped = before.split(`\\${group.source}`).length - 1;
     let index = text.indexOf(target, at);
-    while (index >= 0 && points[index]?.node.parentElement?.closest("a,code"))
+    while (index >= 0) {
+      if (!points[index]?.node.parentElement?.closest("a,code")) {
+        if (escaped === 0) break;
+        escaped--;
+      }
       index = text.indexOf(target, index + 1);
+    }
     if (index < 0) continue;
     const from = points[index];
     const last = points[index + target.length - 1];

@@ -348,10 +348,31 @@ export const layerCitekeyReading = Layer.effectDiscard(
     ): Promise<void> => {
       if (isDraftMarkdown(el)) return;
       if (active !== true) return;
+      if (!el.textContent?.includes("@")) return;
+      const file = run(vault.getFileByPath(ctx.sourcePath));
+      if (!file) return;
+
+      let discarded = false;
+      const child = new MarkdownRenderChild(el);
+      child.onunload = () => {
+        discarded = true;
+      };
+      ctx.addChild(child);
       const info = ctx.getSectionInfo(el);
-      const range = sectionRange(ctx, el);
-      if (!info || !range || !info.text.includes("@")) return;
-      const { text } = info;
+      const footnotes =
+        el.closest(".footnotes") ?? el.querySelector(".footnotes");
+      const range = info && !footnotes ? sectionRange(ctx, el) : null;
+      const view = info
+        ? null
+        : markdownViewOf(run(workspace.markdownViews), el);
+      const text =
+        info?.text ??
+        (view?.file?.path === ctx.sourcePath && view.getMode() === "source"
+          ? view.editor.getValue()
+          : await bridge.runPromise(
+              vault.cachedRead(file).pipe(Effect.orElseSucceed(() => "")),
+            ));
+      if (discarded || !text.includes("@")) return;
       if (last?.text !== text) {
         const pending = bridge.runPromise(
           parser
@@ -364,23 +385,20 @@ export const layerCitekeyReading = Layer.effectDiscard(
         last = { text, pending };
       }
       const record = await last.pending;
-      if (!el.isConnected || !record || !active) return;
+      if (discarded || !record || !active) return;
       const citations = sectionCitations(
         el,
-        text,
-        record.citations.filter(
-          (group) => group.start >= range.from && group.end <= range.to,
-        ),
+        { markdown: text, from: range?.from },
+        range
+          ? record.citations.filter(
+              (group) => group.start >= range.from && group.end <= range.to,
+            )
+          : record.citations,
       );
       if (citations.length === 0) return;
-      const file = run(vault.getFileByPath(ctx.sourcePath));
-      if (!file) return;
-
       let rewrite: Effect.Effect<void> = Effect.void;
       const lookup = run(citationLookup.observe(() => run(rewrite)));
-      const child = new MarkdownRenderChild(el);
       child.onunload = () => lookup[Symbol.dispose]();
-      ctx.addChild(child);
       const held: HeldSection = { citations, lookup, placed: [] };
       rewrite = Effect.gen(function* () {
         if (active !== true) return;

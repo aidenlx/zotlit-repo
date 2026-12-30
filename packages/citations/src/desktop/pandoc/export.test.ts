@@ -658,10 +658,16 @@ describe(
         absent: ['data-cites="a"', 'id="ref-a"', "hidden", "%%"],
       },
       {
-        name: "open display math is removed from the export",
-        markdown: "$$\n[@hidden]\n\n[@a]",
-        contains: [],
-        absent: ["[@hidden]", 'data-cites="hidden"', 'id="ref-hidden"'],
+        name: "a display equation between citations",
+        markdown: "Text [@a].\n\n$$\nE=mc^2\n$$\n\nAfter [@b].",
+        contains: ["E=mc", 'data-cites="a"', 'data-cites="b"'],
+        absent: [],
+      },
+      {
+        name: "the text of an open display equation",
+        markdown: "$$\nE=mc^2",
+        contains: ["E=mc"],
+        absent: [],
       },
       {
         name: "document-wide note numbers and ibid",

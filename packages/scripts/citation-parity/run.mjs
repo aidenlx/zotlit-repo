@@ -1,9 +1,10 @@
-import { deepStrictEqual } from "node:assert/strict";
+import { deepStrictEqual, throws } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parseSync, Visitor } from "oxc-parser";
 
 import { load } from "./load.mjs";
+import { checkWindowImports } from "./window.mjs";
 const { scanCitations } = load("#worker/citation-reader/groups.ts");
 const { readerOptions } = load("#worker/reader.ts");
 import { compare } from "./compare.mjs";
@@ -57,9 +58,25 @@ function add(name, note) {
   if (typeof note === "string" && note.includes("@"))
     inputs.set(note, { name, note });
 }
-for (const path of execFileSync("git", ["ls-files", "-z"], {
+const files = execFileSync("git", ["ls-files", "-z"], {
   encoding: "utf8",
-}).split("\0")) {
+}).split("\0");
+const alias = new Map([
+  [
+    "packages/citations/src/obsidian/view.ts",
+    'import { read } from "#worker/alias.ts"; read(text);',
+  ],
+  [
+    "packages/citations/src/worker/alias.ts",
+    'export { scanNote as read } from "./citation-index/scan-note.ts";',
+  ],
+]);
+throws(
+  () => checkWindowImports([...alias.keys()], (path) => alias.get(path)),
+  /Window imports the citation scanner/,
+);
+checkWindowImports(files);
+for (const path of files) {
   if (
     /\.(?:[cm]?[jt]sx?|ya?ml)$/.test(path) &&
     path !== "packages/citations/src/worker/reader.ts" &&
@@ -68,29 +85,6 @@ for (const path of execFileSync("git", ["ls-files", "-z"], {
     )
   )
     throw new Error(`Duplicate Markdown reader in ${path}`);
-  if (
-    /^(?:apps|packages)\/[^/]+\/src\//.test(path) &&
-    /\.tsx?$/.test(path) &&
-    !/(?:\/worker\/|\/__fixtures__\/|\.(?:test|bench)\.tsx?$)/.test(path)
-  ) {
-    const code = readFileSync(path, "utf8");
-    for (const statement of parseSync(path, code).program.body) {
-      if (
-        statement.type === "ImportDeclaration" &&
-        statement.importKind !== "type" &&
-        /\/(?:citation-reader(?:-obsidian)?\/|citation-index\/(?:scan-note|pandoc)\.ts)/.test(
-          statement.source.value,
-        )
-      )
-        throw new Error(`Window imports the citation scanner in ${path}`);
-    }
-    if (
-      /\b(?:scanPandocCitations|scanNote|scanCitations|citationsOf|readWrittenCitation)\s*\(/.test(
-        code,
-      )
-    )
-      throw new Error(`Window calls the citation scanner in ${path}`);
-  }
   if (path.endsWith(".md") && /fixture|corpus|vault|docs-walks/.test(path))
     add(path, readFileSync(path, "utf8"));
   if (

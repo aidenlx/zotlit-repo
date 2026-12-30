@@ -411,6 +411,73 @@ function pendingRender() {
 }
 
 describe("CitekeyReading", () => {
+  it.effect("formats a section before Obsidian attaches it", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ body: "Later [@alpha]" });
+      const el = section("<p>Later [@alpha]</p>");
+      el.remove();
+      yield* h.process(el, h.ctx);
+      expect(h.renders.in(el)).toEqual([rendered(`«[@${ALPHA_KEY}]»`).content]);
+    }),
+  );
+
+  it.effect("drops a section unloaded while parsing", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ body: "Later [@alpha]" });
+      const el = section("<p>Later [@alpha]</p>");
+      const pending = h.postProcessor(el, h.ctx);
+      h.unloadSections();
+      yield* Effect.promise(async () => {
+        await pending;
+      });
+      expect(h.activeLookups()).toBe(0);
+      expect(h.renders.in(el)).toEqual([]);
+    }),
+  );
+
+  for (const [surface, body, html] of [
+    [
+      "Live Preview table",
+      "| A | B |\n|---|---|\n| c [@alpha] | x |",
+      "<table><tr><td>c [@alpha]</td></tr></table>",
+    ],
+    [
+      "Live Preview callout",
+      "> [!note] T [@alpha]",
+      '<div class="callout">T [@alpha]</div>',
+    ],
+    ["embed", "Text [@alpha]", "<p>Text [@alpha]</p>"],
+    [
+      "footnote",
+      "Foot[^1]\n\n[^1]: Note [@alpha]",
+      '<section class="footnotes"><ol><li>Note [@alpha]</li></ol></section>',
+    ],
+  ] as const) {
+    it.effect(
+      `formats citations in the ${surface} outside the reported section`,
+      () =>
+        Effect.gen(function* () {
+          const h = yield* makeHarness({ body });
+          const el = section(html);
+          if (surface === "embed")
+            section(
+              '<div class="internal-embed"></div>',
+            ).firstElementChild!.append(el);
+          yield* h.process(
+            el,
+            surface === "embed"
+              ? h.ctx
+              : h.sectionCtx(
+                  surface === "footnote" ? { from: 0, to: 0 } : null,
+                ),
+          );
+          expect(h.renders.in(el)).toEqual([
+            rendered(`«[@${ALPHA_KEY}]»`).content,
+          ]);
+        }),
+    );
+  }
+
   it.effect("puts the engine's formatted citation in the source's place", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
@@ -583,9 +650,11 @@ describe("CitekeyReading", () => {
       expect(h.renders.in(el)).toEqual([]);
       const source = "Blah [see @alpha, p. 3] blah.";
       expect(
-        sectionCitations(el, source, scanNote(source).citations).map(
-          (found) => found.source,
-        ),
+        sectionCitations(
+          el,
+          { markdown: source },
+          scanNote(source).citations,
+        ).map((found) => found.source),
       ).toEqual(["[see @alpha, p. 3]"]);
     }),
   );
@@ -728,9 +797,11 @@ describe("CitekeyReading refresh", () => {
 
         const source = "[@alpha]";
         expect(
-          sectionCitations(el, source, scanNote(source).citations).map(
-            (found) => found.source,
-          ),
+          sectionCitations(
+            el,
+            { markdown: source },
+            scanNote(source).citations,
+          ).map((found) => found.source),
         ).toEqual(["[@alpha]"]);
 
         h.startFormatting();

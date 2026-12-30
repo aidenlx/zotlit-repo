@@ -45,9 +45,8 @@ export class ParsedNote {
     const literalKeys = new Map<string, string>();
     for (const range of this.record.ranges) {
       if (range.kind === "text-dollar") source[range.from] = "\\$";
-      else if (range.kind !== "fenced-code")
-        source.fill("", range.from, range.to);
-      else if (range.blankLinePrefix !== null)
+      else if (range.kind === "comment") source.fill("", range.from, range.to);
+      else if (range.kind === "fenced-code" && range.blankLinePrefix !== null)
         source[range.lineStart] =
           `${range.blankLinePrefix}\n${source[range.lineStart]}`;
     }

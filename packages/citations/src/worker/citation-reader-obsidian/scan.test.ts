@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
 import { scanNote } from "#worker/citation-index/scan-note.ts";
+import { MARKDOWN_READER } from "#worker/reader.ts";
 const CASES: [string, string, string][] = [
   ["front matter", "---\na: '[@x]'\n---\n[@a]\n", "a"],
   ["front matter", "---\na: x\n---  \n[@a]\n", "a"],
@@ -49,4 +50,11 @@ it.each(CASES)("%s in %s", (_name, text, want) => {
       )
       .join(" | "),
   ).toBe(want);
+});
+
+it("keeps highlighted citation prefixes after hiding comments with mark enabled for export", () => {
+  expect(
+    scanNote("[==see== %%hide%% @a]").citations[0]?.pandoc[0]?.citationPrefix,
+  ).toEqual([{ t: "Span", c: [["", ["mark"], []], [{ t: "Str", c: "see" }]] }]);
+  expect(MARKDOWN_READER).toContain("+mark");
 });

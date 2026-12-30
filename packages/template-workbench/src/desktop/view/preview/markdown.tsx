@@ -170,7 +170,7 @@ export function renderPreviewMarkdown(
   void (async () => {
     await MarkdownRenderer.render(app, markdown, target, sourcePath, lifecycle);
     if (disposed) return;
-    presentCitations(target, citations);
+    presentCitations(target, citations, markdown);
     const empty =
       visibleText(target) === "" &&
       target.querySelector("img, svg, video, audio, iframe, input") === null;
@@ -212,10 +212,11 @@ function visibleText(element: HTMLElement): string {
 export function presentCitations(
   target: HTMLElement,
   formatted: readonly PreviewCitation[],
+  markdown: string,
 ): void {
   const literal = formatted.filter(({ links }) => links.length === 0);
   let next = 0;
-  const citations = placeCitations(target, literal);
+  const citations = placeCitations(target, literal, { markdown });
   const matches = citations.map(({ source }) => {
     const index = literal.findIndex(
       (entry, index) => index >= next && entry.source === source,
