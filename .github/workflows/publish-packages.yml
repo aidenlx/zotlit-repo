@@ -4,6 +4,7 @@ on:
   push:
     branches: [next]
     paths:
+      - assets/logo/**
       - packages/config/**
       - packages/scripts/**
       - packages/shared/**
@@ -59,7 +60,7 @@ jobs:
           elif [[ "$SCRIPTS_ONLY" == true ]]; then
             cp "$CHECKED_TARBALL_DIR/scripts.tgz" packages-tarballs/
           else
-            cp "$CHECKED_TARBALL_DIR"/{config,scripts,shared}.tgz packages-tarballs/
+            cp "$CHECKED_TARBALL_DIR"/{brand,config,scripts,shared}.tgz packages-tarballs/
           fi
 
       - name: Pack the packages of upstream code

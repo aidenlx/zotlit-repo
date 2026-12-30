@@ -1013,7 +1013,27 @@ importers:
         specifier: 'catalog:'
         version: 18.1.0
 
-  assets/logo: {}
+  assets/logo:
+    dependencies:
+      cn:
+        specifier: 'catalog:'
+        version: 0.5.2
+    devDependencies:
+      '@google/design.md':
+        specifier: 'catalog:'
+        version: 0.4.0(supports-color@10.2.2)
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.2.17
+      '@zotlit/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      react:
+        specifier: 'catalog:'
+        version: 19.2.7
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
 
   packages/account:
     dependencies:
