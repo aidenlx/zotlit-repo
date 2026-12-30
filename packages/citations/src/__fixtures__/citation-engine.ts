@@ -16,16 +16,15 @@ export const CITEPROC_PATH = createRequire(import.meta.url).resolve(
   "@zotlit/citeproc/module.wasm",
 );
 
-const layerWorker = RpcServer.layer(CitationEngineRpc, {
-  disableTracing: true,
-}).pipe(
-  Layer.provide(layerCitationEngineHandlers),
-  Layer.provide(RpcServer.layerProtocolWorkerRunner),
-);
-
-export function spawnInProcess(): Worker {
+export function spawnWithHandlers(
+  handlers: typeof layerCitationEngineHandlers,
+): Worker {
   const { port1, port2 } = new MessageChannel();
-  const running = layerWorker.pipe(
+  const running = RpcServer.layer(CitationEngineRpc, {
+    disableTracing: true,
+  }).pipe(
+    Layer.provide(handlers),
+    Layer.provide(RpcServer.layerProtocolWorkerRunner),
     Layer.provide(BrowserWorkerRunner.layerMessagePort(port1)),
     Layer.launch,
     Effect.runFork,
@@ -42,6 +41,9 @@ export function spawnInProcess(): Worker {
   });
   return worker as Worker;
 }
+
+export const spawnInProcess = () =>
+  spawnWithHandlers(layerCitationEngineHandlers);
 
 export const citeprocModule = Effect.promise(async () =>
   Uint8Array.from(await readFile(CITEPROC_PATH)),

@@ -11,7 +11,9 @@ import {
   citeprocModule,
   makeInProcessCitationEngine,
   spawnInProcess,
+  spawnWithHandlers,
 } from "#__fixtures__/citation-engine.ts";
+import { CitationEngineRpc } from "#worker/citation-engine/rpc.ts";
 
 const ANN = { family: "Zeta", given: "Ann" };
 const BOB = { family: "Adams", given: "Bob" };
@@ -340,6 +342,32 @@ describe("the worker of the citation engine", () => {
       expect(first.kind).toBe("crashed");
       expect(second).toHaveLength(2);
       expect(log).toEqual(["read", "read"]);
+    }),
+  );
+
+  it.effect(
+    "ends after an answer that is not JSON, and the next call gets a new one",
+    Effect.fnUntraced(function* () {
+      const invalid = () => Effect.succeed('{"blocks":');
+      const handlers = CitationEngineRpc.toLayer({
+        RenderBibliography: invalid,
+        RenderCitations: invalid,
+      });
+      let started = 0;
+      const engine = yield* makeInProcessCitationEngine({
+        spawn: () =>
+          ++started === 1 ? spawnWithHandlers(handlers) : spawnInProcess(),
+      });
+      const list = engine.bibliography({ items: ITEMS, style: DEFAULT });
+      const [first, second] = yield* Effect.all([Effect.flip(list), list], {
+        concurrency: "unbounded",
+      });
+      expect(first).toMatchObject({
+        _tag: "CitationEngineError",
+        kind: "crashed",
+      });
+      expect(second).toHaveLength(2);
+      expect(started).toBe(2);
     }),
   );
 });
