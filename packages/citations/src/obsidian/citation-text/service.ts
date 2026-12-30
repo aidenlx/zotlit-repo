@@ -45,6 +45,7 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { DocumentCitations, FormattedOccurrence } from "./present.ts";
 import { citationKey, presentedCitationEqual, readingKey } from "./present.ts";
+import { readingSource } from "./reading-source.ts";
 
 import { mapsEqual } from "#core/citation-text/maps-equal.ts";
 import { namedCitations } from "#core/pandoc/citations.ts";
@@ -462,6 +463,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
             : { presentationFailure: failure }),
           formatted,
           reading,
+          placement: readingSource(body, scanned),
           entrySerials,
           summaries: new Map(
             [...works].map(([indexedKey, { summary }]) => [

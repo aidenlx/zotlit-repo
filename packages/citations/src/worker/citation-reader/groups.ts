@@ -30,9 +30,16 @@ export function scanCitations(note: string, ext: Extensions): Group[] {
   return citationsOf(noteSource(note), ext);
 }
 export function citationsOf(source: Source, ext: Extensions): Group[] {
-  const parser = new Parser(source, ext);
+  return resolveCitations(source, ext).groups;
+}
 
-  return new Resolver(parser, parser.blocks()).groups;
+export function resolveCitations(
+  source: Source,
+  ext: Extensions,
+  placement = false,
+) {
+  const parser = new Parser(source, ext);
+  return new Resolver(parser, placement ? parser.document() : parser.blocks());
 }
 
 // Pandoc trims these after it knows what a reference became.

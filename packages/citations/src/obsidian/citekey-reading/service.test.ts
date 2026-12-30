@@ -565,6 +565,21 @@ describe("CitekeyReading", () => {
         expect(h.renders.in(el)).toEqual([rendered("1").content]);
       }),
   );
+  it.effect(
+    "uses each occurrence of equal citations in a rebuilt element",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({
+          body: "First [@alpha].\n\nSecond [@alpha].",
+          renderText: (_, i) => String(i),
+        });
+        const el = section("<p>First [@alpha].</p><p>Second [@alpha].</p>");
+        yield* h.process(el, h.sectionCtx(null));
+        expect(h.renders.in(el.lastElementChild!)).toEqual([
+          rendered("1").content,
+        ]);
+      }),
+  );
   it.effect("places the PDF body and its appended footnotes separately", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({

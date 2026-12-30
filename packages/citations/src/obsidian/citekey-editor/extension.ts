@@ -197,6 +197,7 @@ export function citekeyEditorExtension(
       #waiting = false;
       #closed = false;
       #generation = 0;
+      #multilineRevision = 0;
       #request(view: EditorView) {
         if (this.#changes) {
           this.#waiting = true;
@@ -508,10 +509,15 @@ export function citekeyEditorExtension(
         });
         this.decorations = built.marks;
         this.widgets = built.widgets;
+        const revision = ++this.#multilineRevision;
         if (built.multiline.size > 0 || view.state.field(multiline).size > 0) {
-          const state = view.state;
+          const { doc } = view.state;
           queueMicrotask(() => {
-            if (!this.#closed && view.state === state)
+            if (
+              !this.#closed &&
+              revision === this.#multilineRevision &&
+              view.state.doc === doc
+            )
               view.dispatch({ effects: multilineChanged.of(built.multiline) });
           });
         }

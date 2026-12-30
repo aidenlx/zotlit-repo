@@ -60,6 +60,7 @@ import type {
 import type { CitekeyEditorHandlers, ResolveCitekey } from "./extension.ts";
 import {
   citationGroups,
+  scanned,
   citekeyAtPos,
   citekeyDecorationsChanged,
   citekeyEditorExtension,
@@ -379,6 +380,25 @@ describe("citekeyEditorExtension citation widgets", () => {
     await vi.waitFor(() =>
       expect(renders.in(view.dom)).toEqual([rendered("Doe (2024)").content]),
     );
+  });
+  it("applies a multiline scan even if another transaction arrives before paint", async () => {
+    const text = "[see\n@doe2024]";
+    using view = await viewOf(
+      text,
+      new Map([[text, occurrences(rendered("Doe (2024)"))]]),
+    );
+    await vi.waitFor(() =>
+      expect(view.dom.querySelector(`.${themeHook.citation}`)).not.toBeNull(),
+    );
+    view.dispatch({ effects: scanned.of([]) });
+    await Promise.resolve();
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBeNull();
+    view.dispatch({
+      effects: scanned.of(citationRanges(text, scanNote(text).citations)),
+    });
+    view.dispatch({});
+    await Promise.resolve();
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).not.toBeNull();
   });
   it("keeps the drawn citation while an edit lands away from it", async () => {
     using view = await viewOf("[@doe2024] tail");

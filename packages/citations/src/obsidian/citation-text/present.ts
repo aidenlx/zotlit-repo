@@ -13,7 +13,10 @@ import { heldResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts
 import type { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
+import type { readingSource } from "./reading-source.ts";
+
 import { renderInlineContent } from "#obsidian/pandoc/inline-content.tsx";
+import { normalize } from "#worker/citation-index/display.ts";
 
 export type { CitationSource } from "@zotlit/plugin-kernel/citation-source.ts";
 
@@ -59,19 +62,11 @@ export interface ShownCitation {
 }
 
 export function readingKey(display: string, footnote: boolean) {
-  return (
-    (footnote ? "note:" : "body:") +
-    display
-      .replaceAll(/\s/g, "")
-      .replaceAll(/[“”]/g, '"')
-      .replaceAll(/[‘’]/g, "'")
-      .replaceAll("–", "--")
-      .replaceAll("—", "---")
-      .replaceAll("…", "...")
-  );
+  return (footnote ? "note:" : "body:") + normalize(display);
 }
 
 export interface DocumentCitations {
+  placement?: ReturnType<typeof readingSource>;
   reading?: ReadonlyMap<string, readonly { source: string; ordinal: number }[]>;
   lookup: CitationLookupAnswer;
   presentationFailure?: ProfilePresentationFailure | ProfilesLoadFailure;

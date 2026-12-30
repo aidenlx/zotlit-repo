@@ -1,10 +1,9 @@
-import type { Inline } from "#worker/citation-reader/ast.ts";
+import type { Block, Inline } from "#worker/citation-reader/ast.ts";
 import type { Group } from "#worker/citation-reader/groups.ts";
 import type { BlockContext, Line } from "@lezer/markdown";
 import { InlineContext, parser } from "@lezer/markdown";
 import { decodeHTMLStrict } from "entities/decode";
 
-import { regex } from "@zotlit/config/regex";
 import { parseCitationFragment } from "@zotlit/plugin-kernel/worker/citation-fragment.ts";
 import {
   linktextTitle,
@@ -14,11 +13,12 @@ import type { ScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
 
 import type { AnnotationLink } from "./annotation-link.ts";
 import { classifyAnnotationLink } from "./annotation-link.ts";
+import { VisibleMarkers, MARKDOWN_ESCAPE_OR_REFERENCE } from "./display.ts";
 import { pandocCitation } from "./pandoc.ts";
 
 import { hide } from "#worker/citation-reader-obsidian/hide.ts";
 import { RULES } from "#worker/citation-reader-obsidian/rules.ts";
-import { citationsOf } from "#worker/citation-reader/groups.ts";
+import { resolveCitations } from "#worker/citation-reader/groups.ts";
 import { parseLocator } from "#worker/citation-reader/locator.ts";
 import { noteSource } from "#worker/citation-reader/source.ts";
 import { readerOptions } from "#worker/reader.ts";
@@ -415,11 +415,6 @@ function displayMathClose(text: string, from: number): number {
   return text.slice(end).trim() === "" ? at : -1;
 }
 
-const MARKDOWN_ESCAPE_OR_REFERENCE = regex(
-  "\\\\([!-/:-@\\[-`{-~])|&(?:#(?:[0-9]{1,7}|x[0-9a-f]{1,6})|[a-z0-9]{1,31});",
-  "gi",
-);
-
 export function scanNote(text: string): NoteScanRecord {
   return readNote(text, false);
 }
@@ -448,15 +443,11 @@ function readNote(text: string, placement: boolean): NoteScanRecord {
   });
   const hiddenFromKeys: { from: number; to: number }[] = [];
   const { source, hidden } = hide(noteSource(text), RULES);
-  const notes: { from: number; to: number }[] = [];
-  const autoLinks = new Set<number>();
   const html: { from: number; to: number }[] = [];
 
   const tree = noteParser(text).parse(text);
   tree.iterate({
     enter({ name, from, to }) {
-      if (name === "InlineFootnote" || name === "FootnoteDefinition")
-        notes.push({ from, to });
       if (
         ["FencedCode", "CodeBlock", "InlineCode", "Frontmatter"].includes(name)
       ) {
@@ -605,10 +596,6 @@ function readNote(text: string, placement: boolean): NoteScanRecord {
           name === "Autolink"
             ? text.slice(url.from, url.to)
             : text.slice(from + (name === "Image" ? 2 : 1), marks[1]!.from);
-        if (placement && name === "Autolink") {
-          for (let i = url.from; i < url.to; i++)
-            if (text[i] === "@") autoLinks.add(i);
-        }
         const classified = classifyAnnotationLink(
           destination,
           name === "Autolink"
@@ -635,21 +622,22 @@ function readNote(text: string, placement: boolean): NoteScanRecord {
     },
   });
   const visible = maskedText(text, hiddenFromKeys);
-  const markers = new Map<number, number>();
-  let nextNoteMarker = 0;
-  if (placement) {
-    const body = maskedText(visible, notes);
-    for (let at = text.indexOf("@"); at >= 0; at = text.indexOf("@", at + 1))
-      if (body[at] === "@" || autoLinks.has(at)) markers.set(at, markers.size);
-  }
   for (let at = 0; at < visible.length; at++) {
     if (visible[at] === "\\") at++;
     else if (visible[at] === "$")
       record.ranges.push({ kind: "text-dollar", from: at, to: at + 1 });
   }
-  for (const group of text.includes("@")
-    ? citationsOf(source, readerOptions)
-    : []) {
+  if (!text.includes("@")) return record;
+  const { groups, resolved } = resolveCitations(
+    source,
+    readerOptions,
+    placement,
+  );
+  const displays = new Map(
+    groups.map((group) => [group.start, visibleGroup(group, text)]),
+  );
+  const markers = placement ? visibleMarkers(resolved, displays) : undefined;
+  for (const group of groups) {
     const items = group.items.map((item) => {
       const suppressAuthor = item.mode === "suppress-author";
       const prefix = item.prefix.map(markdownInline).join("");
@@ -675,10 +663,7 @@ function readNote(text: string, placement: boolean): NoteScanRecord {
       mode: items[0]!.mode,
       items,
     };
-    const marker = group.inFootnote
-      ? nextNoteMarker
-      : markers.get(group.items[0]!.start);
-    if (group.inFootnote) nextNoteMarker += group.items.length;
+    const marker = markers?.get(group.start);
     record.citations.push({
       ...(placement && marker !== undefined && { marker }),
       ...(group.inFootnote && { inFootnote: true as const }),
@@ -686,7 +671,7 @@ function readNote(text: string, placement: boolean): NoteScanRecord {
       pandoc: group.items.map(pandocCitation),
       display: html.some((r) => r.from <= group.start && r.to > group.start)
         ? null
-        : visibleGroup(group, text),
+        : (displays.get(group.start) ?? null),
       keys: citation.items.map(({ citationKey, start, end }) => ({
         citekey: citationKey,
         start,
@@ -703,49 +688,92 @@ function readNote(text: string, placement: boolean): NoteScanRecord {
   return record;
 }
 
-function visibleGroup(group: Group, text: string): string | null {
-  let supported = true;
-  function visible(x: Inline): string {
-    switch (x.t) {
-      case "Image":
-      case "Note":
-      case "Cite":
-        supported = false;
-        return "";
-      case "Math":
-        return "\uFFFC";
-      case "Code":
-      case "Str":
-        return x.c;
-      case "RawInline":
-        return "";
-      case "Link": {
-        const title = x.c.map(visible).join("");
-        return x.wiki && x.url === title ? linktextTitle(title) : title;
+function visibleMarkers(blocks: Block[], displays: Map<number, string | null>) {
+  const markers = new Map<number, number>();
+  const visible = new VisibleMarkers();
+  function visit(block: Block, note: boolean) {
+    function inline(x: Inline): void {
+      if (x.t === "Note") {
+        for (const b of x.c) visit(b, true);
+        return;
       }
-      case "Mark": {
-        const title = x.c.map(visible).join("");
-        return title.slice(title ? highlightColor(title, 0).length : 0);
+      if (x.t === "Cite") {
+        if (markers.has(x.start)) return;
+        markers.set(x.start, visible.positions(note).length);
+      } else if (x.t !== "Image" && "c" in x && typeof x.c !== "string") {
+        x.c.forEach(inline);
+        return;
       }
-      case "SingleQuoted":
-        return `'${x.c.map(visible).join("")}'`;
-      case "DoubleQuoted":
-        return `"${x.c.map(visible).join("")}"`;
-      default:
-        return "c" in x ? x.c.map(visible).join("") : " ";
+      const value =
+        x.t === "Cite" ? (displays.get(x.start) ?? x.raw) : visibleInline(x);
+      visible.append(value, note);
     }
+    block.inlines?.forEach(inline);
+    block.blocks?.forEach((b) => visit(b, note));
   }
+  for (const b of blocks) visit(b, false);
+  return markers;
+}
+
+function visibleInline(x: Inline): string {
+  switch (x.t) {
+    case "Image":
+    case "Note":
+      return "";
+    case "Cite":
+      return x.raw;
+    case "Math":
+      return "\uFFFC";
+    case "Code":
+    case "Str":
+      return x.c;
+    case "RawInline":
+      return "";
+    case "Link": {
+      const title = x.c.map(visibleInline).join("");
+      return x.wiki && x.url === title ? linktextTitle(title) : title;
+    }
+    case "Mark": {
+      const title = x.c.map(visibleInline).join("");
+      return title.slice(title ? highlightColor(title, 0).length : 0);
+    }
+    case "SingleQuoted":
+      return `'${x.c.map(visibleInline).join("")}'`;
+    case "DoubleQuoted":
+      return `"${x.c.map(visibleInline).join("")}"`;
+    default:
+      return "c" in x ? x.c.map(visibleInline).join("") : " ";
+  }
+}
+function visibleGroup(group: Group, text: string): string | null {
+  function unsupported(x: Inline): boolean {
+    return (
+      x.t === "Note" ||
+      x.t === "Image" ||
+      x.t === "Cite" ||
+      (x.t !== "Link" &&
+        "c" in x &&
+        typeof x.c !== "string" &&
+        x.c.some(unsupported))
+    );
+  }
+  if (
+    group.items.some(
+      (x) => x.prefix.some(unsupported) || x.suffix.some(unsupported),
+    )
+  )
+    return null;
   const bracket = text[group.start] === "[";
   const parts = group.items.map((item, i) => {
     const key =
       (item.mode === "suppress-author" ? "-" : "") +
       (text[item.start + 1] === "{" ? `@{${item.id}}` : `@${item.id}`);
-    const suffix = item.suffix.map(visible).join("");
+    const suffix = item.suffix.map(visibleInline).join("");
     if (!bracket && i === 0)
       return key + (text[group.end - 1] === "]" ? `[${suffix}` : "");
-    return item.prefix.map(visible).join("") + key + suffix;
+    return item.prefix.map(visibleInline).join("") + key + suffix;
   });
-  if (!supported) return null;
+
   return (
     (bracket ? "[" : "") +
     (!bracket && parts[0]?.endsWith("[")

@@ -1,5 +1,13 @@
 import type { HeldCitation } from "#obsidian/citation-text/present.ts";
+import type { readingSource } from "#obsidian/citation-text/reading-source.ts";
 import type { ElementCitation } from "#worker/citation-index/scan-note.ts";
+
+import {
+  autolinkText,
+  normalize,
+  VisibleMarkers,
+} from "#worker/citation-index/display.ts";
+
 interface TextPoint {
   node: Text;
   offset: number;
@@ -17,16 +25,6 @@ const excluded =
   "pre, mjx-container, .frontmatter, .metadata-container, .footnote-ref, .footnote-backref, img";
 const blocks = "p, li, td, th, blockquote, div, h1, h2, h3, h4, h5, h6";
 
-function normalize(text: string) {
-  return text
-    .replaceAll(/\s/g, "")
-    .replaceAll(/[“”]/g, '"')
-    .replaceAll(/[‘’]/g, "'")
-    .replaceAll("–", "--")
-    .replaceAll("—", "---")
-    .replaceAll("…", "...");
-}
-
 function delimiters(el: Element): [string, string] {
   switch (el.tagName) {
     case "EM":
@@ -35,12 +33,8 @@ function delimiters(el: Element): [string, string] {
       return ["**", "**"];
     case "DEL":
       return ["~~", "~~"];
-    case "MARK":
-      return ["==", "=="];
-    case "CODE":
-      return ["`", "`"];
-    case "A":
-      return ["[", `](${el.getAttribute("href") ?? ""})`];
+    case "BR":
+      return [" ", ""];
     default:
       return el.matches(blocks) ? ["\n\n", "\n\n"] : ["", ""];
   }
@@ -52,28 +46,72 @@ type Placement = Pick<ElementCitation, "start" | "source" | "keys"> & {
   inFootnote?: boolean;
 };
 
-export function renderedSection(root: HTMLElement, source?: string) {
+export function plainSection(
+  root: HTMLElement,
+  { from, to }: { from: number; to: number },
+  record: ReturnType<typeof readingSource>,
+) {
+  const source = record.text.slice(from, to);
+  const part = root.firstChild?.firstChild;
+  if (
+    part?.nodeType !== Node.TEXT_NODE ||
+    part.nextSibling ||
+    root.childNodes.length !== 1 ||
+    part.parentElement?.tagName !== "P" ||
+    part.nodeValue !== source.trimEnd() ||
+    root.closest(excluded)
+  )
+    return;
+  const node = part as Text;
+  const found: SectionCitation[] = [];
+  for (const group of record.within(from, to)) {
+    if (group.display == null) continue;
+    const start = group.start - from;
+    found.push({
+      start,
+      display: group.display,
+      source: source.slice(start, group.end - from),
+      footnote: false,
+      keys: group.keys.map((key) => ({
+        ...key,
+        start: key.start - group.start,
+        end: key.end - group.start,
+      })),
+      from: { node, offset: start },
+      to: { node, offset: group.end - from },
+    });
+  }
+  return found;
+}
+
+export function renderedSection(
+  root: HTMLElement,
+  source?: string,
+  escapes?: ReturnType<typeof readingSource>["escapes"],
+) {
   const points: TextPoint[] = [];
-  const body: number[] = [];
-  const notes: number[] = [];
+  const markers = new VisibleMarkers();
   let text = "";
   const rebuilt = source === undefined;
   function append(s: string) {
     text += s;
     points.length = text.length;
   }
-  function visit(node: Node, footnote: boolean, protectedText: boolean) {
+  function visit(node: Node, footnote: boolean) {
     if (node.nodeType === Node.TEXT_NODE) {
       const part = node as Text;
-      for (let offset = 0; offset < part.length; offset++) {
-        const ch = part.data[offset]!;
-        if (ch === "@" && !protectedText)
-          (footnote ? notes : body).push(text.length);
+      const literal = rebuilt ? escapes?.(part.data) : undefined;
+      const value = rebuilt ? part.data : autolinkText(part.data);
+      const start = text.length;
+      for (let offset = 0; offset < value.length; offset++) {
+        const ch = value[offset]!;
+        if (literal?.has(offset)) append("\\");
         const chars = !rebuilt && /[\s“”‘’–—…]/.test(ch) ? normalize(ch) : ch;
         text += chars;
         for (let i = 0; i < chars.length; i++)
           points.push({ node: part, offset });
       }
+      if (!rebuilt) markers.append(text.slice(start), footnote, start);
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -89,6 +127,15 @@ export function renderedSection(root: HTMLElement, source?: string) {
       append(rebuilt ? "$x$" : "\uFFFC");
       return;
     }
+    if (rebuilt && el.matches("a,code")) {
+      const value = el.textContent ?? "";
+      const fence = "`".repeat(
+        1 +
+          Math.max(0, ...Array.from(value.matchAll(/`+/g), (m) => m[0].length)),
+      );
+      append(`${fence} ${value} ${fence}`);
+      return;
+    }
     const [open, close] = rebuilt
       ? delimiters(el)
       : el.matches(blocks)
@@ -96,15 +143,11 @@ export function renderedSection(root: HTMLElement, source?: string) {
         : ["", ""];
     append(open);
     const note = footnote || el.matches(".footnotes");
-    const autoLink =
-      el.matches("a.external-link") &&
-      (el.getAttribute("href") === el.textContent ||
-        el.getAttribute("href") === `mailto:${el.textContent}`);
-    const protect = protectedText || (!autoLink && el.matches("a,code"));
-    for (const child of el.childNodes) visit(child, note, protect);
+
+    for (const child of el.childNodes) visit(child, note);
     append(close);
   }
-  if (!root.closest(excluded)) visit(root, false, false);
+  if (!root.closest(excluded)) visit(root, false);
   return {
     markdown: source ?? text,
     place(groups: readonly Placement[]): SectionCitation[] {
@@ -114,17 +157,12 @@ export function renderedSection(root: HTMLElement, source?: string) {
         let start = group.start;
         let end = start + group.source.length;
         if (!rebuilt) {
-          const anchor = (group.inFootnote ? notes : body)[group.marker ?? -1];
+          const anchor = markers.positions(!!group.inFootnote)[
+            group.marker ?? -1
+          ];
           if (anchor === undefined) continue;
           const target = normalize(group.display);
-          const key = group.keys[0]!;
-          const prefix = target.indexOf(
-            group.source[
-              key.start + (group.source[key.start] === "-" ? 2 : 1)
-            ] === "{"
-              ? `@{${key.citekey}}`
-              : `@${key.citekey}`,
-          );
+          const prefix = target.indexOf("@");
           if (prefix < 0) continue;
           start = anchor - prefix;
           end = start + target.length;

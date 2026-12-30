@@ -42,7 +42,7 @@ import { heldResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts
 import type { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
 import type { SectionCitation } from "./render.ts";
-import { replaceCitations, renderedSection } from "./render.ts";
+import { plainSection, replaceCitations, renderedSection } from "./render.ts";
 
 import { citationSettings } from "#core/citation-index/settings.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
@@ -249,10 +249,14 @@ export const layerCitekeyReading = Layer.effectDiscard(
       {
         citations,
         rebuilt,
+        range,
         lookup,
         placed,
         text,
-      }: HeldSection & { text: Held<DocumentCitations> | null },
+      }: HeldSection & {
+        text: Held<DocumentCitations> | null;
+        range?: ReturnType<typeof sectionRange>;
+      },
     ): void => {
       const answer = text?.value.lookup ?? lookup.current?.value ?? null;
       const resolutionPending = answer === null;
@@ -272,7 +276,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
         text === null ? snapshotState : literalKeyStateOf(text.value);
       const coordinates = sectionCoordinates(
         citations,
-        rebuilt ? null : sectionRange(ctx, el),
+        rebuilt ? null : (range ?? sectionRange(ctx, el)),
       );
       const counts = new Map<string, number>();
       const resolved = citations.map((citation, index) => {
@@ -400,21 +404,36 @@ export const layerCitekeyReading = Layer.effectDiscard(
       };
       ctx.addChild(child);
       const info = ctx.getSectionInfo(el);
+      await Promise.resolve();
+      if (discarded || !active) return;
+      let current = run(citationText.peek(ctx.sourcePath));
+      const record = current?.value.placement;
+      const exact = record && record.text === info?.text ? record : undefined;
       const range =
         info &&
         !el.closest(".footnotes") &&
         !el.querySelector(":scope > .footnotes")
-          ? sectionRange(ctx, el)
+          ? (exact?.range(info.lineStart, info.lineEnd) ??
+            sectionRange(ctx, el))
           : null;
       const source =
         info && range && range.to > range.from
           ? info.text.slice(range.from, range.to)
           : undefined;
-      const section = renderedSection(el, source);
-      if (!section.markdown.includes("@")) return;
-      const groups = await parseElement(section.markdown);
-      if (discarded || !active) return;
-      const citations = section.place(groups);
+      let citations =
+        source && range && exact ? plainSection(el, range, exact) : undefined;
+      if (!citations) {
+        const section = renderedSection(el, source, record?.escapes);
+        if (!section.markdown.includes("@")) return;
+        const groups = await parseElement(section.markdown);
+        if (discarded || !active) return;
+        current = run(citationText.peek(ctx.sourcePath));
+        citations = section.place(
+          exact && range
+            ? groups.map((group) => exact.resolveDisplay(range.from, group))
+            : groups,
+        );
+      }
       if (citations.length === 0) return;
       let rewrite: Effect.Effect<void> = Effect.void;
       const lookup = run(citationLookup.observe(() => run(rewrite)));
@@ -440,7 +459,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
         ],
       });
       sections.hold(el, ctx, rewrite);
-      run(rewrite);
+      show(el, ctx, { ...held, range, text: current });
     };
 
     host.registerMarkdownPostProcessor((el, ctx) => process(el, ctx));
