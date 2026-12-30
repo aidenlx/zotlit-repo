@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, expect, it } from "vitest";
 
@@ -60,9 +61,13 @@ export default { ...config, options: { typeAware: false, typeCheck: false } };
     ...files,
   }))
     writeFileSync(join(root.path, file), text);
+  const oxlint = join(
+    dirname(createRequire(import.meta.url).resolve("oxlint/package.json")),
+    "bin/oxlint",
+  );
   const { stdout } = spawnSync(
-    join(packageRoot, "node_modules/.bin/oxlint"),
-    ["--format=json", "src"],
+    process.execPath,
+    [oxlint, "--format=json", "src"],
     { cwd: root.path, encoding: "utf8" },
   );
   const { diagnostics } = JSON.parse(stdout) as {
