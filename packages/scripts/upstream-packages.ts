@@ -4,7 +4,7 @@ export const UPSTREAM_PACKAGES: Readonly<Record<string, UpstreamPackage>> = {
   "zotero-pdf-structure": {
     description:
       "The PDF text structure of Zotero Reader, and Zotero's own reading of a PDF to test it with",
-    upstreams: {
+    upstreamByFolder: {
       reader: {
         repository: "zotero/reader",
         commit: "132bb787937a540a09513415fd507654eb0e88f9",
@@ -23,7 +23,7 @@ export const UPSTREAM_PACKAGES: Readonly<Record<string, UpstreamPackage>> = {
         ],
       },
     },
-    aliases: {
+    pathByImportPrefix: {
       pdfjs: "pdf.js/src",
       "display-binary_data_factory":
         "pdf.js/src/display/binary_data_factory.js",
@@ -31,7 +31,7 @@ export const UPSTREAM_PACKAGES: Readonly<Record<string, UpstreamPackage>> = {
       "display-node_utils": "pdf.js/src/display/node_utils.js",
     },
     entries: ["port", "oracle"],
-    copies: {
+    upstreamPathByPackedFile: {
       LICENSE: "reader/COPYING",
       "LICENSE-APACHE": "pdf.js/LICENSE",
       "licences/brotli.txt": "pdf.js/external/brotli/LICENSE_BROTLI",

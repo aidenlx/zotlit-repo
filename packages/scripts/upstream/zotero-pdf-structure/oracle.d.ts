@@ -14,7 +14,6 @@ export interface PdfDocument {
   }>;
 }
 
-/** Zotero's PDF.js, with its worker code on the same thread. */
 export declare function getDocument(options: {
   readonly data: Uint8Array;
   readonly useWorkerFetch?: boolean;

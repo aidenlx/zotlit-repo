@@ -1,6 +1,7 @@
 @zotlit/zotero-pdf-structure is built from Zotero Reader and from Zotero's fork
 of PDF.js. package.json names the commits. The build joins their modules into
-port.js, oracle.js and chunks/, and removes comments and unused functions.
+port.js, oracle.js and chunks/, and leaves out unused functions and some of the
+comments.
 
 port.js
 

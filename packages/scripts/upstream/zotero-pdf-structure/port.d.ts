@@ -1,6 +1,5 @@
 export type Rect = readonly [number, number, number, number];
 
-/** A character as Zotero's PDF.js gives it. */
 export interface ZoteroChar {
   c: string;
   u: string;
@@ -22,7 +21,10 @@ export interface StructuredChar extends ZoteroChar {
   ignorable?: boolean;
 }
 
-/** Orders the characters and writes the fields of `StructuredChar` on the objects that it gets. */
+/**
+ * Writes the fields of `StructuredChar` on the objects that it gets, and returns them in reading
+ * order without the repeated ones.
+ */
 export declare function getStructuredChars<Char extends ZoteroChar>(
   chars: readonly Char[],
 ): (Char & StructuredChar)[];

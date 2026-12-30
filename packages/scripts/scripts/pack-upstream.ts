@@ -20,7 +20,7 @@ const { output } = await yargs(hideBin(process.argv))
   .epilogue(
     `To take newer upstream code, change the commit in upstream-packages.ts, and merge. The publish-packages workflow uploads the tarball to https://packages.zotlit.com/<name>/<commit SHA>.tgz. Then change the address in the catalog of pnpm-workspace.yaml.
 
-To change the code of a package, use pnpm patch in the repository that installs it.
+To change the code of a package, run pnpm patch @zotlit/<name>@<version> in the repository that installs it. The version comes from the pinned commits. With the version in the command, pnpm refuses the patch after a new pin; without it, pnpm applies the old patch to the new code.
 
 To add a package, add its recipe there, its entries and NOTICE in packages/scripts/upstream/<name>/, and its name in src/package-store/github-oidc.ts of zotlit-admin.`,
   )
