@@ -5,9 +5,9 @@ import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { Icon } from "./controls.tsx";
+import { SidebarHandle } from "./ui/split-handle.tsx";
 
 import { pageText, useChrome } from "#/core/chrome/model.ts";
-import { MIN_SIDEBAR_WIDTH } from "#/core/persist/settings.ts";
 import { scrollNearest } from "#/core/subpath/apply.ts";
 
 function Thumbnail(props: {
@@ -334,90 +334,8 @@ function Outline(): JSX.Element | null {
   );
 }
 
-const RESIZE_STEP = 16;
-
-function contentOf(element: Element): HTMLElement | null {
-  return element.closest<HTMLElement>("[data-zpr-part='content']");
-}
-
-function clampWidth(container: HTMLElement, width: number): number {
-  const maximum = Math.max(MIN_SIDEBAR_WIDTH, container.clientWidth / 2);
-  return Math.round(Math.min(maximum, Math.max(MIN_SIDEBAR_WIDTH, width)));
-}
-
-function Resizer(props: {
-  readonly width: number;
-  readonly onDrag: (width: number | null) => void;
-}): JSX.Element {
-  const { host, actions } = useChrome();
-  const [maximum, setMaximum] = useState<number | undefined>(undefined);
-  const start = (event: PointerEvent) => {
-    const handle = event.currentTarget as HTMLElement;
-    const container = contentOf(handle);
-    if (!container) return;
-    event.preventDefault();
-    handle.setPointerCapture(event.pointerId);
-    const left = container.getBoundingClientRect().left;
-    let width: number | null = null;
-    const move = (moved: PointerEvent) => {
-      width = clampWidth(container, moved.clientX - left);
-      props.onDrag(width);
-    };
-    const end = () => {
-      if (width !== null) actions.set({ sidebar: { width } });
-      props.onDrag(null);
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", end);
-      handle.removeEventListener("pointercancel", end);
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
-  };
-  const key = (event: KeyboardEvent) => {
-    const handle = event.currentTarget as HTMLElement;
-    const container = contentOf(handle);
-    if (!container) return;
-    const [grow, shrink] =
-      getComputedStyle(handle).direction === "rtl"
-        ? ["ArrowLeft", "ArrowRight"]
-        : ["ArrowRight", "ArrowLeft"];
-    let width: number;
-    if (event.key === grow) width = props.width + RESIZE_STEP;
-    else if (event.key === shrink) width = props.width - RESIZE_STEP;
-    else if (event.key === "Home") width = MIN_SIDEBAR_WIDTH;
-    else if (event.key === "End") width = Number.POSITIVE_INFINITY;
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
-    setMaximum(clampWidth(container, Number.POSITIVE_INFINITY));
-    actions.set({ sidebar: { width: clampWidth(container, width) } });
-  };
-  return (
-    <div
-      role="separator"
-      tabIndex={0}
-      aria-orientation="vertical"
-      aria-label={host.t("pdf_reader_resize_sidebar")}
-      aria-valuenow={props.width}
-      aria-valuemin={MIN_SIDEBAR_WIDTH}
-      aria-valuemax={maximum}
-      data-zpr-part="sidebar-resizer"
-      className="zpr:absolute zpr:inset-y-0 zpr:-end-1 zpr:w-2 zpr:cursor-col-resize zpr:focus-visible:outline-2 zpr:focus-visible:outline-accent"
-      onPointerDown={start}
-      onFocus={(event) => {
-        const container = contentOf(event.currentTarget);
-        if (container) {
-          setMaximum(clampWidth(container, Number.POSITIVE_INFINITY));
-        }
-      }}
-      onKeyDown={key}
-    />
-  );
-}
-
 export function Sidebar(): JSX.Element {
-  const { state, kind } = useChrome();
+  const { state, kind, actions } = useChrome();
   const { sidebar } = useAtomValue(state);
   const [dragged, setDragged] = useState<number | null>(null);
   const width = dragged ?? sidebar.width;
@@ -434,7 +352,14 @@ export function Sidebar(): JSX.Element {
       {sidebar.open && sidebar.panel === "thumbnails" && <Thumbnails />}
       {sidebar.open && sidebar.panel === "outline" && <Outline />}
       {sidebar.open && resizable && (
-        <Resizer width={width} onDrag={setDragged} />
+        <SidebarHandle
+          width={width}
+          onDrag={setDragged}
+          onResized={(resized) => {
+            actions.set({ sidebar: { width: resized } });
+            setDragged(null);
+          }}
+        />
       )}
     </div>
   );

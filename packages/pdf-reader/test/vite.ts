@@ -14,6 +14,8 @@ export const binaryAssets: Plugin = {
 const require = createRequire(resolve(import.meta.dirname, "../package.json"));
 
 export const readerAlias: Record<string, string> = {
+  "react/jsx-dev-runtime": require.resolve("preact/jsx-dev-runtime"),
+  "react/jsx-runtime": require.resolve("preact/jsx-runtime"),
   react: require.resolve("preact/compat"),
 };
 

@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { extname, join, resolve } from "node:path";
 import { build } from "vite";
+
+import { readerAlias } from "@zotlit/pdf-reader/test/vite";
 
 import type { ServedFile } from "./bridge.ts";
 
@@ -25,14 +26,13 @@ function typeOf(path: string): string {
 export async function pageFiles(): Promise<
   (path: string) => Promise<ServedFile | undefined>
 > {
-  const reader = createRequire(join(root, "packages/pdf-reader/package.json"));
   const built = await build({
     configFile: false,
     root: page,
     logLevel: "error",
     assetsInclude: ["**/*.bin"],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    resolve: { alias: { react: reader.resolve("preact/compat") } },
+    resolve: { alias: readerAlias },
     build: {
       write: false,
       target: "esnext",

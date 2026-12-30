@@ -70,8 +70,10 @@ with `feat(pdf-reader): model the shell as one state machine`.
   `refactor(obsidian-kit): give the pop-over of Obsidian one base for both plugins`.
 - The sheet, with
   `refactor(ui): share the drag of a sheet between both plugins`.
-- The step of Back and the bars of Obsidian on a phone, with
+- The step of Back, with
   `feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
+- The bars of Obsidian on a phone, with
+  `feat(pdf-reader): fold the bar while reading and hide the bars of Obsidian`.
 
 ## Who draws what
 
@@ -249,8 +251,8 @@ as `data-active` (the current tab), `data-pressed`, `data-open`,
 for the same state. The attributes that start with `data-zpr-` are for the
 root and for the places of the shell.
 
-**Held by:** review. The list of names as constants is planned with
-`build(ui): hold the headless rule of packages/ui by lint`.
+**Held by:** review. The names that our own parts set are the constants of
+`packages/ui/src/states.ts`. No check finds a name there that no part uses.
 
 ## Text
 

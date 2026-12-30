@@ -5,10 +5,15 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
+  "imports": {
+    "#/*": "./src/*"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./ime.ts": "./src/ime.ts",
     "./package.json": "./package.json",
+    "./split-handle.ts": "./src/split-handle/split-handle.tsx",
+    "./states.ts": "./src/states.ts",
     "./window-of.ts": "./src/window-of.ts"
   },
   "scripts": {
