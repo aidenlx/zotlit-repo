@@ -43,7 +43,7 @@ async function fixturePack(compat?: number): Promise<Uint8Array<ArrayBuffer>> {
         name: "beta",
         bytes: BETA,
         sha256: await sha256Hex(BETA),
-        upstreamVersion: "3.54.1-build1",
+        upstreamVersion: "3.54.1",
       },
     ],
   });
@@ -75,11 +75,7 @@ const alphaAccepted = () => accepted("alpha", ALPHA, "2.4.0");
 async function both(read: ReadRange) {
   return {
     alpha: await outcome(read, await alphaAccepted(), ALPHA),
-    beta: await outcome(
-      read,
-      await accepted("beta", BETA, "3.54.1-build1"),
-      BETA,
-    ),
+    beta: await outcome(read, await accepted("beta", BETA, "3.54.1"), BETA),
   };
 }
 
@@ -114,24 +110,18 @@ export const cases: readonly ContainerCase[] = [
         acceptedVersion: await outcome(read, await other("2.4.0"), ALPHA),
         newerAccepted: await outcome(read, await other("2.10.0"), ALPHA),
         olderAccepted: await outcome(read, await other("2.3.9"), ALPHA),
-        newerBuildAccepted: await outcome(
-          read,
-          await accepted("beta", ALPHA, "3.54.1-build10"),
-          BETA,
-        ),
       };
     },
     expected: {
       acceptedVersion: "entry-damaged",
       newerAccepted: "entry-older",
       olderAccepted: "entry-newer",
-      newerBuildAccepted: "entry-older",
     },
   },
   {
-    name: "refuses bytes without the accepted hash as damaged when the entry's version is not a version, and orders an earlier form of the version",
-    run: async () => {
-      const recorded = async (upstreamVersion: string) =>
+    name: "refuses bytes without the accepted hash as damaged when the entry's version is not a version",
+    run: async () =>
+      outcome(
         bytesRange(
           await writePack({
             entries: [
@@ -139,22 +129,15 @@ export const cases: readonly ContainerCase[] = [
                 name: "beta",
                 bytes: ALPHA,
                 sha256: await sha256Hex(ALPHA),
-                upstreamVersion,
+                upstreamVersion: "garbage",
               },
             ],
           }),
-        );
-      const engine = await accepted("beta", BETA, "3.54.1-search1.5");
-      return {
-        notAVersion: await outcome(await recorded("garbage"), engine, BETA),
-        earlierForm: await outcome(
-          await recorded("3.54.1-build1"),
-          engine,
-          BETA,
         ),
-      };
-    },
-    expected: { notAVersion: "entry-damaged", earlierForm: "entry-older" },
+        await accepted("beta", BETA, "3.54.1"),
+        BETA,
+      ),
+    expected: "entry-damaged",
   },
   {
     name: "orders a pre-release before its release and pre-releases by their numbers, as the versions of the Resource Pack run",

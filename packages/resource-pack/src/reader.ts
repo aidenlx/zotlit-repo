@@ -44,7 +44,7 @@ async function decodeEntry(text: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await new Response(raw).arrayBuffer());
 }
 
-const VERSION = /^(?:0|[1-9]\d*)(?:[.-](?:[a-z]+|[a-z]*(?:0|[1-9]\d*)))*$/;
+const VERSION = /^(?:0|[1-9]\d*)(?:[.-](?:[a-z]+|0|[1-9]\d*))*$/;
 
 const NUMBER = /^\d+$/;
 
@@ -58,7 +58,7 @@ function compareParts(a: readonly string[], b: readonly string[]): number {
           ? NUMBER.test(left)
             ? -1
             : 1
-          : left.localeCompare(right, "en", { numeric: true });
+          : left.localeCompare(right, "en");
     if (order !== 0) return order;
   }
   return a.length - b.length;
