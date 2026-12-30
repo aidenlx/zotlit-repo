@@ -58,7 +58,6 @@ const BARE = {
 };
 const NOTE_PATH = `${NOTED.title}.md`;
 const SEARCH_VIEW = "zotlit-search";
-const LIBRARY_VIEW = "zotlit-library";
 const SETUP_MARKER = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
 
 const capture = (name: string) =>
@@ -305,17 +304,10 @@ const shownNote = () =>
 
 const libraryCard = () =>
   inObsidian(
-    ({ app }, { type }) =>
-      app.workspace
-        .getLeavesOfType(type)
-        .map((leaf) => leaf.view.containerEl)
-        .flatMap((view) =>
-          Array.from(
-            view.querySelectorAll<HTMLElement>("[data-library-card-title]"),
-            (title) => title.textContent.trim(),
-          ),
-        )[0] ?? null,
-    { type: LIBRARY_VIEW },
+    () =>
+      document.querySelector("[data-library-card-title]")?.textContent.trim() ??
+      null,
+    undefined,
   );
 
 const PAGE_WORDS = "random seed";
