@@ -3556,6 +3556,150 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
+    it("the contract probe adds one of each contribution, whose content moves with the tab to a pop-out window, and nothing of the probe is left when it disconnects", async () => {
+      expect(await enableProbe({})).toMatchObject({ state: "connected" });
+      const added = await obRun(
+        vaultId,
+        async ({ app, page }, { id, path, layerId }) => {
+          await using cleanup = new AsyncDisposableStack();
+          const probe = app.plugins.plugins[id] as ReaderProbePlugin;
+          const file = app.vault.getFileByPath(path)!;
+          const view = await page.reader.openNew(cleanup, file, {
+            subpath: "#page=2",
+            pane: "tab",
+          });
+          const reader = await page.until("the reader", () => view.reader);
+          await reader.whenReady();
+          await reader.whenRendered(1);
+          const ofProbe = () => ({
+            contributions: Object.values(reader.contributed.get()).map(
+              (offers) => offers.length,
+            ),
+            nodes: reader.root.querySelectorAll(
+              `[data-zpr-extension="${layerId}"]`,
+            ).length,
+            layers: reader.root.querySelectorAll(
+              `[data-zpr-layer="${layerId}"]`,
+            ).length,
+          });
+          const [tab] = reader.contributed.get()["sidebar-tab"];
+          tab!.value.content.mount(reader.root.createDiv());
+          const before = ofProbe();
+
+          app.workspace.moveLeafToPopout(view.leaf);
+          await page.until(
+            "the content in the pop-out window",
+            () => probe.nodes.at(-1) === "popout",
+            10_000,
+          );
+          await page.until(
+            "the page layer in the pop-out window",
+            () => ofProbe().layers > 0,
+            10_000,
+          );
+          const moved = ofProbe();
+
+          const [provider] = reader.contributed.get().search;
+          const rows = await provider!.value.search(
+            {
+              text: "band",
+              caseSensitive: false,
+              entireWord: false,
+              matchDiacritics: false,
+            },
+            new AbortController().signal,
+          );
+          await app.plugins.disablePlugin(id);
+          return {
+            before,
+            moved,
+            rows: rows?.map(({ text }) => text),
+            nodes: probe.nodes,
+            after: ofProbe(),
+          };
+        },
+        { id: PROBE_ID, path: PDF_PATH, layerId: PROBE_LAYER },
+        { timeoutMs: 30_000 },
+      );
+      const one = {
+        contributions: [1, 1, 1, 1, 1, 1, 1, 1, 1],
+        nodes: 1,
+        layers: expect.any(Number) as number,
+      };
+      expect(added).toEqual({
+        before: one,
+        moved: one,
+        rows: ["band"],
+        nodes: ["main", "unmounted", "popout", "unmounted"],
+        after: {
+          contributions: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+          nodes: 0,
+          layers: 0,
+        },
+      });
+      expect(added.moved.layers).toBeGreaterThan(0);
+    });
+
+    it("removes all of the probe when its tool throws or gives a promise that rejects, and the paper still scrolls", async () => {
+      expect(await enableProbe({})).toMatchObject({ state: "connected" });
+      for (const fails of ["throws", "rejects"] as const) {
+        const left = await obRun(
+          vaultId,
+          async ({ app, page }, { id, path, layerId, fails }) => {
+            await using cleanup = new AsyncDisposableStack();
+            const probe = app.plugins.plugins[id] as ReaderProbePlugin;
+            const file = app.vault.getFileByPath(path)!;
+            const view = await page.reader.openNew(cleanup, file, {
+              pane: "tab",
+            });
+            const reader = await page.until("the reader", () => view.reader);
+            await reader.whenReady();
+            await reader.settled();
+            const [tools] = reader.contributed.get().tools;
+            const [card] = reader.contributed.get().card;
+            const { body } = card!.value;
+            if ("mount" in body) body.mount(reader.root.createDiv());
+            probe.toolFails = fails;
+            tools!.value[0]!.press(true);
+            await page.until(
+              "the reader to drop the probe",
+              () => reader.contributed.get().tools.length === 0,
+            );
+            reader.container.scrollTo({
+              top: reader.container.scrollHeight,
+              behavior: "instant",
+            });
+            await page.until(
+              "the paper to scroll",
+              () => reader.state.get().pageIndex > 0,
+            );
+            await reader.settled();
+            return {
+              contributions: Object.values(reader.contributed.get()).flat()
+                .length,
+              nodes: reader.root.querySelectorAll(
+                `[data-zpr-extension="${layerId}"]`,
+              ).length,
+              layers: reader.root.querySelectorAll(
+                `[data-zpr-layer="${layerId}"]`,
+              ).length,
+              status: reader.state.get().status,
+              text: reader.renderedPages().length > 0,
+            };
+          },
+          { id: PROBE_ID, path: PDF_PATH, layerId: PROBE_LAYER, fails },
+          { timeoutMs: 30_000 },
+        );
+        expect(left, fails).toEqual({
+          contributions: 0,
+          nodes: 0,
+          layers: 0,
+          status: "ready",
+          text: true,
+        });
+      }
+    });
+
     it("makes no reader and asks no source for the hidden tabs that a start restores, a PDF of the vault and a source of another plugin, and opens each once its tab is shown", async () => {
       const types = [READER_VIEW_TYPE, SOURCE_VIEW_TYPE];
       await using cleanup = new AsyncDisposableStack();
