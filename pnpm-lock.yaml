@@ -213,8 +213,8 @@ catalogs:
       specifier: ^17.0.35
       version: 17.0.35
     '@zotlit/citeproc':
-      specifier: https://packages.zotlit.com/citeproc/ad107eb03daf05da503817d79c53142af2eab8f3.tgz
-      version: https://packages.zotlit.com/citeproc/ad107eb03daf05da503817d79c53142af2eab8f3.tgz
+      specifier: https://packages.zotlit.com/citeproc/4bc81cadeda6bad373a93009ca1a1e332052d977.tgz
+      version: https://packages.zotlit.com/citeproc/4bc81cadeda6bad373a93009ca1a1e332052d977.tgz
     '@zotlit/cloud-contract':
       specifier: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz
       version: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz
@@ -891,7 +891,7 @@ importers:
         version: 17.0.35
       '@zotlit/citeproc':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/citeproc/ad107eb03daf05da503817d79c53142af2eab8f3.tgz
+        version: https://packages.zotlit.com/citeproc/4bc81cadeda6bad373a93009ca1a1e332052d977.tgz
       '@zotlit/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -1376,7 +1376,7 @@ importers:
         version: 19.2.3(@types/react@19.2.17)
       '@zotlit/citeproc':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/citeproc/ad107eb03daf05da503817d79c53142af2eab8f3.tgz
+        version: https://packages.zotlit.com/citeproc/4bc81cadeda6bad373a93009ca1a1e332052d977.tgz
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
@@ -6728,9 +6728,9 @@ packages:
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
 
-  '@zotlit/citeproc@https://packages.zotlit.com/citeproc/ad107eb03daf05da503817d79c53142af2eab8f3.tgz':
-    resolution: {integrity: sha512-7LecgYFK/kxbAlmHlrbmGx0gzNwP+EtajynRLcN8PMlXbeVDpmtGE0csh10nPI8HLi3vdHqSjk0TKdiKapJVUA==, tarball: https://packages.zotlit.com/citeproc/ad107eb03daf05da503817d79c53142af2eab8f3.tgz}
-    version: 3.15.0-zotlit.2
+  '@zotlit/citeproc@https://packages.zotlit.com/citeproc/4bc81cadeda6bad373a93009ca1a1e332052d977.tgz':
+    resolution: {integrity: sha512-oUIaY+d+AfrrzrUnv9u4e3UgWjJ+E4Lcv0W0Ym3GwePYuTvRtMfyCNsIZoOhrb2BGjWI1IrwwEfuo4H3dY68ag==, tarball: https://packages.zotlit.com/citeproc/4bc81cadeda6bad373a93009ca1a1e332052d977.tgz}
+    version: 3.15.0-zotlit.3
 
   '@zotlit/cloud-contract@https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz':
     resolution: {integrity: sha512-MhIKMwY+JlT04/5PTaNbiqFurfWzvoYYw0i/oMf9LLWmv+6tSVjxvCIWIWcK3dQ4W5XKyndhNKKjZKCVKx95EQ==, tarball: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz}
@@ -12997,7 +12997,7 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@zotlit/citeproc@https://packages.zotlit.com/citeproc/ad107eb03daf05da503817d79c53142af2eab8f3.tgz': {}
+  '@zotlit/citeproc@https://packages.zotlit.com/citeproc/4bc81cadeda6bad373a93009ca1a1e332052d977.tgz': {}
 
   '@zotlit/cloud-contract@https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz(effect@4.2.0)':
     dependencies:
