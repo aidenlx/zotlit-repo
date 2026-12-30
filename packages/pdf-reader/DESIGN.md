@@ -49,7 +49,7 @@ skin.
 | Headless logic | Pure functions with no DOM and no Preact, such as a place, a progress value or a drag                                           | `src/core/shell/` when only the reader needs it, `packages/ui` when ZotLit needs it too |
 | Headless parts | Structure, ARIA, keys and pointer, with no class and no text                                                                    | `packages/ui`                                                                           |
 | Skin           | Classes, icons and text over a native element or a headless part                                                                | `src/core/chrome/`                                                                      |
-| Host interface | What only the host can do: menus, pop-overs, sheets, icons, storage, the step of Back                                           | `ReaderHost` in `src/core/host.ts`, with the Obsidian side in `src/obsidian/`           |
+| Host interface | What only the host can do. Today: menus, icons, links and storage. Planned: the list below                                      | `ReaderHost` in `src/core/host.ts`, with the Obsidian side in `src/obsidian/`           |
 | Contract       | What another plugin adds to the reader                                                                                          | `packages/reader-api`                                                                   |
 
 - A view draws the state and sends events. A decision about what closes what
@@ -63,6 +63,15 @@ the core and its state stores; `pnpm lint:program` for the host-free zone;
 Reader build, which refuses a class merger, so join classes with `cx`. The
 machine, its model and the replay of the model against the code are planned
 with `feat(pdf-reader): model the shell as one state machine`.
+
+**Planned members of `ReaderHost`:**
+
+- The pop-over, with
+  `refactor(obsidian-kit): give the pop-over of Obsidian one base for both plugins`.
+- The sheet, with
+  `refactor(ui): share the drag of a sheet between both plugins`.
+- The step of Back and the bars of Obsidian on a phone, with
+  `feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
 
 ## Who draws what
 
@@ -97,10 +106,15 @@ lifecycle rules:
    the reader reports the error and removes what that extension added. The
    reader's own chrome stays.
 
-**Held by:** `src/obsidian/contract.test.ts` for the types of the contract;
-`ExtensionHost` in `src/core/extensions/host.ts` for the default kind and for
-a callback that throws. Review holds the rest. Each pull request that adds a
-member to the contract extends the Contract probe.
+**Held by:** `src/obsidian/contract.test.ts` for the types of the contract, and
+`ExtensionHost` in `src/core/extensions/host.ts` for the default kind. When a
+callback throws, `ExtensionHost` today reports the error, removes the
+listeners of the extension and disposes its instance. What the extension added
+to the view stays. The removal of it, and the same for a promise that rejects,
+are planned with
+`feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
+Review holds the rest. Each pull request that adds a member to the contract
+extends the Contract probe.
 
 ## Choose a control
 
@@ -130,7 +144,7 @@ Take the first that fits:
 - Some looks of Obsidian need a class, such as `clickable-icon` for an icon
   button. Only one folder of wrappers may write them, as
   `packages/obsidian-kit/src/components/obsidian` does for ZotLit. Until that
-  folder exists, the lint below refuses the classes in the whole core.
+  folder exists, the lint below refuses them in each `.tsx` file of the core.
 
 **Held by:** `zotlit-css/no-obsidian-class` for the classes of Obsidian's
 buttons, dropdown, slider and setting rows, and review for the rest. The
@@ -190,11 +204,11 @@ target is 36 px high, because it stands in the reading area.
 ### Touch on a phone
 
 - Obsidian on a phone takes a drag for its drawers and its command palette.
-  A node keeps the touch for itself with `data-ignore-swipe`, or with an
-  **inline** `touch-action: none`; Obsidian does not read a `touch-action`
-  that a class sets. Mark the handle or the strip that the user drags, and
-  leave the content around it unmarked. The `obsidian-css` skill has the
-  general rule.
+  A node keeps the touch for itself with `data-ignore-swipe="true"`, or with an
+  **inline** `touch-action: none`. The attribute needs a value: an empty one
+  keeps no touch. Obsidian does not read a `touch-action` that a class sets.
+  Mark the handle or the strip that the user drags, and leave the content
+  around it unmarked. The `obsidian-css` skill has the general rule.
 - Room at the lower edge comes from the variables of
   `packages/obsidian-kit/src/covered-bottom.css`, which are already less the
   keyboard.
@@ -223,10 +237,8 @@ that adds a control.
   Obsidian's `Modal`, which the host opens.
 
 **Held by:** `zotlit-obsidian/no-html-popover` for the attribute, and review
-for the rest. The pop-over member of `ReaderHost` is planned with
-`refactor(obsidian-kit): give the pop-over of Obsidian one base for both plugins`.
-The shared drag of a sheet is planned with
-`refactor(ui): share the drag of a sheet between both plugins`.
+for the rest. The pop-over and the sheet are planned members of `ReaderHost`:
+the list under "Layers" names the pull requests.
 
 ## Components
 
