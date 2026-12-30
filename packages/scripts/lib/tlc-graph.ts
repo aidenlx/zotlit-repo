@@ -87,6 +87,7 @@ export async function tlcGraph<S>({
   read,
   print,
 }: TlcOptions<S>): Promise<TlcGraph<S>> {
+  mise("install", "--quiet", JAVA, TLC);
   const java = mise("which", "java", "--tool", JAVA);
   const jar = join(mise("where", TLC), "tla2tools.jar");
   const run = await mkdtemp(join(tmpdir(), "zotlit-tlc-"));
