@@ -68,7 +68,10 @@ export async function waitForBetterBibtex(
       ...(requestTimeoutMs === undefined
         ? {}
         : { timeoutMs: requestTimeoutMs }),
-    }).catch((error: unknown) => error);
+    }).catch((error: unknown) => {
+      if (error instanceof ZoteroNoReplyError) throw error;
+      return error;
+    });
     if (reply instanceof Response) {
       if (reply.status === 200) return;
       last = `${reply.status}`;
