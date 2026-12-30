@@ -188,8 +188,7 @@ const SCENES: Readonly<Record<string, VNode>> = {
 
 export const names = Object.keys(SCENES);
 
-/** What the user did in a scene after it was drawn. */
-const STEPS: Readonly<Record<string, (mount: Element) => void>> = {
+const AFTER_DRAW: Readonly<Record<string, (mount: Element) => void>> = {
   "cloud.phone-copied": (mount) =>
     mount.querySelector<HTMLElement>("dd button")!.click(),
   "kit.button-focus": (mount) => focusByKey(mount, ".zt-button-cta"),
@@ -208,5 +207,5 @@ export function show(name: string, pane: Element): void {
     if (section !== mount) section.remove();
   render(null, mount);
   render(scene, mount);
-  STEPS[name]?.(mount);
+  AFTER_DRAW[name]?.(mount);
 }

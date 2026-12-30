@@ -1,6 +1,5 @@
 import { DUMP_LIB } from "./dump-lib.ts";
 
-/** The code that a capture runs in the settings window of Zotero, beside the scenes of the pane. */
 export const PANE_LIB =
   DUMP_LIB +
   String.raw`

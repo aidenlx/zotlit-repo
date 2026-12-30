@@ -45,7 +45,7 @@ export async function captureScenes(
       "Fixture database": fixture.sqliteSha256,
       "Fixture cases": `${fixture.scopeCase}/${fixture.vaultCase}`,
     },
-    expected: keysOf(SCENES, THEMES),
+    allKeys: keysOf(SCENES, THEMES),
     keys: keysOf(groups, themes),
   });
   for (const [name, body] of Object.entries(HARNESS_FILES))
@@ -102,7 +102,7 @@ async function runGroup(
     await driver.markBody();
     await group.run(driver, cap);
   } catch (error) {
-    return folder.missed(
+    return folder.recordFailure(
       Object.keys(group.captures)
         .filter((name) => !taken.has(name))
         .map((name) => `${group.id}.${name}.${theme}`),

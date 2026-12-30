@@ -16,7 +16,7 @@ async function writeCapture(dir: string, borderWidth: string): Promise<void> {
     bundle: { label: "", worktree: "", head: "", dirty: false, builtAt: "" },
     setup: {},
     capturedAt: "",
-    expected: [KEY],
+    allKeys: [KEY],
     scenes: { [KEY]: OK },
   };
   await writeFile(join(dir, "meta.json"), JSON.stringify(meta));

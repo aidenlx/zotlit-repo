@@ -30,8 +30,8 @@ const HEIGHT = 900;
 const SCALE = 2;
 
 interface PaneZotero extends AsyncDisposable {
-  /** Evaluates `body`, whose value must be JSON. */
   evaluate: <T>(body: string) => Promise<T>;
+  run: (body: string) => Promise<void>;
 }
 
 async function stop(zotero: ChildProcess): Promise<void> {
@@ -55,14 +55,18 @@ async function openPaneZotero(
   cleanup.defer(() => stop(zotero));
   const session = cleanup.use(await openRdpSession(debuggerPort));
   const owned = cleanup.move();
+  const evaluate = async <T>(body: string) => {
+    const { result, exceptionMessage } = await session.evaluateAsync(
+      `(async () => ${body})()`,
+    );
+    if (typeof result !== "string" || result.startsWith("ERR:"))
+      throw new Error(String(exceptionMessage ?? result));
+    return JSON.parse(result) as T;
+  };
   return {
-    evaluate: async <T>(body: string) => {
-      const { result, exceptionMessage } = await session.evaluateAsync(
-        `(async () => ${body})()`,
-      );
-      if (typeof result !== "string" || result.startsWith("ERR:"))
-        throw new Error(String(exceptionMessage ?? result));
-      return JSON.parse(result) as T;
+    evaluate,
+    run: async (body) => {
+      await evaluate(`{ ${body}; return null; }`);
     },
     [Symbol.asyncDispose]: () => owned.disposeAsync(),
   };
@@ -70,7 +74,6 @@ async function openPaneZotero(
 
 const settings = `Services.wm.getMostRecentWindow("zotero:pref")`;
 
-/** Opens the settings window on the pane, and gives the names of its scenes. */
 const openPane = (
   zotero: PaneZotero,
   { locale, width }: View,
@@ -124,7 +127,7 @@ async function capture(options: CaptureOptions): Promise<string[]> {
       height: String(HEIGHT),
       scale: String(SCALE),
     },
-    expected: keysOf(names, THEMES),
+    allKeys: keysOf(names, THEMES),
     keys: keysOf(chosen, themes),
   });
 
@@ -132,9 +135,7 @@ async function capture(options: CaptureOptions): Promise<string[]> {
   for (const view of VIEWS) {
     await openPane(zotero, view, scripts);
     for (const theme of themes) {
-      await zotero.evaluate(
-        `{ await ${settings}.__pane.setTheme("${theme}"); return true; }`,
-      );
+      await zotero.run(`await ${settings}.__pane.setTheme("${theme}")`);
       for (const scene of chosen) {
         const key = `${scene}.${view.id}.${theme}`;
         const request = {
@@ -145,12 +146,12 @@ async function capture(options: CaptureOptions): Promise<string[]> {
           png: folder.file(key, "png"),
         };
         try {
-          await zotero.evaluate(
-            `{ await ${settings}.__pane.capture(${JSON.stringify(request)}); return true; }`,
+          await zotero.run(
+            `await ${settings}.__pane.capture(${JSON.stringify(request)})`,
           );
           folder.captured(key);
         } catch (error) {
-          failures.push(...folder.missed([key], error));
+          failures.push(...folder.recordFailure([key], error));
         }
       }
     }
@@ -182,7 +183,7 @@ export const zoteroTarget: Target = {
   prepare: async () => undefined,
   admit: async () => {
     await admitMemoryRun();
-    return { [Symbol.dispose]: () => undefined };
+    return undefined;
   },
   capture,
 };

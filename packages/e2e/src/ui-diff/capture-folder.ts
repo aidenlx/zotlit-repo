@@ -11,11 +11,9 @@ export const OK = "ok";
 
 export interface CaptureMeta {
   bundle: BundleInfo;
-  /** What two captures must share to be compared, such as the version of the app. */
   setup: Record<string, string>;
   capturedAt: string;
-  /** The keys of a capture of every scene. */
-  expected: string[];
+  allKeys: string[];
   scenes: Record<string, string>;
 }
 
@@ -41,19 +39,17 @@ export function selectGroups(
 export interface CaptureFolder {
   file: (key: string, extension: "json" | "png") => string;
   captured: (key: string) => void;
-  /** Records the scenes that a failure kept from their state, and gives a line for each. */
-  missed: (keys: readonly string[], error: unknown) => string[];
+  recordFailure: (keys: readonly string[], error: unknown) => string[];
   finish: () => Promise<void>;
 }
 
-/** Opens the folder of a capture. A capture of some `keys` keeps the other scenes of the folder. */
 export async function openCaptureFolder(
   { out, bundle, groups, themes, say }: CaptureOptions,
   {
     setup,
-    expected,
+    allKeys,
     keys,
-  }: Pick<CaptureMeta, "setup" | "expected"> & { keys: readonly string[] },
+  }: Pick<CaptureMeta, "setup" | "allKeys"> & { keys: readonly string[] },
 ): Promise<CaptureFolder> {
   const file: CaptureFolder["file"] = (key, extension) =>
     join(out, `${key}.${extension}`);
@@ -83,7 +79,7 @@ export async function openCaptureFolder(
       scenes[key] = OK;
       say(`  captured ${key}`);
     },
-    missed: (missing, error) => {
+    recordFailure: (missing, error) => {
       const message = (error as Error).message.split("\n")[0]!;
       say(`  FAILED ${missing.join(", ")}: ${message}`);
       for (const key of missing) scenes[key] = `not reached: ${message}`;
@@ -94,7 +90,7 @@ export async function openCaptureFolder(
         bundle,
         setup,
         capturedAt: Temporal.Now.instant().toString(),
-        expected: [...expected],
+        allKeys: [...allKeys],
         scenes,
       };
       await writeFile(join(out, "meta.json"), JSON.stringify(meta, null, 2));

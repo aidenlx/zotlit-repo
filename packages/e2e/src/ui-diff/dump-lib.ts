@@ -1,4 +1,3 @@
-/** The part of the page code that reads the styles, for the window of any app. */
 export const DUMP_LIB = String.raw`
 (() => {
   if (window.__dump) return;

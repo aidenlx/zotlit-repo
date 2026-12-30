@@ -314,7 +314,7 @@ export async function diffCaptures(
   const ka = new Set(await sceneKeys(a));
   const kb = new Set(await sceneKeys(b));
   const lacks = (side: string, meta: CaptureMeta, keys: Set<string>) =>
-    meta.expected
+    meta.allKeys
       .filter((key) => inScope(key) && !keys.has(key))
       .map((key) => `${side} ${key}`);
   const missing = [...lacks("A", metaA, ka), ...lacks("B", metaB, kb)];
