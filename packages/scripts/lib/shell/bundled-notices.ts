@@ -134,9 +134,9 @@ export async function bundledNotice(
       failures.push(texts);
       continue;
     }
-    const text = texts.map((part) => part.trim()).join("\n\n");
     const heading = [headingOf(each), each.repository ?? []].flat().join("\n");
-    headings.set(text, [...(headings.get(text) ?? []), heading]);
+    for (const text of new Set(texts.map((part) => part.trim())))
+      headings.set(text, [...(headings.get(text) ?? []), heading]);
   }
   const legal = [
     ...new Set(

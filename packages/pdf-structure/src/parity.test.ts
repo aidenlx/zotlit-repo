@@ -43,8 +43,16 @@ const PDFS = [
   ...PARITY_PDFS.map(({ asset }) => asset),
 ];
 
+const withTextLayer = () =>
+  PDFS.filter(
+    (asset) =>
+      !PARITY_PDFS.some(
+        (pdf) => pdf.asset === asset && pdf.branches.includes("no-text-layer"),
+      ),
+  );
+
 describe("Structured Characters and Page Labels", () => {
-  it.each(PDFS)(
+  it.each(withTextLayer())(
     "match Zotero's Structured Characters on %s",
     async (asset) => {
       const { pages } = await oracleOf(asset);
@@ -144,14 +152,6 @@ describe("the parity PDFs the Fixture declares", () => {
     180_000,
   );
 });
-
-const withTextLayer = () =>
-  PDFS.filter(
-    (asset) =>
-      !PARITY_PDFS.some(
-        (pdf) => pdf.asset === asset && pdf.branches.includes("no-text-layer"),
-      ),
-  );
 
 describe("text ranges", () => {
   const pairs = (charCount: number) =>
