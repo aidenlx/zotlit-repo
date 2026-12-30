@@ -119,7 +119,8 @@ record. Each animation runs under `motion-safe:`.
   `Chooser` for a popup list with pages.
 - `Toggle`, `Slider` and `SearchInput` wrap Obsidian's controls. A
   bare native `input`, `textarea` or checkbox takes Obsidian's own style.
-- `TagsInput` in `packages/ui` is headless: the feature that uses it draws it.
+- `packages/ui` holds the headless parts of ZotLit and ZotLit Reader, such as
+  `TagsInput`: the feature that uses a part draws it.
 - `Notice`: `plain` for a line, `callout` for a banner, `muted` for a status
   strip above a list, `outline` for a box with its icon. `GhostButton` and `Disclosure`: `toolbar`, `link`, `heading`,
   `icon` for an expander. `PaneMessage`: `default` fills a pane, `compact` sits in one.

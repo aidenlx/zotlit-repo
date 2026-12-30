@@ -13,7 +13,9 @@
 
 ## Styles
 
-The reader core runs outside Obsidian too, so its chrome uses `zpr:` utilities over `--zpr-*` tokens (each defaults to an Obsidian variable) under a `.zpr-root` preflight. Its icon buttons are bare `<button data-zpr-control>` elements that `src/core/styles/obsidian-reset.css` returns to the layered utilities with `all: revert-layer`. The build drops or rewrites the costly `:has()` rules of `pdf_viewer.css` from the table in `build/build-css.ts` ([`:has()` selectors](../../policies/has-selectors.md)).
+[`DESIGN.md`](DESIGN.md) is the design source of the chrome. Read it before you add or change a control, a panel, a gesture or a member of the contract: it says in which layer the code goes, who draws what, and which control to take.
+
+The reader core runs outside Obsidian too, so its chrome uses `zpr:` utilities over `--zpr-*` tokens (each defaults to an Obsidian variable) under a `.zpr-root` preflight. A bare native element keeps Obsidian's look and takes layout utilities only. `data-zpr-control` is for a `<button>` whose whole look is the reader's: `src/core/styles/obsidian-reset.css` returns it to the layered utilities with `all: revert-layer`. The build drops or rewrites the costly `:has()` rules of `pdf_viewer.css` from the table in `build/build-css.ts` ([`:has()` selectors](../../policies/has-selectors.md)).
 
 ## Browser tests
 
