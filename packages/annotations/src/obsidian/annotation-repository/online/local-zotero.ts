@@ -38,8 +38,12 @@ export const localZotero = Effect.fnUntraced(function* (
   const access = Effect.gen(function* (): Effect.fn.Return<LocalAccess | null> {
     const state = yield* api.state;
     if (state.kind !== "available") return null;
-    const readOnlyLibraries = [...(yield* api.readOnlyLibraries)];
-    return { kind: "local", authorized: state.authorized, readOnlyLibraries };
+    return {
+      kind: "local",
+      serverID: state.source.serverID,
+      authorized: state.authorized,
+      readOnlyLibraries: [...(yield* api.readOnlyLibraries)],
+    };
   });
   const answered = (now: LocalAccess | null) =>
     Ref.updateAndGet(last, ({ serial, era }): SenderAnswer => ({
@@ -78,7 +82,12 @@ export const localZotero = Effect.fnUntraced(function* (
       const again = yield* access;
       return again && (yield* answered(again));
     }),
-    wakes,
+    // A Zotero that restarted with other data tells nothing by itself.
+    wakes: Stream.tap(wakes, () =>
+      Effect.flatMap(api.demandSource, (open) =>
+        open ? api.probe : Effect.void,
+      ),
+    ),
     arrivesWithinMs: LOCAL_WRITE_ARRIVES_WITHIN_MS,
     restoresUnderNewKey: true,
   };

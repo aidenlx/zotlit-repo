@@ -116,7 +116,12 @@ const answerOf = (
     const readOnlyLibraries =
       truth === "group-read-only" ? [`groups/${GROUP}`] : [];
     return {
-      access: { kind: "local", authorized, readOnlyLibraries },
+      access: {
+        kind: "local",
+        serverID: "server",
+        authorized,
+        readOnlyLibraries,
+      },
       serial,
       era,
     };

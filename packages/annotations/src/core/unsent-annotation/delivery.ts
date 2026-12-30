@@ -25,6 +25,7 @@ type LibraryID = number | null;
 
 export interface LocalAccess {
   readonly kind: "local";
+  readonly serverID: string;
   readonly authorized: boolean;
   readonly readOnlyLibraries: readonly string[];
 }
@@ -125,6 +126,8 @@ export function wordOf(
   { answer: { access, serial }, pace, doubts }: SenderState,
   record: UnsentAnnotation,
 ): LibraryWord {
+  if (access.kind === "local" && access.serverID !== record.target)
+    return "unknown";
   const library = libraryOf(record);
   const word = libraryWordOf(access, library, nextStep(record));
   if (word === "key-problem" || word === "unknown") return word;
