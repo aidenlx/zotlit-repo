@@ -8,7 +8,9 @@ import { CITEPROC_PATH } from "#__fixtures__/citation-engine.ts";
 import { oracleTexts, readOracle } from "#__fixtures__/oracle/cases.ts";
 
 const oracle = readOracle();
-const citeproc = await loadCiteproc(await readFile(CITEPROC_PATH));
+const citeproc = await loadCiteproc(
+  new Blob([await readFile(CITEPROC_PATH)]).stream(),
+);
 
 describe("the citation module beside the official Pandoc 3.15", () => {
   it.each(oracle.cases)("answers $name with the same blocks", (oracleCase) => {

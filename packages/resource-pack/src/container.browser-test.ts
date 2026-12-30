@@ -187,35 +187,29 @@ export const cases: readonly ContainerCase[] = [
     },
   },
   {
-    name: "takes the hash from ZotLit, and not from the pack index",
-    run: async () => {
-      const pack = await fixturePack();
-      const head = text(pack.subarray(0, PACK_INDEX_BYTES));
-      const alpha = parseIndex(pack.subarray(0, PACK_INDEX_BYTES))!.entries[0]!;
-      const at = head.indexOf(alpha.sha256);
-      pack.set(bytesOf("0".repeat(64)), at);
-      return outcome(bytesRange(pack), await alphaAccepted(), ALPHA);
-    },
-    expected: "same",
-  },
-  {
-    name: "states the compatibility integer and each entry's name, offset, length and pinned SHA-256 on line 1",
+    name: "states the compatibility integer and each entry's name, offset, length, pinned SHA-256 and packed SHA-256 on line 1",
     run: async () => {
       const pack = await fixturePack();
       const index = parseIndex(pack.subarray(0, PACK_INDEX_BYTES));
+      const alpha = index!.entries[0]!;
+      const alphaText = pack.subarray(
+        alpha.offset,
+        alpha.offset + alpha.length,
+      );
       return {
         firstLineBytes: pack.indexOf(0x0a) + 1,
         compat: index?.compat,
         names: index?.entries.map((entry) => entry.name),
-        pinnedHash:
-          index?.entries[0]?.sha256 === (await alphaAccepted()).sha256,
+        pinnedHash: alpha.sha256 === (await alphaAccepted()).sha256,
+        packedHash: alpha.textSha256 === (await sha256Hex(alphaText)),
       };
     },
     expected: {
-      firstLineBytes: 4096,
+      firstLineBytes: 8192,
       compat: 1,
       names: ["alpha", "beta"],
       pinnedHash: true,
+      packedHash: true,
     },
   },
   {

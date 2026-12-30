@@ -4,7 +4,7 @@ import type { PackAnswer, PackRequest } from "#/obsidian/pdfjs-pack-worker.ts";
 import type { PackFailure } from "@zotlit/resource-pack/format.ts";
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import type { ReadRange } from "@zotlit/resource-pack/reader.ts";
-import { readPackText } from "@zotlit/resource-pack/reader.ts";
+import { readPackTexts } from "@zotlit/resource-pack/reader.ts";
 
 import packWorkerSource from "#/generated/pack-worker-source.ts";
 import { PDFJS_PACK_ENTRIES } from "#/pack-entries.ts";
@@ -24,15 +24,14 @@ export async function readPdfjsPack(
   pins: PackPins,
 ): Promise<PdfjsPackRead> {
   const { worker: workerName, data: dataName } = PDFJS_PACK_ENTRIES;
-  const packed = await readPackText(read, [
+  const packed = await readPackTexts(read, [
     accepted(pins, workerName),
     accepted(pins, dataName),
   ]);
   if (!packed.ok) return packed;
   const request: PackRequest = {
-    text: packed.text,
-    worker: workerName,
-    data: dataName,
+    packedWorker: packed.texts.get(workerName)!,
+    packedData: packed.texts.get(dataName)!,
   };
   const script = URL.createObjectURL(
     new Blob([packWorkerSource], { type: "text/javascript" }),
@@ -48,7 +47,7 @@ export async function readPdfjsPack(
         new Error(event.message || "The Reader Pack worker failed"),
       ),
     );
-    worker.postMessage(request, [request.text.bytes.buffer]);
+    worker.postMessage(request, [request.packedWorker.buffer]);
     const reply = await answered.promise;
     return reply.ok
       ? { ok: true, data: { worker: reply.worker, files: reply.files } }

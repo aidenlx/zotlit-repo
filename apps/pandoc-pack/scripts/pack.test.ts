@@ -66,7 +66,7 @@ describe("the Pandoc Pack", () => {
     expect(
       read.ok &&
         Object.keys(PINS).map((name) =>
-          new TextDecoder().decode(read.entries.get(name)?.bytes),
+          new TextDecoder().decode(read.entries.get(name)),
         ),
     ).toEqual([new TextDecoder().decode(PANDOC_BINARY), WORKER_SCRIPT]);
     const text = new TextDecoder().decode(pack);

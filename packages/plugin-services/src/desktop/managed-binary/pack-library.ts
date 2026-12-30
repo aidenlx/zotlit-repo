@@ -113,10 +113,11 @@ export const makePackLibrary = Effect.fn("PackLibrary.make")(function* (
         kind: "unsupported-platform",
         platform: `${SYSTEM[platform] ?? platform} ${arch}`,
       } as const;
-    const read = yield* requiredEntry(required, { source, label });
+    const { bytes } = yield* requiredEntry(required, { source, label });
     const folder = yield* binDirectory;
-    const library = join(folder, `${read.sha256}.${suffix}`);
-    return yield* writeLibrary(library, read).pipe(
+    const { sha256 } = entry;
+    const library = join(folder, `${sha256}.${suffix}`);
+    return yield* writeLibrary(library, { bytes, sha256 }).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.matchEffect({
         onFailure: (error) =>

@@ -3,6 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "generate": {
+      "dependsOn": ["^transit"],
       "inputs": [
         "build/embed-assets.ts",
         "build/gen-strings.ts",
@@ -12,11 +13,7 @@
         "src/**/*.tsx",
         "src/**/*.css",
         "!src/generated/**",
-        "$TURBO_ROOT$/packages/scripts/lib/package-roots.ts",
-        "$TURBO_ROOT$/packages/scripts/lib/obsidian-manifest.ts",
-        "$TURBO_ROOT$/packages/scripts/lib/shell/floor-syntax.ts",
         "$TURBO_ROOT$/apps/reader/package.json",
-        "$TURBO_ROOT$/packages/scripts/package.json",
         "$TURBO_ROOT$/messages/en.json"
       ],
       "outputs": ["src/generated/**"],

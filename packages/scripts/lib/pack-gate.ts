@@ -5,6 +5,7 @@ import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import { applyObsidianInstall } from "@zotlit/resource-pack/obsidian/install.ts";
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
+import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 
 const failureText = (failure: PackFailure): string =>
   "detail" in failure ? `${failure.kind}: ${failure.detail}` : failure.kind;
@@ -76,13 +77,15 @@ export async function readsBack(
   const read = bytesRange(installed);
   for (const [name, pin] of Object.entries(pins)) {
     const result = await readPackEntry(read, { name, ...pin });
-    if (result.ok) {
-      lines.push(
-        `${name} ${result.bytes.length.toLocaleString("en-US")} B, read back as its pin`,
-      );
-    } else {
+    if (!result.ok) {
       failures.push(
         `Pack Entry "${name}" does not read back as its pin: ${failureText(result.failure)}`,
+      );
+    } else if ((await sha256Hex(result.bytes)) !== pin.sha256) {
+      failures.push(`Pack Entry "${name}" holds other content than its pin`);
+    } else {
+      lines.push(
+        `${name} ${result.bytes.length.toLocaleString("en-US")} B, read back as its pin`,
       );
     }
   }

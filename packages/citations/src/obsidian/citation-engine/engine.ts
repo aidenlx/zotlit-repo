@@ -49,7 +49,7 @@ export interface CitationEngineOptions<E> extends Pick<
   "spawn"
 > {
   readonly workerSource: Effect.Effect<BlobPart, E>;
-  readonly module: Effect.Effect<Uint8Array<ArrayBuffer>, E>;
+  readonly packedModule: Effect.Effect<Uint8Array<ArrayBuffer>, E>;
   readonly idleTimeToLive: Duration.Input;
 }
 
@@ -63,7 +63,7 @@ const textsOf = ({ items, style, locale }: FormatRequest) => ({
 
 export const makeCitationEngine = Effect.fnUntraced(function* <E>({
   workerSource,
-  module,
+  packedModule,
   idleTimeToLive,
   spawn,
 }: CitationEngineOptions<E>): Effect.fn.Return<
@@ -76,7 +76,7 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
       const source = yield* workerSource;
       return yield* startCitationWorker({
         source,
-        module: yield* module,
+        packedModule: yield* packedModule,
         spawn,
       });
     }),

@@ -18,13 +18,13 @@ export type CitationWorkerClient = RpcClient.FromGroup<
 
 export interface CitationWorkerOptions {
   readonly source: BlobPart;
-  readonly module: Uint8Array<ArrayBuffer>;
+  readonly packedModule: Uint8Array<ArrayBuffer>;
   readonly spawn?: ((url: string) => Worker) | undefined;
 }
 
 export const startCitationWorker = Effect.fnUntraced(function* ({
   source,
-  module,
+  packedModule,
   spawn = (url) => new Worker(url, { name: "zotlit-citation-engine" }),
 }: CitationWorkerOptions): Effect.fn.Return<
   CitationWorkerClient,
@@ -47,7 +47,7 @@ export const startCitationWorker = Effect.fnUntraced(function* ({
       Layer.provide(
         RpcWorker.layerInitialMessage(
           CitationEngineInit,
-          Effect.succeed({ module }),
+          Effect.succeed({ packedModule }),
         ),
       ),
     ),

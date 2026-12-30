@@ -8,8 +8,8 @@ import type { CslItemData } from "@zotlit/db";
 import type { CitationEngineApi, CitationStyle } from "./engine.ts";
 
 import {
-  citeprocModule,
   makeInProcessCitationEngine,
+  packedCiteproc,
   spawnInProcess,
   spawnWithHandlers,
 } from "#__fixtures__/citation-engine.ts";
@@ -280,7 +280,7 @@ describe("the worker of the citation engine", () => {
     const log: string[] = [];
     const engine = yield* makeInProcessCitationEngine({
       idleTimeToLive: "1 minute",
-      module: Effect.tap(citeprocModule, () =>
+      packedModule: Effect.tap(packedCiteproc, () =>
         Effect.sync(() => log.push("read")),
       ),
       spawn: () => logStartAndStop(log, spawnInProcess()),
@@ -329,11 +329,11 @@ describe("the worker of the citation engine", () => {
     Effect.fnUntraced(function* () {
       const log: string[] = [];
       const engine = yield* makeInProcessCitationEngine({
-        module: Effect.suspend(() => {
+        packedModule: Effect.suspend(() => {
           log.push("read");
           return log.length === 1
             ? Effect.succeed(new Uint8Array([0]))
-            : citeprocModule;
+            : packedCiteproc;
         }),
       });
       const list = engine.bibliography({ items: ITEMS, style: DEFAULT });
