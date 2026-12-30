@@ -86,14 +86,40 @@ const kit = (rows: readonly VNode[]) => (
 
 const LABEL = { id: "zotlit-pane-database-update" } as const;
 
+const buttons = kit(
+  (["default", "cta", "warning", "destructive"] as const).map((variant) => (
+    <Row
+      key={variant}
+      trail={
+        <div className="zt:flex zt:gap-2">
+          <Button variant={variant} label={LABEL} onClick={ignore} />
+          <Button variant={variant} label={LABEL} onClick={ignore} disabled />
+        </div>
+      }
+    >
+      {variant}
+    </Row>
+  )),
+);
+
+const updated = running({ at: EARLIER, result: "done" });
+const syncing = inUse({ _tag: "Open", usedBytes: 2.4 * GB, quotaBytes });
+
 const SCENES: Readonly<Record<string, VNode>> = {
+  "pane.whole": (
+    <>
+      {obsidian({ liveUpdates: true })}
+      {syncing}
+      {updated}
+    </>
+  ),
   "obsidian.live-updates-off": obsidian({}),
   "obsidian.live-updates-on": obsidian({ liveUpdates: true }),
   "obsidian.address-wrong": obsidian({
     liveUpdates: true,
     address: "localhost:9091",
   }),
-  "database.updated": running({ at: EARLIER, result: "done" }),
+  "database.updated": updated,
   "database.updated-now": running({ at: NOW, result: "done" }),
   "database.never-updated": running(null),
   "database.automatic-off": running({ at: EARLIER, result: "done" }, false),
@@ -119,9 +145,14 @@ const SCENES: Readonly<Record<string, VNode>> = {
   "cloud.verifying": cloud({ _tag: "Verifying" }),
   "cloud.just-made": justMade,
   "cloud.phone-copied": justMade,
-  "cloud.in-use": inUse({ _tag: "Open", usedBytes: 2.4 * GB, quotaBytes }),
+  "cloud.in-use": syncing,
   "cloud.usage-reading": inUse({ _tag: "Reading" }),
   "cloud.usage-failed": inUse({ _tag: "Failed" }),
+  "cloud.near-full-files-fit": inUse({
+    _tag: "Open",
+    usedBytes: 9.5 * GB,
+    quotaBytes,
+  }),
   "cloud.near-full": inUse({ _tag: "Open", usedBytes: 9.9 * GB, quotaBytes }),
   "cloud.full": inUse({ _tag: "Open", usedBytes: quotaBytes, quotaBytes }),
   "cloud.plan-ended": inUse({
@@ -137,21 +168,9 @@ const SCENES: Readonly<Record<string, VNode>> = {
   "cloud.failed-unknown": failed("mint-unknown"),
   "cloud.failed-not-saved": failed("not-saved"),
   "cloud.failed": failed("failed"),
-  "kit.buttons": kit(
-    (["default", "cta", "warning", "destructive"] as const).map((variant) => (
-      <Row
-        key={variant}
-        trail={
-          <div className="zt:flex zt:gap-2">
-            <Button variant={variant} label={LABEL} onClick={ignore} />
-            <Button variant={variant} label={LABEL} onClick={ignore} disabled />
-          </div>
-        }
-      >
-        {variant}
-      </Row>
-    )),
-  ),
+  "kit.buttons": buttons,
+  "kit.button-focus": buttons,
+  "kit.disclosure-focus": syncing,
   "kit.meter": kit(
     (["ok", "warning", "error", "idle"] as const).map((tone, index) => (
       <Row key={tone} tone={tone}>
@@ -169,6 +188,18 @@ const SCENES: Readonly<Record<string, VNode>> = {
 
 export const names = Object.keys(SCENES);
 
+/** What the user did in a scene after it was drawn. */
+const STEPS: Readonly<Record<string, (mount: Element) => void>> = {
+  "cloud.phone-copied": (mount) =>
+    mount.querySelector<HTMLElement>("dd button")!.click(),
+  "kit.button-focus": (mount) => focusByKey(mount, ".zt-button-cta"),
+  "kit.disclosure-focus": (mount) => focusByKey(mount, "summary"),
+};
+
+function focusByKey(mount: Element, selector: string): void {
+  mount.querySelector<HTMLElement>(selector)!.focus({ focusVisible: true });
+}
+
 export function show(name: string, pane: Element): void {
   const scene = SCENES[name];
   if (!scene) throw new Error(`no scene ${name}`);
@@ -177,6 +208,5 @@ export function show(name: string, pane: Element): void {
     if (section !== mount) section.remove();
   render(null, mount);
   render(scene, mount);
-  if (name === "cloud.phone-copied")
-    mount.querySelector<HTMLElement>("dd button")?.click();
+  STEPS[name]?.(mount);
 }

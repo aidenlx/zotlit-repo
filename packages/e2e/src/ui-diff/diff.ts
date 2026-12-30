@@ -1,12 +1,12 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-import type { CaptureMeta } from "./capture.ts";
-import { expectedScenes, OK, readMeta } from "./capture.ts";
-import { DIRS, EXIT } from "./paths.ts";
+import type { CaptureMeta } from "./capture-folder.ts";
+import { OK, readMeta } from "./capture-folder.ts";
+import { EXIT } from "./paths.ts";
 import { decodePng, diffImages, encodePng } from "./png.ts";
 
-export const DIFF_DEFAULTS = { max: 3, px: 8, floor: 50 } as const;
+export const DIFF_DEFAULTS = { max: 3, px: 8 } as const;
 
 export interface DiffOptions {
   scene?: string;
@@ -63,17 +63,10 @@ function describe(name: string, meta: CaptureMeta): string {
 }
 
 function comparability(a: CaptureMeta, b: CaptureMeta): string[] {
-  const checks: [string, (m: CaptureMeta) => string][] = [
-    ["Obsidian version", (m) => m.obsidian],
-    ["window", (m) => JSON.stringify(m.window)],
-    ["language", (m) => String(m.language)],
-    ["clock", (m) => m.clock],
-    ["Fixture database", (m) => m.fixture.sqliteSha256],
-    ["Fixture cases", (m) => `${m.fixture.scopeCase}/${m.fixture.vaultCase}`],
-  ];
-  return checks
-    .filter(([, get]) => get(a) !== get(b))
-    .map(([name, get]) => `${name}: ${get(a)} vs ${get(b)}`);
+  const names = new Set([...Object.keys(a.setup), ...Object.keys(b.setup)]);
+  return [...names]
+    .filter((name) => a.setup[name] !== b.setup[name])
+    .map((name) => `${name}: ${a.setup[name]} vs ${b.setup[name]}`);
 }
 
 interface Pairing {
@@ -289,15 +282,15 @@ const sceneKeys = async (dir: string) =>
     .map((f) => f.slice(0, -5));
 
 export async function diffCaptures(
-  a: string,
-  b: string,
+  diffsDir: string,
+  { a, b }: { a: string; b: string },
   o: DiffOptions,
 ): Promise<DiffResult> {
   const lines: string[] = [];
   const say = (line = "") => lines.push(line);
   const metaA = await readMeta(a);
   const metaB = await readMeta(b);
-  const out = join(DIRS.diffs, `${basename(a)}__${basename(b)}`);
+  const out = join(diffsDir, `${basename(a)}__${basename(b)}`);
   await mkdir(out, { recursive: true });
   const report = join(out, "report.txt");
   const finish = async (exitCode: number): Promise<DiffResult> => {
@@ -321,13 +314,15 @@ export async function diffCaptures(
   );
   const ka = new Set(await sceneKeys(a));
   const kb = new Set(await sceneKeys(b));
-  const missing = expectedScenes().filter(
-    (key) => inScope(key) && !(ka.has(key) && kb.has(key)),
-  );
+  const lacks = (side: string, meta: CaptureMeta, keys: Set<string>) =>
+    meta.expected
+      .filter((key) => inScope(key) && !keys.has(key))
+      .map((key) => `${side} ${key}`);
+  const missing = [...lacks("A", metaA, ka), ...lacks("B", metaB, kb)];
   if (failed.length > 0)
     problems.push(`scenes not captured: ${failed.join("; ")}`);
   else if (missing.length > 0)
-    problems.push(`scenes missing on a side: ${missing.join(", ")}`);
+    problems.push(`scenes missing: ${missing.join(", ")}`);
   if (problems.length > 0) {
     say(`NOT COMPARABLE: ${problems.join("; ")}`);
     if (!o.force) return finish(EXIT.incomparable);

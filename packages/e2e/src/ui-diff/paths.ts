@@ -2,12 +2,19 @@ import { join } from "node:path";
 
 export const OUT_ROOT = join(import.meta.dirname, "../../.scratch/ui-diff");
 
+const dirsIn = (root: string) => ({
+  bundles: join(root, "bundles"),
+  captures: join(root, "captures"),
+  runs: join(root, "runs"),
+  diffs: join(root, "diffs"),
+});
+export type TargetDirs = ReturnType<typeof dirsIn>;
+
+export const OBSIDIAN_DIRS = dirsIn(OUT_ROOT);
+export const ZOTERO_DIRS = dirsIn(join(OUT_ROOT, "zotero"));
+
 export const DIRS = {
-  bundles: join(OUT_ROOT, "bundles"),
   fixture: join(OUT_ROOT, "fixture"),
-  captures: join(OUT_ROOT, "captures"),
-  runs: join(OUT_ROOT, "runs"),
-  diffs: join(OUT_ROOT, "diffs"),
   worktrees: join(OUT_ROOT, "worktrees"),
   logs: join(OUT_ROOT, "logs"),
 } as const;

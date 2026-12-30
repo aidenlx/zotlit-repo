@@ -12,6 +12,7 @@ import {
   CLOCK,
   DIRS,
   ENABLED_PLUGINS,
+  OBSIDIAN_DIRS,
   OFFLINE_ZOTERO_PORT,
   PLUGIN_FILES,
   PLUGIN_IDS,
@@ -71,7 +72,7 @@ export async function startInstance(options: {
   name: string;
   log: (message: string) => void;
 }): Promise<Running> {
-  const runDir = join(DIRS.runs, options.name);
+  const runDir = join(OBSIDIAN_DIRS.runs, options.name);
   await rm(runDir, { recursive: true, force: true });
   const layout = instanceLayout(runDir, VAULT_ID);
   await mkdir(runDir, { recursive: true });
